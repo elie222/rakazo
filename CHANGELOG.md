@@ -6,6 +6,63 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-26
+
+### Security
+
+- In shared Slack and messaging channels, people other than the bot's owner can now use only a fixed set of safe built-in tools. They can no longer reach the owner's connected apps, computer, private pages or bot profile.
+- Telegram Business chats are now visible only to the person whose Business account they came through, and they no longer run on a bot's computer when other Space members can reach that bot or computer.
+- Sign-in, sign-up, password reset and emailed-code requests are now rate limited per email address as well as per IP address.
+- Live voice screen control now respects a bot's disabled **Use my computer** setting, and a one-off **Allow once** screen approval in chat no longer turns into a standing live-control grant.
+
+### Added
+
+- Routines can trigger on push events from any connected app that supports them, with trigger discovery and per-trigger settings (such as a repository or channel) in the Routine Editor and in chat. See [routines](docs/routines.md).
+- **Self-host:** Optional native GitHub App trigger for routines, with one webhook endpoint for all installed repositories. It stays off until `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET` and `GITHUB_APP_WEBHOOK_SECRET` are set.
+- **Web:** **Erase computer** in a computer's actions menu permanently deletes everything on it and starts it empty, keeping the bot and its chats.
+- **Web:** **Show chat** in a bot's fullscreen computer view puts the chat beside the live screen.
+- Bots can run scripted browser automation against their logged-in browser with `browser_run`, and `browser_act` can now scroll, press keys, wait and type without a target.
+- **Mobile:** CSV and TSV files open as a scrollable table with pinned headers, and TSV files can be attached on every app.
+- Each bot's Slack replies now show that bot's own name instead of the Slack app's name.
+- **Self-host:** Postiz is offered through Postiz's Public API with an API key on self-hosted domains, where Postiz's MCP sign-in does not work. See [integrations](docs/self-host-integrations.md).
+
+### Changed
+
+- Collections are out of Labs for everyone. Existing Kanban boards, tickets and comments move into Collections automatically, and collection record changes now emit Space events that routines can react to.
+- Approvals now follow one model: **Ask**, **Auto** or **Never ask**, plus **Block**, **Ask** and **Always allow** rules. Bespoke per-tool overrides are gone, **Never ask** is respected, and direct URL visits, connector reads with arguments, paid requests to a URL and routine instruction changes follow the same modes. See [approvals](docs/approvals.md).
+- Routine runs can update and reschedule their own routine and offer follow-ups.
+- Live voice screen control with a bot works in **Ask** and **Auto** mode by approving each action as it happens on the desktop.
+- Routine Git webhook URLs and keys can be copied directly from the routine row in chat.
+- Live activity shows plain-language labels such as "Generating video" for every built-in tool.
+- Bots with custom photo avatars get a stable color for their chat bubbles instead of gray.
+- **Web:** Video attachment buttons appear on hover, and videos can open in fullscreen before playing.
+- **Web:** MCP connect cards show **Not now** and **Connect** side by side, with **Connect** on the right.
+- Faster chat responses and better prompt-cache reuse, including deferred connector discovery for routine, webhook and bot-to-bot runs and fewer database round-trips per model call.
+- **Self-host:** Docker computer file operations now have output and time limits so large or stalled transfers fail cleanly. See [Docker computers](docs/self-host-docker-computers.md).
+- **Self-host:** The bundled Caddy config keeps each Space's API requests on the same replica.
+- **Self-host:** Security fixes are provided for the latest stable release.
+
+### Removed
+
+- The legacy Kanban board and its bot tools; `/app/board` now opens Collections.
+- The per-run checklist tool and per-routine item tracking. Bots use scratchpads and workspace files instead.
+
+### Fixed
+
+- A Telegram Business message that Telegram resends after the owner links another bot is answered only once.
+- Bots keep the redacted results of `secret_request` calls in later turns instead of seeing only "Succeeded.".
+- Computers left starting after a server restart now show an error so they can be started again, and slow providers no longer cause a second start to take over a computer that is still being created.
+- An oversized backup refusal is kept when the computer is used during the save, so a later start asks for recovery instead of restoring an older backup.
+- Large workspace restores on Boat computers finish faster and no longer time out or restart from zero during deploys.
+- **Mobile:** Single line breaks in bot replies are kept, and a table that directly follows a line of text renders as a table.
+- **iOS:** The chat header, cards and media line up with the chat column on displays with a side navigation rail, and the share button is centered.
+- **Linux:** The desktop app uses the native window frame.
+
+### Self-host upgrade notes
+
+- Existing Kanban boards migrate into Collections automatically when the worker starts after upgrading.
+- Runs that relied on removed approval overrides may now ask for approval for URL visits, connector reads with arguments and routine instruction changes. Add **Always allow** rules or use **Auto** mode with an approval reviewer for unattended routines.
+
 ## [0.43.0] - 2026-12-25
 
 ### Security
