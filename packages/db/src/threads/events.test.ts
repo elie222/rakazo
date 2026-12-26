@@ -6099,7 +6099,7 @@ describe("clearThread", () => {
         ),
       },
       attempt: { updateMany: vi.fn() },
-      task: { update: vi.fn(), updateMany: vi.fn() },
+      task: { update: vi.fn(), updateMany: vi.fn(async () => ({ count: 0 })) },
       secret: { deleteMany: vi.fn() },
       computerExecutionLease: { updateMany: vi.fn() },
       computer: { updateMany: vi.fn() },
@@ -6188,7 +6188,7 @@ describe("clearThread", () => {
         ),
       },
       attempt: { updateMany: vi.fn() },
-      task: { update: vi.fn(), updateMany: vi.fn() },
+      task: { update: vi.fn(), updateMany: vi.fn(async () => ({ count: 0 })) },
       secret: { deleteMany: vi.fn() },
       computerExecutionLease: { updateMany: vi.fn() },
       computer: { updateMany: vi.fn() },
@@ -6473,7 +6473,7 @@ describe("held instruction answers", () => {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         update: vi.fn(),
       },
-      task: { update: vi.fn(), updateMany: vi.fn() },
+      task: { update: vi.fn(), updateMany: vi.fn(async () => ({ count: 0 })) },
       thread: { update: vi.fn(async () => ({ nextEventSeq: 10 })) },
       event: {
         create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({

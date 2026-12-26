@@ -13,9 +13,18 @@ export const RoutineScriptInfo = z.object({
 export type RoutineScriptInfo = z.infer<typeof RoutineScriptInfo>;
 export type SavedRoutineScript = { source: string; info: RoutineScriptInfo };
 
-export function retireRoutineScripts(tx: Prisma.TransactionClient, threadIds: string[]) {
+/** Drops the scripts saved in these chats, or only those saved before a date. */
+export function retireRoutineScripts(
+  tx: Prisma.TransactionClient,
+  threadIds: string[],
+  before?: Date,
+) {
   return tx.task.updateMany({
-    where: { threadId: { in: threadIds }, routineScript: { not: null } },
+    where: {
+      threadId: { in: threadIds },
+      routineScript: { not: null },
+      createdAt: { lt: before },
+    },
     data: { routineScript: null, routineScriptInfo: Prisma.DbNull },
   });
 }

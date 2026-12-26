@@ -93,7 +93,8 @@ async function pruneThreadChunk(
       });
 
       const last = due.at(-1);
-      const scripts = last ? await retireRoutineScripts(tx, [threadId]) : null;
+      // Any saved script may repeat a deleted message; a chat that lost none keeps its recent ones.
+      const scripts = await retireRoutineScripts(tx, [threadId], last ? undefined : cutoff);
       if (last) {
         // A signed delivery stays valid after its message goes, so its nonce must still stop a replay.
         await tx.prunedMessageNonce.createMany({
@@ -122,7 +123,7 @@ async function pruneThreadChunk(
         await tx.event.deleteMany({ where: { id: { in: oldEvents.map((event) => event.id) } } });
       return {
         removed: due.length + oldEvents.length,
-        scriptsRemoved: Boolean(scripts?.count),
+        scriptsRemoved: scripts.count > 0,
         pinsRemoved: due.some((message) => Boolean(message.pinnedAt)),
         cartRemoved: due.some((message) => Boolean(message.cartedAt)),
       };

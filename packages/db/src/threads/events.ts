@@ -430,7 +430,7 @@ export async function clearThread(
       event,
       userId: thread.userId,
       cancelledRunIds: runIds,
-      scriptsRemoved: Boolean(scripts?.count),
+      scriptsRemoved: scripts.count > 0,
       historyCompactionGeneration: thread.historyCompactionGeneration,
       removedStorageKeys: screenshots.map((row) => row.storageKey),
     };

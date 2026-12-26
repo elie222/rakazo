@@ -165,6 +165,37 @@ describePostgres("chat history retention (PostgreSQL)", () => {
     },
   );
 
+  it("retires only an old script when a quiet chat has no message to delete", async () => {
+    await seed([], null);
+    const saved = async (days: number) => {
+      const run = await startRun("completed");
+      await system.task.update({
+        where: { id: run.taskId },
+        data: { routineScript: "script", createdAt: daysAgo(days) },
+      });
+      return run.taskId;
+    };
+    const tasks = [await saved(90), await saved(1)];
+    await system.event.create({
+      data: {
+        spaceId,
+        threadId,
+        botId,
+        seq: 1000,
+        type: "run.completed",
+        payload: {},
+        createdAt: daysAgo(90),
+      },
+    });
+    await prune();
+    const scripts = await Promise.all(
+      tasks.map((id) =>
+        system.task.findUniqueOrThrow({ where: { id }, select: { routineScript: true } }),
+      ),
+    );
+    expect(scripts.map((task) => task.routineScript)).toEqual([null, "script"]);
+  });
+
   it("deletes an older message that sits behind a newer one only up to the first recent message", async () => {
     // A message created in a late transaction can be stamped before its neighbour; deleting
     // by age alone would leave a hole that compaction cannot read across.

@@ -48,6 +48,7 @@ function database(fixture: Fixture = {}) {
       }),
     },
     thread: { update: vi.fn(async () => ({})) },
+    task: { updateMany: vi.fn(async () => ({ count: 0 })) },
     prunedMessageNonce: { createMany: vi.fn(async () => ({ count: 0 })) },
   };
   tx.message.deleteMany.mockImplementation(async () => {

@@ -35,8 +35,9 @@ function plainCode(code: string): string {
 const lettersAndDigits = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 /**
- * Whether a script holds one of these values, as is or split up, escaped or encoded. Only its
- * letters and digits are compared for the latter, so a short value is found only as is.
+ * Whether a script holds one of these values: as written, in `plainCode`, or by its letters and
+ * digits alone, which finds one split up some other way or encoded. A short value would match
+ * ordinary code by those, so it is left out there.
  */
 export function scriptHoldsSecret(
   script: { code: string; connectorTools?: Record<string, string> },
