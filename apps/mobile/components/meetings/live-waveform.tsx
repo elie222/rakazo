@@ -39,9 +39,6 @@ export function LiveWaveform({ levels, active }: { levels: readonly number[]; ac
           );
         })}
       </View>
-      {active ? (
-        <View style={[styles.playhead, { backgroundColor: tokens.destructiveFill }]} />
-      ) : null}
     </View>
   );
 }
@@ -62,7 +59,7 @@ const styles = StyleSheet.create({
   },
   bars: {
     position: "absolute",
-    right: 6,
+    right: 0,
     top: 0,
     bottom: 0,
     flexDirection: "row",
@@ -72,13 +69,5 @@ const styles = StyleSheet.create({
   bar: {
     width: BAR_WIDTH,
     borderRadius: BAR_WIDTH / 2,
-  },
-  playhead: {
-    position: "absolute",
-    right: 0,
-    top: 6,
-    bottom: 6,
-    width: 2,
-    borderRadius: 1,
   },
 });

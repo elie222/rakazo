@@ -2,12 +2,7 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { MeetingBot, MeetingMessage } from "@rakazo/chat-ui/in-person-meeting";
 import { sendMeetingTranscript, useInPersonMeeting } from "@rakazo/chat-ui/in-person-meeting";
-import {
-  meetingTime,
-  recordingConsent,
-  recordingStatus,
-  transcriptionPaused,
-} from "@rakazo/i18n/meeting";
+import { meetingTime, recordingStatus, transcriptionPaused } from "@rakazo/i18n/meeting";
 import { mobileRadius, typeScale } from "@rakazo/ui-tokens";
 import { useIsFocused, usePreventRemove, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -143,7 +138,10 @@ export function InPersonMeeting({ bot }: { bot?: MeetingBot }) {
         ? t`Private chat with ${ph({ name: bot.name })}`
         : bot.conversationMode === "shared"
           ? t`Shared chat with ${ph({ name: bot.name })}`
-          : undefined;
+          : t`Saved on this device only`;
+    const idleNote = bot.conversationMode
+      ? t`Get permission to record. Saved on this device.`
+      : t`Get permission to record. Sending to chat is off.`;
     const activeStatus =
       hasError || (m.phase === "recording" && m.quiet)
         ? status
@@ -153,15 +151,15 @@ export function InPersonMeeting({ bot }: { bot?: MeetingBot }) {
             ? t`Saving…`
             : m.savedMs === 0
               ? t`Waiting for microphone audio…`
-              : destination
+              : bot.conversationMode
                 ? t`Saved on this device`
-                : t`Saved on this device only`;
+                : t`Sending to chat is off.`;
 
     return (
       <View style={[styles.recorderScreen, sideInsets, { paddingTop: topBarInset }]}>
         <View style={styles.stage}>
           <View style={styles.stageColumn}>
-            {active && destination ? <Text style={styles.destination}>{destination}</Text> : null}
+            <Text style={styles.destination}>{destination}</Text>
             <Text
               style={[styles.clock, { color: active ? tokens.foreground : tokens.faintForeground }]}
             >
@@ -174,7 +172,7 @@ export function InPersonMeeting({ bot }: { bot?: MeetingBot }) {
               </Text>
             ) : null}
             {!active ? (
-              <Text style={styles.consent}>{recordingConsent(bot)}</Text>
+              <Text style={styles.consent}>{idleNote}</Text>
             ) : (
               <View style={styles.statusStack}>
                 <Text
