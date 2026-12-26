@@ -41,12 +41,14 @@ const IMAGE_MICROS = new Map([
   ["openai/gpt-image-1", 250_000],
   ["openai/gpt-image-1-mini", 52_000],
   ["google/gemini-2.5-flash-image", 40_000],
+  ["meta/muse-image-2", 10_000],
 ]);
 const VIDEO_MICROS = new Map([
   ["meta/muse-video-2", 320_000],
   ["google/veo-3.1-lite", 320_000],
   ["google/veo-3.1-fast", 480_000],
   ["google/veo-3.1", 1_600_000],
+  ["meta/muse-video-2", 320_000],
 ]);
 const usageCost = z.object({ usage: z.object({ cost: z.number().nonnegative() }) });
 const costMicros = (cost: number) => Math.round(cost * 1_000_000);
