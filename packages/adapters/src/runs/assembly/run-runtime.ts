@@ -68,6 +68,7 @@ import { reconcilePurchases } from "../../payments/purchase-poll.js";
 import { pruneExpiredNativeCalendarRequests } from "../../personal-calendar/native-calendar.js";
 import { createPhoneCallWakeReconciler } from "../../phone-calls/phone-call-wakes.js";
 import { Accounts } from "../../proactive/accounts.js";
+import { createSourceReconciler } from "../../proactive/maintenance.js";
 import { InboxReview } from "../../proactive/review.js";
 import { ProactiveService } from "../../proactive/service.js";
 import { T3CodeConnections } from "../../providers/cloud-agent/t3code/t3code-connections.js";
@@ -540,6 +541,7 @@ export function createRunReconciler(
     events: deps.events,
     notifications: deps.notifications,
     ...workerOnly,
+    reconcilePrivateSources: createSourceReconciler(prisma, jobs),
     reconcilePhoneCallWakes: deps.phoneCalls
       ? createPhoneCallWakeReconciler(prisma, jobs)
       : undefined,

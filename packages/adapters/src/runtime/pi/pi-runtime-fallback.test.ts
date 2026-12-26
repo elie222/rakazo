@@ -251,6 +251,24 @@ afterEach(() => {
 });
 
 describe("Pi runtime transient model retries", () => {
+  it.each([false, true])(
+    "never repeats a reserved call after a transient error (backup=%s)",
+    async (backup) => {
+      const input = request(
+        backup ? [{ provider: backupA.provider, id: backupA.id, apiKey: "backup-key" }] : [],
+      );
+      providerState.stream.mockImplementation(() =>
+        stream(primary, message(primary, [], "error", "Connection error.")),
+      );
+      await expect(
+        run({ ...input, singleAttempt: true, privateContent: true, tools: [] }),
+      ).rejects.toThrow("Private model request failed.");
+      expect(providerState.stream).toHaveBeenCalledOnce();
+      expect(providerState.stream.mock.calls[0]?.[2].maxRetries).toBe(0);
+      expect(providerState.delay).not.toHaveBeenCalled();
+    },
+  );
+
   it("regenerates a malformed function call without replaying a completed tool", async () => {
     const input = request();
     const call = {

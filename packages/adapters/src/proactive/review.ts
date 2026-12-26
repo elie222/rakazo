@@ -10,26 +10,35 @@ import { redactKeptToolText } from "../integrations/connector-safety.js";
 import { aiRecipient } from "../models/ai-consent.js";
 import { declinedAiRecipientKeys } from "../models/model-ai-recipient.js";
 import { assertModelProviderAllowed } from "../models/model-provider-allowlist.js";
-import { listPiCatalog } from "../runtime/pi/models/pi-models.js";
+import { canDisableModelRetries, listPiCatalog } from "../runtime/pi/models/pi-models.js";
 import { reviewInstructions } from "./review.prompt.js";
 import type { Owner, Pending } from "./state.js";
-import { fingerprint } from "./state.js";
+import { fingerprint, SourceUnavailable } from "./state.js";
 
 type Scope = Owner & { botId: string };
-const answer = z
-  .array(
-    z.strictObject({
-      index: z.number().int().nonnegative(),
-      reason: z.string().trim().min(1).max(200),
-      quote: z.string().trim().min(8).max(320),
-      draft: z.string().trim().max(800).optional(),
-    }),
-  )
-  .max(8);
+const answer = z.strictObject({
+  index: z.number().int().nonnegative(),
+  reason: z.string().trim().min(1).max(200),
+  quote: z.string().trim().min(8).max(320),
+  draft: z.string().trim().max(800).optional(),
+  deadline: z.iso.datetime({ offset: true }).optional(),
+});
 export function excerpt(text: string) {
   const first = text.slice(0, 4000).split(/(?:^|\n)\s*(?:>|-{3,}|_{3,})/u, 1)[0] ?? "";
+  // Keep likely years and round quantities in prose. Mask ambiguous numbers in any language.
   return redactKeptToolText(first, [])
-    .replace(/(?:https?:\/\/|www\.)\S+|<[^>]*>|\b\d{4,8}\b|[\w-]{25,}/giu, " ")
+    .replace(/(?:https?:\/\/|www\.)\S+|<[^>]*>|[\w-]{25,}/giu, " ")
+    .replace(/\b\d{4,8}\b/gu, (digits, offset: number, line: string) => {
+      if (!/^(?:(?:19|20)\d\d|\d{2,3}00)$/u.test(digits)) return " ";
+      const before = line.slice(0, offset).replace(/ +$/u, "");
+      const after = line.slice(offset + digits.length);
+      if (
+        /[=:]$/u.test(before) ||
+        /\b(?:otp|pin|2fa|code|passcode|token|password|c[oó]digo)\b/iu.test(before.slice(-50))
+      )
+        return " ";
+      return /\p{L}$/u.test(before) || /^ +\p{L}/u.test(after) ? digits : " ";
+    })
     .replace(/\s+/gu, " ")
     .trim()
     .slice(0, 850);
@@ -38,17 +47,24 @@ export function suggestions(raw: string, batch: InboxRequest[], sourceId: string
   const result: Pending[] = [];
   if (raw.length > 10000) return result;
   try {
-    const parsed = answer.parse(JSON.parse(raw));
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length > 8) return [];
     const used = new Set<number>();
-    for (const item of parsed) {
+    for (const entry of parsed) {
+      const decision = answer.safeParse(entry);
+      if (!decision.success) continue;
+      const item = decision.data;
       const msg = batch[item.index];
-      if (!msg || used.has(item.index) || !msg.text.includes(item.quote)) return [];
+      if (!msg || used.has(item.index) || !msg.text.includes(item.quote)) continue;
       if (
         [item.reason, item.draft ?? ""].some((s) => excerpt(s) !== s.replace(/\s+/gu, " ").trim())
       )
-        return [];
+        continue;
       used.add(item.index);
-      const expiresAt = msg.received + 48 * 3600000;
+      const expiresAt = Math.min(
+        msg.received + 48 * 3600000,
+        item.deadline ? Date.parse(item.deadline) : Infinity,
+      );
       if (expiresAt <= now) continue;
       result.push({
         id: randomUUID(),
@@ -56,6 +72,8 @@ export function suggestions(raw: string, batch: InboxRequest[], sourceId: string
         key: fingerprint(msg.id),
         thread: msg.thread,
         version: fingerprint(msg.text),
+        sender: msg.sender,
+        subject: msg.subject,
         expiresAt,
         title: item.reason,
         details: item.quote,
@@ -77,7 +95,8 @@ export class InboxReview {
   async recipient(scope: Scope) {
     const { spaceId, userId, botId } = scope;
     const model = await this.resolveModel({ spaceId, userId, botId });
-    if (agentCli(model.provider)) throw new Error("An isolated model is required");
+    if (agentCli(model.provider) || !canDisableModelRetries(model.provider))
+      throw new SourceUnavailable();
     assertModelProviderAllowed(model.provider);
     const recipient = aiRecipient({
       provider: model.provider,
@@ -85,7 +104,7 @@ export class InboxReview {
       use: "model",
     });
     if (!recipient || (await declinedAiRecipientKeys(this.db, scope)).has(recipient.key))
-      throw new Error("Model unavailable");
+      throw new SourceUnavailable();
     const key = fingerprint([
       spaceId,
       userId,
@@ -113,8 +132,12 @@ export class InboxReview {
     authorize: () => Promise<void>,
   ) {
     const { model, consent } = await this.recipient(scope);
-    if (approved !== consent.key) throw new Error("Consent changed");
+    if (approved !== consent.key) throw new SourceUnavailable();
     const { botId, spaceId, userId } = scope;
+    const owner = await this.db.user.findUnique({
+      where: { id: userId },
+      select: { timezone: true },
+    });
     const operationId = randomUUID();
     const usage = { spaceId, botId, userId, operationId, operationKind: "setup" as const };
     let raw = "";
@@ -128,10 +151,19 @@ export class InboxReview {
         runId: operationId,
         usageOperationKind: "setup",
         privateContent: true,
+        singleAttempt: true,
         onUsage: async (event) => {
           await recordUsage(this.db, event, usage);
         },
-        prompt: JSON.stringify(batch.map(({ text }, index) => ({ index, text }))),
+        prompt: JSON.stringify({
+          now: new Date().toISOString(),
+          timeZone: owner?.timezone ?? "UTC",
+          messages: batch.map(({ text, received }, index) => ({
+            index,
+            text,
+            received: new Date(received).toISOString(),
+          })),
+        }),
         instructions: reviewInstructions,
         history: [],
         tools: [],

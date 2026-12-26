@@ -28,15 +28,23 @@ export async function collectMail(
 ) {
   const inbox =
     binding.kind === "inbox" ? await accounts.inbox(row, binding.managed, signal, authorize) : null;
-  const changed = inbox && state.cursor ? await inbox.changes(state.cursor) : null;
-  const cursor = changed?.cursor ?? inbox?.cursor;
+  // Finish a page before discovering another. Rechecking an item never fetches history.
+  const resume = state.unconfirmed?.length;
+  const changed =
+    inbox && state.cursor && !resume && !state.pending?.length
+      ? await inbox.changes(state.cursor)
+      : undefined;
+  const cursor = changed?.cursor ?? state.cursor;
   const pending = [...new Set([...(state.pending ?? []), ...(changed?.threads ?? [])])];
   const reviewAfter =
     state.reviewAfter && state.reviewAfter > Date.now() ? state.reviewAfter : undefined;
-  const reviewing = reviewAfter ? [] : pending.splice(0, 8);
+  const reviewing = reviewAfter || resume ? [] : pending.splice(0, 8);
+  // The initial read already checked active items. Avoid checking them again for every batch.
+  const active =
+    inbox && !reviewAfter && (state.pending?.length || state.more || resume) ? [] : state.items;
   const checks = new Set([
     ...reviewing,
-    ...state.items.flatMap((i) => (i.thread ? [i.thread] : [])),
+    ...[...active, ...(state.unconfirmed ?? [])].flatMap((i) => (i.thread ? [i.thread] : [])),
   ]);
   const live = new Map<string, InboxRequest>();
   const latest = async (thread: string) => {
@@ -62,6 +70,7 @@ export async function collectMail(
     return msg && !state.seen.includes(fingerprint(msg.id)) ? [msg] : [];
   });
   const valid = (item: Pending) => {
+    if (item.thread && !checks.has(item.thread)) return item.expiresAt > Date.now();
     const msg = item.thread ? live.get(item.thread) : undefined;
     return (
       !!msg &&
@@ -80,17 +89,19 @@ export async function collectMail(
         else live.delete(item.thread);
       }
     },
-    merge(current: Snapshot, replies: Pending[], deferredUntil = reviewAfter): Snapshot {
+    merge(current: Snapshot, deferredUntil = reviewAfter): Snapshot {
       // An arrival during review may be a newer message in the same conversation.
       const arrived = (current.pending ?? []).filter(
         (t) => current.delivery !== state.delivery || !reviewing.includes(t),
       );
-      const items = [...current.items, ...replies].filter(valid).slice(-24);
+      const items = [...current.items, ...(current.unconfirmed ?? [])].filter(valid);
       const deferred = deferredUntil ? batch.map((msg) => msg.thread) : [];
       return {
         ...current,
         items,
         cursor,
+        more: changed ? changed.more : state.more,
+        unconfirmed: undefined,
         reviewAfter: deferredUntil,
         pending: [...new Set([...deferred, ...pending, ...arrived])],
       };

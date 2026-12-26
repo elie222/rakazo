@@ -19,15 +19,18 @@ export function usePersonalSources(botId: string, overview: ProactiveOverview | 
   const [manual, setManual] = useState(false);
   const [selected, select] = useState("");
   const [interval, setIntervalText] = useState(String(ROUTINE_WATCH_DEFAULT_MINUTES));
-  const [detail, setDetail] = useState<PrivateSuggestion | null>();
+  const [review, setReview] = useState<{
+    input: RpcInput<"proactive/open">;
+    detail: PrivateSuggestion | null;
+  }>();
   const [expired, expire] = useState(0);
   const items =
     overview?.items.filter((item) => item.expiresAt > Math.max(Date.now(), expired)) ?? [];
   const next = items[0]?.expiresAt;
   useTimeout(() => expire(Date.now()), next ? Math.max(1, next - Date.now()) : null);
-  const activeDetail = items.some((i) => i.id === detail?.id && i.sourceId === detail.sourceId)
-    ? detail
-    : null;
+  const activeItem = items.find(
+    (i) => i.id === review?.input.itemId && i.sourceId === review.input.sourceId,
+  );
   const [draft, setDraft] = useState("");
   const [editing, edit] = useState<string>();
   const source = overview?.sources.find((s) => s.id === editing);
@@ -44,7 +47,7 @@ export function usePersonalSources(botId: string, overview: ProactiveOverview | 
     setOptions(undefined);
     setAdding(false);
     setManual(false);
-    setDetail(undefined);
+    setReview(undefined);
     setDraft("");
     edit(undefined);
     setIntervalText(String(ROUTINE_WATCH_DEFAULT_MINUTES));
@@ -90,13 +93,14 @@ export function usePersonalSources(botId: string, overview: ProactiveOverview | 
     everyMinutes,
     replace,
   };
-  function show(item: PrivateSuggestion | null) {
-    setDetail(item);
-    setDraft(item?.draft ?? "");
+  function show(detail: PrivateSuggestion | null, input: RpcInput<"proactive/open">) {
+    setReview({ detail, input });
+    setDraft(detail?.draft ?? "");
   }
   return {
     items,
-    activeDetail,
+    activeItem,
+    activeDetail: activeItem ? review?.detail : null,
     account,
     setAccount,
     choices,
@@ -111,7 +115,7 @@ export function usePersonalSources(botId: string, overview: ProactiveOverview | 
     select,
     interval,
     setIntervalText,
-    detail,
+    reviewing: !!review,
     show,
     draft,
     setDraft,
@@ -130,6 +134,8 @@ export function usePersonalSources(botId: string, overview: ProactiveOverview | 
     valid,
     hours,
     validHours,
+    canSaveHours:
+      validHours && (hours?.start !== source?.hours?.start || hours?.end !== source?.hours?.end),
     replace,
     change,
     connect,

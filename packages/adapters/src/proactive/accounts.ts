@@ -8,9 +8,8 @@ import { connectedContext } from "../integrations/connection-context.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { inboundDeliveryClientNonce } from "../webhooks/inbound-delivery.js";
 import type { InboxReview } from "./review.js";
-import { excerpt } from "./review.js";
 import type { Binding, Managed, Owner } from "./state.js";
-import { fingerprint } from "./state.js";
+import { fingerprint, SourceUnavailable } from "./state.js";
 
 type Scope = Owner & { botId: string };
 type Db = Prisma.TransactionClient;
@@ -54,17 +53,17 @@ export class Accounts {
   }
   async open(scope: Scope, managed: Managed, signal: AbortSignal, authorize: () => Promise<void>) {
     const [entry] = await this.personal(this.db, scope, managed.connectionId);
-    if (!entry || entry.revision !== managed.revision) throw new Error("Account unavailable");
+    if (!entry || entry.revision !== managed.revision) throw new SourceUnavailable();
     const opened = await entry.reader.open(
       entry.connection,
       { ...createAdapterContext(scope, scope.botId, randomUUID()), signal },
       async () => {
         await authorize();
         const [current] = await this.personal(this.db, scope, managed.connectionId);
-        if (current?.revision !== managed.revision) throw new Error("Connection changed");
+        if (current?.revision !== managed.revision) throw new SourceUnavailable();
       },
     );
-    if (opened.identity !== managed.identity) throw new Error("Account changed");
+    if (opened.identity !== managed.identity) throw new SourceUnavailable();
     return opened;
   }
   private async address(db: Db, scope: Scope) {
@@ -107,7 +106,7 @@ export class Accounts {
           }
         } else if (consent) {
           await account.verifyAccess();
-          if (!(await account.changes(account.cursor))) continue;
+          await account.changes(account.cursor);
           const name = account.identity;
           options.push({
             option: { kind: "inbox", id: fingerprint(managed), name, consent },
@@ -170,6 +169,8 @@ export class Accounts {
         replyState: true,
         archivedAt: true,
         text: true,
+        fromAddress: true,
+        subject: true,
         receivedAt: true,
       },
     });
@@ -182,6 +183,13 @@ export class Accounts {
       row.replyState !== "candidate"
     )
       return null;
-    return { id: row.id, thread, text: excerpt(row.text), received: row.receivedAt.getTime() };
+    return {
+      id: row.id,
+      thread,
+      text: row.text,
+      sender: row.fromAddress.slice(0, 320),
+      subject: row.subject.slice(0, 200),
+      received: row.receivedAt.getTime(),
+    };
   }
 }

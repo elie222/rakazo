@@ -69,5 +69,6 @@ export async function notifyOwner(
     });
     return true;
   });
-  if (reserved) await push.privateSuggestions({ spaceId, userId, botId }, verified.expiresAt);
+  if (reserved)
+    await push.privateSuggestions({ spaceId, userId, botId, itemId: item.id }, verified.expiresAt);
 }

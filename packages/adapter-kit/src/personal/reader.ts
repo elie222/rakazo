@@ -11,6 +11,8 @@ export interface InboxRequest {
   thread: string;
   received: number;
   text: string;
+  sender?: string;
+  subject?: string;
 }
 export interface PersonalInbox {
   identity: string;
@@ -18,8 +20,8 @@ export interface PersonalInbox {
   verifyAccess(): Promise<void>;
   deliveryProvider: string;
   deliveryKey(accountId: string, messageId: string): string;
-  /** Only complete pages can advance this account's private checkpoint. */
-  changes(cursor: string): Promise<{ threads: string[]; cursor: string } | null>;
+  /** Persist the opaque cursor together with its thread IDs. Resume unfinished pages with it. */
+  changes(cursor: string): Promise<{ threads: string[]; cursor: string; more?: boolean }>;
   /** A null result is confirmed silence. A failed read must throw. */
   latest(thread: string): Promise<InboxRequest | null>;
 }

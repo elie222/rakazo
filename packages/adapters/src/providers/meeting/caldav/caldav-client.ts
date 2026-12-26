@@ -14,6 +14,7 @@ export interface CalDavAccount extends MeetingCalendarAccount {
 }
 
 interface CalDavCalendar {
+  owner?: string;
   url: string;
   name: string;
   timeZone?: string;
@@ -177,7 +178,11 @@ export class CalDavClient {
     }
     if (!homes.size) throw new CalDavProtocolError("The server did not name a calendar home.");
     if (homes.size > MAX_CALENDARS) throw new CalDavProtocolError("Too many calendar homes.");
-    return { homeUrls: [...homes], attendeeEmails: [...attendeeEmails] };
+    return {
+      homeUrls: [...homes],
+      attendeeEmails: [...attendeeEmails],
+      principal: principalUrl.href,
+    };
   }
 
   async calendars(signal: AbortSignal): Promise<CalDavCalendar[]> {
@@ -198,7 +203,7 @@ export class CalDavClient {
       const rows = await this.propfind(
         home,
         1,
-        "<d:resourcetype/><d:displayname/><c:calendar-timezone-id/><c:calendar-timezone/><c:supported-calendar-component-set/>",
+        "<d:resourcetype/><d:owner/><d:displayname/><c:calendar-timezone-id/><c:calendar-timezone/><c:supported-calendar-component-set/>",
         signal,
         MAX_DISCOVERY_BYTES,
       );
@@ -220,7 +225,13 @@ export class CalDavClient {
         const timeZone =
           text(props["calendar-timezone-id"]) ??
           text(props["calendar-timezone"])?.match(/^TZID:([^\r\n]+)/mu)?.[1];
-        calendars.set(url.href, { url: url.href, name: text(props.displayname) ?? "", timeZone });
+        const owner = text(asNode(props.owner)?.href);
+        calendars.set(url.href, {
+          url: url.href,
+          name: text(props.displayname) ?? "",
+          timeZone,
+          owner: owner ? URL.parse(owner, home)?.href : undefined,
+        });
         if (calendars.size > MAX_CALENDARS)
           throw new CalDavProtocolError("Too many calendars to read safely.");
       }

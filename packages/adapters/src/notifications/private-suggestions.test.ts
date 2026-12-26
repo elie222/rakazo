@@ -16,13 +16,18 @@ it("sends a private destination only to an active session, without a chat fallba
     return Response.json({ data: { status: "ok", id: "ticket" } });
   });
   try {
-    const target = { userId: "owner", spaceId: "space", botId: "bot" };
+    const target = { userId: "owner", spaceId: "space", botId: "bot", itemId: "opaque" };
     await push.privateSuggestions(target, Date.now() - 1);
     await push.privateSuggestions(target, Date.now() + 60_000);
     expect(calls).toEqual([
       expect.objectContaining({
         to: "phone",
-        data: { personalSpace: "space", personalBot: "bot", deliveryId: expect.any(String) },
+        data: {
+          personalSpace: "space",
+          personalBot: "bot",
+          personalItem: "opaque",
+          deliveryId: expect.any(String),
+        },
       }),
     ]);
   } finally {

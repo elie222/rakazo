@@ -396,8 +396,40 @@ describe("bot profile", () => {
       return handle(procedure, input);
     });
     await render(createElement(BotProfile));
-    await act(async () => button("Email and calendar").click());
+    if (!params.current.suggestions) await act(async () => button("Email and calendar").click());
   }
+
+  it("rechecks the alerted item from the owner's list and allows dismissal during cooldown", async () => {
+    params.current.suggestions = "alerted";
+    const open = vi.fn((_input: unknown) => null);
+    const change = vi.fn();
+    const expiresAt = Date.now() + 60_000;
+    await openPersonalSources((procedure, input) => {
+      if (procedure === "proactive/list")
+        return {
+          items: [
+            { id: "other", sourceId: "work", title: "Work", expiresAt },
+            { id: "alerted", sourceId: "home", title: "Home", expiresAt },
+          ],
+          sources: [],
+        };
+      if (procedure === "proactive/open") return open(input);
+      if (procedure === "proactive/change") return change(input);
+      throw new Error(procedure);
+    });
+    expect(open).toHaveBeenCalledExactlyOnceWith({
+      botId: fixtureBot.id,
+      sourceId: "home",
+      itemId: "alerted",
+    });
+    await act(async () => button("Dismiss").click());
+    expect(change).toHaveBeenCalledExactlyOnceWith({
+      botId: fixtureBot.id,
+      sourceId: "home",
+      action: { kind: "dismiss", itemId: "alerted" },
+    });
+    expect(open).toHaveBeenCalledOnce();
+  });
 
   it("uses explicit consent for delivered mail and drops the calendar interval when switching sources", async () => {
     const enable = vi.fn();

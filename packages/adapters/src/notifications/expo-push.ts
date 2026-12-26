@@ -245,7 +245,12 @@ export class ExpoPushProvider implements NotificationProvider {
 
   /** A private destination must never be treated as a chat by an older app. */
   async privateSuggestions(
-    { userId, spaceId, botId }: { userId: string; spaceId: string; botId: string },
+    {
+      userId,
+      spaceId,
+      botId,
+      itemId,
+    }: { userId: string; spaceId: string; botId: string; itemId: string },
     expiresAt: number,
   ) {
     const tokens = await this.deliverableTokens(userId);
@@ -259,7 +264,12 @@ export class ExpoPushProvider implements NotificationProvider {
             title: "Rakazo",
             body: "You have private suggestions to review.",
             expiration: Math.floor(expiresAt / 1000),
-            data: { personalBot: botId, personalSpace: spaceId, deliveryId: randomUUID() },
+            data: {
+              personalBot: botId,
+              personalSpace: spaceId,
+              personalItem: itemId,
+              deliveryId: randomUUID(),
+            },
           },
           AbortSignal.timeout(10000),
         );

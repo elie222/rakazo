@@ -131,7 +131,9 @@ export async function openNotificationResponse(
     }
     if (personalBot) {
       if (data?.personalSpace !== selectedSpaceId()) return false;
-      router.push({ pathname: "/bot-profile", params: { botId: personalBot, suggestions: "1" } });
+      closeSettingsSheet();
+      const suggestions = typeof data.personalItem === "string" ? data.personalItem : "1";
+      router.push({ pathname: "/bot-profile", params: { botId: personalBot, suggestions } });
     } else if (target) openNotificationThread(navigation, target);
   } catch {
     if (generation === currentSessionGeneration()) responseStates.set(key, generation);

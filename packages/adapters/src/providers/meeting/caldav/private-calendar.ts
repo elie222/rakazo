@@ -18,7 +18,7 @@ async function withCalendars<T>(
   signal: AbortSignal,
   read: (
     client: CalDavClient,
-    calendars: { id: string; name: string; url: string; timeZone?: string }[],
+    calendars: { owned: boolean; id: string; name: string; url: string; timeZone?: string }[],
     emails: string[],
   ) => Promise<T>,
 ) {
@@ -40,6 +40,7 @@ async function withCalendars<T>(
     const client = new CalDavClient({ ...account, ...info }, fetch);
     const calendars = (await client.calendars(signal)).map((calendar) => ({
       ...calendar,
+      owned: calendar.owner === info.principal,
       id: createHash("sha256")
         .update(JSON.stringify([url.href, account.username, calendar.url]))
         .digest("hex"),
@@ -70,7 +71,7 @@ export function readPersonalCalendar(
       from: new Date(now),
       through: new Date(now + 48 * 3600000),
       timeZone: calendar.timeZone,
-      busyOnly: true,
+      busyOnly: calendar.owned ? ("owned" as const) : ("shared" as const),
       budget: recurrenceBudget(),
       onIncomplete: () => {
         incomplete = true;

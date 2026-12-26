@@ -116,6 +116,11 @@ export function hiddenCatalogModel(entry: { provider: string; id: string }): boo
 const hiddenCatalogKeys = new Set<string>();
 const pricedCatalogKeys = new Set<string>();
 
+/** Pi's native Bedrock client ignores maxRetries and retries inside the AWS SDK. */
+export function canDisableModelRetries(provider: string): boolean {
+  return canonicalPiProviderId(provider) !== "amazon-bedrock";
+}
+
 /** Rakazo credits reserve a call's price before sending it, so they only run a model with one. */
 export function creditsCanPriceModel(entry: { provider: string; id: string }): boolean {
   if (modelCreditOfferings()) return Boolean(approvedModelCreditOffering(entry.provider, entry.id));

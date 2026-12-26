@@ -13,14 +13,17 @@ type Read = (url: string, params?: Record<string, string | number>) => Promise<u
 const gmail = "https://gmail.googleapis.com/gmail/v1/users/me";
 const calendars = "https://www.googleapis.com/calendar/v3";
 const id = z.string().min(1);
+const header = z.object({ name: id, value: z.string() });
 const message = z.object({
   id,
   threadId: id,
   internalDate: z.string().regex(/^\d+$/u),
   labelIds: z.array(id),
-  payload: z.object({
-    headers: z.array(z.object({ name: id, value: z.string() })),
-  }),
+  payload: z.object({ headers: z.array(header) }),
+});
+const messages = z.object({
+  messages: z.array(z.object({ threadId: id })).optional(),
+  nextPageToken: id.optional(),
 });
 const page = z.object({
   historyId: id,
@@ -33,22 +36,91 @@ const page = z.object({
     )
     .optional(),
 });
+const continuation = z.object({ start: id, token: id.optional(), after: z.int().optional() });
+
+async function changes(read: Read, cursor: string, historyId: string) {
+  let { start, token, after } = cursor.startsWith("{")
+    ? continuation.parse(JSON.parse(cursor))
+    : { start: cursor, token: undefined, after: undefined };
+  const threads = new Set<string>();
+  const visited = new Set<string>();
+  for (let n = 0; n < 10; n++) {
+    if (token) visited.add(token);
+    const params = { maxResults: 100, ...(token ? { pageToken: token } : {}) };
+    if (after === undefined) {
+      const data = await read(`${gmail}/history`, {
+        ...params,
+        startHistoryId: start,
+        historyTypes: "messageAdded",
+        fields: "historyId,nextPageToken,history(messagesAdded(message(threadId)))",
+      });
+      if (data !== null) {
+        const result = page.parse(data);
+        for (const entry of result.history ?? [])
+          for (const { message } of entry.messagesAdded ?? []) threads.add(message.threadId);
+        if (!result.nextPageToken) return { threads: [...threads], cursor: result.historyId };
+        token = result.nextPageToken;
+      } else {
+        // Pin the pre-scan history ID so arrivals during recovery are replayed afterward.
+        if (start === historyId && !token) throw new Error("Mailbox history unavailable");
+        start = historyId;
+        after = Math.floor(Date.now() / 1000) - 48 * 3600;
+        token = undefined;
+        visited.clear();
+        continue;
+      }
+    } else {
+      const data = await read(`${gmail}/messages`, {
+        ...params,
+        q: `in:inbox after:${after}`,
+        fields: "nextPageToken,messages(threadId)",
+      });
+      if (data === null && token) {
+        token = undefined;
+        continue;
+      }
+      const result = messages.parse(data);
+      for (const message of result.messages ?? []) threads.add(message.threadId);
+      if (!result.nextPageToken) return { threads: [...threads], cursor: start, more: true };
+      token = result.nextPageToken;
+    }
+    if (visited.has(token)) throw new Error("Repeated mailbox page");
+    if (threads.size >= 100) break;
+  }
+  return { threads: [...threads], cursor: JSON.stringify({ start, token, after }), more: true };
+}
+
+const mimePart = z.object({
+  mimeType: id.toLowerCase(),
+  filename: z.string().optional(),
+  headers: z.array(header).optional(),
+  body: z.object({ data: z.string().optional(), attachmentId: id.optional() }),
+  parts: z.array(z.unknown()).optional(),
+});
+
 function plain(part: unknown, depth = 0): string {
-  if (depth > 4 || !part || typeof part !== "object") return "";
-  const data = z
-    .object({
-      mimeType: id,
-      filename: z.string().optional(),
-      body: z.object({ data: z.string().optional(), attachmentId: id.optional() }),
-      parts: z.array(z.unknown()).optional(),
-    })
-    .safeParse(part);
+  if (depth > 4) return "";
+  const data = mimePart.safeParse(part);
   if (!data.success || data.data.filename || data.data.body.attachmentId) return "";
-  const { mimeType, body, parts } = data.data;
+  const { mimeType, body, parts, headers } = data.data;
+  if (
+    headers?.some(
+      (h) => h.name.toLowerCase() === "content-disposition" && /^\s*attachment\b/iu.test(h.value),
+    )
+  )
+    return "";
   if (mimeType === "text/plain" && body.data)
-    return Buffer.from(body.data.slice(0, 6000), "base64url").toString("utf8");
-  if (mimeType === "multipart/alternative" || mimeType === "multipart/mixed")
-    return plain(parts?.[0], depth + 1);
+    return Buffer.from(body.data.slice(0, 6000), "base64url").toString("utf8").trim();
+  if (
+    ["multipart/alternative", "multipart/mixed", "multipart/related", "multipart/signed"].includes(
+      mimeType,
+    )
+  ) {
+    for (const child of parts ?? []) {
+      const text = plain(child, depth + 1);
+      if (text) return text;
+    }
+  }
   return "";
 }
 async function inbox(read: Read): Promise<PersonalInbox> {
@@ -63,16 +135,14 @@ async function inbox(read: Read): Promise<PersonalInbox> {
     async verifyAccess() {
       // A metadata-only token cannot perform a full thread read or use a search query.
       for (const folder of ["in:inbox", "in:sent"]) {
-        const { messages } = z
-          .object({ messages: z.array(z.object({ threadId: id })).optional() })
-          .parse(
-            await read(`${gmail}/messages`, {
-              maxResults: 1,
-              q: folder,
-              fields: "messages(threadId)",
-            }),
-          );
-        const first = messages?.[0]?.threadId;
+        const result = messages.parse(
+          await read(`${gmail}/messages`, {
+            maxResults: 1,
+            q: folder,
+            fields: "messages(threadId)",
+          }),
+        );
+        const first = result.messages?.[0]?.threadId;
         if (!first) continue;
         if (!/^[a-zA-Z0-9_-]+$/u.test(first)) throw new Error("Invalid thread");
         const thread = z
@@ -90,26 +160,7 @@ async function inbox(read: Read): Promise<PersonalInbox> {
           throw new Error("Mailbox access incomplete");
       }
     },
-    async changes(cursor) {
-      const threads = new Set<string>();
-      let token: string | undefined;
-      for (let n = 0; n < 10; n++) {
-        const data = await read(`${gmail}/history`, {
-          startHistoryId: cursor,
-          historyTypes: "messageAdded",
-          fields: "historyId,nextPageToken,history(messagesAdded(message(threadId)))",
-          maxResults: 100,
-          ...(token ? { pageToken: token } : {}),
-        });
-        if (data === null) return null;
-        const result = page.parse(data);
-        for (const entry of result.history ?? [])
-          for (const { message } of entry.messagesAdded ?? []) threads.add(message.threadId);
-        if (!result.nextPageToken) return { threads: [...threads], cursor: result.historyId };
-        token = result.nextPageToken;
-      }
-      throw new Error("Incomplete mailbox history");
-    },
+    changes: (cursor) => changes(read, cursor, historyId),
     async latest(thread) {
       if (!/^[a-zA-Z0-9_-]+$/u.test(thread)) throw new Error("Invalid thread");
       const raw = await read(`${gmail}/threads/${thread}`, {
@@ -135,10 +186,15 @@ async function inbox(read: Read): Promise<PersonalInbox> {
       )
         return null;
       const headers = new Map(latest.payload.headers.map((h) => [h.name.toLowerCase(), h.value]));
-      const sender = headers.get("from")?.toLowerCase();
+      const { addressParser, decodeWords } = await import("postal-mime");
+      const from = latest.payload.headers.filter((h) => h.name.toLowerCase() === "from");
+      const addresses = from.length === 1 ? addressParser(from[0]!.value) : [];
+      const sender =
+        addresses.length === 1 ? addresses[0]?.address?.trim().toLowerCase() : undefined;
       if (
         !sender ||
-        sender.includes(emailAddress.toLowerCase()) ||
+        !z.email().safeParse(sender).success ||
+        sender === emailAddress.toLowerCase() ||
         headers.has("list-id") ||
         headers.has("list-unsubscribe") ||
         headers.has("precedence") ||
@@ -150,12 +206,24 @@ async function inbox(read: Read): Promise<PersonalInbox> {
       const body = z.object({ id, threadId: id, payload: z.unknown() }).parse(
         await read(`${gmail}/messages/${latest.id}`, {
           format: "full",
-          fields: "id,threadId,payload(mimeType,filename,body,parts)",
+          fields: "id,threadId,payload(mimeType,filename,headers,body,parts)",
         }),
       );
       if (body.id !== latest.id || body.threadId !== thread) throw new Error("Wrong message");
       const text = plain(body.payload);
-      return text ? { id: latest.id, thread, received: Number(latest.internalDate), text } : null;
+      if (!text) return null;
+      const subject = decodeWords(headers.get("subject") ?? "")
+        .replace(/[\p{Cc}\p{Cf}]+/gu, " ")
+        .trim()
+        .slice(0, 200);
+      return {
+        id: latest.id,
+        thread,
+        received: Number(latest.internalDate),
+        text,
+        sender,
+        subject,
+      };
     },
   };
 }
@@ -281,7 +349,11 @@ export function personalReader(
           },
           { signal: context.signal },
         );
-        if (result.status === 404 && endpoint.startsWith(`${gmail}/`)) return null;
+        if (
+          endpoint.startsWith(`${gmail}/`) &&
+          (result.status === 404 || (result.status === 400 && values.pageToken))
+        )
+          return null;
         if (result.status === 429 || result.status === 503) {
           const headers = z.object({ headers: z.record(z.string(), z.string()) }).safeParse(result);
           const wait = parseRetryAfter(

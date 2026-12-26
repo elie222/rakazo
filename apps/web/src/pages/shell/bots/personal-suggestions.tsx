@@ -56,7 +56,8 @@ function PrivateSources({
   const [removing, setRemoving] = useState<string>();
   const ui = usePersonalSources(botId, data);
   const [copied, copy] = useCopyText();
-  const { items, activeDetail: detail } = ui;
+  const { items, activeItem, activeDetail: detail } = ui;
+  const untitled = t`Untitled event`;
   const options = useSave({
     sensitive: true,
     save: (_, rpc) => rpc.proactive.options({ botId }),
@@ -141,13 +142,10 @@ function PrivateSources({
           }
         }}
       >
-        <DialogContent size="md" className="max-h-[85dvh] overflow-y-auto">
-          <DialogTitle>
-            <Trans>Email and calendar</Trans>
+        <DialogContent className="max-h-[85dvh] overflow-y-auto">
+          <DialogTitle className="pr-8 wrap-anywhere">
+            {source?.name ?? (ui.adding ? t`Add source` : t`Email and calendar`)}
           </DialogTitle>
-          <p className="text-body-sm text-muted-foreground">
-            <Trans>Only you can see these suggestions.</Trans>
-          </p>
           {ui.adding ? (
             <div className="grid gap-4">
               {ui.manual && !ui.choices?.length ? (
@@ -210,8 +208,9 @@ function PrivateSources({
                         : t`No compatible accounts found.`}
                     </p>
                   )}
-                  {!ui.manual && !choice?.length && !options.pending && onOpenIntegrations ? (
+                  {!ui.manual && !ui.selected && !options.pending && onOpenIntegrations ? (
                     <Button
+                      variant="secondary"
                       disabled={busy}
                       onClick={() => {
                         ui.reset();
@@ -265,7 +264,6 @@ function PrivateSources({
             </div>
           ) : source ? (
             <div className="grid gap-4">
-              <p className="font-medium">{source.name}</p>
               {source.everyMinutes !== null ? (
                 <>
                   {interval}
@@ -309,9 +307,14 @@ function PrivateSources({
                       ))}
                     </div>
                   ) : null}
+                  {!ui.validHours ? (
+                    <FieldError>
+                      <Trans>Use whole hours from 0 to 24 and end after the start.</Trans>
+                    </FieldError>
+                  ) : null}
                   <Button
                     variant="secondary"
-                    disabled={busy || !ui.validHours}
+                    disabled={busy || !ui.canSaveHours}
                     onClick={() => change.run(ui.change({ kind: "alerts", hours: ui.hours }))}
                   >
                     <Trans>Save alerts</Trans>
@@ -343,15 +346,30 @@ function PrivateSources({
               ) : null}
               {button}
             </div>
-          ) : ui.detail !== undefined ? (
+          ) : ui.reviewing ? (
             <div className="grid gap-3">
               {detail ? (
                 <>
-                  <p className="font-medium">{detail.title}</p>
-                  <p dir="auto">{detail.details}</p>
+                  {detail.sender || detail.subject ? (
+                    <div className="text-body-sm text-muted-foreground wrap-anywhere">
+                      {detail.sender ? <p dir="auto">{detail.sender}</p> : null}
+                      {detail.subject ? <p dir="auto">{detail.subject}</p> : null}
+                    </div>
+                  ) : null}
+                  <p dir="auto" className="font-medium wrap-anywhere">
+                    {detail.overlapEnd
+                      ? t`${detail.title || untitled} overlaps ${detail.details || untitled}`
+                      : detail.title}
+                  </p>
+                  {!detail.overlapEnd ? (
+                    <p dir="auto" className="wrap-anywhere">
+                      {detail.details}
+                    </p>
+                  ) : null}
                   <p className="text-body-sm text-muted-foreground">
-                    {date(detail.expiresAt)}
-                    {detail.overlapEnd ? ` – ${date(detail.overlapEnd)}` : null}
+                    {detail.overlapEnd
+                      ? `${date(detail.expiresAt)} – ${date(detail.overlapEnd)}`
+                      : t`Expires ${date(detail.expiresAt)}`}
                   </p>
                   {detail.draft ? (
                     <>
@@ -365,34 +383,39 @@ function PrivateSources({
                       </Button>
                     </>
                   ) : null}
-                  <div className="flex gap-2">
-                    {(["later", "dismiss"] as const).map((kind) => (
-                      <Button
-                        variant="secondary"
-                        disabled={busy}
-                        key={kind}
-                        onClick={() =>
-                          change.run({
-                            botId,
-                            sourceId: detail.sourceId,
-                            action: { kind, itemId: detail.id },
-                          })
-                        }
-                      >
-                        {kind === "later" ? t`Snooze for an hour` : t`Dismiss`}
-                      </Button>
-                    ))}
-                  </div>
                 </>
               ) : (
                 <p>
                   <Trans>This suggestion could not be confirmed.</Trans>
                 </p>
               )}
+              {activeItem ? (
+                <div className="flex flex-wrap gap-2">
+                  {(["later", "dismiss"] as const).map((kind) => (
+                    <Button
+                      variant="secondary"
+                      disabled={busy}
+                      key={kind}
+                      onClick={() =>
+                        change.run({
+                          botId,
+                          sourceId: activeItem.sourceId,
+                          action: { kind, itemId: activeItem.id },
+                        })
+                      }
+                    >
+                      {kind === "later" ? t`Snooze for an hour` : t`Dismiss`}
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
               {button}
             </div>
           ) : (
             <div className="grid gap-3">
+              <p className="text-body-sm text-muted-foreground">
+                <Trans>Only you can see these suggestions.</Trans>
+              </p>
               {items.map((item) => (
                 <Button
                   variant="ghost"
@@ -401,8 +424,10 @@ function PrivateSources({
                   disabled={busy}
                   onClick={() => review.run({ botId, sourceId: item.sourceId, itemId: item.id })}
                 >
-                  <span>
-                    {item.title}
+                  <span className="min-w-0 wrap-anywhere">
+                    {item.overlapEnd
+                      ? t`${item.title || untitled} overlaps another event`
+                      : item.title}
                     <span className="block text-body-sm text-muted-foreground">
                       {data.sources.find((s) => s.id === item.sourceId)?.name}
                     </span>
@@ -427,7 +452,7 @@ function PrivateSources({
                   onClick={() => ui.settings(s.id)}
                 >
                   <span className="truncate">{s.name}</span>
-                  <span className="text-muted-foreground">
+                  <span className="ml-auto text-muted-foreground">
                     {s.paused
                       ? t`Paused`
                       : s.failed

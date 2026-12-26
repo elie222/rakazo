@@ -6,8 +6,9 @@ import type { QueryKey } from "@tanstack/react-query";
 import { hashKey } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Alert, Text, TextInput, View } from "react-native";
+import { errorText } from "../../lib/api/user-error";
 import { useMobileTokens } from "../../lib/native/native";
 import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
@@ -20,18 +21,18 @@ import {
 
 type Props = {
   botId: string;
-  initiallyOpen: boolean;
+  initialItem?: string;
 };
 
-export function PersonalSuggestions({ botId, initiallyOpen }: Props) {
+export function PersonalSuggestions({ botId, initialItem }: Props) {
   const query = rpcQuery("proactive/list", { botId });
   const read = useScreenQuery({ ...query, gcTime: 0 });
   if (!read.isFetchedAfterMount || read.isError || !read.data) return null;
   return (
     <PrivateSources
-      key={hashKey(query.queryKey)}
+      key={hashKey([query.queryKey, initialItem])}
       botId={botId}
-      initiallyOpen={initiallyOpen}
+      initialItem={initialItem}
       queryKey={query.queryKey}
       data={read.data}
     />
@@ -40,7 +41,7 @@ export function PersonalSuggestions({ botId, initiallyOpen }: Props) {
 
 function PrivateSources({
   botId,
-  initiallyOpen,
+  initialItem,
   data,
   queryKey,
 }: Props & {
@@ -50,13 +51,16 @@ function PrivateSources({
   const { t, i18n } = useLingui();
   const tokens = useMobileTokens();
   const router = useRouter();
-  const [open, setOpen] = useState(initiallyOpen);
+  const [open, setOpen] = useState(!!initialItem);
   const ui = usePersonalSources(botId, data);
-  const { items, activeDetail: detail } = ui;
+  const { items, activeItem, activeDetail: detail } = ui;
   const protect = {
     sensitive: true,
-    onFailed: () =>
-      Alert.alert(t`Could not check the source`, t`Check your connection and try again.`),
+    onFailed: (error: Error) =>
+      Alert.alert(
+        t`Could not check the source`,
+        errorText(error, t`Check your connection and try again.`),
+      ),
   };
   const options = useSave({
     ...protect,
@@ -83,6 +87,14 @@ function PrivateSources({
     save: (input: RpcInput<"proactive/open">, send) => send("proactive/open", input),
     onSaved: ui.show,
   });
+  // Resolve the opaque alert against this owner's fresh list before requesting any details.
+  const openAlert = useEffectEvent((id: string) => {
+    const item = items.find((i) => i.id === id);
+    if (item) review.run({ botId, sourceId: item.sourceId, itemId: item.id });
+  });
+  useEffect(() => {
+    if (initialItem) openAlert(initialItem);
+  }, [initialItem]);
   const busy =
     enable.pending || change.pending || review.pending || options.pending || discover.pending;
   const source = ui.source;
@@ -188,7 +200,7 @@ function PrivateSources({
             title={options.pending ? t`Checking connections…` : t`No compatible accounts found.`}
           />
         ) : null}
-        {!ui.manual && !choice?.length && !options.pending ? (
+        {!ui.manual && !ui.selected && !options.pending ? (
           <SettingsRow
             title={t`Open Integrations`}
             chevron="right"
@@ -248,11 +260,14 @@ function PrivateSources({
         ) : null}
         {data.alertsAvailable && ui.alert ? number(t`From (hour)`, ui.start, ui.setStart) : null}
         {data.alertsAvailable && ui.alert ? number(t`Until (hour)`, ui.end, ui.setEnd) : null}
+        {data.alertsAvailable && !ui.validHours ? (
+          <SettingsRow title={t`Use whole hours from 0 to 24 and end after the start.`} />
+        ) : null}
         {data.alertsAvailable ? (
           <SettingsRow
             title={t`Save alerts`}
             tinted
-            disabled={busy || !ui.validHours}
+            disabled={busy || !ui.canSaveHours}
             onPress={() => change.run(ui.change({ kind: "alerts", hours: ui.hours }))}
           />
         ) : null}
@@ -280,17 +295,29 @@ function PrivateSources({
         {back}
       </SettingsGroup>
     );
-  if (ui.detail !== undefined)
+  const untitled = t`Untitled event`;
+  if (ui.reviewing)
     return (
       <SettingsGroup label={label}>
-        {detail ? (
+        {detail?.sender ? (
+          <SettingsRow title={detail.sender} detail={detail.subject} />
+        ) : detail?.subject ? (
+          <SettingsRow title={detail.subject} />
+        ) : null}
+        {detail?.overlapEnd ? (
+          <SettingsRow
+            title={t`${detail.title || untitled} overlaps ${detail.details || untitled}`}
+          />
+        ) : detail ? (
           <SettingsRow title={detail.title} detail={detail.details} />
         ) : (
           <SettingsRow title={t`This suggestion could not be confirmed.`} />
         )}
         {detail ? (
           <SettingsRow
-            title={date(detail.expiresAt)}
+            title={
+              detail.overlapEnd ? date(detail.expiresAt) : t`Expires ${date(detail.expiresAt)}`
+            }
             value={detail.overlapEnd ? date(detail.overlapEnd) : undefined}
           />
         ) : null}
@@ -309,7 +336,7 @@ function PrivateSources({
             onPress={() => void Clipboard.setStringAsync(ui.draft)}
           />
         ) : null}
-        {detail
+        {activeItem
           ? (["later", "dismiss"] as const).map((kind) => (
               <SettingsRow
                 tinted
@@ -319,8 +346,8 @@ function PrivateSources({
                 onPress={() =>
                   change.run({
                     botId,
-                    sourceId: detail.sourceId,
-                    action: { kind, itemId: detail.id },
+                    sourceId: activeItem.sourceId,
+                    action: { kind, itemId: activeItem.id },
                   })
                 }
               />
@@ -334,7 +361,7 @@ function PrivateSources({
       {items.map((item) => (
         <SettingsRow
           key={item.id}
-          title={item.title}
+          title={item.overlapEnd ? t`${item.title || untitled} overlaps another event` : item.title}
           detail={data.sources.find((s) => s.id === item.sourceId)?.name}
           value={date(item.expiresAt)}
           chevron="right"

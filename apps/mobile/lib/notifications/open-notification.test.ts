@@ -112,11 +112,13 @@ describe("opening a notification tap", () => {
       await openNotificationResponse(tap("wrong", { personalSpace: "other", personalBot: "bot" })),
     ).toBe(false);
     expect(
-      await openNotificationResponse(tap("own", { personalSpace: "active", personalBot: "bot" })),
+      await openNotificationResponse(
+        tap("own", { personalSpace: "active", personalBot: "bot", personalItem: "opaque" }),
+      ),
     ).toBe(true);
     expect(router.push).toHaveBeenCalledExactlyOnceWith({
       pathname: "/bot-profile",
-      params: { botId: "bot", suggestions: "1" },
+      params: { botId: "bot", suggestions: "opaque" },
     });
     expect(navigation.dispatch).not.toHaveBeenCalled();
   });

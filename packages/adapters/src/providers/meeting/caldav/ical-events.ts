@@ -20,7 +20,7 @@ interface ICalWindow {
   from: Date;
   through: Date;
   timeZone?: string;
-  busyOnly?: boolean;
+  busyOnly?: "owned" | "shared";
   lookupSlot?: string;
   budget?: { remaining: number };
   onIncomplete?: () => void;
@@ -154,7 +154,7 @@ function occurrenceEnd(
   return new Date(dayEnd.getTime() + sign * seconds * 1000);
 }
 
-function countsAsBusy(component: ICAL.Component, emails: ReadonlySet<string>) {
+function countsAsBusy(component: ICAL.Component, emails: ReadonlySet<string>, owned: boolean) {
   const organizer = textValue(component, "organizer")
     .replace(/^mailto:/iu, "")
     .trim()
@@ -172,12 +172,16 @@ function countsAsBusy(component: ICAL.Component, emails: ReadonlySet<string>) {
       String(property.getParameter("partstat")).toUpperCase() === "ACCEPTED"
     );
   });
+  // An appointment without participants only proves availability on the owner's own calendar.
+  const personal =
+    owned && !component.hasProperty("organizer") && !component.hasProperty("attendee");
   return (
-    (emails.has(organizer) || accepted) &&
+    (personal || emails.has(organizer) || accepted) &&
     !declinedBy(component, emails) &&
     ["", "PUBLIC"].includes(textValue(component, "class").toUpperCase()) &&
     ["", "OPAQUE"].includes(textValue(component, "transp").toUpperCase()) &&
-    textValue(component, "status").toUpperCase() === "CONFIRMED"
+    (!component.hasProperty("status") ||
+      textValue(component, "status").toUpperCase() === "CONFIRMED")
   );
 }
 
@@ -190,12 +194,12 @@ function occurrence(
   matches: MeetingLinkMatcher,
   emails: ReadonlySet<string>,
   timeZone?: string,
-  busyOnly = false,
+  busyOnly?: ICalWindow["busyOnly"],
 ): ICalOccurrence | null {
   // All-day entries are not meetings a participant can join at a set time.
   if (startDate.isDate) return null;
   const component = item.component;
-  if (busyOnly && !countsAsBusy(component, emails)) return null;
+  if (busyOnly && !countsAsBusy(component, emails, busyOnly === "owned")) return null;
   const status = textValue(component, "status").toUpperCase();
   const startsAt = toUtc(startDate, timeZone);
   return {

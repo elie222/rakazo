@@ -1,9 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { MeetingCalendarAccount, PrivateSuggestion } from "@rakazo/contracts";
 import type { BusyOccurrence } from "@rakazo/core";
-import { upcomingConflicts } from "@rakazo/core";
+import { ClientError, upcomingConflicts } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import type { EncryptedSecretStore } from "../secrets/secrets.js";
+
+export class SourceUnavailable extends ClientError {
+  constructor() {
+    super("NOT_FOUND", "This personal source is unavailable.");
+  }
+}
 
 export type Owner = { spaceId: string; userId: string };
 export type SourceRow = Prisma.ProactiveSourceGetPayload<object>;
@@ -27,6 +33,9 @@ export type Snapshot = {
   forgetAt?: number;
   items: Pending[];
   cursor?: string;
+  more?: boolean;
+  unconfirmed?: Pending[];
+  awaitingBaseline?: boolean;
   pending?: string[];
   reviewAfter?: number;
   delivery?: number;
@@ -49,7 +58,7 @@ export function conflicts(
   for (const pair of upcomingConflicts(events, now)) {
     const key = fingerprint(pair.key);
     seen.push(key);
-    if (!previous) continue;
+    if (!previous || previous.awaitingBaseline) continue;
     const existing = previous.items.find((i) => i.key === key);
     if (!existing && previous.seen.includes(key)) continue;
     items.push({
@@ -63,7 +72,7 @@ export function conflicts(
       overlapEnd: pair.end,
     });
   }
-  return { ...previous, seen, items };
+  return { ...previous, awaitingBaseline: undefined, seen, items };
 }
 
 export function visible(item: Pending, now: number) {

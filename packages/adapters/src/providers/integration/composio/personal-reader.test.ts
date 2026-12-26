@@ -68,21 +68,105 @@ it("reads all history pages on the pinned account and withdraws a request after 
   expect(provider.kind({ ...connection, externalId: "outlook" })).toBeUndefined();
 });
 
-it("does not commit a truncated history or assume a missing cursor is a deletion", async () => {
-  let expired = false;
-  const proxyExecute = vi.fn(async ({ endpoint }) =>
-    endpoint.endsWith("/profile")
-      ? { status: 200, data: { historyId: "1", emailAddress: "me@example.test" } }
-      : expired
-        ? { status: 404, data: {} }
-        : { status: 200, data: { historyId: "5", nextPageToken: "loop" } },
-  );
+it("reads the inline plain part and compares the sender's mailbox exactly", async () => {
+  const from = { name: "From", value: "Mariana <mariana@example.test>" };
+  const headers = [from, { name: "Subject", value: "Order\r\n2026" }];
+  const payload = {
+    mimeType: "multipart/related",
+    body: {},
+    parts: [
+      {
+        ...request.payload,
+        headers: [{ name: "Content-Disposition", value: "attachment" }],
+        body: { data: Buffer.from("Not the request").toString("base64url") },
+      },
+      {
+        mimeType: "multipart/alternative",
+        body: {},
+        parts: [{ mimeType: "text/html", body: {} }, request.payload],
+      },
+    ],
+  };
+  const proxyExecute = vi.fn(async ({ endpoint }) => {
+    if (endpoint.endsWith("/profile"))
+      return { status: 200, data: { historyId: "1", emailAddress: "ana@example.test" } };
+    if (endpoint.endsWith("/messages/1")) return { status: 200, data: { ...request, payload } };
+    return {
+      status: 200,
+      data: { id: "thread", messages: [{ ...request, payload: { headers } }] },
+    };
+  });
   const reader = personalReader(async () => ({ proxyExecute }));
   const box = await reader.open(connection, context, async () => {});
   if (!("changes" in box)) throw new Error("Missing mailbox");
-  await expect(box.changes(box.cursor)).rejects.toThrow();
-  expired = true;
-  expect(await box.changes(box.cursor)).toBeNull();
+  expect(await box.latest("thread")).toMatchObject({
+    sender: "mariana@example.test",
+    subject: "Order 2026",
+    text: "Can you confirm the quantity?",
+  });
+  from.value = "Me <ANA@example.test>";
+  expect(await box.latest("thread")).toBeNull();
+});
+
+it("resumes a long history at the next page and refuses a repeated token", async () => {
+  let repeat = false;
+  const proxyExecute = vi.fn(async ({ endpoint, parameters }) => {
+    if (endpoint.endsWith("/profile"))
+      return { status: 200, data: { historyId: "1", emailAddress: "me@example.test" } };
+    const token = parameters.find((p: { name: string }) => p.name === "pageToken")?.value;
+    const index = Number(token ?? 0);
+    return {
+      status: 200,
+      data: {
+        historyId: "50",
+        history: [{ messagesAdded: [{ message: { threadId: String(index) } }] }],
+        nextPageToken: repeat ? "1" : index < 10 ? String(index + 1) : undefined,
+      },
+    };
+  });
+  const reader = personalReader(async () => ({ proxyExecute }));
+  const box = await reader.open(connection, context, async () => {});
+  if (!("changes" in box)) throw new Error("Missing mailbox");
+  const partial = await box.changes(box.cursor);
+  expect(partial.more).toBe(true);
+  expect(partial.threads).toHaveLength(10);
+  expect(await box.changes(partial.cursor)).toEqual({ cursor: "50", threads: ["10"] });
+  repeat = true;
+  await expect(box.changes(box.cursor)).rejects.toThrow("Repeated mailbox page");
+});
+
+it("recovers a lost history window and replays arrivals since the start of the scan", async () => {
+  let historyId = "10";
+  const proxyExecute = vi.fn(async ({ endpoint, parameters }) => {
+    if (endpoint.endsWith("/profile"))
+      return { status: 200, data: { historyId, emailAddress: "me@example.test" } };
+    const value = (key: string) => parameters.find((p: { name: string }) => p.name === key)?.value;
+    if (endpoint.endsWith("/history")) {
+      if (value("startHistoryId") === "1") return { status: 404, data: {} };
+      expect(value("startHistoryId")).toBe("10");
+      return {
+        status: 200,
+        data: { historyId, history: [{ messagesAdded: [{ message: { threadId: "arrival" } }] }] },
+      };
+    }
+    expect(value("q")).toMatch(/^in:inbox after:\d+$/u);
+    if (value("pageToken")) return { status: 200, data: { messages: [{ threadId: "recent" }] } };
+    const messages = Array.from({ length: 100 }, (_, i) => ({ threadId: String(i) }));
+    return { status: 200, data: { messages, nextPageToken: "resume" } };
+  });
+  const reader = personalReader(async () => ({ proxyExecute }));
+  const open = async () => {
+    const box = await reader.open(connection, context, async () => {});
+    if (!("changes" in box)) throw new Error("Missing mailbox");
+    return box;
+  };
+  const first = await (await open()).changes("1");
+  expect(first.threads).toHaveLength(100);
+  historyId = "12";
+  const box = await open();
+  const recovered = await box.changes(first.cursor);
+  expect(recovered).toEqual({ cursor: "10", threads: ["recent"], more: true });
+  expect(await box.changes(recovered.cursor)).toEqual({ cursor: "12", threads: ["arrival"] });
 });
 
 it("limits calendar reads to an owned collection and includes accepted busy events across pages", async () => {

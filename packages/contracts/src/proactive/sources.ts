@@ -23,6 +23,8 @@ const suggestion = z.object({
   title: z.string(),
   expiresAt: z.number(),
   details: z.string(),
+  sender: z.string().optional(),
+  subject: z.string().optional(),
   overlapEnd: z.number().optional(),
   draft: z.string().optional(),
 });
@@ -35,7 +37,7 @@ const option = choice.extend({
 export type PersonalOption = z.infer<typeof option>;
 const overview = z.object({
   sources: z.array(source),
-  items: z.array(suggestion.omit({ details: true, draft: true })),
+  items: z.array(suggestion.omit({ details: true, draft: true, sender: true, subject: true })),
   alertsAvailable: z.boolean(),
   replaceRequired: z.boolean(),
 });

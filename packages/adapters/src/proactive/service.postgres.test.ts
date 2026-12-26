@@ -9,6 +9,7 @@ import { personalReader } from "../providers/integration/composio/personal-reade
 import { GraphileJobPublisher } from "../runs/wakeups/wakeup.js";
 import { ScriptedAgentRuntime } from "../runtime/scripted-runtime.js";
 import { Accounts } from "./accounts.js";
+import { createSourceReconciler } from "./maintenance.js";
 import { InboxReview } from "./review.js";
 import { ProactiveService } from "./service.js";
 
@@ -48,6 +49,7 @@ it.skipIf(!databaseUrl)(
     let modelId = "fixture-model";
     let received = 0;
     let sent = false;
+    let failConfirmation = false;
     const provider = new ComposioConnector();
     const proxyExecute = vi.fn(async ({ connectedAccountId, endpoint, parameters }) => {
       expect(connectedAccountId).toBe("selected");
@@ -73,7 +75,10 @@ it.skipIf(!databaseUrl)(
           data: { historyId: received ? "2" : "1", emailAddress: "inbox@example.test" },
         };
       if (endpoint.endsWith("/messages")) return { status: 200, data: {} };
-      if (endpoint.endsWith("/messages/mail")) return { status: 200, data: data.messages[0] };
+      if (endpoint.endsWith("/messages/mail")) {
+        if (failConfirmation && review.mock.calls.length === 2) throw new Error("Offline");
+        return { status: 200, data: data.messages[0] };
+      }
       if (endpoint.endsWith("/history")) {
         const cursor = parameters.find((p: { name: string }) => p.name === "startHistoryId").value;
         return {
@@ -153,11 +158,20 @@ it.skipIf(!databaseUrl)(
           await started.mock.results.at(-1)?.value;
         };
         const list = () => service.list(owner, { botId });
+        const baseline = deferred<BusyOccurrence[]>();
+        read.mockReturnValueOnce(baseline.promise);
         await service.connect(owner, { botId, account, calendarId: "cal", replace: false });
         const first = (await list()).sources[0]!;
         const sourceId = first.id;
         const get = () => prisma.proactiveSource.findUniqueOrThrow({ where: { id: sourceId } });
+        await service.change(owner, {
+          botId,
+          sourceId,
+          action: { kind: "alerts", hours: { start: 0, end: 24 } },
+        });
+        baseline.resolve([]);
         await finished();
+        expect((await list()).sources[0]?.hours).toEqual({ start: 0, end: 24 });
         expect(first.everyMinutes).toBe(15);
         expect((await get()).sealedSource).not.toContain(account.password);
         const before = await get();
@@ -190,23 +204,30 @@ it.skipIf(!databaseUrl)(
           });
           return service.check({ sourceId, revision: row.revision });
         };
+        const stranded = await prisma.proactiveSource.update({
+          where: { id: sourceId },
+          data: { nextCheckAt: new Date(0) },
+        });
+        const restore = vi.spyOn(jobs, "enqueue");
+        await createSourceReconciler(prisma, jobs)();
+        expect(restore).toHaveBeenCalledWith(
+          expect.objectContaining({
+            payload: { sourceId, revision: stranded.revision },
+            keepExisting: true,
+          }),
+        );
         const now = Date.now();
         const overlap = [
           { id: "a", title: "A", version: "1", start: now - 60000, end: now + 600000 },
           { id: "b", title: "B", version: "1", start: now + 300000, end: now + 900000 },
         ];
-        await service.change(owner, {
-          botId,
-          sourceId,
-          action: { kind: "alerts", hours: { start: 0, end: 24 } },
-        });
         read.mockResolvedValue(overlap);
         await due();
+        const item = (await list()).items[0]!;
         expect(push.privateSuggestions).toHaveBeenCalledExactlyOnceWith(
-          { ...owner, botId },
+          { ...owner, botId, itemId: item.id },
           now + 300000,
         );
-        const item = (await list()).items[0]!;
         expect(item.title).toBe("A");
         expect(item).not.toHaveProperty("details");
         expect(await service.open(owner, { botId, sourceId, itemId: item.id })).toMatchObject({
@@ -258,6 +279,10 @@ it.skipIf(!databaseUrl)(
         expect((await get()).nextCheckAt).toEqual(until);
         await service.change(owner, { botId, sourceId, action: { kind: "pause" } });
         expect((await get()).nextCheckAt).toBeNull();
+        const beforeResume = read.mock.calls.length;
+        await service.change(owner, { botId, sourceId, action: { kind: "resume" } });
+        expect(await get()).toMatchObject({ failed: false, nextCheckAt: until });
+        expect(read).toHaveBeenCalledTimes(beforeResume);
         expect(review).not.toHaveBeenCalled();
         const option = (await service.options(owner, { botId }))[0]!;
         await expect(
@@ -360,7 +385,15 @@ it.skipIf(!databaseUrl)(
         expect(review).toHaveBeenCalledTimes(1);
         expect((await load()).nextCheckAt?.getTime()).toBe(Date.now() + 15 * 60000);
         vi.setSystemTime(reset.getTime() + 86400000);
+        failConfirmation = true;
         await tick();
+        expect((await list()).items).toHaveLength(0);
+        const retry = await load();
+        expect(retry.failed).toBe(true);
+        expect(retry.sealedState).not.toContain(quote);
+        failConfirmation = false;
+        vi.setSystemTime(retry.nextCheckAt!);
+        await service.check({ sourceId: retry.id, revision: retry.revision });
         expect((await list()).items).toMatchObject([
           { sourceId: mailbox.id, title: "Quantity confirmation" },
         ]);
@@ -376,7 +409,7 @@ it.skipIf(!databaseUrl)(
         const calls = proxyExecute.mock.calls.length;
         await tick();
         expect(proxyExecute).toHaveBeenCalledTimes(calls);
-        expect((await load()).failed).toBe(true);
+        expect(await load()).toMatchObject({ failed: true, nextCheckAt: null, sealedState: null });
         await prisma.bot.update({ where: { id: botId }, data: { archivedAt: new Date() } });
         expect(await prisma.proactiveSource.count({ where: { botId } })).toBe(0);
       });

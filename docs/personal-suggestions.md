@@ -14,8 +14,9 @@ your devices are offline.
 - **Calendar** looks for new overlaps in the next 48 hours. The first complete
   read is silent. You can add a CalDAV server with your username and app
   password, then choose a calendar. A connected Google calendar must belong to
-  your account. Meetings must be confirmed, timed, busy and accepted or
-  organized by you. Private events and all-day events are excluded. The bot
+  your account. Meetings must occupy a time slot you organized or accepted.
+  CalDAV appointments without participants count only when the server identifies
+  you as the calendar owner. Private, tentative and all-day events are excluded. The bot
   never joins a meeting, changes an invitation or sends calendar data to AI.
 - **Email** checks for new requests. A compatible Gmail connection must let
   Rakazo identify the exact account, follow changes and read conversations
@@ -25,8 +26,10 @@ your devices are offline.
   which model and service will receive excerpts. Up to 12 batches a day per
   person and space can incur charges, including reviews that find nothing.
   At the limit, requests wait for the next daily allowance at midnight UTC.
-  Gmail uses the next scheduled check. Expired or answered requests are skipped.
-  You can edit and copy a draft. Send it yourself in your email app.
+  If Gmail history expires, the bot checks up to 48 hours of recent inbox mail,
+  skipping messages from before you enabled it. Expired or answered requests are skipped.
+  Open a suggestion to see the sender and subject, then edit and copy a draft.
+  Send it yourself in your email app.
 
 The current managed reader uses Composio. Connect the account in **Integrations**.
 An account that cannot prove these read capabilities, including an Outlook
@@ -47,8 +50,9 @@ forgets the source and its private results.
 
 Where phone push is available, **Private phone alerts** are optional. The
 suggested window is 09:00 to 19:00 in your account time zone (UTC if unset).
-At most one generic alert per hour goes to the account in a space. Open the
-profile in that space if a device cannot open private notifications.
+At most one generic alert per hour goes to the account in a space. Tapping it
+rechecks the suggestion before showing its details. If another space is active,
+switch back to the original space and open the bot profile.
 
 ## Deployment
 

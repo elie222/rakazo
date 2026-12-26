@@ -98,7 +98,7 @@ function BotProfileScreen() {
         />
       </View>
       {me && bot?.ownerId === me.userId ? (
-        <PersonalSuggestions botId={botId} initiallyOpen={suggestions === "1"} />
+        <PersonalSuggestions botId={botId} initialItem={suggestions} />
       ) : null}
       <SettingsGroup>
         <SettingsRow

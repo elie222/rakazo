@@ -1,4 +1,3 @@
-import { nextSourceCheck } from "@rakazo/core";
 import { expect, it } from "vitest";
 import { excerpt, suggestions } from "./review.js";
 import { conflicts } from "./state.js";
@@ -32,13 +31,6 @@ it("baselines existing conflicts, keeps only future overlaps and ignores cosmeti
   expect(conflicts("cal", fresh, [{ ...early, end: 49 * hour }, boundary], 1).items).toHaveLength(
     1,
   );
-});
-
-it("retimes independent periods from the last read without defeating provider cooldowns", () => {
-  const last = new Date(500);
-  expect(nextSourceCheck(last, 5, null).getTime()).toBe(300500);
-  expect(nextSourceCheck(last, 1440, null).getTime()).toBe(86400500);
-  expect(nextSourceCheck(last, 5, new Date(36 * hour)).getTime()).toBe(36 * hour);
 });
 
 it("keeps literal evidence for the right message and rejects unsafe or fabricated drafts", () => {
