@@ -55,6 +55,7 @@ function recipientName(provider: string, use: AiDataUse) {
     if (provider === "honcho") return "Honcho";
     if (provider === "hindsight") return "Hindsight";
     if (provider === "mnemoverse") return "Mnemoverse";
+    if (provider === "mnemosyne") return "Mnemosyne";
     return provider;
   }
   if (provider === "cursor") return "Cursor";

@@ -15,7 +15,7 @@ import {
   createSafeRemoteFetch,
   isPrivateRemoteMcpHostname,
 } from "../mcp/remote-mcp.js";
-import { MemoryProviderPrivateEndpointRequiredError } from "../providers/memory/serenity/serenity-memory-provider.js";
+import { MemoryProviderPrivateEndpointRequiredError } from "../memory/private-endpoint-error.js";
 import type { ResolvedAddress, ResolveHostname } from "./network-address.js";
 import { egressRefused } from "./network-address.js";
 

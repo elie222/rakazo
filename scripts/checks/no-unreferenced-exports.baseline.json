@@ -223,7 +223,6 @@
   "packages/adapters/src/memory/memory-provider-factory.ts:EffectiveMemoryProvider",
   "packages/adapters/src/memory/memory-provider-factory.ts:MemoryProviderConnectionInput",
   "packages/adapters/src/memory/memory-provider-factory.ts:PreparedMemoryProviderConnection",
-  "packages/adapters/src/memory/memory-provider-factory.ts:loadMemoryProviderCredentials",
   "packages/adapters/src/memory/memory-tools.ts:MemoryEdit",
   "packages/adapters/src/messaging/chat-sdk-surface.ts:INBOUND_MARKDOWN_MAX_CHARS",
   "packages/adapters/src/messaging/markdown-split.ts:MessageLimit",

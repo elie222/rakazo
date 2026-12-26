@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { spaceMemoryConnection } from "../memory/memory-provider-factory.js";
 import { aiRecipient } from "./ai-consent.js";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -42,5 +43,22 @@ describe("mobile AI recipient disclosure", () => {
       aiRecipient({ provider: "local", use: "model", baseUrl: "http://127.0.0.1:11434/v1" })?.name,
     ).toContain("http://127.0.0.1:11434");
     expect(fetch).not.toHaveBeenCalled();
+  });
+  it("treats each Mnemosyne server as its own memory recipient", () => {
+    const recipient = (endpoint: string) => {
+      const { provider, settings } = spaceMemoryConnection(
+        {
+          provider: "mnemosyne",
+          settings: { endpoint },
+          defaultMemoryScope: "isolated",
+          secret: { id: "s", ciphertext: "c" },
+        },
+        { load: vi.fn() },
+      );
+      return aiRecipient({ provider, use: "memory", baseUrl: settings.baseUrl });
+    };
+    const first = recipient("https://one.example.com/mcp")!;
+    expect(first.name).toContain("https://one.example.com");
+    expect(first.key).not.toBe(recipient("https://two.example.com/mcp")!.key);
   });
 });

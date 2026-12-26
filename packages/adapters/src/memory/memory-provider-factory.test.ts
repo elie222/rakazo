@@ -1,7 +1,11 @@
 import { lookup } from "node:dns/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { revalidateLocalServiceSettings } from "../network/local-service-endpoint.js";
-import { createMemoryProvider, SpaceMemoryProviderResolver } from "./memory-provider-factory.js";
+import {
+  createMemoryProvider,
+  loadMemoryProviderCredentials,
+  SpaceMemoryProviderResolver,
+} from "./memory-provider-factory.js";
 
 vi.mock("node:dns/promises", () => ({ lookup: vi.fn() }));
 
@@ -321,4 +325,13 @@ describe("SpaceMemoryProviderResolver", () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
+});
+
+it("loads a Mnemosyne connection saved without a token, and still refuses empty credentials elsewhere", async () => {
+  const secrets = { load: async () => "{}" };
+  const secret = { id: "secret_1", ciphertext: "x" };
+  await expect(loadMemoryProviderCredentials(secrets, "mnemosyne", secret)).resolves.toEqual({});
+  await expect(loadMemoryProviderCredentials(secrets, "serenity", secret)).rejects.toThrow(
+    "invalid",
+  );
 });
