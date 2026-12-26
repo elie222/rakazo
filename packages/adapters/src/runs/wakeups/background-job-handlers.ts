@@ -504,7 +504,8 @@ export function createBackgroundJobHandlers(deps: {
     "phone_call.wake": async ({ callId, threadId }) => {
       await phoneCalls().wakeAfterMedia(callId, threadId);
     },
-    "phone_call.recover": async ({ callId }) => phoneCalls().recover(callId, "recover"),
+    "phone_call.recover": async ({ callId, unopened }) =>
+      phoneCalls().recover(callId, "recover", unopened),
     "phone_call.takeover": async (watch) => watchPhoneTakeover(phoneCalls(), watch),
     "phone_call.hangup": async ({ callId }) => phoneCalls().recover(callId, "hangup"),
     "call.expire": asOwner(

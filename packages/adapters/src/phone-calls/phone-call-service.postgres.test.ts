@@ -1,3 +1,4 @@
+import type { BackgroundJob } from "@rakazo/adapter-kit";
 import { phoneCallRecoverJobKey, phoneCallWakeJobKey } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
@@ -421,6 +422,41 @@ postgres("phone calls (PostgreSQL)", () => {
       db.prisma.phoneCall.update({ where: { id }, data: { handoverUntil: new Date(0) } }),
     );
     await calls.wakeAfterMedia(id, run.threadId);
+    expect(await wakes(run)).toHaveLength(1);
+  });
+
+  it("ends a call whose audio nobody takes up, and tells the card and the bot", async () => {
+    const { calls, jobs, telephony } = service();
+    const run = await seed();
+    const callId = await placed(calls, run);
+    const externalId = (await row(callId)).externalId!;
+    await calls.observe({ externalId, status: "answered" });
+    const dialed = telephony.calls.get(externalId)!;
+    // The provider turns one request down, which must not cost the call a stream.
+    vi.spyOn(telephony, "redirectCall").mockRejectedValueOnce(
+      Object.assign(new Error("busy"), { status: 503 }),
+    );
+    const runJob = async () => {
+      const [, job] = jobs.enqueueIn.mock.lastCall as unknown as [unknown, BackgroundJob];
+      if (job.name !== "phone_call.recover") throw new Error(`Unexpected job ${job.name}`);
+      await calls.recover(callId, "recover", job.payload.unopened);
+      await fixture(() =>
+        db.prisma.phoneCall.update({
+          where: { id: callId },
+          data: { handoverUntil: new Date(0) },
+        }),
+      );
+    };
+    await runJob();
+    expect(dialed).toMatchObject({ status: "answered", redirects: [expect.anything()] });
+    await runJob();
+    expect(dialed).toMatchObject({ status: "completed", redirects: [expect.anything()] });
+    expect(await row(callId)).toMatchObject({
+      status: "ended",
+      endReason: "failed",
+      outcome: expect.stringContaining("voice connection"),
+    });
+    expect(await card(run, callId)).toMatchObject({ status: "ended", endReason: "failed" });
     expect(await wakes(run)).toHaveLength(1);
   });
 

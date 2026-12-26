@@ -59,11 +59,13 @@ import {
   ENDED_BY,
   hangUpProviderCall,
   mediaPending,
+  PHONE_CALL_MAX_UNOPENED,
   PHONE_MEDIA_TAIL_MS,
   phoneCallLeaseKey,
   phoneCallRecoverAt,
   publishPhoneCallId,
   recoverPhoneMedia,
+  redirectProviderCall,
   renewPhoneCallRecovery,
   settleLateHangup,
   TAKEN_OVER,
@@ -303,7 +305,7 @@ export class PhoneCallService {
           // Settles the call if its status never arrives and no process takes its audio.
           await this.deps.jobs.enqueueIn(
             tx,
-            phoneCallRecoverJob(callId, new Date(Date.now() + (RING_SECONDS + 60) * 1000)),
+            phoneCallRecoverJob(callId, new Date(Date.now() + (RING_SECONDS + 60) * 1000), 1),
           );
           return { seq: event.seq, firstResponse: event.firstResponse };
         },
@@ -491,7 +493,11 @@ export class PhoneCallService {
       from: { status: from === "dialing" ? from : { in: [from, status] } },
       data: { status, connectedAt: source instanceof Date ? source : undefined },
       card: (block) => (block.status === status ? null : { status }),
-      alongside: source instanceof Date ? undefined : (tx) => assertLeaseHeld(tx, source),
+      // Its first stream opens once someone answers.
+      alongside: (tx) =>
+        source instanceof Date
+          ? this.deps.jobs.enqueueIn(tx, phoneCallRecoverJob(call.id, phoneCallRecoverAt(), 1))
+          : assertLeaseHeld(tx, source),
     });
   }
 
@@ -737,14 +743,17 @@ export class PhoneCallService {
     callId: string,
     input:
       | { actor: PhoneCallActor }
-      | { lease: HeldLease; outcome?: string; reason?: "completed" | "failed" },
+      | { lease: HeldLease; outcome?: string; reason?: "completed" | "failed"; stream?: string },
   ) {
     const endReason = "actor" in input ? "ended_by_user" : (input.reason ?? "completed");
     return runAsSystem("record a phone hangup", () =>
       this.deps.prisma.$transaction(async (tx) => {
         if ("lease" in input) {
-          await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
+          const [row] = await tx.$queryRaw<{ stream: string }[]>`
+            SELECT "streamTokenHash" AS stream FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
           await assertLeaseHeld(tx, { key: phoneCallLeaseKey(callId), fence: input.lease.fence });
+          // A ring came and went since the caller looked, so the AI has a new stream.
+          if (input.stream && input.stream !== row?.stream) return;
           // A user may have requested hangup already. Keep their reason and the agent's summary.
           if (input.outcome) {
             await tx.phoneCall.updateMany({
@@ -881,9 +890,10 @@ export class PhoneCallService {
 
   /**
    * Gives a call whose holder stopped renewing to a live process, or settles it if the provider
-   * says it is over. The token rotates, so the old holder's stream cannot come back.
+   * says it is over. The token rotates, so the old holder's stream cannot come back. Hangs up once
+   * nobody took up the call's audio `PHONE_CALL_MAX_UNOPENED` times.
    */
-  async recover(callId: string, task: "recover" | "hangup" = "recover"): Promise<void> {
+  async recover(callId: string, task: "recover" | "hangup" = "recover", unopened = 0) {
     const call = await runAsSystem("recover a phone call", () =>
       this.deps.prisma.phoneCall.findUnique({
         where: { id: callId },
@@ -892,6 +902,7 @@ export class PhoneCallService {
           threadId: true,
           status: true,
           externalId: true,
+          streamTokenHash: true,
           userHangupPending: true,
           endReason: true,
         },
@@ -939,14 +950,20 @@ export class PhoneCallService {
       await renewPhoneCallRecovery(this.deps, callId);
       return;
     }
-    const externalId = call.externalId;
-    await recoverPhoneMedia(this.deps, callId, (lease) =>
-      this.redirect(callId, externalId, { lease }),
-    );
+    const { externalId, streamTokenHash: stream } = call;
+    let abandoned = false;
+    await recoverPhoneMedia(this.deps, callId, async (lease) => {
+      if (unopened < PHONE_CALL_MAX_UNOPENED)
+        return this.redirect(callId, externalId, { lease }, unopened + 1);
+      const outcome = "The call was ended because its voice connection was unavailable.";
+      const end = { lease, stream, outcome, reason: "failed" } as const;
+      abandoned = !!(await this.requestHangup(callId, end));
+    });
+    if (abandoned) await this.completeHangup(callId, externalId, "failed");
   }
 
   /** Points the call's audio back at this deployment under a fresh token. */
-  async redirect(callId: string, externalId: string, holder: MediaHolder) {
+  async redirect(callId: string, externalId: string, holder: MediaHolder, unopened = 0) {
     const token = randomBytes(32).toString("base64url");
     const rotated = await runAsSystem("rotate a call's media token", () =>
       this.deps.prisma.$transaction(async (tx) => {
@@ -960,7 +977,8 @@ export class PhoneCallService {
           data: { streamTokenHash: hashToken(token), handoverUntil: phoneCallRecoverAt() },
         });
         if (result.count) {
-          await this.deps.jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt()));
+          const backup = phoneCallRecoverJob(callId, phoneCallRecoverAt(), unopened);
+          await this.deps.jobs.enqueueIn(tx, backup);
           await assertLeaseHeld(tx, { key: phoneCallLeaseKey(callId), fence: holder.lease.fence });
           holder.lease.signal.throwIfAborted();
           holder.stopped?.throwIfAborted();
@@ -969,7 +987,8 @@ export class PhoneCallService {
       }),
     );
     if (!rotated || holder.stopped?.aborted) return false;
-    await this.deps.telephony.redirectCall(
+    await redirectProviderCall(
+      this.deps.telephony,
       externalId,
       { url: this.streamUrl(), parameters: { callId, token } },
       deadlineSignal(15_000, holder.lease.signal),

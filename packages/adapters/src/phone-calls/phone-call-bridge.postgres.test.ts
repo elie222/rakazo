@@ -96,10 +96,11 @@ postgres("phone call bridge (PostgreSQL)", () => {
     const dialed = telephony.calls.get(externalId!)!;
     const sessions: FakeSession[] = [];
     const firstAudio = deferred();
+    const jobs = fakeJobs();
     const makeBridge = () =>
       new PhoneCallBridge({
         prisma: db.prisma,
-        jobs: fakeJobs(),
+        jobs,
         realtime,
         service: calls,
         openRealtime: async (_owner, request) => {
@@ -135,6 +136,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
       telephony,
       callId,
       externalId: externalId!,
+      jobs,
       bridge,
       makeBridge,
       socket,
@@ -237,6 +239,17 @@ postgres("phone call bridge (PostgreSQL)", () => {
     socket.receive({ event: "stop" });
     await vi.waitFor(() => expect(socket.closedWith).toBe(1000));
     expect(session.closed).toBe(true);
+    await bridge.drain();
+  });
+
+  it("forgets the streams nobody took up once the agent is on the line", async () => {
+    const { started, jobs, callId, socket, bridge } = await connect();
+    await started();
+    expect(jobs.enqueueIn).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ payload: { callId, unopened: 0 } }),
+    );
+    socket.receive({ event: "stop" });
     await bridge.drain();
   });
 
@@ -1039,7 +1052,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
       await bridge.drain();
       await settle();
       expect(socket.closedWith).toBe(1000);
-      expect(redirects()).toHaveLength(1);
+      await vi.waitFor(() => expect(redirects()).toHaveLength(1));
       expect((await db.row(callId)).streamTokenHash).toBe(
         hashToken(redirects()[0]!.parameters.token!),
       );

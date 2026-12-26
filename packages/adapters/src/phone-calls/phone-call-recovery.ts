@@ -1,11 +1,16 @@
-import type { JobPublisher, PhoneCallObservation, TelephonyProvider } from "@rakazo/adapter-kit";
+import type {
+  JobPublisher,
+  PhoneCallObservation,
+  PhoneStreamTarget,
+  TelephonyProvider,
+} from "@rakazo/adapter-kit";
 import {
   phoneCallHangupJob,
   phoneCallHangupJobKey,
   phoneCallRecoverJob,
 } from "@rakazo/adapter-kit";
 import type { PhoneCallEndReason } from "@rakazo/contracts";
-import { retry } from "@rakazo/core";
+import { errorStatus, isRetryableError, retry } from "@rakazo/core";
 import type { HeldLease, PrismaClient } from "@rakazo/db";
 import { LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
 
@@ -28,6 +33,8 @@ export const PHONE_CALL_LEASE_MS = 30_000;
 // Terminal callbacks and redirects can precede the last frames on the media socket.
 export const PHONE_MEDIA_TAIL_MS = 500;
 export const PHONE_CALL_RECOVERY_MS = PHONE_CALL_LEASE_MS + 15_000;
+/** After this many streams in a row that no process took up, nobody is left to carry the call. */
+export const PHONE_CALL_MAX_UNOPENED = 2;
 export function phoneCallRecoverAt(now = Date.now()): Date {
   return new Date(now + PHONE_CALL_RECOVERY_MS);
 }
@@ -51,7 +58,7 @@ export async function mediaPending(
 export async function recoverPhoneMedia(
   deps: { prisma: PrismaClient; jobs: JobPublisher },
   callId: string,
-  redirect: (lease: HeldLease) => Promise<boolean>,
+  redirect: (lease: HeldLease) => Promise<unknown>,
 ) {
   try {
     await withLease(
@@ -150,5 +157,21 @@ export async function hangUpProviderCall(telephony: TelephonyProvider, externalI
     attempts: 2,
     delayMs: 250,
     retryable: () => true,
+  });
+}
+
+/** Points the call at `stream`, asking again when the provider turned the request down. */
+export async function redirectProviderCall(
+  telephony: TelephonyProvider,
+  externalId: string,
+  stream: PhoneStreamTarget,
+  signal: AbortSignal,
+) {
+  await retry(() => telephony.redirectCall(externalId, stream, signal), {
+    attempts: 2,
+    delayMs: 500,
+    // Without an answer the stream may be opening already.
+    retryable: (error) => errorStatus(error) !== undefined && isRetryableError(error),
+    signal,
   });
 }

@@ -790,6 +790,8 @@ export class PhoneCallBridge {
       return reading;
     };
     let redirected = false;
+    // The agent is on the line, so the count of streams nobody took up starts again.
+    await bestEffort("renew an opened call", renewPhoneCallRecovery(this.deps, call.id));
     let unsubscribe: (() => Promise<void>) | undefined;
     let sweep: ReturnType<typeof setInterval> | undefined;
     let warning: ReturnType<typeof setTimeout> | undefined;

@@ -23,6 +23,7 @@ import {
   hangUpProviderCall,
   PHONE_CALL_RECOVERY_MS,
   phoneCallRecoverAt,
+  redirectProviderCall,
 } from "./phone-call-recovery.js";
 import type { PhoneCallActor, PhoneCallService } from "./phone-call-service.js";
 import { PHONE_CALL_ROUTES } from "./phone-call-service.js";
@@ -106,8 +107,9 @@ export async function takeOverPhoneCall(
         }),
         alongside: (tx) => jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt())),
       });
-      // The process with the AI may have stopped during the request.
-      if (refunded) await bestEffort("recover a refused takeover", service.recover(callId));
+      // The process with the AI may have stopped during the request. The app is not kept waiting:
+      // the job above does the same if this process stops now.
+      if (refunded) void bestEffort("recover a refused takeover", service.recover(callId));
       else
         await updatePhoneCallCard(
           service.deps,
@@ -241,7 +243,8 @@ async function endRing(
 ): Promise<boolean> {
   const back = await closeRing(service, callId, ring, takeover);
   if (!back) return false;
-  await service.telephony.redirectCall(externalId, back, AbortSignal.timeout(PROVIDER_MS));
+  const signal = AbortSignal.timeout(PROVIDER_MS);
+  await redirectProviderCall(service.telephony, externalId, back, signal);
   return true;
 }
 
