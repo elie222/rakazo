@@ -64,7 +64,8 @@ a tool or for **Every site**. A new tool rule starts as **Ask**. **Every site** 
 fetch and visit pages even when your own rules ask about every
 site. These rules are yours alone, even on a bot you share, and add to the ones in **Settings →
 Approvals**. A block in either place wins, then the rule for the more specific target, then the bot's
-own rule. So a site you chose to be asked about still asks, and a paid request to a site still asks
+own rule. Allowing a built-in tool for one bot does not allow a connected app's action with the
+same name. A site you chose to be asked about still asks, and a paid request to a site still asks
 when your rules in **Settings → Approvals** would. Duplicating a bot copies your rules for it; a bot
 it creates gets only the ones that ask or block.
 

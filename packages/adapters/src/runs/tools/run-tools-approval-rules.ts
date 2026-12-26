@@ -126,7 +126,7 @@ function toolNames(
   }
   // As in an app's permissions: a batch or catalog control runs other actions, which rules match.
   if (!connector || connector.batch || isLazyCatalogControlRoute(connector.route)) return undefined;
-  const identity = connectorToolApprovalIdentity(connector.name, connector.route);
+  const identity = connectorToolApprovalIdentity(connector.name, connector.route, connector.previousName);
   const names = [identity.name, ...identity.aliases];
   return {
     value: appToolApprovalKey(connector.route) ?? identity.name,

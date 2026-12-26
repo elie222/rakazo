@@ -8,6 +8,7 @@ import {
   ANY_SITE_RULE_VALUE,
   APPROVAL_RULES_CHANGED,
   BUILTIN_TOOL_NAMES,
+  isBuiltinToolName,
   parseConnectionToolRuleValue,
 } from "@rakazo/contracts";
 import { humanizeToolName } from "../../messages/events.js";
@@ -28,23 +29,25 @@ export function botRulesDecide(
     matchKind: "tool" | "site";
     matchValue: string;
     names?: readonly string[];
+    viaConnector?: boolean;
     siteTool?: string;
   },
 ): boolean {
   const { matchKind, matchValue, names = [matchValue] } = target;
   const [name = matchValue, ...toolAliases] = names;
+  const viaConnector = target.viaConnector ?? (matchKind === "tool" && !isBuiltinToolName(matchValue));
   const tools =
     matchKind === "tool" ? [name] : target.siteTool ? [target.siteTool] : [...SITE_SENDING_TOOLS];
   const site =
     matchKind === "site"
       ? matchValue
-      : SITE_SENDING_TOOLS.has(name)
+      : !viaConnector && SITE_SENDING_TOOLS.has(name)
         ? ANY_SITE_RULE_VALUE
         : undefined;
   const own = botRules.map((rule) => ({ ...rule, forBot: true }));
   return tools.some((toolName) => {
     const source = (candidates: ActionApprovalRule[]) =>
-      resolveActionApprovalDetail({ toolName, toolAliases, site, rules: candidates }).source;
+      resolveActionApprovalDetail({ toolName, toolAliases, viaConnector, site, rules: candidates }).source;
     return source([...rules, ...own]) !== source([...rules]);
   });
 }

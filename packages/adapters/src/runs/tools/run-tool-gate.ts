@@ -237,6 +237,7 @@ export async function gateToolCall(
   // In Ask and Auto these ask a person every time, whatever started the run.
   const mandatoryInAnyRun = paying || explicitApproval;
   const resolvedRules = resolveActionApprovalForTools({
+    viaConnector,
     tools: approvalToolNames.map((toolName) => ({
       name: toolName,
       aliases: toolName === approvalName ? approvalAliases : undefined,

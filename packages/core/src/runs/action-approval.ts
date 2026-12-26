@@ -3,6 +3,7 @@ import {
   ALLOW_ANY_SITE_ANSWER,
   ANY_SITE_RULE_VALUE,
   canonicalBuiltinToolName,
+  isBuiltinToolName,
   NATIVE_DEVICE_WRITES,
   parseConnectionToolRuleValue,
 } from "@rakazo/contracts";
@@ -118,6 +119,7 @@ export function watchToolRefusal(input: {
   }
   const decision = resolveActionApprovalDetail({
     toolName,
+    viaConnector: true,
     toolAliases: input.toolAliases,
     connectorKind: input.connectorKind,
     readOnly,
@@ -435,6 +437,7 @@ export function decisiveActionApprovalRules(
  */
 export function resolveActionApprovalDetail(input: {
   toolName: string;
+  viaConnector?: boolean;
   toolAliases?: readonly string[];
   connectorKind?: string;
   readOnly?: boolean;
@@ -455,7 +458,16 @@ export function resolveActionApprovalDetail(input: {
         staleAllows.push(rule);
       return true;
     }
-    if (input.connectionId && rule.effect === "always_allow") return false;
+    if (rule.effect === "always_allow") {
+      if (input.connectionId) return false;
+      if (
+        input.viaConnector &&
+        rule.forBot &&
+        rule.matchKind === "tool" &&
+        isBuiltinToolName(canonicalBuiltinToolName(rule.matchValue.toLowerCase()))
+      )
+        return false;
+    }
     return (
       ruleMatches(
         rule,
@@ -548,6 +560,7 @@ export function batchActions(
  * can block every batch, and may also preserve a rule that requires the user's approval.
  */
 export function resolveActionApprovalForTools(input: {
+  viaConnector?: boolean;
   tools: ReadonlyArray<{
     name: string;
     aliases?: readonly string[];
@@ -569,6 +582,7 @@ export function resolveActionApprovalForTools(input: {
   const resolve = (tool: (typeof input.tools)[number]) =>
     resolveActionApprovalDetail({
       toolName: tool.name,
+      viaConnector: input.viaConnector,
       toolAliases: tool.aliases,
       connectorKind: tool.connectorKind,
       readOnly: tool.readOnly,

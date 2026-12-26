@@ -5999,6 +5999,27 @@ it("guides an addressless bot through setup before requesting send approval", as
 });
 
 describe("one bot's own rules", () => {
+  it("keeps a built-in Allow off the connected app action of the same name", async () => {
+    const botRules: ActionApprovalRule[] = [
+      { matchKind: "tool", matchValue: "send_email", effect: "always_allow" },
+    ];
+    const app = fixture({
+      name: "send_email__work",
+      route: { connectorId: "pipedream", resourceId: "gmail", connectionId: "work", toolName: "send_email" },
+      rules: [{ matchKind: "tool", matchValue: 'app-tool/["pipedream","gmail","send_email"]', effect: "require_approval" }],
+      botRules,
+    });
+    const call = { args: { to: ["owner@example.test"], text: "Done" }, executionId: "call-1" };
+    app.setCalls([call]);
+    await app.run();
+    expect(app.pauseRunForInput).toHaveBeenCalledTimes(1);
+    const builtin = fixture({ name: "send_email", builtin: true, inbox: true, botRules });
+    builtin.setCalls([call]);
+    await builtin.run();
+    expect(builtin.pauseRunForInput).not.toHaveBeenCalled();
+    expect(builtin.effects).toHaveLength(1);
+  });
+
   const site = (matchValue: string, effect: ActionApprovalRule["effect"]): ActionApprovalRule => ({
     matchKind: "site",
     matchValue,
