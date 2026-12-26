@@ -6,6 +6,13 @@ import { createMacApps } from "./mac-apps.js";
 import { createNotesHandler } from "./notes.js";
 import { verifyMacClaim } from "./verify-claim.js";
 
+/** A page whose server already has the person's yes for every app. */
+const consented = {
+  origin: () => "https://app.example",
+  consent: { authorize: async () => true, allows: () => true },
+  confirmSend: async () => true,
+};
+
 const caller = (sender = {} as WebContents) => ({ sender, senderFrame: null }) as IpcCaller;
 
 function bridge(handler: MacAppHandler, stillFromApp = () => true) {
@@ -14,6 +21,7 @@ function bridge(handler: MacAppHandler, stillFromApp = () => true) {
     handlers: { calendar: handler },
     helper: vi.fn(),
     stillFromApp,
+    ...consented,
     report: vi.fn(),
   });
 }
@@ -130,6 +138,7 @@ it("uses the remaining request time to abort a slow prepare", async () => {
       },
       helper: vi.fn(),
       stillFromApp: () => true,
+      ...consented,
       report: vi.fn(),
     });
     const result = await mac.prepare(caller(), {
@@ -185,6 +194,7 @@ it("does not look up a private item without a pending server request", async () 
     verifyClaim: async () => false,
     helper: vi.fn(),
     stillFromApp: () => true,
+    ...consented,
     report: vi.fn(),
   });
   expect(
@@ -211,6 +221,7 @@ it.each(["denied", "chat closed"])(
       },
       helper: vi.fn(),
       stillFromApp: () => true,
+      ...consented,
       report: vi.fn(),
     });
     const prepared = await mac.prepare(page, { kind: "calendar", operation: {} });
@@ -237,6 +248,7 @@ it("cancels an in-flight prepare when its chat closes", async () => {
     verifyClaim: async () => true,
     helper: vi.fn(),
     stillFromApp: () => true,
+    ...consented,
     report: vi.fn(),
   });
   expect(

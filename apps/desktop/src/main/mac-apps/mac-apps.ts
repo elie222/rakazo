@@ -6,6 +6,7 @@ import type {
 } from "@rakazo/contracts";
 import { NATIVE_CALENDAR_WINDOW_MS, NATIVE_DEVICE_START_WINDOW_MS } from "@rakazo/contracts";
 import type { IpcCaller } from "../ipc/ipc.js";
+import type { MacAppConsent } from "./mac-app-consent.js";
 import type { MacHelperAnswer } from "./mac-helper.js";
 
 /** Strip control and line-break characters from untrusted labels. */
@@ -17,6 +18,8 @@ export interface MacAppContext {
   signal?: AbortSignal;
   /** Runs one of this app's commands in the helper. */
   helper: (command: string, input?: unknown) => Promise<MacHelperAnswer>;
+  /** The native confirm before sending a text. Resolves true only when the person clicks Send. */
+  confirmSend: (recipient: string, text: string) => Promise<boolean>;
 }
 
 type MacAppPrepared =
@@ -35,6 +38,7 @@ export type MacAppHandlers = Record<RakazoDesktopMacAppRequest["kind"], MacAppHa
 
 export const ok = (data: unknown) => ({ status: "ok", data }) as const;
 export const UNAVAILABLE = { status: "unavailable" } as const;
+export const CANCELLED = { status: "cancelled" } as const;
 
 /** The result contract's limit for names and titles; the Mac's own can run longer. */
 const LABEL_MAX = 512;
@@ -73,6 +77,10 @@ export function createMacApps(deps: {
   ) => Promise<MacHelperAnswer>;
   /** Checked again before running, since the window can move to another server meanwhile. */
   stillFromApp: (event: IpcCaller) => boolean;
+  /** The server the page shows; consent is per server. */
+  origin: (page: IpcCaller) => string | null;
+  consent: Pick<MacAppConsent, "authorize" | "allows">;
+  confirmSend: (origin: string, recipient: string, text: string) => Promise<boolean>;
   report: (error: unknown) => void;
 }) {
   const pending = new Map<string, { page: IpcCaller; controller: AbortController }>();
@@ -81,6 +89,8 @@ export function createMacApps(deps: {
     {
       page: IpcCaller;
       request: unknown;
+      origin: string;
+      kind: string;
       controller: AbortController;
       signal: AbortSignal;
       perform: () => Promise<RakazoDesktopMacAppResponse>;
@@ -109,6 +119,8 @@ export function createMacApps(deps: {
         return { status: "unsupported" };
       if (typeof remainingMs !== "number" || !Number.isInteger(remainingMs) || remainingMs <= 0)
         return UNAVAILABLE;
+      const origin = deps.origin(event);
+      if (origin === null) return UNAVAILABLE;
       const duration = Math.min(remainingMs, NATIVE_CALENDAR_WINDOW_MS);
       const expiresAt = Date.now() + duration;
       const { id } = request as { id?: unknown };
@@ -127,11 +139,17 @@ export function createMacApps(deps: {
           !deps.stillFromApp(event)
         )
           return UNAVAILABLE;
+        // The server's own claim is no consent: macOS grants these apps to the desktop app as a
+        // whole, whichever server it shows.
+        if (!(await deps.consent.authorize(origin, kind))) return CANCELLED;
+        if (signal.aborted || !deps.stillFromApp(event) || deps.origin(event) !== origin)
+          return UNAVAILABLE;
         prepared = await deps.handlers[kind]!.prepare(operation, {
           signal,
           // Once started, let a prepared write finish and report its outcome.
           helper: (command, input) =>
             deps.helper(kind, command, input, prepared ? undefined : signal),
+          confirmSend: (recipient, text) => deps.confirmSend(origin, recipient, text),
         });
       } catch (error) {
         if (!signal.aborted) deps.report(error);
@@ -153,6 +171,8 @@ export function createMacApps(deps: {
       tickets.set(ticket, {
         page: event,
         request,
+        origin,
+        kind,
         controller,
         signal: startSignal,
         perform: prepared.perform,
@@ -183,7 +203,13 @@ export function createMacApps(deps: {
       } finally {
         pending.delete(ticket);
       }
-      if (entry.signal.aborted || Date.now() >= entry.expiresAt || !deps.stillFromApp(entry.page))
+      if (
+        entry.signal.aborted ||
+        Date.now() >= entry.expiresAt ||
+        !deps.stillFromApp(entry.page) ||
+        deps.origin(entry.page) !== entry.origin ||
+        !deps.consent.allows(entry.origin, entry.kind)
+      )
         return UNAVAILABLE;
       try {
         return await entry.perform();

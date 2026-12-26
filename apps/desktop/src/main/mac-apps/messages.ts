@@ -1,7 +1,7 @@
 import { MacMessagesChat, MacMessagesOperation, MacMessagesResults } from "@rakazo/contracts";
 import { reportDesktopError } from "../system/monitoring.js";
 import type { MacAppContext, MacAppHandler } from "./mac-apps.js";
-import { cut, helperFailure, oneLine, UNAVAILABLE } from "./mac-apps.js";
+import { CANCELLED, cut, helperFailure, oneLine, UNAVAILABLE } from "./mac-apps.js";
 
 type Fields = Record<string, unknown> | null | undefined;
 
@@ -34,7 +34,7 @@ async function chat(
  * needs control of Messages.
  */
 export const messagesHandler: MacAppHandler = {
-  async prepare(input, { helper }) {
+  async prepare(input, { helper, confirmSend }) {
     const parsed = MacMessagesOperation.safeParse(input);
     if (!parsed.success) return UNAVAILABLE;
     const operation = parsed.data;
@@ -82,6 +82,8 @@ export const messagesHandler: MacAppHandler = {
     if (/[\p{Cc}\p{Cf}]/u.test(text.replace(/[\n\r\t\u200c\u200d]/gu, ""))) return UNAVAILABLE;
     return {
       perform: async () => {
+        // Each text goes out under the person's own name, so each one is theirs to approve.
+        if (!(await confirmSend(recipient, text))) return CANCELLED;
         const sent = await helper("send", { chat: id, text, recipient });
         return sent.ok ? { status: "ok", data: { chat: id } } : helperFailure(sent, true);
       },
