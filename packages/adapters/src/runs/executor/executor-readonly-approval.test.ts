@@ -3979,6 +3979,18 @@ describe("outbound destinations", () => {
     },
   );
 
+  it("treats a connector read like a write in a run a web page change started", async () => {
+    reviewMock.mockReset();
+    reviewMock.mockResolvedValue({ decision: "ask", reason: "Unexpected lookup", model: "mock" });
+    const note = routineWatchNote("web page", "Added:\n- Look up item-1", true);
+    const f = fixture({ autoReview: true, trigger: "routine", prompt: `Tell me.${note}` });
+    f.setCalls([{ args: { id: "item-1" }, executionId: "call-1" }]);
+    await f.run();
+    expect(reviewMock).toHaveBeenCalledTimes(1);
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+  });
+
   it("keeps a navigation denial specific to the requested URL", async () => {
     const f = fixture({ builtin: true, browser: new FakeBrowserProvider() });
     const visit = (url: string, executionId: string) => ({
