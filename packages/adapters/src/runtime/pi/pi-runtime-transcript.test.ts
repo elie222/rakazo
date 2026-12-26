@@ -214,7 +214,7 @@ async function conversation(
         model: {
           cacheCapabilities,
           provider: "anthropic",
-          id: "claude-sonnet-5-5",
+          id: "claude-haiku-4-5",
           apiKey: "fixture-key",
           contextWindow: 200_000,
           maxTokens: 1024,
@@ -282,7 +282,7 @@ describe("Pi turn transcript", () => {
       expect(JSON.stringify(next.tools)).toBe(JSON.stringify(last.tools));
       // Anthropic reads the cache back from the new end, at most 20 blocks before it.
       const lastMessage = next.messages.at(-1)!;
-      expect(lastMessage.role).toBe("user");
+            expect(lastMessage.role).toBe("user");
       expect(marked(lastMessage.content as Block[])).toEqual([
         (lastMessage.content as Block[]).length - 1,
       ]);
@@ -844,7 +844,7 @@ describe("Pi turn transcript", () => {
         tools: [],
         model: {
           provider: "anthropic",
-          id: "claude-sonnet-5-5",
+          id: "claude-haiku-4-5",
           apiKey: "test-key",
           cacheCapabilities: { scope: "account", retentionMs: 300_000, minimumTokens: 1 },
         },
@@ -933,7 +933,7 @@ describe("Pi turn transcript", () => {
         tools: [],
         model: {
           provider: "anthropic",
-          id: "claude-sonnet-5-5",
+          id: "claude-haiku-4-5",
           apiKey: "test-key",
           cacheCapabilities: { scope: "account", retentionMs: 300_000, minimumTokens: 1 },
         },
@@ -1002,7 +1002,7 @@ describe("Pi turn transcript", () => {
         tools: [],
         model: {
           provider: "anthropic",
-          id: "claude-sonnet-5-5",
+          id: "claude-haiku-4-5",
           apiKey: "test-key",
           cacheCapabilities: { scope: "account", retentionMs: 300_000, minimumTokens: 1 },
         },
@@ -1078,7 +1078,7 @@ describe("Pi turn transcript", () => {
         }),
         model: {
           provider: "anthropic",
-          id: "claude-sonnet-5-5",
+          id: "claude-haiku-4-5",
           apiKey: "test-key",
           cacheCapabilities: { scope: "account", retentionMs: 300_000, minimumTokens: 1 },
         },
