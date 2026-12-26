@@ -670,8 +670,6 @@ export function restoreTurnCheckpointEffects(
       available.add(computerMode === "main" ? "enter_computer_mode" : "leave_computer_mode");
     }
     const resumingCalls = resumingTurnCheckpointCalls(saved);
-    // compat-shim(after v0.43.0): reject legacy checkpoints with retired local checklist calls so they never route to a connector.
-    if (resumingCalls.some((call) => call.name === "update_checklist")) return undefined;
     const missing = resumingCalls.filter(
       (call) => !available.has(call.name) || offlineCalls?.has(call.id),
     );
