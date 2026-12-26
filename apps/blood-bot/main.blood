@@ -12,6 +12,7 @@ priv struct Draft {
 priv struct State {
     cloud:bool=false, code:bool=false, signing:bool=false, checking:bool=false
     rail_offset:f32=0.0, rail_max:f32=0.0, rail_until:u64=0, rail_from:f32=0.0, rail_delta:f32=0.0
+    questions: Questions = Questions {}
     guide:Checklist=Checklist {}, mentioning:bool=false
     activity:Activity = Activity {}
     organize:Organize=Organize {}
@@ -56,6 +57,10 @@ priv struct Msg { key: str, label: str = "", delta:f32=0.0 }
 
 priv fn click(key: str, label: str) -> Msg { Msg { key: key.clone(), label: label.clone() } }
 priv fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    if m.key.starts_with("tool-edit:") {
+        s.questions.values.insert(std.text.strip_prefix(m.key,"tool-edit:") ?? "",m.label.clone())
+        return move c
+    }
     if m.key=="remote-text" {s.work.remote.text=m.label.clone();return move c}
     if m.key.starts_with("organize-edit-") {organize_input(mut s,m.key,m.label);return move c}
     if m.key.starts_with("inspect-edit-") { inspector_input(mut s,m.key,m.label); return move c }

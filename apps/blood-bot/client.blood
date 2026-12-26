@@ -48,6 +48,7 @@ priv fn clear_history(mut s: State) {
     s.retryable = false
     s.busy = false
     s.waiting = Set.new()
+    s.questions=Questions {}
     s.picks = Map.new()
     s.reply = ""
     s.quote_text = ""
@@ -301,6 +302,10 @@ priv fn update(mut s: State, e: Event) -> bool {
     let panel = response_panel(action)
     if !panel.is_empty() && panel != s.work.panel { return false }
     if a.starts_with(prefix) && (e.status<200 || e.status >= 300) {
+        if action.starts_with("tool-saved:") {
+            let _=s.questions.saving.remove(std.text.strip_prefix(action,"tool-saved:") ?? "")
+            refresh(mut s)
+        }
         if action.starts_with("card-saved:") {s.picks=Map.new()}
         if action.starts_with("pref:") {return settings_failed(mut s,action)}
         if action.starts_with("inspect-") && inspector_failed(mut s,action) {return false}
@@ -340,6 +345,7 @@ priv fn update(mut s: State, e: Event) -> bool {
     if create_action(mut s,action,data) {return true}
     if settings_action(mut s,action,data) {return true}
     if inspector_action(mut s,action,data) {return true}
+    if action.starts_with("tool-") && question_action(mut s,action) {return true}
     if card_action(mut s,action,data) {return true}
     if workspace_action(mut s,action,data) { return true }
     if action == "notices" {
@@ -421,16 +427,16 @@ priv fn update(mut s: State, e: Event) -> bool {
         if get(data, "messages").len() == 0 && !s.rows.is_empty() { clear_history(mut s) }
         apply_page(mut s, data, false)
         s.waiting = Set.new()
+        s.questions.owners.clear()
+        s.busy=false
         let runs = get(data, "activeRuns")
-        for i in 0..runs.len() {
-            let active = runs.at(i) ?? .Null
-            if field(active, "status") == "waiting_input" { let _ = s.waiting.insert(field(active, "id")) }
-        }
         let run = get(data, "run")
+        // In groups the headline can be waiting while other bots are still working.
+        if runs.is_array() {
+            for i in 0..runs.len() { track_run(mut s,runs.at(i) ?? .Null) }
+        } else { track_run(mut s,run) }
         sync_takeover(mut s,run)
         let status = field(run, "status")
-        if status == "waiting_input" { let _ = s.waiting.insert(field(run, "id")) }
-        s.busy = status == "running" || status == "queued" || status == "leased"
         s.failed = if status == "failed" { field(run, "id") } else { "" }
         s.retryable = get(run, "retryable").as_bool() ?? false
         if !s.busy { s.replies.clear() }
@@ -563,4 +569,12 @@ priv fn bot_index(s: State, id: str) -> u64 {
         if field(s.bots.at(i) ?? .Null, "id") == id { return i }
     }
     0
+}
+
+priv fn track_run(mut s:State,active:std.json.Value) {
+    let id=field(active,"id")
+    let phase=field(active,"status")
+    if phase=="waiting_input" {let _=s.waiting.insert(id.clone())}
+    if phase=="running" {s.questions.owners.insert(id,field(active,"userId"))}
+    if phase=="running" || phase=="queued" || phase=="leased" {s.busy=true}
 }

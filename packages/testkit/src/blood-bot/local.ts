@@ -101,7 +101,7 @@ try {
       },
       botIds: [],
     });
-    await verify(apiUrl, headers, steps, "", () => {}, mailbox.mail);
+    await verify(apiUrl, headers, steps, "", () => {}, handles.prisma, mailbox.mail);
   } else {
     const connection = {
       provider: model.model.provider,
@@ -251,15 +251,7 @@ try {
           },
         });
       }
-      await verify(
-        apiUrl,
-        headers,
-        steps,
-        groupId,
-        () => model.assertComplete(),
-        undefined,
-        showcase ? handles.prisma : undefined,
-      );
+      await verify(apiUrl, headers, steps, groupId, () => model.assertComplete(), handles.prisma);
     } else {
       if (demo) {
         steps.push(...demoSteps());

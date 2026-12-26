@@ -189,3 +189,31 @@ test "a handoff published after the card requests a fresh waiting run" {
     assert update(mut s,Event {action:"0/snapshot",status:200,value:r#"{"json":{"cursor":8,"run":{"id":"r","status":"waiting_takeover","userId":"alice"}}}"#})
     assert can_answer_screen(s)
 }
+
+test "waiting for one group member preserves another live reply and Stop" {
+    let s=State {signed:true,bot:"team"}
+    assert update(mut s,Event {action:"0/snapshot",status:200,value:r#"{"json":{"cursor":4,"run":{"id":"a","status":"waiting_input"},"activeRuns":[{"id":"a","status":"waiting_input"},{"id":"b","status":"running"}],"messages":[{"id":"progress:b","runId":"b","blocks":[{"kind":"progress","text":"Hello"}]}]}}"#})
+    assert s.waiting.contains("a") && s.busy && s.replies[0].text=="Hello"
+    assert update(mut s,Event {action:"0/snapshot",status:200,value:r#"{"json":{"cursor":5,"run":{"id":"a","status":"waiting_input"},"activeRuns":[{"id":"a","status":"waiting_input"}],"messages":[{"id":"done"}]}}"#})
+    assert !s.busy && s.replies.is_empty() && s.waiting.contains("a")
+}
+
+test "tool questions require the owner and send typed answers only once" {
+    let s=State {signed:true,bot:"team"}
+    s.members=std.json.Value.parse(r#"[{}]"#)?
+    assert update(mut s,Event {action:"0/snapshot",status:200,value:r#"{"json":{"cursor":1,"activeRuns":[{"id":"r","status":"running","userId":"alice"}],"messages":[{"id":"m","runId":"r","role":"bot","blocks":[{"kind":"tool_question","status":"pending","question":{"fields":[{"type":"number","name":"n","required":true},{"type":"boolean","name":"ok","required":true}]}}]}]}}"#})
+    assert !question_action(mut s,"tool-decline:m")
+    s.settings.me=std.json.Value.parse(r#"{"userId":"alice"}"#)?
+    assert question_action(mut s,"tool-send:m") && !s.error.is_empty()
+    s.questions.values.insert("m:0","42")
+    assert question_action(mut s,"tool-pick:m:1:toggle")
+    assert question_action(mut s,"tool-send:m")
+    assert !question_action(mut s,"tool-decline:m")
+    let args=get(std.json.Value.parse(s.out[s.out.len()-1].body)?,"json")
+    assert field(args,"groupId")=="team" && field(args,"messageId")=="m"
+    assert get(get(args,"values"),"n").is_number() && (get(get(args,"values"),"ok").as_bool() ?? false)
+    let _=update(mut s,Event {action:"0/tool-saved:m",status:409,value:"{}"})
+    assert question_action(mut s,"tool-decline:m")
+    let declined=get(std.json.Value.parse(s.out[s.out.len()-1].body)?,"json")
+    assert field(declined,"action")=="decline" && get(declined,"values").is_null()
+}

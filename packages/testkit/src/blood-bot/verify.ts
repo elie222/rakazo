@@ -40,9 +40,10 @@ export async function verify(
   steps: ModelEmulatorStep[],
   groupId: string,
   assertComplete: () => void,
+  prisma: import("@rakazo/db").PrismaClient,
   mailbox?: MailEmulator,
-  showcase?: import("@rakazo/db").PrismaClient,
 ) {
+  const showcase = process.argv.includes("--showcase") ? prisma : undefined;
   const dir = resolve("test-report/blood-bot", new Date().toISOString().replaceAll(":", "-"));
   await mkdir(dir, { recursive: true });
   const fixture = resolve(dir, "packing-list.txt");
@@ -488,9 +489,14 @@ export async function verify(
     assert(!inChat(last));
     await shot("04-streaming");
     await click("Writer", () => frame.connected && inChat("three headlines"));
+    const checkAnswer = await (await import("./question.js")).seedQuestion(prisma, botId);
     await click("Scout", () => frame.connected && inChat("The trail starts") && has("Stop"));
     assert.equal(frame.transcript.filter((line) => line.includes("The trail starts")).length, 1);
     await shot("04-reopened");
+    await click("Saturday", () => has("✓  Saturday"));
+    await shot("04-tool-question");
+    await click("Send answer", () => shown("Answered"));
+    await checkAnswer();
     await type("Keep this draft");
     gate.resolve();
     await wait("final text", () => inChat(last) && has("Send"));
