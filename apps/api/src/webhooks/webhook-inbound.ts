@@ -380,6 +380,7 @@ export async function deliverWebhookEvent(
     prompt: string;
     attachmentBlocks?: Extract<MessageBlock, { kind: "file" | "image" }>[];
     routines: Array<{
+      id: string;
       memberUserId: string | null;
       name: string;
       prompt: string;
@@ -436,7 +437,10 @@ export async function deliverWebhookEvent(
       botId: target.bot.id,
       userId: target.bot.userId,
       blocks: [
-        { kind: "delivery" },
+        {
+          kind: "delivery",
+          ...(routines.length ? { routineIds: routines.map(({ id }) => id) } : {}),
+        },
         { kind: "text", text: promptText },
         ...(input.attachmentBlocks ?? []),
       ],

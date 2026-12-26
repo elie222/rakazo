@@ -285,10 +285,18 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
       });
     const started = async () =>
       (await system.message.findMany({ where: { thread: { botId: target.id } } }))
-        .map(({ blocks }) => JSON.stringify(blocks).match(/Run routine \\"(\w+)/)?.[1])
+        .flatMap(({ blocks }) =>
+          [...JSON.stringify(blocks).matchAll(/Run routine \\"(\w+)/g)].map(([, name]) => name),
+        )
         .sort();
+    const describe = (description: string | null) =>
+      system.routine.updateMany({
+        where: { botId: target.id, name: "described" },
+        data: { eventFilters: description ? { webhook: { description } } : {} },
+      });
     return {
       add,
+      describe,
       deliver,
       sendUserMessage: { mock: sendUserMessage, real: events.sendUserMessage },
       started,
@@ -318,58 +326,149 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     expect(await started()).toEqual(["described", "plain"]);
   });
 
-  it("answers a Space event before its check, and a backup job repeats one a stopped process left", async () => {
-    const target = await bot(shared, userA);
-    await system.routine.create({
-      data: {
-        botId: target.id,
-        spaceId: shared,
-        userId: userA,
-        name: "orders",
-        prompt: "orders",
-        crons: [],
-        active: true,
-        subscriptions: [{ kind: "event", topic: "order.saved", description: "an unusual order" }],
-      },
-    });
-    const answer = deferred<boolean>();
-    const fits = vi.fn(() => answer.promise);
+  it("starts a routine once when its description is removed or added before the webhook is sent again", async () => {
+    const { deliver, describe, started } = await webhookBot("described", "plain");
+    expect((await deliver()).status).toBe(200);
+    for (const description of [null, "a customer complaint"]) {
+      await describe(description);
+      expect((await deliver()).status).toBe(200);
+      expect(await started()).toEqual(["described", "plain"]);
+    }
+  });
+
+  it("starts a routine whose own start failed, though its description is gone when the webhook is sent again", async () => {
+    const { deliver, describe, sendUserMessage, started } = await webhookBot("plain", "described");
+    sendUserMessage.mock
+      .mockImplementationOnce(sendUserMessage.real)
+      .mockRejectedValueOnce(new Error("database unavailable"));
+    expect((await deliver()).status).toBe(500);
+    await describe(null);
+    expect((await deliver()).status).toBe(200);
+    expect(await started()).toEqual(["described", "plain"]);
+  });
+
+  /** A bot in a Space of its own, with a plain and a described routine on the event `save` sends. */
+  async function spaceEventBot() {
+    const spaceId = id("space-events");
+    await system.space.create({ data: { id: spaceId, organizationId, name: spaceId } });
+    const target = await bot(spaceId, userA);
+    const event = { kind: "event", topic: "order.saved" };
+    const described = { ...event, description: "an unusual order" };
+    for (const [name, subscription] of [
+      ["plain", event],
+      ["described", described],
+    ] as const)
+      await system.routine.create({
+        data: {
+          botId: target.id,
+          spaceId,
+          userId: userA,
+          name,
+          prompt: name,
+          crons: [],
+          active: true,
+          subscriptions: [subscription],
+        },
+      });
+    const started = async () =>
+      (await system.message.findMany({ where: { thread: { botId: target.id } } }))
+        .flatMap(({ blocks }) =>
+          [...JSON.stringify(blocks).matchAll(/Run routine \\"(\w+)/g)].map(([, name]) => name),
+        )
+        .sort();
+    const setDescribed = (hasDescription: boolean) =>
+      system.routine.updateMany({
+        where: { botId: target.id, name: "described" },
+        data: { subscriptions: [hasDescription ? described : event] },
+      });
+    const input = {
+      topic: "order.saved",
+      data: { items: 900 },
+      deliveryKey: id("save"),
+      secrets: [],
+    };
+    const save = (deps: object) =>
+      emitSpaceEvent(
+        { prisma: runtime.prisma, events: {}, ...deps } as never,
+        {
+          spaceId,
+          userId: userA,
+          botName: "User",
+        },
+        input,
+      );
     const jobs = {
       enqueue: vi.fn(async (_job: BackgroundJob) => undefined),
       cancel: vi.fn(async (_key: string) => undefined),
     };
-    const deps = { prisma: runtime.prisma, events: {}, jobs, eventJudge: { fits } } as never;
-    const started = () => system.message.count({ where: { thread: { botId: target.id } } });
-    await runAsTenant({ spaceId: shared, userId: userA }, async () => {
-      const sender = { spaceId: shared, userId: userA, botName: "User" };
-      const input = {
-        topic: "order.saved",
-        data: { items: 900 },
-        deliveryKey: id("save"),
-        secrets: [],
-      };
-      expect(await emitSpaceEvent(deps, sender, input)).toEqual({ ok: true, topic: "order.saved" });
-      expect(await started()).toBe(0);
-      const job = jobs.enqueue.mock.calls[0]![0];
+    const repeat = (job: BackgroundJob) => {
       if (job.name !== "space_event.check") throw new Error("no backup job");
-      expect(job.availableAt!.getTime()).toBeGreaterThan(Date.now() + 60_000);
-
-      // As another process would, once the job is due.
-      const repeated = {
+      const deps = {
         prisma: runtime.prisma,
         events: {},
         jobs,
         eventJudge: { fits: async () => true },
       };
-      await repeatSpaceEvents(repeated as never, job.payload);
-      expect(await started()).toBe(1);
+      return repeatSpaceEvents(deps as never, job.payload);
+    };
+    return { jobs, repeat, save, setDescribed, spaceId, started };
+  }
 
-      // The first process was only slow: it finds the run and removes the job.
+  it("answers a Space event before its check, and a slow check beside its backup job starts nothing twice", async () => {
+    const { jobs, repeat, save, spaceId, started } = await spaceEventBot();
+    const answer = deferred<boolean>();
+    const fits = vi.fn(() => answer.promise);
+    await runAsTenant({ spaceId, userId: userA }, async () => {
+      expect(await save({ jobs, eventJudge: { fits } })).toEqual({
+        ok: true,
+        topic: "order.saved",
+      });
+      const job = jobs.enqueue.mock.calls[0]![0];
+      expect(job.availableAt!.getTime()).toBeGreaterThan(Date.now() + 60_000);
       await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
+      expect(await started()).toEqual(["plain"]);
+
+      // As another process would, once the job is due.
+      await repeat(job);
+      expect(await started()).toEqual(["described", "plain"]);
+
       answer.resolve(true);
       await vi.waitFor(() => expect(jobs.cancel).toHaveBeenCalledWith(job.replaceKey));
-      expect(await started()).toBe(1);
+      expect(await started()).toEqual(["described", "plain"]);
     });
+  });
+
+  it("stores the backup job before it starts anything, and the job starts all a stopped process left", async () => {
+    const { repeat, save, setDescribed, spaceId, started } = await spaceEventBot();
+    await runAsTenant({ spaceId, userId: userA }, async () => {
+      const recorded = deferred<BackgroundJob>();
+      const stopped = {
+        enqueue: async (job: BackgroundJob) => {
+          recorded.resolve(job);
+          throw new Error("process stopped");
+        },
+      };
+      await expect(save({ jobs: stopped })).rejects.toThrow("process stopped");
+      expect(await started()).toEqual([]);
+
+      // Losing its description before the job runs costs a routine nothing.
+      await setDescribed(false);
+      const job = await recorded.promise;
+      for (const hasDescription of [false, true]) {
+        await setDescribed(hasDescription);
+        await repeat(job);
+        expect(await started()).toEqual(["described", "plain"]);
+      }
+    });
+  });
+
+  it("drops the backup job of a deleted Space, whose events nobody can open any more", async () => {
+    const { repeat, spaceId } = await spaceEventBot();
+    await system.space.delete({ where: { id: spaceId } });
+    const payload = { spaceId, userId: userA, key: "save", text: "sealed with the Space's key" };
+    await runAsTenant({ spaceId, userId: userA }, () =>
+      expect(repeat({ name: "space_event.check", payload })).resolves.toBeUndefined(),
+    );
   });
 
   it("does not continue an MCP approval in an archived group chat", async () => {

@@ -202,8 +202,6 @@ function setup(
     message: {
       findUnique: async ({ where }: FindArgs) =>
         query([...threadMessages.values()], { where })[0] ?? null,
-      findFirst: async ({ where }: FindArgs) =>
-        query([...threadMessages.values()], { where })[0] ?? null,
       findMany: async (args: FindArgs) =>
         query([...threadMessages.values()].map(withTranscriptOf), args),
     },

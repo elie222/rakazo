@@ -26,7 +26,10 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
-import { messagingWakeClientNonces } from "../../webhooks/inbound-delivery.js";
+import {
+  inboundDeliveryClientNonce,
+  messagingWakeIdempotencyKey,
+} from "../../webhooks/inbound-delivery.js";
 import { unavailableFileLine } from "../intake/settle-inbound.js";
 import { mentionEditFileKey, teamChatAttachmentNonce, transcriptFiles } from "./team-chat-files.js";
 import type { TeamChatEngagementJudge } from "./team-chat-judge.js";
@@ -873,14 +876,17 @@ export class TeamChat {
   private async routineWoken(message: TeamChatMessage): Promise<boolean> {
     const threadId = message.externalConversation.thread?.id;
     if (!threadId) return false;
-    const wake = await this.deps.prisma.message.findFirst({
+    const wake = await this.deps.prisma.message.findUnique({
       where: {
-        threadId,
-        clientNonce: {
-          in: messagingWakeClientNonces(
+        threadId_clientNonce: {
+          threadId,
+          clientNonce: inboundDeliveryClientNonce(
+            "messaging",
             message.externalConversation.botId,
-            message.externalConversation.provider,
-            message.providerEventId,
+            messagingWakeIdempotencyKey(
+              message.externalConversation.provider,
+              message.providerEventId,
+            ),
           ),
         },
       },

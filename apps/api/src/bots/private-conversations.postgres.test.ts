@@ -478,6 +478,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
   it("moves a shared message routine's delivery read before a switch to the chat that is current", async () => {
     const routines = [
       {
+        id: "team-routine",
         memberUserId: null,
         name: "Team",
         prompt: "Team triage",

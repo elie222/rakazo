@@ -179,7 +179,7 @@ describe("inbound email route", () => {
     expect(sent.prompt).toContain("wire money");
     expect(sent.clientNonce).toMatch(/^email:bot-1:/);
     expect((sent as unknown as { blocks: unknown[] }).blocks).toEqual([
-      { kind: "delivery" },
+      { kind: "delivery", routineIds: ["r-owner"] },
       { kind: "text", text: sent.prompt },
     ]);
     expect(enqueue).toHaveBeenCalledTimes(1);

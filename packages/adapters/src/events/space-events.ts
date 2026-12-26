@@ -115,10 +115,10 @@ export async function emitSpaceEvent(
 const CHECK_JOB_MARGIN_MS = 60_000;
 
 /**
- * Starts the routines of one sender's events. Whoever caused them never waits for a check: a
- * sealed backup job is recorded, the checks run right here after the return, and the job goes once
- * they are done. After a stopped process the job repeats the events under their own keys, so no
- * routine starts twice.
+ * Starts the routines of one sender's events. Whoever caused them never waits for a check: when one
+ * is due, a sealed backup job is recorded before anything starts, the work runs right here after the
+ * return, and the job goes once it is done. After a stopped process the job repeats the events under
+ * their own keys, so no routine starts twice.
  */
 async function startSpaceEvents(
   deps: SpaceEventDeps,
@@ -126,44 +126,45 @@ async function startSpaceEvents(
   events: readonly PreparedSpaceEvent[],
 ): Promise<void> {
   const arrivals = events.flatMap((event) => event.arrivals);
-  await startRoutinesForEvents(deps, arrivals, async (check) => {
-    const { spaceId, userId } = sender;
-    const checked = events.filter((event) => event.arrivals.some(needsEventCheck));
-    const key = checked[0]!.input.deliveryKey;
-    const saved: SavedSpaceEvents = {
-      sender,
-      events: checked.map(({ input: { topic, data, deliveryKey } }) => ({
-        topic,
-        data,
-        deliveryKey,
-      })),
-    };
-    const place = { key: spaceEventCheckJobKey(key), owner: userId };
-    const text = await sealJobText(deps.prisma, spaceId, place, JSON.stringify(saved));
-    const budget = eventCheckBudgetMs("space_event", arrivals.filter(needsEventCheck).length);
-    const job = (dueAt: number) =>
-      spaceEventCheckJob({ spaceId, userId, key, text }, new Date(dueAt));
-    await deps.jobs.enqueue(job(Date.now() + budget + CHECK_JOB_MARGIN_MS));
-    void bestEffort(
-      "check space events",
-      check().then(
-        () => deps.jobs.cancel(place.key),
-        async (error: unknown) => {
-          await deps.jobs.enqueue(job(Date.now()));
-          throw error;
-        },
-      ),
-    );
-  });
+  const checks = arrivals.filter(needsEventCheck).length;
+  if (!checks) {
+    await startRoutinesForEvents(deps, arrivals);
+    return;
+  }
+  const { spaceId, userId } = sender;
+  const key = events[0]!.input.deliveryKey;
+  const saved: SavedSpaceEvents = {
+    sender,
+    events: events.map(({ input: { topic, data, deliveryKey } }) => ({ topic, data, deliveryKey })),
+  };
+  const place = { key: spaceEventCheckJobKey(key), owner: userId };
+  const text = await sealJobText(deps.prisma, spaceId, place, JSON.stringify(saved));
+  const job = (dueAt: number) =>
+    spaceEventCheckJob({ spaceId, userId, key, text }, new Date(dueAt));
+  await deps.jobs.enqueue(
+    job(Date.now() + eventCheckBudgetMs("space_event", checks) + CHECK_JOB_MARGIN_MS),
+  );
+  void bestEffort(
+    "start space event routines",
+    startRoutinesForEvents(deps, arrivals).then(
+      () => deps.jobs.cancel(place.key),
+      async (error: unknown) => {
+        await deps.jobs.enqueue(job(Date.now()));
+        throw error;
+      },
+    ),
+  );
 }
 
 type SavedSpaceEvents = { sender: SpaceEventSender; events: Omit<SpaceEventInput, "secrets">[] };
 
-/** The backup for Space events whose checks a stopped process left undone. */
+/** The backup for Space events a stopped process left undone. */
 export async function repeatSpaceEvents(
   deps: SpaceEventDeps,
   { spaceId, userId, key, text }: BackgroundJobPayloads["space_event.check"],
 ): Promise<void> {
+  // A deleted Space took the key of its events with it.
+  if (!(await deps.prisma.space.count({ where: { id: spaceId } }))) return;
   const place = { key: spaceEventCheckJobKey(key), owner: userId };
   const saved = JSON.parse(
     await openJobText(deps.prisma, spaceId, place, text),
@@ -172,7 +173,7 @@ export async function repeatSpaceEvents(
   for (const event of saved.events) {
     // Secrets were looked for before the event was saved.
     const prepared = await prepareSpaceEvent(deps, saved.sender, { ...event, secrets: [] });
-    arrivals.push(...prepared.arrivals.filter(needsEventCheck));
+    arrivals.push(...prepared.arrivals);
   }
   await startRoutinesForEvents(deps, arrivals);
 }
@@ -275,7 +276,7 @@ async function prepareSpaceEvent(
         eventPayloadPrompt,
       ].join("\n");
       const blocks: MessageBlock[] = [
-        { kind: "delivery", hop: nextHop },
+        { kind: "delivery", hop: nextHop, routineIds: eligible.map(({ id }) => id) },
         { kind: "text", text: promptText },
       ];
       const clientNonce = inboundDeliveryClientNonce(

@@ -3,9 +3,10 @@ import type { MessagingInboundMessage, MessagingSurface } from "@rakazo/adapter-
 import { messagingInboundSettleJob, messagingInboundSettleJobKey } from "@rakazo/adapter-kit";
 import {
   GraphileJobPublisher,
+  inboundDeliveryClientNonce,
   MessagingDelivery,
   messagingAttachmentClientNonce,
-  messagingWakeClientNonces,
+  messagingWakeIdempotencyKey,
   ownerStopKey,
   sealSettleText,
   settleInboundMessage,
@@ -756,50 +757,51 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
     expect(jobs.enqueue).not.toHaveBeenCalled();
   });
 
-  it.each([0, 1])(
-    "settle job does not repeat a message a routine delivered before the bot switched chats (key %i)",
-    async (index) => {
-      const handle = `in-${randomUUID()}`;
-      const record = vi.fn();
+  it("settle job does not repeat a message a routine delivered before the bot switched chats", async () => {
+    const handle = `in-${randomUUID()}`;
+    const record = vi.fn();
+    await system.bot.update({
+      where: { id: identity.botId },
+      data: { conversationMode: "private" },
+    });
+    try {
+      const privateChat = await ensureMemberThread(system, identity);
+      await system.$transaction((tx) =>
+        createThreadMessageInTransaction(tx, {
+          threadId: privateChat,
+          role: "user",
+          blocks: [{ kind: "text", text: "routed privately" }],
+          clientNonce: inboundDeliveryClientNonce(
+            "messaging",
+            identity.botId,
+            messagingWakeIdempotencyKey("test", handle),
+          ),
+        }),
+      );
+    } finally {
       await system.bot.update({
         where: { id: identity.botId },
-        data: { conversationMode: "private" },
+        data: { conversationMode: "shared" },
       });
-      try {
-        const privateChat = await ensureMemberThread(system, identity);
-        await system.$transaction((tx) =>
-          createThreadMessageInTransaction(tx, {
-            threadId: privateChat,
-            role: "user",
-            blocks: [{ kind: "text", text: "routed privately" }],
-            clientNonce: messagingWakeClientNonces(identity.botId, "test", handle)[index],
-          }),
-        );
-      } finally {
-        await system.bot.update({
-          where: { id: identity.botId },
-          data: { conversationMode: "shared" },
-        });
-      }
-      await runAsTenant(identity, () =>
-        settleInboundMessage(
-          { prisma: db.prisma, events: createThreadEvents(db.prisma), jobs, delivery: { record } },
-          {
-            provider: "test",
-            handle,
-            identityId: identity.id,
-            ...sentTo(identity),
-            text: "hi",
-            attachments: [],
-          },
-        ),
-      );
+    }
+    await runAsTenant(identity, () =>
+      settleInboundMessage(
+        { prisma: db.prisma, events: createThreadEvents(db.prisma), jobs, delivery: { record } },
+        {
+          provider: "test",
+          handle,
+          identityId: identity.id,
+          ...sentTo(identity),
+          text: "hi",
+          attachments: [],
+        },
+      ),
+    );
 
-      expect(
-        await system.message.count({ where: { clientNonce: `messaging:test:${handle}` } }),
-      ).toBe(0);
-    },
-  );
+    expect(await system.message.count({ where: { clientNonce: `messaging:test:${handle}` } })).toBe(
+      0,
+    );
+  });
 
   it("settle job keeps a file stored for the private chat out of the shared one it moved to", async () => {
     const record = vi.fn();

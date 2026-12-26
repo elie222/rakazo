@@ -339,7 +339,12 @@ export const MessageBlock = z.discriminatedUnion("kind", [
    * Marks a user message as what woke the bot (a webhook, an email, a chat message). Its text
    * block is the bot's full prompt, so chats, previews and search leave the message out.
    */
-  z.object({ kind: z.literal("delivery"), hop: z.number().int().min(1).optional() }),
+  z.object({
+    kind: z.literal("delivery"),
+    hop: z.number().int().min(1).optional(),
+    /** The routines it started, so the same event sent again starts none of them twice. */
+    routineIds: z.array(z.string()).optional(),
+  }),
   z.object({
     kind: z.literal("progress"),
     text: z.string(),

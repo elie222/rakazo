@@ -6,6 +6,7 @@ import {
   bootstrapUserSpace,
   contentEncryptionOf,
   createDb,
+  createThreadEvents,
   LocalKeyProvider,
   masterKeysFromEnv,
   runAsSystem,
@@ -223,11 +224,7 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
         eventFilters: { email: { description: "a customer complaint" } },
       },
     });
-    const sendUserMessage = vi.fn(async (_input: unknown) => ({
-      messageId: "m",
-      runId: "r",
-      seq: 1,
-    }));
+    const sendUserMessage = vi.fn(createThreadEvents(prisma).sendUserMessage);
     const fits = vi.fn(async (_question: { event: string }): Promise<boolean | undefined> => false);
     const sender = `colleague-${suffix}@example.test`;
     const deliver = (key: string, subject: string) =>

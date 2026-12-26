@@ -1,10 +1,10 @@
 import type { DescribedRoutine } from "@rakazo/core";
 import { INBOUND_ROUTINE_MAX, mapAtMost, withAbort } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { spacePaused } from "@rakazo/db";
+import { spacePaused, storedMessageBlocks } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { InboundSource } from "../webhooks/inbound-delivery.js";
-import { describedDeliveryKey, inboundDeliveryClientNonce } from "../webhooks/inbound-delivery.js";
+import { eventDeliveryKey, inboundDeliveryClientNonce } from "../webhooks/inbound-delivery.js";
 import { uncheckedRoutinesNote } from "./routine-event-check.prompt.js";
 
 export type RoutineEventQuestion = {
@@ -82,12 +82,11 @@ export const needsEventCheck = ({
  * others follow in deliveries of their own once their events were checked, side by side: an event
  * that does not fit starts nothing, and a check that fails or cannot tell starts the routine with a
  * note that says so. An event is only ever judged, so its text decides whether a routine starts and
- * never what it does. `checkLater` takes over the checks, for a caller that does not wait for them.
+ * never what it does.
  */
 export async function startRoutinesForEvents<T extends { id: string; name: string }, R>(
   deps: RoutineEventCheckDeps,
   arrivals: readonly RoutineArrival<T, R>[],
-  checkLater?: (check: () => Promise<void>) => Promise<void>,
 ): Promise<ArrivalOutcome<R>[]> {
   const pending = arrivals.map((arrival) => ({
     arrival,
@@ -96,21 +95,15 @@ export async function startRoutinesForEvents<T extends { id: string; name: strin
   for (const { arrival, outcome } of pending) {
     const { matched, max = INBOUND_ROUTINE_MAX } = arrival.routines;
     const plain = matched.filter((routine) => !routine.description);
-    if (!plain.length) continue;
-    outcome.started.push(
-      await arrival.start({ routines: plain.slice(0, max), idempotencyKey: arrival.event.key }),
-    );
+    await startOnce(deps, arrival, plain.slice(0, max), outcome);
   }
   const described = pending.filter(({ arrival }) => needsEventCheck(arrival));
-  const check = async () => {
-    const verdicts = await mapAtMost(EVENTS_CHECKED_AT_ONCE, described, ({ arrival }) =>
-      checkArrival(deps, arrival),
-    );
-    for (const [index, { arrival, outcome }] of described.entries()) {
-      await startChecked(deps, arrival, verdicts[index], outcome);
-    }
-  };
-  if (described.length) await (checkLater ? checkLater(check) : check());
+  const checks = await mapAtMost(EVENTS_CHECKED_AT_ONCE, described, ({ arrival }) =>
+    checkArrival(deps, arrival),
+  );
+  for (const [index, { arrival, outcome }] of described.entries()) {
+    await startChecked(deps, arrival, checks[index]!, outcome);
+  }
   return pending.map(({ outcome }) => outcome);
 }
 
@@ -123,57 +116,81 @@ export async function startRoutinesForEvent<T extends { id: string; name: string
   return outcome!;
 }
 
+/** The answer for each routine that was checked; undefined when the check gave none. */
 type Verdicts = Map<string, boolean | undefined>;
 
-const describedKey = ({ event }: { event: { key?: string | undefined } }) =>
-  event.key && describedDeliveryKey(event.key);
-
-/** The answer for each described routine; undefined when their run for this event already exists. */
+/** Judges the described routines that did not have the event yet. */
 async function checkArrival<T extends { id: string; name: string }>(
   deps: RoutineEventCheckDeps,
   arrival: RoutineArrival<T, unknown>,
-): Promise<Verdicts | undefined> {
+): Promise<{ had: Set<string>; verdicts: Verdicts }> {
   const { bot, event, routines } = arrival;
-  const key = describedKey(arrival);
-  if (key && (await delivered(deps.prisma, event.source, bot, key))) return undefined;
   const described = routines.matched.filter((routine) => routine.description);
-  return judge(deps.eventJudge, bot, event, described);
+  const had = new Set<string>();
+  for (let index = 0; had.size < described.length; index++) {
+    const given = await givenTo(deps.prisma, arrival, index);
+    if (!given) break;
+    for (const { id } of described) if (given(id)) had.add(id);
+  }
+  const unjudged = described.filter(({ id }) => !had.has(id));
+  return { had, verdicts: await judge(deps.eventJudge, bot, event, unjudged) };
 }
 
 async function startChecked<T extends { id: string; name: string }, R>(
   deps: RoutineEventCheckDeps,
   arrival: RoutineArrival<T, R>,
-  verdicts: Verdicts | undefined,
+  { had, verdicts }: Awaited<ReturnType<typeof checkArrival>>,
   outcome: ArrivalOutcome<R>,
 ): Promise<void> {
-  const { bot, routines, start } = arrival;
+  const { bot, routines } = arrival;
   const { matched, again, max = INBOUND_ROUTINE_MAX } = routines;
-  const idempotencyKey = describedKey(arrival);
-  if (!verdicts) {
-    // Sent again after its run started: nothing to judge, the repeat only wakes that run.
-    const described = matched.filter((routine) => routine.description);
-    outcome.started.push(await start({ routines: described.slice(0, max), idempotencyKey }));
-    return;
-  }
-  if (![...verdicts.values()].some((fits) => fits !== false)) return;
+  const starts = ({ id }: { id: string }) =>
+    had.has(id) || (verdicts.has(id) && verdicts.get(id) !== false);
+  if (!matched.some(starts)) return;
   if (await spacePaused(deps.prisma, bot.spaceId)) {
     outcome.paused = true;
     return;
   }
-  const starting = (await again())
-    .filter(({ id }) => verdicts.has(id) && verdicts.get(id) !== false)
-    .slice(0, max);
-  if (!starting.length) return;
-  const unchecked = starting.flatMap(({ id, name, description }) =>
-    description && verdicts.get(id) === undefined ? [{ name, description }] : [],
-  );
-  outcome.started.push(
-    await start({
-      routines: starting,
-      idempotencyKey,
-      ...(unchecked.length ? { note: uncheckedRoutinesNote(unchecked) } : {}),
-    }),
-  );
+  await startOnce(deps, arrival, (await again()).filter(starts).slice(0, max), outcome, verdicts);
+}
+
+/**
+ * Gives the event to each of these routines that never had it. Every delivery names the routines it
+ * started, and an event's deliveries are numbered, so what counts is what was delivered and not
+ * what a routine or its neighbours look like now. One that had the event is only woken again, one
+ * whose own start failed still starts, and a delivery that took the same number at the same moment
+ * moves the rest on to the next.
+ */
+async function startOnce<T extends { id: string; name: string }, R>(
+  deps: RoutineEventCheckDeps,
+  arrival: RoutineArrival<T, R>,
+  routines: readonly DescribedRoutine<T>[],
+  outcome: ArrivalOutcome<R>,
+  verdicts: Verdicts = new Map(),
+): Promise<void> {
+  const { key } = arrival.event;
+  let waiting = [...routines];
+  for (let index = 0; waiting.length; index++) {
+    const before = await givenTo(deps.prisma, arrival, index);
+    const starting = before ? waiting.filter(({ id }) => before(id)) : waiting;
+    if (starting.length) {
+      const unchecked = starting.flatMap(({ id, name, description }) =>
+        description && verdicts.has(id) && verdicts.get(id) === undefined
+          ? [{ name, description }]
+          : [],
+      );
+      outcome.started.push(
+        await arrival.start({
+          routines: starting,
+          idempotencyKey: key && eventDeliveryKey(key, index),
+          ...(unchecked.length ? { note: uncheckedRoutinesNote(unchecked) } : {}),
+        }),
+      );
+    }
+    const given = before ?? (await givenTo(deps.prisma, arrival, index));
+    if (!given) return;
+    waiting = waiting.filter(({ id }) => !given(id));
+  }
 }
 
 /** Whether the event fits each routine's description, side by side; undefined without an answer. */
@@ -205,19 +222,22 @@ async function judge(
   );
 }
 
-async function delivered(
+/** Which routines the event's delivery of this number went to; undefined when there is none. */
+async function givenTo(
   prisma: Pick<PrismaClient, "message">,
-  source: JudgedSource,
-  bot: RoutineEventQuestion["bot"],
-  key: string,
-): Promise<boolean> {
-  if (source === "watch") return false;
+  { bot, event: { source, key } }: Pick<RoutineArrival<never, unknown>, "bot" | "event">,
+  index: number,
+): Promise<((routineId: string) => boolean) | undefined> {
+  if (source === "watch" || !key) return undefined;
   const message = await prisma.message.findFirst({
     where: {
-      clientNonce: inboundDeliveryClientNonce(source, bot.id, key),
+      clientNonce: inboundDeliveryClientNonce(source, bot.id, eventDeliveryKey(key, index)),
       thread: { OR: [{ botId: bot.id }, { memberBotId: bot.id, memberUserId: bot.userId }] },
     },
-    select: { id: true },
+    select: { id: true, blocks: true },
   });
-  return message !== null;
+  if (!message) return undefined;
+  const block = storedMessageBlocks(message).find((each) => each.kind === "delivery");
+  // One that names none went to every routine there was, or straight to the bot.
+  return (id) => block?.routineIds?.includes(id) ?? true;
 }

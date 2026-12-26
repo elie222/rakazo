@@ -22,7 +22,10 @@ import {
   linkedChatThread,
   OwnerChatMovedError,
 } from "../../threads/linked-chat-thread.js";
-import { messagingWakeClientNonces } from "../../webhooks/inbound-delivery.js";
+import {
+  inboundDeliveryClientNonce,
+  messagingWakeIdempotencyKey,
+} from "../../webhooks/inbound-delivery.js";
 import type { MessagingDelivery } from "../messaging-delivery.js";
 import type { OutboundRow } from "../messaging-outbound-queue.js";
 import { messagingMessageClientNonce, messagingMessageReplayNonces } from "./message-nonce.js";
@@ -253,7 +256,11 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
           in: [
             messageNonce,
             ...replayNonces,
-            ...messagingWakeClientNonces(identity.botId, provider, handle),
+            inboundDeliveryClientNonce(
+              "messaging",
+              identity.botId,
+              messagingWakeIdempotencyKey(provider, handle),
+            ),
           ],
         },
         thread: {
