@@ -9,6 +9,8 @@ import { inboxAccountTitle, otherAccounts } from "../../lib/api/server-menu";
 import type { ParkedAccount } from "../../lib/api/server-sessions";
 import {
   currentSessionAccount,
+  forgetServerSession,
+  invalidateAccountCache,
   loadServerSession,
   parkedAccounts,
   subscribeParkedAccounts,
@@ -79,11 +81,29 @@ async function loadInbox(account: ParkedAccount) {
   let committed = false;
   try {
     const kept = await loadServerSession(account.apiBase, account.userId);
-    if (!kept.ok || !kept.value || !parkedAccounts().includes(account)) {
-      return inboxCache.get(key).parked;
+    if (!kept.ok) return inboxCache.get(key).parked;
+    if (!kept.value || !parkedAccounts().includes(account)) {
+      if (!kept.value) invalidateAccountCache(account.apiBase, account.userId);
+      return null;
     }
     const { token, spaceId } = kept.value;
-    const fresh = await readSessionInbox({ ...accountServer(account), token }, spaceId);
+    let unauthorized = false;
+    const fresh = await readSessionInbox({ ...accountServer(account), token }, spaceId, {
+      onUnauthorized: () => {
+        unauthorized = true;
+      },
+    });
+    if (unauthorized) {
+      // Only evict if this parked account still holds the rejected token (not a newer sign-in).
+      if (parkedAccounts().includes(account)) {
+        const currentKept = await loadServerSession(account.apiBase, account.userId);
+        if (currentKept.ok && (!currentKept.value || currentKept.value.token === token)) {
+          invalidateAccountCache(account.apiBase, account.userId);
+          await forgetServerSession(account.apiBase, account.userId);
+        }
+      }
+      return null;
+    }
     if (!fresh) {
       // Keep any local-first snapshot on transient offline failures instead of regressing to Unavailable.
       return inboxCache.get(key).parked;

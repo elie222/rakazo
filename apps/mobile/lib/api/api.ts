@@ -548,7 +548,11 @@ export async function sendAsSession(
 }
 
 /** A parked read must never recover, expire or populate the active session. */
-export function readSessionInbox(record: SessionRequest, spaceId: string) {
+export function readSessionInbox(
+  record: SessionRequest,
+  spaceId: string,
+  options?: { onUnauthorized?: () => void },
+) {
   return requestAsSession(
     {
       ...record,
@@ -557,6 +561,10 @@ export function readSessionInbox(record: SessionRequest, spaceId: string) {
     "/rpc/spaces/list",
     JSON.stringify({ json: { inbox: true } }),
     async (response, signal) => {
+      if (response.status === 401) {
+        options?.onUnauthorized?.();
+        return null;
+      }
       if (!response.ok) return null;
       const result = await readBoundedJsonResponse<{ json: unknown }>(
         response,

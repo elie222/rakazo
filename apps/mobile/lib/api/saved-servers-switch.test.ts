@@ -16,13 +16,20 @@ import {
 import { defaultApiBase } from "./endpoint.js";
 import { loadSavedServers, savedServers } from "./saved-servers.js";
 import {
+  currentSessionAccount,
   loadParkedAccounts,
   loadServerSession,
   noteSessionAccount,
   parkedAccounts,
   registerAccountCacheInvalidator,
 } from "./server-sessions.js";
-import { currentSessionGeneration, loadSessionToken, restoreSessionToken } from "./session.js";
+import {
+  currentReadySessionGeneration,
+  currentSessionGeneration,
+  loadSessionToken,
+  restoreSessionToken,
+  subscribeSessionGeneration,
+} from "./session.js";
 
 vi.mock("../notifications/live-notifications.js", () => ({
   resumeLiveNotifications: vi.fn(async () => undefined),
@@ -456,5 +463,47 @@ describe("signed-in accounts", () => {
     } finally {
       unregister();
     }
+  });
+
+  it("records the target account identity before publishing the switched ready session generation", async () => {
+    signOutCalls();
+    await signInAs("a-token", "a");
+    await switchAccount(here(), null);
+    await signInAs("b-token", "b");
+
+    const seenOnReady: Array<string | undefined> = [];
+    let lastReady = currentReadySessionGeneration();
+    const unsubscribe = subscribeSessionGeneration(() => {
+      const ready = currentReadySessionGeneration();
+      if (ready !== lastReady) {
+        lastReady = ready;
+        seenOnReady.push(currentSessionAccount(currentApiBase())?.userId);
+      }
+    });
+    try {
+      await expect(switchAccount(here(), "a")).resolves.toMatchObject({ ok: true });
+      expect(seenOnReady.at(-1)).toBe("a");
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("distinguishes HTTP 401 from transient failures in readSessionInbox", async () => {
+    const record = { apiBase: ONE, token: "revoked-token", headers: ACCESS };
+    const onUnauthorized = vi.fn();
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("server error", { status: 500 })),
+    );
+    await expect(readSessionInbox(record, "space-1", { onUnauthorized })).resolves.toBeNull();
+    expect(onUnauthorized).not.toHaveBeenCalled();
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("unauthorized", { status: 401 })),
+    );
+    await expect(readSessionInbox(record, "space-1", { onUnauthorized })).resolves.toBeNull();
+    expect(onUnauthorized).toHaveBeenCalledOnce();
   });
 });
