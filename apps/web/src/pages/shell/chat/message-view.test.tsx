@@ -507,6 +507,17 @@ it("shows a point capture only as the app icon in the point panel, without hover
   expect(actions()).toBeNull();
 });
 
+it("puts the actions on the last text of a reply split into several bubbles", () => {
+  renderView("bot", [
+    { kind: "text", text: "First part" },
+    { kind: "image", artifactId: "a", mimeType: "image/png", name: "a.png" },
+    { kind: "text", text: "Last part" },
+  ]);
+  const rails = container.querySelectorAll('[data-testid="message-hover-rail"]');
+  expect(rails).toHaveLength(1);
+  expect(rails[0]!.parentElement!.textContent).toContain("Last part");
+});
+
 it("opens a direct chat mention but keeps the same name in a URL and email literal", () => {
   const onOpenBot = vi.fn();
   renderView(
