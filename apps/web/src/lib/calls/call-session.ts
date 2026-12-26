@@ -2,7 +2,6 @@ import { t } from "@lingui/core/macro";
 import type { CardAnswer, ProductEvent, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import {
   CALL_ECHO_GUARD_MS,
-  CALL_ENDED_HOLD_MS,
   callClientNonce,
   callTurn,
   createCallEnding,
@@ -41,9 +40,20 @@ import { reportClientError } from "../platform/monitoring";
 import type { RpcClient } from "../query/rpc.js";
 import { createSpaceRpc, recheckSessionOnUnauthorized, selectedSpaceId } from "../query/rpc.js";
 import { errorText } from "../query/user-error";
+import { announceCallEnded, clearEndedNotice } from "./call-ended-notice.js";
+import {
+  bindCallIdentity,
+  endCallBeforeSignOut,
+  endCallSignedOut,
+  forgetSignedInUser,
+  getCallIdentity,
+  isLeavingSession,
+  resetCallIdentityForTests,
+  sessionChangedUnderPage,
+  syncCallIdentity,
+} from "./call-identity.js";
 import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
-import { playCallEndSound } from "./call-sounds.js";
 import type { CallApproval, CallState, StartCallOptions } from "./call-state.js";
 import {
   latestCallReply,
@@ -62,23 +72,10 @@ import {
 } from "./dictation.js";
 import type { LiveVoiceClient } from "./live-voice-client.js";
 import { claimVoiceMicrophone } from "./meeting-microphone.js";
-import { publishSignedInUser, watchOtherTabs } from "./signed-in-user.js";
 import { speaker } from "./tts.js";
 import { ensureVoiceConsent } from "./voice-consent";
 
 let state: CallState | null = null;
-/** The panel that stays up for a moment after the live call is gone. */
-export type CallEndedNotice = Pick<
-  CallState,
-  "botId" | "botName" | "botColor" | "botAvatarSet" | "minimized"
->;
-let endedNotice: CallEndedNotice | null = null;
-let endedTimer: ReturnType<typeof setTimeout> | null = null;
-let endedGeneration = 0;
-/** The signed-in user this page belongs to; undefined until the session first resolves. */
-let identity: string | null | undefined;
-/** The page is being left for a new session: an answer arriving before it unloads starts nothing. */
-let leaving = false;
 /** Shared by every message this call sends, so the thread can group one call's exchange. */
 let callId = "";
 /** The Space the call's chat is in and its pinned RPC client, set by `startCall`. */
@@ -184,39 +181,11 @@ export function useCallSession(): CallState | null {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
-export function getEndedNotice(): CallEndedNotice | null {
-  return endedNotice;
-}
-
-export function useCallEndedNotice(): CallEndedNotice | null {
-  return useSyncExternalStore(subscribe, getEndedNotice, getEndedNotice);
-}
-
-function clearEndedNotice(): void {
-  endedGeneration += 1;
-  if (endedTimer) clearTimeout(endedTimer);
-  endedTimer = null;
-  endedNotice = null;
-}
-
-function announceCallEnded(call: CallState): void {
-  clearEndedNotice();
-  endedNotice = {
-    botId: call.botId,
-    botName: call.botName,
-    botColor: call.botColor,
-    botAvatarSet: call.botAvatarSet,
-    minimized: call.minimized,
-  };
-  const generation = endedGeneration;
-  endedTimer = setTimeout(() => {
-    if (generation !== endedGeneration) return;
-    endedTimer = null;
-    endedNotice = null;
-    emit();
-  }, CALL_ENDED_HOLD_MS);
-  playCallEndSound();
-}
+export {
+  type CallEndedNotice,
+  getEndedNotice,
+  useCallEndedNotice,
+} from "./call-ended-notice.js";
 
 function emit() {
   for (const watcher of [...watchers]) watcher();
@@ -229,7 +198,7 @@ function set(patch: Partial<CallState>) {
 }
 
 export function startCall(call: StartCallOptions): void {
-  if (leaving) return;
+  if (isLeavingSession()) return;
   finishCall(false);
   clearEndedNotice();
   if (composerDictation.state.status === "listening") composerDictation.stop("cancel");
@@ -416,10 +385,13 @@ export function startCall(call: StartCallOptions): void {
           })
           .catch(() => fallback());
       if (call.liveFallbacks) {
-        void ensureVoiceConsent(spaceId, undefined, signal, identity ?? undefined, true).then(
-          connect,
-          neverStarted,
-        );
+        void ensureVoiceConsent(
+          spaceId,
+          undefined,
+          signal,
+          getCallIdentity() ?? undefined,
+          true,
+        ).then(connect, neverStarted);
       } else void connect();
       return;
     }
@@ -514,66 +486,27 @@ function dropCall(announceEnd = false): void {
   emit();
 }
 
-/** Set once the session changed under this page; a pending sign-out then reloads instead. */
-let sessionChangedHere = false;
-export function sessionChangedUnderPage(): boolean {
-  return sessionChangedHere;
-}
+export {
+  endCallBeforeSignOut,
+  forgetSignedInUser,
+  isLeavingSession,
+  resetCallIdentityForTests,
+  sessionChangedUnderPage,
+  syncCallIdentity,
+};
 
-/** The session is already gone: end the call without a hang-up the old user can no longer send. */
-function endCallSignedOut(): void {
-  sessionEpoch += 1;
-  composerDictation.stop("cancel");
-  dropCall();
-}
-
-/**
- * The session changed under this page: end the call here, then load a fresh page so nothing
- * from the old session, such as a pending call start or a queued request, survives.
- */
-function reloadForNewSession(): void {
-  endCallSignedOut();
-  // A sign-out still waiting to send must not send it with the new session's cookie.
-  sessionChangedHere = true;
-  // Already leaving, for example signing out: that page load is fresh too.
-  if (leaving) return;
-  leaving = true;
-  window.location.reload();
-}
-
-/**
- * Hangs up while the session still exists, waiting at most `CALL_HANG_UP_WAIT_MS` for pending
- * sends and hang-ups. Hang-ups still queued after that are dropped: by the time they run, the
- * cookie they send may belong to no one or to another user. The page is left right after.
- */
-export async function endCallBeforeSignOut(): Promise<void> {
-  leaving = true;
-  composerDictation.stop("cancel");
-  endCall();
-  await callSends.closesSettled();
-  sessionEpoch += 1;
-}
-
-/** The page is being left for a new session: nothing more may be sent for the old one. */
-export function isLeavingSession(): boolean {
-  return leaving;
-}
-
-/** A call belongs to the signed-in user: when that user changes or signs out, the page reloads. */
-export function syncCallIdentity(userId: string | null): void {
-  const previous = identity;
-  if (previous === userId) return;
-  identity = userId;
-  publishSignedInUser(userId);
-  if (typeof previous === "string") reloadForNewSession();
-  else if (userId !== null) watchOtherTabs(() => identity, reloadForNewSession);
-}
-
-/** This page signed out and leaves on its own: other tabs reload, this one does not. */
-export function forgetSignedInUser(): void {
-  identity = null;
-  publishSignedInUser(null);
-}
+bindCallIdentity({
+  dropCall,
+  clearEndedNotice,
+  endCallQuietly: () => {
+    finishCall(false);
+    clearEndedNotice();
+  },
+  bumpSessionEpoch: () => {
+    sessionEpoch += 1;
+  },
+  closesSettled: () => callSends.closesSettled(),
+});
 
 export function toggleMute(): void {
   if (!state) return;
@@ -710,7 +643,8 @@ function speakFarewell(payload: Record<string, unknown>) {
 }
 
 export async function answerCallApproval(approval: CallApproval, answer: CardAnswer["answer"]) {
-  if (!identity || state?.approval !== approval) throw new Error(t`Could not submit this answer`);
+  if (!getCallIdentity() || state?.approval !== approval)
+    throw new Error(t`Could not submit this answer`);
   const { botId } = state;
   const { runId, messageId } = approval;
   const { approvalEffectId } = approval.block;
@@ -738,7 +672,7 @@ function commit(next: ThreadSnapshot | null) {
   callThread.recordThreadId(next.threadId);
   recordFinishedRuns(thread, next, finishedRunIds);
   thread = next;
-  const approval = pendingApproval(next, identity);
+  const approval = pendingApproval(next, getCallIdentity());
   if (!sameCallApproval(state?.approval, approval)) set({ approval });
   reactToThread();
   return next;

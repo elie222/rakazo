@@ -19,9 +19,11 @@ import { pickUp } from "./call-pickup.js";
 import {
   answerCallApproval,
   endCall,
+  endCallBeforeSignOut,
   forgetSignedInUser,
   getEndedNotice,
   getSnapshot,
+  resetCallIdentityForTests,
   startCall,
   syncCallIdentity,
   toggleMute,
@@ -2451,6 +2453,7 @@ describe("call pickup", () => {
 
   afterEach(() => {
     endCall();
+    resetCallIdentityForTests();
     vi.useRealTimers();
   });
 
@@ -2506,6 +2509,7 @@ describe("call pickup", () => {
       "Audio",
       class {
         play = play;
+        pause = vi.fn();
       },
     );
     try {
@@ -2530,6 +2534,26 @@ describe("call pickup", () => {
     startCall({ botId: "bot-b", botName: "Bea", transcribe: false });
     expect(getSnapshot()?.botId).toBe("bot-b");
     expect(getEndedNotice()).toBeNull();
+  });
+
+  it("drops the call without Call ended when signing out", async () => {
+    const play = vi.fn(async () => undefined);
+    vi.stubGlobal(
+      "Audio",
+      class {
+        play = play;
+        pause = vi.fn();
+      },
+    );
+    try {
+      await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+      await endCallBeforeSignOut();
+      expect(getSnapshot()).toBeNull();
+      expect(getEndedNotice()).toBeNull();
+      expect(play).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

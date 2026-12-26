@@ -6,6 +6,7 @@ import {
   callClientNonce,
   callRunStatus,
   callTurn,
+  createCallEndedNoticeStore,
   createCallEnding,
   createCallReplySpeech,
   createCallSendTracker,
@@ -20,6 +21,7 @@ import {
   withBotSpeech,
 } from "@rakazo/core";
 import { callFailureSpeech } from "@rakazo/i18n/voice";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { useSyncExternalStore } from "react";
 import { configureSessionEndHangUp } from "../api/api-server";
 import type { MobileMessage, MobileSnapshot } from "../api/mobile-types";
@@ -40,11 +42,6 @@ import { callStateChanged } from "./call-state";
 import type { LiveVoiceClient } from "./live-voice-client";
 
 let state: CallState | null = null;
-/** The card that stays up for a moment after the live call is gone. */
-export type CallEndedNotice = Pick<CallState, "botId" | "botName" | "botColor" | "botAvatarSet">;
-let endedNotice: CallEndedNotice | null = null;
-let endedTimer: ReturnType<typeof setTimeout> | null = null;
-let endedGeneration = 0;
 /** The session the call started in: a sign-out or an account or server change ends the call. */
 let callSessionGeneration = 0;
 /** Shared by every message this call sends, so the thread can group one call's exchange. */
@@ -130,7 +127,11 @@ function micShut(): boolean {
 }
 
 subscribeSessionGeneration(() => {
-  if (state && currentSessionGeneration() !== callSessionGeneration) endCall();
+  if (currentSessionGeneration() === callSessionGeneration) return;
+  // A new account must not see the previous call, including its ended notice.
+  if (state) finishCall(false);
+  clearEndedNotice();
+  deps.waitSound("release");
 });
 
 subscribeCallAutoLanguage((enabled) => {
@@ -175,36 +176,18 @@ export function useCallSession(): CallState | null {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
-export function getEndedNotice(): CallEndedNotice | null {
-  return endedNotice;
-}
-
+export type CallEndedNotice = Pick<CallState, "botId" | "botName" | "botColor" | "botAvatarSet">;
+const endedNotice = createCallEndedNoticeStore<CallEndedNotice>(CALL_ENDED_HOLD_MS);
+export const getEndedNotice = (): CallEndedNotice | null => endedNotice.get();
+export const clearEndedNotice = (): void => {
+  endedNotice.clear();
+};
 export function useCallEndedNotice(): CallEndedNotice | null {
-  return useSyncExternalStore(subscribe, getEndedNotice, getEndedNotice);
+  return useSyncExternalStore(endedNotice.subscribe, getEndedNotice, getEndedNotice);
 }
-
-function clearEndedNotice(): void {
-  endedGeneration += 1;
-  if (endedTimer) clearTimeout(endedTimer);
-  endedTimer = null;
-  endedNotice = null;
-}
-
 function announceCallEnded(call: CallState): void {
-  clearEndedNotice();
-  endedNotice = {
-    botId: call.botId,
-    botName: call.botName,
-    botColor: call.botColor,
-    botAvatarSet: call.botAvatarSet,
-  };
-  const generation = endedGeneration;
-  endedTimer = setTimeout(() => {
-    if (generation !== endedGeneration) return;
-    endedTimer = null;
-    endedNotice = null;
-    emit();
-  }, CALL_ENDED_HOLD_MS);
+  const { botId, botName, botColor, botAvatarSet } = call;
+  endedNotice.announce({ botId, botName, botColor, botAvatarSet });
 }
 
 function emit() {
@@ -223,6 +206,8 @@ function set(patch: Partial<CallState>) {
 
 export function startCall(call: CallStart, overrides: Partial<CallDeps> = {}): string | undefined {
   if (call.session !== undefined && call.session !== currentSessionGeneration()) return undefined;
+  // Hang-up already cleared the live call, so finishCall would skip the sound release.
+  if (!state) deps.waitSound("release");
   finishCall(false);
   clearEndedNotice();
   callSessionGeneration = currentSessionGeneration();
@@ -412,7 +397,7 @@ function finishCall(announceEnd: boolean): void {
   if (announceEnd) {
     announceCallEnded(ended);
     // After wait-sound release, so hang-up does not cancel this cue.
-    void deps.cue("end").catch(() => undefined);
+    void bestEffort("play the call end cue", deps.cue("end"));
   }
   emit();
 }
@@ -438,7 +423,9 @@ function guardThenListen(): void {
  * another user's token.
  */
 export async function endCallBeforeSessionEnd(): Promise<void> {
-  endCall();
+  finishCall(false);
+  clearEndedNotice();
+  deps.waitSound("release");
   await callSends.closesSettled();
 }
 
