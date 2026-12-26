@@ -18,6 +18,8 @@ pick a **Provider** and add its **API key**:
   as well as TTS and transcription. If you already connected the provider in **Models**, leave the
   **API key** empty to reuse that connection.
 - **ElevenLabs** and **Fish Audio** can speak and transcribe.
+- **Mistral** speaks and transcribes with Voxtral 3. If you already connected Mistral in **Models**,
+  leave the **API key** empty to reuse that connection.
 - **OpenRouter** speaks and transcribes with models from many providers. If OpenRouter is
   connected in **Models**, leave the **API key** empty to use that connection. **Speech model**
   suggests the models OpenRouter lists, and each model has its own voices. A model that returns

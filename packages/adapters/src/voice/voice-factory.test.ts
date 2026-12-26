@@ -53,6 +53,7 @@ describe("createVoiceProvider", () => {
       "cartesia",
       "fish-audio",
       "xai",
+      "mistral",
       "openrouter",
       "openai-compatible",
     ]);
@@ -63,6 +64,7 @@ describe("createVoiceProvider", () => {
       "cartesia",
       "fish-audio",
       "xai",
+      "mistral",
       "openrouter",
     ]);
     expect(createVoiceProvider("elevenlabs").describe().id).toBe("elevenlabs");
