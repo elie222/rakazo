@@ -18,6 +18,7 @@ import {
   realtimeAudioFormatSpec,
 } from "../../../voice/realtime-ws.js";
 import { voiceAccountIssue } from "../../../voice/voice-http.js";
+import { CHATGPT_LIVE_CHOICE } from "./chatgpt-live.js";
 import { LiveConversation, textPieces } from "./live-conversation.js";
 
 /** By saved choice. `gpt-live` is the newest version, so it moves on when OpenAI releases one. */
@@ -33,7 +34,12 @@ export const OPENAI_LIVE_MODELS = [
 type OpenAILiveModel = (typeof OPENAI_LIVE_MODELS)[number];
 
 export function openAILiveModel(choice: string | undefined): OpenAILiveModel | undefined {
-  return OPENAI_LIVE_MODELS.find(({ id }) => id === choice);
+  const known = OPENAI_LIVE_MODELS.find(({ id }) => id === choice);
+  if (known) return known;
+  if (choice && choice !== CHATGPT_LIVE_CHOICE && choice.startsWith("gpt-live")) {
+    return { id: choice, label: choice, model: choice, voices: OPENAI_LIVE_VOICES };
+  }
+  return undefined;
 }
 const LIVE_URL = "wss://api.openai.com/v1/live/sessions";
 

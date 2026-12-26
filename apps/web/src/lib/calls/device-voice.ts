@@ -32,7 +32,9 @@ export function canUseDeviceOutput(status: VoiceStatus, automatic: boolean) {
 /** Some browsers populate the voice list only after the first getVoices call. */
 export function useCallVoice(status: VoiceStatus | null | undefined) {
   const automatic = callAutoLanguage.use();
-  const canListen = callInputAvailable(Boolean(status?.transcribe), automatic);
+  const canListen =
+    Boolean(status?.ready && status.realtime) ||
+    callInputAvailable(Boolean(status?.transcribe), automatic);
   const language =
     status &&
     canUseDeviceOutput(status, automatic) &&
