@@ -398,6 +398,20 @@ describe("controls", () => {
     expect(host.textContent).not.toContain("Choose a region");
   });
 
+  it("gives a select an accessible name from its placeholder when there is no label", () => {
+    render(<Select options={[{ value: "a", label: "A" }]} placeholder="Pick a region" />);
+    const select = q<HTMLSelectElement>("select")!;
+    expect(select.getAttribute("aria-label")).toBe("Pick a region");
+  });
+
+  it("gives a select an accessible name even without a label or placeholder", () => {
+    render(<Select options={[{ value: "a", label: "A" }]} />);
+    const select = q<HTMLSelectElement>("select")!;
+    const ariaLabel = select.getAttribute("aria-label");
+    expect(ariaLabel).not.toBeNull();
+    expect(ariaLabel!.length).toBeGreaterThan(0);
+  });
+
   it("offers the decimal pad only when a number can't go negative", () => {
     const view = render(<Input value={1} type="number" min={0} />);
     expect(q<HTMLInputElement>("input")!.inputMode).toBe("decimal");
