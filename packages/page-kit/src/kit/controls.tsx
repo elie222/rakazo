@@ -327,6 +327,7 @@ export function Select({
 
 export function Input({
   label,
+  ariaLabel,
   value,
   onChange,
   placeholder,
@@ -335,6 +336,8 @@ export function Input({
   onSubmit,
 }: {
   label?: string;
+  /** Names the field when there is no visible label. A visible label wins when both are given, so the announced name never disagrees with what sighted readers see. */
+  ariaLabel?: string;
   value?: string | number;
   onChange?: (value: string) => void;
   placeholder?: string;
@@ -363,7 +366,7 @@ export function Input({
         }
         value={value === undefined || value === null ? "" : String(value)}
         placeholder={placeholder}
-        aria-label={label ? undefined : placeholder}
+        aria-label={label ? undefined : (ariaLabel ?? placeholder)}
         onChange={(event) => onChange?.(event.target.value)}
         onKeyDown={
           onSubmit &&
@@ -412,11 +415,14 @@ export function TextArea({
 
 export function Toggle({
   label,
+  ariaLabel,
   value,
   onChange,
   disabled = false,
 }: {
   label?: string;
+  /** Names the switch when there is no visible label; see Input for the precedence rule. */
+  ariaLabel?: string;
   value?: boolean;
   onChange?: (value: boolean) => void;
   disabled?: boolean;
@@ -428,6 +434,7 @@ export function Toggle({
         role="switch"
         checked={value === true}
         aria-checked={value === true}
+        aria-label={label ? undefined : ariaLabel}
         disabled={disabled === true}
         onChange={(event) => onChange?.(event.target.checked)}
       />
@@ -440,11 +447,26 @@ export function Toggle({
 }
 
 /** Shows a recorded yes or no; the reader cannot change it. */
-export function Checkbox({ label, value }: { label?: string; value?: boolean }) {
+export function Checkbox({
+  label,
+  ariaLabel,
+  value,
+}: {
+  label?: string;
+  /** Names the box when there is no visible label; see Input for the precedence rule. */
+  ariaLabel?: string;
+  value?: boolean;
+}) {
   const checked = value === true;
   return (
     <label className="rk-checkbox">
-      <input type="checkbox" checked={checked} disabled aria-readonly="true" />
+      <input
+        type="checkbox"
+        checked={checked}
+        aria-label={label ? undefined : ariaLabel}
+        disabled
+        aria-readonly="true"
+      />
       <span className="rk-checkbox-box" aria-hidden="true" data-checked={checked || undefined}>
         {checked ? (
           <svg viewBox="0 0 12 12">
