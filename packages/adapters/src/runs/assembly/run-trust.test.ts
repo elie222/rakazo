@@ -263,3 +263,40 @@ describe("the owner's words for a run", () => {
     expect(findMany).not.toHaveBeenCalled();
   });
 });
+
+describe("receivedAwaySteering", () => {
+  it("excludes verified owner linked-chat follow-ups while matching routines, webhooks, channels and non-owner messaging", async () => {
+    const findFirst = vi.fn(async () => null);
+    const trust = createRunTrustLoaders(
+      { prisma: { steeringMessage: { findFirst } } } as unknown as ExecutorDeps,
+      {
+        run: { userId: "owner", spaceId: "space", trigger: "messaging", threadId: "chat" },
+        runId: "run-1",
+        botId: "bot-1",
+        taskPrompt: "",
+        ownerStartedRun: true,
+        directOwnerChatRun: true,
+        messagingChannelRun: false,
+        sourceMessage: { id: "m1", role: "user", blocks: [{ kind: "text", text: "Hi" }] },
+      },
+    );
+    expect(await trust.receivedAwaySteering()).toBe(false);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: {
+        runId: "run-1",
+        claimedAt: { not: null },
+        OR: [
+          { originTrigger: { not: null }, NOT: { originTrigger: "messaging" } },
+          { message: { blocks: { array_contains: [{ kind: "channel_message" }] } } },
+          {
+            originTrigger: "messaging",
+            message: {
+              OR: [{ authorUserId: null }, { authorUserId: { not: "owner" } }],
+            },
+          },
+        ],
+      },
+      select: { id: true },
+    });
+  });
+});
