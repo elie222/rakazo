@@ -11,3 +11,15 @@ ProtectSystem=strict
 ReadWritePaths=/var/lib/rakazo/alerts
 ProtectHome=true
 PrivateTmp=true
+# Same baseline as the sibling units, with one deliberate widening: the check delivers its
+# alerts through rakazo-host-alert, which posts to a Slack webhook over HTTPS when one is
+# configured (journal-only otherwise). The address families below are that HTTPS call plus
+# the D-Bus socket systemctl uses; DNS goes over the same families.
+NoNewPrivileges=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=128M
