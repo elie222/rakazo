@@ -32,8 +32,10 @@ it("keeps call actions, questions, transcripts and personal wording with the own
       question: undefined,
       missed: undefined,
     });
-    expect(view.status).not.toMatch(/you/i);
+    expect(view.status).toBe("In call · 0:01");
   }
+  const held = { ...block, status: "on_hold", takeover: "ringing" } as const;
+  expect(phoneCallView(held, "other", 1).status).toBe("On hold · 0:01");
 });
 
 it.each([

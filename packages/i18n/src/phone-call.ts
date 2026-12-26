@@ -68,12 +68,11 @@ export function phoneCallStatusLine(
   owner = true,
 ): string {
   const clock = transcriptTime(seconds * 1000);
-  if (!owner && phoneCallTakenOver(block))
-    return block.takeover === "ringing" ? t`Connecting the caller…` : t`In call · ${clock}`;
-  if (phoneCallTakenOver(block))
-    return block.takeover === "ringing"
-      ? t`Ringing your phone…`
-      : t`You are on the call · ${clock}`;
+  if (phoneCallTakenOver(block)) {
+    if (block.takeover === "joined")
+      return owner ? t`You are on the call · ${clock}` : t`In call · ${clock}`;
+    if (owner) return t`Ringing your phone…`;
+  }
   switch (block.status) {
     case "dialing":
       return t`Calling…`;

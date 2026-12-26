@@ -37,10 +37,6 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
   const tokens = useMobileTokens();
   const readOnly = useThreadReadOnly();
   const live = phoneCallLive(block);
-  const liveNow = useRef(live);
-  useEffect(() => {
-    liveNow.current = live;
-  }, [live]);
   const seconds = useSecondsSince(
     block.takeover === "joined" ? "joined" : block.status,
     block.status === "connected" || block.status === "on_hold",
@@ -50,6 +46,9 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
     useContext(ThreadViewerContext),
     seconds,
   );
+  const ringing = block.takeover === "ringing";
+  const available = canTakeOver && !readOnly;
+  const canAskAgain = useRef(available);
   const [open, setOpen] = useState(false);
   const end = useSave({
     save: (_, send) => send("phoneCalls/end", { callId: block.callId }),
@@ -63,10 +62,15 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
       send("phoneCalls/takeOver", { callId: block.callId, phone }, { timeoutMs: 20_000 }),
     onFailed: (error, phone) => {
       const title = t`Could not take over the call`;
-      if (liveNow.current) askPhone(phone, errorText(error, title));
+      if (canAskAgain.current) askPhone(phone, errorText(error, title));
       else Alert.alert(title, errorText(error));
     },
   });
+  useEffect(() => {
+    // A refused ring can still show on the card when the refusal arrives.
+    const ownRing = canAskAgain.current && ringing && takeOver.pending;
+    canAskAgain.current = available || ownRing;
+  }, [available, ringing, takeOver.pending]);
   const phoneDialog = useTextEditDialog(
     t`Your US or Canadian phone number`,
     PHONE_NUMBER_MAX_CHARS,
@@ -75,7 +79,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
       keyboardType: "phone-pad",
       autoComplete: "tel",
       required: true,
-      available: canTakeOver && !readOnly,
+      available,
     },
   );
   function askPhone(phone: string, message: string) {
@@ -86,7 +90,6 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
       send("phoneCalls/stopRinging", { callId: block.callId }, { timeoutMs: 20_000 }),
     onFailed: (error) => Alert.alert(t`Could not stop ringing`, errorText(error)),
   });
-  const ringing = block.takeover === "ringing";
   function confirmEnd() {
     Alert.alert(t`End this call?`, undefined, [
       { text: t`Cancel`, style: "cancel" },
