@@ -20,7 +20,7 @@ function context(commands: Record<string, MacHelperAnswer> = {}) {
     async (command: string): Promise<MacHelperAnswer> =>
       commands[command] ?? defaults[command] ?? { ok: false, error: "failed" },
   );
-  return { helper } satisfies MacAppContext;
+  return { helper, confirmSend: async () => true } satisfies MacAppContext;
 }
 
 const complete = (reminderId = "milk", list = errands): CalendarOperation => ({

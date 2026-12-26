@@ -10,6 +10,8 @@ import "../../src/styles.css";
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? "cards";
 const theme = params.get("theme") ?? "light";
+const initialMode = (params.get("mode") as "never" | "auto" | "ask" | null) ?? "auto";
+const initialAwayMode = (params.get("away") as "never" | "auto" | "ask" | null) ?? initialMode;
 document.documentElement.dataset.theme = theme;
 document.documentElement.classList.toggle("dark", theme === "dark");
 
@@ -92,6 +94,14 @@ const sampleRules: ActionApprovalRule[] = [
   },
 ];
 
+let currentAutoReview = {
+  mode: initialMode,
+  awayMode: initialAwayMode,
+  enabled: initialMode === "auto",
+  skipApprovals: initialMode === "never",
+  checkerAvailable: true,
+};
+
 const originalFetch = window.fetch.bind(window);
 window.fetch = async (input, init) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -101,7 +111,17 @@ window.fetch = async (input, init) => {
       headers: { "content-type": "application/json" },
     });
   if (url.includes("/rpc/approvalRules/list")) return json(sampleRules);
-  if (url.includes("/rpc/autoReview/get")) return json({ mode: "auto", checkerAvailable: true });
+  if (url.includes("/rpc/autoReview/get")) return json(currentAutoReview);
+  if (url.includes("/rpc/autoReview/set")) {
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
+    const payload = body?.json ?? body ?? {};
+    currentAutoReview = {
+      ...currentAutoReview,
+      ...(payload.mode ? { mode: payload.mode } : {}),
+      ...(payload.awayMode ? { awayMode: payload.awayMode } : {}),
+    };
+    return json(currentAutoReview);
+  }
   if (url.includes("/rpc/spendingLimit/get"))
     return json({ enabled: false, limit: null, payments: [] });
   return originalFetch(input, init);

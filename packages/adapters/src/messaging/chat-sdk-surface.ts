@@ -24,6 +24,7 @@ import type { Adapter, Attachment, Message, PostableMarkdown, Root, Thread } fro
 import { Chat, isLinkNode, paragraph, parseMarkdown, root, text, toPlainText, walkAst } from "chat";
 import { getLarkTextParts } from "../providers/messaging/lark/text-parts.js";
 import { retryAfterSeconds } from "./http-send-error.js";
+import { transportVerifiesSender } from "./imessage-platform.js";
 
 /** Link destinations, omitting platforms that cannot currently verify one. */
 export function messagingAddresses(
@@ -665,6 +666,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       type: "message",
       provider: platform.provider,
       ...(transport ? { transport } : {}),
+      ...(transportVerifiesSender(transport) ? {} : { senderUnverified: true as const }),
       handle: message.id,
       ...(edited ? { editId: message.metadata.editedAt?.toISOString() ?? randomUUID() } : {}),
       ...(sentAt && !Number.isNaN(sentAt.getTime()) ? { sentAt } : {}),
