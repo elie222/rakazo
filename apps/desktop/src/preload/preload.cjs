@@ -41,7 +41,8 @@ function queuedSignal(channel) {
 const onSetup = queuedSignal("desktop.pointAskSettings.open");
 contextBridge.exposeInMainWorld("rakazoDesktop", {
   platform: process.platform,
-  nativeWindowFrame: process.platform === "win32",
+  nativeWindowFrame: process.platform !== "darwin",
+  openCheckout: (url) => ipcRenderer.invoke("desktop.checkout.open", url),
   clipboard: {
     writeText: (text) => ipcRenderer.invoke("desktop.clipboard.write", text),
   },
@@ -86,6 +87,7 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   },
   settings: {
     onOpen: queuedSignal("desktop.settings.open"),
+    onComputer: queuedSignal("desktop.settings.computer"),
   },
   device: {
     state: () => ipcRenderer.invoke("desktop.device.state"),
@@ -158,8 +160,10 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
           onState: subscribePayload("desktop.pointAsk.state"),
           setBots: (bots, current, owner) =>
             ipcRenderer.invoke("desktop.pointAsk.setBots", bots, current, owner),
-          shareWindow: (id, enabled) =>
-            ipcRenderer.invoke("desktop.pointAsk.shareWindow", id, enabled),
+          transcribe: (language, pcm) =>
+            ipcRenderer.invoke("desktop.pointAsk.transcribe", language, pcm),
+          shareWindow: (id, enabled, consent) =>
+            ipcRenderer.invoke("desktop.pointAsk.shareWindow", id, enabled, consent),
           highlight: (id, label, window) =>
             ipcRenderer.invoke("desktop.pointAsk.highlight", id, label, window),
           layout: (height) => ipcRenderer.invoke("desktop.pointAsk.layout", height),
@@ -180,6 +184,7 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     check: () => ipcRenderer.invoke("desktop.update.check"),
     download: () => ipcRenderer.invoke("desktop.update.download"),
     install: () => ipcRenderer.invoke("desktop.update.install"),
+    onChange: subscribe("desktop.update.changed"),
   },
   oauth: {
     open: (url) => ipcRenderer.invoke("desktop.oauth.open", url),

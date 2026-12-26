@@ -16,6 +16,7 @@ import {
   keptModelSettings,
   listPiCatalog,
   liveCatalogEntry,
+  ModelCheckError,
   modelCredentialDto,
   modelDisplay,
   parseModelSecret,
@@ -130,7 +131,7 @@ export async function modelConnectionTarget(
 }
 
 /** `base`, or `base 2`, `base 3`… when another connection already has that name. */
-export function nextConnectionLabel(base: string, taken: readonly string[]): string {
+function nextConnectionLabel(base: string, taken: readonly string[]): string {
   const names = new Set(taken.map((label) => label.trim().toLowerCase()));
   if (!names.has(base.toLowerCase())) return base;
   let index = 2;
@@ -421,6 +422,10 @@ export async function saveConnectionModelSettings(
     actor,
     credential.secretId,
     (secret) => {
+      if (input.settings.apiProtocol && secret.kind !== "openai_compatible")
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Only OpenAI-compatible connections allow a protocol per model",
+        });
       // Clearing a model's settings always works, even after the model left the connection.
       if (
         Object.keys(input.settings).length > 0 &&
@@ -510,6 +515,13 @@ export function modelConnectionErrorMessage(
     ...attempted.map(({ apiKey }) => apiKey),
     ...headerValues,
   ]);
+}
+
+export function modelConnectionRefusal(error: unknown, ...attempted: ConnectionCredentials[]) {
+  const message = modelConnectionErrorMessage(error, "Invalid model connection", ...attempted);
+  return error instanceof ModelCheckError
+    ? new ModelCheckError(error.probeKind, message)
+    : new ClientError("BAD_REQUEST", message);
 }
 
 /** The key and headers a saved connection holds, which a request that leaves them out reuses. */
@@ -691,9 +703,7 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         }
       }
     } catch (error) {
-      throw new ORPCError("BAD_REQUEST", {
-        message: modelConnectionErrorMessage(error, "Invalid model connection", ...attempted),
-      });
+      throw modelConnectionRefusal(error, ...attempted);
     }
     if (input.provider === OPENAI_COMPATIBLE_PROVIDER_ID || cliInfo) {
       // Known race: this runs before persistModelCredential's transaction, so a pin saved in
@@ -755,8 +765,7 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         expectedSecret,
         label,
         modelId,
-        // openai-compatible keeps its effort inside the stored endpoint
-        // secret; catalog providers store it on the space preference.
+        // Compatible connections choose effort per model, even when older clients send one here.
         thinkingLevel:
           input.provider === OPENAI_COMPATIBLE_PROVIDER_ID ? undefined : input.thinkingLevel,
         makeDefault: input.makeDefault,

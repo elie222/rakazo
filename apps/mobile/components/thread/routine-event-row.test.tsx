@@ -15,11 +15,17 @@ const state = vi.hoisted(() => ({
   copy: vi.fn(async () => true),
   confirmIdentity: vi.fn(async () => true),
   focused: true,
+  platform: "ios" as "ios" | "android",
 }));
 vi.mock("expo-router", () => ({ useIsFocused: () => state.focused }));
 
 vi.mock("react-native", () => ({
   Alert: { alert: state.alert },
+  Platform: {
+    get OS() {
+      return state.platform;
+    },
+  },
   Pressable: ({
     onPress,
     accessibilityLabel,
@@ -134,4 +140,59 @@ it("never shows a key that arrives after the person left the chat", async () => 
   act(() => root.render(<WebhookKeyButton botId="bot-1" title="Deploy check" color="gray" />));
   await act(async () => pending.resolve({ secret: "key-123" }));
   expect(state.alert).not.toHaveBeenCalled();
+});
+
+it("shows the Git webhook URL and raw signing secret for a Git event routine", async () => {
+  act(() =>
+    root.render(
+      <WebhookKeyButton
+        botId="bot-1"
+        title="Repair CI"
+        color="gray"
+        webhook={false}
+        github={true}
+      />,
+    ),
+  );
+  state.rpc.mockResolvedValue({
+    secret: "git-secret-456",
+    url: "https://hooks.example.test/api/v1/bots/bot-1/webhook",
+    githubUrl: "https://hooks.example.test/api/v1/bots/bot-1/github",
+  });
+  await press();
+  await vi.waitFor(() => expect(state.alert).toHaveBeenCalled());
+  const [title, body, buttons] = state.alert.mock.calls[0]!;
+  expect(title).toBe("Repair CI");
+  expect(body).toBe("https://hooks.example.test/api/v1/bots/bot-1/github\n\ngit-secret-456");
+  buttons[0].onPress();
+  expect(state.copy).toHaveBeenCalledWith("https://hooks.example.test/api/v1/bots/bot-1/github");
+  buttons[1].onPress();
+  expect(state.copy).toHaveBeenCalledWith("git-secret-456");
+});
+
+it("keeps combined Git and webhook alerts within Android's 3-button limit", async () => {
+  state.platform = "android";
+  act(() =>
+    root.render(
+      <WebhookKeyButton
+        botId="bot-1"
+        title="Both hooks"
+        color="gray"
+        webhook={true}
+        github={true}
+      />,
+    ),
+  );
+  state.rpc.mockResolvedValue({ secret: "shared-secret" });
+  await press();
+  await vi.waitFor(() => expect(state.alert).toHaveBeenCalled());
+  const [, , buttons, options] = state.alert.mock.calls[0]!;
+  expect(buttons).toHaveLength(3);
+  expect(buttons.map((b: { text: string }) => b.text)).toEqual([
+    "Copy Git URL",
+    "Copy URL",
+    "Copy key",
+  ]);
+  expect(options).toEqual({ cancelable: true });
+  state.platform = "ios";
 });

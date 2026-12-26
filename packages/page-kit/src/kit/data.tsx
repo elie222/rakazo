@@ -273,18 +273,34 @@ export function Steps({ steps = [] }: { steps?: Step[] }) {
 type ChecklistItem = { text: ReactNode; done?: boolean; meta?: ReactNode; id?: string };
 
 function checklistKeys(items: ChecklistItem[]): string[] {
+  const bases = items.map((item, index) =>
+    typeof item.id === "string" && item.id
+      ? item.id
+      : typeof item.text === "string" || typeof item.text === "number"
+        ? String(item.text)
+        : String(index),
+  );
+  const reserved = new Set(bases);
   const seen = new Map<string, number>();
-  return items.map((item, index) => {
-    const base =
-      typeof item.id === "string" && item.id
-        ? item.id
-        : typeof item.text === "string" || typeof item.text === "number"
-          ? String(item.text)
-          : String(index);
-    const count = seen.get(base) ?? 0;
-    seen.set(base, count + 1);
-    return count === 0 ? base : `${base}#${count + 1}`;
+  return bases.map((base) => {
+    const count = (seen.get(base) ?? 0) + 1;
+    seen.set(base, count);
+    if (count === 1) return base;
+    // Keep later saved numbers intact. A trailing # cannot be a generated number.
+    let key = `${base}#${count}`;
+    while (reserved.has(key)) key += "#";
+    return key;
   });
+}
+
+/** The round box of something to tick off. */
+export function CheckMark({ done }: { done: boolean }) {
+  return (
+    <svg className="rk-check-mark" viewBox="0 0 20 20" aria-hidden="true">
+      <circle cx="10" cy="10" r="9" />
+      {done ? <path d="M6 10.4l2.6 2.6L14 7.6" /> : null}
+    </svg>
+  );
 }
 
 export function Checklist({ items = [], saveAs }: { items?: ChecklistItem[]; saveAs?: string }) {
@@ -309,10 +325,7 @@ export function Checklist({ items = [], saveAs }: { items?: ChecklistItem[]; sav
                   setTicks((current) => ({ ...current, [key]: checked }));
                 }}
               />
-              <svg className="rk-check-mark" viewBox="0 0 20 20" aria-hidden="true">
-                <circle cx="10" cy="10" r="9" />
-                {done ? <path d="M6 10.4l2.6 2.6L14 7.6" /> : null}
-              </svg>
+              <CheckMark done={done} />
               <span className="rk-check-text">
                 <Inline>{item.text}</Inline>
               </span>
@@ -333,7 +346,14 @@ export type TableCell =
   | null
   | undefined
   | ReactNode
-  | { text: ReactNode; tone?: Tone };
+  | {
+      text: ReactNode;
+      tone?: Tone;
+      /** What the column sorts by, when it is not how the cell reads. */
+      sort?: string | number | null;
+      /** What the filter finds the cell by, when a component draws its text. */
+      search?: string;
+    };
 
 function cellContent(cell: TableCell): ReactNode {
   if (cell === null || typeof cell !== "object" || isValidElement(cell) || Array.isArray(cell)) {
@@ -366,7 +386,7 @@ const LONG_TABLE = 15;
 /** Rows drawn at first; the rest arrive with "Show more" so huge tables stay quick. */
 const PAGE_ROWS = 200;
 
-function cellText(cell: TableCell): string {
+export function cellText(cell: TableCell): string {
   if (Array.isArray(cell)) return cell.map((item) => cellText(item)).join("");
   if (typeof cell === "string" || typeof cell === "number") return String(cell);
   if (cell && typeof cell === "object" && !isValidElement(cell) && "text" in cell) {
@@ -379,9 +399,18 @@ function cellText(cell: TableCell): string {
   return "";
 }
 
+const searchText = (cell: TableCell): string =>
+  (cell && typeof cell === "object" && "search" in cell && cell.search) || cellText(cell);
+
 /** "$1,200", "-4.5%" and "12k" sort as the numbers they show. */
 function sortKey(cell: TableCell, usesDecimalComma: boolean): number | string {
+  if (cell && typeof cell === "object" && "sort" in cell) {
+    return typeof cell.sort === "number" ? cell.sort : String(cell.sort ?? "").toLowerCase();
+  }
   if (typeof cell === "number") return cell;
+  if (cell && typeof cell === "object" && !isValidElement(cell) && "text" in cell) {
+    return sortKey(cell.text as TableCell, usesDecimalComma);
+  }
   const raw = cellText(cell).trim();
   if (FIGURE.test(raw)) {
     const scale = /k$/i.test(raw) ? 1e3 : /M$/.test(raw) ? 1e6 : /B$/.test(raw) ? 1e9 : 1;
@@ -389,9 +418,13 @@ function sortKey(cell: TableCell, usesDecimalComma: boolean): number | string {
     // Keep a lone three-digit group such as "1,234" as thousands; only flip clear decimals.
     const decimalComma =
       usesDecimalComma && /^-?(?:\d+,\d{1,2}|\d{1,3}(?:\.\d{3})+,\d+)$/.test(literal);
-    const normalized = decimalComma
-      ? literal.replaceAll(".", "").replace(",", ".")
-      : literal.replaceAll(",", "");
+    // Dot-grouped whole numbers such as "1.234" are thousands there too; "0.125" and "1.125k" are not.
+    const dotGrouped =
+      usesDecimalComma && /\d$/.test(raw) && /^-?[1-9]\d{0,2}(?:\.\d{3})+$/.test(literal);
+    const normalized =
+      decimalComma || dotGrouped
+        ? literal.replaceAll(".", "").replace(",", ".")
+        : literal.replaceAll(",", "");
     const number = Number.parseFloat(normalized);
     if (Number.isFinite(number)) return number * scale;
   }
@@ -445,12 +478,18 @@ export function Table({
   align,
   emphasis,
   sortable = false,
+  onOpen,
+  openColumn = 0,
 }: {
   columns?: ReactNode[];
   rows?: TableCell[][];
   align?: Align[];
   emphasis?: number;
   sortable?: boolean;
+  /** Makes rows clickable; gets the row's index in `rows`. */
+  onOpen?: (row: number) => void;
+  /** The column whose text is the button that opens a row. */
+  openColumn?: number;
 }) {
   const words = useWords();
   const heads = Array.isArray(columns) ? columns : [];
@@ -494,7 +533,7 @@ export function Table({
   let shown = body.map((row, index) => ({ row, index }));
   if (needle) {
     shown = shown.filter(({ row }) =>
-      row.some((cell) => cellText(cell).toLowerCase().includes(needle)),
+      row.some((cell) => searchText(cell).toLowerCase().includes(needle)),
     );
   }
   const activeSort = sortable && sort && hasColumnHeader(heads[sort.column]) ? sort : null;
@@ -588,10 +627,26 @@ export function Table({
             </thead>
             <tbody>
               {visible.map(({ row, index: rowIndex }) => (
-                <tr key={rowIndex}>
+                <tr
+                  key={rowIndex}
+                  data-open={onOpen ? true : undefined}
+                  onClick={
+                    onOpen &&
+                    (() => {
+                      // Selecting a cell's text is not opening its row.
+                      if (!window.getSelection()?.toString()) onOpen(rowIndex);
+                    })
+                  }
+                >
                   {indexes.map((index) => (
                     <td key={index} className={cellClass(index)}>
-                      {cellContent(row[index])}
+                      {onOpen && index === openColumn ? (
+                        <button type="button" className="rk-open">
+                          {cellContent(row[index])}
+                        </button>
+                      ) : (
+                        cellContent(row[index])
+                      )}
                     </td>
                   ))}
                 </tr>

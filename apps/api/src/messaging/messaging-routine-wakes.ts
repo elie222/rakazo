@@ -108,7 +108,7 @@ export async function wakeMessageRoutines(
           ? {
               claim: async (tx: Prisma.TransactionClient) => {
                 const claimed = await tx.externalMessage.updateMany({
-                  where: { id: externalMessageId, status: "deferred" },
+                  where: { id: externalMessageId, status: "deferred", kind: event.kind },
                   data: { status: "ignored", engagementReason: "message_routine_wake" },
                 });
                 if (claimed.count !== 1) return false;

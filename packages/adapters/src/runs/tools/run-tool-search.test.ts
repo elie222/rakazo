@@ -27,15 +27,12 @@ function makeCtx(
     },
     providers: {},
     tools: {
-      offered: [{ name: "add_mcp_server" }, { name: "sandbox" }],
+      offered: [{ name: "connect_app" }, { name: "add_mcp_server" }, { name: "sandbox" }],
     },
     state: {
-      readOutsideContent: false,
-      outsideContentSources: [],
+      outsideText: "",
     },
-    trust: {
-      markReadOutsideContent: vi.fn(async () => undefined),
-    },
+    trust: {},
   } as unknown as RunContext;
 }
 
@@ -108,6 +105,6 @@ describe("searchRunTools", () => {
 
     expect(searchPublicMcpCatalog).toHaveBeenCalledWith("linear", expect.any(AbortSignal));
     expect(result.hits).toHaveLength(1);
-    expect(result.hits[0]?.next).toBe("add_mcp_server");
+    expect(result.hits[0]).toMatchObject({ next: "connect_app", id: "https://mcp.linear.app/mcp" });
   });
 });

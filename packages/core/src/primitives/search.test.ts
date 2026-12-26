@@ -60,6 +60,12 @@ describe("search helpers", () => {
     ]);
   });
 
+  it("ignores bare schemes left after trimming punctuation and wrappers", () => {
+    expect(extractLinksFromText("https://. (http://) ‘HTTPS://’ https://example.com.")).toEqual([
+      "https://example.com",
+    ]);
+  });
+
   it("ignores a bare scheme inside bold markers", () => {
     expect(extractLinksFromText("**https://** https://example.com/docs")).toEqual([
       "https://example.com/docs",

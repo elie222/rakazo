@@ -6,6 +6,7 @@ export const desktopComputer: ComputerProviderDefinition = {
   capabilities: {
     terminal: false,
     inPlaceUpdate: false,
+    forceRestart: false,
     nativeShell: true,
     runsOnUserMachine: true,
     screen: DEFAULT_COMPUTER_SCREEN,

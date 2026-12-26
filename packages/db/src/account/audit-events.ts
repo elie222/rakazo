@@ -273,6 +273,10 @@ function filterWhere(
     organizationId,
     ...(filter.spaceId ? { spaceId: filter.spaceId } : {}),
     ...(filter.actorId ? { actorId: filter.actorId } : {}),
+    ...(filter.actorLabel
+      ? { actorLabel: { equals: filter.actorLabel, mode: "insensitive" as const } }
+      : {}),
+    ...(filter.outcome ? { outcome: filter.outcome } : {}),
     ...(filter.action ? { action: filter.action } : {}),
     ...(filter.from || filter.to
       ? {
@@ -290,8 +294,8 @@ function filterWhere(
  * without a read keeps Postgres, which refuses the byte, from failing the query.
  */
 function matchesNoEvent(input: AuditEventListInput): boolean {
-  return [input.spaceId, input.actorId, input.action, input.cursor].some((value) =>
-    value?.includes("\u0000"),
+  return [input.spaceId, input.actorId, input.actorLabel, input.action, input.cursor].some(
+    (value) => value?.includes("\u0000"),
   );
 }
 

@@ -80,6 +80,21 @@ describe("connectionFormModelId", () => {
     ).toBe("sonnet");
   });
 
+  it("edits the saved connection model without enabling a display-only Space pin", () => {
+    expect(
+      connectionFormModelId({
+        catalog,
+        provider: COMPATIBLE,
+        credential: credential({
+          provider: COMPATIBLE,
+          modelId: "space",
+          displayOnlyModelId: "space",
+          preferenceModelId: "saved",
+        }),
+      }),
+    ).toBe("saved");
+  });
+
   it("opens a new OpenAI-compatible connection empty instead of on another server's model", () => {
     const defaults = { defaultProvider: COMPATIBLE, defaultModel: "local-model" };
     expect(connectionFormModelId({ catalog, provider: COMPATIBLE, defaults })).toBe("");
@@ -276,6 +291,32 @@ describe("modelConnectRequest", () => {
     expect(request.status === "ready" && request.input).toMatchObject({
       accountId: "acct",
       gatewayId: "gw",
+    });
+  });
+
+  it("changes session affinity without copying a server's cache settings to another URL", () => {
+    const saved = credential({
+      baseUrl: "https://gateway.example/v1",
+      cacheCapabilities: { scope: "account", retentionMs: 300000, sessionAffinity: true },
+    });
+    const save = (baseUrl: string, sessionAffinity: boolean) => {
+      const request = modelConnectRequest({
+        selected: { provider: COMPATIBLE, id: "m" },
+        credential: saved,
+        credentialId: saved.id,
+        form: draft({ baseUrl, modelId: "m", sessionAffinity }),
+      });
+      if (request.status !== "ready") throw new Error("Missing connection");
+      return request.input.cacheCapabilities;
+    };
+    expect(save("https://gateway.example/v1/", false)).toEqual({
+      ...saved.cacheCapabilities,
+      sessionAffinity: false,
+    });
+    expect(save("https://other.example/v1", false)).toBeUndefined();
+    expect(save("https://other.example/v1", true)).toEqual({
+      scope: "connection",
+      sessionAffinity: true,
     });
   });
 

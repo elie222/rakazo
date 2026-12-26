@@ -14,9 +14,9 @@ import {
   DialogTitle,
   Spinner,
 } from "@rakazo/ui-web";
-import { Check, Code2, Copy, Download, FileText, Play, X } from "lucide-react";
+import { Check, Code2, Copy, Download, FileText, Maximize, Play, X } from "lucide-react";
 import type { RefObject } from "react";
-import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import { Suspense, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { speechRate } from "../../lib/calls/speech-rate-preference";
 import { useCopyText } from "../../lib/copy-text";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
@@ -28,6 +28,7 @@ import {
 } from "../../lib/pages/artifact-open";
 import { AttachmentPlaybackPausedContext } from "../../lib/pages/attachment-playback-context";
 import { selectFilePreviewContents } from "../../lib/pages/file-preview-selection";
+import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { errorText } from "../../lib/query/user-error";
 import { useNearViewport } from "../../lib/use-near-viewport";
 import { BuiCard } from "../ai/primitives";
@@ -36,7 +37,10 @@ import { IconTooltip } from "../IconTooltip";
 import { Notice } from "../Notice";
 import { PdfViewer } from "./PdfViewer";
 import { SandboxedHtmlViewer } from "./SandboxedHtmlViewer";
-import { TextArtifactPreview } from "./TextArtifactPreview";
+
+const TextArtifactPreview = lazyComponent(() =>
+  import("./TextArtifactPreview").then((module) => module.TextArtifactPreview),
+);
 
 type ArtifactFileCardProps = {
   target: ArtifactTarget;
@@ -236,6 +240,11 @@ function FilePreview({
     };
   }, [artifactId, targetBotId, targetGroupId, mimeType, t]);
   const kind = artifactPreviewKind(mimeType);
+  const loadingPreview = (
+    <div className="absolute inset-0 grid place-items-center text-muted-foreground">
+      <Spinner aria-label={t`Loading preview…`} />
+    </div>
+  );
 
   return (
     <>
@@ -302,19 +311,19 @@ function FilePreview({
       ) : null}
       <div className="relative min-h-0 flex-1 overflow-y-auto">
         {state.status === "loading" ? (
-          <div className="absolute inset-0 grid place-items-center text-muted-foreground">
-            <Spinner aria-label={t`Loading preview…`} />
-          </div>
+          loadingPreview
         ) : state.status === "error" ? (
           <Notice tone="error" className="m-5">
             {state.message}
           </Notice>
         ) : kind === "html" && state.text !== undefined ? (
-          <SandboxedHtmlViewer html={state.text} title={name} onEscape={onClose} />
+          <SandboxedHtmlViewer html={state.text} title={name} allowPrint onEscape={onClose} />
         ) : kind === "pdf" ? (
           <PdfViewer bytes={state.bytes} title={name} />
         ) : state.text !== undefined && kind === "text" ? (
-          <TextArtifactPreview text={state.text} name={name} />
+          <Suspense fallback={loadingPreview}>
+            <TextArtifactPreview text={state.text} name={name} />
+          </Suspense>
         ) : state.text !== undefined ? (
           <article
             data-file-preview-body
@@ -377,7 +386,7 @@ type PlayableArtifactProps = ArtifactFileCardProps & {
 function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
   const { t } = useLingui();
   const { name } = props;
-  const { state, loadMedia } = useArtifactPlayback(props);
+  const { state, loadMedia, playbackFailed } = useArtifactPlayback(props);
   const audio = useRef<HTMLAudioElement>(null);
   function applyRate() {
     if (audio.current) audio.current.playbackRate = speechRate.get();
@@ -431,6 +440,7 @@ function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
         // biome-ignore lint/a11y/useMediaCaption: Attachment playback has no caption track supplied by the author.
         <audio
           ref={audio}
+          onError={playbackFailed}
           onLoadedMetadata={applyRate}
           onPlay={applyRate}
           src={state.src}
@@ -476,6 +486,19 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
     }
   }
 
+  function enterFullscreen() {
+    const player = video.current;
+    play();
+    if (!player) return;
+    player.controls = true;
+    if (typeof player.requestFullscreen === "function") {
+      void bestEffort("Enter attachment video fullscreen", player.requestFullscreen());
+      return;
+    }
+    const webkitVideo = player as HTMLVideoElement & { webkitEnterFullscreen?: () => void };
+    webkitVideo.webkitEnterFullscreen?.();
+  }
+
   useEffect(() => {
     const player = video.current;
     if (!player || !controls || state.status !== "ready") return;
@@ -491,7 +514,7 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
     <>
       <div
         ref={frame}
-        className="relative grid aspect-video place-items-center overflow-hidden rounded-2xl bg-muted"
+        className="group/video relative grid aspect-video place-items-center overflow-hidden rounded-2xl bg-muted"
       >
         {state.status === "ready" ? (
           // biome-ignore lint/a11y/useMediaCaption: Attachment playback has no caption track supplied by the author.
@@ -524,7 +547,20 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
             </Button>
           </IconTooltip>
         )}
-        <div className="absolute end-2 top-2">
+        <div className="pointer-events-auto absolute end-2 top-2 flex items-center gap-1.5 opacity-100 transition-opacity [@media(hover:hover)_and_(pointer:fine)]:pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover/video:pointer-events-auto [@media(hover:hover)_and_(pointer:fine)]:group-hover/video:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:focus-within:pointer-events-auto [@media(hover:hover)_and_(pointer:fine)]:focus-within:opacity-100">
+          {!controls && state.status === "ready" ? (
+            <IconTooltip label={t`Fullscreen`}>
+              <Button
+                variant="secondary"
+                size="icon"
+                className="bg-background hover:bg-card"
+                aria-label={t`Fullscreen`}
+                onClick={enterFullscreen}
+              >
+                <Maximize />
+              </Button>
+            </IconTooltip>
+          ) : null}
           <IconTooltip label={t`Download ${name}`}>
             <Button
               variant="secondary"
@@ -542,26 +578,6 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
         <DownloadError message={t`Could not play that clip.`} />
       ) : null}
     </>
-  );
-}
-
-export function VideoPreview({ bytes, name }: { bytes: Uint8Array; name: string }) {
-  const [src, setSrc] = useState<string>();
-  useEffect(() => {
-    const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "video/mp4" }));
-    setSrc(url);
-    return () => URL.revokeObjectURL(url);
-  }, [bytes]);
-  return (
-    // biome-ignore lint/a11y/useMediaCaption: Attachment playback has no caption track supplied by the author.
-    <video
-      src={src}
-      controls
-      playsInline
-      preload="metadata"
-      aria-label={name}
-      className="h-full w-full object-contain"
-    />
   );
 }
 

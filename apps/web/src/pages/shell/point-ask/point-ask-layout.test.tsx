@@ -164,3 +164,23 @@ it("types what the user typed over the picker once the composer can take it", as
     vi.unstubAllGlobals();
   }
 });
+
+it("waits for desktop launch state before showing chat requirements", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const pointAsk = {
+    bridge: {},
+    state: { session: 0, phase: "picking", botId: null, sources: [] },
+    bots: [],
+  } as unknown as PointAsk;
+  try {
+    await act(async () =>
+      root.render(<PointAskLayout pointAsk={pointAsk} transcript={null} composer={null} />),
+    );
+    expect(host.childElementCount).toBe(0);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});

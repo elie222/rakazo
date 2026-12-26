@@ -62,38 +62,38 @@ async function render(props: React.ComponentProps<typeof LabsSettingsPanel>) {
   return container;
 }
 
-it("turns Board on by toggling the single feature", async () => {
+it("turns Calendar on by toggling the single feature", async () => {
   const onLabToggle = vi.fn(async () => undefined);
-  const container = await render({ labs: [], available: ["board"], onLabToggle });
-  expect(container.textContent).toContain("Tasks");
-  const toggle = container.querySelector<HTMLButtonElement>('[data-testid="lab-board-toggle"]');
+  const container = await render({ labs: [], available: ["calendar"], onLabToggle });
+  expect(container.textContent).toContain("Calendar");
+  const toggle = container.querySelector<HTMLButtonElement>('[data-testid="lab-calendar-toggle"]');
   expect(toggle?.getAttribute("aria-checked")).toBe("false");
 
   await act(async () => toggle?.click());
 
-  expect(onLabToggle).toHaveBeenCalledExactlyOnceWith("board", true, client);
+  expect(onLabToggle).toHaveBeenCalledExactlyOnceWith("calendar", true, client);
   expect(toastError).not.toHaveBeenCalled();
 });
 
-it("turns Board off and shows an error when the save fails", async () => {
+it("turns Calendar off and shows an error when the save fails", async () => {
   const onLabToggle = vi.fn(async () => {
     throw new Error("");
   });
-  const container = await render({ labs: ["board"], available: ["board"], onLabToggle });
+  const container = await render({ labs: ["calendar"], available: ["calendar"], onLabToggle });
 
   await act(async () =>
-    container.querySelector<HTMLButtonElement>('[data-testid="lab-board-toggle"]')?.click(),
+    container.querySelector<HTMLButtonElement>('[data-testid="lab-calendar-toggle"]')?.click(),
   );
 
-  expect(onLabToggle).toHaveBeenCalledExactlyOnceWith("board", false, client);
+  expect(onLabToggle).toHaveBeenCalledExactlyOnceWith("calendar", false, client);
   expect(toastError).toHaveBeenCalledExactlyOnceWith("Couldn't update Labs");
 });
 
 it("holds the switch while the save is in flight and sends one save for a double click", async () => {
   const pending = deferred<void>();
   const onLabToggle = vi.fn(() => pending.promise);
-  const container = await render({ labs: [], available: ["board"], onLabToggle });
-  const toggle = container.querySelector<HTMLButtonElement>('[data-testid="lab-board-toggle"]');
+  const container = await render({ labs: [], available: ["calendar"], onLabToggle });
+  const toggle = container.querySelector<HTMLButtonElement>('[data-testid="lab-calendar-toggle"]');
 
   await act(async () => {
     toggle?.click();

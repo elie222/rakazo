@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ModelSignInCancelReason, SettingsScope } from "@rakazo/contracts";
 import {
+  connectedModelLabel,
   modelConnectionNames,
   modelRoleChoiceKey,
   OPENAI_COMPATIBLE_PROVIDER_ID,
@@ -11,16 +12,16 @@ import {
   connectionModels,
   connectionServesModel,
   isFirstModelConnection,
-  moreModelsSectionState,
   popularModelProvidersFirst,
 } from "@rakazo/core";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { localizeModelEntry, moreModelsSection } from "@rakazo/i18n/model-provider";
 import { Button, Disclosure, FormActions, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Unplug, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { StarterCreditRecoveryButton } from "../../components/models/StarterCreditRecoveryButton";
 import { Notice } from "../../components/Notice";
 import { OverlayDialog } from "../../components/OverlayDialog";
 import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
@@ -60,7 +61,7 @@ export function ModelSettingsOverlay({
    * account-wide, so a Space shows only its role lists.
    */
   scope: SettingsScope;
-  /** Opens directly on this provider's connection setup form once the catalog loads. */
+  /** Opens on this provider's setup form, or its expired connection, once the catalog loads. */
   initialProvider?: string | null;
   /** Clears `initialProvider` from the URL once it has been consumed. */
   onClearInitialProvider?: () => void;
@@ -93,6 +94,7 @@ export function ModelSettingsOverlay({
     pending,
     provider,
     refresh,
+    refreshed,
     selected,
     selectedConnectionName,
     selectedProviderName,
@@ -165,7 +167,11 @@ export function ModelSettingsOverlay({
     if (open) setMoreModelsMounted(true);
   };
   const mainRole = useModelRole(me, scope, "main");
-  const firstConnection = isFirstModelConnection(scope, me?.needsModel, credentials.length);
+  const firstConnection = isFirstModelConnection(
+    scope,
+    me?.needsModel || me?.starterCredits,
+    credentials.length,
+  );
   const mainChoice = mainRole?.primary ?? mainRole?.deploymentPrimary ?? null;
   const connectionIds = credentials.map((credential) => credential.id);
   const mainModelKey = mainChoice ? modelRoleChoiceKey(mainChoice) : undefined;
@@ -177,21 +183,10 @@ export function ModelSettingsOverlay({
     mainModelKey,
     enabled: Boolean(me && !firstConnection),
   });
-  const {
-    mainSeesImages,
-    roles: moreModelRoles,
-    hasMoreModels,
-  } = moreModelsSectionState({
+  const { mainSeesImages, hasMoreModels, moreModelSummary } = moreModelsSection(
     mainRole,
-    hasImageModels: Boolean(mediaModels?.image.options.length),
-    hasVideoModels: Boolean(mediaModels?.video.options.length),
-  });
-  const moreModelRoleLabels = {
-    computer: t`Computer-use`,
-    image: t`Image`,
-    video: t`Video`,
-  } as const;
-  const moreModelSummary = moreModelRoles.map((role) => moreModelRoleLabels[role]).join(", ");
+    mediaModels,
+  );
   // Keep an open inline connection form in place until it closes, even if Main's vision changes.
   const promoteComputerModel = !mainSeesImages || (connectionAt === "computer" && !moreModelsOpen);
 
@@ -224,6 +219,8 @@ export function ModelSettingsOverlay({
   const appliedInitialProvider = useRef<string | null>(null);
   const openConnectionRef = useRef(openConnection);
   openConnectionRef.current = openConnection;
+  const openProviderRef = useRef(openProvider);
+  openProviderRef.current = openProvider;
   useEffect(() => {
     if (!initialProvider) {
       appliedInitialProvider.current = null;
@@ -231,7 +228,18 @@ export function ModelSettingsOverlay({
     }
     if (loading || appliedInitialProvider.current === initialProvider) return;
     if (credentialByProvider.has(initialProvider)) {
+      if (!refreshed) return;
       appliedInitialProvider.current = initialProvider;
+      const matching = credentials.filter((entry) => entry.provider === initialProvider);
+      const attention =
+        matching.find((entry) => entry.reconnectRequired) ??
+        matching
+          .filter(
+            (entry): entry is typeof entry & { signInExpiresAt: string } =>
+              typeof entry.signInExpiresAt === "string",
+          )
+          .sort((left, right) => left.signInExpiresAt.localeCompare(right.signInExpiresAt))[0];
+      if (attention) openProviderRef.current(attention.id);
       onClearInitialProvider?.();
       return;
     }
@@ -248,10 +256,12 @@ export function ModelSettingsOverlay({
   }, [
     allProviders,
     credentialByProvider,
+    credentials,
     firstConnection,
     initialProvider,
     loading,
     onClearInitialProvider,
+    refreshed,
   ]);
 
   // A form's failure goes with it; left behind, it would show at the top of the lists.
@@ -419,6 +429,9 @@ export function ModelSettingsOverlay({
       {error ? (
         <Notice tone="error" className="mb-4">
           {error}
+          {firstConnection && me?.starterCredits && !busy ? (
+            <StarterCreditRecoveryButton className="ml-2" onClick={handleClose} />
+          ) : null}
         </Notice>
       ) : null}
       {/* Edits made while a save is in flight would be replaced by what it saved. */}
@@ -620,7 +633,11 @@ export function ModelSettingsOverlay({
           <div data-testid="model-settings-page">
             <div className="mb-6">
               <SettingsPageHeader
-                title={catalogEntry(pageCredential.provider, page.modelId)?.label ?? page.modelId}
+                title={connectedModelLabel(
+                  pageCredential,
+                  page.modelId,
+                  catalogEntry(pageCredential.provider, page.modelId),
+                )}
                 subtitle={connectionName(pageCredential)}
                 onBack={() =>
                   page.back?.kind === "provider"

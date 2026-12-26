@@ -2,17 +2,17 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { PageIcon } from "@rakazo/chat-ui/native";
 import type { MessageBlock, PageDetail } from "@rakazo/contracts";
-import { pageCardSuperseded } from "@rakazo/core";
+import { createPageLists, pageCardSuperseded } from "@rakazo/core";
 import { pageSharingLabel } from "@rakazo/i18n/page-review";
 import { useRouter } from "expo-router";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { SandboxedHtmlPreview } from "../../components/media/sandboxed-html-preview";
-import { currentApiBase } from "../api/api";
+import { currentApiBase, rpc } from "../api/api";
 import { useMobileTokens, useResolvedAppearance } from "../native/native";
 import { usePageCardDetail } from "./page-card-detail";
-import { pageCardState, pageDocument, pagePreviewLayout } from "./pages";
+import { pageCardState, pageDocument, pageMessage, pagePreviewLayout } from "./pages";
 
 type PageBlock = Extract<MessageBlock, { kind: "page" }>;
 
@@ -45,6 +45,7 @@ function PagePreview({
       { ...detail, pageId: detail.id },
       theme,
       t`This page couldn't be shown.`,
+      { lists: true },
     )
       .then((html) => {
         if (!active) return;
@@ -60,6 +61,16 @@ function PagePreview({
       active = false;
     };
   }, [detail, theme, t]);
+  const pageId = detail?.id;
+  const lists = useMemo(
+    () =>
+      pageId === undefined
+        ? undefined
+        : createPageLists({
+            read: (input) => rpc("pages/readCollection", { ...input, pageId }),
+          }),
+    [pageId],
+  );
   const layout = pagePreviewLayout(width);
   // A newer version keeps the older preview while it builds, but never past a failure.
   const unavailable = failed || documentFailed;
@@ -87,7 +98,14 @@ function PagePreview({
             transform: [{ scale: layout.scale }],
           }}
         >
-          <SandboxedHtmlPreview html={document} background={tokens.card} scrollEnabled={false} />
+          <SandboxedHtmlPreview
+            html={document}
+            background={tokens.card}
+            scrollEnabled={false}
+            onMessage={(raw, answer) => {
+              lists?.receive(pageMessage(raw), false, answer);
+            }}
+          />
         </View>
       ) : null}
       <Svg style={styles.fade} width="100%" height={100}>
@@ -113,7 +131,10 @@ export function PageCard({ block, messageId }: { block: PageBlock; messageId: st
   const newest = useContext(NewestPageCards);
   const state = pageCardState(block, detail);
   const updatedBelow = state.status === "ready" && pageCardSuperseded(newest, messageId, block);
-  const sharing = state.status === "ready" ? pageSharingLabel(state.detail.visibility) : undefined;
+  const sharing =
+    state.status === "ready"
+      ? pageSharingLabel(state.detail.visibility, state.detail.spaceWide)
+      : undefined;
   const deleted = state.status === "deleted";
   return (
     <Pressable

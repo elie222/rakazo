@@ -467,6 +467,8 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
         await run("click", "--", item);
         return;
       }
+      case "fill":
+        throw new HostScreenError("This computer cannot verify an empty field.");
       case "wait":
         await sleep(action.ms, undefined, { signal });
         return;

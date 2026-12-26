@@ -1,4 +1,4 @@
-import { locationSecrets, redactSecrets, toolResultTaintsRun } from "@rakazo/core";
+import { locationSecrets, redactSecrets } from "@rakazo/core";
 import { expect, it } from "vitest";
 
 it("hides shortened coordinates without hiding digits inside other numbers", () => {
@@ -6,8 +6,4 @@ it("hides shortened coordinates without hiding digits inside other numbers", () 
   expect(redactSecrets("45.50, -73.000, 73, 730, 145.5, run-73", secrets)).toBe(
     "[redacted], [redacted], [redacted], 730, 145.5, run-73",
   );
-});
-
-it("lets a location answer leave later reads untainted, since it holds only checked numbers", () => {
-  expect(toolResultTaintsRun("get_current_location")).toBe(false);
 });

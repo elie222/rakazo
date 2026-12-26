@@ -5,7 +5,7 @@ import {
   SandboxRateLimitError,
   SandboxUnavailableError,
 } from "@rakazo/adapter-kit";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type { ComputerPreparation } from "../../../computers/computer-preparation.js";
 import { shellQuote } from "../../../computers/screens/computer-support.js";
 import type { BoatSandboxSdk } from "./boat-client.js";
@@ -13,12 +13,15 @@ import { BOAT_GONE_CHECK_TIMEOUT_MS, nextPoll } from "./boat-client.js";
 import type { BoatCommandResult } from "./boat-command-result.js";
 import { commandFailure, systemDamaged } from "./boat-command-result.js";
 import { BoatApiError, boatSdk } from "./boat-errors.js";
+import { archiveSpace, USE_MEMORY } from "./boat-export-parts.js";
+import { removeLeftoversCommand } from "./boat-leftovers.js";
 import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
 import { notRunning, pollDelay } from "./boat-lifecycle.js";
 
 /** The output of a finished detached command keeps at most this much of each stream's end. */
 const BOAT_COMMAND_TAIL_BYTES = 1_000_000;
-const BOAT_API_COMMAND_TIMEOUT_SECONDS = 600;
+/** Node's fetch drops a response with no headers after 300s; leave headroom above 240s sync backups. */
+const BOAT_API_COMMAND_TIMEOUT_SECONDS = 250;
 
 export class BoatCommands {
   constructor(
@@ -27,8 +30,63 @@ export class BoatCommands {
     private readonly preparations: ComputerPreparation,
   ) {}
 
+  async removeDirectory(id: string, dir: string): Promise<void> {
+    await bestEffort(
+      "remove restore parts",
+      this.rawCommand(id, `rm -rf -- ${shellQuote(dir)}`, 30),
+    );
+  }
+
+  async removeArchive(id: string, archive: string): Promise<void> {
+    // An export can move to shared memory when the disk is full.
+    const files = [archive, archive.replace(/^\/tmp\//, "/dev/shm/")].map(shellQuote);
+    await bestEffort(
+      "remove workspace archive and batch lists",
+      this.rawCommand(id, `rm -f -- ${files.map((file) => `${file} ${file}.*`).join(" ")}`, 10),
+    );
+  }
+
+  /** Not detached: Boat cannot start a detached command when the disk has no room for its logs. */
+  async removeLeftoverArchives(id: string, archive: string): Promise<boolean> {
+    const command = `${removeLeftoversCommand(archive)}\n${archiveSpace(false).join("\n")}`;
+    const result = await bestEffort(
+      "remove leftover workspace archives",
+      this.rawCommand(id, command, 30),
+    );
+    return result?.exitCode === USE_MEMORY;
+  }
+
   async removeFile(id: string, file: string): Promise<void> {
     await this.rawCommand(id, `rm -f -- ${shellQuote(file)}`, 10).catch(() => undefined);
+  }
+
+  async runDevCommand(
+    target: BoatTarget,
+    argv: string,
+    cwd: string | undefined,
+    timeoutMs: number,
+    signal: AbortSignal,
+  ) {
+    const ttl = target.devTtlSeconds;
+    await this.lifecycle.wake(target, signal);
+    signal.throwIfAborted();
+    const until = Date.now() + timeoutMs;
+    // Keep the short idle window even for a command that may finish early.
+    const interval = ttl && (ttl * 1000) / 2;
+    const timer =
+      ttl && interval && timeoutMs > interval
+        ? setInterval(() => {
+            if (!signal.aborted && Date.now() < until)
+              void bestEffort(
+                "renew active dev sandbox",
+                this.lifecycle.renewDevCommand(target.id, ttl),
+              );
+          }, interval)
+        : undefined;
+    timer?.unref();
+    return this.runCommand(target, argv, cwd, timeoutMs, signal).finally(() =>
+      clearInterval(timer),
+    );
   }
 
   async runCommand(
@@ -44,6 +102,7 @@ export class BoatCommands {
     const wrapped = timeoutCommand(command, timeoutMs, marker);
     const timeoutSeconds = Math.ceil(timeoutMs / 1_000);
     const detached = background || timeoutSeconds + 5 > BOAT_API_COMMAND_TIMEOUT_SECONDS;
+    let runningDetached = false;
     try {
       const response = await this.lifecycle.whenRunnable(sandbox, signal, () =>
         this.client.command(
@@ -62,9 +121,11 @@ export class BoatCommands {
           signal ? { signal } : undefined,
         ),
       );
+      runningDetached = !isFinishedCommand(response);
       const result = isFinishedCommand(response)
         ? commandResponse(response)
         : await this.waitForCommand(id, response.processId, timeoutMs + 10_000, signal);
+      runningDetached = false;
       if (result.exitCode !== 0 && systemDamaged(result.stderr)) {
         // The next start checks it again rather than trust an earlier preparation.
         if (this.preparations.isReady(id)) this.preparations.forget(id);
@@ -80,7 +141,7 @@ export class BoatCommands {
       return { ...result, timedOut: true };
     } catch (error) {
       // A detached command outlives a follow that failed, so it is stopped too.
-      if (detached || signal?.aborted || isAbortError(error)) {
+      if (runningDetached || signal?.aborted || isAbortError(error)) {
         await this.terminateCommand(id, marker).catch(() => undefined);
       }
       throw error;
@@ -137,6 +198,7 @@ export class BoatCommands {
   ): Promise<BoatCommandResult | undefined> {
     const { FetchError, followCommand } = await boatSdk();
     const timeout = AbortSignal.timeout(Math.max(deadline - Date.now(), 0));
+    let stdoutTruncated = false;
     const output = { stdout: "", stderr: "" };
     try {
       for await (const frame of followCommand(
@@ -147,9 +209,11 @@ export class BoatCommands {
         { signal: signal ? AbortSignal.any([signal, timeout]) : timeout },
       )) {
         if (frame.type === "stdout" || frame.type === "stderr") {
-          output[frame.type] = utf8Tail(`${output[frame.type]}${frame.data ?? ""}`);
+          const text = `${output[frame.type]}${frame.data ?? ""}`;
+          output[frame.type] = utf8Tail(text);
+          if (frame.type === "stdout" && output.stdout.length < text.length) stdoutTruncated = true;
         } else if (frame.type === "exit") {
-          return { ...output, exitCode: frame.exitCode ?? 1, timedOut: false };
+          return { ...output, stdoutTruncated, exitCode: frame.exitCode ?? 1, timedOut: false };
         } else if (frame.type === "error") {
           return undefined;
         }
@@ -188,6 +252,7 @@ export class BoatCommands {
       if (!status.running) {
         return {
           stdout: status.stdout,
+          stdoutTruncated: status.stdoutTruncated,
           stderr: status.stderr,
           exitCode: status.exitCode ?? 1,
           timedOut: false,
@@ -265,6 +330,7 @@ function isFinishedCommand(response: Command200Response): response is CommandRes
 function commandResponse(response: CommandResponse): BoatCommandResult {
   return {
     stdout: response.stdout,
+    stdoutTruncated: response.stdoutTruncated,
     stderr: response.stderr,
     exitCode: response.exitCode ?? 1,
     timedOut: response.timedOut,

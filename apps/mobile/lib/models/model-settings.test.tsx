@@ -76,6 +76,7 @@ const { push, back, replace, params, rpcCalls, saved, pinnedTo, focus } = vi.hoi
     // A failed save either keeps the bot's own model or finds it already cleared elsewhere.
     failBotUpdates: {} as Record<string, "kept" | "changed elsewhere">,
     needsModel: false,
+    firstConnection: false,
     enabledModelIds: undefined as string[] | undefined,
     /** Procedures that answer with a failure. */
     failing: [] as string[],
@@ -113,7 +114,7 @@ vi.mock("../api/api", () => ({
         spaceId: "space-fixture",
         defaultProvider: "openai-compatible",
         defaultModel: "model-fixture",
-        needsModel: saved.needsModel,
+        needsModel: saved.needsModel || saved.firstConnection,
       };
     if (procedure === "models/probeOpenAiCompatible" && saved.failProbe)
       throw new Error(saved.failProbe);
@@ -209,6 +210,7 @@ vi.mock("../api/api", () => ({
       };
       return {};
     }
+    if (procedure === "models/credentials" && saved.firstConnection) return [];
     if (procedure === "models/credentials")
       return [
         ...saved.extraCredentials,
@@ -360,6 +362,7 @@ vi.mock("react-native", () => {
       placeholder,
       value,
       onChangeText,
+      editable,
       secureTextEntry,
       maxLength,
     }: {
@@ -367,6 +370,7 @@ vi.mock("react-native", () => {
       placeholder?: string;
       value: string;
       onChangeText: (value: string) => void;
+      editable?: boolean;
       secureTextEntry?: boolean;
       maxLength?: number;
     }) =>
@@ -375,6 +379,7 @@ vi.mock("react-native", () => {
         placeholder,
         value,
         maxLength,
+        disabled: editable === false,
         type: secureTextEntry ? "password" : "text",
         onInput: (event: { currentTarget: HTMLInputElement }) =>
           onChangeText(event.currentTarget.value),
@@ -421,6 +426,7 @@ beforeEach(async () => {
   saved.roleCatalog = [];
   saved.roleSettings = { primary: null, backups: [] };
   saved.extraCredentials = [];
+  saved.firstConnection = false;
   saved.organization = { connections: [], selectedId: null, canManage: false };
   saved.overrides = [];
   saved.media = { image: { options: [], selected: null }, video: { options: [], selected: null } };
@@ -499,6 +505,21 @@ async function remount(render: () => Promise<void>) {
   root = createRoot(container);
   await render();
 }
+
+it("opens the provider connection screen directly from the first-connection shortcuts", async () => {
+  saved.firstConnection = true;
+  queryClient.clear();
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  const direct = [...container.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Anthropic API"),
+  );
+  expect(direct).toBeDefined();
+  push.mockClear();
+  await act(async () => direct!.click());
+  expect(push.mock.calls[0]?.[0]).toMatchObject({ pathname: "/model-connection" });
+});
 
 async function notConnectedChoices() {
   await remount(async () => {
@@ -810,7 +831,9 @@ it("keeps the chosen protocol when the endpoint changes", async () => {
       (button) => button.textContent === "Advanced",
     );
     await act(async () => advanced!.click());
-    await change("OpenAI-compatible server URL", "https://other.example.test/v1");
+    const baseUrl = "https://other.example.test/v1";
+    await change("OpenAI-compatible server URL", `${baseUrl}/messages`);
+    expect(field("OpenAI-compatible server URL")?.value).toBe(baseUrl);
     expect(currentProtocol()).toBe("Anthropic Messages");
   } finally {
     saved.apiProtocol = undefined;
@@ -1046,6 +1069,28 @@ describe("a model's own settings", () => {
     } finally {
       saved.modelSettings = undefined;
     }
+  });
+
+  it("waits for the returning read before accepting edits or saving the previous draft", async () => {
+    await change("Maximum output tokens", "8192");
+    focus.on = false;
+    await show();
+    const release = hold();
+    focus.on = true;
+    await show();
+    try {
+      expect(field("Context limit")?.disabled).toBe(true);
+      expect(headerSave()?.disabled).toBe(true);
+      const high = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "High",
+      )!;
+      await act(async () => high.click());
+      expect(high.getAttribute("aria-pressed")).toBe("false");
+    } finally {
+      await release();
+    }
+    expect(field("Context limit")?.disabled).toBe(false);
+    expect(headerSave()).toBeUndefined();
   });
 
   it("reads the settings again on return to the screen, and starts again from what is saved", async () => {
@@ -1464,3 +1509,57 @@ it("leaves organization models out of the account's list while the Space keeps i
   });
   expect(container.textContent).not.toContain("Shared");
 });
+
+it.each(["options", "connection"])(
+  "refreshes an open image picker after losing its %s",
+  async (loss) => {
+    saved.roleSettings = {
+      primary: {
+        provider: "openai-compatible",
+        modelId: "model-fixture",
+        credentialId: "credential-fixture",
+      },
+      backups: [],
+      seesImages: false,
+    };
+    saved.media.image = {
+      options: [
+        {
+          credentialId: "credential-fixture",
+          modelId: "draw",
+          label: "Draw",
+          provider: "openai-compatible",
+          connectionLabel: "Work",
+        },
+      ],
+      selected: null,
+    };
+    await remount(async () => {
+      await act(async () => root.render(createElement(Models)));
+    });
+    const row = (label: string) =>
+      [...container.querySelectorAll("button")].find((button) =>
+        button.textContent?.includes(label),
+      )!;
+    await act(async () => row("More models").click());
+    await act(async () => row("None").click());
+    const route = push.mock.calls.at(-1)![0] as { params: { requestId: string } };
+    const { requestId } = route.params;
+    expect(modelPickerRequest(requestId)?.choices).toHaveLength(1);
+    focus.on = false;
+    try {
+      await act(async () => root.render(createElement(Models)));
+      if (loss === "connection") saved.firstConnection = true;
+      saved.media = { ...saved.media, image: { options: [], selected: null } };
+      await act(async () => {
+        for (const listener of [...preferenceListeners]) await listener();
+      });
+      expect(container.textContent).not.toContain("More models");
+      expect(modelPickerRequest(requestId)?.choices).toEqual([]);
+    } finally {
+      focus.on = true;
+      await act(async () => root.render(createElement(Models)));
+    }
+    expect(modelPickerRequest(requestId)).toBeUndefined();
+  },
+);

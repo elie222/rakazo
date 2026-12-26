@@ -78,14 +78,14 @@ describe("computer allowance", () => {
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 
-  it("gives an own-key organization $5 a period", async () => {
+  it("gives an own-key organization $7.50 a period", async () => {
     const { deps } = allowanceDeps({
       billing: true,
       mode: "byok",
       hours: [{ kind: "daytona", hours: 2.5 }],
     });
     expect(await sandboxAllowance(deps, "organization", new Date("2026-03-17T08:30:00Z"))).toEqual({
-      limitMicros: 5_000_000,
+      limitMicros: 7_500_000,
       usedMicros: 2.5 * SANDBOX_HOURLY_COST_MICROS,
       resetsAt: new Date("2026-04-01T00:00:00Z"),
     });
@@ -116,11 +116,11 @@ describe("computer allowance", () => {
     expect(await limit("active", "pro")).toBe(20_000_000);
     expect(await limit("active", "ultra")).toBe(120_000_000);
     // An overdue plan's tier waits for its payment.
-    expect(await limit("past_due", "max")).toBe(5_000_000);
+    expect(await limit("past_due", "max")).toBe(7_500_000);
     // Rows synced before tiers existed are Standard.
-    expect(await limit("active", null)).toBe(5_000_000);
+    expect(await limit("active", null)).toBe(7_500_000);
     // A lapsed plan's tier no longer applies.
-    expect(await limit("canceled", "max")).toBe(5_000_000);
+    expect(await limit("canceled", "max")).toBe(7_500_000);
     // Every tier's trial gets the trial allowance.
     expect(await limit("trialing", "ultra")).toBe(1_000_000);
   });
@@ -243,7 +243,7 @@ describe("computer allowance", () => {
       mode: "byok",
       subscription: { status: "active", cancelAtPeriodEnd: true },
     });
-    expect((await sandboxAllowance(deps, "organization"))?.limitMicros).toBe(5_000_000);
+    expect((await sandboxAllowance(deps, "organization"))?.limitMicros).toBe(7_500_000);
   });
 
   it("counts from the start of the billing period, up to now", async () => {
@@ -468,19 +468,19 @@ describe("computer allowance used up", () => {
   const paid = { spaceId: "space", kind: "e2b" };
 
   it("stops a billed computer only once the period's allowance is spent", async () => {
-    expect(await sandboxAllowanceUsedUp(usedUpDeps(24), paid)).toBe(false);
-    expect(await sandboxAllowanceUsedUp(usedUpDeps(25), paid)).toBe(true);
+    expect(await sandboxAllowanceUsedUp(usedUpDeps(37), paid)).toBe(false);
+    expect(await sandboxAllowanceUsedUp(usedUpDeps(37.5), paid)).toBe(true);
   });
 
   it("never stops a free computer or one whose space is gone", async () => {
     expect(
-      await sandboxAllowanceUsedUp(usedUpDeps(25), { spaceId: "space", kind: "desktop" }),
+      await sandboxAllowanceUsedUp(usedUpDeps(37.5), { spaceId: "space", kind: "desktop" }),
     ).toBe(false);
-    expect(await sandboxAllowanceUsedUp(usedUpDeps(25, null), paid)).toBe(false);
+    expect(await sandboxAllowanceUsedUp(usedUpDeps(37.5, null), paid)).toBe(false);
   });
 
   it("never stops a computer on its owner's own provider account", async () => {
-    expect(await sandboxAllowanceUsedUp(usedUpDeps(25), { ...paid, ownConnection: true })).toBe(
+    expect(await sandboxAllowanceUsedUp(usedUpDeps(37.5), { ...paid, ownConnection: true })).toBe(
       false,
     );
   });
@@ -508,6 +508,8 @@ describe("computer hours left", () => {
 
   it("shows tenths when less than an hour is left", () => {
     expect(sandboxHoursLeft({ limitMicros: 5_000_000, usedMicros: 4_900_000 })).toBe(0.5);
+    expect(sandboxHoursLeft({ limitMicros: 5_000_000, usedMicros: 4_999_999 })).toBe(1 / 200_000);
+    expect(sandboxHoursLeft({ limitMicros: 5_000_000, usedMicros: 5_000_000 })).toBe(0);
   });
 
   it("never goes below zero once spent", () => {

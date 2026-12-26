@@ -56,6 +56,7 @@ export class LiveVoiceLink {
   private socket: LiveVoiceSocket | null = null;
   private timer: ReturnType<typeof setInterval>;
   private over = false;
+  private canPlay = false;
   private resume: { token: string; holdMs: number } | undefined;
   private away = false;
   /** When the server was last heard, and when this side last said it is there. */
@@ -73,6 +74,11 @@ export class LiveVoiceLink {
   constructor(private readonly host: LiveVoiceLinkHost) {
     this.connect("offer");
     this.timer = setInterval(() => this.beat(), BEAT_MS);
+  }
+
+  playbackReady(): void {
+    this.canPlay = true;
+    this.send({ type: "playback_ready" });
   }
 
   /** Sends a chunk of the caller's audio, or keeps it until the call is back. */
@@ -140,7 +146,7 @@ export class LiveVoiceLink {
 
   /** Sends a message that is worth nothing later, so it is not kept for a lost connection. */
   send(message: LiveVoiceClientMessage): void {
-    if (this.socket?.readyState !== OPEN) return;
+    if (this.over || this.socket?.readyState !== OPEN) return;
     this.socket.send(JSON.stringify(message));
     if (message.type === "audio") this.host.onAudioSent?.();
   }
@@ -187,6 +193,7 @@ export class LiveVoiceLink {
         this.heardAt = Date.now();
         this.attempts = 0;
         this.confirm(message.received);
+        if (this.canPlay) this.playbackReady();
         this.host.onBack();
         return;
       case "ready":

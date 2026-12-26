@@ -2,7 +2,6 @@ import { useLingui } from "@lingui/react/macro";
 import type { PageDetail } from "@rakazo/contracts";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { Alert, Platform } from "react-native";
-import { NativeActionButton } from "../../components/native/native-action-button";
 import { currentApiBase, selectedSpaceId } from "../api/api";
 import { currentSessionGeneration, sessionOnlyInMemory } from "../api/session";
 import { useSave } from "../query/query";
@@ -30,7 +29,7 @@ export async function openWidgetSpace(pageId: string, signal: AbortSignal) {
   }
 }
 
-export function PageWidgetButton({ page }: { page: PageDetail }) {
+export function usePageWidgetAction(page: PageDetail) {
   const { t } = useLingui();
   const widget = page.widget;
 
@@ -102,13 +101,5 @@ export function PageWidgetButton({ page }: { page: PageDetail }) {
       ],
     );
   }
-  return (
-    <NativeActionButton
-      accessibilityLabel={t`Home Screen widget`}
-      icon={{ ios: "rectangle.grid.2x2", android: "grid-outline", size: 20 }}
-      prominence="secondary"
-      busy={save.pending}
-      onPress={offer}
-    />
-  );
+  return { accessibilityLabel: t`Home Screen widget`, disabled: save.pending, onPress: offer };
 }

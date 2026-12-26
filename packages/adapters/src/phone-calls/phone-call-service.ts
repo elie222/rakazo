@@ -161,7 +161,6 @@ export function placeCallCardSummary(
       `Hangs up after ${maxCallMinutes} minutes at most.`,
       ...(newLine ? ["Sets up a phone number for your calls."] : []),
     ],
-    onceOnly: true,
   };
 }
 

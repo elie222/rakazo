@@ -651,12 +651,13 @@ The six synthetic cases check that the bot's own memory stays short and correct
 across conversations: a move from London to Berlin replaces the old home and a
 fresh conversation recalls Berlin, a forgotten code leaves memory, a preference
 restated in other words is kept once, chatty personal details become short
-entries, and a save into memory seeded close to its 4 KB limit consolidates the
-existing notes instead of dropping them. A sixth starts from the same full seed:
+entries, and a save into memory seeded close to the 4,000-character prompt window consolidates the
+existing notes instead of dropping them. A sixth starts from the same seed:
 the user corrects a fact held in two entries and adds a new one, and the bot must
 do both in a single `remember` call. Conversations are separated by clearing
 history, so only durable memory carries over. The full-memory seed is written
-through the memory API before the first step; no model authors it.
+through the memory API before the first step. Set `RAKAZO_BOT_MEMORY_MAX_KB=4` to
+also exercise the original hard storage limit.
 
 Deterministic checks read the stored memory and the model's `remember` calls:
 each earlier fact must have been saved before it can count as updated or
@@ -940,6 +941,19 @@ one-hour writes require a known applicable one-hour price before inference.
 Omitted connection cache controls use the audited SDK short default, so a hidden
 SDK environment setting cannot silently enable long retention. This default does
 not guarantee a cache hit or an exact expiration time.
+
+For a follow-up, compare the opening `model.turn_cache` event with the saved
+request it references. `promptUsage.overlapLimit` is the smaller input size,
+an upper bound on shared input. `overlapReadPct` measures reads against this
+bound and caps them at 100%. A partial read can reflect a changed prefix,
+provider block rounding or eviction. A read without a comparable prior size
+is labeled `read`. Missing read usage is `unknown`. Compare total input and
+cost per completed turn as well as hit rates.
+
+For supported gateways, `upstreamChanged` is present only when both requests
+reported recognized upstream labels. An unchanged label can still route to a
+different cache. The prior request may be an earlier verified candidate when
+`earlierReply` is set. Neither raw routing strings nor prompt text are logged.
 
 History fixtures seed 100, 1,000, and 10,000 original messages directly without
 inference. They cover facts, paraphrases, dates, superseded decisions, open work,

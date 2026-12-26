@@ -1,18 +1,11 @@
 // @vitest-environment jsdom
-
 import { act } from "react";
-import { createRoot } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
-import { Columns } from "./columns.js";
 
-const cleanup: (() => void)[] = [];
-afterEach(() => {
-  for (const unmount of cleanup.splice(0)) unmount();
-  vi.unstubAllGlobals();
-});
+import { expect, it, vi } from "vitest";
+import { Columns } from "./columns.js";
+import { columnBounds, mount as mountChart } from "./mount-chart.test-helper.js";
 
 function mount(width: number, count: number) {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   // JSDOM cannot lay out the chart; report its measured width directly.
   vi.stubGlobal(
     "ResizeObserver",
@@ -24,25 +17,11 @@ function mount(width: number, count: number) {
       disconnect() {}
     },
   );
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  cleanup.push(() => {
-    act(() => root.unmount());
-    host.remove();
-  });
   const points = Array.from({ length: count }, (_, i) => ({ label: "W" + (i + 1), value: i + 1 }));
-  act(() => root.render(<Columns points={points} />));
+  const host = mountChart(<Columns points={points} />);
   const svg = host.querySelector("svg")!;
   expect(svg.getAttribute("width")).toBe(String(width));
-  const bounds = [...svg.querySelectorAll(".rk-column")].map((path) => {
-    // The top edge runs from M(left + radius) to H(right - radius), then arcs to the right edge.
-    const [start, , end, radius] = path
-      .getAttribute("d")!
-      .match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi)!
-      .map(Number);
-    return { left: start! - radius!, right: end! + radius! };
-  });
+  const bounds = [...svg.querySelectorAll(".rk-column path")].map(columnBounds);
   return {
     bounds,
     hover: (x: number) =>

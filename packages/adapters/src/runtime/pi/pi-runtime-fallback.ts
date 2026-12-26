@@ -161,7 +161,7 @@ function eventHasVisibleText(
 
 export const MAX_SELF_RECOVERIES_PER_RUN = 3;
 const MIN_CONTINUATION_OVERLAP = 4;
-export const MAX_CONTINUATION_OVERLAP = 240;
+const MAX_CONTINUATION_OVERLAP = 240;
 
 /**
  * How much of the start of a continuation repeats the end of the cut reply: the longest such
@@ -181,8 +181,23 @@ export function continuationOverlap(
 
 // Models often open a continuation with an ellipsis before picking the words up again.
 const CONTINUATION_MARKER = /^(?:…|\.{3})[^\S\n]*/;
-/** Longest marker the join may drop, so it waits for enough text to decide. */
-export const MAX_CONTINUATION_MARKER = 4;
+
+/** Scan the marker once, even when its trailing spaces arrive one at a time. */
+export function appendContinuation(
+  join: { tail: string; held: string; markerLength?: number },
+  delta: string,
+): boolean {
+  const previous = join.held.length;
+  join.held += delta;
+  if (join.held.length < 3) return false;
+  if (join.markerLength === undefined) {
+    join.markerLength = CONTINUATION_MARKER.exec(join.held)?.[0].length ?? 0;
+  } else if (join.markerLength === previous) {
+    join.markerLength += /^[^\S\n]*/.exec(delta)![0].length;
+  }
+  const overlap = Math.min(join.tail.length, MAX_CONTINUATION_OVERLAP);
+  return join.held.length > overlap + Math.max(3, join.markerLength);
+}
 
 /**
  * How much of the start of a continuation to drop: its repeat of the end of the cut reply, and
@@ -390,9 +405,13 @@ export function fallbackAwareModelStream(
       const requestedThinking =
         target.config.thinkingLevel ??
         (runsRequestModel ? (options?.reasoning ?? state.request.model.thinkingLevel) : undefined);
+      const keepThinkingOff =
+        requestedThinking === "off" &&
+        active.model.thinkingLevelMap?.off !== null &&
+        thinkingLevelMap?.off === null;
       const thinkingLevel =
         thinkingOverride ??
-        (target.model.reasoning ? thinkingLevelFor(target.model, requestedThinking) : "off");
+        (keepThinkingOff ? "off" : thinkingLevelFor(target.model, requestedThinking));
       const sentTarget = outputBudget ? withOutputBudget(target, outputBudget) : target;
       const sentMaxTokens = resolveCompletionMaxTokens(
         sentTarget.model.maxTokens,
@@ -432,7 +451,7 @@ export function fallbackAwareModelStream(
           // With backups the switch replaces the SDK's retry, so a hung model is not waited on twice.
           state.request.fallbackModels?.length
             ? { ...attemptOptions, apiKey, reasoning, maxRetries: 0 }
-            : thinkingOverride
+            : thinkingOverride || thinkingLevelMap
               ? { ...attemptOptions, reasoning }
               : attemptOptions,
         );
@@ -581,6 +600,8 @@ export function fallbackAwareModelStream(
                 ? acceptedReasoningEfforts(target.model, event.error.errorMessage)
                 : undefined;
             if (narrowedThinking) {
+              // Responses defaults to "none" unless the map explicitly suppresses it.
+              if (thinkingLevel === "off" && !narrowedThinking.off) narrowedThinking.off = null;
               state.thinkingLevelMaps ??= new Map();
               state.thinkingLevelMaps.set(connectionKey, narrowedThinking);
               // A refused effort is otherwise rounded up, back to the one that ran out of room.
@@ -622,9 +643,13 @@ export function fallbackAwareModelStream(
                 isModelCredentialRejected(event.error))
             ) {
               const reason = terminalEvent.error.errorMessage ?? "Model request failed.";
+              // A new rate window supersedes the one we already waited out.
+              const reset = status === 429 ? providerRateLimitResetAt(reason) : undefined;
               if (
                 runsRequestModel &&
-                (requiresDifferentModel || state.primaryFailure === undefined)
+                (requiresDifferentModel ||
+                  reset !== undefined ||
+                  state.primaryFailure === undefined)
               )
                 state.primaryFailure = sanitizeProviderError(target.config.provider, reason);
               const switched = await switchToNext(target);
@@ -652,7 +677,6 @@ export function fallbackAwareModelStream(
                 }
                 // A rate window can outlast this call even when it resets within the hour.
                 const now = Date.now();
-                const reset = status === 429 ? providerRateLimitResetAt(reason, now) : undefined;
                 const delay = Math.max(backoff ?? 0, (reset ?? now) - now);
                 if (backoff !== undefined && now - startedAt + delay < timeoutMs) {
                   retries += 1;
@@ -673,7 +697,7 @@ export function fallbackAwareModelStream(
                     break;
                   }
                 }
-                terminalEvent = firstRetryableError;
+                if (reset === undefined) terminalEvent = firstRetryableError;
               }
             }
             const cutText = lastPartial ? assistantText(lastPartial) : "";

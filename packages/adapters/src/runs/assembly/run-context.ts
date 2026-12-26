@@ -21,22 +21,13 @@ import type {
   ToolStepCall,
 } from "@rakazo/contracts";
 import type { ToolStepOutcome } from "@rakazo/core";
-import { createStreamingRedactor, toolResultTaintsRun } from "@rakazo/core";
+import { createStreamingRedactor } from "@rakazo/core";
 import {
   isToolEffectIdempotencyKey,
   toolEffectIdempotencyKey,
 } from "@rakazo/core/node/approval-effect-key";
-import type {
-  Bot,
-  Computer,
-  effectiveMemoryScope,
-  RoutineItemNote,
-  RoutineItemScope,
-  Run,
-  Task,
-  Thread,
-} from "@rakazo/db";
-import { dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@rakazo/db";
+import type { Bot, Computer, effectiveMemoryScope, Run, Task, Thread } from "@rakazo/db";
+import { businessChatOfRun, dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type {
   ApprovalPausedToolResult,
@@ -52,7 +43,6 @@ import type { UnchangedVisualStreak } from "../../computers/screens/computer-too
 import type { selectRunConnections } from "../../integrations/connection-context.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
 import type { loadBotMessageContext } from "../../messaging/bot-messages.js";
-import { routineItemNotes } from "../../routines/items/routine-items.tool-definition.js";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import type { inferScript } from "../../runtime/scripted-runtime.js";
 import type { VaultItemUse } from "../../secrets/bot-secrets.js";
@@ -99,6 +89,9 @@ export interface RunLeaseState {
 }
 
 export interface RunComputerUseState {
+  leaseWaitMs?: number;
+  firstUseMs?: number;
+  afterProvisionMs?: number;
   reason: "none" | "tool" | "takeover" | "script";
   tool: string | undefined;
   /** Set once the computer started, so cleanup releases its screen. */
@@ -157,7 +150,7 @@ export interface ReplyState {
    */
   pendingToolNames: string[];
   /** Every step label a call made, in call order, so its outcome can be saved on its step. */
-  toolCalls: { label: string; executionId: string; tool?: string }[];
+  toolCalls: { label: string; executionId: string; tool?: string; viaCodeMode?: true }[];
   /** How each finished call ended, by execution id. */
   toolOutcomes: Map<string, ToolStepOutcome>;
   /** What each call that shows as its own step was called with and returned, by execution id. */
@@ -180,6 +173,8 @@ export interface ReplyState {
   redactor: ReturnType<typeof createStreamingRedactor>;
   /** The runtime's record of the turn as sent, stored with the final reply. */
   transcript?: string;
+  /** Verified visible-history prefix hint (digests only) for non-tool-replaying runs. */
+  visibleTurnCache?: string;
 }
 
 export interface ApprovalState {
@@ -191,6 +186,7 @@ export interface ApprovalState {
 
 /** Which occurrence of an identical effect each tool call claims, across pauses. */
 export interface EffectState {
+  freshChat?: boolean;
   /** Next free occurrence per effect fingerprint. */
   counts: Map<string, number>;
   /** Occurrences assigned in this turn, saved with its checkpoint. */
@@ -211,7 +207,6 @@ export interface ScreenState {
 /** What one attempt changes while it runs. Every piece shares these objects by reference. */
 export interface RunState {
   routineScript?: string;
-  routineItemNotes?: RoutineItemNote[];
   lease: RunLeaseState;
   computerUse: RunComputerUseState;
   /**
@@ -233,18 +228,6 @@ export interface RunState {
   /** Consecutive `computer_act`/`browser_act` batches over the action limit, this one included. */
   overLimitActionCalls: number;
   /**
-   * Whether outside content has entered the run. A run someone else started begins tainted,
-   * and so does a later attempt, including one with restored untrusted tool results. It only
-   * informs the approval model (see planActionGate's reviewOnly), never refuses a call.
-   */
-  tainted: boolean;
-  /**
-   * Whether outside content other than the owner's own computer output (its shell, screen and
-   * computer list) entered the run. Only the routine gate on that computer reads it, so a routine
-   * can take several steps there without asking each time (see userComputerGate).
-   */
-  taintedBeyondOwnComputer?: boolean;
-  /**
    * The text of the outside content this run read (tool results, the task of a run someone else
    * started, replayed history), normalized and capped, so Auto Review can tell which targets of a call only that
    * content named (see outsideOnlyTargets).
@@ -261,7 +244,6 @@ export interface RunState {
   ownInstructionsBaseline: string | undefined;
   /** Set once this run archives its own bot: it may only finish its reply. */
   selfArchived?: true;
-  earlierAttempt: Promise<boolean> | undefined;
   /**
    * Hosts of the sites this run typed an approved wallet purchase into (fill_card, fill_pay_token):
    * the wallet owner approved paying there, so the pay click there asks nothing more.
@@ -289,8 +271,6 @@ export interface RunState {
     setUp: Map<string, Promise<void>>;
     /** Connect calls run one at a time, each after this one. */
     connecting: Promise<unknown>;
-    /** Connect calls let through to wait, by execution id, and the sign-up each was let through for. */
-    waits: Map<string, CredentialProxySignUpState>;
     /** A sign-up the bot started and no call has finished waiting on. */
     signUp?: CredentialProxySignUpState;
   };
@@ -299,14 +279,12 @@ export interface RunState {
 }
 
 /** A credential proxy sign-up and what came of it. */
-export interface CredentialProxySignUpState {
+interface CredentialProxySignUpState {
   request: CredentialProxySignUp;
   /** The name it is saved under: the proxy's, or another with the same variable already saved. */
   name: string;
   /** The saved credential the proxy refused that it replaces, as read before it: only while so. */
   replaces?: { id: string; ciphertext: string };
-  /** The answer of the call that finished waiting on it, for calls let through to wait on it too. */
-  outcome?: Record<string, unknown>;
 }
 
 export interface RunComputerContext {
@@ -338,23 +316,25 @@ export interface RunSource {
   ownerStartedRun: boolean;
   meetingChat: boolean;
   messagingChannelRun: boolean;
+  /** True when the run came from a shared messaging channel or a non-owner in team chat. */
+  nonOwnerMessagingRun?: boolean;
   channelId: string | undefined;
   historySearchBeforeSeq: number;
   /** See historyMyChatsAllowed; claimed outside steering still revokes it per call. */
   myChatsAllowed: boolean;
   conversationThreadId?: string;
   voiceCall: boolean;
-  callEndRun: boolean;
   callClientNonce: string | null;
   peerMessage: Awaited<ReturnType<typeof loadBotMessageContext>>;
   /** Whose own computer user_computer_shell may reach (see userComputerOwner). */
   userComputerOwner: string | undefined;
   /** A routine run its owner let use their computer: it may call only the tools it was offered. */
   ownerComputerRoutine: boolean;
+  /** True when this turn ran with deferred connector discovery (no direct connector tools). */
+  deferredDiscovery?: boolean;
 }
 
 export interface RunTools {
-  routineItems?: RoutineItemScope;
   offered: ConnectorTool[];
   builtins: ConnectorTool[];
   connector: Map<string, ConnectorTool>;
@@ -363,10 +343,7 @@ export interface RunTools {
   approvedReplays: ApprovedEffectReplayQueue;
 }
 
-export type RunTrust = ReturnType<typeof createRunTrustLoaders> & {
-  /** Exact URLs a web search returned; fetching one needs no approval. */
-  searchResultUrls: Set<string>;
-};
+export type RunTrust = ReturnType<typeof createRunTrustLoaders>;
 
 export interface RunProviders {
   web: WebProvider;
@@ -401,6 +378,8 @@ export interface RunContext {
   /** Provider context for this run's calls; aborting the run aborts its signal. */
   context: AdapterContext;
   abortController: AbortController;
+  /** Stops unfinished tools when the stream fails without cancelling the backup. */
+  toolAbortController: AbortController;
   /** Stops the model and its next tool calls; the run's own signal stays live to save and finish. */
   runtimeAbortController: AbortController;
   fleetRun: FleetRun;
@@ -411,6 +390,7 @@ export interface RunContext {
   tools: RunTools;
   trust: RunTrust;
   memory: {
+    native: boolean;
     semantic: SemanticMemoryProvider | null;
     scope: ReturnType<typeof effectiveMemoryScope> | null;
   };
@@ -509,37 +489,8 @@ export async function neverAsks(ctx: RunContext) {
   return (await ctx.trust.loadAutoReviewPreference()).skipApprovals;
 }
 
-export async function isRunTainted(ctx: RunContext) {
-  const { state } = ctx;
-  // Own-computer output alone still leaves outside messages to check for.
-  if (state.taintedBeyondOwnComputer) return true;
-  state.earlierAttempt ??= ctx.deps.prisma.attempt
-    .count({ where: { runId: ctx.runId } })
-    .then((count) => count > 1);
-  if ((await state.earlierAttempt) || (await ctx.trust.receivedOutsideMessage())) {
-    state.tainted = true;
-    state.taintedBeyondOwnComputer = true;
-  }
-  return state.tainted;
-}
-
-/** Like isRunTainted, but the owner's own computer output does not count. */
-export async function isRunTaintedBeyondOwnComputer(ctx: RunContext) {
-  await isRunTainted(ctx);
-  return ctx.state.taintedBeyondOwnComputer === true;
-}
-
-/**
- * Fresh outside input applies the existing action protections for this run, and its text is kept
- * so Auto Review can tell which targets of a later call only it named.
- */
-export async function markReadOutsideContent(
-  ctx: RunContext,
-  content?: unknown,
-  from?: { ownComputer: boolean },
-) {
-  ctx.state.tainted = true;
-  if (!from?.ownComputer) ctx.state.taintedBeyondOwnComputer = true;
+/** Record outside text this run read so Auto Review can tell which targets only it named. */
+export function recordOutsideText(ctx: RunContext, content: unknown) {
   if (content !== undefined)
     ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, content);
 }
@@ -620,20 +571,37 @@ export async function saveTurnCheckpoint(
   ctx: RunContext,
   checkpoint: string,
   reply?: ReplySnapshot,
+  pendingWorkspaceSave?: string,
 ) {
   const { deps, run, workerId, fence } = ctx;
   const effects = ctx.state.effects;
   const saved = JSON.parse(checkpoint);
+  // An intermediate pause can replace the transcript before the inherited save runs.
+  saved.pendingWorkspaceSave = pendingWorkspaceSave ?? ctx.computer.checkpoint.pendingTarget();
   saved.effectOccurrences = effects.occurrences;
   saved.ownInstructionsBaseline = ctx.state.ownInstructionsBaseline;
   if (reply) saved.reply = reply;
-  if (ctx.tools.routineItems) saved.routineItemsEnabled = true;
-  if (ctx.state.routineItemNotes) saved.routineItemNotes = ctx.state.routineItemNotes;
+  if (ctx.source?.deferredDiscovery) saved.deferredDiscovery = true;
   const blob = ctx.state.locationSecrets
     ? serializeTurnCheckpoint(saved, ctx.state.locationSecrets)
     : JSON.stringify(saved);
   await saveRunTurnCheckpoint(deps.prisma, run, workerId, fence, blob);
   effects.storedTurnCheckpoint = true;
+}
+
+export async function saveTurnForHandback(
+  ctx: RunContext,
+  checkpoint: string,
+  reply: ReplySnapshot | undefined,
+  target: string | undefined,
+) {
+  await saveTurnCheckpoint(ctx, checkpoint, reply, target);
+  if (target) return;
+  // Persist progress first so an interrupted export remains retryable. Clear the
+  // inherited target under the same lease before another worker can resume.
+  const workspace = ctx.computer.checkpoint;
+  const inherited = workspace.pendingTarget();
+  if ((await workspace.flush()) && inherited) await saveTurnCheckpoint(ctx, checkpoint, reply);
 }
 
 export async function persistTurnCheckpoint(ctx: RunContext, executionId?: string) {
@@ -680,17 +648,14 @@ export function restoreTurnCheckpointEffects(
   const effects = ctx.state.effects;
   try {
     const saved = restoreTurnCheckpoint(turnCheckpoint, model);
-    // An opted-out run starts fresh so a saved turn cannot bring its item context back.
-    if (saved.routineItemsEnabled && !ctx.tools.routineItems) return undefined;
     for (const message of saved.messages) {
       if (message.role !== "toolResult") continue;
       // The saved turn's tool results are outside content this run already read.
-      if (toolResultTaintsRun(message.toolName))
-        ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, message.content);
+      ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, message.content);
     }
     const unresolved = new Set(unresolvedTurnCheckpointCalls(saved.messages));
     const { listed, deferred } = partitionTools(ctx.tools.offered);
-    const namedTools = namedAgentTools(listed, deferred);
+    const namedTools = namedAgentTools(listed, deferred, ctx.run.botId);
     const available = new Set(namedTools.map((tool) => tool.name));
     if (computerMode) {
       // Only the authenticated saved role authorizes a runtime transition. Do not
@@ -704,7 +669,10 @@ export function restoreTurnCheckpointEffects(
         return undefined;
       available.add(computerMode === "main" ? "enter_computer_mode" : "leave_computer_mode");
     }
-    const missing = resumingTurnCheckpointCalls(saved).filter(
+    const resumingCalls = resumingTurnCheckpointCalls(saved);
+    // compat-shim(after v0.43.0): reject legacy checkpoints with retired local checklist calls so they never route to a connector.
+    if (resumingCalls.some((call) => call.name === "update_checklist")) return undefined;
+    const missing = resumingCalls.filter(
       (call) => !available.has(call.name) || offlineCalls?.has(call.id),
     );
     if (missing.length) {
@@ -757,10 +725,12 @@ export function restoreTurnCheckpointEffects(
     // baseline must match it, not the current row. Checkpoints without one (older saves)
     // leave it undefined, which refuses own instruction writes in this attempt.
     ctx.state.ownInstructionsBaseline = saved.ownInstructionsBaseline;
-    restoreReply(ctx.state.reply, saved.reply, ctx.runId);
-    if (ctx.tools.routineItems) {
-      ctx.state.routineItemNotes = routineItemNotes.safeParse(saved.routineItemNotes).data;
-    }
+    const { reply } = ctx.state;
+    restoreReply(reply, saved.reply, ctx.runId);
+    if (typeof saved.pendingWorkspaceSave === "string")
+      ctx.computer.checkpoint.resume(saved.pendingWorkspaceSave);
+    // The first progress event replaces the wait status. The runtime only streams the suffix.
+    if (saved.quotaContinuation) reply.pendingProgress = reply.redactor.push(reply.assembled);
     return turnCheckpoint;
   } catch (error) {
     if (error instanceof PausedTurnToolsUnavailableError) throw error;
@@ -773,6 +743,13 @@ export function restoreTurnCheckpointEffects(
 /** The group of the chat the run works for, which a helper's own thread does not carry. */
 export function conversationGroupId(ctx: Pick<RunContext, "fleetRun" | "thread">): string | null {
   return ctx.fleetRun ? ctx.fleetRun.groupId : ctx.thread.groupId;
+}
+
+/** The Business chat the run works for, looked up only where there can be one. */
+export async function conversationBusinessChat(ctx: Pick<RunContext, "deps" | "run" | "thread">) {
+  return ctx.thread.externalConversationId || ctx.thread.helperBotId
+    ? businessChatOfRun(ctx.deps.prisma, ctx.run.id)
+    : null;
 }
 
 /**

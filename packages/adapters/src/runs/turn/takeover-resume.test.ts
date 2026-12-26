@@ -70,15 +70,17 @@ describe("takeoverContinuePlan", () => {
 });
 
 describe("continueRunClaimFence", () => {
+  it("rejects a stale claim after another attempt returns to the same queue", () => {
+    const observed = { status: "queued", checkpoint: null, leaseFence: 3 };
+    const requeued = { ...observed, leaseFence: 4 };
+    expect(requeued).not.toMatchObject(continueRunClaimFence(observed));
+  });
+
   it("pins the claim to the observed status and checkpoint", () => {
-    expect(continueRunClaimFence({ status: "waiting_takeover", checkpoint: null })).toEqual({
-      status: "waiting_takeover",
-      checkpoint: null,
-    });
-    expect(continueRunClaimFence({ status: "queued", checkpoint: "takeover" })).toEqual({
-      status: "queued",
-      checkpoint: "takeover",
-    });
+    const held = { status: "waiting_takeover", checkpoint: null, leaseFence: 1 };
+    const released = { status: "queued", checkpoint: "takeover", leaseFence: 1 };
+    expect(continueRunClaimFence(held)).toEqual(held);
+    expect(continueRunClaimFence(released)).toEqual(released);
   });
 });
 

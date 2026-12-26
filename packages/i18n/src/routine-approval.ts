@@ -13,6 +13,8 @@ function routineApprovalLabel(field: RoutineApprovalField): string {
       return t`Time zone`;
     case "nextRun":
       return t`Next run`;
+    case "sendToMessagingApp":
+      return t`Send replies to linked messaging app`;
     case "inChat":
       return t`Where it runs`;
     case "prompt":
@@ -26,6 +28,7 @@ function routineApprovalValue(
 ): string {
   if (value === null || value === "") return t`None`;
   if (typeof value === "string") return value;
+  if (field === "sendToMessagingApp") return value ? t`On` : t`Off`;
   if (field === "inChat") return value ? t`In this chat` : t`Separately from this chat`;
   return value ? t`Active` : t`Paused`;
 }

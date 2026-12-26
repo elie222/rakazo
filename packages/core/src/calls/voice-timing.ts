@@ -1,6 +1,6 @@
 import type { VoiceTiming } from "@rakazo/contracts";
 
-type Milestone = Exclude<keyof VoiceTiming, "mode" | "outcome" | "elapsedMs">;
+type Milestone = Exclude<keyof VoiceTiming, "mode" | "provider" | "outcome" | "elapsedMs">;
 
 /** One summary per live connection or regular voice turn. All offsets share the same clock. */
 export function voiceTiming(mode: VoiceTiming["mode"], report: (event: VoiceTiming) => void) {

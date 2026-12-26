@@ -27,15 +27,24 @@ export function shippedRandom(seed: number): () => number {
   };
 }
 
+/** Neutral palette entries stay opt-in; custom photo avatars fall back to a chromatic bot hue. */
+const NOT_PHOTO_FALLBACK_COLORS = new Set(["white", "gray"]);
+const PHOTO_FALLBACK_COLORS = BOT_COLOR_LIST.filter(({ id }) => !NOT_PHOTO_FALLBACK_COLORS.has(id));
+
+function fallbackPaletteColor(identity: string, palette: readonly BotColorDef[]): BotColorDef {
+  const seed = (shippedHash(identity) ^ Math.imul(1, 2654435769)) >>> 0;
+  const index = Math.floor(shippedRandom((seed ^ 2654435769) >>> 0)() * palette.length);
+  return palette[index % palette.length] ?? palette[0]!;
+}
+
 export function resolvePersonaColorDef(
   identity: string,
   explicitColor?: string | null,
 ): BotColorDef {
   if (explicitColor) {
-    if (explicitColor.includes("::")) {
-      const parsed = parseBotAvatarValue(explicitColor);
-      if (parsed.kind === "shape" || parsed.kind === "color") explicitColor = parsed.color;
-    }
+    const parsed = parseBotAvatarValue(explicitColor);
+    if (parsed.kind === "image") return fallbackPaletteColor(identity, PHOTO_FALLBACK_COLORS);
+    if (parsed.kind === "shape" || parsed.kind === "color") explicitColor = parsed.color;
     const clean = explicitColor.toLowerCase();
     const foundById = botPaletteColor(explicitColor);
     if (foundById) return foundById;
@@ -47,9 +56,7 @@ export function resolvePersonaColorDef(
       return { id: "custom", name: "Custom", hex: explicitColor };
     }
   }
-  const seed = (shippedHash(identity) ^ Math.imul(1, 2654435769)) >>> 0;
-  const index = Math.floor(shippedRandom((seed ^ 2654435769) >>> 0)() * BOT_COLOR_LIST.length);
-  return BOT_COLOR_LIST[index % BOT_COLOR_LIST.length] ?? BOT_COLOR_LIST[0]!;
+  return fallbackPaletteColor(identity, BOT_COLOR_LIST);
 }
 
 /** Enough for white text while keeping the bubble close to the avatar's color. */
@@ -59,16 +66,19 @@ const LIGHT_TEXT = "#FFFFFF";
 /**
  * Your messages in a bot's chat wear that bot's color under white text, deepened only as far as
  * 3:1 contrast so the bubble still matches the avatar. The color darkens in OKLCH so it keeps its
- * hue and saturation instead of turning muddy. Photo and white avatars keep the neutral bubble.
+ * hue and saturation instead of turning muddy. Photo avatars get a stable chromatic hue from the
+ * bot's identity; explicit white avatars keep the neutral bubble.
  */
 export function chatUserBubbleColors(
   avatarValue: string,
   identity: string,
 ): { background: string; foreground: string } | undefined {
   const parsed = parseBotAvatarValue(avatarValue);
-  if (parsed.kind === "image") return undefined;
-  const def = resolvePersonaColorDef(identity, parsed.kind === "other" ? undefined : parsed.color);
-  if (def.id === "white") return undefined;
+  const def =
+    parsed.kind === "image" || parsed.kind === "other"
+      ? fallbackPaletteColor(identity, PHOTO_FALLBACK_COLORS)
+      : resolvePersonaColorDef(identity, parsed.color);
+  if (def.id === "white" || expandHex(def.hex).toUpperCase() === "FFFFFF") return undefined;
   const background = contrastingTint(
     `#${expandHex(def.hex)}`.toUpperCase(),
     LIGHT_TEXT,
@@ -84,6 +94,39 @@ export function botNameColor(
   surface: { muted: string; foreground: string },
 ) {
   return contrastingTint(hex, surface.muted, 4.5, surface.foreground);
+}
+
+/** White, gray and brown tint too close to a bot's plain bubble, and red reads as an error. */
+const NOT_PERSON_COLORS = new Set(["white", "gray", "brown", "red"]);
+const PERSON_COLORS = BOT_COLOR_LIST.filter(({ id }) => !NOT_PERSON_COLORS.has(id));
+/** How much of a person's color their bubble takes over the received surface. */
+const PERSON_TINT = 0.2;
+
+/**
+ * Someone else's messages in a shared chat: a soft tint of a color that is always theirs, so they
+ * read apart from bots (plain bubble) and from you (solid bubble).
+ */
+export function personColors(personId: string, surface: { muted: string; foreground: string }) {
+  const { hex } = PERSON_COLORS[shippedHash(personId) % PERSON_COLORS.length]!;
+  const bubble = mixHex(surface.muted, hex, PERSON_TINT);
+  return {
+    bubble,
+    name: contrastingTint(hex, bubble, 4.5, surface.foreground),
+    avatar: contrastingTint(hex, LIGHT_TEXT, BUBBLE_TEXT_CONTRAST, "#000000"),
+    avatarText: LIGHT_TEXT,
+  };
+}
+
+function mixHex(base: string, tint: string, amount: number): string {
+  const [from, to] = [expandHex(base), expandHex(tint)];
+  return `#${[0, 2, 4]
+    .map((offset) => {
+      const channel = (hex: string) => Number.parseInt(hex.slice(offset, offset + 2), 16);
+      return Math.round(channel(from) * (1 - amount) + channel(to) * amount)
+        .toString(16)
+        .padStart(2, "0");
+    })
+    .join("")}`.toUpperCase();
 }
 
 function contrastingTint(

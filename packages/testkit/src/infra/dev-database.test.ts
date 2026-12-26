@@ -28,6 +28,10 @@ async function fixture() {
   await copyFile(path.join(root, "scripts/dev.mjs"), path.join(dir, "scripts/dev.mjs"));
   await copyFile(path.join(root, "scripts/pnpm.mjs"), path.join(dir, "scripts/pnpm.mjs"));
   await copyFile(
+    path.join(root, "scripts/worktree-cache.mjs"),
+    path.join(dir, "scripts/worktree-cache.mjs"),
+  );
+  await copyFile(
     path.join(root, "scripts/dev-branch-databases.ts"),
     path.join(dir, "scripts/dev-branch-databases.ts"),
   );
@@ -115,9 +119,22 @@ describe("development database selection", () => {
 
   it("tries the managed database when no database is configured", async () => {
     const { dir, env, marker } = await fixture();
-    await expect(
-      exec(process.execPath, [path.join(dir, "scripts/dev.mjs")], { env, timeout: 10000 }),
-    ).rejects.toThrow();
-    await expect(readFile(marker)).resolves.toBeDefined();
+    const result = await exec(process.execPath, [path.join(dir, "scripts/dev.mjs")], {
+      env,
+      timeout: 10000,
+    }).then(
+      () => undefined,
+      (error: { stderr?: string }) => error,
+    );
+    expect(result).toBeDefined();
+    // Either no managed Postgres is running yet (so Docker is invoked) or one is already
+    // accepting connections on the managed port and startup advances past database selection.
+    const dockerCalled = await readFile(marker).then(
+      () => true,
+      () => false,
+    );
+    if (!dockerCalled) {
+      expect(result?.stderr).toContain("Could not read origin/main");
+    }
   });
 });

@@ -12,6 +12,12 @@ import { AccountChatPreferencesSchema, AvatarStyleSchema } from "./preferences.j
 
 export * from "./signup-survey.js";
 
+// Older servers may still advertise the retired short-texts lab.
+const AccountLabsSchema = z
+  .array(LabFeatureSchema.or(z.literal("brief_updates")))
+  .default([])
+  .transform((labs) => labs.filter((lab) => lab !== "brief_updates"));
+
 export const MeSchema = z.object({
   meetingsEnabled: z.boolean().optional(),
   /** The public origin outside services post webhooks to, when the deployment publishes one. */
@@ -19,11 +25,11 @@ export const MeSchema = z.object({
   maxUploadSizeBytes: z.number().int().positive().optional(),
   maxAttachmentsPerMessage: z.number().int().positive().optional(),
   /** Labs features this account turned on. Absent from servers that predate Labs. */
-  labs: z.array(LabFeatureSchema).default([]),
+  labs: AccountLabsSchema,
   /** Labs features this account can switch; the deployment turns the rest on for everyone. */
-  labsAvailable: z.array(LabFeatureSchema).default([]),
-  /** Deprecated: whether `labs` includes "board", kept for apps that predate Labs. */
-  ticketBoardEnabled: z.boolean(),
+  labsAvailable: AccountLabsSchema,
+  /** Deprecated: kept optional for older clients that predate Labs. */
+  ticketBoardEnabled: z.boolean().default(false),
   phoneCallsEnabled: z.boolean().default(false),
   /** Operator-configured menu links. Absent from older servers. */
   navLinks: z.array(NavLinkSchema).default([]),
@@ -47,6 +53,7 @@ export const MeSchema = z.object({
     .optional(),
   isAdmin: z.boolean().default(false),
   needsModel: z.boolean(),
+  starterCredits: z.boolean().optional(),
   defaultProvider: z.string().nullable(),
   defaultModel: z.string().nullable(),
   /** The member's own connection the default model runs on. Absent from older servers. */
@@ -82,7 +89,6 @@ export const MeSchema = z.object({
   billingEnabled: z.boolean(),
   /** True until a user of a billing deployment answers or skips the signup survey. Absent from older servers. */
   needsSignupSurvey: z.boolean().optional(),
-  signupSurveyBeforePayment: z.boolean().optional(),
   /** True when the user is in the walkthrough variant of the onboarding-walkthrough A/B test. */
   onboardingWalkthrough: z.boolean().optional(),
   /** The wallet bots can spend from, when this deployment offers one. Absent from older servers. */

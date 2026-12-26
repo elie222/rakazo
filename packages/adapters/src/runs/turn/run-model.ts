@@ -6,12 +6,13 @@ import type {
   ModelCredentialFailedState,
   ModelCredentialRetireReason,
 } from "@rakazo/adapter-kit";
+import { isModelCredentialRejected } from "@rakazo/adapter-kit";
 import {
   canonicalPiProviderId,
   creditOfferingFromConnectionId,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
-import { MISSING_MODEL_RUN_ERROR, savedThinkingLevel } from "@rakazo/core";
+import { isTimeoutError, MISSING_MODEL_RUN_ERROR, savedThinkingLevel } from "@rakazo/core";
 import { readSpacePolicy } from "@rakazo/db";
 import {
   approvedModelCreditOffering,
@@ -27,7 +28,7 @@ import {
 } from "../../models/credits/model-credit-observer.js";
 import type { SavedDeploymentModel } from "../../models/deployment-model.js";
 import {
-  loadAdminDeploymentModelKey,
+  loadAdminDeploymentConnection,
   matchingAdminDeploymentModel,
   resolveDeploymentModel,
 } from "../../models/deployment-model.js";
@@ -97,6 +98,25 @@ export function isTerminalModelSetupError(error: unknown): boolean {
       (error.message === CLOUDFLARE_AI_GATEWAY_CONFIG_MESSAGE ||
         error.message === cloudflareModelConfigMessage(CLOUDFLARE_WORKERS_AI_PROVIDER_ID)))
   );
+}
+
+/** Bounded failure reason for model setup/fallback logs, without leaking raw error text. */
+export function modelSetupFailureReason(error: unknown): string {
+  if (error instanceof HostedModelCreditsRequiredError) return "credits_required";
+  if (error instanceof ModelCreditConnectionUnavailableError)
+    return "credit_connection_unavailable";
+  if (isRetiredModelCredentialError(error)) return "credential_retired";
+  if (isModelCredentialRejected(error)) return "credential_rejected";
+  if (error instanceof ModelConnectionGoneError) return "connection_gone";
+  if (error instanceof UnavailableModelForAuthError) return "model_unavailable_for_auth";
+  if (
+    error instanceof Error &&
+    (error.message === CLOUDFLARE_AI_GATEWAY_CONFIG_MESSAGE ||
+      error.message === cloudflareModelConfigMessage(CLOUDFLARE_WORKERS_AI_PROVIDER_ID))
+  )
+    return "gateway_config_error";
+  if (isTimeoutError(error)) return "timeout";
+  return "setup_error";
 }
 
 export async function fleetPrepareDeps(
@@ -351,7 +371,7 @@ function storedModelRunFields(
   return {
     baseUrl,
     headers: endpoint?.headers,
-    apiProtocol: endpoint?.apiProtocol,
+    apiProtocol: settings.apiProtocol,
     allowPrivateEndpoint,
     accountId: apiKeySecret?.accountId,
     gatewayId: apiKeySecret?.gatewayId,
@@ -364,6 +384,7 @@ function storedModelRunFields(
     contextWindow: settings.contextWindow,
     maxTokens: settings.maxTokens,
     reasoning: settings.reasoning,
+    thinkingLevels: endpoint?.listedModels?.[modelId]?.thinkingLevels,
     thinkingLevel: settings.thinkingLevel,
   };
 }
@@ -412,6 +433,7 @@ async function resolveModelKeyMaterial(
   contextWindow?: number;
   cost?: AgentRunRequest["model"]["cost"];
   reasoning?: boolean;
+  thinkingLevels?: AgentRunRequest["model"]["thinkingLevels"];
   /** The level for runs that pick none: the model's own, else its connection's for that model. */
   thinkingLevel?: string | null;
   maxTokens?: number;
@@ -495,7 +517,9 @@ async function resolveModelKeyMaterial(
         resolved.secret.kind === "oauth"
       ) {
         liveCodex = await codexLiveModel(deps.codexCatalog, userId, resolved.secret, modelId, {
-          waitMs: CODEX_LIVE_RUN_WAIT_MS,
+          // Static authorization succeeded. Use cached capability hints and warm a
+          // cold account in the background. Only the auth gate above needs a live answer.
+          waitMs: 0,
         });
       }
       assertCompatibleModelEnabled(credential, resolved.secret, modelId);
@@ -560,13 +584,15 @@ async function resolveModelKeyMaterial(
   }
   cloudflareProviderEnv({ provider });
   const admin = !operatorFunded && matchingAdminDeploymentModel(adminSettings, provider, modelId);
-  return {
-    apiKey:
-      admin && !(await modelCreditBillingEnabled(deps))
-        ? await loadAdminDeploymentModelKey(deps.secretStore, admin.cipher)
-        : operatorModelKey(deps, provider),
-    redact: [],
-  };
+  if (admin && !(await modelCreditBillingEnabled(deps))) {
+    const connection = await loadAdminDeploymentConnection(deps.secretStore, admin.cipher);
+    return {
+      ...connection,
+      allowPrivateEndpoint: connection.baseUrl ? deps.mcpAllowPrivateEndpoint === true : undefined,
+      redact: [],
+    };
+  }
+  return { apiKey: operatorModelKey(deps, provider), redact: [] };
 }
 
 /**
@@ -595,6 +621,7 @@ export function resolvedModelRunFields(
     contextWindow: resolved.contextWindow,
     ...(resolved.cost ? { cost: resolved.cost } : {}),
     reasoning: resolved.reasoning,
+    thinkingLevels: resolved.thinkingLevels,
     maxTokens: resolved.maxTokens,
     acceptsImages: resolved.acceptsImages,
     maxImagesPerPrompt: resolved.maxImagesPerPrompt,

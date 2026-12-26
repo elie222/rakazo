@@ -1,3 +1,4 @@
+import { deferred } from "@rakazo/core/test-async";
 import { expect, it } from "vitest";
 import { createVoiceCatalogCache } from "./voice-catalog-cache.js";
 
@@ -20,4 +21,18 @@ it("does not share linked catalog reads across connection changes", async () => 
     cache.get(null, async () => ["after"]),
   ]);
   expect(results).toEqual([["before"], ["after"]]);
+});
+
+it("keeps a cleared load from replacing or detaching the next load", async () => {
+  const cache = createVoiceCatalogCache();
+  const old = deferred<string>();
+  const fresh = deferred<string>();
+  const first = cache.get(["voices"], () => old.promise);
+  cache.clear();
+  const second = cache.get(["voices"], () => fresh.promise);
+  old.resolve("old");
+  await first;
+  const third = cache.get(["voices"], async () => "duplicate");
+  fresh.resolve("fresh");
+  expect(await Promise.all([second, third])).toEqual(["fresh", "fresh"]);
 });

@@ -7,6 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { isLocalhostOrLoopbackIp } from "@rakazo/contracts";
+import { mcpOAuthIssuerHint } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { combineSignals, sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import { isUnreachableHost } from "../../integrations/connector-source.js";
@@ -29,6 +30,16 @@ import { formatOAuthRejection, readOAuthRejection } from "./mcp-oauth-rejection.
 import { mcpBearerHeader, oauthMaterialSecrets } from "./mcp-oauth-secrets.js";
 
 const OAUTH_INSPECT_TIMEOUT_MS = 5_000;
+
+/** Parse or schema errors thrown by the MCP SDK when reading an upstream 2xx response body. */
+function isUpstreamResponseParseError(error: unknown): boolean {
+  if (error instanceof SyntaxError) return true;
+  return (
+    error instanceof Error &&
+    error.name === "ZodError" &&
+    Array.isArray((error as { issues?: unknown }).issues)
+  );
+}
 
 /** OAuth traffic runs through the same URL policy as runtime MCP requests
  * (HTTPS enforced, redirects rejected), with the endpoint-origin fallback
@@ -85,7 +96,7 @@ export function oauthFetch(
   // error code, and description instead of hiding them behind `message`.
   const networkErrors = new WeakSet<Error>();
   let rejection: OAuthRejection | undefined;
-  let lastAnswerFailed = false;
+  let lastAnswerStatus: "none" | "ok" | "failed" = "none";
   // The most recent answer's own rejection, so an earlier one cannot explain a later failure.
   let lastRejection: OAuthRejection | undefined;
   let lastFailedRequest: FailedOAuthRequest | undefined;
@@ -97,7 +108,7 @@ export function oauthFetch(
         ...init,
         signal: mcpRequestSignal(input, init, lifetime.signal),
       });
-      lastAnswerFailed = !response.ok;
+      lastAnswerStatus = response.ok ? "ok" : "failed";
       lastRejection = undefined;
       if (!response.ok) {
         const request = input instanceof Request ? input : undefined;
@@ -107,7 +118,14 @@ export function oauthFetch(
           status: response.status,
         };
         const next = await readOAuthRejection(response);
-        if (next) rejection = next;
+        if (next) {
+          rejection = next;
+          lastFailedRequest.registrationUnavailable =
+            next.code === "invalid_client_metadata" &&
+            /^dynamic (?:client )?registration is not available for this client\.?$/i.test(
+              next.description.trim(),
+            );
+        }
         lastRejection = next;
       }
       return response;
@@ -141,9 +159,11 @@ export function oauthFetch(
       const sdk = sanitizeConnectorError(error, secrets);
       const surfaced = rejection ? formatOAuthRejection(rejection, sdk, secrets) : undefined;
       getLogger().warn(`${message}: ${surfaced ?? sdk}`);
-      // Only a server's own answer, or a sign-in link we refused, is a refusal; anything else after a successful answer is ours.
+      // Only a server's own answer (including an unparseable or schema-invalid 2xx body), or a
+      // sign-in link we refused, is a refusal; anything else after a successful answer is ours.
       if (
-        !lastAnswerFailed &&
+        lastAnswerStatus !== "failed" &&
+        !(lastAnswerStatus === "ok" && isUpstreamResponseParseError(error)) &&
         !(error instanceof OAuthError) &&
         !(error instanceof McpOAuthRefusedError)
       )
@@ -304,7 +324,10 @@ export async function inspectOAuthRequirements(
       advertisedAuthMethods.length > 0 &&
       !REGISTRATION_AUTH_METHODS.some((method) => advertisedAuthMethods.includes(method));
     return {
-      oauthClientRequired: !metadata.registration_endpoint || unsupportedAuthMethods,
+      oauthClientRequired:
+        !metadata.registration_endpoint ||
+        unsupportedAuthMethods ||
+        mcpOAuthIssuerHint(advertised)?.restrictedRegistration === true,
       authorizationServer: advertised,
     };
   } catch {

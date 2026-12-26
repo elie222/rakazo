@@ -2,8 +2,23 @@ import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
 import type { RunErrorTranslator } from "@rakazo/core";
 
-export function modelRetryLabel() {
-  return t`Retrying the model request…`;
+export function modelRetryLabel(
+  activity: { modelRetry?: boolean; quotaRetryAt?: number } | undefined,
+) {
+  const retryAt = activity?.quotaRetryAt;
+  if (retryAt === undefined)
+    return activity?.modelRetry ? t`Retrying the model request…` : undefined;
+  const date = new Date(retryAt);
+  const today = new Date();
+  const sameDay =
+    date.getFullYear() === today.getFullYear() &&
+    date.getMonth() === today.getMonth() &&
+    date.getDate() === today.getDate();
+  const time = new Intl.DateTimeFormat(
+    i18n.locale || "en",
+    sameDay ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" },
+  ).format(date);
+  return t`Usage limit reached. Retrying at ${time}. Switch models to continue now.`;
 }
 
 /** Static descriptors keep shared run-error messages in Lingui extraction. */
@@ -47,10 +62,10 @@ export const translateRunError: RunErrorTranslator = (message, values) => {
         message: "Connect a model in Settings before running bots.",
         values,
       });
-    case "The sign-in token expired or was revoked. Connect that model provider again.":
+    case "Your model provider signed you out. Sign in again to keep using it.":
       return i18n._({
-        id: "The sign-in token expired or was revoked. Connect that model provider again.",
-        message: "The sign-in token expired or was revoked. Connect that model provider again.",
+        id: "Your model provider signed you out. Sign in again to keep using it.",
+        message: "Your model provider signed you out. Sign in again to keep using it.",
         values,
       });
     case "Connect your own API key in Models or choose Rakazo credits in Billing.":
@@ -63,6 +78,12 @@ export const translateRunError: RunErrorTranslator = (message, values) => {
       return i18n._({
         id: "The model provider returned an error.",
         message: "The model provider returned an error.",
+        values,
+      });
+    case "This model is temporarily unavailable. Try again after {time}.":
+      return i18n._({
+        id: "This model is temporarily unavailable. Try again after {time}.",
+        message: "This model is temporarily unavailable. Try again after {time}.",
         values,
       });
     case "{provider} is rate limiting requests. Try again shortly.":
@@ -93,6 +114,12 @@ export const translateRunError: RunErrorTranslator = (message, values) => {
       return i18n._({
         id: "{provider} denied access to this model.",
         message: "{provider} denied access to this model.",
+        values,
+      });
+    case "The model provider blocked this request. Rephrase it or choose another model.":
+      return i18n._({
+        id: "The model provider blocked this request. Rephrase it or choose another model.",
+        message: "The model provider blocked this request. Rephrase it or choose another model.",
         values,
       });
     case "The model returned an unusable response. Try again.":

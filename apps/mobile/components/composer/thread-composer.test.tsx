@@ -1007,7 +1007,7 @@ describe("thread composer isolation", () => {
 
       press("Hardware Enter");
 
-      expect(composer.current!.snapshot().skill).toEqual(skill);
+      expect(composer.current!.snapshot().skills).toEqual([skill]);
       expect(props.send).not.toHaveBeenCalled();
     } finally {
       await act(() => setComposerEnterToSendPreference(true));
@@ -1024,7 +1024,7 @@ describe("thread composer isolation", () => {
     select(1, 1);
     press("Hardware Enter");
 
-    expect(composer.current!.snapshot().skill).toEqual(skill);
+    expect(composer.current!.snapshot().skills).toEqual([skill]);
   });
 
   it("dismisses the picker with Escape and keeps the draft", () => {
@@ -1154,7 +1154,7 @@ describe("thread composer isolation", () => {
     expect(composer.current!.snapshot()).toMatchObject({
       promptText: "",
       mentions: [],
-      skill: null,
+      skills: [],
     });
     expect(field().value).toBe("");
     render();
@@ -1390,13 +1390,34 @@ describe("thread composer isolation", () => {
     expect(container.querySelector('[data-testid="mention-picker"]')).toBeNull();
     type("/Wri");
     press("Skill {name}");
-    expect(composer.current!.snapshot().skill).toEqual(skill);
+    expect(composer.current!.snapshot().skills).toEqual([skill]);
     expect(container.querySelector("input")!.value).toBe("");
     expect(container.querySelector('[data-testid="slash-picker"]')).toBeNull();
     expect(composer.current!.snapshot().mentions).toEqual([]);
-    expect(composer.current!.snapshot().skill).toEqual(skill);
+    expect(composer.current!.snapshot().skills).toEqual([skill]);
     act(() => input.key({ nativeEvent: { key: "Backspace" } }));
-    expect(composer.current!.snapshot().skill).toBeNull();
+    expect(composer.current!.snapshot().skills).toEqual([]);
+  });
+
+  it("adds a skill for every slash pick and sends them all", () => {
+    const other = { ...skill, id: "skill-2", name: "Drawing" };
+    render({ agentSkills: [skill, other] });
+    type("/Wri");
+    press("Skill {name}");
+    type("/");
+    // The attached skill is not offered again, so the only skill row is the other one.
+    expect(container.querySelectorAll(labelled("Skill {name}"))).toHaveLength(1);
+    type("sketch it /Dr");
+    press("Skill {name}");
+    expect(composer.current!.snapshot()).toMatchObject({
+      promptText: "/Writing\n/Drawing\nsketch it ",
+      skills: [skill, other],
+    });
+    expect(container.querySelectorAll('[data-testid="skill-chip"]')).toHaveLength(2);
+
+    act(() => input.change(""));
+    act(() => input.key({ nativeEvent: { key: "Backspace" } }));
+    expect(composer.current!.snapshot().skills).toEqual([skill]);
   });
 
   it("announces mention, skill, action and remove-skill rows as buttons", () => {
@@ -1439,14 +1460,14 @@ describe("thread composer isolation", () => {
     expect(field().value).toBe("Hello @Helper run now");
     expect(JSON.parse(field().dataset.mentions!)).toEqual(["@Helper"]);
     expect(JSON.parse(field().dataset.selection!)).toEqual({ start: 18, end: 18 });
-    // One skill per message: another / offers nothing once the draft has one.
+    // A skill already on the message is not offered again.
     type("Hello @Helper run now /W");
     expect(picker()).toBeNull();
     type("Hello @Helper run now");
     expect(composer.current!.snapshot()).toMatchObject({
       promptText: "/Writing\nHello @Helper run now",
       mentions: [bot],
-      skill,
+      skills: [skill],
     });
   });
 
@@ -1457,7 +1478,7 @@ describe("thread composer isolation", () => {
     select(4);
     press("Skill {name}");
     expect(composer.current!.snapshot()).toMatchObject({
-      skill,
+      skills: [skill],
       promptText: "/Writing\nHello @Helper ",
       mentions: [bot],
     });
@@ -1469,7 +1490,10 @@ describe("thread composer isolation", () => {
     type("\n/Wri，总结");
     select(5);
     press("Skill {name}");
-    expect(composer.current!.snapshot()).toMatchObject({ skill, promptText: "/Writing\n，总结" });
+    expect(composer.current!.snapshot()).toMatchObject({
+      skills: [skill],
+      promptText: "/Writing\n，总结",
+    });
     expect(field().value).toBe("，总结");
   });
 
@@ -1515,11 +1539,16 @@ describe("thread composer isolation", () => {
     act(() => sendButton().click());
     expect(props.send).not.toHaveBeenCalled();
     const then = dictation.finish.mock.calls[0]![0];
+    expect(composer.current!.dictationPending).toBe(true);
+    dictation.status = "transcribing";
+    render();
+    expect(composer.current!.dictationPending).toBe(true);
     act(() => {
       dictation.status = "idle";
       dictation.onWords("check the bank");
       then();
     });
+    expect(composer.current!.dictationPending).toBe(false);
     expect(container.querySelector("input")!.value).toBe("Please check the bank");
     expect(props.send).toHaveBeenCalledTimes(1);
   });

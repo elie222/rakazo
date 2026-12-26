@@ -5,7 +5,12 @@ import { act, createElement, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { PressableProps } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { imageArtifactPreview } from "../../lib/artifacts/artifact-open";
+import {
+  imageArtifactPreview,
+  peekImageArtifactPreview,
+  subscribeImageArtifactPreview,
+} from "../../lib/artifacts/artifact-open";
+import { ThreadColumnLayoutContext } from "../../lib/thread/scroll/thread-column";
 import { InlineImageAttachment } from "./inline-image-attachment";
 
 const recordPressable = vi.hoisted(() => vi.fn<(props: PressableProps) => void>());
@@ -19,7 +24,13 @@ vi.mock("react-native", () => ({
   Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
   ActivityIndicator: ({ accessibilityLabel }: { accessibilityLabel: string }) =>
     createElement("span", { "aria-label": accessibilityLabel }),
-  Image: () => createElement("span", { "data-preview": "" }),
+  Image: ({ style }: { style?: unknown }) =>
+    createElement("span", {
+      "data-preview": "",
+      "data-style": JSON.stringify(
+        Array.isArray(style) ? Object.assign({}, ...style) : (style ?? {}),
+      ),
+    }),
   StyleSheet: { create: <T,>(styles: T) => styles },
   useWindowDimensions: () => ({ width: 390 }),
 }));
@@ -39,6 +50,8 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   recordPressable.mockClear();
   vi.mocked(imageArtifactPreview).mockReset();
+  vi.mocked(peekImageArtifactPreview).mockReset();
+  vi.mocked(subscribeImageArtifactPreview).mockClear();
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -95,8 +108,15 @@ it.each(["failed", "ready"] as const)(
       });
       expect(container.querySelector('[aria-label="Loading image…"]')).toBeNull();
       expect(container.textContent).not.toContain(name);
-      if (outcome === "failed") expect(container.textContent).toContain("Tap to open");
-      else expect(container.querySelector("[data-preview]")).not.toBeNull();
+      if (outcome === "failed") {
+        expect(container.textContent).toContain("Tap to open");
+        vi.mocked(peekImageArtifactPreview).mockReturnValue({
+          uri: "file:///replacement.png",
+          size: { width: 50, height: 40 },
+        });
+        await act(async () => vi.mocked(subscribeImageArtifactPreview).mock.lastCall?.[3]());
+      }
+      expect(container.querySelector("[data-preview]")).not.toBeNull();
     } finally {
       await act(async () => root.unmount());
     }
@@ -131,6 +151,39 @@ it("hides a previous preview in the first commit for a different artifact", asyn
     expect(container.querySelector("[data-preview]")).not.toBeNull();
     await act(async () => root.render(<Attachment artifactId="second" />));
     expect(previewVisibleOnCommit).toHaveBeenLastCalledWith(false);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("caps wide inline images to the thread column and bubble maxWidth", async () => {
+  vi.mocked(imageArtifactPreview).mockResolvedValueOnce({
+    uri: "file:///wide.png",
+    size: { width: 1200, height: 600 },
+  });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <ThreadColumnLayoutContext.Provider
+          value={{ columnWidth: 382, insets: { left: 0, right: 84 } }}
+        >
+          <InlineImageAttachment
+            threadTarget={{ botId: "bot-1" }}
+            artifactId="wide-1"
+            name="wide.png"
+            mimeType="image/png"
+            maxWidth={307}
+            onOpen={() => undefined}
+          />
+        </ThreadColumnLayoutContext.Provider>,
+      ),
+    );
+    const preview = container.querySelector("[data-preview]");
+    const style = JSON.parse(preview?.getAttribute("data-style") ?? "{}");
+    // 382 * 0.68 = 260 (fits cleanly inside the 307pt bubble cap).
+    expect(style).toMatchObject({ width: 260, height: 130 });
   } finally {
     await act(async () => root.unmount());
   }

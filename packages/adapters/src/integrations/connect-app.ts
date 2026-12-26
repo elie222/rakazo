@@ -10,8 +10,8 @@ import {
   MCP_PRESET_CONNECTOR_ID,
   matchAppCatalog,
   matchesAppConnection,
-  mcpEndpointRequiresOAuthClient,
   mcpPresetCatalogItem,
+  mcpPresetClientRequirement,
   normalizeMcpEndpoint,
   presetsOutsideCatalog,
 } from "@rakazo/core";
@@ -21,6 +21,7 @@ import {
   appendEventInTransaction,
   assertToolAllowed,
   createThreadMessageInTransaction,
+  mcpServerIn,
   organizationPolicyForSpace,
   personalOrOrganizationItemIn,
   storedMessageBlocks,
@@ -65,8 +66,12 @@ export async function mcpPresetCatalogItems(
   ]);
   const [installs, servers] = await Promise.all([
     prisma.capabilityInstall.findMany({
-      where: { ...personalOrOrganizationItemIn(scope), kind: "mcp", AND: [installsAllowed] },
-      select: { source: true, secretId: true, config: true },
+      where: {
+        ...personalOrOrganizationItemIn(scope),
+        kind: { in: ["mcp", "api"] },
+        AND: [installsAllowed],
+      },
+      select: { kind: true, source: true, secretId: true, config: true },
     }),
     prisma.mcpServer.findMany({
       where: { ...serversAllowed, endpoint: { not: null } },
@@ -75,6 +80,7 @@ export async function mcpPresetCatalogItems(
   ]);
   const saved = [
     ...installs.map((row) => ({
+      kind: row.kind === "api" ? ("api" as const) : ("mcp" as const),
       url: normalizeMcpEndpoint(row.source),
       secretId: row.secretId,
       presetId: installPresetId(row.config),
@@ -82,6 +88,7 @@ export async function mcpPresetCatalogItems(
       slugKey: null as string | null,
     })),
     ...servers.map((row) => ({
+      kind: "mcp" as const,
       url: normalizeMcpEndpoint(row.endpoint),
       secretId: row.secretId,
       presetId: null as string | null,
@@ -89,10 +96,11 @@ export async function mcpPresetCatalogItems(
       slugKey: row.slug ? presetKey(row.slug) : null,
     })),
   ];
-  const eligibleRows = (noAuth: boolean) =>
-    noAuth ? saved : saved.filter((row) => Boolean(row.secretId));
+  const eligibleRows = (kind: "mcp" | "api", noAuth: boolean) =>
+    saved.filter((row) => row.kind === kind && (noAuth || Boolean(row.secretId)));
   return presets.flatMap((preset) => {
-    const rows = eligibleRows(Boolean(preset.noAuth));
+    const kind = preset.kind ?? "mcp";
+    const rows = eligibleRows(kind, Boolean(preset.noAuth));
     const fixedUrl = normalizeMcpEndpoint(preset.url);
     let connected: boolean;
     if (fixedUrl !== null) {
@@ -110,7 +118,8 @@ export async function mcpPresetCatalogItems(
           row.slugKey === idKey,
       );
     }
-    return connected || policy.allowPersonalMcp ? [mcpPresetCatalogItem(preset, connected)] : [];
+    const allowed = kind === "api" ? policy.allowCustomApis : policy.allowPersonalMcp;
+    return connected || allowed ? [mcpPresetCatalogItem(preset, connected)] : [];
   });
 }
 
@@ -234,7 +243,7 @@ export async function connectApp(
     ? (
         await deps.prisma.mcpServer.findMany({
           where: {
-            ...personalOrOrganizationItemIn(context),
+            ...mcpServerIn(context),
             userId: context.userId,
             organizationId: null,
             enabled: true,
@@ -324,16 +333,20 @@ export async function connectApp(
   }
   // A saved secret may already contain a client. Let sign-in discover whether setup is needed.
   const presetUrl = parent?.secretId ? undefined : preset?.url;
+  const requirement = mcpPresetClientRequirement(presetUrl);
   const hasDefaultClient =
-    presetUrl && mcpEndpointRequiresOAuthClient(presetUrl) && deps.hasDefaultMcpOAuthClient
+    presetUrl && requirement && deps.hasDefaultMcpOAuthClient
       ? ((await bestEffort(
           "check default MCP OAuth client",
           deps.hasDefaultMcpOAuthClient(presetUrl),
         )) ?? false)
       : false;
-  const needsOAuthClient =
-    Boolean(presetUrl && mcpEndpointRequiresOAuthClient(presetUrl)) && !hasDefaultClient;
-  if (needsOAuthClient) {
+  if (requirement && !hasDefaultClient) {
+    if (!requirement.requiresClientSecret)
+      return {
+        status: "pending",
+        message: `${shown} The user needs an OAuth client ID only. Connect opens setup with the redirect URI and provider guide. Wait for the user to finish setup.`,
+      };
     const hasComposio = presets.some((candidate) => candidate.id === "composio");
     return {
       status: "pending",

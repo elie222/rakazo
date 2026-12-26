@@ -9,6 +9,7 @@ import {
   asSystem,
   createDb,
   createPool,
+  finalizeRun,
   migrateContent,
   provisionMessagingIdentity,
   runAsSystem,
@@ -505,6 +506,59 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
     });
     return run;
   }
+
+  it.each(["enabled", "disabled", "other owner", "reply only", "silent"])(
+    "delivers only an eligible final reply after one-shot cleanup (%s)",
+    async (scenario) => {
+      const routine = await system.routine.create({
+        data: {
+          ...identity,
+          name: "Reminder",
+          prompt: "Check the garden",
+          crons: [],
+          timezone: "UTC",
+          ...(scenario === "disabled" ? { sendToMessagingApp: false } : {}),
+          ...(scenario === "other owner" ? { userId: randomUUID() } : {}),
+        },
+      });
+      const run = await dmRun("running", "interim progress");
+      const lease = { leaseOwner: "worker", leaseFence: 1 };
+      await system.run.update({
+        where: { id: run.id },
+        data: { ...lease, trigger: "routine", routineId: routine.id },
+      });
+      const attempt = await system.attempt.create({
+        data: { runId: run.id, fence: 1, status: "running" },
+      });
+      await runAsSystem("complete routine fixture", () =>
+        finalizeRun(db.prisma, {
+          ...identity,
+          ...lease,
+          runId: run.id,
+          taskId: run.taskId,
+          attemptId: attempt.id,
+          outcome: "completed",
+          blocks: scenario === "silent" ? [] : [{ kind: "text", text: "Water the garden" }],
+        }),
+      );
+      await system.routine.delete({ where: { id: routine.id } });
+      expect(Boolean(await job(messagingReplyJobKey(run.id)))).toBe(
+        scenario === "enabled" || scenario === "reply only",
+      );
+      const { messaging, sent } = surface();
+      if (scenario === "reply only")
+        messaging.platforms = () => [
+          {
+            provider: "telegram",
+            capabilities: { direct: true, groups: false, receipt: null, replyOnly: true },
+          },
+        ];
+      const sender = delivery(messaging);
+      await Promise.all([sender.deliverRun(run.id), sender.deliverRun(run.id)]);
+      expect(sent).toEqual(scenario === "enabled" ? ["Water the garden"] : []);
+      expect(await job(messagingReplyJobKey(run.id))).toBeUndefined();
+    },
+  );
 
   it("schedules a backup for every chat run's reply as the run ends, which a direct delivery removes", async () => {
     const run = await dmRun("running", "the answer");

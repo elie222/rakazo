@@ -24,11 +24,15 @@ export function isRetryableError(error: unknown): boolean {
 export function parseRetryAfter(
   value: string | null | undefined,
   now = Date.now(),
+  maxMs = MAX_RETRY_AFTER_MS,
 ): number | undefined {
   const trimmed = value?.trim();
   if (!trimmed) return undefined;
-  const ms = /^\d+$/.test(trimmed) ? Number(trimmed) * 1000 : Date.parse(trimmed) - now;
-  return Number.isFinite(ms) ? Math.min(Math.max(ms, 0), MAX_RETRY_AFTER_MS) : undefined;
+  const seconds = /^\d+$/.test(trimmed);
+  // HTTP dates include a time. Date.parse alone treats "32.5" as May 2032.
+  if (!seconds && !trimmed.includes(":")) return undefined;
+  const ms = seconds ? Number(trimmed) * 1000 : Date.parse(trimmed) - now;
+  return Number.isFinite(ms) ? Math.min(Math.max(ms, 0), maxMs) : undefined;
 }
 
 /** Between half of `ms` and all of it, so clients that failed together retry apart. */

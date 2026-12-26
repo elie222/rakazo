@@ -12,6 +12,10 @@ export function listVoiceCatalog(options: VoiceProviderOptions = {}): VoiceCatal
   );
 }
 
+export function defaultLiveRate(id: string) {
+  return knownVoiceProvider(id)?.liveRate;
+}
+
 export function voiceCatalogEntry(id: string): VoiceCatalogEntry | undefined {
   const provider = knownVoiceProvider(id);
   return provider && { id, ...provider.catalog };
@@ -46,13 +50,15 @@ export function createVoiceProvider(
 }
 
 export class NoVoiceConfigured extends Error {
-  readonly reason: "key" | "voice";
+  readonly reason: "key" | "voice" | "transcription";
 
-  constructor(reason: "key" | "voice") {
+  constructor(reason: NoVoiceConfigured["reason"]) {
     super(
       reason === "key"
         ? "Connect a voice provider in Voice settings."
-        : "Pick a voice in Voice settings.",
+        : reason === "transcription"
+          ? "Choose a connection with transcription enabled in Voice settings."
+          : "Pick a voice in Voice settings.",
     );
     this.reason = reason;
     this.name = "NoVoiceConfigured";
@@ -101,13 +107,4 @@ export function voiceTranscriptionUsageUnit(
   model: string,
 ): VoiceUsage["unit"] | undefined {
   return knownVoiceProvider(provider)?.transcriptionUsageUnit?.(model);
-}
-
-/** A custom speech recipient, read from the credential about to be used. */
-export function voiceEndpoint(
-  provider: string,
-  credential: string,
-  operation: "synthesize" | "transcribe",
-): string | undefined {
-  return knownVoiceProvider(provider)?.endpoint?.(credential, operation);
 }

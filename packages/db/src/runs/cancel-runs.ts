@@ -52,3 +52,24 @@ export function conversationRunsWhere(threadId: string): Prisma.RunWhereInput {
     OR: [{ threadId }, { trigger: BACKGROUND_HELPER_TRIGGER, sourceMessage: { threadId } }],
   };
 }
+
+/** Clearing messages also deletes the side chats anchored to them and cancels their helpers. */
+export async function runsForChatClear(
+  tx: Prisma.TransactionClient,
+  input: { threadId: string; spaceId: string },
+) {
+  const sideChats = await tx.thread.findMany({
+    where: { sideChatOfMessage: { threadId: input.threadId } },
+    select: { id: true },
+  });
+  const threadIds = [input.threadId, ...sideChats.map(({ id }) => id)];
+  const activeRuns = await tx.run.findMany({
+    where: {
+      spaceId: input.spaceId,
+      OR: threadIds.flatMap((id) => conversationRunsWhere(id).OR ?? []),
+      status: { in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"] },
+    },
+    select: { id: true, taskId: true, userId: true, spaceId: true },
+  });
+  return { threadIds, activeRuns };
+}

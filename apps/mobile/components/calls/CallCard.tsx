@@ -22,6 +22,7 @@ import { BotAvatar } from "../bots/bot-avatar";
 import { GlassIconButton } from "../native/glass-icon-button";
 import { GlassSurface } from "../native/glass-surface";
 import type { NativeSymbol } from "../native/native-symbol";
+import { AccountInitial } from "../ui/account-initial";
 import { SpeechRateButton } from "../voice/speech-rate-button";
 import { showsVoicePlayerBar } from "./voice-player-bar";
 
@@ -155,9 +156,7 @@ export function CallCard() {
         ) : (
           <Waveform phase={call.phase} />
         )}
-        <View style={[styles.initial, { backgroundColor: tokens.muted }]}>
-          <Text style={[styles.initialText, { color: tokens.mutedForeground }]}>{initial}</Text>
-        </View>
+        <AccountInitial initial={initial} />
       </View>
       <View style={styles.actions}>
         <SpeechRateButton color={tokens.foreground} borderColor={tokens.border} />
@@ -335,14 +334,6 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   reconnecting: { ...typeScale.secondary, flex: 1, textAlign: "center" },
-  initial: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  initialText: { fontSize: 13, fontWeight: "600" },
   actions: { flexDirection: "row", justifyContent: "center", gap: 12, marginTop: 12 },
   buttonFallback: { borderWidth: StyleSheet.hairlineWidth },
   transcript: { marginTop: 12, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, gap: 5 },

@@ -10,20 +10,16 @@ import {
   TAKEOVER_COMPUTER_PENDING_STATE,
   TAKEOVER_COMPUTER_SKIPPED_STATE,
 } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import { installSecurityEventStore } from "../account/security-events.js";
 import { commitBotUpdate } from "../bots/bot-update.js";
 import type { PrismaClient } from "../database/client.js";
 import { endTakeoverWaits } from "../runs/expire-stuck-run.js";
 import { CrossSpaceCommunicationBlockedError } from "../spaces/cross-space-communication.js";
+import { completedRunBlocks } from "./completed-reply.js";
 import { followThreadEvents } from "./event-stream.js";
-import {
-  appendEvent,
-  clearThread,
-  completedRunBlocks,
-  finalizeRun,
-  sendUserMessage,
-} from "./events.js";
+import { appendEvent, clearThread, finalizeRun, sendUserMessage } from "./events.js";
 import { partialReplyClientNonce, RunHistoryWriteError } from "./messages.js";
 import type { AnswerRunInput } from "./thread-ask.js";
 import {
@@ -152,7 +148,9 @@ describe("finalizeRun", () => {
             attemptId: "attempt-1",
             leaseOwner: "worker-1",
             leaseFence: 1,
-            ...(outcome === "failed" ? { outcome, error: "failed" } : { outcome, blocks: [] }),
+            ...(outcome === "failed"
+              ? { outcome, error: "failed" }
+              : { outcome, blocks: [], explicitSilence: true }),
           },
           { publish } as never,
         ),
@@ -162,6 +160,13 @@ describe("finalizeRun", () => {
         where: { runId: "run-1", kind: "runtime_checkpoint", status: "runtime_checkpoint" },
       });
       expect(createEvent).toHaveBeenCalledOnce();
+      if (outcome === "completed")
+        expect(createEvent).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            type: "run.completed",
+            payload: expect.objectContaining({ explicitSilence: true }),
+          }),
+        });
       expect(publish.mock.calls.map(([topic]) => topic)).toEqual([
         "thread:thread-1",
         "space-changes:space-1",
@@ -3393,7 +3398,7 @@ describe("answerRunInput approvals", () => {
     );
   });
 
-  it("records one-time approval when answering always on an older MCP resume card", async () => {
+  async function answerScopedApproval(answer: string, emailRecipients?: string[]) {
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
       message: {
@@ -3403,7 +3408,8 @@ describe("answerRunInput approvals", () => {
             {
               kind: "ask",
               approvalEffectId: "effect-1",
-              text: "Allow Demo resume?",
+              text: "Allow?",
+              emailRecipients,
               status: "pending",
               actions: [
                 { id: "allow", label: "Allow once" },
@@ -3427,13 +3433,15 @@ describe("answerRunInput approvals", () => {
         findFirst: vi.fn().mockResolvedValue({
           id: "effect-1",
           status: "intended",
-          kind: "installed__install-1__resume",
+          kind: emailRecipients ? "send_email" : "installed__install-1__resume",
           request: { executionId: "exec-1" },
           batchActions: null,
         }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         update: vi.fn().mockResolvedValue({ id: "effect-1" }),
       },
+      user: { findUnique: async () => ({ botEmailOwnerApprovals: true }) },
+      botEmailAddress: { findFirst: async () => ({ allowedRecipients: [] }), update: vi.fn() },
       space: {
         findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
       },
@@ -3465,12 +3473,41 @@ describe("answerRunInput approvals", () => {
           runId: "run-1",
           messageId: "message-1",
           answeredByUserId: "user-1",
-          answer: "always",
+          answer,
         },
         new TestFanout(),
       ),
     ).resolves.toBe(true);
 
+    expect(tx.userActionApprovalRule.upsert).not.toHaveBeenCalled();
+    expect(tx.actionApprovalRule.upsert).not.toHaveBeenCalled();
+    return tx;
+  }
+
+  it.each(["allow", "always", "deny"])(
+    "scopes a recipient decision to the send or mailbox (%s)",
+    async (answer) => {
+      const emailRecipients = ["copy@example.test"];
+      const tx = await answerScopedApproval(answer, emailRecipients);
+      expect(tx.externalEffect.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data:
+            answer === "deny"
+              ? { status: "denied" }
+              : { status: "approved", approvedEmailRecipients: emailRecipients },
+        }),
+      );
+      if (answer === "always")
+        expect(tx.botEmailAddress.update).toHaveBeenCalledWith({
+          where: { botId: "bot-1" },
+          data: { allowedRecipients: emailRecipients },
+        });
+      else expect(tx.botEmailAddress.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it("records one-time approval when answering always on an older MCP resume card", async () => {
+    const tx = await answerScopedApproval("always");
     expect(tx.externalEffect.updateMany).toHaveBeenCalledWith({
       where: { id: "effect-1", status: { in: ["intended"] } },
       data: { status: "approved" },
@@ -3479,8 +3516,6 @@ describe("answerRunInput approvals", () => {
       where: { id: "message-1" },
       data: { blocks: [expect.objectContaining({ status: "answered", answer: "allow" })] },
     });
-    expect(tx.userActionApprovalRule.upsert).not.toHaveBeenCalled();
-    expect(tx.actionApprovalRule.upsert).not.toHaveBeenCalled();
   });
 
   it("does not let another workspace member create an always-allow rule for the run owner", async () => {
@@ -3596,7 +3631,7 @@ describe("answerRunInput approvals", () => {
         }),
       },
       run: {
-        findFirst: vi.fn().mockResolvedValue({ botId: "bot-1" }),
+        findFirst: vi.fn().mockResolvedValue({ botId: "bot-1", userId: "user-1" }),
         updateMany: vi.fn(),
       },
       externalEffect: { findFirst: vi.fn().mockResolvedValue(null) },
@@ -3615,6 +3650,24 @@ describe("answerRunInput approvals", () => {
         answer: "allow",
       }),
     ).resolves.toBe(false);
+    expect(tx.externalEffect.findFirst).toHaveBeenCalledOnce();
+    for (const stale of [
+      { approvalEffectId: "previous-effect" },
+      { clientNonce: "call:example:spoken" },
+    ]) {
+      await expect(
+        answerRunInput(prisma, {
+          spaceId: "workspace-1",
+          threadId: "thread-1",
+          runId: "run-1",
+          messageId: "message-1",
+          answeredByUserId: "user-1",
+          answer: "allow",
+          ...stale,
+        }),
+      ).resolves.toBe(false);
+    }
+    expect(tx.externalEffect.findFirst).toHaveBeenCalledOnce();
     expect(tx.run.updateMany).not.toHaveBeenCalled();
   });
 
@@ -5666,6 +5719,26 @@ describe("sendUserMessage", () => {
 });
 
 describe("claimSteering", () => {
+  it("avoids the locking transaction when no steering could be claimed", async () => {
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const prisma = { steeringMessage: { findFirst }, $transaction: vi.fn() };
+    await expect(
+      claimSteering(prisma as unknown as PrismaClient, {
+        threadId: "thread",
+        botId: "bot",
+        runId: "run",
+        leaseOwner: "worker",
+        leaseFence: 1,
+        seenIds: ["seen"],
+      }),
+    ).resolves.toEqual([]);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { botId: "bot", OR: [{ runId: null }, { runId: "run" }], id: { notIn: ["seen"] } },
+      select: { id: true },
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   const group = (fromAddress: string) => ({
     kind: "channel_message",
     provider: "telegram",
@@ -6218,6 +6291,33 @@ describe("appendEvent", () => {
       appendEvent(prisma, { ...input, payload: {} }, undefined, analytics),
     ).resolves.toEqual(expect.objectContaining({ type: "run.failed", seq: 4 }));
     expect(analytics.capture).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns the durable start event before realtime delivery completes", async () => {
+    const fanout = new TestFanout();
+    const gate = deferred();
+    const publish = vi.spyOn(fanout, "publish").mockReturnValue(gate.promise);
+    const prisma = {
+      $queryRaw: vi.fn().mockResolvedValue([inserted(7)]),
+    } as unknown as PrismaClient;
+    try {
+      const started = await appendEvent(
+        prisma,
+        {
+          spaceId: "workspace-1",
+          threadId: "thread-1",
+          botId: "bot-1",
+          runId: "run-1",
+          type: "run.started",
+          payload: {},
+        },
+        fanout,
+      );
+      expect(started.seq).toBe(7);
+      expect(publish).toHaveBeenCalledOnce();
+    } finally {
+      gate.resolve();
+    }
   });
 
   it("publishes the committed seq and returns the plaintext payload", async () => {

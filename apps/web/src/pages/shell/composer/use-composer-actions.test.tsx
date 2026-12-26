@@ -4,6 +4,7 @@ import { i18n } from "@lingui/core";
 import type { Bot, ComputerStatus, Me, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import { THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
 import { deferred, flush as flushTimer } from "@rakazo/core/test-async";
+import { sendRaces } from "@rakazo/core/test-send";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -43,6 +44,7 @@ type Rpc = {
     send: ReturnType<typeof vi.fn>;
     sendWithRoutines: ReturnType<typeof vi.fn>;
     retry: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
   };
 };
 
@@ -83,8 +85,8 @@ function Harness({ extras }: { extras?: Record<string, unknown> }) {
     spaceId: me?.spaceId ?? null,
     pageSession,
     activeId: activeChat,
-    inGroup: false,
-    groupId: undefined,
+    inGroup: Boolean(activeGroupId.current),
+    groupId: activeGroupId.current,
     activeBotId,
     activeGroupId,
     botsRef,
@@ -104,9 +106,10 @@ function Harness({ extras }: { extras?: Record<string, unknown> }) {
   return null;
 }
 
-function switchChat(activeId: string) {
+function switchChat(activeId: string, groupId?: string) {
   activeChat = activeId;
-  activeBotId.current = activeId;
+  activeBotId.current = groupId ? undefined : activeId;
+  activeGroupId.current = groupId;
   act(() => root.render(<Harness />));
 }
 
@@ -134,7 +137,13 @@ beforeEach(() => {
   rpc = {
     routines: { testRun: vi.fn() },
     artifacts: { create: vi.fn() },
-    threads: { get: vi.fn(), send: vi.fn(), sendWithRoutines: vi.fn(), retry: vi.fn() },
+    threads: {
+      get: vi.fn(),
+      send: vi.fn(),
+      sendWithRoutines: vi.fn(),
+      retry: vi.fn(),
+      stop: vi.fn(),
+    },
   };
   root = createQueryRoot(document.createElement("div"));
   act(() => root.render(<Harness />));
@@ -196,6 +205,11 @@ it("keeps an attachment added while a send is in flight", async () => {
   });
   await flush();
   act(() => void latest.onAttachmentPick([fileB]));
+  // Only the file going out is locked; one picked after can still be removed.
+  expect(latest.activePendingAttachments.map((pending) => pending.sending)).toEqual([
+    true,
+    undefined,
+  ]);
   finishSend();
   await act(async () => void (await sent));
 
@@ -437,6 +451,51 @@ it("opens a mentioned group without running anything", async () => {
   expect(rpc.threads.send).not.toHaveBeenCalled();
 });
 
+it("blocks writes through a group mention during Stop but still allows navigation", async () => {
+  const team = { kind: "group" as const, id: "group-2", name: "Team" };
+  const stop = deferred<unknown>();
+  rpc.threads.stop.mockReturnValue(stop.promise);
+  switchChat("bot-1", team.id);
+  act(() => void latest.stopRun());
+  switchChat("bot-1");
+  await act(async () => {
+    expect(await latest.sendMessage("@Team hello", [team], "nonce-1")).toBe(false);
+  });
+  expect(latest.sendError).toBeTruthy();
+  expect(rpc.threads.send).not.toHaveBeenCalled();
+  await act(async () => {
+    expect(await latest.sendMessage("@Team", [team], "nonce-2")).toBe(true);
+  });
+  expect(navigate).toHaveBeenCalledWith("/app/g/group-2");
+  stop.resolve({});
+  await flush();
+  rpc.threads.send.mockResolvedValue({ runId: "run-1" });
+  await act(async () => {
+    expect(await latest.sendMessage("@Team hello", [team], "nonce-1")).toBe(true);
+  });
+});
+
+it("reserves the destination of a group mention until the send settles", async () => {
+  const team = { kind: "group" as const, id: "group-2", name: "Team" };
+  const send = deferred<unknown>();
+  rpc.threads.send.mockReturnValueOnce(send.promise);
+  act(() => void latest.sendMessage("@Team hello", [team], "nonce-1"));
+  switchChat("bot-2");
+  await act(async () => {
+    expect(await latest.sendMessage("@Team again", [team], "nonce-2")).toBe(false);
+    expect(await latest.sendMessage("@Team", [team], "nonce-3")).toBe(true);
+  });
+  switchChat("bot-2", team.id);
+  expect(latest.sending).toBe(true);
+  expect(await latest.sendMessage("Next", [], "nonce-4")).toBe(false);
+  expect(rpc.threads.send).toHaveBeenCalledTimes(1);
+  send.reject(new Error("offline"));
+  await flush();
+  expect(latest.sending).toBe(false);
+  switchChat("bot-1");
+  expect(latest.sending).toBe(false);
+});
+
 it.each(["bot-2", "bot-1"])(
   "keeps the selected chat %s when a group send finishes late",
   async (selectedChat) => {
@@ -508,11 +567,11 @@ it("names the open page only on text the chat itself sends", async () => {
 
   await send("bigger", []);
   expect(rpc.threads.send).toHaveBeenLastCalledWith(
-    expect.objectContaining({ botId: "bot-1", text: "[Sales](page:p1)\nbigger" }),
+    expect.objectContaining({ botId: "bot-1", text: "> [Sales](page:p1)\n\nbigger" }),
   );
   await send("@digest and notes", [digest]);
   expect(rpc.threads.sendWithRoutines).toHaveBeenLastCalledWith(
-    expect.objectContaining({ botId: "bot-1", text: "[Sales](page:p1)\nand notes" }),
+    expect.objectContaining({ botId: "bot-1", text: "> [Sales](page:p1)\n\nand notes" }),
   );
 });
 
@@ -540,6 +599,24 @@ it("reuses an attachment's upload nonce across send retries", async () => {
 function replyCandidate(id: string): ThreadMessage {
   return { id, role: "user", blocks: [] } as unknown as ThreadMessage;
 }
+
+it("targets a saved running helper through the normal reply action", async () => {
+  act(() =>
+    latest.replyToMessage({
+      ...replyCandidate("card"),
+      role: "bot",
+      blocks: [
+        { kind: "subagent", agentId: "a", name: "Scout", task: "Find venues", status: "running" },
+      ],
+    }),
+  );
+  await act(async () => {
+    await latest.sendMessage("For twelve", [], "nonce-1");
+  });
+  expect(rpc.threads.send).toHaveBeenCalledWith(
+    expect.objectContaining({ replyToMessageId: "card", helperReply: true }),
+  );
+});
 
 it("keeps a reply picked while an older message send is in flight", async () => {
   act(() => latest.replyToMessage(replyCandidate("m-1")));
@@ -636,6 +713,19 @@ it("clears a reply re-picked as a fresh object after a thread refresh", async ()
     expect.objectContaining({ replyToMessageId: "m-1" }),
   );
   expect(latest.replyTarget).toBeNull();
+});
+
+it("counts quote comments against the message limit before sending", async () => {
+  act(() => latest.addQuote(replyCandidate("m-1"), "excerpt"));
+  act(() => latest.setQuoteComment(0, "why?"));
+  await act(async () => {
+    expect(
+      await latest.sendMessage("a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH), [], "nonce-1"),
+    ).toBe(false);
+  });
+  expect(rpc.threads.send).not.toHaveBeenCalled();
+  expect(latest.pendingSends).toEqual([]);
+  expect(latest.replyQuotes[0]?.comment).toBe("why?");
 });
 
 it("sends a reply made only of quotes, each with its comment", async () => {
@@ -759,36 +849,85 @@ it("holds the retry while a new message is sending", async () => {
   expect(latest.retryRun).toBeUndefined();
 });
 
-it("shows a text send at once and keeps it when the follow-up refresh fails", async () => {
-  const reply = deferred<{ runId: string; taskId: string; seq: number }>();
-  rpc.threads.send.mockReturnValue(reply.promise);
-  activeSnapshot = { threadId: "t-1", messages: [] } as unknown as ThreadSnapshot;
-  refreshThread = () => Promise.reject(new Error("offline"));
-  let sent!: Promise<boolean>;
-  act(() => {
-    sent = latest.sendMessage("hello there", [], "nonce-1");
-  });
-  expect(latest.pendingSends).toEqual([
-    { threadKey: "bot-1", clientNonce: "nonce-1", text: "hello there", afterSeq: -1 },
-  ]);
-  expect(latest.transcriptProps.transcript?.messages.map((message) => message.id)).toEqual([
-    "pending:nonce-1",
-  ]);
+it("keeps a send in one chat from blocking another", async () => {
+  const send = deferred<unknown>();
+  rpc.threads.send.mockReturnValueOnce(send.promise).mockResolvedValue({ runId: "run-2" });
+  act(() => void latest.sendMessage("First", [], "nonce-a"));
+  await flush();
+  expect(latest.sending).toBe(true);
 
-  reply.resolve({ runId: "run-1", taskId: "task-1", seq: 7 });
-  await act(async () => void (await sent));
-  await act(flushTimer);
-  // Accepted but not yet in the chat: it stays until the stored message arrives.
-  expect(latest.pendingSends).toEqual([
-    {
-      threadKey: "bot-1",
-      clientNonce: "nonce-1",
-      text: "hello there",
-      afterSeq: -1,
-      acceptedSeq: 7,
-    },
-  ]);
+  switchChat("bot-2");
+  expect(latest.sending).toBe(false);
+  let accepted!: boolean;
+  await act(async () => {
+    accepted = await latest.sendMessage("Second", [], "nonce-b");
+  });
+  expect(accepted).toBe(true);
+  expect(rpc.threads.send).toHaveBeenLastCalledWith(expect.objectContaining({ botId: "bot-2" }));
+
+  switchChat("bot-1");
+  expect(latest.sending).toBe(true);
+  // The other chat's finished send leaves this one's reply awaited for read-aloud.
+  expect(latest.pendingSendBotId).toBe("bot-1");
+  send.resolve({ runId: "run-1" });
+  await flush();
+  expect(latest.sending).toBe(false);
 });
+
+it("refuses a send while the chat's stop is out", async () => {
+  const stop = deferred<unknown>();
+  rpc.threads.stop.mockReturnValue(stop.promise);
+  act(() => void latest.stopRun());
+  expect(latest.stopping).toBe(true);
+  let accepted!: boolean;
+  await act(async () => {
+    accepted = await latest.sendMessage("Again", [], "nonce-stop");
+  });
+  expect(accepted).toBe(false);
+  expect(rpc.threads.send).not.toHaveBeenCalled();
+  stop.resolve({});
+  await flush();
+  expect(latest.stopping).toBe(false);
+});
+
+it.each(sendRaces)(
+  "keeps one visible message with $name even if refresh fails",
+  async ({ events }) => {
+    const reply = deferred<{ runId: string; taskId: string; seq: number }>();
+    rpc.threads.send.mockReturnValue(reply.promise);
+    activeSnapshot = { threadId: "t-1", messages: [] } as unknown as ThreadSnapshot;
+    refreshThread = () => Promise.reject(new Error("offline"));
+    let sent!: Promise<boolean>;
+    act(() => {
+      sent = latest.sendMessage("hello there", [], "nonce-1");
+    });
+    const visible = () => latest.transcriptProps.transcript?.messages ?? activeSnapshot?.messages;
+    expect(visible()).toMatchObject([{ id: "pending:nonce-1", blocks: [{ text: "hello there" }] }]);
+    for (const event of events) {
+      if (event === "echo") {
+        activeSnapshot = {
+          ...activeSnapshot,
+          messages: [
+            {
+              ...replyCandidate("stored"),
+              threadId: "t-1",
+              seq: 7,
+              blocks: [{ kind: "text", text: "hello there" }],
+            },
+          ],
+        };
+        act(() => root.render(<Harness />));
+      } else {
+        reply.resolve({ runId: "run-1", taskId: "task-1", seq: 7 });
+        await act(async () => void (await sent));
+        await act(flushTimer);
+      }
+      expect(visible()).toMatchObject([{ blocks: [{ text: "hello there" }] }]);
+    }
+    expect(visible()?.[0]?.id).toBe("stored");
+    expect(latest.pendingSends).toEqual([]);
+  },
+);
 
 it("keeps every send of a quick run pending", async () => {
   rpc.threads.send

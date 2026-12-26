@@ -1,12 +1,14 @@
 import { AiConsentBlocked } from "@rakazo/core";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NativeLiveAudioModule } from "./live-voice-client";
 import { liveVoiceWsUrl, startMobileLiveVoiceSession } from "./live-voice-client";
 
 function createFakeNative() {
-  let onAudio: ((payload: { base64: string }) => void) | null = null;
+  let onAudio: ((payload: { base64: string; voiced?: boolean }) => void) | null = null;
+  let onStarted: (() => void) | null = null;
   let onDrained: (() => void) | null = null;
+  let onGap: ((payload: { ms: number; lateMs: number }) => void) | null = null;
   let onFailed: (() => void) | null = null;
   const native: NativeLiveAudioModule = {
     start: vi.fn(async () => undefined),
@@ -15,8 +17,11 @@ function createFakeNative() {
     setMuted: vi.fn(),
     stop: vi.fn(async () => undefined),
     addListener: ((event: string, listener: (...args: unknown[]) => void) => {
-      if (event === "onAudio") onAudio = listener as (payload: { base64: string }) => void;
+      if (event === "onAudio")
+        onAudio = listener as (payload: { base64: string; voiced?: boolean }) => void;
+      if (event === "onPlaybackStarted") onStarted = listener as () => void;
       if (event === "onPlaybackDrained") onDrained = listener as () => void;
+      if (event === "onPlaybackGap") onGap = listener as typeof onGap;
       if (event === "onFailed") onFailed = listener as () => void;
       return {
         remove: () => {
@@ -29,8 +34,10 @@ function createFakeNative() {
   };
   return {
     native,
-    emitAudio: (base64: string) => onAudio?.({ base64 }),
+    emitAudio: (base64: string, voiced = false) => onAudio?.({ base64, voiced }),
+    emitStarted: () => onStarted?.(),
     emitDrained: () => onDrained?.(),
+    emitGap: (ms: number, lateMs: number) => onGap?.({ ms, lateMs }),
     emitFailed: () => onFailed?.(),
   };
 }
@@ -67,6 +74,65 @@ describe("mobile live voice client", () => {
     );
   });
 
+  it.each([
+    {
+      able: true,
+      played: [["AAEC", 300], ["AAEC", 0], ["AAEC"]],
+      player: "ios",
+      gaps: [{ type: "gap", ms: 180, lateMs: 30 }],
+    },
+    // A module of an older app refuses an argument it does not know, and reports no gaps.
+    { able: undefined, played: [["AAEC"], ["AAEC"], ["AAEC"]], player: null, gaps: [] },
+  ])("tells the player of pauses and the server of gaps if it can: $able", async (row) => {
+    const { native, emitGap, emitDrained } = createFakeNative();
+    native.supportsPauses = row.able;
+    native.reportsGaps = row.able;
+    const { socket, sent } = createFakeSocket();
+    const createWebSocket = vi.fn((_url: string) => socket as never);
+    const client = startMobileLiveVoiceSession(
+      {
+        botId: "bot-1",
+        callId: "call-1",
+        requestContext: {
+          apiBase: "https://api.rakazo.test",
+          sessionGeneration: 0,
+          headers: {},
+        },
+        isActive: () => true,
+        isMuted: () => false,
+        onUpdate: vi.fn(),
+        onStarted: vi.fn(),
+        onConsentBlocked: vi.fn(),
+        onFallback: vi.fn(),
+        onEnd: vi.fn(),
+      },
+      {
+        loadNative: async () => native,
+        ensureConsent: async () => undefined,
+        requestMicPermission: async () => ({ granted: true }),
+        callSoundsEnabled: async () => false,
+        createWebSocket,
+      },
+    );
+    await flush();
+    socket.onmessage?.({
+      data: JSON.stringify({ type: "ready", callId: "call-1", provider: "p" }),
+    });
+    await flush();
+    for (const pauseMs of [300, 0, undefined]) {
+      socket.onmessage?.({ data: JSON.stringify({ type: "audio", payload: "AAEC", pauseMs }) });
+    }
+    expect(vi.mocked(native.play).mock.calls).toEqual(row.played);
+    emitGap(180, 30);
+    // A reconnect cue ends a silence too, but not one in what the bot says.
+    emitDrained();
+    emitGap(5_000, 5_000);
+    const messages = sent.map((raw) => JSON.parse(raw));
+    expect(messages.filter(({ type }) => type === "gap")).toEqual(row.gaps);
+    expect(new URL(createWebSocket.mock.calls[0]![0]).searchParams.get("player")).toBe(row.player);
+    client.close();
+  });
+
   it("streams native PCM audio, handles playback and barge-in, and tears down cleanly", async () => {
     const reportTiming = vi.fn();
     const fakeAudio = createFakeNative();
@@ -75,6 +141,8 @@ describe("mobile live voice client", () => {
     const updates: unknown[] = [];
     const onFallback = vi.fn();
     const onEnd = vi.fn();
+    const systemSound = deferred<void>();
+    const onStarted = vi.fn();
 
     const client = startMobileLiveVoiceSession(
       {
@@ -90,11 +158,14 @@ describe("mobile live voice client", () => {
         isActive: () => true,
         isMuted: () => false,
         onUpdate: (patch) => updates.push(patch),
+        audioReady: () => systemSound.promise,
+        onStarted,
         onConsentBlocked: vi.fn(),
         onFallback,
         onEnd,
       },
       {
+        warmMicrophone: true,
         reportTiming,
         loadNative: async () => fakeAudio.native,
         ensureConsent: async () => undefined,
@@ -117,10 +188,17 @@ describe("mobile live voice client", () => {
     fakeWs.socket.onmessage?.({
       data: JSON.stringify({ type: "ready", callId: "call-1", provider: "google" }),
     });
+    await flush();
+    expect(fakeAudio.native.start).not.toHaveBeenCalled();
+    expect(onStarted).not.toHaveBeenCalled();
+    expect(fakeWs.sent).toEqual([]);
+    systemSound.resolve();
     await vi.waitFor(() => {
       expect(fakeAudio.native.start).toHaveBeenCalledWith(24_000);
       expect(fakeAudio.native.setMuted).toHaveBeenCalledWith(false);
     });
+    expect(onStarted).toHaveBeenCalledOnce();
+    expect(fakeWs.sent.shift()).toBe(JSON.stringify({ type: "playback_ready" }));
 
     expect(updates).toEqual([]);
     fakeAudio.emitAudio("AAAA");
@@ -134,6 +212,11 @@ describe("mobile live voice client", () => {
     fakeWs.socket.onmessage?.({ data: JSON.stringify({ type: "speech_started" }) });
     expect(fakeAudio.native.flush).toHaveBeenCalledTimes(1);
 
+    for (const text of ["Hel", "Hello"])
+      fakeWs.socket.onmessage?.({
+        data: JSON.stringify({ type: "caption", speaker: "bot", text }),
+      });
+    expect(updates.slice(-2)).toEqual([{ caption: "Hel" }, { caption: "Hello" }]);
     fakeWs.socket.onmessage?.({
       data: JSON.stringify({ type: "transcript", speaker: "bot", text: "Hello there" }),
     });
@@ -141,6 +224,11 @@ describe("mobile live voice client", () => {
       caption: "Hello there",
       exchange: { role: "bot", text: "Hello there" },
     });
+
+    fakeWs.socket.onmessage?.({
+      data: JSON.stringify({ type: "caption", speaker: "user", text: "Hey" }),
+    });
+    expect(updates.at(-1)).toEqual({ heard: "Hey", caption: "" });
 
     client.setMuted(true);
     expect(fakeAudio.native.setMuted).toHaveBeenCalledWith(true);
@@ -152,6 +240,9 @@ describe("mobile live voice client", () => {
       mode: "live",
       outcome: "ended",
       readyMs: expect.any(Number),
+      connectMs: expect.any(Number),
+      micStartMs: expect.any(Number),
+      micReadyMs: expect.any(Number),
       firstFrameMs: expect.any(Number),
       firstUploadMs: expect.any(Number),
       firstAudioReceivedMs: expect.any(Number),
@@ -177,6 +268,7 @@ describe("mobile live voice client", () => {
         isActive: () => true,
         isMuted: () => false,
         onUpdate: vi.fn(),
+        onStarted: vi.fn(),
         onConsentBlocked: vi.fn(),
         onFallback,
         onEnd,
@@ -202,6 +294,92 @@ describe("mobile live voice client", () => {
     expect(fakeWs.sent).toContain(JSON.stringify({ type: "end" }));
     expect(fakeAudio.native.stop).toHaveBeenCalledTimes(1);
   });
+  it.each(["ready", "closed"])("warms up muted while connecting: %s", async (result) => {
+    vi.useFakeTimers();
+    try {
+      const fake = createFakeNative();
+      fake.native.supportsTurnTiming = true;
+      const { socket, sent } = createFakeSocket();
+      const reportTiming = vi.fn();
+      const onStarted = vi.fn();
+      const onFallback = vi.fn();
+      const start = deferred<void>();
+      vi.mocked(fake.native.start).mockReturnValue(start.promise);
+      const client = startMobileLiveVoiceSession(
+        {
+          botId: "b",
+          callId: "c",
+          requestContext: { apiBase: "https://app.example.com", headers: {} },
+          isActive: () => true,
+          isMuted: () => false,
+          onStarted,
+          onFallback,
+          onEnd: vi.fn(),
+          onUpdate: vi.fn(),
+          onConsentBlocked: vi.fn(),
+        },
+        {
+          warmMicrophone: true,
+          reportTiming,
+          loadNative: async () => fake.native,
+          ensureConsent: async () => undefined,
+          requestMicPermission: async () => ({ granted: true }),
+          callSoundsEnabled: () => deferred<boolean>().promise,
+          createWebSocket: () => socket,
+        },
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fake.native.start).toHaveBeenCalledOnce();
+      expect(fake.native.setMuted).toHaveBeenCalledWith(true);
+      if (result === "closed") socket.onclose?.();
+      expect(onFallback).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(900);
+      start.resolve();
+      await vi.advanceTimersByTimeAsync(3500);
+      if (result === "closed") {
+        expect(fake.native.stop).toHaveBeenCalledOnce();
+        expect(onFallback).toHaveBeenCalledOnce();
+        return;
+      }
+      fake.emitAudio("AAAA", true);
+      expect(sent).toEqual([]);
+      expect(onStarted).not.toHaveBeenCalled();
+      expect(onFallback).not.toHaveBeenCalled();
+      socket.onmessage?.({ data: JSON.stringify({ type: "ready", provider: "google" }) });
+      expect(fake.native.setMuted).toHaveBeenLastCalledWith(false);
+      expect(onStarted).toHaveBeenCalledOnce();
+      fake.emitAudio("AAAA", true);
+      vi.advanceTimersByTime(50);
+      fake.emitAudio("AAAA", true);
+      vi.advanceTimersByTime(600);
+      fake.emitAudio("AAAA");
+      socket.onmessage?.({ data: JSON.stringify({ type: "audio", payload: "BBBB" }) });
+      vi.advanceTimersByTime(90);
+      fake.emitStarted();
+      fake.emitStarted();
+      expect(reportTiming).toHaveBeenCalledExactlyOnceWith({
+        mode: "live_turn",
+        provider: "google",
+        outcome: "playing",
+        elapsedMs: 690,
+        firstAudioReceivedMs: 600,
+        playbackStartMs: 690,
+      });
+      client.close();
+      expect(reportTiming).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          mode: "live",
+          micStartMs: 0,
+          micReadyMs: 900,
+          readyMs: 4400,
+          firstUploadMs: 4400,
+          playbackStartMs: 5140,
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it.each(["recovered", "stalled", "rejected", "backpressure", "hung up", "healthy"])(
     "restarts an empty iOS microphone once on the same socket: %s",
     async (scenario) => {
@@ -217,6 +395,7 @@ describe("mobile live voice client", () => {
             requestContext: { apiBase: "https://app.example.com", headers: {} },
             isActive: () => true,
             isMuted: () => false,
+            onStarted: vi.fn(),
             onUpdate: vi.fn(),
             onConsentBlocked: vi.fn(),
             onFallback,
@@ -255,7 +434,10 @@ describe("mobile live voice client", () => {
         if (scenario === "rejected") expect(onFallback).toHaveBeenCalledOnce();
         if (scenario === "recovered") {
           fake.emitAudio("BBBB");
-          expect(sent).toEqual([JSON.stringify({ type: "audio", payload: "BBBB" })]);
+          expect(sent).toEqual([
+            JSON.stringify({ type: "playback_ready" }),
+            JSON.stringify({ type: "audio", payload: "BBBB" }),
+          ]);
         }
         await vi.advanceTimersByTimeAsync(1900);
         expect(onFallback).toHaveBeenCalledTimes(
@@ -290,6 +472,7 @@ describe("mobile live voice client", () => {
             isActive: () => active,
             isMuted: () => held,
             onUpdate: vi.fn(),
+            onStarted: vi.fn(),
             onConsentBlocked: vi.fn(),
             onFallback,
             onEnd: vi.fn(),
@@ -364,6 +547,7 @@ describe("mobile live voice client", () => {
         isActive: () => true,
         isMuted: () => false,
         onUpdate: vi.fn(),
+        onStarted: vi.fn(),
         onConsentBlocked: vi.fn(),
         onFallback,
         onEnd: vi.fn(),
@@ -392,6 +576,7 @@ describe("mobile live voice client", () => {
         isActive: () => true,
         isMuted: () => false,
         onUpdate: vi.fn(),
+        onStarted: vi.fn(),
         onConsentBlocked,
         onFallback: vi.fn(),
         onEnd: vi.fn(),
@@ -435,6 +620,7 @@ describe("mobile live voice client", () => {
           isActive: () => true,
           isMuted: () => false,
           onUpdate: (patch) => updates.push(patch),
+          onStarted: vi.fn(),
           onConsentBlocked: vi.fn(),
           onFallback: vi.fn(),
           onEnd,

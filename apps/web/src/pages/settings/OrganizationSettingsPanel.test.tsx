@@ -14,7 +14,7 @@ const { organizations, wrote, toast, copy } = vi.hoisted(() => ({
     rename: vi.fn(),
     vault: { settings: vi.fn(), revokeSession: vi.fn() },
     members: { list: vi.fn(), setRole: vi.fn(), remove: vi.fn() },
-    invitations: { create: vi.fn(), cancel: vi.fn() },
+    invitations: { createMany: vi.fn(), cancel: vi.fn() },
   },
   toast: Object.assign(vi.fn(), { error: vi.fn() }),
   copy: vi.fn(async () => true),
@@ -23,6 +23,7 @@ const { organizations, wrote, toast, copy } = vi.hoisted(() => ({
 }));
 vi.mock("../../lib/query/rpc", async (original) => {
   const clientFor = (spaceId: string | null) => ({
+    billing: { status: async () => ({}) },
     organizations: {
       list: organizations.list,
       integrations: () => organizations.integrations(spaceId),
@@ -127,19 +128,22 @@ it("enables Delete only once the organization's exact name is typed", async () =
   const onConfirm = vi.fn(async () => undefined);
   await act(async () =>
     root.render(
-      <DeleteOrganizationDialog
-        organization={{
-          id: "org-work",
-          name: "Work",
-          defaultSpaceId: "s2",
-          spaceIds: ["s2"],
-          canManage: true,
-          role: "owner",
-          memberCount: 1,
-        }}
-        onCancel={() => undefined}
-        onConfirm={onConfirm}
-      />,
+      <QueryClientProvider client={queryClient}>
+        {" "}
+        <DeleteOrganizationDialog
+          organization={{
+            id: "org-work",
+            name: "Work",
+            defaultSpaceId: "s2",
+            spaceIds: ["s2"],
+            canManage: true,
+            role: "owner",
+            memberCount: 1,
+          }}
+          onCancel={() => undefined}
+          onConfirm={onConfirm}
+        />
+      </QueryClientProvider>,
     ),
   );
   const label = container.querySelector("label")!;
@@ -423,17 +427,17 @@ describe("organization members", () => {
       "BBob Stonebob@example.testMake adminRemove",
     ]);
 
-    organizations.invitations.create.mockResolvedValue({
-      url: "https://app.example.test/join/invitation-1",
-      emailed: false,
+    organizations.invitations.createMany.mockResolvedValue({
+      failed: [],
+      manual: [{ email: "cy@example.test", url: "https://app.example.test/join/invitation-1" }],
     });
-    const field = container.querySelector<HTMLInputElement>('input[type="email"]')!;
-    await type(field, "cy@example.test");
+    const field = container.querySelector<HTMLInputElement>('input[aria-label="Email"]')!;
+    await type(field, "cy@example.test, dee@example.test");
     await act(async () => field.form?.requestSubmit());
     await act(flush);
-    expect(organizations.invitations.create).toHaveBeenCalledWith({
+    expect(organizations.invitations.createMany).toHaveBeenCalledWith({
       organizationId: "org-work",
-      email: "cy@example.test",
+      emails: ["cy@example.test", "dee@example.test"],
     });
     expect(copy).toHaveBeenCalledWith(
       "https://app.example.test/join/invitation-1",
@@ -478,7 +482,7 @@ describe("organization members", () => {
     await act(async () => button("Members2")?.click());
     await act(flush);
     expect(rows()).toEqual(["AAda LovelaceOwnerada@example.test", "BBob Stonebob@example.test"]);
-    expect(container.querySelector('input[type="email"]')).toBeNull();
+    expect(container.querySelector('input[aria-label="Email"]')).toBeNull();
   });
 });
 

@@ -22,7 +22,7 @@ import type { InboxSignal } from "../../lib/inbox/offscreen-unreads";
 import { offscreenUnreads } from "../../lib/inbox/offscreen-unreads";
 import { readableGutters } from "../../lib/layout/adaptive-layout";
 import { useFloatingHeaderInset, useTopBarInset } from "../../lib/layout/floating-header";
-import { native } from "../../lib/native/native";
+import { useMobileTokens } from "../../lib/native/native";
 import { canScrollNativeList, scrollNativeListToRow } from "../../lib/native/native-list-scroll";
 import { NativeInsetList } from "../native/native-inset-list";
 import { NativeListRowContext } from "../native/native-list-row";
@@ -149,9 +149,10 @@ export function NativeInboxList<Item>({
       }),
     [leadingInset, trailingInset],
   );
+  const { background } = useMobileTokens();
   const baseRowModifiers = useMemo<ViewModifier[]>(
-    () => [rowInsets, listRowSeparator("hidden"), listRowBackground(native.page)],
-    [rowInsets],
+    () => [rowInsets, listRowSeparator("hidden"), listRowBackground(background)],
+    [rowInsets, background],
   );
   const rowContextCache = useMemo(
     () => new Map<string, { modifiers: ViewModifier[]; width: number | undefined }>(),
@@ -175,13 +176,10 @@ export function NativeInboxList<Item>({
   // Under the floating header the list ignores the top and bottom safe area, so it adds both.
   const spacer = (key: string, height: number, measure?: ViewModifier) =>
     height > 0 ? (
-      <Group
-        key={key}
-        modifiers={[rowInsets, listRowSeparator("hidden"), listRowBackground(native.page)]}
-      >
+      <Group key={key} modifiers={baseRowModifiers}>
         <Rectangle
           modifiers={[
-            foregroundStyle(native.page),
+            foregroundStyle(background),
             frame({ height }),
             ...(measure ? [measure] : []),
           ]}
@@ -198,7 +196,7 @@ export function NativeInboxList<Item>({
     <NativeInsetList
       hostRef={hostRef}
       variant="plain"
-      background={native.page}
+      background={background}
       modifiers={[
         scrollContentBackground("hidden"),
         refreshable(onRefresh),
@@ -228,8 +226,10 @@ export function NativeInboxList<Item>({
           {footer ? hosted(FOOTER_KEY, footer) : null}
         </>
       )}
+      {/* A drag resizes the pane natively before `room` updates, so a new room remounts the
+          spacer to measure the row width against it. */}
       {spacer(
-        "bottom",
+        `bottom:${room}`,
         (floatingHeader ? bottom + 32 : 32) + bottomBar,
         onGeometryChange((frame) => {
           if (frame.width > 0)

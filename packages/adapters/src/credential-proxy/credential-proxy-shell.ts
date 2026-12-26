@@ -38,7 +38,6 @@ export function credentialProxyRunState(ctx: RunContext) {
     sessions: new Map(),
     setUp: new Map(),
     connecting: Promise.resolve(),
-    waits: new Map(),
   };
   return ctx.state.credentialProxy;
 }

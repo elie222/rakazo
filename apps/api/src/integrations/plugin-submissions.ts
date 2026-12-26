@@ -47,6 +47,7 @@ import {
   pluginSharePath,
 } from "@rakazo/contracts";
 import { ClientError, deadlineSignal, pluginCategory } from "@rakazo/core";
+import { hostSite, isPublicSuffix } from "@rakazo/core/egress";
 import type { PluginSubmission as PluginSubmissionRow, Prisma, PrismaClient } from "@rakazo/db";
 import { readJsonColumn } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -185,12 +186,11 @@ function pluginSlug(name: string): string {
 /** A claimant who reads mail at the website's domain speaks for the app. */
 function emailMatchesWebsite(email: string, website: string): boolean {
   const domain = email.slice(email.lastIndexOf("@") + 1).toLowerCase();
-  const host = websiteHost(website);
+  const hostname = new URL(website).hostname.toLowerCase();
+  if (isPublicSuffix(domain) || isPublicSuffix(hostname) || hostSite(domain) !== hostSite(hostname))
+    return false;
+  const host = hostname.replace(/^www\./, "");
   return domain === host || domain.endsWith(`.${host}`) || host.endsWith(`.${domain}`);
-}
-
-function websiteHost(website: string): string {
-  return new URL(website).hostname.toLowerCase().replace(/^www\./, "");
 }
 
 const escapeHtml = (text: string) =>

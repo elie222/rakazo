@@ -36,7 +36,10 @@ public class RakazoLiveAudioModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("RakazoLiveAudio")
-    Events("onAudio", "onPlaybackDrained", "onFailed", "onMeetingBlock", "onMeetingError")
+    Constant("supportsTurnTiming") { true }
+    Constant("supportsPauses") { true }
+    Constant("reportsGaps") { true }
+    Events("onAudio", "onPlaybackStarted", "onPlaybackDrained", "onPlaybackGap", "onFailed", "onMeetingBlock", "onMeetingError")
 
     OnCreate {
       self.meeting.onBlock = { [weak self] uri, index in
@@ -66,10 +69,10 @@ public class RakazoLiveAudioModule: Module {
       try self.queue.sync { try self.start(sampleRate: sampleRate) }
     }
 
-    Function("play") { (base64: String) in
+    Function("play") { (base64: String, pauseMs: Double?) in
       self.queue.async {
         guard self.running, let data = Data(base64Encoded: base64) else { return }
-        self.player?.enqueue(data)
+        self.player?.enqueue(data, afterPause: pauseMs.map { $0 / 1000 })
       }
     }
 
@@ -107,7 +110,13 @@ public class RakazoLiveAudioModule: Module {
     self.sampleRate = sampleRate
     self.captureFormat = captureFormat
     let player = LiveSpeechPlayer(format: playbackFormat, queue: queue)
+    player.onStarted = { [weak self] in self?.sendEvent("onPlaybackStarted", [:]) }
     player.onDrained = { [weak self] in self?.sendEvent("onPlaybackDrained", [:]) }
+    player.onGap = { [weak self] length, late in
+      self?.sendEvent("onPlaybackGap", [
+        "ms": Int((length * 1000).rounded()), "lateMs": Int((late * 1000).rounded()),
+      ])
+    }
     self.player = player
     running = true
     // Voice processing can change the route and stop the engine as soon as it has started.
@@ -319,13 +328,19 @@ public class RakazoLiveAudioModule: Module {
       self.capturedAt = ProcessInfo.processInfo.systemUptime
       let unmuted = self.muteLock.withLock { !self.muted && self.muteGeneration == generation }
       guard !wasMuted, unmuted else {
+        self.player?.restoreVolume()
         // The call beats with the microphone, since timers slow down on a locked phone.
         self.sendEvent("onAudio", ["base64": ""])
         return
       }
       guard self.converter === converter, let data = pcm16(from: buffer, with: converter)
       else { return }
-      self.sendEvent("onAudio", ["base64": data.base64EncodedString()])
+      let activity = self.player?.microphone(data, at: self.capturedAt)
+      var event: [String: Any] = [
+        "base64": data.base64EncodedString(), "voiced": activity?.voiced ?? false,
+      ]
+      if let delay = activity?.duckedMs { event["duckedMs"] = delay }
+      self.sendEvent("onAudio", event)
     }
   }
 }

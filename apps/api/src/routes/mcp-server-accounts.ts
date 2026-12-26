@@ -28,6 +28,7 @@ import {
   isUniqueViolation,
   lockOwner,
   lockSpacePolicy,
+  mcpServerIn,
   mcpServerToolKeys,
   NameTakenError,
   organizationMcpServerWhere,
@@ -73,7 +74,7 @@ export async function finishAppOAuth(
   if (!card.appProvider) throw new IsolationError();
   await assertThreadVisible(ctx.deps.prisma, actor, card.threadId);
   const server = await ctx.deps.prisma.mcpServer.findFirst({
-    where: { id: serverId, revision, enabled: true, ...personalOrOrganizationItemIn(actor) },
+    where: { id: serverId, revision, enabled: true, ...mcpServerIn(actor) },
   });
   if (!server) throw new AppCardChangedError();
   const summary = await ctx.mcpOAuth.summaryFor(server, actor);
@@ -384,7 +385,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
           // stands in for the server the member chose.
           const rows = await tx.mcpServer.findMany({
             where: {
-              ...personalOrOrganizationItemIn(actor),
+              ...mcpServerIn(actor),
               enabled: true,
               endpoint: { not: null },
               accountOfId: null,

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { Bot, Group, Space } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
@@ -53,5 +54,38 @@ it("puts a chat back to what the server saved when a snooze and its quick undo b
   expect(state!.bots[0]!.snoozedUntil).toBeNull();
   expect(toast.error).toHaveBeenCalledTimes(1);
   expect(refreshBots).toHaveBeenCalledTimes(1);
+  await act(async () => root.unmount());
+});
+
+it("keeps a saved undo when an older roster lands during the save and the next read fails", async () => {
+  const save = deferred();
+  const rpc = {
+    threads: { snooze: () => save.promise },
+  } as unknown as ReturnType<typeof createSpaceRpc>;
+  const bot = { id: "bot", spaceId: "space", snoozedUntil: "2030-01-01T09:00:00Z" } as Bot;
+  let state: { bots: Bot[]; snooze: SnoozeChat; receiveRoster: () => void };
+  function Harness() {
+    const [bots, setBots] = useState([bot]);
+    const [, setGroups] = useState<Group[]>([]);
+    const [, setSpaces] = useState<Space[]>([]);
+    const snooze = useChatSnooze({
+      rpc,
+      openSpaceId: bot.spaceId,
+      setBots,
+      setGroups,
+      setSpaces,
+      refreshBots: async () => {
+        throw new Error("offline");
+      },
+    });
+    state = { bots, snooze, receiveRoster: () => setBots([bot]) };
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Harness)));
+  await act(async () => state.snooze({ kind: "bot", ...bot }, null));
+  await act(async () => state.receiveRoster());
+  await act(async () => save.resolve());
+  expect(state!.bots[0]!.snoozedUntil).toBeNull();
   await act(async () => root.unmount());
 });

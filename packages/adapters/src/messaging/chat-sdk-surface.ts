@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import { createMemoryState } from "@chat-adapter/state-memory";
 import type {
   AdapterContext,
@@ -22,6 +23,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Adapter, Attachment, Message, PostableMarkdown, Root, Thread } from "chat";
 import { Chat, isLinkNode, paragraph, parseMarkdown, root, text, toPlainText, walkAst } from "chat";
 import { getLarkTextParts } from "../providers/messaging/lark/text-parts.js";
+import { retryAfterSeconds } from "./http-send-error.js";
 
 /** Link destinations, omitting platforms that cannot currently verify one. */
 export function messagingAddresses(
@@ -119,6 +121,8 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
    * `broadcastReply`. `threadId` is the adapter's own.
    */
   postBroadcast?: (threadId: string, message: string | PostableMarkdown) => Promise<{ id: string }>;
+  /** Runs `post` so its messages show `botName` as their author. */
+  postAs?: <T>(botName: string, post: () => Promise<T>) => Promise<T>;
   /** A link that opens a message, for platforms with `messageLinks`; null when none is found. */
   getMessageLink?: (threadId: string, handle: string) => Promise<string | null>;
   /**
@@ -149,6 +153,16 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
    */
   departures?: (raw: unknown) => { addresses: string[]; botLeft: boolean } | undefined;
   channelName?: (raw: unknown) => string | null;
+  /**
+   * Looks up a group conversation's current metadata (display name and/or roster) when its raw
+   * payload carries none, so removed members stop receiving new group messages. `threadId` is the
+   * adapter's own.
+   */
+  fetchGroupInfo?: (threadId: string) => Promise<{
+    channelName?: string | null;
+    participants?: string[];
+    rosterAt?: Date;
+  } | null>;
   /**
    * Looks up a group conversation's name when its raw payload carries none (Slack events name
    * only the channel id). `threadId` is the adapter's own.
@@ -226,13 +240,13 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       });
       const mounted: MountedPlatform = { platform, adapterName, chat };
       this.byProvider.set(platform.provider, mounted);
-      const deliver = async (thread: Thread, message: Message) => {
+      const send = async (thread: Thread, message: Message, edited: boolean) => {
         if (
           platform.provider === "slack" &&
           message.isMention &&
           message.attachments.length > 0 &&
           inboundAttachments(message).length === 0 &&
-          (message.raw as { type?: unknown }).type === "app_mention"
+          (edited || (message.raw as { type?: unknown }).type === "app_mention")
         ) {
           try {
             const fetchMessage = platform.adapter.fetchMessage;
@@ -241,7 +255,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
             if (!fetched || inboundAttachments(fetched).length === 0) {
               throw new Error("Slack mention attachments are not available from message history");
             }
-            // Preserve app_mention-only routing metadata while replacing the
+            // Preserve the mention’s routing metadata while replacing the
             // incomplete file stubs with Slack's authenticated history objects.
             message.attachments = fetched.attachments;
           } catch {
@@ -253,12 +267,11 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
           }
         }
         await fillAttachmentSizes(platform, message);
-        const inbound = this.toInbound(mounted, thread.id, thread.isDM, message);
+        const inbound = this.toInbound(mounted, thread.id, thread.isDM, message, edited);
         if (!inbound) return;
-        const event =
-          inbound.isDirect || inbound.channelName
-            ? inbound
-            : { ...inbound, channelName: await lookUpChannelName(platform, thread.id) };
+        const event = inbound.isDirect
+          ? inbound
+          : await enrichGroupMetadata(platform, thread.id, inbound);
         try {
           await this.sink?.(event);
         } catch (error) {
@@ -269,6 +282,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
           throw error;
         }
       };
+      const deliver = (thread: Thread, message: Message) => send(thread, message, false);
       // Priority routing makes these disjoint: DMs, then @-mentions in
       // unsubscribed threads, then the catch-all pattern for everything else.
       // Subscribed threads skip the catch-all and only fire onSubscribedMessage
@@ -277,6 +291,12 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       chat.onNewMention(deliver);
       chat.onSubscribedMessage(deliver);
       chat.onNewMessage(/(?:)/, deliver);
+      // Slack sends no app_mention for an edit, so an edit that adds the bot's mention arrives
+      // only here. It goes on as that message's mention, under the message's own id.
+      chat.onMessageUpdated(async (thread, message, previous) => {
+        if (thread.isDM || message.isMention !== true || previous?.isMention !== false) return;
+        await send(thread, message, true);
+      });
     }
   }
 
@@ -314,7 +334,11 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     const platforms = await Promise.all(
       [...this.byProvider.values()].map(async ({ platform }) => {
         const address = platform.resolveAddress
-          ? await bestEffort("resolve messaging link address", platform.resolveAddress(signal))
+          ? await bestEffort(
+              "resolve messaging link address",
+              platform.resolveAddress(signal),
+              signal,
+            )
           : platform.address;
         return { provider: platform.provider, address };
       }),
@@ -372,16 +396,18 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     const text = outbound?.markdown ? { markdown: request.body } : request.body;
     try {
       const threadId = toAdapterThreadId(mounted, request.threadId);
-      const postOnce = mounted.platform.postOnce;
-      const sent = request.broadcastToChannel
-        ? await postBroadcast!(threadId, text)
-        : postOnce && request.idempotencyKey && !attachment
-          ? await postOnce(threadId, text, request.idempotencyKey)
-          : await mounted.chat
-              .thread(threadId)
-              .post(
-                attachment ? attachmentMessage(outbound?.photo, request.body, attachment) : text,
-              );
+      const { postAs, postOnce } = mounted.platform;
+      const post = async () =>
+        request.broadcastToChannel
+          ? await postBroadcast!(threadId, text)
+          : postOnce && request.idempotencyKey && !attachment
+            ? await postOnce(threadId, text, request.idempotencyKey)
+            : await mounted.chat
+                .thread(threadId)
+                .post(
+                  attachment ? attachmentMessage(outbound?.photo, request.body, attachment) : text,
+                );
+      const sent = await (request.botName && postAs ? postAs(request.botName, post) : post());
       const handle = "id" in sent && typeof sent.id === "string" ? sent.id : "";
       const transport =
         "transport" in sent && typeof sent.transport === "string" ? sent.transport : undefined;
@@ -623,6 +649,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     threadId: string,
     isDirect: boolean,
     message: Message,
+    edited = false,
   ): MessagingInboundMessage | null {
     if (message.author.isMe || message.author.isSystem) return null;
     const { platform } = mounted;
@@ -639,6 +666,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       provider: platform.provider,
       ...(transport ? { transport } : {}),
       handle: message.id,
+      ...(edited ? { editId: message.metadata.editedAt?.toISOString() ?? randomUUID() } : {}),
       ...(sentAt && !Number.isNaN(sentAt.getTime()) ? { sentAt } : {}),
       threadId: toProviderThreadId(
         mounted,
@@ -691,6 +719,38 @@ function attachmentMessage(
 
 /** Time the platform has to name a group conversation, within its webhook. */
 const CHANNEL_NAME_LOOKUP_MS = 1_000;
+
+/** Fills in missing group name and/or roster from the platform, within the webhook budget. */
+async function enrichGroupMetadata(
+  platform: MessagingPlatform,
+  threadId: string,
+  inbound: MessagingInboundMessage,
+): Promise<MessagingInboundMessage> {
+  let next = inbound;
+  if (platform.fetchGroupInfo && (!next.channelName || next.participants.length === 0)) {
+    const signal = deadlineSignal(CHANNEL_NAME_LOOKUP_MS);
+    const info = await bestEffort(
+      "look up a group conversation's metadata",
+      withAbort((async () => platform.fetchGroupInfo!(threadId))(), signal),
+    );
+    if (info) {
+      next = {
+        ...next,
+        ...(!next.channelName && info.channelName ? { channelName: info.channelName } : {}),
+        ...(next.participants.length === 0 && info.participants?.length
+          ? {
+              participants: info.participants,
+              ...(info.rosterAt ? { rosterAt: info.rosterAt } : {}),
+            }
+          : {}),
+      };
+    }
+  }
+  if (!next.channelName && platform.fetchChannelName) {
+    next = { ...next, channelName: await lookUpChannelName(platform, threadId) };
+  }
+  return next;
+}
 
 /** A group conversation's name from the platform, or null when it is slow, fails or has none. */
 async function lookUpChannelName(
@@ -923,10 +983,9 @@ function permanentSendError(message: string): MessagingSendError {
 }
 
 function sendError(platform: MessagingPlatform, error: unknown): MessagingSendError {
-  // Chat SDK AdapterRateLimitError and Slack's rate-limited error both carry seconds. A value
-  // that is not a finite positive number is ignored (the normal retry delay applies), and a
-  // large one is capped like any other Retry-After, so the backup job is never scheduled years out.
-  const seconds = (error as { retryAfter?: unknown } | null)?.retryAfter;
+  // A value that is not a finite positive number is ignored (the normal retry delay applies), and
+  // a large one is capped like any other Retry-After, so the backup job is never scheduled years out.
+  const seconds = retryAfterSeconds(error);
   return new MessagingSendError(error, {
     permanent: platform.isPermanentSendError?.(error) ?? false,
     retryAfterMs:

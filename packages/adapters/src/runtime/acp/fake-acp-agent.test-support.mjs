@@ -91,6 +91,13 @@ async function callTool(sessionId, name, args) {
 async function prompt(params) {
   const { sessionId } = params;
   const text = params.prompt.map((block) => block.text ?? "").join("\n");
+  if (text === "advertise compact") {
+    update(sessionId, {
+      sessionUpdate: "available_commands_update",
+      availableCommands: [{ name: "compact", description: "Compact conversation" }],
+    });
+  }
+  if (text === "/compact") return { stopReason: "end_turn" };
   if (text.includes("unheard")) await cancelled;
   if (text.includes("fail"))
     throw Object.assign(new Error("Model is overloaded"), { code: -32603 });
@@ -102,6 +109,14 @@ async function prompt(params) {
       title: "ls ~",
     });
     await new Promise(() => {});
+  }
+  if (text.includes("deferred")) {
+    const result = await callTool(sessionId, "list_secrets", {});
+    update(sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: result.content[0].text },
+    });
+    return { stopReason: "end_turn" };
   }
   if (text.includes("wrong-session-permission")) {
     const decision = await ask("session/request_permission", {

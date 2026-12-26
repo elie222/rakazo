@@ -24,25 +24,35 @@ describe("desktop window chrome", () => {
     expect(opts.trafficLightPosition).toEqual({ x: 16, y: 19 });
   });
 
-  it("uses the native Windows frame in the app and setup windows", () => {
-    for (const opts of [
-      browserWindowOptions("win32", laptop),
-      setupWindowOptions("win32", laptop),
-    ]) {
-      expect(opts.frame).toBe(true);
-      expect(opts.titleBarStyle).toBeUndefined();
-      expect(opts.trafficLightPosition).toBeUndefined();
-    }
-  });
-
-  it("keeps Linux frameless so its in-app buttons control the window", () => {
-    const opts = browserWindowOptions("linux", laptop);
-    expect(opts.frame).toBe(false);
-    expect(opts.titleBarStyle).toBeUndefined();
-  });
+  it.each(["win32", "linux"] as const)(
+    "uses the native frame in the app and setup windows on %s",
+    (platform) => {
+      for (const opts of [
+        browserWindowOptions(platform, laptop),
+        setupWindowOptions(platform, laptop),
+      ]) {
+        expect(opts.frame).toBe(true);
+        expect(opts.titleBarStyle).toBeUndefined();
+        expect(opts.trafficLightPosition).toBeUndefined();
+      }
+    },
+  );
 });
 
 describe("app window size", () => {
+  it("starts at or above its minimum on compact work areas", () => {
+    for (const area of [
+      { width: 480, height: 540 },
+      { width: 300, height: 400 },
+    ]) {
+      const opts = browserWindowOptions("win32", area);
+      expect(opts.width).toBeGreaterThanOrEqual(opts.minWidth);
+      expect(opts.height).toBeGreaterThanOrEqual(opts.minHeight);
+      expect(opts.width).toBeLessThanOrEqual(area.width);
+      expect(opts.height).toBeLessThanOrEqual(area.height);
+    }
+  });
+
   it("opens smaller than a laptop screen so it reads as a window, not full screen", () => {
     const opts = browserWindowOptions("darwin", laptop);
     expect(opts.width).toBeLessThan(laptop.width);

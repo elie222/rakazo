@@ -2,6 +2,7 @@ import { AI_CONSENT_REQUIRED, AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
 import { flush } from "@rakazo/core/test-async";
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  approveLiveControl,
   cancelVoiceConsent,
   ensureVoiceConsent,
   invalidateVoiceConsent,
@@ -94,10 +95,11 @@ it("dismisses an aborted speech request's disclosure without a grant", async () 
   setup();
   const controller = new AbortController();
   const checking = ensureVoiceConsent("space-a", undefined, controller.signal);
-  const rejected = expect(checking).rejects.toThrow();
+  const reason = new Error("caller aborted");
+  const rejected = expect(checking).rejects.toThrow("caller aborted");
   await flush();
   expect(pendingVoiceConsent()).not.toBeNull();
-  controller.abort();
+  controller.abort(reason);
   await rejected;
   expect(pendingVoiceConsent()).toBeNull();
   expect(api.allow).not.toHaveBeenCalled();
@@ -157,4 +159,42 @@ it("lets a live call continue when the caller declines a backup", async () => {
     { signal: undefined },
   );
   expect(api.allow).not.toHaveBeenCalled();
+});
+
+it("only grants required voice recipients after accepting Live setup", async () => {
+  const voice = {
+    use: "voice" as const,
+    key: "primary",
+    name: "Speech",
+    detail: "",
+    allowed: false,
+  };
+  const status = {
+    scope: "space",
+    version: "1",
+    recipients: [voice, { ...voice, key: "backup", optional: true }],
+  };
+  const allow = vi.fn(async () => {});
+  expect(await approveLiveControl(status, async () => undefined, allow)).toBeUndefined();
+  expect(allow).not.toHaveBeenCalled();
+  const grant = await approveLiveControl(
+    status,
+    async (consent) => {
+      expect(consent.recipients.map((r) => r.key)).toEqual(["primary"]);
+      return "session";
+    },
+    allow,
+  );
+  expect(grant).toBe("session");
+  expect(allow).toHaveBeenCalledExactlyOnceWith({
+    scope: "space",
+    version: "1",
+    keys: ["primary"],
+  });
+  await approveLiveControl(
+    { ...status, recipients: [{ ...voice, allowed: true }] },
+    async () => "next",
+    allow,
+  );
+  expect(allow).toHaveBeenCalledOnce();
 });

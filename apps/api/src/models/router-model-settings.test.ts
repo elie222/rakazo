@@ -26,7 +26,9 @@ describe("model setup gate", () => {
   }) {
     const prisma = {
       spacePolicy: { findUnique: async () => null },
+      taughtSkill: { findFirst: async () => null },
       user: {
+        findMany: async () => [],
         findFirst: async () => null,
         findUniqueOrThrow: vi.fn().mockResolvedValue({
           email: "user@rakazo.test",
@@ -484,6 +486,26 @@ describe("model settings", () => {
         },
       },
     });
+  });
+
+  it("only lets compatible connections override a model's protocol", async () => {
+    const request = {
+      credentialId: "connection-1",
+      modelId: "served",
+      settings: { apiProtocol: "chat-completions" },
+    };
+    const builtin = settingsDeps("sk-synthetic-key");
+    expect((await builtin.call(request)).status).toBe(400);
+    expect(builtin.deps.secrets.put).not.toHaveBeenCalled();
+    const endpoint = {
+      kind: "openai_compatible",
+      baseUrl: "https://example.test/v1",
+      apiProtocol: "responses",
+      enabledModelIds: ["served"],
+    };
+    const compatible = settingsDeps(JSON.stringify(endpoint), "served", "openai-compatible");
+    expect((await compatible.call(request)).status).toBe(200);
+    expect(compatible.stored()).toEqual({ ...endpoint, models: { served: request.settings } });
   });
 
   it("allows setting a manual contextWindow on an OpenRouter preset", async () => {
@@ -1152,6 +1174,7 @@ describe("bot model auth on save", () => {
       event: { create: vi.fn(async () => ({ seq: 1 })) },
     };
     const prisma = {
+      run: { updateManyAndReturn: vi.fn(async () => []) },
       spacePolicy: { findUnique: async () => null },
       $queryRaw: vi.fn(async () => []),
       bot: {

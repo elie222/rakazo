@@ -8,6 +8,8 @@ import type {
   WebSearchRequest,
 } from "@rakazo/adapter-kit";
 import { WebProviderBusyError } from "@rakazo/adapter-kit";
+import { decodeHtmlEntities } from "@rakazo/contracts";
+import { productPhotoUrl } from "@rakazo/core";
 import { isToolImage } from "../../../media/tool-result-image.js";
 import {
   clampMaxChars,
@@ -143,7 +145,7 @@ export class KeylessHttpWebProvider implements WebProvider {
         : await extractReadableText(body, url);
     return {
       url,
-      title: extracted.title,
+      ...extracted,
       ...pageWindow(extracted.text.slice(offset), maxChars, offset),
     };
   }
@@ -195,39 +197,34 @@ function unwrapDuckDuckGoUrl(rawUrl: string): string {
   }
 }
 
-export async function extractReadableText(
-  html: string,
-  url: string,
-): Promise<{ title: string; text: string }> {
-  const readable = await extractWithReadability(html, url);
-  if (readable) return readable;
-  return stripHtmlFallback(html);
-}
-
 // Readability runs synchronously and slows sharply on element-heavy pages (tens of seconds past
 // tens of thousands of elements), freezing the server. Bigger pages take the linear fallback.
 const MAX_READABILITY_ELEMENTS = 10_000;
 
-async function extractWithReadability(
+export async function extractReadableText(
   html: string,
   url: string,
-): Promise<{ title: string; text: string } | null> {
+): Promise<Pick<WebFetchResult, "title" | "text" | "previewImageUrl">> {
   const { JSDOM } = await import("jsdom");
   try {
-    const dom = new JSDOM(html, { url });
-    const article = new Readability(dom.window.document, {
+    const { document } = new JSDOM(html, { url }).window;
+    // Readability removes the page metadata, including the listing's preview photo.
+    const image = document.head
+      .querySelector('meta[property="og:image"]')
+      ?.getAttribute("content")
+      ?.trim();
+    const preview = image && URL.canParse(image, url) && productPhotoUrl(new URL(image, url).href);
+    const article = new Readability(document, {
       maxElemsToParse: MAX_READABILITY_ELEMENTS,
       serializer: (node) => node as Element,
     }).parse();
-    if (article?.content && article.textContent) {
-      return {
-        title: article.title?.trim() || "Untitled",
-        text: articleText(article.content),
-      };
-    }
-    return null;
+    const page =
+      article?.content && article.textContent
+        ? { title: article.title?.trim() || "Untitled", text: articleText(article.content) }
+        : stripHtmlFallback(html);
+    return preview && preview.length <= 2_048 ? { ...page, previewImageUrl: preview } : page;
   } catch {
-    return null;
+    return stripHtmlFallback(html);
   }
 }
 
@@ -322,9 +319,11 @@ function stripHtmlFallback(html: string): { title: string; text: string } {
   const titleEnd = titleOpen === -1 ? -1 : html.indexOf(">", titleOpen);
   const titleClose = titleEnd === -1 ? -1 : forwardSearch(html, "</title>")(titleEnd + 1);
   const title = titleClose === -1 ? "" : html.slice(titleEnd + 1, titleClose);
+  const text = stripTags(removeElements(removeElements(html, "script"), "style"));
+  // Entities decode after the tags are gone, so an escaped "&lt;b&gt;" stays text.
   return {
-    title: normalizeWhitespace(title) || "Untitled",
-    text: normalizeArticleText(stripTags(removeElements(removeElements(html, "script"), "style"))),
+    title: normalizeWhitespace(decodeHtmlEntities(title)) || "Untitled",
+    text: normalizeArticleText(decodeHtmlEntities(text)),
   };
 }
 

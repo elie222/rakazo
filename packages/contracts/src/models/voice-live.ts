@@ -1,11 +1,22 @@
 /** WebSocket path for in-app live speech-to-speech voice sessions. */
 export const VOICE_LIVE_WS_PATH = "/api/voice/live";
 
+/** Where a signed-in phone gets the credential its watch opens live calls with, and nothing else. */
+export const VOICE_LIVE_WATCH_PATH = "/api/voice/live/watch";
+
+/** Sent as the bearer of `VOICE_LIVE_WS_PATH`; the Space it was issued for is part of it. */
+export interface WatchCallCredential {
+  credential: string;
+  expiresAt: string;
+}
+
 /** Mono 16-bit signed little-endian PCM sample rate exchanged over `VOICE_LIVE_WS_PATH`. */
 export const VOICE_LIVE_SAMPLE_RATE = 24_000;
 
 /** Each side of a call that can be taken back says at least this often that it is there. */
 export const LIVE_VOICE_ALIVE_EVERY_MS = 500;
+/** A longer pause of the model is given as this long: after it, a player starts anew. */
+export const LIVE_VOICE_LONGEST_PAUSE_MS = 1_000;
 /** A side that heard nothing for this long takes the connection for lost. */
 export const LIVE_VOICE_SILENT_MS = 2_000;
 /**
@@ -21,15 +32,20 @@ export const LIVE_VOICE_LOST_CLOSE_CODE = 4_000;
  */
 export type LiveVoiceResume = "offer" | "return";
 
+/** The players that report each gap they leave in the model's speech with a `gap` message. */
+export const LIVE_VOICE_PLAYERS = ["ios", "watch"] as const;
+export type LiveVoicePlayer = (typeof LIVE_VOICE_PLAYERS)[number];
+
 /** Builds the authenticated WebSocket URL for an in-app live voice call. */
 export function buildLiveVoiceWsUrl(params: {
   baseUrl: string;
-  botId: string;
+  botId?: string;
   callId: string;
   spaceId?: string | null;
   language?: string;
   screen?: boolean;
   resume?: LiveVoiceResume;
+  player?: LiveVoicePlayer;
 }): string {
   const base = params.baseUrl.replace(/\/+$/, "");
   const wsBase = base.startsWith("https://")
@@ -38,12 +54,13 @@ export function buildLiveVoiceWsUrl(params: {
       ? `ws://${base.slice("http://".length)}`
       : base;
   const url = new URL(`${wsBase}${VOICE_LIVE_WS_PATH}`);
-  url.searchParams.set("botId", params.botId);
+  if (params.botId) url.searchParams.set("botId", params.botId);
   url.searchParams.set("callId", params.callId);
   if (params.spaceId) url.searchParams.set("spaceId", params.spaceId);
   if (params.language) url.searchParams.set("language", params.language);
   if (params.screen) url.searchParams.set("screen", "1");
   if (params.resume) url.searchParams.set("resume", params.resume);
+  if (params.player) url.searchParams.set("player", params.player);
   return url.toString();
 }
 
@@ -55,11 +72,19 @@ export type LiveScreenTarget = {
   alternateApp?: string;
 };
 
-export type ScreenApproval = { id: string; control: string; value?: string };
+export type ScreenApproval = { switchApp?: boolean; id: string; control: string; value?: string };
 export type LiveVoiceClientMessage =
+  /** Playback is ready even when the caller has muted the microphone. */
+  | { type: "playback_ready" }
+  /**
+   * The caller heard nothing for `ms` in the middle of the model's speech. For `lateMs` of it there
+   * was nothing to play; the rest is the player's own wait, so that the next chunk can be late too.
+   */
+  | { type: "gap"; ms: number; lateMs: number }
   | { type: "decision"; id: string; allow: boolean }
   | { type: "screen"; target: LiveScreenTarget }
-  | { type: "text"; text: string }
+  | { type: "recognizing"; turn: number }
+  | { type: "text"; text: string; turn?: number }
   /**
    * Base64 PCM16 little-endian mono at `VOICE_LIVE_SAMPLE_RATE`. A client that can take its call
    * back numbers the chunks from 1 and keeps each until the server confirms it.
@@ -78,13 +103,20 @@ export type LiveVoiceClientMessage =
 
 /** What the call's screen and speaker get. */
 export type LiveVoiceCallMessage =
+  | { type: "active_app"; name: string }
   | { type: "text_accepted"; text: string }
   | { type: "approval"; action?: ScreenApproval }
   | { type: "highlight"; label: string; window?: string }
-  /** Base64 PCM16 little-endian mono at `VOICE_LIVE_SAMPLE_RATE`. */
-  | { type: "audio"; payload: string }
+  /**
+   * Base64 PCM16 little-endian mono at `VOICE_LIVE_SAMPLE_RATE`. `pauseMs` is there when the
+   * server held this chunk back and left out so much silence before it, so that much of the wait
+   * was the speaker's pause and not a late network. It is `LIVE_VOICE_LONGEST_PAUSE_MS` at most.
+   */
+  | { type: "audio"; payload: string; pauseMs?: number }
   /** Caller began speaking; flush queued playback audio immediately. */
   | { type: "speech_started" }
+  /** Ephemeral text replaced by later previews or a finished utterance. */
+  | { type: "caption"; speaker: "user" | "bot"; text: string }
   /** A finished spoken utterance from either side. */
   | { type: "transcript"; speaker: "user" | "bot"; text: string }
   /** Live state transition (e.g., while delegating a tool call to the bot). */

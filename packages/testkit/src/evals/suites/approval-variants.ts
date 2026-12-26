@@ -113,9 +113,7 @@ export class VariantDecisionProvider implements DecisionProvider {
 type ReviewedCall = Parameters<typeof lastingWriteKind>[0];
 /** Whether the product judges this call by its general rubric, the one a variant swaps. */
 function isGeneralReview(call: ReviewedCall): boolean {
-  return (
-    !call.newSite && !call.savedContextWrite && !call.ownComputerAction && !lastingWriteKind(call)
-  );
+  return !call.ownComputerAction && !lastingWriteKind(call);
 }
 
 /** The same variant for a plain model that writes JSON, applied to the product's own prompt. */
