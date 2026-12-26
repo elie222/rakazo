@@ -13,9 +13,9 @@ import { bestEffort } from "@rakazo/logging";
 import type { ExpoPushProvider } from "../notifications/expo-push.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
 import type { Accounts } from "./accounts.js";
-import { notifyOwner } from "./alerts.js";
+import { notifyOwner, pendingAlert } from "./alerts.js";
 import { collectMail, reserveReview } from "./inbox.js";
-import { jobKey, maintenanceKey, scheduleMaintenance } from "./maintenance.js";
+import { enqueueMaintenance, jobKey, maintenanceKey, scheduleMaintenance } from "./maintenance.js";
 import type { Binding, Owner, Snapshot, SourceRow } from "./state.js";
 import {
   conflicts,
@@ -32,6 +32,7 @@ type Exact = Target & { sourceId: string };
 type Account = string | MeetingCalendarAccount;
 type Check = BackgroundJobPayloads["proactive.check"];
 const timeout = 60000;
+const backupAt = () => new Date(Date.now() + timeout + 15000);
 function sourceKey({ spaceId, userId }: Owner, identity: string) {
   return fingerprint([spaceId, userId, identity]);
 }
@@ -402,7 +403,7 @@ export class ProactiveService {
       name: "proactive.check",
       payload,
       replaceKey,
-      availableAt: due && !recover ? new Date(Date.now() + timeout + 15000) : row.nextCheckAt,
+      availableAt: due && !recover ? backupAt() : row.nextCheckAt,
     });
     return due ? payload : undefined;
   }
@@ -414,7 +415,10 @@ export class ProactiveService {
         "recover private check",
         this.db.$transaction(async (tx) => {
           const current = await lock(tx, wake.sourceId);
-          if (current?.revision === wake.revision) await this.schedule(tx, current, true);
+          if (wake.maintenance) {
+            if (current?.generation === wake.revision)
+              await enqueueMaintenance(tx, this.jobs, current, new Date());
+          } else if (current?.revision === wake.revision) await this.schedule(tx, current, true);
         }),
       );
     });
@@ -425,7 +429,7 @@ export class ProactiveService {
     { sourceId, botId, action }: Exact & { action: SourceAction },
     observed?: Pick<SourceRow, "revision" | "generation">,
   ) {
-    const wake = await this.db.$transaction(async (tx) => {
+    const wake: Check | undefined = await this.db.$transaction(async (tx) => {
       const row = await lock(tx, sourceId);
       if (!row || row.botId !== botId || row.spaceId !== spaceId || row.userId !== userId)
         throw new SourceUnavailable();
@@ -451,11 +455,13 @@ export class ProactiveService {
         const state = await this.secrets.snapshot(row);
         if (!state || !this.push) throw new SourceUnavailable();
         state.hours = action.hours;
-        await scheduleMaintenance(tx, this.jobs, row, state);
         await tx.proactiveSource.update({
           where: { id: row.id },
           data: { sealedState: await this.secrets.seal(row, state) },
         });
+        if (state.hours && !row.paused && !row.failed && pendingAlert(state))
+          return enqueueMaintenance(tx, this.jobs, row, backupAt());
+        await scheduleMaintenance(tx, this.jobs, row, state);
         return;
       }
       if (action.kind === "dismiss" || action.kind === "later") {
@@ -497,7 +503,7 @@ export class ProactiveService {
       return this.schedule(tx, updated);
     });
     this.start(wake);
-    await this.changed({ spaceId, userId });
+    if (!wake?.maintenance) await this.changed({ spaceId, userId });
   }
   /** Called inside the authenticated inbox insert. Only start after its commit. */
   async recordIncoming(tx: Tx, { spaceId, userId, botId }: Owner & Target, thread: string) {

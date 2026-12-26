@@ -1,8 +1,13 @@
 import type { PrismaClient } from "@rakazo/db";
 import { botChatMutedFor, botChatThreadId } from "@rakazo/db";
 import type { ExpoPushProvider } from "../notifications/expo-push.js";
-import type { SourceRow, SourceSecrets } from "./state.js";
+import type { Snapshot, SourceRow, SourceSecrets } from "./state.js";
 import { visible } from "./state.js";
+
+export function pendingAlert(state: Snapshot) {
+  const now = Date.now();
+  return state.items.find((i) => visible(i, now) && !state.notified?.includes(i.id));
+}
 
 export async function notifyOwner(
   db: PrismaClient,
@@ -26,7 +31,7 @@ export async function notifyOwner(
   );
   const { start, end } = state.hours;
   if (hour < start || hour >= end) return;
-  const item = state.items.find((i) => visible(i, Date.now()) && !state.notified?.includes(i.id));
+  const item = pendingAlert(state);
   if (!item) return;
   const bot = await db.bot.findUnique({ where: { id: botId }, select: { notifyOnFinish: true } });
   if (!bot || (await botChatMutedFor(db, { botId, userId }, bot))) return;

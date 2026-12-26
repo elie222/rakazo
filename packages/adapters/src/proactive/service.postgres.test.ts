@@ -374,6 +374,28 @@ it.skipIf(!databaseUrl)(
         expect(
           await service.open(owner, { botId, itemId: request.id, sourceId: request.sourceId }),
         ).toMatchObject({ draft: "I will check." });
+        // Bot mail has no periodic check to pick up a suggestion when alerts are enabled.
+        vi.setSystemTime(reset.getTime() + 3600000);
+        push.privateSuggestions.mockClear();
+        const alerts = (start: number) =>
+          service.change(owner, {
+            botId,
+            sourceId: request.sourceId,
+            action: { kind: "alerts", hours: { start, end: 24 } },
+          });
+        await alerts(2);
+        await finished();
+        expect(push.privateSuggestions).not.toHaveBeenCalled();
+        await alerts(0);
+        await finished();
+        expect(push.privateSuggestions).toHaveBeenCalledExactlyOnceWith(
+          { ...owner, botId, itemId: request.id },
+          request.expiresAt,
+        );
+        expect(
+          await prisma.proactiveSource.findUniqueOrThrow({ where: { id: request.sourceId } }),
+        ).toMatchObject({ nextCheckAt: null });
+        expect(review).toHaveBeenCalledTimes(1);
         modelId = "another-model";
         expect((await list()).items).toHaveLength(0);
         modelId = "fixture-model";

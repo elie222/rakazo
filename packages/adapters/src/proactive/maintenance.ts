@@ -8,6 +8,22 @@ import type { Snapshot, SourceRow } from "./state.js";
 export const jobKey = (id: string) => `proactive.check:${id}`;
 export const maintenanceKey = (id: string) => `proactive.expire:${id}`;
 
+export async function enqueueMaintenance(
+  tx: Prisma.TransactionClient,
+  jobs: JobPublisher,
+  row: SourceRow,
+  availableAt: Date,
+) {
+  const payload = { sourceId: row.id, revision: row.generation, maintenance: true };
+  await jobs.enqueueIn(tx, {
+    name: "proactive.check",
+    replaceKey: maintenanceKey(row.id),
+    availableAt,
+    payload,
+  });
+  return payload;
+}
+
 /** Local expiry, snooze and quiet hours must not alter the regular discovery clock. */
 export async function scheduleMaintenance(
   tx: Prisma.TransactionClient,
@@ -15,7 +31,6 @@ export async function scheduleMaintenance(
   row: SourceRow,
   state: Snapshot | null,
 ) {
-  const replaceKey = maintenanceKey(row.id);
   const now = Date.now();
   const dates = Object.values(state?.reviewedUntil ?? {});
   for (const item of [...(state?.items ?? []), ...(state?.unconfirmed ?? [])]) {
@@ -34,13 +49,8 @@ export async function scheduleMaintenance(
     if (usage?.lastAlertAt && usage.lastAlertAt.getTime() + 3600000 > now)
       dates.push(usage.lastAlertAt.getTime() + 3600000);
   }
-  if (!dates.length) return jobs.cancelIn(tx, replaceKey);
-  await jobs.enqueueIn(tx, {
-    name: "proactive.check",
-    replaceKey,
-    availableAt: new Date(Math.min(...dates)),
-    payload: { sourceId: row.id, revision: row.generation, maintenance: true },
-  });
+  if (!dates.length) return jobs.cancelIn(tx, maintenanceKey(row.id));
+  await enqueueMaintenance(tx, jobs, row, new Date(Math.min(...dates)));
 }
 
 // Only rescue abandoned backups. The normal check is scheduled at the source's own deadline.
