@@ -2,20 +2,21 @@ import type { MenuAction } from "@expo/ui/community/menu";
 import { ph, t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { attachmentMaxBytes, attachmentMaxCount } from "@rakazo/contracts";
-import { attachmentsForThread } from "@rakazo/core";
+import { attachmentsForThread, bytesToBase64 } from "@rakazo/core";
 import type { RefObject } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ThreadComposerHandle } from "../../../components/composer/thread-composer";
 import { registerSessionDiskCache } from "../../api/session";
 import { errorText } from "../../api/user-error";
 import type { ComposerDraftScope } from "../../composer/composer-draft";
+import { readComposerDraft, writeComposerDraft } from "../../composer/composer-draft";
 import {
   isIncomingShareCurrent,
   releaseIncomingShareFiles,
   retryIncomingShare,
   takeIncomingShare,
 } from "../../composer/incoming-share";
-import type { PickedAttachment } from "../../composer/pick-attachments";
+import type { PickedAttachment, PickSkip } from "../../composer/pick-attachments";
 import {
   pickDocuments,
   pickFromLibrary,
@@ -23,7 +24,10 @@ import {
   readSharedFiles,
   takePhoto,
 } from "../../composer/pick-attachments";
-import { attachmentCountSkipReason } from "../../composer/pick-attachments-filter";
+import {
+  attachmentCountSkipReason,
+  filterPickedAttachments,
+} from "../../composer/pick-attachments-filter";
 import { useFileDrop } from "../../composer/use-file-drop";
 import { reportMobileError } from "../../platform/monitoring";
 
@@ -40,6 +44,20 @@ function retainedScopeKey(scope: ComposerDraftScope): string {
 /** A chat's unsent attachments, kept while its screen is away so leaving without sending does
  * not lose them. The text draft persists on disk; attachment bytes do not fit that file. */
 const retainedDraftAttachments = new Map<string, PendingAttachment[]>();
+
+const PASTED_TEXT_NAME = "pasted-text.txt";
+
+/** A pasted document can be the only copy of its text, so it is also saved as a draft of its own. */
+function pastedTextScope(scope: ComposerDraftScope): ComposerDraftScope {
+  return { ...scope, threadKey: `pasted:${scope.threadKey}` };
+}
+
+function keptAttachments(scope: ComposerDraftScope): PendingAttachment[] {
+  const retained = retainedDraftAttachments.get(retainedScopeKey(scope));
+  if (retained) return retained;
+  const { text } = readComposerDraft(pastedTextScope(scope));
+  return text ? JSON.parse(text) : [];
+}
 
 /** The iOS share copy an imported attachment came from, released only when that attachment is
  * sent or removed. Until then an unsent share is never without its file. */
@@ -110,7 +128,7 @@ export function useThreadAttachments({
     maxCountRef.current = maxCount;
   }, [attachmentKey, maxCount]);
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>(() =>
-    draftScope ? (retainedDraftAttachments.get(retainedScopeKey(draftScope)) ?? []) : [],
+    draftScope ? keptAttachments(draftScope) : [],
   );
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
   // A notice names files picked for one chat; another chat on the same screen starts without it.
@@ -128,15 +146,26 @@ export function useThreadAttachments({
   // The chat whose draft this state holds; a warm link to another chat reuses the screen, so
   // the state swaps to that chat's draft instead of writing this chat's over it.
   const liveScopeKey = useRef<string | null | undefined>(undefined);
+  const savedPasted = useRef<PendingAttachment[] | null>(null);
 
   useEffect(() => {
     const key = draftScope ? retainedScopeKey(draftScope) : null;
     if (liveScopeKey.current !== key) {
       liveScopeKey.current = key;
-      if (key !== null) setPendingAttachments(retainedDraftAttachments.get(key) ?? []);
+      savedPasted.current = null;
+      if (draftScope) setPendingAttachments(keptAttachments(draftScope));
       return;
     }
-    if (key !== null) {
+    if (draftScope && key !== null) {
+      const pasted = pendingAttachments.filter((item) => item.name === PASTED_TEXT_NAME);
+      const saved = savedPasted.current;
+      if (pasted.length !== saved?.length || pasted.some((item, index) => item !== saved[index])) {
+        const text = pasted.length ? JSON.stringify(pasted) : "";
+        // A failed save is tried again at the next attachment change.
+        savedPasted.current = writeComposerDraft(pastedTextScope(draftScope), text, [])
+          ? pasted
+          : null;
+      }
       // Re-save at the end, so the bound below drops the oldest chats' drafts first.
       retainedDraftAttachments.delete(key);
       if (pendingAttachments.length) retainedDraftAttachments.set(key, pendingAttachments);
@@ -206,6 +235,14 @@ export function useThreadAttachments({
       return;
     }
     if (attachmentKeyRef.current !== targetKey) return;
+    accept(result, targetKey);
+  }
+
+  /** Adds what fits and says what was left out. Returns how many files were added. */
+  function accept(
+    result: { attachments: PickedAttachment[]; skipped: PickSkip[] },
+    targetKey: string,
+  ): number {
     // Two drops can overlap, so the room left is settled against the draft as it
     // is now, not as it was when this read began.
     const room = Math.max(
@@ -233,6 +270,33 @@ export function useThreadAttachments({
         ? t`Skipped ${ph({ items: skipped.map((item) => formatAttachmentSkip(item)).join(", ") })}`
         : null,
     );
+    return accepted.length;
+  }
+
+  function attachText(text: string): boolean {
+    if (!attachmentKey) return false;
+    const maxBytes = attachmentMaxBytes(uploadConfig);
+    // Every character takes at least one byte, so this much already shows that a text is too big.
+    const bytes = new TextEncoder().encode(text.slice(0, maxBytes + 1));
+    const file = {
+      name: PASTED_TEXT_NAME,
+      mimeType: "text/plain",
+      size: bytes.length,
+      contentBase64: bytes.length > maxBytes ? "" : bytesToBase64(bytes),
+    };
+    const result = filterPickedAttachments(0, [file], maxBytes, maxCount);
+    return accept(result, attachmentKey) > 0;
+  }
+
+  /** Puts one attachment in another's place. */
+  function moveAttachment(id: string, targetId: string) {
+    setPendingAttachments((current) => {
+      const from = current.findIndex((item) => item.id === id);
+      const to = current.findIndex((item) => item.id === targetId);
+      const next = [...current];
+      next.splice(to, 0, ...next.splice(from, 1));
+      return next;
+    });
   }
 
   useFileDrop(
@@ -260,6 +324,8 @@ export function useThreadAttachments({
     setAttachmentNotice,
     attachActions,
     attachFrom,
+    attachText,
+    moveAttachment,
     importingShare,
     shareImporting,
     setShareImporting,

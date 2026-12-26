@@ -302,6 +302,7 @@ const props: Omit<ComponentProps<typeof ThreadComposer>, "ref"> = {
   styles: { composerFill: {} },
   attachActions: [],
   attachFrom: vi.fn(),
+  attachText: vi.fn(() => true),
   send: vi.fn(async () => {}),
   startVoiceCall: vi.fn(async () => {}),
   onSlashAction: vi.fn(),
@@ -1648,6 +1649,145 @@ describe("thread composer isolation", () => {
       // The text and the trailing buttons share a row that keeps space between them.
       expect(style(button.parentElement!).columnGap).toBeGreaterThan(0);
     }
+  });
+
+  function rows(count: number) {
+    act(() => input.contentSize({ nativeEvent: { contentSize: { height: 22 * count } } }));
+  }
+
+  it("fills the screen from the third row and gives the same draft back", () => {
+    type("ask @He");
+    press("@{name}");
+    rows(2);
+    expect(container.querySelector('[aria-label="Expand"]')).toBeNull();
+    rows(3);
+    const mounted = field();
+    press("Expand");
+    expect(JSON.parse(field().dataset.style!).maxHeight).toBeUndefined();
+    type("ask @Helper now");
+    rows(1);
+    press("Collapse");
+    expect(field()).toBe(mounted);
+    expect(field().value).toBe("ask @Helper now");
+    expect(JSON.parse(field().dataset.mentions!)).toEqual(["@Helper"]);
+  });
+
+  it("closes the full screen on a send", () => {
+    type("long");
+    rows(3);
+    press("Expand");
+    act(() => composer.current!.reset());
+    expect(container.querySelector('[aria-label="Collapse"]')).toBeNull();
+  });
+
+  const model = { label: "Model", onPress: vi.fn() };
+  const sendMargin = () =>
+    JSON.parse(container.querySelector<HTMLElement>('[aria-label="Send"]')!.dataset.style!)
+      .marginBottom;
+
+  it("shows the expand button only over text with the controls under it", () => {
+    type("one\ntwo\nthree");
+    rows(3);
+    expect(sendMargin()).toBe(0);
+    type("one");
+    rows(1);
+    expect(container.querySelector('[aria-label="Expand"]')).toBeNull();
+  });
+
+  it("goes back to one row when the size of a long paste is reported before it left", () => {
+    render({ model });
+    type("Hi");
+    select(2);
+    act(() => {
+      input.change(`Hi${"x".repeat(10_001)}`);
+      input.contentSize({ nativeEvent: { contentSize: { height: 22 * 250 } } });
+    });
+    rows(1);
+    expect(field().value).toBe("Hi");
+    expect(sendMargin()).toBe(6);
+  });
+
+  it("stays small when the size of a long paste is reported after it left", () => {
+    type("Hi");
+    select(2);
+    type(`Hi${"x".repeat(10_001)}`);
+    rows(250);
+    expect(sendMargin()).toBe(6);
+    expect(container.querySelector('[aria-label="Expand"]')).toBeNull();
+  });
+
+  it("attaches a long paste over selected text after the caret moved to its end", () => {
+    const attachText = vi.fn(() => true);
+    render({ attachText });
+    type("keep this end");
+    select(5, 9);
+    select(9);
+    const paste = "x".repeat(10_001);
+    type(`keep ${paste} end`);
+    expect(attachText).toHaveBeenCalledExactlyOnceWith(paste);
+    expect(field().value).toBe("keep this end");
+  });
+
+  it.each([
+    ["typing a letter", (draft: string) => `${draft}y`],
+    ["Backspace", (draft: string) => draft.slice(0, -1)],
+    ["autocorrect", (draft: string) => `${draft.slice(0, -2)}yz`],
+  ])("keeps a long draft that was selected earlier in the box after %s", (_, edit) => {
+    const attachText = vi.fn(() => true);
+    render({ attachText });
+    const draft = "x".repeat(12_000);
+    type(draft.slice(6_000));
+    type(draft);
+    select(0, 12_000);
+    select(12_000);
+    type(edit(draft));
+    expect(attachText).not.toHaveBeenCalled();
+    expect(field().value).toBe(edit(draft));
+  });
+
+  it("attaches a paste over 10,000 characters and keeps the draft from before it", () => {
+    const attachText = vi.fn(() => true);
+    render({ attachText });
+    type("ask @He");
+    press("@{name}");
+    type("ask @Helper Hello");
+    select(12);
+    const atLimit = "H".repeat(10_000);
+    type(`ask @Helper ${atLimit}Hello`);
+    expect(attachText).not.toHaveBeenCalled();
+    type("ask @Helper Hello");
+    select(12);
+    // It starts with the letter that follows the caret, so comparing letters would shift it.
+    const paste = `H${"x".repeat(10_000)}`;
+    type(`ask @Helper ${paste}Hello`);
+    expect(attachText).toHaveBeenCalledExactlyOnceWith(paste);
+    expect(field().value).toBe("ask @Helper Hello");
+    expect(JSON.parse(field().dataset.mentions!)).toEqual(["@Helper"]);
+    expect(JSON.parse(field().dataset.style!).maxHeight).toBe(110);
+  });
+
+  it("attaches a second long paste after a late selection event from the first", () => {
+    const attachText = vi.fn(() => true);
+    render({ attachText });
+    type("Hi");
+    select(2);
+    const paste = "x".repeat(10_001);
+    type(`Hi${paste}`);
+    select(10_003);
+    type(`Hi${paste}`);
+    expect(attachText).toHaveBeenCalledTimes(2);
+    expect(field().value).toBe("Hi");
+  });
+
+  it.each([
+    ["it cannot be attached", { attachText: () => false }],
+    ["the chat is not known yet", { sending: true }],
+  ])("leaves a long paste in the box when %s", (_, changes) => {
+    render(changes);
+    type("Hi");
+    select(2);
+    type(`Hi${"x".repeat(10_001)}`);
+    expect(composer.current!.snapshot().promptText).toHaveLength(10_003);
   });
 
   it("collapses to a single row after reset even if stale multi-line layout events arrive", () => {

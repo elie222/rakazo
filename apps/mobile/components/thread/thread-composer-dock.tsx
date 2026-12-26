@@ -4,19 +4,22 @@ import { replyAttachment } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { useContext, useEffect, useRef, useState } from "react";
-import type { ScrollViewInstance } from "react-native";
+import type { LayoutRectangle, ScrollViewInstance } from "react-native";
 import {
   Image,
   Platform,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import type { SharedValue } from "react-native-reanimated";
-import Animated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
+import Animated, { interpolate, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { scheduleOnRN } from "react-native-worklets";
 import type { MobileMessage } from "../../lib/api/mobile-types";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
@@ -40,6 +43,7 @@ export function ThreadComposerDock({
   hidden,
   keyboardProgress,
   columnPadding,
+  topInset,
   notice,
   onHeight,
   replyTarget,
@@ -52,6 +56,7 @@ export function ThreadComposerDock({
   attachmentNotice,
   attachments,
   onRemoveAttachment,
+  onMoveAttachment,
   selectionBar,
   children,
 }: {
@@ -59,6 +64,8 @@ export function ThreadComposerDock({
   /** Frame by frame, including a swipe that drags the keyboard down. */
   keyboardProgress: SharedValue<number>;
   columnPadding: ThreadColumnPadding;
+  /** Room the floating header takes; the dock grows no further up. */
+  topInset: number;
   /** Shown above the reply, as part of the dock. */
   notice: ReactNode;
   /** The space the list must keep clear: the dock at rest, not following the keyboard. */
@@ -74,6 +81,7 @@ export function ThreadComposerDock({
   attachmentNotice: string | null;
   attachments: readonly PendingAttachment[];
   onRemoveAttachment: (id: string) => void;
+  onMoveAttachment: (id: string, targetId: string) => void;
   /** Takes the composer's place while messages are being chosen; the composer stays mounted. */
   selectionBar?: ReactNode;
   children: ReactNode;
@@ -82,6 +90,20 @@ export function ThreadComposerDock({
   const { t } = useLingui();
   const [editing, setEditing] = useState<ArmedQuote | null>(null);
   const quoteList = useRef<ScrollViewInstance>(null);
+  const frames = useRef(new Map<string, LayoutRectangle>());
+  /** Moves a dropped attachment to the place whose centre is nearest to where it was let go. */
+  function dropAttachment(id: string, x: number, y: number) {
+    const from = frames.current.get(id);
+    if (!from) return;
+    const distance = (attachment: PendingAttachment) => {
+      const frame = frames.current.get(attachment.id);
+      if (!frame) return Number.POSITIVE_INFINITY;
+      const across = frame.x + frame.width / 2 - (from.x + from.width / 2 + x);
+      return Math.hypot(across, frame.y + frame.height / 2 - (from.y + from.height / 2 + y));
+    };
+    const [nearest] = attachments.toSorted((a, b) => distance(a) - distance(b));
+    if (nearest) onMoveAttachment(id, nearest.id);
+  }
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const rootOwnsBottom = useContext(CallKeyboardContext);
@@ -122,7 +144,8 @@ export function ThreadComposerDock({
     <View
       pointerEvents="box-none"
       style={[
-        { position: "absolute", left: 0, right: 0, bottom: 0, maxHeight: "100%" },
+        StyleSheet.absoluteFill,
+        { top: topInset, justifyContent: "flex-end" },
         columnPadding,
       ]}
     >
@@ -154,7 +177,12 @@ export function ThreadComposerDock({
           {selectionBar}
           <View
             pointerEvents="box-none"
-            style={{ display: selectionBar || hidden ? "none" : "flex", flexShrink: 1 }}
+            style={{
+              display: selectionBar || hidden ? "none" : "flex",
+              flexShrink: 1,
+              // What does not fit goes up, so Send stays above the keyboard.
+              justifyContent: "flex-end",
+            }}
           >
             {replyQuotes.length ? (
               <ScrollView
@@ -233,11 +261,16 @@ export function ThreadComposerDock({
                 }}
               >
                 {attachments.map((attachment) => (
-                  <PendingAttachmentChip
+                  <DraggableAttachment
                     key={attachment.id}
-                    attachment={attachment}
-                    onRemove={() => onRemoveAttachment(attachment.id)}
-                  />
+                    onLayout={(frame) => frames.current.set(attachment.id, frame)}
+                    onDrop={(x, y) => dropAttachment(attachment.id, x, y)}
+                  >
+                    <PendingAttachmentChip
+                      attachment={attachment}
+                      onRemove={() => onRemoveAttachment(attachment.id)}
+                    />
+                  </DraggableAttachment>
                 ))}
               </View>
             ) : null}
@@ -246,6 +279,39 @@ export function ThreadComposerDock({
         </View>
       </Animated.View>
     </View>
+  );
+}
+
+/** Follows the finger after a hold and reports how far it was moved when let go. */
+function DraggableAttachment({
+  onLayout,
+  onDrop,
+  children,
+}: {
+  onLayout: (frame: LayoutRectangle) => void;
+  onDrop: (x: number, y: number) => void;
+  children: ReactNode;
+}) {
+  const drag = useSharedValue<{ x: number; y: number } | null>(null);
+  const pan = Gesture.Pan()
+    .activateAfterLongPress(500)
+    .onUpdate((event) => {
+      drag.value = { x: event.translationX, y: event.translationY };
+    })
+    .onEnd((event, success) => {
+      drag.value = null;
+      if (success) scheduleOnRN(onDrop, event.translationX, event.translationY);
+    });
+  const dragged = useAnimatedStyle(() => ({
+    transform: [{ translateX: drag.value?.x ?? 0 }, { translateY: drag.value?.y ?? 0 }],
+    zIndex: drag.value ? 1 : 0,
+  }));
+  return (
+    <GestureDetector gesture={pan}>
+      <Animated.View onLayout={(event) => onLayout(event.nativeEvent.layout)} style={dragged}>
+        {children}
+      </Animated.View>
+    </GestureDetector>
   );
 }
 
