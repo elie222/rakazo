@@ -40,6 +40,7 @@
   },
   "build": {
     "appId": "dev.rakazo.desktop",
+    "beforePack": "./scripts/inspectable-unsigned-build.cjs",
     "afterPack": "./scripts/verify-mac-helpers.cjs",
     "afterSign": "./scripts/verify-fuses.cjs",
     "electronFuses": {
