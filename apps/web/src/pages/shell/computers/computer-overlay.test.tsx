@@ -8,7 +8,9 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => ({
+  toast: { error: toastError },
   BotAvatar: () => null,
   Button: ({
     variant: _variant,
@@ -63,7 +65,13 @@ function computer(state: ComputerStatus["state"]): ComputerStatus {
 async function render(
   state: ComputerStatus["state"],
   onStart = vi.fn(),
-  options: { hasControl?: boolean; shared?: boolean; error?: string; ownMachine?: boolean } = {},
+  options: {
+    hasControl?: boolean;
+    shared?: boolean;
+    error?: string;
+    ownMachine?: boolean;
+    screenUrl?: string;
+  } = {},
 ) {
   await act(async () => {
     root.render(
@@ -82,7 +90,7 @@ async function render(
         stopping={false}
         booting={false}
         sendError={null}
-        embeddedScreenUrl={null}
+        embeddedScreenUrl={options.screenUrl ?? null}
         screenFrameRef={() => undefined}
         computerScreenError={options.error ?? null}
         computerBooting={null}
@@ -161,4 +169,20 @@ it("offers to save a screenshot of a running computer, whatever its frame is doi
 it("offers no screenshot of the user's own machine, which has no screen in the app", async () => {
   await render("running", vi.fn(), { ownMachine: true });
   expect(container.querySelector('[data-testid="save-screenshot"]')).toBeNull();
+});
+
+it("pastes this device's clipboard into a screen the user controls", async () => {
+  const button = () => container.querySelector<HTMLButtonElement>('[data-testid="computer-paste"]');
+  const readText = vi.fn().mockResolvedValueOnce("secret").mockRejectedValueOnce(new Error("no"));
+  vi.stubGlobal("navigator", { clipboard: { readText } });
+  const screenUrl = "/novnc/session/control/1.token/embed.html";
+  await render("running", vi.fn(), { screenUrl });
+  expect(button()).toBeNull();
+  await render("running", vi.fn(), { screenUrl, hasControl: true });
+  const post = vi.spyOn(container.querySelector("iframe")!.contentWindow!, "postMessage");
+  await act(async () => button()?.click());
+  expect(post).toHaveBeenCalledWith({ rakazoScreenPaste: "secret" }, "*");
+  await act(async () => button()?.click());
+  expect(post).toHaveBeenCalledOnce();
+  expect(toastError).toHaveBeenCalledWith(expect.stringContaining("Ctrl+V"));
 });
