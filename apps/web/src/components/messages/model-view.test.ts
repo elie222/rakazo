@@ -97,6 +97,20 @@ it("keeps a pin on the cut face, from either side of the cut", async () => {
   expect(cutsAway(view, pin)).toBe(true);
 });
 
+it.each([
+  ["a line", "l 1 2"],
+  ["a point", "p 3"],
+])("pins %s a few pixels from the click, on the side the cut keeps", async (_, drawn) => {
+  const text = `v -5 0 0\nv 5 0 0\nv 0 0 0\nv 0 5 0\nv 0 -5 0\nl 4 4\nl 5 5\n${drawn}\n`;
+  const view = await openModelView(frame, new TextEncoder().encode(text), "model/obj");
+  expect(view.hit(400, 304)!.length()).toBeLessThan(0.2);
+  expect(view.hit(400, 330)).toBeNull();
+  view.setCut({ axis: 2, at: 1, above: false });
+  expect(view.hit(400, 304)).not.toBeNull();
+  view.setCut({ axis: 2, at: 1, above: true });
+  expect(view.hit(400, 304)).toBeNull();
+});
+
 it("fits the model again on reset after the window was made narrow", async () => {
   const view = await open(new BoxGeometry(10, 10, 10));
   const fits = () => {

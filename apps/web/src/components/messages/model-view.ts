@@ -23,6 +23,8 @@ import type { ModelCut } from "./model-file";
 import { cutOutline, cutPlane, hitModel, modelParts, readModel } from "./model-file";
 
 const FIELD_OF_VIEW = 40;
+const HALF_VIEW = (FIELD_OF_VIEW * Math.PI) / 360;
+const NEAR_CLICK = 6;
 /** Room the zoom, cut and reset buttons take below the axes. */
 const AXES_BOTTOM = 160;
 const PIN_RADIUS = 12;
@@ -121,7 +123,7 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
     draw();
   };
 
-  const fit = radius / Math.sin((FIELD_OF_VIEW * Math.PI) / 360);
+  const fit = radius / Math.sin(HALF_VIEW);
   const controls = new OrbitControls(camera, canvas);
   const resetView = () => {
     const narrow = Math.min(1, frame.clientWidth / (frame.clientHeight || 1)) || 1;
@@ -182,6 +184,11 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
         1 - (y / canvas.clientHeight) * 2,
       );
       caster.setFromCamera(place, camera);
+      // Lines and points are too thin to hit, so a click a few pixels away counts.
+      const across = 2 * camera.position.distanceTo(controls.target) * Math.tan(HALF_VIEW);
+      const near = (NEAR_CLICK * across) / canvas.clientHeight;
+      caster.params.Line.threshold = near;
+      caster.params.Points.threshold = near;
       return hitModel(model, caster, cut && cutPlane(cut));
     },
     /**

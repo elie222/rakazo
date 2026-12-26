@@ -243,10 +243,11 @@ export function cutOutline(parts: ModelPart[], { axis, at }: ModelCut): number[]
 /** Where a ray first meets what is visible: the kept surface, or the face the cut opened. */
 export function hitModel(model: Object3D, caster: Raycaster, plane: Plane | null): Vector3 | null {
   const hit = caster
-    .intersectObjects(meshesIn(model), false)
+    .intersectObject(model)
     .find(({ point }) => !plane || plane.distanceToPoint(point) >= 0);
-  if (!hit || !plane) return hit?.point ?? null;
-  const normal = hit.face!.normal.applyNormalMatrix(
+  // Lines and points have no face, and no inside to cut open.
+  if (!hit?.face || !plane) return hit?.point ?? null;
+  const normal = hit.face.normal.applyNormalMatrix(
     new Matrix3().getNormalMatrix(placeOf(hit.object, hit.instanceId ?? 0, new Matrix4())),
   );
   // A surface first met from behind was reached through the solid, so the ray entered at the cut.
