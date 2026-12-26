@@ -16,6 +16,7 @@ import {
 import {
   attachmentComputerPath,
   BACKGROUND_HELPER_TRIGGER,
+  ClientError,
   cloudAgentHttpsUrl,
   containsSecret,
   flatProductText,
@@ -76,6 +77,7 @@ import {
   runLeaseFor,
 } from "../assembly/run-messages.js";
 import { textContentArg } from "../turn/tool-text.js";
+import { writesGitControlFileThroughLink } from "./run-file-links.js";
 import { listStoppedRunFiles, readStoppedRunFile } from "./run-stopped-file.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { captureBotScreen, recordComputerAction } from "./run-tools-computer.js";
@@ -478,11 +480,15 @@ export async function writeRunFile(
   const content = new TextEncoder().encode(text);
   ctx.computer.checkpoint.markDirty();
   try {
-    await ctx.deps.sandbox.writeFile(
-      await ctx.computer.get("tool", call.name),
-      { path: resolveBotWorkspacePath(ctx.computer.mode, ctx.bot.id, filePath), content },
-      ctx.context,
-    );
+    const computer = await ctx.computer.get("tool", call.name);
+    const path = resolveBotWorkspacePath(ctx.computer.mode, ctx.bot.id, filePath);
+    // Its approval was judged on the path as written.
+    if (await writesGitControlFileThroughLink(ctx.deps.sandbox, computer, path, ctx.context))
+      throw new ClientError(
+        "BAD_REQUEST",
+        "This path is a link into git's config or hooks. Write to the real path instead.",
+      );
+    await ctx.deps.sandbox.writeFile(computer, { path, content }, ctx.context);
   } catch (error) {
     await recordComputerAction(ctx, call, "write_file", filePath, {
       error: error instanceof Error ? error.message : "could not write file",
