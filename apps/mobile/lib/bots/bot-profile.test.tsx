@@ -98,6 +98,7 @@ vi.mock("../artifacts/artifacts", () => ({
   listSpaceArtifacts,
   removeArtifact,
 }));
+vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
 vi.mock("expo-router", () => ({
   Stack: {
     Screen: ({ options }: { options: Record<string, unknown> }) => {
@@ -144,7 +145,11 @@ vi.mock("react-native", () => {
     ScrollView: view,
     View: view,
     Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
-    TextInput: ({ value }: { value?: string }) => createElement("input", { value, readOnly: true }),
+    TextInput: ({ value, onChangeText }: { value?: string; onChangeText?: (s: string) => void }) =>
+      createElement("input", {
+        value,
+        onChange: (event: { target: { value: string } }) => onChangeText?.(event.target.value),
+      }),
     Pressable: ({
       children,
       onPress,
@@ -382,6 +387,80 @@ const listCalls = () => rpc.mock.calls.filter(([procedure]) => procedure === "ro
 const routinesRow = () => button("Routines");
 
 describe("bot profile", () => {
+  async function openPersonalSources(handle: (procedure: string, input: never) => unknown) {
+    rpc.mockImplementation(async (procedure: string, input: never) => {
+      if (procedure === "me") return { userId: "owner" };
+      if (procedure === "bots/get") return { ...fixtureBot, ownerId: "owner" };
+      if (procedure === "routines/list") return [];
+      if (procedure === "computer/status") return { state: "stopped" };
+      return handle(procedure, input);
+    });
+    await render(createElement(BotProfile));
+    await act(async () => button("Email and calendar").click());
+  }
+
+  it("uses explicit consent for delivered mail and drops the calendar interval when switching sources", async () => {
+    const enable = vi.fn();
+    await openPersonalSources((procedure, input) => {
+      if (procedure === "proactive/list") return { items: [], sources: [], replaceRequired: true };
+      if (procedure === "proactive/options")
+        return [
+          { id: "agenda", name: "Team calendar", kind: "agenda" },
+          {
+            id: "mail",
+            name: "Bot mailbox",
+            kind: "bot",
+            consent: { key: "agreed", recipient: "Fixture provider", model: "Fixture model" },
+          },
+        ];
+      if (procedure === "proactive/enable") return enable(input);
+      throw new Error(procedure);
+    });
+    await act(async () => button("Add source").click());
+    await act(async () => button("Team calendar").click());
+    const interval = () =>
+      container.querySelector<HTMLInputElement>('input:not([type="checkbox"])');
+    expect(interval()?.value).toBe("15");
+    await act(async () => button("Bot mailbox").click());
+    expect(interval()).toBeNull();
+    expect(enable).not.toHaveBeenCalled();
+    await act(async () => button("Switch bot and enable").click());
+    expect(enable).toHaveBeenCalledExactlyOnceWith({
+      botId: fixtureBot.id,
+      optionId: "mail",
+      consentKey: "agreed",
+      everyMinutes: undefined,
+      replace: true,
+    });
+  });
+
+  it("edits one calendar's interval through the native profile without changing other sources", async () => {
+    const change = vi.fn();
+    await openPersonalSources((procedure, input) => {
+      if (procedure === "proactive/list")
+        return {
+          items: [],
+          sources: [
+            { id: "work", name: "Team agenda", everyMinutes: 15 },
+            { id: "mail", name: "Mailbox", everyMinutes: null },
+          ],
+        };
+      if (procedure === "proactive/change") return change(input);
+      throw new Error(procedure);
+    });
+    await act(async () => button("Team agenda").click());
+    const field = container.querySelector("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "77");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Save interval").click());
+    expect(change).toHaveBeenCalledExactlyOnceWith({
+      botId: fixtureBot.id,
+      sourceId: "work",
+      action: { kind: "interval", everyMinutes: 77 },
+    });
+  });
   it("links the bot's settings and features in order of priority", async () => {
     profileRpc(async () => [], { bot: async () => ({ ...fixtureBot, meetingsEnabled: true }) });
     await render(createElement(BotProfile));

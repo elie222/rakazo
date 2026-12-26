@@ -377,7 +377,25 @@ describeWithDatabase("API authorization and resource isolation", () => {
   });
 
   it("rejects unauthenticated calls to every protected RPC family", async () => {
+    const calendarAccount = {
+      serverUrl: "https://calendar.example.test",
+      username: "member",
+      password: "fixture",
+    };
     const calls = exhaustiveProtectedCalls([
+      ["proactive/list", { botId: "missing-bot" }],
+      ["proactive/options", { botId: "missing-bot" }],
+      ["proactive/enable", { botId: "missing-bot", optionId: "missing" }],
+      ["proactive/calendars", { botId: "missing-bot", account: calendarAccount }],
+      [
+        "proactive/connect",
+        { botId: "missing-bot", account: calendarAccount, calendarId: "missing" },
+      ],
+      [
+        "proactive/change",
+        { botId: "missing-bot", sourceId: "missing", action: { kind: "pause" } },
+      ],
+      ["proactive/open", { botId: "missing-bot", sourceId: "missing", itemId: "missing" }],
       ["me"],
       ["feedback/submit", { kind: "feedback", description: "Test" }],
       ["apiKeys/list"],

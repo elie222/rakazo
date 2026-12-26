@@ -20,6 +20,7 @@ interface ICalWindow {
   from: Date;
   through: Date;
   timeZone?: string;
+  busyOnly?: boolean;
   lookupSlot?: string;
   budget?: { remaining: number };
   onIncomplete?: () => void;
@@ -153,6 +154,33 @@ function occurrenceEnd(
   return new Date(dayEnd.getTime() + sign * seconds * 1000);
 }
 
+function countsAsBusy(component: ICAL.Component, emails: ReadonlySet<string>) {
+  const organizer = textValue(component, "organizer")
+    .replace(/^mailto:/iu, "")
+    .trim()
+    .toLowerCase();
+  const accepted = component.getAllProperties("attendee").some((property) => {
+    const address = property.getFirstValue();
+    return (
+      typeof address === "string" &&
+      emails.has(
+        address
+          .replace(/^mailto:/iu, "")
+          .trim()
+          .toLowerCase(),
+      ) &&
+      String(property.getParameter("partstat")).toUpperCase() === "ACCEPTED"
+    );
+  });
+  return (
+    (emails.has(organizer) || accepted) &&
+    !declinedBy(component, emails) &&
+    ["", "PUBLIC"].includes(textValue(component, "class").toUpperCase()) &&
+    ["", "OPAQUE"].includes(textValue(component, "transp").toUpperCase()) &&
+    textValue(component, "status").toUpperCase() === "CONFIRMED"
+  );
+}
+
 function occurrence(
   item: ICAL.Event,
   startDate: ICAL.Time,
@@ -162,10 +190,12 @@ function occurrence(
   matches: MeetingLinkMatcher,
   emails: ReadonlySet<string>,
   timeZone?: string,
+  busyOnly = false,
 ): ICalOccurrence | null {
   // All-day entries are not meetings a participant can join at a set time.
   if (startDate.isDate) return null;
   const component = item.component;
+  if (busyOnly && !countsAsBusy(component, emails)) return null;
   const status = textValue(component, "status").toUpperCase();
   const startsAt = toUtc(startDate, timeZone);
   return {
@@ -250,8 +280,10 @@ export function expandCalendarObject(
   const results: ICalOccurrence[] = [];
   const inWindow = (value: ICalOccurrence | null): value is ICalOccurrence =>
     value !== null &&
-    (value.recurrenceId === window.lookupSlot ||
-      (value.startsAt >= window.from && value.startsAt <= window.through));
+    (window.busyOnly
+      ? value.endsAt > window.from && value.startsAt < window.through
+      : value.recurrenceId === window.lookupSlot ||
+        (value.startsAt >= window.from && value.startsAt <= window.through));
 
   const budget = window.budget ?? recurrenceBudget();
   for (const { master, exceptions } of byUid.values()) {
@@ -269,6 +301,7 @@ export function expandCalendarObject(
             matches,
             emails,
             window.timeZone,
+            window.busyOnly,
           );
           if (inWindow(found)) results.push(found);
         }
@@ -289,6 +322,7 @@ export function expandCalendarObject(
           matches,
           emails,
           window.timeZone,
+          window.busyOnly,
         );
         if (inWindow(found)) results.push(found);
         continue;
@@ -317,7 +351,8 @@ export function expandCalendarObject(
       }
       // RANGE=THISANDFUTURE moves subsequent slots too, potentially beyond the usual margin.
       // Search original slots that can move into the window, keeping the margin for zone changes.
-      const earliest = window.from.getTime() - MOVED_OCCURRENCE_MARGIN_MS - latestShift;
+      const lookback = window.busyOnly ? Math.max(0, event.duration.toSeconds() * 1000) : 0;
+      const earliest = window.from.getTime() - MOVED_OCCURRENCE_MARGIN_MS - latestShift - lookback;
       const stopAfter = window.through.getTime() + MOVED_OCCURRENCE_MARGIN_MS - earliestShift;
       const iterator = event.iterator(hourlyStart(event, earliest));
       // A moved occurrence is kept by where it now starts, so overrides whose original slot the
@@ -349,6 +384,7 @@ export function expandCalendarObject(
           matches,
           emails,
           seriesZone,
+          window.busyOnly,
         );
         if (inWindow(found)) results.push(found);
       }
@@ -367,6 +403,7 @@ export function expandCalendarObject(
           matches,
           emails,
           seriesZone,
+          window.busyOnly,
         );
         if (inWindow(found)) results.push(found);
       }

@@ -11,6 +11,7 @@ import {
   meetingCalendarScope,
   nativeCalendarScope,
   PushSessionEndedError,
+  proactiveScope,
   validateCreditOfferingChoice,
 } from "@rakazo/adapters";
 import type { ActionApprovalRule, Actor, Me, SettingsScope } from "@rakazo/contracts";
@@ -546,6 +547,7 @@ export function accountRoutes(ctx: RouterContext) {
             if (scope) scopes.set(scope, new Set([kind]));
           };
           separate("integrationInventory");
+          separate("proactive", proactiveScope(spaceId, userId));
           separate("pages", pageChangesScope(userId));
           separate(
             "meetingCalendar",

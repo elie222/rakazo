@@ -1,0 +1,367 @@
+import { randomUUID } from "node:crypto";
+import type { AgentRunRequest, AgentRuntimeEvent } from "@rakazo/adapter-kit";
+import type { BusyOccurrence } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
+import { createDb, createThreadEvents, runAsSystem, runAsTenant } from "@rakazo/db";
+import { expect, it, vi } from "vitest";
+import { ComposioConnector } from "../providers/integration/composio/composio-connector.js";
+import { personalReader } from "../providers/integration/composio/personal-reader.js";
+import { GraphileJobPublisher } from "../runs/wakeups/wakeup.js";
+import { ScriptedAgentRuntime } from "../runtime/scripted-runtime.js";
+import { Accounts } from "./accounts.js";
+import { InboxReview } from "./review.js";
+import { ProactiveService } from "./service.js";
+
+const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
+const account = {
+  serverUrl: "https://calendar.example.test",
+  username: "member@example.test",
+  password: "fixture-password",
+};
+
+it.skipIf(!databaseUrl)(
+  "isolates private checks, preserves the cursor through edits and fences late reads",
+  async () => {
+    const { prisma, pool } = createDb(databaseUrl!);
+    const jobs = new GraphileJobPublisher(pool);
+    const owner = { spaceId: randomUUID(), userId: randomUUID() };
+    const peer = { spaceId: owner.spaceId, userId: randomUUID() };
+    const org = randomUUID(),
+      botId = randomUUID();
+    const events = createThreadEvents(prisma);
+    const runtime = new ScriptedAgentRuntime();
+    const quote = "Please confirm the quantity.";
+    const review = vi.spyOn(runtime, "run").mockImplementation(async function* (
+      request: AgentRunRequest,
+    ): AsyncIterable<AgentRuntimeEvent> {
+      expect(request.tools).toEqual([]);
+      expect(request.history).toEqual([]);
+      expect(request.executeTool).toBeUndefined();
+      expect(request.prompt).toContain(quote);
+      yield {
+        type: "done",
+        text: JSON.stringify([
+          { index: 0, quote, reason: "Quantity confirmation", draft: "I will check." },
+        ]),
+      };
+    });
+    let modelId = "fixture-model";
+    let received = 0;
+    let sent = false;
+    const provider = new ComposioConnector();
+    const proxyExecute = vi.fn(async ({ connectedAccountId, endpoint, parameters }) => {
+      expect(connectedAccountId).toBe("selected");
+      const data = {
+        id: "thread",
+        messages: [
+          {
+            id: "mail",
+            threadId: "thread",
+            internalDate: String(received),
+            labelIds: [sent ? "SENT" : "INBOX"],
+            payload: {
+              mimeType: "text/plain",
+              headers: [{ name: "From", value: "client@example.test" }],
+              body: { data: Buffer.from(quote).toString("base64url") },
+            },
+          },
+        ],
+      };
+      if (endpoint.endsWith("/profile"))
+        return {
+          status: 200,
+          data: { historyId: received ? "2" : "1", emailAddress: "inbox@example.test" },
+        };
+      if (endpoint.endsWith("/messages")) return { status: 200, data: {} };
+      if (endpoint.endsWith("/messages/mail")) return { status: 200, data: data.messages[0] };
+      if (endpoint.endsWith("/history")) {
+        const cursor = parameters.find((p: { name: string }) => p.name === "startHistoryId").value;
+        return {
+          status: 200,
+          data:
+            received && cursor === "1"
+              ? {
+                  historyId: "2",
+                  history: [{ messagesAdded: [{ message: { threadId: "thread" } }] }],
+                }
+              : { historyId: cursor },
+        };
+      }
+      return { status: 200, data };
+    });
+    Object.assign(provider, { personalReader: personalReader(async () => ({ proxyExecute })) });
+    const accounts = new Accounts(
+      prisma,
+      { managed: () => provider },
+      new InboxReview(prisma, runtime, async () => ({
+        provider: "openai",
+        id: modelId,
+        connectionId: "fixture",
+      })),
+      "example.test",
+    );
+    const read = vi.fn(async (): Promise<BusyOccurrence[]> => []);
+    const push = { privateSuggestions: vi.fn(async () => {}) };
+    const service = new ProactiveService(
+      prisma,
+      jobs,
+      events,
+      randomUUID(),
+      accounts,
+      push,
+      async () => ({
+        personalCalendars: async () => [
+          { id: "cal", name: "Team" },
+          { id: "two", name: "Events" },
+        ],
+        readPersonalCalendar: read,
+      }),
+    );
+    try {
+      await runAsSystem("set up private suggestion fixtures", async () => {
+        const createdAt = new Date();
+        await prisma.organization.create({
+          data: { id: org, name: "Fixture", slug: org, createdAt },
+        });
+        await prisma.space.create({
+          data: { id: owner.spaceId, organizationId: org, name: "Fixture" },
+        });
+        for (const { spaceId, userId } of [owner, peer]) {
+          await prisma.user.create({
+            data: { id: userId, email: `${userId}@example.test`, name: "Member" },
+          });
+          await prisma.member.create({
+            data: { id: randomUUID(), organizationId: org, userId, role: "owner", createdAt },
+          });
+          await prisma.spaceMember.create({
+            data: {
+              id: randomUUID(),
+              organizationId: org,
+              userId,
+              spaceId,
+              role: "owner",
+              createdAt,
+            },
+          });
+        }
+        await prisma.bot.create({ data: { id: botId, ...owner, color: "ink", name: "Bot" } });
+        await prisma.botEmailAddress.create({ data: { name: botId, botId } });
+      });
+      await runAsTenant(owner, async () => {
+        const started = vi.spyOn(service, "check");
+        const finished = async () => {
+          await started.mock.results.at(-1)?.value;
+        };
+        const list = () => service.list(owner, { botId });
+        await service.connect(owner, { botId, account, calendarId: "cal", replace: false });
+        const first = (await list()).sources[0]!;
+        const sourceId = first.id;
+        const get = () => prisma.proactiveSource.findUniqueOrThrow({ where: { id: sourceId } });
+        await finished();
+        expect(first.everyMinutes).toBe(15);
+        expect((await get()).sealedSource).not.toContain(account.password);
+        const before = await get();
+        await service.change(owner, {
+          botId,
+          sourceId,
+          action: { kind: "interval", everyMinutes: 5 },
+        });
+        expect((await get()).sealedState).toBe(before.sealedState);
+        expect((await get()).nextCheckAt?.getTime()).toBe(before.lastCheckAt!.getTime() + 300000);
+        await service.check({ sourceId, revision: before.revision });
+        expect(read).toHaveBeenCalledTimes(1);
+        await service.connect(owner, {
+          botId,
+          account,
+          calendarId: "two",
+          everyMinutes: 1440,
+          replace: false,
+        });
+        await finished();
+        expect((await list()).sources.map((s) => s.everyMinutes).sort()).toEqual([1440, 5]);
+        await runAsTenant(peer, async () => {
+          expect(await prisma.proactiveSource.count({ where: { botId } })).toBe(0);
+          await expect(service.list(peer, { botId })).rejects.toMatchObject({ kind: "NOT_FOUND" });
+        });
+        const due = async () => {
+          const row = await prisma.proactiveSource.update({
+            where: { id: sourceId },
+            data: { nextCheckAt: new Date(0) },
+          });
+          return service.check({ sourceId, revision: row.revision });
+        };
+        const now = Date.now();
+        const overlap = [
+          { id: "a", title: "A", version: "1", start: now - 60000, end: now + 600000 },
+          { id: "b", title: "B", version: "1", start: now + 300000, end: now + 900000 },
+        ];
+        await service.change(owner, {
+          botId,
+          sourceId,
+          action: { kind: "alerts", hours: { start: 0, end: 24 } },
+        });
+        read.mockResolvedValue(overlap);
+        await due();
+        expect(push.privateSuggestions).toHaveBeenCalledExactlyOnceWith(
+          { ...owner, botId },
+          now + 300000,
+        );
+        const item = (await list()).items[0]!;
+        expect(item.title).toBe("A");
+        expect(item).not.toHaveProperty("details");
+        expect(await service.open(owner, { botId, sourceId, itemId: item.id })).toMatchObject({
+          details: "B",
+        });
+        const cooldown = new Date(Date.now() + 30 * 60000);
+        read.mockRejectedValueOnce(Object.assign(new Error("limited"), { until: cooldown }));
+        const open = () => service.open(owner, { botId, sourceId, itemId: item.id });
+        expect(await open()).toBeNull();
+        const attempts = read.mock.calls.length;
+        expect(await open()).toBeNull();
+        expect(read).toHaveBeenCalledTimes(attempts);
+        expect(await get()).toMatchObject({ notBefore: cooldown, nextCheckAt: cooldown });
+        // Simulate the end of the provider's cooldown before the next scheduled read.
+        await prisma.proactiveSource.update({ where: { id: sourceId }, data: { notBefore: null } });
+        await service.change(owner, {
+          botId,
+          sourceId,
+          action: { kind: "dismiss", itemId: item.id },
+        });
+        await due();
+        expect((await list()).items).toHaveLength(0);
+        const barrier = deferred<BusyOccurrence[]>(),
+          begun = deferred<void>();
+        read.mockImplementationOnce(() => {
+          begun.resolve();
+          return barrier.promise;
+        });
+        const inFlight = due();
+        await begun.promise;
+        await service.change(owner, {
+          botId,
+          sourceId,
+          action: { kind: "interval", everyMinutes: 21 },
+        });
+        const until = new Date(Date.now() + 36 * 3600000);
+        barrier.reject(Object.assign(new Error("limited"), { until }));
+        await inFlight;
+        expect(await get()).toMatchObject({
+          everyMinutes: 21,
+          notBefore: until,
+          nextCheckAt: until,
+        });
+        await service.change(owner, {
+          botId,
+          sourceId,
+          action: { kind: "interval", everyMinutes: 5 },
+        });
+        expect((await get()).nextCheckAt).toEqual(until);
+        await service.change(owner, { botId, sourceId, action: { kind: "pause" } });
+        expect((await get()).nextCheckAt).toBeNull();
+        expect(review).not.toHaveBeenCalled();
+        const option = (await service.options(owner, { botId }))[0]!;
+        await expect(
+          service.enable(owner, { botId, optionId: option.id, replace: false }),
+        ).rejects.toMatchObject({ kind: "NOT_FOUND" });
+        await service.enable(owner, {
+          botId,
+          optionId: option.id,
+          consentKey: option.consent!.key,
+          replace: false,
+        });
+        const threadId = randomUUID();
+        const msg = await prisma.botEmailMessage.create({
+          data: {
+            spaceId: owner.spaceId,
+            botId,
+            threadId,
+            key: randomUUID(),
+            fromAddress: "client@example.test",
+            fromName: "Client",
+            verified: true,
+            subject: "Request",
+            text: quote,
+            replyState: "candidate",
+          },
+        });
+        const begin = await prisma.$transaction((tx) =>
+          service.recordIncoming(tx, { ...owner, botId }, threadId),
+        );
+        begin?.();
+        await finished();
+        const request = (await list()).items[0]!;
+        expect(review).toHaveBeenCalledTimes(1);
+        expect(
+          await service.open(owner, { botId, itemId: request.id, sourceId: request.sourceId }),
+        ).toMatchObject({ draft: "I will check." });
+        modelId = "another-model";
+        expect((await list()).items).toHaveLength(0);
+        modelId = "fixture-model";
+        await prisma.botEmailMessage.update({
+          where: { id: msg.id },
+          data: { replyState: "uncertain" },
+        });
+        expect(
+          await service.open(owner, { botId, itemId: request.id, sourceId: request.sourceId }),
+        ).toBeNull();
+        expect((await list()).items).toHaveLength(0);
+        const linked = await prisma.connection.create({
+          data: {
+            ...owner,
+            connectorId: "composio",
+            provider: "gmail",
+            providerRef: "selected",
+            status: "connected",
+            displayName: "Work",
+          },
+        });
+        const gmail = (await service.options(owner, { botId })).find((o) => o.kind === "inbox")!;
+        await service.enable(owner, {
+          botId,
+          optionId: gmail.id,
+          consentKey: gmail.consent!.key,
+          replace: false,
+        });
+        const mailbox = (await list()).sources.find((s) => s.name === "inbox@example.test")!;
+        const load = () => prisma.proactiveSource.findUniqueOrThrow({ where: { id: mailbox.id } });
+        await finished();
+        expect(review).toHaveBeenCalledTimes(1);
+        received = Date.now();
+        const tick = async () => {
+          const row = await prisma.proactiveSource.update({
+            where: { id: mailbox.id },
+            data: { nextCheckAt: new Date(0) },
+          });
+          await service.check({ sourceId: row.id, revision: row.revision });
+        };
+        await tick();
+        expect((await list()).items).toMatchObject([
+          { sourceId: mailbox.id, title: "Quantity confirmation" },
+        ]);
+        await tick();
+        expect(review).toHaveBeenCalledTimes(2);
+        sent = true;
+        await tick();
+        expect((await list()).items).toHaveLength(0);
+        await prisma.connection.update({
+          where: { id: linked.id },
+          data: { providerRef: "second" },
+        });
+        const calls = proxyExecute.mock.calls.length;
+        await tick();
+        expect(proxyExecute).toHaveBeenCalledTimes(calls);
+        expect((await load()).failed).toBe(true);
+        await prisma.bot.update({ where: { id: botId }, data: { archivedAt: new Date() } });
+        expect(await prisma.proactiveSource.count({ where: { botId } })).toBe(0);
+      });
+    } finally {
+      await jobs.close();
+      await runAsSystem("remove private suggestion fixtures", async () => {
+        await prisma.organization.deleteMany({ where: { id: org } });
+        await prisma.user.deleteMany({ where: { id: { in: [owner.userId, peer.userId] } } });
+      });
+      await pool.end();
+    }
+  },
+  20000,
+);

@@ -35,6 +35,13 @@ export const ROUTINE_WATCH_DEFAULT_MINUTES = 15;
 /** Keep unattended checks from hammering computers or connected services. */
 export const ROUTINE_WATCH_MIN_MINUTES = 5;
 
+export const ROUTINE_WATCH_MAX_MINUTES = 1440;
+export const WatchInterval = z
+  .number()
+  .int()
+  .min(ROUTINE_WATCH_MIN_MINUTES)
+  .max(ROUTINE_WATCH_MAX_MINUTES);
+
 const MAX_MCP_ARGUMENT_BYTES = 16 * 1024;
 const MAX_MCP_ARGUMENT_DEPTH = 32;
 const MCP_ARGUMENTS_TOO_LARGE = "MCP event arguments are too large.";
@@ -113,12 +120,7 @@ export const RoutineWatchSchema = z
     track: z.array(z.string().trim().min(1).max(100)).min(1).max(5).optional(),
     /** restock: the option or size to watch, such as "Blue / M". */
     variant: z.string().trim().min(1).max(RESTOCK_VARIANT_MAX).optional(),
-    everyMinutes: z
-      .number()
-      .int()
-      .min(ROUTINE_WATCH_MIN_MINUTES)
-      .max(1440)
-      .default(ROUTINE_WATCH_DEFAULT_MINUTES),
+    everyMinutes: WatchInterval.default(ROUTINE_WATCH_DEFAULT_MINUTES),
     /** Post "No changes" in chat on every quiet check, not only in history. */
     loud: z.boolean().default(false),
   })

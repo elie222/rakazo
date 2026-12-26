@@ -10,7 +10,7 @@ import {
   updateBotRecipients,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { BotMailProvider, resolveInboundThread } from "./index.js";
+import { BotMailProvider, resolveInboundThread, sendBotEmailCore } from "./index.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
@@ -245,6 +245,67 @@ describePostgres("BotMailProvider & mail schema (PostgreSQL)", () => {
 
     const unchangedM1 = await system.botEmailMessage.findUniqueOrThrow({ where: { id: m1.id } });
     expect(unchangedM1.threadId).toBeNull();
+  });
+
+  it("keeps an uncertain reply suppressed even after the outbound row is removed", async () => {
+    const owner = await signup("reply");
+    const { bot, address } = await createBotWithEmail(owner, "ReplyBot");
+    const threadId = `reply-${suffix}`;
+    const sender = "sender@example.test";
+    const incoming = (key: string) =>
+      system.botEmailMessage.create({
+        data: {
+          spaceId: owner.spaceId,
+          botId: bot.id,
+          threadId,
+          key,
+          fromAddress: sender,
+          fromName: "Sender",
+          verified: true,
+          to: [address],
+          cc: [],
+          subject: "Quantity",
+          text: "How many?",
+          replyState: "candidate",
+        },
+      });
+    const reply = (id: string, send: () => Promise<void>) =>
+      runAsTenant(owner, () =>
+        sendBotEmailCore(
+          {
+            prisma,
+            inboundEmailDomain: DOMAIN,
+            email: {
+              describe: () => ({
+                id: "fixture",
+                contractVersion: "1",
+                adapterVersion: "1",
+                capabilities: { transactional: true },
+              }),
+              send,
+            },
+          },
+          {
+            actor: owner,
+            bot,
+            to: [sender],
+            approvedRecipients: [sender],
+            text: "Two",
+            inReplyToMessageId: id,
+          },
+        ),
+      );
+    const first = await incoming("first");
+    const failed = await reply(first.id, async () => {
+      throw new Error("transport timeout");
+    });
+    expect(failed).toMatchObject({ ok: false, code: "send_failed" });
+    expect(await system.botEmailMessage.count({ where: { botId: bot.id, sent: true } })).toBe(0);
+    const second = await incoming("second");
+    expect((await reply(second.id, async () => {})).ok).toBe(true);
+    const state = (id: string) => system.botEmailMessage.findUniqueOrThrow({ where: { id } });
+    expect((await state(first.id)).replyState).toBe("uncertain");
+    expect((await state(second.id)).replyState).toBe("sent");
   });
 
   it("guards against archiving an unseen reply via throughMessageId", async () => {

@@ -2,6 +2,7 @@ import * as Notifications from "expo-notifications";
 import { router, useNavigationContainerRef } from "expo-router";
 import { CommonActions } from "expo-router/react-navigation";
 import { useEffect } from "react";
+import { selectedSpaceId } from "../api/api";
 import { currentSessionGeneration, snapshotSessionToken } from "../api/session";
 import { findChatStack } from "../navigation/chat-stack";
 import { closeSettingsSheet } from "../settings/settings-sheet";
@@ -88,7 +89,15 @@ export async function openNotificationResponse(
   const previous = responseStates.get(key);
   if (previous === "claimed") return false;
   const target = notificationResponseRoute(response, Notifications.DEFAULT_ACTION_IDENTIFIER);
-  if (!target) return false;
+  const data = response.notification.request.content.data;
+  const personalBot =
+    response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER &&
+    data?.personalSpace &&
+    data.personalSpace === selectedSpaceId() &&
+    typeof data.personalBot === "string"
+      ? data.personalBot
+      : null;
+  if (!target && !personalBot) return false;
   // Claim before the session read so a cold-start hook and the tap listener
   // cannot both open the same response.
   const currentGeneration = currentSessionGeneration();
@@ -120,7 +129,10 @@ export async function openNotificationResponse(
       }
       return false;
     }
-    openNotificationThread(navigation, target);
+    if (personalBot) {
+      if (data?.personalSpace !== selectedSpaceId()) return false;
+      router.push({ pathname: "/bot-profile", params: { botId: personalBot, suggestions: "1" } });
+    } else if (target) openNotificationThread(navigation, target);
   } catch {
     if (generation === currentSessionGeneration()) responseStates.set(key, generation);
     return false;

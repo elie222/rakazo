@@ -67,6 +67,9 @@ import { paidServicesProviderId } from "../../payments/paid-services-factory.js"
 import { reconcilePurchases } from "../../payments/purchase-poll.js";
 import { pruneExpiredNativeCalendarRequests } from "../../personal-calendar/native-calendar.js";
 import { createPhoneCallWakeReconciler } from "../../phone-calls/phone-call-wakes.js";
+import { Accounts } from "../../proactive/accounts.js";
+import { InboxReview } from "../../proactive/review.js";
+import { ProactiveService } from "../../proactive/service.js";
 import { T3CodeConnections } from "../../providers/cloud-agent/t3code/t3code-connections.js";
 import type { ComposioProvider } from "../../providers/integration/composio/composio-connector.js";
 import {
@@ -446,7 +449,21 @@ export function createRunRuntime(
     runtime: cliModelRuntime(env, pageRevisionRuntime, deps),
     resolveModel: executor.resolveModel,
   });
+  const proactive = new ProactiveService(
+    deps.prisma,
+    deps.jobs,
+    deps.events,
+    env.encryptionKey,
+    new Accounts(
+      deps.prisma,
+      connectors.stack.connector,
+      new InboxReview(deps.prisma, deps.runtime, executor.resolveModel),
+      env.inboundEmailDomain,
+    ),
+    deps.notifications instanceof ExpoPushProvider ? deps.notifications : undefined,
+  );
   const jobHandlers = createBackgroundJobHandlers({
+    proactiveCheck: (payload) => proactive.check(payload),
     pageRevisionWork: pageRevisions.work,
     executor,
     prisma: deps.prisma,
@@ -479,7 +496,7 @@ export function createRunRuntime(
       meetingCalendar && (({ connectionId }) => meetingCalendar.sync(connectionId)),
     taskCallbackRootKey: taskCallbackRootKey(env.encryptionKey),
   });
-  return { runtime, executor, jobHandlers, messagingDelivery, teamChat, pageRevisions };
+  return { proactive, runtime, executor, jobHandlers, messagingDelivery, teamChat, pageRevisions };
 }
 
 type JobReconcilerDeps = Parameters<typeof createJobReconciler>[0];

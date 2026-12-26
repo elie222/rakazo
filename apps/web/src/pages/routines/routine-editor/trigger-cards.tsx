@@ -6,11 +6,16 @@ import type {
   RoutineEventTrigger,
   RoutineEventWhere,
 } from "@rakazo/contracts";
-import { RESTOCK_VARIANT_MAX, ROUTINE_WATCH_MIN_MINUTES } from "@rakazo/contracts";
+import {
+  RESTOCK_VARIANT_MAX,
+  ROUTINE_WATCH_MAX_MINUTES,
+  ROUTINE_WATCH_MIN_MINUTES,
+} from "@rakazo/contracts";
 import { mcpEventLabel } from "@rakazo/core/routine-presets";
 import { routineEventFieldText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import {
   Button,
+  CheckInterval,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -273,38 +278,22 @@ export function WatchTriggerCard({
             <McpEventFields catalog={catalog} watch={watch} onChange={onChange} />
           ) : null}
           {!mcp || event ? (
-            <Field orientation="horizontal" className="w-fit text-body text-muted-foreground">
-              <FieldLabel htmlFor={`${id}-every`} className="font-normal text-muted-foreground">
-                <Trans>Check every</Trans>
-              </FieldLabel>
-              <Input
-                id={`${id}-every`}
-                aria-describedby={`${id}-every-unit`}
-                type="number"
-                min={ROUTINE_WATCH_MIN_MINUTES}
-                max={1440}
-                value={watch.everyMinutes || ""}
-                onChange={(e) =>
-                  onChange({
-                    ...watch,
-                    everyMinutes: Number(e.target.value),
-                  })
-                }
-                onBlur={() =>
-                  onChange({
-                    ...watch,
-                    everyMinutes: Math.min(
-                      1440,
-                      Math.max(ROUTINE_WATCH_MIN_MINUTES, Math.round(watch.everyMinutes)),
-                    ),
-                  })
-                }
-                className="w-20"
-              />
-              <span id={`${id}-every-unit`}>
-                <Trans>minutes</Trans>
-              </span>
-            </Field>
+            <CheckInterval
+              id={`${id}-every`}
+              label={<Trans>Check every</Trans>}
+              unit={<Trans>minutes</Trans>}
+              value={watch.everyMinutes || ""}
+              onChange={(value) => onChange({ ...watch, everyMinutes: Number(value) })}
+              onBlur={() =>
+                onChange({
+                  ...watch,
+                  everyMinutes: Math.min(
+                    ROUTINE_WATCH_MAX_MINUTES,
+                    Math.max(ROUTINE_WATCH_MIN_MINUTES, Math.round(watch.everyMinutes)),
+                  ),
+                })
+              }
+            />
           ) : null}
           {watch.kind !== "files" && watch.kind !== "mcp" && watch.kind !== "restock" ? (
             <Field>

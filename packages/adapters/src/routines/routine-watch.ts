@@ -17,6 +17,7 @@ import type {
   WatchBinding,
 } from "@rakazo/contracts";
 import {
+  ROUTINE_WATCH_MAX_MINUTES,
   ROUTINE_WATCH_MIN_MINUTES,
   RoutineWatchSchema,
   RoutineWatchStateSchema,
@@ -193,7 +194,7 @@ export function watchWithInterval(
   const parsed = RoutineWatchSchema.safeParse({ ...watch, everyMinutes });
   if (!parsed.success) {
     return {
-      error: `everyMinutes must be a whole number from ${ROUTINE_WATCH_MIN_MINUTES} to 1440.`,
+      error: `everyMinutes must be a whole number from ${ROUTINE_WATCH_MIN_MINUTES} to ${ROUTINE_WATCH_MAX_MINUTES}.`,
     };
   }
   return { watch: parsed.data };
