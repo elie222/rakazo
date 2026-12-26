@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
-import { APP_STORE_OWN_KEY, APP_STORE_TOKEN_PREFIX } from "@rakazo/contracts";
+import type { StorePlanGeneration } from "@rakazo/contracts";
+import { APP_STORE_OWN_KEY, APP_STORE_STANDARD, APP_STORE_TOKEN_PREFIX } from "@rakazo/contracts";
 import type { AppStoreBillingConfig } from "./app-store-billing.js";
 
 const DAY_MS = 86_400_000;
@@ -38,12 +39,19 @@ export class AppStoreEmulator {
   }
 
   /** A purchase the app launched with `accountId`; returns the token the app sends. */
-  buy(id: string, input: Partial<AppStoreRecord> & { interval?: "month" | "year" } = {}) {
-    const { interval = "month", ...record } = input;
+  buy(
+    id: string,
+    input: Partial<AppStoreRecord> & {
+      interval?: "month" | "year";
+      plan?: StorePlanGeneration;
+    } = {},
+  ) {
+    const { interval = "month", plan = "legacy", ...record } = input;
+    const catalog = plan === "unified" ? APP_STORE_STANDARD : APP_STORE_OWN_KEY;
     this.subscriptions.set(id, {
       environment: "Production",
       status: 1,
-      productId: APP_STORE_OWN_KEY[record.freeTrial ? "trial" : "paid"][interval],
+      productId: catalog[record.freeTrial ? "trial" : "paid"][interval],
       purchaseDate: this.now(),
       expiresDate: this.now() + (record.freeTrial ? 7 : 30) * DAY_MS,
       autoRenew: true,
