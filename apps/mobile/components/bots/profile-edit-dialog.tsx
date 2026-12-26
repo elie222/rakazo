@@ -36,7 +36,7 @@ export function useTextEditDialog(
     onCommit: (next: string) => void;
     message?: string;
   } | null>(null);
-  const systemPrompt = Platform.OS === "ios" && available === undefined;
+  const systemPrompt = () => Platform.OS === "ios" && available === undefined;
   useEffect(() => {
     if (available === false) setAsked(null);
   }, [available]);
@@ -44,7 +44,7 @@ export function useTextEditDialog(
     const trimmed = next.trim();
     if (required && !trimmed) return;
     if (trimmed.length > maxLength) {
-      if (systemPrompt) prompt(next, onCommit, lengthLimitMessage(maxLength));
+      if (systemPrompt()) prompt(next, onCommit, lengthLimitMessage(maxLength));
       return;
     }
     setAsked(null);
@@ -61,7 +61,7 @@ export function useTextEditDialog(
     });
   }
   function ask(value: string, onCommit: (next: string) => void, message?: string) {
-    if (systemPrompt) prompt(value, onCommit, message);
+    if (systemPrompt()) prompt(value, onCommit, message);
     else setAsked({ draft: value, onCommit, message });
   }
   const dialog =
