@@ -56,6 +56,16 @@ it.skipIf(!databaseUrl)(
     let historyReads = 0;
     const provider = new ComposioConnector();
     const proxyExecute = vi.fn(async ({ connectedAccountId, endpoint, parameters }) => {
+      if (connectedAccountId === "agenda") {
+        const primary = { id: "owner@example.test", accessRole: "owner", summary: "Work" };
+        const items = endpoint.endsWith("/calendarList")
+          ? [
+              { ...primary, primary: true },
+              { ...primary, id: "second", summary: "Home" },
+            ]
+          : [];
+        return { status: 200, data: { items } };
+      }
       expect(connectedAccountId).toBe("selected");
       const data = {
         id: "thread",
@@ -414,6 +424,25 @@ it.skipIf(!databaseUrl)(
         expect(retry.failed).toBe(true);
         expect(retry.sealedState).not.toContain(quote);
         failConfirmation = false;
+        await prisma.connection.create({
+          data: {
+            ...owner,
+            connectorId: "composio",
+            provider: "googlecalendar",
+            providerRef: "agenda",
+            status: "connected",
+            displayName: "Work",
+          },
+        });
+        // Adding a calendar must not probe Gmail while it is backing off or paused.
+        const gmailCalls = () =>
+          proxyExecute.mock.calls.filter(([call]) => call.connectedAccountId === "selected").length;
+        const beforeSetup = gmailCalls();
+        const choices = await service.options(owner, { botId });
+        const agenda = choices.find((o) => o.kind === "agenda")!;
+        await service.enable(owner, { botId, optionId: agenda.id, replace: false });
+        await finished();
+        expect(gmailCalls()).toBe(beforeSetup);
         const beforeRecovery = historyReads;
         await prisma.connection.update({
           where: { id: linked.id },
@@ -431,6 +460,15 @@ it.skipIf(!databaseUrl)(
         sent = true;
         await tick();
         expect((await list()).items).toHaveLength(0);
+        const pause = { botId, sourceId: mailbox.id };
+        await service.change(owner, { ...pause, action: { kind: "pause" } });
+        const beforePause = gmailCalls();
+        expect(await service.options(owner, { botId })).toMatchObject([
+          { kind: "agenda", name: "Home · owner@example.test" },
+        ]);
+        expect(gmailCalls()).toBe(beforePause);
+        await service.change(owner, { ...pause, action: { kind: "resume" } });
+        await finished();
         await prisma.connection.update({
           where: { id: linked.id },
           data: { providerRef: "second" },

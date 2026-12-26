@@ -45,8 +45,9 @@ require a longer wait. Mail arriving at a bot address needs no interval.
 
 Open an item to recheck the evidence. Snooze it for an hour or dismiss it on all
 your devices. A conflict expires when the overlap begins. Mail expires within
-48 hours. **Pause** stops checks and alerts. **Remove source and suggestions**
-forgets the source and its private results.
+48 hours. **Pause** stops checks and alerts. If a model review has already
+started, it can still incur a charge and its result is discarded.
+**Remove source and suggestions** forgets the source and its private results.
 
 Where phone push is available, **Private phone alerts** are optional. The
 suggested window is 09:00 to 19:00 in your account time zone (UTC if unset).
@@ -55,6 +56,9 @@ rechecks the suggestion before showing its details. If another space is active,
 switch back to the original space and open the bot profile.
 
 ## Deployment
+
+Saving the managed integration credentials again, even with the same key,
+requires users to remove and reauthorize the affected sources.
 
 When moving a space to another installation, inbox messages transfer without
 review flags. Members must enable sources again. Private suggestions and daily

@@ -27,6 +27,9 @@ type Target = { botId: string };
 type Exact = Target & { sourceId: string };
 type Check = BackgroundJobPayloads["proactive.check"];
 const timeout = 60000;
+function sourceKey({ spaceId, userId }: Owner, identity: string) {
+  return fingerprint([spaceId, userId, identity]);
+}
 function respectCooldown({ notBefore }: Pick<SourceRow, "notBefore">) {
   if (notBefore && notBefore.getTime() > Date.now())
     throw Object.assign(new Error("Source deferred"), { until: notBefore });
@@ -149,11 +152,64 @@ export class ProactiveService {
       return false;
     }
   }
+  // Check the whole owner's scope, including a previous bot while switching.
+  private async discoverySources(
+    db: Tx,
+    { spaceId, userId, botId }: Owner & Target,
+    account?: string | MeetingCalendarAccount,
+  ) {
+    await authorize(db, { spaceId, userId }, botId);
+    const rows = await db.proactiveSource.findMany({
+      where: { spaceId, userId },
+      select: {
+        id: true,
+        spaceId: true,
+        userId: true,
+        botId: true,
+        sourceKey: true,
+        paused: true,
+        notBefore: true,
+        sealedSource: true,
+      },
+    });
+    if (!account) return rows;
+    for (const row of rows) {
+      const waiting = row.notBefore && row.notBefore.getTime() > Date.now();
+      if (typeof account === "string") {
+        const binding = await this.secrets.binding(row);
+        if (!("managed" in binding) || binding.managed.connectionId !== account) continue;
+        // An inbox is the whole connection. A calendar account can offer other collections.
+        if (waiting || (binding.kind === "inbox" && (row.botId === botId || row.paused)))
+          throw new SourceUnavailable();
+      } else if (waiting) {
+        const binding = await this.secrets.binding(row);
+        if (
+          binding.kind === "calendar" &&
+          binding.account.username === account.username &&
+          URL.parse(binding.account.serverUrl)?.href === URL.parse(account.serverUrl)?.href
+        )
+          throw new SourceUnavailable();
+      }
+    }
+    return rows;
+  }
+  private async available(scope: Owner & Target, selected?: string) {
+    const rows = await this.discoverySources(this.db, scope);
+    const options = await this.accounts.available(
+      scope,
+      async (id) => {
+        await this.discoverySources(this.db, scope, id);
+      },
+      selected,
+    );
+    const keys = new Set(
+      rows.filter((row) => row.botId === scope.botId).map((row) => row.sourceKey),
+    );
+    return options.filter(({ option }) => !keys.has(sourceKey(scope, option.id)));
+  }
   async options({ spaceId, userId }: Owner, { botId }: Target) {
-    const scope = { spaceId, userId, botId };
-    const verify = () => authorize(this.db, scope, botId);
-    await verify();
-    return (await this.accounts.available(scope, verify)).map((entry) => entry.option);
+    const options = await this.available({ spaceId, userId, botId });
+    return options.map((entry) => entry.option);
   }
   async enable(
     { spaceId, userId }: Owner,
@@ -165,9 +221,7 @@ export class ProactiveService {
     },
   ) {
     const scope = { spaceId, userId, botId: input.botId };
-    const verify = () => authorize(this.db, scope, scope.botId);
-    await verify();
-    const entry = (await this.accounts.available(scope, verify)).find(
+    const entry = (await this.available(scope, input.optionId)).find(
       (e) => e.option.id === input.optionId,
     );
     if (
@@ -179,7 +233,10 @@ export class ProactiveService {
     await this.register(scope, input, entry.binding, entry.option.id, entry.cursor);
   }
   async calendars(owner: Owner, { account, botId }: Target & { account: MeetingCalendarAccount }) {
-    const verify = () => authorize(this.db, owner, botId);
+    const scope = { ...owner, botId };
+    const verify = async () => {
+      await this.discoverySources(this.db, scope, account);
+    };
     await verify();
     try {
       return await (await this.reader()).personalCalendars(
@@ -226,14 +283,22 @@ export class ProactiveService {
   ) {
     const row = { spaceId, userId, botId, id: randomUUID() };
     const sealedSource = await this.secrets.seal(row, binding);
-    const sourceKey = fingerprint([spaceId, userId, identity]);
+    const key = sourceKey(row, identity);
     const wake = await this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM space_members WHERE "spaceId"=${spaceId} AND "userId"=${userId} FOR UPDATE`;
-      await authorize(tx, row, botId);
-      const existing = await tx.proactiveSource.findMany({ where: { spaceId, userId } });
+      await tx.$queryRaw`SELECT id FROM proactive_sources WHERE "spaceId"=${spaceId} AND "userId"=${userId} ORDER BY id FOR UPDATE`;
+      const existing = await this.discoverySources(
+        tx,
+        row,
+        "managed" in binding
+          ? binding.managed.connectionId
+          : binding.kind === "calendar"
+            ? binding.account
+            : undefined,
+      );
       for (const old of existing) {
         if (old.botId === botId) {
-          if (old.sourceKey === sourceKey)
+          if (old.sourceKey === key)
             throw new ClientError("CONFLICT", "This source is already connected.");
           continue;
         }
@@ -253,7 +318,7 @@ export class ProactiveService {
       const stored = await tx.proactiveSource.create({
         data: {
           ...row,
-          sourceKey,
+          sourceKey: key,
           sealedSource,
           sealedState,
           everyMinutes: deliveryOnly ? null : WatchInterval.parse(everyMinutes),

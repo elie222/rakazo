@@ -433,6 +433,7 @@ describe("BotSettings model choices", () => {
     await act(async () =>
       document.querySelector<HTMLFormElement>('[data-testid="bot-email"] form')!.requestSubmit(),
     );
+    await act(flush);
     expect(recipient()).not.toBeNull();
 
     vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({

@@ -113,7 +113,11 @@ export class Accounts {
     });
     return address ? `${address.name}@${this.domain}` : undefined;
   }
-  async available(scope: Scope, authorize: () => Promise<void>) {
+  async available(
+    scope: Scope,
+    authorize: (connectionId: string) => Promise<void>,
+    selected?: string,
+  ) {
     const options: { option: PersonalOption; binding: Binding; cursor?: string }[] = [];
     const { consent } = await this.review.recipient(scope).catch(() => ({ consent: undefined }));
     const address = await this.address(this.db, scope);
@@ -126,12 +130,17 @@ export class Accounts {
     for (const entry of await this.personal(this.db, scope)) {
       try {
         const { connection, revision } = entry;
+        // Activation should open only the selected account. The full option ID still
+        // has to match the verified identity, connection revision and collection.
+        const prefix = fingerprint(connection.id);
+        if (selected && !selected.startsWith(prefix)) continue;
+        await authorize(connection.id);
         const account = await this.read(
           scope,
           entry,
           AbortSignal.timeout(12000),
           async () => {
-            await authorize();
+            await authorize(connection.id);
             const [current] = await this.personal(this.db, scope, connection.id);
             if (current?.revision !== revision) throw new SourceUnavailable();
           },
@@ -143,7 +152,7 @@ export class Accounts {
           for (const calendar of account.collections) {
             const name = `${calendar.name} · ${account.identity}`;
             options.push({
-              option: { kind: "agenda", id: fingerprint([managed, calendar.id]), name },
+              option: { kind: "agenda", id: prefix + fingerprint([managed, calendar.id]), name },
               binding: { kind: "agenda", managed, name, calendarId: calendar.id },
             });
           }
@@ -152,7 +161,7 @@ export class Accounts {
           await account.changes(account.cursor);
           const name = account.identity;
           options.push({
-            option: { kind: "inbox", id: fingerprint(managed), name, consent },
+            option: { kind: "inbox", id: prefix + fingerprint(managed), name, consent },
             binding: { kind: "inbox", managed, name, consent: consent.key, since: Date.now() },
             cursor: account.cursor,
           });

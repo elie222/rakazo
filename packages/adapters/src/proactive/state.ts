@@ -106,7 +106,7 @@ export class SourceSecrets {
       )
     ).ciphertext;
   }
-  async binding(row: SourceRow): Promise<Binding> {
+  async binding(row: Identity & Pick<SourceRow, "sealedSource">): Promise<Binding> {
     return JSON.parse(await this.store.load(row.sealedSource, recordId(row, "binding")));
   }
   async snapshot(row: SourceRow): Promise<Snapshot | null> {
