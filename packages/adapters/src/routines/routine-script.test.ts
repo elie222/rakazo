@@ -2,7 +2,7 @@ import { encodeExternalLoginReference } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readRoutineScript } from "./routine-script.js";
-import { visibleCodeModeActivity } from "./script-source.js";
+import { scriptHoldsSecret, visibleCodeModeActivity } from "./script-source.js";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -170,20 +170,86 @@ describe("reading a routine's saved script", () => {
     expect((await safe.result())?.code).toBeNull();
     expect(await safe.activity()).toBeNull();
   });
-  it("does not need a provider's values to show unrelated scripts",async()=>{
-    const {credentials,store,result,activity}=read([{}]);
-    credentials.mockResolvedValue([{auth:{type:"login"},ciphertext:"item"}]);
-    store.load.mockResolvedValue(encodeExternalLoginReference({v:1,connection:"test",item:"bank",fields:[{label:"Password",hidden:true}]}));
+  it("does not need a provider's values to show unrelated scripts", async () => {
+    const { credentials, store, result, activity } = read([{}]);
+    credentials.mockResolvedValue([{ auth: { type: "login" }, ciphertext: "item" }]);
+    store.load.mockResolvedValue(
+      encodeExternalLoginReference({
+        v: 1,
+        connection: "test",
+        item: "bank",
+        fields: [{ label: "Password", hidden: true }],
+      }),
+    );
     expect((await result())?.code).toBe("return 1");
     expect(await activity()).toBe("return 1");
     store.load.mockRejectedValue(new Error("cannot open reference"));
     expect((await result())?.code).toBeNull();
     expect(await activity()).toBeNull();
   });
+  it("does not check contacts, which the bot may read, and withholds beside an unknown item", async () => {
+    const { result, credentials, store } = read([{}]);
+    credentials.mockResolvedValue([{ auth: { type: "contact" }, ciphertext: "item" }]);
+    expect((await result())?.code).toBe("return 1");
+    expect(store.load).not.toHaveBeenCalled();
+    credentials.mockResolvedValue([{ auth: { type: "new" }, ciphertext: "item" }]);
+    expect((await result())?.code).toBeNull();
+  });
+  it.each([
+    ["command", "return 'on'", "return 'off'", "on"],
+    [
+      "card",
+      "return '4242 4242 4242 4242'",
+      "return 1",
+      '{"number":"4242424242424242","expMonth":1,"expYear":2030}',
+    ],
+    ["bearer", "return 'k-1'", "return 1", "k-1"],
+  ])("withholds a saved %s value", async (type, code, safe, value) => {
+    for (const [source, shown] of [
+      [code, null],
+      [safe, safe],
+    ] as const) {
+      const { result, credentials, store } = read([{ code: source! }]);
+      credentials.mockResolvedValue([
+        { auth: { type }, ciphertext: "item", name: "item", origin: "https://api.example.test" },
+      ]);
+      store.load.mockResolvedValue(value);
+      expect((await result())?.code).toBe(shown);
+    }
+  });
+  it("withholds a token joined from pieces", async () => {
+    const code = `return "gh" + 'p_${"a1B2".repeat(10)}'`;
+    expect((await read([{ code }]).result())?.code).toBeNull();
+  });
   it("shows nothing with Code Mode off", async () => {
     const { findMany, result } = read([{}]);
     vi.stubEnv("CODE_MODE_DENO", "");
     expect(await result()).toBeUndefined();
     expect(findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("finding a secret in a script", () => {
+  const secret = 'Hunter"2\\day';
+  const holds = (code: string, value = secret) => scriptHoldsSecret({ code }, [value]);
+
+  it.each([
+    ["quoted", JSON.stringify(secret)],
+    ["joined", `'Hunt' + "er\\"2" + '\\\\day'`],
+    ["listed", `['Hunter"', '2\\\\day'].join("")`],
+    ["template", `\`Hunt\${''}er"2\\\\day\``],
+    ["escaped", String.raw`"\x48unter\u00222\u{5c}day"`],
+    ["in a URL", `"https://example.test/?p=${encodeURIComponent(secret)}&x=1"`],
+    ["percent-encoded letter", '"https://example.test/?p=%48unter%222%5cday"'],
+    ["base64 beside a name", `"${Buffer.from(`me:${secret}`).toString("base64")}"`],
+    ["hex", `"${Buffer.from(secret).toString("hex")}"`],
+  ])("%s", (_name, text) => {
+    expect(holds(`return ${text};`)).toBe(true);
+  });
+
+  it("leaves other scripts and short values that only look alike", () => {
+    expect(holds('return tools.call({ name: "inbox", arguments: { day: 2 } });')).toBe(false);
+    expect(holds("return 'p' + 4;", "p4")).toBe(false);
+    expect(holds("return 'p4';", "p4")).toBe(true);
   });
 });

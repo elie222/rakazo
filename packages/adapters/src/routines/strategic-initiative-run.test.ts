@@ -162,6 +162,23 @@ describe("daily check-in routine execution", () => {
   });
 });
 
+describe("keeping a routine's script", () => {
+  it.each([
+    ["return 1", true],
+    ['return "p\\"4"', false],
+  ])("saves %s only without a value the run loaded later (%s)", async (code, kept) => {
+    const { ctx, finalizeRun } = await context();
+    const info = { generation: 0, replay: false, quiet: false, writtenBy: "run-1" };
+    const script = { source: JSON.stringify({ key: "key", code }), info };
+    ctx.state.routineScript = script;
+    ctx.secrets.push('p"4', 'p\\"4');
+    await completeRun(ctx);
+    const saved = finalizeRun.mock.calls[0]![0] as { outcome?: string; routineScript?: unknown };
+    expect(saved.outcome).toBe("completed");
+    expect(saved.routineScript).toEqual(kept ? script : undefined);
+  });
+});
+
 describe("learning a finished turn", () => {
   const target = { connectionIdentity: "fixture", generation: 0, scope: "isolated" };
   it("commits a delayed backup with the reply and retires it when the run is gone", async () => {

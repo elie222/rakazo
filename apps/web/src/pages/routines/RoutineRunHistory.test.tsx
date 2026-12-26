@@ -148,6 +148,37 @@ it.each([1000, 1001, 999])(
   },
 );
 
+it("keeps the script in place while reading, and drops it when a refresh fails", async () => {
+  const cursor = { id: "run-1", createdAt: run.createdAt };
+  const older = deferred<RoutineHistory>();
+  const again = deferred<RoutineHistory>();
+  const first = { ...page([run], cursor), script: { code: "return 123" } };
+  routines.history
+    .mockResolvedValueOnce(first)
+    .mockReturnValueOnce(older.promise)
+    .mockReturnValueOnce(again.promise);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = await mounted({ client });
+  const code = () => view.container.querySelector("code")?.textContent;
+  try {
+    await view.settled(() => expect(code()).toBe("return 123"));
+    await act(async () => view.button("Load older runs")?.click());
+    await view.settled(() => expect(routines.history).toHaveBeenCalledTimes(2));
+    expect(code()).toBe("return 123");
+    await act(async () => older.reject(new Error("offline")));
+    await view.settled(() => expect(view.container.querySelector('[role="alert"]')).not.toBeNull());
+    expect(code()).toBe("return 123");
+    await act(async () => void spaceChanged("runs", client));
+    await view.settled(() => expect(routines.history).toHaveBeenCalledTimes(3));
+    expect(code()).toBe("return 123");
+    await act(async () => again.reject(new Error("offline")));
+    await view.settled(() => expect(code()).toBeUndefined());
+    expect(view.rows()).toHaveLength(1);
+  } finally {
+    await view.close();
+  }
+});
+
 it("shows loading, then the latest runs as rows that open their chat", async () => {
   const finish = deferred<RoutineHistory>();
   routines.history.mockReturnValue(finish.promise);

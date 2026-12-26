@@ -4,10 +4,8 @@ import {
   authenticatorKey,
   BotSecretAuth,
   decodeCardSecret,
-  decodeContactSecret,
   decodeLoginSecret,
   ONE_TIME_CODE_MIN_LENGTH,
-  parseExternalLoginReference,
 } from "@rakazo/contracts";
 import { mapConcurrent } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -121,46 +119,26 @@ export async function loadLoginPasswordRedactions(
   prisma: PrismaClient,
   secretStore: Pick<SecretStore, "load">,
   scope: BotSecretScope,
-  purpose: "run" | "disclosure" = "run",
 ): Promise<string[]> {
-  const strict = purpose === "disclosure";
   // Every saved login, card and API key, whether or not this bot may use it: a value an earlier
-  // run wrote down stays hidden. Disclosure also checks command variables and contacts.
+  // run wrote down stays hidden. Command variables and contacts are not read here.
   const rows = await prisma.vaultCredential.findMany({
     where: {
       ...(await vaultFields(prisma, scope)),
-      OR: strict
-        ? undefined
-        : ["login", "card", "bearer", "header", "basic"].map((type) => ({
-            auth: { path: ["type"], equals: type },
-          })),
+      OR: ["login", "card", "bearer", "header", "basic"].map((type) => ({
+        auth: { path: ["type"], equals: type },
+      })),
     },
     select: { ...vaultRow, name: true, origin: true, auth: true },
   });
   const perRow = await mapConcurrent(rows, VAULT_UNLOCK_CONCURRENCY, async (row) => {
     const type = BotSecretAuth.safeParse(row.auth).data?.type;
-    if (strict) {
-      if (!type) throw new Error("Unknown vault item type");
-      if (type === "command" || type === "contact") {
-        const value = await openForRedaction(prisma, secretStore, row);
-        return type === "command"
-          ? passwordRedactionForms(value)
-          : Object.values(decodeContactSecret(value)).flatMap((field) =>
-              field ? passwordRedactionForms(field) : [],
-            );
-      }
-    }
     if (type === "card") {
       try {
         const card = decodeCardSecret(await openForRedaction(prisma, secretStore, row));
-        const forms = cardRedactionForms(card.number);
-        return strict
-          ? [...forms, card.cvc, card.name].flatMap((value) =>
-              value ? passwordRedactionForms(value) : [],
-            )
-          : forms;
+        return cardRedactionForms(card.number);
       } catch (error) {
-        if (strict || error instanceof VaultKeyUnavailableError) throw error;
+        if (error instanceof VaultKeyUnavailableError) throw error;
         getLogger().warn("saved card could not be loaded for redaction", { cardId: row.id });
         return [];
       }
@@ -169,31 +147,27 @@ export async function loadLoginPasswordRedactions(
       try {
         const plaintext = await openForRedaction(prisma, secretStore, row);
         // A short value would mangle unrelated text in every run; the run that sends it hides it.
-        if (!strict && plaintext.length < MIN_REDACTED_HIDDEN_VALUE_EVERY_RUN) return [];
+        if (plaintext.length < MIN_REDACTED_HIDDEN_VALUE_EVERY_RUN) return [];
         const auth = BotSecretAuth.parse(row.auth);
-        const forms = apiKeyRedactionForms({ ...row, auth }, plaintext);
-        return strict ? [...forms, ...passwordRedactionForms(plaintext)] : forms;
+        return apiKeyRedactionForms({ ...row, auth }, plaintext);
       } catch (error) {
-        if (strict || error instanceof VaultKeyUnavailableError) throw error;
+        if (error instanceof VaultKeyUnavailableError) throw error;
         getLogger().warn("saved API key could not be loaded for redaction", { keyId: row.id });
         return [];
       }
     }
     if (type !== "login") return [];
     try {
-      const value = await openForRedaction(prisma, secretStore, row);
-      const { fields, otp } = decodeLoginSecret(value);
-      if (strict && !fields.length && !parseExternalLoginReference(value)) throw new Error("Unreadable login");
+      const { fields, otp } = decodeLoginSecret(await openForRedaction(prisma, secretStore, row));
       const forms = otp ? [...authenticatorKeyRedactionForms(otp)] : [];
       for (const field of fields) {
         // Every run would mangle each occurrence of a short value; the filling run still hides it.
-        if (!strict && (!field.hidden || field.value.length < MIN_REDACTED_HIDDEN_VALUE_EVERY_RUN))
-          continue;
+        if (!field.hidden || field.value.length < MIN_REDACTED_HIDDEN_VALUE_EVERY_RUN) continue;
         forms.push(...passwordRedactionForms(field.value));
       }
       return forms;
     } catch (error) {
-      if (strict || error instanceof VaultKeyUnavailableError) throw error;
+      if (error instanceof VaultKeyUnavailableError) throw error;
       // Like an unreadable command variable, it must not stop every computer tool. The id only:
       // an operator can see which login is no longer hidden. Not under a "secret" key, which
       // the logger scrubs.

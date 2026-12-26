@@ -56,7 +56,14 @@ export function RoutineScript({ routineId }: { routineId: string }) {
         <SettingsGroup label={t`Tokens per run`} footer={tokenDifferenceLabel(tokens)}>
           {rows.map(({ label, value, text }) => (
             <View key={label} style={{ gap: 6, padding: 16 }}>
-              <View style={{flexDirection:"row",flexWrap:"wrap",justifyContent:"space-between",gap:6}}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  justifyContent: "space-between",
+                  gap: 6,
+                }}
+              >
                 <Text style={{ color: colors.foreground, fontSize: 15 }}>{label}</Text>
                 <Text style={{ color: colors.mutedForeground, fontSize: 15 }}>{text}</Text>
               </View>

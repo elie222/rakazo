@@ -210,7 +210,7 @@ describe.skipIf(!enabled)("Run now (API, PostgreSQL)", () => {
       });
       await save(other.id, undefined, bob);
       expect((await history(bob))?.code).toBe("return 1");
-      await expect(history(ada)).rejects.toMatchObject({code:"NOT_FOUND"});
+      await expect(history(ada)).rejects.toMatchObject({ code: "NOT_FOUND" });
       await mode("shared");
       expect(await history(ada)).toBeUndefined();
     } finally {

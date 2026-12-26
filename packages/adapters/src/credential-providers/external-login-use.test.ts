@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApprovedEffectReplayQueue } from "../approvals/approval-effect.js";
 import { vaultProvider } from "../providers/credential/configured.js";
 import { routineWatchNote } from "../routines/routine-watch.prompt.js";
+import { scriptHoldsSecret, scriptSource } from "../routines/script-source.js";
 import type * as RunContextModule from "../runs/assembly/run-context.js";
 import type * as RunEffectsModule from "../runs/lifecycle/run-effects.js";
 import type * as RunLifecycleModule from "../runs/lifecycle/run-lifecycle.js";
@@ -649,6 +650,24 @@ describe("the fill", () => {
     expect(logged).not.toContain(USERNAME);
     expect(logged).toContain("credential_provider_fill");
     expect(logged).toContain('"provided"');
+  });
+
+  it("checks a script against the values its run typed, and types none it could not load", async () => {
+    const holds = (w: World, code: string) => scriptHoldsSecret({ code }, w.secrets);
+    const plain = "return tools.call({ name: 'inbox' });";
+    const leak = `return "${CANARY.slice(0, 9)}" + "${CANARY.slice(9)}";`;
+    const w = await world();
+    // Saved in the vault but not used: its values are not here to check, and hide nothing.
+    expect(await scriptSource(w.db.prisma, w.secretStore, w.scope)(plain)).toBe(plain);
+    await signInCall(w);
+    expect(holds(w, leak)).toBe(true);
+    expect(holds(w, `return "${USERNAME}";`)).toBe(true);
+    expect(holds(w, plain)).toBe(false);
+    const down = await world();
+    await down.provider.close();
+    expect(seen((await signInCall(down)).result)).toContain(PROVIDER_FILL_FAILED);
+    expect(down.acts).toEqual([]);
+    expect(down.secrets).toEqual([]);
   });
 
   it("resolves a single field through resolveLoginFill only with its tool call", async () => {

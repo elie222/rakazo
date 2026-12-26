@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import type { RoutineHistory } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, containsSecret } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   MEDIA_OPERATION_KINDS,
@@ -16,7 +16,7 @@ import type { RunContext } from "../runs/assembly/run-context.js";
 import { codeModeRuntime } from "../runtime/pi/tools/code-mode/code-mode.js";
 import { routineTimerNonce, routineTimerScheduledFor } from "./routine-coalescing.js";
 import type { ScriptStore } from "./script-source.js";
-import { scriptSource } from "./script-source.js";
+import { scriptHoldsSecret, scriptSource } from "./script-source.js";
 
 const savedScript = z.strictObject({
   key: z.string(),
@@ -204,7 +204,7 @@ export async function prepareRoutineScript(
   let connectorTools: Record<string, string> | undefined;
   if (raw) {
     const saved = parseSavedScript(raw);
-    if (saved?.key === key && !containsSecret(saved.code, ctx.secrets)) {
+    if (saved?.key === key && !scriptHoldsSecret(saved, ctx.secrets)) {
       ({ code, connectorTools } = saved);
       writtenBy = RoutineScriptInfo.safeParse(previous.task.routineScriptInfo).data?.writtenBy;
     }
@@ -213,9 +213,10 @@ export async function prepareRoutineScript(
     code,
     connectorTools,
     save(source, usedConnectorTools, replay) {
-      if (containsSecret(source, ctx.secrets)) return;
+      const script = { key, code: source, connectorTools: usedConnectorTools };
+      if (scriptHoldsSecret(script, ctx.secrets)) return;
       ctx.state.routineScript = {
-        source: JSON.stringify({ key, code: source, connectorTools: usedConnectorTools }),
+        source: JSON.stringify(script),
         info: {
           generation: ctx.thread.historyCompactionGeneration,
           writtenBy: replay ? writtenBy : run.id,

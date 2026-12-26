@@ -180,16 +180,21 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       { role: "toolResult", content: [{ type: "text", text: '"Today"' }] },
     ]);
     expect(state.routineScript).toBeDefined();
-    expect(state).toMatchObject({routineScript:{info:{writtenBy:writer,replay:true}}});
+    expect(state).toMatchObject({ routineScript: { info: { writtenBy: writer, replay: true } } });
     expect(today.request.routineScript?.code).toBeUndefined();
-    const oldFormat=z.strictObject({key:z.string(),code:z.string().min(1).max(16000),connectorTools:z.record(z.string(),z.string()).optional()});
-    const oldWorker=()=>oldFormat.parse(JSON.parse(ctx.state.routineScript!.source));
-    const old=oldWorker();
+    const oldFormat = z.strictObject({
+      key: z.string(),
+      code: z.string().min(1).max(16000),
+      connectorTools: z.record(z.string(), z.string()).optional(),
+    });
+    const oldWorker = () => oldFormat.parse(JSON.parse(ctx.state.routineScript!.source));
+    const old = oldWorker();
     expect(old.code).toBe(code);
-    fromOldWorker=JSON.stringify(old);
-    const next=await prepareRoutineScript(ctx,today.request,ctx.task.prompt);
+    fromOldWorker = JSON.stringify(old);
+    const tomorrow = hostFor(async () => ({ subject: "Tomorrow" }));
+    const next = await prepareRoutineScript(ctx, tomorrow.request, ctx.task.prompt);
     expect(next?.code).toBe(code);
-    next!.save(code,undefined,"returned");
+    next!.save(code, undefined, "returned");
     expect(oldWorker()).toEqual(old);
     expect(ctx.state.routineScript?.info.writtenBy).toBeUndefined();
   });
