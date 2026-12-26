@@ -146,6 +146,96 @@ it("starts a local card when the server cannot follow it", async () => {
   expect(live.thread).toHaveBeenCalledWith(12, expect.any(AbortSignal));
 });
 
+it("follows a card row from another Space", async () => {
+  rpc.mockImplementation(async (path: string) => {
+    if (path === "notifications/followWorkActivity") return { following: false };
+    if (path === "notifications/workActivity")
+      return {
+        count: 1,
+        waiting: 0,
+        rows: [
+          {
+            status: "working",
+            title: "Planner",
+            line: "Reading",
+            spaceId: "space-2",
+            botId: "bot-2",
+          },
+        ],
+      };
+    if (path === "threads/get") return { cursor: 4 };
+    throw new Error(path);
+  });
+  startWorkActivity({ title: "Planner", spaceId: "space-1", target: { botId: "bot-1" } });
+  await flush();
+  expect(rpc).toHaveBeenCalledWith("threads/get", { botId: "bot-2" });
+  expect(live.thread).toHaveBeenCalledWith(4, expect.any(AbortSignal));
+});
+
+it("does not let an older empty read end a newer local card", async () => {
+  const empty = deferred<void>();
+  let reads = 0;
+  rpc.mockImplementation(async (path: string) => {
+    if (path === "notifications/followWorkActivity") return { following: false };
+    if (path === "notifications/workActivity") {
+      reads += 1;
+      if (reads === 1)
+        return {
+          count: 1,
+          waiting: 0,
+          rows: [
+            {
+              status: "working",
+              title: "Planner",
+              line: "Reading",
+              spaceId: "space-1",
+              botId: "bot-1",
+            },
+          ],
+        };
+      if (reads === 2) {
+        await empty.promise;
+        return { count: 0, waiting: 0, rows: [] };
+      }
+      return {
+        count: 1,
+        waiting: 0,
+        rows: [
+          {
+            status: "working",
+            title: "Planner",
+            line: "Writing",
+            spaceId: "space-1",
+            botId: "bot-1",
+          },
+        ],
+      };
+    }
+    if (path === "threads/get") return { cursor: 12 };
+    throw new Error(path);
+  });
+  startWorkActivity({ title: "Planner", spaceId: "space-1", target: { botId: "bot-1" } });
+  await flush();
+  native.refreshWorkActivity.mockResolvedValue(true);
+  native.endWorkActivity.mockClear();
+  app.appState!("active");
+  await flush();
+  startWorkActivity({ title: "Planner", spaceId: "space-1", target: { botId: "bot-1" } });
+  await flush();
+  empty.resolve();
+  await flush();
+  expect(native.endWorkActivity).not.toHaveBeenCalled();
+  expect(native.updateWorkActivity).toHaveBeenCalledWith(1, 0, [
+    {
+      status: "working",
+      title: "Planner",
+      line: "Writing",
+      spaceId: "space-1",
+      botId: "bot-1",
+    },
+  ]);
+});
+
 it("ends a local card once no bot is at work", async () => {
   rpc.mockImplementation(async (path: string) => {
     if (path === "notifications/followWorkActivity") return { following: false };

@@ -28,6 +28,11 @@ final class WorkActivities {
   /// A local card that is not updated for this long is marked stale.
   private let localStale: TimeInterval = 5 * 60
 
+  /// A stale card is still on the Lock Screen. Refresh, update, and cleanup have to see it.
+  private func showing(_ activity: Activity<WorkActivityAttributes>) -> Bool {
+    activity.activityState == .active || activity.activityState == .stale
+  }
+
   func start(_ row: WorkActivityAttributes.ContentState.Row) {
     start(row, localOnly: false)
   }
@@ -56,7 +61,7 @@ final class WorkActivities {
   func observe() {
     guard !observing else { return }
     observing = true
-    for activity in Activity<WorkActivityAttributes>.activities where activity.activityState == .active {
+    for activity in Activity<WorkActivityAttributes>.activities where showing(activity) {
       watch(activity)
     }
     Task { @MainActor [weak self] in
@@ -67,7 +72,7 @@ final class WorkActivities {
     Task { @MainActor [weak self] in
       for await activity in Activity<WorkActivityAttributes>.activityUpdates {
         guard let self else { return }
-        guard activity.activityState == .active, !self.ending.contains(activity.id) else { continue }
+        guard self.showing(activity), !self.ending.contains(activity.id) else { continue }
         // One card for all of the user's work, and the newest stays: the server starts one only
         // on a phone where it follows none, so a card already here is out of its reach, such as one
         // it started while the app could not run to hand over its token. Nothing would end it.
@@ -89,7 +94,7 @@ final class WorkActivities {
     // iOS lists cards oldest first, so the newest stays. Either way the server follows the one kept
     // from its token and brings it up to date.
     guard let current = Activity<WorkActivityAttributes>.activities.last(where: {
-      $0.activityState == .active && !ending.contains($0.id)
+      showing($0) && !ending.contains($0.id)
     }) else { return false }
     // Cards left from work the server could not follow would show it forever.
     endOthers(than: current)
@@ -110,7 +115,7 @@ final class WorkActivities {
   func update(_ state: WorkActivityAttributes.ContentState) {
     let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(localStale))
     for activity in Activity<WorkActivityAttributes>.activities
-    where activity.activityState == .active && !ending.contains(activity.id)
+    where showing(activity) && !ending.contains(activity.id)
       && (local.contains(activity.id) || activity.pushToken == nil)
     {
       Task { await activity.update(content) }
@@ -120,7 +125,7 @@ final class WorkActivities {
   /// Ends every card but `kept` straight away.
   private func endOthers(than kept: Activity<WorkActivityAttributes>) {
     for other in Activity<WorkActivityAttributes>.activities
-    where other.id != kept.id && other.activityState == .active && !ending.contains(other.id) {
+    where other.id != kept.id && showing(other) && !ending.contains(other.id) {
       ending.insert(other.id)
       local.remove(other.id)
       Task { @MainActor [weak self] in

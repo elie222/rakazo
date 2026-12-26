@@ -9,7 +9,7 @@ import {
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { AppState, Platform } from "react-native";
-import { rpc, selectedSpaceId, subscribeSpaceSelection } from "../api/api";
+import { rpc, subscribeSpaceSelection } from "../api/api";
 import { subscribeRosterSignals, subscribeThread } from "../api/api-live";
 import {
   currentReadySessionGeneration,
@@ -59,6 +59,8 @@ const activities = native?.startWorkActivity ? native : null;
 
 let localFollow: AbortController | undefined;
 const threadFollows = new Map<string, AbortController>();
+/** Bumped when a local card starts, so an older read cannot end the new card. */
+let localCard = 0;
 
 /**
  * Keeps the card in step for the app's lifetime: hands its token to the server, re-checks it on
@@ -163,9 +165,10 @@ async function startLocalCard(
   groupId: string | null,
 ) {
   if (!activities?.startLocalWorkActivity || !activities.updateWorkActivity) return;
+  localCard += 1;
   await activities.startLocalWorkActivity(title, spaceId, botId, groupId);
   startLocalFollow();
-  await syncLocalCard();
+  await sync.invalidate();
 }
 
 async function reconcileLocalCard() {
@@ -177,7 +180,7 @@ async function reconcileLocalCard() {
   );
   if (!support || generation !== currentSessionGeneration() || support.following) return;
   startLocalFollow();
-  await bestEffort("sync local work activity", syncLocalCard());
+  await bestEffort("sync local work activity", sync.invalidate());
 }
 
 const sync = createRefreshCoalescer(() => syncLocalCard());
@@ -185,8 +188,9 @@ const sync = createRefreshCoalescer(() => syncLocalCard());
 async function syncLocalCard() {
   if (!activities?.updateWorkActivity) return;
   const generation = currentSessionGeneration();
+  const card = localCard;
   const state = await rpc("notifications/workActivity");
-  if (generation !== currentSessionGeneration()) return;
+  if (generation !== currentSessionGeneration() || card !== localCard) return;
   if (state.count === 0) {
     stopLocalFollow();
     await activities.endWorkActivity();
@@ -259,10 +263,8 @@ async function followLocalWork(signal: AbortSignal) {
 }
 
 function followRows(rows: WorkActivityRow[]) {
-  const spaceId = selectedSpaceId();
   const wanted = new Set<string>();
   for (const row of rows) {
-    if (spaceId && row.spaceId !== spaceId) continue;
     const key = row.groupId ? `group:${row.groupId}` : row.botId ? `bot:${row.botId}` : "";
     if (!key || threadFollows.has(key)) {
       if (key) wanted.add(key);
