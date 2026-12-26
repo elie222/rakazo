@@ -368,6 +368,7 @@ export function VoiceSettingsOverlay({
   // Connections are managed from the account; a Space can still connect one it lacks.
   const managesConnection = scope === "account" || !credential;
   const keyless = Boolean(selected?.keyless);
+  const modelConnectionOnly = Boolean(selected?.modelConnectionOnly);
   const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
     entry: selected && { ...selected, serverEndpoint: selfHosted },
     credential,
@@ -376,7 +377,11 @@ export function VoiceSettingsOverlay({
   });
   const offersModelConnection = modelConnections.length > 0 || Boolean(modelSignIn);
   const keyFolded =
-    !linked && !credential?.hasKey && offersModelConnection && keyShownFor !== selected?.id;
+    !modelConnectionOnly &&
+    !linked &&
+    !credential?.hasKey &&
+    offersModelConnection &&
+    keyShownFor !== selected?.id;
 
   /** Connects with the key form, or through the account's model connection when given one. */
   async function connect(modelCredentialId?: string): Promise<boolean> {
@@ -692,7 +697,7 @@ export function VoiceSettingsOverlay({
                         />
                       </Field>
                     ) : null}
-                    {keyless || linked || keyFolded ? null : (
+                    {keyless || modelConnectionOnly || linked || keyFolded ? null : (
                       <Field className="mt-5">
                         <FieldLabel htmlFor={apiKeyId}>
                           <Trans>API key</Trans>
@@ -833,7 +838,10 @@ export function VoiceSettingsOverlay({
                         ) : null}
                       </>
                     ) : null}
-                    {(keyless && credential) || linked || keyFolded ? null : (
+                    {(keyless && credential) ||
+                    modelConnectionOnly ||
+                    linked ||
+                    keyFolded ? null : (
                       <FormActions className="mt-3">
                         <Button
                           type="button"
@@ -884,9 +892,10 @@ export function VoiceSettingsOverlay({
               onBlur={() => void saveSpeechModel()}
             />
           ) : null}
-          {selected?.realtimeModels && credential ? (
+          {selected?.realtime && credential ? (
             <VoiceCallModelRow
-              models={selected.realtimeModels}
+              key={selected.id}
+              models={selected.realtimeModels ?? []}
               value={credential.realtimeModel}
               disabled={busy}
               onChange={(next) => void saveCallModel(next)}
@@ -941,7 +950,7 @@ export function VoiceSettingsOverlay({
                       />
                     )}
                   </div>
-                  {sampleButton}
+                  {selected.realtimeOnly ? null : sampleButton}
                 </>
               }
             >
