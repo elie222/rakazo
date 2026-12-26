@@ -46,6 +46,8 @@ export default function ApprovalRules() {
   // The approval mode, which decides which rules apply. Dims only once a fresh read confirms it,
   // so a failed one never leaves stale dimming.
   const mode = modeQuery.isFetching || modeQuery.isError ? null : (modeQuery.data?.mode ?? null);
+  const awayMode =
+    modeQuery.isFetching || modeQuery.isError ? null : (modeQuery.data?.awayMode ?? null);
   const loadError = rulesQuery.error
     ? errorText(rulesQuery.error, t`Something went wrong. Try again.`)
     : null;
@@ -168,7 +170,7 @@ export default function ApprovalRules() {
                   <SettingsRow
                     accessible
                     accessibilityRole="button"
-                    dimmed={pending || !approvalRuleApplies(mode, effect)}
+                    dimmed={pending || !approvalRuleApplies(mode, effect, awayMode)}
                     title={title}
                     detail={approvalRulePath(rule)}
                   />

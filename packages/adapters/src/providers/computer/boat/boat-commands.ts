@@ -12,7 +12,7 @@ import type { BoatSandboxSdk } from "./boat-client.js";
 import { BOAT_GONE_CHECK_TIMEOUT_MS, nextPoll } from "./boat-client.js";
 import type { BoatCommandResult } from "./boat-command-result.js";
 import { commandFailure, systemDamaged } from "./boat-command-result.js";
-import { BoatApiError, boatSdk } from "./boat-errors.js";
+import { BoatApiError, boatReadOnlyFilesystem, boatSdk } from "./boat-errors.js";
 import { archiveSpace, USE_MEMORY } from "./boat-export-parts.js";
 import { removeLeftoversCommand } from "./boat-leftovers.js";
 import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
@@ -140,6 +140,11 @@ export class BoatCommands {
       }
       return { ...result, timedOut: true };
     } catch (error) {
+      if (boatReadOnlyFilesystem(error)) {
+        if (this.preparations.isReady(id)) this.preparations.forget(id);
+        await this.logDamaged(id);
+        throw new SandboxDamagedError({ cause: error });
+      }
       // A detached command outlives a follow that failed, so it is stopped too.
       if (runningDetached || signal?.aborted || isAbortError(error)) {
         await this.terminateCommand(id, marker).catch(() => undefined);

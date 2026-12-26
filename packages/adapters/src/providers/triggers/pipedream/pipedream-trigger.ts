@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type {
   AppTriggerDescriptor,
   AppTriggerProvider,
@@ -6,12 +6,21 @@ import type {
   AppTriggerSubscriptionResult,
   AppTriggerUnsubscribeInput,
   AppTriggerWebhookOutcome,
-  NormalizedAppTriggerEvent,
 } from "@rakazo/adapter-kit";
+import { isRecord } from "@rakazo/core";
 import { connectorActorId } from "../../../integrations/connector-accounts.js";
+import type { VerifyWebhookInput } from "../../../triggers/trigger-helpers.js";
+import {
+  buildDeliveryEvents,
+  buildSummaryText,
+  deliveryIdOrHash,
+  extractScalarFields,
+  sanitizeCatalogText,
+} from "../../../triggers/trigger-helpers.js";
 
 const API_BASE = "https://api.pipedream.com";
 const REQUEST_TIMEOUT_MS = 30_000;
+const NON_USER_CONFIGURABLE_PROP_TYPES = new Set(["app", "$.interface.db"]);
 
 interface PipedreamTriggerConfig {
   clientId: string;
@@ -81,12 +90,6 @@ export interface PipedreamTriggersClient {
   deleteTrigger(input: { deployedTriggerId: string; externalUserId: string }): Promise<void>;
 }
 
-function sanitizeCatalogText(value: string | undefined, max = 160): string | undefined {
-  const cleaned = value?.replace(/\s+/g, " ").trim();
-  if (!cleaned) return undefined;
-  return cleaned.length > max ? `${cleaned.slice(0, max - 1)}…` : cleaned;
-}
-
 function configurablePropsToSchema(
   props: PipedreamTriggerComponent["configurable_props"],
 ): Record<string, unknown> | undefined {
@@ -94,8 +97,12 @@ function configurablePropsToSchema(
   const properties: Record<string, Record<string, unknown>> = {};
   const required: string[] = [];
   for (const prop of props) {
-    // Skip Pipedream's built-in app auth prop and timer/db internals; Rakazo injects app auth.
-    if (!prop.name || prop.type === "app" || prop.type === "$.interface.db") continue;
+    if (
+      !prop.name ||
+      (prop.type !== undefined && NON_USER_CONFIGURABLE_PROP_TYPES.has(prop.type))
+    ) {
+      continue;
+    }
     const type =
       prop.type === "integer" || prop.type === "boolean" || prop.type === "object"
         ? prop.type
@@ -135,26 +142,6 @@ function toDescriptor(comp: PipedreamTriggerComponent, fallbackApp?: string): Ap
   };
 }
 
-function extractScalarFields(payload: Record<string, unknown>): Record<string, string> {
-  const fields: Record<string, string> = {};
-  for (const [key, value] of Object.entries(payload)) {
-    if (typeof value === "string" && value.length > 0 && value.length <= 512) {
-      fields[key] = value;
-    } else if (typeof value === "number" || typeof value === "boolean") {
-      fields[key] = String(value);
-    }
-  }
-  return fields;
-}
-
-function buildSummaryText(eventSlug: string, fields: Record<string, string>): string {
-  const lines = [`Event: ${eventSlug}`];
-  for (const [key, value] of Object.entries(fields)) {
-    if (value && lines.length < 10) lines.push(`${key}: ${value}`);
-  }
-  return lines.join("\n");
-}
-
 function timingSafeTextEqual(a: string, b: string): boolean {
   const left = Buffer.from(a);
   const right = Buffer.from(b);
@@ -176,29 +163,39 @@ function verifyPipedreamSignature(rawBody: string, headers: Headers, secret: str
 
 class HttpPipedreamTriggersClient implements PipedreamTriggersClient {
   private token: { value: string; expiresAt: number } | undefined;
+  private tokenPromise: Promise<string> | undefined;
 
   constructor(private readonly config: PipedreamTriggerConfig) {}
 
   private async accessToken(): Promise<string> {
     if (this.token && this.token.expiresAt > Date.now() + 60_000) return this.token.value;
-    const response = await fetch(`${API_BASE}/v1/oauth/token`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        grant_type: "client_credentials",
-        client_id: this.config.clientId,
-        client_secret: this.config.clientSecret,
-      }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    if (this.tokenPromise) return this.tokenPromise;
+    this.tokenPromise = (async () => {
+      const response = await fetch(`${API_BASE}/v1/oauth/token`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          grant_type: "client_credentials",
+          client_id: this.config.clientId,
+          client_secret: this.config.clientSecret,
+        }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error(`Pipedream auth failed (${response.status})`);
+      }
+      const body = (await response.json()) as { access_token?: string; expires_in?: number };
+      if (!body.access_token) throw new Error("Pipedream auth returned no access token");
+      this.token = {
+        value: body.access_token,
+        expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000,
+      };
+      return this.token.value;
+    })().finally(() => {
+      this.tokenPromise = undefined;
     });
-    if (!response.ok) throw new Error(`Pipedream auth failed (${response.status})`);
-    const body = (await response.json()) as { access_token?: string; expires_in?: number };
-    if (!body.access_token) throw new Error("Pipedream auth returned no access token");
-    this.token = {
-      value: body.access_token,
-      expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000,
-    };
-    return this.token.value;
+    return this.tokenPromise;
   }
 
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -213,7 +210,10 @@ class HttpPipedreamTriggersClient implements PipedreamTriggersClient {
       },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
-    if (!response.ok) throw new Error(`Pipedream request failed (${response.status})`);
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`Pipedream request failed (${response.status})`);
+    }
     if (response.status === 204) return undefined as T;
     return (await response.json()) as T;
   }
@@ -341,8 +341,8 @@ export class PipedreamTriggerProvider implements AppTriggerProvider {
         ? input.credentials.externalUserId
         : input.accountId;
     const configuredProps: Record<string, unknown> = {
-      [input.app]: { authProvisionId: input.externalAccountId },
       ...(input.config ?? {}),
+      [input.app]: { authProvisionId: input.externalAccountId },
     };
     const deployed = await this.client.deployTrigger({
       id: input.event,
@@ -364,30 +364,15 @@ export class PipedreamTriggerProvider implements AppTriggerProvider {
     });
   }
 
-  async verifyAndParseWebhook(input: {
-    rawBody: string;
-    headers: Headers;
-    loadAccounts: (externalAccountId: string) => Promise<
-      Array<{
-        accountId: string;
-        spaceId: string;
-        userId: string;
-        externalAccountId: string;
-        credentials: Record<string, unknown>;
-        cursor: string | null;
-        externalTriggerId?: string;
-        configHash?: string;
-      }>
-    >;
-  }): Promise<AppTriggerWebhookOutcome> {
+  async verifyAndParseWebhook(input: VerifyWebhookInput): Promise<AppTriggerWebhookOutcome> {
     if (!verifyPipedreamSignature(input.rawBody, input.headers, this.config.webhookSecret)) {
       return { kind: "unauthorized" };
     }
     let parsed: Record<string, unknown>;
     try {
       const json: unknown = JSON.parse(input.rawBody);
-      if (!json || typeof json !== "object" || Array.isArray(json)) return { kind: "ignored" };
-      parsed = json as Record<string, unknown>;
+      if (!isRecord(json)) return { kind: "ignored" };
+      parsed = json;
     } catch {
       return { kind: "ignored" };
     }
@@ -418,32 +403,25 @@ export class PipedreamTriggerProvider implements AppTriggerProvider {
       (typeof parsed.app === "string" && parsed.app.trim().toLowerCase()) ||
       eventSlug.split("-")[0]?.toLowerCase() ||
       "pipedream";
-    const payload =
-      parsed.event && typeof parsed.event === "object" && !Array.isArray(parsed.event)
-        ? (parsed.event as Record<string, unknown>)
-        : parsed;
+    const payload = isRecord(parsed.event) ? parsed.event : parsed;
     const fields = extractScalarFields(payload);
-    const summaryText = buildSummaryText(eventSlug, fields);
-    const deliveryId =
-      (typeof parsed.id === "string" && parsed.id.trim()) ||
-      createHash("sha256").update(input.rawBody).digest("hex");
+    const deliveryId = deliveryIdOrHash(
+      typeof parsed.id === "string" ? parsed.id.trim() : undefined,
+      input.rawBody,
+    );
 
-    const events: NormalizedAppTriggerEvent[] = matchedAccounts.map((account) => ({
-      provider: "pipedream",
-      app,
-      event: eventSlug,
-      accountId: account.accountId,
-      spaceId: account.spaceId,
-      userId: account.userId,
-      idempotencyKey: account.configHash
-        ? `pipedream:${deliveryId}:${account.accountId}:${account.configHash}`
-        : `pipedream:${deliveryId}:${account.accountId}`,
-      ...(account.configHash !== undefined ? { configHash: account.configHash } : {}),
-      fields,
-      payload,
-      summaryText,
-    }));
-
-    return { kind: "events", events };
+    return {
+      kind: "events",
+      events: buildDeliveryEvents({
+        provider: "pipedream",
+        app,
+        event: eventSlug,
+        deliveryId,
+        accounts: matchedAccounts,
+        fields,
+        payload,
+        summaryText: buildSummaryText(eventSlug, fields),
+      }),
+    };
   }
 }

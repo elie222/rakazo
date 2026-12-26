@@ -17,6 +17,8 @@ pick a **Provider** and add its **API key**:
 - **OpenAI**, **Google Gemini**, and **xAI** support live speech-to-speech calls on web and desktop
   as well as TTS and transcription. If you already connected the provider in **Models**, leave the
   **API key** empty to reuse that connection.
+- **ChatGPT** runs GPT Live calls on your ChatGPT sign-in without an OpenAI API key. It supports
+  in-app live calls only (no standalone TTS, dictation, voice samples, or phone calls).
 - **ElevenLabs** and **Fish Audio** can speak and transcribe.
 - **OpenRouter** speaks and transcribes with models from many providers. If OpenRouter is
   connected in **Models**, leave the **API key** empty to use that connection. **Speech model**

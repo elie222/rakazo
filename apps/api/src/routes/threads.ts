@@ -23,6 +23,7 @@ import {
   AnswerTooLongError,
   answerToolQuestion,
   appendEventInTransaction,
+  assertCanDeleteGroup,
   assertEditableBotInSpace,
   canViewBot,
   createExternalConversationRepos,
@@ -554,9 +555,12 @@ export function threadsRoutes(ctx: RouterContext) {
           target.kind === "bot" && target.bot.thread?.memberUserId
             ? target.bot.thread.memberUserId
             : undefined;
-        // Clearing a shared bot thread erases history for everyone; require edit permission.
+        // Clearing a shared thread erases history for everyone.
         if (target.kind === "bot" && !memberUserId) {
           await assertEditableBotInSpace(deps.prisma, context.actor, target.botId);
+        }
+        if (target.kind === "group") {
+          await assertCanDeleteGroup(deps.prisma, context.actor, target.groupId);
         }
         const { cancelledRunIds, historyCompactionGeneration, removedStorageKeys } =
           await deps.events.clearThread({
