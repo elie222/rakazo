@@ -39,6 +39,8 @@ interface LiveVoiceSessionHost {
   onHighlight?: (label: string, window?: string) => void;
   botId?: string;
   callId: string;
+  /** The bot placed the call and speaks first, so the microphone waits for the connection. */
+  botSpeaksFirst?: boolean;
   spaceId?: string | null;
   language?: string;
   isActive: () => boolean;
@@ -72,6 +74,7 @@ export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClie
     onHighlight: host.onHighlight,
     botId: host.botId,
     callId: host.callId,
+    botSpeaksFirst: host.botSpeaksFirst,
     spaceId: host.spaceId,
     language: host.language,
     isMuted: host.isMuted,
@@ -125,6 +128,7 @@ interface LiveVoiceClientOptions {
   onHighlight?: (label: string, window?: string) => void;
   botId?: string;
   callId: string;
+  botSpeaksFirst?: boolean;
   spaceId?: string | null;
   language?: string;
   isMuted: () => boolean;
@@ -196,6 +200,10 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
       });
   let closed = false;
   let ready = false;
+  /** The caller can speak while the call still connects; the link keeps that until then. */
+  const speaksEarly = !options.screen && !options.botSpeaksFirst;
+  let capture: Promise<boolean> | undefined;
+  let heardEarly = false;
   let userMuted = false;
   let drainingReason: { farewell?: string } | null = null;
   let drainTimer: ReturnType<typeof setTimeout> | null = null;
@@ -433,9 +441,13 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
       const silentGain = audioCtx.createGain();
       silentGain.gain.value = 0;
       processor.onaudioprocess = (event) => {
-        if (closed || !ready) return;
+        if (closed || !(ready || speaksEarly)) return;
         link.beat();
         if (userMuted || options.isMuted()) return;
+        if (!ready && !heardEarly) {
+          heardEarly = true;
+          options.onMicReady();
+        }
         const input = event.inputBuffer.getChannelData(0);
         const pcm = float32ToPcm16AtTargetRate(
           input,
@@ -531,7 +543,8 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
           if (audioCtx) void startCapture();
           return;
         }
-        void startCapture().then((ok) => {
+        capture ??= startCapture();
+        void capture.then((ok) => {
           if (!ok || closed) return;
           ready = true;
           link.playbackReady();
@@ -579,6 +592,8 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
         return;
     }
   };
+
+  if (speaksEarly) capture = startCapture();
 
   return {
     decide,

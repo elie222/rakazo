@@ -152,6 +152,12 @@ it("announces Calling without showing a clock before connection", () => {
   render({ phase: "ringing", connectedAt: null });
   expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe("Calling…");
   expect(container.textContent).not.toMatch(/\d{2}:\d{2}/);
+
+  render({ phase: "ringing", connectedAt: null, microphoneReady: true });
+  expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe("Listening");
+  expect(container.textContent).toContain("Connecting…");
+  render({ phase: "ringing", connectedAt: null, microphoneReady: true, muted: true });
+  expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe("Calling…");
 });
 
 it("consumes call Escape before underlying document handlers", async () => {

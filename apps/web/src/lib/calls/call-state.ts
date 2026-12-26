@@ -21,6 +21,8 @@ export interface CallState {
   /** The connection is lost and the call is being taken back. */
   reconnecting?: boolean;
   muted: boolean;
+  /** The caller was heard while the call still connected. */
+  microphoneReady?: boolean;
   microphoneError?: string;
   /** The call window is tucked away; the call keeps running. */
   minimized: boolean;
@@ -55,4 +57,22 @@ export interface StartCallOptions {
   threadId?: string;
   /** The Space of that chat; unset takes the one selected now. Another tab's switch never moves it. */
   spaceId?: string | null;
+}
+
+/** A call as it starts, before it picks up. */
+export function ringingCall(call: StartCallOptions): CallState {
+  return {
+    botId: call.botId,
+    botName: call.botName,
+    botColor: call.botColor ?? "",
+    botAvatarSet: call.botAvatarSet,
+    connectedAt: null,
+    phase: "ringing",
+    muted: false,
+    minimized: false,
+    transcriptOpen: false,
+    caption: "",
+    heard: "",
+    exchanges: [],
+  };
 }

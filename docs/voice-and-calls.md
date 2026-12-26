@@ -123,6 +123,10 @@ you keep talking or ask for something else. Each result is read to you when it i
 is speaking. Say what to change or drop, and the bot stops the right task; what it had already done
 stays done, and it tells you. If you hang up first, the results arrive in the chat.
 
+On web and desktop, you can speak while a live call you placed still connects, as soon as it says
+**Listening**. Up to 30 seconds of it is kept in memory, sent once your server accepts the call, and
+dropped if you hang up or the call does not start.
+
 If the connection drops during a live call, the call says **Reconnecting…** and goes on by itself
 once you are back online within 30 seconds. What you said meanwhile is still heard, and work under
 way carries on. After 30 seconds, or when the server restarts, the call ends and any results arrive

@@ -53,6 +53,8 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
   const onBotScreen = botId === call.botId;
   const ringing = call.phase === "ringing";
   const approval = ringing ? undefined : call.approval;
+  // The caller can already speak, and it goes out once the call connects.
+  const heardEarly = ringing && call.microphoneReady && !call.muted;
   const activity = call.reconnecting
     ? t`Reconnecting…`
     : call.phase === "speaking"
@@ -140,7 +142,8 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
           </span>
           <span className="flex gap-2 text-body tabular-nums text-muted-foreground">
             {!ringing ? <span>{callClock(elapsed)}</span> : null}
-            <span aria-live="polite">{ringing ? t`Calling…` : activity}</span>
+            {heardEarly ? <span>{t`Connecting…`}</span> : null}
+            <span aria-live="polite">{ringing && !heardEarly ? t`Calling…` : activity}</span>
           </span>
         </div>
         {!ringing && !approval ? (
