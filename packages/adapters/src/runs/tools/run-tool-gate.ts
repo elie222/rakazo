@@ -17,6 +17,7 @@ import {
   textEditsGiven,
   toolRequiresApproval,
   toolRequiresExplicitApproval,
+  writesGitControlFile,
 } from "@rakazo/core";
 import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
@@ -239,6 +240,7 @@ export async function gateToolCall(
     paidRequestToSite ||
     (name === "shell" && shellVerdict?.tier === "consequential") ||
     browserRunConsequential ||
+    (name === "write_file" && typeof args.path === "string" && writesGitControlFile(args.path)) ||
     lastingWriteKind({ toolName: name, args }) === "routine" ||
     // Even a read can send arbitrary data in a query, an ID or a batch payload.
     (viaConnector && !toolDiscoveryRead && Object.keys(connectorCall.args).length > 0) ||
