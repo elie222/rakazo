@@ -73,8 +73,10 @@ import {
   assertComputerRepairTarget,
   assertNotAnotherPersonsControl,
   ComputerControlEndedError,
+  ComputerControlForbiddenError,
   computerScreenContext,
   computerStatus,
+  endControlWithoutRight,
   expireStaleComputerControl,
   getComputerBot,
   holdsComputerControl,
@@ -569,6 +571,8 @@ export function computerRoutes(ctx: RouterContext) {
           await expireStaleComputerControl(deps, computer);
           throw new ORPCError("FORBIDDEN");
         }
+        if (await endControlWithoutRight(deps, context.actor, bot))
+          throw new ComputerControlForbiddenError();
         if (!computer.providerRef) return { ok: true as const };
         const sensitive = input.payload.sensitive === true;
         const skillId =
@@ -744,6 +748,8 @@ export function computerRoutes(ctx: RouterContext) {
         if (!holdsComputerControl(computer, bot.id, context.actor)) {
           throw new ORPCError("FORBIDDEN", { message: "Take control first." });
         }
+        if (await endControlWithoutRight(deps, context.actor, bot))
+          throw new ComputerControlForbiddenError();
         const maxBytes = transferMaxBytes(deps, computer.kind);
         if (input.contentBase64.length > Math.ceil(maxBytes / 3) * 4) {
           throw new ORPCError("BAD_REQUEST", {
@@ -808,6 +814,8 @@ export function computerRoutes(ctx: RouterContext) {
         if (!holdsComputerControl(computer, bot.id, context.actor) || !computer.controlLeaseId) {
           throw new ORPCError("FORBIDDEN", { message: "Take control first." });
         }
+        if (await endControlWithoutRight(deps, context.actor, bot))
+          throw new ComputerControlForbiddenError();
         const ref = await wakeableComputerRef(deps.prisma, computer);
         const termCtx = await computerScreenContext(
           deps.prisma,
@@ -863,12 +871,9 @@ export function computerRoutes(ctx: RouterContext) {
         }
         const computer = bot.computer;
         // Everyone in the Space can watch; only the person holding control can drive it.
-        const holder = holdsExpectedComputerControl(
-          computer,
-          bot.id,
-          context.actor,
-          input.controlLeaseId,
-        );
+        const holder =
+          holdsExpectedComputerControl(computer, bot.id, context.actor, input.controlLeaseId) &&
+          !(await endControlWithoutRight(deps, context.actor, bot));
         const interactive = holder && !input.viewOnly;
         const screenRef = await wakeableComputerRef(deps.prisma, computer);
         const screenCtx = computerContext(context.actor, bot.id, "screen");
@@ -968,6 +973,8 @@ export function computerRoutes(ctx: RouterContext) {
           input.controlLeaseId,
         );
         if (holder && computer?.controlLeaseId) {
+          if (await endControlWithoutRight(deps, context.actor, bot))
+            throw new ComputerControlEndedError();
           const renewed = await renewComputerControl(
             deps,
             computer.id,

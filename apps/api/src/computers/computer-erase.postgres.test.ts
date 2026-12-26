@@ -421,6 +421,40 @@ describePostgres("erase computer (PostgreSQL)", () => {
     }
   });
 
+  it("ends control a member already held once they may not drive the computer", async () => {
+    const { owner, member, team, bots, as, row } = await fixture();
+    const botId = bots.scout.id;
+    await as(owner).boot({ botId });
+    // A lease taken before the member lost the right, or before this rule existed.
+    const hold = async () => {
+      const controlLeaseId = randomUUID();
+      await system.computer.update({
+        where: { id: team.id },
+        data: {
+          controlHolder: "user",
+          controlLeaseId,
+          controlLeaseExpiresAt: new Date(Date.now() + 60_000),
+          controlBotId: botId,
+          controlUserId: member,
+        },
+      });
+      return controlLeaseId;
+    };
+    const ended = { controlHolder: "none", controlLeaseId: null, controlUserId: null };
+
+    const controlLeaseId = await hold();
+    await expect(as(member).heartbeat({ botId, controlLeaseId })).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(await row(team.id)).toMatchObject(ended);
+
+    await hold();
+    await expect(
+      as(member).input({ botId, kind: "key", payload: { key: "a" } }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(await row(team.id)).toMatchObject(ended);
+  });
+
   it("refuses while a run, its save or another person uses the computer", async () => {
     const { id, owner, member, team, dedicated, bots, sandbox, as } = await fixture();
     await as(owner).boot({ botId: bots.scout.id });

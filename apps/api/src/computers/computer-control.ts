@@ -308,6 +308,12 @@ export function holdsComputerControl(
   );
 }
 
+export class ComputerControlForbiddenError extends ClientError {
+  constructor() {
+    super("FORBIDDEN", "You can't take control of this computer.");
+  }
+}
+
 export class ComputerControlEndedError extends ClientError {
   constructor() {
     super("CONFLICT", "Computer control ended.");
@@ -367,6 +373,21 @@ export async function releaseComputerControl(
   );
   if (released) scheduleComputerSleep(deps.jobs, computer.id);
   return released;
+}
+
+/**
+ * Ends this person's control of the screen once they may no longer drive the computer, such as a
+ * lease taken before they lost the right. True when it did.
+ */
+export async function endControlWithoutRight(
+  deps: ControlDeps,
+  actor: Actor,
+  bot: Awaited<ReturnType<typeof getComputerBot>>,
+): Promise<boolean> {
+  if (!bot.computer || !holdsComputerControl(bot.computer, bot.id, actor)) return false;
+  if (await mayChangeComputer(deps.prisma, actor, bot)) return false;
+  await releaseComputerControl(deps, actor, bot.computer, bot.id);
+  return true;
 }
 
 /**
@@ -697,7 +718,7 @@ export async function takeComputerControl(
     throw new ORPCError("BAD_REQUEST", { message: "computer must be running" });
   }
   if (!(await mayChangeComputer(deps.prisma, actor, bot)))
-    throw new ClientError("FORBIDDEN", "You can't take control of this computer.");
+    throw new ComputerControlForbiddenError();
   assertNotAnotherPersonsControl(bot.computer, actor);
   assertCanTake(bot.computer);
   if (!existingLease && holdsComputerControl(bot.computer, bot.id, actor)) {
