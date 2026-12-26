@@ -1,9 +1,17 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, ThinkingLevel } from "@rakazo/contracts";
-import { botModelKey, botModelPick, botModelState } from "@rakazo/core";
+import { botModelKey, botModelPick, botModelState, fallbackModelOffer } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
-import { Command, CommandGroup, CommandItem, CommandList, Kbd, toast } from "@rakazo/ui-web";
+import {
+  Button,
+  Command,
+  CommandGroup,
+  CommandItem,
+  CommandList,
+  Kbd,
+  toast,
+} from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
@@ -208,5 +216,59 @@ export function ComposerModelPicker({
           : undefined
       }
     />
+  );
+}
+
+export type ModelFallbackTarget = {
+  bot: Bot;
+  onBotSaved: (bot: Bot) => void;
+  onRetryRun: () => void;
+};
+
+/**
+ * Offered when a user chat run fails with the composer model picker on.
+ * Switches the bot to the first usable configured backup model and retries in one click.
+ */
+export function ModelFallbackButton({ bot, onBotSaved, onRetryRun }: ModelFallbackTarget) {
+  const { t } = useLingui();
+  const queries = useSpaceQueries();
+  const backups = useQuery(queries.models.backups.queryOptions()).data;
+  const credentials = useQuery(queries.models.credentials.queryOptions()).data;
+  const catalog = useQuery(queries.models.list.queryOptions()).data;
+  const me = useQuery(queries.me.queryOptions()).data;
+  const switchAndRetry = useSave({
+    save: (key: string, client) => client.bots.update({ botId: bot.id, ...botModelPick(key) }),
+    stale: [queries.bots.list.key()],
+    onSaved: (updated) => {
+      onBotSaved(updated);
+      onRetryRun();
+    },
+    onFailed: (error: Error) => toast.error(errorText(error, t`Could not switch model`)),
+  });
+
+  const offer =
+    backups && credentials && catalog && me
+      ? fallbackModelOffer({
+          backups,
+          credentials,
+          catalog: catalog.map(localizeModelEntry),
+          me,
+          modelKey: botModelKey(bot),
+        })
+      : null;
+
+  if (!offer) return null;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={switchAndRetry.pending}
+      data-testid="composer-error-use-fallback"
+      onClick={() => switchAndRetry.run(offer.key)}
+      className="shrink-0"
+    >
+      {t`Use ${offer.label}`}
+    </Button>
   );
 }

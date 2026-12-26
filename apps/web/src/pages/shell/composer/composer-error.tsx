@@ -2,20 +2,24 @@ import { i18n } from "@lingui/core";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { computerHoursOut, creditsExhausted } from "@rakazo/contracts";
-import { isModelRequiredSendError, normalizeRunError, runErrorOffersRetry } from "@rakazo/core";
+import {
+  isModelRequiredSendError,
+  normalizeRunError,
+  runErrorOffersModelFallback,
+  runErrorOffersRetry,
+} from "@rakazo/core";
 import { translateRunError } from "@rakazo/i18n/run-error";
 import { Button, Disclosure } from "@rakazo/ui-web";
 import { FileIcon, RotateCw, X } from "lucide-react";
 import type { RefObject } from "react";
-import { useEffect, useId, useRef, useState } from "react";
+import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
+import { lazyComponent } from "../../../lib/platform/preload-recovery";
+import type { ModelFallbackTarget } from "./composer-model-picker";
 
-export type ModelFallbackRecovery = {
-  /** First usable configured backup model to switch to and retry in one click. */
-  backup: { label: string; onUse: () => void; pending: boolean } | null;
-  /** Opens the composer model picker to choose another model. */
-  onSwitchModel: () => void;
-};
+const ModelFallbackButton = lazyComponent(() =>
+  import("./composer-model-picker").then((module) => module.ModelFallbackButton),
+);
 
 export type ModelSignInRecovery = {
   name: string | null;
@@ -40,8 +44,8 @@ export type ComposerErrorProps = {
   runErrorId: string | null;
   /** The viewer's connection behind an expired sign-in, once known. */
   modelSignIn?: ModelSignInRecovery | null;
-  /** Backup/model-switch recovery when the composer model picker is on and a run fails. */
-  modelFallback?: ModelFallbackRecovery | null;
+  /** Bot target for one-click backup switch+retry when the composer model picker is on. */
+  modelFallback?: ModelFallbackTarget | null;
   /** Opens the composer model picker directly, when shown in this chat. */
   onSwitchModel?: () => void;
   onRunErrorPresented: (runId: string) => void;
@@ -72,7 +76,10 @@ export function ComposerError({
   textareaRef,
 }: ComposerErrorProps) {
   const { t } = useLingui();
-  const billing = useBilling().status;
+  const { status: billing, refresh: refreshBilling } = useBilling();
+  const refreshBillingRef = useRef(refreshBilling);
+  refreshBillingRef.current = refreshBilling;
+  const refreshedCreditRunIdRef = useRef<string | null>(null);
   const runErrorRef = useRef<HTMLDivElement>(null);
   const fileNoteId = useId();
   const presentedRunErrorIdRef = useRef<string | null>(null);
@@ -160,6 +167,17 @@ export function ComposerError({
   const normalizedRunError = runError
     ? normalizeRunError(runError, translateRunError, i18n.locale || "en")
     : null;
+  const creditFailureRunId =
+    !sendError &&
+    runErrorId &&
+    (normalizedRunError?.kind === "credit" || normalizedRunError?.kind === "spending")
+      ? runErrorId
+      : null;
+  useEffect(() => {
+    if (!creditFailureRunId || refreshedCreditRunIdRef.current === creditFailureRunId) return;
+    refreshedCreditRunIdRef.current = creditFailureRunId;
+    refreshBillingRef.current?.();
+  }, [creditFailureRunId]);
   // The one action that fixes the failure; a transient one already says to try again.
   const recovery = sendError ? undefined : normalizedRunError?.recovery;
   const signIn = recovery === "signIn" ? modelSignIn : null;
@@ -177,11 +195,17 @@ export function ComposerError({
         : hoursOut === "plan"
           ? t`This month's computer hours are used up.`
           : null;
+  const canSwitchModelOnError = Boolean(
+    !sendError &&
+      normalizedRunError &&
+      onSwitchModel &&
+      runErrorOffersModelFallback(normalizedRunError),
+  );
   const recoveryAction =
     recovery === "model"
       ? {
-          label: modelFallback ? t`Switch model` : t`Choose a model`,
-          onClick: modelFallback ? modelFallback.onSwitchModel : onOpenModels,
+          label: canSwitchModelOnError ? t`Switch model` : t`Choose a model`,
+          onClick: canSwitchModelOnError && onSwitchModel ? onSwitchModel : onOpenModels,
         }
       : recovery === "connection"
         ? {
@@ -202,17 +226,16 @@ export function ComposerError({
                       : t`Upgrade`,
                 onClick: onOpenBilling,
               }
-            : modelFallback
-              ? { label: t`Switch model`, onClick: modelFallback.onSwitchModel }
+            : canSwitchModelOnError && onSwitchModel
+              ? { label: t`Switch model`, onClick: onSwitchModel }
               : null;
 
   const secondarySwitchAction =
-    !sendError &&
-    runError &&
-    modelFallback &&
+    canSwitchModelOnError &&
+    onSwitchModel &&
     recoveryAction &&
-    recoveryAction.onClick !== modelFallback.onSwitchModel
-      ? { label: t`Switch model`, onClick: modelFallback.onSwitchModel }
+    recoveryAction.onClick !== onSwitchModel
+      ? { label: t`Switch model`, onClick: onSwitchModel }
       : null;
 
   const expiring = !sendError && !runError ? modelSignIn?.expiring : null;
@@ -250,7 +273,7 @@ export function ComposerError({
       ? creditsOutSwitchAction
       : null
     : secondarySwitchAction;
-  const fallbackBackup = !sendError && runError ? (modelFallback?.backup ?? null) : null;
+  const fallbackTarget = canSwitchModelOnError ? (modelFallback ?? null) : null;
   const notice = Boolean(expiring) || Boolean(creditsOut);
   const warning = notice || (Boolean(sendError) && imageConfirmation);
   return sendError || runError || notice ? (
@@ -347,18 +370,10 @@ export function ComposerError({
           </Disclosure>
         ) : null}
       </div>
-      {fallbackBackup ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={fallbackBackup.pending}
-          data-testid="composer-error-use-fallback"
-          onClick={fallbackBackup.onUse}
-          className="shrink-0"
-        >
-          {t`Use ${fallbackBackup.label}`}
-        </Button>
+      {fallbackTarget ? (
+        <Suspense fallback={null}>
+          <ModelFallbackButton {...fallbackTarget} />
+        </Suspense>
       ) : !sendError &&
         normalizedRunError &&
         (signIn?.renewed || runErrorOffersRetry(normalizedRunError)) &&

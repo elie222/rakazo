@@ -662,4 +662,29 @@ describe("botModelState", () => {
       }),
     ).toBeNull();
   });
+
+  it("preserves a creditOfferingId backup even when a personal connection offers the same model", () => {
+    const offer = fallbackModelOffer({
+      backups: [{ provider: "acme", modelId: "fast", creditOfferingId: "offer-fast" }],
+      credentials: [
+        { id: "cred-acme", provider: "acme", label: "Acme", authKind: "api_key" },
+      ] as unknown as ModelCredential[],
+      catalog: [
+        {
+          provider: "acme",
+          providerName: "Acme",
+          id: "fast",
+          label: "Acme: Fast",
+          creditOfferingId: "offer-fast",
+          offeringLabel: "Fast (Credits)",
+        },
+      ] as unknown as ModelCatalogEntry[],
+      me: { defaultProvider: "acme", defaultModel: "fast", defaultCredentialId: "cred-acme" },
+      modelKey: "",
+    });
+    expect(offer).toEqual({
+      label: "Fast (Credits)",
+      key: "acme@credits:offer-fast::fast",
+    });
+  });
 });

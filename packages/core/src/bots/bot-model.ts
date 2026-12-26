@@ -385,12 +385,28 @@ export function fallbackModelOffer({
   const connected = connectedModelChoices(credentials, catalog, { byConnection: true });
   for (const backup of backups) {
     const resolvedId = resolveSelectableModelId(catalog, backup.provider, backup.modelId);
+    const connectionId = modelRoleConnectionId(backup);
+    if (backup.creditOfferingId) {
+      const offering = catalog.find(
+        (entry) =>
+          entry.creditOfferingId === backup.creditOfferingId &&
+          entry.provider === backup.provider &&
+          resolveSelectableModelId(catalog, entry.provider, entry.id) === resolvedId,
+      );
+      if (!offering) continue;
+      const creditKey = modelOptionKey(backup.provider, resolvedId, connectionId);
+      if (creditKey === state.selectedModelKey || creditKey === state.shownKey) continue;
+      const sameModel = active?.modelId !== undefined && resolvedId === active.modelId;
+      const baseName = offering.offeringLabel ?? offering.label;
+      const label = sameModel ? baseName : (shortModelName(baseName) ?? resolvedId);
+      return { label, key: state.savedModelKey(creditKey) };
+    }
     const rowKey = connectionRowKey(
       connected,
       credentials,
       backup.provider,
       resolvedId,
-      modelRoleConnectionId(backup),
+      connectionId,
     );
     if (rowKey === state.shownKey) continue;
     const choice = state.choices.find((item) => item.key === rowKey);

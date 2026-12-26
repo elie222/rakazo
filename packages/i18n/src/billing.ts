@@ -169,6 +169,8 @@ export function usageBillingLabel(billing: UsageBillingSource | null | undefined
       return t`Subscription`;
     case "credits":
       return t`Credits`;
+    case "organization":
+      return t`Organization`;
     case "api_key":
       return t`API key`;
     case "custom_endpoint":

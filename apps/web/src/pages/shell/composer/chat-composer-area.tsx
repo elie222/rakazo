@@ -27,7 +27,6 @@ import type { SettingsSection } from "../shell-overlay-url";
 import { Composer } from "./composer";
 import { DiagnoseReply } from "./diagnose-reply";
 import type { useComposerActions } from "./use-composer-actions";
-import { useModelFallbackRecovery } from "./use-model-fallback-recovery";
 import { useModelSignInRecovery } from "./use-model-sign-in-recovery";
 
 const ComposerModelPicker = lazyComponent(() =>
@@ -121,14 +120,10 @@ export function ChatComposerArea({
   const openComposerModelPicker = showModelPicker
     ? () => modelPicker?.onOpenChange?.(true)
     : undefined;
-  const modelFallback = useModelFallbackRecovery({
-    enabled: showModelPicker && failedRun?.userId === meId,
-    bot: active,
-    runError: composer.displayedRunError,
-    onBotSaved,
-    onRetryRun: composer.retryRun,
-    onSwitchModel: () => modelPicker?.onOpenChange?.(true),
-  });
+  const modelFallback =
+    showModelPicker && active && failedRun?.userId === meId && composer.retryRun
+      ? { bot: active, onBotSaved, onRetryRun: composer.retryRun }
+      : null;
   const chatKey = inGroup ? `group:${groupId}` : `bot:${active?.id}`;
   // A bot that moves this person between its shared and private chats leaves each its own draft.
   const point = composer.pointAsk;

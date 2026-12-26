@@ -76,6 +76,7 @@ export const UsageBillingSourceSchema = z.enum([
   "api_key",
   "custom_endpoint",
   "credits",
+  "organization",
   "deployment",
 ]);
 export type UsageBillingSource = z.infer<typeof UsageBillingSourceSchema>;
