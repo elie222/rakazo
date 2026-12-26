@@ -6,8 +6,8 @@ Decide how much a bot can do without asking you first.
 
 The model has one rule set across chats, routines, and linked chat apps:
 
-1. **Read/local vs consequential**: pure reads and local sandbox work run freely; actions that change external state, send messages, run on your computer, cost money, or change standing instructions are consequential. Opening a URL with `web_fetch` or `browser_navigate` also counts because the address can contain private data.
-2. **Saved rules resolve first**: `Block` > `Ask` > `Always allow` > default. For batch calls, the strictest action wins; for URL-sending tools, a site rule beats a tool rule.
+1. **Read/local vs consequential**: pure reads and read-only shell commands (`ls`, `cat`, `grep`, `git status`, etc.) and pure DOM `browser_run` scripts run freely; actions that change external state, send messages, run destructive/network/mutating shell commands (`rm`, `curl`, `git push`, package installs, scripts), run on your computer, cost money, or change standing instructions are consequential. Catastrophic shell commands (`rm -rf /`, `mkfs`, fork bombs) are always blocked. Opening a URL with `web_fetch` or `browser_navigate` also counts because the address can contain private data.
+2. **Saved rules resolve first**: `Block` > `Ask` > `Always allow` > default. For batch calls, the strictest action wins; for URL-sending tools, a site rule beats a tool rule; for shell commands, a command rule (such as `Shell · git push`) beats a tool rule. Broad shell wrappers (`bash`, `sh`, `python`, `node`, `sudo`) cannot be saved as standing `Always allow` command rules.
 3. **Mode decides the rest**:
    - **Ask**: asks you before any consequential action not covered by **Always allow**.
    - **Auto**: an approval model checks consequential actions against what you asked for; actions that fit run automatically, off-task or unexpected ones ask you.

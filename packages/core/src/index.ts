@@ -206,6 +206,7 @@ export * from "./routines/schedule.js";
 export * from "./runs/activity-sections.js";
 export * from "./runs/approval/action-approval.js";
 export * from "./runs/approval/settled-approval.js";
+export * from "./runs/approval/shell-command-safety.js";
 export * from "./runs/external-effect-status.js";
 export * from "./runs/given-arguments.js";
 export * from "./runs/run-error.js";
