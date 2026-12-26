@@ -10,7 +10,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { withRuntimeCleanup } from "../../runtime/runtime-stream.js";
 import { snapshotReply } from "../assembly/reply-snapshot.js";
-import { handbackSaveTarget } from "../assembly/run-computer.js";
+import { handbackSaveTarget, workspaceSaveTarget } from "../assembly/run-computer.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { saveTurnCheckpoint, saveTurnForHandback } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
@@ -484,10 +484,16 @@ async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
 }
 
 async function saveCompletedStep(ctx: RunContext, checkpoint: string) {
+  const { lazy, stored, checkpoint: workspace } = ctx.computer;
   // A failed computer start has its own checkpoint, before the call that must retry.
-  if (ctx.computer.lazy.failed) return;
-  // Carry a pending save to the same guest without exporting its disk after every step.
-  const target = await handbackSaveTarget(ctx);
+  if (lazy.failed) return;
+  // A step doesn't flush the workspace. A replacement must save the same guest even
+  // when idle sleep is off and the rest of the turn never touches the computer.
+  let target: string | undefined;
+  if (workspace.hasLocalChanges()) {
+    if (!lazy.ready) return;
+    target = workspaceSaveTarget(stored.id, lazy.ready);
+  }
   await saveTurnCheckpoint(ctx, checkpoint, snapshotReply(ctx.state.reply), target);
 }
 

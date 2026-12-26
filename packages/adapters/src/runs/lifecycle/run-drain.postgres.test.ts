@@ -454,11 +454,15 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
     };
 
     it.each(["shutdown", "lease expiry"])(
-      "resumes the interrupted Pi request after %s without repeating completed tools",
+      "resumes after %s and saves the file without repeating completed Pi tools",
       async (cause) => {
-        const { createRun } = await seedBot();
+        vi.stubEnv("SANDBOX_IDLE_MS", "0");
+        const { createRun, computer } = await seedBot();
         const run = await createRun();
+        const writes = vi.spyOn(sandbox, "writeFile");
+        const exports = vi.spyOn(sandbox, "exportWorkspace");
         const lists = vi.spyOn(sandbox, "listFiles");
+        const note = { path: "notes.txt", content: "saved" };
         const requests: number[] = [];
         const firstAnswer = deferred();
         const modelFetch: typeof fetch = async (_url, init) => {
@@ -478,8 +482,8 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
                       id: `call-${step}`,
                       type: "function",
                       function: {
-                        name: "list_files",
-                        arguments: JSON.stringify({ path: `step-${step}` }),
+                        name: step === 0 ? "write_file" : "list_files",
+                        arguments: JSON.stringify(step === 0 ? note : { path: "step-1" }),
                       },
                     },
                   ],
@@ -497,6 +501,7 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
         const running = first.continueRun(run.id);
         try {
           await wait(() => expect(requests).toEqual([0, 1, 2]));
+          expect(exports).not.toHaveBeenCalled();
           if (cause === "shutdown") {
             first.signalStop();
             firstAnswer.resolve();
@@ -515,8 +520,16 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
           await running;
         }
         expect.soft(requests).toEqual([0, 1, 2, 2]);
-        expect(lists).toHaveBeenCalledTimes(2);
-        expect((await replyOf(run.id)).replayed).toEqual(everyStep.replayed.slice(0, 2));
+        expect(writes).toHaveBeenCalledOnce();
+        expect(lists).toHaveBeenCalledOnce();
+        expect(exports).toHaveBeenCalledOnce();
+        expect((await replyOf(run.id)).replayed).toEqual([
+          JSON.stringify(note),
+          JSON.stringify({ path: "step-1" }),
+        ]);
+        const [, file, context] = writes.mock.calls[0]!;
+        const home = new LocalAgentHomeStore(dataDir);
+        expect(await home.readFile(computer.homeKey, file.path, context)).toBe("saved");
         expect(await attemptsOf(run.id)).toEqual([
           { fence: 1, status: "interrupted" },
           { fence: 2, status: "completed" },
