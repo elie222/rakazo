@@ -78,8 +78,8 @@ function pauseThreshold(error: string): number {
 }
 
 function failureCause(error: string): string {
-  const { kind, summary } = normalizeRunError(error);
-  return kind ?? summary;
+  const { kind, summary, refused } = normalizeRunError(error);
+  return refused ? "refusal" : (kind ?? summary);
 }
 
 /**

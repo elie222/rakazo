@@ -142,6 +142,7 @@ export * from "./messages/product-card.js";
 export * from "./messages/product-text.js";
 export * from "./messages/remote-images.js";
 export * from "./messages/restock-notify.js";
+export * from "./messages/run-failure.js";
 export * from "./messages/text-safety.js";
 export * from "./messages/time-separators.js";
 export * from "./messages/unread-divider.js";

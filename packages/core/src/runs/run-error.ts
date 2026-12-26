@@ -255,14 +255,15 @@ export function parseModelFallbackFailure(
   return { primaryError: record.primaryError, backups };
 }
 
-/**
- * Fixed failure strings from the model runtime's stop-reason mapping (including a stop reason
- * it does not know yet, such as Gemini's MALFORMED_RESPONSE, and a refusal), from Anthropic's
- * policy blocks, from a gateway passing on a bare safety finish reason, and from provider APIs
- * that reject a model's malformed tool call or empty reply. Never matched against model prose.
- */
+// Match fixed provider diagnostics only, never model prose.
+const MODEL_REFUSAL =
+  /^(?:The model refused to complete the request\b|(?:Codex error: )?This content was flagged for possible cybersecurity risk\b|Cyber safeguards flagged this message\b|This request triggered cyber-related safeguards\b|This request (?:triggered restrictions on [^\n.]{1,80} and )?was blocked (?:under|as it seems to violate) Anthropic's |(?:Input|Output)(?: text| image)? data may contain inappropriate content\b)/;
+
+const FILTERED_STOP_REASON =
+  /^(?:(?:Provider (?:finish_reason|stopped with)|Unhandled stop reason): (?:content_filter|sensitive|MODEL_ARMOR|LANGUAGE)$|(?:(?:Provider (?:finish_reason|stopped with)|Unhandled stop reason): )?(?:SAFETY|BLOCKLIST|PROHIBITED_CONTENT|SPII|RECITATION|IMAGE_(?:SAFETY|PROHIBITED_CONTENT|RECITATION))$)/;
+
 const MODEL_OUTPUT_FAILURE =
-  /^(?:Provider (?:finish_reason|stopped with): |Unhandled stop reason: |Provider returned an empty response\b|[Tt]ool call validation failed\b|Parsing failed\. The model generated output that could not be parsed\b|Upstream request failed: \[api_error\] Upstream response was not valid JSON\b|The model refused to complete the request\b|(?:Codex error: )?This content was flagged for possible cybersecurity risk\b|Cyber safeguards flagged this message\b|This request triggered cyber-related safeguards\b|(?:SAFETY|BLOCKLIST|PROHIBITED_CONTENT|SPII|RECITATION|IMAGE_(?:SAFETY|PROHIBITED_CONTENT|RECITATION))$|This request (?:triggered restrictions on [^\n.]{1,80} and )?was blocked (?:under|as it seems to violate) Anthropic's |(?:[\w.]+Error: )?unexpected tokens remaining in message header:|(?:Input|Output)(?: text| image)? data may contain inappropriate content\b)/;
+  /^(?:Provider (?:finish_reason|stopped with): |Unhandled stop reason: |Provider returned an empty response\b|[Tt]ool call validation failed\b|Parsing failed\. The model generated output that could not be parsed\b|Upstream request failed: \[api_error\] Upstream response was not valid JSON\b|(?:[\w.]+Error: )?unexpected tokens remaining in message header:)/;
 
 /**
  * Provider and gateway wordings for a tool call whose arguments were not valid JSON. The
@@ -365,6 +366,8 @@ export function normalizeRunError(
   summary: string;
   details: string;
   recovery?: RunErrorRecovery;
+  /** Preserve a refusal when the provider response is too long to display. */
+  refused?: true;
   /** Retrying the same model may work even when another recovery action is offered. */
   retryMayHelp?: true;
   resetAt?: number;
@@ -402,6 +405,23 @@ export function normalizeRunError(
       locale,
       now,
     );
+    // One diagnostic line per model instead of the persisted JSON envelope.
+    const diagnostics = [
+      fallback.primaryError,
+      ...fallback.backups.map((item) => `${item.provider} ${item.modelId}: ${item.reason}`),
+    ].join("\n");
+    if (primary.retryMayHelp) {
+      for (const backup of fallback.backups) {
+        if (backup.status !== "failed") continue;
+        const { providerMessage: _backupMessage, ...failure } = normalizeRunError(
+          backup.reason,
+          translate,
+          locale,
+          now,
+        );
+        if (failure.refused) return { ...failure, details: diagnostics };
+      }
+    }
     const failed = fallback.backups.some((item) => item.status === "failed");
     const skipped = fallback.backups.some((item) => item.status === "skipped");
     const message = failed
@@ -412,11 +432,7 @@ export function normalizeRunError(
     return {
       ...primary,
       summary: translate(message, { summary: primary.summary }),
-      // One diagnostic line per model instead of the persisted JSON envelope.
-      details: [
-        fallback.primaryError,
-        ...fallback.backups.map((item) => `${item.provider} ${item.modelId}: ${item.reason}`),
-      ].join("\n"),
+      details: diagnostics,
     };
   }
   if (isComputerAllowanceUsed(trimmed)) return { summary: details, details, recovery: "plan" };
@@ -476,7 +492,7 @@ export function normalizeRunError(
     };
   }
   const parsed = readProviderError(trimmed);
-  const { record, payload, message, status } = parsed;
+  const { record, payload, message, status, refused } = parsed;
   const limit = providerRequestLimit(parsed);
   if (limit !== undefined) {
     return {
@@ -509,17 +525,19 @@ export function normalizeRunError(
     MODEL_OUTPUT_FAILURE.test(trimmed) ||
     MODEL_OUTPUT_FAILURE.test(message) ||
     malformedToolCall ||
-    // The provider's content filter refused the conversation.
-    payload.code === "data_inspection_failed"
+    refused
   ) {
     return {
-      summary: translate("The model returned an unusable response. Try again."),
+      ...(refused ? { refused: true as const } : {}),
+      summary: refused
+        ? translate("The model provider declined this request.")
+        : translate("The model returned an unusable response. Try again."),
       details,
       recovery: "model",
       kind: "output",
       // A reply cut at the output limit would be cut there again.
       ...((malformedToolCall || MODEL_GARBLED_OUTPUT.test(message)) &&
-      payload.code !== "data_inspection_failed" &&
+      !refused &&
       !MODEL_OUTPUT_LIMIT_REACHED.test(message)
         ? { retryMayHelp: true as const }
         : {}),
@@ -798,16 +816,11 @@ export function modelBillingFailure(
 
 function providerRequestLimit({
   status,
-  message,
-  payload,
-  record,
+  diagnostics,
 }: ReturnType<typeof readProviderError>): keyof typeof PROVIDER_LIMIT_SUMMARIES | undefined {
   if (status === 413) return "request";
   if (status !== undefined && status !== 400 && status !== 422) return undefined;
 
-  const raw = asRecord(payload.metadata ?? record.metadata).raw;
-  const upstream = asRecord(raw);
-  const diagnostics = [payload, upstream, asRecord(upstream.error)];
   if (diagnostics.some(({ param }) => isOutputLimitParam(param))) return "output";
 
   const codes = diagnostics
@@ -815,8 +828,9 @@ function providerRequestLimit({
     .filter((value): value is string => typeof value === "string");
   if (codes.some((value) => EXPLICIT_SIZE_REFUSAL.test(value))) return "context";
 
-  const messages = [message, raw, ...diagnostics.map((item) => item.message)].filter(
-    (value): value is string => typeof value === "string",
+  // A refusal may quote size words while a separate gateway diagnostic reports a real limit.
+  const messages = diagnostics.flatMap(({ message, code }) =>
+    typeof message === "string" && !isRefusal(message, code) ? [message] : [],
   );
   if (
     messages.some((value) => MALFORMED_TOOL_CALL_ARGUMENTS.test(value)) ||
@@ -835,14 +849,20 @@ function readProviderError(trimmed: string) {
     /^(?:[^\n():]{1,60} API error \((\d{3})\):\s*|(?:HTTP\s+)?(\d{3})(?:\s*:\s*|\s+|$))/i,
   );
   const body = trimmed.slice(prefix?.[0].length ?? 0);
-  const record = asRecord(parseJson(body));
+  const decodedBody = parseJson(body);
+  const record = asRecord(decodedBody);
   const error = asRecord(record.error);
   let payload = Object.keys(error).length ? error : record;
   // Gateways in front of Google pass Google's own error envelope as a JSON string message.
   const wrapped =
     typeof payload.message === "string" ? asRecord(asRecord(parseJson(payload.message)).error) : {};
   if (Object.keys(wrapped).length) payload = wrapped;
-  const message = typeof payload.message === "string" ? payload.message : body;
+  const message =
+    typeof payload.message === "string"
+      ? payload.message
+      : typeof decodedBody === "string"
+        ? decodedBody
+        : body;
   const status =
     [
       prefix?.[1],
@@ -859,7 +879,40 @@ function readProviderError(trimmed: string) {
       .find((value) => Number.isInteger(value) && value >= 100 && value <= 599) ??
     // Bedrock names its modeled exception instead of reporting the HTTP status.
     (/^AccessDeniedException\b/.test(trimmed) ? 403 : undefined);
-  return { record, payload, message, status };
+  // Gateways can send the same upstream diagnostic as an object or JSON text.
+  const raw = asRecord(payload.metadata ?? record.metadata).raw;
+  const decodedRaw = typeof raw === "string" ? (parseJson(raw) ?? raw) : raw;
+  const upstream = asRecord(decodedRaw);
+  const nested = asRecord(upstream.error);
+  const diagnostics: Record<string, unknown>[] = [payload, upstream, nested];
+  if (typeof decodedRaw === "string") diagnostics.push({ message: decodedRaw });
+  const parsed = { record, payload, message, status, diagnostics };
+  const refused = isRefusal(message, payload.code) || isRefusal(trimmed);
+  if (!refused && raw != null) {
+    for (const diagnostic of [nested, upstream]) {
+      const reason = typeof diagnostic.message === "string" ? diagnostic.message : "";
+      if (isRefusal(reason, diagnostic.code)) {
+        return { ...parsed, message: reason || message, refused: true };
+      }
+    }
+    if (typeof decodedRaw === "string" && isRefusal(decodedRaw))
+      return { ...parsed, message: decodedRaw, refused: true };
+  }
+  // Some providers put limits in detail, string errors or arrays. Never scan a
+  // serialized refusal here: its explanation may itself quote a size error.
+  if (!refused) {
+    if (typeof payload.message !== "string") diagnostics.push({ message });
+    if (typeof raw === "string" && typeof decodedRaw !== "string")
+      diagnostics.push({ message: raw });
+  }
+  return { ...parsed, refused };
+}
+
+function isRefusal(message: string, code?: unknown) {
+  const text = message.trim();
+  return (
+    code === "data_inspection_failed" || MODEL_REFUSAL.test(text) || FILTERED_STOP_REASON.test(text)
+  );
 }
 
 /** Provider JSON can be deeper than the serializer's stack. Keep the rest of the diagnosis. */

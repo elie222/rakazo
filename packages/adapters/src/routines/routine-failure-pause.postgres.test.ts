@@ -144,6 +144,24 @@ describePostgres("pausing a routine whose runs keep failing (PostgreSQL)", () =>
     expect(await read()).toMatchObject({ active: true });
   });
 
+  it("counts provider refusals separately from empty replies", async () => {
+    const { fail, read } = await fixture();
+    for (let index = 1; index < ROUTINE_FAILURE_PAUSE_AFTER; index += 1) {
+      await fail("Provider returned an empty response");
+    }
+    await fail(
+      '400: {"message":"Provider returned error","metadata":{"raw":{"code":"data_inspection_failed"}}}',
+    );
+    expect(await read()).toMatchObject({ active: true });
+
+    for (let index = 2; index < ROUTINE_FAILURE_PAUSE_AFTER; index += 1) {
+      await fail("Provider stopped with: SAFETY");
+    }
+    expect(await read()).toMatchObject({ active: true });
+    await fail("Provider stopped with: SAFETY");
+    expect(await read()).toMatchObject({ active: false });
+  });
+
   it("counts a fresh streak once the routine is turned back on", async () => {
     const { routine, fail, read, pauseMessages } = await fixture();
     for (let index = 0; index < ROUTINE_FAILURE_PAUSE_AFTER; index += 1) await fail();
