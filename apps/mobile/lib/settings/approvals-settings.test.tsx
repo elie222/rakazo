@@ -30,7 +30,13 @@ const state = vi.hoisted(() => ({
     enabled: false,
     skipApprovals: false,
     checkerAvailable: false,
-  } as { mode: string; awayMode?: string },
+  } as {
+    mode: string;
+    awayMode?: string;
+    enabled: boolean;
+    skipApprovals: boolean;
+    checkerAvailable: boolean;
+  },
   rules: [] as Rule[],
   headerItems: [] as { label: string; onPress: () => void }[],
   search: null as null | { onChangeText: (event: { nativeEvent: { text: string } }) => void },
