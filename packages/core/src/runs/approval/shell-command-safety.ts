@@ -29,6 +29,11 @@ import {
   tokenizeShell,
   unwrapCommandWrappers,
 } from "./shell-command-lexer.js";
+import {
+  CHECKED_READ_ONLY_COMMANDS,
+  PS_EVERY_PROCESS,
+  SAFE_READ_ONLY_COMMANDS,
+} from "./shell-read-only-commands.js";
 
 type ShellCommandTier = "safe" | "consequential" | "blocked";
 
@@ -54,81 +59,6 @@ export function normalizeCommandRuleValue(raw: string): string | undefined {
   const normalized = raw.trim().toLowerCase().replace(/\s+/g, " ");
   return COMMAND_RULE_PATTERN.test(normalized) ? normalized : undefined;
 }
-
-/**
- * Pure read-only commands that neither modify state nor make network calls when run from a trusted
- * path without redirections, unresolved expansions, command substitutions, or sensitive path reads.
- * Utilities with write-capable arguments (`uniq`, `tree`, `date`, `hostname`, `sort`, `find`, `fd`,
- * `rg`, `ag`, `yq`, `jq`, `file`, `ps`, `git`) are checked individually in `isSafeSegment`.
- */
-const SAFE_READ_ONLY_COMMANDS = new Set([
-  "ls",
-  "ll",
-  "la",
-  "cat",
-  "head",
-  "tail",
-  "wc",
-  "grep",
-  "egrep",
-  "fgrep",
-  "pwd",
-  "stat",
-  "which",
-  "whereis",
-  "type",
-  "uname",
-  "whoami",
-  "id",
-  "cal",
-  "df",
-  "du",
-  "free",
-  "uptime",
-  "pgrep",
-  "realpath",
-  "readlink",
-  "basename",
-  "dirname",
-  "md5sum",
-  "sha256sum",
-  "shasum",
-  "cksum",
-  "cmp",
-  "diff",
-  "comm",
-  "cut",
-  "tr",
-  "fold",
-  "fmt",
-  "column",
-  "nl",
-  "tac",
-  "rev",
-  "true",
-  "false",
-  "test",
-  "[",
-  "echo",
-  "printf",
-]);
-
-/** Read-only commands whose write- or program-capable flags `isSafeSegment` checks one by one. */
-const CHECKED_READ_ONLY_COMMANDS = new Set([
-  "uniq",
-  "tree",
-  "date",
-  "hostname",
-  "find",
-  "fd",
-  "rg",
-  "ag",
-  "sort",
-  "file",
-  "ps",
-  "yq",
-  "jq",
-]);
 
 const FIND_MUTATING_FLAGS = new Set([
   "-exec",
@@ -567,9 +497,26 @@ function detectBlockedFindExec(
   return undefined;
 }
 
-// `-O` takes its pager attached and can sit in a cluster of short flags (`-nOsh`).
-const GIT_EXEC_FLAGS =
-  /^-[a-zA-Z0-9]*O|^(--open-files-in-pager|--ext-diff|--textconv|--difftool|--tool|--exec|--upload-pack|--receive-pack)(?:=|$)/;
+const GIT_EXEC_LONG_FLAGS = [
+  "open-files-in-pager",
+  "ext-diff",
+  "textconv",
+  "difftool",
+  "tool",
+  "exec",
+  "upload-pack",
+  "receive-pack",
+];
+
+/**
+ * Git flags that start a program. `-O` takes its pager attached and can sit in a cluster of short
+ * flags (`-nOsh`); long flags may be shortened (`--open-files-in-pag=sh`).
+ */
+function isGitExecFlag(arg: string): boolean {
+  if (/^-[a-zA-Z0-9]*O/.test(arg)) return true;
+  // `--text` is its own flag, not a short form of `--textconv`.
+  return arg !== "--text" && isLongFlag(arg, GIT_EXEC_LONG_FLAGS);
+}
 
 function isSafeGitSegment(args: string[]): boolean {
   // Only allow `-C <dir>` as a global flag on the fast path; `-c`, `--config-env`, `--exec-path`,
@@ -586,11 +533,7 @@ function isSafeGitSegment(args: string[]): boolean {
   const sub = args[i]?.toLowerCase();
   if (!sub) return false;
   const rest = args.slice(i + 1);
-  if (
-    rest.some(
-      (arg) => arg === "--output" || arg.startsWith("--output=") || GIT_EXEC_FLAGS.test(arg),
-    )
-  ) {
+  if (rest.some((arg) => isLongFlag(arg, ["output"]) || isGitExecFlag(arg))) {
     return false;
   }
   if (GIT_READ_ONLY_SUBCOMMANDS.has(sub)) return true;
@@ -741,8 +684,11 @@ function isSafeSegment(segment: TokenizedSegment): boolean {
     return !args.some((arg) => hasShortFlag(arg, "C") || isLongFlag(arg, ["compile"]));
   }
   if (bin === "ps") {
-    // A BSD-style `e` (`ps eww`) prints every process's environment.
-    return !args.some((arg) => /^[a-zA-Z]*e/.test(arg));
+    // A BSD-style `e` (`ps eww`, and `ps -auxe` when ps falls back to BSD parsing) prints every
+    // process's environment, so only the usual "every process" spellings keep an `e`.
+    return !args.some(
+      (arg) => !arg.startsWith("--") && /^-?[a-zA-Z]*e/.test(arg) && !PS_EVERY_PROCESS.has(arg),
+    );
   }
   if (bin === "yq") {
     return !args.some(
@@ -767,7 +713,7 @@ function hasUnsafeStandingFlags(cmd: string[]): boolean {
     return args.some(
       (arg) =>
         /^(?:-c|--config-env|--exec-path|--git-dir|--work-tree)(?:=|$)/.test(arg) ||
-        GIT_EXEC_FLAGS.test(arg),
+        isGitExecFlag(arg),
     );
   }
   if (bin === "kubectl") {
