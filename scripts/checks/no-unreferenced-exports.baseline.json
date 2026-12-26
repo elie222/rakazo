@@ -491,7 +491,6 @@
   "packages/contracts/src/billing/billing.ts:RETIRED_MODEL_CREDIT_AMOUNTS",
   "packages/contracts/src/billing/usage.ts:PlanLimitWindowSchema",
   "packages/contracts/src/billing/usage.ts:UsageBreakdownBotSchema",
-  "packages/contracts/src/billing/usage.ts:UsageBreakdownModelSchema",
   "packages/contracts/src/billing/usage.ts:UsageBreakdownPointSchema",
   "packages/contracts/src/billing/usage.ts:UsageBreakdownRoutineSchema",
   "packages/contracts/src/billing/usage.ts:UsageDateRangeSchema",

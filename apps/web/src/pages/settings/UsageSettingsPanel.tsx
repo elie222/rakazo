@@ -1,14 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { UsageBreakdownBot, UsageDateRange } from "@rakazo/contracts";
-import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import {
-  customUsageNames,
   usageBotLabel,
   usageFormatters,
   usageHistoryBars,
-  usageModelCatalog,
   usageModelKey,
-  usageModelLabels,
 } from "@rakazo/core/usage-model-labels";
 import { customUsageNote } from "@rakazo/i18n/billing";
 import {
@@ -33,11 +29,12 @@ import {
 } from "@rakazo/ui-web/components/ui/table";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { RefObject } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useBilling } from "../../components/billing/SubscriptionGate";
 import { useOwnSpaces } from "../../components/integrations/space-availability";
 import { Notice } from "../../components/Notice";
 import { SettingsCard } from "../../components/settings/SettingsRows";
+import { useUsageModelLabels } from "../../lib/billing/use-usage-model-labels";
 import { useSpaceQueries } from "../../lib/query/query";
 
 export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivElement | null> }) {
@@ -74,24 +71,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
     staleTime: 30_000,
   });
 
-  const { data: credentials } = useQuery({
-    ...queries.models.credentials.queryOptions(),
-    enabled:
-      data?.modelOptions.some((row) => row.provider === OPENAI_COMPATIBLE_PROVIDER_ID) ?? false,
-  });
-  const customNames = useMemo(() => customUsageNames(credentials), [credentials]);
-  const catalogQuery = useQuery(queries.models.list.queryOptions());
-  const { data: media } = useQuery(queries.models.media.queryOptions({ input: {} }));
-  const catalog = useMemo(
-    () => usageModelCatalog(catalogQuery.data, media),
-    [catalogQuery.data, media],
-  );
-  const fallbackLabel =
-    catalogQuery.data !== undefined
-      ? t`Unlisted model`
-      : catalogQuery.isError
-        ? t`Model name unavailable`
-        : t`Loading model name…`;
+  const { customNames, ...modelLabels } = useUsageModelLabels(data?.modelOptions ?? []);
 
   const {
     count: number,
@@ -115,13 +95,6 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
   const totals = fresh?.totals;
   const usageNote = customUsageNote(models, customNames);
   const allModelsLabel = t`All models`;
-  const modelLabels = usageModelLabels(
-    data?.modelOptions ?? [],
-    catalog,
-    fallbackLabel,
-    customNames,
-    allModelsLabel,
-  );
   const modelOptions = data ? modelLabels.options : selectedModel ? [selectedModel] : [];
 
   // A new date range can drop the selected bot or model from the lists: go back to all.

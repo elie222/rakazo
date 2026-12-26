@@ -1,7 +1,7 @@
 import type { Actor } from "@rakazo/contracts";
 import { RoutineHistorySchema } from "@rakazo/contracts";
 import { runFailureError } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import { memberVisibleWhere, routineActorVisibleWhere, visibleBotWhere } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { listRoutineRuns } from "./routine-runs.js";
@@ -20,7 +20,9 @@ function fixture() {
   const prisma = {
     routine: { findFirst: routine },
     run: { findMany: runs },
-    $queryRaw: messages,
+    // Token usage is read in the same way; the database test covers it.
+    $queryRaw: (query: Prisma.Sql) =>
+      query.sql.includes("usage_records") ? Promise.resolve([]) : messages(query),
   } as unknown as PrismaClient;
   return { prisma, routine, runs, messages };
 }

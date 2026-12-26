@@ -213,7 +213,18 @@ test("run history links runs that replied and marks silent ones", async ({ page 
         json: {
           runs: [
             run(0, "running"),
-            run(1, "completed", { messageId: `message-${stamp}` }),
+            run(1, "completed", {
+              messageId: `message-${stamp}`,
+              usage: [
+                {
+                  provider: "openai-compatible",
+                  model: "local-model",
+                  inputTokens: 18_204,
+                  outputTokens: 1_312,
+                  cachedTokens: 9_600,
+                },
+              ],
+            }),
             run(2, "completed"),
             run(3, "failed", { error: "504: request timed out" }),
             run(4, "completed", {
@@ -241,6 +252,8 @@ test("run history links runs that replied and marks silent ones", async ({ page 
   await expect(history.getByText("No reply", { exact: true })).toHaveCount(2);
   await expect(rows.nth(4)).toContainText("Started 40m late");
   await expect(history.getByText(/Started .* late/)).toHaveCount(1);
+  await rows.nth(1).getByRole("button", { name: "Details", exact: true }).click();
+  await expect(rows.nth(1).getByRole("cell", { name: "18,204", exact: true })).toBeVisible();
   await history.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "routine-run-history-states");
 });
