@@ -368,6 +368,8 @@ function commandRuleCoversKey(ruleValue: string, commandKey: string): boolean {
 }
 
 const SHELL_COMMAND_RULE_TOOLS = new Set(["shell", "user_computer_shell"]);
+/** Always allow is saved from a card about the bot's own computer, so it never covers the owner's. */
+const STANDING_COMMAND_RULE_TOOL = "shell";
 
 function ruleMatches(
   rule: ActionApprovalRule,
@@ -396,6 +398,7 @@ function ruleMatches(
       const canonical = canonicalBuiltinToolName(toolName.toLowerCase());
       if (!SHELL_COMMAND_RULE_TOOLS.has(canonical)) return false;
       if (rule.effect === "always_allow") {
+        if (canonical !== STANDING_COMMAND_RULE_TOOL) return false;
         if (!commandsAllowStanding || !commandAllowsStandingApproval(value)) return false;
         const required = consequentialCommands?.length ? consequentialCommands : commands;
         return (
@@ -516,7 +519,7 @@ export function resolveActionApprovalDetail(input: {
     ? input.consequentialCommands
     : input.commands;
   if (
-    SHELL_COMMAND_RULE_TOOLS.has(canonicalTool) &&
+    canonicalTool === STANDING_COMMAND_RULE_TOOL &&
     input.commandsAllowStanding &&
     requiredCommands &&
     requiredCommands.length > 1

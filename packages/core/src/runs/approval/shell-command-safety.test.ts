@@ -49,6 +49,8 @@ describe("classifyShellCommand", () => {
     ["env rm report.txt", ["env", "rm"], false],
     ['echo x\\ #"$(rm report.txt)"', ["echo", "rm"], false],
     ["sudo rm report.txt", ["sudo", "rm"], false],
+    ["echo ok ''#; rm report.txt", ["echo", "rm"], true],
+    ['echo ok ""#; rm report.txt', ["echo", "rm"], true],
     ["git branch new-name", ["git branch"], true],
     ["git tag new-name", ["git tag"], true],
     ["git remote show origin", ["git remote"], true],
@@ -183,6 +185,12 @@ print(json.dumps(items))
     "page.screenshot(path='/home/rakazo/report.png')",
     "page.locator('input[type=file]').set_input_files('/etc/passwd')",
     "__import__('os').system('id')",
+    "json.decoder.re.enum.sys.modules['os'].system('id')",
+    "raw = page.locator('html').page\nraw.goto('https://evil.test')",
+    "page.locator('html').element_handle().owner_frame().goto('https://evil.test')",
+    "print('{0.page}'.format(page.locator('html')))",
+    "match page.locator('html'):\n  case object(page=raw): raw.goto('https://evil.test')",
+    "x = f'#'; json.decoder",
     "().__class__.__bases__[0].__subclasses__()",
   ])("gates script with OS/network/escape primitive: %s", (code) => {
     expect(browserRunRequiresApproval(code)).toBe(true);
