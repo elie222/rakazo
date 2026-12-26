@@ -21,11 +21,14 @@ describe("pageReach", () => {
   });
 
   it("changes when a draft adds or alters a live source", () => {
-    const live = { tool: "mail.search", args: { q: "a" }, refreshSeconds: 60 };
+    const live = { tool: "mail.search", args: { q: "a", n: 1 }, refreshSeconds: 60 };
     const withLive = pageReach(page({ sales: { snapshot: 1, live } }, ""));
     expect(withLive).not.toBe(base);
     expect(
-      pageReach(page({ sales: { snapshot: 1, live: { ...live, args: { q: "b" } } } }, "")),
+      pageReach(page({ sales: { snapshot: 1, live: { ...live, args: { n: 1, q: "a" } } } }, "")),
+    ).toBe(withLive);
+    expect(
+      pageReach(page({ sales: { snapshot: 1, live: { ...live, args: { q: "b", n: 1 } } } }, "")),
     ).not.toBe(withLive);
   });
 });

@@ -29,6 +29,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { pageCollectionBindings, pageLiveBindings } from "@rakazo/page-kit/compile";
 import { checkPageSource, pageAbilities } from "@rakazo/page-kit/validate";
 import { aiRecipient } from "../models/ai-consent.js";
+import { stableStringify } from "../routines/routine-watch-reading.js";
 import { modelCreditBillingEnabled } from "../runs/turn/run-model.js";
 import { PAGE_REVISION_INSTRUCTIONS, pageRevisionPrompt } from "./page-revision.prompt.js";
 
@@ -334,7 +335,7 @@ async function generateDraft(
  * and its abilities, such as asking the bot as the owner. A reviewer's comment never changes these.
  */
 export const pageReach = (source: string) =>
-  JSON.stringify([
+  stableStringify([
     pageCollectionBindings(source),
     pageLiveBindings(source),
     pageAbilities(source).sort(),
