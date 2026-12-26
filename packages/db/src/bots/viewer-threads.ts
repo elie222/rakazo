@@ -1,12 +1,37 @@
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { activeRunSelection } from "../threads/thread-listing.js";
+import { businessVisibleWhere, othersBusinessChatWhere } from "./business-chats.js";
 import { ensureMemberThreads, isPrivateBot, memberVisibleWhere } from "./member-threads.js";
 
-/** A bot's active runs as a viewer may know of them: another member's private chat stays idle. */
+/** A bot's active runs as a viewer may know of them: another member's private or Business chat stays idle. */
 export function viewerActiveRuns(userId: string) {
   return {
     ...activeRunSelection,
-    where: { ...activeRunSelection.where, thread: memberVisibleWhere(userId) },
+    where: {
+      ...activeRunSelection.where,
+      thread: { ...memberVisibleWhere(userId), ...businessVisibleWhere(userId) },
+    },
+  };
+}
+
+/**
+ * A bot's events a member may read: on a private bot their own chat's, on a shared one all but
+ * those of another member's Business chat and of background helpers started there.
+ */
+export function botEventsVisibleWhere(
+  bot: { conversationMode?: string | null },
+  userId: string,
+): Prisma.EventWhereInput {
+  if (isPrivateBot(bot)) return { thread: { memberUserId: userId } };
+  const externalConversation = { is: othersBusinessChatWhere(userId) };
+  return {
+    thread: businessVisibleWhere(userId),
+    NOT: {
+      thread: {
+        helperBotId: { not: null },
+        runs: { some: { sourceMessage: { thread: { externalConversation } } } },
+      },
+    },
   };
 }
 

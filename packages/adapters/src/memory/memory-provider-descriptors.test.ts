@@ -51,6 +51,7 @@ describe("memory provider descriptors", () => {
       "honcho",
       "hindsight",
       "mnemoverse",
+      "caura",
     ]);
     expect(descriptors.map((entry) => entry.displayName)).toEqual([
       "Supermemory",
@@ -58,6 +59,7 @@ describe("memory provider descriptors", () => {
       "Honcho",
       "Hindsight",
       "Mnemoverse",
+      "Caura",
     ]);
   });
 
@@ -72,9 +74,11 @@ describe("memory provider descriptors", () => {
         expect(controller?.visibleWhen, field.key).toBeUndefined();
       }
       if (field.visibleWhen?.equals !== undefined) {
-        expect(controller?.options?.map((option) => option.value)).toContain(
-          field.visibleWhen.equals,
-        );
+        expect(
+          controller?.kind === "toggle"
+            ? ["true", "false"]
+            : controller?.options?.map((option) => option.value),
+        ).toContain(field.visibleWhen.equals);
       }
       if (field.kind === "select") {
         expect(field.options?.map((option) => option.value)).toContain(field.default);
@@ -289,11 +293,19 @@ describe("memory provider descriptors", () => {
     expect(isReservedHonchoPeerId("user-alex")).toBe(false);
     expect(connecting.ready()).toBe(true);
     expect(connecting.sends()).toEqual({
-      settings: { mode: "cloud", workspaceId: "team-notes", userPeerId: "user-alex" },
+      settings: {
+        mode: "cloud",
+        indexNotes: "false",
+        workspaceId: "team-notes",
+        userPeerId: "user-alex",
+      },
       credentials: { apiKey: "hch-test-key" },
     });
     // Clearing the workspace takes the peer with it.
-    expect(connecting.fill({ workspaceId: "" }).sends().settings).toEqual({ mode: "cloud" });
+    expect(connecting.fill({ workspaceId: "" }).sends().settings).toEqual({
+      mode: "cloud",
+      indexNotes: "false",
+    });
 
     connecting.fill({ mode: "local" });
     expect(connecting.shown("apiKey")?.placeholder).toBeUndefined();
@@ -350,6 +362,7 @@ describe("memory provider descriptors", () => {
         baseUrl: "http://10.0.0.8:8888",
         recallBanks: "notes,journal",
         retainConversations: "true",
+        useSessions: "false",
         autoRecall: "true",
         recallBudget: "mid",
         recallFacts: "false",

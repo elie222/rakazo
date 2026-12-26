@@ -228,10 +228,29 @@ it("plays speech with its soft start and inner pauses, but not the silence aroun
   await open();
   const [quiet, soft, loud, pause] = [pcm(0), pcm(90), pcm(4_000), pcm(1)];
   const audio = (delta: string) => ({ type: "session.output_audio.delta", delta });
+  const silence = (chunks: number) => Array.from({ length: chunks }, () => audio(quiet));
+  const played = () =>
+    events.splice(0).map((event) => {
+      if (event.type !== "audio") return event;
+      const { payload, pauseMs } = event;
+      const name = { [quiet]: "quiet", [soft]: "soft", [loud]: "loud", [pause]: "pause" }[payload];
+      return pauseMs === undefined ? name : `${name} after ${pauseMs} ms`;
+    });
   await deliver(audio(quiet), audio(soft), audio(loud), audio(pause), audio(loud));
-  vi.advanceTimersByTime(500);
-  await deliver(audio(quiet), audio(quiet));
-  expect(events).toEqual([soft, loud, pause, loud].map((payload) => ({ type: "audio", payload })));
+  expect(played()).toEqual(["soft after 1000 ms", "loud", "pause", "loud"]);
+
+  // A chunk is 10 ms, and the first 400 ms of silence are played.
+  await deliver(...silence(70), audio(loud));
+  expect(played().slice(40)).toEqual(["quiet after 290 ms", "loud"]);
+  await deliver(...silence(41), audio(loud));
+  expect(played().slice(40)).toEqual(["quiet after 0 ms", "loud"]);
+  await deliver(...silence(500), audio(loud));
+  expect(played().slice(40)).toEqual(["quiet after 1000 ms", "loud"]);
+
+  // Speech that stalled and goes on with a quiet chunk was late, and says no pause of itself.
+  vi.advanceTimersByTime(1_000);
+  await deliver(audio(quiet), audio(loud));
+  expect(played()).toEqual(["quiet", "loud"]);
 });
 
 it("reports the caller's words before the delegation they caused, late ones included", async () => {

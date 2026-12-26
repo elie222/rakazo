@@ -14,6 +14,7 @@ import {
   browserActFromTool,
   browserNavigateFromTool,
   browserResultForModel,
+  browserRunFromTool,
   browserSnapshotFromTool,
   parseBrowserActions,
   redactBrowserResult,
@@ -994,8 +995,13 @@ describe("browser tools", () => {
     ],
     [
       "an unsupported kind",
-      [{ kind: "press", ref: "e1" }],
-      "browser_act action 0 needs kind: click, fill, type, upload, fill_secret, fill_card, fill_pay_token, fill_code",
+      [{ kind: "hover", ref: "e1" }],
+      "browser_act action 0 needs kind: click, fill, type, scroll, press, wait, upload, fill_secret, fill_card, fill_pay_token, fill_code",
+    ],
+    [
+      "a press without its key",
+      [{ kind: "press" }],
+      "browser_act press requires key (e.g. Enter, Escape)",
     ],
     ["no actions", [], "browser_act requires at least one action"],
     [
@@ -1149,11 +1155,65 @@ describe("browser tools", () => {
 
   it("hides page browser tools when the computer is not graphical", () => {
     const tools = [...PAGE_BROWSER_TOOL_NAMES].map((name) => ({ name }));
-    expect(filterPageBrowserTools(tools, true)).toHaveLength(3);
+    expect(filterPageBrowserTools(tools, true)).toHaveLength(4);
     expect(filterPageBrowserTools(tools, false)).toEqual([]);
     expect(filterPageBrowserTools([{ name: "computer_act" }, ...tools], false)).toEqual([
       { name: "computer_act" },
     ]);
+  });
+
+  it("parses scroll, press, wait, and ref-less type actions", async () => {
+    const browser = new FakeBrowserProvider();
+    const seen: unknown[] = [];
+    browser.act = async (_computer, request) => {
+      seen.push(...request.actions);
+      return {
+        ok: true,
+        completed: request.actions.length,
+        url: "https://example.test/",
+        title: "Ex",
+      };
+    };
+    const result = await browserActFromTool(browser, computer, context, {
+      actions: [
+        { kind: "scroll", direction: "down", amount: 800 },
+        { kind: "press", key: "Enter" },
+        { kind: "wait", ms: 250 },
+        { kind: "type", text: "focused text" },
+      ],
+    });
+    expect(result).toMatchObject({ ok: true, completed: 4 });
+    expect(seen).toEqual([
+      { kind: "scroll", direction: "down", amount: 800 },
+      { kind: "press", key: "Enter" },
+      { kind: "wait", ms: 250 },
+      { kind: "type", text: "focused text" },
+    ]);
+  });
+
+  it("runs Playwright scripts through browser_run and refuses empty code", async () => {
+    const browser = new FakeBrowserProvider();
+    expect(await browserRunFromTool(browser, computer, context, { code: "   " })).toEqual({
+      ok: false,
+      uncertain: false,
+      error: "browser_run requires non-empty Python Playwright code",
+    });
+    browser.run = async (_computer, request) => ({
+      ok: true,
+      url: "https://example.test/",
+      title: "Ex",
+      output: `ran:${request.code.length}:${request.timeoutMs}`,
+    });
+    const ok = await browserRunFromTool(browser, computer, context, {
+      code: "print(page.title())",
+      timeoutMs: 10_000,
+    });
+    expect(ok).toEqual({
+      ok: true,
+      url: "https://example.test/",
+      title: "Ex",
+      output: "ran:19:10000",
+    });
   });
 });
 

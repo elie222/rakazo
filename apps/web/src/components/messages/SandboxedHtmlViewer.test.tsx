@@ -13,7 +13,12 @@ const shell = readFileSync(
   "utf8",
 );
 
-async function render(html: string, previewScrollTop?: number, onEscape?: () => void) {
+async function render(
+  html: string,
+  previewScrollTop?: number,
+  onEscape?: () => void,
+  allowPrint?: boolean,
+) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   document.body.append(container);
@@ -23,6 +28,7 @@ async function render(html: string, previewScrollTop?: number, onEscape?: () => 
       <SandboxedHtmlViewer
         title="Notes"
         html={html}
+        allowPrint={allowPrint}
         previewScrollTop={previewScrollTop}
         onEscape={onEscape}
       />,
@@ -62,6 +68,10 @@ it("loads the shell from the network so it does not inherit the app's CSP", asyn
   expect(view.iframe.getAttribute("referrerpolicy")).toBe("no-referrer");
 
   await view.cleanup();
+
+  const printable = await render("<p>Report</p>", undefined, undefined, true);
+  expect(printable.iframe.getAttribute("sandbox")).toBe("allow-scripts allow-modals");
+  await printable.cleanup();
 });
 
 it("posts the guarded preview once the shell loads, and again on change or reload", async () => {
@@ -113,7 +123,7 @@ it("scrolls a Page card without replacing its sandboxed document", async () => {
 
 it("keeps the nested preview opaque and blocks remote images, media and fonts", () => {
   const preview = shell.match(/<iframe id="preview"[^>]*>/)?.[0] ?? "";
-  expect(preview).toContain('sandbox="allow-scripts"');
+  expect(preview).toContain('sandbox="allow-scripts allow-modals"');
   expect(preview).toContain('referrerpolicy="no-referrer"');
   expect(preview).toContain(`csp="${PREVIEW_CSP}"`);
   expect(PREVIEW_CSP).toContain("img-src data:");

@@ -42,30 +42,18 @@ const walkthroughEvents = new Set<AnalyticsEvent["name"]>([
   "run_completed",
 ]);
 
-// Only trial_model_picker_assigned enrolls a subject. Join outcomes to it by person and time.
-const trialModelPickerEvents = new Set<AnalyticsEvent["name"]>([
-  "trial_model_picker_assigned",
-  "model_connected",
-  "message_sent",
-  "run_completed",
-  "tool_connected",
-  "trial_ended",
-  "subscription_first_paid",
-  "model_connect_started",
-  "model_connect_code_issued",
-  "model_connect_page_opened",
-  "model_connect_ended",
-  "model_connect_failed",
-  "starter_credits_recovery_shown",
-  "starter_credits_recovery_clicked",
-  "starter_credits_recovery_succeeded",
-]);
-
 // Judged on a routine made in the first days and on whether people come back to message.
 const firstRoutineOfferEvents = new Set<AnalyticsEvent["name"]>([
   "account_created",
   "routine_created",
   "message_sent",
+]);
+
+const paywallLayoutEvents = new Set<AnalyticsEvent["name"]>([
+  "screen_viewed",
+  "checkout_opened",
+  "subscription_started",
+  "subscription_first_paid",
 ]);
 
 /** Use the account assignment even when billing syncs or a worker finishes the run later. */
@@ -74,9 +62,9 @@ export function addExperimentTags(
   experiments: Experiments,
 ): ProductAnalytics | undefined {
   const walkthrough = experiments.running("onboarding-walkthrough");
-  const trialModelPicker = experiments.running("trial-model-picker");
   const routineOffer = experiments.running("first-routine-offer");
-  if (!analytics || (!walkthrough && !trialModelPicker && !routineOffer)) return analytics;
+  const paywallLayout = experiments.running("paywall-layout");
+  if (!analytics || (!walkthrough && !routineOffer && !paywallLayout)) return analytics;
   return {
     ...analytics,
     capture(userId, event, identity, tags) {
@@ -84,11 +72,11 @@ export function addExperimentTags(
       if (walkthrough && walkthroughEvents.has(event.name)) {
         extra = { ...extra, ...experiments.tags("onboarding-walkthrough", userId) };
       }
-      if (trialModelPicker && trialModelPickerEvents.has(event.name)) {
-        extra = { ...extra, ...experiments.tags("trial-model-picker", userId) };
-      }
       if (routineOffer && firstRoutineOfferEvents.has(event.name)) {
         extra = { ...extra, ...experiments.tags("first-routine-offer", userId) };
+      }
+      if (paywallLayout && paywallLayoutEvents.has(event.name)) {
+        extra = { ...extra, ...experiments.tags("paywall-layout", userId) };
       }
       analytics.capture(userId, event, identity, extra ? { ...tags, ...extra } : tags);
     },

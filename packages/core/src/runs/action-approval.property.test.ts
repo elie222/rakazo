@@ -227,11 +227,8 @@ describe("action approval invariants", () => {
         fc.constantFrom(...MODES),
         fc.record({
           mandatory: fc.boolean(),
-          steerable: fc.boolean(),
           consequential: fc.boolean(),
-          reviewOnly: fc.boolean(),
           checkerConfigured: fc.boolean(),
-          newDestination: fc.boolean(),
           purchase: fc.boolean(),
         }),
         (call, rules, mode, flags) => {
@@ -243,7 +240,7 @@ describe("action approval invariants", () => {
             return;
           }
           if (mode === "never") {
-            if (flags.steerable || resolved.source === "stale_connection") {
+            if (resolved.source === "stale_connection") {
               expect(gate).toBe("deny");
             } else {
               expect(gate).toBe("allow");
@@ -255,19 +252,11 @@ describe("action approval invariants", () => {
             return;
           }
           const expectedReview = mode === "auto" && flags.checkerConfigured ? "judge" : "ask";
-          if (flags.newDestination) {
-            expect(gate).toBe(expectedReview);
-            return;
-          }
           if (resolved.source === "always_allow") {
             expect(gate).toBe("allow");
             return;
           }
-          if (flags.consequential) {
-            expect(gate).toBe(expectedReview);
-            return;
-          }
-          expect(gate).toBe(flags.reviewOnly && expectedReview === "judge" ? "judge" : "allow");
+          expect(gate).toBe(flags.consequential ? expectedReview : "allow");
         },
       ),
       { seed: 42, numRuns: 300 },

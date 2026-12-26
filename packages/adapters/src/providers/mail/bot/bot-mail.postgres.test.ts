@@ -74,22 +74,33 @@ describePostgres("BotMailProvider & mail schema (PostgreSQL)", () => {
       runAsTenant(owner, () =>
         prisma.$transaction((tx) => updateBotRecipients(tx, scope, [to], allow)),
       );
-    await expect(change(true)).rejects.toThrow("disabled");
-    await system.user.update({
-      where: { id: owner.userId },
-      data: { botEmailOwnerApprovals: true },
-    });
     await change(true);
     expect(await botEmailApprovalRecipients(prisma, send)).toEqual([cc]);
     expect(await reserveBotEmailSend(prisma, { ...send, approvedRecipients: [cc] })).toHaveProperty(
       "id",
     );
-    expect(await reserveBotEmailSend(prisma, send)).toEqual({ blocked: [cc] });
+    expect(await reserveBotEmailSend(prisma, send)).toEqual({
+      blocked: [cc],
+      ownerApprovals: true,
+    });
     expect(await reserveBotEmailSend(prisma, { ...send, botId: second.bot.id })).toEqual({
       blocked: [to, cc],
+      ownerApprovals: true,
     });
     await change(false);
-    expect(await reserveBotEmailSend(prisma, send)).toEqual({ blocked: [to, cc] });
+    expect(await reserveBotEmailSend(prisma, send)).toEqual({
+      blocked: [to, cc],
+      ownerApprovals: true,
+    });
+    await system.user.update({
+      where: { id: owner.userId },
+      data: { botEmailOwnerApprovals: false },
+    });
+    await expect(change(true)).rejects.toThrow("disabled");
+    expect(await reserveBotEmailSend(prisma, send)).toEqual({
+      blocked: [to, cc],
+      ownerApprovals: false,
+    });
   });
   it("has the partial active-inbox index on bot_email_messages", async () => {
     const indexes = await system.$queryRaw<Array<{ indexname: string; indexdef: string }>>`

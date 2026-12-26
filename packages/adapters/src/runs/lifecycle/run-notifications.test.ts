@@ -91,6 +91,7 @@ function deps({
   notifyOnFinish = true,
   groupId = null as string | null,
   externalConversationId = null as string | null,
+  workspaceId = "T-1",
   publish = vi.fn(async () => undefined),
   members = ["user-1"],
 } = {}) {
@@ -115,7 +116,11 @@ function deps({
       run: {
         findFirst: async () => ({
           bot: { id: "bot-1", name: "Scout", color: "#000000", avatarSet: "", notifyOnFinish },
-          thread: { groupId, externalConversationId },
+          thread: {
+            groupId,
+            externalConversationId,
+            externalConversation: externalConversationId ? { workspaceId, userId: "user-1" } : null,
+          },
         }),
       },
     },
@@ -248,6 +253,22 @@ describe("notifications in a shared Space", () => {
       "user-1",
       "user-2",
     ]);
+  });
+
+  it("tells only its person about a reply in a Business chat, and everyone in a channel", async () => {
+    const told = async (workspaceId: string) => {
+      const { value, publish, send } = deps({
+        externalConversationId: "chat-1",
+        workspaceId,
+        members: ["user-1", "user-2"],
+      });
+      await notifyRun(value, run, message);
+      const pushed = send.mock.calls.map(([, context]) => context.userId);
+      expect((publish.mock.calls as unknown[][]).map(([userId]) => userId)).toEqual(pushed);
+      return pushed;
+    };
+    expect(await told("biz:conn-1:bot-1")).toEqual(["user-1"]);
+    expect(await told("T-1")).toEqual(["user-1", "user-2"]);
   });
 
   it("reaches every member of a larger Space, a few at a time", async () => {

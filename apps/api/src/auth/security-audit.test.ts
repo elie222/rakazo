@@ -61,6 +61,45 @@ describe("procedureSecurityEvent", () => {
     expect(JSON.stringify(event)).not.toContain("ghp_secretvalue");
   });
 
+  it.each([
+    {
+      procedure: "messaging.deployment.save",
+      input: { provider: "acme-chat", config: { apiKey: "placeholder-key" } },
+      type: "credential.changed",
+      metadata: { kind: "deployment_messaging", provider: "acme-chat" },
+    },
+    {
+      procedure: "messaging.deployment.setEnabled",
+      input: { provider: "acme-chat", enabled: false },
+      type: "credential.changed",
+      metadata: { kind: "deployment_messaging", provider: "acme-chat", enabled: false },
+    },
+    {
+      procedure: "messaging.deployment.remove",
+      input: { provider: "acme-chat" },
+      type: "credential.deleted",
+      metadata: { kind: "deployment_messaging", provider: "acme-chat" },
+    },
+    {
+      procedure: "mcp.servers.createForOrganization",
+      input: { name: "Tracker", endpoint: "https://mcp.example.test", secret: "placeholder-key" },
+      type: "credential.created",
+      metadata: { kind: "mcp" },
+    },
+    {
+      procedure: "mcpClients.disconnect",
+      input: { id: "client-1" },
+      type: "credential.deleted",
+      metadata: { kind: "mcp_client", id: "client-1" },
+    },
+  ])("records $procedure with identifiers only", ({ procedure, input, type, metadata }) => {
+    expect(procedureSecurityEvent(procedure.split("."), input, actor, { ok: true })).toEqual({
+      type,
+      ...actor,
+      metadata: { procedure, ...metadata },
+    });
+  });
+
   it("lists which deployment settings changed without the allowlist itself", () => {
     const event = procedureSecurityEvent(
       ["deployment", "update"],
@@ -73,6 +112,17 @@ describe("procedureSecurityEvent", () => {
       signupsEnabled: true,
     });
     expect(JSON.stringify(event)).not.toContain("owner@example.test");
+  });
+
+  it("records which admin started a server update", () => {
+    expect(
+      procedureSecurityEvent(["updater", "apply"], undefined, actor, { started: true }),
+    ).toEqual({
+      type: "deployment.settings.changed",
+      userId: "user-1",
+      spaceId: "space-1",
+      metadata: { procedure: "updater.apply", kind: "server_update" },
+    });
   });
 
   it("records an MCP approval as a decision", () => {

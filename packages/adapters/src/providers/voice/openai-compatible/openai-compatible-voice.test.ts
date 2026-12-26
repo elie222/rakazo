@@ -398,6 +398,18 @@ describe("serializeOpenAiCompatibleVoiceSecret", () => {
     ).not.toThrow();
   });
 
+  it("can turn off a saved transcription server that is no longer allowed", () => {
+    const baseUrl = "https://speech.example.com";
+    const saved = serializeAsOwner({ baseUrl, sttBaseUrl: "http://127.0.0.1:9000" });
+    const off = serializeOpenAiCompatibleVoiceSecret(
+      { baseUrl, transcriptionEnabled: false },
+      saved,
+    );
+    expect(() =>
+      serializeOpenAiCompatibleVoiceSecret({ baseUrl, transcriptionEnabled: true }, off),
+    ).toThrow(PRIVATE_MODEL_ENDPOINT_MESSAGE);
+  });
+
   it("rejects a key that could break the Authorization header", () => {
     expect(() =>
       serializeAsOwner({

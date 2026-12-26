@@ -1,12 +1,5 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import {
-  TICKET_COMMENT_MAX_LENGTH,
-  TICKET_DESCRIPTION_MAX_LENGTH,
-  TICKET_PRIORITIES,
-  TICKET_STATUSES,
-  TICKET_TITLE_MAX_LENGTH,
-} from "@rakazo/contracts";
-import {
   SCRATCHPAD_NOTES_MAX_LENGTH,
   SCRATCHPAD_TITLE_MAX_LENGTH,
 } from "../tasks/scratchpad-tools.js";
@@ -113,6 +106,8 @@ const routineEventsSpec = {
     git: {},
     chat: {},
     email: { anyOf: [{ type: "string", enum: ["owner", "domain"] }, { type: "object" }] },
+    event: {},
+    app: {},
   },
   additionalProperties: false,
 };
@@ -185,7 +180,7 @@ const scheduleCreateInputSchema = {
 };
 
 const SCHEDULE_CREATE_USE =
-  "Repeat with cron or every/unit, once with runAt, delayMinutes or delaySeconds. For a limited period use one routine with endAt. Events (on) alone or with repeats/watches: webhook or git true (user adds GitHub webhook with routine URL and key, no app needed), chat app name, email owner/domain. Filter with {contains:[phrases],where:{field:[values]}} alongside app or senders.";
+  "Repeat: cron or every/unit; once: runAt, delayMinutes or delaySeconds; optional endAt. Events (on) alone or with repeats/watches: app {provider,app,event,accountId,config?} (discover connected app triggers with schedule_events), git: true (manual Git/GitHub webhook with routine URL and key), webhook: true, chat app, email owner/domain, or event topic. Filter: {contains:[phrases],where:{field:[values]}}.";
 
 function scheduleCreateTool(teammates: boolean): ConnectorTool {
   const routing = teammates
@@ -279,109 +274,20 @@ export const workTools: ConnectorTool[] = [
       required: ["itemId"],
     },
   },
-  {
-    name: "board_tickets",
-    description: "List board tickets. Continue with nextCursor when returned.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        status: { type: "string", enum: TICKET_STATUSES, description: "Filter by status." },
-        archived: { type: "boolean", description: "List archived tickets instead." },
-        ownerBotId: { type: "string", description: "Filter by owner bot id." },
-        cursor: {
-          type: "string",
-          description: "nextCursor from the previous page. Omit for the first page.",
-        },
-      },
-    },
-    readOnly: true,
-  },
-  {
-    name: "ticket_get",
-    description: "Read a ticket by reference or id, with comments.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        ref: { type: "string", description: "Ticket reference such as RAK-42, or the ticket id." },
-      },
-      required: ["ref"],
-    },
-    readOnly: true,
-  },
-  {
-    name: "ticket_create",
-    description: "Create a ticket. Owner defaults to you.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        title: {
-          type: "string",
-          maxLength: TICKET_TITLE_MAX_LENGTH,
-          description: "Short ticket title.",
-        },
-        description: {
-          type: "string",
-          maxLength: TICKET_DESCRIPTION_MAX_LENGTH,
-          description: "Optional detail.",
-        },
-        priority: {
-          type: "string",
-          enum: TICKET_PRIORITIES,
-          description: "Priority. Defaults to normal.",
-        },
-        ownerBotId: {
-          type: "string",
-          description: "Bot in this space to own it. Defaults to you.",
-        },
-      },
-      required: ["title"],
-    },
-  },
-  {
-    name: "ticket_update",
-    description: "Update, archive, or restore a ticket.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        id: { type: "string", description: "Ticket id." },
-        title: { type: "string", maxLength: TICKET_TITLE_MAX_LENGTH },
-        description: { type: "string", maxLength: TICKET_DESCRIPTION_MAX_LENGTH },
-        priority: { type: "string", enum: TICKET_PRIORITIES },
-        status: { type: "string", enum: TICKET_STATUSES },
-        archived: {
-          type: "boolean",
-          description: "True to archive, false to restore. Keeps the ticket status and history.",
-        },
-        ownerBotId: { type: "string" },
-      },
-      required: ["id"],
-    },
-  },
-  {
-    name: "ticket_comment",
-    description: "Add a ticket comment.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        id: { type: "string", description: "Ticket id." },
-        body: {
-          type: "string",
-          maxLength: TICKET_COMMENT_MAX_LENGTH,
-          description: "Comment text.",
-        },
-      },
-      required: ["id", "body"],
-    },
-  },
   scheduleCreateTool(false),
   {
     name: "schedule_events",
     description:
-      "Discover connected MCP events for a routine. Omit serverId to list sources; pass serverId to list events or serverId and event to read its full argument schema. Use the source ID and exact event name in watch.mcpEvent when creating or editing a routine.",
+      "Discover connected MCP events and push app triggers for a routine. Omit args to list MCP sources and connected app trigger accounts; pass serverId (and optional event) for MCP events, or provider/app (and optional event) for push app triggers and their configSchema to pass in on.app.",
     readOnly: true,
     inputSchema: {
       type: "object",
-      properties: { serverId: { type: "string" }, event: { type: "string" } },
+      properties: {
+        serverId: { type: "string" },
+        provider: { type: "string" },
+        app: { type: "string" },
+        event: { type: "string" },
+      },
     },
   },
   {

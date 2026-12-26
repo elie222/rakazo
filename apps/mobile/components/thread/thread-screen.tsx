@@ -66,6 +66,7 @@ import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useInboxBot } from "../../lib/search/search-inbox";
 import { displayedFrontierSeq } from "../../lib/thread/displayed-frontier";
+import { ThreadColumnLayoutContext } from "../../lib/thread/scroll/thread-column";
 import {
   THREAD_HEADER_PILL_BOTTOM_INSET,
   threadColumnPadding,
@@ -150,12 +151,17 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     headerHeight + (call && Platform.OS === "ios" ? 88 : 0),
   );
   const insets = useSafeAreaInsets();
+  const paneInsets = {
+    left: inboxShown && !I18nManager.isRTL ? 0 : insets.left,
+    right: inboxShown && I18nManager.isRTL ? 0 : insets.right,
+  };
   // An unfolded or tablet window keeps messages and the composer in a centred reading column.
-  const columnInsets = readableGutters(windowWidth, {
-    left: inboxShown ? 0 : insets.left,
-    right: insets.right,
-  });
+  const columnInsets = readableGutters(windowWidth, paneInsets);
   const columnWidth = windowWidth - columnInsets.left - columnInsets.right;
+  const columnLayout = useMemo(
+    () => ({ columnWidth, insets: paneInsets }),
+    [columnWidth, paneInsets.left, paneInsets.right],
+  );
   const columnPadding = useMemo(
     () => threadColumnPadding(columnInsets, I18nManager.isRTL),
     [columnInsets.left, columnInsets.right],
@@ -758,7 +764,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     <ThreadErrorNotice
       error={null}
       summary={visibleRunError.summary}
-      resetAt={visibleRunError.resetAt}
+      resetAt={visibleRunError.kind === "rate" ? undefined : visibleRunError.resetAt}
       onDetails={() => setDetailsOpen(true)}
       action={runErrorAction}
       retry={visibleRetry}
@@ -784,31 +790,33 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         />
         {/* The keyboard's padding shrinks this, so the floating composer rides above it. */}
         <View style={{ flex: 1 }}>
-          <ComposerOfferContext value={composer.offerText}>
-            <NewestPageCards.Provider value={newestPages}>
-              <AnswerMentionTargets value={composerMentionTargets}>
-                <ThreadMessageList
-                  scroll={scroll}
-                  pinnedListHandlers={paging.pinnedListHandlers}
-                  threadKey={threadKey}
-                  headerClearance={headerClearance}
-                  bottomInset={bottomInset}
-                  columnPadding={columnPadding}
-                  visibleMessages={visibleMessages}
-                  liveItems={liveItems}
-                  renderItem={renderItem}
-                  renderMessageRow={renderMessageRow}
-                  extraData={listExtraData}
-                  loadEarlierControl={loadEarlierControl}
-                  failedSendBubbles={failedSendBubbles}
-                  errorNotice={errorNotice}
-                  workingFooter={workingFooter}
-                  loadingNewer={paging.loadingNewer}
-                  showLatest={showLatest}
-                />
-              </AnswerMentionTargets>
-            </NewestPageCards.Provider>
-          </ComposerOfferContext>
+          <ThreadColumnLayoutContext.Provider value={columnLayout}>
+            <ComposerOfferContext value={composer.offerText}>
+              <NewestPageCards.Provider value={newestPages}>
+                <AnswerMentionTargets value={composerMentionTargets}>
+                  <ThreadMessageList
+                    scroll={scroll}
+                    pinnedListHandlers={paging.pinnedListHandlers}
+                    threadKey={threadKey}
+                    headerClearance={headerClearance}
+                    bottomInset={bottomInset}
+                    columnPadding={columnPadding}
+                    visibleMessages={visibleMessages}
+                    liveItems={liveItems}
+                    renderItem={renderItem}
+                    renderMessageRow={renderMessageRow}
+                    extraData={listExtraData}
+                    loadEarlierControl={loadEarlierControl}
+                    failedSendBubbles={failedSendBubbles}
+                    errorNotice={errorNotice}
+                    workingFooter={workingFooter}
+                    loadingNewer={paging.loadingNewer}
+                    showLatest={showLatest}
+                  />
+                </AnswerMentionTargets>
+              </NewestPageCards.Provider>
+            </ComposerOfferContext>
+          </ThreadColumnLayoutContext.Provider>
           {headerHeight > 0 ? (
             // Ends halfway down the floating header's 44pt pills.
             <ThreadEdgeFade

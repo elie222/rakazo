@@ -5,18 +5,12 @@ const mocks = vi.hoisted(() => ({
   openURL: vi.fn(),
   openBrowserAsync: vi.fn(),
   platform: { OS: "ios" },
-  sheet: null as null | {
-    open: ReturnType<typeof vi.fn>;
-    addListener: ReturnType<typeof vi.fn>;
-  },
 }));
 vi.mock("react-native", () => ({ Linking: { openURL: mocks.openURL }, Platform: mocks.platform }));
 vi.mock("expo-web-browser", () => ({ openBrowserAsync: mocks.openBrowserAsync }));
-vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => mocks.sheet }));
 
 beforeEach(() => {
   mocks.platform.OS = "ios";
-  mocks.sheet = null;
   mocks.openURL.mockReset().mockResolvedValue(true);
   mocks.openBrowserAsync.mockReset().mockResolvedValue({ type: "opened" });
 });
@@ -65,29 +59,4 @@ it("opens provider pages in a browser tab on Android, where the provider's app w
   await openProviderPage("https://chatgpt.com/#settings/Security");
   expect(mocks.openURL).not.toHaveBeenCalled();
   expect(mocks.openBrowserAsync).toHaveBeenCalledWith("https://chatgpt.com/#settings/Security");
-});
-
-it("keeps Rakazo visible above an Android sheet and reports when it closes", async () => {
-  mocks.platform.OS = "android";
-  let close = () => {};
-  const remove = vi.fn();
-  mocks.sheet = {
-    open: vi.fn().mockResolvedValue(true),
-    addListener: vi.fn((_event: string, listener: () => void) => {
-      close = listener;
-      return { remove };
-    }),
-  };
-  const onClose = vi.fn();
-  await expect(openProviderPage("https://auth.openai.com/codex/device", onClose)).resolves.toBe(
-    true,
-  );
-  expect(mocks.openBrowserAsync).not.toHaveBeenCalled();
-  close();
-  expect(onClose).toHaveBeenCalledOnce();
-  expect(remove).toHaveBeenCalledOnce();
-
-  mocks.sheet.open.mockResolvedValue(false);
-  await expect(openProviderPage("https://auth.openai.com/codex/device")).resolves.toBe(false);
-  expect(mocks.openBrowserAsync).toHaveBeenCalledWith("https://auth.openai.com/codex/device");
 });

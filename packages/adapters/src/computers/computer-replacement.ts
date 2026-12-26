@@ -13,10 +13,14 @@ import {
   Prisma,
   recordComputerRunEnd,
   retryWhileDatabaseUnavailable,
+  runAsSystem,
   runsOnComputer,
   spaceTakesWork,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { removeAgentHome } from "../storage/home.js";
+import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
+import { EMPTY_SAVED_HOME } from "../storage/home-versions.js";
 import {
   ComputerBusyError,
   computerReplacementRuns,
@@ -68,7 +72,8 @@ export async function rollbackSuspension(computerId: string, release: () => Prom
   }
 }
 
-export type ComputerReplaceMode = "recover" | "reset" | "update";
+/** `erase` also deletes the saved home, so the replacement starts empty. */
+export type ComputerReplaceMode = "recover" | "reset" | "update" | "erase";
 
 export async function retireComputer(
   deps: ComputerLifecycleDeps,
@@ -121,9 +126,9 @@ export async function retireComputer(
   if (hasActiveComputerControl(existing) && !handBackIdleTakeover) {
     throw new ComputerBusyError();
   }
-  // Reset is the in-product recovery for a hung suspend. Recover and update still refuse
-  // so they cannot destroy a computer that is only stuck, not requested as a Reset.
-  if (existing.state === "suspending" && mode !== "reset") {
+  // Reset is the in-product recovery for a hung suspend, and Erase replaces any computer. Recover
+  // and update still refuse so they cannot destroy a computer that is only stuck.
+  if (existing.state === "suspending" && mode !== "reset" && mode !== "erase") {
     throw new ComputerBusyError();
   }
   // Allow Reset on a stale "booting" or "suspending" row unless another bot still holds a live
@@ -180,7 +185,14 @@ export async function retireComputer(
         ...(previousState === "booting" || previousState === "suspending"
           ? { updatedAt: existing.updatedAt }
           : {}),
-        executionLeases: { none: { botId: { not: botId }, expiresAt: { gt: now } } },
+        executionLeases: {
+          none: {
+            // A stopped run keeps its lease while it saves, and that save must not outlive an erase.
+            // On a Team Computer the caller holds this bot's only lease.
+            ...(mode === "erase" && existing.scope !== "team" ? {} : { botId: { not: botId } }),
+            expiresAt: { gt: now },
+          },
+        },
         ...(handBackIdleTakeover
           ? {
               controlHolder: "user" as const,
@@ -322,8 +334,10 @@ export async function retireComputer(
         );
       } catch (error) {
         if (exported || (!isSandboxGoneError(error) && mode !== "recover")) throw error;
-        if (mode === "update" && needsOriginalDisk(existing))
-          throw new ComputerRecoveryRequiredError();
+        if (mode === "update") {
+          const latest = await deps.prisma.computer.findUnique?.({ where: { id: computerId } });
+          if (needsOriginalDisk(latest ?? existing)) throw new ComputerRecoveryRequiredError();
+        }
         getLogger().warn("computer.checkpoint_skipped", {
           "computer.id": computerId,
           "bot.id": botId,
@@ -352,13 +366,37 @@ export async function retireComputer(
         getLogger().warn("computer.screen_release_failed", { "computer.id": computerId });
       }
       try {
-        await (mode === "recover"
-          ? deps.sandbox.destroy(oldRef, context, { discardUnsaved: true })
+        await (mode === "recover" || mode === "erase"
+          ? deps.sandbox.destroy(oldRef, context, {
+              discardUnsaved: true,
+              ...(mode === "erase" && { requireRemoval: true }),
+            })
           : deps.sandbox.destroy(oldRef, context));
       } catch (error) {
         // Recover too: dropping the reference would orphan a sandbox that may still run.
         if (!isSandboxGoneError(error)) throw error;
       }
+    }
+    if (mode === "erase") {
+      if (deps.home instanceof RemoteDiskAgentHomeStore)
+        await deps.home.revokeActiveMountToken(existing.homeKey, context);
+      await runAsSystem("forget an erased computer's saved versions", () =>
+        deps.prisma.computerHomeVersion.deleteMany({ where: { computerId } }),
+      );
+      // Clear saved-home references while still holding the `suspending` claim so neither a
+      // concurrent reader (re-downloading the old archive) nor a concurrent boot (mounting the
+      // local folder mid-removal) can race with `removeAgentHome`.
+      const cleared = await deps.prisma.computer.updateMany({
+        where: {
+          id: computerId,
+          state: "suspending",
+          updatedAt: claimStamp,
+          maintenanceId: existing.maintenanceId ?? null,
+        },
+        data: { ...EMPTY_SAVED_HOME, updatedAt: claimStamp },
+      });
+      if (cleared.count !== 1) throw new ComputerBusyError();
+      await removeAgentHome(deps.home, existing.homeKey, deps.dataDir);
     }
     const stopped = await deps.prisma.computer.updateMany({
       where: {

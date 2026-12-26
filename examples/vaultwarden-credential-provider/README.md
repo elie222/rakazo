@@ -1,4 +1,4 @@
-# Vaultwarden credential provider
+# Bitwarden and Vaultwarden credential provider
 
 A self-hosted [external credential provider](../../docs/external-credentials.md) gateway for
 **Vaultwarden** and **Bitwarden** speaking Rakazo's `ecp1` protocol. It runs next to your
@@ -8,6 +8,49 @@ Vaultwarden accounts and Organization Collections.
 
 It needs **Node 24** and the official **Bitwarden CLI (`bw`)** on `PATH`, with no extra npm
 packages.
+
+## Share one collection from Settings
+
+Use a dedicated Password Manager account that can read **only the collections you would share**.
+The paired Rakazo user can see their names and choose any one of them. The CLI may return
+passwords even when the Bitwarden app hides them. It does not consistently report that
+restriction. Give the dedicated account access only to logins whose passwords may be shared.
+Use a private host account and a separate CLI profile for each gateway. Keep its files, CLI profile and terminal away from bot computers.
+
+1. Allow this gateway for the intended user on the [API and worker](../../docs/external-credentials.md).
+   For processes on the same host, use `http://127.0.0.1:8787@user-id-1` with the actual user ID.
+2. On that host, unlock the [Bitwarden CLI](https://bitwarden.com/help/cli/) locally.
+   No `config.json` is needed.
+
+   ```sh
+   cd examples/vaultwarden-credential-provider
+   export BITWARDENCLI_APPDATA_DIR="$PWD/.bw-data/shared"
+   # For Vaultwarden or a regional server, set the address here before signing in.
+   # bw config server https://vault.example.test
+   bw login --apikey
+   export BW_SESSION="$(bw unlock --raw)"
+   node gateway.ts share --replay ./replay.json
+   ```
+
+3. Open **Settings → Vault → Credential providers → Connect** in the account vault. Name the
+   connection, select the gateway address and choose **Pair**. Paste the one-time pairing string
+   into the waiting terminal. Choose **Done** and **Refresh items**.
+4. Choose a collection and the bots allowed to use its logins, then **Share logins**.
+   **All bots** includes future bots in Spaces using the account vault. Sharing is read-only. The gateway checks this grant
+   independently of any narrower access settings on individual vault items.
+
+The gateway pins the CLI server and user, collection and bot choice in the private pairing file.
+Use HTTPS sites with default, domain or host matching. The gateway skips exact, prefix,
+regular expression and never-match rules because it receives only the site's origin. Bots can fill username, password and
+authenticator code at a listed origin. Custom fields are excluded. The gateway forces a full sync before
+each catalog, fill and code request. Closed or locked sessions stop fills. Refresh the catalog
+after a change or let Rakazo refresh it on the next stale vault read. If the full catalog
+exceeds 500 items or the encrypted response exceeds 64 KB, use a smaller collection.
+
+To restart, unlock the same profile and run the same `share` command. To change the grant,
+disconnect in Settings, stop the gateway, run `node gateway.ts unpair` and pair again.
+To stop entirely, also run `bw lock` and `unset BW_SESSION`. Use the separate `serve` setup
+below for multiple accounts, custom fields, site restrictions or writes.
 
 ## Security model
 
@@ -24,7 +67,10 @@ packages.
 - **Run under its own OS user:** Run this gateway as a dedicated system user so bot computers and
   other local programs cannot read `pairing.json`, `replay.json`, or `BW_SESSION`.
 
-## 1. Prepare Vaultwarden accounts
+## 1. Prepare accounts for advanced rules
+
+The same HTTPS matching rules apply to `serve`. When upgrading, check any logins with only exact,
+prefix, regular expression or never-match URLs. They will disappear from the automatic list.
 
 Use one dedicated Vaultwarden account per blast-radius boundary (for example, `vw-infra` scoped
 to an `Infra` collection and `vw-shop` scoped to a `Marketplaces` collection), each with its own

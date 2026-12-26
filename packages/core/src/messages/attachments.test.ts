@@ -288,6 +288,17 @@ describe("attachment helpers", () => {
     expect(inferAttachmentMimeType("sales.csv", "application/pdf")).toBe("application/pdf");
   });
 
+  it("accepts TSV files, also when the picker reports plain text", () => {
+    const tsv = "text/tab-separated-values";
+    for (const reported of ["", "text/plain", "application/octet-stream", tsv])
+      expect(inferAttachmentMimeType("Sales.TSV", reported)).toBe(tsv);
+    expect(attachmentExtensionForMimeType(tsv)).toBe(".tsv");
+  });
+
+  it("keeps a CSV a CSV when the picker reports plain text", () => {
+    expect(inferAttachmentMimeType("Sales.CSV", "text/plain")).toBe("text/csv");
+  });
+
   it.each([
     "",
     "application/zip",

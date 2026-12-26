@@ -1,4 +1,6 @@
 import { isIP } from "node:net";
+import { passkey } from "@better-auth/passkey";
+import type { BetterAuthPlugin } from "better-auth";
 
 export interface PasskeyRelyingParty {
   rpID: string;
@@ -50,4 +52,14 @@ export function androidApkKeyHashOrigin(fingerprint: string): string[] {
     hash.toString("base64").replace(/=+$/, ""),
   ]);
   return [...encodings].map((encoded) => `android:apk-key-hash:${encoded}`);
+}
+
+export function passkeySignIn({ rpID, origins }: PasskeyRelyingParty): BetterAuthPlugin {
+  return passkey({
+    rpID,
+    rpName: "Rakazo",
+    origin: origins,
+    // The passkey is the only factor asked for, so possession alone must not sign in.
+    authenticatorSelection: { userVerification: "required" },
+  }) as BetterAuthPlugin;
 }

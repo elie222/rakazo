@@ -2,6 +2,12 @@ import { isLoopbackAddress, isLoopbackHost, normalizeHost } from "@rakazo/contra
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
 const RELEASE_PROFILES = new Set(["production", "preview", "android-apk", "diagnostic"]);
+const IOS_EXTENSION_PLUGINS = new Set([
+  "./plugins/with-apple-watch",
+  "./plugins/with-app-intents",
+  "./plugins/with-share-extension",
+  "./plugins/with-agent-notifications",
+]);
 const BUNDLE_ID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 const APPLE_TEAM_ID = /^[A-Z0-9]{10}$/;
 const EXPO_PROJECT_ID = /^[A-Za-z0-9-]+$/;
@@ -13,6 +19,15 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   }
 
   let result = config as ExpoConfig;
+
+  // Local dev opt-in: skip Watch, Widget, Share, and Notification extensions to speed up
+  // `expo prebuild` and `expo run:ios` when iterating on the main iOS app.
+  if (env("RAKAZO_IOS_MINIMAL") === "1") {
+    if (releaseContext) {
+      throw new Error(`RAKAZO_IOS_MINIMAL=1 cannot be used in ${releaseContext}.`);
+    }
+    result = stripIosExtensions(result);
+  }
 
   // Self-signed iOS builds use their own bundle id and team. Config plugins derive extension ids
   // from ios.bundleIdentifier, and EAS appExtensions and the share extension's app group follow.
@@ -289,5 +304,50 @@ function detachUpstreamExpoProject(config: ExpoConfig): ExpoConfig {
     ...withoutOwner,
     ...(nextExtra !== undefined ? { extra: nextExtra } : {}),
     ...(nextUpdates !== undefined ? { updates: nextUpdates } : {}),
+  };
+}
+
+/** Strips iOS app extensions and Watch targets for faster local dev builds (`RAKAZO_IOS_MINIMAL=1`). */
+function stripIosExtensions(config: ExpoConfig): ExpoConfig {
+  const plugins: ExpoConfig["plugins"] = config.plugins
+    ?.filter((plugin) => {
+      const name = Array.isArray(plugin) ? plugin[0] : plugin;
+      return typeof name !== "string" || !IOS_EXTENSION_PLUGINS.has(name);
+    })
+    .map((plugin) =>
+      Array.isArray(plugin) && plugin[0] === "expo-sharing"
+        ? ([plugin[0], { ...plugin[1], ios: { ...plugin[1]?.ios, enabled: false } }] as [
+            string,
+            Record<string, unknown>,
+          ])
+        : plugin,
+    );
+
+  const eas = asRecord(config.extra?.eas);
+  const build = asRecord(eas?.build);
+  const experimental = asRecord(build?.experimental);
+  const ios = asRecord(experimental?.ios);
+  let extra = config.extra;
+  if (eas && build && experimental && ios && "appExtensions" in ios) {
+    const { appExtensions: _removed, ...restIos } = ios;
+    extra = {
+      ...config.extra,
+      eas: {
+        ...eas,
+        build: {
+          ...build,
+          experimental: {
+            ...experimental,
+            ios: restIos,
+          },
+        },
+      },
+    };
+  }
+
+  return {
+    ...config,
+    ...(plugins ? { plugins } : {}),
+    ...(extra !== undefined ? { extra } : {}),
   };
 }

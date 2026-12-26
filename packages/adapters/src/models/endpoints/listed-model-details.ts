@@ -1,5 +1,10 @@
-import { ModelSettingsSchema, modelOutputLeavesInputRoom } from "@rakazo/contracts";
+import {
+  ModelSettingsSchema,
+  modelOutputLeavesInputRoom,
+  ThinkingLevelSchema,
+} from "@rakazo/contracts";
 import * as z from "zod";
+import { INVALID, parseReasoningEfforts, parseSupportsImages } from "./codex-model-fields.js";
 
 const modelName = z
   .string()
@@ -9,6 +14,7 @@ const modelName = z
   .regex(/^[^\p{Cc}\p{Cf}\p{Cs}]+$/u);
 export const ListedModelDetailsSchema = ModelSettingsSchema.safeExtend({
   displayName: modelName.optional(),
+  thinkingLevels: z.array(ThinkingLevelSchema).optional(),
 });
 export type ListedModelDetails = z.infer<typeof ListedModelDetailsSchema>;
 
@@ -35,7 +41,7 @@ function listed(values: unknown, name: string): boolean | undefined {
 
 /**
  * Reads the fields model lists commonly carry: the capabilities and token limits of the
- * Anthropic-style list, and the modalities and parameters of the OpenRouter-style one. Limits
+ * Anthropic-style list, and the modalities and efforts of OpenRouter and Codex lists. Limits
  * out of range are left out, so the model falls back to its defaults for them.
  */
 export function listedModelDetails(
@@ -45,17 +51,32 @@ export function listedModelDetails(
   const model = record(entry);
   if (!model) return {};
   const capabilities = record(model.capabilities);
+  const images = parseSupportsImages(model.input_modalities);
+  const efforts = parseReasoningEfforts(model.supported_reasoning_levels);
+  const levels =
+    efforts === INVALID || !Array.isArray(model.supported_reasoning_levels)
+      ? undefined
+      : ThinkingLevelSchema.options.filter(
+          (level) => efforts.includes(level) || (level === "off" && efforts.includes("none")),
+        );
+  const canThink = levels?.some((level) => level !== "off");
+  const reasoning =
+    supported(capabilities?.thinking) ??
+    listed(model.supported_parameters, "reasoning") ??
+    canThink;
   const details: ListedModelDetails = {
     contextWindow: tokens(model.max_input_tokens, model.context_length, model.context_window),
     maxTokens: tokens(
       model.max_tokens,
       model.max_output_tokens,
+      model.max_completion_tokens,
       record(model.top_provider)?.max_completion_tokens,
     ),
     images:
       supported(capabilities?.image_input) ??
-      listed(record(model.architecture)?.input_modalities, "image"),
-    reasoning: supported(capabilities?.thinking) ?? listed(model.supported_parameters, "reasoning"),
+      listed(record(model.architecture)?.input_modalities, "image") ??
+      (images === INVALID ? undefined : images),
+    reasoning,
   };
   // An output limit that leaves no room for input says nothing reliable; the window still does.
   if (!modelOutputLeavesInputRoom(details.maxTokens, details.contextWindow))
@@ -67,6 +88,7 @@ export function listedModelDetails(
   return listedDetails({
     ...(parsed.success ? parsed.data : { images: details.images, reasoning: details.reasoning }),
     displayName,
+    thinkingLevels: canThink === false ? [] : levels,
   });
 }
 
@@ -165,10 +187,16 @@ export function listedDetails({
   maxTokens,
   images,
   reasoning,
+  thinkingLevels,
 }: ListedModelDetails): ListedModelDetails {
   return Object.fromEntries(
-    Object.entries({ displayName, contextWindow, maxTokens, images, reasoning }).filter(
-      ([, value]) => value !== undefined,
-    ),
+    Object.entries({
+      displayName,
+      contextWindow,
+      maxTokens,
+      images,
+      reasoning,
+      thinkingLevels,
+    }).filter(([, value]) => value !== undefined),
   );
 }

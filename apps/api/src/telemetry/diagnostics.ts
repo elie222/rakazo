@@ -8,7 +8,7 @@ import type { AppEnv } from "../env.js";
  * Names, endpoints, commands, env values and message content are never read into it.
  */
 
-export type DiagnosticsBot = { id: string; spaceId: string; userId: string; archived: boolean };
+type DiagnosticsBot = { id: string; spaceId: string; userId: string; archived: boolean };
 
 export type DiagnosticsServer = {
   id: string;
@@ -26,14 +26,14 @@ export type DiagnosticsServer = {
   healthCheckedAt: Date | null;
 };
 
-export type DiagnosticsAssignment = {
+type DiagnosticsAssignment = {
   botId: string;
   spaceId: string;
   userId: string;
   server: DiagnosticsServer;
 };
 
-export type DiagnosticsRun = Parameters<typeof runTimingFields>[0] & {
+type DiagnosticsRun = Parameters<typeof runTimingFields>[0] & {
   id: string;
   botId: string;
   status: string;
@@ -47,7 +47,7 @@ export type DiagnosticsJobQueue = {
 };
 
 /** A failed run's error, reduced to the fixed kind and provider status it was classified as. */
-export type DiagnosticsRunFailure = { kind?: string; status?: number };
+type DiagnosticsRunFailure = { kind?: string; status?: number };
 
 export type DiagnosticsInput = {
   env: Pick<
@@ -105,7 +105,6 @@ export function renderDiagnostics(input: DiagnosticsInput): string {
     `- MCP_STDIO_ENABLED: ${onOff(env.mcpStdioEnabled)}`,
     `- MCP_STDIO_ALLOWED_COMMANDS: ${env.mcpStdioAllowedCommands.length}`,
     `- MCP_ALLOW_PRIVATE_ENDPOINT: ${onOff(env.mcpAllowPrivateEndpoint)}`,
-    `- Ticket board for everyone: ${onOff(env.deploymentLabs.includes("board"))}`,
     `- User devices: ${onOff(env.userDevicesEnabled)}`,
     `- Phone calls: ${onOff(env.phoneCallsEnabled)}`,
     "",
