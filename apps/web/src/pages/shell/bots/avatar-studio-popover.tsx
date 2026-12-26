@@ -229,6 +229,22 @@ export function AvatarStudioPopover({
   const [activeTab, setActiveTab] = useState<"bot" | "upload">("bot");
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // The look from when the studio opened, so a try-on can be undone in one click.
+  const openedLookRef = useRef({ value, avatarSet });
+  const changedSinceOpened =
+    value !== openedLookRef.current.value || avatarSet !== openedLookRef.current.avatarSet;
+
+  function openStudio() {
+    openedLookRef.current = { value, avatarSet };
+    setOpen(true);
+  }
+
+  function undoChanges() {
+    const { value: previousValue, avatarSet: previousSet } = openedLookRef.current;
+    if (previousValue !== value || previousSet !== avatarSet) {
+      onChange(previousValue, previousSet);
+    }
+  }
 
   const [upload] = useState(createAvatarUpload);
   useEffect(() => upload.cancel, [upload]);
@@ -283,7 +299,7 @@ export function AvatarStudioPopover({
         <button
           type="button"
           disabled={disabled}
-          onClick={() => setOpen(true)}
+          onClick={openStudio}
           className="group relative cursor-pointer rounded-2xl outline-none transition-transform hover:scale-[1.03] focus-visible:ring-2 focus-visible:ring-ring"
           aria-label={t`Customize bot avatar`}
           data-testid="avatar-studio-trigger"
@@ -356,15 +372,28 @@ export function AvatarStudioPopover({
                 </TabsTrigger>
               </TabsList>
 
-              <Button
-                variant="ghost"
-                size="sm"
-                type="button"
-                onClick={restoreDefaultAvatar}
-                className="text-label text-muted-foreground"
-              >
-                <Trans>Reset</Trans>
-              </Button>
+              <div className="flex items-center gap-1">
+                {changedSinceOpened ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    onClick={undoChanges}
+                    className="text-label text-muted-foreground"
+                  >
+                    <Trans>Undo changes</Trans>
+                  </Button>
+                ) : null}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  onClick={restoreDefaultAvatar}
+                  className="text-label text-muted-foreground"
+                >
+                  <Trans>Use default</Trans>
+                </Button>
+              </div>
             </div>
 
             <TabsContent value="bot" className="pt-1" data-testid="avatar-studio-bot-tab">
