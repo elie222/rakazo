@@ -30,7 +30,7 @@ import { confirmBrowserEgress, registerUserDeviceIpc } from "./devices/user-devi
 import { createWindowDevices } from "./devices/window-devices.js";
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
 import { handleIpc } from "./ipc/ipc.js";
-import { registerMacApps } from "./mac-apps/mac-apps-ipc.js";
+import { registerMacApps, revokeHostAccess } from "./mac-apps/mac-apps-ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import { registerTrayAndPointAsk } from "./point-ask/point-ask.js";
 import { probeDocument, probeServer } from "./setup/probe-server.js";
@@ -216,7 +216,7 @@ async function saveHostChoice(computerHost: "docker" | "this-mac") {
 }
 const localComputerChoice = createLocalComputerChoice({
   save: saveHostChoice,
-  revoke: () => desktop.hostComputer?.revoke(),
+  revoke: () => revokeHostAccess(new URL(desktop.localStack.webUrl()).origin),
   settled: syncHostComputerAccess,
 });
 const persistHostChoice = localComputerChoice.persist;
@@ -891,7 +891,7 @@ app.whenReady().then(async () => {
     );
     handleIpc("desktop.speech.stop", (event, session) => speech.stop(event, session));
     handleIpc("desktop.speech.abort", (event, session) => speech.abort(event, session));
-    registerMacApps();
+    registerMacApps(userDataDir, installApplicationMenu);
   }
   handleIpc("desktop.checkout.open", (_event, url) => openCheckout(url, shell.openExternal));
   handleIpc(
