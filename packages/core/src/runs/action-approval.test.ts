@@ -1208,3 +1208,59 @@ describe("unattendedApprovalExpireAfterMs", () => {
     }
   });
 });
+
+describe("command approval rules", () => {
+  it("resolves narrow command rules over tool rules and enforces deny and chaining", () => {
+    const allowGitPush = {
+      effect: "always_allow" as const,
+      matchKind: "command" as const,
+      matchValue: "git push",
+    };
+    const denyRm = {
+      effect: "deny" as const,
+      matchKind: "command" as const,
+      matchValue: "rm",
+    };
+    const askShell = {
+      effect: "require_approval" as const,
+      matchKind: "tool" as const,
+      matchValue: "shell",
+    };
+
+    expect(
+      resolveActionApprovalDetail({
+        toolName: "shell",
+        commands: ["git push"],
+        consequentialCommands: ["git push"],
+        commandsAllowStanding: true,
+        rules: [askShell, allowGitPush],
+      }),
+    ).toMatchObject({ decision: "allow", source: "always_allow" });
+
+    expect(
+      resolveActionApprovalDetail({
+        toolName: "shell",
+        commands: ["git push", "rm"],
+        consequentialCommands: ["git push", "rm"],
+        commandsAllowStanding: true,
+        rules: [allowGitPush, denyRm],
+      }),
+    ).toMatchObject({ decision: "deny", source: "deny" });
+
+    // A partial allow never covers an extra unallowed consequential command in a chain.
+    expect(
+      resolveActionApprovalDetail({
+        toolName: "shell",
+        commands: ["git push", "curl"],
+        consequentialCommands: ["git push", "curl"],
+        commandsAllowStanding: true,
+        rules: [allowGitPush],
+      }),
+    ).toMatchObject({ decision: "allow", source: "default" });
+
+    // Wrapper commands cannot be standing-allowed even if a rule row exists.
+    expect(
+      approvalRuleEffectChoices({ effect: "deny", matchKind: "command", matchValue: "bash" }),
+    ).toEqual(["require_approval", "deny"]);
+  });
+});

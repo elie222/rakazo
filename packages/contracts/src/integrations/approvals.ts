@@ -9,13 +9,20 @@ export const APPROVAL_RULES_CHANGED = "APPROVAL_RULES_CHANGED";
 export const ActionApprovalRuleSchema = z.object({
   id: Id,
   effect: z.enum(["always_allow", "require_approval", "deny"]),
-  matchKind: z.enum(["tool", "connector", "category", "site", "connection_tool"]),
+  matchKind: z.enum(["tool", "connector", "category", "site", "connection_tool", "command"]),
   matchValue: z.string(),
   createdAt: z.string(),
 });
 export type ActionApprovalRule = z.infer<typeof ActionApprovalRuleSchema>;
 
 export const ALWAYS_ALLOW_BATCH_LABEL = "Always allow these tools";
+export const ALWAYS_ALLOW_COMMANDS_LABEL = "Always allow these commands";
+const COMMAND_RULE_VALUE_PATTERN = /^[a-z0-9._-]+(?: [a-z0-9._-]+)?$/;
+
+export function isValidCommandRuleValue(value: string): boolean {
+  const normalized = value.trim().toLowerCase().replace(/\s+/g, " ");
+  return COMMAND_RULE_VALUE_PATTERN.test(normalized);
+}
 /** A site rule with this value covers every site. */
 export const ANY_SITE_RULE_VALUE = "*";
 /** The approval answer that saves an Always allow rule for every site. */

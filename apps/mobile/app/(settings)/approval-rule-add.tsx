@@ -62,7 +62,7 @@ export default function AddApprovalRule() {
   useLayoutEffect(() => {
     navigation.setOptions({
       headerSearchBarOptions: {
-        placeholder: t`Search tools`,
+        placeholder: t`Search tools or commands`,
         hideWhenScrolling: false,
         autoCapitalize: "none",
         onChangeText: (event: { nativeEvent: { text: string } }) =>
@@ -76,6 +76,8 @@ export default function AddApprovalRule() {
   const { visible } = listSearch(choices ?? [], query, {
     text: (choice) => [choice.label, choice.matchValue],
   });
+  const commandChoices = visible.filter((choice) => choice.matchKind === "command");
+  const toolChoices = visible.filter((choice) => choice.matchKind === "tool");
   const row = (choice: ApprovalRuleChoice) => (
     <SettingsRow
       key={`${choice.matchKind}:${choice.matchValue}`}
@@ -98,10 +100,17 @@ export default function AddApprovalRule() {
           {error}
         </Text>
       ) : null}
-      {choices && visible.length === 0 ? (
+      {choices && commandChoices.length === 0 && toolChoices.length === 0 ? (
         <EmptyState message={t`No matches`} />
       ) : (
-        <SettingsGroup>{visible.map(row)}</SettingsGroup>
+        <>
+          {commandChoices.length > 0 ? (
+            <SettingsGroup label={t`Shell commands`}>{commandChoices.map(row)}</SettingsGroup>
+          ) : null}
+          {toolChoices.length > 0 ? (
+            <SettingsGroup label={t`Tools`}>{toolChoices.map(row)}</SettingsGroup>
+          ) : null}
+        </>
       )}
     </SettingsScreen>
   );

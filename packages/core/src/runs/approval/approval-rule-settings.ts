@@ -13,6 +13,10 @@ import { humanizeToolName } from "../../messages/events.js";
 import { errorCode } from "../../primitives/user-error.js";
 import type { ActionApprovalRule, ApprovalMode } from "../action-approval.js";
 import { connectorToolRequiresApproval, toolAllowsStandingApproval } from "../action-approval.js";
+import {
+  COMMON_SHELL_COMMAND_RULES,
+  commandAllowsStandingApproval,
+} from "./shell-command-safety.js";
 
 /** The order rule lists group by: what goes through, what asks, what is refused. */
 export const APPROVAL_RULE_EFFECTS = ["always_allow", "require_approval", "deny"] as const;
@@ -33,7 +37,10 @@ export function approvalRuleEffectChoices(
   rule: ActionApprovalRule,
 ): ReadonlyArray<ActionApprovalRule["effect"]> {
   if (rule.matchKind === "category") return [];
-  if (rule.matchKind === "tool" && !toolAllowsStandingApproval(rule.matchValue)) {
+  if (
+    (rule.matchKind === "tool" && !toolAllowsStandingApproval(rule.matchValue)) ||
+    (rule.matchKind === "command" && !commandAllowsStandingApproval(rule.matchValue))
+  ) {
     return APPROVAL_RULE_EFFECTS.filter((effect) => effect !== "always_allow");
   }
   return APPROVAL_RULE_EFFECTS;
@@ -151,6 +158,7 @@ export function approvalRuleLabel(rule: ActionApprovalRule): string {
     if (target) return `${connectionToolActionLabel(target.path)} · ${target.connectionName}`;
   }
   if (rule.matchKind === "site") return rule.matchValue;
+  if (rule.matchKind === "command") return `Shell · ${rule.matchValue}`;
   if (rule.matchKind === "tool" && rule.matchValue.startsWith(APP_TOOL_RULE_PREFIX)) {
     try {
       const parts: unknown = JSON.parse(rule.matchValue.slice(APP_TOOL_RULE_PREFIX.length));
@@ -203,26 +211,42 @@ export function withSavedApprovalRule(
   ];
 }
 
-/** A built-in tool a person can add a rule for. */
-export type ApprovalRuleChoice = { matchKind: "tool"; matchValue: string; label: string };
+/** A built-in tool or shell command a person can add a rule for. */
+export type ApprovalRuleChoice = {
+  matchKind: "tool" | "command";
+  matchValue: string;
+  label: string;
+};
 
 /**
- * What the rule picker lists: every built-in tool that has no rule yet, by name. Apps are left out:
- * an app rule matches a kind guessed from the action's name, which some providers' actions lack.
+ * What the rule picker lists: every built-in tool and common shell command that has no rule yet,
+ * by name. Apps are left out: an app rule matches a kind guessed from the action's name, which
+ * some providers' actions lack.
  */
 export function approvalRuleChoices(
   rules: ReadonlyArray<ActionApprovalRule>,
 ): ApprovalRuleChoice[] {
-  const taken = new Set(
+  const takenTools = new Set(
     rules.filter((rule) => rule.matchKind === "tool").map((rule) => rule.matchValue.toLowerCase()),
   );
-  return BUILTIN_TOOL_NAMES.filter((name) => !taken.has(name))
-    .map(
-      (name): ApprovalRuleChoice => ({
-        matchKind: "tool",
-        matchValue: name,
-        label: humanizeToolName(name),
-      }),
-    )
-    .sort((a, b) => a.label.localeCompare(b.label));
+  const takenCommands = new Set(
+    rules
+      .filter((rule) => rule.matchKind === "command")
+      .map((rule) => rule.matchValue.toLowerCase()),
+  );
+  const toolChoices = BUILTIN_TOOL_NAMES.filter((name) => !takenTools.has(name)).map(
+    (name): ApprovalRuleChoice => ({
+      matchKind: "tool",
+      matchValue: name,
+      label: humanizeToolName(name),
+    }),
+  );
+  const commandChoices = COMMON_SHELL_COMMAND_RULES.filter((cmd) => !takenCommands.has(cmd)).map(
+    (cmd): ApprovalRuleChoice => ({
+      matchKind: "command",
+      matchValue: cmd,
+      label: cmd,
+    }),
+  );
+  return [...toolChoices, ...commandChoices].sort((a, b) => a.label.localeCompare(b.label));
 }
