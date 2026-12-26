@@ -87,7 +87,7 @@ export function codeModeAgentTool(
         ? "resumed"
         : save !== true
           ? "one_off"
-          : host.toolCallBudget.count !== 1
+          : host.toolCallBudget.count !== 1 + (host.findToolCalls ?? 0)
             ? "late"
             : undefined;
       let execution = "runner_error";
@@ -170,7 +170,18 @@ export function codeModeAgentTool(
             outputBytes = Buffer.byteLength(clipToolResultText(text));
             execution = "returned";
             reuseOutcome ??= canSave ? "eligible" : "invalid_result";
-            if (canSave) host.request.routineScript?.save(code);
+            if (canSave) {
+              const usedConnectors: Record<string, string> = {};
+              if (host.foundConnectorTools) {
+                for (const [name, connectorId] of host.foundConnectorTools) {
+                  if (code.includes(name) || calls.some((entry) => entry.name === name))
+                    usedConnectors[name] = connectorId;
+                }
+              }
+              if (Object.keys(usedConnectors).length > 0)
+                host.request.routineScript?.save(code, usedConnectors);
+              else host.request.routineScript?.save(code);
+            }
             if (data.quiet && data.value === null && host.request.routineScript) {
               if (!canSave) {
                 execution = "quiet_failed";

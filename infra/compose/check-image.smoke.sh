@@ -71,14 +71,18 @@ output="$(check "$clean" "$list" linux/s390x)" && fail "a platform missing from 
 grep -q "has no linux/s390x image" <<<"$output" || fail "unexpected output: $output"
 unset INDEX
 
-# A filesystem tar from the build, with no Docker involved.
+# A filesystem tar or directory from the build, with no Docker involved.
 check_tar() {
   tar -c -f "$1.tar" -C "$1" app  # no ./ prefix, like BuildKit's tar exporter
   PATH="$scratch/bin:$PATH" CREATED="$scratch/created" bash "$root/check-image.sh" "$1.tar" 2>&1
 }
+check_dir() {
+  PATH="$scratch/bin:$PATH" CREATED="$scratch/created" bash "$root/check-image.sh" "$1" 2>&1
+}
 rm -f "$scratch/created"
 check_tar "$clean" >/dev/null || fail "a clean tar was rejected: $(check_tar "$clean")"
-[[ ! -e "$scratch/created" ]] || fail "a tar check pulled an image"
+check_dir "$clean" >/dev/null || fail "a clean dir was rejected: $(check_dir "$clean")"
+[[ ! -e "$scratch/created" ]] || fail "a tar or dir check pulled an image"
 
 for case in env git key-file key-body; do
   dir="$(image "$case")"
@@ -88,7 +92,7 @@ for case in env git key-file key-body; do
     key-file) touch "$dir/app/deploy.pem" ;;
     key-body) printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\n%s\n' "$key_body" >"$dir/app/notes.txt" ;;
   esac
-  for checker in check check_tar; do
+  for checker in check check_tar check_dir; do
     if output="$($checker "$dir")"; then
       fail "$case: $checker passed an image with a secret"
     fi

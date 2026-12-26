@@ -209,12 +209,54 @@ describe("tool step outcomes", () => {
     expect(
       keptToolResult({ ...base, result: { content: [{ type: "image", data: "x" }] } }, []),
     ).toBe("[image not kept]");
+    for (const secretTool of [
+      "generate_secret",
+      "request_secret",
+      "list_secrets",
+      "forget_secret",
+      "read_secret",
+    ]) {
+      expect(
+        keptToolResult(
+          { ...base, name: secretTool, result: { content: [{ type: "text", text: "v" }] } },
+          [],
+        ),
+      ).toBeUndefined();
+    }
+    // An authenticated request's answer is kept, so a later turn sees what the API returned rather
+    // than only "Succeeded."; known secrets and newly issued credential fields are still redacted.
     expect(
       keptToolResult(
-        { ...base, name: "generate_secret", result: { content: [{ type: "text", text: "v" }] } },
-        [],
+        {
+          ...base,
+          name: "secret_request",
+          result: {
+            content: [
+              {
+                type: "text",
+                text: '{"status":200,"body":{"restored":2,"key":"k-123","access_token":"tok-new"}}',
+              },
+            ],
+          },
+        },
+        ["k-123"],
       ),
-    ).toBeUndefined();
+    ).toBe('{"status":200,"body":{"restored":2,"key":"[redacted]","access_token":"[redacted]"}}');
+    const paginated = JSON.stringify({
+      status: 200,
+      body: JSON.stringify({ restored: 2, refresh_token: "tok-refresh", nextPageToken: "p2" }),
+      offset: 0,
+      truncated: true,
+    });
+    const keptPaginated = keptToolResult(
+      { ...base, name: "secret_request", result: { content: [{ type: "text", text: paginated }] } },
+      [],
+    )!;
+    expect(JSON.parse((JSON.parse(keptPaginated) as { body: string }).body)).toEqual({
+      restored: 2,
+      refresh_token: "[redacted]",
+      nextPageToken: "p2",
+    });
     expect(
       keptToolResult(
         {

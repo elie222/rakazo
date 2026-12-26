@@ -256,7 +256,7 @@ function call(
       sourceMessageId: "msg-in-1",
       delegatedFromRunId: null,
     },
-    bot: { id: "bot-1", userId: "user-1" },
+    bot: { id: "bot-1", userId: "user-1", name: "Assistant" },
     thread: { id: "thread-1" },
     source: { conversationThreadId: "thread-1", messagingChannelRun: !(options.owner ?? true) },
   } as unknown as RunContext;
@@ -339,6 +339,7 @@ describe(BROADCAST_TEAM_CHAT_REPLY, () => {
       ["slack:C1:1.001", "Shipped it", true],
       ["slack:C1:1.001", " all today", false],
     ]);
+    expect(sends.map((send) => send.botName)).toEqual(["Assistant", "Assistant"]);
     const recorded = outbound.slice(4);
     expect(recorded).toMatchObject([
       { kind: "team", status: "sent", providerHandle: "2.001", sourceMessageId: "msg-in-1" },

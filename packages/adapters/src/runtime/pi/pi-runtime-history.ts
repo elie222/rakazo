@@ -539,6 +539,12 @@ export function toHistory(
   deferred: ReadonlySet<string> = new Set(),
   /** Optional visible-history prefix hint (version 2) carried on the thread for non-tool-replaying runs. */
   visibleTurnCache?: string,
+  /**
+   * When true (non-tool-replaying runs), keep a queued prompt in its original chronological
+   * position if later messages already follow it in history, so draining a queued burst stays
+   * append-only for prompt caching instead of mutating the middle of the prefix on every turn.
+   */
+  keepNonTrailingPrompt = false,
 ): HistoryMessage[] {
   let duplicatePromptIndex = -1;
   for (let index = history.length - 1; index >= 0; index -= 1) {
@@ -551,20 +557,25 @@ export function toHistory(
       break;
     }
   }
+  const parsedVisibleHint = visibleTurnCache ? readTurnTranscript(visibleTurnCache) : undefined;
+  const visiblePrefix =
+    parsedVisibleHint && "version" in parsedVisibleHint && parsedVisibleHint.version === 2
+      ? parsedVisibleHint
+      : undefined;
+  const hasLaterHistory =
+    duplicatePromptIndex >= 0 &&
+    history.slice(duplicatePromptIndex + 1).some((message) => !isEmptySystemNotice(message));
+  const carriesVisibleHint =
+    duplicatePromptIndex >= 0 &&
+    Boolean(visiblePrefix && history[duplicatePromptIndex]?.id === visiblePrefix.promptId);
+  const skipDuplicateIndex =
+    keepNonTrailingPrompt && (hasLaterHistory || carriesVisibleHint) ? -1 : duplicatePromptIndex;
   const prior = history.filter(
-    (message, index) => index !== duplicatePromptIndex && !isEmptySystemNotice(message),
+    (message, index) => index !== skipDuplicateIndex && !isEmptySystemNotice(message),
   );
   const stored = storedTurns(prior, offered, deferred);
-  if (visibleTurnCache) {
-    const parsed = readTurnTranscript(visibleTurnCache);
-    if (
-      parsed &&
-      "version" in parsed &&
-      parsed.version === 2 &&
-      !stored.prefixes.has(parsed.promptId)
-    ) {
-      stored.prefixes.set(parsed.promptId, parsed.cache);
-    }
+  if (visiblePrefix && !stored.prefixes.has(visiblePrefix.promptId)) {
+    stored.prefixes.set(visiblePrefix.promptId, visiblePrefix.cache);
   }
   return stored.prior.flatMap((m, index): HistoryMessage[] => {
     const created = m.createdAt ? Date.parse(m.createdAt) : Number.NaN;

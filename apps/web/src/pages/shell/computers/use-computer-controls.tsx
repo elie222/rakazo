@@ -322,7 +322,11 @@ export function useComputerControls({
       event.repeat ||
       event.defaultPrevented ||
       isComposingKey(event) ||
-      hasOpenDismissOverlay(document)
+      hasOpenDismissOverlay(document) ||
+      // The chat's own Escape. A field it closed is already out of the page, so its path tells.
+      event
+        .composedPath()
+        .some((node) => node instanceof HTMLElement && node.dataset.besideComputer)
     ) {
       return;
     }
@@ -680,6 +684,20 @@ export function useComputerControls({
     };
   }
 
+  /** The full-screen computer for `bot`, apart from teaching, the open run and the chat beside it. */
+  function overlayProps(bot: Bot) {
+    return {
+      ...screenProps,
+      bot,
+      computerViewport: state.computerViewport,
+      hasControl,
+      onRelease: releaseComputer,
+      onTakeControl: () => void openComputer(bot.id, true),
+      onStart: () => void openComputer(bot.id),
+      onClose: () => setComputerOpen(false),
+    };
+  }
+
   return {
     computerBot,
     openComputer,
@@ -697,5 +715,6 @@ export function useComputerControls({
     computerBooting,
     screenProps,
     panelProps,
+    overlayProps,
   };
 }
