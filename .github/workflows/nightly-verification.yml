@@ -15,6 +15,8 @@ concurrency:
 jobs:
   visual-web:
     name: Daily web screenshots
+    # A fork lacks the credentials the report needs, so only a manual run starts there.
+    if: github.event_name != 'schedule' || github.event.repository.fork == false
     uses: ./.github/workflows/playwright.yml
     with:
       publish_report: true
@@ -28,6 +30,7 @@ jobs:
   # the job.
   web-performance:
     name: Web performance scorecard
+    if: github.event_name != 'schedule' || github.event.repository.fork == false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
