@@ -61,6 +61,13 @@ export function useThreadBots({
     const read = rpcQuery("bots/list");
     try {
       const bots = await rpc("bots/list");
+      // Archived names keep a tag like `@Lee West` from linking to an active Lee, so a bot that
+      // left the roster must be among them before the shorter roster applies.
+      const listed = new Set(bots.map((bot) => bot.id));
+      if (mentionBotsRef.current.some((bot) => !listed.has(bot.id))) {
+        const { queryKey } = rpcQuery("bots/listArchived");
+        await queryClient.refetchQueries({ queryKey, type: "active" });
+      }
       // Apply any successful response that is still the newest applied so far.
       // A later failed refresh must not discard an earlier success.
       if (generation < mentionBotsAppliedGeneration.current) return;
