@@ -1,11 +1,13 @@
 import { t } from "@lingui/core/macro";
 import type { RpcInput, RpcOutput } from "@rakazo/contracts";
 import { MOBILE_MCP_OAUTH_CALLBACK_URL } from "@rakazo/contracts";
+import type { SystemAuthBrowser } from "../platform/browser-auth";
+import { openSystemAuthSession } from "../platform/browser-auth";
 import type { SaveSend } from "../query/query";
 
 type McpSignIn = "connected" | "cancelled" | RpcOutput<"mcp/oauth/begin">["status"];
 
-/** Signs in to an MCP server in the in-app browser, which the web callback hands back to the app. */
+/** Signs in to an MCP server in the system browser, which the web callback hands back to the app. */
 export async function signInToMcpServer(
   send: SaveSend,
   serverId: string,
@@ -13,6 +15,7 @@ export async function signInToMcpServer(
   signal?: AbortSignal,
   botId?: string,
   card?: RpcInput<"mcp/oauth/begin">["card"],
+  browser?: SystemAuthBrowser,
 ): Promise<McpSignIn> {
   return finishMcpSignIn(
     send,
@@ -24,6 +27,7 @@ export async function signInToMcpServer(
       ...(expectedEndpoint ? { expectedEndpoint } : {}),
     }),
     signal,
+    browser,
   );
 }
 
@@ -32,17 +36,14 @@ export async function finishMcpSignIn(
   send: SaveSend,
   started: RpcOutput<"mcp/oauth/begin">,
   signal?: AbortSignal,
+  browser?: SystemAuthBrowser,
 ): Promise<McpSignIn> {
   if (signal?.aborted) return "cancelled";
   if (started.status !== "authorization_required") return started.status;
-  // Deferred, as sign-in does, so an older binary without the module fails with a message.
-  const { openAuthSessionAsync } = await import("expo-web-browser").catch(() => {
-    throw new Error(t`Could not continue`);
-  });
-  if (signal?.aborted) return "cancelled";
-  const result = await openAuthSessionAsync(
+  const result = await openSystemAuthSession(
     started.authorizationUrl,
     MOBILE_MCP_OAUTH_CALLBACK_URL,
+    { signal, browser },
   );
   if (signal?.aborted || result.type !== "success") return "cancelled";
   const params = new URL(result.url).searchParams;
