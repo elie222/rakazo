@@ -123,7 +123,7 @@ export function toVoiceStatus(
     ready: Boolean(active?.voiceId),
     transcribe: Boolean(entry?.transcribe) && cred?.transcriptionEnabled !== false,
     realtime: Boolean(entry?.realtime),
-    ...(cred && voiceCallModelProvider(cred.provider, cred.realtimeModel)
+    ...(entry?.realtimeOnly || (cred && voiceCallModelProvider(cred.provider, cred.realtimeModel))
       ? { realtimeOnly: true }
       : {}),
     provider: active?.provider ?? null,
@@ -233,8 +233,17 @@ export function voiceCredentialPlaintext(input: {
     return input.provider;
   }
   if (input.provider !== OPENAI_COMPATIBLE_VOICE_PROVIDER_ID) {
+    const entry = voiceCatalogEntry(input.provider);
     const key = input.plaintext.trim();
-    if (!key && voiceCatalogEntry(input.provider)?.modelConnection) {
+    if (entry?.modelConnectionOnly) {
+      if (key) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Connect this provider using Models settings.",
+        });
+      }
+      return modelConnectionVoiceSecret(input.modelCredentialId);
+    }
+    if (!key && entry?.modelConnection) {
       return modelConnectionVoiceSecret(input.modelCredentialId);
     }
     if (key.length < MIN_VOICE_API_KEY_LENGTH) {
@@ -708,7 +717,10 @@ export async function prepareVoice(
   },
 ) {
   try {
-    await resolveVoiceTarget(deps, actor, input);
+    const target = await resolveVoiceTarget(deps, actor, input);
+    if (voiceCatalogEntry(target.cred.provider)?.realtimeOnly) {
+      return { ready: false, utterances: [] as string[] };
+    }
   } catch (error) {
     if (error instanceof NoVoiceConfigured) {
       return { ready: false, utterances: [] as string[] };
@@ -746,6 +758,11 @@ export async function synthesizeVoice(
 ) {
   input.signal?.throwIfAborted();
   const target = await resolveVoiceTarget(deps, actor, input);
+  if (voiceCatalogEntry(target.cred.provider)?.realtimeOnly) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "This voice provider only supports live calls.",
+    });
+  }
   const text = input.text.trim();
   if (!text) throw new ORPCError("BAD_REQUEST", { message: "Nothing to speak." });
   if (text.length > MAX_SPEAK_CHARS) {

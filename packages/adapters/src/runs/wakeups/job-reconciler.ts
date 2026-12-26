@@ -135,12 +135,13 @@ export function createJobReconciler(
     reconcileAuditLog?: () => Promise<void>;
     reconcileChatHistoryRetention?: () => Promise<void>;
     reconcileNativeCalendarRetention?: () => Promise<void>;
-    reconcileRoutineItemRetention?: () => Promise<void>;
     reconcileHomeCache?: () => Promise<void>;
     reconcileHomeStorage?: () => Promise<void>;
     reconcileIdleComputers?: () => Promise<void>;
     reconcilePhoneCallWakes?: () => Promise<void>;
     reconcileDeadJobs?: () => Promise<void>;
+    /** Frees the jobs and named queues of workers whose lease lapsed. */
+    reconcileAbandonedWorkers?: () => Promise<void>;
     /** Gives chat messages whose backup job was lost a new one. */
     reconcileChatDelivery?: () => Promise<void>;
     /** The process's database outage streak; defaults to the shared one. */
@@ -187,11 +188,11 @@ export function createJobReconciler(
     deps.reconcileAuditLog,
     deps.reconcileChatHistoryRetention,
     deps.reconcileNativeCalendarRetention,
-    deps.reconcileRoutineItemRetention,
     deps.reconcileHomeStorage,
     deps.reconcileIdleComputers,
     deps.reconcilePhoneCallWakes,
     deps.reconcileDeadJobs,
+    deps.reconcileAbandonedWorkers,
     deps.reconcileChatDelivery,
   ].filter((reconcile) => reconcile !== undefined);
   const housekeepingRunning = new Map<() => Promise<void>, Promise<void>>();

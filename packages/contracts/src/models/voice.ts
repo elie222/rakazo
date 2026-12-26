@@ -23,6 +23,8 @@ export const VoiceCatalogEntrySchema = z.object({
    * optional. Set only for an account that has one.
    */
   modelConnection: z.boolean().optional(),
+  /** The provider authenticates only with a Models connection or sign-in, never an API key. */
+  modelConnectionOnly: z.boolean().optional(),
   /** The account's model connections to this provider that voice can use instead of a key. */
   modelConnections: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
   /** Compatible model servers available for speech only. */
@@ -44,7 +46,9 @@ export const VoiceCatalogEntrySchema = z.object({
   voiceLookup: z.boolean().optional(),
   /** The provider supports low-latency bidirectional live speech-to-speech sessions. */
   realtime: z.boolean().optional(),
-  /** The live call models to choose from, the default one first, when there is a choice. */
+  /** The provider only supports live calls (no standalone speech synthesis or voice samples). */
+  realtimeOnly: z.boolean().optional(),
+  /** Suggested live call models, the default one first. Any valid model id may also be saved. */
   realtimeModels: z
     .array(
       z.object({

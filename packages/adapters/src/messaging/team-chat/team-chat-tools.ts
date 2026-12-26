@@ -470,7 +470,13 @@ async function broadcastReply(ctx: RunContext, call: ToolCall) {
     let result: Awaited<ReturnType<MessagingSurface["sendToThread"]>>;
     try {
       result = await surface.sendToThread(
-        { threadId, body, idempotencyKey, broadcastToChannel: index === 0 },
+        {
+          threadId,
+          body,
+          idempotencyKey,
+          broadcastToChannel: index === 0,
+          botName: ctx.bot.name,
+        },
         adapterContext(ctx, BROADCAST_TEAM_CHAT_REPLY),
       );
     } catch (error) {

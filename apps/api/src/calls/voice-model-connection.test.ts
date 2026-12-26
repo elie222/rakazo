@@ -370,17 +370,21 @@ describe("accountVoiceCatalog", () => {
   });
 
   it("offers the Models sign-in when the account has no connection voice can use", async () => {
-    for (const credentials of [[], [{ ...xaiModelCredential, provider: "openai" }]]) {
-      const xai = (await catalogFor(credentials)).find((entry) => entry.id === "xai");
-      expect(xai).not.toHaveProperty("modelConnections");
-      expect(xai).not.toHaveProperty("modelConnection");
-      expect(xai?.modelSignIn).toBe(
-        adapters.listPiCatalog().find((model) => model.provider === "xai" && model.signIn)
-          ?.oauthLabel,
-      );
-      expect(xai?.modelSignIn).toBeTruthy();
+    for (const provider of ["xai", "openai-codex"] as const) {
+      for (const credentials of [[], [{ ...xaiModelCredential, provider: "openai" }]]) {
+        const entry = (await catalogFor(credentials)).find((item) => item.id === provider);
+        expect(entry).not.toHaveProperty("modelConnections");
+        expect(entry).not.toHaveProperty("modelConnection");
+        expect(entry?.modelSignIn).toBe(
+          adapters.listPiCatalog().find((model) => model.provider === provider && model.signIn)
+            ?.oauthLabel,
+        );
+        expect(entry?.modelSignIn).toBeTruthy();
+      }
     }
-    const others = (await catalogFor([])).filter((entry) => entry.id !== "xai");
+    const others = (await catalogFor([])).filter(
+      (entry) => entry.id !== "xai" && entry.id !== "openai-codex",
+    );
     expect(others.some((entry) => entry.modelSignIn || entry.modelConnections)).toBe(false);
   });
 
@@ -392,6 +396,7 @@ describe("accountVoiceCatalog", () => {
       expect(xai).toBeDefined();
       expect(xai).not.toHaveProperty("modelConnections");
       expect(xai).not.toHaveProperty("modelSignIn");
+      expect(catalog.find((entry) => entry.id === "openai-codex")).toBeUndefined();
       const openai = catalog.find((entry) => entry.id === "openai");
       expect(openai?.realtimeModels?.map((model) => model.id)).toEqual([
         "gpt-realtime",

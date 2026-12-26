@@ -79,6 +79,7 @@ vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
   StyleSheet: { create: <T,>(styles: T) => styles },
   ScrollView: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
+  useWindowDimensions: () => ({ fontScale: 1, width: 390, height: 844 }),
   View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
   Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
 }));

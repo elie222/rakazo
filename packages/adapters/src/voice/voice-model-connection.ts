@@ -146,11 +146,10 @@ export async function resolveVoiceKey(
 
 /** The name of a connection voice uses, as Voice or Models settings shows it. */
 export function voiceConnectionName(provider: string): string {
-  return (
-    voiceCatalogEntry(provider)?.name ??
-    listPiCatalog().find((entry) => entry.provider === provider)?.providerName ??
-    provider
-  );
+  const voice = voiceCatalogEntry(provider);
+  const piName = listPiCatalog().find((entry) => entry.provider === provider)?.providerName;
+  if (voice?.modelConnectionOnly) return piName ?? voice.name;
+  return voice?.name ?? piName ?? provider;
 }
 
 /** A current bearer from the account's model connection, the preferred one unless one is named. */

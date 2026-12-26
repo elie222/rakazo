@@ -3,6 +3,7 @@ import { reportMobileError } from "./monitoring";
 
 type StartupStep =
   | "server"
+  | "inboxCache"
   | "appearance"
   | "streaming"
   | "images"

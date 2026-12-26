@@ -182,7 +182,11 @@ beforeEach(() => {
     .mockImplementation(async (proc: string, input?: Record<string, unknown>) => {
       if (proc === "autoReview/get") return state.settings;
       if (proc === "autoReview/set") {
-        state.settings = { ...state.settings, mode: input!.mode as string };
+        state.settings = {
+          ...state.settings,
+          ...(input!.mode ? { mode: input!.mode as string } : {}),
+          ...(input!.awayMode ? { awayMode: input!.awayMode as string } : {}),
+        };
         return state.settings;
       }
       if (proc === "approvalRules/list") return state.rules;
@@ -210,15 +214,30 @@ it("shows the mode as the row's value and saves a pick from the menu at once", a
   expect(choices()).toEqual(["Never ask", "Ask*"]);
 
   await act(async () => choice("Never ask").click());
-  expect(sets()).toEqual([["autoReview/set", { scope: "account", mode: "never" }]]);
+  expect(sets()).toEqual([
+    ["autoReview/set", { scope: "account", mode: "never", awayMode: "ask" }],
+  ]);
   expect(row()).toBe(
-    "Approvals | Never ask | Asks only before purchases and the first use of your computer. Only Block rules apply.",
+    "Approvals | Never ask | In your chats, asks only before purchases and the first use of your computer.",
   );
   expect(choices()).toEqual(["Never ask*", "Ask"]);
 
   // Picking the current mode saves nothing.
   await act(async () => choice("Never ask").click());
   expect(sets()).toHaveLength(1);
+
+  // Flipping When you're away to Never ask switches the full-space detail text.
+  const awayNever = [
+    ...container.querySelectorAll<HTMLButtonElement>('[aria-label="When you’re away"] button'),
+  ].find((node) => node.textContent === "Never ask")!;
+  await act(async () => awayNever.click());
+  expect(sets()).toEqual([
+    ["autoReview/set", { scope: "account", mode: "never", awayMode: "ask" }],
+    ["autoReview/set", { scope: "account", awayMode: "never" }],
+  ]);
+  expect(row()).toBe(
+    "Approvals | Never ask | Asks only before purchases and the first use of your computer. Only Block rules apply.",
+  );
 });
 
 it("offers Auto only once an approval model can decide, and explains a chosen Auto without one", async () => {
@@ -297,7 +316,7 @@ it("shows the saved mode when a read started during the save lands after it", as
   await act(async () => slow.finish());
   for (const read of slow.reads.splice(0)) await act(async () => read());
   expect(row()).toBe(
-    "Approvals | Never ask | Asks only before purchases and the first use of your computer. Only Block rules apply.",
+    "Approvals | Never ask | In your chats, asks only before purchases and the first use of your computer.",
   );
   // It reads again once the save is done, so the rule count is fresh too.
   expect(reads()).toBe(2);
@@ -397,7 +416,7 @@ it("keeps a saved mode when a read that started before the save lands after it",
   await act(async () => choice("Never ask").click());
   await act(async () => resolveRead.resolve(stale));
   expect(row()).toBe(
-    "Approvals | Never ask | Asks only before purchases and the first use of your computer. Only Block rules apply.",
+    "Approvals | Never ask | In your chats, asks only before purchases and the first use of your computer.",
   );
   // The rules it read are still current, so the count follows them.
   expect(container.querySelector("output")?.textContent).toBe("1");
@@ -419,11 +438,11 @@ it.each(["autoReview/get", "approvalRules/list"])(
     await act(async () => choice("Never ask").click());
     expect(state.settings.mode).toBe("never");
     expect(row()).toBe(
-      "Approvals | Never ask | Asks only before purchases and the first use of your computer. Only Block rules apply.",
+      "Approvals | Never ask | In your chats, asks only before purchases and the first use of your computer.",
     );
     await act(async () => rejectRead.reject(new Error("offline")));
     expect(row()).toBe(
-      "Approvals | Never ask | Asks only before purchases and the first use of your computer. Only Block rules apply.",
+      "Approvals | Never ask | In your chats, asks only before purchases and the first use of your computer.",
     );
     expect(choices()).toEqual(["Never ask*", "Ask"]);
   },
@@ -444,13 +463,13 @@ it("ignores an older refresh failure while a save is pending", async () => {
   await act(async () => choice("Never ask").click());
   await act(async () => rejectRead.reject(new Error("offline")));
   expect(row()).toBe(
-    "Approvals | Never ask | Asks only before purchases and the first use of your computer. Only Block rules apply.",
+    "Approvals | Never ask | In your chats, asks only before purchases and the first use of your computer.",
   );
   expect(held()).toBe("true");
   await act(async () => slow.finish());
   expect(state.settings.mode).toBe("never");
   expect(row()).toBe(
-    "Approvals | Never ask | Asks only before purchases and the first use of your computer. Only Block rules apply.",
+    "Approvals | Never ask | In your chats, asks only before purchases and the first use of your computer.",
   );
 });
 
@@ -464,7 +483,7 @@ it("shows a refresh failure from a read started after a successful save", async 
   expect(row()).toBe("Approvals | Retry | Something went wrong. Try again.");
   await act(async () => container.querySelector("span")!.click());
   expect(row()).toBe(
-    "Approvals | Never ask | Asks only before purchases and the first use of your computer. Only Block rules apply.",
+    "Approvals | Never ask | In your chats, asks only before purchases and the first use of your computer.",
   );
 });
 
@@ -479,5 +498,7 @@ it("reads and saves a Space's own copy, and nothing while the Space follows the 
   expect(state.rpc).toHaveBeenCalledWith("autoReview/get", { scope: "space" }, spaceContext);
   expect(state.rpc).toHaveBeenCalledWith("approvalRules/list", { scope: "space" }, spaceContext);
   await act(async () => choice("Never ask").click());
-  expect(sets()).toEqual([["autoReview/set", { scope: "space", mode: "never" }, spaceContext]]);
+  expect(sets()).toEqual([
+    ["autoReview/set", { scope: "space", mode: "never", awayMode: "ask" }, spaceContext],
+  ]);
 });

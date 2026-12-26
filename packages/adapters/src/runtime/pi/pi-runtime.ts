@@ -6,13 +6,14 @@ import type {
   AgentRunRequest,
   AgentRuntime,
   AgentRuntimeEvent,
+  AgentSteeringMessage,
   AgentUsage,
   ModelCallObserver,
 } from "@rakazo/adapter-kit";
 import { ModelAccountError, ModelOutputError, TransientModelError } from "@rakazo/adapter-kit";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import { MODEL_IMAGE_INPUT_ERROR, normalizeRunError } from "@rakazo/core";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
 import { withAutomatedLabels } from "../../messaging/automated-messages.js";
 import { withCloudflareAuth } from "../../models/endpoints/cloudflare-ai-gateway.js";
@@ -48,13 +49,12 @@ import {
   thinkingLevelFor,
 } from "./pi-runtime-models.js";
 import { createTurnOutput } from "./pi-runtime-output.js";
-import { captureTurnTranscript } from "./pi-runtime-transcript.js";
+import { captureTurnTranscript, captureVisibleHistoryPrefix } from "./pi-runtime-transcript.js";
 import { preparePiTurn } from "./pi-runtime-turn.js";
 import type { PiSessionRecorder } from "./pi-session.js";
 import { PiJsonlSessionRecorder } from "./pi-session.js";
 import { conversationSessionId, reliableModelStream } from "./stream/pi-runtime-stream.js";
 import { withPiThinkingActivity } from "./stream/pi-thinking-activity.js";
-import { RunChecklist } from "./tools/checklist.js";
 import {
   COMPUTER_MODE_TOOLS,
   computerTarget,
@@ -186,21 +186,21 @@ export class PiAgentRuntime implements AgentRuntime {
       let trackedBudget: ToolCallBudget | undefined;
       let yielded = false;
       let handBackFailed = false;
-      // Ends the turn only once the run's executor has saved it and handed the run back.
-      const handBack = (checkpoint: string, retryAt?: number) =>
+      // Queue behind the step's reply events and wait for the executor before the next request.
+      const saveStep = (checkpoint: string, action: "continue" | "yield", retryAt?: number) =>
         new Promise<boolean>((resolve) => {
           if (signal.aborted) return resolve(false);
           const stop = () => resolve(false);
           signal.addEventListener("abort", stop, { once: true });
-          queue.push({
-            type: "yielded",
-            retryAt,
-            checkpoint,
-            answer: (handedBack) => {
-              signal.removeEventListener("abort", stop);
-              resolve(handedBack);
-            },
-          });
+          const answer = (handedBack: boolean) => {
+            signal.removeEventListener("abort", stop);
+            resolve(handedBack);
+          };
+          queue.push(
+            action === "yield"
+              ? { type: "yielded", retryAt, checkpoint, answer }
+              : { type: "checkpoint", blob: checkpoint, resume: () => answer(false) },
+          );
         });
       let resumeHost: ToolHost | undefined;
       try {
@@ -227,6 +227,16 @@ export class PiAgentRuntime implements AgentRuntime {
           });
           queue.push({ type: "done" });
           return;
+        }
+        // Overlap the initial steering DB probe with model, tool, and host setup.
+        let initialSteeringPromise: Promise<AgentSteeringMessage[]> | undefined;
+        if (request.claimSteering) {
+          request.onResponseStage?.("steering_start");
+          initialSteeringPromise = request.claimSteering([]).finally(() => {
+            request.onResponseStage?.("steering_done");
+          });
+          // Observed early so a synchronous setup throw never creates an unhandled rejection.
+          void bestEffort("claim initial steering", initialSteeringPromise);
         }
         const { models, model, apiKey } = selectedModel;
         const toolDefs = request.tools;
@@ -266,10 +276,6 @@ export class PiAgentRuntime implements AgentRuntime {
             }
           : undefined;
         const host: ToolHost = {
-          checklist:
-            request.checklist && (!saved || saved.checklist)
-              ? new RunChecklist(saved?.checklist)
-              : undefined,
           queue,
           context,
           modelFetch: this.modelFetch,
@@ -295,7 +301,13 @@ export class PiAgentRuntime implements AgentRuntime {
         const output = createTurnOutput(host, saved?.quotaContinuation);
         host.hasNarrated = output.hasNarrated;
         const { tools: allTools, definitions } = prepareAgentTools(toolDefs, host);
-        const prepared = await preparePiTurn(host, allTools, this.sessionRecorder, definitions);
+        const prepared = await preparePiTurn(
+          host,
+          allTools,
+          this.sessionRecorder,
+          definitions,
+          initialSteeringPromise,
+        );
         request.onResponseStage?.("pi_prepared");
         const {
           toolsByAgentName,
@@ -440,6 +452,12 @@ export class PiAgentRuntime implements AgentRuntime {
                 headers: { "x-session-id": sessionId, ...options?.headers },
               };
             }
+            const requestedCacheRetention = target.config.cacheCapabilities?.retentionMode;
+            const cacheRetention = effectivePiCacheRetention(
+              target.model,
+              requestedCacheRetention,
+              request.preferLongAnthropicCache,
+            );
             return withPiThinkingActivity(
               reliableModelStream(
                 target.models,
@@ -475,6 +493,8 @@ export class PiAgentRuntime implements AgentRuntime {
                     },
                     {
                       ...usageHooks,
+                      shortTrailingCache:
+                        requestedCacheRetention === undefined && cacheRetention === "long",
                       onProviderError: (message) => providerFailures.set(message.content, accepted),
                       onRejectedRequest: (rejection, model) => {
                         accepted = !rejection;
@@ -493,11 +513,7 @@ export class PiAgentRuntime implements AgentRuntime {
                     },
                   );
                 },
-                effectivePiCacheRetention(
-                  target.model,
-                  target.config.cacheCapabilities?.retentionMode,
-                  request.preferLongAnthropicCache,
-                ),
+                cacheRetention,
                 () => request.onResponseStage?.("model_fetch"),
               ),
               setThinking,
@@ -660,14 +676,13 @@ export class PiAgentRuntime implements AgentRuntime {
               turn,
               turnSignal,
             );
-            // Between steps a stopping process hands the turn back, so the next process resumes
-            // here instead of repeating a step cut off at the drain limit. A running shell's
-            // output would only reach this process, so the turn keeps going until it is read.
-            // The hand-back is only a shortcut: when it fails, the turn goes on here as before.
+            // A process may die during the next model call without ever seeing a stop signal.
+            // Save only whole batches. A running shell still owes this process its output.
+            const handBack = request.yieldSignal?.aborted && !handBackFailed;
             if (
-              request.yieldSignal?.aborted &&
-              !handBackFailed &&
+              (handBack || (request.checkpointSteps && !host.toolCallBudget.exceeded)) &&
               turn.toolResults.length > 0 &&
+              !signal.aborted &&
               !turnSignal?.aborted &&
               !host.pausePending &&
               !output.terminatedReply &&
@@ -681,11 +696,13 @@ export class PiAgentRuntime implements AgentRuntime {
                   content: finishedShells,
                   timestamp: Date.now(),
                 });
-              if (await handBack(serializeTurnCheckpoint(checkpoint))) {
+              if (
+                await saveStep(serializeTurnCheckpoint(checkpoint), handBack ? "yield" : "continue")
+              ) {
                 yielded = true;
                 return { action: "end" };
               }
-              handBackFailed = true;
+              if (handBack) handBackFailed = true;
             }
             // An external abort still lets the run fail; internal stops end the loop cleanly.
             if (
@@ -701,8 +718,7 @@ export class PiAgentRuntime implements AgentRuntime {
             if (turn.toolResults.length > 0 && !signal.aborted) {
               const next = budget.afterTools();
               if (next?.action === "end") return next;
-              const content = next?.content ?? host.checklist?.reminder(host.toolCallBudget.count);
-              if (content) agent.steer({ role: "user", content, timestamp: Date.now() });
+              if (next) agent.steer({ role: "user", content: next.content, timestamp: Date.now() });
             }
             // Steered, so the output reaches the next model request like a tool result. A
             // follow-up waits until the model stops and then costs one model turn each.
@@ -780,11 +796,7 @@ export class PiAgentRuntime implements AgentRuntime {
             turnMessageIds: prepared.turnMessageIds,
             foundConnectorTools: host.foundConnectorTools,
           });
-          return {
-            ...checkpoint,
-            checklist: host.checklist?.state,
-            cacheProof: contextPolicy.checkpointProof(),
-          };
+          return { ...checkpoint, cacheProof: contextPolicy.checkpointProof() };
         };
         host.captureCheckpoint = async (toolCallId, executionId) => {
           if (!request.onCheckpoint) return;
@@ -883,7 +895,7 @@ export class PiAgentRuntime implements AgentRuntime {
                 { role: "user", content: CUT_REPLY_CONTINUATION_PROMPT, timestamp: Date.now() },
               );
             }
-            yielded = await handBack(serializeTurnCheckpoint(checkpoint), retryAt);
+            yielded = await saveStep(serializeTurnCheckpoint(checkpoint), "yield", retryAt);
             if (yielded) return;
           }
         }
@@ -917,6 +929,19 @@ export class PiAgentRuntime implements AgentRuntime {
           getLogger().info("model.turn_transcript_skipped", {
             reason: budgetExceeded ? "budget" : "tool-terminated",
           });
+        }
+        if (
+          request.onVisibleTurnCache &&
+          request.sourceMessageId &&
+          !host.pausePending &&
+          !budgetExceeded
+        ) {
+          const hint = captureVisibleHistoryPrefix(
+            sentContext?.context.messages,
+            request.sourceMessageId,
+            contextPolicy.turnCache(),
+          );
+          if (hint) request.onVisibleTurnCache(hint);
         }
         queue.push(streamed.trim() ? { type: "done", text: streamed } : { type: "done" });
       } catch (error) {
