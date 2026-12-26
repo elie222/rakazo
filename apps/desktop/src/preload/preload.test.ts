@@ -10,6 +10,7 @@ function runPreload(
   platform = "linux",
   argv: string[] = [],
   env: Record<string, string> = {},
+  page?: EventTarget,
 ) {
   const invoke =
     (ipc.invoke as ReturnType<typeof vi.fn>) ?? vi.fn(async (channel: string) => ({ channel }));
@@ -20,22 +21,165 @@ function runPreload(
   const pageListeners = new Map<string, (event: { button: number }) => void>();
   const history = { back: vi.fn(), forward: vi.fn() };
   const source = readFileSync(path.join(import.meta.dirname, file), "utf8");
+  // Like Electron, copy the function into another world without access to preload closures.
+  const executeInMainWorld = ({ func, args }: { func: () => void; args: unknown[] }) =>
+    vm.runInNewContext(`(${func.toString()})(...args)`, {
+      window: page,
+      args,
+      CustomEvent,
+      Event,
+      queueMicrotask,
+    });
 
   vm.runInNewContext(source, {
     process: { platform, argv, env },
     history,
-    window: {
+    crypto,
+    Event,
+    window: page ?? {
       addEventListener: (type: string, listener: (event: { button: number }) => void) =>
         pageListeners.set(type, listener),
     },
     require(moduleName: string) {
       if (moduleName !== "electron") throw new Error(`Unexpected preload import: ${moduleName}`);
-      return { contextBridge: { exposeInMainWorld }, ipcRenderer: { invoke, on, off, sendSync } };
+      return {
+        contextBridge: { exposeInMainWorld, executeInMainWorld },
+        ipcRenderer: { invoke, on, off, sendSync },
+      };
     },
   });
 
   return { invoke, on, off, sendSync, exposeInMainWorld, pageListeners, history };
 }
+
+describe("menu bar chat preload", () => {
+  function fixture(platform = "darwin", argv = ["--rakazo-mini-chat"], protocol = "https:") {
+    const browser = vi.fn();
+    class NativeNotification {
+      static permission = "granted";
+      static requestPermission = vi.fn();
+      onclose: (() => void) | null = null;
+      onclick: (() => void) | null = null;
+      constructor(title: string, options: Record<string, unknown>) {
+        browser(title, options);
+      }
+      close() {}
+    }
+    const getItem = vi.fn<(_: string) => string | null>(() => null);
+    const page = Object.assign(new EventTarget(), {
+      Notification: NativeNotification,
+      localStorage: { getItem },
+      location: { protocol },
+    });
+    const on = vi.fn<(name: string, fn: (_: unknown, value: boolean) => void) => void>();
+    const sendSync = vi.fn(() => true);
+    const { invoke, exposeInMainWorld } = runPreload(
+      "preload.cjs",
+      { on, sendSync },
+      platform,
+      argv,
+      {},
+      page,
+    );
+    const ready = on.mock.calls.find(([name]) => name === "desktop.miniChat.ready")?.[1];
+    return {
+      page,
+      ready,
+      invoke,
+      sendSync,
+      getItem,
+      browser,
+      NativeNotification,
+      exposeInMainWorld,
+    };
+  }
+
+  it.each([
+    ["linux", ["--rakazo-mini-chat"], "https:"],
+    ["darwin", [], "https:"],
+    ["darwin", ["--rakazo-mini-chat"], "file:"],
+  ] as const)("leaves %s %j %s unmodified", (platform, argv, protocol) => {
+    const { ready, invoke, page } = fixture(platform, [...argv], protocol);
+    page.dispatchEvent(new Event("DOMContentLoaded"));
+    expect(ready).toBeUndefined();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("reports only the selected Space on first load, same-page switches, storage changes and clear", () => {
+    const { page, getItem, invoke, exposeInMainWorld } = fixture(
+      "darwin",
+      ["--rakazo-mini-chat"],
+      "http:",
+    );
+    expect(exposeInMainWorld.mock.calls[0]?.[1]).not.toHaveProperty("miniChat");
+    page.dispatchEvent(new Event("DOMContentLoaded"));
+    getItem.mockReturnValue("space-a");
+    page.dispatchEvent(new Event("rakazo:space-selected"));
+    const storage = (key: string | null) =>
+      page.dispatchEvent(Object.assign(new Event("storage"), { key }));
+    storage("unrelated");
+    getItem.mockReturnValue("space-b");
+    storage("rakazo:space-id");
+    getItem.mockReturnValue(null);
+    storage(null);
+    expect(getItem.mock.calls.map(([key]) => key)).toEqual(Array(4).fill("rakazo:space-id"));
+    expect(invoke.mock.calls).toEqual(
+      [null, "space-a", "space-b", null].map((id) => ["desktop.miniChat.space", id]),
+    );
+  });
+
+  it("replaces only accepted replies, releases their listener and restores the original constructor", async () => {
+    const { page, NativeNotification, ready, browser, sendSync } = fixture();
+    const reply = { silent: true, tag: "thread-a:completion", body: "Ready" };
+    expect(page.Notification).toBe(NativeNotification);
+    ready!({}, true);
+    ready!({}, true);
+    expect(page.Notification.permission).toBe("granted");
+    expect(page.Notification.requestPermission).toBe(NativeNotification.requestPermission);
+    const notice = new page.Notification("Scout", reply);
+    const onclose = vi.fn();
+    notice.onclose = onclose;
+    notice.onclick = vi.fn();
+    await Promise.resolve();
+    expect(sendSync).toHaveBeenCalledWith("desktop.miniChat.alert", reply.tag, reply.body, "Scout");
+    expect(browser).not.toHaveBeenCalled();
+    expect(notice.onclick).toBeNull();
+    expect(notice.onclose).toBeNull();
+    notice.close();
+    expect(onclose).toHaveBeenCalledOnce();
+    ready!({}, false);
+    expect(page.Notification).toBe(NativeNotification);
+    new page.Notification("Scout", reply);
+    expect(browser).toHaveBeenCalledOnce();
+    expect(sendSync).toHaveBeenCalledOnce();
+  });
+
+  it("leaves calls, attention alerts and unsuccessful handoffs with the browser", () => {
+    const { page, ready, browser, sendSync, NativeNotification } = fixture();
+    ready!({}, true);
+    const reply = { tag: "thread-b", silent: true, body: "Ready" };
+    const options = [
+      ...["call:1", "thread-b:ask", "thread-b:takeover", "thread-b:help", "thread-b:failure"].map(
+        (tag) => ({ ...reply, tag }),
+      ),
+      { ...reply, silent: false },
+      { ...reply, requireInteraction: true },
+      { ...reply, tag: "" },
+    ];
+    for (const value of options) new page.Notification("Scout", value);
+    NativeNotification.permission = "denied";
+    new page.Notification("Scout", reply);
+    expect(sendSync).not.toHaveBeenCalled();
+    NativeNotification.permission = "granted";
+    sendSync.mockReturnValueOnce(false).mockImplementationOnce(() => {
+      throw new Error("closed");
+    });
+    expect(new page.Notification("Scout", reply)).toBeInstanceOf(NativeNotification);
+    expect(new page.Notification("Scout", reply)).toBeInstanceOf(NativeNotification);
+    expect(sendSync).toHaveBeenCalledTimes(2);
+    expect(browser).toHaveBeenCalledTimes(options.length + 3);
+  });
+});
 
 describe("desktop preload bridge", () => {
   it.each(["win32", "darwin", "linux"])(

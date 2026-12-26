@@ -1,0 +1,92 @@
+import SwiftUI
+
+struct TranscriptPager: View {
+  static let width: CGFloat = 326
+  let chat: Conversation
+  let movingBubble: Bool
+  let height: CGFloat
+  let presentedPosition: CGFloat
+
+  var body: some View {
+    let position = chat.swipe.position
+    // Keep visible tap targets mounted so their pages can animate from outside the clip.
+    let pages = chat.bots.enumerated().filter { abs(CGFloat($0.offset) - position) <= 2.5 }
+    ZStack {
+      ForEach(pages, id: \.element.id) { index, bot in
+        let distance = min(1, max(-1, CGFloat(index) - position))
+        let active = bot.id == chat.active.id
+        let offset = (CGFloat(index) - presentedPosition) * PanelSwipe.pageWidth
+        // Preserve the outgoing page until it clears the clip. A new drag can
+        // bring it back before the previous spring has finished.
+        let departing = abs(distance) == 1 && abs(offset) < Self.width
+        TranscriptPage(
+          chat: chat, bot: bot, movingBubble: active && movingBubble,
+          followLatest: !active && !departing
+        )
+        .frame(width: Self.width, height: height)
+        // Scaling an NSScrollView during the slide shifts its vertical offset.
+        .opacity(1 - pow(abs(distance), 4))
+        .offset(x: distance * PanelSwipe.pageWidth)
+        .allowsHitTesting(active && distance == 0)
+        .accessibilityHidden(!active || chat.thread == nil)
+      }
+    }
+    .frame(width: Self.width, height: height)
+    .clipped()
+  }
+}
+
+private struct TranscriptPage: View {
+  let chat: Conversation
+  let bot: Bot
+  let movingBubble: Bool
+  let followLatest: Bool
+  @State private var excerptHeight: CGFloat?
+
+  var body: some View {
+    if bot.id == chat.active.id, let error = chat.error {
+      VStack {
+        Text(verbatim: error).multilineTextAlignment(.center).lineLimit(8)
+        Button(chat.labels.retry) { chat.requestThread() }
+      }
+    } else if let thread = chat.page(for: bot) {
+      if thread.messages.isEmpty && !thread.running && !thread.hasMore
+        && chat.draft(thread.key).error == nil
+      {
+        Text(chat.labels.empty).foregroundStyle(.secondary)
+      } else {
+        TranscriptView(
+          chat: chat, thread: thread,
+          movingID: movingBubble ? chat.previewMessage(for: bot)?.id : nil,
+          excerptHeight: excerptHeight, followLatest: followLatest
+        )
+        .id(thread.key)
+        .transition(.identity)
+      }
+    } else if !chat.preview(for: bot).isEmpty {
+      // A click can beat the first snapshot. Land on the excerpt until the
+      // real message arrives, without drawing it under the moving bubble.
+      ScrollView {
+        Text(verbatim: chat.preview(for: bot))
+          .modifier(MessageBubble(outgoing: false))
+          .onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+          } action: {
+            excerptHeight = $0
+          }
+          .anchorPreference(key: BubbleBounds.self, value: .bounds) {
+            .init(message: movingBubble ? $0 : nil)
+          }
+          .opacity(movingBubble ? 0 : 1)
+          .frame(maxWidth: MessageBubble.width, alignment: .leading)
+          .padding(.bottom, 11)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .defaultScrollAnchor(.bottom, for: .alignment)
+      .transition(.identity)
+    } else {
+      ProgressView().controlSize(.small).accessibilityLabel(chat.labels.loading)
+        .transition(.opacity)
+    }
+  }
+}

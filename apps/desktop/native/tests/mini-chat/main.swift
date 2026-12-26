@@ -1,0 +1,468 @@
+// Compile with Conversation.swift, MenuFlight.swift, PanelSwipe.swift and Protocol.swift on macOS 26+.
+import SwiftUI
+
+let labels = Labels(
+  expand: "Expand", empty: "Empty", reply: "Reply", send: "Send", loading: "Loading",
+  older: "Older", open: "Open", retry: "Retry", unread: "Unread", typing: "Working")
+let bots = ["First", "Second", "Last"].map {
+  Bot(id: $0, name: $0, unread: false, icon: nil, threadId: $0.lowercased() + "-chat")
+}
+var actions: [Action] = []
+let chat = Conversation(session: "test", bots: bots, labels: labels) { actions.append($0) }
+let swipe = chat.swipe
+
+// A direct click uses the same track in both directions. The portrait should
+// already be turning into the mark while it is still travelling back.
+var previous = MenuFlight(visible: 1, expanded: 1)
+precondition(previous.travel == 1 && previous.portrait(logo: false) == 1)
+for step in (0..<60).reversed() {
+  let t = CGFloat(step) / 60
+  let pose = MenuFlight(visible: t, expanded: t)
+  precondition(pose.travel <= previous.travel && previous.travel - pose.travel < 0.03)
+  precondition(pose.portrait(logo: false) <= previous.portrait(logo: false))
+  previous = pose
+}
+precondition(previous.travel == 0 && previous.portrait(logo: false) == 0)
+let returning = MenuFlight(visible: 0.4, expanded: 0.4)
+precondition(returning.travel > 0.2 && returning.portrait(logo: false) < 0.85)
+// Growth leads translation. A spring can settle vertically without lateral drift.
+precondition((returning.size - 18) / 22 > returning.travel)
+let settling = MenuFlight(visible: 1.04, expanded: 1.04)
+precondition(settling.travel > 1 && settling.travel <= 1.045 && settling.sideways == 1)
+precondition(settling.size > 40 && settling.size < 41 && settling.portrait(logo: false) == 1)
+let preview = MenuFlight(visible: 1, expanded: 0)
+precondition(preview.travel == 0 && preview.portrait(logo: false) == 1)
+// The handoff must never wait out a full dismiss animation after a deep swipe.
+let shortClose = MenuFlight(stage: .reply, lift: 40)
+let fullClose = MenuFlight(stage: .reply, lift: 92)
+precondition(!shortClose.atTray && shortClose.remainingCloseTime < MenuFlight.closeTime)
+precondition(fullClose.atTray && fullClose.remainingCloseTime == 0)
+let landing = MenuFlight(visible: 0.03, expanded: 0.03)
+precondition(landing.atTray && landing.travel == 0 && landing.size == 18 && landing.sideways == 0)
+precondition(landing.portrait(logo: false) == 0 && landing.sheet == 0)
+precondition(MenuFlight(visible: 1, expanded: 0.0001).expansion == 0)
+precondition(MenuFlight(visible: 1, expanded: 0.9999).expansion == 1)
+
+// Scrub the entire range from both ends. The summary must clear the space
+// before the portrait leaves the menu and the other bots appear.
+let source = CGRect(x: 12, y: 32, width: 165, height: 35)
+let destination = CGRect(x: 14, y: 390, width: 165, height: 35)
+var previousY = source.minY
+for step in 0...100 {
+  let lift = CGFloat(step) * PanelSwipe.travel / 100
+  let up = MenuFlight(stage: .chat, lift: lift)
+  let down = MenuFlight(stage: .reply, lift: lift - PanelSwipe.travel)
+  precondition(abs(up.height - down.height) < 0.001)
+  precondition(abs(up.travel - down.travel) < 0.001)
+  precondition(up.summary == 0 || (up.row == 0 && up.arrow == 0 && up.travel < 0.12))
+
+  // The visible scroll viewport also moves. Its offset must be applied once.
+  let row = destination.offsetBy(dx: (up.width - Stage.chat.width) / 2, dy: up.viewportHeight - 360)
+  let frame = up.bubbleFrame(from: source, to: row)
+  precondition(abs(frame.minY - down.bubbleFrame(from: source, to: row).minY) < 0.001)
+  if step == 0 { precondition(frame == destination) }
+  if step == 100 { precondition(frame == source) }
+  if step > 0 { precondition(frame.minY < previousY && previousY - frame.minY < 4) }
+  previousY = frame.minY
+  if up.expansion > 0.3 {
+    let replyBeforeUser = row.offsetBy(dx: 0, dy: -65)
+    precondition(
+      up.bubbleFrame(from: source, to: replyBeforeUser).maxY <= replyBeforeUser.maxY + 0.001)
+  }
+}
+
+func snapshot(_ seq: Int) -> Transcript {
+  Transcript(
+    botId: bots[1].id, threadId: "second-chat",
+    messages: [Message(id: "stream", text: "Reply", outgoing: false)], displayedSeq: seq,
+    running: true, canSend: true, hasMore: false)
+}
+
+// A preview must not start a subscription, move focus or mark messages read.
+chat.notify(botId: bots[1].id, threadId: bots[1].threadId, text: "New reply")
+precondition(chat.stage == .preview && chat.focusRequest == 0 && actions.isEmpty)
+chat.measureSummary(158, for: chat.active.id)
+precondition(chat.flight.height == 158 && chat.flight.composer == 0)
+chat.present(.reply)
+precondition(chat.flight.height == 158 + Stage.reply.height - Stage.preview.height)
+let first = snapshot(1)
+chat.receive(first)
+chat.read(first)
+chat.notify(botId: bots[0].id, threadId: bots[0].threadId, text: "Another reply")
+precondition(chat.active.id == bots[1].id && actions.map(\.type) == [.select])
+
+// A bottom marker from a previous streaming frame cannot acknowledge the new frame.
+chat.present(.chat)
+precondition(chat.flight.height == Stage.chat.height && chat.flight.summary == 0)
+chat.measureSummary(Stage.preview.height, for: chat.active.id)
+let next = snapshot(2)
+chat.receive(next)
+chat.read(first)
+chat.read(next)
+chat.read(next)
+precondition(actions.map(\.type) == [.select, .read] && actions.last?.displayedSeq == 2)
+
+let field = chat.binding(next.key)
+field.wrappedValue = "Draft"
+chat.send(next.key)
+chat.send(next.key)
+precondition(actions.filter { $0.type == .send }.count == 1)
+let nonce = actions.last!.nonce!
+chat.result(botId: next.botId, nonce: nonce, error: "Offline")
+chat.send(next.key)
+precondition(actions.last?.nonce == nonce && chat.draft(next.key).pending)
+
+// Overdrag stops at each end. A late reply cannot switch chats or clear another draft.
+@MainActor func slide(_ dx: CGFloat) {
+  precondition(
+    swipe.move(CGSize(width: dx, height: 0), inHeader: true, overHistory: false, chat: chat))
+  precondition(swipe.finish(chat))
+}
+slide(-1000)
+precondition(swipe.position == 2 && chat.index == 2)
+chat.receive(next)
+precondition(chat.thread == nil)
+let other = bots[2].key
+chat.binding(other).wrappedValue = "Keep me"
+chat.result(botId: next.botId, nonce: nonce, error: nil)
+precondition(field.wrappedValue.isEmpty && chat.draft(other).text == "Keep me")
+slide(1000)
+precondition(swipe.position == 0 && chat.index == 0)
+
+// A short scrub no longer skips a bot. Keep the scroll indicator hidden
+// through the drag and the spring, including when a drag reverses to zero.
+let scrub = CGSize(width: -PanelSwipe.pitch * 2, height: 0)
+precondition(swipe.move(scrub, inHeader: true, overHistory: false, chat: chat))
+if !chat.reduceMotion { precondition(swipe.position == 1) }
+precondition(swipe.finish(chat) && chat.index == 1)
+precondition(swipe.switchingBots(at: 0.85, selected: chat.index))
+precondition(!swipe.switchingBots(at: 1, selected: chat.index))
+precondition(swipe.move(scrub, inHeader: true, overHistory: false, chat: chat))
+precondition(
+  swipe.move(
+    CGSize(width: -scrub.width, height: 0), inHeader: true,
+    overHistory: false, chat: chat))
+precondition(swipe.switchingBots(at: 1, selected: chat.index))
+precondition(swipe.finish(chat) && chat.index == 1)
+slide(100)
+
+// One page follows the finger, while the strip travels only one avatar pitch.
+let beforeDrag = actions.count
+let halfPage = CGSize(width: -PanelSwipe.pageWidth / 2, height: 3)
+precondition(swipe.move(halfPage, inHeader: false, overHistory: true, chat: chat))
+if !chat.reduceMotion {
+  precondition(swipe.position == 0.5 && chat.flight == MenuFlight(stage: .chat))
+}
+precondition(
+  swipe.move(CGSize(width: 146, height: 0), inHeader: false, overHistory: true, chat: chat))
+precondition(swipe.finish(chat) && chat.index == 0 && actions.count == beforeDrag)
+precondition(swipe.move(halfPage, inHeader: false, overHistory: true, chat: chat))
+precondition(swipe.finish(chat, cancelled: true) && chat.index == 0)
+precondition(
+  swipe.move(CGSize(width: -850, height: 0), inHeader: false, overHistory: false, chat: chat))
+precondition(swipe.finish(chat) && chat.index == 1)
+precondition(chat.thread == nil && chat.page(for: bots[1])?.key == next.key)
+let beforeRefresh = actions.count
+chat.read(next)
+chat.older(next)
+chat.send(next.key)
+precondition(actions.count == beforeRefresh)
+
+// Returning to a cached page can precede both its scroll reset and its live
+// snapshot. The neighboring page's bottom marker must not steal the gesture.
+let upward = CGSize(width: 0, height: -65)
+swipe.setAtBottom(false, for: next.key)
+slide(100)
+precondition(swipe.move(upward, inHeader: false, overHistory: true, chat: chat))
+precondition(swipe.finish(chat, cancelled: true))
+slide(-100)
+precondition(chat.thread == nil && chat.page(for: chat.active)?.key == next.key)
+swipe.setAtBottom(true, for: chat.bots[0].key)
+precondition(!swipe.move(upward, inHeader: false, overHistory: true, chat: chat))
+// Reaching the bottom mid-scroll should never dismiss the conversation.
+chat.receive(next)
+swipe.setAtBottom(true, for: next.key)
+precondition(!swipe.move(upward, inHeader: false, overHistory: true, chat: chat))
+precondition(!swipe.finish(chat) && chat.stage == .chat)
+precondition(swipe.move(upward, inHeader: false, overHistory: true, chat: chat))
+precondition(swipe.finish(chat, cancelled: true))
+
+precondition(swipe.move(halfPage, inHeader: false, overHistory: true, chat: chat))
+precondition(swipe.finish(chat) && chat.index == 2)
+var rotated = bots
+rotated[1].threadId = "new-thread"
+chat.roster(rotated, labels: labels)
+precondition(chat.page(for: bots[1]) == nil)
+chat.present(.chat, bot: rotated[1])
+chat.receive(next)
+precondition(chat.thread == nil)
+
+// Releasing a partial drag, then immediately reversing it, must settle
+// the header and the sheet together even with no intermediate render.
+@MainActor func vertical(_ dy: CGFloat, to stage: Stage, cancelled: Bool = false) {
+  precondition(
+    swipe.move(CGSize(width: 0, height: dy), inHeader: true, overHistory: false, chat: chat))
+  precondition(swipe.finish(chat, cancelled: cancelled))
+  precondition(chat.stage == stage && chat.flight == MenuFlight(stage: stage))
+}
+vertical(-119, to: .reply)
+precondition(
+  chat.flight.summary == 1 && chat.flight.row == 0 && chat.flight.height == Stage.reply.height)
+vertical(126, to: .chat)
+precondition(
+  chat.flight.summary == 0 && chat.flight.row == 1 && chat.flight.height == Stage.chat.height)
+vertical(-241, to: .chat, cancelled: true)
+vertical(-65, to: .reply)
+vertical(59, to: .chat)
+vertical(-65, to: .reply)
+vertical(-65, to: .hidden)
+precondition(actions.last?.type == .close)
+chat.present(.chat)
+vertical(-314, to: .hidden)
+precondition(actions.last?.type == .close)
+
+// Fast switches keep the destination visible, without authorizing a write from a preview.
+let pages = (0..<5).map { n in
+  Bot(
+    id: "b\(n)", name: "Chat \(n)", unread: true, icon: nil,
+    threadId: "t\(n)", preview: "Latest \(n)")
+}
+let deck = Conversation(session: "switch", bots: pages, labels: labels) { actions.append($0) }
+func page(_ i: Int, live: Bool = false) -> Transcript {
+  Transcript(
+    botId: pages[i].id, threadId: pages[i].threadId,
+    messages: [Message(id: "r", text: live ? "New" : "Preview", outgoing: false)],
+    displayedSeq: live ? 10 : 0, running: false, canSend: live, hasMore: false)
+}
+deck.present(.chat, bot: pages[2])
+deck.preload(page(1))
+deck.preload(page(3))
+deck.preload(page(4))
+precondition(deck.page(for: pages[4]) == nil)
+deck.receive(page(2, live: true))
+for i in [3, 2, 1, 2, 3] {
+  deck.present(.chat, bot: pages[i])
+  precondition(deck.thread == nil && deck.page(for: pages[i])?.botId == pages[i].id)
+  let count = actions.count
+  deck.read(page(i))
+  deck.older(page(i))
+  deck.binding(page(i).key).wrappedValue = "Draft"
+  deck.send(page(i).key)
+  precondition(actions.count == count)
+}
+deck.receive(page(3, live: true))
+deck.preload(page(3))
+precondition(deck.page(for: pages[3])?.messages.first?.text == "New")
+deck.present(.chat, bot: pages[0])
+precondition(deck.preview(for: pages[0]) == "Latest 0" && deck.thread == nil)
+var renewed = pages
+renewed[1].threadId = "replacement"
+renewed[2].preview = "Updated"
+deck.roster(renewed, labels: labels)
+deck.preload(page(1))
+precondition(deck.page(for: renewed[1]) == nil && deck.page(for: renewed[2]) == nil)
+deck.dismiss()
+deck.preload(page(1))
+precondition(deck.page(for: pages[3]) == nil)
+
+// A large image may arrive after another page is already on screen.
+// Only request live, visible images, one at a time and once per open panel.
+let illustrated = Transcript(
+  botId: "b0", threadId: "t0",
+  messages: [Message(id: "m", text: "", outgoing: false, images: ["first", "second"])],
+  displayedSeq: 7, running: false, canSend: true, hasMore: false)
+let photo = ImageKey(botId: "b0", threadId: "t0", messageId: "m", artifactId: "first")
+let otherPhoto = ImageKey(botId: "b0", threadId: "t0", messageId: "m", artifactId: "second")
+deck.present(.chat, bot: renewed[0])
+deck.preload(illustrated)
+deck.displayImage(photo, visible: true)
+precondition(actions.last?.type == .select)
+deck.receive(illustrated)
+deck.displayImage(photo, visible: true)
+deck.displayImage(photo, visible: true)
+deck.displayImage(otherPhoto, visible: true)
+precondition(actions.filter { $0.type == .image }.map(\.artifactId) == ["first"])
+deck.receiveImage(photo, data: "thumbnail")
+precondition(actions.last?.artifactId == "second" && deck.source(for: photo) == "thumbnail")
+deck.present(.chat, bot: renewed[1])
+deck.receiveImage(otherPhoto, data: "late")
+precondition(deck.source(for: otherPhoto) == nil)
+deck.present(.chat, bot: renewed[0])
+deck.receive(illustrated)
+deck.displayImage(photo, visible: true)
+precondition(actions.last?.type == .select)
+deck.displayImage(otherPhoto, visible: true)
+deck.receiveImage(otherPhoto, data: nil)
+precondition(deck.source(for: otherPhoto) == "")
+deck.dismiss()
+precondition(deck.source(for: photo) == nil)
+
+// A scroll can reach the alert before hover does. Only the selected page is live.
+// A neighboring measurement must not resize the resting alert, even after a reversal.
+let compact = Conversation(session: "compact", bots: pages, labels: labels) { actions.append($0) }
+compact.notify(botId: "b1", threadId: "t1", text: "Notice")
+compact.measureSummary(178, for: "b2")
+precondition(compact.flight.height == Stage.preview.height)
+precondition(compact.preview(for: pages[1]) == "Notice")
+precondition(compact.preview(for: pages[2]) == "Latest 2")
+let beforeCompactSwipe = actions.count
+let compactSwipe = compact.swipe
+precondition(compactSwipe.move(halfPage, inHeader: true, overHistory: false, chat: compact))
+precondition(compact.stage == .reply && compact.index == 1)
+if !compact.reduceMotion {
+  precondition(compactSwipe.position == 1.5 && compact.flight.expansion == 0)
+  precondition(
+    compact.flight.height > Stage.reply.height + 50
+      && compact.flight.height < Stage.reply.height + 100)
+}
+precondition(compactSwipe.finish(compact, cancelled: true))
+precondition(compact.index == 1 && compact.flight.height == Stage.reply.height)
+precondition(compactSwipe.move(halfPage, inHeader: false, overHistory: false, chat: compact))
+precondition(compactSwipe.finish(compact) && compact.index == 2)
+precondition(compact.flight.height == Stage.reply.height + 100)
+precondition(actions.dropFirst(beforeCompactSwipe).map(\.botId) == ["b1", "b2"])
+let sameText = Transcript(
+  botId: "b2", threadId: "t2",
+  messages: [
+    Message(id: "old", text: "Reply", outgoing: false),
+    Message(id: "latest", text: "Reply", outgoing: false),
+    Message(id: "question", text: "Next", outgoing: true),
+  ], displayedSeq: 3, running: false, canSend: true, hasMore: false)
+compact.receive(sameText)
+precondition(
+  compact.previewMessage(for: pages[2])?.id == "question"
+    && compact.preview(for: pages[2]) == "Next")
+compact.present(.chat)
+precondition(compact.flight.expansion == 1 && compact.flight.height == Stage.chat.height)
+
+// Reopening keeps the last rendered transcript in place, but none of the
+// live permissions, while the server revalidates it.
+compact.dismiss()
+compact.toggle()
+precondition(compact.thread == nil && actions.last?.type == .select)
+precondition(compact.page(for: pages[2])?.messages.last?.id == "question")
+let reopening = actions.count
+compact.read(sameText)
+compact.binding(sameText.key).wrappedValue = "Pending"
+compact.send(sameText.key)
+precondition(actions.count == reopening)
+compact.dismiss()
+compact.toggle()
+precondition(compact.page(for: pages[2])?.messages.count == 3)
+compact.receive(sameText)
+compact.dismiss()
+compact.roster(renewed, labels: labels)
+precondition(compact.page(for: renewed[2]) == nil)
+compact.toggle()
+compact.receive(sameText)
+compact.dismiss()
+compact.notify(botId: "b2", threadId: "t2", text: "Just arrived")
+precondition(
+  compact.page(for: renewed[2]) == nil && compact.preview(for: renewed[2]) == "Just arrived")
+compact.dismiss()
+
+// A notification body is only the initial fallback. The full preview already
+// contains history when a click beats the live subscription.
+let notice = Conversation(session: "notice", bots: pages, labels: labels) { actions.append($0) }
+let longText = String(repeating: "向前走。\n", count: 6600) + "终点🌏"
+let noticePage = Transcript(
+  botId: "b0", threadId: "t0",
+  messages: [
+    Message(id: "ask", text: "Previous", outgoing: true),
+    Message(id: "answer", text: longText, outgoing: false),
+  ],
+  displayedSeq: 0, running: false, canSend: false, hasMore: false)
+let beforeAlert = actions.count
+notice.notify(botId: "b0", threadId: "t0", text: "Short")
+notice.preload(page(1))
+notice.preload(noticePage)
+precondition(notice.page(for: pages[1]) == nil && notice.preview(for: pages[0]) == longText)
+notice.measureSummary(20000, for: "b0")
+precondition(notice.flight.height == notice.flight.previewLimit)
+notice.read(noticePage)
+notice.older(noticePage)
+precondition(actions.count == beforeAlert && notice.thread == nil)
+notice.present(.chat)
+precondition(actions.last?.type == .select && actions.last?.threadId == "t0")
+precondition(notice.page(for: pages[0])?.messages.first?.id == "ask")
+precondition(notice.flight.height == notice.availableHeight)
+notice.read(noticePage)
+precondition(actions.count == beforeAlert + 1)
+notice.dismiss()
+
+// Image-only arrivals replace the old notice even before hover. A new alert
+// for the same thread may replace a completed read-only preview.
+notice.notify(botId: "b0", threadId: "t0", text: "Image")
+notice.preload(noticePage)
+let photoOnly = Transcript(
+  botId: "b0", threadId: "t0", messages: illustrated.messages, displayedSeq: 0, running: false,
+  canSend: false, hasMore: false)
+notice.preload(photoOnly)
+precondition(notice.preview(for: pages[0]).isEmpty)
+notice.displayImage(photo, visible: true)
+precondition(actions.last?.type == .image && actions.last?.artifactId == "first")
+notice.present(.reply)
+notice.receiveImage(photo, data: "late")
+precondition(notice.source(for: photo) == nil && notice.thread == nil)
+notice.swipe.previewAtBottom = false
+precondition(
+  !notice.swipe.move(upward, inHeader: false, overHistory: false, chat: notice, overPreview: true))
+notice.swipe.previewAtBottom = true
+precondition(
+  !notice.swipe.move(upward, inHeader: false, overHistory: false, chat: notice, overPreview: true))
+precondition(!notice.swipe.finish(notice) && notice.stage == .reply)
+notice.dismiss()
+
+// A changed thread must not inherit a pending private notification or its
+// field editor, including while the first authenticated read is in flight.
+var shared = pages
+shared[0].threadId = "shared"
+for state in [Stage.preview, .reply, .chat] {
+  notice.roster(pages, labels: labels)
+  notice.notify(botId: "b0", threadId: "t0", text: "Private")
+  if state != .preview { notice.present(state) }
+  if state == .chat { notice.receive(illustrated) }
+  let editor = notice.binding(pages[0].key)
+  editor.wrappedValue = "Private draft"
+  notice.roster(shared, labels: labels)
+  let afterRotation = actions.count
+  notice.notify(botId: "b0", threadId: "t0", text: "Late")
+  notice.receive(illustrated)
+  editor.wrappedValue = "Late edit"
+  notice.send(shared[0].key)
+  precondition(notice.stage == .hidden && notice.thread == nil && actions.count == afterRotation)
+  precondition(notice.preview(for: shared[0]) == shared[0].preview && editor.wrappedValue.isEmpty)
+}
+
+let firstTurn = Transcript(
+  botId: "b0", threadId: "shared", messages: [Message(id: "zero", text: "First", outgoing: false)],
+  displayedSeq: 0, running: false, canSend: true, hasMore: true)
+notice.toggle()
+notice.receive(firstTurn)
+let beforeRead = actions.count
+notice.read(firstTurn)
+notice.read(firstTurn)
+precondition(actions.count == beforeRead + 1 && actions.last?.displayedSeq == 0)
+notice.older(firstTurn)
+notice.result(botId: "b0", nonce: nil, error: "Retry", older: true)
+precondition(notice.thread?.key == firstTurn.key && notice.error == nil && notice.olderError != nil)
+notice.older(firstTurn)
+precondition(notice.olderError == nil && actions.last?.type == .older)
+notice.dismiss()
+
+// Some notification events have no corresponding transcript message.
+let noticeText = "Review pending"
+notice.notify(botId: "b0", threadId: "shared", text: noticeText)
+for messages in [[], firstTurn.messages] {
+  notice.preload(
+    Transcript(
+      botId: "b0", threadId: "shared", messages: messages, displayedSeq: 0,
+      running: false, canSend: false, hasMore: false, separateNotice: true))
+  if messages.isEmpty {
+    precondition(notice.preview(for: shared[0]) == noticeText)
+  } else {
+    precondition(notice.separateNotice(for: shared[0]) == noticeText)
+    precondition(notice.preview(for: shared[0]) == "First")
+  }
+}
+notice.dismiss()

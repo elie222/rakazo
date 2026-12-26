@@ -1,0 +1,102 @@
+import { BOT_AVATAR_VALUE_MAX_LENGTH } from "@rakazo/contracts";
+import * as z from "zod";
+
+// A fresh local scope for each signed-in account and Space. Never a credential.
+const id = z.string().min(1).max(256);
+const target = { session: id, botId: id };
+const thread = { ...target, threadId: id };
+export const miniImageMaxBytes = 4 * 1024 * 1024;
+export const miniImageMaxCount = 10;
+export const miniTranscriptBytes = 1024 * 1024;
+export const miniTranscriptRows = 200;
+const bot = z.object({
+  id,
+  threadId: id,
+  name: z.string().min(1).max(160),
+  updatedAt: z.string().max(64).optional(),
+  unread: z.boolean(),
+  preview: z.string().max(160).optional(),
+  icon: z.string().max(BOT_AVATAR_VALUE_MAX_LENGTH).optional(),
+  photo: z.literal(true).optional(),
+  logo: z.boolean().optional(),
+});
+const message = z.object({
+  id,
+  text: z.string().max(miniTranscriptBytes),
+  outgoing: z.boolean(),
+  images: z.array(id).max(miniImageMaxCount).optional(),
+  overflow: z.literal(true).optional(),
+});
+const image = { type: z.literal("image"), ...thread, messageId: id, artifactId: id };
+const label = z.string().min(1).max(512);
+const labels = z.object({
+  expand: label,
+  empty: label,
+  reply: label,
+  send: label,
+  loading: label,
+  older: label,
+  open: label,
+  retry: label,
+  unread: label,
+  typing: label,
+});
+
+export const miniChatUpdate = z.discriminatedUnion("type", [
+  z.object({
+    ...image,
+    data: z
+      .string()
+      .max(Math.ceil(miniImageMaxBytes / 3) * 4 + 24)
+      .optional(),
+  }),
+  z.object({ type: z.literal("roster"), session: id, bots: z.array(bot).max(200), labels }),
+  z.object({
+    type: z.literal("thread"),
+    ...thread,
+    separateNotice: z.literal(true).optional(),
+    messages: z.array(message).max(miniTranscriptRows),
+    running: z.boolean(),
+    canSend: z.boolean(),
+    displayedSeq: z.number().int().nonnegative().nullable(),
+    hasMore: z.boolean(),
+  }),
+  z.object({
+    type: z.literal("preview"),
+    ...thread,
+    separateNotice: z.literal(true).optional(),
+    messages: z.array(message).max(miniTranscriptRows),
+    running: z.boolean(),
+    canSend: z.literal(false),
+    displayedSeq: z.literal(0),
+    hasMore: z.literal(false),
+  }),
+  z.object({ type: z.literal("sent"), ...target, nonce: id.max(200) }),
+  z.object({
+    type: z.literal("error"),
+    ...target,
+    message: z.string().min(1).max(1024),
+    nonce: id.max(200).optional(),
+    older: z.literal(true).optional(),
+  }),
+  z.object({ type: z.literal("alert"), ...thread, text: z.string().min(1).max(1024) }),
+]);
+
+export const miniChatAction = z.discriminatedUnion("type", [
+  z.object(image),
+  z.object({ type: z.literal("tray"), session: id, covered: z.boolean(), nonce: id.optional() }),
+  z.object({ type: z.literal("select"), ...thread }),
+  z.object({ type: z.literal("close"), session: id }),
+  z.object({
+    type: z.literal("send"),
+    ...thread,
+    text: z.string().trim().min(1).max(32000),
+    nonce: id.max(200),
+  }),
+  z.object({ type: z.literal("older"), ...thread }),
+  z.object({ type: z.literal("read"), ...thread, displayedSeq: z.number().int().nonnegative() }),
+  z.object({ type: z.literal("open"), ...thread }),
+]);
+
+export type MiniChatUpdate = z.infer<typeof miniChatUpdate>;
+export type MiniChatAction = z.infer<typeof miniChatAction>;

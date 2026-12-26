@@ -597,7 +597,6 @@
   "packages/core/src/bots/bot-look.ts:NewBotLook",
   "packages/core/src/bots/bot-messages.ts:BotMessageContext",
   "packages/core/src/bots/bot-sections.ts:BotListSection",
-  "packages/core/src/bots/display-name.ts:isOpaqueName",
   "packages/core/src/bots/open-work-list.ts:OPEN_WORK_PREVIEW_COUNT",
   "packages/core/src/calls/auto-speak.ts:AutoSpeakDecision",
   "packages/core/src/calls/auto-speak.ts:AutoSpeakMessage",

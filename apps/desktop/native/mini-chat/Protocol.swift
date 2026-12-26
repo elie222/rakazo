@@ -1,0 +1,126 @@
+import Foundation
+
+// Mirrors mini-chat/protocol.ts. The main process adds the tray bounds in Electron points.
+struct Anchor: Decodable {
+  let x, y, width, height: CGFloat
+  var iconSlotWidth: CGFloat?
+
+  func frame(primaryTop: CGFloat) -> CGRect {
+    CGRect(x: x, y: primaryTop - y - height, width: width, height: height)
+  }
+}
+
+struct Labels: Decodable {
+  let expand, empty, reply, send, loading, older, open, retry, unread, typing: String
+}
+
+struct Bot: Decodable, Identifiable {
+  let id, name: String
+  let unread: Bool
+  let icon: String?
+  var photo: Bool?
+  var logo: Bool?
+  var threadId: String
+  var preview: String?
+  var updatedAt: String?
+  var key: DraftKey { DraftKey(bot: id, thread: threadId) }
+}
+
+struct Message: Decodable, Identifiable {
+  let id, text: String
+  let outgoing: Bool
+  var images: [String]?
+  var overflow: Bool?
+}
+
+struct ImageKey: Hashable, Decodable {
+  let botId, threadId, messageId, artifactId: String
+}
+
+struct Transcript: Decodable {
+  let botId, threadId: String
+  let messages: [Message]
+  let displayedSeq: Int?
+  let running, canSend, hasMore: Bool
+  var separateNotice: Bool?
+
+  var key: DraftKey { DraftKey(bot: botId, thread: threadId) }
+
+  func contains(_ image: ImageKey) -> Bool {
+    image.botId == botId && image.threadId == threadId
+      && messages.contains {
+        $0.id == image.messageId && $0.images?.contains(image.artifactId) == true
+      }
+  }
+}
+
+struct Update: Decodable {
+  enum Event {
+    case roster([Bot], Labels)
+    case toggle(Anchor)
+    case restored(String)
+    case alert(Anchor, DraftKey, String)
+    case preview(Transcript)
+    case thread(Transcript)
+    case image(ImageKey, String?)
+    case sent(String, String)
+    case error(String, String?, String, Bool)
+  }
+
+  let session: String
+  let event: Event
+
+  private enum Keys: CodingKey {
+    case type, session, bots, labels, anchor, botId, threadId, text, nonce, message, data, older
+  }
+
+  init(from decoder: Decoder) throws {
+    let fields = try decoder.container(keyedBy: Keys.self)
+    func string(_ key: Keys) throws -> String { try fields.decode(String.self, forKey: key) }
+    session = try string(.session)
+    switch try string(.type) {
+    case "roster":
+      event = .roster(
+        try fields.decode([Bot].self, forKey: .bots),
+        try fields.decode(Labels.self, forKey: .labels))
+    case "toggle":
+      event = .toggle(try fields.decode(Anchor.self, forKey: .anchor))
+    case "restored":
+      event = .restored(try string(.nonce))
+    case "alert":
+      event = .alert(
+        try fields.decode(Anchor.self, forKey: .anchor),
+        DraftKey(bot: try string(.botId), thread: try string(.threadId)), try string(.text))
+    case "preview":
+      event = .preview(try Transcript(from: decoder))
+    case "thread":
+      event = .thread(try Transcript(from: decoder))
+    case "image":
+      event = .image(
+        try ImageKey(from: decoder), try fields.decodeIfPresent(String.self, forKey: .data))
+    case "sent":
+      event = .sent(try string(.botId), try string(.nonce))
+    case "error":
+      event = .error(
+        try string(.botId), try fields.decodeIfPresent(String.self, forKey: .nonce),
+        try string(.message), try fields.decodeIfPresent(Bool.self, forKey: .older) ?? false)
+    default:
+      throw DecodingError.dataCorruptedError(
+        forKey: .type, in: fields, debugDescription: "Unknown event")
+    }
+  }
+}
+
+struct Action: Encodable {
+  enum Kind: String, Encodable { case ready, select, close, send, older, read, open, tray, image }
+  let type: Kind
+  var session: String?
+  var botId: String?
+  var threadId: String?
+  var messageId: String?
+  var artifactId: String?
+  var text: String?
+  var nonce: String?
+  var displayedSeq: Int?
+  var covered: Bool?
+}

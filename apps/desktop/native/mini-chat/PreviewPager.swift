@@ -1,0 +1,203 @@
+import SwiftUI
+
+// Both endpoints stay in layout while a single bubble travels above the scroll clip.
+struct BubbleBounds: PreferenceKey {
+  struct Value {
+    var preview: SwiftUI.Anchor<CGRect>?
+    var message: SwiftUI.Anchor<CGRect>?
+  }
+
+  static var defaultValue: Value { Value() }
+  static func reduce(value: inout Value, nextValue: () -> Value) {
+    let next = nextValue()
+    value.preview = next.preview ?? value.preview
+    value.message = next.message ?? value.message
+  }
+}
+
+struct PreviewPager: View {
+  let chat: Conversation
+  let flight: MenuFlight
+  let position: CGFloat
+
+  var body: some View {
+    let pages = chat.bots.enumerated().filter { abs(CGFloat($0.offset) - position) < 2 }
+    ZStack(alignment: .top) {
+      ForEach(pages, id: \.element.id) { index, bot in
+        let distance = CGFloat(index) - position
+        let active = bot.id == chat.active.id
+        PreviewPage(chat: chat, bot: bot, flight: flight, active: active)
+          .offset(x: distance * flight.width)
+          .opacity(1 - pow(min(1, abs(Double(distance))), 4))
+          .allowsHitTesting(active && abs(distance) < 0.5)
+          .accessibilityHidden(!active)
+      }
+    }
+    .frame(width: flight.width, height: flight.height - 53 * flight.composer, alignment: .top)
+    .mask {
+      LinearGradient(
+        stops: [
+          .init(color: .clear, location: 0), .init(color: .black, location: 0.04),
+          .init(color: .black, location: 0.96), .init(color: .clear, location: 1),
+        ], startPoint: .leading, endPoint: .trailing
+      )
+      .mask {
+        VStack(spacing: 0) {
+          HStack(spacing: 0) {
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+              .frame(width: 14)
+          }
+          .frame(height: 30)
+          .padding(.trailing, 36)
+          Color.black
+          LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+            .frame(height: 10)
+        }
+      }
+    }
+    .overlay(alignment: .topTrailing) {
+      Image(systemName: "chevron.down")
+        .font(.system(size: 11, weight: .semibold))
+        .foregroundStyle(.secondary)
+        .padding(.top, 13).padding(.trailing, 20)
+        .opacity(flight.summary)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+  }
+}
+
+private struct PreviewPage: View {
+  let chat: Conversation
+  let bot: Bot
+  let flight: MenuFlight
+  let active: Bool
+  @State private var edges = Edges()
+
+  private struct Edges: Equatable {
+    var top = true
+    var bottom = true
+  }
+
+  var body: some View {
+    let message = chat.previewMessage(for: bot)
+    let outgoing = message?.outgoing == true
+    let alignment: Alignment = outgoing ? .trailing : .leading
+    let text = chat.preview(for: bot)
+    VStack(alignment: .leading, spacing: 5) {
+      Text(verbatim: bot.name)
+        .font(.system(size: 13, weight: .semibold))
+        .lineLimit(1)
+        .padding(.leading, 8)
+        .padding(.trailing, 26)
+        .frame(height: 16)
+        .opacity(flight.summary)
+      ScrollView {
+        VStack(alignment: outgoing ? .trailing : .leading, spacing: 5) {
+          if let notice = chat.separateNotice(for: bot) {
+            Text(verbatim: notice)
+              .font(.callout)
+              .fixedSize(horizontal: false, vertical: true)
+              .padding(.horizontal, 8)
+              .opacity(flight.summary)
+          }
+          if let message {
+            ForEach(message.images ?? [], id: \.self) { artifact in
+              let key = ImageKey(
+                botId: bot.id, threadId: bot.threadId, messageId: message.id, artifactId: artifact)
+              InlineImage(chat: chat, key: key, compact: true)
+                .opacity(flight.summary)
+            }
+          }
+          if !text.isEmpty {
+            Text(verbatim: text)
+              .modifier(MessageBubble(outgoing: outgoing))
+              .anchorPreference(key: BubbleBounds.self, value: .bounds) {
+                .init(preview: active ? $0 : nil)
+              }
+              .opacity(flight.expansion == 0 ? 1 : 0)
+          }
+        }
+        .frame(maxWidth: MessageBubble.width, alignment: alignment)
+        .frame(maxWidth: .infinity, alignment: alignment)
+        .onGeometryChange(for: CGFloat.self) {
+          ceil($0.size.height)
+        } action: { height in
+          // Measure the content rather than the clipped viewport. Publish it
+          // after the notification's presentation transaction has finished.
+          Task { @MainActor in
+            chat.measureSummary(max(Stage.preview.height, height + 43), for: bot.id)
+          }
+        }
+      }
+      .scrollBounceBehavior(.basedOnSize)
+      .frame(height: flight.previewHeight - 43)
+      .onScrollGeometryChange(for: Edges.self) { geometry in
+        Edges(
+          top: geometry.visibleRect.minY <= 1,
+          bottom: geometry.visibleRect.maxY >= geometry.contentSize.height - 1)
+      } action: { _, new in
+        edges = new
+      }
+      .onChange(of: active ? edges : nil, initial: true) { _, current in
+        guard let current else { return }
+        chat.swipe.previewAtTop = current.top
+        chat.swipe.previewAtBottom = current.bottom
+      }
+    }
+    .padding(.horizontal, 12)
+    .padding(.vertical, 11)
+    .frame(width: flight.width, alignment: .leading)
+    .contentShape(Rectangle())
+    .onTapGesture { expand() }
+    .accessibilityAddTraits(.isButton)
+    .accessibilityAction { expand() }
+    .help(chat.labels.expand)
+  }
+
+  private func expand() {
+    guard chat.active.key == bot.key else { return }
+    if chat.previewMessage(for: bot)?.overflow == true {
+      chat.open()
+    } else {
+      chat.present(.chat, focus: true)
+    }
+  }
+}
+
+struct TravelingBubble: View {
+  let chat: Conversation
+  let flight: MenuFlight
+  let bounds: BubbleBounds.Value
+
+  var body: some View {
+    if flight.movingBubble, let start = bounds.preview {
+      GeometryReader { geometry in
+        let source = geometry[start]
+        let target = bounds.message.map { geometry[$0] }
+        let frame = flight.bubbleFrame(from: source, to: target)
+        let outgoing = chat.previewMessage(for: chat.active)?.outgoing == true
+        let text = chat.preview(for: chat.active)
+        Text(verbatim: text)
+          .modifier(MessageBubble(outgoing: outgoing))
+          .frame(width: frame.width, alignment: .leading)
+          .frame(height: frame.height, alignment: .topLeading)
+          .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+          .offset(x: frame.minX, y: frame.minY)
+          .opacity(target == nil ? 1 - pow(Double(flight.expansion), 8) : 1)
+      }
+      .mask {
+        VStack(spacing: 0) {
+          LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+            .frame(height: 11 * flight.expansion)
+          Color.black
+        }
+        .padding(.top, flight.bubbleTop)
+        .padding(.bottom, 53 * flight.composer)
+      }
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
+    }
+  }
+}
