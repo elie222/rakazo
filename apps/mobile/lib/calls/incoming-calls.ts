@@ -342,7 +342,8 @@ export async function respondToMobileCall(call: IncomingBotCall, action: "answer
           loadDeviceVoiceEnabled().catch(() => true),
         ]),
       );
-      if (autoLanguage && !voice.transcribe) throw new Error(autoLanguageNeedsTranscription());
+      if (autoLanguage && !voice.transcribe && (deviceVoice || !voice.realtimeOnly))
+        throw new Error(autoLanguageNeedsTranscription());
       if (!voice.ready && !deviceVoice) throw new Error(t`Add a voice provider in Voice settings.`);
       const realtime = !deviceVoice && voice.realtime === true;
       if (!realtime) await appOnScreen(call.incomingCall.expiresAt);

@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { VoiceCatalogEntry } from "@rakazo/contracts";
-import { Button } from "@rakazo/ui-web";
+import { Button, cn } from "@rakazo/ui-web";
 import { SubscriptionSignInSteps } from "../../components/models/SubscriptionSignInSteps";
 import { useCopyText } from "../../lib/copy-text";
 import type { useModelOAuthSignIn } from "../../lib/models/use-model-oauth-signin";
@@ -10,6 +10,7 @@ export function VoiceModelConnectionActions({
   choices,
   signInLabel,
   linked,
+  subscription,
   disabled,
   signIn,
   onChoose,
@@ -18,6 +19,8 @@ export function VoiceModelConnectionActions({
   choices: NonNullable<VoiceCatalogEntry["modelConnections"]>;
   signInLabel?: string;
   linked: boolean;
+  /** The heading already names the subscription, so its one connection needs no name. */
+  subscription: boolean;
   disabled: boolean;
   signIn: ReturnType<typeof useModelOAuthSignIn>;
   onChoose: (credentialId: string) => Promise<boolean>;
@@ -56,7 +59,7 @@ export function VoiceModelConnectionActions({
   }
   if (!choices.length) return null;
   return (
-    <div className="mt-5 flex flex-wrap items-center gap-2">
+    <div className={cn("mt-5 flex flex-wrap items-center gap-2", subscription && "justify-end")}>
       {choices.map(({ id, label }) => (
         <Button
           key={id}
@@ -65,7 +68,7 @@ export function VoiceModelConnectionActions({
           disabled={disabled}
           onClick={() => void onChoose(id)}
         >
-          {t`Use ${label}`}
+          {subscription && choices.length === 1 && !linked ? t`Connect` : t`Use ${label}`}
         </Button>
       ))}
     </div>

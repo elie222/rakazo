@@ -87,6 +87,23 @@ vi.mock("../../components/native/native-switch", () => ({ NativeSwitch: () => nu
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
+vi.mock("../../components/native/native-segmented-control", () => ({
+  NativeSegmentedControl: (props: {
+    options: { value: string; label: string }[];
+    value: string;
+    onChange: (value: string) => void;
+  }) =>
+    props.options.map(({ value, label }) => (
+      <button
+        key={value}
+        type="button"
+        aria-pressed={value === props.value}
+        onClick={() => props.onChange(value)}
+      >
+        {label}
+      </button>
+    )),
+}));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({ label, onPress, disabled }: ButtonProps & { label: string }) => (
     <button type="button" disabled={disabled} onClick={onPress}>
@@ -268,7 +285,14 @@ it("falls back to an available provider when the saved provider is hidden", asyn
   let connected = true;
   state.rpc.mockImplementation((proc: string, args?: { provider: string }) => {
     if (proc === "voice/credentials" && connected)
-      return [{ id: "self-hosted", provider: "openai-compatible", voiceId: "voice" }];
+      return [
+        {
+          id: "self-hosted",
+          provider: "openai-compatible",
+          providerName: "Self-hosted",
+          voiceId: "voice",
+        },
+      ];
     if (proc === "voice/disconnect") {
       connected = false;
       return undefined;
@@ -299,7 +323,12 @@ it("keeps selected voices when a hidden provider disconnects and the read fails"
     if (proc === "voice/credentials")
       return [
         { id: "selected", provider: "fish-audio", voiceId: "voice" },
-        { id: "hidden", provider: "openai-compatible", voiceId: "voice" },
+        {
+          id: "hidden",
+          provider: "openai-compatible",
+          providerName: "Self-hosted",
+          voiceId: "voice",
+        },
       ];
     return original(proc, args);
   });
@@ -899,6 +928,34 @@ function expectOnlyDisconnect() {
   expect(labels).not.toContain("Or paste an API key");
   expect(button("Disconnect").disabled).toBe(false);
 }
+
+it("offers a subscription as another way to connect the same provider", async () => {
+  state.load.mockResolvedValue(false);
+  const original = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((proc: string, args?: { provider: string }) =>
+    proc === "voice/catalog"
+      ? [
+          ...catalog,
+          {
+            id: "new-plan",
+            name: "New plan",
+            alternativeTo: "new",
+            modelProvider: "plan",
+            modelSignIn: "Sign in with plan",
+          },
+        ]
+      : original(proc, args),
+  );
+  await render();
+  expect(container.textContent).not.toContain("New plan");
+  await click("New provider");
+  expect(button("API key").getAttribute("aria-pressed")).toBe("true");
+  expect(keyField()).not.toBeNull();
+  await click("New plan");
+  selected("New provider");
+  expect(keyField()).toBeNull();
+  expect(button("Sign in with plan")).toBeDefined();
+});
 
 it.each([personalPlan, workPlan])(
   "connects through the model connection $label with no key, then offers only the other one",

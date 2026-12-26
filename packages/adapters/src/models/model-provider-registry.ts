@@ -169,7 +169,7 @@ const openRouterVideo: MediaModelList = {
   models: () => openRouterMediaModels("video"),
 };
 
-const subscriptionNames = {
+export const subscriptionNames = {
   codex: /*i18n*/ { id: "XrwIDk", message: "ChatGPT subscription" },
   anthropic: /*i18n*/ { id: "oCbawp", message: "Claude subscription" },
 };

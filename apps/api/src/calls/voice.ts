@@ -121,9 +121,10 @@ export function toVoiceStatus(
     ready: Boolean(active?.voiceId),
     transcribe: Boolean(entry?.transcribe) && cred?.transcriptionEnabled !== false,
     realtime: Boolean(entry?.realtime),
-    ...(cred && voiceCallModelProvider(cred.provider, cred.realtimeModel)
+    ...(entry?.liveOnly || (cred && voiceCallModelProvider(cred.provider, cred.realtimeModel))
       ? { realtimeOnly: true }
       : {}),
+    ...(entry?.liveOnly ? { liveOnly: true } : {}),
     provider: active?.provider ?? null,
     voiceId: active?.voiceId ?? "",
   };
@@ -227,7 +228,12 @@ export function voiceCredentialPlaintext(input: {
   }
   if (input.provider !== OPENAI_COMPATIBLE_VOICE_PROVIDER_ID) {
     const key = input.plaintext.trim();
-    if (!key && voiceCatalogEntry(input.provider)?.modelConnection) {
+    const entry = voiceCatalogEntry(input.provider);
+    // A pasted token would skip the Models policy and never refresh.
+    if (key && entry?.modelProvider) {
+      throw new ClientError("BAD_REQUEST", `${entry.name} takes no API key. Sign in instead.`);
+    }
+    if (!key && entry?.modelConnection) {
       return modelConnectionVoiceSecret(input.modelCredentialId);
     }
     if (key.length < MIN_VOICE_API_KEY_LENGTH) {
@@ -426,6 +432,14 @@ export async function resolveVoiceTarget(
   const botVoiceId = input.botId ? await loadBotVoiceId(deps.prisma, actor, input.botId) : null;
   const loaded = await loadDefaultVoiceCredential(deps, actor, input.scope, input.signal);
   if (!loaded) throw new NoVoiceConfigured("key");
+  const entry = voiceCatalogEntry(loaded.cred.provider);
+  if (entry?.liveOnly) {
+    throw new ClientError(
+      "BAD_REQUEST",
+      `${entry.name} covers calls only. To hear text read aloud, connect another way in Voice settings.`,
+      "VOICE_CALLS_ONLY",
+    );
+  }
   const voiceId = input.voiceId || botVoiceId || loaded.cred.voiceId;
   if (!voiceId) throw new NoVoiceConfigured("voice");
   return { ...loaded, voiceId };

@@ -45,6 +45,23 @@ describe("mobile voice call entry", () => {
   });
 
   it.each([false, true])(
+    "starts an always-live call without any recognizer (automatic language: %s)",
+    async (autoLanguage) => {
+      const fakes = deps({
+        deviceVoice: false,
+        dictation: false,
+        status: { ready: true, transcribe: false, realtime: true, realtimeOnly: true },
+      });
+      await expect(resolveVoiceCallPlan({ ...fakes, autoLanguage })).resolves.toEqual({
+        kind: "provider",
+        transcribe: false,
+        realtime: true,
+        realtimeOnly: true,
+      });
+    },
+  );
+
+  it.each([false, true])(
     "requires a transcriber before dialing in automatic mode (device voice: %s)",
     async (deviceVoice) => {
       const fakes = deps({

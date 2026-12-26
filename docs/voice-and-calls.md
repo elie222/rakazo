@@ -17,6 +17,15 @@ pick a **Provider** and add its **API key**:
 - **OpenAI**, **Google Gemini**, and **xAI** support live speech-to-speech calls on web and desktop
   as well as TTS and transcription. If you already connected the provider in **Models**, leave the
   **API key** empty to reuse that connection.
+- **OpenAI** also connects with a **ChatGPT subscription** instead of an API key: pick it under
+  **Connect with**. It makes live calls with GPT Live on your ChatGPT plan, and **Call model**
+  asks for version 1.1 or 1.2; ChatGPT does not say which one answers. Choose
+  **Sign in with ChatGPT**, or use the connection you already have in **Models**. It only makes
+  calls: replies are not read aloud, dictation works only where your browser or device offers its
+  own, and Live control in Point and Ask needs another provider. A call never moves to an API key:
+  when the sign-in has expired, or your plan has no voice time left, the call ends and says why.
+  Your server must be able to send UDP traffic out. OpenAI does not document this route for apps
+  like Rakazo, so it is unofficial and can stop working at any time.
 - **ElevenLabs** and **Fish Audio** can speak and transcribe.
 - **OpenRouter** speaks and transcribes with models from many providers. If OpenRouter is
   connected in **Models**, leave the **API key** empty to use that connection. **Speech model**
@@ -42,12 +51,10 @@ With an **OpenAI** API key, **Call model** picks the model that talks during liv
   and tools. Your OpenAI account needs access to GPT Live. It has more voices than the other
   OpenAI models; replies read aloud use **Marin** when you pick one that only GPT Live has.
 - **GPT Live 1.1** is the previous version, with fewer voices.
-- **GPT Live (ChatGPT)** is GPT Live on your ChatGPT plan instead of your OpenAI key. First choose
-  **Sign in with ChatGPT** under **OpenAI Codex** in **Settings → Models**. OpenAI does not
-  document this route for apps like Rakazo, so it is unofficial and can stop working at any time.
-  It has its own voices. A call never moves to your key: when the sign-in has expired, or your
-  plan has no voice time left, the call ends and says why. Dictation, replies read aloud, voice
-  samples and phone calls still use the key. Your server must be able to send UDP traffic out.
+
+If you chose **GPT Live (ChatGPT)** before the **ChatGPT subscription** connection existed, it stays
+in the list until you pick another model. It makes calls on your ChatGPT plan while your key does
+the rest.
 
 Voice settings apply to every [space](./spaces.md). A space can customize them in its settings.
 
@@ -68,7 +75,8 @@ then review or send the text.
 
 ## Live control in Point and Ask
 
-On Mac and Windows, connect a realtime voice provider and enable
+On Mac and Windows, connect a realtime voice provider with its API key or Models connection (a
+ChatGPT subscription covers calls only) and enable
 [access to your computer](./computer.md#use-your-own-computer). First ask your own bot to use
 the app in a private chat and allow it in that space. Prior use under **Never ask** also counts.
 Live control requires a completed chat observation on the same computer since pairing. On Mac,
@@ -105,7 +113,7 @@ when you type or attach a file.
 
 On Mac and supported browsers, calls can use speech recognition and an installed voice for
 your language. Otherwise, **Start voice chat** opens Voice settings. Windows and Linux
-desktop apps need a provider that can transcribe.
+desktop apps need a provider that can transcribe, or a ChatGPT subscription.
 
 In-app calls are enabled by default. On a
 [separately managed server](./self-host-models.md#live-voice-chat-and-calls), the waveform stays

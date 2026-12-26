@@ -90,6 +90,7 @@ function open(
   overrides: {
     apiKey?: string;
     voiceId?: string;
+    model?: string;
     initialHistory?: string;
     connects?: (connect: () => void) => void;
   } = {},
@@ -179,6 +180,11 @@ it("starts the call as Rakazo on the ChatGPT account, over WebRTC and a socket b
   }
 });
 
+it("asks for the chosen version", async () => {
+  await open({ model: "gpt-live-1.2" });
+  expect(call!.body).toMatchObject({ session: { model: "gpt-live-1.2-codex" } });
+});
+
 it("gives the earlier chat silently, once, when the caller first speaks", async () => {
   const history = "Earlier chat: zażółć gęślą jaźń. ".repeat(30);
   const session = await open({ initialHistory: history });
@@ -195,8 +201,13 @@ it("gives the earlier chat silently, once, when the caller first speaks", async 
 });
 
 it("speaks with ChatGPT's default voice when the chosen one belongs to another model", async () => {
-  await open({ voiceId: "marin" });
+  await open({ voiceId: "cedar" });
   expect(call!.body).toMatchObject({ session: { audio: { output: { voice: "cove" } } } });
+});
+
+it("keeps a voice that was saved under its old id", async () => {
+  await open({ voiceId: "arbor" });
+  expect(call!.body).toMatchObject({ session: { audio: { output: { voice: "fathom" } } } });
 });
 
 it("is not ready before the audio connection is", async () => {

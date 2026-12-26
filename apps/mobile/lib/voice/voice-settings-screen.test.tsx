@@ -73,6 +73,9 @@ vi.mock("../../components/ui/row-accessories", () => ({
   Checkmark: () => null,
   Chevron: () => null,
 }));
+vi.mock("../../components/native/native-segmented-control", () => ({
+  NativeSegmentedControl: () => null,
+}));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({ label, onPress }: { label: string; onPress: () => void }) => (
     <button type="button" onClick={onPress}>

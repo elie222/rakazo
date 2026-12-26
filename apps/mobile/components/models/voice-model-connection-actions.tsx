@@ -15,6 +15,7 @@ export function VoiceModelConnectionActions({
   choices,
   signInLabel,
   linked,
+  subscription,
   disabled,
   onChoose,
   onSignedIn,
@@ -24,6 +25,8 @@ export function VoiceModelConnectionActions({
   choices: NonNullable<VoiceCatalogEntry["modelConnections"]>;
   signInLabel?: string;
   linked: boolean;
+  /** The heading already names the subscription, so its one connection needs no name. */
+  subscription: boolean;
   disabled: boolean;
   onChoose: (credentialId: string) => Promise<boolean>;
   onSignedIn: (credentialId: string) => Promise<void>;
@@ -61,7 +64,7 @@ export function VoiceModelConnectionActions({
       key={id}
       disabled={disabled}
       prominence={choices.length === 1 && !linked ? "primary" : "secondary"}
-      label={t`Use ${label}`}
+      label={subscription && choices.length === 1 && !linked ? t`Connect` : t`Use ${label}`}
       onPress={() => void onChoose(id)}
     />
   ));

@@ -21,7 +21,15 @@ import { openWebRtcAudio } from "./webrtc-audio.js";
 
 /** The saved choice: GPT Live on the account's ChatGPT sign-in, whose plan pays for the call. */
 export const CHATGPT_LIVE_CHOICE = "gpt-live-chatgpt";
-const MODEL = "gpt-live-1.1-codex";
+/**
+ * The versions to choose from, the default one first. Codex sends the 1.1 name, and the 1.2 one
+ * follows its pattern: the service takes any name and never says which version answers.
+ */
+export const CHATGPT_LIVE_MODELS = [
+  { id: "gpt-live-1.1", label: "GPT Live 1.1", model: "gpt-live-1.1-codex" },
+  { id: "gpt-live-1.2", label: "GPT Live 1.2", model: "gpt-live-1.2-codex" },
+];
+const DEFAULT_MODEL = CHATGPT_LIVE_MODELS[0]!;
 const CALL_URL =
   "https://chatgpt.com/backend-api/codex/realtime/calls?intent=quicksilver&architecture=avas";
 const SESSION_URL = "wss://api.openai.com/v1/live/";
@@ -40,24 +48,29 @@ interface LiveServerEvent {
   error?: { type?: string; code?: string };
 }
 
-const signInRefused = () =>
+export const signInRefused = () =>
   new VoiceAccountError(
     undefined,
     "ChatGPT didn't accept the sign-in. Sign in with ChatGPT again in Models settings.",
   );
+
+/** The ChatGPT account a sign-in's access token belongs to; any other credential has none. */
+export function chatGptAccountId(accessToken: string): string | undefined {
+  return oauthCredentialAccountId({ type: "oauth", access: accessToken, refresh: "", expires: 0 });
+}
 
 function callRefusal(status: number): Error {
   if (status === 401) return signInRefused();
   if (status === 429) {
     return new VoiceAccountError(
       undefined,
-      "Your ChatGPT plan has no voice time left for now. Try again later, or choose another call model in Voice settings.",
+      "Your ChatGPT plan has no voice time left for now. Try again later, or change how calls are made in Voice settings.",
     );
   }
   if (status >= 500) return new VoiceProviderUnavailableError();
   return new VoiceAccountError(
     undefined,
-    "ChatGPT refused the call. Your plan may not include GPT Live, or its voice time is used up. Choose another call model in Voice settings.",
+    "ChatGPT refused the call. Your plan may not include GPT Live, or its voice time is used up. Change how calls are made in Voice settings.",
   );
 }
 
@@ -103,12 +116,7 @@ async function openSession(
   if (!delegation || request.audioFormat !== "pcm16_24k") {
     throw new ClientError("BAD_REQUEST", "GPT Live is only available for calls in the app.");
   }
-  const accountId = oauthCredentialAccountId({
-    type: "oauth",
-    access: request.apiKey,
-    refresh: "",
-    expires: 0,
-  });
+  const accountId = chatGptAccountId(request.apiKey);
   if (!accountId) throw signInRefused();
   const residency = codexComputeResidency(request.apiKey);
   const headers = {
@@ -212,7 +220,8 @@ async function openSession(
       body: JSON.stringify({
         sdp: audio.offer,
         session: {
-          model: MODEL,
+          model: (CHATGPT_LIVE_MODELS.find(({ id }) => id === request.model) ?? DEFAULT_MODEL)
+            .model,
           instructions: delegation.instructions,
           audio: { output: { voice: openAIVoice(request.voiceId, CHATGPT_LIVE_VOICES, "cove") } },
           delegation: { type: "client" },

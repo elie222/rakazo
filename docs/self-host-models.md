@@ -652,7 +652,8 @@ Set `PHONE_CALLS_ENABLED=false` on both the API and worker to turn them off. `PH
 (default `45`) is how long an unanswered call rings.
 
 When a user connects **OpenAI**, **Google Gemini**, or **xAI** in **Settings → Voice** (either with an
-API key or by reusing their existing connection from **Settings → Models**), web and desktop calls
+API key, by reusing their existing connection from **Settings → Models**, or for **OpenAI** with a
+ChatGPT subscription), web and desktop calls
 stream bidirectional audio over `/api/voice/live` using that provider's realtime speech-to-speech API,
 with automatic tool handoff back to the bot when actions or lookups are needed. Other voice providers
 and mobile calls use turn-based speech recognition and text-to-speech.

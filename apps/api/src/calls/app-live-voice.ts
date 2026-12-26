@@ -93,7 +93,8 @@ export async function openInAppRealtime(
       JSON.stringify([
         backup?.provider ?? providerId,
         backup?.pricing.model ?? loaded.cred.realtimeModel ?? "",
-        "id" in loaded.cred ? loaded.cred.id : "",
+        // Changes with the key or the linked connection, as either pays for the call.
+        "secretId" in loaded.cred ? loaded.cred.secretId : "",
         modelConnection?.credentialId,
       ]);
     const services = [undefined, ...fallbacks].filter(

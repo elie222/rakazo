@@ -87,7 +87,7 @@ export function voiceConnectionForm(input: {
   entry:
     | Pick<
         VoiceCatalogEntry,
-        "id" | "keyless" | "serverEndpoint" | "modelConnections" | "modelSignIn"
+        "id" | "keyless" | "serverEndpoint" | "modelProvider" | "modelConnections" | "modelSignIn"
       >
     | undefined;
   credential:
@@ -98,6 +98,8 @@ export function voiceConnectionForm(input: {
   baseUrl: string;
 }): {
   linked: boolean;
+  /** The provider can be given a key of its own. */
+  acceptsKey: boolean;
   /** The key form can be sent. */
   canConnect: boolean;
   serverEndpoint: boolean;
@@ -122,6 +124,7 @@ export function voiceConnectionForm(input: {
   if (linked && !bound && choices.length === 1) modelConnections = [];
   return {
     linked,
+    acceptsKey: !input.entry?.keyless && !input.entry?.modelProvider,
     canConnect,
     serverEndpoint,
     minKeyLength,
@@ -175,6 +178,59 @@ export function selectVoiceProvider(
   return credentials.some((entry) => entry.provider === first && entry.voiceId)
     ? ""
     : (first ?? "");
+}
+
+/** Saved connections the catalog no longer offers, which can still be removed. */
+export function hiddenVoiceConnections(
+  catalog: VoiceCatalogEntry[],
+  credentials: VoiceCredential[],
+): { id: string; name: string }[] {
+  if (!catalog.length) return [];
+  return credentials.flatMap(({ provider, providerName }) =>
+    providerName && !catalog.some(({ id }) => id === provider)
+      ? [{ id: provider, name: providerName }]
+      : [],
+  );
+}
+
+/** The providers to pick from; the other ways to connect one are offered inside it. */
+export function listedVoiceProviders(catalog: VoiceCatalogEntry[]): VoiceCatalogEntry[] {
+  return catalog.filter((entry) => !mainVoiceProvider(catalog, entry));
+}
+
+function mainVoiceProvider(catalog: VoiceCatalogEntry[], entry: VoiceCatalogEntry | undefined) {
+  return catalog.find(({ id }) => id === entry?.alternativeTo);
+}
+
+/** The listed provider that covers this one, and the ways to connect it. */
+export function voiceConnectionMethods(
+  catalog: VoiceCatalogEntry[],
+  provider: string,
+): { listed: string; methods: VoiceCatalogEntry[] } {
+  const entry = catalog.find(({ id }) => id === provider);
+  const listed = mainVoiceProvider(catalog, entry)?.id ?? provider;
+  return {
+    listed,
+    methods: catalog.filter(({ id, alternativeTo }) => id === listed || alternativeTo === listed),
+  };
+}
+
+/** Opens a provider on the way it is connected, else on one the account could use at once. */
+export function preferredVoiceMethod(
+  catalog: VoiceCatalogEntry[],
+  provider: string,
+  status: VoiceStatus | null,
+  credentials: VoiceCredential[],
+): string {
+  const { methods } = voiceConnectionMethods(catalog, provider);
+  const active = activeVoiceProvider(status);
+  return (
+    (
+      methods.find(({ id }) => id === active) ??
+      methods.find(({ id }) => credentials.some(({ provider }) => provider === id)) ??
+      methods.find(({ modelConnections }) => modelConnections?.length)
+    )?.id ?? provider
+  );
 }
 
 export function voiceProviderSelection(

@@ -8,6 +8,7 @@ import { FishAudioVoiceProvider } from "../providers/voice/fish-audio/fish-audio
 import { GoogleVoiceProvider } from "../providers/voice/google/google-voice.js";
 import type { SayRunner } from "../providers/voice/macos/macos-voice.js";
 import { MacOsVoiceProvider } from "../providers/voice/macos/macos-voice.js";
+import { ChatGptVoiceProvider } from "../providers/voice/openai/chatgpt-voice.js";
 import { OpenAIVoiceProvider } from "../providers/voice/openai/openai-voice.js";
 import {
   OpenAiCompatibleVoiceProvider,
@@ -152,6 +153,11 @@ const fixtures: Record<VoiceProviderId, VoiceConformanceFixture> = {
         form: ["model", "file"],
       },
     },
+  },
+  chatgpt: {
+    provider: () => new ChatGptVoiceProvider(),
+    // Only the shape of a ChatGPT access token: unsigned, for an account that does not exist.
+    apiKey: `e30.${Buffer.from('{"chatgpt_account_id":"account-1"}').toString("base64url")}.e30`,
   },
   google: {
     provider: () => new GoogleVoiceProvider(),
@@ -376,9 +382,9 @@ describe.each(kinds)("%s voice conformance", (kind) => {
     expect(VoiceCatalogEntrySchema.safeParse({ id: kind, ...definition.catalog }).success).toBe(
       true,
     );
-    // Every provider lists voices and speaks; the tests below call both.
+    // Every provider lists voices, and speaks unless it only holds calls.
     expect(described.capabilities.catalog).toBe(true);
-    expect(described.capabilities.synthesize).toBe(true);
+    expect(described.capabilities.synthesize).toBe(!definition.catalog.liveOnly);
     expect(described.capabilities.transcribe).toBe(definition.catalog.transcribe);
     expect(typeof provider.transcribe === "function").toBe(definition.catalog.transcribe);
     expect(Boolean(described.capabilities.languages)).toBe(Boolean(definition.catalog.languages));
@@ -393,6 +399,11 @@ describe.each(kinds)("%s voice conformance", (kind) => {
     for (const voice of voices) {
       expect(voice.id).not.toBe("");
       expect(voice.label).not.toBe("");
+    }
+    if (definition.catalog.liveOnly) {
+      expect(provider.describe().capabilities.realtime).toBe(true);
+      expect(await provider.verify("sk-not-a-sign-in", ctx)).toMatchObject({ ok: false });
+      return;
     }
     const clip = await provider.synthesize(
       { apiKey, voiceId: voices[0]!.id, text: "Hello there." },

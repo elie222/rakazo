@@ -172,7 +172,11 @@ describe("synthesizeVoice through a model connection", () => {
 describe("live calls on a ChatGPT sign-in", () => {
   const request = { instructions: "", tools: [], onEvent: () => undefined };
 
-  function callDeps(modelCredentials: (typeof xaiModelCredential)[]) {
+  function callDeps(
+    modelCredentials: (typeof xaiModelCredential)[],
+    voice = { provider: "openai", realtimeModel: "gpt-live-chatgpt" as string | null },
+    voiceSecret = "sk-paid-openai-key",
+  ) {
     const open = vi.fn().mockResolvedValue({ delegates: true });
     vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({
       openRealtimeSession: open,
@@ -188,7 +192,7 @@ describe("live calls on a ChatGPT sign-in", () => {
       },
     });
     const deps = modelConnectionDeps(
-      { "voice-secret": "sk-paid-openai-key", "model-secret": signIn },
+      { "voice-secret": voiceSecret, "model-secret": signIn },
       {
         aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
         spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -197,8 +201,8 @@ describe("live calls on a ChatGPT sign-in", () => {
             isDefault: true,
             voiceId: "cove",
             speechModel: null,
-            realtimeModel: "gpt-live-chatgpt",
-            credential: { id: "cred-1", provider: "openai", secretId: "voice-secret" },
+            realtimeModel: voice.realtimeModel,
+            credential: { id: "cred-1", provider: voice.provider, secretId: "voice-secret" },
           }),
         },
       },
@@ -213,6 +217,37 @@ describe("live calls on a ChatGPT sign-in", () => {
     expect(open.mock.calls[0]?.[0]).toMatchObject({
       apiKey: "chatgpt-access-token",
       model: "gpt-live-chatgpt",
+    });
+  });
+
+  describe("without any API key", () => {
+    const chatgpt = { provider: "chatgpt", realtimeModel: null };
+    const link = adapters.modelConnectionVoiceSecret("model-cred-1");
+
+    it("holds the call on the linked sign-in", async () => {
+      const signIn = { ...xaiModelCredential, provider: "openai-codex" };
+      const { deps, open } = callDeps([signIn], chatgpt, link);
+      await openInAppRealtime(deps, actor, request);
+      expect(open.mock.calls[0]?.[0]).toMatchObject({
+        apiKey: "chatgpt-access-token",
+        voiceId: "cove",
+      });
+    });
+
+    it("refuses the call once the sign-in is gone", async () => {
+      const { deps, open } = callDeps([], chatgpt, link);
+      await expect(openInAppRealtime(deps, actor, request)).rejects.toThrow(
+        "Choose how to connect in Voice settings.",
+      );
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("says why it cannot read text aloud", async () => {
+      const signIn = { ...xaiModelCredential, provider: "openai-codex" };
+      const { deps } = callDeps([signIn], chatgpt, link);
+      await expect(synthesizeVoice(deps, actor, { text: "Hello" })).rejects.toThrow(
+        "ChatGPT subscription covers calls only.",
+      );
     });
   });
 
@@ -312,10 +347,18 @@ describe("accountVoiceCatalog", () => {
   async function catalogFor(
     modelCredentials: Array<typeof xaiModelCredential>,
     allowPersonalModels = true,
+    saved: { account?: string; space?: string } = {},
   ) {
+    const preferences = (realtimeModel?: string) => ({
+      findMany: async () => (realtimeModel ? [{ realtimeModel }] : []),
+    });
     const deps = modelConnectionDeps(
       {},
-      { space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels } }) } },
+      {
+        space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels } }) },
+        userVoicePreference: preferences(saved.account),
+        spaceVoicePreference: preferences(saved.space),
+      },
       modelCredentials,
     ) as unknown as VoiceDeps;
     return accountVoiceCatalog(deps, actor);
@@ -365,8 +408,33 @@ describe("accountVoiceCatalog", () => {
       );
       expect(xai?.modelSignIn).toBeTruthy();
     }
-    const others = (await catalogFor([])).filter((entry) => entry.id !== "xai");
+    const others = (await catalogFor([])).filter(({ id }) => id !== "xai" && id !== "chatgpt");
     expect(others.some((entry) => entry.modelSignIn || entry.modelConnections)).toBe(false);
+  });
+
+  it("connects ChatGPT calls through the subscription, never an OpenAI key", async () => {
+    const chatgptFor = async (credentials: (typeof xaiModelCredential)[]) =>
+      (await catalogFor(credentials)).find((entry) => entry.id === "chatgpt");
+    expect(await chatgptFor([{ ...xaiModelCredential, provider: "openai" }])).toMatchObject({
+      modelProvider: "openai-codex",
+      modelSignIn: "Sign in with ChatGPT",
+    });
+    const signIn = { ...xaiModelCredential, provider: "openai-codex", label: "openai-codex" };
+    const connected = await chatgptFor([signIn]);
+    expect(connected?.modelConnections).toEqual([expect.objectContaining({ id: signIn.id })]);
+    expect(connected).not.toHaveProperty("modelSignIn");
+    expect((await catalogFor([signIn], false)).some(({ id }) => id === "chatgpt")).toBe(false);
+  });
+
+  it("lists ChatGPT calls beside an OpenAI key only where they were already chosen", async () => {
+    const listed = async (saved: { account?: string; space?: string }, allowed = true) =>
+      (await catalogFor([], allowed, saved))
+        .find((entry) => entry.id === "openai")
+        ?.realtimeModels?.some(({ id }) => id === "gpt-live-chatgpt");
+    expect(await listed({ account: "gpt-live" })).toBe(false);
+    expect(await listed({ account: "gpt-live-chatgpt" })).toBe(true);
+    expect(await listed({ space: "gpt-live-chatgpt" })).toBe(true);
+    expect(await listed({ account: "gpt-live-chatgpt" }, false)).toBe(false);
   });
 
   it("offers neither connections nor a sign-in for a model provider the deployment refuses", async () => {
@@ -473,7 +541,7 @@ describe("persistVoiceCredential through a model connection", () => {
           plaintext: "",
           modelCredentialId,
         }),
-      ).rejects.toMatchObject({ message: "Connect xAI in Models settings." });
+      ).rejects.toThrow("Choose how to connect in Voice settings.");
     }
     expect(verify).not.toHaveBeenCalled();
     expect(put).not.toHaveBeenCalled();

@@ -69,7 +69,7 @@ function LiveSetup({ open }: { open: SetupProps["onSectionChange"] }) {
         access={access}
         label={<Trans>Allow Live and bots to use this computer</Trans>}
       />
-      {thisComputer?.allowed && voice && (!voice.ready || !voice.realtime) && (
+      {thisComputer?.allowed && voice && !(voice.ready && voice.realtime && !voice.liveOnly) && (
         <SettingsRow
           label={<Trans>Realtime voice</Trans>}
           control={

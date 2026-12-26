@@ -97,7 +97,7 @@ export const voiceSources: Pick<
           canSetSpeechModel: entry.speechModel === true,
           listsSpeechModels: entry.speechModels === true,
           modelSignIn: modelSignIn ?? "",
-          modelSignInKey: modelSignIn ? modelRef(entry.id) : "",
+          modelSignInKey: modelSignIn ? modelRef(entry.modelProvider ?? entry.id) : "",
           connections: modelConnections.map(({ id, label }) => ({ key: id, label })),
         };
       }),

@@ -76,6 +76,8 @@ describe("voice catalog", () => {
               },
               userModelPreference: { findMany: vi.fn().mockResolvedValue([]) },
               userModelCredential: { findMany: vi.fn().mockResolvedValue([]) },
+              userVoicePreference: { findMany: vi.fn().mockResolvedValue([]) },
+              spaceVoicePreference: { findMany: vi.fn().mockResolvedValue([]) },
             },
           } as unknown as RouterDeps),
           { context: { actor } },

@@ -11,13 +11,16 @@ import type {
 import {
   DEFAULT_COMPATIBLE_STT_MODEL,
   DEFAULT_COMPATIBLE_TTS_MODEL,
+  hiddenVoiceConnections,
   INCLUDED_VOICE,
+  listedVoiceProviders,
   MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
-  OPENAI_COMPATIBLE_PROVIDER_ID,
+  preferredVoiceMethod,
   savedVoiceTranscriptionVocabulary,
   selectVoiceProvider,
   voiceConnectionForm,
   voiceConnectionInput,
+  voiceConnectionMethods,
   voiceProviderSelection,
   voiceUsesServerEndpoint,
 } from "@rakazo/contracts";
@@ -28,7 +31,9 @@ import { isCancelledError } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
+import { HiddenVoiceConnections } from "../../components/models/hidden-voice-connections";
 import { DisclosureRow } from "../../components/models/model-connection-fields";
+import { VoiceConnectionMethodPicker } from "../../components/models/voice-connection-method-picker";
 import { VoiceModelConnectionActions } from "../../components/models/voice-model-connection-actions";
 import { VoiceSpeechModelField } from "../../components/models/voice-speech-model-field";
 import { NativeActionButton } from "../../components/native/native-action-button";
@@ -389,9 +394,8 @@ export default function VoiceSettings() {
 
   const selected = catalog.find((entry) => entry.id === provider);
   const credential = credentials.find((entry) => entry.provider === provider);
-  const hiddenSelfHosted =
-    !catalog.some((entry) => entry.id === OPENAI_COMPATIBLE_PROVIDER_ID) &&
-    credentials.some((entry) => entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID);
+  const { listed, methods } = voiceConnectionMethods(catalog, provider);
+  const hidden = scope === "account" ? hiddenVoiceConnections(catalog, credentials) : [];
 
   const selfHosted = voiceUsesServerEndpoint(selected);
   const listsSpeechModels = Boolean(selected?.speechModels && credential);
@@ -417,13 +421,14 @@ export default function VoiceSettings() {
   }, [listsSpeechModels, provider, target]);
   const keyless = Boolean(selected?.keyless);
   const managesConnection = deviceSettings || !credential;
-  const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
+  const { linked, acceptsKey, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
     entry: selected && { ...selected, serverEndpoint: selfHosted },
     credential,
     apiKey,
     baseUrl,
   });
   const offersModelConnection = modelConnections.length > 0 || Boolean(modelSignIn);
+  const takesKey = managesConnection && acceptsKey && !linked;
   const showKeyForm = credential?.hasKey || !offersModelConnection || keyFormProvider === provider;
 
   /**
@@ -456,6 +461,7 @@ export default function VoiceSettings() {
         configured: true,
         ready: Boolean(connected.voiceId),
         transcribe: connected.transcribe,
+        liveOnly: selected.liveOnly,
         provider: connected.provider,
         voiceId: connected.voiceId ?? "",
       };
@@ -637,7 +643,7 @@ export default function VoiceSettings() {
       label,
       disabled: transcriptionOnly,
     })),
-    ...catalog.map((entry) => ({ key: entry.id, label: entry.name })),
+    ...listedVoiceProviders(catalog).map((entry) => ({ key: entry.id, label: entry.name })),
     ...(deviceSettings ? [{ key: DEVICE_CHOICE, label: t`This device` }] : []),
   ];
   const failure = error ?? loadError;
@@ -674,10 +680,11 @@ export default function VoiceSettings() {
             disabled={pending !== null || !deviceVoiceReady}
             placeholder={t`Choose a provider`}
             choices={providerChoices}
-            value={showingDevice ? DEVICE_CHOICE : provider}
+            value={showingDevice ? DEVICE_CHOICE : listed}
             onChange={(key) => {
-              if (key === (showingDevice ? DEVICE_CHOICE : provider)) return;
-              void (key === DEVICE_CHOICE ? chooseDeviceVoice(true) : chooseProvider(key));
+              if (key === (showingDevice ? DEVICE_CHOICE : listed)) return;
+              if (key === DEVICE_CHOICE) return void chooseDeviceVoice(true);
+              void chooseProvider(preferredVoiceMethod(catalog, key, status, credentials));
             }}
           />
         </View>
@@ -688,16 +695,19 @@ export default function VoiceSettings() {
         </Text>
       ) : null}
       {/* Connections belong to the account, so a space never removes them. */}
-      {hiddenSelfHosted && scope === "account" ? (
-        <NativeActionButton
-          label={t`Disconnect Self-hosted`}
-          prominence="quiet"
-          disabled={pending !== null}
-          onPress={() => void disconnect(OPENAI_COMPATIBLE_PROVIDER_ID)}
-        />
-      ) : null}
+      <HiddenVoiceConnections
+        connections={hidden}
+        disabled={pending !== null}
+        onDisconnect={(id) => void disconnect(id)}
+      />
       {selected && deviceVoiceReady && !showingDevice ? (
         <>
+          <VoiceConnectionMethodPicker
+            methods={methods}
+            selected={selected}
+            disabled={pending !== null}
+            onSelect={(next) => void chooseProvider(next)}
+          />
           {managesConnection && selfHosted ? (
             <TextInput
               accessibilityLabel={t`Server URL`}
@@ -716,26 +726,25 @@ export default function VoiceSettings() {
           ) : null}
           {managesConnection ? (
             <VoiceModelConnectionActions
-              provider={selected.id}
+              provider={selected.modelProvider ?? selected.id}
               target={target}
               choices={modelConnections}
               signInLabel={modelSignIn}
               linked={linked}
+              subscription={Boolean(selected.modelProvider)}
               disabled={pending !== null}
               onChoose={connect}
               onSignedIn={connectSignedIn}
             />
           ) : null}
-          {managesConnection && offersModelConnection && !linked && !credential?.hasKey ? (
+          {takesKey && offersModelConnection && !credential?.hasKey ? (
             <DisclosureRow
               label={t`Or paste an API key`}
               expanded={showKeyForm}
-              onPress={() =>
-                setKeyFormProvider((current) => (current === provider ? null : provider))
-              }
+              onPress={() => setKeyFormProvider(showKeyForm ? null : provider)}
             />
           ) : null}
-          {managesConnection && !keyless && !linked && showKeyForm ? (
+          {takesKey && showKeyForm ? (
             <TextInput
               accessibilityLabel={t`API key`}
               autoCapitalize="none"
@@ -865,7 +874,7 @@ export default function VoiceSettings() {
               ) : null}
             </>
           ) : null}
-          {managesConnection && !(keyless && credential) && !linked && showKeyForm ? (
+          {managesConnection && (keyless ? !credential : acceptsKey) && !linked && showKeyForm ? (
             <NativeActionButton
               disabled={pending !== null || !canConnect}
               prominence={offersModelConnection ? "secondary" : "primary"}
@@ -951,7 +960,7 @@ export default function VoiceSettings() {
           ) : null}
         </>
       ) : null}
-      {deviceSettings && (deviceVoice || status?.ready) ? (
+      {deviceSettings && (deviceVoice || (status?.ready && !status.liveOnly)) ? (
         <NativeActionButton
           disabled={pending !== null}
           label={t`Hear a sample`}

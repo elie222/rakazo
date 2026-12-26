@@ -21,6 +21,11 @@ export function voiceCatalogEntry(id: string): VoiceCatalogEntry | undefined {
   return provider && { id, ...provider.catalog };
 }
 
+/** The model provider whose connection can authenticate this one: its own unless it names another. */
+export function voiceModelProvider(id: string): string {
+  return voiceCatalogEntry(id)?.modelProvider ?? id;
+}
+
 /** The model provider whose connection calls on this model use instead of the voice connection. */
 export function voiceCallModelProvider(
   provider: string,
@@ -87,6 +92,8 @@ export function voiceDeploymentConnectionSupported(
 ): boolean {
   const definition = knownVoiceProvider(provider);
   if (!definition || (connection.sttApiKey !== undefined && !connection.sttBaseUrl)) return false;
+  // A person's own plan is not the server's to lend.
+  if (definition.catalog.modelProvider) return false;
   if (connection.realtimeModel !== undefined && !definition.customRealtime) return false;
   if (definition.customEndpoints) {
     if (!connection.baseUrl) return false;

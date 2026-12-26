@@ -15,7 +15,7 @@ import {
 import { listPiCatalog } from "../runtime/pi/models/pi-models.js";
 import { isRetiredModelCredentialError } from "../runtime/pi/models/pi-oauth.js";
 import type { SecretCleanupDeps } from "../secrets/secret-cleanup.js";
-import { voiceCatalogEntry } from "./voice-factory.js";
+import { voiceCatalogEntry, voiceModelProvider } from "./voice-factory.js";
 
 /**
  * A voice connection's secret when it authenticates with one of the account's model connections
@@ -76,7 +76,7 @@ export async function resolveVoiceKey(
   // Only a provider the catalog lets use the model connection may; elsewhere it is a pasted key.
   const link = parseModelConnectionVoiceSecret(plaintext);
   if (!link || !voiceCatalogEntry(provider)?.modelConnection) return plaintext;
-  const { apiKey } = await resolveModelConnectionKey(deps, scope, provider, {
+  const { apiKey } = await resolveModelConnectionKey(deps, scope, voiceModelProvider(provider), {
     credentialId: link.credentialId,
     signal,
   });
@@ -111,7 +111,14 @@ export async function resolveModelConnectionKey(
   const credential = credentialId
     ? await findModelCredentialById(deps.prisma, scope, credentialId, provider)
     : await findModelCredential(deps.prisma, scope, provider);
-  if (!credential) throw missing();
+  if (!credential) {
+    if (!credentialId) throw missing();
+    // Removed, or not allowed in this space. Voice never adopts another connection by itself.
+    throw new VoiceAccountError(
+      undefined,
+      "The Models connection used for voice isn't available. Choose how to connect in Voice settings.",
+    );
+  }
   return withModelCredentialLock(credential.secretId, async () => {
     const row = await deps.prisma.secret.findFirst({
       where: { id: credential.secretId, userId: scope.userId, spaceId: null },

@@ -113,7 +113,8 @@ Bot: ${answer}`,
             error instanceof LeaseHeldError ||
             (error instanceof LeaseLostError && !error.cause) ||
             error instanceof NoVoiceConfigured ||
-            (error instanceof ClientError && error.code === "AI_CONSENT_REQUIRED")
+            (error instanceof ClientError &&
+              (error.code === "AI_CONSENT_REQUIRED" || error.code === "VOICE_CALLS_ONLY"))
           ) {
             return { clip: null };
           }
@@ -212,6 +213,7 @@ export function meetingVoiceReady(
       );
     } catch (error) {
       if (error instanceof NoVoiceConfigured) return false;
+      if (error instanceof ClientError && error.code === "VOICE_CALLS_ONLY") return false;
       if (error instanceof VoiceAccountError) return error.code ? false : ("retry" as const);
       throw error;
     }
