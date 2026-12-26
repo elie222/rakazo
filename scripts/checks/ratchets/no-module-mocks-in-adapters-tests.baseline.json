@@ -47,7 +47,6 @@
   "packages/adapters/src/routines/routine-http-watch.test.ts": 1,
   "packages/adapters/src/routines/routine-notice.test.ts": 1,
   "packages/adapters/src/routines/routine-triggers.test.ts": 1,
-  "packages/adapters/src/routines/routine-watch-lease.test.ts": 1,
   "packages/adapters/src/routines/routine-watch.test.ts": 2,
   "packages/adapters/src/routines/strategic-initiative.test.ts": 1,
   "packages/adapters/src/runs/assembly/run-context-computer-checkpoint.test.ts": 1,

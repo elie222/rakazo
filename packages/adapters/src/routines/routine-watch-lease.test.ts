@@ -1,16 +1,11 @@
 import type { AgentHomeStore, JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { sleepComputerIfIdle } from "../computers/computer-idle.js";
-import { EXECUTION_LEASE_MS, provisionComputer } from "../computers/computer-lifecycle.js";
+import { EXECUTION_LEASE_MS } from "../computers/computer-lifecycle.js";
 import type { RoutineWatchTickDeps } from "./routine-watch.js";
 import { checkRoutineWatch, RoutineWatchError, tickRoutineWatch } from "./routine-watch.js";
-
-vi.mock("../computers/computer-lifecycle.js", async (original) => ({
-  ...(await original()),
-  provisionComputer: vi.fn(),
-}));
 
 type LeaseRow = {
   computerId: string;
@@ -21,10 +16,6 @@ type LeaseRow = {
 };
 
 describe("computer watches hold an execution lease", () => {
-  beforeEach(() => {
-    vi.mocked(provisionComputer).mockReset();
-  });
-
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -112,7 +103,7 @@ describe("computer watches hold an execution lease", () => {
       expect(paused(harness)).toBe(false);
       expect(harness.routineActive()).toBe(true);
       expect(harness.execute).not.toHaveBeenCalled();
-      expect(provisionComputer).not.toHaveBeenCalled();
+      expect(harness.sandbox.isRunning).not.toHaveBeenCalled();
       expect(harness.leases).toEqual([
         expect.objectContaining({ runId: "run-live", botId: "bot-1", fence: 1 }),
       ]);
@@ -295,6 +286,12 @@ function watchLeaseHarness(
     state: "running",
     spaceId: "space-1",
     userId: "user-1",
+    size: "standard",
+    space: {
+      computerSize: "standard",
+      computerBrowser: null,
+      organization: null,
+    },
     memberBotId: null,
     ownConnection: false,
     maintenanceId: null,
@@ -329,6 +326,10 @@ function watchLeaseHarness(
     request: { argv: string[] },
     ctx?: { signal?: AbortSignal },
   ): AsyncGenerator<{ type: string; data?: string; code?: number }> {
+    if (request.argv[0] === "mkdir") {
+      yield { type: "exit", code: 0 };
+      return;
+    }
     if (request.argv[3] === "rakazo-background-probe") {
       yield { type: "stdout", data: "rakazo-background-idle\n" };
       yield { type: "exit", code: 1 };
@@ -363,6 +364,15 @@ function watchLeaseHarness(
   });
   const sandbox = {
     execute,
+    isRunning: vi.fn(async (_ref: unknown, ctx?: { signal?: AbortSignal }) => {
+      if (holdProvision) {
+        markStarted();
+        if (ctx?.signal) await waitForGateOrAbort(watchGate.promise, ctx.signal);
+        else await watchGate.promise;
+      }
+      return true;
+    }),
+    prepare: vi.fn(async () => undefined),
     stop: vi.fn(async () => {
       stopped = true;
     }),
@@ -375,6 +385,7 @@ function watchLeaseHarness(
   const jobs = {
     enqueue: vi.fn(async () => undefined),
     cancel: vi.fn(async () => undefined),
+    cancelIn: vi.fn(async () => undefined),
   };
   const leaseTable = {
     updateManyAndReturn: vi.fn(
@@ -523,22 +534,14 @@ function watchLeaseHarness(
       findUnique: vi.fn(async () => null),
       create: vi.fn(async ({ data }: { data: unknown }) => ({ id: "m1", ...(data as object) })),
     },
-    computerRun: { updateMany: vi.fn(async () => ({ count: 1 })) },
+    computerRun: {
+      updateMany: vi.fn(async () => ({ count: 1 })),
+      createMany: vi.fn(async () => ({ count: 1 })),
+    },
     agentHome: { updateMany: vi.fn(async () => ({ count: 1 })) },
     botDeletion: { findMany: vi.fn(async () => []) },
+    user: { findUnique: vi.fn(async () => null) },
   };
-  vi.mocked(provisionComputer).mockImplementation(async (_deps, _computerId, ctx) => {
-    if (holdProvision) {
-      markStarted();
-      await waitForGateOrAbort(watchGate.promise, ctx.signal);
-    }
-    return {
-      id: computer.id,
-      botId: "bot-1",
-      kind: "docker",
-      providerRef: computer.providerRef,
-    };
-  });
   const deps = {
     prisma: prisma as unknown as PrismaClient,
     sandbox: sandbox as unknown as SandboxProvider,
