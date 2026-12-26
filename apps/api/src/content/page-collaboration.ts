@@ -18,6 +18,7 @@ import {
   findPageVersionImage,
   IsolationError,
   lockPage,
+  pageOwnerIsActive,
   pageOwnerWhere,
   pageRevisionBotSelect,
   pageRevisionPendingCutoff,
@@ -85,7 +86,8 @@ async function reviewAccess(db: Db, actor: Viewer, pageId: string, ownerOnly = f
   if (!page) throw new IsolationError();
   const isOwner = page.userId === userId && page.spaceId === spaceId;
   const grant = readerGrant(page);
-  if (!isOwner && (page.visibility !== "people" || !grant)) throw new IsolationError();
+  if (!isOwner && (page.visibility !== "people" || !grant || !(await pageOwnerIsActive(db, page))))
+    throw new IsolationError();
   return { page, owner: isOwner, grant: isOwner ? undefined : grant };
 }
 
@@ -148,12 +150,23 @@ export function listPageReviews(prisma: PrismaClient, actor: Actor, cursor?: str
         userId: { not: actor.userId },
         ...(cursor ? { id: { lt: cursor } } : {}),
       },
-      select: { id: true, title: true },
+      select: { id: true, title: true, userId: true, spaceId: true },
       orderBy: { id: "desc" },
       take: LIST_SIZE + 1,
     });
+    const page = rows.slice(0, LIST_SIZE);
+    const activeOwners = await prisma.spaceMember.findMany({
+      where: {
+        OR: page.map(({ userId, spaceId }) => ({ userId, spaceId })),
+        member: { user: activePageAccount },
+      },
+      select: { userId: true, spaceId: true },
+    });
+    const active = new Set(activeOwners.map(({ userId, spaceId }) => `${spaceId}:${userId}`));
     return {
-      items: rows.slice(0, LIST_SIZE),
+      items: page
+        .filter(({ userId, spaceId }) => active.has(`${spaceId}:${userId}`))
+        .map(({ id, title }) => ({ id, title })),
       nextCursor: rows.length > LIST_SIZE ? rows[LIST_SIZE - 1]!.id : null,
     };
   });
