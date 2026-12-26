@@ -41,6 +41,8 @@ const artifactsSchema = z.object({
 });
 const downloadSchema = z.object({ url: z.string() });
 const DOWNLOAD_TIMEOUT_MS = 2 * 60_000;
+/** A stalled download makes room for the next file. */
+const DOWNLOAD_IDLE_MS = 15_000;
 
 export interface CursorCloudAgentOptions {
   apiKey: string;
@@ -200,6 +202,7 @@ export class CursorCloudAgentProvider implements CloudAgentProvider {
           fetch: this.fetchImpl,
           maxBytes,
           timeoutMs: DOWNLOAD_TIMEOUT_MS,
+          idleTimeoutMs: DOWNLOAD_IDLE_MS,
           signal: context.signal,
         });
         return file.body;

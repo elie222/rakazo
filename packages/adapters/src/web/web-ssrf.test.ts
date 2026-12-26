@@ -657,6 +657,28 @@ describe("web SSRF policy", () => {
     expect(Date.now() - started).toBeLessThan(500);
   });
 
+  it("gives up on a body that stops arriving, long before the deadline", async () => {
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { "Content-Length": "10" });
+      response.write("start");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      const failure = await fetchSafeWebBytes("https://example.test/file", {
+        resolveHostname: publicResolver,
+        timeoutMs: 60_000,
+        idleTimeoutMs: 100,
+        fetch: ((_input: string, init: Parameters<typeof undiciFetch>[1]) =>
+          undiciFetch(`http://127.0.0.1:${port}/`, init)) as unknown as typeof fetch,
+      }).catch((error: unknown) => error);
+      expect(failure).toMatchObject({ cause: { code: "UND_ERR_BODY_TIMEOUT" } });
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
   it("aborts stalled DNS under the shared deadline", async () => {
     let resolveCalls = 0;
     const stalledResolver = () =>

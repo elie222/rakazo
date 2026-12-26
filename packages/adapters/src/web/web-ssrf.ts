@@ -34,6 +34,8 @@ export interface SafeWebFetchOptions {
   fetch?: typeof globalThis.fetch;
   resolveHostname?: ResolveHostname;
   timeoutMs?: number;
+  /** Give up sooner when no bytes arrive for this long. */
+  idleTimeoutMs?: number;
   maxBytes?: number;
   userAgent?: string;
   headers?: Record<string, string>;
@@ -260,7 +262,13 @@ async function withSafeEgress<T>(
   const resolve = options.resolveHostname ?? defaultResolveHostname;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const baseFetch = fetchPairedWithDispatcher(options.fetch);
-  const dispatcher = createCheckedProxyDispatcher(resolve, assertPublicDestination);
+  const idle = options.idleTimeoutMs;
+  const dispatcher = createCheckedProxyDispatcher(
+    resolve,
+    assertPublicDestination,
+    undefined,
+    idle === undefined ? undefined : { headersTimeout: idle, bodyTimeout: idle },
+  );
   // One deadline for the whole redirect chain + body read + cleanup, not per hop.
   const signal = combineSignals(options.signal, AbortSignal.timeout(timeoutMs));
   const cleanup =

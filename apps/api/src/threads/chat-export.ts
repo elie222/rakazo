@@ -1,4 +1,4 @@
-import type { ThreadMessage } from "@rakazo/contracts";
+import type { CloudAgentMissingFiles, ThreadMessage } from "@rakazo/contracts";
 import { AGENT_IMPORT_ASK_ACTION_ID, MessageBlock } from "@rakazo/contracts";
 import {
   askOptionLetter,
@@ -102,6 +102,13 @@ const STATUS_MARK: Partial<Record<string, string>> = {
 const titled = (glyph: string, title: string, status?: string) =>
   [`${glyph} **${oneLine(title)}**`, status && STATUS_MARK[status]].filter(Boolean).join(" ");
 
+/** Files a coding agent made that are not in the chat, by the names its card shows. */
+function missingFilesLine({ count, names }: CloudAgentMissingFiles) {
+  const more = (count ?? 0) - names.length;
+  const marks = [names.map(oneLine).join(", "), more > 0 && `+${more}`].filter(Boolean);
+  return `📎 ✕ ${marks.join(" ") || "?"}`;
+}
+
 /** The routine row's change as a mark: the row's words are the app's own translated wording. */
 const ROUTINE_CHANGE_MARK: Record<Block<"routine_event">["change"], string> = {
   created: "+",
@@ -173,7 +180,11 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
   app_connect: (block) => [titled("🔌", block.name, block.status)],
   connect: (block) => [titled("🔌", block.name, block.status)],
   child_bot: (block) => [`@${oneLine(block.name)} ${STATUS_MARK[block.status] ?? ""}`],
-  cloud_agent: (block) => [titled("💻", block.title, block.status), block.prUrl ?? block.url],
+  cloud_agent: (block) => [
+    titled("💻", block.title, block.status),
+    block.prUrl ?? block.url,
+    block.missingFiles ? missingFilesLine(block.missingFiles) : "",
+  ],
   feedback_receipt: (block) => [`✓ ${block.description}`],
   meta: (block) => [`_${oneLine(block.text)}_`],
   // chatMarkdown lists a message's files after its text.
