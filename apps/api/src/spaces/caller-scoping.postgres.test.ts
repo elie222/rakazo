@@ -3,6 +3,7 @@ import { RPCHandler } from "@orpc/server/fetch";
 import type { BackgroundJob, SecretStore } from "@rakazo/adapter-kit";
 import { emitSpaceEvent, repeatSpaceEvents } from "@rakazo/adapters";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -331,8 +332,8 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
         subscriptions: [{ kind: "event", topic: "order.saved", description: "an unusual order" }],
       },
     });
-    let answer = (_fits: boolean) => {};
-    const fits = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    const answer = deferred<boolean>();
+    const fits = vi.fn(() => answer.promise);
     const jobs = {
       enqueue: vi.fn(async (_job: BackgroundJob) => undefined),
       cancel: vi.fn(async (_key: string) => undefined),
@@ -365,7 +366,7 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
 
       // The first process was only slow: it finds the run and removes the job.
       await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
-      answer(true);
+      answer.resolve(true);
       await vi.waitFor(() => expect(jobs.cancel).toHaveBeenCalledWith(job.replaceKey));
       expect(await started()).toBe(1);
     });
