@@ -7,7 +7,8 @@ import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import type { RunDocker } from "./docker-cli.js";
+import { bestEffort } from "@rakazo/logging";
+import type { RunDocker, RunDockerResult } from "./docker-cli.js";
 
 /** Darwin 25 is macOS 26, the first release whose virtualization the computer runtime supports. */
 const MIN_DARWIN_MAJOR = 25;
@@ -43,6 +44,8 @@ const CONTAINER_RUNTIME_PLUGINS = [
   "machine-apiserver",
 ];
 const MIN_CONTAINER_RUNTIME = "1.7.0";
+/** What the VMs run. A pull that names no platform also fetches and unpacks the amd64 image. */
+export const VM_PLATFORM = "linux/arm64";
 export const USER_CONTAINER_CLI = "/usr/local/bin/container";
 const CONTAINER_API_LABEL = "com.apple.container.apiserver";
 
@@ -537,4 +540,37 @@ export async function pruneRuntimes(dir: string, keep: string[]): Promise<void> 
   for (const entry of await readdir(dir).catch(() => [] as string[])) {
     if (!kept.has(entry)) await rm(path.join(dir, entry), { recursive: true, force: true });
   }
+}
+
+type RunContainer = (args: string[]) => Promise<RunDockerResult>;
+
+/** Pulls this release's computer image. Old ones go first, so a disk they filled has room for it. */
+export async function updateComputerImage(run: RunContainer, image: string): Promise<void> {
+  await bestEffort("delete old computer images", pruneComputerImages(run, image));
+  await run(["image", "pull", "--platform", VM_PLATFORM, "--progress", "plain", image]);
+}
+
+/**
+ * Deletes the images earlier releases pulled. The runtime can be the person's own, so only release
+ * tags of the same repository go, and never one a computer was created from.
+ */
+async function pruneComputerImages(run: RunContainer, current: string) {
+  const list = async (...args: string[]) => {
+    const { code, stdout } = await run([...args, "--format", "json"]);
+    if (code !== 0) throw new Error(`container ${args.join(" ")} exited with code ${code}`);
+    return JSON.parse(stdout || "[]") as {
+      configuration?: { name?: string; image?: { reference?: string } };
+    }[];
+  };
+  const inUse = (await list("ls", "--all")).map((entry) => entry.configuration?.image?.reference);
+  const images = (await list("image", "ls")).map((entry) => entry.configuration?.name ?? "");
+  const repository = current.slice(0, current.lastIndexOf(":") + 1);
+  const old = images.filter(
+    (name) =>
+      name !== current &&
+      name.startsWith(repository) &&
+      /^v\d+\.\d+\.\d+$/.test(name.slice(repository.length)) &&
+      !inUse.includes(name),
+  );
+  if (old.length > 0) await run(["image", "rm", ...old]);
 }

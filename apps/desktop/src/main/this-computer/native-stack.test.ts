@@ -390,6 +390,8 @@ describe("NativeStackController", () => {
     expect(runs.at(-1)?.args).toEqual([
       "image",
       "pull",
+      "--platform",
+      "linux/arm64",
       "--progress",
       "plain",
       "ghcr.io/elie222/rakazo/computer:v1.0.0",

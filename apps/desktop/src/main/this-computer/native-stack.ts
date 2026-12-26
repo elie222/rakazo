@@ -47,6 +47,8 @@ import {
   pruneRuntimes,
   RuntimeTooOldError,
   resolveContainerRuntime,
+  updateComputerImage,
+  VM_PLATFORM,
 } from "./mac-runtime.js";
 import type { ServiceSpec, SpawnProcess } from "./native-stack-processes.js";
 import { Service, spawnProcess } from "./native-stack-processes.js";
@@ -61,7 +63,6 @@ export const DATABASE_CONTAINER = "rakazo-postgres";
 /** The image and digest Compose runs, so both stacks run the same database. */
 export const POSTGRES_IMAGE =
   "postgres:16@sha256:e17e86066e5ef83e0952a9347f5c792b7ece00972e2aa787a6986f471b3dd3d5";
-const POSTGRES_PLATFORM = "linux/arm64";
 /** The owner and database. Fixed, so the owner can never be the runtime login whatever the `.env` names. */
 const NATIVE_OWNER = "rakazo";
 const NATIVE_DATABASE = "rakazo";
@@ -671,7 +672,7 @@ export class NativeStackController extends StackLifecycle {
           "--name",
           DATABASE_CONTAINER,
           "--platform",
-          POSTGRES_PLATFORM,
+          VM_PLATFORM,
           "--network",
           DATABASE_CONTAINER,
           "--volume",
@@ -736,7 +737,7 @@ export class NativeStackController extends StackLifecycle {
     if (present.code === 0) return;
     const pulled = await this.deps.run(
       cli,
-      ["image", "pull", "--platform", POSTGRES_PLATFORM, "--progress", "plain", POSTGRES_IMAGE],
+      ["image", "pull", "--platform", VM_PLATFORM, "--progress", "plain", POSTGRES_IMAGE],
       {
         ...options,
         timeoutMs: IMAGE_PULL_TIMEOUT_MS,
@@ -919,14 +920,14 @@ export class NativeStackController extends StackLifecycle {
   private pullComputerImage(cli: string, image: string) {
     const controller = new AbortController();
     this.background = controller;
-    void this.deps
-      .run(cli, ["image", "pull", "--progress", "plain", image], {
+    const run = (args: string[]) =>
+      this.deps.run(cli, args, {
         cwd: this.deps.stackDir,
         env: this.baseEnv(),
         timeoutMs: IMAGE_PULL_TIMEOUT_MS,
         signal: controller.signal,
-      })
-      .catch(() => undefined);
+      });
+    void updateComputerImage(run, image).catch(() => undefined);
   }
 
   private baseEnv(): Record<string, string> {

@@ -17,6 +17,7 @@ import {
   readServerBundle,
   resolveContainerRuntime,
   USER_CONTAINER_CLI,
+  updateComputerImage,
   verifyRuntimeSignature,
   versionAtLeast,
 } from "./mac-runtime.js";
@@ -579,5 +580,42 @@ describe("pruneRuntimes", () => {
     }
     await pruneRuntimes(dir, ["postgres-16.15.0", "server-1.0.0"]);
     expect((await readdir(dir)).sort()).toEqual(["postgres-16.15.0", "server-1.0.0"]);
+  });
+});
+
+describe("updateComputerImage", () => {
+  const computer = "ghcr.io/elie222/rakazo/computer";
+  const names = [
+    `${computer}:v1.0.0`,
+    `${computer}:v1.1.0`,
+    `${computer}:v1.2.0`,
+    `${computer}:v1.3.0`,
+    `${computer}:edge`,
+    "docker.io/library/postgres:16",
+    "docker.io/someone/computer:v1.0.0",
+  ];
+  const update = async (listCode = 0) => {
+    const changes: string[][] = [];
+    await updateComputerImage(async (args) => {
+      if (!args.includes("ls")) changes.push(args);
+      const entries =
+        args[0] === "ls"
+          ? [{ configuration: { image: { reference: `${computer}:v1.1.0` } } }]
+          : names.map((name) => ({ configuration: { name } }));
+      return { code: args[0] === "ls" ? listCode : 0, stdout: JSON.stringify(entries), stderr: "" };
+    }, `${computer}:v1.3.0`);
+    return changes;
+  };
+  const pull = expect.arrayContaining(["pull", "linux/arm64", `${computer}:v1.3.0`]);
+
+  it("first removes earlier releases no computer uses, and nothing else", async () => {
+    await expect(update()).resolves.toEqual([
+      ["image", "rm", `${computer}:v1.0.0`, `${computer}:v1.2.0`],
+      pull,
+    ]);
+  });
+
+  it("removes nothing, but still pulls, when it cannot tell which images are in use", async () => {
+    await expect(update(1)).resolves.toEqual([pull]);
   });
 });
