@@ -957,9 +957,25 @@ describe("a call that sends files from the bot's computer", () => {
     expect(lines.slice(20)).toEqual(["Tool: Upload document", "Title: Q4", "Path: report.pdf"]);
   });
 
+  it("shows a long path whole while the lines of all files fit", () => {
+    const long = `${"deep/".repeat(500)}a.pdf`;
+    expect(card([["content", long, 5]])).toMatchObject({
+      detail: expect.stringContaining(`File: ${long} (PDF, 5 B)\nTool: Upload document`),
+    });
+    const files: Array<[string, string, number]> = [["first_document", long, 5]];
+    for (let i = 0; i < 9; i++) files.push([`more_${i}`, `${i}.txt`, 5]);
+    expect(card(files)).toMatchObject({
+      detail: expect.stringContaining(`First document: ${long} (PDF, 5 B)\nMore 0: 0.txt`),
+    });
+  });
+
   it("hides a secret in a path before it shortens the path", () => {
-    for (let before = 0; before < 240; before++) {
-      const block = card([["content", `${"a".repeat(before)}hunter2${"b".repeat(400)}`, 5]]);
+    for (let before = 0; before <= 240; before++) {
+      const place = `${"a".repeat(before)}hunter2${"b".repeat(240 - before)}`;
+      const block = card(
+        Array.from({ length: 20 }, (_, i): [string, string, number] => [`file_${i}`, place, 5]),
+      );
+      expect(block.kind === "ask" && block.detail).toContain("…");
       expect(block.kind === "ask" && block.detail).not.toMatch(/hunte|unter2/);
     }
   });

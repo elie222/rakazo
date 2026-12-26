@@ -27,9 +27,8 @@ import { unscopedConnectorToolName } from "../integrations/connector-tool-name.j
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
-/** The part of the detail that the lines of a call's files share, and the most one line takes. */
+/** The part of the detail that the lines of a call's files share. */
 const MAX_FILE_LINES_LENGTH = 3_200;
-const MAX_FILE_LINE_LENGTH = 320;
 /** Room in a file's line for its type, its size and the "changed" mark. */
 const FILE_FACTS_LENGTH = 40;
 /** Longer fetch URLs are refused, so an approval card always shows the whole URL it sends. */
@@ -323,13 +322,6 @@ function approvalAskBlock(
  * size. Several files each carry the field they are for.
  */
 function sentFiles(files: CallFile[], call: ConnectorCall | undefined, secrets: string[]) {
-  const room =
-    Math.min(
-      MAX_FILE_LINE_LENGTH,
-      // Never none, or a call with very many files would show its paths whole.
-      Math.max(2 * FILE_FACTS_LENGTH, Math.floor(MAX_FILE_LINES_LENGTH / files.length)),
-    ) - FILE_FACTS_LENGTH;
-  const labelRoom = Math.floor(room / 4);
   const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
   const inTitle = (text: string) =>
     oneLine(text).replace(new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"), "\\$&");
@@ -337,18 +329,27 @@ function sentFiles(files: CallFile[], call: ConnectorCall | undefined, secrets: 
   const what = files.length === 1 ? inTitle(first!.name) : `${files.length} files`;
   const tool = readableToolName(call?.route?.toolName ?? call?.tool ?? "");
   const app = call?.route?.catalogGroup;
+  const fileLines = (labelRoom: number, pathRoom: number) =>
+    files.map(({ field, place, name, size, changed }) => {
+      const extension = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1];
+      const type = extension ? extension.toUpperCase() : "unknown type";
+      const label = files.length > 1 ? readableArgumentName(redactSecrets(field, secrets)) : "File";
+      // A secret cut in half would no longer be found, so it is hidden first.
+      const shown = shortenPath(oneLine(redactSecrets(place, secrets)), pathRoom);
+      return `${truncate(oneLine(label), labelRoom)}: ${shown} (${type}, ${formatFileSize(size)}${changed ? ", changed" : ""})`;
+    });
+  const whole = fileLines(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
+  // Never no room, or a call with very many files would show its paths whole.
+  const room =
+    Math.max(2 * FILE_FACTS_LENGTH, Math.floor(MAX_FILE_LINES_LENGTH / files.length)) -
+    FILE_FACTS_LENGTH;
+  const labelRoom = Math.floor(room / 4);
   return {
     title: `Send ${what} to ${inTitle(app ?? tool)}?`,
     lines: [
-      ...files.map(({ field, place, name, size, changed }) => {
-        const extension = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1];
-        const type = extension ? extension.toUpperCase() : "unknown type";
-        const label =
-          files.length > 1 ? readableArgumentName(redactSecrets(field, secrets)) : "File";
-        // A secret cut in half would no longer be found, so it is hidden first.
-        const shown = shortenPath(oneLine(redactSecrets(place, secrets)), room - labelRoom);
-        return `${truncate(oneLine(label), labelRoom)}: ${shown} (${type}, ${formatFileSize(size)}${changed ? ", changed" : ""})`;
-      }),
+      ...(whole.join("\n").length > MAX_FILE_LINES_LENGTH
+        ? fileLines(labelRoom, room - labelRoom)
+        : whole),
       ...(app ? [`Tool: ${tool}`] : []),
     ],
     withoutPaths: Object.fromEntries((call?.fileArguments ?? []).map((name) => [name, undefined])),
