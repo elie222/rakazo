@@ -4,6 +4,8 @@ import {
   approvalModeFromPreference,
   approvalRuleLabel,
   batchActions,
+  browserRunRequiresApproval,
+  classifyShellCommand,
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
   decisiveActionApprovalRules,
@@ -211,6 +213,23 @@ export async function gateToolCall(
   }
 
   const mode = approvalModeFromPreference(await ctx.trust.loadAutoReviewPreference());
+  const isShellTool = name === "shell" || name === "user_computer_shell";
+  const shellVerdict =
+    isShellTool && typeof args.command === "string"
+      ? classifyShellCommand(args.command)
+      : undefined;
+  if (shellVerdict?.tier === "blocked") {
+    return {
+      result: refusal(
+        "shell_command_blocked",
+        shellVerdict.blockReason ?? "This command is blocked.",
+      ),
+    };
+  }
+  const browserRunConsequential =
+    name === "browser_run" && typeof args.code === "string"
+      ? browserRunRequiresApproval(args.code)
+      : false;
   const { purchase, cardUse, loginUse } = request;
   // Saved logins that ask first require the owner on every use, like saved cards.
   const paying = Boolean(purchase) || Boolean(cardUse) || Boolean(loginUse);
@@ -218,6 +237,8 @@ export async function gateToolCall(
     request.heldForApproval ||
     paying ||
     paidRequestToSite ||
+    (name === "shell" && shellVerdict?.tier === "consequential") ||
+    browserRunConsequential ||
     lastingWriteKind({ toolName: name, args }) === "routine" ||
     // Even a read can send arbitrary data in a query, an ID or a batch payload.
     (viaConnector && !toolDiscoveryRead && Object.keys(connectorCall.args).length > 0) ||
@@ -258,6 +279,9 @@ export async function gateToolCall(
         }
       : undefined,
     site: fetchSite,
+    commands: shellVerdict?.commandKeys,
+    consequentialCommands: shellVerdict?.consequentialCommandKeys,
+    commandsAllowStanding: shellVerdict?.allowsStandingCommandRule,
     rules: await ctx.trust.loadApprovalRules(),
   });
   const approvalResolved =
@@ -565,8 +589,17 @@ export async function gateToolCall(
     reviewReason,
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
-    // A standing rule from this card would allow attachments without changing screen permissions.
-    onceOnly: explicitApproval || attachesScreenshot,
+    // A standing rule from this card would allow attachments without changing screen permissions,
+    // or whitelist a broad shell wrapper/subshell or arbitrary Python execution in browser_run.
+    onceOnly:
+      explicitApproval ||
+      attachesScreenshot ||
+      (name === "shell" && !shellVerdict?.allowsStandingCommandRule) ||
+      browserRunConsequential,
+    shellCommands:
+      name === "shell" && shellVerdict?.allowsStandingCommandRule
+        ? shellVerdict.consequentialCommandKeys
+        : undefined,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&
