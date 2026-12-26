@@ -108,7 +108,12 @@ describe.skipIf(!databaseAvailable)("a file a bot sends to an MCP tool", () => {
 
   async function setup(
     steps: ModelEmulatorStep[],
-    options: { rule?: "always_allow"; stranger?: boolean; missing?: boolean } = {},
+    options: {
+      rule?: "always_allow";
+      stranger?: boolean;
+      missing?: boolean;
+      attachment?: boolean;
+    } = {},
   ) {
     const model = await startModelEmulator({ apiKey: "offline-file-key", steps });
     cleanups.push(() => model.close());
@@ -209,7 +214,19 @@ describe.skipIf(!databaseAvailable)("a file a bot sends to an MCP tool", () => {
       });
     const text = "Upload the Q4 report.";
     if (options.stranger) await askInTeamChat(handles, actor, bot.id, text);
-    else await rpc("threads/send", { botId: bot.id, text });
+    else {
+      const artifactIds: string[] = [];
+      if (options.attachment) {
+        const artifact = await rpc<{ id: string }>("artifacts/create", {
+          botId: bot.id,
+          name: "brief.txt",
+          mimeType: "text/plain",
+          contentBase64: base64("brief"),
+        });
+        artifactIds.push(artifact.id);
+      }
+      await rpc("threads/send", { botId: bot.id, text, artifactIds });
+    }
     const run = () =>
       db.run.findFirstOrThrow({
         where: { spaceId: actor.spaceId, trigger: { not: "created" } },
@@ -396,6 +413,56 @@ describe.skipIf(!databaseAvailable)("a file a bot sends to an MCP tool", () => {
     expect(chat.files.received).toEqual([]);
     expect(await chat.cards()).toMatchObject([{ status: "answered", expired: true }]);
     expect(await chat.effects()).toMatchObject([{ status: "completed" }]);
+  }, 60_000);
+
+  it("closes the approval when the file check fails, so nothing is sent on it", async () => {
+    const chat = await setup([sendsReport, ends(/could not be checked, so nothing was sent/)], {
+      attachment: true,
+    });
+    const first = await chat.card();
+    const { sandbox } = chat.handles;
+    const writeFile = sandbox.writeFile.bind(sandbox);
+    let failures = 0;
+    // The chat's attachment is copied to the computer before the check reads the report.
+    vi.spyOn(sandbox, "writeFile").mockImplementation(async (...input) => {
+      if (failures || (await chat.effects())[0]?.status !== "approved") return writeFile(...input);
+      failures += 1;
+      throw new Error("503 service unavailable");
+    });
+    await chat.answer(first.id, "allow");
+    await chat.finished();
+    expect(failures).toBe(1);
+    expect(chat.files.received).toEqual([]);
+    expect(await chat.cards()).toMatchObject([{ status: "answered", expired: true }]);
+    expect(await chat.effects()).toMatchObject([{ status: "completed" }]);
+  }, 60_000);
+
+  it("keeps the approval for the retry when the computer fails to start for the check", async () => {
+    const chat = await setup([sendsReport, ends(/Q4/)]);
+    const first = await chat.card();
+    const { sandbox, executor } = chat.handles;
+    const prepare = sandbox.prepare.bind(sandbox);
+    let failures = 0;
+    vi.spyOn(sandbox, "prepare").mockImplementation(async (...input) => {
+      if (failures) return prepare(...input);
+      failures += 1;
+      throw new Error("503 service unavailable");
+    });
+    await chat.answer(first.id, "allow");
+    await expect.poll(() => failures, { timeout: 20_000 }).toBe(1);
+    await expect
+      .poll(async () => (await chat.run()).status, { timeout: 20_000, interval: 50 })
+      .toBe("queued");
+    expect(await chat.effects()).toMatchObject([{ status: "approved" }]);
+    expect(chat.files.received).toEqual([]);
+    const { id } = await chat.run();
+    await chat.db.run.update({ where: { id }, data: { wakeAt: null } });
+    await runAsSystem("worker fixture", () => executor.continueRun(id, "next-worker"));
+    await chat.finished();
+    expect(chat.files.received).toEqual([{ title: "Q4", content: base64(FIRST) }]);
+    const cards = await chat.cards();
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.expired).toBeUndefined();
   }, 60_000);
 
   it("stops the send when the file changes between the check and the sending", async () => {

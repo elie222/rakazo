@@ -79,7 +79,7 @@ export async function checkApprovedFiles(
 ): Promise<
   | { approved: Record<string, string> }
   | { askAgain: string; files: CallFile[] }
-  | { error: string }
+  | { error: string; cause?: unknown }
   | undefined
 > {
   const { files, error } = await readCallFiles(ctx, call);

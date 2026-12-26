@@ -68,7 +68,7 @@ import {
   readCallFiles,
   recordShownFiles,
 } from "../files/approved-files.js";
-import { FILE_CHANGED_RESULT } from "../files/approved-files.prompt.js";
+import { FILE_CHANGED_RESULT, FILES_NOT_CHECKED_RESULT } from "../files/approved-files.prompt.js";
 import {
   CATALOG_APPROVAL_TOOL,
   claimEffect,
@@ -654,8 +654,12 @@ export async function gateToolCall(
         replayed: true,
       };
     } else if (gate.action === "execute") {
-      const check = await checkApprovedFiles(ctx, call);
-      if (check && "error" in check) return { result: await closeUnsent(ctx, call, check.error) };
+      const check = await checkApprovedFiles(ctx, call).catch((cause: unknown) => ({
+        error: FILES_NOT_CHECKED_RESULT,
+        cause,
+      }));
+      if (check && "error" in check)
+        return { result: await closeUnsent(ctx, call, check.error, check.cause) };
       if (check && "approved" in check) call.approvedFiles = check.approved;
       else if (check) {
         const { askAgain: reviewReason, files } = check;
