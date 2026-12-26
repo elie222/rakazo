@@ -43,6 +43,7 @@ import {
   UserPlus,
   UserRound,
 } from "lucide-react";
+import type { ReactNode } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useSidebarUpdate } from "../../../components/DesktopUpdates";
 import { IconTooltip } from "../../../components/IconTooltip";
@@ -67,8 +68,8 @@ type Props = {
   onArtifacts: () => void;
   onSharedPages?: () => void;
   onSettings: () => void;
-  /** How much of the member's allowance is used; the Usage row shows only with one. */
-  usage?: string | null;
+  /** The Usage row shows only when an allowance or balance is available. */
+  usage?: ReactNode;
   onUsage?: () => void;
   onInvite?: () => void;
   onFeedback?: () => void;
@@ -225,7 +226,7 @@ export function SidebarFooter({
               <Button
                 variant="ghost"
                 size="lg"
-                className="w-full justify-start gap-2.5 font-normal"
+                className="h-auto min-h-9 w-full justify-start gap-2.5 font-normal"
                 onClick={onUsage}
               >
                 <Gauge className="text-muted-foreground" strokeWidth={1.75} />

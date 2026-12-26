@@ -11,9 +11,13 @@ import { formatCredits, formatResetWait } from "@rakazo/i18n/billing";
 import { Button, Progress } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
+import { Suspense } from "react";
+import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { SettingsGroup } from "../settings/SettingsRows";
 import { useBilling } from "./SubscriptionGate";
+
+const ProviderMark = lazyComponent(() => import("./ProviderMark").then((m) => m.ProviderMark));
 
 const PLAN_LIMITS_INPUT = { includeUnavailable: true } as const;
 
@@ -38,14 +42,37 @@ export function usePlanUsage() {
 }
 
 /** What the account menu shows beside Usage, or null when there is nothing to watch. */
-export function useUsageHint(): string | null {
+export function useUsageHint() {
   const { t, i18n } = useLingui();
   const { plans, planUsage, creditsUsd } = usePlanUsage();
   if (planUsage) return t`${Math.round(planUsage.usedPercent)}% used`;
-  const used = planUsagePercent(plans);
-  if (used !== null) return t`${Math.round(Math.max(0, 100 - used))}% left`;
+  if (plans.some((plan) => plan.windows.length)) return <ProviderAllowances plans={plans} />;
   if (creditsUsd !== null) return t`${formatCredits(usdToCredits(creditsUsd), i18n.locale)} left`;
   return null;
+}
+
+/** Show each provider once, even when the member has several sign-ins. */
+export function ProviderAllowances({ plans }: { plans: readonly PlanLimits[] }) {
+  const { t } = useLingui();
+  const names = new Set(plans.filter((plan) => plan.windows.length).map((plan) => plan.name));
+  return (
+    <span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+      {Array.from(names, (name) => {
+        const used = planUsagePercent(plans.filter((plan) => plan.name === name));
+        if (used === null) return null;
+        const left = t`${Math.round(Math.max(0, 100 - used))}% left`;
+        return (
+          <span key={name} title={`${name} ${left}`} className="inline-flex items-center gap-1">
+            <Suspense fallback={<span aria-hidden="true" className="size-4" />}>
+              <ProviderMark name={name} />
+            </Suspense>
+            <span className="sr-only">{name} </span>
+            {left}
+          </span>
+        );
+      })}
+    </span>
+  );
 }
 
 function WindowUsage({ window }: { window: PlanLimitWindow }) {
