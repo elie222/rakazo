@@ -4,6 +4,7 @@ import type {
   BillingStatus,
   SpendingLimit,
   SpendingPeriod,
+  UsageBillingSource,
   UsageBreakdown,
 } from "@rakazo/contracts";
 import { planUsageMultiple } from "@rakazo/contracts";
@@ -159,4 +160,22 @@ export function spendingSpentSummary(
   if (period === "week") return t`${ph({ amount: shown })} spent this week`;
   if (period === "month") return t`${ph({ amount: shown })} spent this month`;
   return t`${ph({ amount: shown })} spent`;
+}
+
+/** Short label for who paid for a usage row, or null when unrecorded. */
+export function usageBillingLabel(billing: UsageBillingSource | null | undefined): string | null {
+  switch (billing) {
+    case "subscription":
+      return t`Subscription`;
+    case "credits":
+      return t`Credits`;
+    case "api_key":
+      return t`API key`;
+    case "custom_endpoint":
+      return t`Custom endpoint`;
+    case "deployment":
+      return t`Included`;
+    default:
+      return null;
+  }
 }

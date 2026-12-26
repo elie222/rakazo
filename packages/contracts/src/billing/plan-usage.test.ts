@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BillingStatus } from "./billing.js";
-import { modelCreditsUsd } from "./billing.js";
+import { creditsExhausted, modelCreditsUsd } from "./billing.js";
 import { PlanLimitsSchema, planUsagePercent, planWindowRemainingPercent } from "./usage.js";
 
 describe("modelCreditsUsd", () => {
@@ -15,6 +15,55 @@ describe("modelCreditsUsd", () => {
   it("shows a credit plan's balance, even when it is spent, and a balance left after switching", () => {
     expect(modelCreditsUsd(status({ funding: "credits", balanceUsd: 0 }))).toBe(0);
     expect(modelCreditsUsd(status({ funding: "byok", balanceUsd: 4.5 }))).toBe(4.5);
+  });
+});
+
+describe("creditsExhausted", () => {
+  const status = (overrides: Partial<BillingStatus>) => overrides as BillingStatus;
+
+  it("reports plan exhaustion only when monthly usage is 100% and no extra credits remain", () => {
+    expect(
+      creditsExhausted(
+        status({
+          planUsage: {
+            usedPercent: 100,
+            resetsAt: "2027-01-01T00:00:00Z",
+            extraCredits: 0,
+            extraUsd: 0,
+          },
+        }),
+      ),
+    ).toBe("plan");
+    expect(
+      creditsExhausted(
+        status({
+          planUsage: {
+            usedPercent: 100,
+            resetsAt: "2027-01-01T00:00:00Z",
+            extraCredits: 500,
+            extraUsd: 5,
+          },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      creditsExhausted(
+        status({
+          planUsage: {
+            usedPercent: 85,
+            resetsAt: "2027-01-01T00:00:00Z",
+            extraCredits: 0,
+            extraUsd: 0,
+          },
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it("reports credit exhaustion for zero-balance credit plans, not BYOK accounts", () => {
+    expect(creditsExhausted(status({ funding: "credits", balanceUsd: 0 }))).toBe("credits");
+    expect(creditsExhausted(status({ funding: "credits", balanceUsd: 2.5 }))).toBeNull();
+    expect(creditsExhausted(status({ funding: "byok", balanceUsd: 0 }))).toBeNull();
   });
 });
 

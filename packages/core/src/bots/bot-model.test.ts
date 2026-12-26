@@ -1,7 +1,7 @@
 import type { ModelCatalogEntry, ModelCredential } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { connectedModelChoices } from "../models/model-providers.js";
-import { botModelPick, botModelSelection, botModelState } from "./bot-model.js";
+import { botModelPick, botModelSelection, botModelState, fallbackModelOffer } from "./bot-model.js";
 
 const credentials = [{ provider: "acme", label: "Acme" }] as unknown as ModelCredential[];
 const catalog = [
@@ -632,5 +632,34 @@ describe("botModelState", () => {
       modelKey: "",
     });
     expect(connected.connectableCliProviders).toEqual([]);
+  });
+
+  it("offers the first usable backup that differs from the active model", () => {
+    const offer = fallbackModelOffer({
+      backups: [
+        { provider: "acme", modelId: "fast" },
+        { provider: "beta", modelId: "smart" },
+      ],
+      credentials: [
+        ...credentials,
+        { id: "cred-beta", provider: "beta", label: "Beta", authKind: "api_key" },
+      ] as unknown as ModelCredential[],
+      catalog: [
+        ...catalog,
+        { provider: "beta", providerName: "Beta", id: "smart", label: "Beta: Smart" },
+      ] as unknown as ModelCatalogEntry[],
+      me,
+      modelKey: "",
+    });
+    expect(offer).toEqual({ label: "Smart", key: "beta::smart" });
+    expect(
+      fallbackModelOffer({
+        backups: [{ provider: "acme", modelId: "fast" }],
+        credentials,
+        catalog,
+        me,
+        modelKey: "",
+      }),
+    ).toBeNull();
   });
 });

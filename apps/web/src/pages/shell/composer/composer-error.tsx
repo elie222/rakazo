@@ -1,14 +1,21 @@
 import { i18n } from "@lingui/core";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { computerHoursOut } from "@rakazo/contracts";
+import { computerHoursOut, creditsExhausted } from "@rakazo/contracts";
 import { isModelRequiredSendError, normalizeRunError, runErrorOffersRetry } from "@rakazo/core";
 import { translateRunError } from "@rakazo/i18n/run-error";
 import { Button, Disclosure } from "@rakazo/ui-web";
 import { FileIcon, RotateCw, X } from "lucide-react";
 import type { RefObject } from "react";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
+
+export type ModelFallbackRecovery = {
+  /** First usable configured backup model to switch to and retry in one click. */
+  backup: { label: string; onUse: () => void; pending: boolean } | null;
+  /** Opens the composer model picker to choose another model. */
+  onSwitchModel: () => void;
+};
 
 export type ModelSignInRecovery = {
   name: string | null;
@@ -33,6 +40,10 @@ export type ComposerErrorProps = {
   runErrorId: string | null;
   /** The viewer's connection behind an expired sign-in, once known. */
   modelSignIn?: ModelSignInRecovery | null;
+  /** Backup/model-switch recovery when the composer model picker is on and a run fails. */
+  modelFallback?: ModelFallbackRecovery | null;
+  /** Opens the composer model picker directly, when shown in this chat. */
+  onSwitchModel?: () => void;
   onRunErrorPresented: (runId: string) => void;
   onOpenModels: () => void;
   onOpenConnections: () => void;
@@ -50,6 +61,8 @@ export function ComposerError({
   runError,
   runErrorId,
   modelSignIn,
+  modelFallback,
+  onSwitchModel,
   onRunErrorPresented,
   onOpenModels,
   onOpenConnections,
@@ -63,6 +76,11 @@ export function ComposerError({
   const runErrorRef = useRef<HTMLDivElement>(null);
   const fileNoteId = useId();
   const presentedRunErrorIdRef = useRef<string | null>(null);
+  const [creditsDismissed, setCreditsDismissed] = useState(false);
+  const exhaustedCredits = creditsExhausted(billing);
+  useEffect(() => {
+    if (!exhaustedCredits) setCreditsDismissed(false);
+  }, [exhaustedCredits]);
   useEffect(() => {
     if (!runError || !runErrorId) return;
     const currentRunErrorId = runErrorId;
@@ -161,7 +179,10 @@ export function ComposerError({
           : null;
   const recoveryAction =
     recovery === "model"
-      ? { label: t`Choose a model`, onClick: onOpenModels }
+      ? {
+          label: modelFallback ? t`Switch model` : t`Choose a model`,
+          onClick: modelFallback ? modelFallback.onSwitchModel : onOpenModels,
+        }
       : recovery === "connection"
         ? {
             label: normalizedRunError?.kind === "auth" ? t`Replace key` : t`Connect a model`,
@@ -181,7 +202,18 @@ export function ComposerError({
                       : t`Upgrade`,
                 onClick: onOpenBilling,
               }
-            : null;
+            : modelFallback
+              ? { label: t`Switch model`, onClick: modelFallback.onSwitchModel }
+              : null;
+
+  const secondarySwitchAction =
+    !sendError &&
+    runError &&
+    modelFallback &&
+    recoveryAction &&
+    recoveryAction.onClick !== modelFallback.onSwitchModel
+      ? { label: t`Switch model`, onClick: modelFallback.onSwitchModel }
+      : null;
 
   const expiring = !sendError && !runError ? modelSignIn?.expiring : null;
   const expiringSummary = expiring
@@ -191,15 +223,47 @@ export function ComposerError({
         ? t`Your ${ph({ name: expiring.name })} sign-in ends tomorrow.`
         : t`Your ${ph({ name: expiring.name })} sign-in ends in ${ph({ days: expiring.days })} days.`
     : null;
+  const creditsOut =
+    !sendError && !runError && !expiring && !creditsDismissed ? exhaustedCredits : null;
+  const creditsOutSummary =
+    creditsOut === "plan"
+      ? t`You're out of this month's included AI usage.`
+      : creditsOut === "credits"
+        ? t`You're out of Rakazo credits.`
+        : null;
+  const creditsOutAction =
+    creditsOut && billing?.canManage
+      ? {
+          label: creditsOut === "plan" ? t`Manage billing` : t`Add credits`,
+          onClick: onOpenBilling,
+        }
+      : null;
+  const creditsOutSwitchAction =
+    creditsOut && onSwitchModel ? { label: t`Switch model`, onClick: onSwitchModel } : null;
   const action = expiring
     ? { label: t`Sign in again`, onClick: expiring.onSignIn }
-    : recoveryAction;
-  const warning = Boolean(expiring) || (Boolean(sendError) && imageConfirmation);
-  return sendError || runError || expiring ? (
+    : creditsOut
+      ? (creditsOutAction ?? creditsOutSwitchAction)
+      : recoveryAction;
+  const secondaryAction = creditsOut
+    ? creditsOutAction
+      ? creditsOutSwitchAction
+      : null
+    : secondarySwitchAction;
+  const fallbackBackup = !sendError && runError ? (modelFallback?.backup ?? null) : null;
+  const notice = Boolean(expiring) || Boolean(creditsOut);
+  const warning = notice || (Boolean(sendError) && imageConfirmation);
+  return sendError || runError || notice ? (
     <div
       ref={runErrorRef}
-      role={expiring ? "status" : "alert"}
-      data-testid={expiring ? "composer-sign-in-expiring" : "composer-error"}
+      role={notice ? "status" : "alert"}
+      data-testid={
+        expiring
+          ? "composer-sign-in-expiring"
+          : creditsOut
+            ? "composer-credits-exhausted"
+            : "composer-error"
+      }
       className={`mb-3 flex items-center gap-2 rounded-[14px] border px-4 py-2 text-body-sm animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none ${warning ? "border-warning/40 bg-warning/10 text-warning" : "border-destructive/40 bg-destructive/10 text-destructive"}`}
     >
       <div className="min-w-0 flex-1">
@@ -217,6 +281,7 @@ export function ComposerError({
           (sendError ??
           signInSummary ??
           expiringSummary ??
+          creditsOutSummary ??
           hoursOutSummary ??
           normalizedRunError?.summary ??
           null)
@@ -247,13 +312,32 @@ export function ComposerError({
             <Button
               type="button"
               variant="link"
-              data-testid={expiring ? "composer-sign-in-expiring-action" : "composer-error-action"}
+              data-testid={
+                expiring
+                  ? "composer-sign-in-expiring-action"
+                  : creditsOut
+                    ? "composer-credits-exhausted-action"
+                    : "composer-error-action"
+              }
               onClick={action.onClick}
               className="h-auto p-0 font-medium text-inherit underline underline-offset-2 hover:text-foreground"
             >
               {action.label}
             </Button>
           </>
+        ) : null}
+        {secondaryAction ? (
+          <Button
+            type="button"
+            variant="link"
+            data-testid={
+              creditsOut ? "composer-credits-exhausted-switch" : "composer-error-switch-model"
+            }
+            onClick={secondaryAction.onClick}
+            className="ms-3 h-auto p-0 font-medium text-inherit underline underline-offset-2 hover:text-foreground"
+          >
+            {secondaryAction.label}
+          </Button>
         ) : null}
         {!sendError && runError ? (
           <Disclosure key={runError} className="mt-1" summary={t`Details`}>
@@ -263,10 +347,22 @@ export function ComposerError({
           </Disclosure>
         ) : null}
       </div>
-      {!sendError &&
-      normalizedRunError &&
-      (signIn?.renewed || runErrorOffersRetry(normalizedRunError)) &&
-      onRetryRun ? (
+      {fallbackBackup ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={fallbackBackup.pending}
+          data-testid="composer-error-use-fallback"
+          onClick={fallbackBackup.onUse}
+          className="shrink-0"
+        >
+          {t`Use ${fallbackBackup.label}`}
+        </Button>
+      ) : !sendError &&
+        normalizedRunError &&
+        (signIn?.renewed || runErrorOffersRetry(normalizedRunError)) &&
+        onRetryRun ? (
         <Button
           type="button"
           variant="outline"
@@ -282,11 +378,21 @@ export function ComposerError({
         type="button"
         variant="ghost"
         size="icon-xs"
-        aria-label={expiring ? t`Dismiss notice` : t`Dismiss error`}
-        data-testid={expiring ? "composer-sign-in-expiring-dismiss" : "composer-error-dismiss"}
+        aria-label={notice ? t`Dismiss notice` : t`Dismiss error`}
+        data-testid={
+          expiring
+            ? "composer-sign-in-expiring-dismiss"
+            : creditsOut
+              ? "composer-credits-exhausted-dismiss"
+              : "composer-error-dismiss"
+        }
         onClick={() => {
           if (expiring) {
             expiring.onDismiss();
+            return;
+          }
+          if (creditsOut) {
+            setCreditsDismissed(true);
             return;
           }
           onDismissError();

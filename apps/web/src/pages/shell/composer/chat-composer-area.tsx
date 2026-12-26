@@ -27,6 +27,7 @@ import type { SettingsSection } from "../shell-overlay-url";
 import { Composer } from "./composer";
 import { DiagnoseReply } from "./diagnose-reply";
 import type { useComposerActions } from "./use-composer-actions";
+import { useModelFallbackRecovery } from "./use-model-fallback-recovery";
 import { useModelSignInRecovery } from "./use-model-sign-in-recovery";
 
 const ComposerModelPicker = lazyComponent(() =>
@@ -114,6 +115,20 @@ export function ChatComposerArea({
     failedRun?.userId === meId ? composer.displayedRunErrorId : null,
     (provider) => openSettings("models", null, provider),
   );
+  const showModelPicker = Boolean(
+    modelPicker && active && !inGroup && !composer.pointAsk && !lockedModel,
+  );
+  const openComposerModelPicker = showModelPicker
+    ? () => modelPicker?.onOpenChange?.(true)
+    : undefined;
+  const modelFallback = useModelFallbackRecovery({
+    enabled: showModelPicker && failedRun?.userId === meId,
+    bot: active,
+    runError: composer.displayedRunError,
+    onBotSaved,
+    onRetryRun: composer.retryRun,
+    onSwitchModel: () => modelPicker?.onOpenChange?.(true),
+  });
   const chatKey = inGroup ? `group:${groupId}` : `bot:${active?.id}`;
   // A bot that moves this person between its shared and private chats leaves each its own draft.
   const point = composer.pointAsk;
@@ -231,6 +246,8 @@ export function ChatComposerArea({
         runError={composer.displayedRunError}
         runErrorId={composer.displayedRunErrorId}
         modelSignIn={modelSignIn}
+        modelFallback={modelFallback}
+        onSwitchModel={openComposerModelPicker}
         onRunErrorPresented={composer.handleRunErrorPresented}
         onDismissError={composer.dismissComposerError}
         onRetryRun={composer.retryRun}

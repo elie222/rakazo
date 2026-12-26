@@ -363,7 +363,7 @@ export async function loadRunRecords(
     deps.prisma.user
       .findUnique({
         where: { id: run.userId },
-        select: { labs: true, timezone: true },
+        select: { labs: true, timezone: true, composerModelPicker: true },
       })
       .then(
         (value) => ({ ok: true as const, value }),
@@ -561,6 +561,7 @@ export async function loadRunRecords(
     modelChoice,
     policy,
     modelLocked: Boolean(policy.model),
+    composerModelPicker: runUser.ok && runUser.value?.composerModelPicker === true,
     // A saved turn can't switch models midway, so a lock set since it started ends it.
     lockedTurnError:
       policy.model &&
