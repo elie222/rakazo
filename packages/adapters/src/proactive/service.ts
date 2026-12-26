@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { BackgroundJobPayloads, JobPublisher } from "@rakazo/adapter-kit";
 import type { MeetingCalendarAccount, ProactiveOverview, SourceAction } from "@rakazo/contracts";
-import { ROUTINE_WATCH_DEFAULT_MINUTES, WatchInterval } from "@rakazo/contracts";
+import {
+  ROUTINE_WATCH_DEFAULT_MINUTES,
+  ROUTINE_WATCH_MIN_MINUTES,
+  WatchInterval,
+} from "@rakazo/contracts";
 import { ClientError, nextSourceCheck } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { accountDeactivated, assertLeaseHeld, LeaseHeldError, withLease } from "@rakazo/db";
@@ -215,7 +219,6 @@ export class ProactiveService {
     checking?: string,
   ) {
     await lockSources(tx, scope);
-    if (until.getTime() <= Date.now()) return;
     const rows = await this.discoverySources(tx, scope).catch((error) => {
       if (error instanceof ClientError) return [];
       throw error;
@@ -234,6 +237,7 @@ export class ProactiveService {
       )
         continue;
       if (!matchesAccount(await this.secrets.binding(row), account)) continue;
+      if (until.getTime() <= Date.now()) return;
       const updated = await tx.proactiveSource.update({
         where: { id: row.id },
         data: {
@@ -242,7 +246,8 @@ export class ProactiveService {
           revision: { increment: 1 },
         },
       });
-      await this.schedule(tx, updated);
+      // No immediate attempt follows this transaction if the wait expires during the update.
+      await this.schedule(tx, updated, true);
     }
   }
   private async recordDelay(
@@ -711,7 +716,7 @@ export class ProactiveService {
         } catch (error) {
           revoked = error instanceof SourceUnavailable;
           providerDelay = retryAfter(error);
-          notBefore = providerDelay ?? new Date(Date.now() + 300000);
+          notBefore = nextSourceCheck(new Date(), ROUTINE_WATCH_MIN_MINUTES, providerDelay ?? null);
         }
         const wake = await this.db.$transaction(async (tx) => {
           const account = sourceAccount(binding);
