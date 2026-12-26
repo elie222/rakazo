@@ -435,7 +435,7 @@ export function botsRoutes(ctx: RouterContext) {
           });
           if (!section) throw new IsolationError();
         }
-        const { modelPatch, thinkingLevel } = await validateBotModelUpdate(
+        const { modelPatch, modelChange, thinkingLevel } = await validateBotModelUpdate(
           deps.prisma,
           botModelValidation(context.actor),
           context.actor,
@@ -516,6 +516,7 @@ export function botsRoutes(ctx: RouterContext) {
               modeChange,
             expectedInstructions: input.expectedInstructions,
             expectedModel,
+            modelChange,
             expectedSettings: {
               ...input.expectedSettings,
               color: input.expectedColor,

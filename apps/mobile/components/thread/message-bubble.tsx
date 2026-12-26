@@ -12,6 +12,7 @@ import {
   productOffset,
   userMentionTargets,
 } from "@rakazo/core";
+import { modelChangeLabel } from "@rakazo/i18n/model-provider";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps, ReactNode } from "react";
 import { memo, useMemo, useState } from "react";
@@ -65,6 +66,7 @@ import { MessageCaption } from "../messages/message-caption";
 import { MessageTextCard } from "../messages/message-text-card";
 import { SpeakerLabel } from "../messages/speaker-label";
 import { NativeSymbol } from "../native/native-symbol";
+import { AgentEventLabel } from "./agent-event-label";
 import { AskBlock } from "./ask-block";
 import { EmailApprovalDetail } from "./email-approval-detail";
 import { McpAppCard } from "./mcp-app-card";
@@ -445,6 +447,22 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
           {channelMessage.fromLabel}: {channelMessage.text}
         </Text>
       </Surface>
+    );
+  }
+  const [first] = message.blocks;
+  if (first?.kind === "model_change" && message.blocks.length === 1) {
+    return (
+      <Pressable {...actionProps} style={{ width: "100%", paddingVertical: 4 }}>
+        <Text
+          style={{
+            color: tokens.mutedForeground,
+            textAlign: "center",
+            ...typeScale.caption,
+          }}
+        >
+          {modelChangeLabel(first.name)}
+        </Text>
+      </Pressable>
     );
   }
   const routineEvents = message.blocks.filter(
@@ -890,58 +908,3 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     </View>
   );
 });
-
-function AgentEventLabel({
-  label,
-  detail,
-  expanded,
-  onToggle,
-  actionProps,
-}: {
-  label: string;
-  detail?: string;
-  expanded: boolean;
-  onToggle: () => void;
-  actionProps: MessageActionProps;
-}) {
-  const colorScheme = useResolvedAppearance();
-  const tokens = mobileTokens();
-  const { t } = useLingui();
-  return (
-    <Pressable
-      {...actionProps}
-      onPress={onToggle}
-      accessibilityRole="button"
-      accessibilityLabel={expanded ? t`Hide ${label}` : t`Show ${label}`}
-      style={{ width: "100%", paddingVertical: 4, alignItems: "center" }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <NativeSymbol
-          ios="arrow.left.arrow.right"
-          android="swap-horizontal"
-          size={12}
-          color={tokens.mutedForeground}
-        />
-        <Text style={{ color: tokens.mutedForeground, fontSize: 13.5, textAlign: "center" }}>
-          {label}
-        </Text>
-      </View>
-      {expanded && detail ? (
-        <View
-          style={{
-            width: "100%",
-            marginTop: 6,
-            borderRadius: 14,
-            backgroundColor: tokens.card,
-            paddingHorizontal: 14,
-            paddingVertical: 10,
-          }}
-        >
-          <ChatMarkdown palette={tokens} colorScheme={colorScheme}>
-            {detail}
-          </ChatMarkdown>
-        </View>
-      ) : null}
-    </Pressable>
-  );
-}

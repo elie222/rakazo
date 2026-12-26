@@ -331,7 +331,11 @@ describe("thread cards", () => {
   const text = (value: string): MessageBlock => ({ kind: "text", text: value });
 
   const offered = vi.fn();
-  function renderBlocks(blocks: MessageBlock[], overrides = {}, role: "bot" | "user" = "bot") {
+  function renderBlocks(
+    blocks: MessageBlock[],
+    overrides = {},
+    role: MobileMessage["role"] = "bot",
+  ) {
     act(() =>
       root.render(
         <ComposerOfferContext value={offered}>
@@ -347,6 +351,11 @@ describe("thread cards", () => {
       ),
     );
   }
+
+  it("shows the selected model as its own system row", () => {
+    renderBlocks([{ kind: "model_change", name: "Summit Pro" }], {}, "system");
+    expect(container.textContent).toContain("Summit Pro");
+  });
 
   it.each(["user", "bot"] as const)(
     "keeps %s image attachments outside the caption and file bubbles",

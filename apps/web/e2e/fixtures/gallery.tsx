@@ -74,7 +74,6 @@ type Scenario = {
   /** Asks that render as no longer active instead of taking an answer. */
   inactiveAsks?: string[];
 };
-
 const greeting = user("Can you get the Q3 report ready for Monday?");
 const reply = say(
   "Sure. Here's the plan:\n\n1. Pull revenue and churn from the **finance sheet**\n2. Draft the summary\n3. Send it to you for review\n\nI'll use the [Q3 template](https://example.test/template) and `report.md` as the starting point.",
@@ -85,6 +84,7 @@ const conversation: Scenario = {
   messages: [
     greeting,
     reply,
+    message("system", [{ kind: "model_change", name: "Summit Pro" }]),
     user("Keep the summary short.", {
       replyToMessageId: reply.id,
       replyQuote: "Draft the summary",

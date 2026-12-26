@@ -26,6 +26,7 @@ import {
   splitMentionText,
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
+import { modelChangeLabel } from "@rakazo/i18n/model-provider";
 import { webTokensForAppearance } from "@rakazo/ui-tokens";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { Users } from "lucide-react";
@@ -524,6 +525,17 @@ export const MessageView = memo(function MessageView({
                 <span>
                   {block.fromLabel}: {block.text}
                 </span>
+              </div>
+            );
+          }
+          if (block.kind === "model_change") {
+            return (
+              <div
+                key={i}
+                dir="auto"
+                className="break-words py-0.5 text-center text-body text-muted-foreground"
+              >
+                {modelChangeLabel(block.name)}
               </div>
             );
           }

@@ -322,6 +322,9 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     reportKind: z.enum(FEEDBACK_KINDS),
     description: z.string(),
   }),
+  /** Public catalog label only: null for the default, omitted when no public name is known.
+   * No text field: this is a chat row, not input to the model. */
+  z.object({ kind: z.literal("model_change"), name: z.string().nullable().optional() }),
   /**
    * A routine was created, changed, switched on or off, or deleted. The name only, never the
    * prompt, and no `text` field on purpose: clients word the row, and the model never sees it.

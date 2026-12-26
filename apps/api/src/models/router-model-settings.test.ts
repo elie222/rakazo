@@ -1170,7 +1170,8 @@ describe("bot model auth on save", () => {
         sql[0]?.includes("FROM bots") ? [{ userId: bot.userId, conversationMode: "shared" }] : [],
       ),
       bot: { update: botUpdate },
-      thread: { update: vi.fn(async () => ({ nextEventSeq: 2 })) },
+      thread: { update: vi.fn(async () => ({ nextEventSeq: 2, nextMessageSeq: 2 })) },
+      message: { create: vi.fn(async () => ({ id: "notice" })) },
       event: { create: vi.fn(async () => ({ seq: 1 })) },
     };
     const prisma = {
@@ -1222,6 +1223,7 @@ describe("bot model auth on save", () => {
       credentialFindFirst,
       secretFindFirst,
       botUpdate,
+      message: tx.message,
       handler: appHandler(deps),
     };
   }
@@ -1457,6 +1459,30 @@ describe("bot model auth on save", () => {
         }),
       }),
     );
+  });
+
+  it("shows the public model name when changing providers", async () => {
+    const next = listPiCatalog().find((entry) => entry.provider === "openai-codex")!;
+    const { handler, message } = saveDeps({
+      modelId: "previous",
+      botSettings: { modelProvider: "anthropic", modelCredentialId: "old", thinkingLevel: null },
+      preferences: () => ({
+        credential: credentialRow("cred-api", "secret-api"),
+        modelId: next.id,
+      }),
+    });
+    const response = await call(handler, "bots/update", {
+      botId: "bot-1",
+      modelProvider: next.provider,
+      modelId: next.id,
+    });
+    expect(response.status).toBe(200);
+    expect(message.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        role: "system",
+        blocks: [{ kind: "model_change", name: next.label }],
+      }),
+    });
   });
 
   it("accepts Spark when the preference that owns that model is an API key", async () => {

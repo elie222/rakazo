@@ -736,6 +736,9 @@ describe("openai-compatible enabled models", () => {
       run: { updateManyAndReturn: vi.fn(async () => []) },
       spacePolicy: { findUnique: async () => null },
       ...pins,
+      thread: { update: vi.fn(async () => ({ nextEventSeq: 2, nextMessageSeq: 2 })) },
+      message: { create: vi.fn(async () => ({ id: "notice" })) },
+      event: { create: vi.fn(async () => ({ seq: 1 })) },
       $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>
         sql[0]?.includes("FROM bots") ? [{ userId: bot.userId, conversationMode: "shared" }] : [],
       ),
@@ -1308,6 +1311,13 @@ describe("openai-compatible enabled models", () => {
         .status,
     ).toBe(500);
     expect(bots.map((bot) => bot.modelId)).toEqual(["Y", "Z"]);
+    // Neither resending Y nor the failed save adds a row. Custom IDs stay private.
+    expect(prisma.message.create).toHaveBeenCalledTimes(2);
+    expect(prisma.message.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        blocks: [{ kind: "model_change" }],
+      }),
+    });
     await assertRouting();
     expect(
       (await call("bots/update", { botId: "bot-2", modelProvider: compatible, modelId: "Z" }))

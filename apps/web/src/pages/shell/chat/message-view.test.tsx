@@ -125,6 +125,11 @@ function renderMessage(
   return { mention, onOpenBot };
 }
 
+it("shows the selected model in the transcript without a bot reply", () => {
+  renderView("system", [{ kind: "model_change", name: "Summit Pro" }]);
+  expect(container.textContent).toContain("Summit Pro");
+});
+
 it("keeps a received peer marker off the user's side while user replies align to the end", () => {
   renderView("user", [
     { kind: "bot_message_received", fromBotId: "peer", fromBotName: "Atlas", text: "Done." },

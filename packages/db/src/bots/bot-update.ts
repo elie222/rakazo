@@ -1,20 +1,47 @@
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, MessageBlock } from "@rakazo/contracts";
 import { displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystemInTransaction } from "../database/row-security.js";
 import { refuseLockedModelChange } from "../spaces/space-policy.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
+import { createThreadMessageInTransaction } from "../threads/messages.js";
 import { upsertReadStateIn } from "../threads/thread-reads.js";
 import { writeBotInstructions } from "./bot-instructions.js";
 import { botSettingsLock } from "./bot-locks.js";
 import {
   assertBotIdleForModeSwitch,
   assertCanChangeLockedBot,
+  conversationModeOf,
   ensureMemberThread,
 } from "./member-threads.js";
 
 type AppendEvent = typeof appendEventInTransaction;
+
+/**
+ * The chat the editor sees once this save commits. A mode switch in the same save moves them
+ * from the shared chat to their private one or back, so the previous thread would be hidden.
+ */
+async function editorThreadAfter(
+  tx: Prisma.TransactionClient,
+  options: { spaceId: string; threadId: string; botId: string; actor?: Pick<Actor, "userId"> },
+  mode: Prisma.BotUncheckedUpdateInput["conversationMode"],
+  asSystem: <T>(fn: () => Promise<T>) => Promise<T>,
+): Promise<string> {
+  if (typeof mode !== "string" || !options.actor) return options.threadId;
+  if (conversationModeOf({ conversationMode: mode }) === "private") {
+    return ensureMemberThread(tx, {
+      spaceId: options.spaceId,
+      userId: options.actor.userId,
+      botId: options.botId,
+    });
+  }
+  // Already locked above with the bot's other threads.
+  const shared = await asSystem(() =>
+    tx.thread.findFirst({ where: { botId: options.botId }, select: { id: true } }),
+  );
+  return shared?.id ?? options.threadId;
+}
 
 /**
  * When profile labels or instructions change, write `bot.updated` in the same
@@ -33,6 +60,7 @@ export async function commitBotUpdate(
     emitBotUpdated: boolean;
     expectedInstructions?: string;
     expectedDisabledBuiltinTools?: string[];
+    modelChange?: Extract<MessageBlock, { kind: "model_change" }>;
     expectedModel?: Pick<Bot, "modelProvider" | "modelId" | "modelCredentialId" | "thinkingLevel">;
     /** Write only while these settings hold; otherwise Prisma throws P2025. */
     expectedSettings?: Partial<
@@ -107,13 +135,13 @@ export async function commitBotUpdate(
       ? { disabledBuiltinTools: { equals: options.expectedDisabledBuiltinTools } }
       : {}),
   };
-  if (
-    !options.emitBotUpdated &&
-    options.data.conversationMode === undefined &&
-    options.data.instructions === undefined &&
-    !options.instructionRestore &&
-    !options.ownNotify
-  ) {
+  const broadcastUpdate =
+    options.emitBotUpdated ||
+    options.data.conversationMode !== undefined ||
+    options.data.instructions !== undefined ||
+    options.instructionRestore ||
+    options.ownNotify !== undefined;
+  if (!broadcastUpdate && !options.modelChange) {
     const write = (db: Pick<PrismaClient, "bot">) =>
       db.bot.update({
         where,
@@ -155,7 +183,7 @@ export async function commitBotUpdate(
     // the bot row. Locking every chat thread of this bot (its shared chat plus members' private
     // chats) lets bot.updated reach every member subscribed to a private chat as well.
     const forAllBotThreads = <T>(fn: () => Promise<T>) =>
-      currentDbContext()?.kind === "tenant"
+      broadcastUpdate && currentDbContext()?.kind === "tenant"
         ? runAsSystemInTransaction(tx, "bot.updated fanout to bot threads", fn)
         : fn();
     const lockedThreads = await forAllBotThreads(
@@ -283,6 +311,7 @@ export async function commitBotUpdate(
     }
     const notified = await forAllBotThreads(async () => {
       const results: Array<{ threadId: string; seq: number }> = [];
+      if (!broadcastUpdate) return results;
       for (const threadId of targetThreadIds) {
         const event = await appendEvent(tx, {
           spaceId: options.spaceId,
@@ -299,6 +328,31 @@ export async function commitBotUpdate(
       }
       return results;
     });
+    // Only the editor's visible chat gets a row, never the other members' private threads.
+    if (options.modelChange) {
+      const { botId, spaceId } = options;
+      const threadId = await editorThreadAfter(
+        tx,
+        options,
+        data.conversationMode,
+        forAllBotThreads,
+      );
+      const blocks = [options.modelChange];
+      const message = await createThreadMessageInTransaction(tx, {
+        threadId,
+        botId,
+        role: "system",
+        blocks,
+      });
+      const event = await appendEvent(tx, {
+        spaceId,
+        threadId,
+        botId,
+        type: "thread.message.created",
+        payload: { messageId: message.id, role: "system", blocks },
+      });
+      notified.push({ threadId, seq: event.seq });
+    }
     return { updated, notified, afterModeSwitch };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
 
