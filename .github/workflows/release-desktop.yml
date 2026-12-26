@@ -407,6 +407,10 @@ jobs:
         run: >-
           pnpm --filter @rakazo/desktop exec electron-builder
           --linux AppImage snap --x64 --publish never
+      # macOS and Windows builds check fuses in afterSign, after signing; Linux builds have no signing step.
+      - name: Verify Linux Electron fuses
+        if: runner.os == 'Linux'
+        run: node apps/desktop/scripts/verify-fuses.cjs apps/desktop/out/linux-unpacked/rakazo
       - name: Verify Linux update feed is pinned to the official GitHub channel
         if: runner.os == 'Linux'
         shell: bash
