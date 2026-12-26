@@ -327,6 +327,8 @@ describe("selectBuiltinToolsForRun", () => {
       groupId: null,
       trigger: "user",
       messagingChannelRun: false,
+      graphicalToolsAllowed: true,
+      semanticMemoryEnabled: false,
       pageBrowserAllowed: true,
       disabledBuiltinTools: ["shell"],
     });
