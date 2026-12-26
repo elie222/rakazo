@@ -17,8 +17,8 @@ export function referralRewardLabel(rewards: number): string {
 export const referralSources: Pick<Sources, "referral"> = {
   // The Space's invite link, when the deployment bills, referrals are on and the account can invite.
   // Each Space can belong to its own organization, with its own link.
-  referral: async ([signedIn, spaceId], store) => {
-    if (!signedIn || !spaceId) return NONE;
+  referral: async ([enabled, spaceId], store) => {
+    if (!enabled || !spaceId) return NONE;
     try {
       const { referral } = await rpc(store, "billing/status", {}, { space: spaceId });
       if (!referral) return NONE;

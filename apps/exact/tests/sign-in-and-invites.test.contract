@@ -235,6 +235,7 @@ test "a new account with no model connects one, then the server makes its first 
   expect state picked == "b9"
 
 test "a bot's chat offers to invite a friend, with the link to share" on web, macos
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","billingEnabled":true}}
   answer fetch "https://rakazo.test/rpc/billing/status" with 200 {"json": {"referral": {"url": "https://rakazo.test/r/ada", "rewards": 1}}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
