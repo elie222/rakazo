@@ -46,6 +46,7 @@ export function InboxSwipeRow({
   snoozed,
   onSnooze,
   onReorder,
+  canDelete,
   children,
 }: InboxSwipeRowProps) {
   const scheme = useResolvedAppearance();
@@ -86,6 +87,7 @@ export function InboxSwipeRow({
             snoozed={snoozed}
             onSnooze={onSnooze}
             onReorder={onReorder}
+            canDelete={canDelete}
           />
         </ContextMenu.Items>
       </ContextMenu>
