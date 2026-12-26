@@ -174,10 +174,15 @@ export async function storeInboundAttachment(
     attempts?: number;
     /** Stored as a file of its own, never as the next version of one with the same name. */
     standalone?: boolean;
+    /** The member a file from their Business chat is private to, whatever the bot's mode. */
+    memberUserId?: string;
   },
 ): Promise<StoredInboundAttachment> {
-  const replayed = await findReplayedArtifact(deps.prisma, owner, input, () =>
-    privateMemberFor(deps.prisma, owner, input.botId),
+  const replayed = await findReplayedArtifact(
+    deps.prisma,
+    owner,
+    input,
+    input.memberUserId ?? (() => privateMemberFor(deps.prisma, owner, input.botId)),
   );
   if (replayed) return createdArtifact(replayed);
   const { attachment } = input;
@@ -261,6 +266,7 @@ export async function storeInboundAttachment(
     bytes,
     clientNonce: input.clientNonce,
     standalone: input.standalone,
+    memberUserId: input.memberUserId,
   });
   // The replay return above carries no bytes; callers treat them as optional.
   return { ...stored, bytes };
@@ -282,6 +288,7 @@ export async function storeOwnedArtifact(
     expectedThreadId?: string;
     expectedMemberUserId?: string | null;
     standalone?: boolean;
+    memberUserId?: string;
   },
 ) {
   const { mimeType, bytes } = input;
@@ -290,11 +297,12 @@ export async function storeOwnedArtifact(
   const context = createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`);
   // A file sent to a private bot belongs to the sender's own chat with it.
   const memberUserId =
-    input.expectedMemberUserId !== undefined
+    input.memberUserId ??
+    (input.expectedMemberUserId !== undefined
       ? input.expectedMemberUserId
       : input.groupId
         ? null
-        : await uploadMember(deps.prisma, actor, input);
+        : await uploadMember(deps.prisma, actor, input));
   const stored = await deps.artifacts.put({ name: storedName, mimeType, bytes }, context);
   const hash = createHash("sha256").update(bytes).digest("hex");
   return persistOwnedArtifactRow(
@@ -320,6 +328,7 @@ async function persistOwnedArtifactRow(
     expectedThreadId?: string;
     pointSource?: boolean;
     standalone?: boolean;
+    memberUserId?: string;
   },
   stored: { storageKey: string; size: number; hash: string },
   context: ReturnType<typeof createAdapterContext>,
@@ -341,6 +350,7 @@ async function persistOwnedArtifactRow(
       const side = await sideUpload(tx, actor, input);
       if (
         !input.groupId &&
+        !input.memberUserId &&
         !side &&
         (await lockedPrivateMember(tx, actor, input.botId)) !== memberUserId
       )

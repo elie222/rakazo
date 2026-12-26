@@ -303,6 +303,8 @@ export interface AgentRunRequest {
   turnCheckpoint?: string;
   /** Cheap per-call capture; serialize only when persisting that call’s human pause. */
   onCheckpoint?: (capture: () => string, executionId: string) => Promise<void>;
+  /** Save completed steps before the next model request, without handing back the run. */
+  checkpointSteps?: boolean;
   /**
    * Aborts when the process running the turn begins to stop. A runtime that supports it ends
    * the turn at its next step boundary with a `yielded` event instead of starting another model
@@ -502,7 +504,8 @@ export type AgentRuntimeEvent =
       agentId?: string;
       billing?: ModelBilling;
     } & AgentUsage)
-  | { type: "checkpoint"; blob: string }
+  /** Acknowledge a requested step checkpoint once the save attempt finishes. */
+  | { type: "checkpoint"; blob: string; resume?: () => void }
   /**
    * The turn reached a step boundary after `yieldSignal` aborted. Every step so far is in
    * `checkpoint`; a run resumed with it as `turnCheckpoint` continues with the next model call.

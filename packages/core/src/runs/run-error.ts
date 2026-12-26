@@ -343,6 +343,25 @@ export function runErrorOffersRetry(error: { recovery?: RunErrorRecovery; retryM
   return !error.recovery || error.retryMayHelp === true;
 }
 
+/** Whether switching to a backup model (or another model in the picker) can recover from this error. */
+export function runErrorOffersModelFallback(error: {
+  kind?: RunErrorKind;
+  recovery?: RunErrorRecovery;
+}): boolean {
+  if (error.recovery === "plan") return false;
+  if (error.recovery === "model" || error.recovery === "connection" || error.recovery === "signIn")
+    return true;
+  return (
+    error.kind === "credit" ||
+    error.kind === "spending" ||
+    error.kind === "rate" ||
+    error.kind === "key" ||
+    error.kind === "model" ||
+    error.kind === "context" ||
+    error.kind === "auth"
+  );
+}
+
 export function isPausedModelEndpoint(status: number | undefined, message: string | undefined) {
   return status === 409 && /\bendpoint is paused\b/i.test(message ?? "");
 }

@@ -50,6 +50,7 @@ import {
   dataDir,
   docker,
   inspectSupervisorContainer,
+  maxUploadSizeBytes,
   screenNetworkMode,
   supervisorToken,
 } from "./context.js";
@@ -57,7 +58,9 @@ import { computerEgressMode, computerEgressReport, ensureComputerEgress } from "
 import {
   applyContainerActions,
   observeContainer,
+  readContainerFile,
   runContainerCommand,
+  runFileHelper,
   writeContainerFile,
 } from "./exec.js";
 import { assertComputerHomeWritable } from "./home-ownership.js";
@@ -729,23 +732,12 @@ app.get("/computers/:id/files", async (c) => {
       if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 0)) {
         return c.json({ error: "invalid maxBytes" }, 400);
       }
-      const script = [
-        "import base64, sys",
-        "target, limit = sys.argv[1], int(sys.argv[2])",
-        "with open(target, 'rb') as source:",
-        "  content = source.read() if limit < 0 else source.read(limit + 1)",
-        "if limit >= 0 and len(content) > limit: sys.exit(42)",
-        "sys.stdout.write(base64.b64encode(content).decode())",
-      ].join("\n");
-      const result = await runContainerCommand(container, [
-        "python3",
-        "-c",
-        script,
-        target,
-        String(maxBytes ?? -1),
-      ]);
+      // The default adapter budget holds 12 MiB of file data before base64 encoding.
+      const defaultLimit = 12 * 1024 * 1024;
+      const limit = Math.min(maxBytes ?? defaultLimit, Math.max(defaultLimit, maxUploadSizeBytes));
+      const result = await readContainerFile(container, target, limit, c.req.raw.signal);
       if (result.code === 42) {
-        return c.json({ error: `computer file exceeds ${maxBytes} bytes` }, 413);
+        return c.json({ error: `computer file exceeds ${limit} bytes` }, 413);
       }
       if (result.code !== 0) return c.json({ error: result.stderr || "file not found" }, 404);
       return c.json({ content: result.stdout.trim() });
@@ -761,13 +753,7 @@ app.get("/computers/:id/files", async (c) => {
       "  out.append({'path': child, 'kind': 'dir' if item.is_dir(follow_symlinks=False) else 'file', 'size': info.st_size, **({'executable': True} if item.is_file(follow_symlinks=False) and bool(info.st_mode & stat.S_IXUSR) else {})})",
       "print(json.dumps(sorted(out, key=lambda x: x['path'])))",
     ].join("\n");
-    const result = await runContainerCommand(container, [
-      "python3",
-      "-c",
-      script,
-      target,
-      relative,
-    ]);
+    const result = await runFileHelper(container, script, [target, relative], c.req.raw.signal);
     if (result.code !== 0) return c.json({ error: result.stderr || "directory not found" }, 404);
     return c.json(JSON.parse(result.stdout));
   } catch (error) {
@@ -787,6 +773,7 @@ app.post("/computers/:id/files", async (c) => {
       container,
       target,
       Buffer.from(body.content, "base64"),
+      c.req.raw.signal,
       body.executable,
     );
     return c.json({ ok: true });

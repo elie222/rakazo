@@ -1,7 +1,8 @@
 import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { emptyStateActionLayout } from "../../lib/layout/empty-state-layout";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
 
@@ -23,8 +24,18 @@ type EmptyStateProps = {
 /** Centered empty state for lists and screens, with an optional title, message, and action. */
 export function EmptyState({ title, message, action, children, style }: EmptyStateProps) {
   const styles = useThemedStyles(createStyles);
+  const { fontScale } = useWindowDimensions();
+  const actionLayout = emptyStateActionLayout(fontScale, styles.action);
   return (
-    <View style={[styles.container, style]}>
+    <View
+      style={[
+        styles.container,
+        actionLayout.paddingHorizontal !== 32 && {
+          paddingHorizontal: actionLayout.paddingHorizontal,
+        },
+        style,
+      ]}
+    >
       {title ? <Text style={styles.title}>{title}</Text> : null}
       {message ? <Text style={styles.message}>{message}</Text> : null}
       {action ? (
@@ -32,8 +43,8 @@ export function EmptyState({ title, message, action, children, style }: EmptySta
           label={action.label}
           prominence={action.prominence ?? "secondary"}
           variant={action.variant}
-          fill={false}
-          style={styles.action}
+          fill={actionLayout.fill}
+          style={actionLayout.style}
           onPress={action.onPress}
         />
       ) : null}
@@ -63,7 +74,6 @@ function createStyles() {
       textAlign: "center",
     },
     action: {
-      alignSelf: "center",
       marginTop: 4,
     },
   });

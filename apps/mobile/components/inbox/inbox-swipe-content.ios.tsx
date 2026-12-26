@@ -22,7 +22,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
-import type { InboxRowAction, inboxRowActions } from "../../lib/inbox/inbox-swipe";
+import type { InboxRowAction, InboxSwipeActions } from "../../lib/inbox/inbox-swipe";
 import { INBOX_ROW_ACTIONS } from "../../lib/inbox/inbox-swipe";
 import { hapticSelection } from "../../lib/native/haptics";
 import { useMobileTokens } from "../../lib/native/native";
@@ -49,7 +49,7 @@ export function InboxSwipeContent({
   children,
   onAction,
 }: {
-  actions: ReturnType<typeof inboxRowActions>;
+  actions: InboxSwipeActions;
   children: ReactNode;
   onAction: (action: InboxRowAction) => void;
 }) {
@@ -65,8 +65,12 @@ export function InboxSwipeContent({
   const armed = useSharedValue(false);
   const [showActions, setShowActions] = useState(false);
   const [open, setOpen] = useState(false);
-  const trailingWidth = LEADING_WIDTH + (actions.trailing.length - 1) * ACTION_STEP;
   const { leading } = actions;
+  const hasLeading = leading !== undefined;
+  const hasTrailing = actions.trailing.length > 0;
+  const trailingWidth = hasTrailing
+    ? LEADING_WIDTH + (actions.trailing.length - 1) * ACTION_STEP
+    : 0;
 
   useEffect(
     () => () => {
@@ -126,7 +130,14 @@ export function InboxSwipeContent({
     })
     .onUpdate(({ translationX }) => {
       if (!dragging.value) return;
-      const distance = dragStart.value + translationX * DIRECTION;
+      const rawDistance = dragStart.value + translationX * DIRECTION;
+      const distance =
+        (rawDistance > 0 && !hasLeading) || (rawDistance < 0 && !hasTrailing) ? 0 : rawDistance;
+      if (distance === 0) {
+        armed.value = false;
+        offset.value = 0;
+        return;
+      }
       const rail = distance > 0 ? LEADING_WIDTH : trailingWidth;
       const fullSwipe =
         resting.value === 0 &&
@@ -149,13 +160,15 @@ export function InboxSwipeContent({
       }
       const distance = offset.value;
       if (armed.value) {
-        scheduleOnRN(activate, distance > 0 ? leading : actions.trailing[0]);
+        const action = distance > 0 ? leading : actions.trailing[0];
+        if (action) scheduleOnRN(activate, action);
         return;
       }
       const towardCenter = Math.sign(resting.value) * translationX * DIRECTION < -OPEN_DISTANCE;
       let target = 0;
-      if (distance > OPEN_DISTANCE && !(resting.value > 0 && towardCenter)) target = LEADING_WIDTH;
-      if (distance < -OPEN_DISTANCE && !(resting.value < 0 && towardCenter))
+      if (distance > OPEN_DISTANCE && hasLeading && !(resting.value > 0 && towardCenter))
+        target = LEADING_WIDTH;
+      if (distance < -OPEN_DISTANCE && hasTrailing && !(resting.value < 0 && towardCenter))
         target = -trailingWidth;
       resting.value = target;
       settleOffset(target);
@@ -180,16 +193,18 @@ export function InboxSwipeContent({
             pointerEvents="box-none"
             accessibilityElementsHidden
           >
-            <SwipeActionButton
-              action={leading}
-              label={i18n._(INBOX_ROW_ACTIONS[leading].label)}
-              fill={READ_FILL}
-              offset={offset}
-              armed={armed}
-              edge="start"
-              index={0}
-              onPress={() => activate(leading)}
-            />
+            {leading ? (
+              <SwipeActionButton
+                action={leading}
+                label={i18n._(INBOX_ROW_ACTIONS[leading].label)}
+                fill={READ_FILL}
+                offset={offset}
+                armed={armed}
+                edge="start"
+                index={0}
+                onPress={() => activate(leading)}
+              />
+            ) : null}
             {actions.trailing.map((action, index) => (
               <SwipeActionButton
                 key={action}

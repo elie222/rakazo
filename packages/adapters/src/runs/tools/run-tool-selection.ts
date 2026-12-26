@@ -46,8 +46,7 @@ import {
 } from "../../tools/builtin-memory.tool-definition.js";
 import { scheduleCreateWithTeammates } from "../../tools/builtin-work.tool-definition.js";
 import { uniquifyInstalledToolName } from "../../tools/lazy-tool-catalog.js";
-import { filterBuiltinToolsForThread, SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
-import { SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
+import { filterBuiltinToolsForThread } from "../../tools/schedule-tools.js";
 import {
   backgroundRunToolUnavailableReason,
   computerUnavailableToolReason,
@@ -100,9 +99,6 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
 
 /** The bot's own inbox, offered only in its owner's runs outside groups and channels. */
 const EMAIL_INBOX_TOOL_NAMES = new Set(["read_email", "delete_email"]);
-
-/** Offered only when the collections lab is enabled. */
-const COLLECTION_TOOL_NAMES = new Set(["collections", "save_collection"]);
 
 /** Offered only to a user who connected a wallet. */
 const PURCHASE_TOOL_NAMES = new Set(["request_purchase", "purchase_status", "paid_request"]);
@@ -208,6 +204,26 @@ export const PRIVATE_CHAT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   ...FLEET_WRITE_TOOL_NAMES,
 ]);
 
+/**
+ * Built-in tools a run started by someone other than the bot's owner (a shared channel or team
+ * chat) may use. Everything else—the bot's computer, private pages, bot profile and settings,
+ * secrets, personal apps, memory, routines, skills, billing, fleet, and stop_subagent (which lists
+ * helpers on the shared thread)—stays hidden by default so new built-ins cannot leak into shared
+ * channels. Delegated helpers inherit this same allowlist through loadRunOrigin.
+ */
+export const NON_OWNER_CHAT_ALLOWED_TOOLS: ReadonlySet<string> = new Set([
+  "web_search",
+  "web_fetch",
+  "search_history",
+  "read_history",
+  "show_products",
+  "message_user",
+  "run_subagent",
+  BROADCAST_TEAM_CHAT_REPLY,
+  GET_TEAM_CHAT_MESSAGE_LINK,
+  DELETE_TEAM_CHAT_MESSAGE,
+]);
+
 export function selectBuiltinToolsForRun(options: {
   calendarEnabled?: boolean;
   phoneCallsEnabled?: boolean;
@@ -305,7 +321,9 @@ export function selectBuiltinToolsForRun(options: {
     options.trigger !== BACKGROUND_HELPER_TRIGGER &&
     !isBackgroundRunTrigger(options.trigger);
   const builtins = builtinAgentTools.map((tool) => {
-    if (options.peerIntent === "request" || options.peerIntent === "question") {
+    if (options.trigger === "bot_message") {
+      // Keep delegated tool surfaces identical across peer intents (request/question/result/status)
+      // so switching intents on the same thread does not invalidate prompt caches.
       if (tool.name === "message_bot" && options.onlyRequester) return { ...tool, deferred: true };
       if (tool.name === "message_user") return messageUserFromDelegatedTurn;
     }
@@ -342,6 +360,7 @@ export function selectBuiltinToolsForRun(options: {
   ).filter(
     (tool) =>
       !disabled.has(tool.name) &&
+      (tool.name !== "browser_run" || !disabled.has("shell")) &&
       (options.computerAvailable !== false || !COMPUTER_TOOL_NAMES.has(tool.name)) &&
       ((ownerStartedRun && options.devSandboxesAvailable === true) ||
         tool.name !== DEV_SANDBOX_TOOL) &&
@@ -398,24 +417,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.teamChatCapabilities?.broadcastReply || tool.name !== BROADCAST_TEAM_CHAT_REPLY) &&
       (options.teamChatCapabilities?.messageLinks || tool.name !== GET_TEAM_CHAT_MESSAGE_LINK) &&
       (options.teamChatCapabilities?.deleteOwnMessage || tool.name !== DELETE_TEAM_CHAT_MESSAGE) &&
-      (!options.messagingChannelRun ||
-        (!SCHEDULE_TOOL_NAMES.has(tool.name) &&
-          !SKILL_TOOL_NAMES.has(tool.name) &&
-          !COLLECTION_TOOL_NAMES.has(tool.name) &&
-          ![
-            "remember",
-            "delete_shared_memory",
-            "suggest_team_learning",
-            "remove_mcp_server",
-            "save_memory",
-            "recall_memory",
-            "forget_memory",
-            "reflect_memory",
-            "task_catalog",
-            "workspace_calendar",
-            DEV_SANDBOX_TOOL,
-          ].includes(tool.name) &&
-          !tool.name.startsWith("scratchpad_"))),
+      (!options.messagingChannelRun || NON_OWNER_CHAT_ALLOWED_TOOLS.has(tool.name)),
   );
   const routed =
     options.hasTeammates !== false && offered.some((tool) => tool.name === "create_child_routine")
@@ -484,8 +486,10 @@ export function unavailableBuiltinToolReasons(
     if (offeredNames.has(name)) continue;
     if (options.trigger === "created" && !CREATED_RUN_TOOL_NAMES.has(name)) {
       reasons[name] = createdRunToolUnavailableReason(name);
-    } else if (disabled.has(name)) {
-      reasons[name] = disabledBuiltinToolUnavailableReason(name);
+    } else if (disabled.has(name) || (name === "browser_run" && disabled.has("shell"))) {
+      reasons[name] = disabledBuiltinToolUnavailableReason(
+        name === "browser_run" && !disabled.has(name) ? "shell" : name,
+      );
     } else if (options.computerAvailable === false && COMPUTER_TOOL_NAMES.has(name)) {
       reasons[name] = computerUnavailableToolReason(name);
     } else if (name === DEV_SANDBOX_TOOL && options.sandboxProviderWithoutConnection) {

@@ -6,13 +6,17 @@ Decide how much a bot can do without asking you first.
 
 The model has one rule set across chats, routines, and linked chat apps:
 
-1. **Read/local vs consequential**: pure reads and local sandbox work run freely; actions that change external state, send messages, run on your computer, cost money, or change standing instructions are consequential.
+1. **Read/local vs consequential**: pure reads and local sandbox work run freely; actions that change external state, send messages, run on your computer, cost money, or change standing instructions are consequential. Opening a URL with `web_fetch` or `browser_navigate` also counts because the address can contain private data.
 2. **Saved rules resolve first**: `Block` > `Ask` > `Always allow` > default. For batch calls, the strictest action wins; for URL-sending tools, a site rule beats a tool rule.
 3. **Mode decides the rest**:
    - **Ask**: asks you before any consequential action not covered by **Always allow**.
    - **Auto**: an approval model checks consequential actions against what you asked for; actions that fit run automatically, off-task or unexpected ones ask you.
    - **Never ask**: every action runs without waiting. Only **Block** rules, your spending limit, and suggested rule changes stop one.
 4. **Per-transaction exceptions**: only payments/checkout clicks, saved card or asking-login fills, policy changes (`suggest_approval_rule`), and dynamic MCP continuations (`resume`) ask every time in **Ask** and **Auto** without **Always allow**.
+
+Connector reads with arguments count as consequential because even a lookup sends data to the service. Tool discovery and reads without arguments can run automatically.
+
+Creating a routine or editing its instructions or events uses the same approval flow. Changing only the time or pausing the routine normally runs without asking. When the routine runs, its actions still follow your current rules.
 
 ## Choose a mode
 
