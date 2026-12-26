@@ -563,15 +563,8 @@ export async function resolveRunCapabilities(
   const { deps, run, runId } = hold;
   const { pinnedTurnModels, savedComputerMode, resolveCheckpointModel, storedTurnCheckpoint } =
     parts.saved;
-  const {
-    bot,
-    channelId,
-    messagingChannelRun,
-    nonOwnerChatRun,
-    conversationRun,
-    conversationThread,
-    origin,
-  } = parts.records;
+  const { bot, messagingChannelRun, nonOwnerChatRun, conversationRun, conversationThread, origin } =
+    parts.records;
   const { people } = parts.thread;
   const { credential, resolved, runModelId, runModelProvider, scripted, thinkingLevel } =
     parts.model;
@@ -706,7 +699,7 @@ export async function resolveRunCapabilities(
     !heldForTakeover;
   const disabledBuiltinTools = disabledBuiltinToolSet([
     ...(bot.disabledBuiltinTools ?? []),
-    ...(nonOwnerChatRun || channelId || conversationThread.externalConversationId
+    ...(nonOwnerChatRun || parts.records.channelId || conversationThread.externalConversationId
       ? SHARED_CHAT_HIDDEN_TOOLS
       : []),
   ]);
