@@ -2917,6 +2917,7 @@ RUN_DEFAULT_TIMEOUT_S = 25.0
 RUN_MAX_TIMEOUT_S = 60.0
 
 PLAYWRIGHT_RUNNER = r"""import base64, json, sys
+from urllib.parse import urljoin, urlsplit
 from playwright.sync_api import sync_playwright
 
 ALLOWED_PAGE_ATTRS = frozenset({
@@ -2935,9 +2936,35 @@ ALLOWED_PAGE_ATTRS = frozenset({
     "set_default_timeout", "set_default_navigation_timeout",
 })
 
+def _same_site(current_url, target_url):
+    raw = str(target_url).strip()
+    if "\\" in raw or any(ord(c) < 32 or ord(c) == 127 for c in raw):
+        return False, raw or "that URL", raw
+    cur = urlsplit(current_url)
+    resolved = urljoin(current_url, raw)
+    nxt = urlsplit(resolved)
+    if (
+        nxt.scheme not in ("http", "https")
+        or not nxt.hostname
+        or nxt.username is not None
+        or nxt.password is not None
+        or "\\" in resolved
+    ):
+        return False, nxt.hostname or nxt.scheme or "that URL", resolved
+    cur_host = (cur.hostname or "").lower()
+    nxt_host = nxt.hostname.lower()
+    if not cur_host:
+        return False, nxt_host, resolved
+    return cur_host.removeprefix("www.") == nxt_host.removeprefix("www."), nxt_host, resolved
+
 class _SafePage:
     def __init__(self, page):
         self._p = page
+    def goto(self, url, *args, **kwargs):
+        ok, host, resolved = _same_site(self._p.url, url)
+        if not ok:
+            raise ValueError(f"page.goto only allows same-site URLs; use browser_navigate to open {host}")
+        return self._p.goto(resolved, *args, **kwargs)
     def __getattr__(self, name):
         if name not in ALLOWED_PAGE_ATTRS:
             raise AttributeError(f"page.{name} is not exposed in browser_run")

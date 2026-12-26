@@ -259,7 +259,7 @@ export const computerTools: ConnectorTool[] = [
   {
     name: "browser_run",
     description:
-      "Run a Python Playwright script against this bot's live logged-in Chrome over CDP (`page` and `json` are pre-bound; default action timeout is 5s, navigation timeout 15s). Open new URLs with browser_navigate first. Use this for multi-page, infinite-scroll, expanding collapsed posts, or structured data extraction in one call instead of many browser_act turns. Print results to stdout. Do not use for checkout/payments, saved logins, payment cards, or bypassing CAPTCHAs (use browser_act or request_takeover).",
+      "Run a Python Playwright script against this bot's live logged-in Chrome over CDP (`page` and `json` are pre-bound; default action timeout is 5s, navigation timeout 15s). Open new sites with browser_navigate first (page.goto stays on the current site). Use this for multi-page, infinite-scroll, expanding collapsed posts, or structured data extraction in one call instead of many browser_act turns. Print results to stdout. Do not use for checkout/payments, saved logins, payment cards, or bypassing CAPTCHAs (use browser_act or request_takeover).",
     inputSchema: {
       type: "object",
       properties: {
