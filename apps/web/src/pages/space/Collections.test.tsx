@@ -600,3 +600,36 @@ it("opens a linked record outside the current list search", async () => {
     view.unmount();
   }
 });
+
+it("keeps an opened record on screen when the search it was opened during leaves it out", async () => {
+  const found = deferred<(typeof record)[]>();
+  api.collections.records.list.mockImplementation(({ query }) =>
+    query ? found.promise : Promise.resolve([record]),
+  );
+  const view = mount();
+  const search = await waitForElement(() =>
+    view.container.querySelector<HTMLInputElement>('input[placeholder="Search records"]'),
+  );
+  const card = () =>
+    view.container.querySelector<HTMLButtonElement>("[data-testid='collection-board-card-rec-1']");
+  await waitForElement(card);
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "Zed");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() =>
+    vi.waitFor(() => expect(api.collections.records.list.mock.lastCall?.[0].query).toBe("Zed")),
+  );
+  act(() => card()!.click());
+  const title = () =>
+    Array.from(document.querySelectorAll("dd")).find(
+      (el) => el.textContent === "Follow up with Acme",
+    );
+  await waitForElement(title);
+  await act(async () => {
+    found.resolve([]);
+    await flush();
+  });
+  await act(() => vi.waitFor(() => expect(card()).toBeNull()));
+  expect(title()).toBeTruthy();
+});

@@ -38,7 +38,7 @@ import {
   Table2,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
@@ -129,14 +129,21 @@ export function CollectionsPage() {
     writeLastCollectionId(userId, activeCollection.spaceId, activeCollection.id);
   }, [activeCollection, collectionId, userId]);
 
+  const recordsSearch = useDeferredValue(search.trim());
   const recordsQueryOptions = queries.collections.records.list.queryOptions({
     input: activeCollection
-      ? { collectionId: activeCollection.id, query: search.trim() || undefined }
+      ? { collectionId: activeCollection.id, query: recordsSearch || undefined }
       : skipToken,
   });
   const recordsQuery = useQuery({
     ...recordsQueryOptions,
     refetchOnWindowFocus: "always",
+    // A search keeps showing this collection's last results until its own arrive.
+    placeholderData: (previous, previousQuery) =>
+      (previousQuery?.queryKey[1] as { input?: { collectionId?: string } } | undefined)?.input
+        ?.collectionId === activeCollection?.id
+        ? previous
+        : undefined,
   });
 
   const moveRecord = useSave({
@@ -203,10 +210,19 @@ export function CollectionsPage() {
           : record,
       )
     : records;
+  // Kept while its edits are unsaved, even when a search result that arrives leaves it out.
+  const [openedRecord, setOpenedRecord] = useState<(typeof records)[number] | null>(null);
   const selectedRecord = useMemo(
-    () => shownRecords.find((r) => r.id === selectedRecordId) ?? null,
-    [shownRecords, selectedRecordId],
+    () =>
+      shownRecords.find((r) => r.id === selectedRecordId) ??
+      (hasSearch && openedRecord?.id === selectedRecordId ? openedRecord : null),
+    [shownRecords, selectedRecordId, hasSearch, openedRecord],
   );
+
+  function openRecord(record: (typeof records)[number]) {
+    setOpenedRecord(record);
+    setSelectedRecordId(record.id);
+  }
 
   useEffect(() => {
     if (activeCollection?.views[0]) {
@@ -480,7 +496,7 @@ export function CollectionsPage() {
               <CollectionTableView
                 fields={activeCollection.fields}
                 records={records}
-                onSelectRecord={(record) => setSelectedRecordId(record.id)}
+                onSelectRecord={openRecord}
                 filtered={hasSearch}
                 emptyAction={emptyRecordAction}
               />
@@ -492,7 +508,7 @@ export function CollectionsPage() {
                   activeCollection.views.find((v) => v.type === "board")?.groupByFieldId
                 }
                 changing={moveRecord.pending}
-                onSelectRecord={(record) => setSelectedRecordId(record.id)}
+                onSelectRecord={openRecord}
                 onMoveRecord={(recordId, fieldId, value) =>
                   moveRecord.run({
                     collectionId: activeCollection.id,
@@ -506,13 +522,13 @@ export function CollectionsPage() {
               <CollectionCalendarView
                 fields={activeCollection.fields}
                 records={records}
-                onSelectRecord={(record) => setSelectedRecordId(record.id)}
+                onSelectRecord={openRecord}
               />
             ) : (
               <CollectionListView
                 fields={activeCollection.fields}
                 records={records}
-                onSelectRecord={(record) => setSelectedRecordId(record.id)}
+                onSelectRecord={openRecord}
                 filtered={hasSearch}
                 emptyAction={emptyRecordAction}
               />
@@ -560,6 +576,7 @@ export function CollectionsPage() {
           record={selectedRecord}
           onClose={clearSelectedRecord}
           onChanged={() => {
+            setOpenedRecord(null);
             void recordsQuery.refetch();
             void listQuery.refetch();
           }}
