@@ -1,6 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useSavedDraft } from "@rakazo/chat-ui/saved-draft";
+import { saveDraft, useSavedDraft } from "@rakazo/chat-ui/saved-draft";
 import { canShareWithOrganization } from "@rakazo/core";
 import { skillEditorName } from "@rakazo/i18n/skill-editor";
 import { useQuery } from "@tanstack/react-query";
@@ -65,7 +65,13 @@ function SkillEditor({ id }: { id?: string }) {
 
   const save = useSave({
     save: async ({ content, expectedContent }: SkillText, send) => {
-      if (skill) return send("agentSkills/update", { skillId: skill.id, content, expectedContent });
+      if (skill)
+        // The newer text it reads after a refusal also shows what to settle.
+        return saveDraft(
+          expectedContent,
+          () => send("agentSkills/update", { skillId: skill.id, content, expectedContent }),
+          async () => (await skillQuery.refetch()).data?.content,
+        );
       await send("agentSkills/create", {
         content,
         ...(forOrganization ? { organization: true } : {}),
@@ -80,11 +86,7 @@ function SkillEditor({ id }: { id?: string }) {
       if (saved) draft.discard();
       else router.back();
     },
-    onFailed: (failure) => {
-      announceToScreenReader(saveFailure(failure));
-      // It may have been refused because the skill changed; the newer text shows what to settle.
-      if (skill) void skillQuery.refetch();
-    },
+    onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
   });
   const remove = useSave({
     save: (skillId: string, send) => send("agentSkills/remove", { skillId }),

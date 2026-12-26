@@ -612,6 +612,27 @@ it("opens the history with unsaved text and keeps it across a roll back", async 
   await update.finish();
 });
 
+it("treats a save whose answer was lost as saved, also when the server tidied its text", async () => {
+  await renderWithHistory();
+  const answer = mocks.rpc.getMockImplementation()!;
+  const saved = { ...own, content: "my draft\n" };
+  let sent = 0;
+  mocks.rpc.mockImplementation(async (proc: string, ...rest: unknown[]) => {
+    if (proc === "agentSkills/update") {
+      sent += 1;
+      if (sent === 1) throw new Error("connection lost");
+      return saved;
+    }
+    return proc === "agentSkills/get" && sent ? saved : answer(proc, ...rest);
+  });
+  await type("my draft");
+  await pressSave();
+  await settle();
+  expect(sent).toBe(2);
+  expect(editor().value).toBe("my draft\n");
+  expect(container.textContent).not.toMatch(/connection lost|newer version/);
+});
+
 it("shows a refused roll back in an alert, wherever the edit is scrolled to", async () => {
   await renderWithHistory();
   const answer = mocks.rpc.getMockImplementation()!;

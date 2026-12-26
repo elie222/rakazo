@@ -990,6 +990,6 @@ export async function manageComputerWorkspaceDirectories(
     if (event.type === "stderr") stderr += event.data;
   }
   if (code !== 0)
-    throw new Error(`Could not prepare Team Computer folders${stderr ? `: ${stderr.trim()}` : ""}`);
+    throw new Error(`Could not prepare computer folders${stderr ? `: ${stderr.trim()}` : ""}`);
   return [];
 }

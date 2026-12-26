@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useSavedDraft } from "@rakazo/chat-ui/saved-draft";
+import { saveDraft, useSavedDraft } from "@rakazo/chat-ui/saved-draft";
 import type {
   AgentSkill,
   AgentSkillCatalogEntry,
@@ -477,11 +477,17 @@ export function AgentSkills({
           ...(forOrganization ? { organization: true } : {}),
         });
       } else if (open) {
-        await rpc.agentSkills.update({
-          skillId: open.id,
-          content: draft.text,
-          expectedContent: draft.startedFrom,
-        });
+        // The newer text it reads after a refusal also shows what to settle.
+        await saveDraft(
+          draft.startedFrom,
+          () =>
+            rpc.agentSkills.update({
+              skillId: open.id,
+              content: draft.text,
+              expectedContent: draft.startedFrom,
+            }),
+          async () => (await skillQuery.refetch()).data?.content,
+        );
       }
       setOpenId(null);
       setCreating(false);
@@ -493,8 +499,6 @@ export function AgentSkills({
       }
     } catch {
       setError(t`Could not save skill`);
-      // It may have been refused because the skill changed; the newer text shows what to settle.
-      if (open) await skillQuery.refetch();
     } finally {
       setBusy(false);
     }

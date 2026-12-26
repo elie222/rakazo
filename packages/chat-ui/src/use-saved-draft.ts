@@ -1,6 +1,25 @@
 import { useState } from "react";
 
 /**
+ * Saves a draft. When a save fails and the stored text has changed since, it may have been stored
+ * with only its answer lost, so it is sent once more: the server accepts text it already holds and
+ * refuses to replace anyone else's.
+ */
+export async function saveDraft<Saved>(
+  startedFrom: string,
+  send: () => Promise<Saved>,
+  readStored: () => Promise<string | undefined>,
+): Promise<Saved> {
+  try {
+    return await send();
+  } catch (error) {
+    const stored = await readStored();
+    if (stored === undefined || stored === startedFrom) throw error;
+    return send();
+  }
+}
+
+/**
  * Text typed over a saved text. Untouched text follows the saved one; typed text stays, and
  * remembers the saved text it started from, so a newer one is a conflict to settle, never
  * silently replaced.

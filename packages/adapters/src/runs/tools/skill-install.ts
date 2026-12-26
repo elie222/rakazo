@@ -5,6 +5,7 @@ import { mapConcurrent } from "@rakazo/core";
 import type { ComputerMode, PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import * as z from "zod";
+import { manageComputerWorkspaceDirectories } from "../../computers/computer-workspace.js";
 import { nativeShellCommandArgv, psLiteral } from "../../computers/host/native-shell.js";
 import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
 import {
@@ -86,9 +87,17 @@ async function namesIn(home: SkillCopyHome, folder: string): Promise<Set<string>
   return new Set(entries.map((entry) => path.posix.basename(entry.path)));
 }
 
-/** The skill folders in the bot's home. A listing that fails throws; it never reads as none. */
+/**
+ * The skill folders in the bot's home. Their parent is made first, so a listing that fails is a
+ * failure and never reads as none.
+ */
 async function copiedFolders(home: SkillCopyHome): Promise<Set<string>> {
-  if (!(await namesIn(home, ".")).has(SKILLS_FOLDER)) return new Set();
+  await manageComputerWorkspaceDirectories(
+    home.sandbox,
+    home.computer,
+    { action: "ensure", paths: [inHome(home, SKILLS_FOLDER)] },
+    home.context,
+  );
   const names = await namesIn(home, SKILLS_FOLDER);
   return new Set([...names].map((name) => path.posix.join(SKILLS_FOLDER, name)));
 }

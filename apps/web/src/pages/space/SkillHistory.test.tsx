@@ -194,6 +194,19 @@ it("settles a save refused for a newer text, keeping what was typed until then",
   expect(container.textContent).not.toContain("Could not save skill");
 });
 
+it("treats a save whose answer was lost as saved, also when the server tidied its text", async () => {
+  await write("my draft");
+  api.update.mockImplementationOnce(async () => {
+    api.get.mockResolvedValue(skill("my draft\n"));
+    throw new Error("connection lost");
+  });
+  api.update.mockResolvedValue(skill("my draft\n"));
+  await press("Save");
+  expect(api.update).toHaveBeenCalledTimes(2);
+  expect(editor()).toBeNull();
+  expect(container.textContent).not.toMatch(/Could not save skill|newer version/);
+});
+
 it("offers to retry a history that could not load, and names its skill", async () => {
   api.history.mockRejectedValueOnce(new Error(""));
   await press("See edit history");

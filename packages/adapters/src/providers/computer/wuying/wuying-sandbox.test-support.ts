@@ -138,7 +138,8 @@ export class FakeWuyingDesktop implements WuyingDesktopTools, WuyingControlPlane
             path: `\\\\?\\${entry.path}`,
             size: entry.kind === "file" ? entry.content.length : 4096,
           }));
-        return result({ entries, truncated: false });
+        const limit = Number(args.limit);
+        return result({ entries: entries.slice(0, limit), truncated: entries.length > limit });
       }
       case "fs_delete":
         for (const name of [...this.files.keys()]) {
