@@ -180,6 +180,8 @@ export async function startTurnModel(
   }
   const scripted = deps.runtime.describe().capabilities.scripted;
   const registerRunSecrets = (values: string[]) => runSecrets.push(...values);
+  const explicitModelPicker =
+    run.trigger === "user" && !parts.records.thread.groupId && parts.records.composerModelPicker;
   const backups = runModelBackups(
     deps,
     {
@@ -192,6 +194,7 @@ export async function startTurnModel(
     scripted,
     registerRunSecrets,
     modelLocked ||
+      explicitModelPicker ||
       selected.fixedPersonalConnection ||
       selected.connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX),
     parts.records.mainRole,

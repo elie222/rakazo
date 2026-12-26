@@ -448,9 +448,14 @@ function modelTurnRequest(
     },
     resumeFromCheckpoint: takeoverResume?.checkpoint,
     turnCheckpoint,
+    checkpointSteps: true,
     yieldSignal: deps.stoppingSignal,
     allowQuotaWait:
-      run.trigger === "user" && !run.modelPinned && !turn.records.modelLocked && !thread.groupId,
+      run.trigger === "user" &&
+      !run.modelPinned &&
+      !turn.records.modelLocked &&
+      !thread.groupId &&
+      !turn.records.composerModelPicker,
     onCheckpoint: async (capture, executionId) => {
       effects.pendingTurnCheckpoints.set(executionId, capture);
     },

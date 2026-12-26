@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type {
   AppTriggerDescriptor,
   AppTriggerOAuthExchangeResult,
@@ -7,9 +7,18 @@ import type {
   AppTriggerSubscriptionResult,
   AppTriggerUnsubscribeInput,
   AppTriggerWebhookOutcome,
-  NormalizedAppTriggerEvent,
 } from "@rakazo/adapter-kit";
-import { ClientError } from "@rakazo/core";
+import { ClientError, isRecord } from "@rakazo/core";
+import type {
+  StoredTriggerAccount,
+  VerifyWebhookInput,
+} from "../../../triggers/trigger-helpers.js";
+import { buildDeliveryEvents, deliveryIdOrHash } from "../../../triggers/trigger-helpers.js";
+import {
+  githubPayloadEvent,
+  githubWorkflowValues,
+  isForkCiRun,
+} from "../../../webhooks/github-payload.js";
 
 const GITHUB_SIGNATURE_RE = /^sha256=[0-9a-f]{64}$/;
 const INSTALLATION_ID_RE = /^\d{1,20}$/;
@@ -64,7 +73,16 @@ const REPO_CONFIG_SCHEMA: Record<string, unknown> = {
   },
 };
 
-const GITHUB_FIELDS = ["action", "repository", "branch", "result", "from", "pull_request"] as const;
+const GITHUB_FIELDS = [
+  "action",
+  "repository",
+  "branch",
+  "workflow",
+  "trigger",
+  "result",
+  "from",
+  "pull_request",
+] as const;
 
 const GITHUB_TRIGGERS: readonly AppTriggerDescriptor[] = [
   {
@@ -128,9 +146,7 @@ function hasValidSignature(
 }
 
 function asObject(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return isRecord(value) ? value : undefined;
 }
 
 function text(value: unknown): string | undefined {
@@ -165,12 +181,24 @@ function extractGitHubFields(
   const pr = asObject(payload.pull_request);
   const ref = text(payload.ref);
 
+  const forkRun = isForkCiRun(payload);
   const branch =
-    text(workflowRun?.head_branch) ??
-    text(asObject(checkRun?.check_suite)?.head_branch) ??
+    (forkRun
+      ? undefined
+      : (text(workflowRun?.head_branch) ?? text(asObject(checkRun?.check_suite)?.head_branch))) ??
     text(asObject(pr?.head)?.ref) ??
     (ref?.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : undefined);
   if (branch) fields.branch = branch;
+
+  const workflows = githubWorkflowValues(payload);
+  if (workflows.length === 1) {
+    fields.workflow = workflows[0]!;
+  } else if (workflows.length > 1) {
+    fields.workflow = workflows;
+  }
+
+  const trigger = text(workflowRun?.event);
+  if (trigger) fields.trigger = trigger;
 
   const result = text(workflowRun?.conclusion) ?? text(checkRun?.conclusion);
   if (result) fields.result = result;
@@ -201,7 +229,16 @@ function buildSummaryText(
   fields: Record<string, string | readonly string[]>,
 ): string {
   const lines = [`GitHub event: ${eventName}`];
-  for (const key of ["repository", "action", "branch", "result", "from", "pull_request"]) {
+  for (const key of [
+    "repository",
+    "action",
+    "branch",
+    "workflow",
+    "trigger",
+    "result",
+    "from",
+    "pull_request",
+  ]) {
     const val = fields[key];
     if (typeof val === "string" && val) lines.push(`${key}: ${val}`);
     else if (Array.isArray(val) && val.length > 0) lines.push(`${key}: ${val.join(", ")}`);
@@ -212,10 +249,20 @@ function buildSummaryText(
 class HttpGitHubOAuthClient implements GitHubOAuthClient {
   constructor(private readonly config: GitHubAppTriggerConfig) {}
 
-  async exchangeCode(input: {
-    code: string;
-    redirectUri: string;
-  }): Promise<{ accessToken: string; refreshToken?: string }> {
+  private githubApiHeaders(accessToken: string): Record<string, string> {
+    return {
+      accept: "application/vnd.github+json",
+      authorization: `Bearer ${accessToken}`,
+      "x-github-api-version": "2022-11-28",
+    };
+  }
+
+  private async postOAuthToken(
+    params: Record<string, string>,
+  ): Promise<
+    | { ok: true; accessToken: string; refreshToken?: string }
+    | { ok: false; reason: "http" | "missing_token" }
+  > {
     const response = await fetch("https://github.com/login/oauth/access_token", {
       method: "POST",
       headers: {
@@ -225,47 +272,56 @@ class HttpGitHubOAuthClient implements GitHubOAuthClient {
       body: JSON.stringify({
         client_id: this.config.clientId,
         client_secret: this.config.clientSecret,
-        code: input.code,
-        redirect_uri: input.redirectUri,
+        ...params,
       }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) {
-      throw new ClientError("BAD_REQUEST", "Could not verify GitHub authorization code.");
+      await response.body?.cancel();
+      return { ok: false, reason: "http" };
     }
     const body = (await response.json()) as { access_token?: string; refresh_token?: string };
-    if (!body.access_token) {
-      throw new ClientError("BAD_REQUEST", "GitHub authorization code is invalid or expired.");
-    }
+    if (!body.access_token) return { ok: false, reason: "missing_token" };
     return {
+      ok: true,
       accessToken: body.access_token,
       ...(body.refresh_token ? { refreshToken: body.refresh_token } : {}),
+    };
+  }
+
+  async exchangeCode(input: {
+    code: string;
+    redirectUri: string;
+  }): Promise<{ accessToken: string; refreshToken?: string }> {
+    const result = await this.postOAuthToken({
+      code: input.code,
+      redirect_uri: input.redirectUri,
+    });
+    if (!result.ok) {
+      throw new ClientError(
+        "BAD_REQUEST",
+        result.reason === "http"
+          ? "Could not verify GitHub authorization code."
+          : "GitHub authorization code is invalid or expired.",
+      );
+    }
+    return {
+      accessToken: result.accessToken,
+      ...(result.refreshToken ? { refreshToken: result.refreshToken } : {}),
     };
   }
 
   async refreshAccessToken(
     refreshToken: string,
   ): Promise<{ accessToken: string; refreshToken?: string } | null> {
-    const response = await fetch("https://github.com/login/oauth/access_token", {
-      method: "POST",
-      headers: {
-        accept: "application/json",
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        client_id: this.config.clientId,
-        client_secret: this.config.clientSecret,
-        grant_type: "refresh_token",
-        refresh_token: refreshToken,
-      }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    const result = await this.postOAuthToken({
+      grant_type: "refresh_token",
+      refresh_token: refreshToken,
     });
-    if (!response.ok) return null;
-    const body = (await response.json()) as { access_token?: string; refresh_token?: string };
-    if (!body.access_token) return null;
+    if (!result.ok) return null;
     return {
-      accessToken: body.access_token,
-      ...(body.refresh_token ? { refreshToken: body.refresh_token } : {}),
+      accessToken: result.accessToken,
+      ...(result.refreshToken ? { refreshToken: result.refreshToken } : {}),
     };
   }
 
@@ -277,15 +333,12 @@ class HttpGitHubOAuthClient implements GitHubOAuthClient {
       const response = await fetch(
         `https://api.github.com/user/installations?per_page=100&page=${page}`,
         {
-          headers: {
-            accept: "application/vnd.github+json",
-            authorization: `Bearer ${accessToken}`,
-            "x-github-api-version": "2022-11-28",
-          },
+          headers: this.githubApiHeaders(accessToken),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         },
       );
       if (!response.ok) {
+        await response.body?.cancel();
         throw new ClientError("FORBIDDEN", "Could not verify GitHub App installation access.");
       }
       const body = (await response.json()) as {
@@ -308,14 +361,11 @@ class HttpGitHubOAuthClient implements GitHubOAuthClient {
     const response = await fetch(
       `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
       {
-        headers: {
-          accept: "application/vnd.github+json",
-          authorization: `Bearer ${accessToken}`,
-          "x-github-api-version": "2022-11-28",
-        },
+        headers: this.githubApiHeaders(accessToken),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       },
     );
+    await response.body?.cancel();
     if (response.status === 200) return "ok";
     if (response.status === 401) return "unauthorized";
     if (response.status === 403 || response.status === 404) return "denied";
@@ -323,14 +373,6 @@ class HttpGitHubOAuthClient implements GitHubOAuthClient {
   }
 }
 
-/**
- * Native GitHub App push trigger provider.
- *
- * Uses one GitHub App webhook URL (`/api/v1/triggers/webhook/github`) for all installations so
- * users never create per-repo webhooks or copy signing secrets. Installation binding requires a
- * GitHub OAuth user authorization code and verifies installation membership via
- * `GET /user/installations` before associating an installation ID with a Rakazo account.
- */
 export class GitHubAppTriggerProvider implements AppTriggerProvider {
   private readonly oauthClient: GitHubOAuthClient;
 
@@ -412,31 +454,38 @@ export class GitHubAppTriggerProvider implements AppTriggerProvider {
     // No per-repo webhook is created, so nothing needs to be deleted upstream.
   }
 
-  async verifyAndParseWebhook(input: {
-    rawBody: string;
-    headers: Headers;
-    loadAccounts: (externalAccountId: string) => Promise<
-      Array<{
-        accountId: string;
-        spaceId: string;
-        userId: string;
-        externalAccountId: string;
-        credentials: Record<string, unknown>;
-        cursor: string | null;
-        externalTriggerId?: string;
-        configHash?: string;
-        config?: Record<string, unknown> | null;
-      }>
-    >;
-    saveCredentials?: (accountId: string, credentials: Record<string, unknown>) => Promise<void>;
-  }): Promise<AppTriggerWebhookOutcome> {
+  private async hasLiveRepoAccess(
+    account: StoredTriggerAccount,
+    repoFullName: string,
+    saveCredentials?: VerifyWebhookInput["saveCredentials"],
+  ): Promise<boolean> {
+    const accessToken = text(account.credentials.accessToken);
+    if (!accessToken) return false;
+    let check = await this.oauthClient.canReadRepository(accessToken, repoFullName);
+    if (check !== "unauthorized" || !this.oauthClient.refreshAccessToken) {
+      return check === "ok";
+    }
+    const refreshToken = text(account.credentials.refreshToken);
+    if (!refreshToken) return false;
+    const refreshed = await this.oauthClient.refreshAccessToken(refreshToken);
+    if (!refreshed?.accessToken) return false;
+    await saveCredentials?.(account.accountId, {
+      ...account.credentials,
+      accessToken: refreshed.accessToken,
+      ...(refreshed.refreshToken ? { refreshToken: refreshed.refreshToken } : {}),
+    });
+    check = await this.oauthClient.canReadRepository(refreshed.accessToken, repoFullName);
+    return check === "ok";
+  }
+
+  async verifyAndParseWebhook(input: VerifyWebhookInput): Promise<AppTriggerWebhookOutcome> {
     const signature = input.headers.get("x-hub-signature-256")?.trim();
     if (!hasValidSignature(signature, this.config.webhookSecret, input.rawBody)) {
       return { kind: "unauthorized" };
     }
 
-    const eventName = input.headers.get("x-github-event")?.trim();
-    if (!eventName || eventName === "ping") return { kind: "ignored" };
+    const headerEvent = input.headers.get("x-github-event")?.trim();
+    if (!headerEvent || headerEvent === "ping") return { kind: "ignored" };
 
     let payload: Record<string, unknown>;
     try {
@@ -447,6 +496,9 @@ export class GitHubAppTriggerProvider implements AppTriggerProvider {
     } catch {
       return { kind: "ignored" };
     }
+
+    const eventName = githubPayloadEvent(payload) ?? headerEvent;
+    if (eventName === "ping") return { kind: "ignored" };
 
     const installationId = asObject(payload.installation)?.id;
     if (typeof installationId !== "number" && typeof installationId !== "string") {
@@ -459,70 +511,42 @@ export class GitHubAppTriggerProvider implements AppTriggerProvider {
     const repoFullName = text(asObject(payload.repository)?.full_name)?.toLowerCase();
     if (!repoFullName) return { kind: "ignored" };
 
-    // Verify live repository read access per accountId so removed collaborators lose access immediately
-    // and large installations (>1000 repos) never rely on a truncated snapshot.
-    const accessCache = new Map<string, boolean>();
-    const hasLiveRepoAccess = async (account: {
-      accountId: string;
-      credentials: Record<string, unknown>;
-    }): Promise<boolean> => {
-      const cached = accessCache.get(account.accountId);
-      if (cached !== undefined) return cached;
-      const accessToken = text(account.credentials.accessToken);
-      if (!accessToken) {
-        accessCache.set(account.accountId, false);
-        return false;
-      }
-      let check = await this.oauthClient.canReadRepository(accessToken, repoFullName);
-      if (check === "unauthorized" && this.oauthClient.refreshAccessToken) {
-        const refreshToken = text(account.credentials.refreshToken);
-        if (refreshToken) {
-          const refreshed = await this.oauthClient.refreshAccessToken(refreshToken);
-          if (refreshed?.accessToken) {
-            await input.saveCredentials?.(account.accountId, {
-              ...account.credentials,
-              accessToken: refreshed.accessToken,
-              ...(refreshed.refreshToken ? { refreshToken: refreshed.refreshToken } : {}),
-            });
-            check = await this.oauthClient.canReadRepository(refreshed.accessToken, repoFullName);
-          }
-        }
-      }
-      const allowed = check === "ok";
-      accessCache.set(account.accountId, allowed);
-      return allowed;
-    };
-
-    const matchedAccounts = [];
-    for (const account of accounts) {
+    const repoMatchedAccounts = accounts.filter((account) => {
       const wantedRepo = normalizedRepo(account.config);
-      if (wantedRepo && wantedRepo !== repoFullName) continue;
-      if (await hasLiveRepoAccess(account)) matchedAccounts.push(account);
-    }
+      return !wantedRepo || wantedRepo === repoFullName;
+    });
+    const accessCache = new Map<string, Promise<boolean>>();
+    const accessResults = await Promise.all(
+      repoMatchedAccounts.map((account) => {
+        let check = accessCache.get(account.accountId);
+        if (!check) {
+          check = this.hasLiveRepoAccess(account, repoFullName, input.saveCredentials);
+          accessCache.set(account.accountId, check);
+        }
+        return check;
+      }),
+    );
+    const matchedAccounts = repoMatchedAccounts.filter((_, index) => accessResults[index]);
     if (matchedAccounts.length === 0) return { kind: "ignored" };
 
     const fields = extractGitHubFields(eventName, payload);
-    const summaryText = buildSummaryText(eventName, fields);
-    const deliveryId =
-      input.headers.get("x-github-delivery")?.trim() ||
-      createHash("sha256").update(input.rawBody).digest("hex");
+    const deliveryId = deliveryIdOrHash(
+      input.headers.get("x-github-delivery")?.trim(),
+      input.rawBody,
+    );
 
-    const events: NormalizedAppTriggerEvent[] = matchedAccounts.map((account) => ({
-      provider: "github",
-      app: "github",
-      event: eventName,
-      accountId: account.accountId,
-      spaceId: account.spaceId,
-      userId: account.userId,
-      idempotencyKey: account.configHash
-        ? `github:${deliveryId}:${account.accountId}:${account.configHash}`
-        : `github:${deliveryId}:${account.accountId}`,
-      ...(account.configHash !== undefined ? { configHash: account.configHash } : {}),
-      fields,
-      payload,
-      summaryText,
-    }));
-
-    return { kind: "events", events };
+    return {
+      kind: "events",
+      events: buildDeliveryEvents({
+        provider: "github",
+        app: "github",
+        event: eventName,
+        deliveryId,
+        accounts: matchedAccounts,
+        fields,
+        payload,
+        summaryText: buildSummaryText(eventName, fields),
+      }),
+    };
   }
 }

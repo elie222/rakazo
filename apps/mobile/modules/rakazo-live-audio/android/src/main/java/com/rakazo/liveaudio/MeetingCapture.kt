@@ -7,6 +7,14 @@ import android.net.Uri
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import kotlin.math.log10
+import kotlin.math.sqrt
+
+internal fun normalizedMeetingLevel(rms: Double): Double {
+  if (rms <= 1e-6) return 0.0
+  val db = 20.0 * log10(rms)
+  return ((db + 55.0) / 49.0).coerceIn(0.0, 1.0)
+}
 
 /** Only full, committed seconds cross the bridge. Stop also commits the remaining samples. */
 internal class MeetingCapture(
@@ -14,7 +22,8 @@ internal class MeetingCapture(
   documents: File,
   private val sampleRate: Int,
   private val committed: (Int) -> Unit,
-  private val failed: () -> Unit
+  private val failed: () -> Unit,
+  private val leveled: (Double) -> Unit = {}
 ) {
   private val folder = File(requireNotNull(Uri.parse(uri).path)).canonicalFile
   private val worker: Thread
@@ -49,6 +58,9 @@ internal class MeetingCapture(
 
   private fun capture() {
     val blockSize = sampleRate * 2
+    val meterWindowSamples = maxOf(1, sampleRate / 20)
+    var meterSumSq = 0.0
+    var meterSamples = 0
     var block = ByteArray(blockSize)
     var used = 0
     var writer: MeetingWriter? = null
@@ -63,6 +75,22 @@ internal class MeetingCapture(
         if (count <= 0) {
           if (running) failed()
           break
+        }
+        var offset = used
+        val end = used + (count and 1.inv())
+        while (offset < end) {
+          val lo = block[offset].toInt() and 0xff
+          val hi = block[offset + 1].toInt()
+          val sample = ((hi shl 8) or lo).toDouble() / 32768.0
+          meterSumSq += sample * sample
+          meterSamples++
+          offset += 2
+        }
+        if (meterSamples >= meterWindowSamples) {
+          val rms = sqrt(meterSumSq / meterSamples)
+          meterSumSq = 0.0
+          meterSamples = 0
+          leveled(normalizedMeetingLevel(rms))
         }
         used += count
         if (used == blockSize) {

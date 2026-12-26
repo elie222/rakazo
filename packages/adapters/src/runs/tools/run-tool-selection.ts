@@ -337,7 +337,9 @@ export function selectBuiltinToolsForRun(options: {
     options.trigger !== BACKGROUND_HELPER_TRIGGER &&
     !isBackgroundRunTrigger(options.trigger);
   const builtins = builtinAgentTools.map((tool) => {
-    if (options.peerIntent === "request" || options.peerIntent === "question") {
+    if (options.trigger === "bot_message") {
+      // Keep delegated tool surfaces identical across peer intents (request/question/result/status)
+      // so switching intents on the same thread does not invalidate prompt caches.
       if (tool.name === "message_bot" && options.onlyRequester) return { ...tool, deferred: true };
       if (tool.name === "message_user") return messageUserFromDelegatedTurn;
     }
@@ -374,6 +376,7 @@ export function selectBuiltinToolsForRun(options: {
   ).filter(
     (tool) =>
       !disabled.has(tool.name) &&
+      (tool.name !== "browser_run" || !disabled.has("shell")) &&
       (options.computerAvailable !== false || !COMPUTER_TOOL_NAMES.has(tool.name)) &&
       ((ownerStartedRun && options.devSandboxesAvailable === true) ||
         tool.name !== DEV_SANDBOX_TOOL) &&
@@ -499,8 +502,10 @@ export function unavailableBuiltinToolReasons(
     if (offeredNames.has(name)) continue;
     if (options.trigger === "created" && !CREATED_RUN_TOOL_NAMES.has(name)) {
       reasons[name] = createdRunToolUnavailableReason(name);
-    } else if (disabled.has(name)) {
-      reasons[name] = disabledBuiltinToolUnavailableReason(name);
+    } else if (disabled.has(name) || (name === "browser_run" && disabled.has("shell"))) {
+      reasons[name] = disabledBuiltinToolUnavailableReason(
+        name === "browser_run" && !disabled.has(name) ? "shell" : name,
+      );
     } else if (options.computerAvailable === false && COMPUTER_TOOL_NAMES.has(name)) {
       reasons[name] = computerUnavailableToolReason(name);
     } else if (name === DEV_SANDBOX_TOOL && options.sandboxProviderWithoutConnection) {

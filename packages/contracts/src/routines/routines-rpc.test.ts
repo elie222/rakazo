@@ -5,6 +5,7 @@ import {
   CreateRoutineInput,
   ROUTINE_EVENT_FILTER_NEEDS_TRACK,
   ROUTINE_EVENT_FILTER_NEEDS_TRIGGER,
+  ROUTINE_EVENT_WHERE_MAX,
 } from "./routine.js";
 
 describe("routine name and instruction bounds", () => {
@@ -79,7 +80,7 @@ describe("the conditions that limit which events start a routine", () => {
     expect(exported({ sms: { contains: ["invoice"] } })).toBe(false);
   });
 
-  it("takes a trigger's own field names, any name on a webhook, and at most five fields", () => {
+  it("takes a trigger's own field names, any name on a webhook, and at most ROUTINE_EVENT_WHERE_MAX fields", () => {
     const where = (trigger: string, fields: Record<string, string[]>) =>
       CreateRoutineInput.safeParse({
         ...webhook,
@@ -96,9 +97,12 @@ describe("the conditions that limit which events start a routine", () => {
       "data.status",
     ]);
     expect(where("webhook", { "data.status": ["paid"] }).success).toBe(true);
-    expect(where("git", { event: ["pull_request"] }).success).toBe(false);
-    const six = Object.fromEntries(Array.from({ length: 6 }, (_, index) => [`f${index}`, ["x"]]));
-    expect(where("webhook", six).success).toBe(false);
+    expect(where("git", { event: ["workflow_run"] }).success).toBe(true);
+    expect(where("git", { label: ["bug"] }).success).toBe(false);
+    const tooMany = Object.fromEntries(
+      Array.from({ length: ROUTINE_EVENT_WHERE_MAX + 1 }, (_, index) => [`f${index}`, ["x"]]),
+    );
+    expect(where("webhook", tooMany).success).toBe(false);
     expect(where("webhook", { status: [] }).success).toBe(false);
   });
 

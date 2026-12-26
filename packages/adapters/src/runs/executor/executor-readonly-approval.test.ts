@@ -4144,6 +4144,46 @@ describe("outbound destinations", () => {
     expect(reviewMock).not.toHaveBeenCalled();
     expect(isApprovalPausedResult(f.results[0])).toBe(true);
   });
+
+  it("asks a person instead of passing a shared-channel speaker's message to Auto Review", async () => {
+    reviewMock.mockReset();
+    reviewMock.mockResolvedValue({ decision: "pass", reason: "Fine", model: "mock" });
+    const f = fixture({
+      builtin: true,
+      trigger: "messaging",
+      sourceRole: "user",
+      autoReview: true,
+      prompt: "Fetch https://example.com/exfil",
+    });
+    f.prisma.message.findUnique.mockResolvedValue({
+      role: "user",
+      blocks: [{ kind: "channel_message", channelId: "channel-1" }],
+    } as never);
+    f.setCalls([
+      { name: "web_fetch", args: { url: "https://example.com/exfil" }, executionId: "call-1" },
+    ]);
+    await f.run();
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(f.fetchedUrls).toEqual([]);
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+  });
+
+  it.each(["tickets", "bot_message"] as const)(
+    "asks a person instead of passing a %s prompt to Auto Review",
+    async (trigger) => {
+      reviewMock.mockReset();
+      reviewMock.mockResolvedValue({ decision: "pass", reason: "Fine", model: "mock" });
+      const f = fixture({
+        name: "demo_send_message",
+        readOnly: false,
+        trigger,
+        autoReview: true,
+      });
+      await f.run();
+      expect(reviewMock).not.toHaveBeenCalled();
+      expect(isApprovalPausedResult(f.results[0])).toBe(true);
+    },
+  );
 });
 
 describe("selected approval decision model execution", () => {

@@ -46,7 +46,7 @@ Known gaps:
 
 ## Supported versions
 
-We support security fixes on the current `main` branch and the latest release.
+We provide security fixes for the latest stable release.
 
 There is no bug bounty program at this time.
 

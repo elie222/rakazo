@@ -806,7 +806,7 @@ export function routinesRoutes(ctx: RouterContext) {
               sendToMessagingApp: input.sendToMessagingApp,
               // Changing the prompt without this clears it (see the routines table's trigger).
               ...(computerPromptHash === undefined ? {} : { computerPromptHash }),
-              // compat-shim(after v0.42.0): dual-write canonical subscriptions alongside legacy columns.
+              // Dual-write: inbound matching still queries the legacy columns.
               ...(nextSubscriptions === undefined
                 ? {}
                 : { subscriptions: nextSubscriptions as Prisma.InputJsonValue }),

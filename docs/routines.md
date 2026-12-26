@@ -102,13 +102,13 @@ never matches `bobby`; an email sender is a whole address or a whole domain. Oth
 when it contains a value, and a number or yes/no when it equals one. The card lists these
 conditions, and each can be removed there.
 
-| Trigger                | Fields                                                                                                                                  |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Email                  | `from` (address or domain), `subject`, `reply`, `authenticated`, `attachments` (yes or no)                                              |
-| Chat message           | `from` (sender ID), `channel`                                                                                                           |
-| Git event              | `action`, `repository` (`owner/name`), `pull_request` (number), `from` (login), `branch`, `result` (CI conclusion, or a status's state) |
-| Webhook                | Any body key by dotted path, such as `data.object.status` or `labels.0.name`; a form's keys                                             |
-| When something changes | Any field of a changed item or connected-app event by dotted path                                                                       |
+| Trigger                | Fields                                                                                                                                                                                                                                                                           |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Email                  | `from` (address or domain), `subject`, `reply`, `authenticated`, `attachments` (yes or no)                                                                                                                                                                                       |
+| Chat message           | `from` (sender ID), `channel`                                                                                                                                                                                                                                                    |
+| Git event              | `event` (payload kind such as `workflow_run` or `pull_request`), `action`, `repository` (`owner/name`), `pull_request` (number), `from` (login), `branch`, `workflow` (name or path), `trigger` (workflow trigger such as `push`), `result` (CI conclusion, or a status's state) |
+| Webhook                | Any body key by dotted path, such as `data.object.status` or `labels.0.name`; a form's keys                                                                                                                                                                                      |
+| When something changes | Any field of a changed item or connected-app event by dotted path                                                                                                                                                                                                                |
 
 A change trigger can be narrowed when it compares items one by one (a tool or command with
 tracked fields) or when it waits for a connected-app event. It then runs only when a new or updated

@@ -139,7 +139,7 @@ export function routineRowData(
     inChat: input.inChat && !input.watch,
     sendToMessagingApp: input.sendToMessagingApp,
     active: input.active,
-    // compat-shim(after v0.42.0): dual-write canonical subscriptions alongside legacy columns.
+    // Dual-write: inbound matching still queries the legacy columns.
     subscriptions: events.subscriptions as Prisma.InputJsonValue,
     webhookEnabled: events.webhookEnabled,
     githubEnabled: events.githubEnabled,
@@ -205,8 +205,8 @@ export function mapRoutine(row: {
     row.subscriptions !== undefined
       ? (RoutineSubscriptionsSchema.safeParse(row.subscriptions).data ?? [])
       : [];
-  // compat-shim(after v0.42.0): derive legacy kinds from legacy columns during mixed deploys while
-  // preserving canonical `kind: "event"` subscriptions from `row.subscriptions`.
+  // Legacy kinds come from the legacy columns, which inbound matching still reads; Space event and
+  // app subscriptions come from `row.subscriptions`.
   const subscriptions = mergeSubscriptionsWithLegacy(storedSubscriptions, {
     webhookEnabled: row.webhookEnabled,
     githubEnabled: row.githubEnabled,

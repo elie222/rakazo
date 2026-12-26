@@ -7,6 +7,7 @@ import {
   connectedPluginsInstruction,
   runIdentityInstruction,
 } from "../../runs/assembly/run-instructions.prompt.js";
+import { selectBuiltinToolsForRun } from "../../runs/tools/run-tool-selection.js";
 import { keptTurnTranscript, newestHistoryResults } from "../../runs/turn/tool-step-calls.js";
 import type { TurnDiagnostic } from "../context/turn-cache.js";
 import { turnCacheMiss } from "../context/turn-cache.js";
@@ -106,7 +107,7 @@ async function conversation(
     receipt?: string;
     picture?: "available" | "removed" | "tool";
     secrets?: string[];
-    update?: "progress" | "approval";
+    update?: "progress" | "approval" | "outbound";
   }>,
   resultSize = 1,
   cacheCapabilities?: AgentRunRequest["model"]["cacheCapabilities"],
@@ -235,7 +236,7 @@ async function conversation(
     if (update)
       history.push({
         id: `update-${turn}`,
-        role: "assistant",
+        role: update === "outbound" ? "system" : "assistant",
         content: `Update ${turn}`,
         turn: { kind: update, runId: `run-${turn}` },
       });
@@ -304,7 +305,7 @@ describe("Pi turn transcript", () => {
         ask: `Save note ${i}`,
         speaker,
         steps: i % 3 === 1 ? ["Noted."] : [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
-        update: (["progress", "approval", undefined] as const)[i % 3],
+        update: (["progress", "approval", "outbound", undefined] as const)[i % 4],
       }));
       const sequential = await conversation(turns, 6000);
       // Four requests arrive together. Each model call sees the replies that
@@ -1025,6 +1026,76 @@ describe("Pi turn transcript", () => {
 
     await runQueued("q-3", "Queued third", true);
     expect(diagnostics.at(-1)?.reason).toMatch(/^(matched|retained)$/);
+  });
+
+  it("keeps visibleTurnCache warm across bot_message peer intents (request -> status -> question -> result)", async () => {
+    const history: AgentRunRequest["history"] = Array.from({ length: 8 }, (_, i) => ({
+      id: `h-${i}`,
+      role: i % 2 === 1 ? ("assistant" as const) : ("user" as const),
+      ...(i % 2 === 0 ? { speaker: "Teammate" } : {}),
+      content: `Turn ${i}: ${"context ".repeat(60)}`,
+    }));
+    const cache = new AnthropicCache({
+      minimum: 1024,
+      tokens: (blocks) => Math.ceil(Buffer.byteLength(JSON.stringify(blocks)) / 4),
+      rates: { input: 3, read: 0.3, write: 3.75, longWrite: 6 },
+    });
+    let visibleTurnCache: string | undefined;
+    const diagnostics: TurnDiagnostic[] = [];
+    for (const [step, peerIntent] of (
+      ["request", "status", "question", "result"] as const
+    ).entries()) {
+      const id = `peer-${step}`;
+      const text = `Peer ${peerIntent}`;
+      history.push({ id, role: "user", speaker: "Teammate", content: text });
+      let lastUsage: ReturnType<AnthropicCache["request"]> | undefined;
+      const runtime = new PiAgentRuntime({
+        onContextDecision: ({ turnReuse }) => {
+          if (turnReuse) diagnostics.push(turnReuse);
+        },
+        modelFetch: async (_url, init) => {
+          const body = JSON.parse(String(init?.body ?? "{}")) as Body;
+          lastUsage = cache.request(body, step * 10_000, "anthropic");
+          return reply(`Ack ${peerIntent}.`, "save_note");
+        },
+      });
+      for await (const _event of runtime.run({
+        botId: "bot",
+        threadId: "thread-peer-intents",
+        runId: `run-${id}`,
+        sourceMessageId: id,
+        instructions: "Handle peer updates.",
+        prompt: `<current_time>2026-12-25T00:00:00Z</current_time>\n${text}`,
+        history: [...history],
+        tools: selectBuiltinToolsForRun({
+          graphicalToolsAllowed: false,
+          groupId: null,
+          trigger: "bot_message",
+          semanticMemoryEnabled: false,
+          messagingChannelRun: false,
+          onlyRequester: true,
+          peerIntent,
+        }),
+        model: {
+          provider: "anthropic",
+          id: "claude-sonnet-4-5",
+          apiKey: "test-key",
+          cacheCapabilities: { scope: "account", retentionMs: 300_000, minimumTokens: 1 },
+        },
+        visibleTurnCache,
+        onVisibleTurnCache: (hint) => {
+          visibleTurnCache = hint;
+        },
+      })) {
+        // drain
+      }
+      history.push({ id: `reply-${id}`, role: "assistant", content: `Ack ${peerIntent}.` });
+      if (step > 0) {
+        expect(diagnostics.at(-1)?.reason).toMatch(/^(matched|retained)$/);
+        expect(lastUsage).toBeDefined();
+        expect(lastUsage!.read / lastUsage!.total).toBeGreaterThan(0.8);
+      }
+    }
   });
 
   it("replays a turn from its stored reply when the message it answered is gone", async () => {

@@ -257,7 +257,10 @@ export function routinesMatchingAppTrigger<
   event: RoutineEvent,
   max = INBOUND_ROUTINE_MAX,
 ): T[] {
-  const passes = eventReader(event);
+  const passes = eventReader(
+    event,
+    target.app === "github" ? ROUTINE_EVENT_WHOLE_FIELDS.git : undefined,
+  );
   const started: T[] = [];
   for (const routine of routines) {
     const matched = routine.subscriptions.some(

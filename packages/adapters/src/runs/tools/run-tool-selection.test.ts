@@ -349,4 +349,26 @@ describe("selectBuiltinToolsForRun", () => {
       expect(offered).not.toContain(blocked);
     }
   });
+
+  it("omits browser_run when shell is disabled", () => {
+    const offered = selectBuiltinToolsForRun({
+      groupId: null,
+      trigger: "user",
+      messagingChannelRun: false,
+      graphicalToolsAllowed: true,
+      semanticMemoryEnabled: false,
+      pageBrowserAllowed: true,
+      disabledBuiltinTools: ["shell"],
+    });
+    const names = offered.map((tool) => tool.name);
+    expect(names).not.toContain("shell");
+    expect(names).not.toContain("browser_run");
+    expect(names).toContain("browser_navigate");
+    expect(
+      unavailableBuiltinToolReasons(
+        { groupId: null, trigger: "user", disabledBuiltinTools: ["shell"] },
+        offered,
+      ).browser_run,
+    ).toContain("shell");
+  });
 });
