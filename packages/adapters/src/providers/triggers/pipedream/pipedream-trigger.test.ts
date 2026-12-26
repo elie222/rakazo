@@ -183,7 +183,6 @@ describe("PipedreamTriggerProvider", () => {
       fields: { repo: "acme/web", sha: "abc123" },
     });
 
-    // Unknown deployed_trigger_id must be ignored instead of falling back to all subscriptions.
     const unknown = await provider.verifyAndParseWebhook({
       rawBody: body,
       headers: new Headers({ "x-pipedream-signature": `sha256=${sig}` }),
