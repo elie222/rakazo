@@ -71,12 +71,18 @@ export function pullDeviceWork(): Promise<void> {
   return running;
 }
 
+const inactive = () => () => undefined;
+
 /** Answers this phone's work while signed in. Mounted once for the whole app. */
-export function useDeviceRuntime(): void {
+export function useDeviceRuntime(ready: boolean): void {
   const signedIn = usePathname() !== "/sign-in";
-  const token = useSyncExternalStore(subscribePhoneCredential, phoneCredentialToken);
-  // Work is claimed only while the app is on screen, so a backgrounded app never holds it.
-  const active = useAppActive();
+  // The first phone read reconciles saved pairings against the restored server and login.
+  const active = useAppActive() && ready;
+  // Subscribing again retries an unconfirmed pairing even if the server stayed reachable.
+  const token = useSyncExternalStore(
+    active ? subscribePhoneCredential : inactive,
+    phoneCredentialToken,
+  );
   const enabled = appUsageSupported && signedIn && token !== null && active;
   // Each (re)connect signals every kind once, so a reconnect also pulls.
   useSpaceChanges("deviceWork", pullDeviceWork, enabled);

@@ -201,6 +201,11 @@ export function sessionOnlyInMemory() {
 /** A server switch in progress; `settledSessionToken` waits for the session it ends on. */
 let switchingSession: Promise<unknown> | undefined;
 
+/** Includes switching accounts on one server, when the endpoint itself stays put. */
+export function sessionSwitchInProgress() {
+  return switchingSession !== undefined;
+}
+
 /**
  * Runs a server switch while screens deciding whether to show sign-in wait, so they see the session
  * it ends on and never the signed-out moment between the two servers. The switch itself must not
