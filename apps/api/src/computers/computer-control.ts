@@ -252,6 +252,7 @@ export async function computerStatus(
     ...status,
     ...(repairWork || otherBotControls || revokePending ? { repairBlocked: true } : {}),
     canErase: await canEraseComputer(deps.prisma, actor, bot),
+    canControl: await mayChangeComputer(deps.prisma, actor, bot),
   };
 }
 
@@ -264,14 +265,14 @@ async function canEraseComputer(
   const { computer } = bot;
   // Without a machine to replace, sign-ins and files outside the bot's folder would remain.
   if (!computer || !sandboxKindCapabilities(computer.kind).inPlaceUpdate) return false;
-  return mayReplaceComputerHome(prisma, actor, bot);
+  return mayChangeComputer(prisma, actor, bot);
 }
 
 /**
- * Whether this person may replace everything in a computer's home, by erasing it or restoring an
- * earlier version. A Team Computer's home holds every bot's files, so only a Space owner may.
+ * Whether this person may drive a computer's screen or terminal, reset or erase it, or restore an
+ * earlier version. A Team Computer holds every bot's files and sign-ins, so only a Space owner may.
  */
-export async function mayReplaceComputerHome(
+export async function mayChangeComputer(
   prisma: PrismaClient,
   actor: Actor,
   bot: Awaited<ReturnType<typeof getComputerBot>>,
@@ -474,6 +475,8 @@ export async function runComputerReplace(
   }
   if (mode === "erase" && !(await canEraseComputer(deps.prisma, context.actor, bot)))
     throw new ClientError("FORBIDDEN", "You can't erase this computer.");
+  if (mode === "reset" && !(await mayChangeComputer(deps.prisma, context.actor, bot)))
+    throw new ClientError("FORBIDDEN", "You can't restore this computer.");
   const manualRunId = `${mode}:${randomUUID()}`;
   const lease = await acquireComputerExecutionLease(deps.prisma, {
     computerId: bot.computer.id,
@@ -693,6 +696,8 @@ export async function takeComputerControl(
   if (!bot.computer?.providerRef || bot.computer.state !== "running") {
     throw new ORPCError("BAD_REQUEST", { message: "computer must be running" });
   }
+  if (!(await mayChangeComputer(deps.prisma, actor, bot)))
+    throw new ClientError("FORBIDDEN", "You can't take control of this computer.");
   assertNotAnotherPersonsControl(bot.computer, actor);
   assertCanTake(bot.computer);
   if (!existingLease && holdsComputerControl(bot.computer, bot.id, actor)) {

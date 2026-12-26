@@ -427,7 +427,11 @@ export function useComputerControls({
       if (!bootsInFlight.current.has(id)) await refreshComputerFor(id).catch(() => undefined);
       return true;
     }
-    const needsTakeover = takeControl && !userHoldsComputerControl(targetComputer, id);
+    // Someone who may not drive this computer still opens it to watch.
+    const needsTakeover =
+      takeControl &&
+      targetComputer?.canControl !== false &&
+      !userHoldsComputerControl(targetComputer, id);
     try {
       await bootComputer({
         botId: id,

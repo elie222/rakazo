@@ -402,6 +402,25 @@ describePostgres("erase computer (PostgreSQL)", () => {
     expect(await system.computer.count({ where: { spaceId: id } })).toBe(3);
   });
 
+  it("lets only someone who may change the computer drive or reset it", async () => {
+    const { owner, member, team, dedicated, bots, as } = await fixture();
+    const targets = [
+      { botId: bots.scout.id, expectedComputerId: team.id },
+      { botId: bots.solo.id, expectedComputerId: dedicated.id },
+    ];
+    for (const target of targets) {
+      await as(owner).boot({ botId: target.botId });
+      expect((await as(owner).status({ botId: target.botId })).canControl).toBe(true);
+      expect((await as(member).status({ botId: target.botId })).canControl).toBe(false);
+      await expect(as(member).takeover({ botId: target.botId })).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
+      await expect(as(member).reset(target)).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await as(owner).takeover({ botId: target.botId });
+      await as(owner).release({ botId: target.botId });
+    }
+  });
+
   it("refuses while a run, its save or another person uses the computer", async () => {
     const { id, owner, member, team, dedicated, bots, sandbox, as } = await fixture();
     await as(owner).boot({ botId: bots.scout.id });
