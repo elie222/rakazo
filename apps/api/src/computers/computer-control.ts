@@ -292,7 +292,7 @@ export async function mayChangeComputer(
 }
 
 /** Whether this person holds this bot's user control, so they may drive its screen. */
-export function holdsComputerControl(
+function holdsComputerControl(
   computer: Parameters<typeof hasActiveComputerControl>[0] & {
     controlBotId: string | null;
     controlUserId: string | null;
@@ -320,7 +320,7 @@ class ComputerControlHeldError extends ClientError {
   }
 }
 
-export function holdsExpectedComputerControl(
+function holdsExpectedComputerControl(
   computer: Parameters<typeof holdsComputerControl>[0] | null | undefined,
   botId: string,
   actor: Actor,
@@ -711,12 +711,16 @@ export async function takeComputerControl(
       return null;
     return { leaseId, expiresAt: expiresAt.toISOString() };
   };
+  // Judged on the computer each step acts on: the bot may move to another computer meanwhile.
+  const assertMayDrive = async (current: Awaited<ReturnType<typeof getComputerBot>>) => {
+    if (!(await mayChangeComputer(deps.prisma, actor, current)))
+      throw new ClientError("FORBIDDEN", "You can't take control of this computer.");
+  };
   let bot = await getComputerBot(deps, actor, botId);
   if (!bot.computer?.providerRef || bot.computer.state !== "running") {
     throw new ORPCError("BAD_REQUEST", { message: "computer must be running" });
   }
-  if (!(await mayChangeComputer(deps.prisma, actor, bot)))
-    throw new ClientError("FORBIDDEN", "You can't take control of this computer.");
+  await assertMayDrive(bot);
   assertNotAnotherPersonsControl(bot.computer, actor);
   assertCanTake(bot.computer);
   if (!existingLease && holdsComputerControl(bot.computer, bot.id, actor)) {
@@ -736,6 +740,7 @@ export async function takeComputerControl(
   if (!bot.computer?.providerRef || bot.computer.state !== "running") {
     throw new ORPCError("BAD_REQUEST", { message: "computer must be running" });
   }
+  await assertMayDrive(bot);
   const computerId = bot.computer.id;
   const leaseId = randomUUID();
   const expiresAt = controlLeaseExpiresAt();
