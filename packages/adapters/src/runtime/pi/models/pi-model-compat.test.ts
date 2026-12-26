@@ -49,7 +49,7 @@ describe("Mistral 5 compatibility models", () => {
       .getModels()
       .filter((model) => model.id.startsWith("mistral-5-"))
       .map((model) => model.id);
-    expect(ids).toEqual(["mistral-5-nano", "mistral-5-flash"]);
+    expect(ids).toEqual(["mistral-5-flash", "mistral-5-nano"]);
   });
 
   it("keeps a native Mistral 5 entry Pi already ships", () => {
@@ -97,7 +97,7 @@ describe("Claude 5.6 compatibility models", () => {
     const anthropic = models.getProvider("anthropic")!;
     const base = models.getModel("anthropic", "claude-opus-5-5")!;
     const native = { ...base, id: "claude-opus-5-6", name: "Native Opus" } as typeof base;
-    const listed = [...anthropic.getModels(), native];
+    const listed = [...anthropic.getModels().filter((model) => model.id !== native.id), native];
     models.setProvider({ ...anthropic, getModels: () => listed, getAllModels: () => listed });
     const result = applyPiModelCompatibility(models).getProvider("anthropic")!.getModels();
     expect(result.filter((model) => model.id === "claude-opus-5-6")).toEqual([native]);
@@ -180,7 +180,7 @@ describe("Gemini Helium compatibility models", () => {
       name: "Native Helium",
       thinkingLevelMap: { ...base.thinkingLevelMap, xhigh: null },
     } as typeof base;
-    const listed = [...google.getModels(), native];
+    const listed = [...google.getModels().filter((model) => model.id !== native.id), native];
     models.setProvider({ ...google, getModels: () => listed, getAllModels: () => listed });
     const result = applyPiModelCompatibility(models).getProvider("google")!.getModels();
     expect(result.filter((model) => model.id === "gemini-helium")).toEqual([native]);
