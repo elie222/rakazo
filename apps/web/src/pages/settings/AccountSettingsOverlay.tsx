@@ -67,6 +67,7 @@ import {
 import type { CollectionsRailVisibility } from "../../lib/preferences/collections-rail-pref";
 import { collectionsRailPreference } from "../../lib/preferences/collections-rail-pref";
 import { remoteImagesPreference } from "../../lib/preferences/remote-images-preference";
+import { splitReplyBubbles } from "../../lib/preferences/split-reply-bubbles";
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
@@ -153,6 +154,7 @@ export function GeneralSettingsPanels({
   const collectionsRail = collectionsRailPreference.use();
   const collectionsRailLabelId = useId();
   const showToolActivity = toolActivityPreference.use();
+  const splitReplies = splitReplyBubbles.use();
   const enterToSend = composerEnterToSendPreference.use();
   const loadRemoteImages = remoteImagesPreference.use();
   const timezoneId = useId();
@@ -489,6 +491,12 @@ export function GeneralSettingsPanels({
           checked={chat.streamReplies}
           disabled={chatSaveDisabled}
           onCheckedChange={(checked) => changeChatPreference("streamReplies", checked)}
+        />
+        <SettingsSwitchRow
+          label={<Trans>Split bot replies into bubbles</Trans>}
+          data-testid="split-reply-bubbles-toggle"
+          checked={splitReplies}
+          onCheckedChange={(checked) => splitReplyBubbles.set(checked)}
         />
         <SettingsSwitchRow
           label={<Trans>Show tool activity and thinking</Trans>}

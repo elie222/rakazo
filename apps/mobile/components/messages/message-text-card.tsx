@@ -1,9 +1,10 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { SplitReplyBubblesContext, useReplyBubbles } from "@rakazo/chat-ui/reply-bubbles";
 import { UserMarkdownContext } from "@rakazo/chat-ui/user-markdown";
 import type { ReactNode } from "react";
 import { useContext } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import type { MobileMessage } from "../../lib/api/mobile-types";
 import { blockText } from "../../lib/api/mobile-types";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -43,6 +44,15 @@ export function MessageTextCard({
   const colorScheme = useResolvedAppearance();
   const tokens = withUserBubble(mobileTokens(), userBubble);
   const contentText = blockText(message);
+  const streaming = message.id.startsWith("progress:");
+  const splitReplies = useContext(SplitReplyBubblesContext);
+  const bubbles = useReplyBubbles(
+    contentText,
+    splitReplies &&
+      message.role === "bot" &&
+      message.blocks.every((block) => block.kind === "text" || block.kind === "progress"),
+    streaming,
+  );
   const { t } = useLingui();
   const markdown = useContext(UserMarkdownContext);
   const userMentions = useContext(UserMentionsContext);
@@ -72,42 +82,72 @@ export function MessageTextCard({
       else actionProps.onAccessibilityAction?.(event);
     },
   };
-  const caption = contentText ? (
-    <MessageCaption
-      role={message.role}
-      received={!outgoing}
-      text={contentText}
-      tokens={tokens}
-      colorScheme={colorScheme}
-      streaming={message.id.startsWith("progress:")}
-    />
-  ) : null;
-  // Keep the quote buttons independently focusable. Each also carries the message actions.
+  function content(text: string, index: number) {
+    const caption = text ? (
+      <MessageCaption
+        role={message.role}
+        received={!outgoing}
+        text={text}
+        tokens={tokens}
+        colorScheme={colorScheme}
+        streaming={streaming && (!bubbles || index === bubbles.length - 1)}
+      />
+    ) : null;
+    return (
+      <>
+        {index === 0 ? speaker : null}
+        {index === 0 ? quoteLines : null}
+        {quoteLines && caption ? (
+          <View accessible {...actions}>
+            {caption}
+          </View>
+        ) : (
+          caption
+        )}
+      </>
+    );
+  }
+  const bubbleStyle = {
+    ...styles.bubble,
+    backgroundColor: outgoing ? tokens.chatUser : (tint ?? tokens.muted),
+  };
+  // The whole reply owns the gestures. Quote buttons stay independently focusable.
   const Surface = surfaceGestures ? View : Pressable;
   return (
     <Surface
       {...(quoteLines ? {} : actions)}
       accessible={!quoteLines}
       onLongPress={surfaceGestures ? undefined : actionProps.onLongPress}
-      style={{
-        flexShrink: 1,
-        minWidth: 0,
-        maxWidth: "100%",
-        backgroundColor: outgoing ? tokens.chatUser : (tint ?? tokens.muted),
-        paddingHorizontal: 14,
-        paddingVertical: 9,
-        borderRadius: 20,
-      }}
+      style={bubbles ? styles.group : bubbleStyle}
     >
-      {speaker}
-      {quoteLines}
-      {quoteLines && caption ? (
-        <View accessible {...actions}>
-          {caption}
-        </View>
-      ) : (
-        caption
-      )}
+      {bubbles
+        ? bubbles.map(({ key, source }, index) => (
+            <View
+              key={key}
+              style={[
+                bubbleStyle,
+                index > 0 && styles.joinAbove,
+                index < bubbles.length - 1 && styles.joinBelow,
+              ]}
+            >
+              {content(source, index)}
+            </View>
+          ))
+        : content(contentText, 0)}
     </Surface>
   );
 }
+
+const styles = StyleSheet.create({
+  group: { alignItems: "flex-start", gap: 4, maxWidth: "100%", minWidth: 0, flexShrink: 1 },
+  bubble: {
+    flexShrink: 1,
+    minWidth: 0,
+    maxWidth: "100%",
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 20,
+  },
+  joinAbove: { borderTopStartRadius: 6 },
+  joinBelow: { borderBottomStartRadius: 6 },
+});

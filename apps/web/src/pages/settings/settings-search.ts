@@ -39,6 +39,7 @@ export function useSettingsSearch(
         add(t`Model picker in chat`);
         add(t`Short replies in new chats`, t`Short texts`);
         add(t`Stream replies`);
+        add(t`Split bot replies into bubbles`);
         add(t`Show tool activity and thinking`);
         add(t`Load web images automatically`);
         if (desktop) add(t`Notifications`, t`Notification sounds`);
