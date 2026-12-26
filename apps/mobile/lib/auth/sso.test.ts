@@ -7,13 +7,13 @@ import {
   replaceSessionTokenIfCurrent,
   rotateSessionTokenIfCurrent,
 } from "../api/session";
-import { openSystemAuthSession } from "../platform/browser-auth";
+import { openInAppAuthSession } from "../platform/browser-auth";
 import { continueWithSso } from "./sso";
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
 vi.mock("../platform/browser-auth", () => ({
-  openSystemAuthSession: vi.fn(),
+  openInAppAuthSession: vi.fn(),
 }));
 vi.mock("../api/api", () => ({
   authHeaders: vi.fn(async () => ({ authorization: "Bearer old-session" })),
@@ -49,7 +49,7 @@ beforeEach(() => {
     }),
     body: { url: "https://identity.example.test/authorize?state=test-state" },
   });
-  vi.mocked(openSystemAuthSession).mockResolvedValue({
+  vi.mocked(openInAppAuthSession).mockResolvedValue({
     type: "success",
     url: `rakazo://sign-in?cookie=${encodeURIComponent("better-auth.session_token=new-session; Path=/; HttpOnly")}`,
   });
@@ -60,7 +60,7 @@ it("uses the Expo proxy, validates the session, and saves the existing session s
   expect(vi.mocked(fetchMobileJson).mock.calls[0]?.[1]?.headers).toMatchObject({
     "x-rakazo-signup-surface": "ios",
   });
-  const [url, callback] = vi.mocked(openSystemAuthSession).mock.calls[0]!;
+  const [url, callback] = vi.mocked(openInAppAuthSession).mock.calls[0]!;
   expect(callback).toBe("rakazo://sign-in");
   expect(new URL(url).pathname).toBe("/api/auth/expo-authorization-proxy");
   expect(new URL(url).searchParams.get("oauthState")).toBe("encrypted-state");
@@ -68,7 +68,7 @@ it("uses the Expo proxy, validates the session, and saves the existing session s
   expect(clearSpace).toHaveBeenCalledOnce();
 });
 it("does not store a session on cancel", async () => {
-  vi.mocked(openSystemAuthSession).mockResolvedValue({ type: "cancel" });
+  vi.mocked(openInAppAuthSession).mockResolvedValue({ type: "cancel" });
   await expect(continueWithSso()).resolves.toBe(false);
   expect(replaceSessionTokenIfCurrent).not.toHaveBeenCalled();
 });
@@ -77,12 +77,12 @@ it.each([
   "rakazo://sign-in?error=account_not_linked",
   "rakazo://sign-in",
 ])("rejects invalid callbacks", async (url) => {
-  vi.mocked(openSystemAuthSession).mockResolvedValue({ type: "success", url });
+  vi.mocked(openInAppAuthSession).mockResolvedValue({ type: "success", url });
   await expect(continueWithSso()).rejects.toThrow();
   expect(replaceSessionTokenIfCurrent).not.toHaveBeenCalled();
 });
 it("says when the server refused a deactivated account", async () => {
-  vi.mocked(openSystemAuthSession).mockResolvedValue({
+  vi.mocked(openInAppAuthSession).mockResolvedValue({
     type: "success",
     url: "rakazo://sign-in?error=ACCOUNT_DEACTIVATED",
   });
@@ -90,7 +90,7 @@ it("says when the server refused a deactivated account", async () => {
   expect(replaceSessionTokenIfCurrent).not.toHaveBeenCalled();
 });
 it.each(["server", "session"])("drops results when the %s changes", async (changed) => {
-  vi.mocked(openSystemAuthSession).mockImplementation(async () => {
+  vi.mocked(openInAppAuthSession).mockImplementation(async () => {
     if (changed === "server")
       vi.mocked(currentApiBase).mockReturnValue("https://other.example.test");
     else vi.mocked(currentSessionGeneration).mockReturnValue(2);
@@ -113,7 +113,7 @@ it("requires reauthentication to return the same account", async () => {
       body: { url: "https://identity.example.test/authorize?state=test-state" },
     })
     .mockResolvedValueOnce({ response: Response.json({}), body: { user: { id: "other-user" } } });
-  vi.mocked(openSystemAuthSession).mockResolvedValue({
+  vi.mocked(openInAppAuthSession).mockResolvedValue({
     type: "success",
     url: `rakazo://account?cookie=${encodeURIComponent("better-auth.session_token=new-session; Path=/; HttpOnly")}`,
   });
@@ -130,7 +130,7 @@ it("keeps unsent messages when reauthentication returns the same account", async
       body: { url: "https://identity.example.test/authorize?state=test-state" },
     })
     .mockResolvedValueOnce({ response: Response.json({}), body: { user: { id: "user-1" } } });
-  vi.mocked(openSystemAuthSession).mockResolvedValue({
+  vi.mocked(openInAppAuthSession).mockResolvedValue({
     type: "success",
     url: `rakazo://account?cookie=${encodeURIComponent("better-auth.session_token=new-session; Path=/; HttpOnly")}`,
   });
@@ -149,7 +149,7 @@ it("moves unsent messages from the token the reauthentication request carried", 
       body: { url: "https://identity.example.test/authorize?state=test-state" },
     })
     .mockResolvedValueOnce({ response: Response.json({}), body: { user: { id: "user-1" } } });
-  vi.mocked(openSystemAuthSession).mockResolvedValue({
+  vi.mocked(openInAppAuthSession).mockResolvedValue({
     type: "success",
     url: `rakazo://account?cookie=${encodeURIComponent("better-auth.session_token=new-session; Path=/; HttpOnly")}`,
   });
@@ -159,7 +159,7 @@ it("moves unsent messages from the token the reauthentication request carried", 
   expect(rotateSessionTokenIfCurrent).toHaveBeenCalledWith(1, "old-session", "new-session");
 });
 it("starts authenticated linking without replacing the session", async () => {
-  vi.mocked(openSystemAuthSession).mockResolvedValue({ type: "success", url: "rakazo://account" });
+  vi.mocked(openInAppAuthSession).mockResolvedValue({ type: "success", url: "rakazo://account" });
   await expect(continueWithSso("link")).resolves.toBe(true);
   expect(vi.mocked(fetchMobileJson).mock.calls[0]?.[0]).toContain("/link-social");
   expect(vi.mocked(fetchMobileJson).mock.calls[0]?.[1]?.headers).toMatchObject({
@@ -175,7 +175,7 @@ it("does not send a different server's token during authenticated linking", asyn
   });
   await expect(continueWithSso("link")).rejects.toThrow();
   expect(fetchMobileJson).not.toHaveBeenCalled();
-  expect(openSystemAuthSession).not.toHaveBeenCalled();
+  expect(openInAppAuthSession).not.toHaveBeenCalled();
 });
 
 it("explains technical session persistence failures", async () => {
@@ -201,5 +201,5 @@ it("maps a malformed oauth_state cookie to a friendly error instead of URIError"
     body: { url: "https://identity.example.test/authorize?state=test-state" },
   });
   await expect(continueWithSso()).rejects.toThrow("Could not continue");
-  expect(openSystemAuthSession).not.toHaveBeenCalled();
+  expect(openInAppAuthSession).not.toHaveBeenCalled();
 });

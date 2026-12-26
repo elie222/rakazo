@@ -6,7 +6,7 @@ import {
 } from "@rakazo/contracts";
 import { subscriptionLive } from "@rakazo/core";
 import { Linking } from "react-native";
-import { openEphemeralAuthSession } from "../platform/browser-auth";
+import { openInAppAuthSession } from "../platform/browser-auth";
 import type { SaveSend } from "../query/query";
 
 export type Plan = "byok" | "credits";
@@ -87,6 +87,9 @@ export async function openBillingPage(
     if (storePage) await Linking.openURL(url);
     return send("billing/refresh", undefined);
   }
-  await openEphemeralAuthSession(url, MOBILE_BILLING_CALLBACK_URL, { fallbackToExternal: true });
+  await openInAppAuthSession(url, MOBILE_BILLING_CALLBACK_URL, {
+    ephemeral: true,
+    fallbackToExternal: true,
+  });
   return send("billing/refresh", undefined);
 }

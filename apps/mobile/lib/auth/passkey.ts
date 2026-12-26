@@ -13,7 +13,7 @@ import {
   tokenFromAuthResponse,
 } from "../api/session";
 import { authResponseErrorText, errorText, sessionSaveErrorText } from "../api/user-error";
-import { openEphemeralAuthSession } from "../platform/browser-auth";
+import { openInAppAuthSession } from "../platform/browser-auth";
 import { passwordResetCapabilities } from "./api-auth";
 
 export type MobilePasskey = { id: string; name: string | null; createdAt: string };
@@ -187,7 +187,9 @@ async function signInWithBrowserPasskey(
     throw new Error(passkeyErrorText(start.response.status, start.body, start.invalidJson));
   }
   if (!httpsHostMatchesRp(start.body.url, rpId)) throw new Error(t`Could not continue`);
-  const result = await openEphemeralAuthSession(start.body.url, MOBILE_SIGN_IN_CALLBACK);
+  const result = await openInAppAuthSession(start.body.url, MOBILE_SIGN_IN_CALLBACK, {
+    ephemeral: true,
+  });
   if (result.type !== "success") return false;
   const callback = new URL(result.url);
   if (

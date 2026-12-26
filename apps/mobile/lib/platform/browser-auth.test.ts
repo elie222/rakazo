@@ -51,3 +51,25 @@ it("tracks pending callback URLs only while a system auth session is in flight",
   });
   expect(isPendingSystemAuthCallback("rakazo://account?cookie=abc")).toBe(false);
 });
+
+it("cancels an earlier in-flight session when a new system auth session starts", async () => {
+  const first = openSystemAuthSession("https://auth.example.test/one", "rakazo://mcp-oauth", {
+    browser,
+  });
+  await vi.waitFor(() => expect(openURL).toHaveBeenCalledTimes(1));
+
+  const second = openSystemAuthSession("https://auth.example.test/two", "rakazo://mcp-oauth", {
+    browser,
+  });
+  await expect(first).resolves.toEqual({ type: "cancel" });
+  await vi.waitFor(() => expect(openURL).toHaveBeenCalledTimes(2));
+
+  for (const listener of [...urlListeners]) {
+    listener("rakazo://mcp-oauth?code=two&state=mobile-2");
+  }
+  await expect(second).resolves.toEqual({
+    type: "success",
+    url: "rakazo://mcp-oauth?code=two&state=mobile-2",
+  });
+  expect(urlListeners.size).toBe(0);
+});

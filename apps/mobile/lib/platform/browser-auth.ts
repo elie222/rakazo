@@ -18,6 +18,7 @@ const OAUTH_TIMEOUT_MS = 10 * 60_000;
 const FOREGROUND_CANCEL_GRACE_MS = 1_500;
 
 const pendingCallbacks = new Map<string, number>();
+let activeCancel: (() => void) | null = null;
 
 function callbackKey(url: string): string | null {
   try {
@@ -91,10 +92,13 @@ export async function openSystemAuthSession(
   });
 
   const untrack = trackPendingCallback(expectedKey);
+  // Cancel any earlier in-flight system-browser session so two callers never race on the same callback.
+  activeCancel?.();
 
   const finish = (result: AuthSessionResult) => {
     if (settled) return;
     settled = true;
+    if (activeCancel === cancelCurrent) activeCancel = null;
     clearTimeout(timeoutTimer);
     if (cancelGraceTimer !== null) clearTimeout(cancelGraceTimer);
     unsubscribeUrl();
@@ -104,7 +108,9 @@ export async function openSystemAuthSession(
     resolveCallback(result);
   };
 
-  const onAbort = () => finish({ type: "cancel" });
+  const cancelCurrent = () => finish({ type: "cancel" });
+  activeCancel = cancelCurrent;
+  const onAbort = cancelCurrent;
   const timeoutTimer = setTimeout(() => finish({ type: "cancel" }), OAUTH_TIMEOUT_MS);
 
   const unsubscribeUrl = browser.onUrl((url) => {
@@ -144,13 +150,14 @@ export async function openSystemAuthSession(
 }
 
 /**
- * Opens an in-app ephemeral auth session (no shared browser cookies, no iOS sign-in consent prompt).
- * Used for flows that don't need browser sessions, such as browser passkeys and billing checkout.
+ * Opens an OS-bound in-app auth session (`ASWebAuthenticationSession` / Chrome Custom Tabs).
+ * Used when the callback must stay bound to this app (SSO bearer cookie) or when browser cookies
+ * are not needed (`ephemeral: true`, e.g. browser passkeys and billing checkout).
  */
-export async function openEphemeralAuthSession(
+export async function openInAppAuthSession(
   url: string,
   callbackUrl: string,
-  options?: { fallbackToExternal?: boolean },
+  options?: { ephemeral?: boolean; fallbackToExternal?: boolean },
 ): Promise<AuthSessionResult> {
   const browser = await bestEffort("load web browser", import("expo-web-browser"));
   if (!browser) {
@@ -161,8 +168,10 @@ export async function openEphemeralAuthSession(
     }
     throw new Error(t`Could not continue`);
   }
-  const result = await browser.openAuthSessionAsync(url, callbackUrl, {
-    preferEphemeralSession: true,
-  });
+  const result = await browser.openAuthSessionAsync(
+    url,
+    callbackUrl,
+    options?.ephemeral ? { preferEphemeralSession: true } : undefined,
+  );
   return result.type === "success" ? { type: "success", url: result.url } : { type: "cancel" };
 }
