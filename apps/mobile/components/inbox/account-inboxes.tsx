@@ -69,12 +69,13 @@ export { listRowKey };
 const PARKED_INBOX_STALE_MS = 60_000;
 const PARKED_INBOX_GC_MS = 30 * 60_000;
 
-async function loadInbox(account: ParkedAccount) {
+async function loadInbox(account: ParkedAccount, signal?: AbortSignal) {
   const key = accountKey(account);
   let epoch = inboxCache.syncStart(key);
   let committed = false;
   try {
     const kept = await loadServerSession(account.apiBase, account.userId);
+    if (signal?.aborted) return inboxCache.get(key).parked;
     if (!kept.ok) return inboxCache.get(key).parked;
     if (!kept.value || !parkedAccounts().includes(account)) {
       if (!kept.value && epoch === inboxCache.epoch(key)) {
@@ -132,6 +133,7 @@ async function loadInbox(account: ParkedAccount) {
       // Keep any local-first snapshot on transient offline failures instead of regressing to Unavailable.
       return inboxCache.get(key).parked;
     }
+    if (signal?.aborted) return inboxCache.get(key).parked;
     if (epoch !== inboxCache.epoch(key) || !parkedAccounts().includes(account)) {
       return null;
     }
@@ -206,7 +208,7 @@ export function useAccountInboxes(
       const cached = entry?.parked;
       return {
         queryKey: parkedInboxQueryKey(account),
-        queryFn: () => loadInbox(account),
+        queryFn: ({ signal }) => loadInbox(account, signal),
         enabled: visible && foreground,
         staleTime: PARKED_INBOX_STALE_MS,
         gcTime: PARKED_INBOX_GC_MS,
