@@ -138,10 +138,8 @@ export function InPersonMeeting({ bot }: { bot?: MeetingBot }) {
         ? t`Private chat with ${ph({ name: bot.name })}`
         : bot.conversationMode === "shared"
           ? t`Shared chat with ${ph({ name: bot.name })}`
-          : t`Saved on this device only`;
-    const idleNote = bot.conversationMode
-      ? t`Get permission to record. Saved on this device.`
-      : t`Get permission to record. Sending to chat is off.`;
+          : t`Not sent to chat`;
+    const idleNote = t`Get permission to record and transcribe. Saved locally.`;
     const activeStatus =
       hasError || (m.phase === "recording" && m.quiet)
         ? status
@@ -151,9 +149,7 @@ export function InPersonMeeting({ bot }: { bot?: MeetingBot }) {
             ? t`Saving…`
             : m.savedMs === 0
               ? t`Waiting for microphone audio…`
-              : bot.conversationMode
-                ? t`Saved on this device`
-                : t`Sending to chat is off.`;
+              : t`Saved on this device`;
 
     return (
       <View style={[styles.recorderScreen, sideInsets, { paddingTop: topBarInset }]}>
