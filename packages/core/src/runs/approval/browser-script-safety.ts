@@ -27,14 +27,15 @@ function stripPythonCommentsAndPlainStrings(code: string): string {
       const isFString =
         prefix.length > 0 &&
         prefix.length <= 2 &&
-        prefix.includes("f") &&
+        (prefix.includes("f") || prefix.includes("t")) &&
         (prefixStart === 0 || !/[A-Za-z0-9_]/.test(code[prefixStart - 1]!));
+      // An f-string (or template string) holds code and, since Python 3.12, nested quotes of the
+      // same kind, so where it ends cannot be told without parsing it. Check such a script whole.
+      if (isFString) return code;
       const triple = code.slice(i, i + 3) === ch.repeat(3);
       const delim = triple ? ch.repeat(3) : ch;
       i += delim.length;
       out += " ";
-      // An f-string's text is kept because its `{...}` fields are code; its quotes are consumed
-      // so a `#` inside it cannot hide the rest of the line.
       while (i < code.length) {
         if (code[i] === "\\" && !prefix.includes("r")) {
           i += 2;
@@ -44,11 +45,9 @@ function stripPythonCommentsAndPlainStrings(code: string): string {
           i += delim.length;
           break;
         }
-        if (isFString) out += code[i] === "#" ? " " : code[i];
-        else if (code[i] === "\n") out += "\n";
+        if (code[i] === "\n") out += "\n";
         i++;
       }
-      out += " ";
       continue;
     }
     out += ch;

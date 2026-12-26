@@ -167,6 +167,9 @@ items = page.locator(".item").all_inner_texts()
 print(json.dumps(items))
 `),
     ).toBe(false);
+    expect(browserRunRequiresApproval('n = page.locator("li").count()\nprint(f"{n} items")')).toBe(
+      false,
+    );
   });
 
   it.each([
@@ -191,6 +194,8 @@ print(json.dumps(items))
     "print('{0.page}'.format(page.locator('html')))",
     "match page.locator('html'):\n  case object(page=raw): raw.goto('https://evil.test')",
     "x = f'#'; json.decoder",
+    "print(f\"{\"\" or open('/tmp/example', 'w')}\")",
+    "x = f''; json.decoder",
     "().__class__.__bases__[0].__subclasses__()",
   ])("gates script with OS/network/escape primitive: %s", (code) => {
     expect(browserRunRequiresApproval(code)).toBe(true);
