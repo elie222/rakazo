@@ -13,7 +13,7 @@ import { bestEffort } from "@rakazo/logging";
 import type { ExpoPushProvider } from "../notifications/expo-push.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
 import type { Accounts } from "./accounts.js";
-import { notifyOwner, pendingAlert } from "./alerts.js";
+import { notifyOwner, pendingAlerts } from "./alerts.js";
 import { collectMail, reserveReview } from "./inbox.js";
 import { enqueueMaintenance, jobKey, maintenanceKey, scheduleMaintenance } from "./maintenance.js";
 import type { Binding, Owner, Snapshot, SourceRow } from "./state.js";
@@ -459,7 +459,7 @@ export class ProactiveService {
           where: { id: row.id },
           data: { sealedState: await this.secrets.seal(row, state) },
         });
-        if (state.hours && !row.paused && !row.failed && pendingAlert(state))
+        if (state.hours && !row.paused && !row.failed && pendingAlerts(state).length)
           return enqueueMaintenance(tx, this.jobs, row, backupAt());
         await scheduleMaintenance(tx, this.jobs, row, state);
         return;
@@ -471,7 +471,8 @@ export class ProactiveService {
         if (action.kind === "later")
           item.laterUntil = Math.min(item.expiresAt, Date.now() + 3600000);
         else state.items = state.items.filter((i) => i !== item);
-        await scheduleMaintenance(tx, this.jobs, row, state);
+        // A withdrawal during confirmation must leave the alert backup in place.
+        if (!observed) await scheduleMaintenance(tx, this.jobs, row, state);
         await tx.proactiveSource.update({
           where: { id: row.id },
           data: { sealedState: await this.secrets.seal(row, state) },
@@ -565,7 +566,19 @@ export class ProactiveService {
     );
     return agenda.busy(binding.calendarId, Date.now());
   }
+  private async notify(sourceId: string, generation: number) {
+    if (!this.push) return;
+    const row = await this.db.proactiveSource.findFirst({
+      where: { id: sourceId, generation, paused: false, failed: false },
+    });
+    if (row)
+      await notifyOwner(this.db, this.secrets, this.push, row, (id) =>
+        this.open(row, { botId: row.botId, sourceId, itemId: id }),
+      );
+  }
   private async maintain(sourceId: string, generation: number) {
+    // Replace the backup only after the alert attempt, using the latest state under lock.
+    await this.notify(sourceId, generation);
     const row = await this.db.$transaction(async (tx) => {
       const current = await lock(tx, sourceId);
       if (!current || current.generation !== generation) return;
@@ -588,12 +601,7 @@ export class ProactiveService {
       await scheduleMaintenance(tx, this.jobs, current, snapshot);
       return current;
     });
-    if (!row) return;
-    await this.changed(row);
-    if (this.push && !row.paused && !row.failed)
-      await notifyOwner(this.db, this.secrets, this.push, row, (id) =>
-        this.open(row, { botId: row.botId, sourceId, itemId: id }),
-      );
+    if (row) await this.changed(row);
   }
   async check({ sourceId, revision, maintenance }: Check) {
     if (maintenance) return this.maintain(sourceId, revision);
@@ -778,12 +786,10 @@ export class ProactiveService {
           return this.schedule(tx, updated);
         });
         await this.changed(row);
-        if (this.push && apply)
+        if (apply)
           await bestEffort(
             "notify owner of private suggestions",
-            notifyOwner(this.db, this.secrets, this.push, row, (id) =>
-              this.open(row, { botId: row.botId, sourceId: row.id, itemId: id }),
-            ),
+            this.notify(row.id, row.generation),
           );
         return wake;
       },
