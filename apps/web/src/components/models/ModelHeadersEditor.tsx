@@ -25,12 +25,13 @@ export function ModelHeadersEditor({
         <Trans>Headers</Trans>
       </legend>
       {visible.map((row, index) => (
-        <div className="flex items-center gap-2" key={index}>
+        <div className="flex items-center gap-2" key={`${visible.length}:${index}`}>
           <span id={nameId(index)} className="sr-only">
             {row.name}
           </span>
           <Input
             aria-label={t`Header name`}
+            placeholder={t`Header name`}
             value={row.name}
             autoComplete="off"
             maxLength={256}
@@ -46,7 +47,8 @@ export function ModelHeadersEditor({
             aria-label={t`Header value`}
             aria-describedby={nameId(index)}
             type="password"
-            placeholder={savedNames.includes(row.name) ? "••••••••" : undefined}
+            disabled={disabled}
+            placeholder={savedNames.includes(row.name) ? "••••••••" : t`Header value`}
             value={row.value}
             autoComplete="new-password"
             maxLength={1024}
