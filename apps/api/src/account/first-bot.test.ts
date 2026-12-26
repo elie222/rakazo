@@ -3,7 +3,7 @@ import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import { BotCreationLockedError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { FirstBotDeps } from "./first-bot.js";
-import { ensureFirstBot } from "./first-bot.js";
+import { addMissingRakazo, ensureFirstBot } from "./first-bot.js";
 
 const actor: Actor = {
   userId: "user-1",
@@ -32,6 +32,7 @@ function fixture(
       },
       chatGroup: { findFirst: vi.fn(async () => options.group ?? null) },
       space: {
+        findFirst: vi.fn(async () => ({ id: actor.spaceId })),
         findMany: vi.fn(async () => (options.madeSpaces ?? []).map((id) => ({ id }))),
       },
       botDeletion: { findFirst: vi.fn(async () => options.deletion ?? null) },
@@ -47,12 +48,18 @@ function fixture(
 }
 
 describe("ensureFirstBot", () => {
-  it("creates and greets Chief in a Space that never held a chat", async () => {
+  it("creates and greets a private Rakazo in a Space that never held a chat", async () => {
     const { deps, run } = fixture();
     await expect(run()).resolves.toEqual({ botId: "chief-new" });
     expect(deps.createBot).toHaveBeenCalledWith(
       actor,
-      expect.objectContaining({ name: "Chief", spawnKey: FIRST_BOT_SPAWN_KEY }),
+      expect.objectContaining({
+        name: "Rakazo",
+        dailyCheckIns: false,
+        color: "#FF781C",
+        conversationMode: "private",
+        spawnKey: FIRST_BOT_SPAWN_KEY,
+      }),
     );
     expect(deps.introduce).toHaveBeenCalledWith(actor, { id: "chief-new" });
     expect(deps.promptFocus).toHaveBeenCalledWith(actor, "chief-new");
@@ -62,10 +69,13 @@ describe("ensureFirstBot", () => {
     );
   });
 
-  it("leaves the first bot's reply mode to the account default", async () => {
+  it("leaves the first bot's reply mode and avatar set to the account defaults", async () => {
     const { deps, run } = fixture();
     await run();
-    expect(deps.createBot.mock.calls[0]?.[1]).not.toHaveProperty("replyMode");
+    const input = deps.createBot.mock.calls[0]?.[1];
+    expect(input).not.toHaveProperty("replyMode");
+    expect(input).not.toHaveProperty("avatarSet");
+    expect(input).not.toHaveProperty("avatarSetPinned");
   });
 
   it("reuses the bot with the first-run key before a legacy Chief", async () => {
@@ -161,5 +171,42 @@ describe("ensureFirstBot", () => {
     deps.introduce.mockRejectedValue(new Error("queue down"));
     deps.promptFocus.mockRejectedValue(new Error("db down"));
     await expect(run()).resolves.toEqual({ botId: "chief-new" });
+  });
+});
+
+describe("personal Rakazo for existing accounts", () => {
+  it("leaves an existing bot alone and adds a private assistant without onboarding", async () => {
+    const { deps } = fixture({ bot: { id: "existing" } });
+    deps.prisma.bot.findFirst.mockResolvedValueOnce(null);
+    await addMissingRakazo(deps as unknown as FirstBotDeps, actor);
+    expect(deps.createBot).toHaveBeenCalledWith(
+      actor,
+      expect.objectContaining({
+        name: "Rakazo",
+        conversationMode: "private",
+        dailyCheckIns: false,
+      }),
+    );
+    expect(deps.introduce).not.toHaveBeenCalled();
+  });
+  it("backfills for a member whose only previous chat is in a guest Space", async () => {
+    const { deps } = fixture();
+    deps.prisma.chatGroup.findFirst.mockResolvedValueOnce({ id: "guest-group" });
+    await addMissingRakazo(deps as unknown as FirstBotDeps, actor, ["guest-space"]);
+    expect(deps.prisma.chatGroup.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { spaceId: { in: [actor.spaceId, "guest-space"] } },
+      }),
+    );
+    expect(deps.createBot).toHaveBeenCalledOnce();
+  });
+
+  it("respects a previous deletion and never provisions in a second space", async () => {
+    const { deps } = fixture({ deletion: { id: "removed" } });
+    await addMissingRakazo(deps as unknown as FirstBotDeps, actor);
+    deps.prisma.space.findFirst.mockResolvedValueOnce(null as never);
+    deps.prisma.botDeletion.findFirst.mockResolvedValueOnce(null);
+    await addMissingRakazo(deps as unknown as FirstBotDeps, actor);
+    expect(deps.createBot).not.toHaveBeenCalled();
   });
 });

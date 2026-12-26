@@ -11,6 +11,7 @@ import type {
 import {
   canonicalPiProviderId,
   DEFAULT_NEW_BOT_AVATAR_SET,
+  FIRST_BOT_SPAWN_KEY,
   InstructionVersionSchema,
   initialBotMemory,
   resolveBotAvatarSet,
@@ -247,6 +248,7 @@ export function createRepos(
           name: true,
           color: true,
           avatarSet: true,
+          spawnKey: true,
           notifyOnFinish: true,
           pinned: true,
           sectionId: true,
@@ -275,6 +277,7 @@ export function createRepos(
         spaceId: bot.spaceId,
         name: bot.name,
         title: "",
+        ...(bot.spawnKey === FIRST_BOT_SPAWN_KEY ? { spawnKey: bot.spawnKey } : {}),
         color: bot.color,
         avatarSet: resolveBotAvatarSet(bot.avatarSet),
         notifyOnFinish: !mutedFor(bot.thread, bot),
@@ -740,6 +743,7 @@ export function createRepos(
               position: (positions._max.position ?? -1) + 1,
               parentBotId: input.parentBotId ?? null,
               computerId: computer.id,
+              access: spawnKey === FIRST_BOT_SPAWN_KEY ? "selected" : undefined,
               spawnKey,
               ...(modelLocked
                 ? {

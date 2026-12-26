@@ -38,7 +38,8 @@ import {
   spaceSettingOverrides,
   teamComputerUserId,
 } from "@rakazo/db";
-import { hasChatHistory } from "../account/first-bot.js";
+import { bestEffort } from "@rakazo/logging";
+import { addMissingRakazo, hasChatHistory } from "../account/first-bot.js";
 import { rosterAvatarFile } from "../bots/bot-avatar-file.js";
 import { otherSpaceOfBot, otherSpaceOfGroup } from "../bots/bot-space.js";
 import { invitationRecipientKey, sendInvitationEmail } from "../email/invitation-email.js";
@@ -593,6 +594,17 @@ async function memberSpaceNavigation(
     orderBy: { createdAt: "asc" },
   });
   const spaceIds = memberships.map((membership) => membership.spaceId);
+  const ownsDefault = memberships.some(
+    (m) => m.spaceId === actor.spaceId && m.space.isDefault && isOwnerRole(m.role),
+  );
+  if (ownsDefault) {
+    await bestEffort(
+      "provision personal Rakazo",
+      runAsTenant(actor, () =>
+        addMissingRakazo({ prisma: deps.prisma, createBot: repos.createBot }, actor, spaceIds),
+      ),
+    );
+  }
   const inactiveSpaceIds = spaceIds.filter((spaceId) => spaceId !== actor.spaceId);
   const [
     currentBots,
@@ -663,7 +675,8 @@ async function memberSpaceNavigation(
   const staleClaimBefore = new Date(Date.now() - SPACE_DELETION_CLAIM_TIMEOUT_MS);
 
   // Only an account with nothing in sight is worth the wider look at its own Spaces.
-  const firstBotDue = spacesWithContent.size === 0 && !(await hasChatHistory(deps.prisma, actor));
+  const firstBotDue =
+    ownsDefault && spacesWithContent.size === 0 && !(await hasChatHistory(deps.prisma, actor));
 
   const membershipCounts = new Map<string, number>();
   for (const { organizationId } of memberships) {

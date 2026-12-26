@@ -59,7 +59,10 @@ import {
   ROUTINE_MCP_EVENT_NOTE_START,
   ROUTINE_RESTOCK_NOTE_START,
 } from "../../routines/routine-watch.prompt.js";
-import { filterStrategicInitiativeTools } from "../../routines/strategic-initiative.js";
+import {
+  filterStrategicInitiativeTools,
+  isPersonalCheckIn,
+} from "../../routines/strategic-initiative.js";
 import {
   createEarlierFileQueue,
   listCurrentTurnFiles,
@@ -810,10 +813,12 @@ export async function selectRunTools(
       ? agentConnectionTools.filter((tool) => !disabledBuiltinTools.has(tool.name))
       : []),
   ];
-  const strategicBuiltins = filterStrategicInitiativeTools(builtins, {
-    trigger: run.trigger,
-    clientNonce: run.clientNonce,
-  });
+  const strategicBuiltins = isPersonalCheckIn(run)
+    ? []
+    : filterStrategicInitiativeTools(builtins, {
+        trigger: run.trigger,
+        clientNonce: run.clientNonce,
+      });
   // Connector and MCP results are other services' text, which a routine with its owner's computer
   // never reads (see selectBuiltinToolsForRun's ownPromptOnly).
   const exposedConnectorTools = ownerComputerRoutine
@@ -822,10 +827,18 @@ export async function selectRunTools(
         const name = dispatchToolName(tool);
         return name ? [{ ...tool, name }] : [];
       });
-  const strategicConnectorTools = filterStrategicInitiativeTools(exposedConnectorTools, {
-    trigger: run.trigger,
-    clientNonce: run.clientNonce,
-  });
+  const strategicConnectorTools = isPersonalCheckIn(run)
+    ? exposedConnectorTools.filter((tool) =>
+        connectedPlugins.some(
+          (connection) =>
+            connection.connectorId === tool.route?.connectorId &&
+            (!tool.route.connectionId || tool.route.connectionId === connection.id),
+        ),
+      )
+    : filterStrategicInitiativeTools(exposedConnectorTools, {
+        trigger: run.trigger,
+        clientNonce: run.clientNonce,
+      });
   const connectorTools = new Map(strategicConnectorTools.map((tool) => [tool.name, tool] as const));
   const trustLoaders = createRunTrustLoaders(deps, {
     run,

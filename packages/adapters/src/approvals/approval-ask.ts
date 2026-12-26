@@ -686,7 +686,7 @@ function screenActionLine(value: unknown): string {
   }
 }
 
-function outgoingDraftForApproval(
+export function outgoingDraftForApproval(
   options: { outgoingDraft?: ConnectorTool["outgoingDraft"]; batch?: ToolBatch },
   args: Record<string, unknown>,
   secrets: string[],

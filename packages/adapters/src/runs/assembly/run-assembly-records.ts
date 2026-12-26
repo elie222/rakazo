@@ -1,6 +1,7 @@
 import type { AgentRunModel, SemanticMemoryProvider } from "@rakazo/adapter-kit";
 import {
   commandVariableName,
+  FIRST_BOT_SPAWN_KEY,
   hasLab,
   resolveLabs,
   spaceToolAllowed,
@@ -10,6 +11,7 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   expandSkillReferencesInPrompt,
   isMessagingChannelRun,
+  mailOrCalendarProvider,
   messagingChannelId,
 } from "@rakazo/core";
 import {
@@ -60,6 +62,7 @@ import {
 import { routineTimerScheduledFor } from "../../routines/routine-coalescing.js";
 import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
 import { routineTaskInstructions } from "../../routines/routine-watch.js";
+import { isPersonalCheckIn } from "../../routines/strategic-initiative.js";
 import { LEGACY_HISTORY_WINDOW_SIZE } from "../../runtime/context/history-compaction.js";
 import {
   restoreComputerModels,
@@ -464,9 +467,11 @@ export async function loadRunRecords(
       : Promise.resolve(null),
     privateMemberOfRun(deps.prisma, run, thread),
   ]);
-  const memberComputer = privateMemberUserId
-    ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
-    : undefined;
+  const personalCheck = isPersonalCheckIn(run);
+  const memberComputer =
+    privateMemberUserId && !personalCheck
+      ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
+      : undefined;
   return {
     sourceMessage,
     privateMemberUserId,
@@ -488,8 +493,18 @@ export async function loadRunRecords(
     messages,
     peerMessage,
     task,
-    storedConnections: storedConnections.filter((row) =>
-      spaceToolAllowed(policy.allowedTools, [spaceToolKey("app", row.provider)]),
+    storedConnections: storedConnections.filter(
+      (row) =>
+        (!personalCheck ||
+          (bot.dailyCheckIns &&
+            bot.spawnKey === FIRST_BOT_SPAWN_KEY &&
+            isPrivateBot(bot) &&
+            bot.userId === run.userId &&
+            privateMemberUserId === run.userId &&
+            row.status === "connected" &&
+            !row.organizationId &&
+            mailOrCalendarProvider(row.provider))) &&
+        spaceToolAllowed(policy.allowedTools, [spaceToolKey("app", row.provider)]),
     ),
     main,
     mainRole,
@@ -542,7 +557,7 @@ export async function connectRun(
   bindRunShutdown(hold, deps.shutdownSignal);
   const composioRows = personalComposioConnections(storedConnections);
   let liveSlugs: string[] = [];
-  if (needsLivePluginSync(composioRows)) {
+  if (!isPersonalCheckIn(run) && needsLivePluginSync(composioRows)) {
     const listing = await parts.timing.measure("live_plugins", () =>
       loadLivePlugins(deps.listConnectedPlugins, run.userId),
     );

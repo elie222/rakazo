@@ -8,7 +8,12 @@ import type {
   ReplyMode,
   ThinkingLevel,
 } from "@rakazo/contracts";
-import { BOT_NAME_MAX_LENGTH, isBuiltinToolName, resolveBotAvatarSet } from "@rakazo/contracts";
+import {
+  BOT_NAME_MAX_LENGTH,
+  FIRST_BOT_SPAWN_KEY,
+  isBuiltinToolName,
+  resolveBotAvatarSet,
+} from "@rakazo/contracts";
 import { botModelKey, botModelState, composerDraftKey } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import {
@@ -674,6 +679,7 @@ export function BotSettings({
         >
           <div className="flex justify-center pb-4">
             <AvatarStudioPopover
+              spawnKey={bot.spawnKey}
               value={color}
               name={name}
               identity={bot.id}
@@ -847,10 +853,16 @@ export function BotSettings({
                   onVoiceIdChange={setVoiceId}
                 />
               ) : null}
-              {changed.dailyCheckIns ? (
+              {changed.dailyCheckIns || bot.spawnKey === FIRST_BOT_SPAWN_KEY ? (
                 <SwitchRow
                   id={`${ids}-daily-check-ins`}
-                  label={<Trans>Daily check-ins on unfinished work</Trans>}
+                  label={
+                    bot.spawnKey === FIRST_BOT_SPAWN_KEY ? (
+                      <Trans>Check mail and calendar every 4 hours</Trans>
+                    ) : (
+                      <Trans>Daily check-ins on unfinished work</Trans>
+                    )
+                  }
                   checked={dailyCheckIns}
                   disabled={saving || !canEdit}
                   onChange={(checked) => {

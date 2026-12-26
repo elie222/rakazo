@@ -49,6 +49,7 @@ export function ChatTitleAvatar({
   return (
     <BotAvatar
       color={bot.color}
+      spawnKey={bot.spawnKey}
       avatarSet={bot.avatarSet}
       identity={bot.id}
       size={CHAT_TITLE_AVATAR_SIZE}

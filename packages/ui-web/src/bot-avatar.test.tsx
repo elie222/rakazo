@@ -1,4 +1,6 @@
+import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import { WAITING_ON_USER_RUN_STATUSES, WORKING_RUN_STATUSES } from "@rakazo/core";
+import { proactiveStar } from "@rakazo/ui-tokens";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
@@ -201,4 +203,20 @@ describe("BotAvatar", () => {
     expect(html).toContain(`fill="${fallback.hex}"`);
     expect(html).not.toContain("#zzzzzz");
   });
+});
+
+it("marks only the proactive avatar across changes to the account's set", () => {
+  for (const avatarSet of ["organic", "matte", "rakazo"] as const) {
+    const avatar = (spawnKey: string) =>
+      renderToString(
+        <BotAvatar
+          color={BOT_COLORS[0]!}
+          avatarSet={avatarSet}
+          identity="same-bot"
+          spawnKey={spawnKey}
+        />,
+      );
+    expect(avatar(FIRST_BOT_SPAWN_KEY)).toContain(proactiveStar.path);
+    expect(avatar("ordinary")).not.toContain(proactiveStar.path);
+  }
 });

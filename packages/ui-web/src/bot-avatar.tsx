@@ -2,6 +2,7 @@ import type { BotAvatarSet, BotColorDef } from "@rakazo/contracts";
 import {
   BOT_COLOR_LIST,
   BOT_COLORS,
+  FIRST_BOT_SPAWN_KEY,
   isIllustratedSet,
   parseBotAvatarValue,
 } from "@rakazo/contracts";
@@ -25,6 +26,7 @@ import {
   SHIPPED_BOT_AVATAR_VIEWBOX,
   shippedBotAvatarShapePath,
 } from "@rakazo/core";
+import { proactiveStar } from "@rakazo/ui-tokens";
 import type { ComponentProps, CSSProperties } from "react";
 import { lazy, memo, Suspense, useLayoutEffect, useMemo, useState } from "react";
 import { useBotAvatarActivity } from "./bot-avatar-activity.js";
@@ -85,6 +87,7 @@ export function defaultBotAvatarValue(rawColor: string): string {
 }
 
 export interface BotAvatarProps {
+  spawnKey?: string | null;
   color: string;
   avatarSet?: BotAvatarSet;
   activity?: LogoAvatarActivity;
@@ -94,7 +97,32 @@ export interface BotAvatarProps {
   className?: string;
 }
 
-export const BotAvatar = memo(function BotAvatar({
+export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
+  if (props.spawnKey !== FIRST_BOT_SPAWN_KEY) return <AvatarFace {...props} />;
+  const size = proactiveStar.size(props.size ?? 36);
+  return (
+    <div className="relative shrink-0 w-fit">
+      <AvatarFace {...props} />
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-px -bottom-px"
+        width={size}
+        height={size}
+        viewBox={proactiveStar.viewBox}
+      >
+        <path
+          d={proactiveStar.path}
+          fill={proactiveStar.fill}
+          stroke={proactiveStar.stroke}
+          strokeWidth={1.5}
+          strokeLinejoin="round"
+        />
+      </svg>
+    </div>
+  );
+});
+
+function AvatarFace({
   color = "#F97316",
   avatarSet,
   activity,
@@ -213,7 +241,7 @@ export const BotAvatar = memo(function BotAvatar({
       className={cn("rakazo-shape-avatar", className)}
     />
   );
-});
+}
 
 /** Only live Rakazo consumers subscribe to public activity updates. */
 function LiveLogoAvatar({

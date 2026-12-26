@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
-import { parseWardrobe } from "@rakazo/contracts";
+import { FIRST_BOT_SPAWN_KEY, parseWardrobe } from "@rakazo/contracts";
 import {
   botLookState,
   botLookWithColor,
@@ -202,6 +202,7 @@ export function BotLookPicker({
 }
 
 export interface AvatarStudioPopoverProps {
+  spawnKey?: string | null;
   value: string;
   name?: string;
   identity?: string;
@@ -215,6 +216,7 @@ export interface AvatarStudioPopoverProps {
 }
 
 export function AvatarStudioPopover({
+  spawnKey,
   value,
   name,
   identity,
@@ -289,13 +291,16 @@ export function AvatarStudioPopover({
           data-testid="avatar-studio-trigger"
         >
           <BotAvatar
+            spawnKey={spawnKey}
             color={value}
             identity={identity}
             size={size}
             status={status}
             avatarSet={avatarSet}
           />
-          <div className="absolute -right-1 -bottom-1 flex size-6 items-center justify-center rounded-full border-2 border-background bg-secondary text-foreground shadow-md opacity-0 transition group-hover:scale-110 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100">
+          <div
+            className={`absolute ${spawnKey === FIRST_BOT_SPAWN_KEY ? "-left-1" : "-right-1"} -bottom-1 flex size-6 items-center justify-center rounded-full border-2 border-background bg-secondary text-foreground shadow-md opacity-0 transition group-hover:scale-110 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100`}
+          >
             <Pencil size={12} strokeWidth={2.2} />
           </div>
         </button>
@@ -329,6 +334,7 @@ export function AvatarStudioPopover({
           <div className="flex flex-col items-center justify-center py-2">
             <AvatarDownloadMenu name={name}>
               <BotAvatar
+                spawnKey={spawnKey}
                 color={value}
                 identity={identity}
                 size={92}

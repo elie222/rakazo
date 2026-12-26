@@ -9,6 +9,7 @@ import {
   filterStrategicInitiativeTools,
   isStrategicInitiativeRun,
   parkForgottenOpenWork,
+  reconcilePersonalCheckIns,
   reconcileStrategicInitiatives,
   strategicInitiativeToolAllowed,
 } from "./strategic-initiative.js";
@@ -63,7 +64,7 @@ function strategicPrisma(options: {
     create: vi.fn(async ({ data }: { data: { clientNonce: string; trigger: string } }) => {
       if (options.uniqueOnCreate) throw { code: "P2002" };
       const id = `run-${runs.length + 1}`;
-      runs.push({ id, clientNonce: data.clientNonce, trigger: data.trigger });
+      runs.push({ id, ...data });
       return { id };
     }),
   };
@@ -596,14 +597,17 @@ it("runs the sweep without holding up the reconciler pass", async () => {
 
 it("retries a failed sweep on the next pass", async () => {
   const { prisma } = strategicPrisma({ bots: [] });
-  vi.mocked(prisma.bot.findMany).mockRejectedValueOnce(new Error("connection reset"));
+  vi.mocked(prisma.bot.findMany)
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([])
+    .mockRejectedValueOnce(new Error("connection reset"));
   const { jobs } = publisher();
   const reconcile = createStrategicInitiativeReconciler({ prisma, jobs, billingEnabled: false });
   await reconcile();
   await flush();
   await reconcile();
   await flush();
-  expect(prisma.bot.findMany).toHaveBeenCalledTimes(2);
+  expect(prisma.bot.findMany).toHaveBeenCalledTimes(6);
 });
 
 it("reads the worker model-credit billing flag from deployment settings", async () => {
@@ -620,4 +624,34 @@ it("reads the worker model-credit billing flag from deployment settings", async 
     select: { modelCreditsEnabled: true },
   });
   expect(enqueue).not.toHaveBeenCalled();
+});
+
+it("routes a personal check only to the owner's member thread, once per interval", async () => {
+  const { prisma, runs } = strategicPrisma({ bots: [{ ...candidate, scratchpadItems: [] }] });
+  const thread = vi.fn().mockResolvedValueOnce(null).mockResolvedValue({ id: "private" });
+  const source = vi
+    .fn()
+    .mockResolvedValueOnce([{ provider: "files" }])
+    .mockResolvedValue([{ provider: "gmail" }]);
+  Object.assign(prisma, { thread: { findFirst: thread }, connection: { findMany: source } });
+  const { jobs, enqueue } = publisher();
+  const opts = { prisma, jobs, now: new Date("2026-12-01T12:00:00Z"), pageSize: 10 };
+  await reconcilePersonalCheckIns(opts);
+  await reconcilePersonalCheckIns(opts);
+  expect(runs).toHaveLength(0);
+  await reconcilePersonalCheckIns(opts);
+  await reconcilePersonalCheckIns(opts);
+  expect(thread).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: {
+        memberUserId: candidate.userId,
+        memberBotId: candidate.id,
+        spaceId: candidate.spaceId,
+      },
+    }),
+  );
+  expect(runs).toEqual([
+    expect.objectContaining({ threadId: "private", userId: candidate.userId, trigger: "routine" }),
+  ]);
+  expect(enqueue).toHaveBeenCalledTimes(1);
 });

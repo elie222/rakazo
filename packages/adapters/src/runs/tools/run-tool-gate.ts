@@ -2,14 +2,12 @@ import type { AgentToolExecutionObserver, ConnectorCall } from "@rakazo/adapter-
 import {
   approvalEffectStatusSources,
   approvalModeFromPreference,
-  approvalRuleLabel,
   batchActions,
   clicksBeforeTyping,
   connectorKindFromToolName,
   connectorReadRequiresApproval,
   connectorToolApprovalIdentity,
   connectorToolRequiresApproval,
-  decisiveActionApprovalRules,
   displayName,
   outboundSiteGate,
   outsideRunToolRequiresApproval,
@@ -34,6 +32,7 @@ import {
   approvalActionName,
   buildApprovalAskBlock,
   MAX_FETCH_URL_LENGTH,
+  outgoingDraftForApproval,
 } from "../../approvals/approval-ask.js";
 import {
   approvalRequestRoute,
@@ -59,6 +58,7 @@ import type { PurchaseApproval } from "../../payments/purchase-gate.js";
 import { PURCHASE_CHECKED_TOOLS, purchaseApprovalOf } from "../../payments/purchase-gate.js";
 import { recoverNativeWrite } from "../../personal-calendar/recover-native-write.js";
 import { asksRoutineEvents } from "../../routines/routine-triggers.js";
+import { isPersonalCheckIn } from "../../routines/strategic-initiative.js";
 import { resolveCompletedSecretLeftover } from "../../secrets/run-secret.js";
 import { scheduleRunSecretsExpiry } from "../../secrets/run-secrets-expiry.js";
 import { RAKAZO_DOCS_URLS } from "../../tools/builtin-skills.prompt.js";
@@ -83,13 +83,13 @@ import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lif
 import { notifyRun } from "../lifecycle/run-notifications.js";
 import { publishNarrationBeforeAsk } from "../lifecycle/run-progress.js";
 import { locationInputRefusal, refusal } from "../turn/tool-refusal.js";
-import { connectorReads } from "./connector-reads.js";
+import { connectorReads, personalActionsInScope } from "./connector-reads.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
 import { reviewToolCall } from "./run-tool-review.js";
 import { BUILTIN_AGENT_TOOL_NAMES, READ_ONLY_AGENT_TOOLS } from "./run-tool-selection.js";
-import { SUGGEST_APPROVAL_RULE } from "./run-tools-approval-rules.js";
+import { blockingRuleSuffix, SUGGEST_APPROVAL_RULE } from "./run-tools-approval-rules.js";
 import { emailApprovalPreview } from "./run-tools-email.js";
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
@@ -190,14 +190,25 @@ export async function gateToolCall(
     : [approvalName, ...(attachesScreenshot ? ["computer_observe"] : [])];
   const explicitApproval =
     toolRequiresExplicitApproval(name) || connectorTool?.explicitApproval === true;
-  const { toolDiscoveryRead, declaredReadOnlyFor, vettedReadFor } = await connectorReads(
-    ctx,
-    connectorCall,
-    connectorTool,
-    batch,
-    approvalName,
-    name,
-  );
+  const { toolDiscoveryRead, declaredReadOnlyFor, vettedReadFor, vettedRead } =
+    await connectorReads(ctx, connectorCall, connectorTool, batch, approvalName, name);
+  const personal = isPersonalCheckIn(run);
+  const draft =
+    personal && connectorTool
+      ? outgoingDraftForApproval(connectorTool, args, ctx.secrets)?.values
+      : undefined;
+  const personalDraft = draft?.kind === "email" && !!draft.body.trim();
+  if (
+    personal &&
+    !toolDiscoveryRead &&
+    (unidentifiedAction ||
+      !personalActionsInScope(ctx, connectorTool, approvalToolNames) ||
+      (!personalDraft && (explicitApproval || !approvalToolNames.every(vettedRead))))
+  ) {
+    return {
+      result: refusal("check_in_read_only", "Use only verified reads or editable replies."),
+    };
+  }
   const connectorProviders = ctx.tools.connectedPlugins.map((plugin) => plugin.provider);
   const connectorKind = connectorKindFromToolName(approvalName, connectorProviders);
   const watch = name === "schedule_create" ? watchFromTool(args.watch) : undefined;
@@ -350,6 +361,7 @@ export async function gateToolCall(
   // Saved logins that ask first require the owner on every use, like saved cards.
   const paying = Boolean(purchase) || Boolean(cardUse) || Boolean(loginUse);
   const requiresApprovalByDefault =
+    personalDraft ||
     request.heldForApproval ||
     paying ||
     unattendedWatch ||
@@ -371,7 +383,7 @@ export async function gateToolCall(
   // A reviewed call still fails closed when its review errors, and keeps its approval key.
   const gated = requiresApprovalByDefault || reviewOnly;
   // In Ask and Auto these ask a person every time, whatever started the run.
-  const mandatoryInAnyRun = paying || unattendedWatch || explicitApproval;
+  const mandatoryInAnyRun = personalDraft || paying || unattendedWatch || explicitApproval;
   // Outside text may have asked for these, so an Always allow rule saved for calls the owner asked
   // for does not skip them; they still go through the approval mode.
   const ignoresAllowRules = routineWrittenAfterOutside || request.ignoresAllowRules;
@@ -450,7 +462,7 @@ export async function gateToolCall(
     : planActionGate({
         resolved: approvalResolved,
         // A suggested rule changes what the owner approves, so it waits for them even in Never ask.
-        mode: name === SUGGEST_APPROVAL_RULE && mode === "never" ? "ask" : mode,
+        mode: personalDraft || (name === SUGGEST_APPROVAL_RULE && mode === "never") ? "ask" : mode,
         mandatory: mandatoryInAnyRun,
         steerable:
           mode === "never" &&
@@ -738,11 +750,11 @@ export async function gateToolCall(
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
     // A standing rule from this card would allow attachments without changing screen permissions.
-    onceOnly: asksEveryTime || explicitApproval || attachesScreenshot,
+    onceOnly: personalDraft || asksEveryTime || explicitApproval || attachesScreenshot,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&
-      ctx.source.ownerStartedRun &&
+      (personalDraft || ctx.source.ownerStartedRun) &&
       !ctx.source.messagingChannelRun &&
       !ctx.thread.groupId,
   };
@@ -831,19 +843,6 @@ export async function gateToolCall(
     for (const trust of connectorTrusts) trusted.add(trust);
   }
   return { call };
-}
-
-function blockingRuleSuffix(resolved: ReturnType<typeof resolveActionApprovalForTools>): string {
-  const labels = decisiveActionApprovalRules(resolved).map((rule) => {
-    const value = rule.matchValue.trim().replace(/\s+/g, " ");
-    return JSON.stringify(
-      approvalRuleLabel(
-        rule.matchKind === "connection_tool" ? rule : { ...rule, matchValue: value },
-      ),
-    );
-  });
-  if (labels.length === 0) return "";
-  return ` by the saved ${labels.length === 1 ? "rule" : "rules"} ${labels.join(", ")}`;
 }
 
 function createToolCall(

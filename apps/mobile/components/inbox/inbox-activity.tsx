@@ -186,6 +186,7 @@ export function ActivitySection({
                   <BotAvatar
                     identity={bot.id}
                     color={bot.color}
+                    spawnKey={bot.spawnKey}
                     avatarSet={bot.avatarSet}
                     motion="lazy"
                   />

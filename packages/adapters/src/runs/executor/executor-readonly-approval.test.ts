@@ -19,6 +19,7 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   CATALOG_APPROVAL_TOOL,
   connectionToolRuleValue,
+  FIRST_BOT_SPAWN_KEY,
   meetingSummaryInstruction,
 } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
@@ -152,6 +153,7 @@ function fixture({
   routineRow,
   batch,
   readOnlyVetted,
+  outgoingDraft,
   declaredReads,
   browser,
   artifacts,
@@ -165,6 +167,7 @@ function fixture({
 }: {
   /** The connector registry marked the tool's read as vetted by its provider. */
   readOnlyVetted?: boolean;
+  outgoingDraft?: ConnectorTool["outgoingDraft"];
   /** Batch actions the tool's provider declares read-only. */
   declaredReads?: string[];
   /**
@@ -249,13 +252,24 @@ function fixture({
     description: "Read an item",
     readOnly,
     readOnlyVetted,
+    outgoingDraft,
     ...(toolDiscovery ? { toolDiscovery } : {}),
     batch,
-    inputSchema: {
-      type: "object",
-      properties: { id: { type: "string" } },
-      required: ["id"],
-    },
+    inputSchema: outgoingDraft
+      ? {
+          type: "object",
+          properties: {
+            to: { type: "string" },
+            subject: { type: "string" },
+            body: { type: "string" },
+          },
+          required: ["to", "body"],
+        }
+      : {
+          type: "object",
+          properties: { id: { type: "string" } },
+          required: ["id"],
+        },
     route: route ?? { connectorId: "demo", resourceId: "resource-1", toolName: name },
   };
   const effects: Effect[] = [];
@@ -1024,6 +1038,120 @@ function askDetail(f: ReturnType<typeof fixture>): string {
   const calls = f.pauseRunForInput.mock.calls as unknown as [{ blocks: { detail?: string }[] }][];
   return calls[0]?.[0].blocks[0]?.detail ?? "";
 }
+
+describe("personal check-in", () => {
+  function check(options: Parameters<typeof fixture>[0], member = "user-1", enabled = true) {
+    const f = fixture({
+      connectedApps: ["gmail", "files"],
+      route: {
+        connectorId: "composio",
+        connectionId: "conn-gmail",
+        toolName: options?.name ?? "demo_get_item",
+      },
+      ...options,
+      trigger: "routine",
+      skipApprovals: true,
+    });
+    Object.assign(f.prisma.spaceMember, { findMany: async () => [] });
+    const original = f.prisma.bot.findUniqueOrThrow.getMockImplementation()!;
+    f.prisma.bot.findUniqueOrThrow.mockImplementation(async () => ({
+      ...(await original()),
+      conversationMode: "private",
+      dailyCheckIns: enabled,
+      spawnKey: FIRST_BOT_SPAWN_KEY,
+    }));
+    Object.assign(f.storedRun, { clientNonce: "strategic-initiative:personal:bot-1:42" });
+    f.prisma.thread.findUniqueOrThrow.mockResolvedValue({
+      id: "thread-1",
+      groupId: null,
+      memberUserId: member,
+      memberBotId: "bot-1",
+    } as never);
+    return f;
+  }
+
+  it("reads a vetted connector only for the owner", async () => {
+    for (const user of ["user-1", "other"]) {
+      const f = check({ readOnlyVetted: true }, user);
+      await f.run();
+      expect(f.execute).toHaveBeenCalledTimes(user === "user-1" ? 1 : 0);
+    }
+  });
+
+  it("drops access if checks were disabled while queued", async () => {
+    const f = check({ readOnlyVetted: true }, "user-1", false);
+    await f.run();
+    expect(f.execute).not.toHaveBeenCalled();
+  });
+
+  it("excludes other connected apps from the personal check", async () => {
+    const f = check({
+      route: { connectorId: "composio", connectionId: "conn-files", toolName: "demo_get_item" },
+      readOnlyVetted: true,
+    });
+    await f.run();
+    expect(f.execute).not.toHaveBeenCalled();
+  });
+
+  it("restricts a shared connector batch to the selected apps", async () => {
+    const name = "COMPOSIO_MULTI_EXECUTE_TOOL";
+    for (const actions of [["GMAIL_FETCH_EMAILS"], ["GMAIL_FETCH_EMAILS", "FILES_LIST"]]) {
+      const f = check({
+        name,
+        route: { connectorId: "composio", toolName: name },
+        batch: { items: "tools", action: "tool_slug", arguments: "arguments" },
+        declaredReads: actions,
+      });
+      f.setCalls([
+        {
+          name,
+          args: { tools: actions.map((tool_slug) => ({ tool_slug, arguments: {} })) },
+          executionId: "read",
+        },
+      ]);
+      await f.run();
+      expect(f.execute).toHaveBeenCalledTimes(actions.length === 1 ? 1 : 0);
+    }
+  });
+
+  it("refuses an unvetted read or arbitrary write even under Never ask", async () => {
+    for (const readOnly of [true, false]) {
+      const f = check({ readOnly });
+      await f.run();
+      expect(f.execute).not.toHaveBeenCalled();
+      expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    }
+  });
+
+  it("requires an editable approval before sending even under Never ask", async () => {
+    const name = "demo_send_mail";
+    const f = check({
+      name,
+      readOnly: false,
+      outgoingDraft: {
+        kind: "email",
+        source: "Mail",
+        keys: { to: "to", body: "body", subject: "subject" },
+      },
+    });
+    const args = { to: "recipient@example.test", body: "Thursday works.", subject: "Interview" };
+    f.setCalls([{ name, args, executionId: "reply" }]);
+    await f.run();
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(f.pauseRunForInput).toHaveBeenCalledWith(
+      expect.objectContaining({
+        blocks: [
+          expect.objectContaining({
+            outgoingDraft: expect.objectContaining({ values: expect.objectContaining(args) }),
+          }),
+        ],
+      }),
+    );
+    f.effects[0]!.status = "approved";
+    await f.run();
+    expect(f.execute).toHaveBeenCalledTimes(1);
+  });
+});
 
 it("offers and runs a direct installed tool named like a built-in under its prefix", async () => {
   const route = { connectorId: "installed", resourceId: "resource-1", toolName: "read_email" };

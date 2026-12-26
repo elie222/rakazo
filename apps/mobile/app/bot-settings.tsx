@@ -5,6 +5,7 @@ import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
+  FIRST_BOT_SPAWN_KEY,
   memberLimits,
   parseWardrobe,
   resolveBotAvatarSet,
@@ -103,8 +104,7 @@ function BotSettings() {
   const [modelKey, setModelKey] = useState("");
   const [thinkingLevel, setThinkingLevel] = useState("");
   const [autoSpeak, setAutoSpeak] = useState(false);
-  // A setting this screen no longer offers still shows while the bot has it changed from the
-  // default, so it can be put back. Decided once, so the row stays to undo a change.
+  // Keep changed rows visible so the user can undo a reset.
   const [changed, setChanged] = useState<{
     botId: string;
     readAloud: boolean;
@@ -140,13 +140,12 @@ function BotSettings() {
   const [voiceError, setVoiceError] = useState<string | null>(null);
 
   const saveFailed = (failure: Error) => setError(errorText(failure, t`Could not save bot`));
-  const nameSetting = useBotSetting(botId, "name", bot?.name ?? "", {
-    onFailed: (failure) => setError(errorText(failure)),
-  });
+  const nameSetting = useBotSetting(botId, "name", bot?.name ?? "", { onFailed: saveFailed });
   const notify = useNotifyOnFinish(botId, bot?.notifyOnFinish ?? true, (failure) =>
     setError(errorText(failure)),
   );
   const speech = useMeetingSpeechSettings(botId, bot, saveFailed);
+  const personal = bot?.spawnKey === FIRST_BOT_SPAWN_KEY;
   const dailyCheckIns = useBotSetting(botId, "dailyCheckIns", bot?.dailyCheckIns ?? true, {
     onFailed: saveFailed,
   });
@@ -779,9 +778,13 @@ function BotSettings() {
             {speech.rows}
             {bot ? (
               <SettingsGroup label={t`Permissions`}>
-                {changed?.dailyCheckIns ? (
+                {changed?.dailyCheckIns || personal ? (
                   <SettingsSwitch
-                    label={t`Daily check-ins on unfinished work`}
+                    label={
+                      personal
+                        ? t`Check mail and calendar every 4 hours`
+                        : t`Daily check-ins on unfinished work`
+                    }
                     value={dailyCheckIns.value}
                     disabled={saving.pending || !canEdit}
                     onChange={(value) => {

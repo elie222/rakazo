@@ -1,5 +1,11 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
-import { ACTIVE_RUN_STATUSES, computerUsingRuns, ONCE_ROUTINE_CRON } from "@rakazo/core";
+import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
+import {
+  ACTIVE_RUN_STATUSES,
+  computerUsingRuns,
+  mailOrCalendarProvider,
+  ONCE_ROUTINE_CRON,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   isUniqueViolation,
@@ -10,8 +16,11 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { modelCreditBillingEnabled } from "../runs/turn/run-model.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
+import { proactivePrompt } from "./proactive.prompt.js";
 import { initiativePrompt } from "./strategic-initiative.prompt.js";
 
+const PROACTIVE_INTERVAL_MS = 4 * 60 * 60 * 1000;
+const PROACTIVE_PREFIX = `${STRATEGIC_INITIATIVE_NONCE_PREFIX}:personal:`;
 const STRATEGIC_INITIATIVE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 // A failed check-in usually means the bot's model setup is broken; retrying daily only repeats it.
 const FAILED_CHECK_IN_BACKOFF_MS = 7 * STRATEGIC_INITIATIVE_INTERVAL_MS;
@@ -103,22 +112,27 @@ export async function parkForgottenOpenWork(deps: {
   }
 }
 
-function strategicBotEligibility(now: Date): Prisma.BotWhereInput {
+function strategicBotEligibility(now: Date, personal = false): Prisma.BotWhereInput {
   return {
     archivedAt: null,
     dailyCheckIns: true,
     space: { deletingAt: null, pausedAt: null },
     thread: { isNot: null },
-    // A check-in posts in the shared chat: a private bot has none to post in, and a member's
-    // private notes never reach it.
-    conversationMode: "shared",
-    scratchpadItems: {
-      some: {
-        memberUserId: null,
-        status: "open",
-        updatedAt: { lte: new Date(now.getTime() - STALE_SCRATCHPAD_ITEM_MS) },
-      },
-    },
+    ...(personal
+      ? {
+          spawnKey: FIRST_BOT_SPAWN_KEY,
+          conversationMode: "private",
+        }
+      : {
+          conversationMode: "shared",
+          scratchpadItems: {
+            some: {
+              memberUserId: null,
+              status: "open",
+              updatedAt: { lte: new Date(now.getTime() - STALE_SCRATCHPAD_ITEM_MS) },
+            },
+          },
+        }),
     runs: {
       none: {
         OR: [
@@ -126,7 +140,12 @@ function strategicBotEligibility(now: Date): Prisma.BotWhereInput {
           { status: { in: [...ACTIVE_RUN_STATUSES] }, ...computerUsingRuns() },
           {
             clientNonce: { startsWith: `${STRATEGIC_INITIATIVE_NONCE_PREFIX}:` },
-            createdAt: { gt: new Date(now.getTime() - STRATEGIC_INITIATIVE_INTERVAL_MS) },
+            createdAt: {
+              gt: new Date(
+                now.getTime() -
+                  (personal ? PROACTIVE_INTERVAL_MS : STRATEGIC_INITIATIVE_INTERVAL_MS),
+              ),
+            },
           },
           {
             clientNonce: { startsWith: `${STRATEGIC_INITIATIVE_NONCE_PREFIX}:` },
@@ -159,10 +178,15 @@ export function createStrategicInitiativeReconciler(deps: {
         "park forgotten open work",
         parkForgottenOpenWork({ prisma: deps.prisma, now, pageSize: 100 }),
       );
+      const billingEnabled = await modelCreditBillingEnabled(deps);
+      await bestEffort(
+        "personal check-ins",
+        reconcilePersonalCheckIns({ ...deps, now, billingEnabled, pageSize: 100 }),
+      );
       return reconcileStrategicInitiatives({
         prisma: deps.prisma,
         jobs: deps.jobs,
-        billingEnabled: await modelCreditBillingEnabled(deps),
+        billingEnabled,
         now,
         pageSize: 100,
       });
@@ -245,6 +269,53 @@ export async function reconcileStrategicInitiatives(deps: {
   return queued;
 }
 
+export function isPersonalCheckIn(run: { trigger: string; clientNonce?: string | null }) {
+  return run.trigger === "routine" && !!run.clientNonce?.startsWith(PROACTIVE_PREFIX);
+}
+
+export async function reconcilePersonalCheckIns(deps: {
+  prisma: PrismaClient;
+  jobs: JobPublisher;
+  now: Date;
+  pageSize: number;
+  billingEnabled?: boolean;
+}) {
+  let cursor: string | undefined;
+  for (;;) {
+    const bots = await deps.prisma.bot.findMany({
+      where: {
+        ...strategicBotEligibility(deps.now, true),
+        ...(cursor ? { id: { gt: cursor } } : {}),
+      },
+      orderBy: { id: "asc" },
+      take: deps.pageSize,
+      select: { id: true, spaceId: true, userId: true },
+    });
+    if (!bots.length) return;
+    cursor = bots.at(-1)!.id;
+    for (const bot of bots) {
+      const scope = { spaceId: bot.spaceId, userId: bot.userId };
+      const thread = await deps.prisma.thread.findFirst({
+        where: { spaceId: bot.spaceId, memberBotId: bot.id, memberUserId: bot.userId },
+        select: { id: true },
+      });
+      if (!thread) continue;
+      const sources = await deps.prisma.connection.findMany({
+        where: { ...scope, organizationId: null, status: "connected" },
+        select: { provider: true },
+      });
+      if (!sources.some((source) => mailOrCalendarProvider(source.provider))) continue;
+      if (deps.billingEnabled && !(await memberHasModelAccess(deps.prisma, scope))) continue;
+      const id = await queueStrategicInitiativeRun(
+        deps,
+        { id: bot.id, ...scope, thread, personal: true },
+        deps.now,
+      );
+      if (id) await wakeRun(deps.jobs, id);
+    }
+  }
+}
+
 export function isStrategicInitiativeRun(input: {
   trigger: string;
   clientNonce?: string | null;
@@ -278,10 +349,15 @@ function strategicInitiativeNonce(botId: string, now: Date): string {
 
 async function queueStrategicInitiativeRun(
   deps: { prisma: PrismaClient },
-  bot: StrategicBot,
+  bot:
+    | StrategicBot
+    | (Pick<StrategicBot, "id" | "spaceId" | "userId" | "thread"> & { personal: true }),
   now: Date,
 ): Promise<string | null> {
-  const nonce = strategicInitiativeNonce(bot.id, now);
+  const personal = "personal" in bot;
+  const nonce = personal
+    ? `${PROACTIVE_PREFIX}${bot.id}:${Math.floor(now.getTime() / PROACTIVE_INTERVAL_MS)}`
+    : strategicInitiativeNonce(bot.id, now);
   try {
     return await deps.prisma.$transaction(async (tx) => {
       // Match the thread-before-bot lock order used by message creation. Recheck after
@@ -290,7 +366,13 @@ async function queueStrategicInitiativeRun(
       const eligible = await tx.bot.findFirst({
         where: {
           id: bot.id,
-          ...strategicBotEligibility(now),
+          ...strategicBotEligibility(now, personal),
+          ...(personal
+            ? {
+                userId: bot.userId,
+                memberThreads: { some: { id: bot.thread!.id, memberUserId: bot.userId } },
+              }
+            : {}),
           space: {
             deletingAt: null,
             pausedAt: null,
@@ -311,7 +393,7 @@ async function queueStrategicInitiativeRun(
           botId: bot.id,
           threadId: bot.thread!.id,
           userId: bot.userId,
-          prompt: initiativePrompt(bot),
+          prompt: personal ? proactivePrompt : initiativePrompt(bot),
           status: "queued",
         },
       });
