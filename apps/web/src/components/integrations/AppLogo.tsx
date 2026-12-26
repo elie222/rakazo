@@ -31,7 +31,7 @@ export function AppLogo({
   const resolvedSize = size ?? (large ? "lg" : "md");
   const box =
     resolvedSize === "xs"
-      ? "h-4 w-4 rounded-sm text-caption"
+      ? "h-4 w-4 text-caption"
       : resolvedSize === "lg"
         ? "h-14 w-14 rounded-2xl text-heading2"
         : "h-10 w-10 rounded-xl text-body";
@@ -39,6 +39,7 @@ export function AppLogo({
     resolvedSize === "xs"
       ? "shrink-0 object-contain"
       : "shrink-0 border border-border/60 bg-favicon-plate object-contain p-1.5";
+  const fallbackRadius = resolvedSize === "xs" ? "rounded-sm" : "";
   return src ? (
     <img
       src={src}
@@ -52,7 +53,7 @@ export function AppLogo({
     <div
       ref={placeholderRef}
       aria-hidden="true"
-      className={`${box} grid shrink-0 place-items-center bg-accent font-semibold text-foreground`}
+      className={`${box} ${fallbackRadius} grid shrink-0 place-items-center bg-accent font-semibold text-foreground`}
     >
       {fallback ?? Array.from(name)[0]?.toUpperCase()}
     </div>
