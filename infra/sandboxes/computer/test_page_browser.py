@@ -2897,11 +2897,15 @@ class EnhancedBrowserTest(unittest.TestCase):
         safe = ns["_SafePage"](FakePage())
         self.assertEqual(safe.goto("https://example.com/item/1"), "ok")
         self.assertEqual(safe.goto("/item/2"), "ok")
-        self.assertEqual(called, ["https://example.com/item/1", "/item/2"])
-        with self.assertRaises(ValueError):
-            safe.goto("https://other.test/exfil")
-        with self.assertRaises(ValueError):
-            safe.goto("file:///etc/passwd")
+        self.assertEqual(called, ["https://example.com/item/1", "https://www.example.com/item/2"])
+        for blocked_url in (
+            "https://other.test/exfil",
+            "https://other.test\\@www.example.com/",
+            "https://user@www.example.com/item",
+            "file:///etc/passwd",
+        ):
+            with self.assertRaises(ValueError):
+                safe.goto(blocked_url)
 
 
 if __name__ == "__main__":
