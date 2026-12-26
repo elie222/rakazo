@@ -87,6 +87,7 @@ it("does not commit a truncated history or assume a missing cursor is a deletion
 
 it("limits calendar reads to an owned collection and includes accepted busy events across pages", async () => {
   const identity = "owner@example.test";
+  let empty = true;
   const event = {
     id: "meeting",
     etag: "v1",
@@ -110,6 +111,7 @@ it("limits calendar reads to an owned collection and includes accepted busy even
     expect(endpoint).toBe(
       "https://www.googleapis.com/calendar/v3/calendars/owner%40example.test/events",
     );
+    if (empty) return { status: 200, data: {} };
     const next = parameters.some((p: { name: string }) => p.name === "pageToken");
     return {
       status: 200,
@@ -135,6 +137,8 @@ it("limits calendar reads to an owned collection and includes accepted busy even
   if (!("busy" in calendar)) throw new Error("Missing calendar");
   const now = Date.parse("2026-03-10T08:00:00Z");
   await expect(calendar.busy("other", now)).rejects.toThrow();
+  await expect(calendar.busy(identity, now)).resolves.toEqual([]);
+  empty = false;
   expect(await calendar.busy(identity, now)).toEqual([
     {
       id: event.id,

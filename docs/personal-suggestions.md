@@ -24,6 +24,8 @@ your devices are offline.
   The review uses limited plain text from new messages. The confirmation shows
   which model and service will receive excerpts. Up to 12 batches a day per
   person and space can incur charges, including reviews that find nothing.
+  At the limit, requests wait for the next daily allowance at midnight UTC.
+  Gmail uses the next scheduled check. Expired or answered requests are skipped.
   You can edit and copy a draft. Send it yourself in your email app.
 
 The current managed reader uses Composio. Connect the account in **Integrations**.
@@ -49,6 +51,10 @@ At most one generic alert per hour goes to the account in a space. Open the
 profile in that space if a device cannot open private notifications.
 
 ## Deployment
+
+When moving a space to another installation, inbox messages transfer without
+review flags. Members must enable sources again. Private suggestions and daily
+usage counters stay on the original installation.
 
 Deploy the additive migration and the API and worker together before enabling
 sources. The server uses existing encryption, connection, model and job

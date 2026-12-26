@@ -287,8 +287,28 @@ it.skipIf(!databaseUrl)(
         const begin = await prisma.$transaction((tx) =>
           service.recordIncoming(tx, { ...owner, botId }, threadId),
         );
+        vi.useFakeTimers({ toFake: ["Date"] });
+        const nowUtc = new Date();
+        const reset = new Date(nowUtc);
+        reset.setUTCHours(24, 0, 0, 0);
+        const usage = { spaceId_userId: owner };
+        await prisma.proactiveUsage.update({
+          where: usage,
+          data: { day: nowUtc.toISOString().slice(0, 10), reviews: 12 },
+        });
         begin?.();
         await finished();
+        const deferredMail = await prisma.proactiveSource.findFirstOrThrow({
+          where: { ...owner, botId, everyMinutes: null },
+        });
+        expect(deferredMail.nextCheckAt).toEqual(reset);
+        expect(deferredMail.failed).toBe(false);
+        expect(review).not.toHaveBeenCalled();
+        vi.setSystemTime(reset);
+        await service.check({ sourceId: deferredMail.id, revision: deferredMail.revision });
+        expect(await prisma.proactiveUsage.findUniqueOrThrow({ where: usage })).toMatchObject({
+          reviews: 1,
+        });
         const request = (await list()).items[0]!;
         expect(review).toHaveBeenCalledTimes(1);
         expect(
@@ -334,6 +354,12 @@ it.skipIf(!databaseUrl)(
           });
           await service.check({ sourceId: row.id, revision: row.revision });
         };
+        await prisma.proactiveUsage.update({ where: usage, data: { reviews: 12 } });
+        await tick();
+        await tick();
+        expect(review).toHaveBeenCalledTimes(1);
+        expect((await load()).nextCheckAt?.getTime()).toBe(Date.now() + 15 * 60000);
+        vi.setSystemTime(reset.getTime() + 86400000);
         await tick();
         expect((await list()).items).toMatchObject([
           { sourceId: mailbox.id, title: "Quantity confirmation" },

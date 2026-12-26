@@ -346,7 +346,9 @@ export class ProactiveService {
       data: {
         revision: { increment: 1 },
         sealedState: await this.secrets.seal(row, state),
-        nextCheckAt: new Date(Math.max(Date.now(), row.notBefore?.getTime() ?? 0)),
+        nextCheckAt: new Date(
+          Math.max(Date.now(), row.notBefore?.getTime() ?? 0, state.reviewAfter ?? 0),
+        ),
       },
     });
     const wake = await this.schedule(tx, updated);
@@ -469,8 +471,9 @@ export class ProactiveService {
               verify,
             );
             let replies: Pending[] = [];
+            let deferredUntil: number | undefined;
             if (mail.batch.length) {
-              const reserved = await this.db.$transaction(async (tx) => {
+              deferredUntil = await this.db.$transaction(async (tx) => {
                 const current = await lock(tx, row.id);
                 if (
                   !current ||
@@ -482,6 +485,8 @@ export class ProactiveService {
                 await authorize(tx, row, row.botId);
                 const state = await this.secrets.snapshot(current);
                 if (!state) throw new SourceUnavailable();
+                const reset = await reserveReview(tx, row);
+                if (reset) return reset;
                 state.forgetAt ??= Date.now() + 30 * 86400000;
                 state.seen = [...state.seen, ...mail.batch.map((msg) => fingerprint(msg.id))].slice(
                   -256,
@@ -492,9 +497,8 @@ export class ProactiveService {
                   data: { sealedState: await this.secrets.seal(row, state) },
                 });
                 await scheduleMaintenance(tx, this.jobs, current, state);
-                return reserveReview(tx, row);
               });
-              if (reserved) {
+              if (!deferredUntil) {
                 replies = await this.accounts.review.review(
                   row,
                   row.id,
@@ -507,7 +511,7 @@ export class ProactiveService {
               }
             }
             if (!(await this.consent(row, binding))) throw new SourceUnavailable();
-            apply = (current) => mail.merge(current ?? snapshot, replies);
+            apply = (current) => mail.merge(current ?? snapshot, replies, deferredUntil);
           }
         } catch (error) {
           notBefore = retryAfter(error) ?? new Date(Date.now() + 300000);
@@ -545,7 +549,8 @@ export class ProactiveService {
             notBefore = current.notBefore;
           const nextCheckAt = current.everyMinutes
             ? nextSourceCheck(row.lastCheckAt, current.everyMinutes, notBefore)
-            : (notBefore ?? (state?.pending?.length ? new Date() : null));
+            : (notBefore ??
+              (state?.pending?.length ? new Date(state.reviewAfter ?? Date.now()) : null));
           const updated = await tx.proactiveSource.update({
             where: { id: sourceId },
             data: {

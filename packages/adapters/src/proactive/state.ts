@@ -28,6 +28,7 @@ export type Snapshot = {
   items: Pending[];
   cursor?: string;
   pending?: string[];
+  reviewAfter?: number;
   delivery?: number;
   hours?: { start: number; end: number } | null;
   notified?: string[];

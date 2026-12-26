@@ -201,17 +201,19 @@ async function agenda(read: Read): Promise<PersonalAgenda> {
       const result: Awaited<ReturnType<PersonalAgenda["busy"]>> = [];
       let token: string | undefined;
       for (let i = 0; i < 10; i++) {
-        const response = z.object({ items: z.array(event), nextPageToken: id.optional() }).parse(
-          await read(`${calendars}/calendars/${encodeURIComponent(calendarId)}/events`, {
-            singleEvents: "true",
-            fields:
-              "nextPageToken,items(id,etag,summary,visibility,status,transparency,organizer(self),attendeesOmitted,attendees(self,responseStatus),start,end)",
-            timeMin: new Date(now).toISOString(),
-            timeMax: new Date(now + 48 * 3600000).toISOString(),
-            maxResults: 200,
-            ...(token ? { pageToken: token } : {}),
-          }),
-        );
+        const response = z
+          .object({ items: z.array(event).default([]), nextPageToken: id.optional() })
+          .parse(
+            await read(`${calendars}/calendars/${encodeURIComponent(calendarId)}/events`, {
+              singleEvents: "true",
+              fields:
+                "nextPageToken,items(id,etag,summary,visibility,status,transparency,organizer(self),attendeesOmitted,attendees(self,responseStatus),start,end)",
+              timeMin: new Date(now).toISOString(),
+              timeMax: new Date(now + 48 * 3600000).toISOString(),
+              maxResults: 200,
+              ...(token ? { pageToken: token } : {}),
+            }),
+          );
         for (const e of response.items) {
           const self = e.attendees?.find((a) => a.self);
           if (
