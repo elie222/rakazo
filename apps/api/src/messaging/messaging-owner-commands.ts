@@ -118,6 +118,8 @@ export function latestPrompt(deps: MessagingInboundDeps, identity: IdentityRow) 
 
 type LatestPrompt = Awaited<ReturnType<typeof latestPrompt>>;
 
+export const UNVERIFIED_ANSWER_REPLY = "For safety, approve this in the Rakazo app.";
+
 /** How long a channel invite or connection request can be answered by text. */
 const TEXT_ANSWER_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -163,6 +165,7 @@ export async function applyOwnerCommand(
   identity: IdentityRow,
   command: Exclude<MessagingCommand, "stop">,
   prompt: LatestPrompt,
+  senderUnverified = false,
 ): Promise<boolean> {
   if (command === "leave") {
     const membership = await deps.prisma.messagingChannelMember.findFirst({
@@ -196,6 +199,23 @@ export async function applyOwnerCommand(
 
   const target = await answeredRequest(deps, identity, prompt);
   if (!target) return false;
+  // Anyone can text from a forged number over SMS or RCS, so only the app answers the request.
+  if (senderUnverified) {
+    // Once per request as sent: a later invitation to the same group gets its own reply.
+    const id = `${target.kind === "channel" ? target.membership.id : target.connection.id}:${prompt?.providerHandle}`;
+    await deps.prisma.$transaction((tx) =>
+      deps.delivery.recordIn(tx, { identityId: identity.id }, [
+        {
+          idempotencyKey: `command:unverified:${id}`,
+          kind: "dm",
+          identityId: identity.id,
+          body: UNVERIFIED_ANSWER_REPLY,
+        },
+      ]),
+    );
+    await deps.delivery.send([{ identityId: identity.id }]);
+    return true;
+  }
   const approved = command === "approve";
 
   if (target.kind === "channel") {

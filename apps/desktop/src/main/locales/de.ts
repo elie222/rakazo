@@ -320,4 +320,29 @@ export const DE_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "{host} nicht erreichbar",
   "Reconnecting…": "Verbindung wird wiederhergestellt…",
   "Switch server": "Server wechseln",
+  "Let bots on {host} use Calendar?": "Bots auf {host} Kalender nutzen lassen?",
+  "They can read your events and add new ones.":
+    "Sie können deine Termine lesen und neue hinzufügen.",
+  "Let bots on {host} use Reminders?": "Bots auf {host} Erinnerungen nutzen lassen?",
+  "They can read your reminders, add new ones and mark them done.":
+    "Sie können deine Erinnerungen lesen, neue hinzufügen und sie als erledigt markieren.",
+  "Let bots on {host} use Notes?": "Bots auf {host} Notizen nutzen lassen?",
+  "They can read your notes and create new ones.":
+    "Sie können deine Notizen lesen und neue erstellen.",
+  "Let bots on {host} use Messages?": "Bots auf {host} Nachrichten nutzen lassen?",
+  "They can read your texts. You approve each text before it is sent.":
+    "Sie können deine Nachrichten lesen. Jede Nachricht bestätigst du, bevor sie gesendet wird.",
+  "Let bots on {host} use Contacts?": "Bots auf {host} Kontakte nutzen lassen?",
+  "They can search your contacts.": "Sie können deine Kontakte durchsuchen.",
+  "Let bots on {host} use Mail?": "Bots auf {host} Mail nutzen lassen?",
+  "They can search and read your email and save drafts.":
+    "Sie können deine E-Mails durchsuchen und lesen sowie Entwürfe speichern.",
+  "Let bots on {host} see this Mac’s location?":
+    "Bots auf {host} den Standort dieses Mac sehen lassen?",
+  "They can see where this Mac is.": "Sie können sehen, wo sich dieser Mac befindet.",
+  "You can revoke access from the app menu.": "Du kannst den Zugriff im App-Menü widerrufen.",
+  "Send this text to {recipient}?": "Diese Nachricht an {recipient} senden?",
+  "From a bot on {host}": "Von einem Bot auf {host}",
+  Send: "Senden",
+  "Revoke Mac App Access": "Zugriff auf Mac-Apps widerrufen",
 };

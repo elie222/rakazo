@@ -6,7 +6,7 @@ import { messagesHandler } from "./messages.js";
 
 const chat = { id: "iMessage;-;+15550100", name: "Sam", people: ["+15550100"] };
 
-function context(commands: Record<string, MacHelperAnswer> = {}) {
+function context(commands: Record<string, MacHelperAnswer> = {}, approve = true) {
   const helper = vi.fn(
     async (command: string): Promise<MacHelperAnswer> =>
       commands[command] ??
@@ -16,7 +16,8 @@ function context(commands: Record<string, MacHelperAnswer> = {}) {
           ? { ok: true, data: chat }
           : { ok: false, error: "failed" }),
   );
-  return { helper } satisfies MacAppContext;
+  const confirmSend = vi.fn(async () => approve);
+  return { helper, confirmSend } satisfies MacAppContext;
 }
 
 const send: MacMessagesOperation = {
@@ -61,6 +62,22 @@ describe("messagesHandler", () => {
       text,
       recipient: chat.people[0],
     });
+  });
+
+  it("sends nothing unless the person confirms this text to this recipient", async () => {
+    const ctx = context({ send: { ok: true, data: true } }, false);
+    expect(await run(send, ctx)).toEqual({ status: "cancelled" });
+    expect(ctx.confirmSend).toHaveBeenCalledWith(chat.people[0], send.input.text);
+    expect(ctx.helper).not.toHaveBeenCalledWith("send", expect.anything());
+  });
+
+  it("refuses a text too long to show in full in the Send confirm", async () => {
+    const ctx = context({ send: { ok: true, data: true } });
+    for (const text of ["a".repeat(1001), "line\n".repeat(20)])
+      expect(await run({ ...send, input: { ...send.input, text } }, ctx)).toEqual({
+        status: "unavailable",
+      });
+    expect(ctx.confirmSend).not.toHaveBeenCalled();
   });
 
   it("sends only while the chat holds the expected participant", async () => {

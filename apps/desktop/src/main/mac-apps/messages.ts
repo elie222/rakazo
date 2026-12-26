@@ -1,9 +1,13 @@
 import { MacMessagesChat, MacMessagesOperation, MacMessagesResults } from "@rakazo/contracts";
 import { reportDesktopError } from "../system/monitoring.js";
 import type { MacAppContext, MacAppHandler } from "./mac-apps.js";
-import { cut, helperFailure, oneLine, UNAVAILABLE } from "./mac-apps.js";
+import { CANCELLED, cut, helperFailure, oneLine, UNAVAILABLE } from "./mac-apps.js";
 
 type Fields = Record<string, unknown> | null | undefined;
+
+/** The most the Send confirm shows in full; the person approves exactly what is sent. */
+const CONFIRMABLE_CHARS = 1000;
+const CONFIRMABLE_LINES = 20;
 
 /** Names only the action: the answer holds the person's texts and contacts. */
 function unreadable(action: MacMessagesOperation["action"]) {
@@ -34,7 +38,7 @@ async function chat(
  * needs control of Messages.
  */
 export const messagesHandler: MacAppHandler = {
-  async prepare(input, { helper }) {
+  async prepare(input, { helper, confirmSend }) {
     const parsed = MacMessagesOperation.safeParse(input);
     if (!parsed.success) return UNAVAILABLE;
     const operation = parsed.data;
@@ -80,8 +84,12 @@ export const messagesHandler: MacAppHandler = {
     if (target.people.length !== 1 || !recipient || oneLine(recipient) !== recipient)
       return UNAVAILABLE;
     if (/[\p{Cc}\p{Cf}]/u.test(text.replace(/[\n\r\t\u200c\u200d]/gu, ""))) return UNAVAILABLE;
+    if (text.length > CONFIRMABLE_CHARS || text.split(/\r\n|\r|\n/).length > CONFIRMABLE_LINES)
+      return UNAVAILABLE;
     return {
       perform: async () => {
+        // Each text goes out under the person's own name, so each one is theirs to approve.
+        if (!(await confirmSend(recipient, text))) return CANCELLED;
         const sent = await helper("send", { chat: id, text, recipient });
         return sent.ok ? { status: "ok", data: { chat: id } } : helperFailure(sent, true);
       },
