@@ -241,11 +241,94 @@ export class McpConnector implements ConnectorProvider {
   ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined> {
     if (!call.route && call.tool.startsWith("mcp__")) {
       const args = { id: call.tool, arguments: call.args };
+      if (!context.botId) {
+        return resolveCatalogCall(
+          { ...call, args },
+          await this.viewerCatalogFor(context, call.tool, args),
+        );
+      }
       return resolveCatalogCall({ ...call, args }, await this.catalogFor(context, args));
     }
     // Wrappers have no resourceId; real tools always do.
     if (call.route?.resourceId || call.route?.toolName !== CATALOG_EXECUTE) return undefined;
     return resolveCatalogCall(call, await this.catalogFor(context, call.args));
+  }
+
+  /** Viewer-scoped catalog limited to servers matching the target `mcp__<slug>__` tool name.
+   * Mirrors `catalogFor`: retries the target server's listing once per run if the cached list lacks the tool. */
+  private async viewerCatalogFor(
+    context: AdapterContext,
+    toolName: string,
+    lookup: Record<string, unknown>,
+  ): Promise<CatalogEntry[]> {
+    const entries = catalogEntries(await this.authorizedToolsForTarget(context, toolName));
+    try {
+      loadCatalogEntry(entries, lookup);
+      return entries;
+    } catch (error) {
+      if (!(error instanceof UnknownCatalogToolError)) return entries;
+      const relisted = this.relistedInRun.get(context.signal) ?? new Set<string>();
+      this.relistedInRun.set(context.signal, relisted);
+      return catalogEntries(
+        await this.authorizedToolsForTarget(context, toolName, (serverId) => {
+          if (relisted.has(serverId)) return false;
+          relisted.add(serverId);
+          return true;
+        }),
+      );
+    }
+  }
+
+  /** Viewer-scoped read-only discovery limited to all-bots servers matching the target `mcp__<slug>__` tool name. */
+  private async authorizedToolsForTarget(
+    context: AdapterContext,
+    toolName: string,
+    refresh: (serverId: string) => boolean = () => false,
+  ): Promise<ConnectorTool[]> {
+    const usable = await usableMcpServerIn(this.prisma, context);
+    const allServers = await this.prisma.mcpServer.findMany({
+      where: { ...usable, allBots: true },
+    });
+    const ownSlugs = new Set(
+      allServers.filter((server) => !server.organizationId).map((server) => server.slug),
+    );
+    const targetServers = allServers.filter(
+      (server) =>
+        (!server.organizationId || !ownSlugs.has(server.slug)) &&
+        toolName.startsWith(`mcp__${server.slug}__`),
+    );
+    const results = await Promise.all(
+      targetServers.map(async (server): Promise<ConnectorTool[]> => {
+        const assignment = sharedMcpAssignment(server);
+        const listed = await withDeadline(
+          this.sessions.withSession(server, context, (session) =>
+            session.listTools({ signal: context.signal, refresh: refresh(server.id) }),
+          ),
+          this.options.discoveryTimeoutMs ?? DEFAULT_MCP_DISCOVERY_TIMEOUT_MS,
+        );
+        return listed.tools
+          .filter(
+            (tool) =>
+              mcpToolAllowed(assignment, tool.name) &&
+              tool.annotations?.readOnlyHint === true &&
+              !mcpContinuationApproval(tool.name).explicitApproval,
+          )
+          .map((tool) => ({
+            name: mcpToolName(server.slug, tool.name),
+            description: tool.description ?? tool.name,
+            ...mcpToolFields(tool, server.transport === "stdio" ? undefined : server.endpoint),
+            ...mcpContinuationApproval(tool.name),
+            route: {
+              connectorId: "mcp",
+              resourceId: server.id,
+              resourceRevision: server.revision,
+              toolName: tool.name,
+              appResourceUri: mcpToolAppResourceUri(tool),
+            },
+          }));
+      }),
+    );
+    return results.flat();
   }
 
   /** Servers re-listed for a missing tool, per run (keyed by the run's signal). */
@@ -596,11 +679,18 @@ export class McpConnector implements ConnectorProvider {
       yield { type: "error", message: `MCP route required for ${call.tool}` };
       return;
     }
-    if (!context.botId) {
-      yield { type: "error", message: "MCP tools require a bot context" };
-      return;
-    }
-    const assignment = await currentMcpAssignment(this.prisma, call.route.resourceId, context);
+    const viewerOnly = !context.botId;
+    const assignment = viewerOnly
+      ? await this.prisma.mcpServer
+          .findFirst({
+            where: {
+              ...(await usableMcpServerIn(this.prisma, context)),
+              id: call.route.resourceId,
+              allBots: true,
+            },
+          })
+          .then((server) => (server ? sharedMcpAssignment(server) : null))
+      : await currentMcpAssignment(this.prisma, call.route.resourceId, context);
     if (assignment && call.route.toolName === UNAVAILABLE_TOOL) {
       const reason =
         this.unavailable.get(this.sessions.sessionKey(assignment.server, context)) ??
@@ -612,8 +702,33 @@ export class McpConnector implements ConnectorProvider {
       return;
     }
     if (!assignment || !mcpToolAllowed(assignment, call.route.toolName)) {
-      yield { type: "error", message: "MCP tool is not assigned to this bot" };
+      yield {
+        type: "error",
+        message: viewerOnly
+          ? "MCP server is not available to this viewer"
+          : "MCP tool is not assigned to this bot",
+      };
       return;
+    }
+    if (viewerOnly) {
+      const targetToolName = call.route.toolName;
+      let readOnly = false;
+      try {
+        const listed = await this.sessions.withSession(assignment.server, context, (session) =>
+          session.listTools({ signal: context.signal }),
+        );
+        const match = listed.tools.find((tool) => tool.name === targetToolName);
+        readOnly =
+          match?.annotations?.readOnlyHint === true &&
+          !mcpContinuationApproval(targetToolName).explicitApproval;
+      } catch (error) {
+        yield { type: "error", message: sanitizeConnectorError(error) };
+        return;
+      }
+      if (!readOnly) {
+        yield { type: "error", message: "MCP tools without readOnlyHint require a bot context" };
+        return;
+      }
     }
     if (call.approvalBinding && assignment.server.revision !== call.route.resourceRevision) {
       yield { type: "error", message: new McpApprovalConnectionChanged().message };

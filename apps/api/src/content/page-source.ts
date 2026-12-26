@@ -28,7 +28,7 @@ import {
   withAbort,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, listApprovalRules } from "@rakazo/db";
+import { IsolationError, listApprovalRules, usableMcpServerIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { pageLiveBindings } from "@rakazo/page-kit/compile";
 import { windowCounter } from "../http/window-counter.js";
@@ -90,8 +90,12 @@ type Reader = Pick<ConnectorProvider, "discoverTools" | "execute" | "resolveCall
 type PageSourceDeps = {
   connector: Reader;
   binding: (viewer: Viewer, input: PageSourceReadInput) => Promise<PageLiveBinding | null>;
+  /** The owning bot for a viewer's own non-archived page in the same Space, if any. */
+  pageBotId?: (viewer: Viewer, input: PageSourceReadInput) => Promise<string | null>;
   /** The connected apps the viewer may use in their own Space. */
   context: (viewer: Viewer) => Promise<Pick<AdapterContext, "connectedConnections">>;
+  /** Whether the viewer has any usable custom MCP server in their own Space (or assigned to `botId`). */
+  hasMcp?: (viewer: Viewer, botId?: string) => Promise<boolean>;
   /** The viewer's own approval rules. */
   rules: (viewer: Viewer) => Promise<ActionApprovalRule[]>;
 };
@@ -118,28 +122,25 @@ export function createPageSourceReader(
     const operationId = `page-source:${input.pageId}:${Date.now()}`;
     const signal = deadlineSignal(timeoutMs);
     const connected = await deps.context(viewer);
-    if (!connected.connectedConnections?.length) throw refuse("not_connected");
+    const isMcp = binding.tool.startsWith("mcp__");
+    const botId = isMcp ? ((await deps.pageBotId?.(viewer, input)) ?? undefined) : undefined;
+    const hasConnected = Boolean(connected.connectedConnections?.length);
+    if (!hasConnected && !(isMcp && (await deps.hasMcp?.(viewer, botId)))) {
+      throw refuse("not_connected");
+    }
     const ctx: AdapterContext = {
       operationId,
       traceId: operationId,
       spaceId: viewer.spaceId,
       userId: viewer.userId,
+      ...(botId ? { botId } : {}),
       signal,
       ...connected,
     };
     const args = binding.args ?? {};
-    let tools: ConnectorTool[];
-    try {
-      tools = await withAbort(deps.connector.discoverTools(ctx), signal);
-    } catch {
-      throw refuse("failed");
-    }
     const call: ConnectorCall = { tool: binding.tool, args, executionId: operationId };
-    const tool = tools.find((candidate) => candidate.name === binding.tool);
-    let resolved: { call: ConnectorCall; tool: ConnectorTool } | undefined = tool
-      ? { call: { ...call, route: tool.route }, tool }
-      : undefined;
-    if (!resolved) {
+    let resolved: { call: ConnectorCall; tool: ConnectorTool } | undefined;
+    if (isMcp) {
       try {
         resolved = await withAbort(
           Promise.resolve(deps.connector.resolveCall?.(call, ctx)),
@@ -152,6 +153,30 @@ export function createPageSourceReader(
           reason: error instanceof Error ? error.name : "unknown",
         });
         throw refuse("failed");
+      }
+    } else {
+      let tools: ConnectorTool[];
+      try {
+        tools = await withAbort(deps.connector.discoverTools(ctx), signal);
+      } catch {
+        throw refuse("failed");
+      }
+      const tool = tools.find((candidate) => candidate.name === binding.tool);
+      resolved = tool ? { call: { ...call, route: tool.route }, tool } : undefined;
+      if (!resolved) {
+        try {
+          resolved = await withAbort(
+            Promise.resolve(deps.connector.resolveCall?.(call, ctx)),
+            signal,
+          );
+        } catch (error) {
+          getLogger().warn("page source lookup failed", {
+            "page.id": input.pageId,
+            "source.id": input.sourceId,
+            reason: error instanceof Error ? error.name : "unknown",
+          });
+          throw refuse("failed");
+        }
       }
     }
     if (!resolved) throw refuse("not_connected");
@@ -247,7 +272,52 @@ export function pageSourceReader(deps: { prisma: PrismaClient; connectors: Reade
     reader = createPageSourceReader({
       connector: deps.connectors,
       binding: storedPageBinding(deps.prisma),
+      pageBotId: async (viewer, input) => {
+        try {
+          return await readPageReview(
+            deps.prisma,
+            viewer,
+            input.pageId,
+            async (_tx, access) =>
+              access.owner &&
+              access.page.bot &&
+              access.page.bot.spaceId === viewer.spaceId &&
+              !access.page.bot.archivedAt
+                ? access.page.bot.id
+                : null,
+            true,
+          );
+        } catch (error) {
+          if (error instanceof IsolationError) return null;
+          throw error;
+        }
+      },
       context: (viewer) => connectedContextFor(deps.prisma, viewer),
+      hasMcp: async (viewer, botId) => {
+        const usable = await usableMcpServerIn(deps.prisma, viewer);
+        const count = await deps.prisma.mcpServer.count({
+          where: {
+            AND: [
+              usable,
+              {
+                OR: [
+                  { allBots: true },
+                  ...(botId
+                    ? [
+                        {
+                          assignments: {
+                            some: { botId, spaceId: viewer.spaceId, userId: viewer.userId },
+                          },
+                        },
+                      ]
+                    : []),
+                ],
+              },
+            ],
+          },
+        });
+        return count > 0;
+      },
       rules: async (viewer) =>
         (await listApprovalRules(deps.prisma, viewer)) as ActionApprovalRule[],
     });
