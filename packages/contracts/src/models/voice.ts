@@ -7,6 +7,7 @@ export const MIN_VOICE_API_KEY_LENGTH = 8;
 export const VoiceCatalogEntrySchema = z.object({
   id: z.string(),
   name: z.string(),
+  region: z.object({ group: z.string(), label: z.string() }).optional(),
   description: z.string(),
   transcribe: z.boolean(),
   /** The connection can be used for speech without sending it recordings. */

@@ -52,6 +52,8 @@ describe("createVoiceProvider", () => {
       "google",
       "cartesia",
       "fish-audio",
+      "minimax",
+      "minimax-cn",
       "xai",
       "openrouter",
       "openai-compatible",
@@ -62,6 +64,8 @@ describe("createVoiceProvider", () => {
       "google",
       "cartesia",
       "fish-audio",
+      "minimax",
+      "minimax-cn",
       "xai",
       "openrouter",
     ]);

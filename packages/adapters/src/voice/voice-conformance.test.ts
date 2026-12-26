@@ -115,6 +115,30 @@ const fakeSay: SayRunner = async (args) => {
   return "";
 };
 
+function minimaxFixture(id: "minimax" | "minimax-cn", host: string): VoiceConformanceFixture {
+  const base_resp = { status_code: 0 };
+  return {
+    provider: () => voiceProviders[id].create({}),
+    apiKey: TEST_KEY,
+    auth: bearer,
+    routes: {
+      [`POST https://${host}/v1/get_voice`]: {
+        json: ["voice_type"],
+        answer: () =>
+          Response.json({
+            base_resp,
+            system_voice: [{ voice_id: "voice-1", voice_name: "Reader" }],
+          }),
+      },
+      [`POST https://${host}/v1/t2a_v2`]: {
+        json: ["model", "text", "voice_setting", "audio_setting", "output_format", "stream"],
+        answer: () =>
+          Response.json({ base_resp, data: { audio: Buffer.from(MPEG).toString("hex") } }),
+      },
+    },
+  };
+}
+
 /** Keyed by every provider id, so a provider without an offline fixture fails typecheck. */
 const fixtures: Record<VoiceProviderId, VoiceConformanceFixture> = {
   macos: { provider: () => new MacOsVoiceProvider(fakeSay, {}), apiKey: "macos" },
@@ -191,6 +215,8 @@ const fixtures: Record<VoiceProviderId, VoiceConformanceFixture> = {
         },
     },
   },
+  minimax: minimaxFixture("minimax", "api.minimax.io"),
+  "minimax-cn": minimaxFixture("minimax-cn", "api.minimax.cn"),
   cartesia: {
     provider: () => new CartesiaVoiceProvider(),
     apiKey: TEST_KEY,
@@ -432,4 +458,20 @@ describe.each(kinds)("%s voice conformance", (kind) => {
   it("is what the factory builds for its id", () => {
     expect(definition.create({}).describe().id).toBe(kind);
   });
+});
+
+it("handles MiniMax account errors inside HTTP 200 and rejects truncated hex audio", async () => {
+  const provider = setUp("minimax", {
+    "POST https://api.minimax.io/v1/get_voice": () =>
+      Response.json({ base_resp: { status_code: 2049 } }),
+    "POST https://api.minimax.io/v1/t2a_v2": () =>
+      Response.json({ base_resp: { status_code: 0 }, data: { audio: "49443" } }),
+  });
+  expect(await provider.verify(TEST_KEY, ctx)).toMatchObject({
+    ok: false,
+    code: "VOICE_KEY_REJECTED",
+  });
+  await expect(
+    provider.synthesize({ apiKey: TEST_KEY, voiceId: "reader", text: "Hello" }, ctx),
+  ).rejects.toThrow(/audio/);
 });
