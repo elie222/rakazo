@@ -32,7 +32,12 @@ import type { EndpointResult } from "./endpoint";
 import { defaultApiBase, normalizeApiBase } from "./endpoint";
 import { ensureMobileRequestConsent } from "./request-consent";
 import { fetchServer } from "./server-headers";
-import { forgetServerSession, noteSessionAccount } from "./server-sessions";
+import {
+  currentSessionAccount,
+  forgetServerSession,
+  invalidateAccountCache,
+  noteSessionAccount,
+} from "./server-sessions";
 import {
   clearSessionToken,
   currentSessionGeneration,
@@ -652,6 +657,8 @@ async function rejectSession() {
   // The server ended the session; the user never asked to leave. Keep the unsent
   // queue, so the app can report those messages before a sign-in deletes them.
   const apiBase = currentApiBase();
+  const account = currentSessionAccount(apiBase);
+  invalidateAccountCache(apiBase, account?.userId);
   await clearSessionToken({ keepUnsent: true });
   await forgetServerSession(apiBase);
   for (const listener of sessionRejectedListeners) listener();

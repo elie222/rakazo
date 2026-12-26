@@ -20,6 +20,7 @@ import {
   loadServerSession,
   noteSessionAccount,
   parkedAccounts,
+  registerAccountCacheInvalidator,
 } from "./server-sessions.js";
 import { currentSessionGeneration, loadSessionToken, restoreSessionToken } from "./session.js";
 
@@ -416,5 +417,44 @@ describe("signed-in accounts", () => {
           .sort(),
       ).toEqual(["Bearer c-token", "Bearer d-token"]),
     );
+  });
+
+  it("keeps signed-in account caches on switch and invalidates only evicted accounts", async () => {
+    signOutCalls();
+    const events: string[] = [];
+    const unregister = registerAccountCacheInvalidator({
+      forgetAccount: (apiBase, userId) => events.push(`account:${apiBase}:${userId}`),
+      forgetServer: (apiBase) => events.push(`server:${apiBase}`),
+      clearAll: () => events.push("all"),
+    });
+    try {
+      await signInAs("a-token", "a");
+      await switchAccount(here(), null);
+      await signInAs("b-token", "b");
+      // Switching back and forth between signed-in accounts never invalidates inbox caches.
+      await expect(switchAccount(here(), "a")).resolves.toMatchObject({ ok: true });
+      await expect(switchAccount(here(), "b")).resolves.toMatchObject({ ok: true });
+      expect(events).toEqual([]);
+
+      // Signing out of account b invalidates only b, leaving parked account a intact.
+      await signOut();
+      expect(events).toEqual([`account:${defaultApiBase()}:b`]);
+      events.length = 0;
+
+      // Removing a server invalidates parked accounts on that server and the server directory.
+      await saveApiBase(ONE, ACCESS);
+      await signInAs("c-token", "c");
+      await resetApiBase();
+      expect(events).toEqual([]);
+      await expect(forgetSavedServer(ONE)).resolves.toBe(true);
+      expect(events).toEqual([`account:${ONE}:c`, `server:${ONE}`]);
+      events.length = 0;
+
+      // Full sign-out clears every account cache.
+      await signOut({ allAccounts: true });
+      expect(events).toContain("all");
+    } finally {
+      unregister();
+    }
   });
 });

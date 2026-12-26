@@ -43,6 +43,7 @@ import type { ServerSession, SignedInAccount } from "./server-sessions";
 import {
   currentSessionAccount,
   forgetServerSession,
+  invalidateAccountCache,
   loadParkedAccounts,
   loadServerSession,
   noteSessionAccount,
@@ -565,6 +566,7 @@ export async function revokeServerSession(
   const kept = await loadServerSession(apiBase, userId);
   if (!kept.ok) return false;
   if (kept.value && !(await revokeSession(apiBase, headers, kept.value.token))) return false;
+  if (userId) invalidateAccountCache(apiBase, userId);
   // An account listed without a session is still unlisted.
   return (!kept.value && !userId) || forgetServerSession(apiBase, userId);
 }
@@ -577,6 +579,7 @@ async function revokeServerSessions(
   for (const account of parkedAccounts().filter((entry) => entry.apiBase === apiBase)) {
     revoked = (await revokeServerSession(apiBase, account.headers, account.userId)) && revoked;
   }
+  if (revoked) invalidateAccountCache(apiBase);
   return revoked;
 }
 /**
