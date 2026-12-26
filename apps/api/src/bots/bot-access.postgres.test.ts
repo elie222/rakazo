@@ -3,8 +3,9 @@ import { createRouterClient } from "@orpc/server";
 import { readPublicTask } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { BOT_AVATAR_FILE_PATH } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  answerRunInput,
   asSystem,
   createDb,
   createGroupRepos,
@@ -15,6 +16,7 @@ import {
   getBotAccess,
   IsolationError,
   listRunApprovalRules,
+  lockSpaceSettings,
   removeSpaceMember,
   runAsTenant,
   setBotAccess,
@@ -651,6 +653,131 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
       readPublicTask(db, { taskId: task.id, userId: bob, spaceId: spaceA }),
     );
     expect(afterRevoke).toBeNull();
+  });
+
+  describe("a bot's rules beside other writers", () => {
+    const command = { matchKind: "command", matchValue: "git push" } as const;
+
+    /** Waits until a session waits for a lock `pid` holds, and names that session. */
+    const blockedBy = (pid: number) =>
+      vi.waitFor(async () => {
+        const { rows } = await ownerDb.pool.query<{ pid: number }>(
+          "SELECT pid FROM pg_stat_activity WHERE pg_blocking_pids(pid) @> ARRAY[$1::int]",
+          [pid],
+        );
+        if (!rows[0]) throw new Error(`Nothing waits for ${pid}`);
+        return rows[0].pid;
+      }, 4000);
+
+    /** Another writer's transaction, which commits once `work` is through. */
+    const writer = (work: (tx: Prisma.TransactionClient, pid: number) => Promise<void>) =>
+      system.$transaction(
+        async (tx) => {
+          const [{ pid }] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
+          await work(tx, pid);
+        },
+        { timeout: 15_000 },
+      );
+
+    it("locks the bot before the member, as sharing it does", async () => {
+      const { botId } = await seedBot(`lock-share-${suffix}`);
+      let saved: Promise<unknown> | undefined;
+      let shared: Promise<unknown> | undefined;
+      await writer(async (tx, pid) => {
+        await lockSpaceSettings(tx, { spaceId: spaceA, userId: carol });
+        saved = runAsTenant(actor(carol), () =>
+          as(carol).approvalRules.set({ scope: { botId }, effect: "deny", ...command }),
+        );
+        const saving = await blockedBy(pid);
+        shared = as(alice).bots.setAccess({
+          botId,
+          access: "selected",
+          members: [{ userId: carol, role: "user" }],
+        });
+        await blockedBy(saving);
+      });
+      await Promise.all([saved, shared]);
+      expect(await system.botActionApprovalRule.count({ where: { botId, userId: carol } })).toBe(1);
+      expect(await system.botMember.count({ where: { botId, userId: carol } })).toBe(1);
+    });
+
+    it("copies them without waiting for a member's settings, which lock the user next", async () => {
+      const { botId } = await seedBot(`lock-copy-${suffix}`);
+      await system.botActionApprovalRule.create({
+        data: { spaceId: spaceA, botId, userId: alice, effect: "deny", ...command },
+      });
+      let copied: Promise<{ id: string }> | undefined;
+      await writer(async (tx, pid) => {
+        await lockSpaceSettings(tx, { spaceId: spaceA, userId: alice });
+        copied = runAsTenant(actor(alice), () => as(alice).bots.duplicate({ botId }));
+        await Promise.race([copied, blockedBy(pid)]);
+        await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${alice} FOR UPDATE`;
+      });
+      const { id } = await copied!;
+      expect(await system.botActionApprovalRule.count({ where: { botId: id } })).toBe(1);
+    });
+
+    it("answers a card after the run is free, before it locks the member", async () => {
+      const { botId, threadId } = await seedBot(`lock-answer-${suffix}`);
+      const scope = { spaceId: spaceA, botId, threadId, userId: alice };
+      const task = await system.task.create({
+        data: { ...scope, prompt: "Push it", status: "waiting_input" },
+      });
+      const run = await system.run.create({
+        data: { ...scope, taskId: task.id, status: "waiting_input", trigger: "user" },
+      });
+      const effect = await system.externalEffect.create({
+        data: {
+          spaceId: spaceA,
+          runId: run.id,
+          kind: "shell",
+          request: { command: "git push" },
+          status: "intended",
+          idempotencyKey: `lock-answer-${suffix}`,
+        },
+      });
+      const { id: messageId } = await system.$transaction((tx) =>
+        createThreadMessageInTransaction(tx, {
+          threadId,
+          botId,
+          runId: run.id,
+          role: "bot",
+          blocks: [
+            {
+              kind: "ask",
+              text: "Allow git push?",
+              status: "pending",
+              approvalEffectId: effect.id,
+              actions: [
+                { id: "allow", label: "Allow once" },
+                { id: "always", label: "Always allow git push" },
+                { id: "deny", label: "Deny" },
+              ],
+            },
+          ],
+        }),
+      );
+      let answered: ReturnType<typeof answerRunInput> | undefined;
+      await writer(async (tx, pid) => {
+        await tx.$queryRaw`SELECT id FROM runs WHERE id = ${run.id} FOR UPDATE`;
+        answered = runAsTenant(actor(alice), () =>
+          answerRunInput(db, {
+            spaceId: spaceA,
+            threadId,
+            runId: run.id,
+            messageId,
+            answer: "always",
+            answeredByUserId: alice,
+          }),
+        );
+        await blockedBy(pid);
+        await lockSpaceSettings(tx, { spaceId: spaceA, userId: alice });
+      });
+      expect(await answered).not.toBeNull();
+      expect(
+        await system.userActionApprovalRule.count({ where: { userId: alice, ...command } }),
+      ).toBe(1);
+    });
   });
 
   it("requires organization management as well as ownership of the Space", async () => {

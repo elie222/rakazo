@@ -702,6 +702,7 @@ async function departSpace(
           await tx.messagingInstallation.deleteMany({ where: own });
           await tx.messagingInstallSession.deleteMany({ where: own });
           await tx.actionApprovalRule.deleteMany({ where: { spaceId, createdByUserId: userId } });
+          await tx.botActionApprovalRule.deleteMany({ where: own });
           await tx.actionAutoReviewPreference.deleteMany({ where: own });
           await tx.notificationPreference.deleteMany({ where: own });
           await tx.secret.deleteMany({ where: own });

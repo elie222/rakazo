@@ -109,6 +109,9 @@ async function approvalWriteTarget(
   if (expected && requested !== undefined && requested !== expected.scope) {
     throw new ApprovalRulesChangedError();
   }
+  // The rule's foreign key takes this lock too. Bot settings lock the bot before their members.
+  if (typeof requested === "object")
+    await tx.$queryRaw`SELECT id FROM bots WHERE id = ${requested.botId} FOR KEY SHARE`;
   await lockSpaceSettings(tx, scope);
   if (typeof requested === "object") return requested;
   const effective = await confirmationsTarget(tx, scope, expected ? undefined : requested);

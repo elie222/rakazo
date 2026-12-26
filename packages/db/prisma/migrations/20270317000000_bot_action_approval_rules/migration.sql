@@ -11,11 +11,11 @@ CREATE TABLE "bot_action_approval_rules" (
 
     CONSTRAINT "bot_action_approval_rules_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "bot_action_approval_rules_botId_spaceId_fkey" FOREIGN KEY ("botId", "spaceId") REFERENCES "bots"("id", "spaceId") ON DELETE CASCADE ON UPDATE CASCADE,
-    CONSTRAINT "bot_action_approval_rules_spaceId_userId_fkey" FOREIGN KEY ("spaceId", "userId") REFERENCES "space_members"("spaceId", "userId") ON DELETE CASCADE ON UPDATE CASCADE
+    CONSTRAINT "bot_action_approval_rules_userId_fkey" FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
 CREATE UNIQUE INDEX "bot_action_approval_rules_botId_userId_effect_matchKind_mat_key" ON "bot_action_approval_rules"("botId", "userId", "effect", "matchKind", "matchValue");
-CREATE INDEX "bot_action_approval_rules_spaceId_userId_idx" ON "bot_action_approval_rules"("spaceId", "userId");
+CREATE INDEX "bot_action_approval_rules_userId_spaceId_idx" ON "bot_action_approval_rules"("userId", "spaceId");
 
 ALTER TABLE "bot_action_approval_rules" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "bot_action_approval_rules_tenant" ON "bot_action_approval_rules"

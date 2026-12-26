@@ -377,16 +377,9 @@ async function commitAnswerRunInput(
           reportJsonColumnOnce("Skipping standing approval for invalid batch actions", error.row);
         }
       }
-      const scope = { userId: run.userId, spaceId: input.spaceId, botId: run.botId };
-      const approval = { site, commands, tools };
-      // A legacy card, or one the bot's own rules changed under, can still acknowledge one call.
-      // Show what was actually approved.
-      if (
-        (!site && !commands?.length && tools.length === 0) ||
-        (await botRulesOutrank(tx, scope, approvalEffect, approval))
-      )
-        approvalAnswer = "allow";
-      else standingApproval = approval;
+      standingApproval = { site, commands, tools };
+      // A legacy card can still acknowledge one call. Show what was actually approved.
+      if (!site && !commands?.length && tools.length === 0) approvalAnswer = "allow";
     }
   }
 
@@ -428,14 +421,6 @@ async function commitAnswerRunInput(
     await retireIntroTurnCheckpoint(tx, { id: input.runId, spaceId: input.spaceId });
   }
 
-  const recordedAnswer = secretAsk
-    ? ""
-    : (selected
-        ?.map((action) => action.label)
-        .concat(otherAnswer || [])
-        .join(", ") ??
-      selectedChoice?.id ??
-      approvalAnswer);
   const recordsCallUtterance = Boolean(callId && !secretAsk);
 
   // Give spoken answers the same durable, call-scoped user utterance as other voice turns.
@@ -513,11 +498,12 @@ async function commitAnswerRunInput(
       );
     }
     if (standingApproval) {
-      await saveStandingApprovals(
-        tx,
-        { userId: run.userId, spaceId: input.spaceId },
-        standingApproval,
-      );
+      const scope = { userId: run.userId, spaceId: input.spaceId, botId: run.botId };
+      // Read after the run and the effect are written, in the order other writers lock them. A card
+      // the bot's own rules changed under acknowledges one call.
+      if (await botRulesOutrank(tx, scope, approvalEffect!, standingApproval))
+        approvalAnswer = "allow";
+      else await saveStandingApprovals(tx, scope, standingApproval);
     }
   } else if (dismissed) {
     // Nothing is stored. The bot's request_secret call returns the dismissal, and the resumed
@@ -575,6 +561,15 @@ async function commitAnswerRunInput(
       select: { id: true },
     });
   }
+
+  const recordedAnswer = secretAsk
+    ? ""
+    : (selected
+        ?.map((action) => action.label)
+        .concat(otherAnswer || [])
+        .join(", ") ??
+      selectedChoice?.id ??
+      approvalAnswer);
 
   // Only the answered block is replaced: entries a read drops, or that a later release stored,
   // stay in the row as they were, as `changeMessageBlocks` documents.
