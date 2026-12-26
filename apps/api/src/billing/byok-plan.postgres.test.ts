@@ -233,6 +233,32 @@ dbTests("own-key plan", () => {
         unifiedPlan: true,
         balanceUsd: 5,
       });
+
+      // Ending a Google Play trial early replaces the trial token with an immediate paid token.
+      await prisma.billingAccount.deleteMany({ where: { organizationId } });
+      await prisma.modelCreditAccount.deleteMany({ where: { organizationId } });
+      const trialStart = await billing.startStorePurchase(actor);
+      play.buy("trial-play", { accountId: trialStart.accountId, plan: "legacy", trial: true });
+      await billing.verifyStorePurchase(actor, "trial-play");
+      await expect(billing.status(actor)).resolves.toMatchObject({
+        access: true,
+        state: "trialing",
+        storeManaged: true,
+      });
+      await expect(billing.startStorePurchase(actor, "other-token")).rejects.toThrow(
+        /different workspace/,
+      );
+      await expect(billing.startStorePurchase(actor, "trial-play")).resolves.toEqual(trialStart);
+      play.buy("immediate-play", { accountId: trialStart.accountId, plan: "immediate" });
+      play.update("immediate-play", { linkedPurchaseToken: "trial-play" });
+      await billing.verifyStorePurchase(actor, "immediate-play");
+      await expect(billing.status(actor)).resolves.toMatchObject({
+        access: true,
+        state: "active",
+        byokPriceCents: 2000,
+        unifiedPlan: true,
+        storeManaged: true,
+      });
     } finally {
       await prisma.billingAccount.deleteMany({ where: { organizationId } });
       await prisma.modelCreditAccount.deleteMany({ where: { organizationId } });

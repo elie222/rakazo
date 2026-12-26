@@ -681,13 +681,21 @@ function fixture({
       deleteMany: vi.fn(async () => ({ count: 0 })),
     },
     actionAutoReviewPreference: {
-      findUnique: vi.fn(async () =>
-        confirmationsOverride && savedPreference ? { enabled: autoReview, skipApprovals } : null,
+      findUnique: vi.fn<
+        () => Promise<{ enabled: boolean; skipApprovals: boolean; awayMode?: string | null } | null>
+      >(async () =>
+        confirmationsOverride && savedPreference
+          ? { enabled: autoReview, skipApprovals, awayMode: null }
+          : null,
       ),
     },
     userActionAutoReviewPreference: {
-      findUnique: vi.fn(async () =>
-        confirmationsOverride || !savedPreference ? null : { enabled: autoReview, skipApprovals },
+      findUnique: vi.fn<
+        () => Promise<{ enabled: boolean; skipApprovals: boolean; awayMode?: string | null } | null>
+      >(async () =>
+        confirmationsOverride || !savedPreference
+          ? null
+          : { enabled: autoReview, skipApprovals, awayMode: null },
       ),
     },
     steeringMessage: {
@@ -6431,5 +6439,57 @@ describe("suggest_approval_rule", () => {
     const f = fixture({ name: "suggest_approval_rule", builtin: true, trigger });
     await f.run();
     expect(f.offeredTools()).not.toContain("suggest_approval_rule");
+  });
+});
+
+describe("When you're away approval mode", () => {
+  it("runs a consequential shell command in a direct chat under Never ask while pausing a routine when awayMode is Ask", async () => {
+    const direct = fixture({
+      name: "shell",
+      builtin: true,
+      skipApprovals: true,
+      trigger: "user",
+    });
+    direct.prisma.userActionAutoReviewPreference.findUnique.mockResolvedValue({
+      enabled: false,
+      skipApprovals: true,
+      awayMode: "ask",
+    });
+    direct.setCalls([{ name: "shell", args: { command: "rm tmp.txt" }, executionId: "call-1" }]);
+    await direct.run(true);
+    expect(direct.pauseRunForInput).not.toHaveBeenCalled();
+
+    const away = fixture({
+      name: "shell",
+      builtin: true,
+      skipApprovals: true,
+      trigger: "routine",
+    });
+    away.prisma.userActionAutoReviewPreference.findUnique.mockResolvedValue({
+      enabled: false,
+      skipApprovals: true,
+      awayMode: "ask",
+    });
+    away.setCalls([{ name: "shell", args: { command: "rm tmp.txt" }, executionId: "call-1" }]);
+    await away.run();
+    expect(away.pauseRunForInput).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies awayMode after a direct chat claims a handed-over routine mid-turn", async () => {
+    const handed = fixture({
+      name: "shell",
+      builtin: true,
+      skipApprovals: true,
+      trigger: "user",
+    });
+    handed.claimedOutsideSteering(true);
+    handed.prisma.userActionAutoReviewPreference.findUnique.mockResolvedValue({
+      enabled: false,
+      skipApprovals: true,
+      awayMode: "ask",
+    });
+    handed.setCalls([{ name: "shell", args: { command: "rm tmp.txt" }, executionId: "call-1" }]);
+    await handed.run();
+    expect(handed.pauseRunForInput).toHaveBeenCalledTimes(1);
   });
 });

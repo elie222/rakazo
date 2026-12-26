@@ -444,6 +444,11 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     status: z.enum(["pending", "connected", "dismissed"]).default("pending"),
   }),
   z.object({
+    /** Inline prompt to end a free trial early when a trial-restricted feature is blocked. */
+    kind: z.literal("trial_upgrade"),
+    feature: z.enum(["media"]),
+  }),
+  z.object({
     kind: z.literal("import_setup"),
     items: z.array(AgentImportSetupItemSchema),
     /** Set on checklists an earlier Undo retired, with `items` emptied; it is then hidden. */

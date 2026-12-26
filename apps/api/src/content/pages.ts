@@ -36,6 +36,7 @@ import {
   lockPage,
   pageImageSource,
   pageImageStorageKeys,
+  pageOwnerIsActive,
   pageReaderIds,
   pageVersionImages,
   readPageState,
@@ -727,6 +728,7 @@ async function sharedPageVersion(prisma: PrismaClient, token: string) {
   );
   // A link lives only while its sealed token does, whatever removed the token.
   if (page?.visibility !== "link" || !page.shareSecretId) return null;
+  if (!(await runAsSystem("page share link", () => pageOwnerIsActive(prisma, page)))) return null;
   const version = await runAsSystem("page share link", () =>
     prisma.pageVersion.findUnique({
       where: { pageId_version: { pageId: page.id, version: page.currentVersion } },

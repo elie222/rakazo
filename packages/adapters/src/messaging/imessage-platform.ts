@@ -14,3 +14,8 @@ export const IMESSAGE_BASE_CAPABILITIES = {
 export function imessageTransport(service: unknown): "iMessage" | "SMS" | "RCS" | null {
   return service === "iMessage" || service === "SMS" || service === "RCS" ? service : null;
 }
+
+/** Carrier SMS and RCS do not authenticate the sending number; iMessage does. */
+export function transportVerifiesSender(transport: string | null): boolean {
+  return transport !== "SMS" && transport !== "RCS";
+}
