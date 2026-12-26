@@ -142,11 +142,24 @@ child commands do not receive them.
 
 ## Tracing
 
-To enable OpenTelemetry traces on the worker, set either endpoint in `.env`:
+To enable OpenTelemetry traces, set one of these endpoints on the worker:
 
 - `OTEL_EXPORTER_OTLP_ENDPOINT` is a base URL (for example, `http://otel-collector:4318`).
   The OTLP/HTTP exporter appends `/v1/traces`.
 - `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is the full trace URL. It takes precedence if both are set.
+
+Use an `https://` endpoint when sending authentication headers.
+
+For Compose, set the endpoint in `.env` and recreate the worker. In the
+[Kubernetes example](./self-host-kubernetes.md#change-configuration-and-recover-deliberately),
+put the collector URL in `config.env`. Make sure the worker’s egress policy allows the
+collector address and port. Keep credentials out of the ConfigMap: put any authentication
+headers in `secrets.env` and add a `secretKeyRef` to the worker’s `env` in `workloads.yaml`,
+as for `SMTP_URL`.
+
+For an existing cluster, apply the `foundation` phase first. If you changed `workloads.yaml`,
+apply the `app` phase next to roll out the new worker definition. If only environment
+values changed, restart the `rakazo-worker` Deployment to pick them up.
 
 The exporter honors `OTEL_EXPORTER_OTLP_HEADERS` (comma-separated `key=value` pairs),
 `OTEL_EXPORTER_OTLP_TRACES_HEADERS` and `OTEL_SERVICE_NAME` (default `rakazo-worker`).
