@@ -1,9 +1,10 @@
 /**
  * Git config and hooks name programs that later git commands run, including the read-only ones
- * that skip approval, so writing them is as consequential as running a command.
+ * that skip approval, so writing them is as consequential as running a command. So is a `.git`
+ * file, which points git at a directory holding them.
  */
 const GIT_CONTROL_FILE =
-  /(?:^|\/)(?:\.git\/(?:.*\/)?(?:config(?:\.worktree)?$|hooks(?:\/|$))|\.gitconfig$|\.config\/git\/config$)/i;
+  /(?:^|\/)(?:\.git$|\.git\/(?:.*\/)?(?:config(?:\.worktree)?$|hooks(?:\/|$))|\.gitconfig$|\.config\/git\/config$)/i;
 
 export function writesGitControlFile(path: string): boolean {
   const normalized = path

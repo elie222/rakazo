@@ -366,6 +366,7 @@ describe("gateToolCall: write_file to git's config or hooks", () => {
       "repo\\.GIT\\config",
       ".git/modules/lib/config",
       "/home/user/.gitconfig",
+      "lib/.git",
     ]) {
       expect(await gateWrite(path)).toEqual(["ask"]);
     }
