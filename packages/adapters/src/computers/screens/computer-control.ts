@@ -8,7 +8,7 @@ import { wakeRun } from "../../runs/wakeups/wake-run.js";
 import { isAbandonedLifecycleClaim } from "../computer-execution-lease.js";
 import { loadComputer } from "../computer-idle-policy.js";
 import { needsOriginalDisk } from "../computer-recovery.js";
-import { isSandboxGoneError } from "../sandbox/sandbox-errors.js";
+import { isSandboxDamagedError, isSandboxGoneError } from "../sandbox/sandbox-errors.js";
 import { toComputerRef } from "./computer-support.js";
 
 // Who holds a computer's user control is decided in one place, next to the computer rows.
@@ -56,8 +56,9 @@ export async function clearInactiveUserComputerControl(
   return cleared.count === 1;
 }
 
-/** Revoke provider screen control. Gone sandbox ⇒ already released; drop the stranded ref
- * unless clearGoneRef: false (mid-replacement still names that ref for activation CAS). */
+/** Revoke provider screen control. Gone sandbox ⇒ already released; damaged sandbox ⇒ stop it
+ * so interactive input ends and the next start recovers. Drop the stranded ref unless
+ * clearGoneRef: false (mid-replacement still names that ref for activation CAS). */
 export async function revokeScreenControl(
   deps: { prisma: PrismaClient; sandbox: SandboxProvider | undefined },
   computer: {
@@ -72,12 +73,28 @@ export async function revokeScreenControl(
   opts?: { clearGoneRef?: boolean },
 ): Promise<void> {
   if (!computer.providerRef) return;
+  const ref = toComputerRef(computer);
   try {
-    await deps.sandbox?.setScreenControl?.(toComputerRef(computer), false, context, leaseId);
+    await deps.sandbox?.setScreenControl?.(ref, false, context, leaseId);
   } catch (error) {
-    if (!isSandboxGoneError(error)) throw error;
+    const damaged = isSandboxDamagedError(error);
+    if (!damaged && !isSandboxGoneError(error)) throw error;
+    let stopGone = false;
+    if (damaged) {
+      // A damaged sandbox cannot run the revoke script; stop it so interactive input ends
+      // and the next start recovers from the last good disk.
+      try {
+        await deps.sandbox?.stop?.(ref, context, { discardUnsaved: true });
+      } catch (stopError) {
+        if (!isSandboxGoneError(stopError)) throw stopError;
+        stopGone = true;
+      }
+    }
     if (opts?.clearGoneRef === false) return;
-    getLogger().warn(`computer ${computer.id} sandbox ${computer.providerRef} is gone`, { error });
+    getLogger().warn(
+      `computer ${computer.id} sandbox ${computer.providerRef} is ${damaged && !stopGone ? "damaged" : "gone"}`,
+      { error },
+    );
     const stopped = await deps.prisma.$transaction(async (tx) => {
       // Refusals preserve updatedAt, so lock before reading the recovery decision.
       await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computer.id} FOR UPDATE`;
@@ -88,7 +105,7 @@ export async function revokeScreenControl(
         current.kind !== computer.kind
       )
         return;
-      // Fence by lease + skip booting/suspending so a stale gone-cleanup cannot clobber an
+      // Fence by lease + skip booting/suspending so a stale cleanup cannot clobber an
       // in-flight replace/boot that still names this providerRef.
       const cleared = await tx.computer.updateMany({
         where: {
@@ -98,13 +115,15 @@ export async function revokeScreenControl(
           ...(leaseId != null ? { controlLeaseId: leaseId } : {}),
         },
         data: stoppedComputer({
-          machine: needsOriginalDisk(current) ? "kept" : "gone",
+          machine: (damaged && !stopGone) || needsOriginalDisk(current) ? "kept" : "gone",
           control: "keep",
         }),
       });
       return cleared.count === 1 ? current : undefined;
     });
-    if (stopped) await recordComputerRunEnd(deps.prisma, stopped, "gone");
+    if (stopped) {
+      await recordComputerRunEnd(deps.prisma, stopped, damaged && !stopGone ? "stopped" : "gone");
+    }
   }
 }
 

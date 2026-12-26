@@ -4,6 +4,7 @@ import type {
   JobPublisher,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
+import { SandboxDamagedError } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -344,6 +345,64 @@ describe("computer control leases", () => {
     expect(updateMany).not.toHaveBeenCalled();
   });
 
+  it("stops a damaged sandbox, keeps its disk ref, and releases the control lease", async () => {
+    const harness = controlHarness({
+      revokeError: new SandboxDamagedError({
+        cause: new Error("Read-only file system"),
+      }),
+    });
+
+    await expect(expireComputerControl(harness.deps, "computer-id", "lease-1")).resolves.toBe(true);
+
+    expect(harness.stop).toHaveBeenCalledWith(
+      expect.objectContaining({ providerRef: "computer" }),
+      expect.objectContaining({ operationId: "computer.control-expire" }),
+      { discardUnsaved: true },
+    );
+    expect(harness.prisma.computer.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "computer-id",
+        providerRef: "computer",
+        state: { notIn: ["booting", "suspending"] },
+        controlLeaseId: "lease-1",
+      },
+      data: {
+        state: "stopped",
+        awakeUntil: null,
+        lastForegroundAt: null,
+        runningSince: null,
+      },
+    });
+    expect(harness.events.releaseUserControl).toHaveBeenCalledWith(
+      expect.objectContaining({ leaseId: "lease-1", reason: "expired" }),
+    );
+  });
+
+  it("stops a damaged sandbox without clearing the row during mid-replacement revoke", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const prisma = { computer: { updateMany } } as unknown as PrismaClient;
+    const setScreenControl = vi.fn().mockRejectedValue(new SandboxDamagedError());
+    const stop = vi.fn().mockResolvedValue(undefined);
+    const sandbox = { setScreenControl, stop } as unknown as SandboxProvider;
+    const computer = {
+      id: "computer-1",
+      homeKey: "bot-1",
+      kind: "boat",
+      providerRef: "provider-1",
+    };
+
+    await revokeScreenControl({ prisma, sandbox }, computer, contextStub(), "lease-1", {
+      clearGoneRef: false,
+    });
+
+    expect(stop).toHaveBeenCalledWith(
+      expect.objectContaining({ providerRef: "provider-1" }),
+      expect.objectContaining({ operationId: "op" }),
+      { discardUnsaved: true },
+    );
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
   it("skips the provider entirely when the computer has no ref", async () => {
     const prisma = { computer: { updateMany: vi.fn() } } as unknown as PrismaClient;
     const setScreenControl = vi.fn();
@@ -440,7 +499,8 @@ function controlHarness(
   const setScreenControl = vi.fn(async () => {
     if (options.revokeError) throw options.revokeError;
   });
-  const sandbox = { setScreenControl };
+  const stop = vi.fn().mockResolvedValue(undefined);
+  const sandbox = { setScreenControl, stop };
   const enqueue = vi.fn(async (_job: BackgroundJob) => undefined);
   if (options.enqueueError) enqueue.mockRejectedValueOnce(options.enqueueError);
   const jobs = { enqueue, cancel: vi.fn().mockResolvedValue(undefined), close: vi.fn() };
@@ -456,6 +516,7 @@ function controlHarness(
     computer,
     prisma,
     setScreenControl,
+    stop,
     enqueue,
     events,
     deps: {
