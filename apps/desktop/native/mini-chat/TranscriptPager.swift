@@ -2,9 +2,7 @@ import SwiftUI
 
 struct TranscriptPager: View {
   let chat: Conversation
-  let movingBubble: Bool
-  let height: CGFloat
-  let presentedPosition: CGFloat
+  let flight: MenuFlight
   let send: SendFlight
 
   var body: some View {
@@ -15,16 +13,16 @@ struct TranscriptPager: View {
       ForEach(pages, id: \.element.key) { index, bot in
         let distance = min(1, max(-1, CGFloat(index) - position))
         let active = bot.id == chat.active.id
-        let offset = (CGFloat(index) - presentedPosition) * PanelSwipe.pageWidth
+        let offset = (CGFloat(index) - flight.position) * PanelSwipe.pageWidth
         // Preserve the outgoing page until it clears the clip. A new drag can
         // bring it back before the previous spring has finished.
         let departing = abs(distance) == 1 && abs(offset) < MenuFlight.transcriptWidth
         TranscriptPage(
-          chat: chat, bot: bot, movingBubble: active && movingBubble,
+          chat: chat, bot: bot, movingBubble: active && flight.movingBubble,
           followLatest: !active && !departing,
           send: active ? send : .settled
         )
-        .frame(width: MenuFlight.transcriptWidth, height: height)
+        .frame(width: MenuFlight.transcriptWidth, height: flight.chatHeight)
         // Scaling an NSScrollView during the slide shifts its vertical offset.
         .opacity(1 - pow(abs(distance), 4))
         .offset(x: distance * PanelSwipe.pageWidth)
@@ -32,8 +30,36 @@ struct TranscriptPager: View {
         .accessibilityHidden(!active || chat.thread == nil)
       }
     }
-    .frame(width: MenuFlight.transcriptWidth, height: height)
+    .frame(width: MenuFlight.transcriptWidth, height: flight.chatHeight)
     .clipped()
+    .frame(height: flight.height, alignment: .bottom)
+    .clipped()
+    .mask {
+      VStack(spacing: 0) {
+        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+          .frame(height: MenuFlight.chatHeader)
+        Color.black
+        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+          .frame(height: 20)
+        Color.clear.frame(height: MenuFlight.padding)
+      }
+    }
+    .overlay(alignment: .top) {
+      // Keep the glass rim outside the fade so it doesn't draw a bar.
+      let height = MenuFlight.chatHeader + 14
+      let margin: CGFloat = 32
+      Color.clear
+        .frame(width: flight.width + 2 * margin, height: height + 2 * margin)
+        .glassEffect(.regular, in: Rectangle())
+        .frame(width: flight.width, height: height)
+        .mask {
+          LinearGradient(
+            stops: [.init(color: .black, location: 0.74), .init(color: .clear, location: 1)],
+            startPoint: .top, endPoint: .bottom)
+        }
+        .allowsHitTesting(false)
+    }
+    .opacity(flight.messages)
   }
 }
 
@@ -61,16 +87,16 @@ private struct TranscriptPage: View {
         TranscriptView(
           chat: chat, thread: thread,
           rows: rows, send: send,
-          movingID: movingBubble ? chat.previewMessage(for: bot)?.id : nil,
+          movingID: movingBubble ? chat.preview(for: bot).message?.id : nil,
           excerptHeight: excerptHeight, followLatest: followLatest
         )
         .transition(.identity)
       }
-    } else if !chat.preview(for: bot).isEmpty {
+    } else if !chat.preview(for: bot).text.isEmpty {
       // A click can beat the first snapshot. Land on the excerpt until the
       // real message arrives, without drawing it under the moving bubble.
       ScrollView {
-        Text(verbatim: chat.preview(for: bot))
+        Text(verbatim: chat.preview(for: bot).text)
           .modifier(MessageBubble(outgoing: false))
           .onGeometryChange(for: CGFloat.self) {
             $0.size.height

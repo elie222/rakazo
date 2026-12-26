@@ -3,11 +3,11 @@ import SwiftUI
 struct SendFlight: Equatable {
   let progress: CGFloat
 
-  static let settled = SendFlight(progress: 1)
+  private static let duration: TimeInterval = 0.36
+  static let settled = SendFlight(elapsed: duration)
 
-  init(progress: CGFloat) { self.progress = progress }
-  init(start: Date?, now: Date) {
-    progress = start.map { min(1, max(0, now.timeIntervalSince($0) / 0.36)) } ?? 1
+  init(elapsed: TimeInterval) {
+    progress = min(1, max(0, elapsed / Self.duration))
   }
 
   // Tint the field first. The left edge catches up to the text as the

@@ -6,14 +6,18 @@ final class PanelSwipe {
   private static let stripStride = pitch * 2
   // One conversation advances a full page while the strip moves by one avatar.
   static let pageWidth: CGFloat = 346
-  static let travel = Stage.chat.height - Stage.reply.height
   private(set) var position: CGFloat = 0
   private(set) var flight: MenuFlight?
   // Adjacent pages stay mounted and can scroll before their live snapshot arrives.
   @ObservationIgnored private var readingHistory: Set<ConversationKey> = []
   @ObservationIgnored var previewAtTop = true
   @ObservationIgnored var previewAtBottom = true
-  private enum Axis { case bots, panel, transcript }
+  enum Region { case header, history, preview, background }
+  private enum Axis: Equatable {
+    case bots
+    case panel(PanelDrag)
+    case transcript
+  }
   private var axis: Axis?
   @ObservationIgnored private var start: CGFloat = 0
   @ObservationIgnored private var distance: CGFloat = 0
@@ -47,19 +51,12 @@ final class PanelSwipe {
 
   // Keep ownership for the entire gesture, including when the transcript
   // reaches its end. Only a fresh upward swipe may then shrink the panel.
-  func move(
-    _ movement: CGSize, inHeader: Bool, overHistory: Bool, chat: Conversation,
-    overPreview: Bool = false
-  ) -> Bool {
+  func move(_ movement: CGSize, over region: Region, chat: Conversation) -> Bool {
     var delta = movement
     if axis == nil {
       guard delta != .zero else { return false }
       // A trackpad scroll can arrive before the pointer's hover event.
-      if chat.stage != .chat && chat.presentationStage == .chat {
-        chat.present(.chat)
-      } else {
-        chat.hoverPreview()
-      }
+      if chat.showsTranscript { chat.engageTranscript() } else { chat.hoverPreview() }
       let canSwitch = chat.stage.subscribed && chat.bots.count > 1
       if canSwitch {
         pending.width += delta.width
@@ -71,15 +68,17 @@ final class PanelSwipe {
       let horizontal = abs(delta.width) > abs(delta.height)
       if horizontal {
         axis = canSwitch ? .bots : .transcript
-      } else if overHistory && (!atBottom(chat.active.key) || delta.height > 0) {
+      } else if region == .history && (!atBottom(chat.active.key) || delta.height > 0) {
         axis = .transcript
-      } else if overPreview && (delta.height > 0 ? !previewAtTop : !previewAtBottom) {
+      } else if region == .preview && (delta.height > 0 ? !previewAtTop : !previewAtBottom) {
         axis = .transcript
       } else {
-        axis = .panel
+        let drag: PanelDrag =
+          chat.stage == .chat ? (chat.fitsPreview ? .collapse : .dismiss) : .expand
+        axis = .panel(drag)
       }
       start = CGFloat(chat.index)
-      strip = inHeader && chat.stage == .chat
+      strip = region == .header && chat.stage == .chat
       firstSlot = strip ? 0 : max(0, start - 1)
       lastSlot = min(CGFloat(chat.bots.count - 1), strip ? .infinity : start + 1)
       distance = 0
@@ -96,14 +95,9 @@ final class PanelSwipe {
           position = dragPosition
         }
       }
-    case .panel:
+    case .panel(let drag):
       distance -= delta.height
-      let limit = chat.stage == .chat && !chat.skipsPreview ? Self.travel : 0
-      let proposed = distance * 1.65
-      let lift = min(limit, proposed) + max(0, proposed - limit) * 0.65
-      if !chat.reduceMotion {
-        flight = MenuFlight(stage: chat.stage, lift: lift, skipPreview: chat.skipsPreview)
-      }
+      if !chat.reduceMotion { flight = drag.flight(distance: distance) }
     case .transcript, .none: return false
     }
     return true
@@ -119,9 +113,9 @@ final class PanelSwipe {
     let gesture = axis
     axis = nil
     pending = .zero
-    guard gesture == .bots || gesture == .panel else { return false }
-    if !cancelled {
-      if gesture == .bots {
+    switch gesture {
+    case .bots:
+      if !cancelled {
         // A body swipe turns one page. The strip can scrub over several bots.
         let step = boundedTarget - start
         let slot =
@@ -133,27 +127,46 @@ final class PanelSwipe {
           chat.present(chat.stage, bot: bot)
           return true
         }
-      } else if chat.stage == .chat {
-        if distance > 277 || (chat.skipsPreview && distance > 32) {
-          chat.dismiss()
-          return true
-        }
-        if distance > 45 {
-          chat.present(.reply)
-          return true
-        }
-      } else {
-        if distance > 32 {
-          chat.dismiss()
-          return true
-        }
-        if distance < -32 {
-          chat.present(.chat)
-          return true
-        }
       }
+    case .panel(let drag):
+      if !cancelled, let destination = drag.destination(distance: distance) {
+        if destination == .hidden { chat.dismiss() } else { chat.present(destination) }
+        return true
+      }
+    case .transcript, .none:
+      return false
     }
     withAnimation(chat.motion) { settle(at: chat.index) }
     return true
+  }
+}
+
+// Freeze the available stops at the start of a gesture. A streaming reply
+// crossing the height limit must not change the path under the user's finger.
+enum PanelDrag {
+  case expand, collapse, dismiss
+
+  static let travel = MenuFlight.maxHeight - MenuFlight.minReplyHeight
+
+  func flight(distance: CGFloat) -> MenuFlight {
+    let limit = self == .collapse ? Self.travel : 0
+    let proposed = distance * 1.65
+    let lift = min(limit, proposed) + max(0, proposed - limit) * 0.65
+    let visible = max(0, 1 - max(0, lift - limit) / 92)
+    let expanded = self == .dismiss ? visible : min(1, max(0, (limit - lift) / Self.travel))
+    return MenuFlight(visible: visible, expanded: expanded, composing: visible)
+  }
+
+  func destination(distance: CGFloat) -> Stage? {
+    switch self {
+    case .collapse:
+      if distance > 277 { return .hidden }
+      return distance > 45 ? .reply : nil
+    case .expand:
+      if distance < -32 { return .chat }
+      fallthrough
+    case .dismiss:
+      return distance > 32 ? .hidden : nil
+    }
   }
 }

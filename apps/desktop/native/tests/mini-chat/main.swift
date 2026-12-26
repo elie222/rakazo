@@ -1,4 +1,4 @@
-// Compile with Conversation.swift, MenuFlight.swift, PanelSwipe.swift and Protocol.swift on macOS 26+.
+// Compile with Composer.swift, Conversation.swift, MenuFlight.swift, PanelSwipe.swift and Protocol.swift on macOS 26+.
 import SwiftUI
 
 let labels = Labels(
@@ -33,8 +33,8 @@ precondition(settling.size > 40 && settling.size < 41 && settling.portrait(logo:
 let preview = MenuFlight(visible: 1, expanded: 0)
 precondition(preview.travel == 0 && preview.portrait(logo: false) == 1)
 // The handoff must never wait out a full dismiss animation after a deep swipe.
-let shortClose = MenuFlight(stage: .reply, lift: 40)
-let fullClose = MenuFlight(stage: .reply, lift: 92)
+let shortClose = PanelDrag.expand.flight(distance: 40)
+let fullClose = PanelDrag.expand.flight(distance: 92)
 precondition(!shortClose.atTray && shortClose.remainingCloseTime < MenuFlight.closeTime)
 precondition(fullClose.atTray && fullClose.remainingCloseTime == 0)
 let landing = MenuFlight(visible: 0.03, expanded: 0.03)
@@ -49,16 +49,17 @@ let source = CGRect(x: 12, y: 32, width: 165, height: 35)
 let destination = CGRect(x: 14, y: 390, width: 165, height: 35)
 var previousY = source.minY
 for step in 0...100 {
-  let lift = CGFloat(step) * PanelSwipe.travel / 100
-  let up = MenuFlight(stage: .chat, lift: lift)
-  let down = MenuFlight(stage: .reply, lift: lift - PanelSwipe.travel)
+  let travel = PanelDrag.travel / 1.65
+  let distance = CGFloat(step) * travel / 100
+  let up = PanelDrag.collapse.flight(distance: distance)
+  let down = PanelDrag.expand.flight(distance: distance - travel)
   precondition(abs(up.height - down.height) < 0.001)
   precondition(abs(up.travel - down.travel) < 0.001)
   precondition(up.summary == 0 || (up.row == 0 && up.arrow == 0 && up.travel < 0.12))
 
   // The visible scroll viewport also moves. Its offset must be applied once.
   let row = destination.offsetBy(
-    dx: (up.width - Stage.chat.width) / 2, dy: up.height - up.chatHeight)
+    dx: (up.width - MenuFlight.chatWidth) / 2, dy: up.height - up.chatHeight)
   let frame = up.bubbleFrame(from: source, to: row)
   precondition(abs(frame.minY - down.bubbleFrame(from: source, to: row).minY) < 0.001)
   if step == 0 { precondition(frame == destination) }
@@ -81,15 +82,19 @@ func snapshot(_ seq: Int) -> Transcript {
 
 // A preview must not start a subscription, move focus or mark messages read.
 chat.notify(botId: bots[1].id, threadId: bots[1].threadId, text: "New reply")
-precondition(chat.stage == .preview && chat.focusRequest == 0 && actions.isEmpty)
+precondition(chat.stage == .pending && chat.focusRequest == 0 && actions.isEmpty)
 chat.measureSummary(158, for: chat.active.key, loaded: false)
 chat.hoverPreview()
-precondition(chat.presentationStage == .hidden && chat.flight.visible == 0)
-chat.measureSummary(158, for: chat.active.key)
-precondition(chat.presentationStage == .preview)
+precondition(chat.stage == .pending && chat.flight.visible == 0)
+chat.preload(
+  Transcript(
+    botId: chat.active.id, threadId: chat.active.threadId, messages: [], displayedSeq: nil,
+    running: false, canSend: false, hasMore: false))
+chat.measureSummary(158, for: chat.active.key, loaded: true)
+precondition(chat.stage == .preview && !chat.showsTranscript)
 precondition(chat.flight.height == 158 && chat.flight.composer == 0)
 chat.hoverPreview()
-precondition(chat.flight.height == 158 + Stage.reply.height - Stage.preview.height)
+precondition(chat.flight.height == 158 + MenuFlight.minReplyHeight - MenuFlight.minPreviewHeight)
 let first = snapshot(1)
 chat.receive(first)
 chat.read(first)
@@ -98,8 +103,8 @@ precondition(chat.active.id == bots[1].id && actions.map(\.type) == [.select])
 
 // A bottom marker from a previous streaming frame cannot acknowledge the new frame.
 chat.present(.chat)
-precondition(chat.flight.height == Stage.chat.height && chat.flight.summary == 0)
-chat.measureSummary(Stage.preview.height, for: chat.active.key)
+precondition(chat.flight.height == MenuFlight.maxHeight && chat.flight.summary == 0)
+chat.measureSummary(MenuFlight.minPreviewHeight, for: chat.active.key, loaded: true)
 let next = snapshot(2)
 chat.receive(next)
 chat.read(first)
@@ -114,7 +119,7 @@ chat.send(next.key)
 precondition(actions.filter { $0.type == .send }.count == 1)
 let nonce = actions.last!.nonce!
 precondition(field.wrappedValue.isEmpty && chat.rows(for: next).messages.last?.text == "Draft")
-chat.result(botId: next.botId, nonce: nonce, error: "Offline")
+chat.failed(botId: next.botId, nonce: nonce, message: "Offline")
 precondition(field.wrappedValue == "Draft" && chat.rows(for: next).messages.count == 1)
 precondition(chat.departure == nil)
 chat.send(next.key)
@@ -123,7 +128,7 @@ precondition(actions.last?.nonce == nonce && chat.draft(next.key).pending)
 // Overdrag stops at each end. A late reply cannot switch chats or clear another draft.
 @MainActor func slide(_ dx: CGFloat) {
   precondition(
-    swipe.move(CGSize(width: dx, height: 0), inHeader: true, overHistory: false, chat: chat))
+    swipe.move(CGSize(width: dx, height: 0), over: .header, chat: chat))
   precondition(swipe.finish(chat))
 }
 slide(-1000)
@@ -133,7 +138,7 @@ precondition(chat.thread == nil)
 let other = bots[2].key
 chat.binding(other).wrappedValue = "Keep me"
 precondition(chat.departure == nil)
-chat.result(botId: next.botId, nonce: nonce, error: nil, seq: 3)
+chat.sent(botId: next.botId, nonce: nonce, seq: 3)
 precondition(field.wrappedValue.isEmpty && chat.draft(other).text == "Keep me")
 slide(1000)
 precondition(swipe.position == 0 && chat.index == 0)
@@ -141,16 +146,15 @@ precondition(swipe.position == 0 && chat.index == 0)
 // A short scrub no longer skips a bot. Keep the scroll indicator hidden
 // through the drag and the spring, including when a drag reverses to zero.
 let scrub = CGSize(width: -PanelSwipe.pitch * 2, height: 0)
-precondition(swipe.move(scrub, inHeader: true, overHistory: false, chat: chat))
+precondition(swipe.move(scrub, over: .header, chat: chat))
 if !chat.reduceMotion { precondition(swipe.position == 1) }
 precondition(swipe.finish(chat) && chat.index == 1)
 precondition(swipe.switchingBots(at: 0.85, selected: chat.index))
 precondition(!swipe.switchingBots(at: 1, selected: chat.index))
-precondition(swipe.move(scrub, inHeader: true, overHistory: false, chat: chat))
+precondition(swipe.move(scrub, over: .header, chat: chat))
 precondition(
   swipe.move(
-    CGSize(width: -scrub.width, height: 0), inHeader: true,
-    overHistory: false, chat: chat))
+    CGSize(width: -scrub.width, height: 0), over: .header, chat: chat))
 precondition(swipe.switchingBots(at: 1, selected: chat.index))
 precondition(swipe.finish(chat) && chat.index == 1)
 slide(100)
@@ -158,17 +162,17 @@ slide(100)
 // One page follows the finger, while the strip travels only one avatar pitch.
 let beforeDrag = actions.count
 let halfPage = CGSize(width: -PanelSwipe.pageWidth / 2, height: 3)
-precondition(swipe.move(halfPage, inHeader: false, overHistory: true, chat: chat))
+precondition(swipe.move(halfPage, over: .history, chat: chat))
 if !chat.reduceMotion {
-  precondition(swipe.position == 0.5 && chat.flight == MenuFlight(stage: .chat))
+  precondition(chat.flight.position == 0.5 && chat.flight.expansion == 1)
 }
 precondition(
-  swipe.move(CGSize(width: 146, height: 0), inHeader: false, overHistory: true, chat: chat))
+  swipe.move(CGSize(width: 146, height: 0), over: .history, chat: chat))
 precondition(swipe.finish(chat) && chat.index == 0 && actions.count == beforeDrag)
-precondition(swipe.move(halfPage, inHeader: false, overHistory: true, chat: chat))
+precondition(swipe.move(halfPage, over: .history, chat: chat))
 precondition(swipe.finish(chat, cancelled: true) && chat.index == 0)
 precondition(
-  swipe.move(CGSize(width: -850, height: 0), inHeader: false, overHistory: false, chat: chat))
+  swipe.move(CGSize(width: -850, height: 0), over: .background, chat: chat))
 precondition(swipe.finish(chat) && chat.index == 1)
 precondition(chat.thread == nil && chat.page(for: bots[1])?.key == next.key)
 let beforeRefresh = actions.count
@@ -182,21 +186,21 @@ precondition(actions.count == beforeRefresh)
 let upward = CGSize(width: 0, height: -65)
 swipe.setAtBottom(false, for: next.key)
 slide(100)
-precondition(swipe.move(upward, inHeader: false, overHistory: true, chat: chat))
+precondition(swipe.move(upward, over: .history, chat: chat))
 precondition(swipe.finish(chat, cancelled: true))
 slide(-100)
 precondition(chat.thread == nil && chat.page(for: chat.active)?.key == next.key)
 swipe.setAtBottom(true, for: chat.bots[0].key)
-precondition(!swipe.move(upward, inHeader: false, overHistory: true, chat: chat))
+precondition(!swipe.move(upward, over: .history, chat: chat))
 // Reaching the bottom mid-scroll should never dismiss the conversation.
 chat.receive(next)
 swipe.setAtBottom(true, for: next.key)
-precondition(!swipe.move(upward, inHeader: false, overHistory: true, chat: chat))
+precondition(!swipe.move(upward, over: .history, chat: chat))
 precondition(!swipe.finish(chat) && chat.stage == .chat)
-precondition(swipe.move(upward, inHeader: false, overHistory: true, chat: chat))
+precondition(swipe.move(upward, over: .history, chat: chat))
 precondition(swipe.finish(chat, cancelled: true))
 
-precondition(swipe.move(halfPage, inHeader: false, overHistory: true, chat: chat))
+precondition(swipe.move(halfPage, over: .history, chat: chat))
 precondition(swipe.finish(chat) && chat.index == 2)
 var rotated = bots
 rotated[1].threadId = "new-thread"
@@ -223,13 +227,17 @@ input.wrappedValue = "  Hi  "
 sender.send(empty.key)
 precondition(
   sender.rows(for: empty).messages.map(\.text) == ["Hi"] && sender.thread?.messages.isEmpty == true)
-sender.result(botId: empty.botId, nonce: actions.last!.nonce, error: nil, seq: 0)
+let firstNonce = actions.last!.nonce!
+sender.sent(botId: empty.botId, nonce: firstNonce, seq: 0)
 sender.finishSend()
 precondition(sender.rows(for: empty).messages.count == 1 && sender.draft(empty.key).text.isEmpty)
 sender.present(.reply)
 input.wrappedValue = "Hi"
 sender.send(empty.key)
 let secondNonce = actions.last!.nonce!
+sender.failed(botId: empty.botId, nonce: firstNonce, message: "Late error")
+sender.sent(botId: empty.botId, nonce: firstNonce, seq: 0)
+precondition(sender.draft(empty.key).pending)
 precondition(sender.stage == .chat && sender.rows(for: empty).messages.count == 2)
 sender.receive(saved(1))
 let pair = sender.rows(for: saved(1)).messages
@@ -238,31 +246,34 @@ sender.receive(saved(2))
 precondition(sender.rows(for: saved(2)).messages.map(\.id) == ["row-0", "row-1"])
 if !sender.reduceMotion {
   precondition(sender.rows(for: saved(2)).sendingID == "row-1")
-  precondition(sender.previewMessage(for: bots[0])?.id != "row-1")
+  precondition(sender.preview(for: bots[0]).message?.id != "row-1")
 }
-sender.result(botId: empty.botId, nonce: secondNonce, error: nil, seq: 1)
+sender.sent(botId: empty.botId, nonce: secondNonce, seq: 1)
 sender.finishSend()
-precondition(sender.previewMessage(for: bots[0])?.id == "row-1")
+precondition(sender.preview(for: bots[0]).message?.id == "row-1")
 precondition(sender.rows(for: empty).messages.isEmpty)
-sender.measureSummary(2000, for: empty.key)
-precondition(sender.flight.height == Stage.chat.height)
-sender.measureSummary(Stage.preview.height, for: empty.key)
-precondition(sender.flight.height == Stage.chat.height)
+sender.measureSummary(2000, for: empty.key, loaded: true)
+precondition(sender.flight.height == MenuFlight.maxHeight)
+sender.measureSummary(MenuFlight.minPreviewHeight, for: empty.key, loaded: true)
+precondition(sender.flight.height == MenuFlight.maxHeight)
 
 // Releasing a partial drag, then immediately reversing it, must settle
 // the header and the sheet together even with no intermediate render.
 @MainActor func vertical(_ dy: CGFloat, to stage: Stage, cancelled: Bool = false) {
   precondition(
-    swipe.move(CGSize(width: 0, height: dy), inHeader: true, overHistory: false, chat: chat))
+    swipe.move(CGSize(width: 0, height: dy), over: .header, chat: chat))
   precondition(swipe.finish(chat, cancelled: cancelled))
-  precondition(chat.stage == stage && chat.flight == MenuFlight(stage: stage))
+  precondition(chat.stage == stage && swipe.flight == nil)
+  precondition(chat.flight.visible == (stage.visible ? 1 : 0))
+  precondition(chat.flight.expansion == (stage == .chat ? 1 : 0))
 }
 vertical(-119, to: .reply)
 precondition(
-  chat.flight.summary == 1 && chat.flight.row == 0 && chat.flight.height == Stage.reply.height)
+  chat.flight.summary == 1 && chat.flight.row == 0
+    && chat.flight.height == MenuFlight.minReplyHeight)
 vertical(126, to: .chat)
 precondition(
-  chat.flight.summary == 0 && chat.flight.row == 1 && chat.flight.height == Stage.chat.height)
+  chat.flight.summary == 0 && chat.flight.row == 1 && chat.flight.height == MenuFlight.maxHeight)
 vertical(-241, to: .chat, cancelled: true)
 vertical(-65, to: .reply)
 vertical(59, to: .chat)
@@ -306,7 +317,7 @@ deck.receive(page(3, live: true))
 deck.preload(page(3))
 precondition(deck.page(for: pages[3])?.messages.first?.text == "New")
 deck.present(.chat, bot: pages[0])
-precondition(deck.preview(for: pages[0]) == "Latest 0" && deck.thread == nil)
+precondition(deck.preview(for: pages[0]).text == "Latest 0" && deck.thread == nil)
 var renewed = pages
 renewed[1].threadId = "replacement"
 renewed[2].preview = "Updated"
@@ -320,14 +331,14 @@ precondition(deck.page(for: pages[3]) == nil)
 // A delayed tap or layout callback for a replaced conversation must not
 // switch the new roster back to the old thread or carry over its height.
 deck.roster(pages, labels: labels)
-deck.measureSummary(220, for: pages[1].key)
+deck.measureSummary(220, for: pages[1].key, loaded: false)
 deck.roster(renewed, labels: labels)
 let beforeStaleTap = actions.count
 deck.present(.chat, bot: pages[1])
 precondition(deck.stage == .hidden && actions.count == beforeStaleTap)
-deck.measureSummary(240, for: pages[1].key)
+deck.measureSummary(240, for: pages[1].key, loaded: false)
 deck.notify(botId: renewed[1].id, threadId: renewed[1].threadId, text: "New conversation")
-precondition(deck.active.key == renewed[1].key && deck.flight.height == Stage.preview.height)
+precondition(deck.active.key == renewed[1].key && deck.flight.height == MenuFlight.minPreviewHeight)
 deck.roster(renewed.reversed(), labels: labels)
 precondition(deck.active.key == renewed[1].key && deck.index == 3 && deck.swipe.position == 3)
 deck.dismiss()
@@ -370,26 +381,30 @@ precondition(deck.source(for: photo) == nil)
 // A neighboring measurement must not resize the resting alert, even after a reversal.
 let compact = Conversation(session: "compact", bots: pages, labels: labels) { actions.append($0) }
 compact.notify(botId: "b1", threadId: "t1", text: "Notice")
-compact.measureSummary(Stage.preview.height, for: pages[1].key)
-compact.measureSummary(178, for: pages[2].key)
-precondition(compact.flight.height == Stage.preview.height)
-precondition(compact.preview(for: pages[1]) == "Notice")
-precondition(compact.preview(for: pages[2]) == "Latest 2")
+compact.preload(
+  Transcript(
+    botId: "b1", threadId: "t1", messages: [], displayedSeq: nil, running: false, canSend: false,
+    hasMore: false))
+compact.measureSummary(MenuFlight.minPreviewHeight, for: pages[1].key, loaded: true)
+compact.measureSummary(178, for: pages[2].key, loaded: false)
+precondition(compact.flight.height == MenuFlight.minPreviewHeight)
+precondition(compact.preview(for: pages[1]).text == "Notice")
+precondition(compact.preview(for: pages[2]).text == "Latest 2")
 let beforeCompactSwipe = actions.count
 let compactSwipe = compact.swipe
-precondition(compactSwipe.move(halfPage, inHeader: true, overHistory: false, chat: compact))
+precondition(compactSwipe.move(halfPage, over: .header, chat: compact))
 precondition(compact.stage == .reply && compact.index == 1)
 if !compact.reduceMotion {
   precondition(compactSwipe.position == 1.5 && compact.flight.expansion == 0)
   precondition(
-    compact.flight.height > Stage.reply.height + 50
-      && compact.flight.height < Stage.reply.height + 100)
+    compact.flight.height > MenuFlight.minReplyHeight + 50
+      && compact.flight.height < MenuFlight.minReplyHeight + 100)
 }
 precondition(compactSwipe.finish(compact, cancelled: true))
-precondition(compact.index == 1 && compact.flight.height == Stage.reply.height)
-precondition(compactSwipe.move(halfPage, inHeader: false, overHistory: false, chat: compact))
+precondition(compact.index == 1 && compact.flight.height == MenuFlight.minReplyHeight)
+precondition(compactSwipe.move(halfPage, over: .background, chat: compact))
 precondition(compactSwipe.finish(compact) && compact.index == 2)
-precondition(compact.flight.height == Stage.reply.height + 100)
+precondition(compact.flight.height == MenuFlight.minReplyHeight + 100)
 precondition(actions.dropFirst(beforeCompactSwipe).map(\.botId) == ["b1", "b2"])
 let sameText = Transcript(
   botId: "b2", threadId: "t2",
@@ -400,10 +415,10 @@ let sameText = Transcript(
   ], displayedSeq: 3, running: false, canSend: true, hasMore: false)
 compact.receive(sameText)
 precondition(
-  compact.previewMessage(for: pages[2])?.id == "question"
-    && compact.preview(for: pages[2]) == "Next")
+  compact.preview(for: pages[2]).message?.id == "question"
+    && compact.preview(for: pages[2]).text == "Next")
 compact.present(.chat)
-precondition(compact.flight.expansion == 1 && compact.flight.height == Stage.chat.height)
+precondition(compact.flight.expansion == 1 && compact.flight.height == MenuFlight.maxHeight)
 
 // Reopening keeps the last rendered transcript in place, but none of the
 // live permissions, while the server revalidates it.
@@ -428,7 +443,16 @@ compact.receive(sameText)
 compact.dismiss()
 compact.notify(botId: "b2", threadId: "t2", text: "Just arrived")
 precondition(
-  compact.page(for: renewed[2]) == nil && compact.preview(for: renewed[2]) == "Just arrived")
+  compact.page(for: renewed[2]) == nil && compact.preview(for: renewed[2]).text == "Just arrived")
+// A pending or visible notification cannot expose or overwrite the draft.
+// Entering the same conversation restores it.
+let privateDraft = compact.binding(sameText.key)
+precondition(privateDraft.wrappedValue.isEmpty)
+compact.measureSummary(900, for: sameText.key, loaded: false)
+precondition(compact.showsTranscript && privateDraft.wrappedValue.isEmpty)
+privateDraft.wrappedValue = "Late edit"
+compact.hoverPreview()
+precondition(privateDraft.wrappedValue == "Pending")
 compact.dismiss()
 
 // A notification body is only the initial fallback. The full preview already
@@ -445,29 +469,29 @@ let noticePage = Transcript(
 let beforeAlert = actions.count
 notice.notify(botId: "b0", threadId: "t0", text: "Short")
 notice.measureSummary(98, for: pages[0].key, loaded: false)
-notice.measureSummary(700, for: pages[1].key)
-precondition(notice.presentationStage == .hidden)
+notice.measureSummary(700, for: pages[1].key, loaded: false)
+precondition(notice.stage == .pending)
 notice.preload(page(1))
 notice.preload(noticePage)
-precondition(notice.page(for: pages[1]) == nil && notice.preview(for: pages[0]) == longText)
+precondition(notice.page(for: pages[1]) == nil && notice.preview(for: pages[0]).text == longText)
 // Fit the entire panel, including a possible reply field. A large notice
 // uses the full presentation without gaining any live conversation rights.
 notice.availableHeight = 900
-let limit = Stage.chat.height - (Stage.reply.height - Stage.preview.height)
-notice.measureSummary(limit, for: pages[0].key)
-precondition(notice.presentationStage == .preview && notice.flight.height == limit)
-notice.measureSummary(limit + 1, for: pages[0].key)
-precondition(notice.presentationStage == .chat && notice.stage == .preview)
-precondition(notice.flight.height == Stage.chat.height && notice.focusRequest == 0)
+let limit = MenuFlight.maxHeight - (MenuFlight.minReplyHeight - MenuFlight.minPreviewHeight)
+notice.measureSummary(limit, for: pages[0].key, loaded: true)
+precondition(notice.stage == .preview && !notice.showsTranscript && notice.flight.height == limit)
+notice.measureSummary(limit + 1, for: pages[0].key, loaded: true)
+precondition(notice.showsTranscript && notice.stage == .preview)
+precondition(notice.flight.height == MenuFlight.maxHeight && notice.focusRequest == 0)
 notice.availableHeight = 375
-notice.measureSummary(20000, for: pages[0].key)
+notice.measureSummary(20000, for: pages[0].key, loaded: true)
 precondition(notice.flight.height == 375 && notice.flight.expansion == 1)
 notice.read(noticePage)
 notice.older(noticePage)
 precondition(actions.count == beforeAlert && notice.thread == nil)
 precondition(
   !notice.swipe.move(
-    CGSize(width: 0, height: 28), inHeader: false, overHistory: true, chat: notice))
+    CGSize(width: 0, height: 28), over: .history, chat: notice))
 precondition(!notice.swipe.finish(notice))
 precondition(
   notice.stage == .chat && actions.last?.type == .select && actions.last?.threadId == "t0")
@@ -478,7 +502,7 @@ precondition(actions.count == beforeAlert + 1)
 // At the bottom an upward swipe skips the impossible compact stop, even
 // after a cancelled gesture. Ordinary messages still use all three stops.
 for cancel in [true, false] {
-  precondition(notice.swipe.move(upward, inHeader: false, overHistory: true, chat: notice))
+  precondition(notice.swipe.move(upward, over: .history, chat: notice))
   if !notice.reduceMotion {
     precondition(notice.flight.expansion == 1 && notice.flight.visible < 1)
   }
@@ -491,14 +515,14 @@ notice.availableHeight = 600
 // once. Only an explicit interaction with the chat can acknowledge the row.
 notice.notify(botId: "b0", threadId: "t0", text: "Long reply")
 notice.preload(noticePage)
-notice.measureSummary(limit + 1, for: pages[0].key)
+notice.measureSummary(limit + 1, for: pages[0].key, loaded: true)
 let beforeHover = actions.count
 notice.hoverPreview()
 notice.hoverPreview()
 let liveNotice = page(0, live: true)
 notice.receive(liveNotice)
 notice.read(liveNotice)
-precondition(notice.stage == .reply && notice.presentationStage == .chat)
+precondition(notice.stage == .reply && notice.showsTranscript)
 precondition(notice.thread?.canSend == true && notice.focusRequest == 0)
 precondition(actions.dropFirst(beforeHover).map(\.type) == [.select])
 notice.present(.chat)
@@ -514,9 +538,9 @@ let photoOnly = Transcript(
   botId: "b0", threadId: "t0", messages: illustrated.messages, displayedSeq: nil, running: false,
   canSend: false, hasMore: false)
 notice.preload(photoOnly)
-notice.measureSummary(180 + MenuFlight.previewInsets, for: pages[0].key)
-precondition(notice.presentationStage == .preview)
-precondition(notice.preview(for: pages[0]).isEmpty)
+notice.measureSummary(180 + MenuFlight.previewInsets, for: pages[0].key, loaded: true)
+precondition(notice.stage == .preview && !notice.showsTranscript)
+precondition(notice.preview(for: pages[0]).text.isEmpty)
 notice.displayImage(photo, visible: true)
 precondition(actions.last?.type == .image && actions.last?.artifactId == "first")
 notice.present(.reply)
@@ -524,10 +548,10 @@ notice.receiveImage(photo, data: "late")
 precondition(notice.source(for: photo) == nil && notice.thread == nil)
 notice.swipe.previewAtBottom = false
 precondition(
-  !notice.swipe.move(upward, inHeader: false, overHistory: false, chat: notice, overPreview: true))
+  !notice.swipe.move(upward, over: .preview, chat: notice))
 notice.swipe.previewAtBottom = true
 precondition(
-  !notice.swipe.move(upward, inHeader: false, overHistory: false, chat: notice, overPreview: true))
+  !notice.swipe.move(upward, over: .preview, chat: notice))
 precondition(!notice.swipe.finish(notice) && notice.stage == .reply)
 notice.dismiss()
 
@@ -535,10 +559,12 @@ notice.dismiss()
 // field editor, including while the first authenticated read is in flight.
 var shared = pages
 shared[0].threadId = "shared"
-for state in [Stage.preview, .reply, .chat] {
+for state in [Stage.pending, .preview, .reply, .chat] {
   notice.roster(pages, labels: labels)
   notice.notify(botId: "b0", threadId: "t0", text: "Private")
-  if state != .preview { notice.present(state) }
+  if state == .preview { notice.measureSummary(900, for: pages[0].key, loaded: false) }
+  if state.subscribed { notice.present(state) }
+  precondition(notice.stage == state)
   if state == .chat { notice.receive(illustrated) }
   let editor = notice.binding(pages[0].key)
   editor.wrappedValue = "Private draft"
@@ -549,7 +575,8 @@ for state in [Stage.preview, .reply, .chat] {
   editor.wrappedValue = "Late edit"
   notice.send(shared[0].key)
   precondition(notice.stage == .hidden && notice.thread == nil && actions.count == afterRotation)
-  precondition(notice.preview(for: shared[0]) == shared[0].preview && editor.wrappedValue.isEmpty)
+  precondition(
+    notice.preview(for: shared[0]).text == shared[0].preview && editor.wrappedValue.isEmpty)
 }
 
 let firstTurn = Transcript(
@@ -562,7 +589,7 @@ notice.read(firstTurn)
 notice.read(firstTurn)
 precondition(actions.count == beforeRead + 1 && actions.last?.displayedSeq == 0)
 notice.older(firstTurn)
-notice.result(botId: "b0", nonce: nil, error: "Retry", older: true)
+notice.failed(botId: "b0", message: "Retry", older: true)
 precondition(notice.thread?.key == firstTurn.key && notice.error == nil && notice.olderError != nil)
 notice.older(firstTurn)
 precondition(notice.olderError == nil && actions.last?.type == .older)
@@ -577,12 +604,12 @@ for messages in [[], firstTurn.messages] {
       botId: "b0", threadId: "shared", messages: messages, displayedSeq: nil,
       running: false, canSend: false, hasMore: false, separateNotice: true))
   if messages.isEmpty {
-    precondition(notice.preview(for: shared[0]) == noticeText)
+    precondition(notice.preview(for: shared[0]).text == noticeText)
   } else {
-    notice.measureSummary(900, for: shared[0].key)
-    precondition(notice.presentationStage == .preview)
-    precondition(notice.separateNotice(for: shared[0]) == noticeText)
-    precondition(notice.preview(for: shared[0]) == "First")
+    notice.measureSummary(900, for: shared[0].key, loaded: true)
+    precondition(notice.stage == .preview && !notice.showsTranscript)
+    precondition(notice.preview(for: shared[0]).notice == noticeText)
+    precondition(notice.preview(for: shared[0]).text == "First")
   }
 }
 notice.dismiss()

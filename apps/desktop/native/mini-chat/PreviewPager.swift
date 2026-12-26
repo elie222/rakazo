@@ -24,13 +24,12 @@ struct BubbleBounds: PreferenceKey {
 struct PreviewPager: View {
   let chat: Conversation
   let flight: MenuFlight
-  let position: CGFloat
 
   var body: some View {
-    let pages = chat.bots.enumerated().filter { abs(CGFloat($0.offset) - position) < 2 }
+    let pages = chat.bots.enumerated().filter { abs(CGFloat($0.offset) - flight.position) < 2 }
     ZStack(alignment: .top) {
       ForEach(pages, id: \.element.key) { index, bot in
-        let distance = CGFloat(index) - position
+        let distance = CGFloat(index) - flight.position
         let active = bot.id == chat.active.id
         PreviewPage(chat: chat, bot: bot, flight: flight, active: active)
           .offset(x: distance * flight.width)
@@ -92,11 +91,11 @@ private struct PreviewPage: View {
   }
 
   var body: some View {
-    let message = chat.previewMessage(for: bot)
-    let loaded = chat.page(for: bot) != nil
+    let preview = chat.preview(for: bot)
+    let message = preview.message
     let outgoing = message?.outgoing == true
     let alignment: Alignment = outgoing ? .trailing : .leading
-    let text = chat.preview(for: bot)
+    let text = preview.text
     VStack(alignment: .leading, spacing: MenuFlight.titleSpacing) {
       Text(verbatim: bot.name)
         .font(.system(size: 13, weight: .semibold))
@@ -107,7 +106,7 @@ private struct PreviewPage: View {
         .opacity(flight.summary)
       ScrollView {
         VStack(alignment: outgoing ? .trailing : .leading, spacing: 5) {
-          if let notice = chat.separateNotice(for: bot) {
+          if let notice = preview.notice {
             Text(verbatim: notice)
               .font(.callout)
               .fixedSize(horizontal: false, vertical: true)
@@ -116,7 +115,7 @@ private struct PreviewPage: View {
           }
           if let message {
             ForEach(message.attachments(in: bot.key), id: \.self) { key in
-              MessageImage(chat: chat, key: key, active: chat.presentationStage != .chat)
+              MessageImage(chat: chat, key: key, active: !chat.showsTranscript)
                 .opacity(flight.summary)
             }
           }
@@ -132,14 +131,13 @@ private struct PreviewPage: View {
         .frame(maxWidth: MessageBubble.width, alignment: alignment)
         .frame(maxWidth: .infinity, alignment: alignment)
         .onGeometryChange(for: Measurement.self) {
-          Measurement(height: ceil($0.size.height), loaded: loaded)
+          Measurement(height: ceil($0.size.height), loaded: preview.loaded)
         } action: { size in
           // Measure the content rather than the clipped viewport. Publish it
           // after the notification's presentation transaction has finished.
           Task { @MainActor in
-            guard size.loaded == (chat.page(for: bot) != nil) else { return }
             chat.measureSummary(
-              max(Stage.preview.height, size.height + MenuFlight.previewInsets),
+              max(MenuFlight.minPreviewHeight, size.height + MenuFlight.previewInsets),
               for: bot.key, loaded: size.loaded)
           }
         }
@@ -171,7 +169,7 @@ private struct PreviewPage: View {
 
   private func expand() {
     guard chat.active.key == bot.key else { return }
-    if chat.previewMessage(for: bot)?.overflow == true {
+    if chat.preview(for: bot).message?.overflow == true {
       chat.open()
     } else {
       chat.present(.chat, focus: true)
@@ -190,10 +188,9 @@ struct TravelingBubble: View {
         let source = geometry[start]
         let target = bounds.message.map { geometry[$0] }
         let frame = flight.bubbleFrame(from: source, to: target)
-        let outgoing = chat.previewMessage(for: chat.active)?.outgoing == true
-        let text = chat.preview(for: chat.active)
-        Text(verbatim: text)
-          .modifier(MessageBubble(outgoing: outgoing))
+        let preview = chat.preview(for: chat.active)
+        Text(verbatim: preview.text)
+          .modifier(MessageBubble(outgoing: preview.message?.outgoing == true))
           .frame(width: frame.width, alignment: .leading)
           .frame(height: frame.height, alignment: .topLeading)
           .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))

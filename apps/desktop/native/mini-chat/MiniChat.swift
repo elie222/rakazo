@@ -118,9 +118,9 @@ final class MiniChat: NSObject, NSApplicationDelegate {
     case .image(let key, let data):
       chat.receiveImage(key, data: data)
     case .sent(let id, let nonce, let seq):
-      chat.result(botId: id, nonce: nonce, error: nil, seq: seq)
+      chat.sent(botId: id, nonce: nonce, seq: seq)
     case .error(let id, let nonce, let message, let older):
-      chat.result(botId: id, nonce: nonce, error: message, older: older)
+      chat.failed(botId: id, nonce: nonce, message: message, older: older)
     }
   }
 
@@ -134,7 +134,7 @@ final class MiniChat: NSObject, NSApplicationDelegate {
     let frame = screen.frame
     let slot = min(bounds.iconSlotWidth ?? anchor.width, anchor.width)
     let x = anchor.isEmpty ? frame.midX : anchor.minX + slot / 2
-    let margin = Stage.chat.width / 2 + 9
+    let margin = MenuFlight.chatWidth / 2 + 9
     let center = min(frame.maxX - margin, max(frame.minX + margin, x))
     menuHeight = max(NSStatusBar.system.thickness, frame.maxY - screen.visibleFrame.maxY)
     chat.availableHeight = max(320, screen.visibleFrame.height - 54)
@@ -244,13 +244,12 @@ final class MiniChat: NSObject, NSApplicationDelegate {
   }
 
   private var bubble: NSRect {
-    let stage = chat?.presentationStage ?? .hidden
-    guard stage != .hidden else { return .zero }
-    let height = chat?.flight.height ?? stage.height
+    guard let chat, chat.stage.visible else { return .zero }
+    let size = chat.flight
     return NSRect(
-      x: panel.frame.midX - stage.width / 2,
-      y: panel.frame.maxY - menuHeight - MenuFlight.menuGap - height, width: stage.width,
-      height: height)
+      x: panel.frame.midX - size.width / 2,
+      y: panel.frame.maxY - menuHeight - MenuFlight.menuGap - size.height,
+      width: size.width, height: size.height)
   }
 
   private func updatePointer(moved: Bool = false) {
@@ -275,10 +274,8 @@ final class MiniChat: NSObject, NSApplicationDelegate {
     default:
       if event.window === panel && bubble.contains(NSEvent.mouseLocation) {
         panel.makeKey()
-        if let chat, chat.stage != .chat && chat.presentationStage == .chat {
-          chat.present(
-            .chat, focus: NSEvent.mouseLocation.y < bubble.minY + MenuFlight.composerInset)
-        }
+        chat?.engageTranscript(
+          focus: NSEvent.mouseLocation.y < bubble.minY + MenuFlight.composerInset)
       } else if !anchor.contains(NSEvent.mouseLocation) {
         chat?.dismiss()
       }
@@ -301,21 +298,29 @@ final class MiniChat: NSObject, NSApplicationDelegate {
     guard swipe.tracking || bounds.contains(point) else { return false }
     let y = bounds.maxY - point.y
     // Controls follow the finger. History keeps NSScrollView's configured direction.
-    let inHeader = y < MenuFlight.chatHeader
-    let history =
-      chat.presentationStage == .chat && !inHeader && y < bounds.height - MenuFlight.chatFooter
-      && abs(point.x - bounds.midX) < MenuFlight.transcriptWidth / 2
-    let overPreview =
-      chat.presentationStage == .reply && y >= MenuFlight.previewHeader
-      && y < bounds.height - MenuFlight.composerInset
+    let region: PanelSwipe.Region
+    if chat.showsTranscript {
+      if y < MenuFlight.chatHeader {
+        region = .header
+      } else if y < bounds.height - MenuFlight.chatFooter
+        && abs(point.x - bounds.midX) < MenuFlight.transcriptWidth / 2
+      {
+        region = .history
+      } else {
+        region = .background
+      }
+    } else if y >= MenuFlight.previewHeader && y < bounds.height - MenuFlight.composerInset {
+      region = .preview
+    } else {
+      region = .background
+    }
     let scale: CGFloat =
       event.hasPreciseScrollingDeltas ? (event.isDirectionInvertedFromDevice ? 1 : -1) : 20
     let delta = CGSize(
       width: event.scrollingDeltaX * scale,
-      height: event.scrollingDeltaY * (history || overPreview ? abs(scale) : scale))
-    consumeMomentum = swipe.move(
-      delta, inHeader: inHeader, overHistory: history, chat: chat,
-      overPreview: overPreview)
+      height: event.scrollingDeltaY
+        * (region == .history || region == .preview ? abs(scale) : scale))
+    consumeMomentum = swipe.move(delta, over: region, chat: chat)
     if event.phase.isEmpty {
       wheelEnd = Task {
         try? await Task.sleep(for: .milliseconds(130))

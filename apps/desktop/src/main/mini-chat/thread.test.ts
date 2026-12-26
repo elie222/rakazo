@@ -62,9 +62,9 @@ function watch(
               seq: 7,
               createdAt: "2026-01-01T00:00:01Z",
               payload: {
-                seq: 7,
-                messageId: "m7",
-                role: "bot",
+                seq: 6,
+                messageId: "m6",
+                role: "user",
                 blocks: [{ kind: "text", text: "live" }],
               },
               ...options.event,
@@ -401,9 +401,9 @@ it("prepends older history without dropping live messages and stops the feed whe
     await flush();
     await run.chat.older();
     expect(run.chat.current).toMatchObject({
-      messages: [{ id: "m4" }, { id: "m5" }, { id: "m7", text: "live" }],
+      messages: [{ id: "m4" }, { id: "m5" }, { id: "m6", text: "live", seq: 6 }],
       hasMore: false,
-      displayedSeq: 7,
+      displayedSeq: 6,
     });
   } finally {
     run.chat.close();

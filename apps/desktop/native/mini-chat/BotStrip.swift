@@ -47,12 +47,11 @@ struct BotStrip: View {
   let top: CGFloat
   let origin: CGPoint
   let flight: MenuFlight
-  let previewPosition: CGFloat
   @State private var hovered: String?
 
   var body: some View {
     let compact = flight.expansion == 0
-    let position = compact ? previewPosition : chat.swipe.position
+    let position = compact ? flight.position : chat.swipe.position
     ZStack(alignment: .top) {
       MenuBackdrop(flight: flight).offset(x: origin.x, y: origin.y - 11)
       ZStack {
@@ -66,20 +65,20 @@ struct BotStrip: View {
         }
       }
       .compositingGroup()
-      .frame(width: Stage.chat.width, height: 72)
+      .frame(width: MenuFlight.chatWidth, height: 72)
       .padding(.top, top)
       .frame(width: MenuFlight.panelWidth)
       .mask {
         ZStack {
           StripFade(position: position, last: CGFloat(chat.bots.count - 1))
-            .frame(width: Stage.chat.width)
+            .frame(width: MenuFlight.chatWidth)
           // The menu item can be closer to the edge of the screen than the panel.
           Rectangle().frame(width: 46).offset(x: origin.x * (1 - flight.sideways))
         }
       }
     }
-    .allowsHitTesting(chat.presentationStage == .chat)
-    .accessibilityHidden(chat.presentationStage != .chat)
+    .allowsHitTesting(chat.showsTranscript)
+    .accessibilityHidden(!chat.showsTranscript)
   }
 
   private func item(_ bot: Bot, compact: Bool) -> some View {
@@ -123,7 +122,7 @@ struct BotStrip: View {
       }
       .compositingGroup()
       .shadow(color: .black.opacity(0.16 * travel), radius: 3, y: 2)
-      .scaleEffect(hovered == bot.id && chat.presentationStage == .chat ? 1 + 0.07 * flight.row : 1)
+      .scaleEffect(hovered == bot.id && chat.showsTranscript ? 1 + 0.07 * flight.row : 1)
       .animation(chat.motion, value: hovered)
       .overlay(alignment: .topTrailing) {
         if bot.unread {
@@ -141,12 +140,8 @@ struct BotStrip: View {
   }
 }
 
-private struct StripPosition: ViewModifier, Animatable {
+@Animatable private struct StripPosition: ViewModifier {
   var distance: CGFloat
-  nonisolated var animatableData: CGFloat {
-    get { distance }
-    set { distance = newValue }
-  }
 
   func body(content: Content) -> some View {
     let emphasis = max(0, 1 - abs(distance))
@@ -157,16 +152,12 @@ private struct StripPosition: ViewModifier, Animatable {
   }
 }
 
-private struct StripFade: View, Animatable {
+@Animatable private struct StripFade: View {
   var position: CGFloat
   let last: CGFloat
-  nonisolated var animatableData: CGFloat {
-    get { position }
-    set { position = newValue }
-  }
 
   private func edge(_ slots: CGFloat) -> Color {
-    let overflow = (slots + 0.4) * PanelSwipe.pitch - Stage.chat.width / 2
+    let overflow = (slots + 0.4) * PanelSwipe.pitch - MenuFlight.chatWidth / 2
     return .black.opacity(1 - min(1, max(0, overflow / 40)))
   }
 

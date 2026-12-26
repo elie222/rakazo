@@ -1,9 +1,16 @@
 import SwiftUI
 
 // One presentation drives the glass, composer, avatar and summary.
-struct MenuFlight: Equatable {
+@Animatable struct MenuFlight: Equatable {
   // AppKit's wheel targets and SwiftUI's scroll clips share the same insets.
   static let panelWidth: CGFloat = 410
+  static let chatWidth: CGFloat = 354
+  static let maxHeight: CGFloat = 500
+  static let minPreviewHeight: CGFloat = 78
+  static let minReplyHeight: CGFloat = 126
+  private static let previewWidth: CGFloat = 316
+  private static let replyWidth: CGFloat = 334
+  private static let replySpace = minReplyHeight - minPreviewHeight
   static let menuGap: CGFloat = 7
   static let padding: CGFloat = 11
   static let composerHeight: CGFloat = 42
@@ -11,11 +18,15 @@ struct MenuFlight: Equatable {
   static let chatHeader: CGFloat = 76
   static let chatFooter = composerInset + padding
   static let transcriptInset: CGFloat = 14
-  static let transcriptWidth = Stage.chat.width - 2 * transcriptInset
+  static let transcriptWidth = chatWidth - 2 * transcriptInset
   static let titleHeight: CGFloat = 16
   static let titleSpacing: CGFloat = 5
   static let previewHeader = padding + titleHeight + titleSpacing
   static let previewInsets = previewHeader + padding
+
+  static let preview = MenuFlight(visible: 1)
+  static let reply = MenuFlight(visible: 1, composing: 1)
+  static let chat = MenuFlight(visible: 1, expanded: 1, composing: 1)
 
   static let closeTime = 0.39
   static let openMotion = Animation.spring(duration: 0.52, bounce: 0.29)
@@ -23,7 +34,8 @@ struct MenuFlight: Equatable {
   var expanded: CGFloat = 0
   var composing: CGFloat = 0
   var extraHeight: CGFloat = 0
-  var chatHeight = Stage.chat.height
+  var position: CGFloat = 0
+  @AnimatableIgnored var chatHeight = MenuFlight.maxHeight
 
   // The three stops are cumulative. During a direct open or close they
   // advance together, so the sheet keeps its layout under the reveal mask.
@@ -40,21 +52,21 @@ struct MenuFlight: Equatable {
   }
   var composer: CGFloat { fraction(composing) }
   var width: CGFloat {
-    Stage.preview.width + (Stage.reply.width - Stage.preview.width) * composer
-      + (Stage.chat.width - Stage.reply.width) * expansion
+    Self.previewWidth + (Self.replyWidth - Self.previewWidth) * composer
+      + (Self.chatWidth - Self.replyWidth) * expansion
   }
   // Even with the reply field visible, a compact notification must fit.
   static func previewLimit(in height: CGFloat) -> CGFloat {
-    height - (Stage.reply.height - Stage.preview.height)
+    height - Self.replySpace
   }
   var previewHeight: CGFloat {
-    min(Self.previewLimit(in: chatHeight), Stage.preview.height + extraHeight)
+    min(Self.previewLimit(in: chatHeight), Self.minPreviewHeight + extraHeight)
   }
   var transcriptHeight: CGFloat { chatHeight - Self.chatHeader - Self.chatFooter }
   var composerSpace: CGFloat { Self.composerInset * composer }
   var composerTop: CGFloat { height - 26 * (1 - composer) - composerSpace }
   var height: CGFloat {
-    let compact = previewHeight + (Stage.reply.height - Stage.preview.height) * composer
+    let compact = previewHeight + Self.replySpace * composer
     return compact + (chatHeight - compact) * expansion
   }
 
@@ -88,7 +100,7 @@ struct MenuFlight: Equatable {
     let lastBottom = chatHeight - Self.chatFooter - Self.padding
     let end =
       row?.offsetBy(
-        dx: (Stage.chat.width - width) / 2, dy: chatHeight - height
+        dx: (Self.chatWidth - width) / 2, dy: chatHeight - height
       )
       ?? CGRect(
         x: Self.transcriptInset, y: lastBottom - source.height, width: source.width,
@@ -108,20 +120,6 @@ struct MenuFlight: Equatable {
   func portrait(logo: Bool) -> CGFloat { smooth(visible, 0.03, logo ? 0.44 : 0.69) }
   var atTray: Bool { visible <= 0.03 }
   var remainingCloseTime: TimeInterval { atTray ? 0 : Self.closeTime * min(1, visible) }
-}
-
-extension MenuFlight {
-  @MainActor init(stage: Stage, lift: CGFloat = 0, skipPreview: Bool = false) {
-    let start: CGFloat = stage == .chat && !skipPreview ? PanelSwipe.travel : 0
-    let closing = max(0, lift - start) / 92
-    visible = stage == .hidden ? 0 : max(0, 1 - closing)
-    composing = stage.subscribed ? visible : 0
-    if stage == .chat && skipPreview {
-      expanded = visible
-    } else if stage.subscribed {
-      expanded = min(1, max(0, (start - lift) / PanelSwipe.travel))
-    }
-  }
 }
 
 struct MenuMark: View {

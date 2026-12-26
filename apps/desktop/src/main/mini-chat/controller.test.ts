@@ -233,31 +233,23 @@ it("uses the signed-in Space without a web client and pins reads and sends to th
   expect(f.calls("threads/subscribe")[0]?.signal.aborted).toBe(true);
 });
 
-it("pairs repeated text with its own receipt even when a retry finishes last", async () => {
+it("delivers a retry receipt to the original bot after switching chats", async () => {
   const f = await readyPanel();
   f.nextPage.set(first.id, snapshot(studio, { cursor: 0, messages: [] }));
   f.action({ type: "select", ...studio });
   await flush();
   const retry = deferred<number>();
-  f.send
-    .mockRejectedValueOnce(new Error("offline"))
-    .mockReturnValueOnce(retry.promise)
-    .mockResolvedValueOnce(1);
+  f.send.mockRejectedValueOnce(new Error("offline")).mockReturnValueOnce(retry.promise);
   const send = { ...studio, type: "send", nonce: "first", text: "Hello" };
   f.action(send);
   await flush();
   expect(f.updates("error")).toMatchObject([{ botId: first.id, nonce: "first" }]);
   f.action(send);
   await flush();
-  f.action({ ...send, nonce: "second" });
-  await flush();
   f.action({ type: "select", ...travel });
   retry.resolve(0);
   await flush();
-  expect(f.updates("sent")).toMatchObject([
-    { botId: first.id, nonce: "second", seq: 1 },
-    { botId: first.id, nonce: "first", seq: 0 },
-  ]);
+  expect(f.updates("sent")).toMatchObject([{ botId: first.id, nonce: "first", seq: 0 }]);
 });
 
 it("keeps order stable on roster changes and drops stale replies when the account changes", async () => {

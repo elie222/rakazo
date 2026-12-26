@@ -10,7 +10,7 @@ it("sends a scoped oRPC envelope with the app session and no redirects", async (
     clientNonce: "nonce-1",
     text: "中文\n🌊",
   };
-  const result = { taskId: "task-1", runId: "run-1" };
+  const result = { taskId: "task-1", runId: "run-1", seq: 0 };
   const rpc = createMiniRpc(
     origin,
     async (url, init) => {

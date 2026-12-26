@@ -115,7 +115,7 @@ struct TranscriptView: View {
     .defaultScrollAnchor(.bottom, for: .initialOffset)
     .defaultScrollAnchor(.bottom, for: .alignment)
     .defaultScrollAnchor(
-      sending != nil || chat.stage == .preview ? .bottom : nil, for: .sizeChanges
+      sending != nil || chat.stage.isNotification ? .bottom : nil, for: .sizeChanges
     )
     .scrollPosition($position)
     .transformEnvironment(\.verticalScrollIndicatorVisibility) {
@@ -145,7 +145,7 @@ struct TranscriptView: View {
       }
       // A passive preview has no user scroll position to preserve. Its first
       // snapshot may arrive while the sheet is still scaling into place.
-      if chat.stage == .preview {
+      if chat.stage.isNotification {
         returnToLatest()
         return
       }
@@ -168,7 +168,7 @@ struct TranscriptView: View {
     let alignment: Alignment = message.outgoing ? .trailing : .leading
     return VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 5) {
       ForEach(message.attachments(in: thread.key), id: \.self) { key in
-        MessageImage(chat: chat, key: key, active: chat.presentationStage == .chat)
+        MessageImage(chat: chat, key: key, active: chat.showsTranscript)
       }
       if message.overflow == true {
         Button(chat.labels.open) { chat.open() }.buttonStyle(.glass)
