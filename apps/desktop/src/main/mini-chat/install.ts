@@ -4,8 +4,10 @@ import { app } from "electron";
 import { desktop, permissionTarget } from "../desktop-state.js";
 import { onDesktopLocaleChange } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
+import { installServerHeaders } from "../setup/server-request-headers.js";
 import { serverHeadersFor } from "../setup/setup-config.js";
 import { fromAppFrame } from "../windows/app-frame.js";
+import { serverWindowTarget } from "../windows/server-windows.js";
 import type { createMiniChat } from "./controller.js";
 import { miniChatBinary, startMiniChat } from "./helper.js";
 import type { MiniChatPreferences } from "./preferences.js";
@@ -16,6 +18,7 @@ type Target = { origin: string; session: Session; spaceId: string | null; page?:
 type Connection = {
   target: Target;
   client?: ReturnType<typeof createMiniChat>;
+  removeHeaders?: () => void;
   detach: () => void;
 };
 
@@ -72,6 +75,8 @@ export function installMiniChat(tray: Tray) {
 
   function stopClient() {
     if (!connection) return;
+    connection.removeHeaders?.();
+    connection.removeHeaders = undefined;
     connection.client?.dispose();
     connection.client = undefined;
     updateHandoff();
@@ -85,7 +90,9 @@ export function installMiniChat(tray: Tray) {
 
   function connect(target: Target) {
     const { origin, session, spaceId } = target;
-    const setup = desktop.currentSetup;
+    const window = target.page && serverWindowTarget(target.page);
+    const setup = window ? (window.setup ?? null) : desktop.currentSetup;
+    const headers = serverHeadersFor(origin, setup);
     const hostname = new URL(origin).hostname;
     const cookies = session.cookies;
     // A new login can have the same user ID. Retire drafts before reconnecting.
@@ -112,6 +119,9 @@ export function installMiniChat(tray: Tray) {
 
     void bestEffort("load menu bar chat", import("./controller.js")).then((module) => {
       if (!module || !ownsTarget()) return;
+      // The session outlives the hidden window and its header registration.
+      if (Object.keys(headers).length)
+        owner.removeHeaders = installServerHeaders(session, setup, Symbol("mini-chat"));
       owner.client = module.createMiniChat({
         origin,
         spaceId,
@@ -121,7 +131,7 @@ export function installMiniChat(tray: Tray) {
           const response = await session.fetch(address, {
             ...init,
             bypassCustomProtocolHandlers: true,
-            headers: { ...serverHeadersFor(address, setup), ...init.headers },
+            headers: { ...headers, ...init.headers },
           });
           if (response.status === 401 || response.status === 426) failed();
           return response;
