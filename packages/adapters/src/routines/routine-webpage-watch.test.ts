@@ -128,6 +128,26 @@ describe("pageTextLines", () => {
       ["Sold out", "Open"],
     ],
     ["no markup a frame holds for old browsers", "<iframe><p>A</p></iframe><p>B</p>", ["B"]],
+    [
+      "what inputs show, but no password, mark or hidden value",
+      '<p>$40 <input type="SUBMIT" value="Sold out"><input type="reset" value="Clear"> now</p><input value="3" placeholder="A"><input placeholder="City"><input type="submit"><input type="password" value="B"><input type="checkbox" value="C"><input type="hidden" value="D"><div hidden><input type="button" value="E"></div>',
+      ["$40 Sold out Clear now", "3 City"],
+    ],
+    [
+      "nothing only an old browser or a closed popover would show",
+      `${"audio canvas datalist meter progress rp video"
+        .split(" ")
+        .map((tag) => `<${tag}>A</${tag}>`)
+        .join(
+          "",
+        )}<div popover>A</div><math><annotation>A</annotation></math><p style="visibility:collapse">A</p><dialog open popover>B</dialog><div popover style="display:block">C</div>`,
+      ["B", "C"],
+    ],
+    [
+      "a visible child of hidden text",
+      '<p style="visibility:hidden">A<b style="visibility:initial">B</b><i style="visibility:unset">C</i></p>',
+      ["B"],
+    ],
   ])("keeps %s", async (_name, html, expected) => {
     expect((await pageTextLines(html)).lines).toEqual(expected);
   });
@@ -176,6 +196,33 @@ describe("web page checks", () => {
 
   it("does not insert a line break for a hidden block", async () => {
     expect((await change("AB", "A<div hidden>draft</div>B")).changed).toBe(false);
+  });
+
+  it.each([
+    '<input type="hidden" value="x">',
+    '<link rel="x"><meta name="x">',
+    "<span popover>draft</span>",
+    "<x-count></x-count>",
+    "<datalist><option>draft</option></datalist>",
+  ])("does not split a sentence at %s", async (markup) => {
+    expect((await change("<p>AB</p>", `<p>A${markup}B</p>`)).changed).toBe(false);
+  });
+
+  it("notices the new words on an input button", async () => {
+    const page = (words: string) => `<h1>Lamp</h1><input type="submit" value="${words}">`;
+    const { changed, state } = await change(page("Sold out"), page("Add to cart"));
+    expect(changed).toBe(true);
+    expect(state.detail).toBe("Added:\n- Add to cart\nRemoved:\n- Sold out");
+  });
+
+  it("reads a page sent as XHTML past a self-closed tag, without asking for XHTML", async () => {
+    const http = serve(
+      `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title/><script src="/a.js"/></head><body><iframe/><p>Sold&nbsp;out &lbrack;<![CDATA[a < b]]>&#93;</p><p hidden="">A</p><template><p>B</p></template><p>Open<br/>late &amp;lt;</p></body></html>`,
+      { headers: { "content-type": "application/xhtml+xml; charset=utf-8" } },
+    );
+    const { state } = await checkWebpage(http, { url: URL_WITH_TOKEN }, null, now, "routine-1");
+    expect(state.pageText).toBe("Sold out [a < b]\nOpen\nlate &lt;");
+    expect(new Headers(http.fetch.mock.calls[0]?.[1]?.headers).get("accept")).not.toContain("xml");
   });
 
   it("distinguishes lost history from a first line that did not fit", async () => {
@@ -307,6 +354,20 @@ describe("web page checks", () => {
       serve("%PDF", { headers: { "content-type": "application/pdf" } }),
       "The address is not a web page.",
     ],
+    ...["text/xml; charset=utf-8", "application/xml", "application/rss+xml", "text/atom+xml"].map(
+      (type): [string, ReturnType<typeof serve>, string] => [
+        `a feed sent as ${type}`,
+        serve("<rss><channel><item><title>Road closed</title></item></channel></rss>", {
+          headers: { "content-type": type },
+        }),
+        "The address is not a web page.",
+      ],
+    ),
+    [
+      "XHTML with more faults than a page can hold",
+      serve("<".repeat(1_000_100), { headers: { "content-type": "application/xhtml+xml" } }),
+      "The web page's markup is too complex to check.",
+    ],
     ["an oversized page", serve("x".repeat(2_000_001)), "The web page is too large to check."],
     [
       "another site's redirect",
@@ -407,7 +468,7 @@ it("keeps a page's words in listed lines after the untrusted mark, whatever they
   expect(note).toBe(
     `${ROUTINE_WATCH_NOTE_START}web page https://example.com/).\n${ROUTINE_APP_DATA_NOTE}What changed since the last check:\nAdded:\n${listed}\nRemoved:\n- Old`,
   );
-  // An approval reviewer reads only the owner's part, up to the first note.
+  // The owner's words, which end at the first note. In Auto a reviewer also gets the whole prompt.
   expect(routineTaskInstructions(`Tell me.${note}`)).toBe("Tell me.");
 });
 

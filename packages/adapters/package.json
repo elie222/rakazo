@@ -89,6 +89,7 @@
     "postal-mime": "4.2.1",
     "quickjs-wasi": "3.10.0",
     "railway": "3.23.1",
+    "saxes": "6.0.0",
     "sendblue": "3.24.8",
     "sharp": "0.35.6",
     "smol-toml": "1.9.1",

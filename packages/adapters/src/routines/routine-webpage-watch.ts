@@ -1,6 +1,7 @@
 import type { RoutineWatchState } from "@rakazo/contracts";
 import { WATCH_PAGE_TEXT_MAX } from "@rakazo/contracts";
 import { flatProductText } from "@rakazo/core";
+import type { DefaultTreeAdapterTypes } from "parse5";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
 import { decodeWebText } from "../web/web-ssrf.js";
 import { fetchWatchedPage } from "./routine-page-fetch.js";
@@ -14,43 +15,82 @@ import { RoutineWatchError } from "./routine-watch-errors.js";
 import { compareReading, sha256 } from "./routine-watch-reading.js";
 
 /** Elements a reader never sees on the page, or sees only when a browser cannot show the page. */
-const UNSEEN_TAGS = new Set("iframe noembed noframes noscript script style svg title".split(" "));
+const UNSEEN_TAGS = new Set(
+  "annotation annotation-xml area audio base basefont bgsound canvas datalist embed iframe link meta meter noembed noframes noscript param progress rp script source style svg title track video".split(
+    " ",
+  ),
+);
+/** Inputs that show a picture, a mark or dots; any other shows its value or its placeholder. */
+const WORDLESS_INPUTS = new Set("checkbox color file hidden image password radio range".split(" "));
 /** Elements that continue the line they are in; any other starts a new one. */
 const INLINE_TAGS = new Set(
   "a abbr b bdi bdo cite code data del dfn em font i img ins kbd label mark q s samp small span strong sub sup time tt u var wbr".split(
     " ",
   ),
 );
-/** Cells stay on their row's line. */
-const CELL_TAGS = new Set(["td", "th"]);
+/** Cells and fields stay on their line, apart from the words beside them. */
+const SAME_LINE_TAGS = new Set(["input", "td", "th"]);
 /**
  * More elements than 2 MB of real markup holds. HTML repeats unclosed formatting in every later
  * paragraph, so a small hostile page could otherwise fill the memory.
  */
 const MAX_ELEMENTS = 500_000;
 type Visibility = "visible" | "hidden" | "suppressed";
+type PageNode = DefaultTreeAdapterTypes.ChildNode | { value: string };
 
-/** A page's visible text, one block per line with its whitespace collapsed, read as browsers do. */
-export async function pageTextLines(html: string) {
-  const { defaultTreeAdapter, parse } = await import("parse5");
+async function parsePage(source: string, xhtml: boolean) {
+  const { defaultTreeAdapter, html, parse, parseFragment } = await import("parse5");
   let elements = 0;
-  const page = parse(html, {
-    treeAdapter: {
-      ...defaultTreeAdapter,
-      createElement(name, namespace, attributes) {
-        elements += 1;
-        if (elements > MAX_ELEMENTS)
-          throw new RoutineWatchError("The web page's markup is too complex to check.");
-        return defaultTreeAdapter.createElement(name, namespace, attributes);
-      },
+  const count = () => {
+    elements += 1;
+    if (elements > MAX_ELEMENTS)
+      throw new RoutineWatchError("The web page's markup is too complex to check.");
+  };
+  const treeAdapter: typeof defaultTreeAdapter = {
+    ...defaultTreeAdapter,
+    createElement(name, namespace, attributes) {
+      count();
+      return defaultTreeAdapter.createElement(name, namespace, attributes);
+    },
+  };
+  if (!xhtml) return parse(source, { treeAdapter });
+
+  // HTML rules would leave XHTML's <script/> open and lose the rest of the page.
+  const { SaxesParser } = await import("saxes");
+  const page = treeAdapter.createDocument();
+  const open: DefaultTreeAdapterTypes.ParentNode[] = [page];
+  const parser = new SaxesParser();
+  parser.ENTITIES = new Proxy(parser.ENTITIES, {
+    get(known, name: string) {
+      const [text] = known[name] ? [] : parseFragment(`&${name};`).childNodes;
+      return text && "value" in text ? text.value : known[name];
     },
   });
+  // A page that is not well-formed is read as far as it goes, so its faults use up the same limit.
+  parser.on("error", count);
+  parser.on("opentag", ({ name, attributes }) => {
+    const attrs = Object.entries(attributes).map(([key, value]) => ({ name: key, value }));
+    const element = treeAdapter.createElement(name, html.NS.HTML, attrs);
+    treeAdapter.appendChild(open.at(-1)!, element);
+    open.push(element);
+  });
+  parser.on("closetag", () => open.pop());
+  const addText = (text: string) => treeAdapter.insertText(open.at(-1)!, text);
+  parser.on("text", addText);
+  parser.on("cdata", addText);
+  parser.write(source).close();
+  return page;
+}
+
+/** A page's visible text, one block per line with its whitespace collapsed, read as browsers do. */
+export async function pageTextLines(source: string, xhtml = false) {
+  const page = await parsePage(source, xhtml);
   let text = "";
   let hasHiddenText = false;
   // A list of open elements instead of recursion, which a deeply nested page would overflow.
   const open = [
     {
-      nodes: page.childNodes,
+      nodes: page.childNodes as PageNode[],
       next: 0,
       visibility: "visible" as Visibility,
       preformatted: false,
@@ -70,20 +110,24 @@ export async function pageTextLines(html: string) {
       else if (!hasHiddenText) hasHiddenText = Boolean(flatProductText(node.value));
     } else if ("tagName" in node && !UNSEEN_TAGS.has(node.tagName)) {
       const { tagName, attrs } = node;
-      let nodes = node.childNodes;
-      if ("content" in node) {
-        const mode = attrs.find((attr) => attr.name === "shadowrootmode")?.value.toLowerCase();
-        if (mode !== "open" && mode !== "closed") continue;
+      const attribute = (name: string) => attrs.find((attr) => attr.name === name)?.value;
+      let nodes: PageNode[] = node.childNodes;
+      if (tagName === "template") {
+        const mode = attribute("shadowrootmode")?.toLowerCase();
+        if (!("content" in node) || (mode !== "open" && mode !== "closed")) continue;
         nodes = node.content.childNodes;
+      } else if (tagName === "input") {
+        const shown = !WORDLESS_INPUTS.has(attribute("type")?.toLowerCase() ?? "text");
+        const value = shown && (attribute("value") || attribute("placeholder"));
+        nodes = value ? [{ value }] : [];
       }
-      const visibility = visibilityOf(tagName, attrs, parent.visibility);
+      const visibility = visibilityOf(tagName, attribute, parent.visibility);
       if (visibility === "suppressed" && hasHiddenText) continue;
+      const inline =
+        INLINE_TAGS.has(tagName) ||
+        (!nodes.length && (tagName === "input" || tagName.includes("-")));
       const gap =
-        visibility !== "visible" || INLINE_TAGS.has(tagName)
-          ? ""
-          : CELL_TAGS.has(tagName)
-            ? " "
-            : "\n";
+        visibility !== "visible" || inline ? "" : SAME_LINE_TAGS.has(tagName) ? " " : "\n";
       text += gap;
       open.push({
         nodes,
@@ -113,11 +157,10 @@ function withoutComments(style: string) {
 /** Visibility can be restored by a child; a suppressed subtree cannot. */
 function visibilityOf(
   tag: string,
-  attributes: { name: string; value: string }[],
+  attribute: (name: string) => string | undefined,
   parent: Visibility,
 ): Visibility {
   if (parent === "suppressed") return parent;
-  const attribute = (name: string) => attributes.find((given) => given.name === name)?.value;
   const style = withoutComments(attribute("style") ?? "")
     .toLowerCase()
     .replace(/\s+/g, "");
@@ -133,11 +176,12 @@ function visibilityOf(
   const hidden = attribute("hidden")?.toLowerCase();
   const concealed =
     (hidden !== undefined && hidden !== "until-found") ||
-    (tag === "dialog" && attribute("open") === undefined);
+    (tag === "dialog" ? attribute("open") === undefined : attribute("popover") !== undefined);
   if ((display ? display === "none" : concealed) || property("content-visibility") === "hidden")
     return "suppressed";
   const visibility = property("visibility");
-  return visibility === "visible" || visibility === "hidden" ? visibility : parent;
+  if (visibility === "visible" || visibility === "initial") return "visible";
+  return visibility === "hidden" || visibility === "collapse" ? "hidden" : parent;
 }
 
 const textLines = (text: string) => text.split("\n").flatMap((line) => flatProductText(line) ?? []);
@@ -153,17 +197,20 @@ export async function checkWebpage(
   const { body, contentType } = await fetchWatchedPage(http, watch.url!, routineId, {
     name: "web page",
     failureEvent: "routine.webpage_check_failed",
-    accept: "text/html,application/xhtml+xml,text/plain;q=0.8",
+    // Servers that offer both send HTML. A site with only XHTML sends it unasked.
+    accept: "text/html,text/plain;q=0.8",
     // Where a cut falls moves with the markup before it, which would read as a change.
     truncate: false,
   });
-  const type = contentType?.trim().toLowerCase() ?? "text/html";
-  if (!type.startsWith("text/") && !type.startsWith("application/xhtml+xml"))
+  const [type = ""] = (contentType ?? "text/html").trim().toLowerCase().split(";");
+  const xhtml = type.startsWith("application/xhtml+xml");
+  // Read as a page, a feed loses its titles.
+  if (!xhtml && (!type.startsWith("text/") || type.includes("xml")))
     throw new RoutineWatchError("The address is not a web page.");
   const decoded = decodeWebText(body, contentType);
   const { lines, hasHiddenText } = type.startsWith("text/plain")
     ? { lines: textLines(decoded), hasHiddenText: false }
-    : await pageTextLines(decoded);
+    : await pageTextLines(decoded, xhtml);
   if (!lines.length && !hasHiddenText)
     throw new RoutineWatchError(
       "The web page has no text to compare. It may only load in a browser.",

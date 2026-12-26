@@ -1226,6 +1226,9 @@ importers:
       railway:
         specifier: 3.23.1
         version: 3.23.1
+      saxes:
+        specifier: 6.0.0
+        version: 6.0.0
       sendblue:
         specifier: 3.24.8
         version: 3.24.8
