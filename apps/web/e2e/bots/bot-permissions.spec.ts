@@ -92,6 +92,32 @@ test("a bot's own approval rules allow it every site and stay out of the account
   await expect(allow).toHaveAttribute("aria-pressed", "true");
   expect(await rpc(page, "approvalRules/list", { scope: "account" })).toEqual([]);
 
+  const resume = deferred();
+  let writes = 0;
+  await page.route("**/rpc/approvalRules/set", async (route) => {
+    writes++;
+    await resume.promise;
+    await route.continue();
+  });
+  const first = createSpace.getByRole("button", { name: "Block" });
+  const second = everySite.getByRole("button", { name: "Block" });
+  await first.click();
+  await expect(first).toBeFocused();
+  await expect(second).toBeDisabled();
+  await expect(rules.getByRole("button", { name: "Remove Every site" })).toBeDisabled();
+  await second.press("Enter");
+  resume.resolve();
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expect(second).toBeEnabled();
+  await expect(second).toBeFocused();
+  expect(writes).toBe(1);
+  await second.press("Enter");
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  expect(writes).toBe(2);
+  await allow.click();
+  await expect(allow).toHaveAttribute("aria-pressed", "true");
+  await page.unroute("**/rpc/approvalRules/set");
+
   const failed = deferred();
   await page.route("**/rpc/approvalRules/set", async (route) => {
     await failed.promise;

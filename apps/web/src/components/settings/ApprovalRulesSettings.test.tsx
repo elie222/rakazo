@@ -36,7 +36,8 @@ vi.mock("../../lib/query/rpc", () => {
   };
 });
 // Menus and popovers render open and inline, so a test clicks straight through them.
-vi.mock("@rakazo/ui-web", async () => {
+vi.mock("@rakazo/ui-web", async (importOriginal) => {
+  const { Button } = await importOriginal<typeof import("@rakazo/ui-web")>();
   const { createContext, useContext } = await import("react");
   const Group = createContext<{ value: string[]; onValueChange: (value: string[]) => void }>({
     value: [],
@@ -53,11 +54,7 @@ vi.mock("@rakazo/ui-web", async () => {
     </button>
   );
   return {
-    Button: ({
-      variant: _variant,
-      size: _size,
-      ...props
-    }: ComponentProps<"button"> & { variant?: string; size?: string }) => <button {...props} />,
+    Button,
     ToggleGroup: ({
       value,
       onValueChange,

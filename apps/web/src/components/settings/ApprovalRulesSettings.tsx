@@ -167,6 +167,7 @@ export function ApprovalRulesSettings({
   const controls = (rule: ActionApprovalRule) => (
     <RuleControls
       rule={rule}
+      saving={saving}
       onEffect={(effect) => change.run({ kind: "rule", rule: { ...rule, effect } })}
       onRemove={() => change.run({ kind: "remove", rule })}
     />
@@ -417,10 +418,12 @@ function AddRulePicker({
 /** The effects a rule can take, side by side, then remove. */
 function RuleControls({
   rule,
+  saving,
   onEffect,
   onRemove,
 }: {
   rule: ActionApprovalRule;
+  saving: boolean;
   onEffect: (effect: ActionApprovalRule["effect"]) => void;
   onRemove: () => void;
 }) {
@@ -439,6 +442,7 @@ function RuleControls({
           aria-label={label}
           value={[rule.effect]}
           onValueChange={([next]) => {
+            if (saving) return;
             const effect = effects.find((option) => option === next);
             if (effect && effect !== rule.effect) onEffect(effect);
           }}
@@ -447,7 +451,13 @@ function RuleControls({
           size="sm"
         >
           {effects.map((effect) => (
-            <ToggleGroupItem key={effect} value={effect}>
+            <ToggleGroupItem
+              key={effect}
+              value={effect}
+              aria-disabled={saving}
+              onPointerDown={saving ? (event) => event.preventDefault() : undefined}
+              className="aria-disabled:opacity-50"
+            >
               {options[effect]}
             </ToggleGroupItem>
           ))}
@@ -457,6 +467,9 @@ function RuleControls({
         variant="destructive-ghost"
         size="icon"
         aria-label={t`Remove ${label}`}
+        disabled={saving}
+        focusableWhenDisabled
+        className="aria-disabled:opacity-50"
         data-rule-action={rule.id}
         onClick={onRemove}
       >
