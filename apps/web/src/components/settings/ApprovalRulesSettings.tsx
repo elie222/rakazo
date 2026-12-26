@@ -14,7 +14,10 @@ import {
   approvalRuleChoiceGroups,
   approvalRuleEffectChoices,
   approvalRulePath,
+  awayModeChoices,
+  effectiveAwayMode,
   initialRuleEffect,
+  nextAwayModeForModeChange,
   withSavedApprovalRule,
 } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
@@ -48,7 +51,8 @@ import { Notice } from "../Notice";
 import { SettingsGroup, SettingsRow } from "./SettingsRows";
 
 type Change =
-  | { kind: "mode"; mode: ApprovalMode }
+  | { kind: "mode"; mode: ApprovalMode; awayMode?: ApprovalMode }
+  | { kind: "awayMode"; awayMode: ApprovalMode }
   | { kind: "rule"; rule: Pick<ActionApprovalRule, "effect" | "matchKind" | "matchValue"> }
   | { kind: "remove"; rule: ActionApprovalRule };
 
@@ -77,6 +81,7 @@ export function ApprovalRulesSettings({
   const loading = rulesQuery.isPending || autoReviewQuery.isPending;
   const failures: Record<Change["kind"], string> = {
     mode: t`Could not save Auto Review`,
+    awayMode: t`Could not save Auto Review`,
     rule: t`Could not save rule`,
     remove: t`Could not remove rule`,
   };
@@ -84,7 +89,12 @@ export function ApprovalRulesSettings({
     onFailed: (error, next: Change) => toast.error(errorText(error, failures[next.kind])),
     save: async (next: Change, rpc) => {
       if (next.kind === "mode") {
-        return setAutoReview(await rpc.autoReview.set({ ...modeInput, mode: next.mode }));
+        return setAutoReview(
+          await rpc.autoReview.set({ ...modeInput, mode: next.mode, awayMode: next.awayMode }),
+        );
+      }
+      if (next.kind === "awayMode") {
+        return setAutoReview(await rpc.autoReview.set({ ...modeInput, awayMode: next.awayMode }));
       }
       if (next.kind === "rule") return putRule(next.rule, rpc);
       await rpc.approvalRules.remove({ scope, id: next.rule.id });
@@ -101,14 +111,29 @@ export function ApprovalRulesSettings({
   });
   if (!open) return null;
   const saving = change.pending;
+  const modeLabels: Record<ApprovalMode, string> = {
+    never: t`Never ask`,
+    auto: t`Auto`,
+    ask: t`Ask`,
+  };
   const modes: Array<{ mode: ApprovalMode; label: string }> = [
-    { mode: "never", label: t`Never ask` },
+    { mode: "never", label: modeLabels.never },
     // Auto needs an approval model; it stays listed while chosen so the choice is visible.
     ...(autoReview?.checkerAvailable || autoReview?.mode === "auto"
-      ? [{ mode: "auto" as const, label: t`Auto` }]
+      ? [{ mode: "auto" as const, label: modeLabels.auto }]
       : []),
-    { mode: "ask", label: t`Ask` },
+    { mode: "ask", label: modeLabels.ask },
   ];
+  const resolvedAwayMode = autoReview
+    ? effectiveAwayMode(autoReview.mode, autoReview.awayMode)
+    : null;
+  const applies = (effect: ActionApprovalRule["effect"]) =>
+    approvalRuleApplies(autoReview?.mode, effect, resolvedAwayMode);
+  const awayChoices = autoReview
+    ? awayModeChoices(autoReview.mode, autoReview.checkerAvailable, resolvedAwayMode).map(
+        (mode) => ({ mode, label: modeLabels[mode] }),
+      )
+    : [];
 
   function setRules(update: (current: ActionApprovalRule[]) => ActionApprovalRule[]) {
     return writeSaved(queryClient, queries.approvalRules.list.queryKey({ input }), (current) =>
@@ -143,11 +168,13 @@ export function ApprovalRulesSettings({
       ? t`Add a model in Settings to use this.`
       : autoReview?.mode === "auto"
         ? t`A model approves routine actions and asks you about the rest.`
-        : autoReview?.mode === "never"
-          ? t`Asks only before purchases and the first use of your computer. Only Block rules apply.`
-          : autoReview?.mode === "ask"
-            ? t`Asks before sending, spending or changing anything in your apps.`
-            : null;
+        : autoReview?.mode === "never" && resolvedAwayMode !== "never"
+          ? t`In your chats, asks only before purchases and the first use of your computer.`
+          : autoReview?.mode === "never"
+            ? t`Asks only before purchases and the first use of your computer. Only Block rules apply.`
+            : autoReview?.mode === "ask"
+              ? t`Asks before sending, spending or changing anything in your apps.`
+              : null;
   const groupTitles: Record<ActionApprovalRule["effect"], string> = {
     always_allow: t`Always allow`,
     require_approval: t`Always ask`,
@@ -199,7 +226,7 @@ export function ApprovalRulesSettings({
       <div ref={section} data-testid="approval-settings">
         <PanelSection label={<Trans>Approval rules</Trans>} action={addRule}>
           <div className="space-y-2">
-            {autoReview?.mode === "never" ? (
+            {!applies("require_approval") ? (
               <p className="text-body-sm text-muted-foreground">
                 <Trans>Only Block rules apply in Never ask.</Trans>
               </p>
@@ -212,7 +239,7 @@ export function ApprovalRulesSettings({
               <SettingsCard>
                 {inBotOrder(rules).map((rule) => {
                   const path = approvalRulePath(rule);
-                  const unused = !approvalRuleApplies(autoReview?.mode, rule.effect);
+                  const unused = !applies(rule.effect);
                   return (
                     <div
                       // A switched rule is saved as a new one; its row stays.
@@ -255,8 +282,19 @@ export function ApprovalRulesSettings({
               data-testid="approval-mode"
               value={autoReview ? [autoReview.mode] : []}
               onValueChange={([next]) => {
-                if (next && next !== autoReview?.mode)
-                  change.run({ kind: "mode", mode: next as ApprovalMode });
+                if (next && autoReview && next !== autoReview.mode) {
+                  const nextMode = next as ApprovalMode;
+                  change.run({
+                    kind: "mode",
+                    mode: nextMode,
+                    awayMode: nextAwayModeForModeChange(
+                      autoReview.mode,
+                      autoReview.awayMode,
+                      nextMode,
+                      autoReview.checkerAvailable,
+                    ),
+                  });
+                }
               }}
               disabled={loading || saving || !autoReview}
               spacing={1}
@@ -275,6 +313,37 @@ export function ApprovalRulesSettings({
             <p className="mt-1 text-body-sm text-muted-foreground">{modeDetail}</p>
           ) : null}
         </SettingsRow>
+        {awayChoices.length > 0 ? (
+          <SettingsRow
+            label={<Trans>When you’re away</Trans>}
+            control={
+              <ToggleGroup
+                aria-label={t`When you’re away`}
+                data-testid="approval-away-mode"
+                value={resolvedAwayMode ? [resolvedAwayMode] : []}
+                onValueChange={([next]) => {
+                  if (next && next !== resolvedAwayMode) {
+                    change.run({ kind: "awayMode", awayMode: next as ApprovalMode });
+                  }
+                }}
+                disabled={loading || saving || !autoReview}
+                spacing={1}
+                variant="segmented"
+                size="sm"
+              >
+                {awayChoices.map(({ mode, label }) => (
+                  <ToggleGroupItem key={mode} value={mode}>
+                    {label}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            }
+          >
+            <p className="mt-1 text-body-sm text-muted-foreground">
+              <Trans>Routines, webhooks, and messages from others.</Trans>
+            </p>
+          </SettingsRow>
+        ) : null}
       </SettingsGroup>
       {/* Spending is the person's own across every Space, so it is set with the account's approvals. */}
       {scope === "account" ? <SpendingLimitSettings /> : null}
@@ -289,8 +358,8 @@ export function ApprovalRulesSettings({
           {groups.map(({ effect, title }) => {
             const matching = rules.filter((rule) => rule.effect === effect);
             if (matching.length === 0) return null;
-            // Never ask runs everything a block does not stop, so these rules wait for another mode.
-            const unused = !approvalRuleApplies(autoReview?.mode, effect);
+            // Never ask runs everything a block does not stop, unless away runs use Auto or Ask.
+            const unused = !applies(effect);
             return (
               <div
                 key={effect}

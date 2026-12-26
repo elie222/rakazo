@@ -387,6 +387,20 @@ it("says why one bot's Ask rule waits in Never ask", async () => {
   expect(container.textContent).toContain("Only Block rules apply in Never ask.");
 });
 
+it("keeps one bot's Allow and Ask rules in use in Never ask while away runs still ask", async () => {
+  state.spaceId = "space-1";
+  state.botId = "bot-1";
+  state.settings = { ...state.settings, mode: "never", awayMode: "ask" };
+  state.rules = [
+    rule({ id: "allow", matchValue: "send_email" }),
+    rule({ id: "ask", effect: "require_approval", matchValue: "write_file" }),
+  ];
+  await render();
+  expect(rows()).toHaveLength(2);
+  expect(container.querySelector("span[data-dimmed]")).toBeNull();
+  expect(container.textContent).not.toContain("Only Block rules apply");
+});
+
 function retry() {
   return [...container.querySelectorAll("button")].find((node) => node.textContent === "Retry");
 }

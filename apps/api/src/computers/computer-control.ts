@@ -264,6 +264,20 @@ async function canEraseComputer(
   const { computer } = bot;
   // Without a machine to replace, sign-ins and files outside the bot's folder would remain.
   if (!computer || !sandboxKindCapabilities(computer.kind).inPlaceUpdate) return false;
+  return mayReplaceComputerHome(prisma, actor, bot);
+}
+
+/**
+ * Whether this person may replace everything in a computer's home, by erasing it or restoring an
+ * earlier version. A Team Computer's home holds every bot's files, so only a Space owner may.
+ */
+export async function mayReplaceComputerHome(
+  prisma: PrismaClient,
+  actor: Actor,
+  bot: Awaited<ReturnType<typeof getComputerBot>>,
+): Promise<boolean> {
+  const { computer } = bot;
+  if (!computer) return false;
   if (computer.scope === "team") return isSpaceOwner(prisma, actor);
   // A member's computer for a private bot is their own, whoever may edit the bot.
   if (computer.scope === "member") return true;

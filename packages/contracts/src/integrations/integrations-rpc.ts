@@ -489,6 +489,7 @@ export const integrationsRpc = {
         target: EffectiveApprovalTargetSchema,
         rules: z.array(ActionApprovalRuleSchema),
         mode: ApprovalModeSchema,
+        awayMode: ApprovalModeSchema.optional(),
       }),
     ),
     set: oc
@@ -534,6 +535,7 @@ export const integrationsRpc = {
       .input(
         approvalWriteInput.extend({
           mode: ApprovalModeSchema.optional(),
+          awayMode: ApprovalModeSchema.optional(),
           enabled: z.boolean().optional(),
           skipApprovals: z.boolean().optional(),
         }),
