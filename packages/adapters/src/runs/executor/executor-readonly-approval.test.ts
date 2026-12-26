@@ -4181,6 +4181,100 @@ describe("outbound destinations", () => {
   );
 });
 
+describe("fine-grained shell and browser_run approvals", () => {
+  const pausedBlock = (f: ReturnType<typeof fixture>) =>
+    (
+      f.pauseRunForInput.mock.calls as unknown as [
+        { blocks: Array<{ actions?: Array<{ id: string; label: string }> }> },
+      ][]
+    )[0]?.[0].blocks[0];
+
+  it("runs safe read-only shell commands without asking in Ask mode", async () => {
+    const f = fixture({ name: "shell" });
+    f.setCalls([{ name: "shell", args: { command: "ls -la && git status" }, executionId: "c1" }]);
+    await f.run(true);
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(isApprovalPausedResult(f.results[0])).toBe(false);
+  });
+
+  it("asks on consequential shell commands and offers a command-scoped Always allow button", async () => {
+    const f = fixture({ name: "shell" });
+    f.setCalls([{ name: "shell", args: { command: "rm -rf tmp/" }, executionId: "c1" }]);
+    await f.run();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+    expect(pausedBlock(f)?.actions).toEqual([
+      { id: "allow", label: "Allow once" },
+      { id: "always", label: "Always allow rm" },
+      { id: "deny", label: "Deny" },
+    ]);
+  });
+
+  it("omits Always allow on shell wrappers like bash -c", async () => {
+    const f = fixture({ name: "shell" });
+    f.setCalls([{ name: "shell", args: { command: "bash -c 'rm -rf tmp/'" }, executionId: "c1" }]);
+    await f.run();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+    expect(pausedBlock(f)?.actions).toEqual([
+      { id: "allow", label: "Allow once" },
+      { id: "deny", label: "Deny" },
+    ]);
+  });
+
+  it("hard-blocks catastrophic shell commands even in Never ask mode", async () => {
+    const f = fixture({ name: "shell", skipApprovals: true });
+    f.setCalls([{ name: "shell", args: { command: "rm -rf /" }, executionId: "c1" }]);
+    await f.run();
+    expect(f.results[0]).toMatchObject({
+      error: expect.stringContaining("Recursive deletion"),
+    });
+  });
+
+  it("respects a saved command Always allow rule for matching shell commands only", async () => {
+    const f = fixture({
+      name: "shell",
+      rules: [{ effect: "always_allow", matchKind: "command", matchValue: "git push" }],
+    });
+    f.setCalls([{ name: "shell", args: { command: "git push origin main" }, executionId: "c1" }]);
+    await f.run(true);
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(isApprovalPausedResult(f.results[0])).toBe(false);
+  });
+
+  it("gates browser_run scripts that import OS modules while fast-pathing pure DOM scripts", async () => {
+    const browser = {
+      describe: () => ({
+        id: "stub",
+        contractVersion: "1",
+        adapterVersion: "0",
+        capabilities: { page: true, refs: true, keyless: true },
+      }),
+      purchaseCheck: vi.fn(async () => ({ purchase: null })),
+      run: vi.fn(async () => ({ ok: true, url: "https://example.test", title: "Example" })),
+    };
+    const gated = fixture({ builtin: true, browser: browser as never });
+    gated.setCalls([
+      {
+        name: "browser_run",
+        args: { code: "import subprocess\nsubprocess.run(['id'])" },
+        executionId: "c1",
+      },
+    ]);
+    await gated.run();
+    expect(isApprovalPausedResult(gated.results[0])).toBe(true);
+
+    const safe = fixture({ builtin: true, browser: browser as never });
+    safe.setCalls([
+      {
+        name: "browser_run",
+        args: { code: "print(page.title())" },
+        executionId: "c2",
+      },
+    ]);
+    await safe.run(true);
+    expect(safe.pauseRunForInput).not.toHaveBeenCalled();
+  });
+});
+
 describe("selected approval decision model execution", () => {
   it.each(["pass", "ask"] as const)(
     "uses the shared connection and honors a %s without replacing the main model",
