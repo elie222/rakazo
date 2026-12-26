@@ -3,7 +3,7 @@ import { computerControlExpireJob, computerControlExpireJobKey } from "@rakazo/a
 import { COMPUTER_CONTROL_LEASE_MS, RELEASED_CONTROL, stoppedComputer } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { recordComputerRunEnd } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
 import { isAbandonedLifecycleClaim } from "../computer-execution-lease.js";
 import { loadComputer } from "../computer-idle-policy.js";
@@ -183,12 +183,13 @@ async function stopDamagedSandboxForRevoke(
     if (isSandboxGoneError(stopError)) {
       stopGone = true;
     } else {
-      await deps.prisma.computer
-        .updateMany({
+      await bestEffort(
+        "restore computer state after failed damaged stop",
+        deps.prisma.computer.updateMany({
           where: { id: computer.id, state: "suspending", updatedAt: claimAt },
           data: { state: claim.current.state },
-        })
-        .catch(() => undefined);
+        }),
+      );
       throw stopError;
     }
   }
