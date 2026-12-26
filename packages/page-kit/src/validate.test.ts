@@ -109,6 +109,11 @@ describe("checkPageSource", () => {
       'line 1: "rakazo/page" has no default export',
     ],
     [
+      "a library used without importing it",
+      "const App = () => <Text>{new THREE.Vector3(3, 4, 0).length()}</Text>;",
+      'line 1: THREE is not imported; add import * as THREE from "three".',
+    ],
+    [
       "a default import from a library",
       "import d3 from 'd3';\nconst App = () => <Text />;",
       'line 1: "d3" has no default export',

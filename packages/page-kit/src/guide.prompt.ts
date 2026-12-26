@@ -121,10 +121,10 @@ Dates are "YYYY-MM-DD"; times are hours as numbers (13.5 is 1:30 PM). Mark an ev
 ### Libraries
 Import one only when the kit cannot draw it; it makes the page heavier to open. Neither can load files or data from the network, so write the data in the page.
 - import * as d3 from "d3": scales, shapes, map projections and layouts that you draw as SVG.
-- import * as THREE from "three": 3D scenes. Pass your own <canvas> to WebGLRenderer in a useEffect that, on return, cancels its animation frame and calls renderer.dispose(). There are no three.js add-ons.
+- import * as THREE from "three": 3D scenes. Pass your own <canvas>, 100% wide with a set height, to WebGLRenderer in a useEffect that, on return, cancels its animation frame and calls renderer.dispose(). It cannot read the theme's see-through colours (text.secondary and tertiary, fill, border); use the others. There are no three.js add-ons.
 
 ### Helpers
-- useTheme(): the current theme as values for custom elements: {kind, bg {base, subtle, elevated}, text {primary, secondary, tertiary, accent, success, warning, danger, ...Deep}, fill, border, font, weight, radius, motion, dataviz {categorical, sequential, diverging, other, negative}}. It follows the reader's light or dark mode.
+- useTheme(): the current theme as values for custom elements: {kind, bg {base, subtle, elevated}, text {primary, secondary, tertiary, accent, success, warning, danger, ...Deep}, fill {accent, accentSubtle, ...}, border {weak, default, strong}, font, weight, radius, motion, dataviz {categorical, sequential, diverging, other, negative}}. It follows the reader's light or dark mode.
 - computeDAGLayout(nodes, edges, {direction?}): the Diagram's layout, for drawing your own flow.
 - usePageState(key, initial): useState the app keeps for each reader across reloads and devices, for notes, answers and choices. Give each a fixed key unique on the page (letters, digits, - _ . :; up to 64). Edits keep saved values: one replaces initial only while its type matches, so rename the key to start over. Up to 64 KB per reader; on a shared link it lasts until reload.
 - askBot(text): asks the page's bot in its chat, as the reader, and resolves with its reply's text (up to 2,000 characters in, 20,000 back). Call it from a click or key handler, once per click, and show a waiting state. It rejects where there is no chat, such as a shared page, so catch it.
