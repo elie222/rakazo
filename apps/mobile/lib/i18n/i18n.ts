@@ -26,7 +26,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { useSyncExternalStore } from "react";
 import { installPluralRules } from "./plural-rules";
 import type { UiLocale } from "./ui-locale";
-import { htmlLangForLocale, resolveUiLocale, UI_LOCALE_STORAGE_KEY } from "./ui-locale";
+import { resolveUiLocale, UI_LOCALE_STORAGE_KEY } from "./ui-locale";
 
 const loadedCatalogs = new Set<UiLocale>(["en"]);
 
@@ -125,12 +125,11 @@ let deviceDateFormat = NO_DEVICE_DATE_FORMAT;
  * phone's region writes it, on the phone's 12- or 24-hour clock (`en-GB-u-hc-h23`).
  */
 export function dateLocaleForUi(locale: UiLocale = activeLocale): string {
-  const language = htmlLangForLocale(locale);
   const { region, hourCycle } = deviceDateFormat;
   // A language that names its own region (zh-TW, pt-BR) keeps it: there the region picks the wording.
-  let base = language;
-  if (!language.includes("-")) {
-    if (region) base = `${language}-${region}`;
+  let base: string = locale;
+  if (!locale.includes("-")) {
+    if (region) base = `${locale}-${region}`;
     else if (locale === "en") base = "en-US";
   }
   return hourCycle ? `${base}-u-hc-${hourCycle}` : base;
@@ -185,7 +184,7 @@ async function applyDirection(locale: UiLocale): Promise<void> {
     // Direction follows the active UI locale only (all supported locales are LTR), never the
     // device language. Applying device RTL here would fight this and reload-loop.
     const { applyMobileUiDirection } = await import("./ui-direction");
-    applyMobileUiDirection(htmlLangForLocale(locale));
+    applyMobileUiDirection(locale);
   } catch {
     // Tests and some hosts have no native direction APIs.
   }
