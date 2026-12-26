@@ -87,7 +87,8 @@ async function authorize(db: Tx, { spaceId, userId }: Owner, botId: string) {
   if (!bot || (await accountDeactivated(db, userId))) throw new SourceUnavailable();
 }
 async function lockSources(tx: Tx, { spaceId, userId }: Owner) {
-  await tx.$queryRaw`SELECT id FROM space_members WHERE "spaceId"=${spaceId} AND "userId"=${userId} FOR UPDATE`;
+  // Serialize source changes without blocking the first usage insert's foreign key check.
+  await tx.$queryRaw`SELECT id FROM space_members WHERE "spaceId"=${spaceId} AND "userId"=${userId} FOR NO KEY UPDATE`;
   await tx.$queryRaw`SELECT id FROM proactive_sources WHERE "spaceId"=${spaceId} AND "userId"=${userId} ORDER BY id FOR UPDATE`;
 }
 async function lock(db: Tx, id: string) {
@@ -214,6 +215,7 @@ export class ProactiveService {
     checking?: string,
   ) {
     await lockSources(tx, scope);
+    if (until.getTime() <= Date.now()) return;
     const rows = await this.discoverySources(tx, scope).catch((error) => {
       if (error instanceof ClientError) return [];
       throw error;
@@ -249,7 +251,7 @@ export class ProactiveService {
     error: unknown,
   ) {
     const until = retryAfter(error);
-    if (account && until && until.getTime() > Date.now()) {
+    if (account && until) {
       await this.db.$transaction((tx) => this.deferAccount(tx, scope, account, until));
     }
   }
