@@ -91,10 +91,15 @@ export function configureForegroundNotifications(): void {
   foregroundHandlerConfigured = true;
   Notifications.setNotificationHandler({
     handleNotification: async ({ request }) => {
-      // Finished work is already on screen while the app is open; only questions and failures alert.
+      // A requested reminder still matters when the original message is already on screen.
+      const { trigger } = request;
       const show =
-        request.content.data?.kind !== "completion" &&
-        !notificationTargetsThread(request.content.data, openThread);
+        (trigger &&
+          "type" in trigger &&
+          trigger.type === "location" &&
+          request.content.data?.kind === "placeReminder") ||
+        (request.content.data?.kind !== "completion" &&
+          !notificationTargetsThread(request.content.data, openThread));
       return {
         shouldShowBanner: show,
         shouldShowList: show,

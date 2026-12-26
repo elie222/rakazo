@@ -113,6 +113,7 @@ import {
   resumeLiveNotifications,
 } from "../lib/notifications/live-notifications";
 import { useNotificationResponses } from "../lib/notifications/open-notification";
+import { clearPlaceReminder } from "../lib/notifications/place-reminder";
 import { invalidateWatchChat } from "../lib/notifications/watch-chat";
 import { startWorkActivities } from "../lib/notifications/work-activity";
 import { clearPageWidgets } from "../lib/pages/page-widget";
@@ -152,6 +153,7 @@ configureForegroundNotifications();
 registerSessionDiskCache(clearSavedChats);
 registerSessionDiskCache(() => publishHomeBots(null));
 registerSessionDiskCache(clearPageWidgets);
+registerSessionDiskCache(clearPlaceReminder);
 registerSessionDiskCache(clearQueries);
 keepSavedReads(queryClient);
 retryUnreachableQueries();

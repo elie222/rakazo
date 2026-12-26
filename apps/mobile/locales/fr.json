@@ -3,6 +3,7 @@
     "NSCameraUsageDescription": "Rakazo utilise l’appareil photo pour que vous puissiez joindre des photos à un message destiné à un bot.",
     "NSPhotoLibraryUsageDescription": "Rakazo utilise votre photothèque pour que vous puissiez joindre des images à un message destiné à un bot.",
     "NSPhotoLibraryAddUsageDescription": "Rakazo enregistre dans votre photothèque les photos et vidéos que vous téléchargez depuis les Artefacts.",
+    "NSLocationWhenInUseUsageDescription": "Utiliser votre position actuelle pour un rappel unique à votre départ ou à votre retour. Elle reste sur cet iPhone.",
     "NSLocalNetworkUsageDescription": "Rakazo se connecte à un serveur Rakazo auto-hébergé sur votre réseau local.",
     "NSMicrophoneUsageDescription": "Rakazo utilise le micro pour les appels vocaux avec vos bots.",
     "NSSpeechRecognitionUsageDescription": "Rakazo transforme votre voix en messages pendant les appels vocaux.",

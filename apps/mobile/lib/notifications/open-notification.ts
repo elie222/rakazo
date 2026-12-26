@@ -3,6 +3,7 @@ import { router, useNavigationContainerRef } from "expo-router";
 import { CommonActions } from "expo-router/react-navigation";
 import { useEffect } from "react";
 import { currentSessionGeneration, snapshotSessionToken } from "../api/session";
+import { artifactCacheSession } from "../artifacts/artifact-cache-session";
 import { findChatStack } from "../navigation/chat-stack";
 import { closeSettingsSheet } from "../settings/settings-sheet";
 import type { NotificationRoute } from "./notification-open";
@@ -119,6 +120,14 @@ export async function openNotificationResponse(
         responseStates.set(key, generation);
       }
       return false;
+    }
+    const data = response.notification.request.content.data;
+    if (data?.kind === "placeReminder") {
+      const namespace = await artifactCacheSession(session.value);
+      if (data.reminderSession !== namespace || generation !== currentSessionGeneration()) {
+        clearNotificationResponseIfCurrent(key);
+        return false;
+      }
     }
     openNotificationThread(navigation, target);
   } catch {

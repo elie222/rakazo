@@ -64,6 +64,18 @@ describe("notification thread targeting", () => {
     expect(notificationTargetsThread({ botId: "bot-1" }, { groupId: "group-1" })).toBe(false);
   });
 
+  it("shows a place reminder even when its chat is already open", async () => {
+    await setOpenNotificationThread({ botId: "bot-1" });
+    await expect(
+      foregroundHandler()?.handleNotification({
+        request: {
+          trigger: { type: "location" },
+          content: { data: { kind: "placeReminder", botId: "bot-1" } },
+        },
+      } as never),
+    ).resolves.toMatchObject({ shouldShowBanner: true, shouldShowList: true });
+  });
+
   it("keeps finished-work pushes silent while the app is open, for every chat", async () => {
     await setOpenNotificationThread({ botId: "bot-1" });
     const handler = foregroundHandler();
