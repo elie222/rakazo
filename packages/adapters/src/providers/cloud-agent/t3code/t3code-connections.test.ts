@@ -706,4 +706,23 @@ describe("T3 Code environments connected as MCP servers", () => {
       ).cloudAgent,
     ).toBe(deployment);
   });
+
+  it("caches non-T3-Code MCP servers by immutable revision and secretId until rotated", async () => {
+    const row = server("notion", { scope: "read write" });
+    const { prisma, oauth, transport } = fakes([row]);
+    const providerFor = vi.spyOn(oauth, "providerFor");
+    const connections = new T3CodeConnections(prisma, oauth, transport);
+
+    expect(await connections.listForActor(actor)).toEqual([]);
+    expect(await connections.listForActor(actor)).toEqual([]);
+    expect(providerFor).toHaveBeenCalledTimes(1);
+
+    // Reconnecting rotates secretId and re-checks the server.
+    row.secretId = "secret-notion-2";
+    row.scope = OPERATE;
+    expect((await connections.listForActor(actor)).map((entry) => entry.key)).toEqual([
+      "mcp:notion",
+    ]);
+    expect(providerFor).toHaveBeenCalledTimes(2);
+  });
 });

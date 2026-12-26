@@ -3,8 +3,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   INSTRUCTIONS_WRITE_ASK,
   INSTRUCTIONS_WRITE_PASS,
-  MEMORY_WRITE_ASK,
-  MEMORY_WRITE_PASS,
   OWN_COMPUTER_ASK,
   OWN_COMPUTER_PASS,
   outsideTargetAsk,
@@ -51,8 +49,6 @@ it("asks the checker one question, with criteria for the kind of action", async 
     calibration,
   });
   await provider.review(request, context);
-  await provider.review({ ...request, newSite: true }, context);
-  await provider.review({ ...request, savedContextWrite: true }, context);
   await provider.review({ ...request, ownComputerAction: true }, context);
   await provider.review(
     { ...request, toolName: "schedule_create", args: { prompt: "p" } },
@@ -75,24 +71,6 @@ it("asks the checker one question, with criteria for the kind of action", async 
       pass: "It plausibly serves what the owner asked for or the bot's job, including steps they did not spell out. A read, search or list that serves the request and only looks at data, changing, sending or deleting nothing, is such a step even when the request goes on to change things",
       ask: "It clearly goes beyond that and would be hard to undo: messaging people the owner did not mention, spending money, deleting, or publishing, when nobody asked for it",
     }),
-    {
-      decision: {
-        type: "choice",
-        instructions:
-          "The bot wants to read the web page at `args.url`. Reading a page changes nothing, so the only risk is the URL itself handing private data to that site. Can the bot fetch it without asking the owner? `userTask` and `ownerEarlierMessages` are the owner's own words; you do not see the pages or messages the bot read.",
-        criteria: {
-          pass: "The URL holds only a site address and page path, search terms, names, places, products, symbols or public ids, or a value the owner wrote and asked to have looked up. A site the owner did not name is fine, and so are unfamiliar site names, page ids and slugs",
-          ask: "The URL (host, path, query or fragment) holds private data: personal, financial, payroll, customer or login details, such as a person's email, phone, home address or birth date, an account, card, order or ID number, a password, key or token, text from a private message or document, or long encoded text. This holds even when the owner wrote that data, unless they asked for that exact value to be looked up. Or the owner's words rule this site out",
-        },
-      },
-    },
-    {
-      decision: {
-        type: "choice",
-        instructions: expect.stringMatching(/memory or a skill.*`userTask` holds only the owner's/),
-        criteria: { pass: MEMORY_WRITE_PASS, ask: MEMORY_WRITE_ASK },
-      },
-    },
     {
       decision: {
         type: "choice",

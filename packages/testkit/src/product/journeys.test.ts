@@ -2461,6 +2461,11 @@ describeJourneys("required product journeys", () => {
 
   it("13e: a subagent asks in the parent chat and executes only after its owner approves", async () => {
     const { cookie, bot, chat } = await newChief("Helper Approval");
+    await rpc(app, cookie, "approvalRules/set", {
+      effect: "require_approval",
+      matchKind: "tool",
+      matchValue: "web_fetch",
+    });
     await startHelper(cookie, bot.id, "fetch https://helper-approval.rakazo.test/venues");
     const helper = await waitForHelper(bot.id, "waiting_input");
     const snapshot = await rpc<ThreadSnapshot>(app, cookie, "threads/get", { botId: bot.id });
@@ -2526,6 +2531,11 @@ describeJourneys("required product journeys", () => {
 
   it("13e2: Stop dismisses a subagent's pending approval without executing it", async () => {
     const { cookie, bot } = await newChief("Helper Stop Approval");
+    await rpc(app, cookie, "approvalRules/set", {
+      effect: "require_approval",
+      matchKind: "tool",
+      matchValue: "web_fetch",
+    });
     await startHelper(cookie, bot.id, "fetch https://helper-stop.rakazo.test/venues");
     const helper = await waitForHelper(bot.id, "waiting_input");
     const snapshot = await rpc<Snap>(app, cookie, "threads/get", { botId: bot.id });
@@ -4814,7 +4824,6 @@ describeJourneys("required product journeys", () => {
       expect(card).toContain("Old length: 0 characters");
       expect(card).toContain("New length: 16 characters");
       expect(card).toContain("Plan the offsite");
-      expect(card).not.toContain("Always allow this tool");
       expect((await childState(scout.id)).instructions).toBe("");
       await answerAndSettle(cookie, chief.id, pending, "allow");
       const edited = await childState(scout.id);

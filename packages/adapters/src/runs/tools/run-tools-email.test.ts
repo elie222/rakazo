@@ -553,7 +553,8 @@ describe("claim_email_address", () => {
     expect(names({ trigger: "user", emailClaimable: true })).toContain("read_email");
     expect(names({ trigger: "user", emailClaimable: true })).toContain("send_email");
     expect(names({ trigger: "webhook", emailClaimable: true })).not.toContain("read_email");
-    expect(toolRequiresExplicitApproval("claim_email_address")).toBe(true);
+    expect(toolRequiresApproval("claim_email_address", false)).toBe(true);
+    expect(toolRequiresExplicitApproval("claim_email_address")).toBe(false);
     // Its result is the bot's own address, so a later preference change in the run still works.
   });
 });

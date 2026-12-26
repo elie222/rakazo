@@ -4,11 +4,13 @@ import {
   approvalModeFromPreference,
   approvalRuleLabel,
   batchActions,
+  browserRunRequiresApproval,
+  classifyShellCommand,
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
   decisiveActionApprovalRules,
   displayName,
-  outsideRunToolRequiresApproval,
+  lastingWriteKind,
   planActionGate,
   repeatsDeniedAction,
   resolveActionApprovalForTools,
@@ -82,11 +84,7 @@ import { SUGGEST_APPROVAL_RULE } from "./run-tools-approval-rules.js";
 import { emailApprovalPreview } from "./run-tools-email.js";
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
-import {
-  USER_COMPUTER_TOOLS,
-  userComputerCallRefusal,
-  userComputerGate,
-} from "./run-tools-user-computer.js";
+import { USER_COMPUTER_TOOLS, userComputerCallRefusal } from "./run-tools-user-computer.js";
 
 export type AppliedEffect = Awaited<ReturnType<typeof recordEffect>>;
 
@@ -192,8 +190,9 @@ export async function gateToolCall(
   const watch = name === "schedule_create" ? watchFromTool(args.watch) : undefined;
   const urlWatch = watch?.kind === "http" || watch?.kind === "restock";
   // paid_request with only a purchase id sends the request its approval already named.
+  const paidRequestToSite = name === "paid_request" && args.url !== undefined;
   const sendsToSite =
-    urlWatch || (SITE_SENDING_TOOLS.has(name) && (name === "web_fetch" || args.url !== undefined));
+    urlWatch || (SITE_SENDING_TOOLS.has(name) && (name !== "paid_request" || paidRequestToSite));
   const fetchUrl = sendsToSite
     ? normalizedHttpUrl(String(urlWatch ? watch.url : (args.url ?? "")))
     : undefined;
@@ -212,42 +211,52 @@ export async function gateToolCall(
     args = urlWatch ? { ...args, watch: { ...watch, url: fetchUrl } } : { ...args, url: fetchUrl };
     effectRequest = name === "paid_request" ? paidRequestEffect(args) : args;
   }
-  // Unattended shell execution or repeated HTTP requests need a person's approval once;
-  // neither an allow rule nor an automatic reviewer may create them.
-  const unattendedWatch = watch?.kind === "command" || urlWatch;
+
   const mode = approvalModeFromPreference(await ctx.trust.loadAutoReviewPreference());
-  const reviewOnly = Boolean(request.settingsChange);
+  const isShellTool = name === "shell" || name === "user_computer_shell";
+  const shellVerdict =
+    isShellTool && typeof args.command === "string"
+      ? classifyShellCommand(args.command)
+      : undefined;
+  if (shellVerdict?.tier === "blocked") {
+    return {
+      result: refusal(
+        "shell_command_blocked",
+        shellVerdict.blockReason ?? "This command is blocked.",
+      ),
+    };
+  }
+  const browserRunConsequential =
+    name === "browser_run" && typeof args.code === "string"
+      ? browserRunRequiresApproval(args.code)
+      : false;
   const { purchase, cardUse, loginUse } = request;
   // Saved logins that ask first require the owner on every use, like saved cards.
   const paying = Boolean(purchase) || Boolean(cardUse) || Boolean(loginUse);
   const requiresApprovalByDefault =
     request.heldForApproval ||
     paying ||
-    unattendedWatch ||
+    paidRequestToSite ||
+    (name === "shell" && shellVerdict?.tier === "consequential") ||
+    browserRunConsequential ||
+    lastingWriteKind({ toolName: name, args }) === "routine" ||
+    // Even a read can send arbitrary data in a query, an ID or a batch payload.
+    (viaConnector && !toolDiscoveryRead && Object.keys(connectorCall.args).length > 0) ||
     explicitApproval ||
     unidentifiedAction ||
     (!toolDiscoveryRead &&
-      approvalToolNames.some(
-        (toolName) =>
-          toolRequiresApproval(
-            toolName,
-            viaConnector,
-            declaredReadOnlyFor(toolName),
-            vettedReadFor(toolName),
-          ) ||
-          (!viaConnector && outsideRunToolRequiresApproval(run.trigger, toolName)),
+      approvalToolNames.some((toolName) =>
+        toolRequiresApproval(
+          toolName,
+          viaConnector,
+          declaredReadOnlyFor(toolName),
+          vettedReadFor(toolName),
+        ),
       ));
   // A reviewed call still fails closed when its review errors, and keeps its approval key.
-  const gated = requiresApprovalByDefault || reviewOnly;
+  const gated = requiresApprovalByDefault;
   // In Ask and Auto these ask a person every time, whatever started the run.
-  const mandatoryInAnyRun = paying || unattendedWatch || explicitApproval;
-  // Outside text may have asked for these, so an Always allow rule saved for calls the owner asked
-  // for does not skip them; they still go through the approval mode.
-  const ignoresAllowRules = request.ignoresAllowRules;
-  // No allow rule skips these, and without them the tool needs no approval, so "Always allow"
-  // on their card would save a rule that never takes effect.
-  const asksEveryTime =
-    (unattendedWatch || ignoresAllowRules) && !toolRequiresApproval(name, viaConnector);
+  const mandatoryInAnyRun = paying || explicitApproval;
   const resolvedRules = resolveActionApprovalForTools({
     tools: approvalToolNames.map((toolName) => ({
       name: toolName,
@@ -270,14 +279,15 @@ export async function gateToolCall(
         }
       : undefined,
     site: fetchSite,
+    commands: shellVerdict?.commandKeys,
+    consequentialCommands: shellVerdict?.consequentialCommandKeys,
+    commandsAllowStanding: shellVerdict?.allowsStandingCommandRule,
     rules: await ctx.trust.loadApprovalRules(),
   });
   const approvalResolved =
     unidentifiedAction && resolvedRules.decision === "allow"
       ? { ...resolvedRules, decision: "ask" as const }
-      : ignoresAllowRules && resolvedRules.source === "always_allow"
-        ? { ...resolvedRules, source: "default" as const }
-        : resolvedRules;
+      : resolvedRules;
   const reviewable = mode === "auto" && !mandatoryInAnyRun;
   const injectedReview = reviewable ? deps.autoReview : undefined;
   const reviewSettings = !reviewable || injectedReview ? null : await ctx.trust.loadApprovalModel();
@@ -312,20 +322,15 @@ export async function gateToolCall(
           )
         : false));
   const denied = approvalResolved.decision === "deny";
-  const plan = USER_COMPUTER_TOOLS.has(name)
-    ? await userComputerGate(ctx, denied, name, args, mode, checkerConfigured)
-    : planActionGate({
-        resolved: approvalResolved,
-        // A suggested rule changes what the owner approves, so it waits for them even in Never ask.
-        mode: name === SUGGEST_APPROVAL_RULE && mode === "never" ? "ask" : mode,
-        mandatory: mandatoryInAnyRun,
-        consequential:
-          requiresApprovalByDefault ||
-          (reviewOnly && !checkerConfigured && reviewSettings?.reviewerBlocked === true),
-        reviewOnly,
-        checkerConfigured,
-        purchase: paying,
-      });
+  const plan = planActionGate({
+    resolved: approvalResolved,
+    // A suggested rule changes what the owner approves, so it waits for them even in Never ask.
+    mode: name === SUGGEST_APPROVAL_RULE && mode === "never" ? "ask" : mode,
+    mandatory: mandatoryInAnyRun,
+    consequential: requiresApprovalByDefault,
+    checkerConfigured,
+    purchase: paying,
+  });
   if (plan === "deny") {
     await auditToolCall(ctx, name, "denied", { reason: denied ? "rule" : "never_asks" });
     return {
@@ -520,7 +525,9 @@ export async function gateToolCall(
       args,
       routinePrompt: routineBaseline?.prompt,
       connectorKind,
-      ownComputerAction: USER_COMPUTER_TOOLS.has(name),
+      // Owner-computer tools run on the user's machine, not the bot's disposable sandbox,
+      // so they use the general Auto Review rubric rather than OWN_COMPUTER_PASS.
+      ownComputerAction: false,
       matchingRules: approvalResolved.matchingRules,
       gated,
       applied,
@@ -582,8 +589,17 @@ export async function gateToolCall(
     reviewReason,
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
-    // A standing rule from this card would allow attachments without changing screen permissions.
-    onceOnly: asksEveryTime || explicitApproval || attachesScreenshot,
+    // A standing rule from this card would allow attachments without changing screen permissions,
+    // or whitelist a broad shell wrapper/subshell or arbitrary Python execution in browser_run.
+    onceOnly:
+      explicitApproval ||
+      attachesScreenshot ||
+      (name === "shell" && !shellVerdict?.allowsStandingCommandRule) ||
+      browserRunConsequential,
+    shellCommands:
+      name === "shell" && shellVerdict?.allowsStandingCommandRule
+        ? shellVerdict.consequentialCommandKeys
+        : undefined,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&

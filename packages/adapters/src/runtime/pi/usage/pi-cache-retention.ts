@@ -36,8 +36,14 @@ export function turnRetentionMs(model: Model<Api>, caps?: CacheCapabilities) {
  * These estimates never select a provider write mode.
  */
 export function observedCacheWindowMs(model: Model<Api>) {
-  if (model.api !== "openai-completions" && model.api !== "openai-responses") return 300_000;
+  if (
+    model.api !== "openai-completions" &&
+    model.api !== "openai-responses" &&
+    model.api !== "openai-codex-responses"
+  )
+    return 300_000;
   if (model.provider === "deepseek") return 60 * 60_000;
+  if (model.provider === "openai-codex") return 30 * 60_000;
   if (model.provider === "openai") return 10 * 60_000;
   const gateway = cacheGateway(model);
   if (gateway) {
@@ -220,4 +226,40 @@ export function markStaticSystemPrefix(body: unknown, staticLength: number | und
     }
   }
   return body;
+}
+
+/**
+ * For auto-selected 1h routine caches, keep 1h TTL on opening turns (including per-bot system
+ * instructions and prior routine history when all 4 Anthropic breakpoints are occupied on OAuth)
+ * while downgrading mid-turn tool-result continuations to 5m. Tool results are never replayed on
+ * the next routine run, so 5m preserves within-turn reuse without paying 1h write pricing.
+ * Anthropic allows mixed TTLs when longer-TTL breakpoints precede shorter-TTL breakpoints.
+ */
+export function downgradeTrailingLongCacheTtl(body: unknown): unknown {
+  if (!isRecord(body) || body.cache_control || !Array.isArray(body.messages)) return body;
+  const index = body.messages.findLastIndex(
+    (m) => isRecord(m) && m.role !== "system" && m.role !== "developer",
+  );
+  if (index < 0) return body;
+  const last = body.messages[index];
+  if (!isRecord(last) || !Array.isArray(last.content)) return body;
+  const isToolResult =
+    last.role === "tool" ||
+    last.content.some((block) => isRecord(block) && block.type === "tool_result");
+  if (!isToolResult) return body;
+  let changed = false;
+  const content = last.content.map((block) => {
+    if (
+      !isRecord(block) ||
+      !isRecord(block.cache_control) ||
+      block.cache_control.type !== "ephemeral" ||
+      block.cache_control.ttl !== "1h"
+    )
+      return block;
+    changed = true;
+    const { ttl: _ttl, ...rest } = block.cache_control;
+    return { ...block, cache_control: rest };
+  });
+  if (!changed) return body;
+  return { ...body, messages: body.messages.with(index, { ...last, content }) };
 }

@@ -190,9 +190,6 @@ export async function completeRun(
       await retention?.enqueue(tx);
     },
     ...(routineScript ? { routineScript } : {}),
-    routineItemNotes: ctx.state.routineItemNotes?.filter(
-      ({ key }) => !containsSecret(key, ctx.secrets),
-    ),
     markUnread: marksUnread,
     // Replay checks ownership against the visible history before using the transcript.
     ...(reply.transcript && blocks.length > 0

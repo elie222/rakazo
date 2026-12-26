@@ -1,6 +1,10 @@
 import { t } from "@lingui/core/macro";
 import type { ActionApprovalRule, ToolApprovalValue } from "@rakazo/contracts";
-import { ALWAYS_ALLOW_BATCH_LABEL, ANY_SITE_RULE_VALUE } from "@rakazo/contracts";
+import {
+  ALWAYS_ALLOW_BATCH_LABEL,
+  ALWAYS_ALLOW_COMMANDS_LABEL,
+  ANY_SITE_RULE_VALUE,
+} from "@rakazo/contracts";
 import type { AppPermissionTool } from "@rakazo/core";
 import {
   approvalRuleLabel,
@@ -15,6 +19,8 @@ export function alwaysAllowActionLabel(label: string, site?: string): string {
   if (label === "Allow recipients for this bot") return t`Allow recipients for this bot`;
   if (site) return t`Always allow`;
   if (label === ALWAYS_ALLOW_BATCH_LABEL) return t`Always allow these tools`;
+  if (label === ALWAYS_ALLOW_COMMANDS_LABEL) return t`Always allow these commands`;
+  if (label.startsWith("Always allow ") && label !== "Always allow this tool") return label;
   return t`Always allow this tool`;
 }
 

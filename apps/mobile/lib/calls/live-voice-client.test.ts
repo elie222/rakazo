@@ -1,6 +1,7 @@
 import { AiConsentBlocked } from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { saveServerHeaders } from "../api/server-headers";
 import type { NativeLiveAudioModule } from "./live-voice-client";
 import { liveVoiceWsUrl, startMobileLiveVoiceSession } from "./live-voice-client";
 
@@ -252,6 +253,75 @@ describe("mobile live voice client", () => {
     expect(fakeAudio.native.stop).toHaveBeenCalledTimes(1);
     expect(onFallback).not.toHaveBeenCalled();
     expect(onEnd).not.toHaveBeenCalled();
+  });
+
+  it("sends saved server headers only for the matching server on the WebSocket upgrade", async () => {
+    const server = "https://proxy.example.test";
+    const proxyHeaders = {
+      "CF-Access-Client-Id": "id.access",
+      "CF-Access-Client-Secret": "secret",
+    };
+    await saveServerHeaders(server, proxyHeaders);
+    try {
+      const openHeaders = async (
+        apiBase: string,
+        requestHeaders: Record<string, string>,
+      ): Promise<Record<string, string>> => {
+        const fakeAudio = createFakeNative();
+        const fakeWs = createFakeSocket();
+        let capturedHeaders: Record<string, string> | undefined;
+        const client = startMobileLiveVoiceSession(
+          {
+            botId: "bot-1",
+            callId: "call-1",
+            requestContext: { apiBase, headers: requestHeaders },
+            isActive: () => true,
+            isMuted: () => false,
+            onUpdate: vi.fn(),
+            onStarted: vi.fn(),
+            onConsentBlocked: vi.fn(),
+            onFallback: vi.fn(),
+            onEnd: vi.fn(),
+          },
+          {
+            loadNative: async () => fakeAudio.native,
+            ensureConsent: async () => undefined,
+            requestMicPermission: async () => ({ granted: true }),
+            callSoundsEnabled: async () => false,
+            createWebSocket: (_url, headers) => {
+              capturedHeaders = headers;
+              return fakeWs.socket;
+            },
+          },
+        );
+        await vi.waitFor(() => expect(capturedHeaders).toBeDefined());
+        client.close();
+        return capturedHeaders!;
+      };
+
+      expect(
+        await openHeaders(server, {
+          authorization: "Bearer tok-123",
+          "x-rakazo-space-id": "space-1",
+        }),
+      ).toEqual({
+        ...proxyHeaders,
+        origin: "rakazo://",
+        authorization: "Bearer tok-123",
+        "x-rakazo-space-id": "space-1",
+      });
+
+      expect(
+        await openHeaders("https://other.example.test", {
+          authorization: "Bearer tok-other",
+        }),
+      ).toEqual({
+        origin: "rakazo://",
+        authorization: "Bearer tok-other",
+      });
+    } finally {
+      await saveServerHeaders(server, {});
+    }
   });
 
   it("says why the call is over when its sound does not come back", async () => {

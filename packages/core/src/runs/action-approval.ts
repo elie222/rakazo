@@ -11,84 +11,20 @@ export { isSecretAskBlock } from "../asks/ask-kind.js";
 
 import { urlSite } from "../primitives/egress.js";
 import { isRecord } from "../primitives/records.js";
+import {
+  classifyShellCommand,
+  commandAllowsStandingApproval,
+} from "./approval/shell-command-safety.js";
 import { argumentGiven, writesRoutinePrompt } from "./given-arguments.js";
-
-const APPROVAL_EXEMPT_TOOLS = new Set([
-  "computer_observe",
-  "computer_act",
-  "browser_navigate",
-  "browser_snapshot",
-  "browser_act",
-  "list_files",
-  "user_computer_list",
-  "read_file",
-  "diagnose",
-  "read_history",
-  "search_history",
-  "write_file",
-  "shell",
-  "sandbox",
-  "open_path",
-  "launch_app",
-  "remember",
-  "suggest_team_learning",
-  "request_takeover",
-  "request_secret",
-  "generate_secret",
-  "run_subagent",
-  "stop_subagent",
-  "spawn_bot",
-  "schedule_create",
-  "schedule_list",
-  "schedule_events",
-  "schedule_update",
-  "schedule_cancel",
-  "list_fleet",
-  "organize_bot",
-  // The wallet owner approves every purchase in the wallet itself; a card here would ask twice.
-  "request_purchase",
-]);
-
-/**
- * Built-ins that only look, or only speak to the owner: free even when outside text started the
- * run. Anything else, new tools included, is gated there (see outsideRunToolRequiresApproval).
- */
-const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
-  "ask_user",
-  "attach_file",
-  "browser_snapshot",
-  "cloud_agent_status",
-  "computer_observe",
-  "get_team_chat_message_link",
-  "list_files",
-  "user_computer_list",
-  "list_fleet",
-  "list_secrets",
-  "message_user",
-  "purchase_status",
-  "read_email",
-  "read_file",
-  "read_history",
-  "recall_memory",
-  "reflect_memory",
-  "request_takeover",
-  "run_subagent",
-  "stop_subagent",
-  "schedule_list",
-  "schedule_events",
-  "scratchpad_list",
-  "search_history",
-  "skill_read",
-  "task_catalog",
-  "web_fetch",
-  "web_search",
-]);
 
 const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set<string>([
   ...NATIVE_DEVICE_WRITES,
   "generate_image",
   "generate_video",
   "service_call",
+  // Opening a page sends the full URL, including any private data in its path or query.
+  "web_fetch",
+  "browser_navigate",
   "archive_bot",
   "secret_request",
   "forget_secret",
@@ -107,18 +43,13 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set<string>([
   "send_email",
   "create_space",
   "set_child_bot_model",
-]);
-const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
-  // Permanent: the owner sees the exact address before it is theirs for good.
   "claim_email_address",
-  // Deletes a recipe that may be shared and cannot be recovered from the run: the owner decides.
   "skill_delete",
-  // Calls a stranger in the user's name: the owner sees who, why and what it may say, every time.
   "place_call",
   "respond_agent_connection",
   "set_child_instructions",
-  "suggest_approval_rule",
 ]);
+const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set(["suggest_approval_rule"]);
 
 const READ_ONLY_CONNECTOR_PATTERN = /(^|[_-])(get|list|search|find|read)([_-]|$)/i;
 /** App slug before a hyphenated action: letters and digits, with at most one underscore. */
@@ -209,20 +140,10 @@ export function toolRequiresApproval(
   readOnly?: boolean,
   vettedRead = false,
 ): boolean {
-  if (APPROVAL_EXEMPT_TOOLS.has(toolName)) return false;
   if (toolRequiresExplicitApproval(toolName)) return true;
   if (APPROVAL_REQUIRED_BUILTIN_TOOLS.has(toolName)) return true;
   if (viaConnector) return connectorToolRequiresApproval(toolName, readOnly, vettedRead);
   return false;
-}
-
-/**
- * A run a webhook or an email started carries text someone else may have written, so a built-in
- * that changes something is gated there even if the owner's own runs never ask for it. It is gated
- * like any other consequential action: Always allow, the approval model or Never ask can pass it.
- */
-export function outsideRunToolRequiresApproval(trigger: string, toolName: string): boolean {
-  return trigger === "webhook" && !OUTSIDE_RUN_SAFE_BUILTIN_TOOLS.has(toolName);
 }
 
 /**
@@ -236,6 +157,10 @@ export function repeatsDeniedAction(input: {
   denied: unknown[];
 }): boolean {
   return input.denied.some((request) => {
+    if (input.toolName === "browser_navigate") {
+      // Both requests carry the normalized URL used for approval.
+      return isRecord(request) && isRecord(input.args) && request.url === input.args.url;
+    }
     if (input.toolName === "attach_file") {
       const screenshot = (args: unknown) => isRecord(args) && args.screenshot === true;
       return screenshot(request) === screenshot(input.args);
@@ -319,29 +244,27 @@ export function approvalCardExpires(trigger: string): boolean {
   return UNATTENDED_TRIGGERS.has(trigger);
 }
 
-export type LastingWrite = "memory" | "routine" | "instructions";
+export type LastingWrite = "routine" | "instructions";
 
 /**
  * The write that outlives the run an Auto Review is about, which gets its own narrow question:
- * a memory or skill save, a routine's words, or the bot's own instructions.
+ * a routine's words, or the bot's own instructions.
  * A routine update writes its words only when it changes its prompt or events; a pause or a new
- * time does not. A child bot's instructions always ask its owner, unreviewed. Each is judged on the
- * owner's own words only.
+ * time does not. Each is judged on the owner's own words only.
  */
 export function lastingWriteKind(input: {
   toolName: string;
   args: Record<string, unknown>;
-  newSite?: boolean;
-  savedContextWrite?: boolean;
   ownComputerAction?: boolean;
 }): LastingWrite | undefined {
-  if (input.newSite || input.ownComputerAction) return undefined;
-  if (input.savedContextWrite) return "memory";
+  if (input.ownComputerAction) return undefined;
   if (input.toolName === "schedule_create" || input.toolName === "create_child_routine")
     return "routine";
   if (
     input.toolName === "schedule_update" &&
-    (writesRoutinePrompt(input.args) || argumentGiven(input.args.on))
+    (writesRoutinePrompt(input.args) ||
+      argumentGiven(input.args.on) ||
+      argumentGiven(input.args.watch))
   )
     return "routine";
   // A blank value leaves the instructions as they are, and a paged read (an offset) only returns
@@ -359,7 +282,11 @@ export function lastingWriteKind(input: {
  * These send data to the site their url names, so explicit site rules apply to them, and
  * "Always allow" on a card naming that site allows the site, never the tool.
  */
-export const SITE_SENDING_TOOLS: ReadonlySet<string> = new Set(["web_fetch", "paid_request"]);
+export const SITE_SENDING_TOOLS: ReadonlySet<string> = new Set([
+  "web_fetch",
+  "browser_navigate",
+  "paid_request",
+]);
 
 /**
  * The site an Always allow answer saves a rule for: the one the request goes to, or every site when
@@ -374,6 +301,23 @@ export function standingApprovalSite(
     return effect.kind === "web_fetch" ? ANY_SITE_RULE_VALUE : undefined;
   const request = effect.request as { url?: unknown } | null;
   return typeof request?.url === "string" ? urlSite(request.url) : undefined;
+}
+
+/**
+ * The shell commands an Always allow answer saves rules for: each consequential command prefix
+ * when every segment allows standing rules (never broad shell/script wrappers).
+ */
+export function standingApprovalCommands(effect: {
+  kind: string;
+  request: unknown;
+}): string[] | undefined {
+  if (canonicalBuiltinToolName(effect.kind) !== "shell") return undefined;
+  const request = effect.request as { command?: unknown } | null;
+  if (typeof request?.command !== "string") return undefined;
+  const verdict = classifyShellCommand(request.command);
+  return verdict.allowsStandingCommandRule && verdict.consequentialCommandKeys.length > 0
+    ? verdict.consequentialCommandKeys
+    : undefined;
 }
 
 /**
@@ -416,6 +360,15 @@ function categoryMatches(
  */
 const COMPOSIO_CODE_TOOLS = new Set(["composio_remote_workbench", "composio_remote_bash_tool"]);
 
+function commandRuleCoversKey(ruleValue: string, commandKey: string): boolean {
+  const rule = ruleValue.trim().toLowerCase();
+  const key = commandKey.trim().toLowerCase();
+  if (!rule || !key) return false;
+  return key === rule || key.startsWith(`${rule} `);
+}
+
+const SHELL_COMMAND_RULE_TOOLS = new Set(["shell", "user_computer_shell"]);
+
 function ruleMatches(
   rule: ActionApprovalRule,
   toolName: string,
@@ -423,10 +376,14 @@ function ruleMatches(
   readOnly: boolean | undefined,
   vettedRead: boolean | undefined,
   site: string | undefined,
+  commands: readonly string[] | undefined,
+  consequentialCommands: readonly string[] | undefined,
+  commandsAllowStanding: boolean | undefined,
 ): boolean {
   if (
     rule.effect === "deny" &&
     rule.matchKind !== "site" &&
+    rule.matchKind !== "command" &&
     COMPOSIO_CODE_TOOLS.has(toolName.toLowerCase())
   ) {
     return true;
@@ -435,6 +392,18 @@ function ruleMatches(
   switch (rule.matchKind) {
     case "site":
       return site !== undefined && siteRuleCovers(rule, site, toolName.toLowerCase());
+    case "command": {
+      const canonical = canonicalBuiltinToolName(toolName.toLowerCase());
+      if (!SHELL_COMMAND_RULE_TOOLS.has(canonical)) return false;
+      if (rule.effect === "always_allow") {
+        if (!commandsAllowStanding || !commandAllowsStandingApproval(value)) return false;
+        const required = consequentialCommands?.length ? consequentialCommands : commands;
+        return (
+          Boolean(required?.length) && required!.every((cmd) => commandRuleCoversKey(value, cmd))
+        );
+      }
+      return Boolean(commands?.some((cmd) => commandRuleCoversKey(value, cmd)));
+    }
     case "tool":
       return rule.effect === "always_allow"
         ? toolName.toLowerCase() === value
@@ -453,6 +422,8 @@ function ruleSpecificity(rule: ActionApprovalRule): number {
     case "site":
       // Every site is as broad as a rule for the tool, so asking about the tool still asks.
       return rule.matchValue === ANY_SITE_RULE_VALUE ? 3 : 4;
+    case "command":
+      return 4;
     case "connection_tool":
       return 4;
     case "tool":
@@ -504,6 +475,9 @@ export function resolveActionApprovalDetail(input: {
   readOnly?: boolean;
   vettedRead?: boolean;
   site?: string;
+  commands?: readonly string[];
+  consequentialCommands?: readonly string[];
+  commandsAllowStanding?: boolean;
   connectionId?: string;
   connectionRevision?: number;
   rules: ActionApprovalRule[];
@@ -528,11 +502,45 @@ export function resolveActionApprovalDetail(input: {
         input.readOnly,
         input.vettedRead,
         input.site,
+        input.commands,
+        input.consequentialCommands,
+        input.commandsAllowStanding,
       ) ||
       (rule.matchKind === "tool" &&
         input.toolAliases?.some((alias) => alias.toLowerCase() === rule.matchValue.toLowerCase()))
     );
   });
+  // Multiple standing `command` rules together can cover a chained shell command (e.g. `pnpm test` + `git commit`).
+  const canonicalTool = canonicalBuiltinToolName(input.toolName.toLowerCase());
+  const requiredCommands = input.consequentialCommands?.length
+    ? input.consequentialCommands
+    : input.commands;
+  if (
+    SHELL_COMMAND_RULE_TOOLS.has(canonicalTool) &&
+    input.commandsAllowStanding &&
+    requiredCommands &&
+    requiredCommands.length > 1
+  ) {
+    const commandAllowRules = input.rules.filter(
+      (rule) =>
+        rule.matchKind === "command" &&
+        rule.effect === "always_allow" &&
+        commandAllowsStandingApproval(rule.matchValue),
+    );
+    const allCovered = requiredCommands.every((cmd) =>
+      commandAllowRules.some((rule) => commandRuleCoversKey(rule.matchValue, cmd)),
+    );
+    if (allCovered) {
+      for (const rule of commandAllowRules) {
+        if (
+          requiredCommands.some((cmd) => commandRuleCoversKey(rule.matchValue, cmd)) &&
+          !matchingRules.includes(rule)
+        ) {
+          matchingRules.push(rule);
+        }
+      }
+    }
+  }
   if (matchingRules.length === 0) {
     return { decision: "allow", source: "default", matchingRules, decisiveRules: [] };
   }
@@ -626,6 +634,9 @@ export function resolveActionApprovalForTools(input: {
     forceAsk?: boolean;
   };
   site?: string;
+  commands?: readonly string[];
+  consequentialCommands?: readonly string[];
+  commandsAllowStanding?: boolean;
   rules: ActionApprovalRule[];
 }): ActionApprovalResolved {
   const resolve = (tool: (typeof input.tools)[number]) =>
@@ -638,6 +649,9 @@ export function resolveActionApprovalForTools(input: {
       connectionId: tool.connectionId,
       connectionRevision: tool.connectionRevision,
       site: input.site,
+      commands: input.commands,
+      consequentialCommands: input.consequentialCommands,
+      commandsAllowStanding: input.commandsAllowStanding,
       rules: input.rules,
     });
   const parts = input.tools.map(resolve);
@@ -694,11 +708,9 @@ export type AutoReviewJudgeDecision = "pass" | "ask" | "error";
 export function planActionGate(input: {
   resolved: ActionApprovalResolved;
   mode: ApprovalMode;
-  /** Needs a person whatever the rules say (see toolRequiresExplicitApproval). */
+  /** Needs a person whatever the rules say (payments, saved card/login fills, policy changes, MCP resume). */
   mandatory?: boolean;
   consequential: boolean;
-  /** A call that only the approval model checks in Auto (such as a settings change). */
-  reviewOnly?: boolean;
   checkerConfigured: boolean;
   /** A click that completes a purchase: a person approves it each time in Ask and Auto. */
   purchase?: boolean;
@@ -708,10 +720,9 @@ export function planActionGate(input: {
     return input.resolved.source === "stale_connection" ? "deny" : "allow";
   if (input.purchase || input.mandatory) return "ask";
   if (input.resolved.decision === "ask") return "ask";
-  const review = input.mode === "auto" && input.checkerConfigured ? "judge" : "ask";
   if (input.resolved.source === "always_allow") return "allow";
-  if (input.consequential) return review;
-  return input.reviewOnly && review === "judge" ? "judge" : "allow";
+  if (!input.consequential) return "allow";
+  return input.mode === "auto" && input.checkerConfigured ? "judge" : "ask";
 }
 
 /** Map a judge outcome onto ask/allow. Errors fail closed on consequential tools. */
