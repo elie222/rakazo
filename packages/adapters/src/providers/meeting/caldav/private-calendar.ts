@@ -16,6 +16,7 @@ class CalendarDeferred extends Error {
 async function withCalendars<T>(
   account: MeetingCalendarAccount,
   signal: AbortSignal,
+  verify: () => Promise<void>,
   read: (
     client: CalDavClient,
     calendars: { owned: boolean; id: string; name: string; url: string; timeZone?: string }[],
@@ -28,6 +29,9 @@ async function withCalendars<T>(
   const transport = createSafeRemoteFetch(undefined, undefined, { allowSafeRedirects: "manual" });
   try {
     const fetch = async (target: URL, init: RequestInit) => {
+      signal.throwIfAborted();
+      await verify();
+      signal.throwIfAborted();
       const response = await transport(target, init);
       const wait = parseRetryAfter(response.headers.get("retry-after"), Date.now(), 365 * 86400000);
       if (!response.ok && wait) {
@@ -38,6 +42,7 @@ async function withCalendars<T>(
     };
     const info = await new CalDavClient(account, fetch).discoverAccount(signal);
     const client = new CalDavClient({ ...account, ...info }, fetch);
+    const emails = info.attendeeEmails.filter((email) => email.includes("@"));
     const calendars = (await client.calendars(signal)).map((calendar) => ({
       ...calendar,
       owned: calendar.owner === info.principal,
@@ -45,14 +50,22 @@ async function withCalendars<T>(
         .update(JSON.stringify([url.href, account.username, calendar.url]))
         .digest("hex"),
     }));
-    return await read(client, calendars, info.attendeeEmails);
+    return await read(
+      client,
+      calendars.filter((c) => c.owned || emails.length > 0),
+      emails,
+    );
   } finally {
     await transport.close();
   }
 }
 
-export function personalCalendars(account: MeetingCalendarAccount, signal: AbortSignal) {
-  return withCalendars(account, signal, async (_, calendars) =>
+export function personalCalendars(
+  account: MeetingCalendarAccount,
+  signal: AbortSignal,
+  verify: () => Promise<void>,
+) {
+  return withCalendars(account, signal, verify, async (_, calendars) =>
     calendars.map(({ id, name }) => ({ id, name })),
   );
 }
@@ -62,10 +75,11 @@ export function readPersonalCalendar(
   id: string,
   now: number,
   signal: AbortSignal,
+  verify: () => Promise<void>,
 ) {
-  return withCalendars(account, signal, async (client, calendars, emails) => {
+  return withCalendars(account, signal, verify, async (client, calendars, emails) => {
     const calendar = calendars.find((c) => c.id === id);
-    if (!calendar || !emails.length) throw new CalDavProtocolError("Calendar identity unavailable");
+    if (!calendar) throw new CalDavProtocolError("Calendar identity unavailable");
     let incomplete = false;
     const window = {
       from: new Date(now),

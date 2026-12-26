@@ -20,8 +20,8 @@ const answer = z.strictObject({
   index: z.number().int().nonnegative(),
   reason: z.string().trim().min(1).max(200),
   quote: z.string().trim().min(8).max(320),
-  draft: z.string().trim().max(800).optional(),
-  deadline: z.iso.datetime({ offset: true }).optional(),
+  draft: z.string().trim().max(800).nullish(),
+  deadline: z.iso.datetime({ offset: true }).or(z.literal("")).nullish(),
 });
 export function excerpt(text: string) {
   const first = text.slice(0, 4000).split(/(?:^|\n)\s*(?:>|-{3,}|_{3,})/u, 1)[0] ?? "";
@@ -79,7 +79,7 @@ export function suggestions(raw: string, batch: InboxRequest[], sourceId: string
         expiresAt,
         title: item.reason,
         details: item.quote,
-        draft: item.draft,
+        draft: item.draft || undefined,
       });
     }
   } catch {

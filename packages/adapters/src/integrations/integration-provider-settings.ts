@@ -308,6 +308,7 @@ export class IntegrationProviderSettings {
 }
 
 class ConfiguredIntegrationProvider implements ManagedConnectorProvider {
+  readonly personalReader?: ManagedConnectorProvider["personalReader"];
   readonly prepareAccountIdentityLookup?: ManagedConnectorProvider["prepareAccountIdentityLookup"];
   readonly connectedAccountIdentity?: ManagedConnectorProvider["connectedAccountIdentity"];
   readonly resolveConnectedAccountId?: ManagedConnectorProvider["resolveConnectedAccountId"];
@@ -322,6 +323,7 @@ class ConfiguredIntegrationProvider implements ManagedConnectorProvider {
     private readonly prepared?: ManagedConnectorProvider,
   ) {
     // Only a prepared provider is known up front; callers branch on which of these exist.
+    this.personalReader = prepared?.personalReader;
     this.prepareAccountIdentityLookup = prepared?.prepareAccountIdentityLookup?.bind(prepared);
     this.connectedAccountIdentity = prepared?.connectedAccountIdentity?.bind(prepared);
     this.resolveConnectedAccountId = prepared?.resolveConnectedAccountId?.bind(prepared);

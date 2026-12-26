@@ -23,13 +23,19 @@ const request = {
 };
 
 it("reads all history pages on the pinned account and withdraws a request after a sent reply", async () => {
-  const messages = [request];
+  const messages = [
+    { ...request, id: "archived", internalDate: "50", labelIds: undefined },
+    request,
+  ];
   const bodies: string[] = [];
+  const formats: string[] = [];
   const proxyExecute = vi.fn(async ({ connectedAccountId, endpoint, method, parameters }) => {
     expect(connectedAccountId).toBe("first");
     expect(method).toBe("GET");
     if (endpoint.endsWith("/profile"))
       return { status: 200, data: { historyId: "100", emailAddress: "me@example.test" } };
+    if (endpoint.endsWith("/messages"))
+      return { status: 200, data: { messages: [{ threadId: "thread" }] } };
     if (endpoint.endsWith("/history"))
       return {
         status: 200,
@@ -44,9 +50,7 @@ it("reads all history pages on the pinned account and withdraws a request after 
       bodies.push(request.id);
       return { status: 200, data: request };
     }
-    expect(parameters).toContainEqual(
-      expect.objectContaining({ name: "format", value: "metadata" }),
-    );
+    formats.push(parameters.find((p: { name: string }) => p.name === "format").value);
     return { status: 200, data: { id: "thread", messages } };
   });
   const active = ["first"];
@@ -61,6 +65,8 @@ it("reads all history pages on the pinned account and withdraws a request after 
   expect(await box.latest("thread")).toMatchObject({ text: "Can you confirm the quantity?" });
   messages.push({ ...request, id: "2", internalDate: "200", labelIds: ["SENT"] });
   expect(await box.latest("thread")).toBeNull();
+  expect(formats).toEqual(["metadata", "metadata"]);
+  await box.verifyAccess();
   expect(bodies).toEqual(["1"]);
   active.pop();
   await expect(provider.open(connection, context, allowed)).rejects.toThrow();

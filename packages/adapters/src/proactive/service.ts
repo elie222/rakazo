@@ -179,10 +179,16 @@ export class ProactiveService {
     await this.register(scope, input, entry.binding, entry.option.id, entry.cursor);
   }
   async calendars(owner: Owner, { account, botId }: Target & { account: MeetingCalendarAccount }) {
-    await authorize(this.db, owner, botId);
+    const verify = () => authorize(this.db, owner, botId);
+    await verify();
     try {
-      return await (await this.reader()).personalCalendars(account, AbortSignal.timeout(20000));
-    } catch {
+      return await (await this.reader()).personalCalendars(
+        account,
+        AbortSignal.timeout(20000),
+        verify,
+      );
+    } catch (error) {
+      if (error instanceof ClientError) throw error;
       throw new ClientError(
         "BAD_REQUEST",
         "Could not read the calendar account. Check the server and app password.",
@@ -292,11 +298,23 @@ export class ProactiveService {
   async change(
     { spaceId, userId }: Owner,
     { sourceId, botId, action }: Exact & { action: SourceAction },
+    observed?: Pick<SourceRow, "revision" | "generation">,
   ) {
     const wake = await this.db.$transaction(async (tx) => {
       const row = await lock(tx, sourceId);
       if (!row || row.botId !== botId || row.spaceId !== spaceId || row.userId !== userId)
         throw new SourceUnavailable();
+      // An automatic dismissal must still describe the active source we read.
+      if (observed) {
+        if (
+          row.generation !== observed.generation ||
+          row.revision !== observed.revision ||
+          row.paused ||
+          row.failed
+        )
+          return;
+        respectCooldown(row);
+      }
       if (action.kind === "remove") {
         await tx.proactiveSource.delete({ where: { id: row.id } });
         await this.jobs.cancelIn(tx, jobKey(row.id));
@@ -409,6 +427,7 @@ export class ProactiveService {
         binding.calendarId,
         Date.now(),
         signal,
+        () => this.verify(row, binding),
       );
     const agenda = await this.accounts.busy(row, binding.managed, signal, () =>
       this.verify(row, binding),
@@ -596,6 +615,7 @@ export class ProactiveService {
             await this.jobs.cancelIn(tx, maintenanceKey(sourceId));
             return;
           }
+          if (apply && current.notBefore && current.notBefore.getTime() > Date.now()) return;
           if (apply) await authorize(tx, row, row.botId);
           const previous = await this.secrets.snapshot(current);
           const state = apply ? apply(previous) : previous;
@@ -645,6 +665,8 @@ export class ProactiveService {
     const binding = await this.secrets.binding(row);
     const signal = AbortSignal.timeout(20000);
     const verify = () => this.verify(row, binding);
+    const withdraw = () =>
+      this.change(row, { botId, sourceId, action: { kind: "dismiss", itemId } }, row);
     try {
       await verify();
       if ("consent" in binding) {
@@ -658,7 +680,7 @@ export class ProactiveService {
           verify,
         );
         if (!mail.merge({ items: [item], seen: [] }).items.length) {
-          await this.change(row, { botId, sourceId, action: { kind: "dismiss", itemId } });
+          await withdraw();
           return null;
         }
       } else {
@@ -667,7 +689,7 @@ export class ProactiveService {
           (i) => i.id === itemId,
         );
         if (!found) {
-          await this.change(row, { botId, sourceId, action: { kind: "dismiss", itemId } });
+          await withdraw();
           return null;
         }
         Object.assign(item, found);
@@ -677,6 +699,7 @@ export class ProactiveService {
         where: { ...where, generation: row.generation },
       });
       if (!current || !(await this.consent(row, binding))) return null;
+      respectCooldown(current);
       const latest = await this.secrets.snapshot(current);
       if (!latest?.items.some((i) => i.id === itemId && visible(i, Date.now()))) return null;
       const { id, title, details, draft, expiresAt, overlapEnd, sender, subject } = item;

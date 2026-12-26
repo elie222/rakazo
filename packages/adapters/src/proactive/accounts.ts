@@ -1,10 +1,17 @@
 import { randomUUID } from "node:crypto";
-import type { InboxRequest, PersonalAgenda, PersonalInbox } from "@rakazo/adapter-kit";
+import type {
+  ConnectedConnector,
+  InboxRequest,
+  ManagedConnectorProvider,
+  PersonalAgenda,
+  PersonalInbox,
+} from "@rakazo/adapter-kit";
 import { createAdapterContext } from "@rakazo/adapter-kit";
 import type { PersonalOption } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { allowedConnections } from "@rakazo/db";
 import { connectedContext } from "../integrations/connection-context.js";
+import { prepareManagedConnectorForTransaction } from "../integrations/integration-provider-settings.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { inboundDeliveryClientNonce } from "../webhooks/inbound-delivery.js";
 import type { InboxReview } from "./review.js";
@@ -13,6 +20,11 @@ import { fingerprint, SourceUnavailable } from "./state.js";
 
 type Scope = Owner & { botId: string };
 type Db = Prisma.TransactionClient;
+type PersonalConnection = {
+  connector: ManagedConnectorProvider;
+  connection: ConnectedConnector;
+  revision: string;
+};
 export class Accounts {
   constructor(
     private readonly db: PrismaClient,
@@ -31,20 +43,28 @@ export class Accounts {
         providerRef: { not: null },
       },
     });
-    return (await allowedConnections(db, spaceId, rows)).flatMap((row) => {
+    const allowed = await allowedConnections(db, spaceId, rows);
+    if (!allowed.length) return [];
+    // Recheck the deployment configuration under the source lock without loading secrets there.
+    const configs = await db.integrationProviderConfig.findMany({
+      where: { id: { in: allowed.map((row) => row.connectorId) } },
+      select: { id: true, updatedAt: true },
+    });
+    return allowed.flatMap((row) => {
       const connection = connectedContext([row]).connectedConnections?.[0];
-      const reader = this.registry.managed(row.connectorId)?.personalReader;
-      if (!reader || !connection || !reader.kind(connection)) return [];
+      const connector = this.registry.managed(row.connectorId);
+      if (!connector || !connection) return [];
       const revision = fingerprint([
         connection.id,
         connection.connectorId,
+        configs.find((c) => c.id === row.connectorId)?.updatedAt,
         connection.externalId,
         connection.providerRef,
         row.createdAt,
         row.secretId,
         row.metadata,
       ]);
-      return [{ reader, connection, revision }];
+      return [{ connector, connection, revision }];
     });
   }
   async valid(db: Db, scope: Scope, binding: Binding) {
@@ -53,19 +73,36 @@ export class Accounts {
     const [entry] = await this.personal(db, scope, binding.managed.connectionId);
     return entry?.revision === binding.managed.revision;
   }
-  async open(scope: Scope, managed: Managed, signal: AbortSignal, authorize: () => Promise<void>) {
-    const [entry] = await this.personal(this.db, scope, managed.connectionId);
-    if (!entry || entry.revision !== managed.revision) throw new SourceUnavailable();
-    const opened = await entry.reader.open(
-      entry.connection,
+  private async read(
+    scope: Scope,
+    { connector, connection }: PersonalConnection,
+    signal: AbortSignal,
+    authorize: () => Promise<void>,
+    allowInbox: boolean,
+  ) {
+    const { provider, recheck } = await prepareManagedConnectorForTransaction(connector);
+    const reader = provider?.personalReader;
+    const kind = reader?.kind(connection);
+    if (!reader || !kind || (!allowInbox && kind === "inbox")) return;
+    return reader.open(
+      connection,
       { ...createAdapterContext(scope, scope.botId, randomUUID()), signal },
       async () => {
         await authorize();
-        const [current] = await this.personal(this.db, scope, managed.connectionId);
-        if (current?.revision !== managed.revision) throw new SourceUnavailable();
+        if (recheck && !(await recheck(this.db))) throw new SourceUnavailable();
       },
     );
-    if (opened.identity !== managed.identity) throw new SourceUnavailable();
+  }
+  private async open(
+    scope: Scope,
+    managed: Managed,
+    signal: AbortSignal,
+    authorize: () => Promise<void>,
+  ) {
+    const [entry] = await this.personal(this.db, scope, managed.connectionId);
+    if (!entry || entry.revision !== managed.revision) throw new SourceUnavailable();
+    const opened = await this.read(scope, entry, signal, authorize, true);
+    if (!opened || opened.identity !== managed.identity) throw new SourceUnavailable();
     return opened;
   }
   private async address(db: Db, scope: Scope) {
@@ -86,17 +123,21 @@ export class Accounts {
         binding: { kind: "bot", address, name: address, consent: consent.key, since: Date.now() },
       });
     }
-    for (const { reader, connection, revision } of await this.personal(this.db, scope)) {
-      if (!consent && reader.kind(connection) === "inbox") continue;
+    for (const entry of await this.personal(this.db, scope)) {
       try {
-        const account = await reader.open(
-          connection,
-          {
-            ...createAdapterContext(scope, scope.botId, randomUUID()),
-            signal: AbortSignal.timeout(12000),
+        const { connection, revision } = entry;
+        const account = await this.read(
+          scope,
+          entry,
+          AbortSignal.timeout(12000),
+          async () => {
+            await authorize();
+            const [current] = await this.personal(this.db, scope, connection.id);
+            if (current?.revision !== revision) throw new SourceUnavailable();
           },
-          authorize,
+          !!consent,
         );
+        if (!account) continue;
         const managed = { identity: account.identity, revision, connectionId: connection.id };
         if ("busy" in account) {
           for (const calendar of account.collections) {

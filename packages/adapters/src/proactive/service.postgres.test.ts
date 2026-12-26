@@ -4,10 +4,13 @@ import type { BusyOccurrence } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { createDb, createThreadEvents, runAsSystem, runAsTenant } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
+import { createConnectorStack } from "../integrations/connector-registry.js";
+import { IntegrationProviderSettings } from "../integrations/integration-provider-settings.js";
 import { ComposioConnector } from "../providers/integration/composio/composio-connector.js";
 import { personalReader } from "../providers/integration/composio/personal-reader.js";
 import { GraphileJobPublisher } from "../runs/wakeups/wakeup.js";
 import { ScriptedAgentRuntime } from "../runtime/scripted-runtime.js";
+import { EncryptedSecretStore } from "../secrets/secrets.js";
 import { Accounts } from "./accounts.js";
 import { createSourceReconciler } from "./maintenance.js";
 import { InboxReview } from "./review.js";
@@ -97,9 +100,15 @@ it.skipIf(!databaseUrl)(
       return { status: 200, data };
     });
     Object.assign(provider, { personalReader: personalReader(async () => ({ proxyExecute })) });
+    const settings = new IntegrationProviderSettings(
+      prisma,
+      new EncryptedSecretStore(randomUUID()),
+      randomUUID(),
+      { composio: provider },
+    );
     const accounts = new Accounts(
       prisma,
-      { managed: () => provider },
+      createConnectorStack(undefined, settings.providers()).connector,
       new InboxReview(prisma, runtime, async () => ({
         provider: "openai",
         id: modelId,
@@ -235,10 +244,21 @@ it.skipIf(!databaseUrl)(
         expect(await service.open(owner, { botId, sourceId, itemId: item.id })).toMatchObject({
           details: "B",
         });
+        const open = () => service.open(owner, { botId, sourceId, itemId: item.id });
+        const stale = deferred<BusyOccurrence[]>(),
+          reading = deferred<void>();
+        read.mockImplementationOnce(() => {
+          reading.resolve();
+          return stale.promise;
+        });
+        const pending = open();
+        await reading.promise;
         const cooldown = new Date(Date.now() + 30 * 60000);
         read.mockRejectedValueOnce(Object.assign(new Error("limited"), { until: cooldown }));
-        const open = () => service.open(owner, { botId, sourceId, itemId: item.id });
         expect(await open()).toBeNull();
+        stale.resolve([]);
+        expect(await pending).toBeNull();
+        expect((await list()).items[0]?.id).toBe(item.id);
         const attempts = read.mock.calls.length;
         expect(await open()).toBeNull();
         expect(read).toHaveBeenCalledTimes(attempts);

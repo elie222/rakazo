@@ -101,7 +101,15 @@ it("invalidates consent for another endpoint path without disclosing either priv
 });
 
 it("keeps decisions on the right conversations when a multilingual batch is returned out of order", async () => {
-  const items = await review([{ type: "done", text: JSON.stringify([estimate, seats]) }]);
+  const items = await review([
+    {
+      type: "done",
+      text: JSON.stringify([
+        { ...estimate, draft: null, deadline: null },
+        { ...seats, deadline: "" },
+      ]),
+    },
+  ]);
   expect(items).toMatchObject([
     { thread: "private-thread-3", title: estimate.reason, details: estimate.quote },
     { thread: "private-thread-1", title: seats.reason, details: seats.quote, draft: seats.draft },

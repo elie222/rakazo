@@ -13,12 +13,13 @@ type Read = (url: string, params?: Record<string, string | number>) => Promise<u
 const gmail = "https://gmail.googleapis.com/gmail/v1/users/me";
 const calendars = "https://www.googleapis.com/calendar/v3";
 const id = z.string().min(1);
+const labelIds = z.array(id).default([]);
 const header = z.object({ name: id, value: z.string() });
 const message = z.object({
   id,
   threadId: id,
   internalDate: z.string().regex(/^\d+$/u),
-  labelIds: z.array(id),
+  labelIds,
   payload: z.object({ headers: z.array(header) }),
 });
 const messages = z.object({
@@ -145,14 +146,12 @@ async function inbox(read: Read): Promise<PersonalInbox> {
         const first = result.messages?.[0]?.threadId;
         if (!first) continue;
         if (!/^[a-zA-Z0-9_-]+$/u.test(first)) throw new Error("Invalid thread");
-        const thread = z
-          .object({ id, messages: z.array(z.object({ labelIds: z.array(id) })).min(1) })
-          .parse(
-            await read(`${gmail}/threads/${first}`, {
-              format: "full",
-              fields: "id,messages(labelIds)",
-            }),
-          );
+        const thread = z.object({ id, messages: z.array(z.object({ labelIds })).min(1) }).parse(
+          await read(`${gmail}/threads/${first}`, {
+            format: "full",
+            fields: "id,messages(labelIds)",
+          }),
+        );
         if (
           thread.id !== first ||
           !thread.messages.some((m) => m.labelIds.includes(folder === "in:sent" ? "SENT" : "INBOX"))
