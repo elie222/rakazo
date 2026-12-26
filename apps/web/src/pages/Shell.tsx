@@ -767,10 +767,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
             bootstrapMe={bootstrapMe}
             botSections={botSections}
             spaces={spaces}
-            rosterDropKey={rosterDrop.rosterDropKey}
-            setRosterDropKey={rosterDrop.setRosterDropKey}
-            rosterDropAction={rosterDrop.rosterDropAction}
-            applyRosterDrop={rosterDrop.applyRosterDrop}
+            {...rosterDrop}
             openSpaceChat={openSpaceChat}
             openSpaceSettings={openSpaceSettings}
             setRenameSectionTarget={dialogs.setRenameSectionTarget}
@@ -782,10 +779,9 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
             botsSidebarDensity={botsSidebarDensity}
             dismissedRunErrorIds={composer.dismissedRunErrorIds}
             displayedRunError={composer.displayedRunError}
-            draggedBotId={rosterDrop.draggedBotId}
-            setDraggedBotId={rosterDrop.setDraggedBotId}
             chatMenu={chatMenu}
             reorderRosterBot={roster.reorderRosterBot}
+            moveSpace={roster.moveSpace}
             activeSnapshot={activeSnapshot}
           />
         }

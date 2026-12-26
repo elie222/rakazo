@@ -27,12 +27,15 @@ vi.mock("../../../lib/bootstrap", () => ({
   discardPrimedBootstrap: () => {},
   peekBootstrapSeed: () => undefined,
 }));
-vi.mock("../../../lib/query/query", () => ({
-  queryClient: { getQueryData: () => undefined, setQueryData: () => {} },
-  spaceSeedKey: () => [],
-  lastChatKey: () => [],
-  seedOnLeave: () => undefined,
-}));
+vi.mock("../../../lib/query/query", async () => {
+  const { QueryClient } = await import("@tanstack/react-query");
+  return {
+    queryClient: new QueryClient(),
+    spaceSeedKey: () => [],
+    lastChatKey: () => [],
+    seedOnLeave: () => undefined,
+  };
+});
 vi.mock("../../../lib/query/rpc", () => ({
   selectedSpaceId: () => "space-1",
   selectSpace: (id: string) => id,

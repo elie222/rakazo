@@ -834,6 +834,71 @@ it("offers every space heading's Members and Settings, and Delete only where the
   expect(confirmDeleteSpace).toHaveBeenCalledWith(expect.objectContaining({ id: "space-work" }));
 });
 
+it("offers a Space's move actions between Settings and Delete, disabled at the ends or while busy", () => {
+  const moveSpace = vi.fn();
+  const heading = (id: string, above?: string, below?: string) =>
+    ({
+      type: "heading",
+      key: id,
+      title: id,
+      space: {
+        id,
+        name: id,
+        isDefault: false,
+        canDelete: true,
+        bots: [],
+        groups: [],
+        botSections: [],
+      },
+      ...(above ? { spaceAboveId: above } : {}),
+      ...(below ? { spaceBelowId: below } : {}),
+    }) as unknown as InboxItem;
+  const items = [
+    heading("top", undefined, "middle"),
+    heading("middle", "top", "bottom"),
+    heading("bottom", "middle"),
+  ];
+  render(<List items={items} spaceId="top" options={{ moveSpace }} />);
+  expect(ui.rowMenus.map((menu) => menu.actions.map((entry) => entry.id))).toEqual([
+    ["new-bot", "members", "settings", "move-up", "move-down", "delete"],
+    ["new-bot", "members", "settings", "move-up", "move-down", "delete"],
+    ["new-bot", "members", "settings", "move-up", "move-down", "delete"],
+  ]);
+  const move = (menu: NativeRowMenu, id: string) => menu.actions.find((entry) => entry.id === id);
+  expect(
+    ui.rowMenus.map((menu) => [move(menu, "move-up")?.disabled, move(menu, "move-down")?.disabled]),
+  ).toEqual([
+    [true, false],
+    [false, false],
+    [false, true],
+  ]);
+  act(() => ui.rowMenus[1]!.onAction("move-up"));
+  expect(moveSpace).toHaveBeenLastCalledWith("middle", "top");
+  act(() => ui.rowMenus[1]!.onAction("move-down"));
+  expect(moveSpace).toHaveBeenLastCalledWith("middle", "bottom");
+
+  for (const blocked of [
+    { moveSpace: undefined },
+    { spaceBusy: true },
+    { spaceRecoveryId: "top" },
+  ]) {
+    ui.rowMenus = [];
+    render(<List items={[items[1]!]} spaceId="top" options={{ moveSpace, ...blocked }} />);
+    expect(
+      ui.rowMenus.map((menu) => [
+        move(menu, "move-up")?.disabled,
+        move(menu, "move-down")?.disabled,
+      ]),
+    ).toEqual([[true, true]]);
+  }
+
+  ui.rowMenus = [];
+  render(<List items={[heading("only")]} spaceId="top" options={{ moveSpace }} />);
+  expect(ui.rowMenus.map((menu) => menu.actions.map((entry) => entry.id))).toEqual([
+    ["new-bot", "members", "settings", "delete"],
+  ]);
+});
+
 it("creates a bot in the heading's own space, and not while a space switch or recovery is under way", () => {
   const createBotInSpace = vi.fn();
   const heading = (id: string, name: string) =>

@@ -467,6 +467,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["meetingCalendar/disconnect", {}],
       ["spaces/create", { name: "Nope" }],
       ["spaces/rename", { spaceId: "missing-space", name: "Nope" }],
+      ["spaces/reorder", { spaceIds: ["missing-space"] }],
       ["spaces/remove", { spaceId: "missing-space" }],
       ["spaces/members/list", { spaceId: "missing-space" }],
       [
@@ -2022,6 +2023,13 @@ describeWithDatabase("API authorization and resource isolation", () => {
       otherWorkspaceId,
     );
     expect(otherOrganizationNavigation.spaces.map((space) => space.id)).toEqual([otherWorkspaceId]);
+
+    await rpc(app, cookie, "spaces/reorder", { spaceIds: [support.id, original.spaceId] });
+    const reorderedNavigation = await rpc<SpaceNavigation>(app, cookie, "spaces/list");
+    expect(reorderedNavigation.spaces.map((space) => space.id)).toEqual([
+      support.id,
+      original.spaceId,
+    ]);
 
     const storedBots = await asSystem(handles.prisma).bot.findMany({
       where: { id: { in: [originalBot.id, supportBot.id] } },

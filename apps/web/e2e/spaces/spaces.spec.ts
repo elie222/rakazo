@@ -261,6 +261,83 @@ test("collapsing a Space hides every section and chat in its sidebar group", asy
   await expect(scout).toBeVisible();
 });
 
+test("spaces can be reordered by drag, keyboard or the context menu and keep that order", async ({
+  page,
+}, testInfo) => {
+  const stamp = Date.now();
+  await signup(page, `space-reorder-${stamp}@rakazo.test`, "password12", "Space Order");
+  await completeOnboarding(page);
+  const { spaces: before } = await rpc<{ spaces: Array<{ id: string; name: string }> }>(
+    page,
+    "spaces/list",
+    {},
+  );
+  const personal = before.find((space) => space.name === "Personal")!;
+  const second = await rpc<{ id: string }>(page, "spaces/create", { name: "Second space" });
+  const third = await rpc<{ id: string }>(page, "spaces/create", { name: "Third space" });
+  await page.reload();
+
+  const sidebar = page.locator("aside").first();
+  const order = () =>
+    sidebar
+      .locator("[data-sidebar-space]")
+      .evaluateAll((items) => items.map((item) => item.getAttribute("data-sidebar-space")));
+  const heading = (spaceId: string) =>
+    sidebar
+      .locator(`[data-sidebar-space="${spaceId}"]`)
+      .getByRole("button", { name: /^(Open|Collapse|Expand) / })
+      .first();
+
+  // A move shows before it is saved, and leaving the page can cancel the save.
+  let saves = 0;
+  page.on("response", (response) => {
+    if (response.ok() && response.url().endsWith("/rpc/spaces/reorder")) saves += 1;
+  });
+  const reloadAfterSaves = async (count: number) => {
+    await expect.poll(() => saves).toBe(count);
+    await page.reload();
+  };
+
+  await expect.poll(order).toEqual([personal.id, second.id, third.id]);
+
+  await heading(third.id).dragTo(heading(personal.id));
+  await expect.poll(order).toEqual([third.id, personal.id, second.id]);
+  await reloadAfterSaves(1);
+  await expect.poll(order).toEqual([third.id, personal.id, second.id]);
+
+  await heading(third.id).focus();
+  await page.keyboard.press("Alt+ArrowDown");
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect.poll(order).toEqual([personal.id, second.id, third.id]);
+  await reloadAfterSaves(3);
+  await expect.poll(order).toEqual([personal.id, second.id, third.id]);
+
+  await heading(second.id).click({ button: "right" });
+  const moveUp = page.getByRole("menuitem", { name: "Move space up", exact: true });
+  await expect(moveUp).toBeEnabled();
+  await captureScreenshot(page, testInfo, "space-context-menu");
+  await moveUp.click();
+  await expect.poll(order).toEqual([second.id, personal.id, third.id]);
+  await reloadAfterSaves(4);
+  await expect.poll(order).toEqual([second.id, personal.id, third.id]);
+
+  await heading(second.id).click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Move space up", exact: true })).toBeDisabled();
+  await page.keyboard.press("Escape");
+
+  // Pinned chats lead their own Space without moving it up the list.
+  const pinned = await rpc<{ id: string }>(page, "bots/create", {
+    name: "Pinned",
+    computerMode: "team",
+  });
+  await rpc(page, "bots/update", { botId: pinned.id, pinned: true });
+  await page.reload();
+  await expect(sidebar.locator(`[data-sidebar-group="space:${personal.id}:pinned"]`)).toContainText(
+    "Pinned",
+  );
+  await expect.poll(order).toEqual([second.id, personal.id, third.id]);
+});
+
 test("the space Calendar shows Spanish weekdays and all-day entry details", async ({
   page,
 }, testInfo) => {

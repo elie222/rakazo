@@ -35,7 +35,7 @@ import { useSpaceRpc } from "../../../lib/query/space-rpc";
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import { ChatMenu } from "../chat/chat-context-menu";
 import { useRedrawAtMidnight } from "../chat/use-redraw-at-midnight";
-import { SidebarSpace } from "./sidebar-space";
+import { SidebarSpace, useSpaceMoves } from "./sidebar-space";
 import type { sidebarGroupsForSpaces } from "./space-sidebar";
 import type { useSidebarView } from "./use-sidebar-view";
 
@@ -66,6 +66,7 @@ export function SidebarRoster({
   setDraggedBotId,
   chatMenu,
   reorderRosterBot,
+  moveSpace,
   activeSnapshot,
   mini = false,
   searching = false,
@@ -112,6 +113,7 @@ export function SidebarRoster({
     groupBotIds: string[],
     spaceId?: string,
   ) => void;
+  moveSpace: (sourceId: string, targetId: string, visibleSpaceIds: readonly string[]) => void;
   activeSnapshot: ThreadSnapshot | null;
   mini?: boolean;
   searching?: boolean;
@@ -691,14 +693,13 @@ export function SidebarRoster({
   const combined = (group: (typeof sidebarGroups)[number]) =>
     inbox.labels.size > 0 && (group.key === "recent" || group.key === "pinned");
   const grouped = !mini && sidebarGroups.some((group) => group.showLock && !combined(group));
-
-  const spaceGroups = new Map<string, typeof sidebarGroups>();
-  for (const group of sidebarGroups) {
-    if (!grouped || combined(group)) continue;
-    const groups = spaceGroups.get(group.spaceId);
-    if (groups) groups.push(group);
-    else spaceGroups.set(group.spaceId, [group]);
-  }
+  const spaceGroups = grouped ? sidebarGroups.filter((group) => !combined(group)) : [];
+  // Every Space has a titled group. Untitled pinned tiles lead the list whatever the Space order.
+  const spaceIds = [
+    ...new Set(spaceGroups.flatMap((group) => (group.title ? [group.spaceId] : []))),
+  ];
+  // The list of all organizations is sorted by activity, so it has no order to change.
+  const spaceMoves = useSpaceMoves(inbox.labels.size ? [] : spaceIds, moveSpace);
   return (
     <>
       {!mini && inbox.options.length > 1 ? (
@@ -712,7 +713,8 @@ export function SidebarRoster({
         />
       ) : null}
       {renderGroups(grouped ? sidebarGroups.filter(combined) : sidebarGroups)}
-      {[...spaceGroups].map(([spaceId, groups]) => {
+      {spaceIds.map((spaceId) => {
+        const groups = spaceGroups.filter((group) => group.spaceId === spaceId);
         const first = groups[0]!;
         const key = `space:${spaceId}`;
         const collapsed = !searching && collapsedSidebarSections.has(key);
@@ -730,6 +732,7 @@ export function SidebarRoster({
             }}
             onOpen={() => openSpaceChat(spaceId, "/onboarding")}
             onSettings={() => openSpaceSettings(spaceId)}
+            moves={spaceMoves}
           >
             {renderGroups(groups)}
           </SidebarSpace>

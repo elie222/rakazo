@@ -12,7 +12,7 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import { WORKSPACE_APPS } from "@rakazo/contracts";
-import { reorderBotTo } from "@rakazo/core";
+import { inSpaceOrder, reorderBotTo } from "@rakazo/core";
 import type { RosterDropTarget } from "@rakazo/core/bot-sections";
 import { resolveRosterDrop } from "@rakazo/core/bot-sections";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -50,6 +50,7 @@ import type { ThreadState } from "../chat/use-thread-state";
 import type { useShellNavigation } from "../use-shell-navigation";
 import { firstThreadRoute } from "../use-shell-navigation";
 import { createRosterSignals } from "./roster-signals";
+import { useSpaceOrder } from "./use-space-order";
 
 type Navigation = ReturnType<typeof useShellNavigation>;
 type ChatRoute = NonNullable<ReturnType<typeof initialBootstrapTarget>>;
@@ -319,6 +320,17 @@ export function useSpaceRoster({
     [navigate, liveRoute, recoverAccount],
   );
 
+  const {
+    spaces: orderedSpaces,
+    moveSpace,
+    ordersDuringBootstrap,
+  } = useSpaceOrder({
+    rpc,
+    spaces,
+    setSpaces,
+    refreshBots,
+  });
+
   /**
    * Leaves the route alone while `live` says a switch to another space is on its way. The switch
    * calls the returned function when it is over; one that stayed in this space has its route
@@ -480,7 +492,7 @@ export function useSpaceRoster({
     setBots,
     botsRef,
     botSections,
-    spaces,
+    spaces: orderedSpaces,
     setSpaces,
     firstBotDue,
     setFirstBotDue,
@@ -505,6 +517,8 @@ export function useSpaceRoster({
     beginSpaceSwitch,
     refreshBots,
     reorderRosterBot,
+    moveSpace,
+    ordersDuringBootstrap,
     addCreatedBot,
     botOrderEpochRef,
     savingBotOrderRef,
@@ -653,8 +667,15 @@ export function useSpaceBootstrap({
     const appliedAtStart = botsRefreshApplied.current;
     const botOrderEpochAtStart = roster.botOrderEpochRef.current;
     const otherSpaceEpochsAtStart = new Map(roster.otherSpaceOrderEpochRef.current);
+    const savedOrders: string[][] = [];
+    roster.ordersDuringBootstrap.current = savedOrders;
     void takeInitialBootstrap(botId ?? startChat?.botId, groupId)
-      .then((bootstrap) => {
+      .then((result) => {
+        // A cached shell can save moves before this read returns. Replay only the affected
+        // Spaces so the rest of the incoming roster stays current, including in the cached seed.
+        const bootstrap = savedOrders.length
+          ? { ...result, spaces: savedOrders.reduce(inSpaceOrder<Space>, result.spaces) }
+          : result;
         // Kept for the space it belongs to, so switching back to it can paint at once.
         saveSeed(bootstrap);
         if (cancelled) return;
@@ -727,7 +748,9 @@ export function useSpaceBootstrap({
       // Only the load whose answer was applied lets held re-reads go: one answering for an effect
       // already torn down would let them repair the route before the kept load places its chat.
       .finally(() => {
-        if (!cancelled) rosterSignals.firstLoadSettled();
+        if (cancelled) return;
+        roster.ordersDuringBootstrap.current = null;
+        rosterSignals.firstLoadSettled();
       });
     let refreshTimer: number | undefined;
     refreshRosterRef.current = (own = false) => {
@@ -739,6 +762,7 @@ export function useSpaceBootstrap({
     };
     return () => {
       cancelled = true;
+      roster.ordersDuringBootstrap.current = null;
       refreshRosterRef.current = () => {};
       window.clearTimeout(refreshTimer);
     };

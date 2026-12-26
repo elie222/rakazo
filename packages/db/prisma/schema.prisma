@@ -1153,6 +1153,8 @@ model SpaceMember {
   userId           String
   member           Member                 @relation(fields: [organizationId, userId], references: [organizationId, userId], onDelete: Cascade)
   role             String                 @default("member")
+  /// Where this person keeps the Space in their own list; null comes after the placed ones.
+  position         Int?
   createdAt        DateTime
   organizationModelConnectionId String?
   organizationModelProvider String?

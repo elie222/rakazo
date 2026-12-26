@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type { AppBootstrap, Bot } from "@rakazo/contracts";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { act, useRef } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -26,12 +26,19 @@ vi.mock("../../../lib/calls/call-session", () => ({
   isLeavingSession: () => false,
 }));
 vi.mock("../../../lib/spaces/organizations", () => ({ leaveOrganization: async () => {} }));
-vi.mock("../../../lib/query/query", () => ({
-  queryClient: { getQueryData: () => undefined, setQueryData: () => {} },
-  spaceSeedKey: () => [],
-  lastChatKey: () => [],
-  seedOnLeave: () => undefined,
-}));
+vi.mock("../../../lib/query/query", async () => {
+  const { QueryClient } = await import("@tanstack/react-query");
+  const queryClient = Object.assign(new QueryClient(), {
+    getQueryData: () => undefined,
+    setQueryData: () => undefined,
+  });
+  return {
+    queryClient,
+    spaceSeedKey: () => [],
+    lastChatKey: () => [],
+    seedOnLeave: () => undefined,
+  };
+});
 vi.mock("../../../lib/query/rpc", () => ({
   selectedSpaceId: () => "personal",
   selectSpace: (id: string) => id,
@@ -41,7 +48,7 @@ vi.mock("../../../lib/query/user-error", () => ({ errorText: () => "" }));
 
 const bot = (id: string) =>
   ({ id, spaceId: "personal", pinned: false, sectionId: null }) as unknown as Bot;
-const bootstrap = (ids: string[]) =>
+const bootstrap = (ids: string[], spaceIds: string[] = []) =>
   ({
     me: { spaceId: "personal", timezone: "UTC" },
     bots: ids.map(bot),
@@ -49,19 +56,17 @@ const bootstrap = (ids: string[]) =>
     botSections: [],
     archivedBots: [],
     archivedGroups: [],
-    spaces: [],
+    spaces: spaceIds.map((id) => ({ id, name: id, bots: [] })),
     routines: [],
   }) as unknown as AppBootstrap;
 
 let serverOrder = ["a", "b", "c"];
 const reorderCalls: unknown[] = [];
+const navigation = (current: AppBootstrap) => ({ current, spaces: current.spaces });
+const listSpaces = vi.fn(async () => navigation(bootstrap(serverOrder)));
+const reorderSpaces = vi.fn(async () => ({ ok: true }));
 const rpc = {
-  spaces: {
-    list: async () => ({
-      current: { bots: serverOrder.map(bot), groups: [], botSections: [] },
-      spaces: [],
-    }),
-  },
+  spaces: { list: listSpaces, reorder: reorderSpaces },
   bots: {
     listArchived: async () => [],
     reorder: async (input: { botIds: string[] }) => {
@@ -82,7 +87,12 @@ const thread = {
   setRoutinesBotId: () => {},
 } as unknown as ThreadState;
 
-let view: { bots: string[]; reorder: (s: string, t: string) => void };
+let view: {
+  bots: string[];
+  reorder: (s: string, t: string) => void;
+  spaces: string[];
+  moveSpace: ReturnType<typeof useSpaceRoster>["moveSpace"];
+};
 
 function Probe({ seed }: { seed: AppBootstrap }) {
   const { navigate, redirectKeepingOverlay } = useShellNavigation();
@@ -104,6 +114,8 @@ function Probe({ seed }: { seed: AppBootstrap }) {
     openSpaceChat,
   });
   view = {
+    spaces: roster.spaces.map((space) => space.id),
+    moveSpace: roster.moveSpace,
     bots: roster.bots.map((b) => b.id),
     reorder: (s, t) =>
       roster.reorderRosterBot(
@@ -130,6 +142,41 @@ afterEach(() => {
 });
 
 describe("reordering while a seeded shell's first load is still on its way", () => {
+  it("keeps a saved Space move through a late first load and builds the next move on it", async () => {
+    const firstLoad = deferred<AppBootstrap>();
+    state.take.mockReturnValue(firstLoad.promise);
+    const refresh = deferred<ReturnType<typeof navigation>>();
+    listSpaces.mockReturnValueOnce(refresh.promise);
+    const visible = ["a", "b", "c"];
+    const seed = bootstrap(["a"], ["a", "x", "b", "y", "c"]);
+    await act(async () => {
+      root.render(
+        <BrowserRouter useTransitions={false}>
+          <Probe seed={seed} />
+        </BrowserRouter>,
+      );
+    });
+
+    act(() => view.moveSpace("c", "a", visible));
+    await act(flush);
+    expect(reorderSpaces).toHaveBeenCalledExactlyOnceWith({ spaceIds: ["c", "a", "b"] });
+    expect(listSpaces).toHaveBeenCalledOnce();
+
+    // The first load predates the save, but includes a new Space and a different hidden order.
+    await act(async () => firstLoad.resolve(bootstrap(["a"], ["a", "y", "b", "x", "c", "d"])));
+    expect(view.spaces).toEqual(["c", "y", "a", "x", "b", "d"]);
+
+    const latest = bootstrap(["a"], ["c", "b", "a", "d"]);
+    listSpaces.mockResolvedValueOnce(navigation(latest));
+    act(() => view.moveSpace("a", "b", visible));
+    await act(flush);
+    expect(reorderSpaces).toHaveBeenLastCalledWith({ spaceIds: ["c", "b", "a"] });
+
+    // A newer refresh is authoritative, even when the first save's refresh finishes last.
+    await act(async () => refresh.resolve(navigation(seed)));
+    expect(view.spaces).toEqual(["c", "b", "a", "d"]);
+  });
+
   it("keeps the new order when the first load answers with the older roster", async () => {
     const firstLoad = deferred<AppBootstrap>();
     state.take.mockReturnValue(firstLoad.promise);

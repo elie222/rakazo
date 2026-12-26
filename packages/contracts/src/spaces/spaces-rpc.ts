@@ -37,6 +37,18 @@ export const spacesRpc = {
     rename: oc
       .input(z.object({ spaceId: Id, name: spaceName }))
       .output(z.object({ id: Id, name: z.string() })),
+    reorder: oc
+      .input(
+        z.object({
+          spaceIds: z
+            .array(Id)
+            .min(1)
+            .refine((ids) => new Set(ids).size === ids.length, {
+              error: "spaceIds must be distinct",
+            }),
+        }),
+      )
+      .output(z.object({ ok: z.literal(true) })),
     remove: oc
       .input(z.object({ spaceId: Id }))
       .output(z.object({ ok: z.literal(true), activeSpaceId: Id })),

@@ -74,6 +74,7 @@ export const ROSTER_PROCEDURES: Record<string, RosterScope> = {
   "threads.mute": actorOnly,
   "spaces.create": actorOnly,
   "spaces.rename": namedSpace,
+  "spaces.reorder": actorOnly,
   "spaces.remove": namedSpace,
   "spaces.members.leave": namedSpace,
   "spaces.members.add": (actor, input) => ({

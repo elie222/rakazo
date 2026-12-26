@@ -107,6 +107,40 @@ describe("spaceInboxItems", () => {
       { type: "heading", title: "Work / New", space: { id: "empty" } },
     ]);
   });
+  it("gives each Space heading its neighbours, except in the merged list", () => {
+    const spaces = [
+      space({ id: "one", hasGuests: true, bots: [bot] }),
+      space({ id: "two", hasGuests: true, bots: [bot] }),
+      space({ id: "three", hasGuests: true, bots: [bot] }),
+    ];
+    const labels = new Map(spaces.map((entry) => [entry.id, entry.name]));
+    const neighbours = (items: ReturnType<typeof buildInboxListData>) =>
+      items.flatMap((item) =>
+        item.type === "heading" ? [[item.space?.id, item.spaceAboveId, item.spaceBelowId]] : [],
+      );
+    expect(
+      neighbours(
+        buildInboxListData(
+          { spaces, labels: new Map() },
+          new Set([spaceHeadingKey("two")]),
+          undefined,
+          0,
+          false,
+        ),
+      ),
+    ).toEqual([
+      ["one", undefined, "two"],
+      ["two", "one", "three"],
+      ["three", "two", undefined],
+    ]);
+    expect(
+      neighbours(buildInboxListData({ spaces, labels }, new Set(), undefined, 0, false)),
+    ).toEqual([
+      ["one", undefined, undefined],
+      ["two", undefined, undefined],
+      ["three", undefined, undefined],
+    ]);
+  });
   it("keeps guest pins above a folded Space while snoozed pins stay inside it", () => {
     const guest = space({
       id: "shared",

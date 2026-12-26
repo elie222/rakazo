@@ -216,6 +216,7 @@ export * from "./skills/agent-skill.js";
 export * from "./skills/agent-skill.prompt.js";
 export * from "./skills/teach-playbook.js";
 export * from "./skills/teach-recording.js";
+export * from "./spaces/space-order.js";
 export * from "./spaces/space-selection.js";
 export * from "./threads/chat-snooze.js";
 export * from "./threads/thread-message-updates.js";

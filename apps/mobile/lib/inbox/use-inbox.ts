@@ -5,6 +5,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { useFocusEffect } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Alert } from "react-native";
 import { currentApiBase, currentSpaceSelectionGeneration, rpc, selectedSpaceId } from "../api/api";
 import { acceptInboxSpace } from "../api/api-server";
 import type {
@@ -37,6 +38,7 @@ import { retainInboxValue } from "./inbox-retention";
 import { beginHomeBotsRead } from "./publish-home-bots";
 import { saveInbox } from "./saved-chats";
 import { useInboxLoader } from "./use-inbox-loader";
+import { useSpaceOrder } from "./use-space-order";
 
 /** The account this launch has saved its language to (see the inbox load). */
 let localeReportedFor: string | null = null;
@@ -219,11 +221,11 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
 
   const loadBots = useInboxLoader(fetchBots);
 
-  useEffect(() => {
-    return () => {
-      inboxRequestId.current += 1;
-    };
+  /** Makes a read already on its way stale, so it is neither shown nor saved. */
+  const dropReads = useCallback(() => {
+    inboxRequestId.current += 1;
   }, []);
+  useEffect(() => dropReads, [dropReads]);
 
   const refreshBots = useCallback(async () => {
     setRefreshing(true);
@@ -234,6 +236,14 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
     }
   }, [loadBots]);
 
+  const { spaces: shownSpaces, moveSpace } = useSpaceOrder({
+    spaces,
+    setSpaces,
+    loadBots,
+    dropReads,
+    onFailed: (err) => Alert.alert(t`Could not move space`, errorText(err, t`Try again.`)),
+  });
+
   return {
     bots,
     unreadOverrides,
@@ -242,8 +252,9 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
     setGroups,
     botSections,
     setBotSections,
-    spaces,
+    spaces: shownSpaces,
     setSpaces,
+    moveSpace,
     me,
     setMe,
     error,

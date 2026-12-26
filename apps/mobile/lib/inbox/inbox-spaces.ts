@@ -45,6 +45,9 @@ export type InboxSpaceItem =
       sectionId?: string;
       collapsed?: boolean;
       count?: number;
+      /** The Spaces listed next to this one. The merged list is sorted by activity and has none. */
+      spaceAboveId?: string;
+      spaceBelowId?: string;
     };
 
 export type PinnedChat =
@@ -255,8 +258,11 @@ export function spaceInboxItems(
   now = Date.now(),
   labels?: ReadonlyMap<string, string>,
 ): InboxSpaceItem[] {
-  return spaces.flatMap((space): InboxSpaceItem[] => {
+  return spaces.flatMap((space, index): InboxSpaceItem[] => {
     const origin = labels?.get(space.id);
+    const neighbours = labels?.size
+      ? {}
+      : { spaceAboveId: spaces[index - 1]?.id, spaceBelowId: spaces[index + 1]?.id };
     const allChats = spaceRows(space, origin);
     const { chats, tail } = splitRows(allChats, now, snoozedHeadingKey(space.id), collapsed);
     const items: InboxSpaceItem[] = [];
@@ -279,11 +285,18 @@ export function spaceInboxItems(
           space,
           collapsed: folded,
           count: allChats.length,
+          ...neighbours,
         });
         // A folded Space hides its chats and its section headings.
         if (folded) return items;
       } else {
-        items.push({ type: "heading", key: space.id, title: origin ?? space.name, space });
+        items.push({
+          type: "heading",
+          key: space.id,
+          title: origin ?? space.name,
+          space,
+          ...neighbours,
+        });
       }
     }
     const sectionRows = chats.map((row) => {

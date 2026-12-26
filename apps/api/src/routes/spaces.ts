@@ -27,6 +27,7 @@ import {
   recordAuditEvent,
   removeSpaceMember,
   renameSpaceForMember,
+  reorderSpacesForMember,
   requireSpaceOwner,
   runAsSystem,
   runAsTenant,
@@ -35,6 +36,7 @@ import {
   saveSpacePolicy,
   setSpaceEnrollment,
   setSpaceSettingOverride,
+  spaceMemberOrder,
   spaceSettingOverrides,
   teamComputerUserId,
 } from "@rakazo/db";
@@ -231,6 +233,16 @@ export function spacesRoutes(ctx: RouterContext) {
           return renamed;
         }),
       ),
+      // Reorders across the member's Spaces; membership is checked inside.
+      reorder: authed.spaces.reorder.handler(async ({ context, input }) => {
+        await runAsSystem("reorder Spaces for their member", () =>
+          reorderSpacesForMember(deps.prisma, {
+            userId: context.actor.userId,
+            spaceIds: input.spaceIds,
+          }),
+        );
+        return { ok: true as const };
+      }),
       // Acts on the Space being deleted, not the current one, so its teardown sees
       // that Space's rows. Ownership is checked inside.
       remove: authed.spaces.remove.handler(({ context, input }) =>
@@ -590,7 +602,7 @@ async function memberSpaceNavigation(
         },
       },
     },
-    orderBy: { createdAt: "asc" },
+    orderBy: spaceMemberOrder,
   });
   const spaceIds = memberships.map((membership) => membership.spaceId);
   const inactiveSpaceIds = spaceIds.filter((spaceId) => spaceId !== actor.spaceId);

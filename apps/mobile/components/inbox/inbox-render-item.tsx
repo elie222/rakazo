@@ -310,6 +310,7 @@ export function useInboxRenderItem({
   deleteSection,
   editSectionFromMenu,
   groupAction,
+  moveSpace,
   promptRenameSection,
   spaceId,
   openBot,
@@ -349,6 +350,8 @@ export function useInboxRenderItem({
   organizeGroup: (group: MobileGroup | SpaceGroup) => void;
   /** Enters reorder mode for bots in the inbox. */
   onReorderBots?: () => void;
+  /** Moves a Space next to the Space it is placed by; undefined while a move is saving. */
+  moveSpace?: (sourceId: string, targetId: string) => void;
   /** Picking a chat for an incoming share: rows only open, without menus or swipe actions. */
   sharing: boolean;
   /** The listed spaces, whose sections each chat's row menu can move it between. */
@@ -417,6 +420,24 @@ export function useInboxRenderItem({
                       },
                       { id: "members", title: t`Members`, image: "person.2" },
                       { id: "settings", title: t`Settings`, image: "gearshape" },
+                      ...(item.spaceAboveId || item.spaceBelowId
+                        ? [
+                            {
+                              id: "move-up",
+                              title: t`Move space up`,
+                              image: "arrow.up" as const,
+                              disabled:
+                                !item.spaceAboveId || !moveSpace || spaceBusy || !!spaceRecoveryId,
+                            },
+                            {
+                              id: "move-down",
+                              title: t`Move space down`,
+                              image: "arrow.down" as const,
+                              disabled:
+                                !item.spaceBelowId || !moveSpace || spaceBusy || !!spaceRecoveryId,
+                            },
+                          ]
+                        : []),
                       ...(canDeleteInboxSpace(item.space)
                         ? [
                             {
@@ -433,7 +454,11 @@ export function useInboxRenderItem({
                     onAction: (id) => {
                       if (!item.space) return;
                       if (id === "new-bot") createBotInSpace(item.space.id);
-                      else if (id === "delete") confirmDeleteSpace(item.space);
+                      else if (id === "move-up") {
+                        if (item.spaceAboveId) moveSpace?.(item.space.id, item.spaceAboveId);
+                      } else if (id === "move-down") {
+                        if (item.spaceBelowId) moveSpace?.(item.space.id, item.spaceBelowId);
+                      } else if (id === "delete") confirmDeleteSpace(item.space);
                       else
                         router.push({
                           pathname: id === "members" ? "/space-members" : "/space",
@@ -512,6 +537,7 @@ export function useInboxRenderItem({
       now,
       editSectionFromMenu,
       groupAction,
+      moveSpace,
       spaceId,
       openBot,
       openGroup,
