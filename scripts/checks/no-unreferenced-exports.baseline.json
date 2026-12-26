@@ -366,7 +366,6 @@
   "packages/adapters/src/routines/routine-notice.ts:RoutineNoticeInput",
   "packages/adapters/src/routines/routine-target.ts:RoutinesTarget",
   "packages/adapters/src/routines/routine-watch-reading.ts:NO_MATCHING_ITEM",
-  "packages/adapters/src/routines/routine-watch.ts:RoutineWatchOutcome",
   "packages/adapters/src/routines/routine-watch.ts:RoutineWatchTick",
   "packages/adapters/src/routines/routine-watch.ts:assertWatchToolReadOnly",
   "packages/adapters/src/runs/assembly/run-assembly-records.ts:ROUTINE_EARLIER_RESULTS",
