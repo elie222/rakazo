@@ -1295,6 +1295,23 @@ describe("command approval rules", () => {
       }),
     ).toMatchObject({ decision: "deny", source: "deny" });
 
+    // Always allow is saved from a card about the bot's computer; the owner's still asks.
+    const onOwnerComputer = {
+      toolName: "user_computer_shell",
+      commands: ["git push"],
+      consequentialCommands: ["git push"],
+      commandsAllowStanding: true,
+    };
+    expect(
+      resolveActionApprovalDetail({ ...onOwnerComputer, rules: [allowGitPush] }),
+    ).not.toMatchObject({ source: "always_allow" });
+    expect(
+      resolveActionApprovalDetail({
+        ...onOwnerComputer,
+        rules: [{ ...denyRm, matchValue: "git push" }],
+      }),
+    ).toMatchObject({ decision: "deny", source: "deny" });
+
     // A partial allow never covers an extra unallowed consequential command in a chain.
     expect(
       resolveActionApprovalDetail({

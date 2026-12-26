@@ -143,6 +143,10 @@ describe("the owner's earlier messages", () => {
           threadId: "chat",
           role: "user",
           authorUserId: "owner",
+          OR: [
+            { clientNonce: null },
+            { NOT: { clientNonce: { startsWith: "messaging-unverified:" } } },
+          ],
           seq: { lt: 9 },
           // Only the same stretch of conversation: two hours before the message.
           createdAt: { gte: new Date("2026-11-18T10:00:00Z") },
@@ -265,7 +269,7 @@ describe("the owner's words for a run", () => {
 });
 
 describe("receivedAwaySteering", () => {
-  it("excludes verified owner linked-chat follow-ups while matching routines, webhooks, channels and non-owner messaging", async () => {
+  it("excludes verified owner linked-chat follow-ups while matching routines, webhooks, channels, non-owner and SMS or RCS messaging", async () => {
     const findFirst = vi.fn(async () => null);
     const trust = createRunTrustLoaders(
       { prisma: { steeringMessage: { findFirst } } } as unknown as ExecutorDeps,
@@ -291,7 +295,11 @@ describe("receivedAwaySteering", () => {
           {
             originTrigger: "messaging",
             message: {
-              OR: [{ authorUserId: null }, { authorUserId: { not: "owner" } }],
+              OR: [
+                { authorUserId: null },
+                { authorUserId: { not: "owner" } },
+                { clientNonce: { startsWith: "messaging-unverified:" } },
+              ],
             },
           },
         ],

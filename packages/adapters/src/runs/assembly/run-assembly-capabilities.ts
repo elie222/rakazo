@@ -675,11 +675,14 @@ export async function resolveRunCapabilities(
     (origin?.sourceMessage ?? sourceMessage)?.role === "user",
     nonOwnerChatRun,
   );
-  const directOwnerChatRun = isDirectOwnerChatRun(
-    conversationRun.trigger,
-    (origin?.sourceMessage ?? sourceMessage)?.role === "user",
-    nonOwnerChatRun,
-  );
+  // An SMS or RCS sender may be forged, so its run asks as if the owner were away.
+  const directOwnerChatRun =
+    !parts.records.unverifiedSenderRun &&
+    isDirectOwnerChatRun(
+      conversationRun.trigger,
+      (origin?.sourceMessage ?? sourceMessage)?.role === "user",
+      nonOwnerChatRun,
+    );
   const callClientNonceForRun = sourceClientNonce;
   const voiceCall = isCallClientNonce(sourceClientNonce);
   const acceptsImages =
@@ -928,7 +931,8 @@ export async function selectRunTools(
     directOwnerChatRun,
     messagingChannelRun: nonOwnerChatRun,
     sourceMessage,
-    ownerChatMessageBlocks: nonOwnerChatRun ? undefined : sourceBlocks,
+    ownerChatMessageBlocks:
+      nonOwnerChatRun || parts.records.unverifiedSenderRun ? undefined : sourceBlocks,
   });
   const recordedHistory = history.flatMap((entry) =>
     entry.role === "user" && containsMeetingTranscript(entry.content) ? [entry.content] : [],

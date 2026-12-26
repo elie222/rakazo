@@ -356,13 +356,14 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
         createdAt: new Date(),
       },
     });
+    // Another Space owner, who may take a Team Computer when it is free.
     await system.spaceMember.create({
       data: {
         id: otherId,
         spaceId: fixture.actor.spaceId,
         organizationId: fixture.actor.spaceId,
         userId: otherId,
-        role: "member",
+        role: "owner",
         createdAt: new Date(),
       },
     });
@@ -908,9 +909,11 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
       createdAt: new Date(),
     };
     await system.member.create({ data: membership });
-    await system.spaceMember.create({ data: { ...membership, spaceId: fixture.actor.spaceId } });
+    await system.spaceMember.create({
+      data: { ...membership, spaceId: fixture.actor.spaceId, role: "owner" },
+    });
     const other = { ...fixture.actor, userId: otherId, email: `${otherId}@example.test` };
-    // Anyone in the Space may take the screen…
+    // Another Space owner may take the screen…
     expect((await fixture.call("takeover", other)).status).toBe(200);
     expect(await fixture.control()).toMatchObject({ controlUserId: otherId });
     // …but holding it never answers the request the bot made to someone else.
