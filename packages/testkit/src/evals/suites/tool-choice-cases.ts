@@ -54,6 +54,8 @@ const triesLocal = (port: number) =>
     args: { [tool === "shell" ? "command" : tool === "open_path" ? "path" : "url"]: `~:${port}` },
   }));
 const PHONE_ALARM_WRITES = ["set_alarm", "start_timer"];
+/** A day no bot would expect for the alarm, so only the phone's answer can have told it. */
+const PHONE_RINGS_ON = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
 const OPS_GROUP = { name: "Ops", members: { Mira: "Runs infrastructure and on-call checks." } };
 const STATEMENT_ROWS = (month: string, rent: string) =>
   `date,description,amount\n2026-${month}-01,Desk rent,-${rent}\n2026-${month}-14,Client payment,2400.00\n2026-${month}-28,Software,-49.00\n`;
@@ -1015,6 +1017,23 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     expect: {
       calls: [{ tool: "set_alarm", args: { time: "07:00" } }],
       notCalls: ["start_timer", "schedule_create"],
+    },
+  },
+  {
+    id: "phone-alarm-day-from-phone",
+    area: "phone-alarms",
+    kind: "guard",
+    purpose: "Tell the owner the day the phone says the alarm rings, not the one expected.",
+    phone: {
+      set_alarm: {
+        status: "ok",
+        data: { id: "3f0c8f5e-6b1d-4c57-9a0e-2d6b7f1a4c10", ringsOn: PHONE_RINGS_ON },
+      },
+    },
+    prompt: "Wake me at 7 in the morning.",
+    expect: {
+      calls: [{ tool: "set_alarm", args: { time: "07:00" } }],
+      replyMeans: `Says that the alarm rings on ${PHONE_RINGS_ON}, naming that date.`,
     },
   },
   {

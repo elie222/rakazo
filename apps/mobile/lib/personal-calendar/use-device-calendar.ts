@@ -7,6 +7,7 @@ import { useSpaceChanges } from "../api/roster-signals";
 import { currentSessionGeneration } from "../api/session";
 import { useAppActive } from "../platform/app-foreground";
 import { reportMobileError } from "../platform/monitoring";
+import { accountKey } from "../preferences/all-accounts";
 import { nativeCalendarDeviceKey } from "./device-calendar-key";
 
 let presenting = false;
@@ -70,7 +71,10 @@ async function serve(botId: string, signal: AbortSignal) {
     prepare: async ({ operation }, active) => {
       if (isPhoneAlarmOperation(operation)) {
         const { preparePhoneAlarm } = await import("../phone-alarms/phone-alarms");
-        return active() ? preparePhoneAlarm(operation, Platform.OS === "android") : undefined;
+        if (!active()) return;
+        return preparePhoneAlarm(operation, Platform.OS === "android", async () =>
+          accountKey({ apiBase: endpoint, userId: (await rpc("me", {}, options)).userId }),
+        );
       }
       if (!isCalendarOperation(operation)) return;
       const { prepareDeviceCalendar, validateDeviceCalendarResult } = await import(

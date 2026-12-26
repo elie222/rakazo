@@ -14,30 +14,32 @@ public final class RakazoAlarmsModule: Module {
       return try await AlarmManager.shared.requestAuthorization() == .authorized
     }
 
-    AsyncFunction("setAlarm") { (hour: Int, minute: Int, label: String) async throws -> String in
+    AsyncFunction("setAlarm") {
+      (hour: Int, minute: Int, label: String, account: String) async throws -> String in
       guard #available(iOS 26.1, *) else { throw AlarmsUnavailable() }
       let time = Alarm.Schedule.Relative.Time(hour: hour, minute: minute)
       return try await schedule(
-        label,
+        label, account,
         .alarm(
           schedule: .relative(.init(time: time, repeats: .never)),
           attributes: attributes(label, countdown: false)))
     }
 
-    AsyncFunction("startTimer") { (seconds: Int, label: String) async throws -> String in
+    AsyncFunction("startTimer") {
+      (seconds: Int, label: String, account: String) async throws -> String in
       guard #available(iOS 26.1, *) else { throw AlarmsUnavailable() }
       return try await schedule(
-        label,
+        label, account,
         .timer(duration: TimeInterval(seconds), attributes: attributes(label, countdown: true)))
     }
 
-    AsyncFunction("list") { () throws -> [[String: Any]] in
+    AsyncFunction("list") { (account: String) throws -> [[String: Any]] in
       guard #available(iOS 26.1, *) else { throw AlarmsUnavailable() }
       let names = try savedNames()
       return try AlarmManager.shared.alarms.compactMap { alarm in
         let id = alarm.id.uuidString
         var entry: [String: Any] = ["id": id]
-        entry["label"] = names[id]
+        if let name = names[id], name["account"] == account { entry["label"] = name["label"] }
         if case .relative(let schedule)? = alarm.schedule {
           entry["hour"] = schedule.time.hour
           entry["minute"] = schedule.time.minute
@@ -78,13 +80,14 @@ private func attributes(_ label: String, countdown: Bool) -> AlarmAttributes<Rak
 @available(iOS 26.1, *)
 private func schedule(
   _ label: String,
+  _ account: String,
   _ configuration: AlarmManager.AlarmConfiguration<RakazoAlarmMetadata>
 ) async throws -> String {
   let id = try await AlarmManager.shared.schedule(id: UUID(), configuration: configuration)
     .id.uuidString
   // The alarm is set, so failing to keep its name must not report otherwise.
   if var names = try? savedNames() {
-    names[id] = label
+    names[id] = ["label": label, "account": account]
     UserDefaults.standard.set(names, forKey: namesKey)
   }
   return id
@@ -92,10 +95,12 @@ private func schedule(
 
 private let namesKey = "rakazo.alarmNames"
 
-/// AlarmKit gives alarms back without their names, so the app keeps them until the alarm is gone.
+/// AlarmKit gives alarms back without their names, so the app keeps them until the alarm is gone,
+/// each with the account that set it: another account on this phone must not read them.
 @available(iOS 26.1, *)
-private func savedNames() throws -> [String: String] {
-  let saved = UserDefaults.standard.dictionary(forKey: namesKey) as? [String: String] ?? [:]
+private func savedNames() throws -> [String: [String: String]] {
+  let saved =
+    UserDefaults.standard.dictionary(forKey: namesKey) as? [String: [String: String]] ?? [:]
   let set = Set(try AlarmManager.shared.alarms.map(\.id.uuidString))
   let names = saved.filter { set.contains($0.key) }
   if names.count < saved.count { UserDefaults.standard.set(names, forKey: namesKey) }

@@ -11,22 +11,23 @@ type AndroidClock = {
 type AppleAlarms = {
   /** Null when this iOS version has no alarms for apps. */
   authorize(): Promise<boolean | null>;
-  setAlarm(hour: number, minute: number, label: string): Promise<string>;
-  startTimer(seconds: number, label: string): Promise<string>;
-  list(): Promise<
-    { id: string; label?: string; hour?: number; minute?: number; seconds?: number }[]
-  >;
+  /** Keeps the label for `account`, the only one `list` gives it back to. */
+  setAlarm(hour: number, minute: number, label: string, account: string): Promise<string>;
+  startTimer(seconds: number, label: string, account: string): Promise<string>;
+  list(
+    account: string,
+  ): Promise<{ id: string; label?: string; hour?: number; minute?: number; seconds?: number }[]>;
   cancel(id: string): Promise<void>;
 };
 
 const ok = (data: unknown): CalendarResponse => ({ status: "ok", data });
 const clockTime = (time: string) => time.split(":").map(Number) as [number, number];
 const unsupported: CalendarResponse = { status: "unsupported" };
-/** Longer than a phone takes to set an alarm. */
+/** Longer than claiming the request and setting the alarm take. */
 const SETTING_MS = 5_000;
 
-const listed = async (alarms: AppleAlarms) =>
-  (await alarms.list()).map(({ id, label, hour, minute, seconds }) => ({
+const listed = async (alarms: AppleAlarms, account: string) =>
+  (await alarms.list(account)).map(({ id, label, hour, minute, seconds }) => ({
     id,
     label,
     time: hour === undefined ? undefined : `${pad(hour)}:${pad(minute)}`,
@@ -45,21 +46,26 @@ function nextRing(hour: number, minute: number) {
   return ring;
 }
 
-/** The day the alarm about to be set rings. Lets a minute that is about to start go by first. */
-async function ringDate(hour: number, minute: number) {
-  const left = nextRing(hour, minute).getTime() - Date.now();
+/**
+ * Lets a minute that is about to start go by, so the day the phone says is the day it rings. This
+ * comes before the request is claimed: an owner who left meanwhile gets no alarm.
+ */
+async function minuteStarted(operation: PhoneAlarmOperation) {
+  if (operation.action !== "set_alarm") return;
+  const left = nextRing(...clockTime(operation.input.time)).getTime() - Date.now();
   if (left < SETTING_MS) await new Promise((resolve) => setTimeout(resolve, left));
-  return localDateKey(nextRing(hour, minute));
 }
 
 export async function preparePhoneAlarm(
   operation: PhoneAlarmOperation,
   android: boolean,
+  currentAccount: () => Promise<string>,
 ): Promise<CalendarResponse | { perform: () => Promise<CalendarResponse> }> {
   if (android) {
     const clock = requireOptionalNativeModule<AndroidClock>("RakazoAlarms");
     if (!clock || operation.action === "list_alarms" || operation.action === "cancel_alarm")
       return unsupported;
+    await minuteStarted(operation);
     return {
       perform: async () => {
         const { label } = operation.input;
@@ -68,7 +74,7 @@ export async function preparePhoneAlarm(
             ? ok({ checkClockApp: true })
             : unsupported;
         const [hour, minute] = clockTime(operation.input.time);
-        const ringsOn = await ringDate(hour, minute);
+        const ringsOn = localDateKey(nextRing(hour, minute));
         return clock.setAlarm(hour, minute, label)
           ? ok({ checkClockApp: true, ringsOn })
           : unsupported;
@@ -79,24 +85,27 @@ export async function preparePhoneAlarm(
   const allowed = await alarms?.authorize();
   if (!alarms || allowed == null) return unsupported;
   if (!allowed) return { status: "denied" };
+  const account = await currentAccount();
+  await minuteStarted(operation);
   return {
     perform: async () => {
       switch (operation.action) {
         case "set_alarm": {
           const [hour, minute] = clockTime(operation.input.time);
-          const ringsOn = await ringDate(hour, minute);
-          return ok({ id: await alarms.setAlarm(hour, minute, operation.input.label), ringsOn });
+          const { label } = operation.input;
+          const ringsOn = localDateKey(nextRing(hour, minute));
+          return ok({ id: await alarms.setAlarm(hour, minute, label, account), ringsOn });
         }
         case "start_timer": {
           const { label } = operation.input;
-          return ok({ id: await alarms.startTimer(timerSeconds(operation.input), label) });
+          return ok({ id: await alarms.startTimer(timerSeconds(operation.input), label, account) });
         }
         case "list_alarms":
-          return ok({ alarms: await listed(alarms) });
+          return ok({ alarms: await listed(alarms, account) });
         case "cancel_alarm": {
           const { id, time, label } = operation.input;
           const seconds = timerSeconds(operation.input) || undefined;
-          const set = (await listed(alarms)).some(
+          const set = (await listed(alarms, account)).some(
             (alarm) =>
               alarm.id.toLowerCase() === id.toLowerCase() &&
               alarm.time === time &&

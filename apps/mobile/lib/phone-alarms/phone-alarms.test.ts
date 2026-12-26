@@ -29,25 +29,26 @@ const cancel: PhoneAlarmOperation = {
   input: { id, time: "07:00", label: "Wake up" },
 };
 
+const account = async () => "account-a";
 async function serve(operation: PhoneAlarmOperation, android: boolean) {
-  const prepared = await preparePhoneAlarm(operation, android);
+  const prepared = await preparePhoneAlarm(operation, android, account);
   return "status" in prepared ? prepared : prepared.perform();
 }
 
 it("sets an iPhone alarm only when performed, once the owner allowed it", async () => {
   native.authorize.mockResolvedValueOnce(null);
-  expect(await preparePhoneAlarm(wake, false)).toEqual({ status: "unsupported" });
+  expect(await preparePhoneAlarm(wake, false, account)).toEqual({ status: "unsupported" });
   native.authorize.mockResolvedValueOnce(false);
-  expect(await preparePhoneAlarm(wake, false)).toEqual({ status: "denied" });
+  expect(await preparePhoneAlarm(wake, false, account)).toEqual({ status: "denied" });
   native.authorize.mockResolvedValue(true);
   native.setAlarm.mockResolvedValue(id);
-  const prepared = await preparePhoneAlarm(wake, false);
+  const prepared = await preparePhoneAlarm(wake, false, account);
   expect(native.setAlarm).not.toHaveBeenCalled();
   expect("perform" in prepared && (await prepared.perform())).toEqual({
     status: "ok",
     data: { id, ringsOn: "2026-12-25" },
   });
-  expect(native.setAlarm).toHaveBeenCalledExactlyOnceWith(7, 0, "Wake up");
+  expect(native.setAlarm).toHaveBeenCalledExactlyOnceWith(7, 0, "Wake up", "account-a");
 });
 
 it("cancels only an iPhone alarm that is still set", async () => {
@@ -121,6 +122,7 @@ it("names what is set, and cancels only what the owner was shown", async () => {
     status: "ok",
     data: { alarms: [{ id, time: "07:00", label: "Wake up" }, { id, time: "07:00" }, pasta] },
   });
+  expect(native.list).toHaveBeenLastCalledWith("account-a");
   native.list.mockResolvedValue([listed, pasta]);
   native.cancel.mockClear();
   for (const input of [
@@ -135,6 +137,12 @@ it("names what is set, and cancels only what the owner was shown", async () => {
   expect(native.cancel).not.toHaveBeenCalled();
   const input = { id: pasta.id, minutes: 20, label: "Pasta" };
   expect(await serve({ action: "cancel_alarm", input }, false)).toMatchObject({ status: "ok" });
+  // Another account's alarm comes without its name, and its time is enough to cancel it.
+  native.list.mockResolvedValue([{ ...listed, label: undefined }]);
+  const unnamed = { id, time: "07:00" };
+  expect(await serve({ action: "cancel_alarm", input: unnamed }, false)).toMatchObject({
+    status: "ok",
+  });
 });
 
 const LONDON = "Europe/London";

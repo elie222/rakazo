@@ -44,7 +44,8 @@ change either one after setting it.
 - **iPhone:** needs iOS 26.1 or later. Allow alarms the first time iOS asks. They ring even in silent
   mode or with Rakazo closed, but not while Rakazo is hidden or locked with Face ID, Touch ID or a
   passcode. A running timer shows a countdown with a **Cancel** button on the Lock Screen and in the
-  Dynamic Island. The bot can also list the alarms and timers bots set, by name, and cancel them.
+  Dynamic Island. The bot can also list the alarms and timers bots set, by name, and cancel them. Someone
+  who signs in with another account on that iPhone sees their times, not their names.
 - **Android:** the bot hands them to your Clock app, which may open. The Clock app doesn't confirm that
   it saved them, so check there. Stop them there too.
 
