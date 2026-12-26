@@ -407,7 +407,7 @@ jobs:
         run: >-
           pnpm --filter @rakazo/desktop exec electron-builder
           --linux AppImage snap --x64 --publish never
-      # Signed macOS and Windows builds check fuses in afterSign; Linux builds are unsigned.
+      # macOS and Windows builds check fuses in afterSign, after signing; Linux builds have no signing step.
       - name: Verify Linux Electron fuses
         if: runner.os == 'Linux'
         run: node apps/desktop/scripts/verify-fuses.cjs apps/desktop/out/linux-unpacked/rakazo

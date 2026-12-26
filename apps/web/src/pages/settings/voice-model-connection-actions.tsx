@@ -31,32 +31,30 @@ export function VoiceModelConnectionActions({
 
   if (signInLabel) {
     return (
-      <div className="mt-5">
-        <SubscriptionSignInSteps
-          oauth={signIn.oauth}
-          setup={undefined}
-          startLabel={signInLabel}
-          starting={signIn.oauthPending}
-          disabled={disabled}
-          onStart={start}
-          onRestart={() => {
-            signIn.cancelOAuthAttempt("replaced");
-            start();
-          }}
-          codeCopied={codeCopied}
-          onCopyCode={copyOAuthCode}
-          pasteCode={signIn.pasteCode}
-          onPasteCodeChange={signIn.setPasteCode}
-          onSubmitCode={() => void signIn.submitOAuthCode()}
-          onPageOpened={() => signIn.reportSignInStep("page_opened")}
-          endAligned
-        />
-      </div>
+      <SubscriptionSignInSteps
+        oauth={signIn.oauth}
+        setup={undefined}
+        startLabel={signInLabel}
+        starting={signIn.oauthPending}
+        disabled={disabled}
+        onStart={start}
+        onRestart={() => {
+          signIn.cancelOAuthAttempt("replaced");
+          start();
+        }}
+        codeCopied={codeCopied}
+        onCopyCode={copyOAuthCode}
+        pasteCode={signIn.pasteCode}
+        onPasteCodeChange={signIn.setPasteCode}
+        onSubmitCode={() => void signIn.submitOAuthCode()}
+        onPageOpened={() => signIn.reportSignInStep("page_opened")}
+        endAligned
+      />
     );
   }
   if (!choices.length) return null;
   return (
-    <div className="mt-5 flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-2">
       {choices.map(({ id, label }) => (
         <Button
           key={id}
