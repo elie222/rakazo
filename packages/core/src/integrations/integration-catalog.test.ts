@@ -119,6 +119,12 @@ describe("mcpSourcePresetsFor", () => {
     expect(selfHosted.map(({ id }) => id)).toContain("linear");
   });
 
+  it("offers PostOnce only where its sign-in is approved", () => {
+    expect(ids("https://app.rakazo.com")).toContain("postonce");
+    expect(ids("http://127.0.0.1:5173")).toContain("postonce");
+    expect(ids("https://rakazo.self-hosted.example")).not.toContain("postonce");
+  });
+
   it("marks installed built-in API sources as added endpoints", () => {
     expect(
       addedMcpEndpoints([{ kind: "api", source: "https://api.postiz.com/public/v1" }], []).has(

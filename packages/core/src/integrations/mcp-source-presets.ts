@@ -655,6 +655,15 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
     credentialHelpUrl: "https://platform.postiz.com/settings",
     fallbackFor: "postiz",
   },
+  {
+    id: "postonce",
+    name: "PostOnce",
+    description: "Publish one post to many social accounts",
+    site: "https://postonce.to",
+    url: "https://postonce.to/mcp",
+    signIn: true,
+    signInOrigins: ["https://app.rakazo.com"],
+  },
   // A self-hosted Executor serves the same endpoint at its own origin, so the URL stays editable.
   {
     id: "executor",
