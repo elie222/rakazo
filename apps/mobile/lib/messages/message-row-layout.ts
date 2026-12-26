@@ -25,6 +25,7 @@ export function messageRowLayout(
       block.kind === "app_connect" ||
       block.kind === "feedback_receipt" ||
       block.kind === "mcp_approval" ||
+      block.kind === "trial_upgrade" ||
       block.kind === "tool_question" ||
       block.kind === "app" ||
       block.kind === "page" ||

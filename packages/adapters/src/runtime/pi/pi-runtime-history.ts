@@ -16,6 +16,7 @@ import {
   imageNotKeptNote,
   REPLAYED_SCREENSHOT_LEAD,
   resultNotKeptNote,
+  systemNote,
   toolNotAvailableNote,
 } from "../context/history-replay.prompt.js";
 import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
@@ -40,7 +41,7 @@ export function toPiImages(images: AgentRunRequest["currentTurnImages"]) {
  * Bump when the shape of replayed history changes (roles, labels, tool steps, images), so runs
  * record which replay format they used. Part of the prompt version.
  */
-export const HISTORY_FORMAT_VERSION = 11;
+export const HISTORY_FORMAT_VERSION = 12;
 
 /**
  * Provider, api and model stamped on replayed own replies. None matches a real model, so Pi
@@ -364,14 +365,27 @@ function withUpdates(messages: Message[], interim: HistoryEntry[]) {
       }
       return true;
     });
-  const notes = interim
-    .filter((m) => m.turn?.kind !== "progress" || !narrated(m.content.trim()))
-    .map((m) => ({ type: "text" as const, text: `${m.content}\n\n` }));
-  if (!notes.length) return messages;
+  const systemUpdates: string[] = [];
+  const replyUpdates: string[] = [];
+  for (const update of interim) {
+    if (update.role === "system") systemUpdates.push(update.content);
+    else if (update.turn?.kind !== "progress" || !narrated(update.content.trim()))
+      replyUpdates.push(update.content);
+  }
+  const before = messages.slice(0, -1);
+  if (systemUpdates.length) {
+    before.push({
+      role: "user",
+      content: systemNote(systemUpdates.join("\n")),
+      timestamp: reply.timestamp,
+    });
+  }
+  if (!replyUpdates.length) return [...before, reply];
   const content = [...reply.content];
   const text = content.findIndex((part) => part.type === "text");
+  const notes = replyUpdates.map((update) => ({ type: "text" as const, text: `${update}\n\n` }));
   content.splice(text < 0 ? content.length : text, 0, ...notes);
-  return [...messages.slice(0, -1), { ...reply, content }];
+  return [...before, { ...reply, content }];
 }
 
 /**
@@ -449,7 +463,7 @@ function storedTurns(
   deferred: ReadonlySet<string>,
 ) {
   const { prior, records, positions, prefixes } = replayOrder(history);
-  const turns = new Map<number, StoredTurn>();
+  const turns = new Map<number, StoredTurn & { interim?: HistoryEntry[] }>();
   const covered = new Set<number>();
   const misses = new Map<number, TurnCacheMiss>();
   for (const [index, entry] of prior.entries()) {
@@ -522,7 +536,7 @@ function storedTurns(
     }
     if (!turn.cache) misses.set(index, "not-stored");
     for (let at = match.first; at <= index; at += 1) covered.add(at);
-    turns.set(index, { ...turn, messages: withUpdates(turn.messages, match.interim) });
+    turns.set(index, { ...turn, interim: match.interim });
   }
   return { prior, turns, covered, misses, prefixes };
 }
@@ -607,7 +621,8 @@ export function toHistory(
       // the rest of the turn belongs to the reply. Recorded usage measured that turn's whole
       // request, not this one, and Pi sizes the output budget from the last usage it finds.
       const { prompt } = turn;
-      return turn.messages.map(
+      // The cache ends before any added notice, at the original reply's index.
+      return withUpdates(turn.messages, turn.interim ?? []).map(
         (message, at) =>
           ({
             ...message,
@@ -639,7 +654,7 @@ export function toHistory(
     }
     const text =
       m.role === "system"
-        ? `System note: ${neutralizeSpeakerLabels(m.content)}`
+        ? systemNote(m.content)
         : m.speaker
           ? speakerText(m.speaker, m.content)
           : m.content;

@@ -118,6 +118,64 @@ function retainParked(
   };
 }
 
+export type AccountChatFields = Partial<{
+  pinned: boolean;
+  unread: boolean;
+  snoozedUntil: string | null;
+  sectionId: string | null;
+  notifyOnFinish: boolean;
+}>;
+
+export type AccountChatPatch =
+  | { type: "update"; kind: "bot" | "group"; chatId: string; update: AccountChatFields }
+  | { type: "remove"; kind: "bot" | "group"; chatId: string };
+
+function patchChatRows<T extends { id: string }>(rows: T[], patch: AccountChatPatch): T[] {
+  if (patch.type === "remove") {
+    const next = rows.filter((row) => row.id !== patch.chatId);
+    return next.length === rows.length ? rows : next;
+  }
+  let changed = false;
+  const next = rows.map((row) => {
+    if (row.id !== patch.chatId) return row;
+    const entries = Object.entries(patch.update).filter(
+      ([field, value]) => value !== undefined && (row as Record<string, unknown>)[field] !== value,
+    );
+    if (entries.length === 0) return row;
+    changed = true;
+    return { ...row, ...Object.fromEntries(entries) };
+  });
+  return changed ? next : rows;
+}
+
+function patchActiveChat(
+  active: ActiveInboxSnapshot,
+  patch: AccountChatPatch,
+): ActiveInboxSnapshot {
+  const bots = patch.kind === "bot" ? patchChatRows(active.bots, patch) : active.bots;
+  const groups = patch.kind === "group" ? patchChatRows(active.groups, patch) : active.groups;
+  let spacesChanged = false;
+  const spaces = active.spaces.map((space) => {
+    const nextBots = patch.kind === "bot" ? patchChatRows(space.bots, patch) : space.bots;
+    const nextGroups = patch.kind === "group" ? patchChatRows(space.groups, patch) : space.groups;
+    if (nextBots === space.bots && nextGroups === space.groups) return space;
+    spacesChanged = true;
+    return { ...space, bots: nextBots, groups: nextGroups };
+  });
+  if (bots === active.bots && groups === active.groups && !spacesChanged) return active;
+  return { ...active, bots, groups, spaces: spacesChanged ? spaces : active.spaces };
+}
+
+function patchParkedChat(
+  parked: ParkedInboxSnapshot,
+  patch: AccountChatPatch,
+): ParkedInboxSnapshot {
+  const bots = patch.kind === "bot" ? patchChatRows(parked.bots, patch) : parked.bots;
+  const groups = patch.kind === "group" ? patchChatRows(parked.groups, patch) : parked.groups;
+  if (bots === parked.bots && groups === parked.groups) return parked;
+  return { ...parked, bots, groups };
+}
+
 function keyMatchesServer(key: string, apiBase: string): boolean {
   try {
     const parsed: unknown = JSON.parse(key);
@@ -320,6 +378,23 @@ export function createInboxCacheStore() {
     },
     hydrateParkedAccount(account: { apiBase: string; userId: string }): Promise<void> {
       return diskAdapter?.hydrateParked(account) ?? Promise.resolve();
+    },
+    patchAccountChat(
+      account: { apiBase: string; userId: string },
+      patch: AccountChatPatch,
+    ): boolean {
+      const key = accountKey(account);
+      const current = get(key);
+      if (current.source === "empty" || (!current.active && !current.parked)) return false;
+      const active = current.active ? patchActiveChat(current.active, patch) : null;
+      const parked = current.parked ? patchParkedChat(current.parked, patch) : null;
+      if (active === current.active && parked === current.parked) return false;
+      const next = new Map(entries);
+      next.set(key, { ...current, active, parked });
+      entries = next;
+      notify();
+      diskAdapter?.writeAccount(account, current.epoch);
+      return true;
     },
     getActiveForBootstrap,
   };

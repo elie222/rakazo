@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.44.1] - 2026-12-26
+
+### Security
+
+- Auto Review now requires owner-authored words on all non-owner runs (including shared-channel messages from other people, tickets and bot-to-bot messages) and asks a person when none exist, rather than treating third-party prompt text as the owner's request.
+- Disabling `shell` for a bot now also disables `browser_run`, and `page.goto` inside `browser_run` stays on the current site so opening a new site still goes through `browser_navigate`.
+- Pipedream app trigger subscriptions keep the server-selected connected account authoritative over trigger config, and non-owner shared-channel `run_subagent` calls can no longer override `thinking_level`.
+
+### Added
+
+- **Mobile:** Pin and unpin chats across every signed-in server directly from the unified inbox, with each server's pinned chats shown as avatar tiles at the top of its section.
+
+### Changed
+
+- **Mobile:** The in-person meeting screen is now a Voice Memos-style recorder with a live microphone waveform, elapsed timer and in-place record/stop button.
+- **Mobile:** The unified multi-account inbox renders cached chats immediately on launch and when navigating back from a chat, refreshing in the background.
+- **Web:** Routine app triggers now use a single **App** picker with icons and human-readable labels for both connected accounts and connectable apps.
+- Bot-to-bot runs keep a consistent tool surface across peer intents for better prompt-cache reuse.
+
+### Fixed
+
+- Interrupted turns resume at the interrupted model request with completed tool results instead of replaying completed tool calls.
+- Computers whose sandbox filesystem remounts read-only are now treated as damaged and stopped cleanly when screen control ends, so they can recover on the next start.
+- **Mobile:** Legacy $15/$144 App Store and Google Play subscriptions stay separated from the $20/$192 unified Standard plan with monthly AI credits.
+- **Mobile:** Empty-state and retry actions stay centered and scale cleanly at large Dynamic Type sizes on iOS.
+
 ## [0.44.0] - 2026-12-26
 
 ### Security
