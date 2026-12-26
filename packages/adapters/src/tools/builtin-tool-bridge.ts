@@ -48,6 +48,7 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "browser_navigate",
   "browser_snapshot",
   "browser_act",
+  "browser_run",
   "ask_user",
   "message_user",
   "request_takeover",
@@ -63,7 +64,6 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "task_catalog",
   "search_history",
   "read_history",
-  "routine_items",
   READ_MEETING_TRANSCRIPT,
   "read_email",
   "send_email",
@@ -91,11 +91,7 @@ const AREAS: Array<[area: string, matches: (name: string) => boolean]> = [
       name === "message_group",
   ],
   ["settings", (name) => name === "update_preferences"],
-  [
-    "tasks",
-    (name) =>
-      /^(scratchpad_|ticket_)/.test(name) || ["board_tickets", "task_catalog"].includes(name),
-  ],
+  ["tasks", (name) => name.startsWith("scratchpad_") || name === "task_catalog"],
   ["skills", (name) => name.startsWith("skill_")],
   ["collections", (name) => name.includes("collection")],
   ["calendar", (name) => /calendar|reminder/.test(name)],

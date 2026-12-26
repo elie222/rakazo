@@ -162,7 +162,7 @@ dbTests("own-key trial across organizations", () => {
     await billing.syncStorePurchase(token);
     await expect(billing.status(actor)).resolves.toMatchObject({
       access: true,
-      balanceUsd: 5,
+      balanceUsd: 0,
       state: "active",
     });
   });

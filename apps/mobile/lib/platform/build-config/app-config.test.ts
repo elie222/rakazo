@@ -435,5 +435,48 @@ describe("mobile app config", () => {
       vi.stubEnv("EXPO_PUBLIC_API_URL", undefined);
       expect(appConfig(context(config))).toBe(config);
     });
+
+    it("strips iOS extensions for local dev when RAKAZO_IOS_MINIMAL=1 and rejects it on release builds", () => {
+      vi.stubEnv("RAKAZO_IOS_MINIMAL", "1");
+      vi.stubEnv("EAS_BUILD_PROFILE", undefined);
+      vi.stubEnv("EXPO_PUBLIC_API_URL", undefined);
+      const full: ExpoConfig = {
+        ...config,
+        plugins: [
+          "expo-router",
+          "./plugins/with-share-extension",
+          ["expo-sharing", { ios: { enabled: true }, android: { enabled: true } }],
+          "./plugins/with-agent-notifications",
+          "./plugins/with-app-intents",
+          "./plugins/with-apple-watch",
+        ],
+        extra: {
+          ...config.extra,
+          eas: {
+            projectId: "p",
+            build: {
+              experimental: {
+                ios: {
+                  appExtensions: [
+                    { targetName: "RakazoWatch", bundleIdentifier: "com.rakazo.app.watchkitapp" },
+                  ],
+                },
+              },
+            },
+          },
+        },
+      };
+
+      const minimal = appConfig(context(full));
+      expect(minimal.plugins).toEqual([
+        "expo-router",
+        ["expo-sharing", { ios: { enabled: false }, android: { enabled: true } }],
+      ]);
+      expect(minimal.extra?.eas?.build?.experimental?.ios).toEqual({});
+
+      vi.stubEnv("EAS_BUILD_PROFILE", "production");
+      vi.stubEnv("EXPO_PUBLIC_API_URL", "https://app.example.com");
+      expect(() => appConfig(context(full))).toThrow("RAKAZO_IOS_MINIMAL=1 cannot be used");
+    });
   });
 });

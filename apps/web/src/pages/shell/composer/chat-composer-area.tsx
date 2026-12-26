@@ -114,6 +114,16 @@ export function ChatComposerArea({
     failedRun?.userId === meId ? composer.displayedRunErrorId : null,
     (provider) => openSettings("models", null, provider),
   );
+  const showModelPicker = Boolean(
+    modelPicker && active && !inGroup && !composer.pointAsk && !lockedModel,
+  );
+  const openComposerModelPicker = showModelPicker
+    ? () => modelPicker?.onOpenChange?.(true)
+    : undefined;
+  const modelFallback =
+    showModelPicker && active && failedRun?.userId === meId && composer.retryRun
+      ? { bot: active, onBotSaved, onRetryRun: composer.retryRun }
+      : null;
   const chatKey = inGroup ? `group:${groupId}` : `bot:${active?.id}`;
   // A bot that moves this person between its shared and private chats leaves each its own draft.
   const point = composer.pointAsk;
@@ -231,6 +241,8 @@ export function ChatComposerArea({
         runError={composer.displayedRunError}
         runErrorId={composer.displayedRunErrorId}
         modelSignIn={modelSignIn}
+        modelFallback={modelFallback}
+        onSwitchModel={openComposerModelPicker}
         onRunErrorPresented={composer.handleRunErrorPresented}
         onDismissError={composer.dismissComposerError}
         onRetryRun={composer.retryRun}

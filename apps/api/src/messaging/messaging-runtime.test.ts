@@ -120,6 +120,7 @@ describe("startMessagingRuntime", () => {
         }),
       },
       externalMessage: {
+        findFirst: vi.fn(async () => null),
         findUnique: vi.fn(async () => null),
         create: vi.fn(async () => ({
           id: "ext-msg-1",

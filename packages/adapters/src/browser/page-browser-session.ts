@@ -107,6 +107,10 @@ export class PageBrowserSession {
   act(actions: BrowserActStep[]): BrowserActResult {
     let completed = 0;
     for (const action of actions) {
+      if (action.kind === "wait" || action.kind === "press" || action.kind === "scroll") {
+        completed += 1;
+        continue;
+      }
       const el = action.ref === undefined ? undefined : this.refs.get(action.ref);
       if (action.ref !== undefined && !el) {
         const snap = this.snapshot();
@@ -125,7 +129,13 @@ export class PageBrowserSession {
         if (action.kind === "pay_token") this.fillPayToken(action);
         else {
           if (action.kind === "fill" || action.kind === "type") this.checkFillOrigin(action);
-          this.applyAction(el ?? this.cardField(action), action);
+          const target =
+            el ??
+            (action.kind === "type"
+              ? (this.dom.window.document.activeElement as Element | null)
+              : this.cardField(action));
+          if (!target) throw new SettledStep("No focused element to type into.");
+          this.applyAction(target, action);
         }
       } catch (error) {
         const snap = this.snapshot();
