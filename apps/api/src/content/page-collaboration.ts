@@ -143,32 +143,39 @@ export function writePageReview<T>(
 
 export function listPageReviews(prisma: PrismaClient, actor: Actor, cursor?: string) {
   return runAsSystem("list pages granted to this account", async () => {
-    const rows = await prisma.page.findMany({
-      where: {
-        ...reviewWhere(actor.userId),
-        // Their own pages shared with their Space are not shared with them.
-        userId: { not: actor.userId },
-        ...(cursor ? { id: { lt: cursor } } : {}),
-      },
-      select: { id: true, title: true, userId: true, spaceId: true },
-      orderBy: { id: "desc" },
-      take: LIST_SIZE + 1,
-    });
-    const page = rows.slice(0, LIST_SIZE);
-    const activeOwners = await prisma.spaceMember.findMany({
-      where: {
-        OR: page.map(({ userId, spaceId }) => ({ userId, spaceId })),
-        member: { user: activePageAccount },
-      },
-      select: { userId: true, spaceId: true },
-    });
-    const active = new Set(activeOwners.map(({ userId, spaceId }) => `${spaceId}:${userId}`));
-    return {
-      items: page
-        .filter(({ userId, spaceId }) => active.has(`${spaceId}:${userId}`))
-        .map(({ id, title }) => ({ id, title })),
-      nextCursor: rows.length > LIST_SIZE ? rows[LIST_SIZE - 1]!.id : null,
-    };
+    const items: { id: string; title: string }[] = [];
+    let after = cursor;
+    // Pages whose owner has left the Space or was deactivated are skipped, so read on until a
+    // full list or the end.
+    while (true) {
+      const rows = await prisma.page.findMany({
+        where: {
+          ...reviewWhere(actor.userId),
+          // Their own pages shared with their Space are not shared with them.
+          userId: { not: actor.userId },
+          ...(after ? { id: { lt: after } } : {}),
+        },
+        select: { id: true, title: true, userId: true, spaceId: true },
+        orderBy: { id: "desc" },
+        take: LIST_SIZE + 1,
+      });
+      if (rows.length === 0) return { items, nextCursor: null };
+      const activeOwners = await prisma.spaceMember.findMany({
+        where: {
+          OR: rows.map(({ userId, spaceId }) => ({ userId, spaceId })),
+          member: { user: activePageAccount },
+        },
+        select: { userId: true, spaceId: true },
+      });
+      const active = new Set(activeOwners.map(({ userId, spaceId }) => `${spaceId}:${userId}`));
+      for (const row of rows) {
+        if (!active.has(`${row.spaceId}:${row.userId}`)) continue;
+        if (items.length === LIST_SIZE) return { items, nextCursor: items.at(-1)!.id };
+        items.push({ id: row.id, title: row.title });
+      }
+      if (rows.length <= LIST_SIZE) return { items, nextCursor: null };
+      after = rows.at(-1)!.id;
+    }
   });
 }
 
