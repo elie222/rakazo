@@ -3314,6 +3314,34 @@ describe("computer execution leases", () => {
     expect(prisma.create).not.toHaveBeenCalled();
   });
 
+  it.each(["dedicated", "member"] as const)(
+    "lets a watch hold a %s computer lease without changing the default acquire",
+    async (scope) => {
+      const prisma = leasePrisma({ scope });
+
+      await expect(
+        acquireComputerExecutionLease(prisma.client, {
+          computerId: "computer-1",
+          runId: "watch:routine-1",
+          botId: "bot-1",
+        }),
+      ).resolves.toBeNull();
+      await expect(
+        acquireComputerExecutionLease(prisma.client, {
+          computerId: "computer-1",
+          runId: "watch:routine-1",
+          botId: "bot-1",
+          allScopes: true,
+        }),
+      ).resolves.toEqual({
+        computerId: "computer-1",
+        botId: "bot-1",
+        runId: "watch:routine-1",
+        fence: 1,
+      });
+    },
+  );
+
   it("fences one Team bot's screen and expires only the matching lease", async () => {
     const prisma = leasePrisma({ scope: "team" });
     const lease = await acquireComputerExecutionLease(prisma.client, {

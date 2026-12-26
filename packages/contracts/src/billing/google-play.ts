@@ -8,6 +8,8 @@ export const GOOGLE_PLAY_OWN_KEY = {
   basePlans: { month: "monthly", year: "yearly" },
   /** Current $20/mo ($192/yr) unified Standard base plans with monthly included AI credits. */
   unifiedBasePlans: { month: "standard-monthly", year: "standard-yearly" },
+  /** No-trial $20/mo ($192/yr) base plans used with CHARGE_FULL_PRICE to end a trial early. */
+  immediateBasePlans: { month: "standard-monthly-now", year: "standard-yearly-now" },
   /** USD reference prices for the legacy BYOK-only base plans. */
   priceCents: STORE_STANDARD_PRICES.legacy,
   /** A free trial on each base plan, for new customers only. */
@@ -19,6 +21,8 @@ const GOOGLE_PLAY_BASE_PLANS: Record<string, StorePlanTerms> = {
   [GOOGLE_PLAY_OWN_KEY.basePlans.year]: storeStandardPlan("legacy", "year"),
   [GOOGLE_PLAY_OWN_KEY.unifiedBasePlans.month]: storeStandardPlan("unified", "month"),
   [GOOGLE_PLAY_OWN_KEY.unifiedBasePlans.year]: storeStandardPlan("unified", "year"),
+  [GOOGLE_PLAY_OWN_KEY.immediateBasePlans.month]: storeStandardPlan("unified", "month"),
+  [GOOGLE_PLAY_OWN_KEY.immediateBasePlans.year]: storeStandardPlan("unified", "year"),
 };
 
 export function googlePlayPlanForBasePlan(basePlanId: string | undefined): StorePlanTerms | null {
