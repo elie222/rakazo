@@ -140,6 +140,8 @@ export const RoutineSchema = z.object({
   botId: Id,
   name: z.string(),
   prompt: z.string(),
+  /** Human-readable instruction preview. Always edit and save the canonical prompt instead. */
+  instructionDisplay: z.string().optional(),
   crons: z.array(z.string()),
   timezone: z.string(),
   active: z.boolean(),

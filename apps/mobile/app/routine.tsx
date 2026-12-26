@@ -277,7 +277,7 @@ function RoutineView({
             padding: 16,
           }}
         >
-          {routine.prompt}
+          {routine.instructionDisplay ?? routine.prompt}
         </Text>
       </View>
       <SettingsGroup label={t`When to run`}>

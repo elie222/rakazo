@@ -3,6 +3,7 @@ import { routineWakeupJob } from "@rakazo/adapter-kit";
 import type { OwnerComputerRefusal } from "@rakazo/adapters";
 import {
   advisoryLock,
+  displaySlackRoutineInstructions,
   firstWatchCheck,
   ownerComputerRefusal,
   parsePlaybook,
@@ -44,6 +45,7 @@ import {
   readJsonColumn,
   routineActorVisibleWhere,
 } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "../routes/context.js";
 
@@ -367,7 +369,17 @@ export async function listRoutinesDto(
   const rows = await deps.prisma.routine.findMany({
     where: { botId, spaceId: actor.spaceId, AND: [routineActorVisibleWhere(actor.userId)] },
   });
-  return routineViews(deps, actor, rows, knownBotOwners);
+  const [views, displays] = await Promise.all([
+    routineViews(deps, actor, rows, knownBotOwners),
+    bestEffort(
+      "resolve routine instruction names",
+      displaySlackRoutineInstructions(deps.prisma, actor, botId, rows),
+    ),
+  ]);
+  return views.map((view) => {
+    const instructionDisplay = displays?.get(view.id);
+    return instructionDisplay ? { ...view, instructionDisplay } : view;
+  });
 }
 
 export function createRoutineAnnouncer(deps: RouterDeps) {

@@ -188,6 +188,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("shows names instead of raw mentions in read-only instructions", async () => {
+  state.useBotRoutines.mockReturnValue({
+    routines: [
+      {
+        ...routine,
+        prompt: "Ask <@U123ABC> in <#C456DEF>.",
+        instructionDisplay: "Ask @Maya in #reports.",
+      },
+    ],
+    failedSinceShown: false,
+  });
+  await act(async () => root.render(createElement(RoutineDetail)));
+  expect(container.textContent).toContain("Ask @Maya in #reports.");
+  expect(container.textContent).not.toContain("U123ABC");
+});
+
 it("refreshes recovered and newly delayed status while the detail stays open", async () => {
   expect(container.textContent).toContain("Schedule delayed");
   state.useBotRoutines.mockReturnValue({ routines: [{ ...routine, scheduleDelayed: false }] });

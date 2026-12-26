@@ -278,6 +278,7 @@ export { MnemoverseMemoryProvider } from "./providers/memory/mnemoverse/mnemover
 export { SerenityMemoryProvider } from "./providers/memory/serenity/serenity-memory-provider.js";
 export { SupermemoryMemoryProvider } from "./providers/memory/supermemory/supermemory-memory-provider.js";
 export * from "./providers/messaging/sendblue/sendblue-emulator.js";
+export { displaySlackRoutineInstructions } from "./providers/messaging/slack/routine-instructions.js";
 export * from "./providers/messaging/slack/slack-install-provider.js";
 export * from "./providers/partner-program/dub/dub-partner-program.js";
 export * from "./providers/secret-store/infisical/infisical-secret-store.js";
