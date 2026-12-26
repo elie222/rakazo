@@ -22,6 +22,14 @@ const AVATAR_VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 function rowSignal(row: ListRow) {
   if (row.type === "accountTitle" || row.type === "accountHeader" || row.type === "accountEnd")
     return { unread: 0, attention: 0 };
+  if (row.type === "accountPinned") {
+    let unread = 0;
+    for (const entry of row.chats) {
+      const chat = entry.kind === "bot" ? entry.bot : entry.group;
+      if (chat.unread) unread += 1;
+    }
+    return { unread, attention: 0 };
+  }
   if (row.type === "accountChat") {
     const chat = row.chat.type === "bot" ? row.chat.bot : row.chat.group;
     return { unread: chat.unread ? 1 : 0, attention: 0 };
@@ -110,7 +118,9 @@ export function InboxList({
               item.type === "heading" ||
               item.type === "accountTitle" ||
               item.type === "pinned" ||
-              (!sharing && (item.type === "bot" || item.type === "group"))
+              item.type === "accountPinned" ||
+              (!sharing &&
+                (item.type === "bot" || item.type === "group" || item.type === "accountChat"))
             }
             header={listHeader}
             headerKey={headerKey}

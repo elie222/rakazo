@@ -14,6 +14,11 @@ import type {
   VerifyWebhookInput,
 } from "../../../triggers/trigger-helpers.js";
 import { buildDeliveryEvents, deliveryIdOrHash } from "../../../triggers/trigger-helpers.js";
+import {
+  githubPayloadEvent,
+  githubWorkflowValues,
+  isForkCiRun,
+} from "../../../webhooks/github-payload.js";
 
 const GITHUB_SIGNATURE_RE = /^sha256=[0-9a-f]{64}$/;
 const INSTALLATION_ID_RE = /^\d{1,20}$/;
@@ -68,7 +73,16 @@ const REPO_CONFIG_SCHEMA: Record<string, unknown> = {
   },
 };
 
-const GITHUB_FIELDS = ["action", "repository", "branch", "result", "from", "pull_request"] as const;
+const GITHUB_FIELDS = [
+  "action",
+  "repository",
+  "branch",
+  "workflow",
+  "trigger",
+  "result",
+  "from",
+  "pull_request",
+] as const;
 
 const GITHUB_TRIGGERS: readonly AppTriggerDescriptor[] = [
   {
@@ -167,12 +181,24 @@ function extractGitHubFields(
   const pr = asObject(payload.pull_request);
   const ref = text(payload.ref);
 
+  const forkRun = isForkCiRun(payload);
   const branch =
-    text(workflowRun?.head_branch) ??
-    text(asObject(checkRun?.check_suite)?.head_branch) ??
+    (forkRun
+      ? undefined
+      : (text(workflowRun?.head_branch) ?? text(asObject(checkRun?.check_suite)?.head_branch))) ??
     text(asObject(pr?.head)?.ref) ??
     (ref?.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : undefined);
   if (branch) fields.branch = branch;
+
+  const workflows = githubWorkflowValues(payload);
+  if (workflows.length === 1) {
+    fields.workflow = workflows[0]!;
+  } else if (workflows.length > 1) {
+    fields.workflow = workflows;
+  }
+
+  const trigger = text(workflowRun?.event);
+  if (trigger) fields.trigger = trigger;
 
   const result = text(workflowRun?.conclusion) ?? text(checkRun?.conclusion);
   if (result) fields.result = result;
@@ -203,7 +229,16 @@ function buildSummaryText(
   fields: Record<string, string | readonly string[]>,
 ): string {
   const lines = [`GitHub event: ${eventName}`];
-  for (const key of ["repository", "action", "branch", "result", "from", "pull_request"]) {
+  for (const key of [
+    "repository",
+    "action",
+    "branch",
+    "workflow",
+    "trigger",
+    "result",
+    "from",
+    "pull_request",
+  ]) {
     const val = fields[key];
     if (typeof val === "string" && val) lines.push(`${key}: ${val}`);
     else if (Array.isArray(val) && val.length > 0) lines.push(`${key}: ${val.join(", ")}`);
@@ -449,8 +484,8 @@ export class GitHubAppTriggerProvider implements AppTriggerProvider {
       return { kind: "unauthorized" };
     }
 
-    const eventName = input.headers.get("x-github-event")?.trim();
-    if (!eventName || eventName === "ping") return { kind: "ignored" };
+    const headerEvent = input.headers.get("x-github-event")?.trim();
+    if (!headerEvent || headerEvent === "ping") return { kind: "ignored" };
 
     let payload: Record<string, unknown>;
     try {
@@ -461,6 +496,9 @@ export class GitHubAppTriggerProvider implements AppTriggerProvider {
     } catch {
       return { kind: "ignored" };
     }
+
+    const eventName = githubPayloadEvent(payload) ?? headerEvent;
+    if (eventName === "ping") return { kind: "ignored" };
 
     const installationId = asObject(payload.installation)?.id;
     if (typeof installationId !== "number" && typeof installationId !== "string") {

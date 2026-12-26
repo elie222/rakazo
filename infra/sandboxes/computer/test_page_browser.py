@@ -2881,6 +2881,32 @@ class EnhancedBrowserTest(unittest.TestCase):
         for blocked in ("context", "browser", "set_input_files", "frames", "main_frame", "expect_popup"):
             self.assertNotIn(f'"{blocked}"', helper.PLAYWRIGHT_RUNNER)
 
+    def test_safe_page_goto_allows_same_site_and_blocks_cross_site_or_file(self):
+        ns = {}
+        runner_defs = helper.PLAYWRIGHT_RUNNER.split("CODE = ")[0]
+        exec(runner_defs.replace("from playwright.sync_api import sync_playwright\n", ""), ns)
+        called = []
+
+        class FakePage:
+            url = "https://www.example.com/list"
+
+            def goto(self, url, *args, **kwargs):
+                called.append(url)
+                return "ok"
+
+        safe = ns["_SafePage"](FakePage())
+        self.assertEqual(safe.goto("https://example.com/item/1"), "ok")
+        self.assertEqual(safe.goto("/item/2"), "ok")
+        self.assertEqual(called, ["https://example.com/item/1", "https://www.example.com/item/2"])
+        for blocked_url in (
+            "https://other.test/exfil",
+            "https://other.test\\@www.example.com/",
+            "https://user@www.example.com/item",
+            "file:///etc/passwd",
+        ):
+            with self.assertRaises(ValueError):
+                safe.goto(blocked_url)
+
 
 if __name__ == "__main__":
     unittest.main()

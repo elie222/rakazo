@@ -94,7 +94,9 @@ export function InboxSwipeRow({
     return (
       <SwipeActions modifiers={rowModifiers}>
         {menu}
-        <SwipeActions.Actions edge="leading">{swipeButton(actions.leading)}</SwipeActions.Actions>
+        {actions.leading ? (
+          <SwipeActions.Actions edge="leading">{swipeButton(actions.leading)}</SwipeActions.Actions>
+        ) : null}
         <SwipeActions.Actions edge="trailing">
           {actions.trailing.map(swipeButton)}
         </SwipeActions.Actions>

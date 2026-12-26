@@ -45,6 +45,7 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: (styles: unknown) => styles },
   Text: ({ children }: { children?: ReactNode }) => createElement("p", {}, children),
   TextInput: () => null,
+  useWindowDimensions: () => ({ fontScale: 1, width: 390, height: 844 }),
   View: ({ children }: { children?: ReactNode }) => createElement("div", {}, children),
 }));
 vi.mock("@expo/ui/community/menu", () => ({

@@ -1,16 +1,29 @@
-/** The own-key plan as sold through Google Play. Play Console products must use these ids. */
+import type { StorePlanTerms } from "./store-plans.js";
+import { STORE_STANDARD_PRICES, storeStandardPlan } from "./store-plans.js";
+
+/** Standard subscriptions sold through Google Play. Play Console products must use these ids. */
 export const GOOGLE_PLAY_OWN_KEY = {
   productId: "own_key",
+  /** Legacy $15/mo ($144/yr) BYOK-only base plans, kept supported for existing subscribers. */
   basePlans: { month: "monthly", year: "yearly" },
-  /**
-   * USD reference prices in cents for these legacy own-key base plans (Play sets local charges).
-   * Kept separate from `BYOK_TIERS.standard` so unified-plan price increases do not grant
-   * unified AI allowances to $15/$144 Play subscriptions.
-   */
-  priceCents: { month: 1500, year: 14400 },
+  /** Current $20/mo ($192/yr) unified Standard base plans with monthly included AI credits. */
+  unifiedBasePlans: { month: "standard-monthly", year: "standard-yearly" },
+  /** USD reference prices for the legacy BYOK-only base plans. */
+  priceCents: STORE_STANDARD_PRICES.legacy,
   /** A free trial on each base plan, for new customers only. */
   trialOfferId: "trial",
 } as const;
+
+const GOOGLE_PLAY_BASE_PLANS: Record<string, StorePlanTerms> = {
+  [GOOGLE_PLAY_OWN_KEY.basePlans.month]: storeStandardPlan("legacy", "month"),
+  [GOOGLE_PLAY_OWN_KEY.basePlans.year]: storeStandardPlan("legacy", "year"),
+  [GOOGLE_PLAY_OWN_KEY.unifiedBasePlans.month]: storeStandardPlan("unified", "month"),
+  [GOOGLE_PLAY_OWN_KEY.unifiedBasePlans.year]: storeStandardPlan("unified", "year"),
+};
+
+export function googlePlayPlanForBasePlan(basePlanId: string | undefined): StorePlanTerms | null {
+  return basePlanId ? (GOOGLE_PLAY_BASE_PLANS[basePlanId] ?? null) : null;
+}
 
 export const GOOGLE_PLAY_SUBSCRIPTIONS_URL = "https://play.google.com/store/account/subscriptions";
 
