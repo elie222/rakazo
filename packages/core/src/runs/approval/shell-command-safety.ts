@@ -59,7 +59,7 @@ export function normalizeCommandRuleValue(raw: string): string | undefined {
  * Pure read-only commands that neither modify state nor make network calls when run from a trusted
  * path without redirections, unresolved expansions, command substitutions, or sensitive path reads.
  * Utilities with write-capable arguments (`uniq`, `tree`, `date`, `hostname`, `sort`, `find`, `fd`,
- * `rg`, `yq`, `jq`, `git`) are checked individually in `isSafeSegment`.
+ * `rg`, `ag`, `yq`, `jq`, `file`, `ps`, `git`) are checked individually in `isSafeSegment`.
  */
 const SAFE_READ_ONLY_COMMANDS = new Set([
   "ls",
@@ -72,10 +72,8 @@ const SAFE_READ_ONLY_COMMANDS = new Set([
   "grep",
   "egrep",
   "fgrep",
-  "ag",
   "pwd",
   "stat",
-  "file",
   "which",
   "whereis",
   "type",
@@ -87,7 +85,6 @@ const SAFE_READ_ONLY_COMMANDS = new Set([
   "du",
   "free",
   "uptime",
-  "ps",
   "pgrep",
   "realpath",
   "readlink",
@@ -154,6 +151,17 @@ const GIT_READ_ONLY_SUBCOMMANDS = new Set([
   "merge-base",
 ]);
 
+const GIT_CONFIG_READ_FLAGS = new Set([
+  "--global",
+  "--local",
+  "--system",
+  "--show-origin",
+  "--show-scope",
+  "--name-only",
+  "--null",
+  "-z",
+]);
+
 const GIT_BRANCH_VALUE_FLAGS = new Set([
   "--format",
   "--sort",
@@ -212,6 +220,8 @@ const NON_STANDING_COMMAND_BINARIES = new Set([
   "ash",
   "fish",
   "ksh",
+  "busybox",
+  "toybox",
   "csh",
   "tcsh",
   "cmd",
@@ -340,7 +350,7 @@ export const COMMON_SHELL_COMMAND_RULES = [
 
 /** Sensitive local credential/key paths whose reads should never take the ungated fast path. */
 const PROTECTED_CREDENTIAL_PATH =
-  /(?:^|[/~])(?:\.ssh|\.aws|\.gnupg|\.kube|\.netrc|\.npmrc|\.pypirc|\.env(?:\.[^/\s]+)?|id_(?:rsa|ed25519|ecdsa|dsa)|\.config\/gh\/hosts\.yml|shadow|keychain)(?:$|[/\s])/i;
+  /(?:^|[/~])(?:\.ssh|\.aws|\.gnupg|\.kube|\.netrc|\.npmrc|\.pypirc|\.env(?:\.[^/\s]+)?|id_(?:rsa|ed25519|ecdsa|dsa)|\.config\/gh\/hosts\.yml|\.config\/gcloud|\.git-credentials|\.docker\/config\.json|[^/\s]*\.pem|shadow|keychain)(?:$|[/\s])|(?:^|\/)proc\/\S*environ/i;
 
 function readsProtectedPath(args: readonly string[]): boolean {
   return args.some((arg) => PROTECTED_CREDENTIAL_PATH.test(arg));
@@ -540,8 +550,9 @@ function detectBlockedFindExec(
   return undefined;
 }
 
+// `-O` takes its pager attached and can sit in a cluster of short flags (`-nOsh`).
 const GIT_EXEC_FLAGS =
-  /^(-O|--open-files-in-pager|--ext-diff|--textconv|--difftool|--tool|--exec|--upload-pack|--receive-pack)(?:=|$)/;
+  /^-[a-zA-Z0-9]*O|^(--open-files-in-pager|--ext-diff|--textconv|--difftool|--tool|--exec|--upload-pack|--receive-pack)(?:=|$)/;
 
 function isSafeGitSegment(args: string[]): boolean {
   // Only allow `-C <dir>` as a global flag on the fast path; `-c`, `--config-env`, `--exec-path`,
@@ -617,13 +628,29 @@ function isSafeGitSegment(args: string[]): boolean {
     return false;
   }
   if (sub === "config") {
+    // An allowlist: git accepts abbreviated long flags and `-e`, which opens an editor.
     return (
       rest.length > 0 &&
       (rest[0] === "--get" || rest[0] === "--list" || rest[0] === "-l") &&
-      !rest.some((arg) => /^--(unset|replace-all|add|edit|rename-section|remove-section)/.test(arg))
+      rest.slice(1).every((arg) => !arg.startsWith("-") || GIT_CONFIG_READ_FLAGS.has(arg))
     );
   }
   return false;
+}
+
+/**
+ * Whether `arg` is one of `names` as a long flag. GNU option parsing accepts any unambiguous
+ * prefix (`--compress-prog=sh`), so a prefix counts.
+ */
+function isLongFlag(arg: string, names: readonly string[]): boolean {
+  if (!arg.startsWith("--")) return false;
+  const name = arg.slice(2).split("=")[0]!;
+  return name.length > 0 && names.some((candidate) => candidate.startsWith(name));
+}
+
+/** Whether a cluster of short flags (`-uo`) contains one of `letters`. */
+function hasShortFlag(arg: string, letters: string): boolean {
+  return /^-[^-]/.test(arg) && [...arg.slice(1)].some((letter) => letters.includes(letter));
 }
 
 function isSafeUniqArgs(args: string[]): boolean {
@@ -683,16 +710,27 @@ function isSafeSegment(segment: TokenizedSegment): boolean {
     return !args.some((arg) => /^(-[xX]|--exec(?:-batch)?(?:=|$))/.test(arg));
   }
   if (bin === "rg") {
-    return !args.some((arg) => arg === "--pre" || arg.startsWith("--pre="));
+    return !args.some((arg) => /^--(?:pre|hostname-bin)(?:=|$)/.test(arg));
+  }
+  if (bin === "ag") {
+    return !args.some((arg) => isLongFlag(arg, ["pager"]));
   }
   if (bin === "sort") {
     return !args.some(
-      (arg) =>
-        arg === "-o" || arg.startsWith("-o") || arg === "--output" || arg.startsWith("--output="),
+      (arg) => hasShortFlag(arg, "o") || isLongFlag(arg, ["output", "compress-program"]),
     );
   }
+  if (bin === "file") {
+    return !args.some((arg) => hasShortFlag(arg, "C") || isLongFlag(arg, ["compile"]));
+  }
+  if (bin === "ps") {
+    // A BSD-style `e` (`ps eww`) prints every process's environment.
+    return !args.some((arg) => /^[a-zA-Z]*e/.test(arg));
+  }
   if (bin === "yq") {
-    return !args.some((arg) => arg === "-i" || arg === "--inplace");
+    return !args.some(
+      (arg) => hasShortFlag(arg, "is") || /^--(?:inplace|split-exp)(?:=|$)/.test(arg),
+    );
   }
   if (bin === "jq") {
     return !args.some((arg) => /\benv\b|\$ENV\b/.test(arg));
