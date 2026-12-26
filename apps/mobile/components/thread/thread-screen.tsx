@@ -8,7 +8,6 @@ import {
   chatUserBubbleColors,
   composerMentionGroup,
   isComposingProgress,
-  isRunWaitingOnUser,
   isRunWorking,
   liveActivityLine,
   messageAuthorName,
@@ -18,6 +17,7 @@ import {
   displayName as safeDisplayName,
   shownBotThreadId,
   workingRoutineName,
+  workingRunPerBot,
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { imageSkipFailedLabel } from "@rakazo/i18n/image-skip";
@@ -121,10 +121,6 @@ import { ThreadMessageList } from "./thread-message-list";
 import { useThreadPins } from "./thread-pins";
 import { useLatestRowActions, useThreadRows } from "./thread-rows";
 import { useThreadRunError } from "./thread-run-error";
-
-function isActiveStatus(status: string | undefined): boolean {
-  return isRunWorking(status) || isRunWaitingOnUser(status);
-}
 
 const noAgentSkills: AgentSkillCatalogEntry[] = [];
 
@@ -376,21 +372,16 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     () => (!inGroup && titleBot ? chatUserBubbleColors(titleBot.color, titleBot.id) : undefined),
     [inGroup, titleBot?.color, titleBot?.id],
   );
-  const activeGroupBots = useMemo(() => {
+  // A bot only waiting on the user (an ask card, a computer takeover) is left out: its card is the
+  // state.
+  const workingGroupBots = useMemo(() => {
     if (!inGroup) return [];
-    const seen = new Set<string>();
     const active = snap?.activeRuns ?? (snap?.run ? [snap.run] : []);
-    return active.flatMap((run) => {
-      if (!run.botId || seen.has(run.botId) || !isActiveStatus(run.status)) return [];
+    return workingRunPerBot(active).flatMap((run) => {
       const member = snap?.members?.find((candidate) => candidate.botId === run.botId);
-      if (!member) return [];
-      seen.add(run.botId);
-      return [{ ...member, status: run.status }];
+      return member ? [{ ...member, status: run.status }] : [];
     });
   }, [inGroup, snap?.activeRuns, snap?.members, snap?.run]);
-  // A bot waiting on the user (an ask card, a computer takeover) can still be stopped, but its
-  // card is the state: no typing dots under it.
-  const workingGroupBots = activeGroupBots.filter((bot) => isRunWorking(bot.status));
 
   const speakFinishedReplyRef = useAutoSpeakReply({
     botId,

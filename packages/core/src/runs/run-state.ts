@@ -131,6 +131,18 @@ export function isRunWorking(status: string | null | undefined): boolean {
   return WORKING_RUN_STATUSES.some((working) => working === status);
 }
 
+/** One working run for each bot, in the order given. A bot can have many runs queued in a chat. */
+export function workingRunPerBot<R extends { status: string; botId?: string }>(
+  runs: readonly R[],
+): R[] {
+  const seen = new Set<string | undefined>();
+  return runs.filter((run) => {
+    if (!isRunWorking(run.status) || seen.has(run.botId)) return false;
+    seen.add(run.botId);
+    return true;
+  });
+}
+
 export function workingRoutineName(
   runs: readonly {
     status: string;

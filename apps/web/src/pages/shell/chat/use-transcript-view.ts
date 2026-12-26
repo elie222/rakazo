@@ -9,6 +9,7 @@ import {
   shownBotThreadId,
   userMentionTargets,
   workingRoutineName,
+  workingRunPerBot,
 } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { useCallback, useMemo } from "react";
@@ -79,7 +80,7 @@ export function useTranscriptView({
   );
   const workingBots: GroupAvatarMember[] = useMemo(
     () =>
-      workingRuns.map((run) => {
+      workingRunPerBot(workingRuns).map((run) => {
         const bot = resolveBot(run.botId);
         return {
           botId: run.botId,
