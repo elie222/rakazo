@@ -5,7 +5,7 @@ test "a stream replaces its prefix and appends deltas without exposing thinking"
     progress(mut s, std.json.Value.parse(r#"{"payload":{"text":"route","streaming":true}}"#)?)
     progress(mut s, std.json.Value.parse(r#"{"payload":{"delta":" 👋","streaming":true}}"#)?)
     progress(mut s, std.json.Value.parse(r#"{"payload":{"thinkingDelta":"internal"}}"#)?)
-    assert s.partial == "route 👋"
+    assert s.replies[0].text == "route 👋"
 }
 
 test "history pages prepend messages and retire the cursor at the oldest page" {
@@ -161,4 +161,31 @@ test "a read receipt roster refresh retains accessible cached chats only" {
     open_chat(mut s,"scout")
     let _=update(mut s,Event {action:"3/list",status:200,value:r#"{"json":{"current":{"id":"space","bots":[{"id":"scout"}]}}}"#})
     assert s.recent.is_empty()
+}
+
+test "reopened replies resume by run without leaking hidden text into history" {
+    let s=State {signed:true,bot:"scout"}
+    s.settings.stream=false
+    assert update(mut s,Event {action:"0/snapshot",status:200,value:r#"{"json":{"cursor":4,"run":{"id":"a","status":"running"},"messages":[{"id":"progress:a","runId":"a","blocks":[{"kind":"text","text":"The "},{"kind":"progress","text":"trail"},{"kind":"thinking","text":"private"},{"kind":"steps","steps":[]}]},{"id":"progress:b","runId":"b","blocks":[{"kind":"progress","text":"Another"}]}]}}"#})
+    assert s.rows.len()==1 && get(s.rows[0],"blocks").len()==1
+    assert !s.rows[0].encode().contains("trail") && !s.rows[0].encode().contains("private")
+    assert update(mut s,Event {action:"0/live",status:200,value:r#"{"json":{"seq":5,"type":"thread.progress","runId":"a","payload":{"streaming":true,"delta":" starts"}}}"#})
+    assert s.replies.len()==2 && s.replies[0].text=="The trail starts"
+    assert s.replies[1].text=="Another"
+    apply_page(mut s,std.json.Value.parse(r#"{"messages":[{"id":"previous"}]}"#)?,true)
+    assert s.replies[0].text=="The trail starts"
+    assert update(mut s,Event {action:"0/snapshot",status:200,value:r#"{"json":{"cursor":6,"messages":[{"id":"done"}]}}"#})
+    assert s.replies.is_empty()
+}
+
+test "a handoff published after the card requests a fresh waiting run" {
+    let s=State {signed:true,bot:"scout",connected:true}
+    s.settings.me=std.json.Value.parse(r#"{"userId":"alice"}"#)?
+    assert update(mut s,Event {action:"0/snapshot",status:200,value:r#"{"json":{"cursor":7,"run":{"id":"r","status":"running"}}}"#})
+    let event=Event {action:"0/live",status:200,value:r#"{"json":{"seq":8,"type":"computer.takeover.requested","runId":"r"}}"#}
+    let _=update(mut s,event)
+    let _=update(mut s,event)
+    assert s.out.len()==1 && s.out[0].path=="/rpc/threads/get"
+    assert update(mut s,Event {action:"0/snapshot",status:200,value:r#"{"json":{"cursor":8,"run":{"id":"r","status":"waiting_takeover","userId":"alice"}}}"#})
+    assert can_answer_screen(s)
 }

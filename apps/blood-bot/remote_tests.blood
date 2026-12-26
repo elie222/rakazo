@@ -77,3 +77,16 @@ test "renewing a held lease never invents user input or renews after release" {
     assert s.out.len()==3
     assert s.work.remote.lease.is_empty()
 }
+
+test "a viewer can open a screen without taking control from chat or the panel" {
+    let s=State {bot:"scout",signed:true}
+    let viewer=std.json.Value.parse(r#"{"state":"running","canControl":false}"#)?
+    sync_takeover(mut s,std.json.Value.parse(r#"{"id":"r","status":"waiting_takeover"}"#)?)
+    assert takeover_action(mut s,"takeover-status:r",viewer,200)
+    assert !takeover_action(mut s,"takeover-control:r",.Null,0)
+    assert workspace_action(mut s,"computer",.Null)
+    assert workspace_action(mut s,"machine",viewer)
+    assert remote_action(mut s,"remote-take",.Null,0)
+    assert s.out[s.out.len()-1].path=="/rpc/computer/preview"
+    assert s.work.remote.stage.is_empty()
+}

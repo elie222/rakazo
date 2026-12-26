@@ -1,7 +1,7 @@
 namespace bloodbot
 
 priv struct Workspace {
-    remote: Remote = Remote {}
+    remote: Remote = Remote {}, can_control: bool = true
     panel: str = "", loading: bool = false
     servers: std.json.Value = .Null, grants: std.json.Value = .Null
     catalog: std.json.Value = .Null, query: str = "", detail: str = ""
@@ -64,6 +64,7 @@ priv fn workspace_action(mut s: State, key: str, data: std.json.Value) -> bool {
         rpc(mut s, "machine", if key == "boot" { "computer/boot" } else { "computer/status" }, target(s))
     } else if key == "machine" {
         s.work.state = field(data, "state")
+        s.work.can_control=get(data,"canControl").as_bool() ?? true
         if s.work.state == "running" {
             rpc(mut s, "preview", "computer/preview", target(s))
             return true
@@ -134,7 +135,7 @@ priv fn workspace(mut v: ui.View<Msg>, s: State, t: Theme, width: f32) {
     text(mut v,"title",title,17.0,2,t.ink)
     v.space()
     if w.panel == "computer" {
-        if w.state=="running" && (!w.screen.is_none() || !w.remote.lease.is_empty()) {remote_header(mut v,w.remote,t)}
+        if w.can_control && w.state=="running" && (!w.screen.is_none() || !w.remote.lease.is_empty()) {remote_header(mut v,w.remote,t)}
         icon(mut v,t,"browse","View files","folder",false)
         icon(mut v,t,"computer","Refresh screen","arrow.clockwise",false)
     }

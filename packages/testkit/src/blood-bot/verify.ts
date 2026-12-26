@@ -487,6 +487,10 @@ export async function verify(
     samples.sendToPartialMs = performance.now() - sent;
     assert(!inChat(last));
     await shot("04-streaming");
+    await click("Writer", () => frame.connected && inChat("three headlines"));
+    await click("Scout", () => frame.connected && inChat("The trail starts") && has("Stop"));
+    assert.equal(frame.transcript.filter((line) => line.includes("The trail starts")).length, 1);
+    await shot("04-reopened");
     await type("Keep this draft");
     gate.resolve();
     await wait("final text", () => inChat(last) && has("Send"));

@@ -38,7 +38,7 @@ priv struct State {
     drafts: Map<str, Draft> = Map.new()
     recent: Vec<RecentChat> = [], chat_space: str = "", previewing: bool = false
     rows: Vec<std.json.Value> = [], older: str = "", scroll: u64 = 0
-    busy: bool = false, partial: str = "", error: str = "", failed: str = "", retryable: bool = false
+    busy: bool = false, replies: Vec<LiveReply> = [], error: str = "", failed: str = "", retryable: bool = false
     cursor: i64 = -1, generation: u64 = 0, account: u64 = 0, connected: bool = false
     sending: str = "", nonce: str = "", sent_payload: str = ""
     attachment: str = "", filename: str = "", waiting: Set<str> = Set.new()

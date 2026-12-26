@@ -43,7 +43,7 @@ priv fn clear_history(mut s: State) {
     s.takeover=Takeover {}
     s.rows.clear()
     s.older = ""
-    s.partial = ""
+    s.replies.clear()
     s.failed = ""
     s.retryable = false
     s.busy = false
@@ -127,6 +127,31 @@ priv fn open_chat(mut s: State, id: str) {
     rpc(mut s, "notices", "notifications/subscribe", "")
 }
 
+// A progress row is the snapshot of the same reply that receives subsequent deltas.
+priv struct LiveReply { run: str, text: str = "" }
+
+priv fn restore_reply(mut s: State, row: std.json.Value) -> std.json.Value {
+    let blocks=get(row,"blocks")
+    let text=""
+    let extra=std.buf.new<std.json.Value>()
+    for i in 0..blocks.len() {
+        let block=blocks.at(i) ?? .Null
+        let kind=field(block,"kind")
+        if kind=="text" || (kind=="progress" && !(get(block,"activity").as_bool() ?? false)) {
+            text.push(field(block,"text"))
+        } else if kind!="thinking" {std.buf.push(mut extra,block)}
+    }
+    if !text.is_empty() {
+        let run=std.text.strip_prefix(field(row,"id"),"progress:") ?? ""
+        s.replies.push(LiveReply {run,text})
+    }
+    if std.buf.len(extra)==0 {return .Null}
+    let activity=std.json.object()
+    for key in ["id","botId","runId","role"] {activity.push(key,get(row,key))}
+    activity.push("blocks",.List {items:move extra})
+    activity.finish()
+}
+
 priv fn apply_page(mut s: State, data: std.json.Value, older: bool) {
     let messages = get(data, "messages")
     let rows: Vec<std.json.Value> = []
@@ -141,8 +166,15 @@ priv fn apply_page(mut s: State, data: std.json.Value, older: bool) {
             }
         }
     }
+    if !older {s.replies.clear()}
     for i in 0..messages.len() {
-        rows.push(messages.at(i) ?? .Null)
+        let row=messages.at(i) ?? .Null
+        if field(row,"id").starts_with("progress:") {
+            if older {continue}
+            row=restore_reply(mut s,row)
+            if row.is_null() {continue}
+        }
+        rows.push(row)
     }
     if older {
         for row in s.rows { rows.push(row.clone()) }
@@ -156,10 +188,16 @@ priv fn apply_page(mut s: State, data: std.json.Value, older: bool) {
 
 priv fn progress(mut s: State, event: std.json.Value) {
     let payload = get(event, "payload")
-    if get(payload, "streaming").as_bool() ?? false {
-        let text = field(payload, "text")
-        if !text.is_empty() { s.partial = move text }
-        s.partial.push(field(payload, "delta"))
+    let run=field(event,"runId")
+    if get(payload,"reset").as_bool() ?? false {s.replies.retain { r => r.run!=run }}
+    if (get(payload,"streaming").as_bool() ?? false) && !(get(payload,"activity").as_bool() ?? false) {
+        let index=s.replies.len()
+        for i in 0..s.replies.len() {
+            if s.replies[i].run==run {index=i;break}
+        }
+        if index==s.replies.len() {s.replies.push(LiveReply {run})}
+        if get(payload,"delta").is_str() {s.replies[index].text.push(field(payload,"delta"))}
+        else if get(payload,"text").is_str() {s.replies[index].text=field(payload,"text")}
     }
     s.busy = true
 }
@@ -395,7 +433,7 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.busy = status == "running" || status == "queued" || status == "leased"
         s.failed = if status == "failed" { field(run, "id") } else { "" }
         s.retryable = get(run, "retryable").as_bool() ?? false
-        if !s.busy { s.partial = "" }
+        if !s.busy { s.replies.clear() }
         if !s.connected {
             s.connected = true
             s.error = ""
@@ -499,7 +537,10 @@ priv fn update(mut s: State, e: Event) -> bool {
         else if kind == "run.started" { s.busy = true }
         else if kind == "thread.message.created" {
             let payload = get(data, "payload")
-            if field(payload, "role") == "bot" { s.partial = "" }
+            if field(payload, "role") == "bot" {
+                let run=field(data,"runId")
+                s.replies.retain { r => !run.is_empty() && r.run!=run }
+            }
             s.rows.push(payload)
             refresh(mut s)
         }
@@ -508,7 +549,7 @@ priv fn update(mut s: State, e: Event) -> bool {
             refresh(mut s)
             rpc(mut s, "list", "spaces/list", "")
         }
-        else if kind.starts_with("run.") || kind.starts_with("thread.message.") {
+        else if kind.starts_with("run.") || kind.starts_with("thread.message.") || kind=="computer.takeover.requested" || kind=="computer.takeover.released" {
             refresh(mut s)
             if kind == "run.completed" || kind == "run.cancelled" || kind == "run.failed" { rpc(mut s, "list", "spaces/list", "") }
             return false

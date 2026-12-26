@@ -3,7 +3,7 @@ namespace bloodbot
 // Keep chat previews separate from the inspector and the interactive desktop.
 priv struct Takeover {
     run:str = "", owner:str = "", saving:bool = false
-    preview:Workspace = Workspace {}
+    preview:Workspace = Workspace {}, can_control:bool=false
 }
 
 priv fn sync_takeover(mut s:State, run:std.json.Value) {
@@ -14,6 +14,7 @@ priv fn sync_takeover(mut s:State, run:std.json.Value) {
     }
     if id==s.takeover.run {return}
     s.takeover=Takeover {run:id.clone(),owner:field(run,"userId")}
+    rpc(mut s,"takeover-status:$id","computer/status",target(s))
     rpc(mut s,"takeover-image:$id","computer/preview","${target(s)},\"runId\":${quote(id)}")
 }
 
@@ -24,6 +25,10 @@ priv fn can_answer_screen(s:State) -> bool {
 priv fn takeover_action(mut s:State,key:str,data:std.json.Value,status:u64) -> bool {
     let id=s.takeover.run.clone()
     if id.is_empty() {return false}
+    if key=="takeover-status:$id" {
+        s.takeover.can_control=status==200 && (get(data,"canControl").as_bool() ?? true)
+        return true
+    }
     if key=="takeover-image:$id" {
         if status==200 {s.takeover.preview.pixels=field(data,"image")}
         return true
@@ -34,7 +39,7 @@ priv fn takeover_action(mut s:State,key:str,data:std.json.Value,status:u64) -> b
         return true
     }
     if s.takeover.saving || !s.work.panel.is_empty() {return false}
-    if key=="takeover-control:$id" {
+    if key=="takeover-control:$id" && s.takeover.can_control {
         s.work=Workspace {panel:"computer",state:"running"}
         return remote_action(mut s,"remote-take",data,0)
     }
@@ -71,7 +76,7 @@ priv fn computer_card(mut v:ui.View<Msg>,s:State,t:Theme,row:std.json.Value,bloc
                 button(mut v,t,"takeover-skip:$id","Skip",false)
                 button(mut v,t,"takeover-done:$id","I’m done",false)
             }
-            button(mut v,t,"takeover-control:$id","Take control",true)
+            if s.takeover.can_control {button(mut v,t,"takeover-control:$id","Take control",true)}
             v.end(move buttons)
         }
     } else if s.members.len()==0 && state!="Needs you" {v.on_click(click("computer","View computer"))}
@@ -89,7 +94,7 @@ test "a takeover is scoped to its owner and exact waiting run" {
     assert !takeover_action(mut s,"takeover-done:a",.Null,0)
     assert takeover_action(mut s,"takeover-skip:b",.Null,0)
     assert !takeover_action(mut s,"takeover-done:b",.Null,0)
-    assert s.out.len()==3 && s.out[2].body.contains(r#""runId":"b""#) && s.out[2].body.contains("skipped")
+    assert s.out[s.out.len()-1].body.contains(r#""runId":"b""#) && s.out[s.out.len()-1].body.contains("skipped")
     clear_history(mut s)
     assert s.takeover.run.is_empty()
 }

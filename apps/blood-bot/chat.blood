@@ -160,8 +160,15 @@ priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
         v.end(move item)
     }
     if s.busy {
-        if !s.settings.stream || s.partial.is_empty() { text(mut v, "working", "Working…", 14.0, 0, t.muted) }
-        else { bubble(mut v, t, "stream", s.partial, false, max, "") }
+        let visible=false
+        if s.settings.stream {
+            for reply in s.replies {
+                if reply.text.is_empty() {continue}
+                bubble(mut v,t,"stream:${reply.run}",reply.text,false,max,"")
+                visible=true
+            }
+        }
+        if !visible {text(mut v,"working","Working…",14.0,0,t.muted)}
     }
     if !s.failed.is_empty() {
         text(mut v, "error", "Couldn’t finish this reply.", 14.0, 0, t.muted)

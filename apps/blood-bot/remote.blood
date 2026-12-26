@@ -125,7 +125,7 @@ priv fn remote_action(mut s: State, key: str, data: std.json.Value, status: u64)
         return true
     }
     if key=="remote-take" {
-        if !r.lease.is_empty() || !r.stage.is_empty() || s.work.state!="running" || s.work.loading {return true}
+        if !s.work.can_control || !r.lease.is_empty() || !r.stage.is_empty() || s.work.state!="running" || s.work.loading {return true}
         s.error=""
         s.work.remote.stage="remote-taken"
         rpc(mut s,"remote-taken","computer/takeover","${target(s)},\"existingLease\":\"reject\"")
