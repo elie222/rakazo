@@ -261,7 +261,6 @@
   "packages/adapters/src/payments/payment-wallet-factory.ts:PaymentWalletProviderKind",
   "packages/adapters/src/phone-calls/call-agent.prompt.ts:CallBriefing",
   "packages/adapters/src/phone-calls/phone-call-bridge.ts:PhoneCallBridgeDeps",
-  "packages/adapters/src/phone-calls/phone-call-service.ts:PhoneCallActor",
   "packages/adapters/src/phone-calls/phone-call.test-support.ts:PHONE_CALL_INPUT",
   "packages/adapters/src/providers/agent-cli/opencode/opencode-agent.ts:openCodeConfig",
   "packages/adapters/src/providers/billing/stripe/stripe-billing.ts:StripeBillingConfig",

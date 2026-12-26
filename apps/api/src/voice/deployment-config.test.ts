@@ -20,7 +20,7 @@ import {
   transcribeVoice,
   voiceContext,
 } from "../calls/voice.js";
-import { deploymentVoiceFromEnv } from "./deployment-config.js";
+import { deploymentSupportsRealtime, deploymentVoiceFromEnv } from "./deployment-config.js";
 
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof Database>()),
@@ -61,6 +61,29 @@ function deps(override = false, cred: unknown = null) {
 beforeEach(() => vi.mocked(remainingSpeechAllowance).mockResolvedValue(1000000n));
 
 describe("deployment speech default", () => {
+  it("keeps live calls off without a live rate for the provider", async () => {
+    const d = deps();
+    const deployment = deploymentVoiceFromEnv(
+      JSON.stringify({
+        ...config,
+        provider: "openrouter",
+        pricing: {
+          synthesize: price,
+          transcribe: { ...price, model: "openai/whisper-large-v3", unit: "seconds" },
+        },
+      }),
+    )!;
+    d.env!.deploymentVoice = deployment;
+    expect(deploymentSupportsRealtime(deployment)).toBe(false);
+    expect(await effectiveVoiceStatus(d, actor)).toMatchObject({
+      ready: true,
+      transcribe: true,
+      realtime: false,
+    });
+    const openai = deploymentVoiceFromEnv(JSON.stringify({ ...config, provider: "openai" }))!;
+    expect(deploymentSupportsRealtime(openai)).toBe(true);
+  });
+
   it("is optional and rejects unsafe pricing without disclosing input", () => {
     expect(deploymentVoiceFromEnv(undefined)).toBeUndefined();
     expect(() =>

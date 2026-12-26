@@ -50,10 +50,7 @@ export async function openInAppRealtime(
   return runAsTenant(actor, async () => {
     const loaded = await loadDefaultVoiceCredential(deps, actor, undefined, request.signal);
     if (!loaded) {
-      throw new ClientError(
-        "BAD_REQUEST",
-        "Connect a realtime voice provider (OpenAI, Google Gemini, or xAI) in Voice settings.",
-      );
+      throw new ClientError("BAD_REQUEST", "Connect a realtime voice provider in Voice settings.");
     }
     const providerId = loaded.cred.provider;
     const deploymentPolicy = loaded.deployment ? deps.env?.deploymentVoice : undefined;

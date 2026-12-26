@@ -208,16 +208,7 @@ export function startCall(call: StartCallOptions): void {
   deviceLanguage = deviceVoice ? recognitionLanguage() : undefined;
   autoLanguage = transcribe !== false && (call.autoLanguage ?? callAutoLanguage.get());
   chosenAutoLanguage = autoLanguage;
-  spokenMemory.clear();
-  replySpeech.clear();
-  streamRunId = null;
-  interim.clear();
-  micOpen = false;
-  bargedIn = false;
-  awaitingReply = false;
-  approvalRunId = null;
-  awaitedRunId = null;
-  finishedRunIds.clear();
+  // endCall above already cleared the previous call's turns.
   state = {
     botId: call.botId,
     botName: call.botName,
@@ -232,7 +223,7 @@ export function startCall(call: StartCallOptions): void {
     heard: "",
     exchanges: [],
   };
-  const subscribeLegacyAudio = () => {
+  const subscribeLegacyAudio = (notice = "") => {
     unsubSpeech = speaker.subscribe((speech) => {
       if (!state || state.phase === "ringing" || liveMode) return;
       if (openingPending && speech.status === "idle") openingPending = false;
@@ -262,7 +253,8 @@ export function startCall(call: StartCallOptions): void {
         return;
       }
       if (heard.status === "listening") {
-        set({ heard: pendingCallSecretAsk(thread) ? "" : heard.transcript });
+        const text = pendingCallSecretAsk(thread) ? "" : heard.transcript;
+        set({ heard: text, caption: text && state.caption === notice ? "" : state.caption });
         if (state.phase === "speaking") interim.hear(heard.transcript);
       } else interim.clear();
       if (heard.error) {
@@ -339,7 +331,7 @@ export function startCall(call: StartCallOptions): void {
         }
         liveMode = false;
         liveClient = null;
-        subscribeLegacyAudio();
+        subscribeLegacyAudio(reason);
         openTurns(state.connectedAt ?? undefined, reason);
       };
       if (!hasSocket) return fallback();

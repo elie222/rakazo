@@ -1,4 +1,9 @@
-import { phoneCallRecoverJobKey, phoneCallWakeJobKey } from "@rakazo/adapter-kit";
+import {
+  phoneCallRecoverJobKey,
+  phoneCallWakeJobKey,
+  VoiceAccountError,
+} from "@rakazo/adapter-kit";
+
 import { ClientError } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { clearThread, LeaseLostError, withLease } from "@rakazo/db";
@@ -26,6 +31,145 @@ postgres("phone calls (PostgreSQL)", () => {
         include: { task: { select: { prompt: true } } },
       }),
     );
+
+  it("does not buy a number or dial when live voice refuses the approved call", async () => {
+    const run = await seed();
+    const { calls, telephony } = service({
+      checkVoice: async () => {
+        throw new VoiceAccountError("VOICE_KEY_REJECTED", "private details");
+      },
+    });
+    const buy = vi.spyOn(telephony, "buyNumber");
+    const dial = vi.spyOn(telephony, "placeCall");
+    const refusal = await place(calls, run);
+    expect(refusal).toMatchObject({ error: expect.not.stringContaining("private details") });
+    expect(buy).not.toHaveBeenCalled();
+    expect(dial).not.toHaveBeenCalled();
+  });
+
+  it.each(["signal", "database"])(
+    "stops a call cancelled during the voice check via %s",
+    async (source) => {
+      const run = await seed();
+      const controller = new AbortController();
+      let checkedSignal: AbortSignal | undefined;
+      const { calls, telephony } = service({
+        checkVoice: async (_owner, signal) => {
+          if (source === "signal") {
+            checkedSignal = signal;
+            controller.abort();
+          } else {
+            await fixture(() =>
+              db.prisma.run.update({ where: { id: run.id }, data: { status: "cancelled" } }),
+            );
+          }
+        },
+      });
+      const buy = vi.spyOn(telephony, "buyNumber");
+      const dial = vi.spyOn(telephony, "placeCall");
+      const result = place(calls, run, undefined, controller.signal);
+      if (source === "signal") {
+        await expect(result).rejects.toMatchObject({ name: "AbortError" });
+        expect(checkedSignal?.aborted).toBe(true);
+      } else await expect(result).resolves.toHaveProperty("error");
+      expect(buy).not.toHaveBeenCalled();
+      expect(dial).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["purchase", "notification", "dial"])(
+    "handles a run stopped during %s",
+    async (stage) => {
+      const run = await seed();
+      const { calls, telephony, events } = service();
+      const stop = async () => {
+        await fixture(() =>
+          db.prisma.run.update({ where: { id: run.id }, data: { status: "cancelled" } }),
+        );
+      };
+      const numbers = telephony.numbers.size;
+      const before = telephony.calls.size;
+      if (stage === "purchase") {
+        const buy = telephony.buyNumber.bind(telephony);
+        vi.spyOn(telephony, "buyNumber").mockImplementationOnce(async (input) => {
+          const bought = await buy(input);
+          await stop();
+          return bought;
+        });
+      } else if (stage === "notification") {
+        vi.spyOn(events, "notify").mockImplementationOnce(stop);
+      } else {
+        const dial = telephony.placeCall.bind(telephony);
+        vi.spyOn(telephony, "placeCall").mockImplementationOnce(async (input) => {
+          const placed = await dial(input);
+          await stop();
+          return placed;
+        });
+        // The provider reports the call over while the hang-up is still in flight.
+        const hangUp = telephony.hangUp.bind(telephony);
+        vi.spyOn(telephony, "hangUp").mockImplementationOnce(async (externalId) => {
+          await calls.observe({ externalId, status: "completed" });
+          return hangUp(externalId);
+        });
+      }
+      await expect(place(calls, run)).resolves.toHaveProperty("error");
+      expect(telephony.calls.size).toBe(before + (stage === "dial" ? 1 : 0));
+      if (stage === "purchase") {
+        expect(telephony.numbers.size).toBe(numbers);
+        expect(
+          await fixture(() => db.prisma.phoneLine.count({ where: { userId: run.userId } })),
+        ).toBe(0);
+      } else {
+        const call = await fixture(() =>
+          db.prisma.phoneCall.findFirstOrThrow({ where: { userId: run.userId } }),
+        );
+        expect(call.status).toBe("ended");
+        // The stop ended the work, so no follow-up run reports on the call.
+        expect(await wakes(run)).toHaveLength(0);
+        if (stage === "dial")
+          expect(telephony.calls.get(call.externalId!)?.status).toBe("completed");
+      }
+    },
+  );
+
+  it.each(["leased", "queued"])(
+    "keeps the call up for the worker that replays a %s run",
+    async (status) => {
+      const run = await seed();
+      const { calls, telephony } = service();
+      const dial = telephony.placeCall.bind(telephony);
+      vi.spyOn(telephony, "placeCall").mockImplementationOnce(async (input) => {
+        const placed = await dial(input);
+        await fixture(() => db.prisma.run.update({ where: { id: run.id }, data: { status } }));
+        return placed;
+      });
+      const hangUp = vi.spyOn(telephony, "hangUp");
+      await expect(place(calls, run)).resolves.toHaveProperty("error");
+      expect(hangUp).not.toHaveBeenCalled();
+      const call = await fixture(() =>
+        db.prisma.phoneCall.findFirstOrThrow({ where: { userId: run.userId } }),
+      );
+      expect(call.status).not.toBe("ended");
+    },
+  );
+
+  it("wakes nobody when the provider ends a stopped run's call first", async () => {
+    const run = await seed();
+    const { calls, telephony } = service();
+    const dial = telephony.placeCall.bind(telephony);
+    vi.spyOn(telephony, "placeCall").mockImplementationOnce(async (input) => {
+      const placed = await dial(input);
+      await fixture(() =>
+        db.prisma.run.update({ where: { id: run.id }, data: { status: "cancelled" } }),
+      );
+      // The media stream records the provider's id, then the far end hangs up.
+      await calls.started(input.stream.parameters.callId!, placed.externalId);
+      await calls.observe({ externalId: placed.externalId, status: "completed" });
+      return placed;
+    });
+    await expect(place(calls, run)).resolves.toHaveProperty("error");
+    expect(await wakes(run)).toHaveLength(0);
+  });
 
   it("places one call per approved request and buys the line on the first call only", async () => {
     const run = await seed();

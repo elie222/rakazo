@@ -44,6 +44,7 @@ export const phoneCallTools: ToolHandlers = {
         input,
         call.effectKey,
         deps,
+        ctx.context.signal,
       ),
     );
   },

@@ -184,7 +184,7 @@ export class LiveVoiceDevice {
     else run();
   }
 
-  close(reason: { error?: string; farewell?: string }): void {
+  close(reason: { accessRefused?: boolean; error?: string; farewell?: string }): void {
     if (this.ended) return;
     this.stop();
     if (this.ws.readyState !== this.ws.OPEN) return;

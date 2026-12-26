@@ -6,6 +6,7 @@ import type {
   RealtimeVoiceEvent,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
+import { VoiceAccountError } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import type {
   LiveVoiceClientMessage,
@@ -123,7 +124,7 @@ function parseJsonObject(raw: string): Record<string, unknown> | null {
 /**
  * Carries browser/desktop WebSocket connections for in-app live speech-to-speech calls
  * (`/api/voice/live`), bridging 24 kHz PCM16 audio to whichever realtime `VoiceProvider`
- * the user has configured (OpenAI, Google Gemini, or xAI).
+ * the user has configured.
  */
 export class LiveVoiceBridge {
   private readonly wss = new WebSocketServer({
@@ -388,7 +389,7 @@ export class LiveVoiceBridge {
     });
     const key = callKey(actor, params.callId);
 
-    const cleanup = async (error?: string, farewell?: string) => {
+    const cleanup = async (error?: string, farewell?: string, accessRefused = false) => {
       if (closed) return;
       // Reports the last unfinished lines before it returns, so they still reach the chat.
       const closing = model?.close();
@@ -409,7 +410,11 @@ export class LiveVoiceBridge {
       if (this.calls.get(key)?.device === device) this.calls.delete(key);
       releaseUserSlot();
       await bestEffort("live-voice.flush-transcripts", transcriptChain);
-      device.close({ ...(error ? { error } : {}), ...(farewell ? { farewell } : {}) });
+      device.close({
+        ...(accessRefused ? { accessRefused } : {}),
+        ...(error ? { error } : {}),
+        ...(farewell ? { farewell } : {}),
+      });
       await providerClosed;
       // Last: aborting drops the provider's connection, and with it an orderly close.
       controller.abort();
@@ -919,7 +924,7 @@ export class LiveVoiceBridge {
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not start live voice.";
       log.warn("live voice session failed to start", { reason: message });
-      await cleanup(message);
+      await cleanup(message, undefined, error instanceof VoiceAccountError && !!error.code);
     }
   }
 

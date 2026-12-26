@@ -651,11 +651,14 @@ Set `PHONE_CALLS_ENABLED=false` on both the API and worker to turn them off. `PH
 (default `2`) is the minimum time between a bot's calls to the same person, and `PHONE_CALL_RING_SECONDS`
 (default `45`) is how long an unanswered call rings.
 
-When a user connects **OpenAI**, **Google Gemini**, or **xAI** in **Settings → Voice** (either with an
+When a user connects **OpenAI**, **Google Gemini**, **OpenRouter**, or **xAI** in **Settings → Voice** (either with an
 API key or by reusing their existing connection from **Settings → Models**), web and desktop calls
 stream bidirectional audio over `/api/voice/live` using that provider's realtime speech-to-speech API,
 with automatic tool handoff back to the bot when actions or lookups are needed. Other voice providers
 and mobile calls use turn-based speech recognition and text-to-speech.
+
+OpenRouter live calls require a connection with realtime access. OpenRouter has no built-in live
+rate, so deployment-funded OpenRouter speech stays turn-based.
 
 - To supply a shared server-wide default voice provider for users without their own key, see
   [Deployment speech](./deployment-voice.md) (`DEPLOYMENT_VOICE`).

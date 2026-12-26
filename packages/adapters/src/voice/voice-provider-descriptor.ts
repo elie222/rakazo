@@ -35,6 +35,8 @@ export interface VoiceProviderDefinition {
   modelScopedVoices?: boolean;
   /** Reuse dispatch credential validation before advertising a deployment connection. */
   validateConnection?(connection: VoiceConnectionFields, options: VoiceProviderOptions): void;
+  /** Speech credentials may lack realtime access. Verify before spending on telephony. */
+  checkRealtimeBeforeDial?: boolean;
   /** A fixed synthesis model when the endpoint has no model selector. */
   synthesisModel?: string;
   /** Per-second reservation and missing-usage estimate for the default live model. */

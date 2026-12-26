@@ -1,6 +1,8 @@
 import type {
   AdapterContext,
   AdapterDescriptor,
+  RealtimeVoiceSession,
+  RealtimeVoiceSessionRequest,
   SpeechClip,
   VoiceCapabilities,
   VoiceInfo,
@@ -12,7 +14,10 @@ import type {
   VoiceVerifyResult,
 } from "@rakazo/adapter-kit";
 import { deadlineSignal } from "@rakazo/core";
+import { OPENAI_REALTIME_VOICES, openAIVoice } from "../../../voice/openai-voices.js";
 import { parsePcmContentType, pcmToWav } from "../../../voice/pcm-wav.js";
+import { realtimeAudioConfig } from "../../../voice/realtime-audio-session.js";
+import { openOpenAiStyleRealtimeSession } from "../../../voice/realtime-ws.js";
 import {
   readVoiceAudio,
   readVoiceJson,
@@ -27,6 +32,8 @@ import type { VoiceProviderDefinition } from "../../../voice/voice-provider-desc
 export const OPENROUTER_VOICE_PROVIDER_ID = "openrouter";
 const API = "https://openrouter.ai/api/v1";
 const PROVIDER = "OpenRouter";
+const REALTIME_URL = "wss://openrouter.ai/api/alpha/realtime";
+const REALTIME_MODEL = "openai/gpt-realtime-2.1";
 const TTS_MODEL = "mistralai/voxtral-mini-tts-2603";
 const STT_MODEL = "openai/whisper-large-v3";
 const MAX_LISTED_MODELS = 500;
@@ -70,15 +77,33 @@ async function fetchSpeechModels(apiKey: string, signal: AbortSignal): Promise<S
   return models;
 }
 
-/** Speech and transcription through OpenRouter's OpenAI-shaped audio endpoints. */
+export function openRouterRealtimeConfig(request: RealtimeVoiceSessionRequest) {
+  return realtimeAudioConfig(request, {
+    providerName: PROVIDER,
+    url: new URL(REALTIME_URL),
+    model: request.model || REALTIME_MODEL,
+    sessionModel: false,
+    voice: openAIVoice(request.voiceId, OPENAI_REALTIME_VOICES),
+    transcriptionModel: "gpt-4o-mini-transcribe",
+    turnDetection: "semantic_vad",
+  });
+}
+
 export class OpenRouterVoiceProvider implements VoiceProvider {
   describe(): AdapterDescriptor<VoiceCapabilities> {
     return {
       id: OPENROUTER_VOICE_PROVIDER_ID,
       contractVersion: "1",
       adapterVersion: "0.1.0",
-      capabilities: { catalog: true, synthesize: true, transcribe: true },
+      capabilities: { catalog: true, synthesize: true, transcribe: true, realtime: true },
     };
+  }
+
+  openRealtimeSession(
+    request: RealtimeVoiceSessionRequest,
+    context: AdapterContext,
+  ): Promise<RealtimeVoiceSession> {
+    return openOpenAiStyleRealtimeSession(openRouterRealtimeConfig(request), context);
   }
 
   async verify(apiKey: string, context: AdapterContext): Promise<VoiceVerifyResult> {
@@ -196,12 +221,14 @@ export class OpenRouterVoiceProvider implements VoiceProvider {
 }
 
 export const openRouterVoice: VoiceProviderDefinition = {
+  checkRealtimeBeforeDial: true,
   transcriptionUsageUnit: (model) => (SECONDS_BILLED_STT.has(model) ? "seconds" : undefined),
   modelScopedVoices: true,
   catalog: {
     name: "OpenRouter",
     description: "Speech and transcription from many providers, with one key.",
     transcribe: true,
+    realtime: true,
     speechModel: true,
     speechModels: true,
     defaultSpeechModel: TTS_MODEL,

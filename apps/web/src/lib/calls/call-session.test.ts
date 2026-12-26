@@ -23,6 +23,7 @@ import {
   startCall,
   syncCallIdentity,
   toggleMute,
+  toggleTranscript,
 } from "./call-session";
 import {
   dictation as composerDictation,
@@ -148,6 +149,17 @@ describe("call session", () => {
       caption: "No access to this model.",
     });
     expect(listen).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the refusal on screen until the caller starts talking", async () => {
+    const live = await liveCall();
+    live.onFallback("Using turn-based audio.");
+    toggleTranscript();
+    const update = vi.mocked(dictation.subscribe).mock.calls.at(-1)![0];
+    update({ status: "listening", transcript: "" });
+    expect(getSnapshot()?.caption).toBe("Using turn-based audio.");
+    update({ status: "listening", transcript: "Hello" });
+    expect(getSnapshot()).toMatchObject({ transcriptOpen: true, caption: "", heard: "Hello" });
   });
 
   it("releases a live-only answer when the browser has no WebSocket", async () => {

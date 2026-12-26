@@ -208,3 +208,33 @@ it.each([
   await flush();
   expect(stop).toHaveBeenCalledOnce();
 });
+
+it("explains a refused account without the provider's words", () => {
+  vi.stubGlobal("window", { location: new URL("https://example.test") });
+  let receive!: (data: unknown) => void;
+  vi.stubGlobal(
+    "WebSocket",
+    class {
+      static OPEN = 1;
+      readyState = 1;
+      send = vi.fn();
+      onmessage?: (event: { data: string }) => void;
+      constructor() {
+        receive = (data) => this.onmessage?.({ data: JSON.stringify(data) });
+      }
+      close() {}
+    },
+  );
+  const onFallback = vi.fn();
+  startLiveVoiceSession({
+    botId: "bot",
+    callId: "call",
+    isActive: () => true,
+    isMuted: () => false,
+    onUpdate: vi.fn(),
+    onFallback,
+    onEnd: vi.fn(),
+  });
+  receive({ type: "closed", accessRefused: true, error: "private details" });
+  expect(onFallback).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("turn-based"));
+});

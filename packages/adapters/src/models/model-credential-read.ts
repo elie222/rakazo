@@ -20,11 +20,13 @@ export async function readModelCredential(
     | "media"
     | "voice"
     | "credits",
+  /** Stops waiting on a remote store; the read itself may still finish for others sharing it. */
+  signal?: AbortSignal,
 ): Promise<string> {
   const start = performance.now();
   let success = false;
   try {
-    const value = await store.load(ciphertext, recordId);
+    const value = await store.load(ciphertext, signal ? { recordId, signal } : recordId);
     success = true;
     return value;
   } finally {
