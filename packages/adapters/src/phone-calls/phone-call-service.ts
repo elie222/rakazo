@@ -64,15 +64,17 @@ import {
   recoverPhoneMedia,
   renewPhoneCallRecovery,
   settleLateHangup,
+  TAKEN_OVER,
 } from "./phone-call-recovery.js";
 import { createCallWake } from "./phone-call-wakes.js";
 
-const NO_PENDING_HANGUP = { endReason: null, userHangupPending: false } as const;
+export const NO_PENDING_HANGUP = { endReason: null, userHangupPending: false } as const;
 
 export const PHONE_CALL_ROUTES = {
   media: "/api/phone-calls/media",
   status: "/api/phone-calls/events",
   inbound: "/api/phone-calls/inbound",
+  takeOver: "/api/phone-calls/events/take-over",
 } as const;
 
 /** What a caller to one of the deployment's numbers hears. */
@@ -170,7 +172,7 @@ export function placeCallCardSummary(
  * `PhoneCallBridge`; any process can place, observe, end or recover one.
  */
 export class PhoneCallService {
-  constructor(private readonly deps: PhoneCallServiceDeps) {}
+  constructor(readonly deps: PhoneCallServiceDeps) {}
 
   enabled(spaceId: string): boolean {
     return !this.deps.spaceIds || this.deps.spaceIds.has(spaceId);
@@ -766,7 +768,7 @@ export class PhoneCallService {
           // A user may have requested hangup already. Keep their reason and the agent's summary.
           if (input.outcome) {
             await tx.phoneCall.updateMany({
-              where: { id: callId, status: { not: "ended" }, outcome: null },
+              where: { id: callId, status: { notIn: ["ended", ...TAKEN_OVER] }, outcome: null },
               data: { outcome: sliceWellFormed(input.outcome, 2000) },
             });
           }
@@ -777,7 +779,11 @@ export class PhoneCallService {
             status: { not: "ended" },
             ...("actor" in input
               ? { userId: input.actor.userId, spaceId: input.actor.spaceId }
-              : { userHangupPending: false, OR: [{ endReason: null }, { endReason }] }),
+              : {
+                  status: { notIn: ["ended", ...TAKEN_OVER] },
+                  userHangupPending: false,
+                  OR: [{ endReason: null }, { endReason }],
+                }),
           },
           // An older API can clear endReason when its own hangup attempt fails.
           data: { endReason, userHangupPending: "actor" in input },
@@ -827,7 +833,7 @@ export class PhoneCallService {
     if (!call) throw new ClientError("NOT_FOUND", "That call was not found.");
     return {
       callId: call.id,
-      status: call.status as PhoneCallStatus,
+      status: TAKEN_OVER.includes(call.status) ? "connected" : (call.status as PhoneCallStatus),
       lines: readPhoneCallLines(call),
     };
   }
@@ -883,6 +889,8 @@ export class PhoneCallService {
     );
     if (!call) throw new ClientError("NOT_FOUND", "That call was not found.");
     if (call.status === "ended") throw new ClientError("CONFLICT", "The call has ended.");
+    if (TAKEN_OVER.includes(call.status))
+      throw new ClientError("CONFLICT", "You took over this call, so the AI is not listening.");
     // The transcript clock starts at connection, even for guidance sent while ringing.
     const atMs = call.connectedAt ? Math.max(0, Date.now() - call.connectedAt.getTime()) : 0;
     const added = await this.addLines(call, [{ speaker: "user", text, atMs }], "user");
@@ -947,7 +955,7 @@ export class PhoneCallService {
       });
       return;
     }
-    if (live.status === "ringing") {
+    if (live.status === "ringing" || TAKEN_OVER.includes(call.status)) {
       await renewPhoneCallRecovery(this.deps, callId);
       return;
     }
@@ -966,7 +974,7 @@ export class PhoneCallService {
           where: {
             id: callId,
             externalId,
-            status: { not: "ended" },
+            status: { notIn: ["ended", ...TAKEN_OVER] },
             ...NO_PENDING_HANGUP,
           },
           data: { streamTokenHash: hashToken(token), handoverUntil: phoneCallRecoverAt() },

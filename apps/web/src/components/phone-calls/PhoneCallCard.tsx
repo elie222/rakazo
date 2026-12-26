@@ -1,13 +1,27 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useSecondsSince } from "@rakazo/chat-ui/hooks";
-import { PHONE_CALL_SAY_MAX_CHARS } from "@rakazo/contracts";
+import { PHONE_CALL_SAY_MAX_CHARS, PHONE_NUMBER_MAX_CHARS } from "@rakazo/contracts";
 import { displayPhoneNumber } from "@rakazo/core";
 import type { PhoneCallBlock } from "@rakazo/i18n/phone-call";
-import { phoneCallLive, phoneCallSpeaker, phoneCallStatusLine } from "@rakazo/i18n/phone-call";
-import { Button, Collapsible, CollapsibleContent, cn, Input } from "@rakazo/ui-web";
+import {
+  phoneCallCanTakeOver,
+  phoneCallLive,
+  phoneCallSpeaker,
+  phoneCallStatusLine,
+  phoneCallTakenOver,
+} from "@rakazo/i18n/phone-call";
+import {
+  Button,
+  Collapsible,
+  CollapsibleContent,
+  cn,
+  Field,
+  FieldLabel,
+  Input,
+} from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUp, ChevronDown, PhoneOff, PhoneOutgoing } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorDetails } from "../../lib/query/user-error";
 import { BuiCard } from "../ai/primitives";
@@ -30,7 +44,8 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
     closesScreen: true,
     onSaved: () => setConfirmOpen(false),
   });
-  const question = live ? block.question?.trim() : undefined;
+  const [takeOverOpen, setTakeOverOpen] = useState(false);
+  const question = live && !phoneCallTakenOver(block) ? block.question?.trim() : undefined;
   return (
     <BuiCard
       data-testid="phone-call-card"
@@ -56,20 +71,6 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
             {phoneCallStatusLine(block, seconds)}
           </div>
         </div>
-        {live ? (
-          <Button
-            variant="outline"
-            size="sm"
-            className="shrink-0"
-            disabled={end.pending}
-            onClick={() => {
-              end.reset();
-              setConfirmOpen(true);
-            }}
-          >
-            <Trans>End call</Trans>
-          </Button>
-        ) : null}
       </div>
       <p className="line-clamp-2 text-body text-muted-foreground" dir="auto">
         {block.goal}
@@ -84,7 +85,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
           </p>
         </div>
       ) : null}
-      {live ? <PhoneCallSay callId={block.callId} /> : null}
+      {live && !phoneCallTakenOver(block) ? <PhoneCallSay callId={block.callId} /> : null}
       {!live && block.outcome ? (
         // The far end's words, summarized: plain text, never markup.
         <p className="whitespace-pre-wrap wrap-anywhere text-body text-foreground" dir="auto">
@@ -114,6 +115,28 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
           </CollapsibleContent>
         </Collapsible>
       ) : null}
+      {live ? (
+        <div className="flex justify-end gap-2">
+          {phoneCallCanTakeOver(block) ? (
+            <Button variant="secondary" size="sm" onClick={() => setTakeOverOpen(true)}>
+              <Trans>Take over</Trans>
+            </Button>
+          ) : null}
+          <Button
+            size="sm"
+            disabled={end.pending}
+            onClick={() => {
+              end.reset();
+              setConfirmOpen(true);
+            }}
+          >
+            <Trans>End call</Trans>
+          </Button>
+        </div>
+      ) : null}
+      {takeOverOpen && live ? (
+        <PhoneCallTakeOver callId={block.callId} onClose={() => setTakeOverOpen(false)} />
+      ) : null}
       {confirmOpen ? (
         <ConfirmDialog
           title={t`End this call?`}
@@ -125,6 +148,55 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
         />
       ) : null}
     </BuiCard>
+  );
+}
+
+/** Asks which phone to ring. The number is used once and never kept. */
+function PhoneCallTakeOver({ callId, onClose }: { callId: string; onClose: () => void }) {
+  const { t } = useLingui();
+  const id = useId();
+  const [phone, setPhone] = useState("");
+  const takeOver = useSave({
+    save: (_, rpc) => rpc.phoneCalls.takeOver({ callId, phone }),
+    onSaved: onClose,
+  });
+  const ready = phone.trim() !== "" && !takeOver.pending;
+  return (
+    <ConfirmDialog
+      title={t`Take over this call?`}
+      description={t`Your phone rings. Answer and press 1 to join in place of the AI.`}
+      confirmLabel={t`Take over`}
+      variant="default"
+      busy={takeOver.pending}
+      confirmDisabled={!ready}
+      error={
+        takeOver.error && errorDetails(takeOver.error, t`Could not take over the call`).message
+      }
+      onCancel={onClose}
+      onConfirm={() => takeOver.run()}
+    >
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ready) takeOver.run();
+        }}
+      >
+        <Field>
+          <FieldLabel htmlFor={id}>
+            <Trans>Your phone number</Trans>
+          </FieldLabel>
+          <Input
+            id={id}
+            type="tel"
+            autoComplete="tel"
+            value={phone}
+            onChange={(event) => setPhone(event.target.value)}
+            maxLength={PHONE_NUMBER_MAX_CHARS}
+            readOnly={takeOver.pending}
+          />
+        </Field>
+      </form>
+    </ConfirmDialog>
   );
 }
 

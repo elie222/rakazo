@@ -8,6 +8,7 @@ import { deferred, flush } from "@rakazo/core/test-async";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
+import { USER_MISSED_NOTE } from "./call-agent.prompt.js";
 import {
   CALLER_NAME,
   fakeJobs,
@@ -16,6 +17,7 @@ import {
 } from "./phone-call.test-support.js";
 import { PhoneCallBridge } from "./phone-call-bridge.js";
 import { phoneCallTopic } from "./phone-call-service.js";
+import { phoneTakeoverStep, takeOverPhoneCall } from "./phone-call-takeover.js";
 import { twilioMediaCodec } from "./twilio-wire-format.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
@@ -875,6 +877,61 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(sessions[1]?.audio).toEqual([GREETING]);
     expect((await db.row(callId)).wakePending).toBe(false);
   });
+
+  it("resumes the agent with the conversation so far when the user misses a takeover", async () => {
+    const { bridge, calls, started, callId, externalId, makeBridge, sessions, run, socket } =
+      await connect();
+    const session = await started();
+    await takeOverPhoneCall(calls, run, callId, "415 555 0123");
+    session.emit({ type: "transcript", speaker: "party", text: "Who is joining?" });
+    // Dialing the user replaces the stream.
+    socket.receive({ event: "stop" });
+    await bridge.drain();
+    const reply = await phoneTakeoverStep(calls, callId, "finished", false);
+    if (typeof reply === "string" || !("url" in reply)) throw new Error("The AI was not resumed");
+    const next = makeBridge();
+    const replacement = new FakeSocket();
+    next.accept(replacement as unknown as WebSocket);
+    replacement.receive({
+      event: "start",
+      start: { streamSid: STREAM, callSid: externalId, customParameters: reply.parameters },
+    });
+    await vi.waitFor(() => expect(sessions).toHaveLength(2));
+    expect(sessions[1]?.request.instructions).toContain("Who is joining?");
+    expect(sessions[1]?.request.instructions).toContain(USER_MISSED_NOTE);
+    replacement.receive({ event: "stop" });
+    await next.drain();
+  });
+
+  it.each(["wait_on_hold", "person_answered", "end_call"])(
+    "keeps the agent on when it uses %s before a refused takeover",
+    async (name) => {
+      const { bridge, calls, started, callId, run, socket } = await connect();
+      const session = await started();
+      const ringing = deferred();
+      const refuse = deferred();
+      vi.spyOn(calls.telephony, "ringUser").mockImplementationOnce(async () => {
+        ringing.resolve();
+        await refuse.promise;
+        throw new Error("refused");
+      });
+      const taken = takeOverPhoneCall(calls, run, callId, "415 555 0123");
+      const refused = expect(taken).rejects.toMatchObject({ code: "CONFLICT" });
+      await ringing.promise;
+      const use = (id: string) =>
+        session.emit({ type: "tool_call", callId: id, name, arguments: "{}" });
+      use("early");
+      await vi.waitFor(() => expect(session.toolResults).toHaveLength(1));
+      expect(session.toolResults[0]?.output).toMatch(/again/);
+      expect(socket.closedWith).toBeUndefined();
+      refuse.resolve();
+      await refused;
+      use("retry");
+      await vi.waitFor(() => expect(session.toolResults).toHaveLength(2));
+      expect(session.toolResults[1]?.output).not.toMatch(/Could not/);
+      await bridge.drain();
+    },
+  );
 
   it("keeps the lease through the final transcript batch after redirect", async () => {
     const { run, bridge, calls, callId, socket, started } = await connect();

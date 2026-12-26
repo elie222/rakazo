@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { twilioMediaCodec } from "../../../phone-calls/twilio-wire-format.js";
-import { TwilioTelephonyProvider } from "./twilio-telephony.js";
+import { TwilioTelephonyProvider, twilioSignature } from "./twilio-telephony.js";
 
 const ACCOUNT = "AC00000000000000000000000000000000";
 const CALL = `CA${"a".repeat(32)}`;
@@ -116,6 +116,41 @@ describe("TwilioTelephonyProvider", () => {
     ]);
     expect(requests[0]!.form.get("Twiml")).toContain("<Connect><Stream");
     expect(Object.fromEntries(requests[1]!.form)).toEqual({ Status: "completed" });
+  });
+
+  it("rings the user into a live call and joins them only on a key press", async () => {
+    const { twilio, requests } = provider([[200, { sid: CALL, status: "in-progress" }]]);
+    const stepUrl = "https://rakazo.example/api/phone-calls/events/take-over?call=call-1";
+    await twilio.ringUser(
+      CALL,
+      { from: "+15550001111", to: "+15550002222", introduction: "Hold & wait", stepUrl },
+      signal,
+    );
+    expect(requests[0]).toMatchObject({ url: `${BASE}Calls/${CALL}.json`, method: "POST" });
+    expect(requests[0]!.form.get("Twiml")).toBe(
+      "<Response><Say>Hold &amp; wait</Say>" +
+        `<Dial answerOnBridge="true" callerId="+15550001111" action="${stepUrl}">` +
+        `<Number url="${stepUrl}">+15550002222</Number></Dial></Response>`,
+    );
+
+    const read = (body: string, url = stepUrl) => {
+      const signature = twilioSignature("auth-token", stepUrl, new URLSearchParams(body));
+      return twilio.readJoinStep(url, body, new Headers({ "X-Twilio-Signature": signature }));
+    };
+    expect(read(`CallSid=${CALL}&CallStatus=in-progress`)).toBe("answered");
+    expect(read(`CallSid=${CALL}&Digits=1`)).toBe("accepted");
+    expect(read(`CallSid=${CALL}&Digits=2`)).toBe("answered");
+    // Twilio reports a screened voicemail as completed too.
+    expect(read(`CallSid=${CALL}&DialCallStatus=completed`)).toBe("finished");
+    expect(read("Digits=1", stepUrl.replace("call-1", "call-2"))).toBe("invalid");
+
+    expect(twilio.joinResponse({ ask: "Press 1" }).body).toMatch(/<\/Gather><Hangup\/>/);
+    expect(twilio.joinResponse("join").body).not.toContain("Hangup");
+    expect(twilio.joinResponse("hang_up").body).toContain("<Hangup/>");
+    // The far end hears that the assistant is back before the stream resumes.
+    expect(twilio.joinResponse({ ...stream, say: "Back & ready" }).body).toContain(
+      "<Response><Say>Back &amp; ready</Say><Connect><Stream",
+    );
   });
 
   it("treats hanging up an ended call as done", async () => {

@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type {
   PhoneCallObservation,
+  PhoneJoinReply,
   PhoneStreamTarget,
   PlacePhoneCallRequest,
   TelephonyProvider,
@@ -8,6 +9,7 @@ import type {
 import { cancelResponseBody, deadlineSignal, readBoundedJsonResponse } from "@rakazo/core";
 import { z } from "zod";
 import {
+  joinStep,
   observation,
   statusCallbackObservation,
   twilioMediaCodec,
@@ -110,8 +112,27 @@ export class TwilioTelephonyProvider implements TelephonyProvider {
   }
 
   async redirectCall(externalId: string, stream: PhoneStreamTarget, signal: AbortSignal) {
+    await this.updateCall(externalId, streamTwiml(stream), signal);
+  }
+
+  async ringUser(
+    externalId: string,
+    request: { from: string; to: string; introduction: string; stepUrl: string },
+    signal: AbortSignal,
+  ) {
+    const url = escapeXml(request.stepUrl);
+    await this.updateCall(
+      externalId,
+      `<Response><Say>${escapeXml(request.introduction)}</Say>` +
+        `<Dial answerOnBridge="true" callerId="${escapeXml(request.from)}" action="${url}">` +
+        `<Number url="${url}">${escapeXml(request.to)}</Number></Dial></Response>`,
+      signal,
+    );
+  }
+
+  private async updateCall(externalId: string, twiml: string, signal: AbortSignal) {
     const response = await this.call(`Calls/${sid(externalId, CALL_SID)}.json`, signal, "POST", {
-      Twiml: streamTwiml(stream),
+      Twiml: twiml,
     });
     if (!response.ok) await this.fail(response, signal);
     cancelResponseBody(response);
@@ -146,10 +167,24 @@ export class TwilioTelephonyProvider implements TelephonyProvider {
   }
 
   inboundResponse(message: string) {
-    return {
-      contentType: "text/xml",
-      body: `<?xml version="1.0" encoding="UTF-8"?><Response><Say>${escapeXml(message)}</Say><Hangup/></Response>`,
-    };
+    return twimlResponse(`<Response><Say>${escapeXml(message)}</Say><Hangup/></Response>`);
+  }
+
+  readJoinStep(url: string, body: string, headers: Headers) {
+    const params = new URLSearchParams(body);
+    if (!verifyTwilioSignature(this.config.webhookSecret, url, params, headers)) return "invalid";
+    return joinStep(params);
+  }
+
+  joinResponse(reply: PhoneJoinReply) {
+    // A document that ends without hanging up connects the two sides.
+    if (reply === "join") return twimlResponse("<Response/>");
+    if (reply === "hang_up") return twimlResponse("<Response><Hangup/></Response>");
+    if ("url" in reply) return twimlResponse(streamTwiml(reply, reply.say));
+    // The key press posts back to the same URL. Voicemail presses none and is hung up.
+    return twimlResponse(
+      `<Response><Gather numDigits="1" timeout="10"><Say loop="2">${escapeXml(reply.ask)}</Say></Gather><Hangup/></Response>`,
+    );
   }
 
   verifyWebhook(url: string, body: string, headers: Headers) {
@@ -234,7 +269,11 @@ function verifyTwilioSignature(
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-function streamTwiml({ url, parameters }: PhoneStreamTarget) {
+function twimlResponse(twiml: string) {
+  return { contentType: "text/xml", body: `<?xml version="1.0" encoding="UTF-8"?>${twiml}` };
+}
+
+function streamTwiml({ url, parameters }: PhoneStreamTarget, say?: string) {
   const target = new URL(url);
   if (target.protocol !== "wss:" || target.search || target.hash) {
     throw new Error("A phone media stream needs a wss URL without a query string");
@@ -242,7 +281,8 @@ function streamTwiml({ url, parameters }: PhoneStreamTarget) {
   const values = Object.entries(parameters)
     .map(([name, value]) => `<Parameter name="${escapeXml(name)}" value="${escapeXml(value)}"/>`)
     .join("");
-  return `<Response><Connect><Stream url="${escapeXml(url)}">${values}</Stream></Connect></Response>`;
+  const spoken = say ? `<Say>${escapeXml(say)}</Say>` : "";
+  return `<Response>${spoken}<Connect><Stream url="${escapeXml(url)}">${values}</Stream></Connect></Response>`;
 }
 
 function escapeXml(value: string) {

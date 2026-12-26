@@ -9,15 +9,29 @@ export function phoneCallLive(block: Pick<PhoneCallBlock, "status">): boolean {
   return block.status !== "ended";
 }
 
+/** True while the user's phone rings or they are on the line, so nobody can message the AI. */
+export function phoneCallTakenOver(block: Pick<PhoneCallBlock, "status" | "takeover">): boolean {
+  return phoneCallLive(block) && block.takeover !== undefined;
+}
+
+/** The user can take over once the other side has answered. */
+export function phoneCallCanTakeOver(block: Pick<PhoneCallBlock, "status" | "takeover">): boolean {
+  return phoneCallLive(block) && block.status !== "dialing" && !phoneCallTakenOver(block);
+}
+
 /**
  * The card's status line. `seconds` is how long this client has seen the current live status;
  * the server sends no start time, so the clock starts when the card first sees it.
  */
 export function phoneCallStatusLine(
-  block: Pick<PhoneCallBlock, "status" | "endReason" | "durationSeconds">,
+  block: Pick<PhoneCallBlock, "status" | "endReason" | "durationSeconds" | "takeover">,
   seconds: number,
 ): string {
   const clock = transcriptTime(seconds * 1000);
+  if (phoneCallTakenOver(block))
+    return block.takeover === "ringing"
+      ? t`Ringing your phone…`
+      : t`You are on the call · ${clock}`;
   switch (block.status) {
     case "dialing":
       return t`Calling…`;

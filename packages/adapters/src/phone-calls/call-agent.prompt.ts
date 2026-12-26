@@ -56,6 +56,10 @@ export const CALL_AGENT_TIME_WARNING =
 
 export const CALL_AGENT_INTERRUPTED_NOTE = "Agent audio was interrupted";
 
+/** Transcript notes for a takeover: the call agent and the bot read them, and so does the user. */
+export const USER_JOINED_NOTE = "The user joined the call here. The rest was not transcribed.";
+export const USER_MISSED_NOTE = "The user was called to join but did not join";
+
 /** What each call agent tool tells the agent once it has run. */
 export const CALL_AGENT_TOOL_REPLIES = {
   badKeys: "Only 0-9, * and # can be pressed.",

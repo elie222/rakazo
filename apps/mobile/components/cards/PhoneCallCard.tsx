@@ -1,9 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
 import { useSecondsSince } from "@rakazo/chat-ui/hooks";
-import { PHONE_CALL_SAY_MAX_CHARS } from "@rakazo/contracts";
+import { PHONE_CALL_SAY_MAX_CHARS, PHONE_NUMBER_MAX_CHARS } from "@rakazo/contracts";
 import { displayPhoneNumber } from "@rakazo/core";
 import type { PhoneCallBlock } from "@rakazo/i18n/phone-call";
-import { phoneCallLive, phoneCallSpeaker, phoneCallStatusLine } from "@rakazo/i18n/phone-call";
+import {
+  phoneCallCanTakeOver,
+  phoneCallLive,
+  phoneCallSpeaker,
+  phoneCallStatusLine,
+  phoneCallTakenOver,
+} from "@rakazo/i18n/phone-call";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useEffect, useState } from "react";
 import {
@@ -21,6 +27,7 @@ import { native, useMobileTokens } from "../../lib/native/native";
 import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
+import { useTextEditDialog } from "../bots/profile-edit-dialog";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 import { ThreadCard } from "./ThreadCard";
@@ -42,7 +49,12 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
     closesScreen: true,
     onFailed: (error) => Alert.alert(t`Could not end the call`, errorText(error)),
   });
-  const question = live ? block.question?.trim() : undefined;
+  const takeOver = useSave({
+    save: (phone: string, send) => send("phoneCalls/takeOver", { callId: block.callId, phone }),
+    onFailed: (error) => Alert.alert(t`Could not take over the call`, errorText(error)),
+  });
+  const askPhone = useTextEditDialog(t`Your phone number`, PHONE_NUMBER_MAX_CHARS, t`Take over`);
+  const question = live && !phoneCallTakenOver(block) ? block.question?.trim() : undefined;
   function confirmEnd() {
     Alert.alert(t`End this call?`, undefined, [
       { text: t`Cancel`, style: "cancel" },
@@ -71,16 +83,6 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
             </Text>
           </View>
         </View>
-        {live && !readOnly ? (
-          <NativeActionButton
-            label={t`End call`}
-            prominence="secondary"
-            size="compact"
-            fill={false}
-            busy={end.pending}
-            onPress={confirmEnd}
-          />
-        ) : null}
       </View>
       <Text numberOfLines={2} style={[styles.secondary, { color: tokens.mutedForeground }]}>
         {block.goal}
@@ -93,7 +95,9 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
           <Text style={[styles.body, { color: tokens.foreground }]}>{question}</Text>
         </View>
       ) : null}
-      {live && !readOnly ? <PhoneCallSay callId={block.callId} /> : null}
+      {live && !readOnly && !phoneCallTakenOver(block) ? (
+        <PhoneCallSay callId={block.callId} />
+      ) : null}
       {!live && block.outcome ? (
         // The far end's words, summarized: plain text, never markup.
         <Text style={[styles.body, { color: tokens.foreground }]}>{block.outcome}</Text>
@@ -117,6 +121,32 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
         </Pressable>
       ) : null}
       {open && block.lines > 0 ? <PhoneCallTranscript block={block} /> : null}
+      {live && !readOnly ? (
+        <View style={styles.actions}>
+          {phoneCallCanTakeOver(block) ? (
+            <NativeActionButton
+              label={t`Take over`}
+              prominence="secondary"
+              size="compact"
+              fill={false}
+              busy={takeOver.pending}
+              onPress={() =>
+                askPhone.ask("", (phone) => {
+                  if (phone) takeOver.run(phone);
+                })
+              }
+            />
+          ) : null}
+          <NativeActionButton
+            label={t`End call`}
+            size="compact"
+            fill={false}
+            busy={end.pending}
+            onPress={confirmEnd}
+          />
+        </View>
+      ) : null}
+      {askPhone.dialog}
     </ThreadCard>
   );
 }
@@ -217,6 +247,7 @@ const styles = StyleSheet.create({
   body: { ...typeScale.body, writingDirection: "auto" },
   question: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, gap: 2 },
   questionLabel: { ...typeScale.body, fontWeight: "600" },
+  actions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
   say: { flexDirection: "row", alignItems: "center", gap: 8 },
   sayInput: {
     flex: 1,
