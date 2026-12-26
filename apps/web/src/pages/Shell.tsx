@@ -28,7 +28,7 @@ import { useRailSpaceSwitch } from "./shell/app-rail";
 import type { CreateBotDialogInput } from "./shell/bots/create-bot-dialog";
 import { createBotInSpace } from "./shell/bots/create-bot-in-space";
 import { NewBotPrompt } from "./shell/bots/new-bot-prompt";
-import { useTeaching } from "./shell/bots/use-teaching";
+import { recordingSkillFor, useTeaching } from "./shell/bots/use-teaching";
 import { ChatColumn } from "./shell/chat/chat-column";
 import { useChatMenu } from "./shell/chat/chat-context-menu";
 import { ChatHeader } from "./shell/chat/chat-header";
@@ -318,14 +318,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     chatConnections,
     messagingProviders,
   });
-  // Until this visit's read lands, a bot shows the skills it had last time.
-  const activeTaughtSkills = !active
-    ? []
-    : thread.taughtSkillsBotId === active.id
-      ? thread.taughtSkills
-      : (queryClient.getQueryData(queries.skills.list.queryKey({ input: { botId: active.id } })) ??
-        []);
-  const recordingSkill = activeTaughtSkills.find((skill) => skill.status === "recording") ?? null;
+  const recordingSkill = recordingSkillFor(active?.id, thread, queries);
   const modelShortcuts = useComposerModelShortcuts({
     botId: inGroup ? undefined : active?.id,
     enabled: chatPreferences.composerModelPicker && !recordingSkill,
@@ -673,6 +666,8 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   };
   const transcriptProps: React.ComponentProps<typeof Transcript> = {
     sideChats: sideChats.receipts,
+    composerTargets: composerMentionTargets,
+    agentSkills,
     scrollRef: thread.messageScroll,
     besideComputer: computerChat.beside,
     scrollRequest,

@@ -10,6 +10,11 @@ import { desktopBridge } from "../../../lib/platform/desktop";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { isApplePlatform, quoteShortcutLabel } from "../shell-shortcuts";
 
+/**
+ * Floating Quote action anchored to the selection's bounding rect. Measures
+ * itself after mount so it can flip below the selection when there is no room
+ * above and stay clamped inside the viewport; re-anchors on scroll/resize.
+ */
 export const QuoteSelectionButton = memo(function QuoteSelectionButton({
   range,
   floatingHeader,

@@ -125,6 +125,52 @@ function renderMessage(
   return { mention, onOpenBot };
 }
 
+it("shows known prompt chips without changing user text or splitting links", () => {
+  const text = "/dream\n@Writer請看 @Unknown and https://example.org/@Writer";
+  renderView("user", [{ kind: "text", text }], {
+    composerTargets: [{ kind: "group", id: "writer", name: "Writer" }],
+    agentSkills: [{ name: "dream" }],
+  });
+  expect(container.querySelector('[data-testid="sent-skill"]')?.textContent).toBe("/dream");
+  expect(container.querySelector('[data-testid="sent-mention"]')?.textContent).toBe("@Writer");
+  expect(container.querySelectorAll('[data-testid="sent-mention"]')).toHaveLength(1);
+  expect(container.textContent).toContain("/dream\n@Writer請看 @Unknown");
+  expect(container.querySelector("a")?.getAttribute("href")).toBe("https://example.org/@Writer");
+});
+
+it("keeps decorative glyphs out of copied and quoted mentions", () => {
+  const text = "@Team @everyone";
+  renderView("user", [{ kind: "text", text }], {
+    composerTargets: [
+      { kind: "group", id: "team", name: "Team" },
+      { kind: "everyone", id: "everyone", name: "everyone" },
+    ],
+  });
+  const chips = container.querySelectorAll('[data-testid="sent-mention"]');
+  expect(chips).toHaveLength(2);
+  const range = document.createRange();
+  range.setStartBefore(chips[0]!);
+  range.setEndAfter(chips[1]!);
+  expect(range.toString()).toBe(text);
+});
+
+it("shows consecutive selected skills up to the first unknown line", () => {
+  const text = "/dream\n/review\n/tmp\n/dream";
+  renderView("user", [{ kind: "text", text }], {
+    agentSkills: [{ name: "dream" }, { name: "review" }],
+  });
+  expect(container.querySelectorAll('[data-testid="sent-skill"]')).toHaveLength(2);
+  expect(container.textContent).toContain(text);
+});
+
+it("leaves unknown commands and inline skill names literal", () => {
+  renderView("user", [{ kind: "text", text: "/tmp\n/dream" }], {
+    agentSkills: [{ name: "dream" }],
+  });
+  expect(container.querySelector('[data-testid="sent-skill"]')).toBeNull();
+  expect(container.textContent).toContain("/tmp\n/dream");
+});
+
 it("keeps a received peer marker off the user's side while user replies align to the end", () => {
   renderView("user", [
     { kind: "bot_message_received", fromBotId: "peer", fromBotName: "Atlas", text: "Done." },

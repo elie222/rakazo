@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import {
   captureScreenshot,
@@ -140,17 +140,90 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   );
 
   const composer = page.getByRole("combobox", { name: "Message Draft team" });
+  const wordSpacing = await composer.evaluate((field) => getComputedStyle(field).wordSpacing);
+  // Where the drawn draft shows the first letter after its nth @, chip or not.
+  const nameX = (nth: number) =>
+    composer.evaluate((field, nth) => {
+      const mirror = field.parentElement!.querySelector<HTMLElement>("[inert]")!;
+      let offset = -1;
+      for (let i = 0; i <= nth; i++) offset = mirror.textContent!.indexOf("@", offset + 1);
+      offset += 1;
+      const walker = document.createTreeWalker(mirror, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = node as Text;
+        if (offset < text.length) {
+          const range = document.createRange();
+          range.setStart(text, offset);
+          range.setEnd(text, offset + 1);
+          return range.getBoundingClientRect().x;
+        }
+        offset -= text.length;
+      }
+      throw new Error(`No name after @ ${nth}`);
+    }, nth);
+  // Typing, picking and deleting the space after a mention must not move the name.
+  const expectStableName = async (nth: number, typed: number) =>
+    expect(Math.abs((await nameX(nth)) - typed)).toBeLessThan(0.5);
   await composer.fill("@Res");
   await captureScreenshot(page, testInfo, "group-mention-picker");
+  const leadingTyped = await nameX(0);
   await page.getByRole("option", { name: "@Research Writer", exact: true }).click();
-  await expect(
-    page.getByTestId("mention-chip").filter({ hasText: "Research Writer" }),
-  ).toBeVisible();
-  await composer.pressSequentially("turn the sources into a draft. @Res");
+  const leading = page.getByTestId("mention-chip").filter({ hasText: "Research Writer" });
+  await expect(leading).toBeVisible();
+  await expectStableName(0, leadingTyped);
+  await composer.press("Backspace");
+  await expect(composer).toHaveValue("@Research Writer");
+  await expect(leading).toBeVisible();
+  await expectStableName(0, leadingTyped);
+  await composer.pressSequentially(" turn the sources into a draft. @Res");
+  const inlineTyped = await nameX(1);
   await page.getByRole("option", { name: "@Researcher", exact: true }).click();
   const mention = page.getByTestId("mention-chip").filter({ hasText: "Researcher" });
   await expect(mention).toBeVisible();
+  await expectStableName(1, inlineTyped);
+  await composer.press("Backspace");
+  await expect(mention).toBeVisible();
+  await expectStableName(1, inlineTyped);
+  await composer.pressSequentially(" ");
+  await expectStableName(0, leadingTyped);
+  await expect(composer).toHaveCSS("word-spacing", wordSpacing);
+  await expect(mention).toHaveCSS("word-spacing", wordSpacing);
   await captureScreenshot(page, testInfo, "group-inline-mentions");
+
+  // A multiword chip must wrap like the same plain draft, including the caret after it.
+  const positions = await leading.evaluate((chip) => {
+    const mirror = chip.closest<HTMLElement>("[inert]")!;
+    const plain = mirror.cloneNode(false) as HTMLElement;
+    plain.textContent = mirror.textContent;
+    mirror.after(plain);
+    const width = mirror.style.width;
+    const end = (node: Node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      range.collapse(false);
+      const { x, y } = range.getBoundingClientRect();
+      return { x, y };
+    };
+    try {
+      mirror.style.width = plain.style.width = "110px";
+      const prefix = plain.firstChild! as Text;
+      prefix.splitText(chip.textContent!.length);
+      return {
+        lines: chip.getClientRects().length,
+        chipEnd: end(chip.lastChild!),
+        plainEnd: end(prefix),
+        actual: end(mirror.lastChild!),
+        expected: end(plain.lastChild!),
+      };
+    } finally {
+      mirror.style.width = width;
+      plain.remove();
+    }
+  });
+  expect(positions.lines).toBeGreaterThan(1);
+  expect(Math.abs(positions.chipEnd.x - positions.plainEnd.x)).toBeLessThan(1);
+  expect(positions.actual.y).toBe(positions.expected.y);
+  expect(Math.abs(positions.actual.x - positions.expected.x)).toBeLessThan(1);
 
   // Start browser composition without depending on the runner's OS input method.
   const draft = await composer.inputValue();
@@ -163,7 +236,13 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   });
   await expect(composer).toHaveValue(`${draft}にほんご`);
   await expect(composer).not.toHaveCSS("color", "rgba(0, 0, 0, 0)");
-  await expect(mention).toBeHidden();
+  await expect(mention).toBeVisible();
+  // Hiding the native glyphs must not change any pixels under the chip.
+  const nativeHidden = await mention.screenshot({
+    animations: "disabled",
+    style: "textarea { -webkit-text-fill-color: transparent !important; }",
+  });
+  expect((await mention.screenshot({ animations: "disabled" })).equals(nativeHidden)).toBe(true);
   await captureScreenshot(page, testInfo, "group-composer-ime");
   await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
   await cdp.detach();

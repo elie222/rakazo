@@ -65,3 +65,18 @@ export function useTeaching({
   }, []);
   return { teachBusy, stopTeaching, refreshActiveTeaching };
 }
+
+/** The skill being taught to `botId` now, if any. */
+export function recordingSkillFor(
+  botId: string | undefined,
+  thread: ReturnType<typeof useThreadState>,
+  queries: ReturnType<typeof spaceQueries>,
+) {
+  if (!botId) return null;
+  // Until this visit's read lands, a bot shows the skills it had last time.
+  const skills =
+    thread.taughtSkillsBotId === botId
+      ? thread.taughtSkills
+      : (queryClient.getQueryData(queries.skills.list.queryKey({ input: { botId } })) ?? []);
+  return skills.find((skill) => skill.status === "recording") ?? null;
+}
