@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { isLoopbackAddress, isLoopbackHost, normalizeHost } from "@rakazo/contracts/network-host";
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
@@ -11,8 +13,10 @@ const IOS_EXTENSION_PLUGINS = new Set([
 const BUNDLE_ID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 const APPLE_TEAM_ID = /^[A-Z0-9]{10}$/;
 const EXPO_PROJECT_ID = /^[A-Za-z0-9-]+$/;
+// The maintainer commits only this public certificate; CI signs updates with the matching key.
+const UPDATES_CERTIFICATE = "./certs/certificate.pem";
 
-export default ({ config }: ConfigContext): ExpoConfig => {
+export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
   const releaseContext = releaseApiUrlContext();
   if (releaseContext) {
     assertDeviceApiUrl(process.env.EXPO_PUBLIC_API_URL, releaseContext);
@@ -99,6 +103,18 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     if (ownOwner) {
       result = { ...result, owner: ownOwner };
     }
+  }
+
+  // A build carrying the certificate rejects any update not signed with its private key.
+  if (result.updates?.url && existsSync(path.join(projectRoot, UPDATES_CERTIFICATE))) {
+    result = {
+      ...result,
+      updates: {
+        ...result.updates,
+        codeSigningCertificate: UPDATES_CERTIFICATE,
+        codeSigningMetadata: { keyid: "main", alg: "rsa-v1_5-sha256" },
+      },
+    };
   }
 
   const rpId = passkeyRpId(process.env.EXPO_PUBLIC_API_URL);

@@ -29,6 +29,11 @@ import {
   tokenizeShell,
   unwrapCommandWrappers,
 } from "./shell-command-lexer.js";
+import {
+  CHECKED_READ_ONLY_COMMANDS,
+  PS_EVERY_PROCESS,
+  SAFE_READ_ONLY_COMMANDS,
+} from "./shell-read-only-commands.js";
 
 type ShellCommandTier = "safe" | "consequential" | "blocked";
 
@@ -54,67 +59,6 @@ export function normalizeCommandRuleValue(raw: string): string | undefined {
   const normalized = raw.trim().toLowerCase().replace(/\s+/g, " ");
   return COMMAND_RULE_PATTERN.test(normalized) ? normalized : undefined;
 }
-
-/**
- * Pure read-only commands that neither modify state nor make network calls when run from a trusted
- * path without redirections, unresolved expansions, command substitutions, or sensitive path reads.
- * Utilities with write-capable arguments (`uniq`, `tree`, `date`, `hostname`, `sort`, `find`, `fd`,
- * `rg`, `yq`, `jq`, `git`) are checked individually in `isSafeSegment`.
- */
-const SAFE_READ_ONLY_COMMANDS = new Set([
-  "ls",
-  "ll",
-  "la",
-  "cat",
-  "head",
-  "tail",
-  "wc",
-  "grep",
-  "egrep",
-  "fgrep",
-  "ag",
-  "pwd",
-  "stat",
-  "file",
-  "which",
-  "whereis",
-  "type",
-  "uname",
-  "whoami",
-  "id",
-  "cal",
-  "df",
-  "du",
-  "free",
-  "uptime",
-  "ps",
-  "pgrep",
-  "realpath",
-  "readlink",
-  "basename",
-  "dirname",
-  "md5sum",
-  "sha256sum",
-  "shasum",
-  "cksum",
-  "cmp",
-  "diff",
-  "comm",
-  "cut",
-  "tr",
-  "fold",
-  "fmt",
-  "column",
-  "nl",
-  "tac",
-  "rev",
-  "true",
-  "false",
-  "test",
-  "[",
-  "echo",
-  "printf",
-]);
 
 const FIND_MUTATING_FLAGS = new Set([
   "-exec",
@@ -152,6 +96,17 @@ const GIT_READ_ONLY_SUBCOMMANDS = new Set([
   "grep",
   "rev-list",
   "merge-base",
+]);
+
+const GIT_CONFIG_READ_FLAGS = new Set([
+  "--global",
+  "--local",
+  "--system",
+  "--show-origin",
+  "--show-scope",
+  "--name-only",
+  "--null",
+  "-z",
 ]);
 
 const GIT_BRANCH_VALUE_FLAGS = new Set([
@@ -212,6 +167,8 @@ const NON_STANDING_COMMAND_BINARIES = new Set([
   "ash",
   "fish",
   "ksh",
+  "busybox",
+  "toybox",
   "csh",
   "tcsh",
   "cmd",
@@ -340,7 +297,7 @@ export const COMMON_SHELL_COMMAND_RULES = [
 
 /** Sensitive local credential/key paths whose reads should never take the ungated fast path. */
 const PROTECTED_CREDENTIAL_PATH =
-  /(?:^|[/~])(?:\.ssh|\.aws|\.gnupg|\.kube|\.netrc|\.npmrc|\.pypirc|\.env(?:\.[^/\s]+)?|id_(?:rsa|ed25519|ecdsa|dsa)|\.config\/gh\/hosts\.yml|shadow|keychain)(?:$|[/\s])/i;
+  /(?:^|[/~])(?:\.ssh|\.aws|\.gnupg|\.kube|\.netrc|\.npmrc|\.pypirc|\.env(?:\.[^/\s]+)?|id_(?:rsa|ed25519|ecdsa|dsa)|\.config\/gh\/hosts\.yml|\.config\/gcloud|\.git-credentials|\.docker\/config\.json|[^/\s]*\.pem|shadow|keychain)(?:$|[/\s])|(?:^|\/)proc\/\S*environ/i;
 
 function readsProtectedPath(args: readonly string[]): boolean {
   return args.some((arg) => PROTECTED_CREDENTIAL_PATH.test(arg));
@@ -540,8 +497,26 @@ function detectBlockedFindExec(
   return undefined;
 }
 
-const GIT_EXEC_FLAGS =
-  /^(-O|--open-files-in-pager|--ext-diff|--textconv|--difftool|--tool|--exec|--upload-pack|--receive-pack)(?:=|$)/;
+const GIT_EXEC_LONG_FLAGS = [
+  "open-files-in-pager",
+  "ext-diff",
+  "textconv",
+  "difftool",
+  "tool",
+  "exec",
+  "upload-pack",
+  "receive-pack",
+];
+
+/**
+ * Git flags that start a program. `-O` takes its pager attached and can sit in a cluster of short
+ * flags (`-nOsh`); long flags may be shortened (`--open-files-in-pag=sh`).
+ */
+function isGitExecFlag(arg: string): boolean {
+  if (/^-[a-zA-Z0-9]*O/.test(arg)) return true;
+  // `--text` is its own flag, not a short form of `--textconv`.
+  return arg !== "--text" && isLongFlag(arg, GIT_EXEC_LONG_FLAGS);
+}
 
 function isSafeGitSegment(args: string[]): boolean {
   // Only allow `-C <dir>` as a global flag on the fast path; `-c`, `--config-env`, `--exec-path`,
@@ -558,11 +533,7 @@ function isSafeGitSegment(args: string[]): boolean {
   const sub = args[i]?.toLowerCase();
   if (!sub) return false;
   const rest = args.slice(i + 1);
-  if (
-    rest.some(
-      (arg) => arg === "--output" || arg.startsWith("--output=") || GIT_EXEC_FLAGS.test(arg),
-    )
-  ) {
+  if (rest.some((arg) => isLongFlag(arg, ["output"]) || isGitExecFlag(arg))) {
     return false;
   }
   if (GIT_READ_ONLY_SUBCOMMANDS.has(sub)) return true;
@@ -617,13 +588,29 @@ function isSafeGitSegment(args: string[]): boolean {
     return false;
   }
   if (sub === "config") {
+    // An allowlist: git accepts abbreviated long flags and `-e`, which opens an editor.
     return (
       rest.length > 0 &&
       (rest[0] === "--get" || rest[0] === "--list" || rest[0] === "-l") &&
-      !rest.some((arg) => /^--(unset|replace-all|add|edit|rename-section|remove-section)/.test(arg))
+      rest.slice(1).every((arg) => !arg.startsWith("-") || GIT_CONFIG_READ_FLAGS.has(arg))
     );
   }
   return false;
+}
+
+/**
+ * Whether `arg` is one of `names` as a long flag. GNU option parsing accepts any unambiguous
+ * prefix (`--compress-prog=sh`), so a prefix counts.
+ */
+function isLongFlag(arg: string, names: readonly string[]): boolean {
+  if (!arg.startsWith("--")) return false;
+  const name = arg.slice(2).split("=")[0]!;
+  return name.length > 0 && names.some((candidate) => candidate.startsWith(name));
+}
+
+/** Whether a cluster of short flags (`-uo`) contains one of `letters`. */
+function hasShortFlag(arg: string, letters: string): boolean {
+  return /^-[^-]/.test(arg) && [...arg.slice(1)].some((letter) => letters.includes(letter));
 }
 
 function isSafeUniqArgs(args: string[]): boolean {
@@ -683,16 +670,30 @@ function isSafeSegment(segment: TokenizedSegment): boolean {
     return !args.some((arg) => /^(-[xX]|--exec(?:-batch)?(?:=|$))/.test(arg));
   }
   if (bin === "rg") {
-    return !args.some((arg) => arg === "--pre" || arg.startsWith("--pre="));
+    return !args.some((arg) => /^--(?:pre|hostname-bin)(?:=|$)/.test(arg));
+  }
+  if (bin === "ag") {
+    return !args.some((arg) => isLongFlag(arg, ["pager"]));
   }
   if (bin === "sort") {
     return !args.some(
-      (arg) =>
-        arg === "-o" || arg.startsWith("-o") || arg === "--output" || arg.startsWith("--output="),
+      (arg) => hasShortFlag(arg, "o") || isLongFlag(arg, ["output", "compress-program"]),
+    );
+  }
+  if (bin === "file") {
+    return !args.some((arg) => hasShortFlag(arg, "C") || isLongFlag(arg, ["compile"]));
+  }
+  if (bin === "ps") {
+    // A BSD-style `e` (`ps eww`, and `ps -auxe` when ps falls back to BSD parsing) prints every
+    // process's environment, so only the usual "every process" spellings keep an `e`.
+    return !args.some(
+      (arg) => !arg.startsWith("--") && /^-?[a-zA-Z]*e/.test(arg) && !PS_EVERY_PROCESS.has(arg),
     );
   }
   if (bin === "yq") {
-    return !args.some((arg) => arg === "-i" || arg === "--inplace");
+    return !args.some(
+      (arg) => hasShortFlag(arg, "is") || /^--(?:inplace|split-exp)(?:=|$)/.test(arg),
+    );
   }
   if (bin === "jq") {
     return !args.some((arg) => /\benv\b|\$ENV\b/.test(arg));
@@ -712,7 +713,7 @@ function hasUnsafeStandingFlags(cmd: string[]): boolean {
     return args.some(
       (arg) =>
         /^(?:-c|--config-env|--exec-path|--git-dir|--work-tree)(?:=|$)/.test(arg) ||
-        GIT_EXEC_FLAGS.test(arg),
+        isGitExecFlag(arg),
     );
   }
   if (bin === "kubectl") {
@@ -862,7 +863,12 @@ export function classifyShellCommand(command: string): ShellCommandVerdict {
     }
     // A read-only command pushed off the fast path by an unresolved expansion cannot be
     // standing-allowed (prevents saving `Always allow: cat` for `cat .en[v]`).
-    if (!safe && segment.hasExpansion && SAFE_READ_ONLY_COMMANDS.has(binaryName(cmd[0]!))) {
+    const bin = binaryName(cmd[0]!);
+    if (
+      !safe &&
+      segment.hasExpansion &&
+      (SAFE_READ_ONLY_COMMANDS.has(bin) || CHECKED_READ_ONLY_COMMANDS.has(bin))
+    ) {
       allKeysValid = false;
     }
     if (!key || (!safe && !commandAllowsStandingApproval(key))) {

@@ -47,6 +47,7 @@ import {
   selectRunConnections,
 } from "../../integrations/connection-context.js";
 import { loadBotMessageContext } from "../../messaging/bot-messages.js";
+import { isUnverifiedSenderClientNonce } from "../../messaging/intake/message-nonce.js";
 import { resolveMainModelSettings } from "../../models/model-roles.js";
 import {
   findConnectedModelCredential,
@@ -549,6 +550,7 @@ export async function loadRunRecords(
     agentSkills,
     nonOwnerMessagingRun,
     nonOwnerChatRun,
+    unverifiedSenderRun: isUnverifiedSenderClientNonce(messagingSource?.clientNonce),
     storedTurnCheckpoint: parts.saved.storedTurnCheckpoint,
     checkpointNeedsDirectTools: checkpointNeedsDirectConnectorTools(
       parts.saved.turnCheckpoint,

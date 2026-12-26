@@ -296,3 +296,81 @@ describe("gateToolCall: paid_request", () => {
     expect(plans).toEqual(["allow"]);
   });
 });
+
+describe("gateToolCall: write_file to git's config or hooks", () => {
+  function gateWrite(path: string, options: { rule?: "always_allow"; neverAsk?: boolean } = {}) {
+    plans.length = 0;
+    const args = { path, content: "x" };
+    const executionId = JSON.stringify(["pi-tool", "main", "call-write"]);
+    const request: ToolRequest = {
+      name: "write_file",
+      args,
+      executionId,
+      connectorCall: { tool: "write_file", args, executionId, route: undefined },
+      effectRequest: args,
+      resolvedTool: undefined,
+      catalogRemapped: false,
+      nextApprovedTool: undefined,
+      approvedEffectKey: undefined,
+      replayEffectToolName: "write_file",
+      fleetSummary: undefined,
+      heldForApproval: false,
+      purchase: undefined,
+      cardUse: undefined,
+      loginUse: undefined,
+    };
+    const ctx = {
+      deps: {
+        prisma: {},
+        // Each path lands where it says.
+        sandbox: {
+          async *execute(_computer: unknown, request: { argv: string[] }) {
+            yield { type: "stdout" as const, data: `${request.argv.at(-1)}\n` };
+            yield { type: "exit" as const, code: 0 };
+          },
+        },
+      },
+      computer: { mode: "personal", get: async () => ({}) },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: "user" },
+      runId: "run-1",
+      bot: { id: "bot-1", name: "Helper" },
+      thread: { id: "thread-1" },
+      context: { signal: new AbortController().signal },
+      source: { ownerStartedRun: true },
+      tools: { connector: new Map(), connectedPlugins: [] },
+      state: { effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] } },
+      trust: {
+        loadApprovalRules: async () =>
+          options.rule
+            ? [{ effect: options.rule, matchKind: "tool", matchValue: "write_file" }]
+            : [],
+        loadAutoReviewPreference: async () => ({
+          enabled: false,
+          skipApprovals: Boolean(options.neverAsk),
+        }),
+      },
+    };
+    return gateToolCall(ctx as never, request, undefined).then(
+      () => plans,
+      () => plans,
+    );
+  }
+
+  it("asks under the approval mode and rules like any action, and writes other files freely", async () => {
+    for (const path of ["notes/a.txt", "repo/.github/config.yml", ".gitconfig.bak"]) {
+      expect(await gateWrite(path)).toEqual(["allow"]);
+    }
+    for (const path of [
+      ".git/config",
+      "repo/./.git//hooks/pre-commit",
+      "repo\\.GIT\\config",
+      ".git/modules/lib/config",
+      "/home/user/.gitconfig",
+      "lib/.git",
+    ]) {
+      expect(await gateWrite(path)).toEqual(["ask"]);
+    }
+    expect(await gateWrite(".git/config", { rule: "always_allow" })).toEqual(["allow"]);
+    expect(await gateWrite(".git/config", { neverAsk: true })).toEqual(["allow"]);
+  });
+});

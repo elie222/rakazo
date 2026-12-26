@@ -355,8 +355,9 @@ Web, Electron and mobile use the same provider redirect URI. Electron completes 
 sandboxed in-app popup sharing the app's session, then returns to the main window. Mobile completes the callback
 on the API, then returns to `rakazo://sign-in` (or `rakazo://account` for linking and reauthentication) through Better Auth's Expo authorization proxy
 and a native auth browser session. The `rakazo` app scheme is trusted by the auth server;
-never register a client secret in the mobile app. Mobile stores the resulting session with
-SecureStore, like password sign-in. Native builds need the Expo WebBrowser module.
+never register a client secret in the mobile app. Any app can register that scheme, so the return
+carries a one-time code rather than the session; the app redeems it with a verifier only it holds.
+Mobile stores the resulting session with SecureStore, like password sign-in. Native builds need the Expo WebBrowser module.
 
 Provider emails are verified when `email_verified` is the boolean `true` or the string `true`
 in any capitalization. Any other value, including `false` and a missing claim, stays unverified

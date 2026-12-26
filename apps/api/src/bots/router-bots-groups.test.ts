@@ -208,6 +208,7 @@ describe("group restore with archived bots", () => {
       chatGroupMember: {
         findMany: vi.fn(async () =>
           archivedBots.map(({ id, computerId }) => ({
+            botId: id,
             bot: { id, computer: computerId ? { id: computerId, userId: "user-1" } : null },
           })),
         ),
@@ -215,13 +216,11 @@ describe("group restore with archived bots", () => {
       computer: {
         count: vi.fn(async (args: { where: { id?: string } }) => (args.where.id ? 0 : inUse)),
       },
-      $queryRaw: vi.fn(async () => [{ id: "group-1", lock: "1" }]),
+      // The group lock, then each bot's settings lock: the caller owns every bot.
+      $queryRaw: vi.fn(async () => [{ id: "group-1", lock: "1", userId: "user-1" }]),
     };
     const routine = { findMany: vi.fn(async () => []) };
     const prisma = {
-      chatGroupMember: {
-        findMany: vi.fn(async () => archivedBots.map(({ id }) => ({ botId: id }))),
-      },
       routine,
       botTemplateShare: { findFirst: vi.fn(async () => (shared ? { id: "share-1" } : null)) },
       $transaction: vi.fn(async (callback: (client: unknown) => Promise<unknown>) => callback(tx)),
