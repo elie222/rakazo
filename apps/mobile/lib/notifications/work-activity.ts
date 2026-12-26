@@ -9,7 +9,7 @@ import {
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { AppState, Platform } from "react-native";
-import { rpc, subscribeSpaceSelection } from "../api/api";
+import { captureApiRequestContext, rpc, subscribeSpaceSelection } from "../api/api";
 import { subscribeRosterSignals, subscribeThread } from "../api/api-live";
 import {
   currentReadySessionGeneration,
@@ -258,7 +258,12 @@ async function followLocalWork(signal: AbortSignal) {
     unfollowSpace();
     unfollowSession();
     signal.removeEventListener("abort", abort);
-    if (connection.signal.aborted) retry = 1_000;
+    if (connection.signal.aborted) {
+      retry = 1_000;
+      // A Space switch reopens the selected stream. Read the card again so rows
+      // from the Space just left keep a follow pinned to that Space.
+      if (!signal.aborted) void bestEffort("sync local work activity", sync.invalidate());
+    }
   }
 }
 
@@ -274,7 +279,10 @@ function followRows(rows: WorkActivityRow[]) {
     const follow = new AbortController();
     threadFollows.set(key, follow);
     const target = row.groupId ? { groupId: row.groupId } : { botId: row.botId! };
-    void bestEffort("follow work activity thread", followThread(target, follow.signal));
+    void bestEffort(
+      "follow work activity thread",
+      followThread(target, row.spaceId, follow.signal),
+    );
   }
   for (const [key, follow] of threadFollows) {
     if (wanted.has(key)) continue;
@@ -283,7 +291,11 @@ function followRows(rows: WorkActivityRow[]) {
   }
 }
 
-async function followThread(target: { botId: string } | { groupId: string }, signal: AbortSignal) {
+async function followThread(
+  target: { botId: string } | { groupId: string },
+  spaceId: string,
+  signal: AbortSignal,
+) {
   // Start from the thread's current cursor: -1 would replay the whole history.
   let cursor: number | undefined;
   let retry = 1_000;
@@ -291,8 +303,11 @@ async function followThread(target: { botId: string } | { groupId: string }, sig
     let failure: unknown;
     let opened = false;
     try {
+      // threads/get and threads/subscribe look the bot up in the request Space.
+      const requestContext = await captureApiRequestContext(spaceId);
+      if (signal.aborted) return;
       if (cursor === undefined) {
-        const snapshot = await rpc("threads/get", target);
+        const snapshot = await rpc("threads/get", target, { requestContext });
         if (signal.aborted) return;
         cursor = snapshot.cursor;
       }
@@ -313,6 +328,7 @@ async function followThread(target: { botId: string } | { groupId: string }, sig
           void bestEffort("sync local work activity", sync.invalidate());
         },
         signal,
+        requestContext,
       );
     } catch (error) {
       failure = error;

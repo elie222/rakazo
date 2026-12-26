@@ -25,9 +25,15 @@ const app = vi.hoisted(() => ({
   readFails: false,
 }));
 const rpc = vi.hoisted(() => vi.fn());
+const api = vi.hoisted(() => ({
+  capture: vi.fn(async (spaceId?: string | null) => ({ spaceId: spaceId ?? "space-1" })),
+}));
 const live = vi.hoisted(() => ({
   roster: vi.fn(async (_signal: AbortSignal, _onSpaceChange?: (kind: string) => void) => undefined),
-  thread: vi.fn(async (_cursor: number, _signal: AbortSignal) => undefined),
+  thread: vi.fn(
+    async (_cursor: number, _signal: AbortSignal, _requestContext?: { spaceId: string }) =>
+      undefined,
+  ),
 }));
 
 vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => native }));
@@ -44,6 +50,7 @@ vi.mock("../api/api", () => ({
   rpc,
   selectedSpaceId: () => "space-1",
   subscribeSpaceSelection: () => () => undefined,
+  captureApiRequestContext: (spaceId?: string | null) => api.capture(spaceId),
 }));
 vi.mock("../api/api-live", () => ({
   subscribeRosterSignals: (
@@ -56,7 +63,8 @@ vi.mock("../api/api-live", () => ({
     cursor: number,
     _onEvent: (event: { type: string }) => void,
     signal: AbortSignal,
-  ) => live.thread(cursor, signal),
+    requestContext?: { spaceId: string },
+  ) => live.thread(cursor, signal, requestContext),
 }));
 vi.mock("../api/session", () => ({
   currentSessionGeneration: () => app.generation,
@@ -142,8 +150,13 @@ it("starts a local card when the server cannot follow it", async () => {
       botId: "bot-1",
     },
   ]);
-  expect(rpc).toHaveBeenCalledWith("threads/get", { botId: "bot-1" });
-  expect(live.thread).toHaveBeenCalledWith(12, expect.any(AbortSignal));
+  expect(api.capture).toHaveBeenCalledWith("space-1");
+  expect(rpc).toHaveBeenCalledWith(
+    "threads/get",
+    { botId: "bot-1" },
+    { requestContext: { spaceId: "space-1" } },
+  );
+  expect(live.thread).toHaveBeenCalledWith(12, expect.any(AbortSignal), { spaceId: "space-1" });
 });
 
 it("follows a card row from another Space", async () => {
@@ -168,8 +181,13 @@ it("follows a card row from another Space", async () => {
   });
   startWorkActivity({ title: "Planner", spaceId: "space-1", target: { botId: "bot-1" } });
   await flush();
-  expect(rpc).toHaveBeenCalledWith("threads/get", { botId: "bot-2" });
-  expect(live.thread).toHaveBeenCalledWith(4, expect.any(AbortSignal));
+  expect(api.capture).toHaveBeenCalledWith("space-2");
+  expect(rpc).toHaveBeenCalledWith(
+    "threads/get",
+    { botId: "bot-2" },
+    { requestContext: { spaceId: "space-2" } },
+  );
+  expect(live.thread).toHaveBeenCalledWith(4, expect.any(AbortSignal), { spaceId: "space-2" });
 });
 
 it("does not let an older empty read end a newer local card", async () => {
