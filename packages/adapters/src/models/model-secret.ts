@@ -56,12 +56,13 @@ function serializedModelSettings(secret: StoredModelSettings): StoredModelSettin
 }
 
 /** Model settings a connection keeps when its sign-in is refreshed, retired or replaced. */
-export type KeptModelSettings = StoredModelSettings & { maxTokens?: number };
+export type KeptModelSettings = StoredModelSettings & { maxTokens?: number; daybreak?: true };
 
 export function keptModelSettings(secret: StoredModelSecret | undefined): KeptModelSettings {
   if (!secret) return {};
   return {
     ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
+    ...(secret.kind === "oauth" && secret.daybreak ? { daybreak: true as const } : {}),
     ...serializedModelSettings(secret),
   };
 }
@@ -90,7 +91,12 @@ export type StoredModelSecret =
       zeroDataRetention?: true;
     } & StoredModelLimits &
       StoredModelSettings)
-  | ({ kind: "oauth"; reconnectRequired: true; maxTokens?: number } & StoredModelSettings)
+  | ({
+      kind: "oauth";
+      reconnectRequired: true;
+      maxTokens?: number;
+      daybreak?: true;
+    } & StoredModelSettings)
   | ({
       kind: "oauth";
       reconnectRequired?: false;
@@ -98,6 +104,7 @@ export type StoredModelSecret =
       /** Provider-reported refresh-token expiry in epoch ms, when sent at sign-in. */
       signInExpiresAt?: number;
       maxTokens?: number;
+      daybreak?: true;
     } & StoredModelSettings)
   | ({
       kind: "openai_compatible";
@@ -331,11 +338,13 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
   if (parsed.kind === "oauth") {
     const maxTokens = parsedMaxTokens(parsed.maxTokens);
     const models = parsedModelSettings(parsed.models);
+    const daybreak = parsed.daybreak === true ? { daybreak: true as const } : {};
     if (parsed.reconnectRequired === true) {
       return {
         kind: "oauth",
         reconnectRequired: true,
         ...(maxTokens !== undefined ? { maxTokens } : {}),
+        ...daybreak,
         ...models,
       };
     }
@@ -348,6 +357,7 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
       credential,
       ...(signInExpiresAt !== undefined ? { signInExpiresAt } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...daybreak,
       ...models,
     };
   }
@@ -368,15 +378,22 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
 export function serializeModelSecret(secret: StoredModelSecret): string {
   if (secret.kind === "oauth") {
     const models = serializedModelSettings(secret);
+    const daybreak = secret.daybreak === true ? { daybreak: true as const } : {};
     if (secret.reconnectRequired)
       return JSON.stringify({
         kind: "oauth",
         reconnectRequired: true,
         ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
+        ...daybreak,
         ...models,
       });
     const signInExpiresAt = parsedSignInExpiresAt(secret.signInExpiresAt);
-    if (secret.maxTokens === undefined && !models.models && signInExpiresAt === undefined) {
+    if (
+      secret.maxTokens === undefined &&
+      !models.models &&
+      signInExpiresAt === undefined &&
+      !secret.daybreak
+    ) {
       return JSON.stringify(secret.credential);
     }
     return JSON.stringify({
@@ -384,6 +401,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
       credential: secret.credential,
       ...(signInExpiresAt !== undefined ? { signInExpiresAt } : {}),
       ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
+      ...daybreak,
       ...models,
     });
   }

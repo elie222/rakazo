@@ -128,6 +128,8 @@ export interface AgentRunModel {
   region?: string;
   /** Route only to endpoints that keep no prompts or replies, where the provider offers it. */
   zeroDataRetention?: boolean;
+  /** OpenAI cyber access program to request on the Responses API payload (e.g. Daybreak). */
+  cyberAccessProgram?: "standard" | "daybreak_blue" | "daybreak_red";
   baseUrl?: string;
   apiProtocol?: ModelApiProtocol;
   headers?: Record<string, string>;

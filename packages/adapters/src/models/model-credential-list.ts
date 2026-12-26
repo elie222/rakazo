@@ -1,14 +1,22 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { Actor, ModelCredential } from "@rakazo/contracts";
+import { canonicalPiProviderId } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { comparePreferenceOrder, newestModelCredentialOrder, personalModelIn } from "@rakazo/db";
+import type { CodexLiveCatalog } from "../runtime/pi/models/pi-codex-catalog.js";
+import { codexLiveSupportsOptionalDaybreak } from "../runtime/pi/models/pi-codex-catalog.js";
+import { CHATGPT_OAUTH_PROVIDER } from "../runtime/pi/models/pi-oauth.js";
 import { modelCredentialDto } from "./model-connect.js";
 import { loadModelDetails } from "./model-display.js";
 import { modelProviderAllowed, modelProviderAllowlist } from "./model-provider-allowlist.js";
 import { resolveMemberMainModel } from "./model-roles.js";
 import { revokedCliSecretId } from "./model-secret.js";
 
-type ListDeps = { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> };
+type ListDeps = {
+  prisma: PrismaClient;
+  secretStore: Pick<SecretStore, "load">;
+  codexCatalog?: CodexLiveCatalog;
+};
 
 async function loadConnections(
   deps: ListDeps,
@@ -80,6 +88,26 @@ export async function listModelCredentials(
       .sort(comparePreferenceOrder)
       .map((preference, index) => [preference.credentialId, index]),
   );
+  const daybreakControls = deps.codexCatalog
+    ? new Set(
+        (
+          await Promise.all(
+            rows.map(async (row) => {
+              if (canonicalPiProviderId(row.provider) !== CHATGPT_OAUTH_PROVIDER) return null;
+              const source = details.get(row.secretId);
+              if (source?.kind !== "oauth" || source.reconnectRequired) return null;
+              return (await codexLiveSupportsOptionalDaybreak(
+                deps.codexCatalog,
+                actor.userId,
+                source,
+              ))
+                ? row.id
+                : null;
+            }),
+          )
+        ).filter((id): id is string => id !== null),
+      )
+    : undefined;
   const listed = rows.map(({ userPreferences, ...row }) => {
     const preference = userPreferences[0];
     const own = {
@@ -114,6 +142,7 @@ export async function listModelCredentials(
     return {
       ...credential,
       ...(row.secretId === revokedCliSecretId(row.id) ? { reconnectRequired: true } : {}),
+      ...(daybreakControls?.has(row.id) ? { daybreakControl: true as const } : {}),
       ...(runsMain && own.defaultModel !== shown.defaultModel
         ? { preferenceModelId: own.defaultModel }
         : {}),
