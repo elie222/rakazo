@@ -3,10 +3,11 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { CallEndedNotice } from "../../lib/calls/call-session";
 import { endCall } from "../../lib/calls/call-session";
 import type { CallState } from "../../lib/calls/call-state";
 import { speechRate } from "../../lib/calls/speech-rate-preference";
-import { CallCard } from "./CallCard";
+import { CallCard, CallReturnBar } from "./CallCard";
 
 vi.mock("@rakazo/ui-web", () => ({
   BotAvatar: () => null,
@@ -18,11 +19,14 @@ vi.mock("@rakazo/ui-web", () => ({
 }));
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn(), useParams: () => ({}) }));
 let session: CallState | null = null;
+let ended: CallEndedNotice | null = null;
 vi.mock("../../lib/calls/call-session", () => ({
+  answerCallApproval: vi.fn(),
   endCall: vi.fn(),
   setCallMinimized: vi.fn(),
   toggleMute: vi.fn(),
   toggleTranscript: vi.fn(),
+  useCallEndedNotice: () => ended,
   useCallSession: () => session,
 }));
 
@@ -42,7 +46,7 @@ function viewport(width: number) {
 async function flushFocus() {
   await act(() => vi.advanceTimersByTimeAsync(50));
 }
-function render(call: Partial<CallState> | null) {
+function render(call: Partial<CallState> | null, notice: CallEndedNotice | null = null) {
   session = call
     ? ({
         botId: "bot-1",
@@ -52,12 +56,14 @@ function render(call: Partial<CallState> | null) {
         ...call,
       } as CallState)
     : null;
+  ended = notice;
   act(() => root.render(<CallCard onSettings={vi.fn()} />));
 }
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.clearAllMocks();
+  ended = null;
   container = document.createElement("div");
   composer = document.createElement("textarea");
   document.body.append(container, composer);
@@ -171,4 +177,32 @@ it("consumes call Escape before underlying document handlers", async () => {
   document.removeEventListener("keydown", onKey);
   expect(endCall).toHaveBeenCalledOnce();
   expect(underlyingClose).not.toHaveBeenCalled();
+});
+
+it("keeps Call ended on the panel after the live call is gone", () => {
+  viewport(1024);
+  render(null, {
+    botId: "bot-1",
+    botName: "Test bot",
+    botColor: "",
+    minimized: false,
+  });
+  expect(container.querySelector('[data-testid="call-view"]')).not.toBeNull();
+  expect(container.textContent).toContain("Call ended");
+  expect(container.querySelector('[aria-label="Hang up"]')).toBeNull();
+});
+
+it("keeps Call ended on the return bar when the ended call was minimized", () => {
+  viewport(1024);
+  ended = {
+    botId: "bot-1",
+    botName: "Test bot",
+    botColor: "",
+    minimized: true,
+  };
+  session = null;
+  act(() => root.render(<CallReturnBar />));
+  expect(container.querySelector('[data-testid="call-return-bar"]')?.textContent).toBe(
+    "Call ended",
+  );
 });

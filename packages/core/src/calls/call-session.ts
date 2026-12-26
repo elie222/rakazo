@@ -34,6 +34,9 @@ export const CALL_HANG_UP_WAIT_MS = 3_000;
 /** How long a goodbye waits for a reply that may never come before hanging up anyway. */
 export const CALL_FAREWELL_TIMEOUT_MS = 20_000;
 
+/** How long the call panel keeps "Call ended" on screen after the call is over. */
+export const CALL_ENDED_HOLD_MS = 2_000;
+
 /**
  * How a call is winding down:
  * - `live`: not ending.

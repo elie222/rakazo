@@ -51,6 +51,7 @@ import {
 import {
   endCall,
   endCallBeforeSessionEnd,
+  getEndedNotice,
   getSnapshot,
   hangUp,
   setCallProviderTranscribe,
@@ -1476,6 +1477,17 @@ describe("mobile call session", () => {
     await flush();
     expect(fake.cues).toEqual(["start", "end"]);
     expect(fake.send).toHaveBeenCalledOnce();
+  });
+
+  it("plays the end cue and keeps Call ended after hang-up", async () => {
+    const fake = fakes();
+    startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
+    await flush();
+    hangUp();
+    expect(getSnapshot()).toBeNull();
+    expect(getEndedNotice()).toMatchObject({ botId: "bot-1", botName: "Ada" });
+    expect(fake.cues).toEqual(["start", "end"]);
+    await vi.waitFor(() => expect(getEndedNotice()).toBeNull(), { timeout: 3_000 });
   });
 
   it("mutes after a speech-provider consent refusal without recording another turn", async () => {

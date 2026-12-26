@@ -13,7 +13,13 @@ import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { currentSessionGeneration, subscribeSessionGeneration } from "../../lib/api/session";
 import { startCallBackground, stopCallBackground } from "../../lib/calls/call-background";
-import { hangUp, toggleMute, toggleTranscript, useCallSession } from "../../lib/calls/call-session";
+import {
+  hangUp,
+  toggleMute,
+  toggleTranscript,
+  useCallEndedNotice,
+  useCallSession,
+} from "../../lib/calls/call-session";
 import type { CallPhase } from "../../lib/calls/call-state";
 import { useMobileTokens } from "../../lib/native/native";
 import { accountRpcQuery, queryClient } from "../../lib/query/query";
@@ -39,6 +45,7 @@ function KeepCallAwake() {
 
 export function CallCard() {
   const call = useCallSession();
+  const ended = useCallEndedNotice();
   const playback = useSyncExternalStore(subscribeVoicePlayback, getVoicePlaybackState);
   const { t } = useLingui();
   const tokens = useMobileTokens();
@@ -108,7 +115,45 @@ export function CallCard() {
     };
   }, [call?.botId, call?.botName, call?.phase]);
 
-  if (!call) return null;
+  if (!call) {
+    if (!ended) return null;
+    return (
+      <GlassSurface
+        shape="roundedRectangle"
+        style={[
+          styles.card,
+          { marginBottom: showsVoicePlayerBar(playback) ? 0 : insets.bottom + 8 },
+        ]}
+        fallbackStyle={[
+          styles.cardFallback,
+          {
+            backgroundColor: tokens.glassFill,
+            borderColor: tokens.glassStroke,
+            shadowColor: tokens.foreground,
+          },
+        ]}
+      >
+        <View style={styles.row}>
+          <BotAvatar
+            color={ended.botColor}
+            avatarSet={ended.botAvatarSet}
+            identity={ended.botId}
+            size={28}
+          />
+          <Text numberOfLines={1} style={[styles.name, { color: tokens.foreground }]}>
+            {ended.botName}
+          </Text>
+          <Text
+            accessibilityLiveRegion="polite"
+            numberOfLines={1}
+            style={[styles.ended, { color: tokens.mutedForeground }]}
+          >
+            {t`Call ended`}
+          </Text>
+        </View>
+      </GlassSurface>
+    );
+  }
   const recentExchanges = call.exchanges.slice(-TRANSCRIPT_LINES);
   return (
     <GlassSurface
@@ -334,6 +379,7 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   reconnecting: { ...typeScale.secondary, flex: 1, textAlign: "center" },
+  ended: { ...typeScale.secondary, flex: 1, textAlign: "right" },
   actions: { flexDirection: "row", justifyContent: "center", gap: 12, marginTop: 12 },
   buttonFallback: { borderWidth: StyleSheet.hairlineWidth },
   transcript: { marginTop: 12, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, gap: 5 },

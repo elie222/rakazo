@@ -2,6 +2,7 @@ import { ph, t } from "@lingui/core/macro";
 import {
   AiConsentBlocked,
   CALL_ECHO_GUARD_MS,
+  CALL_ENDED_HOLD_MS,
   callClientNonce,
   callRunStatus,
   callTurn,
@@ -39,6 +40,11 @@ import { callStateChanged } from "./call-state";
 import type { LiveVoiceClient } from "./live-voice-client";
 
 let state: CallState | null = null;
+/** The card that stays up for a moment after the live call is gone. */
+export type CallEndedNotice = Pick<CallState, "botId" | "botName" | "botColor" | "botAvatarSet">;
+let endedNotice: CallEndedNotice | null = null;
+let endedTimer: ReturnType<typeof setTimeout> | null = null;
+let endedGeneration = 0;
 /** The session the call started in: a sign-out or an account or server change ends the call. */
 let callSessionGeneration = 0;
 /** Shared by every message this call sends, so the thread can group one call's exchange. */
@@ -169,6 +175,38 @@ export function useCallSession(): CallState | null {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
+export function getEndedNotice(): CallEndedNotice | null {
+  return endedNotice;
+}
+
+export function useCallEndedNotice(): CallEndedNotice | null {
+  return useSyncExternalStore(subscribe, getEndedNotice, getEndedNotice);
+}
+
+function clearEndedNotice(): void {
+  endedGeneration += 1;
+  if (endedTimer) clearTimeout(endedTimer);
+  endedTimer = null;
+  endedNotice = null;
+}
+
+function announceCallEnded(call: CallState): void {
+  clearEndedNotice();
+  endedNotice = {
+    botId: call.botId,
+    botName: call.botName,
+    botColor: call.botColor,
+    botAvatarSet: call.botAvatarSet,
+  };
+  const generation = endedGeneration;
+  endedTimer = setTimeout(() => {
+    if (generation !== endedGeneration) return;
+    endedTimer = null;
+    endedNotice = null;
+    emit();
+  }, CALL_ENDED_HOLD_MS);
+}
+
 function emit() {
   for (const watcher of [...watchers]) watcher();
 }
@@ -185,7 +223,8 @@ function set(patch: Partial<CallState>) {
 
 export function startCall(call: CallStart, overrides: Partial<CallDeps> = {}): string | undefined {
   if (call.session !== undefined && call.session !== currentSessionGeneration()) return undefined;
-  endCall();
+  finishCall(false);
+  clearEndedNotice();
   callSessionGeneration = currentSessionGeneration();
   callId = call.answered?.callId ?? newClientId();
   settleAnswer = call.answered?.settle ?? null;
@@ -320,10 +359,15 @@ export function hangUp(): void {
 }
 
 export function endCall(): void {
+  finishCall(true);
+}
+
+/** Ends the live call. `announceEnd` keeps the card up with "Call ended" and plays the cue. */
+function finishCall(announceEnd: boolean): void {
   // Hanging up while the call still connects is the user's own end to it.
   settleAnswered(true);
   // The bot's own end_call already closed the call server-side; only a caller hang-up
-  // has to say so. Fire and forget: the card is going away either way.
+  // has to say so. Fire and forget: the card stays up for a moment either way.
   if (state && ending.current.kind !== "bot_ended") {
     const { botId } = state;
     const closingCallId = callId;
@@ -333,6 +377,7 @@ export function endCall(): void {
       closeServerCall(botId, closingCallId, durationSeconds),
     );
   }
+  const ended = state;
   const wasLive = liveMode;
   liveMode = false;
   if (liveClient) {
@@ -362,8 +407,13 @@ export function endCall(): void {
   failures = 0;
   switchBot = undefined;
   spokenMemory.clear();
-  if (!state) return;
+  if (!ended) return;
   state = null;
+  if (announceEnd) {
+    announceCallEnded(ended);
+    // After wait-sound release, so hang-up does not cancel this cue.
+    void deps.cue("end").catch(() => undefined);
+  }
   emit();
 }
 
@@ -839,7 +889,8 @@ async function switchCall(target: CallSwitch, heard: string): Promise<void> {
     }
   }
   if (!stillOn()) return;
-  endCall();
+  // The next bot is about to ring: do not hold "Call ended" over that hand-over.
+  finishCall(false);
   target.ring();
 }
 

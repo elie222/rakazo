@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { CALL_ENDED_HOLD_MS } from "@rakazo/core";
 import type { ReactNode } from "react";
 import { act, createElement, useEffect } from "react";
 import type { Root } from "react-dom/client";
@@ -7,7 +8,13 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rpc } from "../../lib/api/api";
 import type { CallDeps } from "../../lib/calls/call-deps";
-import { endCall, startCall, toggleTranscript, useCallActive } from "../../lib/calls/call-session";
+import {
+  endCall,
+  getEndedNotice,
+  startCall,
+  toggleTranscript,
+  useCallActive,
+} from "../../lib/calls/call-session";
 import { saveSpeechRate } from "../../lib/calls/speech-rate-preference";
 import { hapticImpact } from "../../lib/native/haptics";
 import { CallCard } from "./CallCard";
@@ -189,11 +196,16 @@ describe("CallCard background lifetime", () => {
     root = createRoot(container);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     act(() => {
       endCall();
       root.unmount();
     });
+    if (getEndedNotice()) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, CALL_ENDED_HOLD_MS + 20));
+      });
+    }
     container.remove();
     activeTags.clear();
     vi.unstubAllGlobals();
@@ -281,8 +293,10 @@ describe("CallCard background lifetime", () => {
     await act(async () => button?.click());
     expect(hapticImpact).toHaveBeenCalledOnce();
     expect(container.querySelector('[aria-label="Hang up"]')).toBeNull();
+    expect(container.textContent).toContain("Call ended");
     await act(async () => endCall());
     expect(hapticImpact).toHaveBeenCalledOnce();
+    expect(container.textContent).toContain("Call ended");
   });
 
   it("keeps the screen awake while the native service has not started", async () => {

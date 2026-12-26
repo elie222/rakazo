@@ -44,7 +44,7 @@ import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
-import { useCallSession } from "../../lib/calls/call-session";
+import { useCallEndedNotice, useCallSession } from "../../lib/calls/call-session";
 import { composerDraftScope } from "../../lib/composer/composer-draft";
 import { useComposerModel } from "../../lib/composer/composer-model";
 import { ComposerOfferContext } from "../../lib/composer/composer-offer";
@@ -146,8 +146,9 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const nativeHeaderHeight = useHeaderHeight();
   const headerHeight = threadHeaderFloats() ? nativeHeaderHeight : 0;
   const call = useCallSession();
+  const ended = useCallEndedNotice();
   const headerClearance = threadHeaderClearance(
-    headerHeight + (call && Platform.OS === "ios" ? 88 : 0),
+    headerHeight + ((call || ended) && Platform.OS === "ios" ? 88 : 0),
   );
   const insets = useSafeAreaInsets();
   const paneInsets = {

@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { CardAnswer, ProductEvent, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import {
   CALL_ECHO_GUARD_MS,
+  CALL_ENDED_HOLD_MS,
   callClientNonce,
   callTurn,
   createCallEnding,
@@ -42,6 +43,7 @@ import { createSpaceRpc, recheckSessionOnUnauthorized, selectedSpaceId } from ".
 import { errorText } from "../query/user-error";
 import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
+import { playCallEndSound } from "./call-sounds.js";
 import type { CallApproval, CallState, StartCallOptions } from "./call-state.js";
 import {
   latestCallReply,
@@ -65,6 +67,14 @@ import { speaker } from "./tts.js";
 import { ensureVoiceConsent } from "./voice-consent";
 
 let state: CallState | null = null;
+/** The panel that stays up for a moment after the live call is gone. */
+export type CallEndedNotice = Pick<
+  CallState,
+  "botId" | "botName" | "botColor" | "botAvatarSet" | "minimized"
+>;
+let endedNotice: CallEndedNotice | null = null;
+let endedTimer: ReturnType<typeof setTimeout> | null = null;
+let endedGeneration = 0;
 /** The signed-in user this page belongs to; undefined until the session first resolves. */
 let identity: string | null | undefined;
 /** The page is being left for a new session: an answer arriving before it unloads starts nothing. */
@@ -174,6 +184,40 @@ export function useCallSession(): CallState | null {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
+export function getEndedNotice(): CallEndedNotice | null {
+  return endedNotice;
+}
+
+export function useCallEndedNotice(): CallEndedNotice | null {
+  return useSyncExternalStore(subscribe, getEndedNotice, getEndedNotice);
+}
+
+function clearEndedNotice(): void {
+  endedGeneration += 1;
+  if (endedTimer) clearTimeout(endedTimer);
+  endedTimer = null;
+  endedNotice = null;
+}
+
+function announceCallEnded(call: CallState): void {
+  clearEndedNotice();
+  endedNotice = {
+    botId: call.botId,
+    botName: call.botName,
+    botColor: call.botColor,
+    botAvatarSet: call.botAvatarSet,
+    minimized: call.minimized,
+  };
+  const generation = endedGeneration;
+  endedTimer = setTimeout(() => {
+    if (generation !== endedGeneration) return;
+    endedTimer = null;
+    endedNotice = null;
+    emit();
+  }, CALL_ENDED_HOLD_MS);
+  playCallEndSound();
+}
+
 function emit() {
   for (const watcher of [...watchers]) watcher();
 }
@@ -186,7 +230,8 @@ function set(patch: Partial<CallState>) {
 
 export function startCall(call: StartCallOptions): void {
   if (leaving) return;
-  endCall();
+  finishCall(false);
+  clearEndedNotice();
   if (composerDictation.state.status === "listening") composerDictation.stop("cancel");
   prepareCallAudio();
   callSpaceId = call.spaceId === undefined ? selectedSpaceId() : call.spaceId;
@@ -396,6 +441,11 @@ export function prepareCallAudio(): void {
 }
 
 export function endCall(): void {
+  finishCall(true);
+}
+
+/** Ends the live call. `announceEnd` keeps the panel up with "Call ended" and plays the cue. */
+function finishCall(announceEnd: boolean): void {
   // Hanging up while the call still connects is the user's own end to it.
   settleAnswered(true);
   // A caller hang-up closes the call server-side, which files the marker.
@@ -417,11 +467,12 @@ export function endCall(): void {
     };
     void callSends.closeAfterSends(closingCallId, closeServerCall);
   }
-  dropCall();
+  dropCall(announceEnd);
 }
 
 /** Stops the call on this device only. */
-function dropCall(): void {
+function dropCall(announceEnd = false): void {
+  const ended = state;
   settleAnswer = null;
   microphone?.abort();
   microphone = undefined;
@@ -457,10 +508,10 @@ function dropCall(): void {
   spokenMemory.clear();
   replySpeech.clear();
   streamRunId = null;
-  if (state) {
-    state = null;
-    emit();
-  }
+  if (!ended) return;
+  state = null;
+  if (announceEnd) announceCallEnded(ended);
+  emit();
 }
 
 /** Set once the session changed under this page; a pending sign-out then reloads instead. */

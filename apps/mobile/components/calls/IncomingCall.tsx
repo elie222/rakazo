@@ -3,7 +3,7 @@ import { createAudioPlayer } from "expo-audio";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState, Modal, StyleSheet, Text, Vibration, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
-import { useCallSession } from "../../lib/calls/call-session";
+import { useCallEndedNotice, useCallSession } from "../../lib/calls/call-session";
 import {
   getIncomingCall,
   respondInApp,
@@ -17,7 +17,9 @@ import { NativeActionButton } from "../native/native-action-button";
 
 export function IncomingCall() {
   const incoming = useSyncExternalStore(subscribeIncomingCalls, getIncomingCall, getIncomingCall);
-  const active = useCallSession();
+  const liveCall = useCallSession();
+  const endedCall = useCallEndedNotice();
+  const active = liveCall ?? endedCall;
   const tokens = useMobileTokens();
   const { t } = useLingui();
   const [busy, setBusy] = useState(false);

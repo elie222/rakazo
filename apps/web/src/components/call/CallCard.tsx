@@ -9,6 +9,7 @@ import {
   setCallMinimized,
   toggleMute,
   toggleTranscript,
+  useCallEndedNotice,
   useCallSession,
 } from "../../lib/calls/call-session";
 import type { CallState } from "../../lib/calls/call-state";
@@ -37,6 +38,7 @@ function useCallElapsed(call: CallState | null): number {
 export function CallCard({ onSettings }: { onSettings: () => void }) {
   const { t } = useLingui();
   const call = useCallSession();
+  const ended = useCallEndedNotice();
   const elapsed = useCallElapsed(call);
   const navigate = useNavigate();
   const { botId } = useParams();
@@ -49,7 +51,38 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
     endCall();
   };
   useEventListener(onCall ? window : null, "keydown", onKey);
-  if (!call || call.minimized) return null;
+  if (call?.minimized) return null;
+  if (!call) {
+    if (!ended || ended.minimized) return null;
+    return (
+      <CallWindow
+        data-testid="call-view"
+        role="dialog"
+        aria-label={t`Call with ${ended.botName}`}
+        className="fixed inset-0 z-50 flex flex-col bg-background px-5 pt-[max(env(safe-area-inset-top),12px)] pb-[max(env(safe-area-inset-bottom),24px)] md:inset-auto md:end-4 md:top-16 md:max-h-[calc(100dvh-5rem)] md:w-[360px] md:rounded-[22px] md:border md:border-border md:bg-card md:px-4 md:pt-2 md:pb-5 md:shadow-lg"
+      >
+        <div className="relative flex flex-1 flex-col items-center justify-center gap-4 py-6 md:flex-none">
+          <BotAvatar
+            avatarSet={ended.botAvatarSet}
+            color={ended.botColor}
+            identity={ended.botId}
+            size={96}
+          />
+          <div className="flex flex-col items-center gap-1 text-center">
+            <span
+              className="text-heading1 font-semibold text-foreground md:text-heading2"
+              dir="auto"
+            >
+              {ended.botName}
+            </span>
+            <span className="text-body text-muted-foreground" aria-live="polite">
+              {t`Call ended`}
+            </span>
+          </div>
+        </div>
+      </CallWindow>
+    );
+  }
   const onBotScreen = botId === call.botId;
   const ringing = call.phase === "ringing";
   const approval = ringing ? undefined : call.approval;
@@ -249,23 +282,36 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
 export function CallReturnBar() {
   const { t } = useLingui();
   const call = useCallSession();
+  const ended = useCallEndedNotice();
   const elapsed = useCallElapsed(call);
-  if (!call?.minimized) return null;
-  return (
-    <button
-      type="button"
-      data-testid="call-return-bar"
-      onClick={() => setCallMinimized(false)}
-      className="app-no-drag flex min-h-10 w-full shrink-0 items-center justify-center gap-1.5 bg-success px-3 text-body font-medium text-background"
-    >
-      <span dir="auto">{t`Return to call with ${call.botName}`}</span>
-      <span className="ms-1 tabular-nums">
-        {call.phase === "ringing"
-          ? t`Calling…`
-          : call.reconnecting
-            ? t`Reconnecting…`
-            : callClock(elapsed)}
-      </span>
-    </button>
-  );
+  if (call?.minimized) {
+    return (
+      <button
+        type="button"
+        data-testid="call-return-bar"
+        onClick={() => setCallMinimized(false)}
+        className="app-no-drag flex min-h-10 w-full shrink-0 items-center justify-center gap-1.5 bg-success px-3 text-body font-medium text-background"
+      >
+        <span dir="auto">{t`Return to call with ${call.botName}`}</span>
+        <span className="ms-1 tabular-nums">
+          {call.phase === "ringing"
+            ? t`Calling…`
+            : call.reconnecting
+              ? t`Reconnecting…`
+              : callClock(elapsed)}
+        </span>
+      </button>
+    );
+  }
+  if (!call && ended?.minimized) {
+    return (
+      <div
+        data-testid="call-return-bar"
+        className="app-no-drag flex min-h-10 w-full shrink-0 items-center justify-center bg-muted px-3 text-body font-medium text-foreground"
+      >
+        <span aria-live="polite">{t`Call ended`}</span>
+      </div>
+    );
+  }
+  return null;
 }
