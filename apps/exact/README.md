@@ -188,7 +188,8 @@ From `apps/exact`, with the same Exact checkout and demo API:
 ```sh
 bun exact.mjs ios --run         # the iOS Simulator
 bun exact.mjs web --port 8765   # the web. The dev backend trusts this port
-bun exact.mjs test web          # or test macos, test ios
+bun run test:web               # browser tests use physical shortcuts for this OS
+# bun exact.mjs test macos      # or test ios
 bun run build:web && bun run start  # build locally, then serve the static output
 ```
 
