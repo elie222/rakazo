@@ -40,7 +40,7 @@ export interface BackgroundJobPayloads {
   "phone_call.hangup": { callId: string };
   /** Wake the thread once the media holder finishes writing the final transcript. */
   "phone_call.wake": { callId: string; threadId: string };
-  "history.compact": { threadId: string; userId?: string };
+  "history.compact": { threadId: string; userId?: string; keepRecent?: number };
   /** Retry a failed post-clear purge without relying on deleted thread/run rows. */
   "memory.purge-history": z.infer<typeof memoryPurge>;
   /**
@@ -339,6 +339,7 @@ const payloadSchemas = {
   "history.compact": z.object({
     threadId: z.string().min(1),
     userId: z.string().min(1).optional(),
+    keepRecent: z.number().int().min(1).optional(),
   }),
   "memory.purge-history": memoryPurge,
   "memory.submit-turn": memorySubmission,
@@ -697,18 +698,6 @@ export function callExpireJob(
   };
 }
 
-export function historyCompactJobKey(threadId: string): string {
-  return `history.compact:${threadId}`;
-}
-
-/**
- * Each attempt runs a summarizer completion that can take up to the summarizer
- * timeout, so the job queue's default attempt count turns one permanently
- * failing thread into hours of paid retries. A few tries ride out transient
- * provider errors without storming.
- */
-export const HISTORY_COMPACT_MAX_ATTEMPTS = 4;
-
 export function messagingSendJobKey(outboundId: string): string {
   return `messaging.send:${outboundId}`;
 }
@@ -801,15 +790,6 @@ export function teamChatAmbientJob(conversationId: string, availableAt: Date): B
     availableAt,
     replaceKey: `team_chat.ambient:${conversationId}`,
     queueName: `team_chat.ambient:${conversationId}`,
-  };
-}
-
-export function historyCompactJob(threadId: string, userId?: string): BackgroundJob {
-  return {
-    name: "history.compact",
-    payload: userId ? { threadId, userId } : { threadId },
-    replaceKey: historyCompactJobKey(threadId),
-    maxAttempts: HISTORY_COMPACT_MAX_ATTEMPTS,
   };
 }
 
