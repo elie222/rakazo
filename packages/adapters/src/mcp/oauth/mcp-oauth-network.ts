@@ -240,20 +240,30 @@ export async function startRemoteAuthorization(
   network: ReturnType<typeof oauthFetch>,
   authorizationStarted: () => boolean,
 ): Promise<void> {
+  const probe = new AbortController();
+  const baseFetch = provider.wrapFetch(network.fetch);
+  const probeFetch: typeof fetch = (input, init) => {
+    if (probe.signal.aborted) return Promise.reject(probe.signal.reason);
+    return baseFetch(input, {
+      ...init,
+      signal: mcpRequestSignal(input, init, probe.signal),
+    });
+  };
   const transport = new StreamableHTTPClientTransport(endpoint, {
     requestInit: { headers: network.headers },
     authProvider: provider,
-    fetch: provider.wrapFetch(network.fetch),
+    fetch: probeFetch,
   });
   const client = new Client({ name: "rakazo-oauth", version: "0.1.0" });
   const signal = AbortSignal.timeout(15_000);
   try {
     await client.connect(transport, { signal, timeout: 15_000 });
-    if (!authorizationStarted() && !(await provider.tokens()))
-      await startAdvertisedAuthorization(provider, endpoint, provider.wrapFetch(network.fetch));
   } finally {
+    probe.abort();
     await closeMcpResource(() => client.close());
   }
+  if (!authorizationStarted() && !(await provider.tokens()))
+    await startAdvertisedAuthorization(provider, endpoint, baseFetch);
 }
 
 /** A stdio server's static env is never sent anywhere; only its secrets matter for redaction. */
