@@ -117,8 +117,8 @@ final class MiniChat: NSObject, NSApplicationDelegate {
       chat.receive(snapshot)
     case .image(let key, let data):
       chat.receiveImage(key, data: data)
-    case .sent(let id, let nonce):
-      chat.result(botId: id, nonce: nonce, error: nil)
+    case .sent(let id, let nonce, let seq):
+      chat.result(botId: id, nonce: nonce, error: nil, seq: seq)
     case .error(let id, let nonce, let message, let older):
       chat.result(botId: id, nonce: nonce, error: message, older: older)
     }

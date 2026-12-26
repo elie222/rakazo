@@ -54,7 +54,7 @@ async function connect(spaceId = "design") {
   );
   let previewSource: "page" | "background" | undefined;
   let notifications!: ReadableStreamDefaultController<Uint8Array>;
-  const sent = deferred();
+  const send = vi.fn<() => Promise<number>>();
   const chat = createMiniChat({
     origin: "https://chat.example.test",
     spaceId,
@@ -113,7 +113,7 @@ async function connect(spaceId = "design") {
           { cursor: 4, messages: [textMessage(4, "ready", bot.threadId)] },
         );
       }
-      if (path === "threads/send") await sent.promise;
+      if (path === "threads/send") return reply({ seq: await send() });
       return reply({ ok: true });
     },
   });
@@ -142,7 +142,7 @@ async function connect(spaceId = "design") {
     photo,
     history,
     head,
-    sent,
+    send,
     ready: () => receive({ type: "ready" }),
     coverTray,
     crash: () => crash(),
@@ -211,6 +211,7 @@ it("uses the signed-in Space without a web client and pins reads and sends to th
   f.action({ ...studio, type: "read", displayedSeq: 5 });
   f.action({ ...studio, type: "read", displayedSeq: 4 });
   const send = { ...studio, type: "send", nonce: "n", text: "Hello" };
+  f.send.mockResolvedValueOnce(5);
   f.action({ ...send, session: "expired" });
   f.action({ ...send, threadId: "another" });
   f.action(send);
@@ -225,13 +226,38 @@ it("uses the signed-in Space without a web client and pins reads and sends to th
     expect(req.headers.get("x-rakazo-space-id")).toBe("design");
     expect(req.headers.get("x-rakazo-expected-user-id")).toBe(req.path === "me" ? null : "viewer");
   }
-  f.sent.resolve();
-  await flush();
-  expect(f.packets.at(-1)).toMatchObject({ type: "sent", nonce: "n" });
+  expect(f.packets.at(-1)).toMatchObject({ type: "sent", nonce: "n", seq: 5 });
   f.action({ type: "open", ...studio });
   expect(f.reveal).toHaveBeenCalledWith("a");
   f.action({ type: "close" });
   expect(f.calls("threads/subscribe")[0]?.signal.aborted).toBe(true);
+});
+
+it("pairs repeated text with its own receipt even when a retry finishes last", async () => {
+  const f = await readyPanel();
+  f.nextPage.set(first.id, snapshot(studio, { cursor: 0, messages: [] }));
+  f.action({ type: "select", ...studio });
+  await flush();
+  const retry = deferred<number>();
+  f.send
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockReturnValueOnce(retry.promise)
+    .mockResolvedValueOnce(1);
+  const send = { ...studio, type: "send", nonce: "first", text: "Hello" };
+  f.action(send);
+  await flush();
+  expect(f.updates("error")).toMatchObject([{ botId: first.id, nonce: "first" }]);
+  f.action(send);
+  await flush();
+  f.action({ ...send, nonce: "second" });
+  await flush();
+  f.action({ type: "select", ...travel });
+  retry.resolve(0);
+  await flush();
+  expect(f.updates("sent")).toMatchObject([
+    { botId: first.id, nonce: "second", seq: 1 },
+    { botId: first.id, nonce: "first", seq: 0 },
+  ]);
 });
 
 it("keeps order stable on roster changes and drops stale replies when the account changes", async () => {
@@ -240,10 +266,12 @@ it("keeps order stable on roster changes and drops stale replies when the accoun
   expect(f.packets.at(-1)).toMatchObject({ bots: [{ id: "a", unread: false }, { id: "b" }] });
   f.action({ type: "select", ...travel });
   await flush();
+  const sent = deferred<number>();
+  f.send.mockReturnValueOnce(sent.promise);
   f.action({ type: "send", ...travel, text: "held", nonce: "old" });
   await flush();
   f.chat.dispose();
-  f.sent.resolve();
+  sent.resolve(5);
   f.action({ type: "open", ...travel });
   await flush();
   expect(f.updates("sent")).toHaveLength(0);
@@ -351,21 +379,26 @@ it.each([
   },
 );
 
-it("does not adopt a replacement thread or accept stale select and open actions", async () => {
+it("discards stale receipts and panel actions when a bot changes threads", async () => {
   const f = await readyPanel();
   f.action({ type: "select", ...studio });
   await flush();
   const feed = f.calls("threads/subscribe")[0]!;
+  const sent = deferred<number>();
+  f.send.mockReturnValueOnce(sent.promise);
+  f.action({ type: "send", ...studio, text: "held", nonce: "old" });
   const changed = { ...second, updatedAt: "2026-12-27T00:11:00Z" };
   await f.setBots([first, changed]);
   expect(f.loads("b")).toHaveLength(2);
   expect(f.updates("roster").at(-1)?.bots).toMatchObject([{}, { updatedAt: changed.updatedAt }]);
   await f.setBots([{ ...first, threadId: "new" }, changed]);
   expect(feed.signal.aborted).toBe(true);
+  sent.resolve(5);
   f.action({ type: "select", ...studio });
   f.action({ type: "select", botId: "a" });
   f.action({ type: "open", ...studio });
   await flush();
+  expect(f.updates("sent")).toHaveLength(0);
   expect(f.loads("a")).toHaveLength(1);
   expect(f.reveal).not.toHaveBeenCalled();
 });
@@ -390,11 +423,13 @@ it("skips stale read receipts after a server rotation or a switch during the hea
 
 it("only accepts sequence zero for an actual first live message", async () => {
   const f = await readyPanel();
-  for (const messages of [[], [textMessage(0, "hello")]]) {
+  for (const messages of [[], [{ ...textMessage(0, "hello"), role: "user" }]]) {
     f.nextPage.set("a", snapshot(studio, { cursor: 0, messages }));
     f.action({ type: "select", ...studio });
     await flush();
-    expect(f.updates("thread").at(-1)?.displayedSeq).toBe(messages.length ? 0 : null);
+    const thread = f.updates("thread").at(-1);
+    expect(thread?.displayedSeq).toBe(messages.length ? 0 : null);
+    expect(thread?.messages[0]?.seq).toBe(messages.length ? 0 : undefined);
     f.action({ type: "read", ...studio, displayedSeq: 0 });
     await flush();
     expect(f.calls("threads/markRead")).toHaveLength(messages.length);

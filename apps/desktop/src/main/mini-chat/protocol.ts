@@ -3,6 +3,7 @@ import * as z from "zod";
 
 // A fresh local scope for each signed-in account and Space. Never a credential.
 const id = z.string().min(1).max(256);
+const seq = z.number().int().nonnegative();
 const target = { session: id, botId: id };
 const thread = { ...target, threadId: id };
 const anchor = z.object({
@@ -32,6 +33,7 @@ const bot = z.object({
 });
 const message = z.object({
   id,
+  seq: seq.optional(),
   text: z.string().max(miniTranscriptBytes),
   outgoing: z.boolean(),
   images: z.array(id).max(miniImageMaxCount).optional(),
@@ -79,7 +81,7 @@ export const miniChatUpdate = z.discriminatedUnion("type", [
     type: z.literal("thread"),
     ...transcript,
     canSend: z.boolean(),
-    displayedSeq: z.number().int().nonnegative().nullable(),
+    displayedSeq: seq.nullable(),
     hasMore: z.boolean(),
   }),
   z.object({
@@ -89,7 +91,7 @@ export const miniChatUpdate = z.discriminatedUnion("type", [
     displayedSeq: z.null(),
     hasMore: z.literal(false),
   }),
-  z.object({ type: z.literal("sent"), ...target, nonce: id.max(200) }),
+  z.object({ type: z.literal("sent"), ...target, nonce: id.max(200), seq }),
   z.object({
     type: z.literal("error"),
     ...target,
@@ -112,7 +114,7 @@ export const miniChatAction = z.discriminatedUnion("type", [
     nonce: id.max(200),
   }),
   z.object({ type: z.literal("older"), ...thread }),
-  z.object({ type: z.literal("read"), ...thread, displayedSeq: z.number().int().nonnegative() }),
+  z.object({ type: z.literal("read"), ...thread, displayedSeq: seq }),
   z.object({ type: z.literal("open"), ...thread }),
 ]);
 

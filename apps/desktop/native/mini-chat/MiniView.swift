@@ -53,9 +53,16 @@ private struct MiniPanel: View, Animatable {
   var body: some View {
     Color.clear
       .overlay(alignment: .top) {
-        contents
-          .modifier(SheetArrival(flight: flight, top: top, iconOffset: origin.x))
-          .allowsHitTesting(chat.stage != .hidden)
+        let departure = chat.departure
+        TimelineView(.animation(paused: departure == nil)) { tick in
+          let send = SendFlight(start: departure?.start, now: tick.date)
+          contents(send)
+            .onChange(of: send.progress == 1 ? departure?.nonce : nil) { _, done in
+              if let done, chat.departure?.nonce == done { chat.finishSend() }
+            }
+        }
+        .modifier(SheetArrival(flight: flight, top: top, iconOffset: origin.x))
+        .allowsHitTesting(chat.stage != .hidden)
       }
       .overlay(alignment: .top) {
         BotStrip(chat: chat, top: top, origin: origin, flight: flight, previewPosition: position)
@@ -71,13 +78,13 @@ private struct MiniPanel: View, Animatable {
       }
   }
 
-  private var contents: some View {
+  private func contents(_ send: SendFlight) -> some View {
     ZStack(alignment: .top) {
       ZStack(alignment: .top) {
         Color.clear
         TranscriptPager(
           chat: chat, movingBubble: flight.movingBubble, height: flight.transcriptHeight,
-          presentedPosition: position
+          presentedPosition: position, send: send
         )
         .frame(height: flight.viewportHeight, alignment: .bottom)
         .clipped()
@@ -90,24 +97,31 @@ private struct MiniPanel: View, Animatable {
           .accessibilityHidden(expanded)
       }
       .scrollIndicators(
-        chat.swipe.switchingBots(at: position, selected: chat.index) ? .never : .automatic,
+        chat.departure != nil || chat.swipe.switchingBots(at: position, selected: chat.index)
+          ? .never : .automatic,
         axes: .vertical
       )
       .overlayPreferenceValue(BubbleBounds.self) { bounds in
         TravelingBubble(chat: chat, flight: flight, bounds: bounds)
       }
-      composer
+      composer(send)
         .animation(chat.reduceMotion ? nil : .easeOut(duration: 0.16), value: chat.thread?.key)
         .frame(width: flight.width - 20, height: MenuFlight.composerHeight)
+        .transformAnchorPreference(key: BubbleBounds.self, value: .bounds) { $0.composer = $1 }
         .offset(y: flight.composerTop)
         .opacity(flight.composer)
         .allowsHitTesting(chat.stage.subscribed)
         .disabled(!chat.stage.subscribed)
         .accessibilityHidden(!chat.stage.subscribed)
     }
+    .overlayPreferenceValue(BubbleBounds.self) { bounds in
+      if let text = chat.departure?.text {
+        SendBubble(flight: send, bounds: bounds, text: text, top: flight.bubbleTop)
+      }
+    }
   }
 
-  @ViewBuilder private var composer: some View {
+  @ViewBuilder private func composer(_ send: SendFlight) -> some View {
     if chat.thread?.canSend != false, chat.error == nil {
       let key = chat.active.key
       let waiting = chat.thread == nil
@@ -121,9 +135,10 @@ private struct MiniPanel: View, Animatable {
         .buttonStyle(.plain)
         .accessibilityLabel(chat.labels.open)
         .help(chat.labels.open)
-        TextField(chat.labels.reply, text: waiting ? .constant(draft.text) : chat.binding(key))
+        TextField(chat.labels.reply, text: waiting ? .constant(draft.input) : chat.binding(key))
           .textFieldStyle(.plain)
           .font(.system(size: 14))
+          .anchorPreference(key: BubbleBounds.self, value: .bounds) { .init(field: $0) }
           .focused($focused, equals: key)
           .onSubmit { chat.send(key) }
           .disabled(waiting || draft.pending)
@@ -134,7 +149,7 @@ private struct MiniPanel: View, Animatable {
         Button {
           chat.send(key)
         } label: {
-          if draft.pending || (waiting && loading == key) {
+          if (waiting || draft.pending) && loading == key {
             ProgressView().controlSize(.small).frame(width: 30, height: 30)
           } else {
             Image(systemName: draft.error == nil ? "arrow.up" : "arrow.clockwise")
@@ -149,11 +164,12 @@ private struct MiniPanel: View, Animatable {
         .accessibilityLabel(waiting ? chat.labels.loading : label)
         .help(draft.error ?? label)
       }
+      .opacity(send.editor)
       .id(key)
-      .task(id: waiting && chat.stage.subscribed ? key : nil) {
+      .task(id: (waiting || draft.pending) && chat.stage.subscribed ? key : nil) {
         loading = nil
-        guard waiting, chat.stage.subscribed else { return }
-        try? await Task.sleep(for: .milliseconds(250))
+        guard waiting || draft.pending, chat.stage.subscribed else { return }
+        try? await Task.sleep(for: .milliseconds(draft.pending ? 450 : 250))
         if !Task.isCancelled { loading = key }
       }
       .padding(.horizontal, 7)

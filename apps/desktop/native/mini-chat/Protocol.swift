@@ -36,6 +36,7 @@ struct Message: Decodable, Identifiable {
   let outgoing: Bool
   var images: [String]?
   var overflow: Bool?
+  var seq: Int?
 
   func attachments(in key: ConversationKey) -> [ImageKey] {
     (images ?? []).map {
@@ -75,7 +76,7 @@ struct Update: Decodable {
     case preview(Transcript)
     case thread(Transcript)
     case image(ImageKey, String?)
-    case sent(String, String)
+    case sent(String, String, Int)
     case error(String, String?, String, Bool)
   }
 
@@ -83,7 +84,8 @@ struct Update: Decodable {
   let event: Event
 
   private enum Keys: CodingKey {
-    case type, session, bots, labels, anchor, botId, threadId, text, nonce, message, data, older
+    case type, session, bots, labels, anchor, botId, threadId, text, nonce, message, data, older,
+      seq
   }
 
   init(from decoder: Decoder) throws {
@@ -111,7 +113,8 @@ struct Update: Decodable {
       event = .image(
         try ImageKey(from: decoder), try fields.decodeIfPresent(String.self, forKey: .data))
     case "sent":
-      event = .sent(try string(.botId), try string(.nonce))
+      event = .sent(
+        try string(.botId), try string(.nonce), try fields.decode(Int.self, forKey: .seq))
     case "error":
       event = .error(
         try string(.botId), try fields.decodeIfPresent(String.self, forKey: .nonce),

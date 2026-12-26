@@ -194,12 +194,12 @@ export function createMiniChat(options: Options) {
     if (!account || !selection?.current?.canSend) return error(botId, { nonce });
     const current = () => !signal.aborted && bots.get(botId)?.threadId === threadId;
     try {
-      await account.rpc.threads.send(
+      const { seq } = await account.rpc.threads.send(
         { botId, expectedThreadId: threadId, clientNonce: nonce, text },
         { signal },
       );
       if (current()) {
-        write({ type: "sent", session, botId, nonce });
+        write({ type: "sent", session, botId, nonce, seq });
         refresh();
       }
     } catch {

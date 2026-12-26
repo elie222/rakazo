@@ -24,6 +24,7 @@ struct MenuFlight: Equatable {
   var composing: CGFloat = 0
   var extraHeight: CGFloat = 0
   var availableHeight: CGFloat = 600
+  var chatHeight = Stage.chat.height
 
   // The three stops are cumulative. During a direct open or close they
   // advance together, so the sheet keeps its layout under the reveal mask.
@@ -47,7 +48,7 @@ struct MenuFlight: Equatable {
   private static let historyRoom: CGFloat = 224
   var previewLimit: CGFloat { max(Stage.preview.height, availableHeight - Self.historyRoom) }
   var previewHeight: CGFloat { min(previewLimit, Stage.preview.height + extraHeight) }
-  var chatHeight: CGFloat {
+  var preferredChatHeight: CGFloat {
     min(availableHeight, max(Stage.chat.height, previewHeight + Self.historyRoom))
   }
   var transcriptHeight: CGFloat { chatHeight - Self.chatHeader - Self.chatFooter }

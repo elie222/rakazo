@@ -6,6 +6,7 @@ import {
   channelMessageSender,
   isComposingProgress,
   isDurableMessage,
+  isLiveMessage,
   isOwnMessage,
   isQuestionAskBlock,
   isRunWaitingOnUser,
@@ -65,13 +66,18 @@ function miniRow(message: ThreadMessage, userId: string): Row | undefined {
       body = (attachment?.kind === "file" && attachment.name) || t("Open in Rakazo");
     }
   }
-  const sender = channelMessageSender(message.blocks);
-  const outgoing = !sender && isOwnMessage(message, userId);
-  const name = !outgoing && message.role === "user" ? (sender ?? message.author?.name) : undefined;
+  const outgoing =
+    isOwnMessage(message, userId) &&
+    !message.blocks.some((block) => block.kind === "channel_message");
+  const name =
+    !outgoing && message.role === "user"
+      ? (channelMessageSender(message.blocks) ?? message.author?.name)
+      : undefined;
   return {
     id: message.id,
     text: toUSVString([name, body].filter(Boolean).join(": ")),
     outgoing,
+    ...(outgoing && !isLiveMessage(message) && { seq: message.seq }),
     ...(images.size && { images: [...images] }),
   };
 }

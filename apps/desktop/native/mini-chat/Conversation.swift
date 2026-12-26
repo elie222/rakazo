@@ -26,9 +26,43 @@ struct Draft {
   var nonce: String?
   var error: String?
   var pending: Bool { nonce != nil && error == nil }
+  var input: String { pending ? "" : text }
   var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
   static let limit = 32_000
   var canSubmit: Bool { !pending && (1...Self.limit).contains(trimmed.utf16.count) }
+}
+
+// The subscription and the send receipt can arrive in either order. Until
+// the receipt identifies the row, only coalesce a new, matching own message.
+private struct Submission {
+  let nonce: String
+  let text: String
+  let afterSeq: Int
+  var seq: Int?
+
+  var local: Message { Message(id: "sending-" + nonce, text: text, outgoing: true) }
+
+  func row(in thread: Transcript) -> Message? {
+    thread.messages.first { message in
+      guard message.outgoing, let number = message.seq else { return false }
+      if let seq { return number == seq }
+      return number > afterSeq && message.images == nil && message.text == text
+    }
+  }
+}
+
+struct TranscriptRows {
+  var messages: [Message]
+  var sendingID: String?
+  var awaitingEcho = false
+}
+
+struct Departure {
+  let nonce: String
+  let text: String
+  let preview: Message?
+  let wasRunning: Bool
+  let start = Date.now
 }
 
 @MainActor @Observable
@@ -47,11 +81,14 @@ final class Conversation {
   @ObservationIgnored private var imageQueue: [ImageKey] = []
   private var summaryHeights: [ConversationKey: CGFloat] = [:]
   var availableHeight: CGFloat = 600
+  private var openedHeight = Stage.chat.height
   private(set) var error: String?
   private(set) var loadingOlder = false
   private(set) var olderError: String?
   private(set) var focusRequest = 0
   private var drafts: [ConversationKey: Draft] = [:]
+  private var submissions: [ConversationKey: [Submission]] = [:]
+  private(set) var departure: Departure?
   private var timeout: Task<Void, Never>?
   private var focusAfterLoad = false
   private var lastRead: Int?
@@ -82,6 +119,11 @@ final class Conversation {
     let t = slot - CGFloat(left)
     let amount: CGFloat = b > a ? 1 - pow(1 - t, 3) : pow(t, 3)
     pose.extraHeight = max(0, a + (b - a) * amount - Stage.preview.height)
+    // A long preview can open a taller panel. Once open, a new bubble must
+    // scroll the transcript without moving the composer under the pointer.
+    pose.chatHeight =
+      stage == .reply && swipe.flight != nil
+      ? pose.preferredChatHeight : min(availableHeight, openedHeight)
     return pose
   }
   func measureSummary(_ height: CGFloat, for key: ConversationKey) {
@@ -89,12 +131,14 @@ final class Conversation {
     withAnimation(reduceMotion ? nil : .smooth(duration: 0.18)) { summaryHeights[key] = height }
   }
   func previewMessage(for bot: Bot) -> Message? {
-    page(for: bot)?.messages.last
+    if bot.key == active.key, let departure { return departure.preview }
+    guard let page = page(for: bot) else { return nil }
+    return rows(for: page).messages.last
   }
 
   func preview(for bot: Bot) -> String {
     let page = page(for: bot)
-    if let message = page?.messages.last { return message.text }
+    if let message = previewMessage(for: bot) { return message.text }
     if let alert, alert.key == bot.key { return alert.text }
     return page == nil ? (bot.preview ?? "") : ""
   }
@@ -140,6 +184,7 @@ final class Conversation {
     func matches(_ key: ConversationKey) -> Bool { known[key.bot]?.key == key }
     if !matches(selected) { dismiss() }
     drafts = drafts.filter { matches($0.key) }
+    submissions = submissions.filter { matches($0.key) }
     summaryHeights = summaryHeights.filter { matches($0.key) }
     images.removeAll { !matches($0.key.conversation) }
     recent.removeAll { page in
@@ -170,6 +215,10 @@ final class Conversation {
     guard let slot = bots.firstIndex(where: { $0.key == key }) else { return }
     timeout?.cancel()
     let changed = slot != index
+    if next == .chat && stage != .chat {
+      openedHeight = stage == .hidden ? Stage.chat.height : flight.preferredChatHeight
+    }
+    if changed || next != .chat { finishSend() }
     let select = next.subscribed && (!stage.subscribed || changed)
     if next == .preview {
       // An alert can precede the roster change that invalidates the old page.
@@ -259,6 +308,7 @@ final class Conversation {
     else { return }
     if thread == nil { recent.removeAll { $0.key == update.key } }
     thread = update
+    reconcile(update.key)
     pruneImageQueue()
     if focusAfterLoad {
       focusRequest += 1
@@ -347,7 +397,7 @@ final class Conversation {
   // A field editor can commit marked text after its owner has switched chats.
   func binding(_ key: ConversationKey) -> Binding<String> {
     Binding(
-      get: { self.draft(key).text },
+      get: { self.draft(key).input },
       set: { text in
         let previous = self.draft(key)
         guard !previous.pending, previous.text != text,
@@ -359,29 +409,75 @@ final class Conversation {
       })
   }
 
+  // Local rows affect presentation only. Pagination, reads and permissions
+  // always use the unmodified subscription snapshot.
+  func rows(for page: Transcript) -> TranscriptRows {
+    var rows = TranscriptRows(messages: page.messages)
+    guard let sends = submissions[page.key] else { return rows }
+    for send in sends {
+      let saved = send.row(in: page)
+      if saved == nil { rows.messages.append(send.local) }
+      if departure?.nonce == send.nonce {
+        rows.sendingID = saved?.id ?? send.local.id
+      }
+      rows.awaitingEcho = saved == nil
+    }
+    return rows
+  }
+
+  private func reconcile(_ key: ConversationKey) {
+    guard let thread, thread.key == key, let seq = thread.displayedSeq else { return }
+    submissions[key]?.removeAll { send in
+      guard let accepted = send.seq else { return false }
+      return send.nonce != departure?.nonce && accepted <= seq
+    }
+  }
+
+  func finishSend() {
+    guard departure != nil else { return }
+    departure = nil
+    reconcile(active.key)
+  }
+
   func send(_ key: ConversationKey) {
     let draft = draft(key)
-    guard stage.subscribed, active.id == key.bot, key == thread?.key, thread?.canSend == true,
+    guard stage.subscribed, active.key == key, let thread, key == thread.key, thread.canSend,
       error == nil, draft.canSubmit
     else { return }
     let nonce = draft.nonce ?? UUID().uuidString
+    finishSend()
+    let text = draft.trimmed
+    let floor = max(thread.displayedSeq ?? -1, submissions[key]?.last?.seq ?? -1)
+    if !reduceMotion {
+      departure = Departure(
+        nonce: nonce, text: text, preview: previewMessage(for: active), wasRunning: thread.running)
+    }
+    submissions[key, default: []].append(
+      Submission(nonce: nonce, text: text, afterSeq: floor))
     drafts[key] = Draft(text: draft.text, nonce: nonce)
     if stage == .reply { present(.chat) }
     emit(
       Action(
         type: .send, session: session, botId: key.bot, threadId: key.thread,
-        text: draft.trimmed, nonce: nonce))
+        text: text, nonce: nonce))
   }
 
-  func result(botId: String, nonce: String?, error message: String?, older: Bool = false) {
+  func result(
+    botId: String, nonce: String?, error message: String?, older: Bool = false, seq: Int? = nil
+  ) {
     if let nonce {
-      guard let key = drafts.first(where: { $0.key.bot == botId && $0.value.nonce == nonce })?.key
+      guard let key = drafts.first(where: { $0.key.bot == botId && $0.value.nonce == nonce })?.key,
+        let index = submissions[key]?.firstIndex(where: { $0.nonce == nonce })
       else {
         return
       }
       if let message {
+        submissions[key]?.remove(at: index)
+        if departure?.nonce == nonce { finishSend() }
         drafts[key]?.error = message
-      } else {
+      } else if let seq {
+        submissions[key]?[index].seq = seq
+        reconcile(key)
         drafts[key] = nil
         if stage == .chat && key == thread?.key { focusRequest += 1 }
       }

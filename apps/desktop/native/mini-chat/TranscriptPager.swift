@@ -5,6 +5,7 @@ struct TranscriptPager: View {
   let movingBubble: Bool
   let height: CGFloat
   let presentedPosition: CGFloat
+  let send: SendFlight
 
   var body: some View {
     let position = chat.swipe.position
@@ -20,7 +21,8 @@ struct TranscriptPager: View {
         let departing = abs(distance) == 1 && abs(offset) < MenuFlight.transcriptWidth
         TranscriptPage(
           chat: chat, bot: bot, movingBubble: active && movingBubble,
-          followLatest: !active && !departing
+          followLatest: !active && !departing,
+          send: active ? send : .settled
         )
         .frame(width: MenuFlight.transcriptWidth, height: height)
         // Scaling an NSScrollView during the slide shifts its vertical offset.
@@ -40,6 +42,7 @@ private struct TranscriptPage: View {
   let bot: Bot
   let movingBubble: Bool
   let followLatest: Bool
+  let send: SendFlight
   @State private var excerptHeight: CGFloat?
 
   var body: some View {
@@ -49,14 +52,16 @@ private struct TranscriptPage: View {
         Button(chat.labels.retry) { chat.requestThread() }
       }
     } else if let thread = chat.page(for: bot) {
-      if thread.messages.isEmpty && !thread.running && !thread.hasMore
+      let rows = chat.rows(for: thread)
+      if rows.messages.isEmpty && !thread.running && !thread.hasMore
         && chat.draft(thread.key).error == nil
       {
         Text(chat.labels.empty).foregroundStyle(.secondary)
       } else {
         TranscriptView(
           chat: chat, thread: thread,
-          movingID: movingBubble ? thread.messages.last?.id : nil,
+          rows: rows, send: send,
+          movingID: movingBubble ? chat.previewMessage(for: bot)?.id : nil,
           excerptHeight: excerptHeight, followLatest: followLatest
         )
         .transition(.identity)

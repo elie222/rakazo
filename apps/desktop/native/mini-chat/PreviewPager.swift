@@ -5,6 +5,9 @@ struct BubbleBounds: PreferenceKey {
   struct Value {
     var preview: SwiftUI.Anchor<CGRect>?
     var message: SwiftUI.Anchor<CGRect>?
+    var composer: SwiftUI.Anchor<CGRect>?
+    var field: SwiftUI.Anchor<CGRect>?
+    var outgoing: SwiftUI.Anchor<CGRect>?
   }
 
   static var defaultValue: Value { Value() }
@@ -12,6 +15,9 @@ struct BubbleBounds: PreferenceKey {
     let next = nextValue()
     value.preview = next.preview ?? value.preview
     value.message = next.message ?? value.message
+    value.composer = next.composer ?? value.composer
+    value.field = next.field ?? value.field
+    value.outgoing = next.outgoing ?? value.outgoing
   }
 }
 

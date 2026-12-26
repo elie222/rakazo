@@ -108,7 +108,10 @@ chat.send(next.key)
 chat.send(next.key)
 precondition(actions.filter { $0.type == .send }.count == 1)
 let nonce = actions.last!.nonce!
+precondition(field.wrappedValue.isEmpty && chat.rows(for: next).messages.last?.text == "Draft")
 chat.result(botId: next.botId, nonce: nonce, error: "Offline")
+precondition(field.wrappedValue == "Draft" && chat.rows(for: next).messages.count == 1)
+precondition(chat.departure == nil)
 chat.send(next.key)
 precondition(actions.last?.nonce == nonce && chat.draft(next.key).pending)
 
@@ -124,7 +127,8 @@ chat.receive(next)
 precondition(chat.thread == nil)
 let other = bots[2].key
 chat.binding(other).wrappedValue = "Keep me"
-chat.result(botId: next.botId, nonce: nonce, error: nil)
+precondition(chat.departure == nil)
+chat.result(botId: next.botId, nonce: nonce, error: nil, seq: 3)
 precondition(field.wrappedValue.isEmpty && chat.draft(other).text == "Keep me")
 slide(1000)
 precondition(swipe.position == 0 && chat.index == 0)
@@ -192,10 +196,53 @@ precondition(swipe.finish(chat) && chat.index == 2)
 var rotated = bots
 rotated[1].threadId = "new-thread"
 chat.roster(rotated, labels: labels)
-precondition(chat.page(for: bots[1]) == nil)
+precondition(chat.page(for: bots[1]) == nil && chat.rows(for: next).messages.count == 1)
 chat.present(.chat, bot: rotated[1])
 chat.receive(next)
 precondition(chat.thread == nil)
+
+// Two identical submissions, first receipt before the subscription and then
+// the opposite order. Each owns exactly one row, even in an empty thread.
+let sender = Conversation(session: "send", bots: bots, labels: labels) { actions.append($0) }
+func saved(_ count: Int) -> Transcript {
+  let rows = (0..<count).map { Message(id: "row-\($0)", text: "Hi", outgoing: true, seq: $0) }
+  return Transcript(
+    botId: bots[0].id, threadId: bots[0].threadId, messages: rows, displayedSeq: rows.last?.seq,
+    running: false, canSend: true, hasMore: false)
+}
+let empty = saved(0)
+sender.present(.chat)
+sender.receive(empty)
+let input = sender.binding(empty.key)
+input.wrappedValue = "  Hi  "
+sender.send(empty.key)
+precondition(
+  sender.rows(for: empty).messages.map(\.text) == ["Hi"] && sender.thread?.messages.isEmpty == true)
+sender.result(botId: empty.botId, nonce: actions.last!.nonce, error: nil, seq: 0)
+sender.finishSend()
+precondition(sender.rows(for: empty).messages.count == 1 && sender.draft(empty.key).text.isEmpty)
+sender.present(.reply)
+input.wrappedValue = "Hi"
+sender.send(empty.key)
+let secondNonce = actions.last!.nonce!
+precondition(sender.stage == .chat && sender.rows(for: empty).messages.count == 2)
+sender.receive(saved(1))
+let pair = sender.rows(for: saved(1)).messages
+precondition(pair.count == 2 && pair[0].id == "row-0" && pair[1].id != pair[0].id)
+sender.receive(saved(2))
+precondition(sender.rows(for: saved(2)).messages.map(\.id) == ["row-0", "row-1"])
+if !sender.reduceMotion {
+  precondition(sender.rows(for: saved(2)).sendingID == "row-1")
+  precondition(sender.previewMessage(for: bots[0])?.id != "row-1")
+}
+sender.result(botId: empty.botId, nonce: secondNonce, error: nil, seq: 1)
+sender.finishSend()
+precondition(sender.previewMessage(for: bots[0])?.id == "row-1")
+precondition(sender.rows(for: empty).messages.isEmpty)
+sender.measureSummary(2000, for: empty.key)
+precondition(sender.flight.height == Stage.chat.height)
+sender.measureSummary(Stage.preview.height, for: empty.key)
+precondition(sender.flight.height == Stage.chat.height)
 
 // Releasing a partial drag, then immediately reversing it, must settle
 // the header and the sheet together even with no intermediate render.

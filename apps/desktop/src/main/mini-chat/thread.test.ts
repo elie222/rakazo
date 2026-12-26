@@ -124,6 +124,22 @@ it("keeps shared-chat authors distinct and hides trigger prompts, private tool a
   expect(hidden.messages.map((m) => m.id)).toEqual(["m5"]);
 });
 
+it("identifies only the viewer's saved echoes when multiple messages have identical text", () => {
+  const page = miniTranscript(
+    snapshot({
+      messages: [
+        { ...message(0), role: "user" },
+        { ...message(1), role: "user", author: { name: "Me", id: target.userId } },
+        { ...message(2), role: "user", author: { name: "Other", id: "member" } },
+        message(3),
+        { ...message(4), role: "user", id: "pending:retry" },
+      ],
+    }),
+    target,
+  );
+  expect(page.messages.map((row) => row.seq)).toEqual([0, 1, undefined, undefined, undefined]);
+});
+
 it("bounds inline pictures, keeps file names and omits hidden triggers", () => {
   const images = Array.from({ length: 12 }, (_, i) => ({
     kind: "image" as const,
@@ -194,23 +210,21 @@ it("never acknowledges an unrepresentable latest reply as displayed", () => {
 
 it("keeps channel attribution and full visible question and streaming text without protected detail", () => {
   const text = `${"a".repeat(99_998)}🌍`;
+  const channel = {
+    kind: "channel_message" as const,
+    provider: "chat",
+    fromAddress: "address",
+    fromLabel: "Studio",
+    channelId: "channel",
+    text,
+  };
   const page = miniTranscript(
     snapshot({
       messages: [
         {
           ...message(2),
           role: "user",
-          blocks: [
-            {
-              kind: "channel_message",
-              provider: "chat",
-              fromAddress: "address",
-              fromLabel: "Studio",
-              channelId: "channel",
-              text,
-            },
-            { kind: "text", text: "caption" },
-          ],
+          blocks: [channel, { kind: "text", text: "caption" }],
         },
         { ...message(3), blocks: [{ kind: "ask", text, detail: "context" }] },
         {
@@ -218,6 +232,7 @@ it("keeps channel attribution and full visible question and streaming text witho
           blocks: [{ kind: "ask", text: "protected", input: "secret", answer: "never" }],
         },
         { ...message(5), id: "progress:run", blocks: [{ kind: "progress", text }] },
+        { ...message(6), role: "user", blocks: [{ ...channel, fromLabel: "", text: "hello" }] },
       ],
     }),
     target,
@@ -228,6 +243,7 @@ it("keeps channel attribution and full visible question and streaming text witho
   expect(messages[1]?.text).toBe(text);
   expect(messages[2]?.text).not.toMatch(/protected|never/);
   expect(messages[3]?.text).toBe(text);
+  expect(messages[4]).toEqual({ id: "m6", text: "hello", outgoing: false });
 });
 
 it("previews only the compact visible suffix of the expected direct thread", async () => {
