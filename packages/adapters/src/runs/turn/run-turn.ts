@@ -12,7 +12,7 @@ import { withRuntimeCleanup } from "../../runtime/runtime-stream.js";
 import { snapshotReply } from "../assembly/reply-snapshot.js";
 import { handbackSaveTarget } from "../assembly/run-computer.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { saveTurnForHandback } from "../assembly/run-context.js";
+import { saveTurnCheckpoint, saveTurnForHandback } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import { isExactNoResponse } from "../assembly/silent-reply.js";
 import { requeueComputerRun, requeueInterruptedRun } from "../lifecycle/run-lifecycle.js";
@@ -188,6 +188,9 @@ export async function consumeRunEvents(
         settleHeldTurn(ctx, heldTurn, true);
         if (await onToolCalled(ctx, event)) return true;
         resetHeldTurn(reply, heldTurn);
+      } else if (event.type === "checkpoint" && event.resume) {
+        await bestEffort("run.step_checkpoint", saveCompletedStep(ctx, event.blob));
+        event.resume();
       } else if (event.type === "yielded") {
         const ended = await handBackBetweenSteps(ctx, event.checkpoint, event.retryAt);
         event.answer(ended);
@@ -478,6 +481,14 @@ async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
   reply.turnStartedAtMs = now;
   reply.steeringReplyPending = true;
   reply.narrationStatus = undefined;
+}
+
+async function saveCompletedStep(ctx: RunContext, checkpoint: string) {
+  // A failed computer start has its own checkpoint, before the call that must retry.
+  if (ctx.computer.lazy.failed) return;
+  // Carry a pending save to the same guest without exporting its disk after every step.
+  const target = await handbackSaveTarget(ctx);
+  await saveTurnCheckpoint(ctx, checkpoint, snapshotReply(ctx.state.reply), target);
 }
 
 /**

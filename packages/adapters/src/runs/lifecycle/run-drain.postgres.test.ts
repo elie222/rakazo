@@ -26,6 +26,7 @@ import {
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { InMemoryRealtimeFanout, PostgresRealtimeFanout } from "../../notifications/realtime.js";
 import { FakeSandboxProvider } from "../../providers/computer/fake/fake-sandbox.js";
+import { PiAgentRuntime } from "../../runtime/pi/pi-runtime.js";
 import { ScriptedAgentRuntime } from "../../runtime/scripted-runtime.js";
 import { EncryptedSecretStore } from "../../secrets/secrets.js";
 import { LocalAgentHomeStore } from "../../storage/home.js";
@@ -206,7 +207,13 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
    */
   function startProcess(
     workerId: string,
-    options: { drains: boolean; steps?: number; writeOnce?: boolean; textOnly?: boolean },
+    options: {
+      drains: boolean;
+      steps?: number;
+      writeOnce?: boolean;
+      textOnly?: boolean;
+      modelFetch?: typeof fetch;
+    },
   ) {
     const steps = options.steps ?? 1;
     const stopping = new AbortController();
@@ -283,7 +290,9 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
       realtime: leaseSignals,
       jobs,
       sandbox,
-      runtime,
+      runtime: options.modelFetch
+        ? new PiAgentRuntime({ modelFetch: options.modelFetch })
+        : runtime,
       home: new LocalAgentHomeStore(dataDir),
       memory: { read: async () => ({ documents: [] }) },
       memoryProviders: { resolve: async () => null },
@@ -443,6 +452,79 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
       steps: [{ label: "List files", count: 3, outcomes: { succeeded: 3 } }],
       replayed: ["step-0", "step-1", "step-2"].map((path) => JSON.stringify({ path })),
     };
+
+    it.each(["shutdown", "lease expiry"])(
+      "resumes the interrupted Pi request after %s without repeating completed tools",
+      async (cause) => {
+        const { createRun } = await seedBot();
+        const run = await createRun();
+        const lists = vi.spyOn(sandbox, "listFiles");
+        const requests: number[] = [];
+        const firstAnswer = deferred();
+        const modelFetch: typeof fetch = async (_url, init) => {
+          const { messages } = JSON.parse(String(init?.body)) as { messages: { role: string }[] };
+          const step = messages.filter((message) => message.role === "tool").length;
+          requests.push(step);
+          // One tool batch on each of the first two requests. Hold the final answer in flight.
+          if (requests.length === 3) await firstAnswer.promise;
+          const delta =
+            step >= 2
+              ? { role: "assistant", content: "Done." }
+              : {
+                  role: "assistant",
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: `call-${step}`,
+                      type: "function",
+                      function: {
+                        name: "list_files",
+                        arguments: JSON.stringify({ path: `step-${step}` }),
+                      },
+                    },
+                  ],
+                };
+          const chunk = {
+            id: "fixture",
+            choices: [{ index: 0, delta, finish_reason: step >= 2 ? "stop" : "tool_calls" }],
+          };
+          return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+            headers: { "content-type": "text/event-stream" },
+          });
+        };
+        const first = startProcess("first", { drains: false, modelFetch });
+        const replacement = startProcess("next", { drains: false, modelFetch });
+        const running = first.continueRun(run.id);
+        try {
+          await wait(() => expect(requests).toEqual([0, 1, 2]));
+          if (cause === "shutdown") {
+            first.signalStop();
+            firstAnswer.resolve();
+            await running;
+          } else {
+            const expired = new Date(Date.now() - 1_000);
+            await system.run.update({ where: { id: run.id }, data: { leaseExpiresAt: expired } });
+            await system.computerExecutionLease.updateMany({
+              where: { runId: run.id },
+              data: { expiresAt: expired },
+            });
+          }
+          await replacement.continueRun(run.id);
+        } finally {
+          firstAnswer.resolve();
+          await running;
+        }
+        expect.soft(requests).toEqual([0, 1, 2, 2]);
+        expect(lists).toHaveBeenCalledTimes(2);
+        expect((await replyOf(run.id)).replayed).toEqual(everyStep.replayed.slice(0, 2));
+        expect(await attemptsOf(run.id)).toEqual([
+          { fence: 1, status: "interrupted" },
+          { fence: 2, status: "completed" },
+        ]);
+        expect(await repliesOf(run.id)).toBe(1);
+        expect(await savedTurns(run.id)).toBe(0);
+      },
+    );
 
     it("is handed back after the step in flight once its process is stopping, and resumes from the next step elsewhere", async () => {
       const { createRun } = await seedBot();
