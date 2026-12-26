@@ -250,14 +250,23 @@ describe("mobile app config", () => {
     try {
       mkdirSync(path.join(projectRoot, "certs"));
       writeFileSync(path.join(projectRoot, "certs/certificate.pem"), "certificate");
-      const upstream: ExpoConfig = { ...config, updates: { url: "https://u.expo.dev/upstream" } };
+      const upstream: ExpoConfig = {
+        ...config,
+        extra: { ...config.extra, eas: { projectId: "upstream-project" } },
+        updates: { url: "https://u.expo.dev/upstream-project" },
+      };
 
       expect(appConfig(context(upstream, projectRoot)).updates).toEqual({
-        url: "https://u.expo.dev/upstream",
+        url: "https://u.expo.dev/upstream-project",
         codeSigningCertificate: "./certs/certificate.pem",
         codeSigningMetadata: { keyid: "main", alg: "rsa-v1_5-sha256" },
       });
       expect(appConfig(context(config, projectRoot)).updates).toBeUndefined();
+
+      vi.stubEnv("RAKAZO_EXPO_PROJECT_ID", "own-project");
+      expect(appConfig(context(upstream, projectRoot)).updates).toEqual({
+        url: "https://u.expo.dev/own-project",
+      });
     } finally {
       rmSync(projectRoot, { recursive: true, force: true });
     }
