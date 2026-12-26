@@ -123,8 +123,7 @@ jobs:
           mkdir -p apps/desktop/build
           cp "$RUNNER_TEMP/server-bundle/server-bundle.json" apps/desktop/build/server-bundle.json
 
-      - name: Configure the macOS repository update feed
-        if: runner.os == 'macOS'
+      - name: Configure the repository update feed
         run: node apps/desktop/scripts/release-feed.mjs apps/desktop/package.json
 
       - name: Require macOS signing and notarization credentials
@@ -376,12 +375,8 @@ jobs:
           )
           if ($executables.Count -lt 2) { throw "Windows installer or application was not created." }
           $config = "apps/desktop/out/win-unpacked/resources/app-update.yml"
-          $feed = Get-Content -Raw $config
-          foreach ($expected in @("provider: github", "owner: elie222", "repo: rakazo")) {
-            if ($feed -notmatch "(?m)^$([regex]::Escape($expected))\r?$") {
-              throw "Windows update config missing '$expected'."
-            }
-          }
+          node apps/desktop/scripts/release-feed.mjs --verify $config
+          if ($LASTEXITCODE -ne 0) { throw "Windows update feed does not match the release repository." }
           foreach ($executable in $executables) {
             $signature = Get-AuthenticodeSignature $executable.FullName
             if ($signature.Status -ne "Valid") {
@@ -407,7 +402,7 @@ jobs:
         run: >-
           pnpm --filter @rakazo/desktop exec electron-builder
           --linux AppImage snap --x64 --publish never
-      - name: Verify Linux update feed is pinned to the official GitHub channel
+      - name: Verify Linux update feed
         if: runner.os == 'Linux'
         shell: bash
         env:
@@ -420,9 +415,7 @@ jobs:
           fi
           test -n "$config"
           test -f "$config"
-          grep -Fqx "provider: github" "$config"
-          grep -Fqx "owner: elie222" "$config"
-          grep -Fqx "repo: rakazo" "$config"
+          node apps/desktop/scripts/release-feed.mjs --verify "$config"
           test -f apps/desktop/out/latest-linux.yml
           grep -Fqx "version: $RELEASE_VERSION" apps/desktop/out/latest-linux.yml
       - name: Sign Linux AppImage updates
