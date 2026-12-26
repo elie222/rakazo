@@ -42,7 +42,7 @@ export function VoiceCallModelRow({
       }
     >
       {callModel.customOpen ? (
-        <div className="mt-3">
+        <div className="mt-3 flex justify-end">
           <Input
             id={customInputId}
             aria-label={t`Call model ID`}
