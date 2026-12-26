@@ -33,6 +33,9 @@ import { MAX_TRACKED_ENTRIES } from "./routine-watch-reading.js";
 vi.mock("../computers/computer-lifecycle.js", async (original) => ({
   ...(await original()),
   provisionComputer: vi.fn(),
+  acquireComputerExecutionLease: vi.fn(async () => null),
+  releaseComputerExecutionLease: vi.fn(async () => undefined),
+  renewComputerExecutionLease: vi.fn(async () => true),
 }));
 vi.mock("../computers/computer-idle.js", async (original) => ({
   ...(await original()),

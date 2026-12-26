@@ -23,6 +23,8 @@ import {
 } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
+  abortableDelay,
+  anySignal,
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
   isAbortError,
@@ -41,8 +43,17 @@ import {
   parseComputerMode,
   reportJsonColumnOnce,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
-import { ComputerBusyError, provisionComputer } from "../computers/computer-lifecycle.js";
+import { bestEffort, getLogger } from "@rakazo/logging";
+import type { ComputerExecutionLease } from "../computers/computer-lifecycle.js";
+import {
+  acquireComputerExecutionLease,
+  ComputerBusyError,
+  EXECUTION_LEASE_MS,
+  provisionComputer,
+  releaseComputerExecutionLease,
+  renewComputerExecutionLease,
+  screenLeaseIdForRun,
+} from "../computers/computer-lifecycle.js";
 import { nativeShellCommandArgv } from "../computers/host/native-shell.js";
 import { privateChatComputer } from "../computers/member-computers.js";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
@@ -340,6 +351,7 @@ async function readComputer(
         }
       : linked;
   if (!bot?.computer) throw new RoutineWatchError("This bot has no computer to check.");
+  const watchBot = { ...bot, computer: bot.computer };
   const mode = parseComputerMode(bot.computer.scope);
   if (watch.kind === "command") {
     // The guard reads bash, so it protects the Linux desktop and never a native shell.
@@ -395,6 +407,48 @@ async function readComputer(
   if (attempt) attempt.watchProfile = profile;
   // Credential lookup and startup can both outlive a schedule or command edit.
   await requireCurrentWatch(deps.prisma, routine, scheduledAt);
+  const watchRunId = `watch:${routine.id}`;
+  return withWatchComputerLease(
+    deps.prisma,
+    { computerId, botId: bot.id, runId: watchRunId },
+    (lease, holdSignal) =>
+      readHeldComputer(deps, routine, watch, scheduledAt, attempt, {
+        bot: watchBot,
+        mode,
+        paths,
+        secrets,
+        commandEnvironment,
+        ctx,
+        computerId,
+        profile,
+        lease,
+        holdSignal,
+        watchRunId,
+      }),
+  );
+}
+
+async function readHeldComputer(
+  deps: RoutineWatchDeps,
+  routine: RoutineWatchTarget,
+  watch: RoutineWatch,
+  scheduledAt: Date | undefined,
+  attempt: ComputerCheck | undefined,
+  held: {
+    bot: { id: string; name: string; computer: { kind: string } };
+    mode: ComputerMode;
+    paths: string[];
+    secrets: Set<string>;
+    commandEnvironment: Awaited<ReturnType<typeof shellCommandEnvironment>> | undefined;
+    ctx: AdapterContext;
+    computerId: string;
+    profile: ReturnType<typeof computerWatchProfile>;
+    lease: ComputerExecutionLease | null;
+    holdSignal: AbortSignal;
+    watchRunId: string;
+  },
+): Promise<WatchReading> {
+  const { bot, mode, paths, secrets, commandEnvironment, ctx, computerId, profile, lease } = held;
   let computer: Awaited<ReturnType<typeof provisionComputer>>;
   try {
     computer = await getLogger().withContext(
@@ -408,7 +462,8 @@ async function readComputer(
       () =>
         provisionComputer(deps, computerId, {
           ...ctx,
-          signal: AbortSignal.timeout(PROVISION_TIMEOUT_MS),
+          screenLeaseId: screenLeaseIdForRun(lease, held.watchRunId),
+          signal: anySignal([AbortSignal.timeout(PROVISION_TIMEOUT_MS), held.holdSignal]),
         }),
     );
   } catch (error) {
@@ -420,7 +475,7 @@ async function readComputer(
   if (attempt) attempt.started = computer.started === true;
   // The check's own time budget starts once the computer is up.
   const cwd = resolveBotWorkspaceCwd(mode, bot.id, undefined);
-  ctx.signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
+  ctx.signal = anySignal([AbortSignal.timeout(CHECK_TIMEOUT_MS), held.holdSignal]);
 
   const onQuiet = scheduleWatchSleep(deps.jobs, computerId, computer.started === true);
   const shellEnvironment =
@@ -510,6 +565,70 @@ async function readComputer(
   return count > MAX_TRACKED_ENTRIES
     ? { onQuiet, fingerprint, detail: `${count} watched files; something among them changed.` }
     : { onQuiet, fingerprint, entries, detail: null };
+}
+
+/** Hold a computer execution lease across watch provision and the check. */
+async function withWatchComputerLease<T>(
+  prisma: PrismaClient,
+  input: { computerId: string; botId: string; runId: string },
+  work: (lease: ComputerExecutionLease | null, signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  let lease: ComputerExecutionLease | null;
+  try {
+    lease = await acquireComputerExecutionLease(prisma, { ...input, allScopes: true });
+  } catch (error) {
+    if (error instanceof ComputerBusyError) throw new RoutineWatchRetry();
+    throw error;
+  }
+  const finished = new AbortController();
+  const lost = new AbortController();
+  const renewing = keepWatchComputerLease(prisma, lease, finished.signal, lost);
+  let outcome: { ok: true; value: T } | { ok: false; error: unknown };
+  try {
+    try {
+      outcome = { ok: true, value: await work(lease, lost.signal) };
+    } catch (error) {
+      outcome = { ok: false, error };
+    }
+  } finally {
+    finished.abort();
+    await renewing;
+    await bestEffort(
+      "release watch computer execution lease",
+      releaseComputerExecutionLease(prisma, lease),
+    );
+  }
+  if (lost.signal.aborted) throw new RoutineWatchRetry();
+  if (!outcome.ok) throw outcome.error;
+  return outcome.value;
+}
+
+/** Keep a watch lease alive; a lost renew aborts the in-flight check instead of rejecting. */
+async function keepWatchComputerLease(
+  prisma: PrismaClient,
+  lease: ComputerExecutionLease | null,
+  finished: AbortSignal,
+  lost: AbortController,
+): Promise<void> {
+  if (!lease) return;
+  try {
+    while (!finished.aborted) {
+      await abortableDelay(EXECUTION_LEASE_MS / 5, finished);
+      if (finished.aborted) return;
+      // A stalled database must not leave provision or the check running unleased.
+      const renewed = await Promise.race([
+        renewComputerExecutionLease(prisma, lease).catch(() => false),
+        abortableDelay(EXECUTION_LEASE_MS / 4, finished).then(() => false),
+      ]);
+      if (!finished.aborted && !renewed) {
+        lost.abort(new ComputerBusyError());
+        return;
+      }
+      if (lost.signal.aborted) return;
+    }
+  } catch {
+    lost.abort(new ComputerBusyError());
+  }
 }
 
 async function run(
