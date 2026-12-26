@@ -54,6 +54,7 @@ import {
 } from "./call-identity.js";
 import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
+import { unlockCallEndSound } from "./call-sounds.js";
 import type { CallApproval, CallState, StartCallOptions } from "./call-state.js";
 import {
   latestCallReply,
@@ -410,6 +411,7 @@ export function startCall(call: StartCallOptions): void {
 
 export function prepareCallAudio(): void {
   speaker.unlock();
+  unlockCallEndSound();
 }
 
 export function endCall(): void {

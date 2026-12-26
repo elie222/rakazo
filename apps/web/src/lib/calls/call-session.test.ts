@@ -2514,6 +2514,7 @@ describe("call pickup", () => {
     );
     try {
       await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+      play.mockClear();
       endCall();
       expect(getSnapshot()).toBeNull();
       expect(getEndedNotice()).toMatchObject({ botId: "call-bot", botName: "Ada" });
@@ -2547,6 +2548,7 @@ describe("call pickup", () => {
     );
     try {
       await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+      play.mockClear();
       await endCallBeforeSignOut();
       expect(getSnapshot()).toBeNull();
       expect(getEndedNotice()).toBeNull();
