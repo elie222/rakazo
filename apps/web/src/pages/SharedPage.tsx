@@ -1,9 +1,10 @@
 import { Trans } from "@lingui/react/macro";
-import type { PageImageSource, SharedPage } from "@rakazo/contracts";
+import type { PageImageSource, PageMapPicture, PageMapView, SharedPage } from "@rakazo/contracts";
 import { pageShareTokenFromSlug, SHARED_PAGE_PATH_PREFIX } from "@rakazo/contracts";
+import { createPageLists } from "@rakazo/core";
 import { Button, buttonVariants, Spinner } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useParams } from "react-router-dom";
 import { PublicPageShell } from "../components/pages/PublicPageShell";
 import { usePageContent, usePageDocument } from "../lib/pages/pages";
@@ -28,6 +29,16 @@ async function readSharedPageImage(token: string, imageId: string): Promise<Page
       status: response.status,
     });
   return (await response.json()) as PageImageSource;
+}
+
+async function readSharedPageMap(token: string, view: PageMapView): Promise<PageMapPicture> {
+  const query = new URLSearchParams(Object.entries(view).map(([key, value]) => [key, `${value}`]));
+  const response = await fetch(`${SHARED_PAGE_PATH_PREFIX}${token}/map?${query}`, {
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  });
+  if (!response.ok) throw new Error(`Shared page map returned ${response.status}`);
+  return (await response.json()) as PageMapPicture;
 }
 
 /** A page someone shared by link, for anyone holding it, signed in or not. */
@@ -55,6 +66,10 @@ function SharedPageBody() {
     queryFn: () => readSharedPageImage(token!, imageId),
   }));
   const viewer = usePageDocument(content);
+  const lists = useMemo(
+    () => createPageLists({ draw: (view) => readSharedPageMap(token!, view) }),
+    [token],
+  );
   const title = shared.data?.title;
   useEffect(() => {
     if (title) document.title = title;
@@ -108,5 +123,5 @@ function SharedPageBody() {
       </div>
     );
   }
-  return <PublicPageShell title={shared.data.title} document={viewer.document} />;
+  return <PublicPageShell title={shared.data.title} document={viewer.document} lists={lists} />;
 }

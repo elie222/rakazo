@@ -50,6 +50,8 @@ export const id: Messages = {
   enlargeImage: "Perbesar gambar",
   image: "Gambar",
   close: "Tutup",
+  zoomIn: "Perbesar",
+  zoomOut: "Perkecil",
   photos: { other: "{count} foto" },
   slideOf: "{n} dari {total}",
   showPhoto: "Tampilkan foto {n}",

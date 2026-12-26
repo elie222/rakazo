@@ -24,6 +24,7 @@ export function usePageLists(
       requestContext: viewerSpaceId ? await captureApiRequestContext(viewerSpaceId) : undefined,
     });
     return createPageLists({
+      draw: async (view) => rpc("pages/map", { ...view, pageId }, await context()),
       read: async (input) => rpc("pages/readCollection", { ...input, pageId }, await context()),
       write: async (input) => rpc("pages/writeCollection", { ...input, pageId }, await context()),
       follow: async (signal) => pageListTicks({ id: pageId, viewerSpaceId }, signal),

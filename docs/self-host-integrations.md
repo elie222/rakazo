@@ -39,6 +39,24 @@ add it in [Integrations](./integrations.md#add-your-own-tools) and choose which 
 use it. Parallel offers separate authenticated [Shopping](https://docs.parallel.ai/shopping-search/shopping-search-quickstart)
 and [Flights](https://docs.parallel.ai/flight-search/flight-search-quickstart) APIs.
 
+## Maps in pages
+
+A [page](./pages.md) can show places on a street map. The server draws each picture from vector
+tiles, so readers never contact the tile server and no account is needed. Set `MAP_TILES_URL` on the
+API to a [TileJSON](https://github.com/mapbox/tilejson-spec) URL whose tiles use the
+[OpenMapTiles schema](https://openmaptiles.org/schema/) and are numbered XYZ, then restart it. Without it, pages list the
+places instead.
+
+[OpenFreeMap](https://openfreemap.org/) is one free public source:
+
+```
+MAP_TILES_URL=https://tiles.openfreemap.org/planet
+```
+
+It has no key or uptime guarantee; read its [terms](https://openfreemap.org/tos/), or serve tiles
+yourself. The credit under each map is the source's TileJSON `attribution`. Names are drawn only in
+their Latin form. The server keeps no tiles or pictures.
+
 ## Self-hosted memory
 
 Supermemory, Honcho and Hindsight can run on your own network. In **Settings → Memory**, open **Advanced**, choose **Self-hosted**

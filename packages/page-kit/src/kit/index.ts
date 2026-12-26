@@ -12,6 +12,7 @@ import * as diagram from "./diagram.js";
 import * as dialog from "./dialog.js";
 import * as icon from "./icon.js";
 import * as layout from "./layout.js";
+import * as map from "./map.js";
 import * as media from "./media.js";
 import * as pageState from "./page-state.js";
 import * as records from "./records.js";
@@ -30,6 +31,7 @@ const modules = {
   ...dialog,
   ...icon,
   ...layout,
+  ...map,
   ...media,
   ...pageState,
   ...records,
@@ -67,6 +69,7 @@ for (const name of [
   "CalendarHeatmap",
   "Venn",
   "Matrix2x2",
+  "PlaceMap",
 ] as const) {
   layout.FIGURES.add(kit[name]);
 }

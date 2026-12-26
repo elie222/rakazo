@@ -3,6 +3,7 @@ import type {
   AgentHomeStore,
   ArtifactStore,
   JobPublisher,
+  MapSnapshotProvider,
   MediaGenerationProvider,
   MemoryStore,
   NotificationProvider,
@@ -174,6 +175,8 @@ export interface RouterDeps {
   pluginMarketplace?: PluginMarketplace;
   pluginMarketplaceRead?: PluginTextReader;
   artifacts: ArtifactStore;
+  /** Draws the maps pages show; unset leaves them as lists. */
+  mapSnapshots?: MapSnapshotProvider;
   dataDir: string;
   messagingInstallations?: MessagingInstallations;
   deploymentMessagingSettings?: DeploymentMessagingSettings;

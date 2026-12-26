@@ -84,6 +84,7 @@ Names: ${ICON_LIST}.
 - Venn {sets: [{label, count?, items?}], overlap?}: two or three overlapping groups.
 - Matrix2x2 {axes: {x: [low, high], y: [low, high]}, quadrants: [topLeft, topRight, bottomLeft, bottomRight], points: [{label, x, y}]}: items placed from 0 to 1 on two axes.
 - SourceStamp {source}: pass the useSource record. When data was read: "As of Oct 30, 2026" for a snapshot, "Updated 3 min ago" when live, with loading and failure states and a refresh button.
+- PlaceMap {markers: [{lat, lng, label?, number?, category?, detail?}], center?: [lat, lng], zoom?: 3..20, height?, legend?, routes?: [{points: [[lat, lng]]}]}: places as pins on a street map, coloured by category; without center and zoom it fits them. Give real coordinates.
 - Diagram {nodes: [{id, label, detail?, kind?: "box" | "terminal", series?: 0..4}], edges: [{from, to, label?, dashed?}], direction?: "vertical" | "horizontal"}: a flow laid out automatically.
 LineChart, Columns, ColumnSeries, Scatter, Heatmap and CalendarHeatmap show exact values on hover and with the arrow keys once focused; Bars, Pie, StackedBars, Venn, Matrix2x2 and Diagram print theirs, so put every figure a reader needs in their labels or display text. Give each a Section heading and say the unit in the heading, caption or unit prop.
 

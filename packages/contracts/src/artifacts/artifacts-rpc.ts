@@ -71,6 +71,7 @@ import {
   PageSourceReadSchema,
   PageSourceTickSchema,
 } from "./page-live.js";
+import { PageMapPictureSchema, PageMapViewSchema } from "./page-map.js";
 import { PageStateSchema } from "./page-reader-state.js";
 import {
   PAGE_LIST_MAX_LIMIT,
@@ -278,6 +279,8 @@ export const artifactsRpc = {
      * and only while the caller may still read the page. The host reads the source again on each.
      */
     followSource: oc.input(PageSourceReadInputSchema).output(eventIterator(PageSourceTickSchema)),
+    /** One picture for a map on the page, for a caller who may read the page. */
+    map: oc.input(PageMapViewSchema.extend({ pageId: Id })).output(PageMapPictureSchema),
     /**
      * A batch of the records of a list the page declares, for anyone the page is shared with. The
      * list and its fields come from the stored page, never from the request.

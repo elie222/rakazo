@@ -7,7 +7,7 @@ import {
   attachmentMaxCount,
   isAttachmentImageMimeType,
 } from "@rakazo/contracts";
-import { attachmentExtensionForMimeType, ClientError } from "@rakazo/core";
+import { attachmentExtensionForMimeType, ClientError, concurrencySlots } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { ChatMovedError } from "@rakazo/db";
 import { privateMemberFor } from "./artifact-audience.js";
@@ -19,40 +19,7 @@ import {
 } from "./artifacts.js";
 
 const MAX_CONCURRENT_MARKUP_RENDERS = 4;
-let activeMarkupRenders = 0;
-const markupRenderWaiters: Array<() => void> = [];
-
-export async function withMarkupRenderSlot<T>(
-  fn: () => Promise<T>,
-  signal?: AbortSignal,
-): Promise<T> {
-  signal?.throwIfAborted();
-  if (activeMarkupRenders < MAX_CONCURRENT_MARKUP_RENDERS) activeMarkupRenders += 1;
-  else {
-    await new Promise<void>((resolve, reject) => {
-      const waiter = () => {
-        signal?.removeEventListener("abort", onAbort);
-        resolve();
-      };
-      const onAbort = () => {
-        const at = markupRenderWaiters.indexOf(waiter);
-        if (at >= 0) markupRenderWaiters.splice(at, 1);
-        reject(signal?.reason);
-      };
-      markupRenderWaiters.push(waiter);
-      signal?.addEventListener("abort", onAbort, { once: true });
-    });
-  }
-  try {
-    signal?.throwIfAborted();
-    return await fn();
-  } finally {
-    // The slot goes straight to the longest waiter, still counted, so a newcomer cannot take it.
-    const next = markupRenderWaiters.shift();
-    if (next) next();
-    else activeMarkupRenders -= 1;
-  }
-}
+export const withMarkupRenderSlot = concurrencySlots(MAX_CONCURRENT_MARKUP_RENDERS);
 
 /**
  * A copy of a picture in this chat with the marks drawn on it, stored as a file of its own so the

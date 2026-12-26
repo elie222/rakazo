@@ -1,6 +1,11 @@
 /// <reference path="./sucrase-parser.d.ts" />
 import type { PageAbility } from "@rakazo/contracts";
-import { PAGE_ABILITIES, PAGE_SOURCE_MAX_BYTES, pageSourceBytes } from "@rakazo/contracts";
+import {
+  PAGE_ABILITIES,
+  PAGE_MAP_MAX_LATITUDE,
+  PAGE_SOURCE_MAX_BYTES,
+  pageSourceBytes,
+} from "@rakazo/contracts";
 // Sucrase's own parser, pinned with it, so the check reads the same tokens the compiler does.
 import { parse } from "sucrase/dist/parser/index.js";
 import { IdentifierRole } from "sucrase/dist/parser/tokenizer/index.js";
@@ -82,6 +87,8 @@ const DECLARATION_ROLES: ReadonlySet<IdentifierRole | null> = new Set([
   IdentifierRole.ImportDeclaration,
 ]);
 
+const VALUE_ENDS = new Set([TokenType.comma, TokenType.braceR, TokenType.bracketR]);
+
 /**
  * Catches mistakes before the user sees the page, with line numbers the bot can act on. It is
  * not a security boundary: page code runs only inside the sandboxed viewer, which is the boundary.
@@ -112,12 +119,38 @@ export function checkPageSource(source: string): PageSourceCheck {
   const blocked = new Set<string>();
   let tag = "";
   const icons: { name: string; line: number; tag: string }[] = [];
+  let inPlaceMap = false;
+  const checkCoordinate = (name: "lat" | "lng", value: number, line: number) => {
+    const limit = name === "lat" ? PAGE_MAP_MAX_LATITUDE : 180;
+    if (Math.abs(value) > limit)
+      errors.push(`line ${line}: ${name} ${value} must be between -${limit} and ${limit}.`);
+  };
+  const valueEnd = (after: number) => {
+    let end = after + 1;
+    while (end < tokens.length - 1 && !VALUE_ENDS.has(tokens[end]!.type)) end += 1;
+    return end;
+  };
+  /** The number written whole after a token; NaN for anything computed. */
+  const literal = (after: number) =>
+    Number(source.slice(tokens[after]!.end, tokens[valueEnd(after)]!.start));
   tokens.forEach((token, index) => {
     const text = source.slice(token.start, token.end);
     const line = lineOf(token.start);
     const iconOf =
       token.type === TokenType.string ? iconTarget(tokens, index, source, tag) : undefined;
     if (iconOf !== undefined) icons.push({ name: text.slice(1, -1), line, tag: iconOf });
+    // Only coordinates written inside a PlaceMap tag are a map's.
+    if (token.type === TokenType.jsxTagEnd) inPlaceMap = false;
+    if (inPlaceMap) {
+      if ((text === "lat" || text === "lng") && tokens[index + 1]?.type === TokenType.colon) {
+        checkCoordinate(text, literal(index + 1), line);
+      } else if (text === "center" && tokens[index + 3]?.type === TokenType.bracketL) {
+        const lat = literal(index + 3);
+        checkCoordinate("lat", lat, line);
+        // Only after a written latitude is the next comma known to be the array's own.
+        if (!Number.isNaN(lat)) checkCoordinate("lng", literal(valueEnd(index + 3)), line);
+      }
+    }
     if (
       token.type === TokenType.string &&
       /^[a-z]/.test(tag) &&
@@ -152,6 +185,7 @@ export function checkPageSource(source: string): PageSourceCheck {
         tokens[index + 1]?.type === TokenType.jsxName ? tokens[index + 1] : undefined;
       const name = nameToken ? source.slice(nameToken.start, nameToken.end) : "";
       tag = name;
+      inPlaceMap = name === "PlaceMap";
       // A lowercase first letter makes an element, and HTML reads its name in any case.
       const element = /^[a-z]/.test(name) ? name.toLowerCase() : "";
       if (BLOCKED_ELEMENTS.has(element) && !blocked.has(element)) {

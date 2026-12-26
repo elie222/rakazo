@@ -320,6 +320,7 @@ export function usePageLists(
     if (pageId === undefined) return undefined;
     const context = { spaceId: viewerSpaceId };
     return createPageLists({
+      draw: (view) => rpc.pages.map({ ...view, pageId }, { context }),
       read: (input) => rpc.pages.readCollection({ ...input, pageId }, { context }),
       write: (input) => rpc.pages.writeCollection({ ...input, pageId }, { context }),
       follow: (signal) => rpc.pages.followCollections({ pageId }, { signal, context }),

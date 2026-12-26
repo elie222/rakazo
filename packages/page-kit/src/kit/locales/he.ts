@@ -50,6 +50,8 @@ export const he: Messages = {
   enlargeImage: "הגדלת התמונה",
   image: "תמונה",
   close: "סגירה",
+  zoomIn: "התקרבות",
+  zoomOut: "התרחקות",
   photos: { one: "תמונה אחת", two: "{count} תמונות", other: "{count} תמונות" },
   slideOf: "{n} מתוך {total}",
   showPhoto: "הצגת תמונה {n}",

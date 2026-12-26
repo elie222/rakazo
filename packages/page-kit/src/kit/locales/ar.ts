@@ -50,6 +50,8 @@ export const ar: Messages = {
   enlargeImage: "تكبير الصورة",
   image: "صورة",
   close: "إغلاق",
+  zoomIn: "تكبير",
+  zoomOut: "تصغير",
   photos: {
     zero: "{count} صورة",
     one: "صورة واحدة",
