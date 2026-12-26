@@ -1052,7 +1052,9 @@ postgres("phone call bridge (PostgreSQL)", () => {
       await bridge.drain();
       await settle();
       expect(socket.closedWith).toBe(1000);
-      await vi.waitFor(() => expect(redirects()).toHaveLength(1));
+      // The refused ring's job runs whenever a worker takes it.
+      await calls.recover(callId);
+      expect(redirects()).toHaveLength(1);
       expect((await db.row(callId)).streamTokenHash).toBe(
         hashToken(redirects()[0]!.parameters.token!),
       );

@@ -105,12 +105,11 @@ export async function takeOverPhoneCall(
           takeover: undefined,
           ...refundRing(block),
         }),
-        alongside: (tx) => jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt())),
+        // The process with the AI may have stopped during the request. A worker looks at once, so
+        // neither the app's request nor this process has to last until the AI is back.
+        alongside: (tx) => jobs.enqueueIn(tx, phoneCallRecoverJob(callId, new Date())),
       });
-      // The process with the AI may have stopped during the request. The app is not kept waiting:
-      // the job above does the same if this process stops now.
-      if (refunded) void bestEffort("recover a refused takeover", service.recover(callId));
-      else
+      if (!refunded)
         await updatePhoneCallCard(
           service.deps,
           call,
