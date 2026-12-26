@@ -308,12 +308,6 @@ export function holdsComputerControl(
   );
 }
 
-export class ComputerControlForbiddenError extends ClientError {
-  constructor() {
-    super("FORBIDDEN", "You can't take control of this computer.");
-  }
-}
-
 export class ComputerControlEndedError extends ClientError {
   constructor() {
     super("CONFLICT", "Computer control ended.");
@@ -376,18 +370,22 @@ export async function releaseComputerControl(
 }
 
 /**
- * Ends this person's control of the screen once they may no longer drive the computer, such as a
- * lease taken before they lost the right. True when it did.
+ * Whether this person holds this bot's control and may still drive the computer. A lease taken
+ * before they lost the right ends here.
  */
-export async function endControlWithoutRight(
+export async function holdsControlWithRight(
   deps: ControlDeps,
   actor: Actor,
   bot: Awaited<ReturnType<typeof getComputerBot>>,
+  expectedLeaseId?: string,
 ): Promise<boolean> {
-  if (!bot.computer || !holdsComputerControl(bot.computer, bot.id, actor)) return false;
-  if (await mayChangeComputer(deps.prisma, actor, bot)) return false;
-  await releaseComputerControl(deps, actor, bot.computer, bot.id);
-  return true;
+  const { computer } = bot;
+  if (!computer || !holdsExpectedComputerControl(computer, bot.id, actor, expectedLeaseId))
+    return false;
+  if (await mayChangeComputer(deps.prisma, actor, bot)) return true;
+  await releaseComputerControl(deps, actor, computer, bot.id);
+  if (expectedLeaseId) throw new ComputerControlEndedError();
+  return false;
 }
 
 /**
@@ -718,7 +716,7 @@ export async function takeComputerControl(
     throw new ORPCError("BAD_REQUEST", { message: "computer must be running" });
   }
   if (!(await mayChangeComputer(deps.prisma, actor, bot)))
-    throw new ComputerControlForbiddenError();
+    throw new ClientError("FORBIDDEN", "You can't take control of this computer.");
   assertNotAnotherPersonsControl(bot.computer, actor);
   assertCanTake(bot.computer);
   if (!existingLease && holdsComputerControl(bot.computer, bot.id, actor)) {

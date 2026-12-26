@@ -73,14 +73,11 @@ import {
   assertComputerRepairTarget,
   assertNotAnotherPersonsControl,
   ComputerControlEndedError,
-  ComputerControlForbiddenError,
   computerScreenContext,
   computerStatus,
-  endControlWithoutRight,
   expireStaleComputerControl,
   getComputerBot,
-  holdsComputerControl,
-  holdsExpectedComputerControl,
+  holdsControlWithRight,
   keepComputerAwake,
   lostMachine,
   mayChangeComputer,
@@ -567,12 +564,10 @@ export function computerRoutes(ctx: RouterContext) {
       input: authed.computer.input.handler(async ({ context, input }) => {
         const bot = await computerBot(context.actor, input.botId);
         const computer = bot.computer;
-        if (!computer || !holdsComputerControl(computer, bot.id, context.actor)) {
+        if (!computer || !(await holdsControlWithRight(deps, context.actor, bot))) {
           await expireStaleComputerControl(deps, computer);
           throw new ORPCError("FORBIDDEN");
         }
-        if (await endControlWithoutRight(deps, context.actor, bot))
-          throw new ComputerControlForbiddenError();
         if (!computer.providerRef) return { ok: true as const };
         const sensitive = input.payload.sensitive === true;
         const skillId =
@@ -745,11 +740,9 @@ export function computerRoutes(ctx: RouterContext) {
         if (computer.state !== "running" || !computer.providerRef) {
           throw new ORPCError("CONFLICT", { message: "Start the computer first." });
         }
-        if (!holdsComputerControl(computer, bot.id, context.actor)) {
+        if (!(await holdsControlWithRight(deps, context.actor, bot))) {
           throw new ORPCError("FORBIDDEN", { message: "Take control first." });
         }
-        if (await endControlWithoutRight(deps, context.actor, bot))
-          throw new ComputerControlForbiddenError();
         const maxBytes = transferMaxBytes(deps, computer.kind);
         if (input.contentBase64.length > Math.ceil(maxBytes / 3) * 4) {
           throw new ORPCError("BAD_REQUEST", {
@@ -811,11 +804,9 @@ export function computerRoutes(ctx: RouterContext) {
           return { url: null };
         }
         // Same rule as the interactive screen: only the user holding this bot's control lease.
-        if (!holdsComputerControl(computer, bot.id, context.actor) || !computer.controlLeaseId) {
+        if (!(await holdsControlWithRight(deps, context.actor, bot)) || !computer.controlLeaseId) {
           throw new ORPCError("FORBIDDEN", { message: "Take control first." });
         }
-        if (await endControlWithoutRight(deps, context.actor, bot))
-          throw new ComputerControlForbiddenError();
         const ref = await wakeableComputerRef(deps.prisma, computer);
         const termCtx = await computerScreenContext(
           deps.prisma,
@@ -871,9 +862,7 @@ export function computerRoutes(ctx: RouterContext) {
         }
         const computer = bot.computer;
         // Everyone in the Space can watch; only the person holding control can drive it.
-        const holder =
-          holdsExpectedComputerControl(computer, bot.id, context.actor, input.controlLeaseId) &&
-          !(await endControlWithoutRight(deps, context.actor, bot));
+        const holder = await holdsControlWithRight(deps, context.actor, bot, input.controlLeaseId);
         const interactive = holder && !input.viewOnly;
         const screenRef = await wakeableComputerRef(deps.prisma, computer);
         const screenCtx = computerContext(context.actor, bot.id, "screen");
@@ -966,15 +955,8 @@ export function computerRoutes(ctx: RouterContext) {
       heartbeat: authed.computer.heartbeat.handler(async ({ context, input }) => {
         const bot = await getComputerBot(deps, context.actor, input.botId);
         const computer = bot.computer;
-        const holder = holdsExpectedComputerControl(
-          computer,
-          bot.id,
-          context.actor,
-          input.controlLeaseId,
-        );
+        const holder = await holdsControlWithRight(deps, context.actor, bot, input.controlLeaseId);
         if (holder && computer?.controlLeaseId) {
-          if (await endControlWithoutRight(deps, context.actor, bot))
-            throw new ComputerControlEndedError();
           const renewed = await renewComputerControl(
             deps,
             computer.id,
