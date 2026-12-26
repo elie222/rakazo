@@ -282,7 +282,7 @@ describe("Pi turn transcript", () => {
       expect(JSON.stringify(next.tools)).toBe(JSON.stringify(last.tools));
       // Anthropic reads the cache back from the new end, at most 20 blocks before it.
       const lastMessage = next.messages.at(-1)!;
-            expect(lastMessage.role).toBe("user");
+      expect(lastMessage.role).toBe("user");
       expect(marked(lastMessage.content as Block[])).toEqual([
         (lastMessage.content as Block[]).length - 1,
       ]);
