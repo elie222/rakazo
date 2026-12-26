@@ -1,0 +1,33 @@
+namespace bloodbot
+
+test "settings ignore stale panel data and clear the last panel on close" {
+    let s = State { signed:true }
+    assert settings_action(mut s,"settings",.Null)
+    assert settings_action(mut s,"tab:Models",.Null)
+    assert settings_action(mut s,"tab:Vault",.Null)
+    assert !settings_action(mut s,"pref:Models",std.json.Value.parse(r#"[{"label":"Local"}]"#)?)
+    assert !settings_failed(mut s,"pref:Models")
+    assert s.settings.details.is_null()
+    assert s.settings.error.is_empty()
+    assert settings_action(mut s,"pref:Vault",std.json.Value.parse(r#"[{"title":"Demo"}]"#)?)
+    assert settings_action(mut s,"settings-close",.Null)
+    assert s.settings.details.is_null()
+    assert !settings_action(mut s,"pref:Vault",std.json.Value.parse(r#"[{"title":"Demo"}]"#)?)
+}
+
+test "stream preferences change only after the server acknowledges the individual patch" {
+    let s = State { signed:true }
+    assert settings_action(mut s,"settings",.Null)
+    assert settings_action(mut s,"pref:me",std.json.Value.parse(r#"{"chatPreferences":{"streamReplies":null,"shortReplies":true}}"#)?)
+    assert s.settings.stream
+    assert settings_action(mut s,"streamReplies",.Null)
+    assert s.settings.stream
+    assert s.out[1].body == r#"{"json":{"chatPreferences":{"streamReplies":false}}}"#
+    assert !settings_action(mut s,"shortReplies",.Null)
+    assert settings_failed(mut s,"pref:save")
+    assert s.settings.stream
+    assert settings_action(mut s,"streamReplies",.Null)
+    assert settings_action(mut s,"pref:save",std.json.Value.parse(r#"{"chatPreferences":{"streamReplies":false,"shortReplies":true}}"#)?)
+    assert !s.settings.stream
+    assert !s.settings.saving
+}
