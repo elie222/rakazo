@@ -33,7 +33,7 @@ import { handleIpc } from "./ipc/ipc.js";
 import { registerMacApps } from "./mac-apps/mac-apps-ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import { registerTrayAndPointAsk } from "./point-ask/point-ask.js";
-import { probeDocument, probeServer } from "./setup/probe-server.js";
+import { assertReachableAtLaunch, probeDocument, probeServer } from "./setup/probe-server.js";
 import {
   DEFAULT_LOCAL_WEB_URL,
   desktopStackImageTag,
@@ -378,6 +378,7 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
       previous !== null && !previous.isDestroyed() && previous !== win ? previous : null;
     // On launch the window stays up: the web app shows its own loading, reconnecting or error
     // screen and recovers from it. Switching to a server that is not ready keeps the previous one.
+    if (!switching) await assertReachableAtLaunch(targetUrl, created.loaded);
     const state = await created.loaded;
     if (switching && (state === "pending" || state === "failed")) {
       const reason = "The server page did not become ready.";

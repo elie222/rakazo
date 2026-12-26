@@ -644,6 +644,87 @@ test("an unreachable saved server stays in the app window with retry and switch 
   await expect(setup.locator("#server-url")).toHaveValue(closedUrl);
 });
 
+test("a saved server that never answers shows the offline page, and Settings opens setup", async () => {
+  // Accepts connections and never replies, like a host that dropped off a VPN.
+  const silent = createServer(() => undefined);
+  await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+  const address = silent.address();
+  if (address === null || typeof address === "string") throw new Error("silent server has no port");
+  const silentUrl = `http://127.0.0.1:${address.port}`;
+  await writeFile(
+    path.join(userData, "setup.json"),
+    `${JSON.stringify({ mode: "existing", serverUrl: silentUrl }, null, 2)}\n`,
+    { encoding: "utf8", mode: 0o600 },
+  );
+  // The launch check waits out its 15s deadline before giving up on the server.
+  test.setTimeout(60_000);
+
+  try {
+    app = await launch();
+    const offline = await app.firstWindow();
+    await expect(
+      offline.getByRole("heading", { name: `Can’t reach ${new URL(silentUrl).host}` }),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(offline.getByRole("button", { name: "Switch server" })).toBeVisible();
+    await offline.screenshot({
+      path: path.join(import.meta.dirname, "screenshots", "06-silent-server-recovery.png"),
+    });
+
+    const setupPromise = app.waitForEvent("window");
+    await app.evaluate(({ Menu }) => {
+      const find = (items: Electron.MenuItem[]): Electron.MenuItem | undefined => {
+        for (const item of items) {
+          if (item.label === "Settings…") return item;
+          const nested = item.submenu ? find(item.submenu.items) : undefined;
+          if (nested) return nested;
+        }
+        return undefined;
+      };
+      const settings = find(Menu.getApplicationMenu()?.items ?? []);
+      if (!settings) throw new Error("Settings menu item is missing");
+      settings.click();
+    });
+    const setup = await setupPromise;
+    await expect(setup.getByRole("heading", { name: "Welcome to Rakazo" })).toBeVisible();
+    await expect(setup.locator("#server-url")).toHaveValue(silentUrl);
+  } finally {
+    silent.closeAllConnections();
+    await new Promise<void>((resolve) => silent.close(() => resolve()));
+  }
+});
+
+test("a saved server whose start page redirects opens the app, not the offline page", async () => {
+  // Electron reports a manual redirect as a failed request; the launch check must still accept it.
+  const redirecting = createServer((request, response) => {
+    if (request.url === "/") {
+      response.writeHead(302, { location: "/login" });
+      response.end();
+      return;
+    }
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.end(`<!doctype html><html lang="en"><body><main>${APP_MARKER}</main></body></html>`);
+  });
+  await new Promise<void>((resolve) => redirecting.listen(0, "127.0.0.1", resolve));
+  const address = redirecting.address();
+  if (address === null || typeof address === "string")
+    throw new Error("redirect server has no port");
+  await writeFile(
+    path.join(userData, "setup.json"),
+    `${JSON.stringify({ mode: "existing", serverUrl: `http://127.0.0.1:${address.port}` }, null, 2)}\n`,
+    { encoding: "utf8", mode: 0o600 },
+  );
+
+  try {
+    app = await launch();
+    const appWindow = await shownWindow(app);
+    await expect(appWindow.getByText(APP_MARKER)).toBeVisible();
+    await expect(appWindow.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  } finally {
+    redirecting.closeAllConnections();
+    await new Promise<void>((resolve) => redirecting.close(() => resolve()));
+  }
+});
+
 test("the native application menu can reopen setup without exposing setup IPC to the server", async () => {
   app = await launch({ RAKAZO_WEB_URL: serverUrl });
   const appWindow = await shownWindow(app);

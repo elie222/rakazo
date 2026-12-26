@@ -5,6 +5,7 @@ import { desktopLocale, t } from "../i18n.js";
 import {
   isSetupSaveInProgress,
   leftBehindStopSettled,
+  openSetupInsteadOfOfflineSettings,
   showSetupWindow,
 } from "../setup/setup-window.js";
 import type { createLocalComputerChoice } from "../this-computer/local-settings.js";
@@ -139,6 +140,7 @@ function sendToAppWindow(channel: "desktop.settings.open" | "desktop.computer.co
     clearTimeout(desktop.warmWindowTimer);
     revealSecondInstanceWindow(win);
   }
+  if (openSetupInsteadOfOfflineSettings(win)) return;
   win.webContents.send(channel);
 }
 type MenuActions = {

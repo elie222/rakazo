@@ -184,6 +184,15 @@ export function showSetupWindow(error: string | null = null) {
   win.focus();
   return win;
 }
+/**
+ * Settings live in the app, which the offline page replaces. There, server setup is what still
+ * works, so Settings opens it instead of doing nothing. True when it handled the request.
+ */
+export function openSetupInsteadOfOfflineSettings(win: BrowserWindow): boolean {
+  if (!isOfflineRecovering(win)) return false;
+  if (!setupSaveInProgress) showSetupWindow();
+  return true;
+}
 function restoreAppWindowAfterSetup() {
   if (desktop.quitting) return;
   if (desktop.setupWindow !== null && !desktop.setupWindow.isDestroyed()) return;
