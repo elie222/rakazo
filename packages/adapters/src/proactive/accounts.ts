@@ -116,6 +116,7 @@ export class Accounts {
   async available(
     scope: Scope,
     authorize: (connectionId: string) => Promise<void>,
+    onError: (connectionId: string, error: unknown) => Promise<void>,
     selected?: string,
   ) {
     const options: { option: PersonalOption; binding: Binding; cursor?: string }[] = [];
@@ -166,7 +167,9 @@ export class Accounts {
             cursor: account.cursor,
           });
         }
-      } catch {}
+      } catch (error) {
+        await onError(entry.connection.id, error);
+      }
     }
     return options;
   }

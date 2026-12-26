@@ -54,8 +54,11 @@ it.skipIf(!databaseUrl)(
     let sent = false;
     let failConfirmation = false;
     let historyReads = 0;
+    let rateLimited: string | undefined;
     const provider = new ComposioConnector();
     const proxyExecute = vi.fn(async ({ connectedAccountId, endpoint, parameters }) => {
+      if (connectedAccountId === rateLimited)
+        return { status: 429, headers: { "Retry-After": "172800" }, data: {} };
       if (connectedAccountId === "agenda") {
         const primary = { id: "owner@example.test", accessRole: "owner", summary: "Work" };
         const items = endpoint.endsWith("/calendarList")
@@ -469,6 +472,34 @@ it.skipIf(!databaseUrl)(
         expect(gmailCalls()).toBe(beforePause);
         await service.change(owner, { ...pause, action: { kind: "resume" } });
         await finished();
+        // A provider can impose a new wait while switching bots. The old bot keeps it.
+        const other = await prisma.bot.create({
+          data: { ...owner, id: randomUUID(), color: "ink", name: "Other" },
+        });
+        const switchBot = () =>
+          service.enable(owner, {
+            botId: other.id,
+            optionId: gmail.id,
+            consentKey: gmail.consent!.key,
+            replace: true,
+          });
+        rateLimited = "selected";
+        await expect(switchBot()).rejects.toMatchObject({ kind: "NOT_FOUND" });
+        rateLimited = undefined;
+        const blockedUntil = new Date(Date.now() + 48 * 3600000);
+        expect(await load()).toMatchObject({
+          botId,
+          notBefore: blockedUntil,
+          nextCheckAt: blockedUntil,
+        });
+        const beforeRetry = gmailCalls();
+        await expect(switchBot()).rejects.toMatchObject({ kind: "NOT_FOUND" });
+        expect((await service.options(owner, { botId: other.id })).map((o) => o.kind)).toEqual([
+          "agenda",
+          "agenda",
+        ]);
+        expect(gmailCalls()).toBe(beforeRetry);
+        vi.setSystemTime(blockedUntil);
         await prisma.connection.update({
           where: { id: linked.id },
           data: { providerRef: "second" },

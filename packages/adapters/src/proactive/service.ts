@@ -25,11 +25,26 @@ import {
 type Tx = Prisma.TransactionClient;
 type Target = { botId: string };
 type Exact = Target & { sourceId: string };
+type Account = string | MeetingCalendarAccount;
 type Check = BackgroundJobPayloads["proactive.check"];
 const timeout = 60000;
 function sourceKey({ spaceId, userId }: Owner, identity: string) {
   return fingerprint([spaceId, userId, identity]);
 }
+function sourceAccount(binding: Binding): Account | undefined {
+  if ("managed" in binding) return binding.managed.connectionId;
+  if (binding.kind === "calendar") return binding.account;
+}
+
+function matchesAccount(binding: Binding, account: Account) {
+  const saved = sourceAccount(binding);
+  if (!saved || typeof saved === "string" || typeof account === "string") return saved === account;
+  return (
+    saved.username === account.username &&
+    URL.parse(saved.serverUrl)?.href === URL.parse(account.serverUrl)?.href
+  );
+}
+
 function respectCooldown({ notBefore }: Pick<SourceRow, "notBefore">) {
   if (notBefore && notBefore.getTime() > Date.now())
     throw Object.assign(new Error("Source deferred"), { until: notBefore });
@@ -70,6 +85,10 @@ async function authorize(db: Tx, { spaceId, userId }: Owner, botId: string) {
   });
   if (bot?.space.pausedAt) throw new ClientError("CONFLICT", "This space is paused.");
   if (!bot || (await accountDeactivated(db, userId))) throw new SourceUnavailable();
+}
+async function lockSources(tx: Tx, { spaceId, userId }: Owner) {
+  await tx.$queryRaw`SELECT id FROM space_members WHERE "spaceId"=${spaceId} AND "userId"=${userId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM proactive_sources WHERE "spaceId"=${spaceId} AND "userId"=${userId} ORDER BY id FOR UPDATE`;
 }
 async function lock(db: Tx, id: string) {
   await db.$queryRaw`SELECT id FROM proactive_sources WHERE id = ${id} FOR UPDATE`;
@@ -156,7 +175,7 @@ export class ProactiveService {
   private async discoverySources(
     db: Tx,
     { spaceId, userId, botId }: Owner & Target,
-    account?: string | MeetingCalendarAccount,
+    account?: Account,
   ) {
     await authorize(db, { spaceId, userId }, botId);
     const rows = await db.proactiveSource.findMany({
@@ -169,29 +188,70 @@ export class ProactiveService {
         sourceKey: true,
         paused: true,
         notBefore: true,
+        nextCheckAt: true,
+        generation: true,
         sealedSource: true,
       },
     });
     if (!account) return rows;
     for (const row of rows) {
       const waiting = row.notBefore && row.notBefore.getTime() > Date.now();
-      if (typeof account === "string") {
-        const binding = await this.secrets.binding(row);
-        if (!("managed" in binding) || binding.managed.connectionId !== account) continue;
-        // An inbox is the whole connection. A calendar account can offer other collections.
-        if (waiting || (binding.kind === "inbox" && (row.botId === botId || row.paused)))
-          throw new SourceUnavailable();
-      } else if (waiting) {
-        const binding = await this.secrets.binding(row);
-        if (
-          binding.kind === "calendar" &&
-          binding.account.username === account.username &&
-          URL.parse(binding.account.serverUrl)?.href === URL.parse(account.serverUrl)?.href
-        )
-          throw new SourceUnavailable();
-      }
+      if (!waiting && typeof account !== "string") continue;
+      const binding = await this.secrets.binding(row);
+      if (!matchesAccount(binding, account)) continue;
+      // An inbox is the whole connection. A calendar account can offer other collections.
+      if (waiting || (binding.kind === "inbox" && (row.botId === botId || row.paused)))
+        throw new SourceUnavailable();
     }
     return rows;
+  }
+  // The provider limits an account, even if a different collection triggered the response.
+  private async deferAccount(
+    tx: Tx,
+    scope: (Owner & Target) | SourceRow,
+    account: Account,
+    until: Date,
+    checking?: string,
+  ) {
+    await lockSources(tx, scope);
+    const rows = await this.discoverySources(tx, scope).catch((error) => {
+      if (error instanceof ClientError) return [];
+      throw error;
+    });
+    if (
+      "generation" in scope &&
+      !rows.some((r) => r.id === scope.id && r.generation === scope.generation && !r.paused)
+    )
+      return;
+    for (const row of rows) {
+      // A periodic check saves its own deadline together with its result.
+      if (
+        row.id === checking ||
+        (!row.paused && !row.nextCheckAt) ||
+        (row.notBefore && row.notBefore >= until)
+      )
+        continue;
+      if (!matchesAccount(await this.secrets.binding(row), account)) continue;
+      const updated = await tx.proactiveSource.update({
+        where: { id: row.id },
+        data: {
+          notBefore: until,
+          nextCheckAt: row.nextCheckAt && row.nextCheckAt < until ? until : row.nextCheckAt,
+          revision: { increment: 1 },
+        },
+      });
+      await this.schedule(tx, updated);
+    }
+  }
+  private async recordDelay(
+    scope: (Owner & Target) | SourceRow,
+    account: Account | undefined,
+    error: unknown,
+  ) {
+    const until = retryAfter(error);
+    if (account && until && until.getTime() > Date.now()) {
+      await this.db.$transaction((tx) => this.deferAccount(tx, scope, account, until));
+    }
   }
   private async available(scope: Owner & Target, selected?: string) {
     const rows = await this.discoverySources(this.db, scope);
@@ -200,6 +260,7 @@ export class ProactiveService {
       async (id) => {
         await this.discoverySources(this.db, scope, id);
       },
+      (id, error) => this.recordDelay(scope, id, error),
       selected,
     );
     const keys = new Set(
@@ -246,6 +307,7 @@ export class ProactiveService {
       );
     } catch (error) {
       if (error instanceof ClientError) throw error;
+      await this.recordDelay(scope, account, error);
       throw new ClientError(
         "BAD_REQUEST",
         "Could not read the calendar account. Check the server and app password.",
@@ -285,17 +347,8 @@ export class ProactiveService {
     const sealedSource = await this.secrets.seal(row, binding);
     const key = sourceKey(row, identity);
     const wake = await this.db.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM space_members WHERE "spaceId"=${spaceId} AND "userId"=${userId} FOR UPDATE`;
-      await tx.$queryRaw`SELECT id FROM proactive_sources WHERE "spaceId"=${spaceId} AND "userId"=${userId} ORDER BY id FOR UPDATE`;
-      const existing = await this.discoverySources(
-        tx,
-        row,
-        "managed" in binding
-          ? binding.managed.connectionId
-          : binding.kind === "calendar"
-            ? binding.account
-            : undefined,
-      );
+      await lockSources(tx, row);
+      const existing = await this.discoverySources(tx, row, sourceAccount(binding));
       for (const old of existing) {
         if (old.botId === botId) {
           if (old.sourceKey === key)
@@ -566,6 +619,7 @@ export class ProactiveService {
         const verify = () => this.verify(row, binding);
         let apply: ((current: Snapshot | null) => Snapshot) | undefined;
         let notBefore: Date | null = null;
+        let providerDelay: Date | undefined;
         let revoked = false;
         try {
           await verify();
@@ -654,9 +708,13 @@ export class ProactiveService {
           }
         } catch (error) {
           revoked = error instanceof SourceUnavailable;
-          notBefore = retryAfter(error) ?? new Date(Date.now() + 300000);
+          providerDelay = retryAfter(error);
+          notBefore = providerDelay ?? new Date(Date.now() + 300000);
         }
         const wake = await this.db.$transaction(async (tx) => {
+          const account = sourceAccount(binding);
+          if (account && providerDelay)
+            await this.deferAccount(tx, row, account, providerDelay, sourceId);
           const current = await lock(tx, sourceId);
           if (
             !current ||
@@ -770,29 +828,7 @@ export class ProactiveService {
       const { id, title, details, draft, expiresAt, overlapEnd, sender, subject } = item;
       return { id, title, details, draft, expiresAt, overlapEnd, sourceId, sender, subject };
     } catch (error) {
-      const until = retryAfter(error);
-      if (until) {
-        await this.db.$transaction(async (tx) => {
-          const current = await lock(tx, sourceId);
-          if (
-            !current ||
-            current.generation !== row.generation ||
-            current.paused ||
-            (current.notBefore && current.notBefore >= until)
-          )
-            return;
-          const updated = await tx.proactiveSource.update({
-            where: { id: sourceId },
-            data: {
-              notBefore: until,
-              nextCheckAt:
-                current.nextCheckAt && current.nextCheckAt > until ? current.nextCheckAt : until,
-              revision: { increment: 1 },
-            },
-          });
-          await this.schedule(tx, updated);
-        });
-      }
+      await this.recordDelay(row, sourceAccount(binding), error);
       return null;
     }
   }
