@@ -18,7 +18,10 @@ import {
   REVIEW_OWNER_MESSAGES,
   REVIEW_OWNER_MESSAGES_WINDOW_MS,
 } from "../../approvals/review-owner-messages.js";
-import { UNVERIFIED_SENDER_NONCE_PREFIX } from "../../messaging/intake/message-nonce.js";
+import {
+  isUnverifiedSenderClientNonce,
+  UNVERIFIED_SENDER_NONCE_PREFIX,
+} from "../../messaging/intake/message-nonce.js";
 import type { EffectiveModelRole } from "../../models/model-roles.js";
 import { effectiveApprovalModel } from "../../models/model-roles.js";
 import { routineTaskInstructions } from "../../routines/routine-watch.js";
@@ -167,6 +170,7 @@ export function createRunTrustLoaders(
         if (
           message?.role !== "user" ||
           message.authorUserId !== run.userId ||
+          isUnverifiedSenderClientNonce(message.clientNonce) ||
           message.threadId !== origin?.threadId
         )
           return "";
@@ -210,6 +214,11 @@ export function createRunTrustLoaders(
           threadId: run.threadId,
           role: "user",
           authorUserId: run.userId,
+          // A text that may be forged is not the owner's word.
+          OR: [
+            { clientNonce: null },
+            { NOT: { clientNonce: { startsWith: UNVERIFIED_SENDER_NONCE_PREFIX } } },
+          ],
           seq: { lt: source.seq },
           createdAt: {
             gte: new Date(source.createdAt.getTime() - REVIEW_OWNER_MESSAGES_WINDOW_MS),

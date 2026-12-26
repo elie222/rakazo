@@ -2471,7 +2471,7 @@ describe("createMessagingInboundHandler owner commands", () => {
     expect(deps.prisma.messagingChannelMember.updateMany).not.toHaveBeenCalled();
     expect(deps.outboundRows).toContainEqual(
       expect.objectContaining({
-        idempotencyKey: "command:unverified:cm-1",
+        idempotencyKey: "command:unverified:cm-1:handle-invite:ch-1:mi-1",
         body: UNVERIFIED_ANSWER_REPLY,
       }),
     );

@@ -201,7 +201,8 @@ export async function applyOwnerCommand(
   if (!target) return false;
   // Anyone can text from a forged number over SMS or RCS, so only the app answers the request.
   if (senderUnverified) {
-    const id = target.kind === "channel" ? target.membership.id : target.connection.id;
+    // Once per request as sent: a later invitation to the same group gets its own reply.
+    const id = `${target.kind === "channel" ? target.membership.id : target.connection.id}:${prompt?.providerHandle}`;
     await deps.prisma.$transaction((tx) =>
       deps.delivery.recordIn(tx, { identityId: identity.id }, [
         {

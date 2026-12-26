@@ -143,6 +143,10 @@ describe("the owner's earlier messages", () => {
           threadId: "chat",
           role: "user",
           authorUserId: "owner",
+          OR: [
+            { clientNonce: null },
+            { NOT: { clientNonce: { startsWith: "messaging-unverified:" } } },
+          ],
           seq: { lt: 9 },
           // Only the same stretch of conversation: two hours before the message.
           createdAt: { gte: new Date("2026-11-18T10:00:00Z") },
