@@ -889,6 +889,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   onOpenPage,
 }: ChatMarkdownProps) {
   const { request, dialog } = useExternalLinkConfirm();
+  const pauseFavicons = useContext(LinkFaviconsPausedContext) || streaming;
   // A streamed reply stays split once it finishes, so its blocks are not drawn again.
   const [split, setSplit] = useState(streaming);
   if (streaming && !split) setSplit(true);
@@ -901,7 +902,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
         <div
           className={streaming ? "rk-chat-markdown rk-chat-markdown-streaming" : "rk-chat-markdown"}
         >
-          <LinkFaviconsPausedContext.Provider value={streaming}>
+          <LinkFaviconsPausedContext.Provider value={pauseFavicons}>
             <PlainTextOnFailure text={children}>
               {blocks ? (
                 blocks.map((block, index) => (
@@ -930,6 +931,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
 export type { ChatMarkdownProps, LinkFavicons } from "./markdown";
 export {
   LinkFaviconsContext,
+  LinkFaviconsPausedContext,
   markRemoteImageLoaded,
   RemoteImagesContext,
   remoteImageRenders,

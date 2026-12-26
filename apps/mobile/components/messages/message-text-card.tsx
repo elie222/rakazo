@@ -1,5 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { LinkFaviconsPausedContext } from "@rakazo/chat-ui/native";
 import { SplitReplyBubblesContext, useReplyBubbles } from "@rakazo/chat-ui/reply-bubbles";
 import { UserMarkdownContext } from "@rakazo/chat-ui/user-markdown";
 import type { ReactNode } from "react";
@@ -42,7 +43,7 @@ export function MessageTextCard({
   userBubble?: UserBubble;
 }) {
   const colorScheme = useResolvedAppearance();
-  const tokens = withUserBubble(mobileTokens(), userBubble);
+  const tokens = withUserBubble(mobileTokens(), outgoing ? userBubble : undefined);
   const contentText = blockText(message);
   const streaming = message.id.startsWith("progress:");
   const splitReplies = useContext(SplitReplyBubblesContext);
@@ -120,8 +121,9 @@ export function MessageTextCard({
       onLongPress={surfaceGestures ? undefined : actionProps.onLongPress}
       style={bubbles ? styles.group : bubbleStyle}
     >
-      {bubbles
-        ? bubbles.map(({ key, source }, index) => (
+      {bubbles ? (
+        <LinkFaviconsPausedContext value={streaming}>
+          {bubbles.map(({ key, source }, index) => (
             <View
               key={key}
               style={[
@@ -132,8 +134,11 @@ export function MessageTextCard({
             >
               {content(source, index)}
             </View>
-          ))
-        : content(contentText, 0)}
+          ))}
+        </LinkFaviconsPausedContext>
+      ) : (
+        content(contentText, 0)
+      )}
     </Surface>
   );
 }

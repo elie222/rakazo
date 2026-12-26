@@ -1,6 +1,6 @@
 import type { ColorTokens, ResolvedAppearance } from "@rakazo/ui-tokens";
 import { darkTokens } from "@rakazo/ui-tokens";
-import { memo, useMemo } from "react";
+import { memo, useContext, useMemo } from "react";
 import { View } from "react-native";
 import type { ChatMarkdownProps } from "./markdown";
 import { LinkFaviconsPausedContext } from "./markdown";
@@ -26,6 +26,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   colorScheme?: ResolvedAppearance;
 }) {
   const openLink = useNativeLinkConfirm();
+  const pauseFavicons = useContext(LinkFaviconsPausedContext) || streaming;
   const fenceStyles = useMemo(() => markdownStyles(palette), [palette]);
   const diagramSurface = useMemo(
     () => ({ streaming, palette, colorScheme }),
@@ -33,7 +34,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   );
   return (
     <View style={layout.wrap}>
-      <LinkFaviconsPausedContext.Provider value={streaming}>
+      <LinkFaviconsPausedContext.Provider value={pauseFavicons}>
         <DiagramSurfaceContext.Provider value={diagramSurface}>
           <NativeMarkdown
             markdown={children}
@@ -54,6 +55,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
 export type { ChatMarkdownProps, LinkFavicons } from "./markdown";
 export {
   LinkFaviconsContext,
+  LinkFaviconsPausedContext,
   markRemoteImageLoaded,
   plainTextLinkParts,
   RemoteImagesContext,

@@ -15,8 +15,46 @@ type SourceBlock = { start: number; source: string; type: string; key: string };
 type SplitMode = "blocks" | "bubbles";
 type SplitSource = { text: string; blocks: SourceBlock[] };
 
-// Link and footnote definitions apply to the whole document, so such text is never split.
-const definition = /\]:/;
+export function hasReplyBreak(text: string) {
+  return /\n[ \t]*\r?\n/.test(text);
+}
+
+type MarkdownNode = ReturnType<typeof blockParser.parse>["children"][number];
+
+// Definitions inside lists or quotes can still resolve references elsewhere in the reply.
+function hasDefinition(node: MarkdownNode): boolean {
+  return (
+    node.type === "definition" ||
+    node.type === "footnoteDefinition" ||
+    ("children" in node && node.children.some(hasDefinition))
+  );
+}
+
+function bubbleStarts(text: string, children: MarkdownNode[]) {
+  const starts: MarkdownNode[] = [];
+  let bracketMath = false;
+  for (const [index, child] of children.entries()) {
+    // A skipped HTML block stays in the source of a neighbouring bubble.
+    if (child.type === "html") continue;
+    const continuedMath = bracketMath;
+    if (child.type === "paragraph") {
+      if (child.children.every((part) => part.type === "html")) continue;
+      // The parser ends a paragraph at a blank line even between standalone \[ and \] lines.
+      const source = text.slice(child.position?.start.offset, child.position?.end.offset);
+      if (/^ {0,3}\\\[[ \t]*$/m.test(source)) bracketMath = true;
+      if (bracketMath && /\\\][ \t]*$/m.test(source)) bracketMath = false;
+    }
+    if (continuedMath) continue;
+    const end = children[index - 1]?.position?.end.line;
+    if (
+      !starts.length ||
+      (end !== undefined && child.position && child.position.start.line > end + 1)
+    ) {
+      starts.push(child);
+    }
+  }
+  return starts;
+}
 
 /**
  * Top-level blocks of streamed text. Appended text can still change the last block, or join the
@@ -24,27 +62,19 @@ const definition = /\]:/;
  */
 export function splitSource(text: string, mode: SplitMode, previous?: SplitSource): SplitSource {
   const whole = { text, blocks: [{ start: 0, source: text, type: "root", key: "root-0" }] };
-  if (definition.test(text)) return whole;
+  if (mode === "bubbles" && !hasReplyBreak(text)) return whole;
   const kept = previous && text.startsWith(previous.text) ? previous.blocks.slice(0, -2) : [];
   const from = previous?.blocks[kept.length]?.start ?? 0;
   const tail = text.slice(from);
   let parsed: { start: number; type: string }[];
   try {
     const children = blockParser.parse(tail).children;
-    parsed = [];
-    for (const [index, child] of children.entries()) {
-      // Bubbles need a blank line between top-level blocks. Keep a heading and the list
-      // immediately below it together, even if the list has blank lines between items.
-      if (mode === "bubbles" && index > 0) {
-        const end = children[index - 1]?.position?.end.line;
-        if (end === undefined || !child.position || child.position.start.line <= end + 1) continue;
-      }
-      parsed.push({
-        start:
-          index === 0 ? 0 : tail.lastIndexOf("\n", (child.position?.start.offset ?? 1) - 1) + 1,
-        type: child.type,
-      });
-    }
+    if (tail.includes("]:") && children.some(hasDefinition)) return whole;
+    const starts = mode === "bubbles" ? bubbleStarts(tail, children) : children;
+    parsed = starts.map((child, index) => ({
+      start: index === 0 ? 0 : tail.lastIndexOf("\n", (child.position?.start.offset ?? 1) - 1) + 1,
+      type: child.type,
+    }));
   } catch {
     return whole;
   }
@@ -62,7 +92,7 @@ export function splitSource(text: string, mode: SplitMode, previous?: SplitSourc
           start: from + start,
           source: tail.slice(start, parsed[index + 1]?.start ?? tail.length),
           type,
-          key: `${type}-${count}`,
+          key: mode === "bubbles" && from + start === 0 ? "root-0" : `${type}-${count}`,
         };
       }),
     ],

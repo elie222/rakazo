@@ -164,6 +164,7 @@ const linkConfirm = vi.hoisted(() => vi.fn());
 const loadedImages = vi.hoisted(() => new Set<string>());
 
 vi.mock("@rakazo/chat-ui/native", () => ({
+  LinkFaviconsPausedContext: createContext(false),
   MarkdownLongPressContext: createContext(undefined),
   ChatMarkdown: ({ children }: { children: string }) => <p>{children}</p>,
   withBlockMentions: <T,>(blocks: T) => blocks,
@@ -400,6 +401,44 @@ describe("thread cards", () => {
       );
     },
   );
+
+  it("splits the bot caption without duplicating its quote or intercepting attachment taps", () => {
+    const onPreviewFile = vi.fn();
+    const onPreviewImage = vi.fn();
+    const blocks: MessageBlock[] = [
+      text("First\n\nSecond"),
+      { kind: "image", artifactId: "photo", name: "photo.png", mimeType: "image/png" },
+      { kind: "file", artifactId: "notes", name: "notes.txt", mimeType: "text/plain", size: 12 },
+    ];
+    act(() =>
+      root.render(
+        <SplitReplyBubblesContext value={true}>
+          <Bubble
+            message={{ id: "reply", role: "bot", blocks }}
+            quoteLines={<aside>Quote</aside>}
+            actionProps={{ accessibilityActions: [{ name: "reply" }] }}
+            onPreviewImage={onPreviewImage}
+            onPreviewFile={onPreviewFile}
+          />
+        </SplitReplyBubblesContext>,
+      ),
+    );
+    const captions = container.querySelectorAll('div[data-actions="reply"]');
+    expect([...captions].map((caption) => caption.textContent?.trim())).toEqual([
+      "First",
+      "Second",
+    ]);
+    expect(container.querySelectorAll("aside")).toHaveLength(1);
+    act(() =>
+      container.querySelector<HTMLButtonElement>('button[aria-label="photo.png"]')!.click(),
+    );
+    expect(onPreviewImage).toHaveBeenCalledWith(expect.objectContaining({ artifactId: "photo" }));
+    const file = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("notes.txt"),
+    );
+    act(() => file!.click());
+    expect(onPreviewFile).toHaveBeenCalledWith("notes");
+  });
 
   it.each([
     [

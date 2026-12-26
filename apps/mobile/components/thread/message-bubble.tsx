@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, MarkdownLongPressContext, withBlockMentions } from "@rakazo/chat-ui/native";
+import { hasReplyBreak, SplitReplyBubblesContext } from "@rakazo/chat-ui/reply-bubbles";
 import type { CardAnswer, LoginFieldInput, MessageBlock } from "@rakazo/contracts";
 import { isAttachmentAudioMimeType } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
@@ -14,7 +15,7 @@ import {
 } from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps, ReactNode } from "react";
-import { memo, useMemo, useState } from "react";
+import { memo, use, useMemo, useState } from "react";
 import type { PressableProps, TextProps } from "react-native";
 import { Alert, Pressable, Text, View } from "react-native";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mobile-types";
@@ -298,10 +299,10 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   quoteLines?: ReactNode;
 }) {
   const colorScheme = useResolvedAppearance();
-  const tokens = withUserBubble(mobileTokens(), userBubble);
+  const outgoing = message.role === "user" && !authorName;
+  const tokens = withUserBubble(mobileTokens(), outgoing ? userBubble : undefined);
   const { t } = useLingui();
   const [peerExpanded, setPeerExpanded] = useState(false);
-  const outgoing = message.role === "user" && !authorName;
   const tint =
     authorName && message.author ? personColors(message.author.id, tokens).bubble : undefined;
   const speaker =
@@ -656,14 +657,18 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
       </View>
     );
   }
+  const textCardProps = { outgoing, tint, actionProps, surfaceGestures, userBubble };
   const attachments = attachmentGroups(message.blocks);
   if (attachments.length > 0) {
-    const caption = blockText({
+    const captionMessage = {
       ...message,
       blocks: message.blocks.filter(
         (block) => block.kind === "text" || block.kind === "point_source",
       ),
-    });
+    };
+    const caption = blockText(captionMessage);
+    const splitCaption =
+      message.role === "bot" && use(SplitReplyBubblesContext) && hasReplyBreak(caption);
     const attachmentActions = { ...actionProps, onPressIn: attachmentSwipe?.onPressIn };
     const hasInlineImages = attachments.some(
       (group) => group.kind === "pictures" || isInlineImageBlock(group.attachment),
@@ -676,12 +681,12 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
       paddingVertical: 12,
       gap: 8,
     } as const;
-    return (
+    const media = (
       <View
         onMoveShouldSetResponderCapture={attachmentSwipe?.onMoveShouldSetResponderCapture}
         style={hasInlineImages ? { maxWidth: "100%", gap: 8 } : bubbleStyle}
       >
-        {speakerLabel || caption || quoteLines ? (
+        {!splitCaption && (speakerLabel || caption || quoteLines) ? (
           <View style={hasInlineImages ? bubbleStyle : undefined}>
             {speakerLabel}
             {quoteLines}
@@ -813,6 +818,18 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
         ))}
       </View>
     );
+    if (!splitCaption) return media;
+    return (
+      <View style={{ maxWidth: "100%", gap: 8 }}>
+        <MessageTextCard
+          {...textCardProps}
+          message={captionMessage}
+          speaker={speakerLabel}
+          quoteLines={quoteLines}
+        />
+        {media}
+      </View>
+    );
   }
   const segments = messagePresentationSegments(message.blocks);
   if (quoteLines && !segments.length) segments.push({ kind: "content", blocks: [] });
@@ -832,14 +849,10 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
       {segments.map((segment, index) => (
         <MessageTextCard
           key={`${message.id}-content-${index}`}
+          {...textCardProps}
           quoteLines={index === firstContent ? quoteLines : undefined}
           message={{ ...message, blocks: segment.blocks }}
-          outgoing={outgoing}
           speaker={index === firstContent ? speakerLabel : undefined}
-          tint={tint}
-          actionProps={actionProps}
-          surfaceGestures={surfaceGestures}
-          userBubble={userBubble}
         />
       ))}
       {choiceBlocks.map((block, index) => (

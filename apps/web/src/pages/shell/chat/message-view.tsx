@@ -1,9 +1,13 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { SplitReplyBubblesContext, useReplyBubbles } from "@rakazo/chat-ui/reply-bubbles";
+import { SplitReplyBubblesContext } from "@rakazo/chat-ui/reply-bubbles";
 import { useUserMarkdown } from "@rakazo/chat-ui/user-markdown";
-import type { ChatMarkdownProps } from "@rakazo/chat-ui/web";
-import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
+import {
+  ChatMarkdown,
+  LinkFaviconsPausedContext,
+  LinkifiedText,
+  withBlockMentions,
+} from "@rakazo/chat-ui/web";
 import type {
   BotAvatarSet,
   CardAnswer,
@@ -85,6 +89,7 @@ import {
   McpApprovalCard,
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
+import { ReplyText, replyTextRun } from "./reply-text";
 import { RoutineEventRow } from "./routine-event-row";
 
 const ProductMessage = lazyComponent(() =>
@@ -228,7 +233,7 @@ export const MessageView = memo(function MessageView({
   const pointPanel = use(PointPanelContext);
   // Only what is drawn names the mentioned bots; copy, quote, and speech keep the original text.
   // A reply's quote comments show under their quotes, not again in its text.
-  const blocks = useMemo(() => {
+  const displayed = useMemo(() => {
     const quoted = blocksWithoutQuoteComments(message.blocks, message.replyQuotes);
     const own = pointPanel ? pointPanel.withoutCaptures(quoted) : quoted;
     return mentions?.length
@@ -250,7 +255,10 @@ export const MessageView = memo(function MessageView({
       ))}
     </div>
   ) : null;
-  const visibleNarrationBlocks = renderableMessageBlocks(blocks, showToolActivity);
+  const visibleNarrationBlocks = renderableMessageBlocks(displayed, showToolActivity);
+  const blocks = splitReplies ? visibleNarrationBlocks : displayed;
+  const pauseFavicons =
+    splitReplies && (isLive || blocks.some((block) => block.kind === "progress"));
   const renderMention = useCallback(
     (id: string) => {
       const block = mentions?.find((bot) => bot.botId === id);
@@ -799,20 +807,22 @@ export const MessageView = memo(function MessageView({
             );
           }
           if (block.kind === "text" || block.kind === "progress") {
+            const run = replyTextRun(blocks, i, splitReplies);
+            if (!run) return null;
             return (
               <div
                 key={i}
                 className="relative flex w-fit max-w-full justify-start [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
               >
-                <ReplyText
-                  split={splitReplies}
-                  quoteMessageId={block.kind === "text" ? quoteMessageId : undefined}
-                  streaming={block.kind === "progress"}
-                  renderMention={renderMention}
-                  onOpenPage={openPage}
-                >
-                  {block.text}
-                </ReplyText>
+                <LinkFaviconsPausedContext value={pauseFavicons}>
+                  <ReplyText
+                    split={splitReplies}
+                    quoteMessageId={block.kind === "text" ? quoteMessageId : undefined}
+                    blocks={run}
+                    renderMention={renderMention}
+                    onOpenPage={openPage}
+                  />
+                </LinkFaviconsPausedContext>
                 {i === hoverAnchorIndex ? hoverActions : null}
               </div>
             );
@@ -914,44 +924,6 @@ export const MessageView = memo(function MessageView({
     </>
   );
 });
-
-function ReplyText({
-  children,
-  split,
-  quoteMessageId,
-  streaming = false,
-  ...markdown
-}: ChatMarkdownProps & { split: boolean; quoteMessageId?: string }) {
-  const bubbles = useReplyBubbles(children, split, streaming);
-  if (!bubbles) {
-    return (
-      <ChatBubble speaker="bot" quoteMessageId={quoteMessageId}>
-        <ChatMarkdown {...markdown} streaming={streaming}>
-          {children}
-        </ChatMarkdown>
-      </ChatBubble>
-    );
-  }
-  // One selection can span several bubbles in the same reply.
-  return (
-    <div data-quote-message-id={quoteMessageId} className="flex min-w-0 flex-col items-start gap-1">
-      {bubbles.map(({ key, source }, index) => (
-        <ChatBubble
-          key={key}
-          speaker="bot"
-          className={cn(
-            index > 0 && "rounded-tl-md rtl:rounded-tl-2xl rtl:rounded-tr-md",
-            index < bubbles.length - 1 && "rounded-bl-md rtl:rounded-bl-2xl rtl:rounded-br-md",
-          )}
-        >
-          <ChatMarkdown {...markdown} streaming={streaming && index === bubbles.length - 1}>
-            {source}
-          </ChatMarkdown>
-        </ChatBubble>
-      ))}
-    </div>
-  );
-}
 
 function UserMention({
   target,

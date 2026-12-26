@@ -267,6 +267,7 @@ import {
   ChatMarkdown,
   CodeCopyButtonContext,
   LinkFaviconsContext,
+  LinkFaviconsPausedContext,
   LinkifiedText,
   MarkdownLinkPromptProvider,
   MermaidDiagramContext,
@@ -978,21 +979,32 @@ describe("native website links", () => {
     await again.cleanup();
   });
 
-  it("asks for no icon while a reply streams", async () => {
-    const load = vi.fn(async () => ({ icon: ICON }));
-    const markdown = "Partial https://native-e.example.test/x";
-    const view = await mount(
-      withFavicons({ load, globe }, <ChatMarkdown streaming>{markdown}</ChatMarkdown>),
-    );
-    await reportLinks([link("https://native-e.example.test/x")]);
-    expect(load).not.toHaveBeenCalled();
-    expect(nativeProps().linkPillContent).toEqual({
-      "https://native-e.example.test/x": { label: "native-e.example.test/x" },
-    });
-    await view.render(withFavicons({ load, globe }, <ChatMarkdown>{markdown}</ChatMarkdown>));
-    expect(load).toHaveBeenCalledWith("https://native-e.example.test");
-    await view.cleanup();
-  });
+  it.each(["active", "earlier"])(
+    "defers icons in the %s bubble until the reply finishes",
+    async (bubble) => {
+      const load = vi.fn(async () => ({ icon: ICON }));
+      const origin = `https://native-${bubble}.example.test`;
+      const href = `${origin}/x`;
+      const render = (streaming: boolean) =>
+        withFavicons(
+          { load, globe },
+          <LinkFaviconsPausedContext value={streaming && bubble === "earlier"}>
+            <ChatMarkdown
+              streaming={streaming && bubble === "active"}
+            >{`See ${href}`}</ChatMarkdown>
+          </LinkFaviconsPausedContext>,
+        );
+      const view = await mount(render(true));
+      await reportLinks([link(href)]);
+      expect(load).not.toHaveBeenCalled();
+      expect(nativeProps().linkPillContent).toEqual({
+        [href]: { label: `native-${bubble}.example.test/x` },
+      });
+      await view.render(render(false));
+      expect(load).toHaveBeenCalledWith(origin);
+      await view.cleanup();
+    },
+  );
 
   it("gives no pill or icon to links that are not websites", async () => {
     const load = vi.fn(async () => ({ icon: ICON }));

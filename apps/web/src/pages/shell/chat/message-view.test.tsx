@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { i18n } from "@lingui/core";
 import { SplitReplyBubblesContext } from "@rakazo/chat-ui/reply-bubbles";
+import type { LinkFavicons } from "@rakazo/chat-ui/web";
+import { LinkFaviconsContext } from "@rakazo/chat-ui/web";
 import type { ThreadMessage } from "@rakazo/contracts";
 import { userMentionTargets } from "@rakazo/core";
 import type { ComponentProps } from "react";
@@ -64,7 +66,11 @@ function renderView(
   role: ThreadMessage["role"],
   blocks: ThreadMessage["blocks"],
   props: Partial<ComponentProps<typeof MessageView>> = {},
-  { panel = false, split = false } = {},
+  {
+    panel = false,
+    split = false,
+    favicons = null,
+  }: { panel?: boolean; split?: boolean; favicons?: LinkFavicons | null } = {},
 ) {
   const message: ThreadMessage = {
     id: "message",
@@ -103,15 +109,17 @@ function renderView(
   );
   act(() =>
     root.render(
-      <SplitReplyBubblesContext value={split}>
-        {panel ? (
-          <PointPanelContext value={{ icons: new Map(), since: null, ...pointPanelParts }}>
-            {view}
-          </PointPanelContext>
-        ) : (
-          view
-        )}
-      </SplitReplyBubblesContext>,
+      <LinkFaviconsContext value={favicons}>
+        <SplitReplyBubblesContext value={split}>
+          {panel ? (
+            <PointPanelContext value={{ icons: new Map(), since: null, ...pointPanelParts }}>
+              {view}
+            </PointPanelContext>
+          ) : (
+            view
+          )}
+        </SplitReplyBubblesContext>
+      </LinkFaviconsContext>,
     ),
   );
 }
@@ -161,6 +169,33 @@ it("groups bot paragraphs under one quote region and one set of message actions"
 
   renderView("user", blocks, {}, { split: true });
   expect(container.querySelectorAll('[data-testid="message-user-bubble"]')).toHaveLength(1);
+});
+
+it("only visible tool cards separate adjacent text with no blank line", () => {
+  const blocks: ThreadMessage["blocks"] = [
+    { kind: "text", text: "One." },
+    { kind: "steps", steps: [{ label: "Check dates", count: 1 }] },
+    { kind: "text", text: "Two." },
+  ];
+  const bubbles = () => container.querySelectorAll('[data-testid="message-bot-bubble"]');
+  renderView("bot", blocks, {}, { split: true });
+  expect(bubbles()).toHaveLength(1);
+  expect(bubbles()[0]?.textContent).toContain("Two.");
+  expect(container.querySelectorAll('[data-testid="message-hover-actions"]')).toHaveLength(1);
+  renderView("bot", blocks, { showToolActivity: true }, { split: true });
+  expect(bubbles()).toHaveLength(2);
+  expect(container.querySelector('[data-testid="tool-activity-line"]')).not.toBeNull();
+});
+
+it("waits for the entire reply to finish before loading favicons in earlier bubbles", async () => {
+  const load = vi.fn(async () => ({ icon: null }));
+  const options = { split: true, favicons: { load } };
+  const text = "https://first-bubble.example.test/\n\nhttps://last-bubble.example.test/";
+  renderView("bot", [{ kind: "progress", text }], {}, options);
+  expect(load).not.toHaveBeenCalled();
+  renderView("bot", [{ kind: "text", text }], {}, options);
+  await act(async () => {});
+  expect(load).toHaveBeenCalledTimes(2);
 });
 
 it("keeps previous bubbles mounted and the cursor in the last bubble while a code fence streams", () => {
