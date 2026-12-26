@@ -250,13 +250,22 @@ export function registerDesktopTrayQuickAsk(
       { role: "quit", label: t("Quit {name}", { name: app.name }) },
     ];
     const menuOwner = currentContents();
-    if (mini?.chat.available) {
+    const preferences = mini?.chat.preferences;
+    if (mini && preferences && mini.chat.available) {
       menu.splice(1, 0, {
         label: t("Menu bar chat"),
         type: "checkbox",
-        checked: mini.chat.enabled,
-        click: (item) => mini.choose(item.checked),
+        checked: preferences.enabled,
+        click: (item) => mini.choose("enabled", item.checked),
       });
+      if (preferences.enabled) {
+        menu.splice(2, 0, {
+          label: t("Show message previews in menu bar"),
+          type: "checkbox",
+          checked: preferences.previews,
+          click: (item) => mini.choose("previews", item.checked),
+        });
+      }
     }
     const recentBots = menuOwner && recentByWindow.get(menuOwner);
     if (isMac && menuOwner && recentBots?.length) {

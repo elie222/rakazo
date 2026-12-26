@@ -12,6 +12,7 @@ export const ID_MESSAGES: Record<string, string> = {
   "Hide Others": "Sembunyikan Lainnya",
   "Show All": "Tampilkan Semua",
   "Menu bar chat": "Obrolan di bar menu",
+  "Show message previews in menu bar": "Tampilkan pratinjau pesan di bar menu",
   Expand: "Luaskan",
   "No messages yet": "Belum ada pesan",
   Send: "Kirim",

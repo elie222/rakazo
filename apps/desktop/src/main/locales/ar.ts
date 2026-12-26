@@ -12,6 +12,7 @@ export const AR_MESSAGES: Record<string, string> = {
   "Hide Others": "إخفاء الآخرين",
   "Show All": "إظهار الكل",
   "Menu bar chat": "الدردشة من شريط القوائم",
+  "Show message previews in menu bar": "إظهار معاينات الرسائل في شريط القوائم",
   Expand: "توسيع",
   "No messages yet": "لا توجد رسائل بعد",
   Send: "إرسال",

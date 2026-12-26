@@ -32,6 +32,7 @@ function fixture(spaceId = "design") {
     async (id) => bots.find((b) => b.id === id)!.threadId,
   );
   let standalone = false;
+  let previews = true;
   const streams = new Map<string, ReadableStreamDefaultController<Uint8Array>>();
   const sent = deferred();
   const chat = createMiniChat({
@@ -42,6 +43,7 @@ function fixture(spaceId = "design") {
     failed,
     reveal,
     standalone: () => standalone,
+    previews: () => previews,
     coverTray,
     start(input, fail) {
       receive = input;
@@ -147,6 +149,9 @@ function fixture(spaceId = "design") {
     },
     releasePage() {
       standalone = true;
+    },
+    setPreviews(value: boolean) {
+      previews = value;
     },
   };
 }
@@ -986,6 +991,37 @@ it("distinguishes a retryable pagination error from loss of access to the chat",
     await flush();
     expect(f.packets.at(-1)?.older).toBeUndefined();
     expect(feed.signal.aborted).toBe(true);
+  } finally {
+    f.chat.dispose();
+  }
+});
+
+it("can turn previews off without losing ordinary notifications or manual chat", async () => {
+  const f = fixture();
+  try {
+    await flush();
+    f.ready();
+    f.setPreviews(false);
+    expect(f.chat.alert("one", "Hello", "Studio")).toBe(false);
+    expect(f.chat.alert("one:completion", "Finished")).toBe(false);
+    f.releasePage();
+    const alert = {
+      kind: "completion",
+      spaceId: "design",
+      botId: "a",
+      threadId: "one",
+      body: "Finished",
+    };
+    f.frame({ type: "alert", alert });
+    await flush();
+    expect(f.loads("a")).toHaveLength(0);
+    expect(f.packets.some((packet) => packet.type === "alert")).toBe(false);
+    expect(f.chat.toggle()).toBe(true);
+    f.action({ type: "close" });
+    f.setPreviews(true);
+    f.frame({ type: "alert", alert });
+    await flush();
+    expect(f.packets.filter((packet) => packet.type === "alert")).toHaveLength(1);
   } finally {
     f.chat.dispose();
   }

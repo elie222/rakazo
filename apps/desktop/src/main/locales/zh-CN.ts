@@ -11,6 +11,7 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Hide Others": "隐藏其他",
   "Show All": "全部显示",
   "Menu bar chat": "菜单栏聊天",
+  "Show message previews in menu bar": "在菜单栏显示消息预览",
   Expand: "展开",
   "No messages yet": "还没有消息",
   Send: "发送",

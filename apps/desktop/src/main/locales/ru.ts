@@ -11,6 +11,7 @@ export const RU_MESSAGES: Record<string, string> = {
   "Hide Others": "Скрыть остальные",
   "Show All": "Показать все",
   "Menu bar chat": "Чат в строке меню",
+  "Show message previews in menu bar": "Показывать предпросмотр сообщений в строке меню",
   Expand: "Развернуть",
   "No messages yet": "Сообщений пока нет",
   Send: "Отправить",

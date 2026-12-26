@@ -11,6 +11,7 @@ export const HE_MESSAGES: Record<string, string> = {
   "Hide Others": "הסתרת אחרים",
   "Show All": "הצגת הכל",
   "Menu bar chat": "צ׳אט בשורת התפריטים",
+  "Show message previews in menu bar": "הצגת תצוגה מקדימה של הודעות בשורת התפריטים",
   Expand: "הרחבה",
   "No messages yet": "עדיין אין הודעות",
   Send: "שליחה",

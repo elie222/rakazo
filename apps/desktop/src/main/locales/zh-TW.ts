@@ -11,6 +11,7 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Hide Others": "隱藏其他",
   "Show All": "顯示全部",
   "Menu bar chat": "選單列聊天",
+  "Show message previews in menu bar": "在選單列顯示訊息預覽",
   Expand: "展開",
   "No messages yet": "還沒有訊息",
   Send: "傳送",

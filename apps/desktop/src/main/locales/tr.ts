@@ -11,6 +11,7 @@ export const TR_MESSAGES: Record<string, string> = {
   "Hide Others": "Diğerlerini Gizle",
   "Show All": "Tümünü Göster",
   "Menu bar chat": "Menü çubuğunda sohbet",
+  "Show message previews in menu bar": "Menü çubuğunda mesaj önizlemelerini göster",
   Expand: "Genişlet",
   "No messages yet": "Henüz mesaj yok",
   Send: "Gönder",

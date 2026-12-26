@@ -11,6 +11,7 @@ export const HI_MESSAGES: Record<string, string> = {
   "Hide Others": "अन्य छिपाएँ",
   "Show All": "सभी दिखाएँ",
   "Menu bar chat": "मेनू बार में चैट",
+  "Show message previews in menu bar": "मेनू बार में संदेशों का प्रीव्यू दिखाएँ",
   Expand: "विस्तृत करें",
   "No messages yet": "अभी कोई संदेश नहीं",
   Send: "भेजें",

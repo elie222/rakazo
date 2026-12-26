@@ -11,6 +11,7 @@ export const UK_MESSAGES: Record<string, string> = {
   "Hide Others": "Сховати інші",
   "Show All": "Показати все",
   "Menu bar chat": "Чат у смузі меню",
+  "Show message previews in menu bar": "Показувати попередній перегляд повідомлень у смузі меню",
   Expand: "Розгорнути",
   "No messages yet": "Повідомлень ще немає",
   Send: "Надіслати",

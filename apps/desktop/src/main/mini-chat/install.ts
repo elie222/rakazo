@@ -1,4 +1,3 @@
-import path from "node:path";
 import { bestEffort } from "@rakazo/logging";
 import type { Rectangle, Session, WebContents } from "electron";
 import { app } from "electron";
@@ -6,10 +5,11 @@ import { desktop, permissionTarget } from "../desktop-state.js";
 import { onDesktopLocaleChange } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
 import { serverHeadersFor } from "../setup/setup-config.js";
-import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
 import { fromAppFrame } from "../windows/app-frame.js";
 import type { createMiniChat } from "./controller.js";
 import { miniChatBinary, startMiniChat } from "./helper.js";
+import type { MiniChatPreferences } from "./preferences.js";
+import { readMiniChatPreferences, writeMiniChatPreference } from "./preferences.js";
 
 type Target = { url: string; session: Session; spaceId: string | null; page?: WebContents };
 
@@ -26,6 +26,8 @@ function bindMiniChat(
   let active: Target | undefined;
   let client: ReturnType<typeof createMiniChat> | undefined;
   let createChat: typeof createMiniChat | undefined;
+  let preferences: MiniChatPreferences | undefined;
+  let loading = false;
   let detach: (() => void) | undefined;
 
   function current() {
@@ -52,7 +54,8 @@ function bindMiniChat(
   }
 
   function advertise(page: WebContents | undefined, ready: boolean) {
-    if (page && !page.isDestroyed()) page.send("desktop.miniChat.ready", ready);
+    if (page && !page.isDestroyed())
+      page.send("desktop.miniChat.ready", ready && !!preferences?.previews);
   }
   function disconnect() {
     detach?.();
@@ -63,10 +66,22 @@ function bindMiniChat(
     active = undefined;
   }
   function reconcile() {
-    const target = createChat ? current() : undefined;
+    const target = preferences?.enabled ? current() : undefined;
     if (active === target) return;
     disconnect();
-    if (!target || !createChat) return;
+    if (!target) return;
+    if (!createChat) {
+      // Only load the controller for a supported Mac with an active app page.
+      if (loading) return;
+      loading = true;
+      void bestEffort("load menu bar chat", import("./controller.js")).then((module) => {
+        loading = false;
+        if (!module) return;
+        createChat = module.createMiniChat;
+        reconcile();
+      });
+      return;
+    }
     active = target;
     if (target.page) background = undefined;
     const { session, spaceId, url } = target;
@@ -123,6 +138,7 @@ function bindMiniChat(
         if (active === target && current() === target) reveal(botId, url);
       },
       standalone: () => !target.page,
+      previews: () => !!preferences?.previews,
       coverTray,
       changed() {
         if (active === target && client === connection) {
@@ -186,18 +202,15 @@ function bindMiniChat(
         return false;
       return client?.alert(tag, body, title) ?? false;
     },
-    async setEnabled(enabled: boolean) {
-      // Load only after opt-in, then bind whichever page and Space are current.
-      const controller = enabled
-        ? await bestEffort("load menu bar chat", import("./controller.js"))
-        : undefined;
+    setPreferences(next: MiniChatPreferences) {
       if (desktop.quitting) return;
-      createChat = controller?.createMiniChat;
+      preferences = next;
       reconcile();
+      advertise(active?.page, !!client?.ready);
       changed();
     },
-    get enabled() {
-      return !!createChat;
+    get preferences() {
+      return preferences;
     },
     get available() {
       return !!current();
@@ -209,7 +222,7 @@ function bindMiniChat(
       return active === current() && !!client?.toggle();
     },
     dispose() {
-      createChat = undefined;
+      preferences = undefined;
       disconnect();
       offLocale();
       background = undefined;
@@ -231,20 +244,20 @@ export function installMiniChat(
     ({ sender }, tag, body, title) => chat?.alert(sender, tag, body, title) ?? false,
   );
   if (!chat) return;
-  const file = path.join(app.getPath("userData"), "menu-bar-chat.txt");
-  let saving = readPrivateFile(file, 8).then((pref) => {
-    if (pref === "on" && !desktop.quitting) return chat.setEnabled(true);
-  });
+  const directory = app.getPath("userData");
+  let saving = readMiniChatPreferences(directory).then(chat.setPreferences);
   return {
     chat,
-    choose(enabled: boolean) {
+    choose(key: keyof MiniChatPreferences, value: boolean) {
       saving = saving.then(async () => {
+        const preferences = chat.preferences;
+        if (!preferences || desktop.quitting) return;
         // Commit the preference before exposing chat contents on the desktop.
         const saved = await bestEffort(
           "save menu bar chat preference",
-          writePrivateFile(file, enabled ? "on" : "off").then(() => true),
+          writeMiniChatPreference(directory, key, value).then(() => true),
         );
-        if (saved && !desktop.quitting) await chat.setEnabled(enabled);
+        if (saved) chat.setPreferences({ ...preferences, [key]: value });
         else changed();
       });
     },

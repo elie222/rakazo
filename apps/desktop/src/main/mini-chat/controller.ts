@@ -27,6 +27,7 @@ type Options = {
   anchor: () => Rectangle | undefined;
   reveal: (botId: string) => void;
   standalone: () => boolean;
+  previews: () => boolean;
   coverTray: (covered: boolean) => void;
   changed: () => void;
   failed: () => void;
@@ -258,7 +259,7 @@ export function createMiniChat(options: Options) {
   function alert(tag: string, body: string, title?: string) {
     // A selected panel can't present a new alert. A completion may have no
     // matching chat message, so leave the browser notification intact.
-    if (!ready || !pipe || !pages || selection || !body.trim()) return false;
+    if (!options.previews() || !ready || !pipe || !pages || selection || !body.trim()) return false;
     const bot = Array.from(bots.values()).find(
       // The open chat uses its bare thread ID for failures and cancellations
       // too. Only a normal message uses the unadorned bot name as its title.

@@ -11,6 +11,7 @@ export const KO_MESSAGES: Record<string, string> = {
   "Hide Others": "기타 가리기",
   "Show All": "모두 보기",
   "Menu bar chat": "메뉴 막대에서 채팅",
+  "Show message previews in menu bar": "메뉴 막대에 메시지 미리보기 표시",
   Expand: "펼치기",
   "No messages yet": "아직 메시지가 없습니다",
   Send: "보내기",

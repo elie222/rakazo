@@ -11,6 +11,7 @@ export const TH_MESSAGES: Record<string, string> = {
   "Hide Others": "ซ่อนอื่น ๆ",
   "Show All": "แสดงทั้งหมด",
   "Menu bar chat": "แชตในแถบเมนู",
+  "Show message previews in menu bar": "แสดงตัวอย่างข้อความในแถบเมนู",
   Expand: "ขยาย",
   "No messages yet": "ยังไม่มีข้อความ",
   Send: "ส่ง",

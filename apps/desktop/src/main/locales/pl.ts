@@ -12,6 +12,7 @@ export const PL_MESSAGES: Record<string, string> = {
   "Hide Others": "Ukryj pozostałe",
   "Show All": "Pokaż wszystkie",
   "Menu bar chat": "Czat na pasku menu",
+  "Show message previews in menu bar": "Pokazuj podgląd wiadomości na pasku menu",
   Expand: "Rozwiń",
   "No messages yet": "Nie ma jeszcze wiadomości",
   Send: "Wyślij",

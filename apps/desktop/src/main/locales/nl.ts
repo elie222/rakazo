@@ -11,6 +11,7 @@ export const NL_MESSAGES: Record<string, string> = {
   "Hide Others": "Verberg andere",
   "Show All": "Toon alles",
   "Menu bar chat": "Chat in de menubalk",
+  "Show message previews in menu bar": "Voorvertoningen van berichten in de menubalk tonen",
   Expand: "Uitklappen",
   "No messages yet": "Nog geen berichten",
   Send: "Versturen",

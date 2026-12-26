@@ -11,6 +11,7 @@ export const VI_MESSAGES: Record<string, string> = {
   "Hide Others": "Ẩn ứng dụng khác",
   "Show All": "Hiện tất cả",
   "Menu bar chat": "Trò chuyện trên thanh menu",
+  "Show message previews in menu bar": "Hiển thị bản xem trước tin nhắn trên thanh menu",
   Expand: "Mở rộng",
   "No messages yet": "Chưa có tin nhắn",
   Send: "Gửi",

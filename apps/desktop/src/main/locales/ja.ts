@@ -11,6 +11,7 @@ export const JA_MESSAGES: Record<string, string> = {
   "Hide Others": "ほかを非表示",
   "Show All": "すべてを表示",
   "Menu bar chat": "メニューバーでチャット",
+  "Show message previews in menu bar": "メニューバーにメッセージのプレビューを表示",
   Expand: "展開",
   "No messages yet": "まだメッセージはありません",
   Send: "送信",
