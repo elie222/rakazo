@@ -283,11 +283,12 @@ refreshes your OpenCode sign-in.
 
 What it needs:
 
-- The API and worker running from a source checkout on your own computer, as the same OS user as
-  the CLI. OpenCode can reach that computer's files and network, so this is only for your own
-  machine: the official Docker images and hosted servers do not include it.
-- OpenCode on that user's `PATH`. Its free models need no sign-in; for a plan or provider, sign in
-  once in a terminal as that user with `opencode auth login`.
+- The official Docker images, which include OpenCode, or the API and worker running from a source
+  checkout on your own computer, as the same OS user as the CLI. OpenCode can reach the files and
+  network of the computer or container it runs in, so this is only for a server of your own.
+- From a source checkout, OpenCode on that user's `PATH`. Its free models need no sign-in; for a
+  plan or provider, sign in once in a terminal as that user with `opencode auth login`, or
+  [in the container](#opencode-in-docker) on Docker.
 - One account on the server. The CLI's sign-in and plan are one person's, and the CLI runs with
   that person's access to the computer, so Rakazo refuses OpenCode runs while the server has more
   than one account (people who only message bots from chat apps do not count) or bills for model
@@ -295,7 +296,7 @@ What it needs:
 
 The desktop app's **This computer** server is not covered yet: it has no setting for a
 deployment model, and it looks for commands only in a few standard folders, which do not include
-where OpenCode's own installer puts it. Run from a source checkout instead.
+where OpenCode's own installer puts it. Use the Docker images or a source checkout instead.
 
 ```env
 PI_DEFAULT_PROVIDER=opencode-cli
@@ -314,6 +315,21 @@ for these runs. Your use of OpenCode and of the models it reaches is covered by 
 The CLI runs in a private working folder with an allowlisted environment: API keys and other server
 secrets are never passed to it. Only the deployment model runs on OpenCode; it is not offered as a
 connection in **Settings → Models**.
+
+### OpenCode in Docker
+
+Put the three settings above in `.env` and recreate the API and worker. To list models, or to sign
+in for a plan or provider, run the CLI in the API container:
+
+```bash
+docker compose --env-file .env -f docker-compose.images.yml exec api opencode models --standalone
+docker compose --env-file .env -f docker-compose.images.yml exec api opencode auth login --standalone
+```
+
+The API and worker share the sign-in, which stays on the `/data` volume when containers are
+recreated. Backups of that volume contain it, so keep them private. OpenCode runs as the same user
+as Rakazo in the container, so the allowlisted environment does not isolate it from Rakazo's own
+files and processes there.
 
 ## Antigravity CLI
 
