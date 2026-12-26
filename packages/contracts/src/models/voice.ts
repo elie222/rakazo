@@ -25,6 +25,8 @@ export const VoiceCatalogEntrySchema = z.object({
   modelConnection: z.boolean().optional(),
   /** The account's model connections to this provider that voice can use instead of a key. */
   modelConnections: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
+  /** Compatible model servers available for speech only. */
+  speechConnections: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
   /**
    * The Models sign-in button text for this provider, when voice can use a sign-in and the
    * account has no model connection to it yet. Signing in adds one.

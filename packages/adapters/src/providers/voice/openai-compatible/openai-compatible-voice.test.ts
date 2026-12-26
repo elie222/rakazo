@@ -532,6 +532,7 @@ describe("OpenAiCompatibleVoiceProvider", () => {
     const rejected = vi.fn().mockResolvedValue(new Response("{}", { status: 401 }));
     await expect(provider(rejected).verify(keyed, ctx)).resolves.toMatchObject({
       ok: false,
+      code: "VOICE_KEY_REJECTED",
       message: expect.stringContaining("rejected that key"),
     });
     const down = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
@@ -1023,16 +1024,25 @@ it.each(["text/html", "audio/wav", "", `text/${"x".repeat(500)}`])(
   },
 );
 
-it("does not echo a key reflected in a server error", async () => {
+it("sends model headers with speech and redacts them alongside the key in server errors", async () => {
+  const apiKey = serializeAsOwner({
+    baseUrl: "http://127.0.0.1:8000",
+    apiKey: "local-test-key",
+    headers: { "X-Route": " test-route " },
+  });
   const fetchMock = vi
     .fn()
-    .mockResolvedValue(
-      new Response(JSON.stringify({ detail: "Invalid local-test-key" }), { status: 400 }),
-    );
-  const error = await provider(fetchMock)
-    .synthesize({ text: "Hi", voiceId: "alloy", apiKey: keyed }, ctx)
-    .catch((error: Error) => error);
-  expect((error as Error).message).toBe("speaking failed: Invalid [redacted]");
+    .mockResolvedValueOnce(
+      Response.json({ detail: "Invalid local-test-key and test-route" }, { status: 402 }),
+    )
+    .mockResolvedValueOnce(Response.json({ detail: { status: "test-route" } }, { status: 429 }));
+  const speak = () => provider(fetchMock).synthesize({ text: "Hi", voiceId: "alloy", apiKey }, ctx);
+  await expect(speak()).rejects.toMatchObject({
+    message: "Invalid [redacted] and [redacted]",
+    code: "VOICE_OUT_OF_CREDIT",
+  });
+  expect(new Headers(calledInit(fetchMock).headers).get("x-route")).toBe("test-route");
+  await expect(speak()).rejects.toMatchObject({ status: 429, reason: undefined });
 });
 
 it("rejects HTML transcripts even when their bodies parse as JSON", async () => {

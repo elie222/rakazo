@@ -146,6 +146,7 @@ export function VoiceSettingsOverlay({
     setApiKey,
     setSpeechModel,
     setBaseUrl,
+    chooseSpeechConnection,
     setTtsModel,
     setTranscriptionEnabled,
     setSttModel,
@@ -370,6 +371,7 @@ export function VoiceSettingsOverlay({
   const keyless = Boolean(selected?.keyless);
   const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
     entry: selected && { ...selected, serverEndpoint: selfHosted },
+    speechConnectionId: draft.speechConnectionId,
     credential,
     apiKey,
     baseUrl,
@@ -656,6 +658,9 @@ export function VoiceSettingsOverlay({
                     <VoiceModelConnectionActions
                       provider={selected.id}
                       choices={modelConnections}
+                      speechServers={selected.speechConnections}
+                      speechId={draft.speechConnectionId}
+                      onSpeechChange={chooseSpeechConnection}
                       signInLabel={modelSignIn}
                       linked={linked}
                       disabled={busy || signingIn}
@@ -673,7 +678,7 @@ export function VoiceSettingsOverlay({
                         {null}
                       </Disclosure>
                     ) : null}
-                    {selfHosted ? (
+                    {selfHosted && !draft.speechConnectionId ? (
                       <Field className="mt-5">
                         <FieldLabel htmlFor={baseUrlId}>
                           <Trans>Server URL</Trans>
@@ -692,7 +697,7 @@ export function VoiceSettingsOverlay({
                         />
                       </Field>
                     ) : null}
-                    {keyless || linked || keyFolded ? null : (
+                    {keyless || linked || keyFolded || draft.speechConnectionId ? null : (
                       <Field className="mt-5">
                         <FieldLabel htmlFor={apiKeyId}>
                           <Trans>API key</Trans>
@@ -736,7 +741,7 @@ export function VoiceSettingsOverlay({
                             placeholder={DEFAULT_COMPATIBLE_TTS_MODEL}
                           />
                         </Field>
-                        {selected.optionalTranscription ? (
+                        {selected.optionalTranscription && !draft.speechConnectionId ? (
                           <Label className="mt-5 min-h-9 gap-3">
                             <Checkbox
                               checked={draft.transcriptionEnabled}
@@ -752,6 +757,7 @@ export function VoiceSettingsOverlay({
                       </>
                     ) : null}
                     {selfHosted &&
+                    !draft.speechConnectionId &&
                     (!selected.optionalTranscription || draft.transcriptionEnabled) ? (
                       <>
                         <Field className="mt-5">

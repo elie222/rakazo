@@ -123,6 +123,7 @@ export default function VoiceSettings() {
     setApiKey,
     setSpeechModel,
     setBaseUrl,
+    chooseSpeechConnection,
     setTtsModel,
     setTranscriptionEnabled,
     setSttModel,
@@ -419,6 +420,7 @@ export default function VoiceSettings() {
   const managesConnection = deviceSettings || !credential;
   const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
     entry: selected && { ...selected, serverEndpoint: selfHosted },
+    speechConnectionId: draft.speechConnectionId,
     credential,
     apiKey,
     baseUrl,
@@ -698,7 +700,22 @@ export default function VoiceSettings() {
       ) : null}
       {selected && deviceVoiceReady && !showingDevice ? (
         <>
-          {managesConnection && selfHosted ? (
+          {managesConnection ? (
+            <VoiceModelConnectionActions
+              provider={selected.id}
+              target={target}
+              choices={modelConnections}
+              speechServers={selected.speechConnections}
+              speechId={draft.speechConnectionId}
+              onSpeechChange={chooseSpeechConnection}
+              signInLabel={modelSignIn}
+              linked={linked}
+              disabled={pending !== null}
+              onChoose={connect}
+              onSignedIn={connectSignedIn}
+            />
+          ) : null}
+          {managesConnection && selfHosted && !draft.speechConnectionId ? (
             <TextInput
               accessibilityLabel={t`Server URL`}
               autoCapitalize="none"
@@ -714,18 +731,6 @@ export default function VoiceSettings() {
               textContentType="URL"
             />
           ) : null}
-          {managesConnection ? (
-            <VoiceModelConnectionActions
-              provider={selected.id}
-              target={target}
-              choices={modelConnections}
-              signInLabel={modelSignIn}
-              linked={linked}
-              disabled={pending !== null}
-              onChoose={connect}
-              onSignedIn={connectSignedIn}
-            />
-          ) : null}
           {managesConnection && offersModelConnection && !linked && !credential?.hasKey ? (
             <DisclosureRow
               label={t`Or paste an API key`}
@@ -735,7 +740,7 @@ export default function VoiceSettings() {
               }
             />
           ) : null}
-          {managesConnection && !keyless && !linked && showKeyForm ? (
+          {managesConnection && !keyless && !linked && showKeyForm && !draft.speechConnectionId ? (
             <TextInput
               accessibilityLabel={t`API key`}
               autoCapitalize="none"
@@ -771,7 +776,7 @@ export default function VoiceSettings() {
                 placeholderTextColor={native.tertiaryLabel}
                 style={styles.input}
               />
-              {selected.optionalTranscription ? (
+              {selected.optionalTranscription && !draft.speechConnectionId ? (
                 <SettingsGroup
                   footer={
                     credential && draft.transcriptionEnabled !== credential.transcribe
@@ -795,6 +800,7 @@ export default function VoiceSettings() {
           ) : null}
           {managesConnection &&
           selfHosted &&
+          !draft.speechConnectionId &&
           (!selected.optionalTranscription || draft.transcriptionEnabled) ? (
             <>
               <Text style={styles.fieldLabel}>{t`Transcription model`}</Text>

@@ -219,7 +219,8 @@ export function voiceRequestError(
   // The provider's own text stays in the cause: a server error can carry its internals.
   if (status >= 500)
     return new VoiceProviderUnavailableError(undefined, { cause: new Error(message) });
-  return new VoiceProviderRefusedError(message, status, reasonCode(rawBody));
+  // Only the display-safe response may contribute a reason to logs.
+  return new VoiceProviderRefusedError(message, status, reasonCode(body));
 }
 
 /** The provider refused a request it could not serve, such as a voice the chosen model lacks. */

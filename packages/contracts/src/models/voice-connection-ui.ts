@@ -6,6 +6,7 @@ import { MIN_VOICE_API_KEY_LENGTH } from "./voice.js";
 
 const CONNECTION_FIELDS = [
   "speechModel",
+  "speechConnectionId",
   "baseUrl",
   "ttsModel",
   "transcriptionEnabled",
@@ -35,6 +36,16 @@ export function voiceConnectionInput(
   modelCredentialId?: string,
 ) {
   const server = voiceUsesServerEndpoint(entry);
+  if (server && draft.speechConnectionId) {
+    return {
+      provider: entry.id,
+      modelCredentialId: draft.speechConnectionId,
+      apiKey: "",
+      ttsModel: draft.ttsModel.trim() || undefined,
+      transcriptionEnabled: false,
+      ...(voiceId ? { voiceId } : {}),
+    };
+  }
   const speechOnly = entry.optionalTranscription && !draft.transcriptionEnabled;
   return {
     provider: entry.id,
@@ -87,7 +98,12 @@ export function voiceConnectionForm(input: {
   entry:
     | Pick<
         VoiceCatalogEntry,
-        "id" | "keyless" | "serverEndpoint" | "modelConnections" | "modelSignIn"
+        | "id"
+        | "keyless"
+        | "serverEndpoint"
+        | "modelConnections"
+        | "modelSignIn"
+        | "speechConnections"
       >
     | undefined;
   credential:
@@ -96,6 +112,7 @@ export function voiceConnectionForm(input: {
     | undefined;
   apiKey: string;
   baseUrl: string;
+  speechConnectionId?: string;
 }): {
   linked: boolean;
   /** The key form can be sent. */
@@ -109,8 +126,12 @@ export function voiceConnectionForm(input: {
   const serverEndpoint = input.entry?.serverEndpoint ?? Boolean(input.credential?.endpoint);
   const minKeyLength = input.entry?.keyless || serverEndpoint ? 0 : MIN_VOICE_API_KEY_LENGTH;
   const canConnect =
-    Boolean(input.entry?.keyless) ||
-    (serverEndpoint ? Boolean(input.baseUrl.trim()) : typedKey.length >= minKeyLength);
+    serverEndpoint && input.speechConnectionId
+      ? Boolean(
+          input.entry?.speechConnections?.some((choice) => choice.id === input.speechConnectionId),
+        )
+      : Boolean(input.entry?.keyless) ||
+        (serverEndpoint ? Boolean(input.baseUrl.trim()) : typedKey.length >= minKeyLength);
   const choices = input.entry?.modelConnections ?? [];
   const bound = input.credential?.modelCredentialId;
   const linked =
