@@ -286,7 +286,6 @@ async function agenda(read: Read): Promise<PersonalAgenda> {
           if (
             !e.start.dateTime ||
             !e.end.dateTime ||
-            !e.summary ||
             e.status !== "confirmed" ||
             (e.transparency ?? "opaque") !== "opaque" ||
             !["public", "default"].includes(e.visibility ?? "default") ||
@@ -298,7 +297,8 @@ async function agenda(read: Read): Promise<PersonalAgenda> {
             end = Date.parse(e.end.dateTime);
           if (!Number.isFinite(start) || !Number.isFinite(end))
             throw new Error("Missing calendar time");
-          result.push({ id: e.id, version: e.etag, title: e.summary.slice(0, 200), start, end });
+          const title = (e.summary ?? "").trim().slice(0, 200);
+          result.push({ id: e.id, version: e.etag, title, start, end });
         }
         if (!response.nextPageToken) return result;
         token = response.nextPageToken;

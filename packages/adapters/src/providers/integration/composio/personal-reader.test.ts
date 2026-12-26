@@ -210,6 +210,7 @@ it("limits calendar reads to an owned collection and includes accepted busy even
         : {
             nextPageToken: "more",
             items: [
+              { ...event, id: "untitled", summary: undefined },
               { ...event, visibility: "private" },
               { ...event, transparency: "transparent" },
               { ...event, attendeesOmitted: true },
@@ -230,6 +231,7 @@ it("limits calendar reads to an owned collection and includes accepted busy even
   await expect(calendar.busy(identity, now)).resolves.toEqual([]);
   empty = false;
   expect(await calendar.busy(identity, now)).toEqual([
+    expect.objectContaining({ id: "untitled", title: "" }),
     {
       id: event.id,
       version: event.etag,
