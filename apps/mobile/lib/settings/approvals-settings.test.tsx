@@ -25,7 +25,12 @@ const state = vi.hoisted(() => ({
   name: undefined as string | undefined,
   title: undefined as string | undefined,
   selectedSpace: "space-selected",
-  settings: { mode: "ask", enabled: false, skipApprovals: false, checkerAvailable: false },
+  settings: {
+    mode: "ask",
+    enabled: false,
+    skipApprovals: false,
+    checkerAvailable: false,
+  } as { mode: string; awayMode?: string },
   rules: [] as Rule[],
   headerItems: [] as { label: string; onPress: () => void }[],
   search: null as null | { onChangeText: (event: { nativeEvent: { text: string } }) => void },
