@@ -221,7 +221,7 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
             }
           >
             <p className="mt-1 text-body-sm text-muted-foreground">
-              <Trans>Routines, webhooks, tickets, and messages from others.</Trans>
+              <Trans>Routines, webhooks, and messages from others.</Trans>
             </p>
           </SettingsRow>
         ) : null}

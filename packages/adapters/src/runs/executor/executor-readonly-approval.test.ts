@@ -6474,4 +6474,22 @@ describe("When you're away approval mode", () => {
     await away.run();
     expect(away.pauseRunForInput).toHaveBeenCalledTimes(1);
   });
+
+  it("applies awayMode after a direct chat claims a handed-over routine mid-turn", async () => {
+    const handed = fixture({
+      name: "shell",
+      builtin: true,
+      skipApprovals: true,
+      trigger: "user",
+    });
+    handed.claimedOutsideSteering(true);
+    handed.prisma.userActionAutoReviewPreference.findUnique.mockResolvedValue({
+      enabled: false,
+      skipApprovals: true,
+      awayMode: "ask",
+    });
+    handed.setCalls([{ name: "shell", args: { command: "rm tmp.txt" }, executionId: "call-1" }]);
+    await handed.run();
+    expect(handed.pauseRunForInput).toHaveBeenCalledTimes(1);
+  });
 });

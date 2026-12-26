@@ -488,11 +488,22 @@ export function pauseForSecret(ctx: RunContext) {
   return secretPausedToolResult();
 }
 
-/** Effective approval mode for this run, using `awayMode` for routines and external triggers. */
+/**
+ * Effective approval mode for this run, using `awayMode` for routines, external triggers, and
+ * direct chats that claimed a routine handover or outside steering message mid-turn.
+ */
 export async function approvalModeForRunContext(ctx: RunContext): Promise<ApprovalMode> {
   const preference = await ctx.trust.loadAutoReviewPreference();
-  const direct = ctx.trust.directOwnerChatRun ?? isDirectOwnerChatRun(ctx.run.trigger, true);
-  return approvalModeFromPreference(preference, { direct });
+  const directMode = approvalModeFromPreference(preference, { direct: true });
+  const awayMode = approvalModeFromPreference(preference, { direct: false });
+  if (directMode === awayMode) return directMode;
+  const startedDirect = ctx.trust.directOwnerChatRun ?? isDirectOwnerChatRun(ctx.run.trigger, true);
+  if (!startedDirect) return awayMode;
+  const receivedOutside =
+    typeof ctx.trust.receivedOutsideMessage === "function"
+      ? await ctx.trust.receivedOutsideMessage()
+      : false;
+  return receivedOutside ? awayMode : directMode;
 }
 
 /** The owner chose Never ask for this run (taking `awayMode` into account when away). */

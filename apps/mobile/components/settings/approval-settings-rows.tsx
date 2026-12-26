@@ -55,7 +55,7 @@ export function ApprovalModeRow({
             : settings?.mode === "ask"
               ? t`Asks before sending, spending or changing anything in your apps.`
               : undefined;
-  const awayDetail = t`Routines, webhooks, tickets, and messages from others.`;
+  const awayDetail = t`Routines, webhooks, and messages from others.`;
   const held = disabled || pending || !settings;
   // A failed read, first or on return, may leave the mode out of date, so offer to read it again.
   if (loadError) {
