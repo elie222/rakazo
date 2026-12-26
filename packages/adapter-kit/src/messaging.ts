@@ -85,6 +85,8 @@ export interface MessagingInboundMessage {
   provider: string;
   /** Per-message transport when one provider spans multiple networks (for example SMS vs RCS). */
   transport?: string;
+  /** The transport does not prove who sent it (SMS, RCS), so `from` may be forged. */
+  senderUnverified?: true;
   /** Provider message id; drives replay-safe client nonces downstream. */
   handle: string;
   /** Provider-reported message timestamp, when supplied; prevents delayed replays extending windows. */

@@ -342,6 +342,7 @@ jobs:
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
           SENTRY_URL: ${{ secrets.SENTRY_URL }}
+          EXPO_UPDATES_SIGNING_KEY: ${{ secrets.EXPO_UPDATES_SIGNING_KEY }}
         run: |
           set -euo pipefail
           check_current_main() {
@@ -365,6 +366,18 @@ jobs:
             echo "Sentry uploads require SENTRY_ORG and SENTRY_PROJECT." >&2
             exit 1
           fi
+          # Builds carrying the committed certificate reject unsigned updates, so never publish one.
+          signing_args=()
+          if [[ -f certs/certificate.pem ]]; then
+            if [[ -z "$EXPO_UPDATES_SIGNING_KEY" ]]; then
+              echo "apps/mobile/certs/certificate.pem is committed, so add its private key as the EXPO_UPDATES_SIGNING_KEY repository secret." >&2
+              exit 1
+            fi
+            key_dir="$(mktemp -d)"
+            trap 'rm -rf "$key_dir"' EXIT
+            (umask 077 && printf '%s\n' "$EXPO_UPDATES_SIGNING_KEY" > "$key_dir/private-key.pem")
+            signing_args=(--private-key-path "$key_dir/private-key.pem")
+          fi
           pnpm exec eas env:exec production 'pnpm exec expo export --platform ios --platform android --clear --source-maps --dump-assetmap' --non-interactive
           if [[ -n "$SENTRY_AUTH_TOKEN" ]]; then
             # The SDK uploader only warns when there are no source maps; fail instead.
@@ -375,7 +388,7 @@ jobs:
             SENTRY_URL="${SENTRY_URL:-https://sentry.io/}" pnpm exec sentry-expo-upload-sourcemaps dist
           fi
           check_current_main
-          pnpm exec eas update --platform all --channel production --environment production --skip-bundler --input-dir dist --upload-source-maps --message "$GITHUB_SHA" --non-interactive
+          pnpm exec eas update --platform all --channel production --environment production --skip-bundler --input-dir dist --upload-source-maps "${signing_args[@]}" --message "$GITHUB_SHA" --non-interactive
 
   deploy-production:
     if: >-

@@ -371,6 +371,10 @@ describePostgres("erase computer (PostgreSQL)", () => {
       expect((await as(owner).status({ botId: target.botId })).canErase).toBe(true);
       expect((await as(member).status({ botId: target.botId })).canErase).toBe(false);
       await expect(as(member).erase(target)).rejects.toMatchObject({ code: "FORBIDDEN" });
+      // Restoring an earlier version replaces the whole home too.
+      await expect(
+        as(member).restoreHomeVersion({ botId: target.botId, versionId: "earlier" }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
     }
     const other = await fixture();
     await expect(as(other.owner, other.id).erase(shared)).rejects.toThrow();

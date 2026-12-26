@@ -674,10 +674,21 @@ export function createGroupRepos(prisma: PrismaClient) {
 
     /**
      * A group needs its bots to open, so its archived bots come back with it, each within its
-     * computer's quota and all in one transaction: one that doesn't fit leaves everything archived.
+     * computer's quota and all in one transaction: one that doesn't fit, or that the actor couldn't
+     * restore on its own, leaves everything archived. The caller passes that check
+     * (`assertCanRestoreLockedBot`), which this module can't import without a cycle. Returns the
+     * group's bot ids.
      */
-    async restoreGroup(actor: Actor, groupId: string) {
-      await withTransactionRetry(() =>
+    async restoreGroup(
+      actor: Actor,
+      groupId: string,
+      assertCanRestoreBot: (
+        tx: Prisma.TransactionClient,
+        actor: Actor,
+        botId: string,
+      ) => Promise<unknown>,
+    ): Promise<string[]> {
+      return withTransactionRetry(() =>
         prisma.$transaction(async (tx) => {
           await lockSpaceGroup(tx, actor, groupId);
           const archived = await tx.chatGroupMember.findMany({
@@ -698,8 +709,14 @@ export function createGroupRepos(prisma: PrismaClient) {
             } else {
               await tx.bot.update({ where: { id: bot.id }, data: { archivedAt: null } });
             }
+            await assertCanRestoreBot(tx, actor, bot.id);
           }
           await tx.chatGroup.update({ where: { id: groupId }, data: { archivedAt: null } });
+          const members = await tx.chatGroupMember.findMany({
+            where: { groupId },
+            select: { botId: true },
+          });
+          return members.map((member) => member.botId);
         }),
       );
     },
