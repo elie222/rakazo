@@ -816,7 +816,12 @@ describeMessaging("messaging surface journeys", () => {
     );
     expect(await findIdentity(newAddress)).toBeNull();
     const yes = await app.request(
-      emulator.buildInboundRequest({ fromNumber: newAddress, content: "YES" }),
+      // Sent after the prompt, which the emulator's own clock would not say.
+      emulator.buildInboundRequest({
+        fromNumber: newAddress,
+        content: "YES",
+        dateSent: new Date().toISOString(),
+      }),
     );
     expect(yes.status).toBe(200);
     const linked = await waitForDatabase<{ userId: string; botId: string }>(() =>

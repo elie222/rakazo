@@ -4574,10 +4574,14 @@ describe("createMessagingInboundHandler linking", () => {
     body: 'This connects this chat to the Rakazo account el•r@example.com and the agent "Chief". Reply YES to connect.',
   });
 
-  /** The provider took every recorded message. */
+  /** The provider took every recorded message, a moment before the person's next reply. */
   const deliverAll = (deps: ReturnType<typeof createDeps>) => {
     for (const row of deps.outboundRows)
-      Object.assign(row, { status: "sent", providerHandle: "h" });
+      Object.assign(row, {
+        status: "sent",
+        providerHandle: "h",
+        createdAt: new Date((row.createdAt as Date).getTime() - 1_000),
+      });
   };
 
   it("asks an unknown sender to confirm a code, and links on their YES", async () => {
@@ -4713,7 +4717,12 @@ describe("createMessagingInboundHandler linking", () => {
     const held = { ...liveCode, pendingProvider: "sendblue", pendingAddress: "+15551111111" };
     const deps = createDeps({ identity: null, linkCode: { ...held } });
     deps.openSignup = false;
-    const shown = { idempotencyKey: "link-ask:code-1", status: "sent", providerHandle: "h" };
+    const shown = {
+      idempotencyKey: "link-ask:code-1",
+      status: "sent",
+      providerHandle: "h",
+      createdAt: new Date(Date.now() - 1_000),
+    };
     deps.outboundRows.push({ ...shown });
     const transaction = vi.mocked(deps.prisma.$transaction).getMockImplementation()!;
     vi.mocked(deps.prisma.$transaction).mockImplementation(async (fn) => {
@@ -4756,6 +4765,28 @@ describe("createMessagingInboundHandler linking", () => {
     deliverAll(deps);
     await handle({ ...dmEvent, handle: "h-4", content: "YES" });
     expect(deps.createdIdentities).toEqual([expect.objectContaining({ botId: "bot-other" })]);
+  });
+
+  it("takes no YES sent before the prompt went out, and signs nobody up with it", async () => {
+    const deps = createDeps({ identity: null, linkCode: { ...liveCode } });
+    const handle = createMessagingInboundHandler(deps);
+    await handle({ ...dmEvent, content: "ABCD2345" });
+    // Still queued: the open line must not sign the sender up instead.
+    await handle({ ...dmEvent, handle: "h-2", content: "YES" });
+    deliverAll(deps);
+    // Out now, but this YES was sent before it, so it answered an earlier prompt.
+    await handle({
+      ...dmEvent,
+      handle: "h-3",
+      content: "YES",
+      sentAt: new Date(Date.now() - 60_000),
+    });
+    expect(deps.createdIdentities).toEqual([]);
+    expect(deps.provision).not.toHaveBeenCalled();
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+
+    await handle({ ...dmEvent, handle: "h-4", content: "YES" });
+    expect(deps.createdIdentities).toEqual([expect.objectContaining({ userId: "user-web" })]);
   });
 
   it("moves a linked sender to another bot, saving the confirmation with the switch", async () => {

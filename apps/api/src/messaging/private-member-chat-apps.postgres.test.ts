@@ -121,7 +121,11 @@ describe.skipIf(!enabled)("chat apps on a private bot (API, PostgreSQL)", () => 
       // Nothing is sent here: the prompt goes out as a provider would take it.
       await system.messagingOutbound.updateMany({
         where: { idempotencyKey: { startsWith: "link-ask:" }, threadId: { endsWith: `:${from}` } },
-        data: { status: "sent", providerHandle: `out-${from}` },
+        data: {
+          status: "sent",
+          providerHandle: `out-${from}`,
+          createdAt: new Date(Date.now() - 1_000),
+        },
       });
       await inbound(directMessage(from, "YES", workspace));
     }

@@ -35,15 +35,22 @@ export async function tryRedeemLinkCode(
   unlinked = false,
 ): Promise<boolean> {
   const typed = normalizeMessagingLinkCode(event.content);
-  const confirmed =
-    !typed && unlinked && parseMessagingCommand(event.content) === "approve"
-      ? await heldMessagingLinkCode(deps.prisma, { provider: event.provider, address: event.from })
-      : null;
-  const code = typed ?? confirmed;
-  if (!code) return false;
   const inboundAt = event.sentAt
     ? new Date(Math.min(event.sentAt.getTime(), Date.now()))
     : new Date();
+  const held =
+    !typed && unlinked && parseMessagingCommand(event.content) === "approve"
+      ? await heldMessagingLinkCode(deps.prisma, {
+          provider: event.provider,
+          address: event.from,
+          sentAt: inboundAt,
+        })
+      : null;
+  // A YES sent before the held code's prompt went out links nothing, and is no signup either.
+  if (held && !held.code) return true;
+  const confirmed = held?.code ?? null;
+  const code = typed ?? confirmed;
+  if (!code) return false;
   const promptLane = { identityId: null, threadId: event.threadId } as const;
   const redeemed = await redeemMessagingLinkCode(
     deps.prisma,

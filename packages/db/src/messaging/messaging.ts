@@ -480,18 +480,18 @@ function linkPromptKey(codeId: string): string {
 }
 
 /**
- * The unexpired code a YES from this address answers: the one held for it, once its prompt is
- * out. While a replacement's prompt is still on its way, the person may be answering the one
- * before it, which named another account.
+ * What a YES from this address answers: null when no code is held for it, else the held code, or
+ * a null code when the YES predates that code's prompt going out. The person was then answering
+ * an earlier prompt, which may have named another account.
  */
 export async function heldMessagingLinkCode(
   prisma: PrismaClient,
-  address: { provider: string; address: string },
-): Promise<string | null> {
+  reply: { provider: string; address: string; sentAt: Date },
+): Promise<{ code: string | null } | null> {
   const row = await prisma.messagingLinkCode.findFirst({
     where: {
-      pendingProvider: address.provider,
-      pendingAddress: address.address,
+      pendingProvider: reply.provider,
+      pendingAddress: reply.address,
       expiresAt: { gt: new Date() },
     },
     select: { id: true, code: true },
@@ -499,9 +499,13 @@ export async function heldMessagingLinkCode(
   if (!row) return null;
   const prompt = await prisma.messagingOutbound.findUnique({
     where: { idempotencyKey: linkPromptKey(row.id) },
-    select: { status: true, providerHandle: true },
+    select: { status: true, providerHandle: true, createdAt: true },
   });
-  return prompt?.status === "sent" && prompt.providerHandle !== null ? row.code : null;
+  const answers =
+    prompt?.status === "sent" &&
+    prompt.providerHandle !== null &&
+    reply.sentAt.getTime() > prompt.createdAt.getTime();
+  return { code: answers ? row.code : null };
 }
 
 /** Run nonce of a team-chat message: `teamchat:<provider>:<provider event id>`. */
