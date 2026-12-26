@@ -12,6 +12,7 @@ import {
   webSpeechNeedsServerFallback,
 } from "./dictation.js";
 import { claimMeetingMicrophone } from "./meeting-microphone.js";
+import { providerDictation } from "./provider-dictation-preference.js";
 import { transcribeAudio } from "./transcribe-audio.js";
 import { ensureVoiceConsent } from "./voice-consent.js";
 
@@ -1165,6 +1166,53 @@ describe("Dictation recorder fallback", () => {
 });
 
 describe("dictation engine choice", () => {
+  it("records hold-to-talk for the voice provider when chosen, but not a call", async () => {
+    const started = vi.fn();
+    class Recognition {
+      start = started;
+      stop() {}
+      abort() {}
+    }
+    vi.stubGlobal("window", { webkitSpeechRecognition: Recognition });
+    const getUserMedia = vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] }));
+    vi.stubGlobal("navigator", {
+      userAgent: "Chrome",
+      language: "it-IT",
+      mediaDevices: { getUserMedia },
+    });
+    vi.stubGlobal(
+      "MediaRecorder",
+      class {
+        state = "inactive";
+        start() {
+          this.state = "recording";
+        }
+        stop() {
+          this.state = "inactive";
+        }
+      },
+    );
+    const listen = async (mode: "hold" | "endpoint", transcribe: boolean) => {
+      started.mockClear();
+      getUserMedia.mockClear();
+      const dictation = new Dictation();
+      await dictation.listen({ mode, transcribe, onFinal: vi.fn() });
+      const engine = started.mock.calls.length ? "browser" : "provider";
+      expect(getUserMedia).toHaveBeenCalledTimes(engine === "provider" ? 1 : 0);
+      dictation.stop("cancel");
+      return engine;
+    };
+    expect(await listen("hold", true)).toBe("browser");
+    providerDictation.set(true);
+    try {
+      expect(await listen("hold", true)).toBe("provider");
+      expect(await listen("hold", false)).toBe("browser");
+      expect(await listen("endpoint", true)).toBe("browser");
+    } finally {
+      providerDictation.set(false);
+    }
+  });
+
   it("uses Web Speech when the browser implements it", () => {
     vi.stubGlobal("window", { SpeechRecognition: class {} });
     expect(webSpeechAvailable()).toBe(true);
