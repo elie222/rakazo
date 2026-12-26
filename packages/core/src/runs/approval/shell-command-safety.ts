@@ -113,6 +113,23 @@ const SAFE_READ_ONLY_COMMANDS = new Set([
   "printf",
 ]);
 
+/** Read-only commands whose write- or program-capable flags `isSafeSegment` checks one by one. */
+const CHECKED_READ_ONLY_COMMANDS = new Set([
+  "uniq",
+  "tree",
+  "date",
+  "hostname",
+  "find",
+  "fd",
+  "rg",
+  "ag",
+  "sort",
+  "file",
+  "ps",
+  "yq",
+  "jq",
+]);
+
 const FIND_MUTATING_FLAGS = new Set([
   "-exec",
   "-execdir",
@@ -900,7 +917,12 @@ export function classifyShellCommand(command: string): ShellCommandVerdict {
     }
     // A read-only command pushed off the fast path by an unresolved expansion cannot be
     // standing-allowed (prevents saving `Always allow: cat` for `cat .en[v]`).
-    if (!safe && segment.hasExpansion && SAFE_READ_ONLY_COMMANDS.has(binaryName(cmd[0]!))) {
+    const bin = binaryName(cmd[0]!);
+    if (
+      !safe &&
+      segment.hasExpansion &&
+      (SAFE_READ_ONLY_COMMANDS.has(bin) || CHECKED_READ_ONLY_COMMANDS.has(bin))
+    ) {
       allKeysValid = false;
     }
     if (!key || (!safe && !commandAllowsStandingApproval(key))) {

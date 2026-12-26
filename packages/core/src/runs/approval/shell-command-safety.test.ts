@@ -64,6 +64,8 @@ describe("classifyShellCommand", () => {
     ["date -s '2026-01-01'", ["date"], true],
     ["hostname evil-host", ["hostname"], true],
     ["cat .en[v]", ["cat"], false],
+    ["ag SECRET .en[v]", ["ag"], false],
+    ["rg SECRET .en[v]", ["rg"], false],
     ["cat ~/.ss*/*", ["cat"], false],
     ["cat {a,.env}", ["cat"], false],
     ["fd . -x rm {}", ["fd"], false],
