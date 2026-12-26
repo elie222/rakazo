@@ -147,6 +147,29 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
     expect(await (await api(`/tasks/${taskId}`)).json()).toMatchObject({ status: "completed" });
   });
 
+  it("puts an image sent without text in the bot's chat", async () => {
+    // Over the 1 MiB a text request needs.
+    const image = Buffer.concat([
+      Buffer.from("\x89PNG\r\n\x1a\n", "latin1"),
+      Buffer.alloc(1_500_000),
+    ]);
+    const url = `data:image/png;base64,${image.toString("base64")}`;
+    const response = await api("/chat/completions", {
+      method: "POST",
+      body: JSON.stringify({
+        model: botId,
+        messages: [{ role: "user", content: [{ type: "image_url", image_url: { url } }] }],
+      }),
+    });
+    expect(response.status).toBe(200);
+    const thread = await owner.call("threads/get", { botId });
+    const messages = (thread.body as { messages: Array<{ role: string; blocks: unknown[] }> })
+      .messages;
+    expect(messages.filter((message) => message.role === "user").at(-1)?.blocks).toEqual([
+      expect.objectContaining({ kind: "image", mimeType: "image/png" }),
+    ]);
+  });
+
   it("streams a turn as chunks ending in [DONE]", async () => {
     const streamed = await chat(botId, "Again", true);
     expect(streamed.headers.get("content-type")).toContain("text/event-stream");

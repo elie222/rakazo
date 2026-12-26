@@ -1,4 +1,4 @@
-import { os } from "@orpc/server";
+import { ORPCError, os } from "@orpc/server";
 import type { VerifiedApiKey } from "@rakazo/auth";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
@@ -28,6 +28,7 @@ function setup(
 ) {
   const listedFor: string[] = [];
   const sentAs: Array<{ actor: Actor; botId: string }> = [];
+  const files = { create: vi.fn(), remove: vi.fn(), send: vi.fn() };
   const router = os.$context<{ actor: Actor }>().router({
     bots: {
       list: os.$context<{ actor: Actor }>().handler(({ context }) => {
@@ -35,10 +36,18 @@ function setup(
         return BOTS[context.actor.spaceId] ?? [];
       }),
     },
+    artifacts: {
+      create: os.handler(({ input }) => {
+        files.create(input);
+        return { id: `file-${files.create.mock.calls.length}` };
+      }),
+      remove: os.handler(({ input }) => files.remove(input)),
+    },
     threads: {
       head: os.handler(() => ({ threadId: "thread-1", cursor: 7 })),
       send: os.$context<{ actor: Actor }>().handler(({ context, input }) => {
         sentAs.push({ actor: context.actor, botId: (input as { botId: string }).botId });
+        files.send(input);
         return { taskId: sentTaskId, runId: "run-1", seq: 8 };
       }),
     },
@@ -140,7 +149,7 @@ function setup(
     taskCallbackRootKey: "root",
   });
   const caller = { userId: "user-1", email: "user@rakazo.test", keyId: "key-1" };
-  return { access, caller, listedFor, sentAs, prisma, callbacks, enqueueIn };
+  return { access, caller, listedFor, sentAs, files, prisma, callbacks, enqueueIn };
 }
 
 const withKey = (value = "rkz_key") => new Headers({ authorization: `Bearer ${value}` });
@@ -270,6 +279,56 @@ describe("bot access", () => {
       expect.anything(),
       expect.objectContaining({ name: "task.callback", payload: { taskId: "task-next" } }),
     );
+  });
+
+  it("stores a message's images in the bot's chat and sends them with it", async () => {
+    const { access, caller, files } = setup();
+    const png = Buffer.from("\x89PNG\r\n\x1a\n", "latin1").toString("base64");
+    const image = `data:image/png;base64,${png}`;
+    const input = { bot: "bot-c", text: "", images: [image, image] };
+    await access.createTask(caller, input);
+    expect(files.create).toHaveBeenCalledWith(
+      expect.objectContaining({ botId: "bot-c", mimeType: "image/png", contentBase64: png }),
+    );
+    expect(new Set(files.create.mock.calls.map(([file]) => file.name)).size).toBe(2);
+    expect(files.send).toHaveBeenCalledWith(
+      expect.objectContaining({ artifactIds: ["file-1", "file-2"], imageHandling: "confirm" }),
+    );
+
+    files.create.mockClear();
+    await expect(
+      access.createTask(caller, { ...input, images: [image, "ftp://example.test/a"] }),
+    ).rejects.toMatchObject({ kind: "BAD_REQUEST" });
+    expect(files.create).not.toHaveBeenCalled();
+
+    files.send.mockImplementation(() => {
+      throw new ORPCError("CONFLICT", {
+        message: "This model cannot read images.",
+        data: { reason: "model_image_input_unsupported" },
+      });
+    });
+    await expect(access.createTask(caller, input)).rejects.toMatchObject({
+      kind: "BAD_REQUEST",
+      message: "This model cannot read images.",
+    });
+    expect(files.remove.mock.calls).toEqual([
+      [{ artifactId: "file-1" }],
+      [{ artifactId: "file-2" }],
+    ]);
+
+    // Any refusal cleans up; a server error may come after the message was saved.
+    files.remove.mockClear();
+    files.send.mockImplementation(() => {
+      throw new ORPCError("CONFLICT", { message: "Stop teaching first" });
+    });
+    await expect(access.createTask(caller, input)).rejects.toThrow("Stop teaching first");
+    expect(files.remove).toHaveBeenCalledTimes(2);
+    files.remove.mockClear();
+    files.send.mockImplementation(() => {
+      throw new Error("connection lost");
+    });
+    await expect(access.createTask(caller, input)).rejects.toThrow();
+    expect(files.remove).not.toHaveBeenCalled();
   });
 
   it("leaves a joined task's own callback address alone", async () => {

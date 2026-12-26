@@ -28,6 +28,7 @@ import { clientErrorStatus } from "../client-error-status.js";
 import type { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
 import { ownSentTask, TASK_EVENTS } from "../threads/thread-send.js";
+import { readImageInput } from "./image-input.js";
 
 /** Live task streams and waits one key may hold open in one process. */
 const MAX_OPEN_FOLLOWS_PER_KEY = 20;
@@ -80,6 +81,7 @@ export type BotAccessDeps = {
   jobs: Pick<JobPublisher, "enqueue" | "enqueueIn">;
   /** Derives each callback's signing secret; see `taskCallbackRootKey`. */
   taskCallbackRootKey: string;
+  maxUploadSizeBytes?: number;
 };
 
 /**
@@ -271,13 +273,51 @@ export function createBotAccess(deps: BotAccessDeps) {
     return own;
   }
 
+  /** Uploads a message's images and sends it, leaving no files behind when it is refused. */
+  async function sendWithFiles(
+    rpc: ReturnType<typeof client>,
+    message: { botId: string; text: string; clientNonce: string },
+    files: Awaited<ReturnType<typeof readImageInput>>[],
+  ) {
+    if (!files.length) return rpc.threads.send(message);
+    const artifactIds: string[] = [];
+    let sending = false;
+    try {
+      for (const [index, file] of files.entries()) {
+        // A unique name: a file named like one the bot already has becomes its next version.
+        const name = `image-${message.clientNonce.slice(4, 12)}-${index + 1}.${file.mimeType.slice(6)}`;
+        artifactIds.push((await rpc.artifacts.create({ botId: message.botId, name, ...file })).id);
+      }
+      sending = true;
+      return await rpc.threads.send({ ...message, artifactIds, imageHandling: "confirm" });
+    } catch (error) {
+      // A server error while sending may come after the message was saved, so its images stay.
+      if (!sending || (publicApiFailure(error)?.status ?? 500) < 500)
+        await Promise.allSettled(
+          artifactIds.map((artifactId) => rpc.artifacts.remove({ artifactId })),
+        );
+      if (error instanceof ORPCError && error.data?.reason === "model_image_input_unsupported")
+        throw new ClientError("BAD_REQUEST", error.message);
+      throw error;
+    }
+  }
+
   /** Sends one message to a bot's chat, as the person would from the app. */
-  async function send(caller: BotCaller, actor: Actor, botId: string, text: string) {
+  async function send(
+    caller: BotCaller,
+    actor: Actor,
+    botId: string,
+    { text, images = [] }: { text: string; images?: string[] },
+  ) {
     const rpc = client(caller, actor);
+    // Every image is read before any is stored, so a refused one leaves nothing behind.
+    const files = await Promise.all(
+      images.map((image) => readImageInput(image, deps.maxUploadSizeBytes)),
+    );
     // Read before sending, so a follower sees every event the turn writes.
     const { threadId, cursor } = await rpc.threads.head({ botId });
     const clientNonce = `api:${randomUUID()}`;
-    const sent = await rpc.threads.send({ botId, text, clientNonce });
+    const sent = await sendWithFiles(rpc, { botId, text, clientNonce }, files);
     const own = await ownTaskId(actor, { threadId, clientNonce, taskId: sent.taskId });
     return { taskId: own.taskId, messageSeq: own.seq, cursor };
   }
@@ -308,14 +348,14 @@ export function createBotAccess(deps: BotAccessDeps) {
 
   async function createTask(
     caller: BotCaller,
-    input: { bot: string; text: string; callbackUrl?: string },
+    input: { bot: string; text: string; images?: string[]; callbackUrl?: string },
   ) {
     const keyId = "keyId" in caller ? caller.keyId : null;
     if (input.callbackUrl && !keyId)
       throw new ClientError("BAD_REQUEST", "Task callbacks require an API key");
     if (input.callbackUrl) await assertCallbackUrl(input.callbackUrl);
     const bot = await resolveBot(caller, input.bot);
-    const { taskId, messageSeq, cursor } = await send(caller, bot.actor, bot.id, input.text);
+    const { taskId, messageSeq, cursor } = await send(caller, bot.actor, bot.id, input);
     if (input.callbackUrl && keyId) await watchTask(keyId, bot.actor, taskId, input.callbackUrl);
     return {
       task: await readTask(bot.actor, taskId),
@@ -335,9 +375,9 @@ export function createBotAccess(deps: BotAccessDeps) {
    * A follow-up in the task's chat; it answers a question the task is waiting on. Once the task
    * has ended, the follow-up starts a new one, which is returned and reported to the same address.
    */
-  async function sendToTask(caller: BotCaller, taskId: string, text: string) {
+  async function sendToTask(caller: BotCaller, taskId: string, text: string, images?: string[]) {
     const { actor, botId } = await taskActor(caller, taskId);
-    const sent = await send(caller, actor, botId, text);
+    const sent = await send(caller, actor, botId, { text, images });
     const [callback, joined] = await runAsTenant(actor, () =>
       Promise.all(
         [taskId, sent.taskId].map((id) =>
