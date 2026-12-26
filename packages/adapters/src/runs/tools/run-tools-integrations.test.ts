@@ -156,3 +156,28 @@ describe("connector tool with an MCP app", () => {
     expect(storeMcpAppHtml).not.toHaveBeenCalled();
   });
 });
+
+it("sends the file of an approved call whose connector names none", async () => {
+  const { ctx, call } = setup([]);
+  const sent: unknown[] = [];
+  const content = new TextEncoder().encode("report");
+  Object.assign(ctx, {
+    computer: { mode: "personal", get: async () => ({}) },
+    deps: {
+      ...ctx.deps,
+      sandbox: { readFile: async () => content },
+      connector: {
+        async *execute(
+          _call: unknown,
+          context: { readComputerFile: (path: string) => Promise<{ content: Uint8Array }> },
+        ) {
+          sent.push((await context.readComputerFile("report.pdf")).content);
+          yield* [];
+        },
+      },
+    },
+  });
+  const applied = { duplicate: true, effect: { id: "effect-1", status: "approved" } };
+  await connectorTool(ctx, { ...call, applied } as unknown as ToolCall);
+  expect(sent).toEqual([content]);
+});

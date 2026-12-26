@@ -26,6 +26,7 @@ import { externalLoginUseRefusal } from "../../credential-providers/external-log
 import { preparePhoneUsage } from "../../devices/tools/phone-app-usage.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
+import { takeFileArguments } from "../../integrations/file-arguments.js";
 import { paidRequestEffect, restorePaidRequest } from "../../payments/paid-request.js";
 import type { PurchaseApproval, UncheckedPress } from "../../payments/purchase-gate.js";
 import {
@@ -329,6 +330,14 @@ export async function resolveToolRequest(
           return { error: sanitizeConnectorError(error) };
         }
       }
+    }
+  }
+  if (connectorCall.route?.fileArguments) {
+    try {
+      connectorCall = takeFileArguments({ ...connectorCall, args });
+      args = connectorCall.args;
+    } catch (error) {
+      return { error: sanitizeConnectorError(error) };
     }
   }
   return {

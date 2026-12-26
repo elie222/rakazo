@@ -412,7 +412,7 @@ function resolveLocalRef(root: JsonObject, ref: string): unknown {
 }
 
 const PLAIN_INTEGER = /^-?\d+$/;
-const PLAIN_NUMBER = /^-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+const PLAIN_NUMBER = /^-?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
 
 /** A JSON number past these bounds was already rounded or prints in exponent form. */
 const printsExactly = (value: number) =>

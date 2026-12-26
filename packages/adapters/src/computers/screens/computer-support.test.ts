@@ -5,6 +5,7 @@ import {
   resolveBotUploadPath,
   resolveBotWorkspaceCwd,
   resolveBotWorkspacePath,
+  shownWorkspacePath,
   teamBotWorkspaceDirectory,
   workspaceCwd,
   workspacePath,
@@ -129,6 +130,36 @@ describe("Team Computer bot folders", () => {
     );
     expect(resolveBotWorkspacePath("team", "bot-1", "/root-note.md")).toBe("root-note.md");
     expect(resolveBotWorkspacePath("team", "bot-1", "/shared/brief.md")).toBe("shared/brief.md");
+  });
+
+  it.each([
+    ["same/a/plan.pdf", "same/a/plan.pdf"],
+    ["./same/../plan.pdf", "plan.pdf"],
+    ["../bot-1/plan.pdf", "plan.pdf"],
+    ["bots/bot-1/plan.pdf", "plan.pdf"],
+    ["/home/rakazo/bots/bot-1/a/plan.pdf", "a/plan.pdf"],
+    ["~/bots/bot-1/plan.pdf", "plan.pdf"],
+    // Not an absolute place: the root of a file path is the computer's home.
+    ["/etc/passwd", "/home/rakazo/etc/passwd"],
+    ["/tmp/report.pdf", "/home/rakazo/tmp/report.pdf"],
+    ["/home/rakazo/.aws/credentials", "/home/rakazo/.aws/credentials"],
+    ["../../.aws/credentials", "/home/rakazo/.aws/credentials"],
+    ["../bot-10/plan.pdf", "/home/rakazo/bots/bot-10/plan.pdf"],
+    ["shared/plan.pdf", "/home/rakazo/shared/plan.pdf"],
+  ])("shows a person where %s really is on a Team Computer", (requested, shown) => {
+    expect(shownWorkspacePath("team", "bot-1", requested)).toBe(shown);
+  });
+
+  it("shows a path on a dedicated computer from its home, which is all the bot's own", () => {
+    for (const requested of [
+      "a/plan.pdf",
+      "/a/plan.pdf",
+      "~/a/plan.pdf",
+      "/home/rakazo/a/plan.pdf",
+    ])
+      expect(shownWorkspacePath("dedicated", "bot-1", requested)).toBe("a/plan.pdf");
+    expect(shownWorkspacePath("dedicated", "bot-1", "bots/bot-1/x")).toBe("bots/bot-1/x");
+    expect(shownWorkspacePath("dedicated", "bot-1", "/tmp/report.pdf")).toBe("tmp/report.pdf");
   });
 
   it("treats a leading ~ as the workspace root", () => {

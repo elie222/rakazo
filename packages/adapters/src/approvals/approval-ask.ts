@@ -1,4 +1,4 @@
-import type { ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
+import type { ConnectorCall, ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
 import type { AskReceipt, MessageBlock, RoutineUpdateApproval } from "@rakazo/contracts";
 import {
   ALWAYS_ALLOW_BATCH_LABEL,
@@ -11,6 +11,7 @@ import {
   batchActions,
   CARD_TITLE_ESCAPED_CHARACTERS,
   connectionToolActionLabel,
+  formatFileSize,
   instructionUpdateDiff,
   markHiddenCharacters,
   messagingProviderName,
@@ -21,10 +22,15 @@ import {
   toolAllowsStandingApproval,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
+import type { CallFile } from "../computers/read-computer-files.js";
 import { unscopedConnectorToolName } from "../integrations/connector-tool-name.js";
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
+/** The part of the detail that the lines of a call's files share. */
+const MAX_FILE_LINES_LENGTH = 3_200;
+/** Room in a file's line for its type, its size and the "changed" mark. */
+const FILE_FACTS_LENGTH = 40;
 /** Longer fetch URLs are refused, so an approval card always shows the whole URL it sends. */
 export const MAX_FETCH_URL_LENGTH = 2_048;
 
@@ -72,6 +78,9 @@ export type ApprovalCardOptions = {
   onceOnly?: boolean;
   outgoingDraft?: ConnectorTool["outgoingDraft"];
   allowOutgoingDraft?: boolean;
+  connectorCall?: ConnectorCall;
+  /** The files from the bot's computer the call sends. */
+  files?: CallFile[];
 };
 
 // A typed `\u{` shows its backslash as a marker too, so input cannot pass for a marked character.
@@ -116,9 +125,13 @@ function approvalAskBlock(
       ],
     };
   }
-  const draft = options?.allowOutgoingDraft
-    ? outgoingDraftForApproval(options, args, secrets)
+  const sent = options?.files?.length
+    ? sentFiles(options.files, options.connectorCall, secrets)
     : undefined;
+  const draft =
+    options?.allowOutgoingDraft && !sent
+      ? outgoingDraftForApproval(options, args, secrets)
+      : undefined;
   if (draft) {
     const reviewReason = options?.reviewReason?.trim();
     return {
@@ -244,11 +257,13 @@ function approvalAskBlock(
   const summary = describeApprovalAction(toolName, args, batch, secrets);
   const detail = formatApprovalDetail(
     toolName,
-    args,
+    // The file's own line stands for the path in these.
+    sent ? { ...args, ...sent.withoutPaths } : args,
     options?.reviewReason,
     batch,
     secrets,
     scopePreview,
+    sent?.lines,
   );
   const safeDetail = detail
     ? truncate(redactSecrets(detail, secrets), MAX_APPROVAL_DETAIL_LENGTH)
@@ -259,14 +274,16 @@ function approvalAskBlock(
     approvalEffectId: effectId,
     text: truncate(
       redactSecrets(
-        toolName === "create_space" || (SITE_SENDING_TOOLS.has(toolName) && fetchSite)
-          ? `${summary}?`
-          : `Allow ${summary}?`,
+        sent?.title ??
+          (toolName === "create_space" || (SITE_SENDING_TOOLS.has(toolName) && fetchSite)
+            ? `${summary}?`
+            : `Allow ${summary}?`),
         secrets,
       ),
       MAX_APPROVAL_SUMMARY_LENGTH,
     ),
     detail: safeDetail,
+    ...(sent ? { detailFormat: "text" as const } : {}),
     ...(fetchSite ? { site: fetchSite } : {}),
     // Fetches can ask about many sites, so the owner can stop being asked about any of them. A
     // flag rather than an action, so apps that predate it keep showing the usual card.
@@ -298,6 +315,54 @@ function approvalAskBlock(
               { id: "deny", label: "Deny" },
             ],
   };
+}
+
+/**
+ * What a card says of the files a call sends: where they go, then each with its place, type and
+ * size. Several files each carry the field they are for.
+ */
+function sentFiles(files: CallFile[], call: ConnectorCall | undefined, secrets: string[]) {
+  const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+  const inTitle = (text: string) =>
+    oneLine(text).replace(new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"), "\\$&");
+  const [first] = files;
+  const what = files.length === 1 ? inTitle(first!.name) : `${files.length} files`;
+  const tool = readableToolName(call?.route?.toolName ?? call?.tool ?? "");
+  const app = call?.route?.catalogGroup;
+  const fileLines = (labelRoom: number, pathRoom: number) =>
+    files.map(({ field, place, name, size, changed }) => {
+      const extension = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1];
+      const type = extension ? extension.toUpperCase() : "unknown type";
+      const label = files.length > 1 ? readableArgumentName(redactSecrets(field, secrets)) : "File";
+      // A secret cut in half would no longer be found, so it is hidden first.
+      const shown = shortenPath(oneLine(redactSecrets(place, secrets)), pathRoom);
+      return `${truncate(oneLine(label), labelRoom)}: ${shown} (${type}, ${formatFileSize(size)}${changed ? ", changed" : ""})`;
+    });
+  const whole = fileLines(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
+  // Never no room, or a call with very many files would show its paths whole.
+  const room =
+    Math.max(2 * FILE_FACTS_LENGTH, Math.floor(MAX_FILE_LINES_LENGTH / files.length)) -
+    FILE_FACTS_LENGTH;
+  const labelRoom = Math.floor(room / 4);
+  return {
+    title: `Send ${what} to ${inTitle(app ?? tool)}?`,
+    lines: [
+      ...(whole.join("\n").length > MAX_FILE_LINES_LENGTH
+        ? fileLines(labelRoom, room - labelRoom)
+        : whole),
+      ...(app ? [`Tool: ${tool}`] : []),
+    ],
+    withoutPaths: Object.fromEntries((call?.fileArguments ?? []).map((name) => [name, undefined])),
+  };
+}
+
+/** Cuts a long path in its middle, keeping its start and its file name, or the end of a long name. */
+function shortenPath(path: string, maxLength: number): string {
+  if (path.length <= maxLength) return path;
+  const name = path.length - path.lastIndexOf("/");
+  const end = Math.min(name, Math.floor((maxLength * 2) / 3));
+  const tail = path.slice(-end).replace(/^[\uDC00-\uDFFF]/, "");
+  return `${sliceWellFormed(path, maxLength - end)}…${tail}`;
 }
 
 function webFetchSite(toolName: string, args: Record<string, unknown>): string | undefined {
@@ -374,11 +439,13 @@ function formatApprovalDetail(
   batch: ToolBatch | undefined,
   secrets: string[],
   scopePreview?: string,
+  fileLines: string[] = [],
 ): string | undefined {
   const lines: string[] = scopePreview ? [scopePreview] : [];
   if (reviewReason?.trim()) {
     lines.push(reviewReason.trim().replace(/\u2014|\u2013/g, "-"));
   }
+  lines.push(...fileLines);
   if (toolName === "create_space") {
     lines.push(
       "Bots, groups, chats, files, memory, and integrations in this space stay separate from other spaces.",

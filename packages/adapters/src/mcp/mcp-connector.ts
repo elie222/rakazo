@@ -8,6 +8,7 @@ import type {
   ConnectorCall,
   ConnectorEvent,
   ConnectorProvider,
+  ConnectorRoute,
   ConnectorTool,
   SecretStore,
 } from "@rakazo/adapter-kit";
@@ -22,6 +23,11 @@ import {
   redactConnectorPayload,
   sanitizeConnectorError,
 } from "../integrations/connector-safety.js";
+import { FileArgumentError, takeFileArguments } from "../integrations/file-arguments.js";
+import {
+  fileArgumentNames,
+  withFileArguments,
+} from "../integrations/file-arguments.tool-definition.js";
 import { mcpToolFields } from "../integrations/mcp-tool-metadata.js";
 import { appendToolCompletionAudit } from "../runs/turn/tool-completion-audit.js";
 import type { CatalogEntry } from "../tools/lazy-tool-catalog.js";
@@ -47,6 +53,7 @@ import {
   unavailableTool,
 } from "./mcp-connector.tool-definition.js";
 import { discoveryTiming } from "./mcp-discovery-timing.js";
+import { mcpComputerFiles, resolveFileArguments } from "./mcp-file-arguments.js";
 import { DEFAULT_MCP_INSTALL_TIMEOUT_MS, defaultMcpPackagesRoot } from "./mcp-package-installer.js";
 import { needsMcpReauthorization, reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
@@ -428,6 +435,7 @@ export class McpConnector implements ConnectorProvider {
                   },
                 },
               }),
+              inputSchema: withFileArguments(tool.inputSchema),
               ...mcpContinuationApproval(tool.name),
               route: {
                 connectorId: "mcp",
@@ -436,6 +444,7 @@ export class McpConnector implements ConnectorProvider {
                 toolName: tool.name,
                 catalogGroup,
                 appResourceUri: mcpToolAppResourceUri(tool),
+                fileArguments: fileArgumentNames(tool.inputSchema),
               },
             }));
         } catch (error) {
@@ -569,9 +578,31 @@ export class McpConnector implements ConnectorProvider {
     );
   }
 
-  async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
-    if (call.route?.connectorId !== "mcp") {
-      yield { type: "error", message: `MCP route required for ${call.tool}` };
+  async computerFiles(call: ConnectorCall, context: AdapterContext) {
+    const files = mcpComputerFiles(call);
+    if (!files) return undefined;
+    const { resourceId = "", resourceRevision, toolName } = call.route!;
+    const assignment = await currentMcpAssignment(this.prisma, resourceId, context);
+    if (
+      !assignment ||
+      assignment.server.revision !== resourceRevision ||
+      !mcpToolAllowed(assignment, toolName)
+    )
+      throw new McpApprovalConnectionChanged();
+    return files;
+  }
+
+  async *execute(request: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
+    if (request.route?.connectorId !== "mcp") {
+      yield { type: "error", message: `MCP route required for ${request.tool}` };
+      return;
+    }
+    let call: ConnectorCall & { route: ConnectorRoute };
+    try {
+      // Routine watches and page sources call here without the approval gate.
+      call = { ...takeFileArguments(request), route: request.route };
+    } catch (error) {
+      yield { type: "error", message: sanitizeConnectorError(error) };
       return;
     }
     if (isLazyCatalogControlRoute(call.route)) {
@@ -615,7 +646,11 @@ export class McpConnector implements ConnectorProvider {
       yield { type: "error", message: "MCP tool is not assigned to this bot" };
       return;
     }
-    if (call.approvalBinding && assignment.server.revision !== call.route.resourceRevision) {
+    const sendsFiles = Boolean(call.fileArguments?.length);
+    if (
+      (call.approvalBinding || sendsFiles) &&
+      assignment.server.revision !== call.route.resourceRevision
+    ) {
       yield { type: "error", message: new McpApprovalConnectionChanged().message };
       return;
     }
@@ -624,21 +659,29 @@ export class McpConnector implements ConnectorProvider {
     const { askPerson } = context;
     const requestedBy =
       server.transport === "stdio" ? undefined : mcpApprovalProvider(server.endpoint);
+    const authorize = async () => {
+      const current = await currentMcpAssignment(this.prisma, server.id, context);
+      if (
+        !current ||
+        current.server.revision !== server.revision ||
+        !mcpToolAllowed(current, toolName)
+      )
+        throw new McpApprovalConnectionChanged();
+    };
+    let files: Awaited<ReturnType<typeof resolveFileArguments>> | undefined;
     const outcome = await this.invokeMcpTool(
       server,
       context,
-      (session) =>
-        session.callTool(toolName, call.args, {
+      async (session, secrets) => {
+        if (!files) {
+          // The call checks access again before each request; a file is read only after a check.
+          if (sendsFiles) await authorize();
+          files = await resolveFileArguments(call, context.readComputerFile);
+          secrets.push(...files.secrets);
+        }
+        return session.callTool(toolName, files.args, {
           signal: context.signal,
-          authorize: async () => {
-            const current = await currentMcpAssignment(this.prisma, server.id, context);
-            if (
-              !current ||
-              current.server.revision !== server.revision ||
-              !mcpToolAllowed(current, toolName)
-            )
-              throw new McpApprovalConnectionChanged();
-          },
+          authorize,
           asker: {
             owner: context.runId ?? context.operationId,
             source: server.name,
@@ -647,7 +690,8 @@ export class McpConnector implements ConnectorProvider {
                 ? (question, signal) => askPerson({ ...question, requestedBy }, signal)
                 : askPerson,
           },
-        }),
+        });
+      },
       call.approvalBinding,
     );
     if ("error" in outcome) {
@@ -688,7 +732,7 @@ export class McpConnector implements ConnectorProvider {
   private async invokeMcpTool(
     server: McpServer,
     context: AdapterContext,
-    invoke: (session: McpSession) => Promise<CallToolResult>,
+    invoke: (session: McpSession, secrets: string[]) => Promise<CallToolResult>,
     approvalBinding?: object,
   ): Promise<McpToolOutcome> {
     const key = this.sessions.sessionKey(server, context);
@@ -697,9 +741,11 @@ export class McpConnector implements ConnectorProvider {
     let used: McpSession | undefined;
     let material: OAuthMaterial | undefined;
     let launchSecrets: string[] = [];
+    const callSecrets: string[] = [];
     const secrets = () => [
       ...(material ? this.sessions.oauthSecrets(material) : []),
       ...launchSecrets,
+      ...callSecrets,
     ];
     const recordAuth = async (failed: boolean) => {
       await this.sessions.recordHealth(
@@ -724,7 +770,7 @@ export class McpConnector implements ConnectorProvider {
         const entry = this.sessions.get(key);
         material = entry?.material;
         launchSecrets = entry?.launchSecrets ?? [];
-        const result = await invoke(session);
+        const result = await invoke(session, callSecrets);
         if (toolAuthenticationFailed(result)) await recordAuth(true);
         else if (!result.isError && server.healthMessage === MCP_TOOL_AUTH_FAILURE)
           await recordAuth(false);
@@ -736,6 +782,7 @@ export class McpConnector implements ConnectorProvider {
       });
     } catch (error) {
       if (error instanceof McpApprovalConnectionChanged) return { error: error.message };
+      if (error instanceof FileArgumentError) return { error: sanitizeConnectorError(error) };
       // Drop broken connections. Leave a replacement session or an open session with a
       // cancellation or protocol error alone.
       const replaced = used !== undefined && this.sessions.get(key)?.session !== used;

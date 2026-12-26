@@ -84,6 +84,8 @@ export interface ConnectorRoute {
   inlineCatalogSchemas?: boolean;
   /** The `ui://` resource that shows this tool's result; see ConnectorApp. */
   appResourceUri?: string;
+  /** The arguments the tool was offered to fill with a file from the bot's computer. */
+  fileArguments?: string[];
 }
 
 export interface ConnectorCall {
@@ -92,6 +94,8 @@ export interface ConnectorCall {
   connectionId?: string;
   executionId: string;
   route?: ConnectorRoute;
+  /** The arguments that hold the path of a computer file the connector sends in their place. */
+  fileArguments?: string[];
   /** Opaque adapter binding for the connection that resolved the approved actions. */
   approvalBinding?: object;
   /** Read the tool's app after a successful call. Only a caller that shows it asks. */
@@ -117,6 +121,14 @@ export type ConnectorEvent =
   /** Follows the call's `result` when its tool has an app. */
   | { type: "app"; app: ConnectorApp }
   | { type: "error"; message: string; logIds?: string[] };
+
+/** The files on the bot's computer that one call sends. */
+export interface ComputerFiles {
+  /** Each file's path, and the field of the call it is for. */
+  files: readonly { path: string; field: string }[];
+  /** The most bytes the call may send over all its files; no limit when absent. */
+  maxTotalBytes?: number;
+}
 
 export interface ConnectorCapabilities {
   discover: boolean;
@@ -145,6 +157,8 @@ export interface ConnectorProvider {
     actions: readonly string[],
     context: AdapterContext,
   ): Promise<ReadonlySet<string>>;
+  /** The files this call would send, once access to its connection is confirmed. */
+  computerFiles?(call: ConnectorCall, context: AdapterContext): Promise<ComputerFiles | undefined>;
   /** Release run-scoped state (open sessions) of a run that ended for good on
    * this worker. A run that ended elsewhere is bounded by the provider itself. */
   endRun?(runId: string): void;

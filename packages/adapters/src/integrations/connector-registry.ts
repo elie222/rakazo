@@ -87,23 +87,19 @@ export class ConnectorRegistry implements ConnectorProvider {
     return discovered;
   }
 
-  async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
+  /** The provider a call runs on, with the call and context narrowed to its connected account. */
+  private scoped(call: ConnectorCall, context: AdapterContext) {
     const connectorId = call.route?.connectorId ?? this.defaultConnectorId;
     const provider = this.providers.get(connectorId);
-    if (!provider) {
-      yield { type: "error", message: `unknown connector ${connectorId}` };
-      return;
-    }
+    if (!provider) return { error: `unknown connector ${connectorId}` };
     const connectionId = call.route?.connectionId ?? call.connectionId;
     if (
       connectionId &&
       !context.connectedConnections?.some(
         (connection) => connection.id === connectionId && connection.connectorId === connectorId,
       )
-    ) {
-      yield { type: "error", message: "The selected connected account is unavailable." };
-      return;
-    }
+    )
+      return { error: "The selected connected account is unavailable." };
     const scopedContext = connectionId
       ? {
           ...context,
@@ -113,10 +109,26 @@ export class ConnectorRegistry implements ConnectorProvider {
           ),
         }
       : context;
-    yield* provider.execute(
-      { ...call, connectionId, tool: call.route?.toolName ?? call.tool },
-      scopedContext,
-    );
+    return {
+      provider,
+      call: { ...call, connectionId, tool: call.route?.toolName ?? call.tool },
+      context: scopedContext,
+    };
+  }
+
+  async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
+    const scoped = this.scoped(call, context);
+    if (scoped.error !== undefined) {
+      yield { type: "error", message: scoped.error };
+      return;
+    }
+    yield* scoped.provider.execute(scoped.call, scoped.context);
+  }
+
+  async computerFiles(call: ConnectorCall, context: AdapterContext) {
+    const scoped = this.scoped(call, context);
+    if (scoped.error !== undefined) throw new Error(scoped.error);
+    return scoped.provider.computerFiles?.(scoped.call, scoped.context);
   }
 
   async resolveCall(

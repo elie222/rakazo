@@ -14,7 +14,8 @@ export async function connectorReads(
 ) {
   const { deps, context } = ctx;
   const approvalScope = connectorTool?.batch?.approvalScope;
-  const declaredReadOnly = connectorTool?.readOnly;
+  // A file attached from the bot's computer goes out with the call, whatever the tool declares.
+  const declaredReadOnly = connectorCall.fileArguments?.length ? false : connectorTool?.readOnly;
   // Search and load return a list or a schema. They never read or change user data.
   const catalogControlRead =
     !connectorCall.route?.connectionId &&

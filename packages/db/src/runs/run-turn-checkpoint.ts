@@ -38,7 +38,49 @@ const checkpointRequest = z.object({
   introEffects: z
     .array(z.object({ id: z.string(), kind: z.string(), idempotencyKey: z.string() }))
     .optional(),
+  /** By effect and path, the SHA-256 of each file its approval card showed. */
+  shownFiles: z.record(z.string(), z.record(z.string(), z.string())).optional(),
 });
+
+type CheckpointRun = { id: string; spaceId: string };
+
+async function loadCheckpointRequest(db: Pick<PrismaClient, "externalEffect">, run: CheckpointRun) {
+  const row = await db.externalEffect.findFirst({
+    where: checkpointWhere(run),
+    select: { request: true },
+  });
+  return readJsonColumn(
+    checkpointRequest,
+    row?.request ?? {},
+    { ...runTurnCheckpointRow(run.id), column: "request" },
+    "reject",
+  );
+}
+
+export async function loadShownFiles(
+  db: Pick<PrismaClient, "externalEffect">,
+  run: CheckpointRun,
+  effectId: string,
+): Promise<Record<string, string> | undefined> {
+  return (await loadCheckpointRequest(db, run)).shownFiles?.[effectId];
+}
+
+/** Call in the transaction that posts the card, which locks the run. */
+export async function saveShownFiles(
+  tx: Prisma.TransactionClient,
+  run: CheckpointRun,
+  effectId: string,
+  hashes: Record<string, string>,
+): Promise<void> {
+  const saved = await loadCheckpointRequest(tx, run);
+  const request = { ...saved, shownFiles: { ...saved.shownFiles, [effectId]: hashes } };
+  const where = checkpointWhere(run);
+  await tx.externalEffect.upsert({
+    where: { idempotencyKey: where.idempotencyKey },
+    create: { ...where, request },
+    update: { request },
+  });
+}
 
 export async function loadRunTurnCheckpoint(
   prisma: PrismaClient,

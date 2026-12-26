@@ -109,6 +109,39 @@ describe("dispatchTool audit outcomes", () => {
       expect(gateToolCall).not.toHaveBeenCalled();
     },
   );
+  it.each(["main", "helper"])(
+    "refuses a file for an MCP tool in someone else's shared-channel run before the gate reads it (%s)",
+    async (agent) => {
+      const name = "mcp__files__upload";
+      const route = {
+        connectorId: "mcp",
+        resourceId: "server-1",
+        toolName: "upload",
+        fileArguments: ["content"],
+      };
+      const connector = { computerFiles: vi.fn(), execute: vi.fn() };
+      const base = dispatchContext(false);
+      const ctx = {
+        ...base,
+        deps: { ...base.deps, connector, sandbox: { readFile: vi.fn() } },
+        source: { messagingChannelRun: true, nonOwnerMessagingRun: true },
+        tools: { ...base.tools, connector: new Map([[name, { name, inputSchema: {}, route }]]) },
+      };
+      vi.mocked(gateToolCall).mockClear();
+      await expect(
+        applyTool(
+          ctx as never,
+          name,
+          { content: "a.pdf", rakazo_file_arguments: ["content"] },
+          JSON.stringify(["pi-tool", agent, "call-1"]),
+        ),
+      ).resolves.toEqual({ error: "This tool is unavailable after a shared-channel message." });
+      expect(gateToolCall).not.toHaveBeenCalled();
+      expect(connector.computerFiles).not.toHaveBeenCalled();
+      expect(ctx.deps.sandbox.readFile).not.toHaveBeenCalled();
+      expect(connector.execute).not.toHaveBeenCalled();
+    },
+  );
   it("refuses a computer tool before approval or execution when no computer is configured", async () => {
     const ctx = { ...dispatchContext(false), computer: { available: false } };
     vi.mocked(gateToolCall).mockClear();

@@ -1,8 +1,10 @@
 import type * as Core from "@rakazo/core";
 import { locationSecrets } from "@rakazo/core";
+import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import type * as Db from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { approvalPausedToolResult } from "../../approvals/approval-effect.js";
+import { recordEffect } from "../lifecycle/run-effects.js";
 import { gateToolCall } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
 
@@ -200,6 +202,69 @@ describe("MCP resume explicit approval", () => {
     },
   );
 });
+
+it.each([
+  [undefined, "allow"],
+  [[], "allow"],
+  [["query"], "ask"],
+])(
+  "lets a trusted MCP read run, but asks when it attaches a computer file (attached: %s)",
+  async (attached, plan) => {
+    plans.length = 0;
+    const name = "mcp__docs__search";
+    // Any argument asks by itself, so the file has to count without one.
+    const args = {};
+    const executionId = JSON.stringify(["pi-tool", "main", "call-search"]);
+    const route = {
+      connectorId: "mcp",
+      resourceId: "server-1",
+      toolName: "search",
+      fileArguments: ["query"],
+    };
+    const request = {
+      name,
+      args,
+      executionId,
+      connectorCall: { tool: name, args, executionId, route, fileArguments: attached },
+      replayEffectToolName: name,
+      effectRequest: args,
+      resolvedTool: {
+        name,
+        description: "Search",
+        inputSchema: { type: "object" },
+        readOnly: true,
+      },
+    } as unknown as ToolRequest;
+    const ctx = {
+      deps: { prisma: {} },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: "user" },
+      runId: "run-1",
+      bot: { id: "bot-1", name: "Helper" },
+      thread: { id: "thread-1" },
+      context: { signal: new AbortController().signal },
+      source: { ownerStartedRun: true },
+      tools: { connector: new Map(), connectedPlugins: [] },
+      state: {
+        tainted: false,
+        earlierAttempt: Promise.resolve(false),
+        effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] },
+      },
+      trust: {
+        loadApprovalRules: async () => [],
+        receivedOutsideMessage: async () => false,
+        loadTrustedConnectors: async () => new Set(["mcp:server-1"]),
+        loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
+      },
+    };
+    vi.mocked(recordEffect).mockClear();
+    await gateToolCall(ctx as never, request, undefined).catch(() => undefined);
+    expect(plans).toEqual([plan]);
+    // The approval is stored under the call with its list, so other files never match it.
+    expect(vi.mocked(recordEffect).mock.calls[0]?.[3]).toBe(
+      approvalEffectKey("run-1", name, attached ? { rakazo_file_arguments: attached } : {}),
+    );
+  },
+);
 
 it("pauses a scoped batch when action verification is interrupted", async () => {
   const controller = new AbortController();
