@@ -1,5 +1,5 @@
 import type { KeyObject } from "node:crypto";
-import { createHash, createPublicKey, createSign, verify } from "node:crypto";
+import { createPublicKey, createSign, verify } from "node:crypto";
 import type {
   BillingSubscriptionSnapshot,
   BillingSubscriptionStatus,
@@ -7,14 +7,15 @@ import type {
   StorePurchase,
 } from "@rakazo/adapter-kit";
 import { BILLING_REQUEST_TIMEOUT_MS } from "@rakazo/adapter-kit";
-import type { ByokInterval } from "@rakazo/contracts";
 import {
   APP_STORE_TOKEN_PREFIX,
   GOOGLE_PLAY_OWN_KEY,
+  googlePlayPlanForBasePlan,
   googlePlaySubscriptionsUrl,
 } from "@rakazo/contracts";
 import { readBoundedJsonResponse } from "@rakazo/core";
 import { z } from "zod";
+import { storeSubscriptionSnapshot } from "../../../billing/store-snapshot.js";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const API_BASE = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications";
@@ -305,8 +306,8 @@ async function ownKeySnapshot(
   const item = subscription.lineItems.find(
     (line) => line.productId === GOOGLE_PLAY_OWN_KEY.productId,
   );
-  const interval = item && basePlanInterval(item.offerDetails?.basePlanId);
-  if (!item || !interval) return null;
+  const plan = item ? googlePlayPlanForBasePlan(item.offerDetails?.basePlanId) : null;
+  if (!item || !plan) return null;
   const expiresAt = item.expiryTime ? new Date(item.expiryTime) : null;
   if (expiresAt && !Number.isFinite(expiresAt.getTime())) return null;
   const unexpired = expiresAt !== null && expiresAt.getTime() > now;
@@ -322,13 +323,13 @@ async function ownKeySnapshot(
       : await orderStart(z.string().min(1).parse(item.latestSuccessfulOrderId));
   const paid =
     access && !trial && subscription.subscriptionState !== "SUBSCRIPTION_STATE_IN_GRACE_PERIOD";
-  return {
-    // Subscription ids can reach analytics. Keep the purchase credential out of them.
-    subscriptionId: `play_${createHash("sha256").update(purchaseToken).digest("hex")}`,
+  return storeSubscriptionSnapshot({
+    prefix: "play",
+    idSource: purchaseToken,
     subscriptionItemId: item.productId,
     priceId: `${item.productId}:${item.offerDetails!.basePlanId}`,
     status,
-    seats: 1,
+    plan,
     trialEndsAt: trial ? expiresAt : null,
     currentPeriodStartsAt,
     currentPeriodEndsAt: expiresAt,
@@ -338,17 +339,7 @@ async function ownKeySnapshot(
         item.autoRenewingPlan?.autoRenewEnabled === false),
     endedAt: status === "canceled" ? expiresAt : null,
     ...(paid && currentPeriodStartsAt ? { paidAt: currentPeriodStartsAt } : {}),
-    byokPlan: true,
-    // These Play base plans remain on the legacy $15/$144 BYOK-only rates. Play sets the local charge.
-    byokPriceCents: GOOGLE_PLAY_OWN_KEY.priceCents[interval],
-    byokInterval: interval,
-    byokTier: "standard",
-  };
-}
-
-function basePlanInterval(basePlanId: string | undefined): ByokInterval | null {
-  const plans = GOOGLE_PLAY_OWN_KEY.basePlans;
-  return basePlanId === plans.month ? "month" : basePlanId === plans.year ? "year" : null;
+  });
 }
 
 /** Play keeps access through a grace period and after a cancellation until the period ends. */

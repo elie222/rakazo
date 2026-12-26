@@ -169,12 +169,16 @@ dbTests("own-key plan", () => {
       const { accountId } = await billing.startStorePurchase(actor);
       const token = appStore.buy("1", { accountId });
       await billing.verifyStorePurchase(actor, token);
-      await expect(billing.status(actor)).resolves.toMatchObject({
+      const legacyApple = await billing.status(actor);
+      expect(legacyApple).toMatchObject({
         access: true,
         state: "active",
+        balanceUsd: 0,
+        byokPriceCents: 1500,
         storeManaged: true,
         storeCancelRequired: true,
       });
+      expect(legacyApple.unifiedPlan).toBeUndefined();
       await expect(billing.portal(actor)).resolves.toMatchObject({
         url: expect.stringContaining("apps.apple.com"),
       });
@@ -185,6 +189,50 @@ dbTests("own-key plan", () => {
       await billing.syncStorePurchase(token);
       expect((await billing.status(actor)).storeCancelRequired).toBeUndefined();
       await expect(billing.deletionNeedsStoreCancel(userId)).resolves.toBe(false);
+    } finally {
+      await prisma.billingAccount.deleteMany({ where: { organizationId } });
+      await prisma.modelCreditAccount.deleteMany({ where: { organizationId } });
+    }
+  });
+
+  it("grants monthly included AI credits for unified $20 Play and App Store plans", async () => {
+    const play = new GooglePlayEmulator();
+    const appStore = new AppStoreEmulator();
+    const billing = createBillingService({
+      prisma,
+      provider,
+      stores: [
+        new GooglePlayBillingProvider(play.config()),
+        new AppStoreBillingProvider(appStore.config()),
+      ],
+      webOrigin: "https://example.test",
+    });
+    try {
+      const first = await billing.startStorePurchase(actor);
+      play.buy("unified-play", { accountId: first.accountId, plan: "unified" });
+      await billing.verifyStorePurchase(actor, "unified-play");
+      await expect(billing.status(actor)).resolves.toMatchObject({
+        access: true,
+        state: "active",
+        byokPriceCents: 2000,
+        unifiedPlan: true,
+        balanceUsd: 5,
+      });
+      play.update("unified-play", { subscriptionState: "SUBSCRIPTION_STATE_EXPIRED" });
+      await billing.syncStorePurchase("unified-play");
+      await prisma.billingAccount.deleteMany({ where: { organizationId } });
+      await prisma.modelCreditAccount.deleteMany({ where: { organizationId } });
+
+      const second = await billing.startStorePurchase(actor);
+      const appleToken = appStore.buy("2", { accountId: second.accountId, plan: "unified" });
+      await billing.verifyStorePurchase(actor, appleToken);
+      await expect(billing.status(actor)).resolves.toMatchObject({
+        access: true,
+        state: "active",
+        byokPriceCents: 2000,
+        unifiedPlan: true,
+        balanceUsd: 5,
+      });
     } finally {
       await prisma.billingAccount.deleteMany({ where: { organizationId } });
       await prisma.modelCreditAccount.deleteMany({ where: { organizationId } });
