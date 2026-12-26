@@ -99,6 +99,7 @@ async function finishStatusChange(
   if (!active) await endDeactivatedAccess(deps, userId);
   else if (changed) {
     await deps.prisma.session.deleteMany({ where: { userId } });
+    await deps.prisma.oauthRefreshToken.deleteMany({ where: { userId } });
     await revokeUserPageApps(deps.prisma, userId);
   }
 }
@@ -121,6 +122,7 @@ export async function endDeactivatedAccess(deps: AccountStatusDeps, userId: stri
   const { prisma } = deps;
   const steps: Array<() => Promise<unknown>> = [
     () => prisma.session.deleteMany({ where: { userId } }),
+    () => prisma.oauthRefreshToken.deleteMany({ where: { userId } }),
     () => revokeUserDevices(deps.devices, userId),
     () => deps.pushTokens.remove(userId),
     async () => deps.meetingCalendar?.disconnectUser(userId),
