@@ -270,7 +270,7 @@ export default function General() {
   const soundSwitch =
     me?.chatPreferences?.notificationSounds === undefined ? null : (
       <SettingsSwitch
-        label={t`Sound for alerts that need attention`}
+        label={t`Notification sounds`}
         value={me.chatPreferences.notificationSounds}
         disabled={chatSaveDisabled}
         onChange={(notificationSounds) => chatSave.run({ notificationSounds })}

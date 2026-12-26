@@ -1,0 +1,46 @@
+namespace bloodbot
+
+test "group creation rejects stale members and uses the group target immediately" {
+    let s=State {signed:true,space:"A",bot:"a"}
+    s.bots=std.json.Value.parse(r#"[{"id":"a"},{"id":"b"},{"id":"c","access":"selected"}]"#)?
+    assert organize_action(mut s,"organize-group",.Null)
+    organize_input(mut s,"organize-edit-name","  Team  ")
+    assert !organize_action(mut s,"organize-member:c",.Null)
+    assert !organize_action(mut s,"organize-member:missing",.Null)
+    assert organize_action(mut s,"organize-member:b",.Null)
+    assert !organize_action(mut s,"organize-submit",.Null)
+    assert organize_action(mut s,"organize-member:a",.Null)
+    let original=s.bots.clone()
+    s.bots=std.json.Value.parse(r#"[{"id":"a"}]"#)?
+    assert organize_action(mut s,"organize-submit",.Null)
+    assert s.out.is_empty()
+    assert s.organize.members.len()==1
+    s.bots=original
+    assert organize_action(mut s,"organize-member:b",.Null)
+    assert organize_action(mut s,"organize-submit",.Null)
+    assert organize_action(mut s,"organize-submit",.Null)
+    assert s.out.len()==1
+    assert s.out[0].body==r#"{"json":{"name":"Team","botIds":["a","b"]}}"#
+    assert organize_action(mut s,"organized",std.json.Value.parse(r#"{"id":"g","name":"Team","members":[{"botId":"b"},{"botId":"a"}]}"#)?)
+    assert s.bot=="g"
+    assert s.organize.mode.is_empty()
+    assert s.out[1].path=="/rpc/threads/get"
+    assert s.out[1].body==r#"{"json":{"groupId":"g"}}"#
+}
+
+test "section creation scopes the request to its chosen Space and switches only on success" {
+    let s=State {signed:true,space:"A",bot:"a",draft:"Keep this"}
+    assert organize_action(mut s,"organize-section",.Null)
+    assert organize_action(mut s,"organize-target:B",.Null)
+    organize_input(mut s,"organize-edit-name","Launch")
+    assert organize_action(mut s,"organize-submit",.Null)
+    assert s.space=="A"
+    assert s.out[0].space=="B"
+    assert s.out[0].path=="/rpc/botSections/create"
+    assert organize_action(mut s,"organized",std.json.Value.parse(r#"{"id":"section"}"#)?)
+    assert s.space=="B"
+    assert s.bot.is_empty()
+    assert s.draft.is_empty()
+    open_chat(mut s,"a")
+    assert s.draft=="Keep this"
+}

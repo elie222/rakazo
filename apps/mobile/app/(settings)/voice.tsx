@@ -29,6 +29,7 @@ import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { DisclosureRow } from "../../components/models/model-connection-fields";
+import { VoiceCallModelField } from "../../components/models/voice-call-model-field";
 import { VoiceModelConnectionActions } from "../../components/models/voice-model-connection-actions";
 import { VoiceSpeechModelField } from "../../components/models/voice-speech-model-field";
 import { NativeActionButton } from "../../components/native/native-action-button";
@@ -124,6 +125,7 @@ export default function VoiceSettings() {
     setSpeechModel,
     setBaseUrl,
     setTtsModel,
+    setTranscriptionEnabled,
     setSttModel,
     setSttBaseUrl,
     setSttApiKey,
@@ -375,7 +377,8 @@ export default function VoiceSettings() {
       setApiKey("");
       setSttApiKey("");
       setVoiceId(cred?.voiceId ?? "");
-      setSpeechModel(cred?.speechModel ?? "");
+      edited.current.clear();
+      restoreDraft(cred);
       setVoices([]);
       await load(nextProvider);
     } catch (err) {
@@ -386,6 +389,9 @@ export default function VoiceSettings() {
   }
 
   const selected = catalog.find((entry) => entry.id === provider);
+  const activeProviderEntry = status?.provider
+    ? catalog.find((entry) => entry.id === status.provider)
+    : undefined;
   const credential = credentials.find((entry) => entry.provider === provider);
   const hiddenSelfHosted =
     !catalog.some((entry) => entry.id === OPENAI_COMPATIBLE_PROVIDER_ID) &&
@@ -414,6 +420,7 @@ export default function VoiceSettings() {
     };
   }, [listsSpeechModels, provider, target]);
   const keyless = Boolean(selected?.keyless);
+  const modelConnectionOnly = Boolean(selected?.modelConnectionOnly);
   const managesConnection = deviceSettings || !credential;
   const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
     entry: selected && { ...selected, serverEndpoint: selfHosted },
@@ -422,7 +429,9 @@ export default function VoiceSettings() {
     baseUrl,
   });
   const offersModelConnection = modelConnections.length > 0 || Boolean(modelSignIn);
-  const showKeyForm = credential?.hasKey || !offersModelConnection || keyFormProvider === provider;
+  const showKeyForm =
+    !modelConnectionOnly &&
+    (credential?.hasKey || !offersModelConnection || keyFormProvider === provider);
 
   /**
    * The sign-in already saved the model connection; when voice cannot connect through it, read
@@ -453,7 +462,7 @@ export default function VoiceSettings() {
       const savedStatus: VoiceStatus = {
         configured: true,
         ready: Boolean(connected.voiceId),
-        transcribe: Boolean(selected.transcribe),
+        transcribe: connected.transcribe,
         provider: connected.provider,
         voiceId: connected.voiceId ?? "",
       };
@@ -470,6 +479,7 @@ export default function VoiceSettings() {
       ]);
       if (deviceSettings && connected.voiceId) await applyAccountVoice();
       settleDraft(modelCredentialId);
+      restoreDraft(connected);
       await load(selected.id, { keepForm: true }).catch((err: unknown) =>
         setError(errorText(err, t`Could not load voice settings`)),
       );
@@ -723,7 +733,11 @@ export default function VoiceSettings() {
               onSignedIn={connectSignedIn}
             />
           ) : null}
-          {managesConnection && offersModelConnection && !linked && !credential?.hasKey ? (
+          {managesConnection &&
+          !modelConnectionOnly &&
+          offersModelConnection &&
+          !linked &&
+          !credential?.hasKey ? (
             <DisclosureRow
               label={t`Or paste an API key`}
               expanded={showKeyForm}
@@ -768,6 +782,32 @@ export default function VoiceSettings() {
                 placeholderTextColor={native.tertiaryLabel}
                 style={styles.input}
               />
+              {selected.optionalTranscription ? (
+                <SettingsGroup
+                  footer={
+                    credential && draft.transcriptionEnabled !== credential.transcribe
+                      ? t`Reconnect to apply`
+                      : undefined
+                  }
+                >
+                  <SettingsSwitch
+                    label={t`Transcribe audio`}
+                    value={draft.transcriptionEnabled}
+                    disabled={scope === "space" && pending === "connect"}
+                    onChange={(enabled) => {
+                      if (provider !== selectedProvider.current) return;
+                      edited.current.add("transcriptionEnabled");
+                      setTranscriptionEnabled(enabled);
+                    }}
+                  />
+                </SettingsGroup>
+              ) : null}
+            </>
+          ) : null}
+          {managesConnection &&
+          selfHosted &&
+          (!selected.optionalTranscription || draft.transcriptionEnabled) ? (
+            <>
               <Text style={styles.fieldLabel}>{t`Transcription model`}</Text>
               <TextInput
                 accessibilityLabel={t`Transcription model`}
@@ -864,18 +904,16 @@ export default function VoiceSettings() {
               onSave={(model) => void saveSpeechModel(model)}
             />
           ) : null}
-          {credential && selected.realtimeModels?.length ? (
-            <View style={styles.group}>
-              <MenuPicker
-                label={t`Call model`}
-                disabled={pending !== null}
-                choices={selected.realtimeModels.map(({ id, label }) => ({ key: id, label }))}
-                value={credential.realtimeModel ?? selected.realtimeModels[0]!.id}
-                onChange={(realtimeModel) =>
-                  void saveModel({ realtimeModel }, t`Could not save that call model`)
-                }
-              />
-            </View>
+          {credential && selected.realtime ? (
+            <VoiceCallModelField
+              key={selected.id}
+              models={selected.realtimeModels ?? []}
+              value={credential.realtimeModel}
+              disabled={pending !== null}
+              onSave={(realtimeModel) =>
+                void saveModel({ realtimeModel }, t`Could not save that call model`)
+              }
+            />
           ) : null}
           {voices.length || (voiceChoices.length && !selected.freeformVoice) ? (
             <View style={styles.group}>
@@ -922,7 +960,7 @@ export default function VoiceSettings() {
           ) : null}
         </>
       ) : null}
-      {deviceSettings && (deviceVoice || status?.ready) ? (
+      {deviceSettings && (deviceVoice || (status?.ready && !activeProviderEntry?.realtimeOnly)) ? (
         <NativeActionButton
           disabled={pending !== null}
           label={t`Hear a sample`}

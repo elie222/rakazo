@@ -4,6 +4,8 @@ import { OPENAI_COMPATIBLE_PROVIDER_ID } from "../pi/models/pi-openai-compatible
 const REPORTED_WINDOW = [
   // vLLM and OpenRouter
   /maximum context length is (\d+) tokens/i,
+  // Anthropic Messages
+  /\bprompt is too long: \d+ tokens > (\d+) maximum\b/i,
   // SGLang, Together and LiteLLM: "the model's context length (N tokens)" or "of N tokens"
   /model'?s (?:maximum )?context length (?:of )?\(?(\d+)(?=\s+tokens?\b|\)|[.,;](?!\d)|$)/i,
   // llama.cpp

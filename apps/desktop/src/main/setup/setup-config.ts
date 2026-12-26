@@ -15,7 +15,7 @@ export { normalizeServerUrl } from "@rakazo/contracts/network-host";
 
 export const SETUP_FILE_NAME = "setup.json";
 
-export type StartupTarget =
+type StartupTarget =
   | { kind: "app"; url: string; source: "env" | "saved" | "cloud" }
   | { kind: "setup" };
 

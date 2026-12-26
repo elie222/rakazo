@@ -12,6 +12,7 @@ import {
   isQuietPeerRequest,
   isQuietPeerUpdate,
   isToolActivityBlock,
+  messageDeliveryHop,
   nextBotMessageHop,
   resolveBotAddress,
   retry,
@@ -55,7 +56,7 @@ export async function currentBotMessageHop(
     select: { blocks: true },
   });
   const blocks = source ? storedMessageBlocks({ id: sourceMessageId, blocks: source.blocks }) : [];
-  return botMessageContext(blocks)?.hop ?? 0;
+  return messageDeliveryHop(blocks);
 }
 
 export async function loadBotMessageContext(
@@ -210,8 +211,10 @@ export async function messageBot(
   }
 
   const sourceContext = await loadBotMessageContext(deps.prisma, run.sourceMessageId);
+  const sourceHop =
+    sourceContext?.hop ?? (await currentBotMessageHop(deps.prisma, run.sourceMessageId));
   const intent = input.intent ?? "request";
-  const hop = nextBotMessageHop(sourceContext?.hop);
+  const hop = nextBotMessageHop(sourceHop);
 
   const candidates = await deps.prisma.bot.findMany({
     where: { spaceId: run.spaceId, archivedAt: null },

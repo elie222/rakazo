@@ -1,7 +1,6 @@
 import type { Bot } from "@rakazo/contracts";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useEffect, useRef } from "react";
-import { memberMuted } from "../../../lib/bots/member-mute";
 
 /**
  * Follows the member's own mute of the bot in the settings switch. The chat menu and other
@@ -21,8 +20,7 @@ export function useMemberNotify({
   revisions: MutableRefObject<{ notifyOnFinish: number }>;
   setNotifyOnFinish: Dispatch<SetStateAction<boolean>>;
 }) {
-  // compat-shim(after v0.41.0): a server that predates `muted` only sends the shared switch.
-  const memberNotify = !memberMuted(bot);
+  const memberNotify = !(bot.muted ?? false);
   const memberNotifyRef = useRef(memberNotify);
   memberNotifyRef.current = memberNotify;
   const reconcile = () => {

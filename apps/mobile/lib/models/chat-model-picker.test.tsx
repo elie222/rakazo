@@ -122,7 +122,6 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("../layout/floating-header", () => ({ useFloatingHeaderInset: () => mocks.headerInset }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: mocks.copyCode }));
 vi.mock("expo-web-browser", () => ({ openBrowserAsync: mocks.openBrowser }));
-vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => null }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../messages/message-action-sheet", () => ({ presentMessageActionSheet: vi.fn() }));
 vi.mock("../notifications/live-notifications", () => ({

@@ -1343,10 +1343,11 @@ describe("notes that can't be posted as messages", () => {
   });
 
   it("posts one heads-up at once once a fresh turn calls a browser or desktop tool", async () => {
-    const sent = async (trigger: string, step: string, graphical = true) => {
+    const sent = async (trigger: string, step: string, graphical = true, directChat = false) => {
       const { messages } = await runTurn("", false, undefined, [], "fyi", {
         trigger,
         graphical,
+        directChat,
         runtime: async function* (request) {
           await request.executeTool!(step, {}, "call-0").catch(() => undefined);
           for (const [index, message] of [
@@ -1362,7 +1363,7 @@ describe("notes that can't be posted as messages", () => {
     };
     const headsUp = ["This will take a few minutes."];
     expect(await sent("user", "computer_observe")).toEqual(headsUp);
-    expect(await sent("messaging", "browser_snapshot")).toEqual(headsUp);
+    expect(await sent("messaging", "browser_snapshot", true, true)).toEqual(headsUp);
     // Other steps, tools this computer lacks, and reactions keep the fresh-turn rule.
     expect(await sent("user", "shell")).toEqual([]);
     expect(await sent("user", "browser_snapshot", false)).toEqual([]);
@@ -2990,13 +2991,13 @@ describe("a group member the message named nobody for", () => {
     expect(result.messages).toEqual([]);
   });
 
-  it("still offers handoff_to_bot on an untagged group turn so a bot can hand off the next stage", async () => {
+  it("still offers message_group on an untagged group turn so a bot can hand off the next stage", async () => {
     const offered = async (optional: boolean) =>
       (
         (await turn(optional, [text("NO_RESPONSE"), done])).runtimeRun.mock.calls[0]![0].tools ?? []
       ).map((tool: { name: string }) => tool.name);
-    expect(await offered(true)).toContain("handoff_to_bot");
-    expect(await offered(false)).toContain("handoff_to_bot");
+    expect(await offered(true)).toContain("message_group");
+    expect(await offered(false)).toContain("message_group");
   });
 
   it("gets neither the guidance nor a silent ending when the message named it", async () => {

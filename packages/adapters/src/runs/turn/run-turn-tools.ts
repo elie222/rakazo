@@ -1,14 +1,11 @@
 import { humanizeToolName, isBackgroundRunTrigger } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { isToolPauseResult } from "../../approvals/approval-effect.js";
+import { prepareConversationRetention } from "../../memory/conversation-submission.js";
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
 import { connectorStepNames } from "../../runtime/pi/tools/tool-activity.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { publishMessage, redactBlocks } from "../assembly/run-messages.js";
-import {
-  conversationRetentionMessages,
-  enqueueConversationRetention,
-} from "../lifecycle/run-complete.js";
 import { finishFailedRun } from "../lifecycle/run-fail.js";
 import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lifecycle.js";
 import {
@@ -84,11 +81,11 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
   if (!reply.toolCalls.some((call) => call.executionId === event.executionId))
     showToolStep(ctx, event);
   // Text before ask_user stays pending: the run pauses next, and the question needs it. So does
-  // text before a group handoff, which the handoff posts (see handoff_to_bot).
+  // text before a group handoff, which the handoff posts (see message_group).
   const heldNote =
     event.name === "message_user" ||
     event.name === "ask_user" ||
-    (event.name === "handoff_to_bot" && thread.groupId)
+    (event.name === "message_group" && thread.groupId)
       ? undefined
       : await publishMidTurnNarration(ctx);
   // A step without a note of its own replaces the earlier one in the live view, so its status
@@ -201,7 +198,7 @@ async function stopStuckToolLoop(ctx: RunContext, toolName: string, refusal?: To
       ? overLimitStopText(humanName, overLimit)
       : loopGuardStopText(humanName, ctx.state.toolCallStreak);
   await ctx.settleRunningHelpers();
-  const answeredMessageIds = await conversationRetentionMessages(ctx);
+  const retention = await prepareConversationRetention(ctx);
   const stopped = await deps.events.finalizeRun({
     spaceId: run.spaceId,
     threadId: thread.id,
@@ -215,13 +212,14 @@ async function stopStuckToolLoop(ctx: RunContext, toolName: string, refusal?: To
       ? { outcome: "failed" as const, error: stuckText }
       : {
           outcome: "completed" as const,
+          enqueueReplyBackups: retention?.enqueue,
           blocks: isBackgroundRunTrigger(run.trigger)
             ? []
             : [{ kind: "text" as const, text: stuckText }],
         }),
   });
   if (!stopped) return;
-  await enqueueConversationRetention(ctx, answeredMessageIds);
+  retention?.start();
   const stoppedForOverLimit = overLimit >= MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS;
   const loop = loopGuardStop(ctx.state.toolCallStreak);
   logLoopGuardStop(

@@ -28,11 +28,13 @@ import { includedVoiceOption } from "@rakazo/i18n/voice";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
+  Checkbox,
   Disclosure,
   Field,
   FieldLabel,
   FormActions,
   Input,
+  Label,
   OptionSelect,
   Spinner,
   toast,
@@ -145,6 +147,7 @@ export function VoiceSettingsOverlay({
     setSpeechModel,
     setBaseUrl,
     setTtsModel,
+    setTranscriptionEnabled,
     setSttModel,
     setSttBaseUrl,
     setSttApiKey,
@@ -365,6 +368,7 @@ export function VoiceSettingsOverlay({
   // Connections are managed from the account; a Space can still connect one it lacks.
   const managesConnection = scope === "account" || !credential;
   const keyless = Boolean(selected?.keyless);
+  const modelConnectionOnly = Boolean(selected?.modelConnectionOnly);
   const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
     entry: selected && { ...selected, serverEndpoint: selfHosted },
     credential,
@@ -373,7 +377,11 @@ export function VoiceSettingsOverlay({
   });
   const offersModelConnection = modelConnections.length > 0 || Boolean(modelSignIn);
   const keyFolded =
-    !linked && !credential?.hasKey && offersModelConnection && keyShownFor !== selected?.id;
+    !modelConnectionOnly &&
+    !linked &&
+    !credential?.hasKey &&
+    offersModelConnection &&
+    keyShownFor !== selected?.id;
 
   /** Connects with the key form, or through the account's model connection when given one. */
   async function connect(modelCredentialId?: string): Promise<boolean> {
@@ -689,7 +697,7 @@ export function VoiceSettingsOverlay({
                         />
                       </Field>
                     ) : null}
-                    {keyless || linked || keyFolded ? null : (
+                    {keyless || modelConnectionOnly || linked || keyFolded ? null : (
                       <Field className="mt-5">
                         <FieldLabel htmlFor={apiKeyId}>
                           <Trans>API key</Trans>
@@ -733,6 +741,24 @@ export function VoiceSettingsOverlay({
                             placeholder={DEFAULT_COMPATIBLE_TTS_MODEL}
                           />
                         </Field>
+                        {selected.optionalTranscription ? (
+                          <Label className="mt-5 min-h-9 gap-3">
+                            <Checkbox
+                              checked={draft.transcriptionEnabled}
+                              disabled={scope === "space" && pending === "connect"}
+                              onCheckedChange={(enabled) => {
+                                edited.current.add("transcriptionEnabled");
+                                setTranscriptionEnabled(enabled);
+                              }}
+                            />
+                            <Trans>Transcribe audio</Trans>
+                          </Label>
+                        ) : null}
+                      </>
+                    ) : null}
+                    {selfHosted &&
+                    (!selected.optionalTranscription || draft.transcriptionEnabled) ? (
+                      <>
                         <Field className="mt-5">
                           <FieldLabel htmlFor={sttModelId}>
                             <Trans>Transcription model</Trans>
@@ -812,7 +838,10 @@ export function VoiceSettingsOverlay({
                         ) : null}
                       </>
                     ) : null}
-                    {(keyless && credential) || linked || keyFolded ? null : (
+                    {(keyless && credential) ||
+                    modelConnectionOnly ||
+                    linked ||
+                    keyFolded ? null : (
                       <FormActions className="mt-3">
                         <Button
                           type="button"
@@ -825,6 +854,10 @@ export function VoiceSettingsOverlay({
                             <Trans>Connecting…</Trans>
                           ) : keyless ? (
                             <Trans>Turn on</Trans>
+                          ) : credential &&
+                            selected.optionalTranscription &&
+                            draft.transcriptionEnabled !== credential.transcribe ? (
+                            <Trans>Reconnect to apply</Trans>
                           ) : credential && selfHosted ? (
                             <Trans>Reconnect</Trans>
                           ) : credential ? (
@@ -859,9 +892,10 @@ export function VoiceSettingsOverlay({
               onBlur={() => void saveSpeechModel()}
             />
           ) : null}
-          {selected?.realtimeModels && credential ? (
+          {selected?.realtime && credential ? (
             <VoiceCallModelRow
-              models={selected.realtimeModels}
+              key={selected.id}
+              models={selected.realtimeModels ?? []}
               value={credential.realtimeModel}
               disabled={busy}
               onChange={(next) => void saveCallModel(next)}
@@ -916,7 +950,7 @@ export function VoiceSettingsOverlay({
                       />
                     )}
                   </div>
-                  {sampleButton}
+                  {selected.realtimeOnly ? null : sampleButton}
                 </>
               }
             >

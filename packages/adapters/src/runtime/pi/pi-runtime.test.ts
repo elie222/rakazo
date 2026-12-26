@@ -82,10 +82,14 @@ describe("describeToolActivity", () => {
     expect(describeToolActivity("web_fetch", { url: "https://example.com" })).toBe(
       "Reading example.com",
     );
+    expect(describeToolActivity("generate_video", { prompt: "a sunset" })).toBe("Generating video");
+    expect(describeToolActivity("generate_image", { prompt: "a cat" })).toBe("Generating an image");
+    expect(describeToolActivity("recall_memory", {})).toBe("Checking memory");
+    expect(describeToolActivity("code_mode", { code: "return 1" })).toBe("Running a script");
   });
 
   it("names MCP server and remote tool", () => {
-    expect(describeToolActivity("mcp__brex__list_expenses", {})).toBe("Using brex: list_expenses");
+    expect(describeToolActivity("mcp__brex__list_expenses", {})).toBe("Using brex: list expenses");
     expect(describeToolActivity("mcp__demo-oauth__greet", {})).toBe("Using demo-oauth: greet");
   });
 
@@ -132,8 +136,8 @@ describe("describeToolActivity", () => {
     expect(line).not.toContain("user:");
   });
 
-  it("falls back to the tool name", () => {
-    expect(describeToolActivity("destination_write", undefined)).toBe("Using destination_write");
+  it("falls back to the humanized tool name", () => {
+    expect(describeToolActivity("destination_write", undefined)).toBe("Using destination write");
   });
 });
 

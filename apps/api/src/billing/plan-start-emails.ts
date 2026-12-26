@@ -1,4 +1,5 @@
 import type { BillingSubscriptionSnapshot } from "@rakazo/adapter-kit";
+import { isUnifiedPlanSubscription } from "@rakazo/contracts";
 import { retry } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { ScheduleLifecycleEmail } from "../email/lifecycle-email.js";
@@ -23,7 +24,11 @@ export async function schedulePlanStartEmails(
 ): Promise<void> {
   const { schedule } = deps;
   if (!schedule) return;
-  const remind = deps.modelCredits && live.byokPlan && !live.creditAmountCents;
+  const remind =
+    deps.modelCredits &&
+    live.byokPlan &&
+    !live.creditAmountCents &&
+    !isUnifiedPlanSubscription(live);
   // If the first mail is already due, shift both together to keep them a day apart.
   const now = Date.now();
   const start = live.currentPeriodStartsAt?.getTime() ?? now;

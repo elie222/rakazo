@@ -890,6 +890,134 @@ describe("openai-compatible provider", () => {
     });
   });
 
+  it("fills missing Responses details on save without changing the offered IDs", async () => {
+    const input = {
+      baseUrl: "https://models.example.com/v1",
+      apiProtocol: "responses" as const,
+      apiKey: "fake-api-key",
+    };
+    const visible = { visibility: "list", supported_in_api: true };
+    const catalog = {
+      models: [
+        {
+          ...visible,
+          slug: "lab/chat",
+          display_name: input.apiKey,
+          context_window: 65536,
+          input_modalities: ["text", "image"],
+          max_completion_tokens: 8192,
+          supported_reasoning_levels: [{ effort: "high" }, { effort: "low" }, { effort: "future" }],
+        },
+        { ...visible, slug: "chat", display_name: "Another model" },
+        { ...visible, slug: "other", visibility: "hide", context_window: 8192 },
+        { ...visible, slug: "private", supported_in_api: false, context_window: 8192 },
+      ],
+    };
+    const fetchImpl = vi.fn<typeof fetch>(async (url) =>
+      Response.json(
+        new URL(String(url)).searchParams.has("client_version")
+          ? catalog
+          : {
+              data: [{ id: "lab/chat", context_window: 32768 }, { id: "other" }, { id: "private" }],
+            },
+      ),
+    );
+    expect(await probeOpenAiCompatibleModels(input, fetchImpl)).toEqual([
+      "lab/chat",
+      "other",
+      "private",
+    ]);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(await probeOpenAiCompatibleModelDetails(input, fetchImpl)).toEqual({
+      "lab/chat": {
+        contextWindow: 32768,
+        images: true,
+        reasoning: true,
+        thinkingLevels: ["low", "high"],
+        maxTokens: 8192,
+      },
+      other: {},
+      private: {},
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    const [url, init] = fetchImpl.mock.calls[2]!;
+    expect(String(url)).toMatch(/^https:\/\/models\.example\.com\/v1\/models\?client_version=/);
+    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer fake-api-key");
+    expect(init?.redirect).toBe("error");
+  });
+
+  it("looks up the actual efforts when a Responses list only says reasoning is supported", async () => {
+    const input = { baseUrl: "https://models.example.com/v1", apiProtocol: "responses" as const };
+    const primary = {
+      id: "chat",
+      context_window: 32768,
+      input_modalities: ["text"],
+      supported_parameters: ["reasoning"],
+    };
+    const read = (efforts: string[]) =>
+      probeOpenAiCompatibleModelDetails(input, async (url) => {
+        const model = {
+          slug: "chat",
+          visibility: "list",
+          supported_in_api: true,
+          supported_reasoning_levels: efforts.map((effort) => ({ effort })),
+        };
+        return Response.json(
+          new URL(String(url)).search ? { models: [model] } : { data: [primary] },
+        );
+      });
+    expect((await read(["high"])).chat?.thinkingLevels).toEqual(["high"]);
+    const listedModels = await read([]);
+    expect(listedModels.chat?.reasoning).toBe(false);
+    const savedAgain = await probeOpenAiCompatibleModelDetails(
+      { ...input, listedModels },
+      async (url) =>
+        new URL(String(url)).search
+          ? new Response(null, { status: 503 })
+          : Response.json({ data: [primary] }),
+    );
+    expect(savedAgain.chat?.reasoning).toBe(false);
+  });
+
+  it("fills gaps from saved details if the extra catalog fails but respects caller cancellation", async () => {
+    const input = {
+      baseUrl: "https://models.example.com/v1",
+      apiProtocol: "responses" as const,
+      listedModels: {
+        a: {
+          displayName: "Previous",
+          contextWindow: 32768,
+          images: false,
+          reasoning: true,
+          thinkingLevels: ["low" as const],
+        },
+        removed: { displayName: "Removed" },
+      },
+    };
+    const controller = new AbortController();
+    const primary = { data: [{ id: "a", name: "Original" }, { id: "new" }] };
+    const read = (extra: () => Response) =>
+      probeOpenAiCompatibleModelDetails(
+        input,
+        async (url) => (new URL(String(url)).search ? extra() : Response.json(primary)),
+        controller.signal,
+      );
+    await expect(read(() => new Response("invalid"))).resolves.toEqual({
+      a: { ...input.listedModels.a, displayName: "Original" },
+      new: {},
+    });
+    await expect(read(() => Response.json(primary))).resolves.toEqual({
+      a: { displayName: "Original" },
+      new: {},
+    });
+    await expect(
+      read(() => {
+        controller.abort();
+        return new Response(null, { status: 503 });
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("probes /v1/models with mocked fetch", async () => {
     const fetchImpl = async () =>
       new Response(JSON.stringify({ object: "list", data: [{ id: "a" }, { id: "b" }] }), {

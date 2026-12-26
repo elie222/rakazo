@@ -318,4 +318,30 @@ export const FR_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "Impossible de joindre {host}",
   "Reconnecting…": "Reconnexion…",
   "Switch server": "Changer de serveur",
+  "Let bots on {host} use Calendar?": "Autoriser les bots de {host} à utiliser Calendrier ?",
+  "They can read your events and add new ones.":
+    "Ils peuvent lire vos événements et en ajouter de nouveaux.",
+  "Let bots on {host} use Reminders?": "Autoriser les bots de {host} à utiliser Rappels ?",
+  "They can read your reminders, add new ones and mark them done.":
+    "Ils peuvent lire vos rappels, en ajouter de nouveaux et les marquer comme terminés.",
+  "Let bots on {host} use Notes?": "Autoriser les bots de {host} à utiliser Notes ?",
+  "They can read your notes and create new ones.":
+    "Ils peuvent lire vos notes et en créer de nouvelles.",
+  "Let bots on {host} use Messages?": "Autoriser les bots de {host} à utiliser Messages ?",
+  "They can read your texts. You approve each text before it is sent.":
+    "Ils peuvent lire vos messages. Vous approuvez chaque message avant son envoi.",
+  "Let bots on {host} use Contacts?": "Autoriser les bots de {host} à utiliser Contacts ?",
+  "They can search your contacts.": "Ils peuvent rechercher dans vos contacts.",
+  "Let bots on {host} use Mail?": "Autoriser les bots de {host} à utiliser Mail ?",
+  "They can search and read your email and save drafts.":
+    "Ils peuvent rechercher et lire vos e-mails et enregistrer des brouillons.",
+  "Let bots on {host} see this Mac’s location?":
+    "Autoriser les bots de {host} à voir la position de ce Mac ?",
+  "They can see where this Mac is.": "Ils peuvent voir où se trouve ce Mac.",
+  "You can revoke access from the app menu.":
+    "Vous pouvez révoquer l’accès depuis le menu de l’app.",
+  "Send this text to {recipient}?": "Envoyer ce message à {recipient} ?",
+  "From a bot on {host}": "D’un bot sur {host}",
+  Send: "Envoyer",
+  "Revoke Mac App Access": "Révoquer l’accès aux apps du Mac",
 };

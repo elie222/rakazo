@@ -1,24 +1,22 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { ModelSettings, ThinkingLevel } from "@rakazo/contracts";
+import type { ModelApiProtocol, ModelSettings, ThinkingLevel } from "@rakazo/contracts";
 import {
   connectedModelLabel,
   MAX_MODEL_CONTEXT_WINDOW,
   MAX_MODEL_MAX_TOKENS,
+  OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
 import type { ModelSettingsFields } from "@rakazo/core";
 import {
   catalogEntryFor,
   connectionServesModel,
-  credentialModelSettings,
   modelCapabilitiesConfigurable,
-  modelDefaultThinkingLevel,
   modelHasOwnSettings,
   modelSettingsDefaults,
-  modelSettingsFields,
-  modelSettingsRequest,
-  modelSettingsThinkingLevels,
+  modelSettingsForm,
 } from "@rakazo/core";
+import { modelProtocolOverrides } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import type { QueryFunction } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -119,7 +117,10 @@ function ModelSettingsForm(route: ModelRoute) {
   // A copy read before this screen opened is not what the form may start from.
   const loaded = query.isFetchedAfterMount ? query.data : undefined;
   // Edits belong to the read they were made on; the next one starts from what is saved.
-  const [draft, setDraft] = useState<{ on: ModelRead; fields: ModelSettingsFields } | null>(null);
+  const [draft, setDraft] = useState<{
+    on: ModelRead;
+    fields: Partial<ModelSettingsFields>;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -161,26 +162,18 @@ function ModelSettingsForm(route: ModelRoute) {
 
   const entry = loaded?.entry;
   const title = connectedModelLabel(loaded?.credential, modelId, entry);
-  const form = loaded ? settingsForm(loaded) : undefined;
+  const form = loaded
+    ? modelSettingsForm(
+        loaded.credential,
+        entry,
+        modelId,
+        draft?.on === loaded ? draft.fields : undefined,
+      )
+    : undefined;
   useScreenHeader({
     title: title || undefined,
     action: form?.dirty ? { label: t`Save`, busy: pending, onPress: () => save() } : null,
   });
-
-  function settingsForm(shown: NonNullable<ModelRead>) {
-    const { credential } = shown;
-    const thinkingLevels = modelSettingsThinkingLevels(credential, shown.entry, modelId);
-    const own = credentialModelSettings(credential, modelId);
-    const saved = modelSettingsFields(own, shown.entry, {
-      level: modelDefaultThinkingLevel(credential, modelId),
-      levels: thinkingLevels,
-    });
-    const fields = draft?.on === shown ? draft.fields : saved;
-    const dirty = (Object.keys(fields) as (keyof ModelSettingsFields)[]).some(
-      (key) => fields[key] !== saved[key],
-    );
-    return { thinkingLevels, own, saved, fields, dirty };
-  }
 
   if (!loaded || !form) {
     return (
@@ -193,7 +186,7 @@ function ModelSettingsForm(route: ModelRoute) {
   const shown = loaded;
   const { credential } = shown;
   const provider = credential.provider;
-  const { thinkingLevels, own, saved, fields } = form;
+  const { thinkingLevels, request, fields } = form;
   const runs = credential.modelDefaults?.[modelId];
   const defaults = modelSettingsDefaults(provider, entry, runs);
   const capabilities = modelCapabilitiesConfigurable(provider, entry);
@@ -201,7 +194,7 @@ function ModelSettingsForm(route: ModelRoute) {
   function update(patch: Partial<ModelSettingsFields>) {
     setDraft((current) => ({
       on: shown,
-      fields: { ...(current?.on === shown ? current.fields : saved), ...patch },
+      fields: { ...(current?.on === shown ? current.fields : undefined), ...patch },
     }));
     setError(null);
     setNotice(null);
@@ -209,13 +202,6 @@ function ModelSettingsForm(route: ModelRoute) {
 
   function save() {
     Keyboard.dismiss();
-    const request = modelSettingsRequest({
-      fields,
-      provider,
-      entry,
-      runs,
-      followedThinkingLevel: own.thinkingLevel ? undefined : saved.thinkingLevel,
-    });
     if (request.status === "invalid") {
       announce({
         error:
@@ -272,6 +258,17 @@ function ModelSettingsForm(route: ModelRoute) {
             onChange={(thinkingLevel) => update({ thinkingLevel: thinkingLevel as ThinkingLevel })}
             disabled={pending}
           />
+          {provider === OPENAI_COMPATIBLE_PROVIDER_ID ? (
+            <MenuPicker
+              label={t`Protocol`}
+              choices={modelProtocolOverrides(credential.apiProtocol)}
+              value={fields.apiProtocol ?? ""}
+              onChange={(value) =>
+                update({ apiProtocol: (value || undefined) as ModelApiProtocol | undefined })
+              }
+              disabled={pending}
+            />
+          ) : null}
         </SettingsGroup>
       ) : null}
       {fields.images ? (

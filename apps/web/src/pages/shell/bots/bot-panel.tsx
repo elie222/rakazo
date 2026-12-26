@@ -10,9 +10,12 @@ import type {
 } from "@rakazo/contracts";
 import {
   BOT_NAME_MAX_LENGTH,
+  botAllowsUserComputer,
   FIRST_BOT_SPAWN_KEY,
   isBuiltinToolName,
+  isUserComputerToolName,
   resolveBotAvatarSet,
+  withBotUserComputer,
 } from "@rakazo/contracts";
 import { botModelKey, botModelState, composerDraftKey } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
@@ -48,6 +51,7 @@ import {
   DescriptionGroup,
   ModelRow,
   PanelSection,
+  PermissionsGroup,
   SettingsCard,
   SwitchRow,
   ToolsGroup,
@@ -188,7 +192,7 @@ export function BotSettings({
     readAloud: bot.autoSpeak || Boolean(bot.voiceId),
     dailyCheckIns: bot.dailyCheckIns === false,
     crossSpaceCommunication: bot.crossSpaceCommunication === false,
-    tools: (bot.disabledBuiltinTools ?? []).length > 0,
+    tools: (bot.disabledBuiltinTools ?? []).some((name) => !isUserComputerToolName(name)),
   };
   // Once shown, a row stays, so newer bot data can reveal one but never hide one mid-edit.
   const [changedBefore, setChangedBefore] = useState(changedNow);
@@ -218,6 +222,8 @@ export function BotSettings({
   const [disabledBuiltinTools, setDisabledBuiltinTools] = useState<string[]>(
     bot.disabledBuiltinTools ?? [],
   );
+  const otherDisabledTools = disabledBuiltinTools.filter((name) => !isUserComputerToolName(name));
+  const allowsUserComputer = botAllowsUserComputer(disabledBuiltinTools);
   // The list on screen is updated before the save returns. This stays on the
   // last list the server accepted so a rejection can undo that preview.
   const persistedDisabledToolsRef = useRef(disabledBuiltinTools);
@@ -853,46 +859,6 @@ export function BotSettings({
                   onVoiceIdChange={setVoiceId}
                 />
               ) : null}
-              {changed.dailyCheckIns || bot.spawnKey === FIRST_BOT_SPAWN_KEY ? (
-                <SwitchRow
-                  id={`${ids}-daily-check-ins`}
-                  label={
-                    bot.spawnKey === FIRST_BOT_SPAWN_KEY ? (
-                      <Trans>Check mail and calendar every 4 hours</Trans>
-                    ) : (
-                      <Trans>Daily check-ins on unfinished work</Trans>
-                    )
-                  }
-                  checked={dailyCheckIns}
-                  disabled={saving || !canEdit}
-                  onChange={(checked) => {
-                    setDailyCheckIns(checked);
-                    void enqueueSave({ dailyCheckIns: checked });
-                  }}
-                />
-              ) : null}
-              {changed.crossSpaceCommunication ? (
-                <SwitchRow
-                  id={`${ids}-cross-space`}
-                  label={<Trans>Allow cross-space bot communication</Trans>}
-                  checked={crossSpaceCommunication}
-                  disabled={saving || !canEdit}
-                  onChange={(checked) => {
-                    setCrossSpaceCommunication(checked);
-                    void enqueueSave({ crossSpaceCommunication: checked });
-                  }}
-                />
-              ) : null}
-              <SwitchRow
-                id={`${ids}-fleet-management`}
-                label={<Trans>Manage other bots</Trans>}
-                checked={fleetManagement}
-                disabled={saving || !canEdit}
-                onChange={(checked) => {
-                  setFleetManagement(checked);
-                  void enqueueSave({ fleetManagement: checked });
-                }}
-              />
               <SwitchRow
                 id={`${ids}-brief-updates`}
                 label={<Trans>Reply in short texts</Trans>}
@@ -917,6 +883,34 @@ export function BotSettings({
                 />
               ) : null}
             </SettingsCard>
+            <PermissionsGroup
+              ids={ids}
+              allowsUserComputer={allowsUserComputer}
+              onAllowsUserComputerChange={(checked) => {
+                const next = withBotUserComputer(disabledBuiltinTools, checked);
+                setDisabledBuiltinTools(next);
+                void enqueueSave({ disabledBuiltinTools: next });
+              }}
+              dailyCheckIns={dailyCheckIns}
+              personal={bot.spawnKey === FIRST_BOT_SPAWN_KEY}
+              showDailyCheckIns={bot.spawnKey === FIRST_BOT_SPAWN_KEY || changed.dailyCheckIns}
+              onDailyCheckInsChange={(checked) => {
+                setDailyCheckIns(checked);
+                void enqueueSave({ dailyCheckIns: checked });
+              }}
+              crossSpaceCommunication={crossSpaceCommunication}
+              showCrossSpaceCommunication={changed.crossSpaceCommunication}
+              onCrossSpaceCommunicationChange={(checked) => {
+                setCrossSpaceCommunication(checked);
+                void enqueueSave({ crossSpaceCommunication: checked });
+              }}
+              fleetManagement={fleetManagement}
+              onFleetManagementChange={(checked) => {
+                setFleetManagement(checked);
+                void enqueueSave({ fleetManagement: checked });
+              }}
+              disabled={saving || !canEdit}
+            />
             {settingsOpen ? <MeetingSpeechSettings botId={bot.id} canEdit={canEdit} /> : null}
             {canManageAccess && settingsOpen ? (
               <BotAccessSection
@@ -945,7 +939,7 @@ export function BotSettings({
             {changed.tools ? (
               <ToolsGroup
                 ids={ids}
-                disabledBuiltinTools={disabledBuiltinTools}
+                disabledBuiltinTools={otherDisabledTools}
                 disabled={!canEdit}
                 onDisable={disableBuiltinTool}
                 onEnable={(toolName) => {

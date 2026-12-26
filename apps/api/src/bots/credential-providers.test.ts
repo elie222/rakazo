@@ -4,6 +4,7 @@ import {
   loadConnection,
   saveConnection,
   storeBotSecret,
+  vaultProvider,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { encodeExternalLoginReference, IDENTITY_CONFIRMATION_REQUIRED } from "@rakazo/contracts";
@@ -27,6 +28,7 @@ const SITE = "https://bank.example.test";
 const closers: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   for (const close of closers.splice(0)) await close();
 });
@@ -48,7 +50,12 @@ function setup(options: { confirmed?: boolean; origins?: string } = {}) {
   prisma.spaceMember = {
     ...(prisma.spaceMember as object),
     findMany: vi.fn(async () => [
-      { userId: "user_a", member: { user: { name: "Dana", email: "user@example.test" } } },
+      {
+        userId: "user_a",
+        spaceId: actor.spaceId,
+        space: { name: "Work" },
+        member: { user: { name: "Dana", email: "user@example.test" } },
+      },
     ]),
   };
   prisma.bot = {
@@ -82,6 +89,62 @@ function setup(options: { confirmed?: boolean; origins?: string } = {}) {
 }
 
 describe("credential provider settings", () => {
+  it("confirms identity before opening a direct vault and never returns its token", async () => {
+    const direct = vaultProvider("1password")!;
+    const open = vi.spyOn(direct, "connect").mockResolvedValue({ id: "vault-a", title: "Work" });
+    const catalog = vi.spyOn(direct, "catalog").mockResolvedValue([
+      {
+        id: ITEM,
+        title: "Bank",
+        revision: 1,
+        urls: [SITE],
+        fields: [{ label: "password", hidden: true }],
+      },
+    ]);
+    const { client, db, confirmation } = setup({ origins: "1password@user_a" });
+    const api = client.credentialProviders;
+    const input = { origin: direct.id, token: "fake-secret-for-this-test" };
+    await expect(api.connect(input)).rejects.toMatchObject({
+      code: IDENTITY_CONFIRMATION_REQUIRED,
+    });
+    expect(open).not.toHaveBeenCalled();
+    confirmation.confirmed = true;
+    await expect(
+      api.connect({ ...input, origin: "https://gateway.example.test" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    catalog.mockRejectedValueOnce(new Error(input.token));
+    const connection = await api.connect(input);
+    expect(connection.initialSyncFailed).toBe(true);
+    catalog.mockRejectedValueOnce(new Error(input.token));
+    await expect(api.sync({ connectionId: connection.id })).rejects.toMatchObject({
+      code: "PROVIDER_UNREACHABLE",
+      status: 422,
+    });
+    expect((await api.sync({ connectionId: connection.id })).initialSyncFailed).toBeUndefined();
+    expect(connection).toMatchObject({ label: "1Password · Work", tokenAuth: true, paired: true });
+    expect(catalog.mock.calls[0]?.[0]).toEqual({ token: input.token, vaultId: "vault-a" });
+    expect(await api.logins()).toMatchObject([{ site: SITE, itemId: ITEM }]);
+    const status = await api.status();
+    expect(status).toMatchObject({
+      origins: [],
+      tokenProviders: [{ id: direct.id, label: direct.label }],
+    });
+    expect(JSON.stringify([connection, status, db.secretRows(), db.vaultRows()])).not.toContain(
+      input.token,
+    );
+    const id = { connectionId: connection.id };
+    await expect(api.createPairing(id)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", "1password@user_b");
+    await expect(api.sync(id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await api.status()).toMatchObject({
+      available: true,
+      connections: [{ allowed: false }],
+    });
+    await api.disconnect(id);
+    expect(db.vaultRows()).toHaveLength(0);
+    expect((await api.status()).connections).toHaveLength(0);
+  });
+
   it("are hidden unless the deployment names a provider for this person", async () => {
     const { client } = setup({ origins: "http://127.0.0.1:8080@user_b" });
     expect(await client.credentialProviders.logins()).toEqual([]);
@@ -148,6 +211,62 @@ describe("credential provider settings", () => {
     expect(
       await loadConnection({ prisma: db.prisma, secretStore: secrets }, "user_a", created.id),
     ).toBeUndefined();
+  });
+
+  it("requires confirmation and a listed collection, then verifies the gateway granted exactly that scope", async () => {
+    const origin = "http://127.0.0.1:8080";
+    const { client, db, secrets, confirmation } = setup({
+      confirmed: true,
+      origins: `${origin}@user_a`,
+    });
+    const store = { prisma: db.prisma, secretStore: secrets };
+    const rpc = client.credentialProviders;
+    const { id: connectionId } = await rpc.connect({ label: "Home", origin });
+    await rpc.createPairing({ connectionId });
+    const stored = (await loadConnection(store, actor.userId, connectionId))!;
+    const choice = { id: "work", name: "Work" };
+    const advertised = {
+      sharing: { choices: [choice] } as unknown,
+      fields: [],
+      key: Buffer.from(stored.key!, "base64url"),
+      connectionId,
+      userId: actor.userId,
+    };
+    const provider = await fakeCredentialProvider(advertised);
+    closers.push(provider.close);
+    await saveConnection(store, actor, { ...stored, origin: provider.origin });
+    vi.stubEnv("RAKAZO_CREDENTIAL_PROVIDER_ORIGINS", `${provider.origin}@user_a`);
+    expect((await rpc.sync({ connectionId })).sharing).toEqual(advertised.sharing);
+    const grant = { collectionId: choice.id, bots: ["bot-1"] };
+    confirmation.confirmed = false;
+    await expect(rpc.sync({ connectionId, grant })).rejects.toMatchObject({
+      code: IDENTITY_CONFIRMATION_REQUIRED,
+    });
+    confirmation.confirmed = true;
+    await expect(
+      rpc.sync({ connectionId, grant: { ...grant, collectionId: "private" } }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      rpc.sync({ connectionId, grant: { ...grant, bots: ["bot-other-space"] } }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(provider.control.requests).toBe(1);
+    advertised.sharing = { selected: choice, bots: "any" };
+    await expect(rpc.sync({ connectionId, grant })).rejects.toMatchObject({
+      code: "UNPROCESSABLE_CONTENT",
+    });
+    // A refresh cannot silently accept a broader grant than the user requested.
+    await expect(rpc.sync({ connectionId })).rejects.toMatchObject({
+      code: "PROVIDER_UNREACHABLE",
+    });
+    expect((await rpc.status()).connections[0]?.sharing).toEqual({ choices: [choice] });
+    advertised.sharing = { selected: choice, bots: grant.bots };
+    expect((await rpc.sync({ connectionId, grant })).sharing).toEqual(advertised.sharing);
+    const requests = provider.control.requests;
+    expect((await rpc.sync({ connectionId, grant })).sharing).toEqual(advertised.sharing);
+    expect(provider.control.requests).toBe(requests);
+    await expect(
+      rpc.sync({ connectionId, grant: { ...grant, bots: "any" } }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
   it("reads the provider's items and saves a login from one of its sites", async () => {

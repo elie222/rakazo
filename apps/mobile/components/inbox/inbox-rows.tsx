@@ -237,6 +237,7 @@ export function SectionChevron({ collapsed }: { collapsed: boolean }) {
  */
 export const PinnedTiles = memo(function PinnedTiles({
   chats,
+  parked = false,
   onOpenBot,
   onOpenGroup,
   onLongPressBot,
@@ -250,6 +251,8 @@ export const PinnedTiles = memo(function PinnedTiles({
   onReorder,
 }: {
   chats: PinnedChat[];
+  /** Parked chats use their own status activity so they never mirror active-account bots with the same id. */
+  parked?: boolean;
   onOpenBot: (bot: MobileBot | SpaceBot) => void;
   onOpenGroup: (group: MobileGroup | SpaceGroup) => void;
   /** Without them a long press opens the tile's context menu. */
@@ -258,8 +261,8 @@ export const PinnedTiles = memo(function PinnedTiles({
   onBotAction: (action: InboxRowAction, bot: MobileBot | SpaceBot) => void;
   onGroupAction: (action: InboxRowAction, group: MobileGroup | SpaceGroup) => void;
   /** The sections of the chat's space, which its menu can move it between. */
-  sectionsOf: (spaceId: string | undefined) => readonly MobileBotSection[];
-} & Omit<RowMenuProps, "sections">) {
+  sectionsOf?: (spaceId: string | undefined) => readonly MobileBotSection[];
+} & Partial<Omit<RowMenuProps, "sections">>) {
   const { i18n, t } = useLingui();
   const styles = useThemedStyles(createInboxStyles);
   const selectedId = useContext(SelectedChatContext);
@@ -282,7 +285,9 @@ export const PinnedTiles = memo(function PinnedTiles({
             chat.kind === "bot"
               ? onLongPressBot && (() => onLongPressBot(chat.bot))
               : onLongPressGroup && (() => onLongPressGroup(chat.group));
-          const sections = sectionsOf(target.chat.spaceId);
+          const sections = sectionsOf?.(target.chat.spaceId);
+          const botActivity =
+            parked && chat.kind === "bot" ? logoAvatarStatusActivity(chat.bot.status) : undefined;
           return (
             <ChatTileMenu
               key={`${chat.kind}-${id}`}
@@ -301,6 +306,7 @@ export const PinnedTiles = memo(function PinnedTiles({
                       spawnKey={chat.bot.spawnKey}
                       avatarSet={chat.bot.avatarSet}
                       identity={chat.bot.id}
+                      activity={botActivity}
                       size={32}
                     />
                   ) : (
@@ -308,10 +314,15 @@ export const PinnedTiles = memo(function PinnedTiles({
                   ),
               }}
               onAction={runAction}
-              onOrganize={(update) => onOrganize(target.kind, target.chat, update)}
-              onEditSection={(mode) => onEditSection(target.kind, target.chat, mode, sections)}
+              onOrganize={onOrganize && ((update) => onOrganize(target.kind, target.chat, update))}
+              onEditSection={
+                onEditSection &&
+                sections &&
+                ((mode) => onEditSection(target.kind, target.chat, mode, sections))
+              }
               onSnooze={onSnooze && ((until) => onSnooze(target.kind, target.chat, until))}
               onReorder={chat.kind === "bot" ? onReorder : undefined}
+              canDelete={chat.kind === "group" ? chat.group.canDelete : undefined}
             >
               <Pressable
                 accessibilityRole="button"
@@ -344,6 +355,7 @@ export const PinnedTiles = memo(function PinnedTiles({
                     spawnKey={chat.bot.spawnKey}
                     avatarSet={chat.bot.avatarSet}
                     identity={chat.bot.id}
+                    activity={botActivity}
                     size={avatarSize}
                     status={chat.bot.status}
                     muted={chat.bot.notifyOnFinish === false}
@@ -420,6 +432,7 @@ function useChatTime(
 export function ChatSwipe({
   target,
   rowKey = `${target.kind}:${target.chat.id}`,
+  parked = false,
   onAction,
   sections,
   onOrganize,
@@ -437,9 +450,10 @@ export function ChatSwipe({
     | { kind: "group"; chat: MobileGroup | SpaceGroup };
   /** Height cache key, for rows of a different layout than the inbox's. */
   rowKey?: string;
+  parked?: boolean;
   onAction: (action: InboxRowAction) => void;
   children: ReactElement;
-} & RowMenuProps) {
+} & Partial<RowMenuProps>) {
   const { kind, chat } = target;
   return (
     <InboxSwipeRow
@@ -459,6 +473,7 @@ export function ChatSwipe({
               spawnKey={target.chat.spawnKey}
               avatarSet={target.chat.avatarSet}
               identity={target.chat.id}
+              activity={parked ? logoAvatarStatusActivity(target.chat.status) : undefined}
               size={32}
             />
           ) : (
@@ -466,11 +481,14 @@ export function ChatSwipe({
           ),
       }}
       onAction={onAction}
-      onOrganize={(update) => onOrganize(kind, chat, update)}
-      onEditSection={(mode) => onEditSection(kind, chat, mode, sections)}
+      onOrganize={onOrganize && ((update) => onOrganize(kind, chat, update))}
+      onEditSection={
+        onEditSection && sections && ((mode) => onEditSection(kind, chat, mode, sections))
+      }
       snoozed={snoozed}
       onSnooze={onSnooze}
       onReorder={onReorder}
+      canDelete={target.kind === "group" ? target.chat.canDelete : undefined}
     >
       {children}
     </InboxSwipeRow>
@@ -559,6 +577,8 @@ export const BotRow = memo(function BotRow({
   return onAction && sections && onOrganize && onEditSection ? (
     <ChatSwipe
       target={{ kind: "bot", chat: bot }}
+      rowKey={parkedRowKey}
+      parked={Boolean(parkedRowKey)}
       onAction={runAction}
       sections={sections}
       onOrganize={onOrganize}
@@ -575,6 +595,7 @@ export const BotRow = memo(function BotRow({
 });
 
 export const GroupRow = memo(function GroupRow({
+  parkedRowKey,
   origin,
   group,
   day,
@@ -587,6 +608,7 @@ export const GroupRow = memo(function GroupRow({
   onEditSection,
   onSnooze,
 }: {
+  parkedRowKey?: string;
   origin?: string;
   group: MobileGroup | SpaceGroup;
   day: number;
@@ -625,6 +647,7 @@ export const GroupRow = memo(function GroupRow({
   return onAction && sections && onOrganize && onEditSection ? (
     <ChatSwipe
       target={{ kind: "group", chat: group }}
+      rowKey={parkedRowKey}
       onAction={runAction}
       sections={sections}
       onOrganize={onOrganize}
