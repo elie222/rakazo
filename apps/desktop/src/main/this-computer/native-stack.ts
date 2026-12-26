@@ -44,11 +44,10 @@ import {
   fetchServerBundle,
   installServerBundle,
   isInside,
+  pruneComputerImages,
   pruneRuntimes,
   RuntimeTooOldError,
   resolveContainerRuntime,
-  updateComputerImage,
-  VM_PLATFORM,
 } from "./mac-runtime.js";
 import type { ServiceSpec, SpawnProcess } from "./native-stack-processes.js";
 import { Service, spawnProcess } from "./native-stack-processes.js";
@@ -63,6 +62,9 @@ export const DATABASE_CONTAINER = "rakazo-postgres";
 /** The image and digest Compose runs, so both stacks run the same database. */
 export const POSTGRES_IMAGE =
   "postgres:16@sha256:e17e86066e5ef83e0952a9347f5c792b7ece00972e2aa787a6986f471b3dd3d5";
+const VM_PLATFORM = "linux/arm64";
+/** Without a platform, the runtime also fetches and unpacks the amd64 image. */
+const PULL_IMAGE = ["image", "pull", "--platform", VM_PLATFORM, "--progress", "plain"];
 /** The owner and database. Fixed, so the owner can never be the runtime login whatever the `.env` names. */
 const NATIVE_OWNER = "rakazo";
 const NATIVE_DATABASE = "rakazo";
@@ -383,23 +385,26 @@ export class NativeStackController extends StackLifecycle {
       onLine: (line) => this.push({ type: "output", line }),
     };
     const installers = this.deps.installers ?? {};
+    const computerImage = `${stackEnv.get("RAKAZO_COMPUTER_IMAGE") || COMPUTER_IMAGE}:${this.deps.imageTag}`;
     const ports = await this.ports();
     let server: { dir: string; manifest: ServerManifest };
     let runtime: ContainerRuntime;
-    const installs = [
-      (installers.server ?? installServerBundle)(runtimeDeps, this.deps.serverBundle),
-      (installers.containerRuntime ?? resolveContainerRuntime)({
-        ...runtimeDeps,
-        uid: this.deps.uid,
-        exists: this.deps.exists,
-        appRoot: this.dir("vm"),
-        logRoot: this.dir("vm-logs"),
-        keepOurs: ports.database === "ours",
-      }).then(async (resolved) => {
-        await this.pullDatabaseImage(resolved.cli, runtimeDeps.signal);
-        return resolved;
-      }),
-    ] as const;
+    const resolving = (installers.containerRuntime ?? resolveContainerRuntime)({
+      ...runtimeDeps,
+      uid: this.deps.uid,
+      exists: this.deps.exists,
+      appRoot: this.dir("vm"),
+      logRoot: this.dir("vm-logs"),
+      keepOurs: ports.database === "ours",
+    }).then(async (resolved) => {
+      await pruneComputerImages(runtimeDeps, resolved.cli, computerImage);
+      await this.pullDatabaseImage(resolved.cli, runtimeDeps.signal);
+      return resolved;
+    });
+    const install = installers.server ?? installServerBundle;
+    const bundle = () => install(runtimeDeps, this.deps.serverBundle);
+    // After the first start, old computer images go first: they may have filled the disk.
+    const installs = [ports.database ? resolving.then(bundle) : bundle(), resolving] as const;
     try {
       [server, runtime] = await Promise.all(installs);
     } catch (error) {
@@ -522,7 +527,6 @@ export class NativeStackController extends StackLifecycle {
     await writePrivateFile(this.dir(STACK_WEB_URL_FILE), this.currentWebUrl);
 
     const phoneNet = await resolveNativePhoneAccessEnv(this.deps, this.currentWebUrl, stackEnv);
-    const computerImage = `${stackEnv.get("RAKAZO_COMPUTER_IMAGE") || COMPUTER_IMAGE}:${this.deps.imageTag}`;
     const appEnv = this.appEnv(stackEnv, {
       DATABASE_URL: databaseUrl,
       LOCAL_VM_CLI: runtime.cli,
@@ -735,15 +739,11 @@ export class NativeStackController extends StackLifecycle {
       timeoutMs: CLI_TIMEOUT_MS,
     });
     if (present.code === 0) return;
-    const pulled = await this.deps.run(
-      cli,
-      ["image", "pull", "--platform", VM_PLATFORM, "--progress", "plain", POSTGRES_IMAGE],
-      {
-        ...options,
-        timeoutMs: IMAGE_PULL_TIMEOUT_MS,
-        onLine: (line) => this.push({ type: "output", line }),
-      },
-    );
+    const pulled = await this.deps.run(cli, [...PULL_IMAGE, POSTGRES_IMAGE], {
+      ...options,
+      timeoutMs: IMAGE_PULL_TIMEOUT_MS,
+      onLine: (line) => this.push({ type: "output", line }),
+    });
     if (pulled.code !== 0 && !signal.aborted)
       throw new DownloadError(`Pulling the database image exited with code ${pulled.code}`);
   }
@@ -920,14 +920,14 @@ export class NativeStackController extends StackLifecycle {
   private pullComputerImage(cli: string, image: string) {
     const controller = new AbortController();
     this.background = controller;
-    const run = (args: string[]) =>
-      this.deps.run(cli, args, {
+    void this.deps
+      .run(cli, [...PULL_IMAGE, image], {
         cwd: this.deps.stackDir,
         env: this.baseEnv(),
         timeoutMs: IMAGE_PULL_TIMEOUT_MS,
         signal: controller.signal,
-      });
-    void updateComputerImage(run, image).catch(() => undefined);
+      })
+      .catch(() => undefined);
   }
 
   private baseEnv(): Record<string, string> {

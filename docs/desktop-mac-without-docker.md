@@ -183,8 +183,8 @@ Nothing below is in the app download. All of it is fetched the first time **This
   check, then switch. Not built yet; until then the image stays pinned to 16 by digest, as in
   Compose.
 - Computer image updates: the existing **Update computer** flow rebuilds from the configured image;
-  the app pins the image tag of its own version. Before pulling it, the app deletes the images of
-  other releases that no computer was created from.
+  the app pins the image tag of its own version. Each start first deletes the images of other
+  releases that no computer was created from.
 - Docker users: when a Docker stack exists (its compose file is in the stack folder), no native
   stack exists yet (`.native-ports`), the saved setup is **This computer** and Docker answers, the
   app asks once ("Run Rakazo without Docker?" with **Move** and **Keep Docker**) and remembers the

@@ -431,6 +431,32 @@ describe("NativeStackController", () => {
     await again.stop();
   });
 
+  it("clears old computer images before an update's server bundle, which a full disk would fail", async () => {
+    const { deps, runs } = harness();
+    await mkdir(stackDir, { recursive: true });
+    await writeFile(path.join(stackDir, NATIVE_PORTS_FILE), JSON.stringify({ database: "theirs" }));
+    const old = "ghcr.io/elie222/rakazo/computer:v0.9.0";
+    let clearedFirst = false;
+    const controller = new NativeStackController({
+      ...deps,
+      run: async (binary, args, options) => {
+        const result = await deps.run(binary, args, options);
+        return args.join(" ") === "image ls --format json"
+          ? { ...result, stdout: JSON.stringify([{ configuration: { name: old } }]) }
+          : result;
+      },
+      installers: {
+        ...deps.installers,
+        server: async () => {
+          clearedFirst = runs.some((call) => call.args.join(" ") === `image rm ${old}`);
+          throw new DownloadError("stop here");
+        },
+      },
+    });
+    await controller.start();
+    expect(clearedFirst).toBe(true);
+  });
+
   it("keeps the running runtime copy when it reports its path resolved", async () => {
     const runtimeDir = path.join(stackDir, "runtime");
     await mkdir(path.join(runtimeDir, "container-1.6.0", "bin"), { recursive: true });
