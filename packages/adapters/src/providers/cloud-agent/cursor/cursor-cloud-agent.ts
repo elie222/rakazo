@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type {
   AdapterContext,
+  CloudAgentFile,
   CloudAgentHandle,
   CloudAgentLaunchRequest,
   CloudAgentProvider,
@@ -10,7 +11,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@rakazo/adapter-kit";
 import { z } from "zod";
-import { readBodyCapped } from "../../../web/web-ssrf.js";
+import { fetchSafeWebBytes, readBodyCapped } from "../../../web/web-ssrf.js";
 
 const agentSchema = z.object({
   id: z.string().min(1),
@@ -23,12 +24,20 @@ const runSchema = z.object({
   id: z.string().min(1),
   // Unknown future statuses read as running rather than wedging the poll.
   status: z.string(),
+  // A report that cannot be read never keeps the run's status from being read.
+  result: z.string().optional().catch(undefined),
   git: z
     .object({
       branches: z.array(z.object({ branch: z.string().optional(), prUrl: z.string().optional() })),
     })
     .optional(),
 });
+
+const artifactsSchema = z.object({
+  items: z.array(z.object({ path: z.string().min(1) })),
+});
+const downloadSchema = z.object({ url: z.string() });
+const DOWNLOAD_TIMEOUT_MS = 60_000;
 
 export interface CursorCloudAgentOptions {
   apiKey: string;
@@ -163,6 +172,37 @@ export class CursorCloudAgentProvider implements CloudAgentProvider {
     return this.get(id, context, snapshot.latestRunId);
   }
 
+  async files(id: string, report: string, context: AdapterContext): Promise<CloudAgentFile[]> {
+    const base = `/v1/agents/${encodeURIComponent(id)}/artifacts`;
+    const { items } = artifactsSchema.parse(
+      await this.request("GET", base, undefined, context.signal),
+    );
+    // Reports name a file by its place on the agent's machine, which ends in the listed path.
+    return items
+      .filter((item) => report.includes(item.path))
+      .map((item) => ({
+        path: item.path,
+        read: async (maxBytes) => {
+          const { url } = downloadSchema.parse(
+            await this.request(
+              "GET",
+              `${base}/download?path=${encodeURIComponent(item.path)}`,
+              undefined,
+              context.signal,
+            ),
+          );
+          // The link is signed on its own and leads to another host, so it never gets the key.
+          const file = await fetchSafeWebBytes(url, {
+            fetch: this.fetchImpl,
+            maxBytes,
+            timeoutMs: DOWNLOAD_TIMEOUT_MS,
+            signal: context.signal,
+          });
+          return file.body;
+        },
+      }));
+  }
+
   private async agent(id: string, signal: AbortSignal) {
     const parsed = agentSchema.safeParse(
       await this.request("GET", `/v1/agents/${encodeURIComponent(id)}`, undefined, signal),
@@ -194,6 +234,7 @@ export class CursorCloudAgentProvider implements CloudAgentProvider {
       latestRunId: run.id,
       ...(branch?.branch ? { branch: branch.branch } : {}),
       ...(branch?.prUrl ? { prUrl: branch.prUrl } : {}),
+      ...(run.result ? { report: run.result } : {}),
     };
   }
 

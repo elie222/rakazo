@@ -496,7 +496,7 @@ the Integrations screen are a separate connection from this messaging surface.
 
 ## Cloud coding agents
 
-Cloud agents delegate a repository task to a hosted coding agent and track its result in the bot's chat. They are separate from the bot computer and its in-turn subagents. Web, Electron, and mobile show the same status and pull-request link.
+Cloud agents delegate a repository task to a hosted coding agent and track its result in the bot's chat. They are separate from the bot computer and its in-turn subagents. Web, Electron, and mobile show the same status and pull-request link, and the pictures, videos and other files a finished Cursor agent names in its closing message.
 
 The default is `CLOUD_AGENT_PROVIDER=none`. Core workflows do not require Cursor or any other hosted coding provider.
 

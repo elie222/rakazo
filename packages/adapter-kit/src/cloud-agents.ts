@@ -37,6 +37,13 @@ export interface CloudAgentSnapshot {
   branch?: string;
   prUrl?: string;
   latestRunId?: string;
+  /** The agent's closing message, once the run has ended. */
+  report?: string;
+}
+
+export interface CloudAgentFile {
+  path: string;
+  read(maxBytes: number): Promise<Uint8Array>;
 }
 
 export interface CloudAgentReplyRequest {

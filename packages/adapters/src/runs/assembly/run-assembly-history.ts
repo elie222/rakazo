@@ -60,6 +60,8 @@ function historyTurn(
   if (!runId) return;
   if (transcript) return { runId, kind: "reply" } as const;
   const { blocks, intact } = readMessageBlocks(message);
+  // A coding agent's files join its card, in the message of the turn that launched it.
+  if (intact && blocks[0]?.kind === "cloud_agent") return { runId, kind: "outbound" } as const;
   if (!intact || blocks.length !== 1) return;
   const block = blocks[0]!;
   // Tools publish these alongside their result. Keep the visible description
