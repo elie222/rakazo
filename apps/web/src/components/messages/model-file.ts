@@ -1,10 +1,11 @@
-import type { Material, Mesh, Object3D, Raycaster } from "three";
+import type { Material, Mesh, Object3D, Raycaster, Texture } from "three";
 import {
   Box3,
   BufferGeometry,
   Float32BufferAttribute,
   Group,
   InstancedMesh,
+  Line,
   LineBasicMaterial,
   LineSegments,
   LoadingManager,
@@ -15,6 +16,7 @@ import {
   Points,
   PointsMaterial,
   SkinnedMesh,
+  Sphere,
   TextureLoader,
   Mesh as ThreeMesh,
   Vector3,
@@ -25,32 +27,59 @@ import { STLLoader } from "three/addons/loaders/STLLoader.js";
 
 /** Parsing blocks the page, so a larger file is only offered as a download. */
 export const MODEL_PREVIEW_MAX_BYTES = 25 * 1024 * 1024;
-/** Memory the numbers of any GLB may take; a large one may take 8 times its size. */
-const GLB_NUMBERS_BYTES = 64 * 1024 * 1024;
+/**
+ * What a model may cost to show, whatever its format. The unit is one corner of a triangle, about
+ * 100 bytes with its share of a cut; everything else a file asks for is weighed against that.
+ */
+const MAX_COST = 15_000_000;
+/** A part, and each further copy of one, beside its corners. */
+const PART_COST = 400;
+const COPY_COST = 2;
+/** The OBJ loader keeps its numbers in plain lists before it packs them. */
+const OBJ_CORNER_COST = 3;
+const PIXELS_PER_CORNER = 25;
+const BYTES_PER_CORNER = 4;
+/** Data a GLB may unpack to for each of its own bytes, before the rest counts as made up. */
+const GLB_UNPACKS = 8;
 const NUMBERS_IN = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
-/** Corners of triangles a model may draw: a small file can ask for far more by repeating itself. */
-const MAX_CORNERS = 30_000_000;
-/** What a part, and each further copy of one, costs beside its corners in memory and time. */
-const PART_CORNERS = 1000;
-const COPY_CORNERS = 10;
+/** From here up a GLB's corners are strips and fans, which make a triangle of each corner. */
+const GLB_STRIP = 5;
 
 /** The file is whole, but showing it could freeze the page. */
 export class ModelTooLargeError extends Error {}
 
-/** What a GLB says it holds, as far as its size goes. */
+/** Takes the cost of one thing after another, and refuses the model once it is too much. */
+function newBudget() {
+  let left = MAX_COST;
+  return (cost: number) => {
+    left -= cost;
+    if (!(left >= 0)) throw new ModelTooLargeError("Model costs too much to show");
+  };
+}
+
+type GltfNode = {
+  mesh?: number;
+  children?: number[];
+  extensions?: { EXT_mesh_gpu_instancing?: { attributes: Record<string, number> } };
+};
+
+/** What a GLB says it holds, as far as its cost goes. */
 type GltfJson = {
   accessors?: { count: number; type: keyof typeof NUMBERS_IN }[];
+  bufferViews?: { byteLength: number }[];
   meshes?: {
     primitives: {
       attributes: Record<string, number>;
       indices?: number;
+      mode?: number;
       targets?: Record<string, number>[];
     }[];
   }[];
-  nodes?: {
-    mesh?: number;
-    extensions?: { EXT_mesh_gpu_instancing?: { attributes: Record<string, number> } };
-  }[];
+  nodes?: GltfNode[];
+  skins?: { joints: number[] }[];
+  scene?: number;
+  scenes?: { nodes?: number[] }[];
+  animations?: unknown;
 };
 
 /** The model stays on one side of `at` along an axis (0 X, 1 Y, 2 Z): below it, or above it. */
@@ -65,10 +94,10 @@ export function meshesIn(model: Object3D): Mesh[] {
 }
 
 /** Reads an STL. Its normals are often left at zero, so they are worked out from the triangles. */
-function readStl(buffer: ArrayBuffer): BufferGeometry {
+function readStl(buffer: ArrayBuffer, plain: Material): Mesh {
   const start = new TextDecoder().decode(buffer.slice(0, 9)).toLowerCase();
   const size = 84 + new DataView(buffer).getUint32(80, true) * 50;
-  let geometry: BufferGeometry;
+  const mesh = new ThreeMesh(new BufferGeometry(), plain);
   // A binary file may start with "solid" too, but only text read as a count asks for this much.
   if (start.includes("solid") && size > buffer.byteLength) {
     // The loader's own text reader takes minutes over a file that leaves its facets open. A number
@@ -79,53 +108,83 @@ function readStl(buffer: ArrayBuffer): BufferGeometry {
     const points: number[] = [];
     for (const [, x, y, z] of corners) points.push(Number(x), Number(y), Number(z));
     points.length -= points.length % 9;
-    geometry = new BufferGeometry();
-    geometry.setAttribute("position", new Float32BufferAttribute(points, 3));
+    // Far from zero, single precision is too coarse, so the points count from the first of them.
+    mesh.position.fromArray(points);
+    mesh.updateMatrixWorld();
+    const near = points.map((value, index) => value - points[index % 3]!);
+    mesh.geometry.setAttribute("position", new Float32BufferAttribute(near, 3));
   } else {
     if (size > buffer.byteLength) throw new Error("STL cut short");
-    geometry = new STLLoader().parse(buffer.slice(0, size));
+    mesh.geometry = new STLLoader().parse(buffer.slice(0, size));
   }
-  geometry.computeVertexNormals();
-  return geometry;
+  mesh.geometry.computeVertexNormals();
+  return mesh;
 }
 
-function checkCorners(corners: number) {
-  if (!(corners <= MAX_CORNERS)) throw new ModelTooLargeError("Model draws too much");
-}
+/** Pays for what a GLB asks for, and leaves out what the viewer never shows. */
+function payForGlb(json: GltfJson, size: number, pay: (cost: number) => void) {
+  const { accessors = [], bufferViews = [], meshes = [], nodes = [], skins = [] } = json;
+  const shown = json.scenes?.[json.scene ?? 0];
+  Object.assign(json, { scenes: [shown], scene: 0, animations: undefined });
 
-/** Refuses a GLB that asks for much more than it holds, before anything is made of it. */
-function checkGlb({ accessors = [], meshes = [], nodes = [] }: GltfJson, size: number) {
+  let bytes = 0;
+  for (const { byteLength } of bufferViews) bytes += Math.max(0, byteLength);
+  for (const { count, type } of accessors) bytes += Math.max(0, count) * NUMBERS_IN[type] * 4;
+  pay(Math.max(0, bytes - size * GLB_UNPACKS) / BYTES_PER_CORNER);
+
   const countOf = (accessor?: number) => Math.max(0, accessors[accessor!]?.count ?? 0);
-  let numbers = 0;
-  for (const { count, type } of accessors) numbers += Math.max(0, count) * NUMBERS_IN[type];
-  if (!(numbers * 4 <= Math.max(GLB_NUMBERS_BYTES, size * 8)))
-    throw new ModelTooLargeError("GLB count too large");
-  let corners = 0;
-  for (const { mesh, extensions } of nodes) {
+  const payForNode = ({ mesh, extensions }: GltfNode) => {
     const [placed] = Object.values(extensions?.EXT_mesh_gpu_instancing?.attributes ?? {});
-    const copies = placed === undefined ? 1 : countOf(placed);
-    corners += PART_CORNERS;
-    for (const { attributes, indices, targets = [] } of meshes[mesh!]?.primitives ?? []) {
-      const drawn = countOf(indices ?? attributes.POSITION) * (1 + targets.length);
-      corners += PART_CORNERS + copies * (drawn + COPY_CORNERS);
+    const copies = placed === undefined ? 1 : Math.max(1, countOf(placed));
+    pay(PART_COST);
+    for (const { attributes, indices, mode = 0, targets = [] } of meshes[mesh!]?.primitives ?? []) {
+      // Bones and blend shapes go over all points a part names, drawn or not.
+      const bends = targets.length + ("JOINTS_0" in attributes ? 1 : 0);
+      const drawn = countOf(indices ?? attributes.POSITION) * (mode >= GLB_STRIP ? 3 : 1);
+      pay(PART_COST + bends * countOf(attributes.POSITION));
+      pay(copies * (COPY_COST + drawn * (1 + bends)));
+    }
+  };
+  // Followed from the scene, because a node named twice is built twice.
+  const waiting = [...(shown?.nodes ?? [])];
+  for (const index of waiting) {
+    payForNode(nodes[index]!);
+    for (const child of nodes[index]!.children ?? []) waiting.push(child);
+  }
+  for (const { joints } of skins) for (const joint of joints) payForNode(nodes[joint]!);
+}
+
+/**
+ * Reads an OBJ. All of it is drawn plain, so only its points and what they draw are handed to the
+ * loader; it turns faces and lines of one part into lines, so each kind is read alone.
+ */
+function readObj(text: string, plain: Material, pay: (cost: number) => void): Object3D {
+  const model = new Group();
+  const texts: Record<string, string[]> = { f: [], l: [], p: [] };
+  const drawn = new Set<string>();
+  let origin: number[] | undefined;
+  for (const line of text.replace(/\\\r?\n/g, "").split("\n")) {
+    const words = line.match(/\S+/g) ?? [];
+    const kind = words[0]!;
+    if (kind === "v") {
+      // Far from zero, single precision is too coarse, so the points count from the first of them.
+      const point = words.slice(1, 4).map(Number.parseFloat);
+      origin ??= point;
+      const near = `v ${point.map((value, axis) => value - origin![axis]!).join(" ")}`;
+      for (const lines of Object.values(texts)) lines.push(near);
+    } else if (kind === "vn") texts.f!.push(line);
+    else if (Object.hasOwn(texts, kind)) {
+      const points = words.length - 1;
+      const corners = { f: (points - 2) * 3, l: (points - 1) * 2, p: points }[kind]!;
+      pay(Math.max(0, corners) * OBJ_CORNER_COST);
+      texts[kind]!.push(line);
+      drawn.add(kind);
     }
   }
-  checkCorners(corners);
-}
-
-/** Reads an OBJ. The loader turns a part with faces and lines into lines, so each is read alone. */
-function readObj(text: string, plain: Material): Object3D {
-  const joined = text.replace(/\\\r?\n/g, "");
-  let corners = 0;
-  for (const [line] of joined.matchAll(/^[ \t]*[fog].*$/gm))
-    corners += /^\s*f/.test(line) ? Math.max(0, line.match(/\S+/g)!.length - 3) * 3 : PART_CORNERS;
-  checkCorners(corners);
-  const texts = ["f", "l", "p"]
-    .filter((kind) => new RegExp(`^[ \\t]*${kind}[ \\t]`, "m").test(joined))
-    .map((kind) => joined.replace(new RegExp(`^[ \\t]*(?!${kind}[ \\t])[flp].*$`, "gm"), ""));
-  const model = new Group();
-  // A file of bare points has none of the three.
-  for (const one of texts.length ? texts : [joined]) model.add(new OBJLoader().parse(one));
+  model.position.fromArray(origin ?? [0, 0, 0]);
+  // A file of bare points draws nothing by name, and the loader then shows the points.
+  for (const kind of drawn.size ? drawn : ["p"])
+    model.add(new OBJLoader().parse(texts[kind]!.join("\n")));
   const line = new LineBasicMaterial({ color: 0x66738f });
   const dot = new PointsMaterial({ color: 0x66738f, size: 3, sizeAttenuation: false });
   model.traverse((part) => {
@@ -141,25 +200,59 @@ export async function readModel(bytes: Uint8Array, mimeType: string): Promise<Ob
   if (bytes.byteLength > MODEL_PREVIEW_MAX_BYTES)
     throw new ModelTooLargeError("Model too large to preview");
   const buffer = new Uint8Array(bytes).buffer;
+  const pay = newBudget();
   if (mimeType === "model/gltf-binary") {
     const manager = new LoadingManager();
     manager.setURLModifier((url) => (/^(?:blob|data):/.test(url) ? url : "data:,"));
     const loader = new GLTFLoader(manager);
     // The default reads embedded pictures with fetch, which the app's content policy refuses.
     loader.register((parser) => {
-      checkGlb(parser.json, bytes.length);
+      payForGlb(parser.json, bytes.length, pay);
       parser.textureLoader = new TextureLoader(manager);
       return { name: "embedded-pictures" };
     });
-    return (await loader.parseAsync(buffer, "")).scene;
+    const { scene, parser } = await loader.parseAsync(buffer, "");
+    // A picture tells its size once it is loaded, and takes its memory only when it is drawn.
+    const { textureCache } = parser as unknown as {
+      textureCache: Record<string, Promise<Texture<HTMLImageElement> | null>>;
+    };
+    for (const texture of await Promise.all(Object.values(textureCache)))
+      if (texture) pay((texture.image.width * texture.image.height) / PIXELS_PER_CORNER);
+    return scene;
   }
   const plain = new MeshStandardMaterial({ color: 0x8794ae, roughness: 0.8 });
-  if (mimeType === "model/stl") return new ThreeMesh(readStl(buffer), plain);
-  return readObj(new TextDecoder().decode(buffer), plain);
+  // An STL holds every corner it draws, so its size alone keeps it within the budget.
+  if (mimeType === "model/stl") return readStl(buffer, plain);
+  return readObj(new TextDecoder().decode(buffer), plain, pay);
 }
 
 /** A mesh with its triangles in its own space, nine numbers each, and the box around them. */
 type ModelPart = { mesh: Mesh; triangles: Float32Array; box: Box3 };
+
+/** The corners a part draws, three numbers each, and the box around them. */
+function readCorners(part: Mesh | Line | Points, corners: number) {
+  const { index, attributes } = part.geometry;
+  const numbers = new Float32Array(corners * 3);
+  const point = new Vector3();
+  for (let corner = 0; corner < corners; corner += 1) {
+    const from = index ? index.getX(corner) : corner;
+    if (part instanceof ThreeMesh) part.getVertexPosition(from, point);
+    else point.fromBufferAttribute(attributes.position!, from);
+    point.toArray(numbers, corner * 3);
+  }
+  return { numbers, box: new Box3().setFromArray(numbers) };
+}
+
+const cornersOf = ({ geometry: { index, attributes } }: Mesh | Line | Points) =>
+  index?.count ?? attributes.position!.count;
+
+/**
+ * Has three.js find a part by the box around what it draws. Left to itself it goes over every point
+ * the part names, which may be the points of the whole model.
+ */
+function setBounds(shape: Mesh | BufferGeometry, box: Box3) {
+  Object.assign(shape, { boundingBox: box, boundingSphere: box.getBoundingSphere(new Sphere()) });
+}
 
 export function modelParts(model: Object3D): ModelPart[] {
   model.updateMatrixWorld(true);
@@ -170,16 +263,11 @@ export function modelParts(model: Object3D): ModelPart[] {
     const shape = bends ? mesh : mesh.geometry;
     let part = read.get(shape);
     if (!part) {
-      const { index, attributes } = mesh.geometry;
-      const corners = index?.count ?? attributes.position!.count;
-      const triangles = new Float32Array((corners - (corners % 3)) * 3);
-      const point = new Vector3();
-      for (let corner = 0; corner * 3 < triangles.length; corner += 1)
-        mesh
-          .getVertexPosition(index ? index.getX(corner) : corner, point)
-          .toArray(triangles, corner * 3);
-      part = { triangles, box: new Box3().setFromArray(triangles) };
+      const corners = cornersOf(mesh);
+      const { numbers, box } = readCorners(mesh, corners - (corners % 3));
+      part = { triangles: numbers, box };
       read.set(shape, part);
+      setBounds(shape, box);
     }
     return { mesh, ...part };
   });
@@ -190,6 +278,29 @@ function placeOf(mesh: Object3D, copy: number, place: Matrix4): Matrix4 {
   if (!(mesh instanceof InstancedMesh)) return place.copy(mesh.matrixWorld);
   mesh.getMatrixAt(copy, place);
   return place.premultiply(mesh.matrixWorld);
+}
+
+/** The box around all a model draws, copies, lines and points included. */
+export function modelBounds(model: Object3D, parts: ModelPart[]): Box3 {
+  const bounds = new Box3();
+  const place = new Matrix4();
+  const point = new Vector3();
+  const add = (part: Object3D, corners: Float32Array) => {
+    const copies = part instanceof InstancedMesh ? part.count : 1;
+    for (let copy = 0; copy < copies; copy += 1) {
+      placeOf(part, copy, place);
+      for (let start = 0; start < corners.length; start += 3)
+        bounds.expandByPoint(point.fromArray(corners, start).applyMatrix4(place));
+    }
+  };
+  for (const { mesh, triangles } of parts) add(mesh, triangles);
+  model.traverse((part) => {
+    if (!(part instanceof Line || part instanceof Points)) return;
+    const { numbers, box } = readCorners(part, cornersOf(part));
+    setBounds(part.geometry, box);
+    add(part, numbers);
+  });
+  return bounds;
 }
 
 export function cutPlane({ axis, at, above }: ModelCut): Plane {

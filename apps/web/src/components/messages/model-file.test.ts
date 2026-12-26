@@ -18,6 +18,7 @@ import {
   MODEL_PREVIEW_MAX_BYTES,
   ModelTooLargeError,
   meshesIn,
+  modelBounds,
   modelParts,
   readModel,
 } from "./model-file";
@@ -126,11 +127,16 @@ it.each([
   ],
 ])("refuses a small GLB that asks for much memory %s", async (_, bytes) => {
   watchRequests();
-  await expect(readModel(bytes, "model/gltf-binary")).rejects.toThrow("GLB count too large");
+  await expect(readModel(bytes, "model/gltf-binary")).rejects.toThrow(ModelTooLargeError);
 });
 
 const threePoints = { bufferView: 0, componentType: 5126, count: 3, type: "VEC3" };
-const manyNodes = { nodes: Array(200).fill({ mesh: 0 }) };
+const inScene = (nodes: object[]) => ({ nodes, scenes: [{ nodes: [...nodes.keys()] }] });
+const manyNodes = inScene(Array(200).fill({ mesh: 0 }));
+const drawnBy = (primitive: object) => ({
+  meshes: [{ primitives: [{ attributes: { POSITION: 0 }, ...primitive }] }],
+});
+const corners = (count: number) => ({ componentType: 5121, count, type: "SCALAR" });
 it.each([
   [
     "GLB that repeats its parts",
@@ -161,12 +167,124 @@ it.each([
       extensionsUsed: ["EXT_mesh_gpu_instancing"],
     }),
   ],
-  ["OBJ of very many parts", "model/obj", "o\nf 1 2 3\n".repeat(40_000)],
+  [
+    "GLB whose parts share a long list of points it bends",
+    "model/gltf-binary",
+    glb(false, {
+      accessors: [sparse(1_000_000), corners(3)],
+      meshes: [
+        {
+          primitives: Array(20).fill({
+            attributes: { POSITION: 0 },
+            indices: 1,
+            targets: [{ POSITION: 0 }],
+          }),
+        },
+      ],
+    }),
+  ],
+  [
+    "GLB that names one node again and again",
+    "model/gltf-binary",
+    glb(false, { accessors: [threePoints], scenes: [{ nodes: Array(20_000).fill(0) }] }),
+  ],
+  [
+    "GLB that copies its data again and again",
+    "model/gltf-binary",
+    glb(false, { bufferViews: Array(2_000_000).fill({ buffer: 0, byteLength: 36 * 20 }) }),
+  ],
+  [
+    "GLB with a long strip of triangles",
+    "model/gltf-binary",
+    glb(false, {
+      accessors: [threePoints, corners(6_000_000)],
+      ...drawnBy({ indices: 1, mode: 5 }),
+    }),
+  ],
+  [
+    "GLB with very many bones",
+    "model/gltf-binary",
+    glb(false, { accessors: [threePoints], skins: [{ joints: Array(40_000).fill(0) }] }),
+  ],
   ["OBJ with an endless face", "model/obj", `f${" 1 2 3".repeat(4_000_000)}\n`],
+  ["OBJ with an endless line", "model/obj", `l${" 1".repeat(3_000_000)}\n`],
+  ["OBJ with endless points", "model/obj", `p${" 1".repeat(6_000_000)}\n`],
 ])("refuses a %s before building it", async (_, mimeType, file) => {
   watchRequests();
   const bytes = typeof file === "string" ? new TextEncoder().encode(file) : file;
   await expect(readModel(bytes, mimeType)).rejects.toThrow(ModelTooLargeError);
+});
+
+it("counts the pictures of a GLB by their size, whatever they are packed into", async () => {
+  vi.spyOn(HTMLImageElement.prototype, "src", "set").mockImplementation(function (
+    this: HTMLImageElement,
+  ) {
+    this.width = this.height = 16_384;
+    queueMicrotask(() => this.dispatchEvent(new Event("load")));
+  });
+  const withPictures = (count: number) =>
+    glb(false, {
+      materials: Array.from({ length: count }, (_, index) => ({
+        pbrMetallicRoughness: { baseColorTexture: { index } },
+      })),
+      textures: Array.from({ length: count }, (_, source) => ({ source })),
+      images: Array.from({ length: count }, (_, index) => ({ uri: `data:image/png,${index}` })),
+      meshes: [
+        {
+          primitives: Array.from({ length: count }, (_, material) => ({
+            attributes: { POSITION: 0 },
+            material,
+          })),
+        },
+      ],
+    });
+  await expect(readModel(withPictures(1), "model/gltf-binary")).resolves.toBeDefined();
+  await expect(readModel(withPictures(2), "model/gltf-binary")).rejects.toThrow(ModelTooLargeError);
+});
+
+it("goes only over what is drawn when many parts share one long list of points", async () => {
+  watchRequests();
+  const bytes = glb(false, {
+    accessors: [{ ...sparse(1_000_000), max: undefined }, corners(3)],
+    meshes: [{ primitives: Array(2_000).fill({ attributes: { POSITION: 0 }, indices: 1 }) }],
+  });
+  const model = await readModel(bytes, "model/gltf-binary");
+  expect(modelBounds(model, modelParts(model)).getSize(new Vector3()).length()).toBe(0);
+  // The first point is off zero and no other is drawn, so a walk over all of them would show.
+  for (const { geometry } of meshesIn(model)) expect(geometry.boundingSphere!.radius).toBe(0);
+});
+
+it("leaves out animations and scenes that are never shown", async () => {
+  watchRequests();
+  const channel = { sampler: 0, target: { node: 0, path: "rotation" } };
+  const bytes = glb(false, {
+    accessors: [
+      threePoints,
+      { componentType: 5120, count: 3_000_000, normalized: true, type: "VEC4" },
+      { componentType: 5126, count: 2, type: "SCALAR" },
+    ],
+    animations: [{ samplers: [{ input: 2, output: 1 }], channels: Array(3_000).fill(channel) }],
+    scenes: Array(100_000).fill({ nodes: [0] }),
+    scene: 1,
+  });
+  expect(modelParts(await readModel(bytes, "model/gltf-binary"))).toHaveLength(1);
+});
+
+it("reads an OBJ of very many names as one part", async () => {
+  const text = `v 0 0 0\nv 1 0 0\nv 0 1 0\n${"\fo\nusemtl a\nf 1 2 3\n".repeat(40_000)}`;
+  const parts = modelParts(await readModel(new TextEncoder().encode(text), "model/obj"));
+  expect(parts.map(({ triangles }) => triangles.length)).toEqual([40_000 * 9]);
+});
+
+it.each([
+  ["model/stl", "solid part\nvertex X 0 0\nvertex Y 0 0\nvertex X 1 0\n".padEnd(90)],
+  ["model/obj", "v X 0 0\nv Y 0 0\nv X 1 0\nf 1 2 3\n"],
+])("keeps the shape of a part drawn far from zero (%s)", async (mimeType, text) => {
+  const far = text.replaceAll("X", "4500000.25").replaceAll("Y", "4500000.35");
+  const model = await readModel(new TextEncoder().encode(far), mimeType);
+  const parts = modelParts(model);
+  expect(parts[0]!.triangles[3]).toBeCloseTo(0.1, 6);
+  expect(modelBounds(model, parts).max.x).toBeCloseTo(4_500_000.35, 6);
 });
 
 it("reads a GLB with a sparse morph target", async () => {

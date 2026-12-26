@@ -27,6 +27,7 @@ import { selectedSpaceId } from "../../lib/query/rpc";
 import { useBoundSpaceId } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
+import { ErrorBoundary } from "../ErrorBoundary";
 import { IconTooltip } from "../IconTooltip";
 import { Notice } from "../Notice";
 import type { ModelCut } from "./model-file";
@@ -77,16 +78,21 @@ export function ModelViewer({
     };
   }, [bytes, mimeType]);
 
+  const refusal = (
+    <Notice tone="error" className="m-5">
+      {failure instanceof ModelTooLargeError
+        ? t`This model is too large to preview. Download it to view it.`
+        : t`Could not open this model. Download it to view it.`}
+    </Notice>
+  );
   return (
     <div ref={frame} className="absolute inset-0 overflow-hidden bg-muted">
       {failure ? (
-        <Notice tone="error" className="m-5">
-          {failure instanceof ModelTooLargeError
-            ? t`This model is too large to preview. Download it to view it.`
-            : t`Could not open this model. Download it to view it.`}
-        </Notice>
+        refusal
       ) : view ? (
-        <ModelControls view={view} source={source} onSent={onSent} />
+        <ErrorBoundary fallback={refusal}>
+          <ModelControls view={view} source={source} onSent={onSent} />
+        </ErrorBoundary>
       ) : (
         <div className="grid h-full place-items-center text-muted-foreground">
           <Spinner aria-label={t`Loading preview…`} />
@@ -323,6 +329,12 @@ function ModelPin({
     closesScreen: true,
   });
 
+  const sendPin = (asFile?: boolean) => {
+    // The button pressed goes away, and Escape must still find the note.
+    field.current?.focus();
+    send.run({ id: markup.sendNonce(), asFile });
+  };
+
   const place = (x: number, y: number) => {
     const next = send.pending ? null : view.hit(x, y);
     if (!next) return false;
@@ -388,7 +400,7 @@ function ModelPin({
       className="pointer-events-none absolute inset-0"
       onSubmit={(event) => {
         event.preventDefault();
-        if (markup.message && !send.pending) send.run({ id: markup.sendNonce() });
+        if (markup.message && !send.pending) sendPin();
       }}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
@@ -416,7 +428,7 @@ function ModelPin({
             aria-label={t`Note`}
             placeholder={t`What should change?`}
             maxLength={IMAGE_MARK_NOTE_MAX_LENGTH}
-            disabled={send.pending}
+            readOnly={send.pending}
             value={note}
             onChange={(event) => {
               send.reset();
@@ -444,7 +456,7 @@ function ModelPin({
               variant="outline"
               size="sm"
               aria-describedby={fileNoteId}
-              onClick={() => send.run({ id: markup.sendNonce(), asFile: true })}
+              onClick={() => sendPin(true)}
             >
               <FileIcon data-icon="inline-start" aria-hidden />
               {t`Send as file`}

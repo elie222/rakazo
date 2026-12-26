@@ -111,6 +111,14 @@ it.each([
   expect(view.hit(400, 304)).toBeNull();
 });
 
+it.each([1e-30, 1e30])("refuses a model too small or large to draw (%s)", async (size) => {
+  const text = `v 0 0 0\nv ${size} 0 0\nv 0 ${size} 0\nf 1 2 3\n`;
+  await expect(openModelView(frame, new TextEncoder().encode(text), "model/obj")).rejects.toThrow(
+    "no size to show",
+  );
+  expect(frame.children).toHaveLength(0);
+});
+
 it("fits the model again on reset after the window was made narrow", async () => {
   const view = await open(new BoxGeometry(10, 10, 10));
   const fits = () => {

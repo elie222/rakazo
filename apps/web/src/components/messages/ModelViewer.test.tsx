@@ -285,6 +285,35 @@ it("leaves the note for the model with Escape, putting an unused pin away", asyn
   document.removeEventListener("keydown", closeViewer);
 });
 
+it("keeps the note under Escape while it is sent and after that failed", async () => {
+  await show({ source });
+  await clickModel();
+  await write("Thicker here");
+  const storing = deferred<void>();
+  upload.mockReturnValueOnce(storing.promise);
+  send.mockReturnValueOnce(lost);
+  container.querySelector<HTMLElement>('[aria-label="Send"]')!.focus();
+  await press("Send");
+  expect(document.activeElement).toBe(note());
+  expect(note()!.disabled).toBe(false);
+  await act(async () => storing.resolve());
+  expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  expect(document.activeElement).toBe(note());
+  expect(note()!.value).toBe("Thicker here");
+});
+
+it("keeps a model that fails while it is shown inside the viewer", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  openModelView.mockResolvedValue({
+    ...view,
+    format: () => {
+      throw new RangeError("digits");
+    },
+  });
+  await show({ source });
+  expect(container.textContent).toBe("Could not open this model. Download it to view it.");
+});
+
 it("places no pin where there is no chat to send it to", async () => {
   await show({});
   await clickModel();

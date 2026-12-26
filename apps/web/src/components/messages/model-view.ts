@@ -1,7 +1,6 @@
 import { IMAGE_MARK_COLOR, IMAGE_MARK_EDGE_COLOR } from "@rakazo/contracts";
 import type { Material } from "three";
 import {
-  Box3,
   DirectionalLight,
   DoubleSide,
   HemisphereLight,
@@ -20,10 +19,13 @@ import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import type { ModelCut } from "./model-file";
-import { cutOutline, cutPlane, hitModel, modelParts, readModel } from "./model-file";
+import { cutOutline, cutPlane, hitModel, modelBounds, modelParts, readModel } from "./model-file";
 
 const FIELD_OF_VIEW = 40;
 const HALF_VIEW = (FIELD_OF_VIEW * Math.PI) / 360;
+/** Past these a graphics card can no longer tell the points of a model apart. */
+const SMALLEST = 1e-18;
+const LARGEST = 1e18;
 const NEAR_CLICK = 6;
 /** Room the zoom, cut and reset buttons take below the axes. */
 const AXES_BOTTOM = 160;
@@ -44,9 +46,9 @@ export type ModelView = Awaited<ReturnType<typeof openModelView>>;
 export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeType: string) {
   const model = await readModel(bytes, mimeType);
   const parts = modelParts(model);
-  const bounds = new Box3().setFromObject(model, true);
+  const bounds = modelBounds(model, parts);
   const { center, radius } = bounds.getBoundingSphere(new Sphere());
-  if (!(radius > 0 && radius < Number.POSITIVE_INFINITY)) throw new Error("Model has no surface");
+  if (!(radius > SMALLEST && radius < LARGEST)) throw new Error("Model has no size to show");
 
   const renderer = new WebGLRenderer({ antialias: true, alpha: true });
   const canvas = renderer.domElement;
@@ -69,6 +71,7 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
     new LineMaterial({ color: 0xe08a2e, linewidth: 2.5 }),
   );
   outline.visible = false;
+  outline.position.copy(center);
   const scene = new Scene().add(
     model,
     camera,
@@ -172,6 +175,7 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
       outline.visible = lines.length > 0;
       if (lines.length) {
         outline.geometry.dispose();
+        for (let at = 0; at < lines.length; at += 1) lines[at]! -= center.getComponent(at % 3);
         outline.geometry = new LineSegmentsGeometry().setPositions(lines);
       }
       draw();
