@@ -148,6 +148,7 @@ export function SideChatPanel({
             onQuote={composer.addQuote}
             onQuoteShortcutChange={undefined}
             onJumpToMessage={async (messageId) => {
+              view.back?.();
               if (!snapshot.messages.some((message) => message.id === messageId))
                 await older(messageId);
               setJump({ messageId, nonce: Date.now() });

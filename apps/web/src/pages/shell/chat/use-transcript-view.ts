@@ -7,7 +7,6 @@ import {
   foldPeerReplies,
   isActive,
   isRunWorking,
-  projectMessageReactions,
   shownBotThreadId,
   userMentionTargets,
   workingRoutineName,
@@ -88,15 +87,7 @@ export function useTranscriptView({
     }),
   );
   const chain = useReplyChain(messageId, activeSnapshot?.messages, query);
-  const replyMessages = chain?.messages;
-  const chainReplyId = useMemo(
-    () =>
-      replyMessages
-        ? (projectMessageReactions(replyMessages).visibleMessages.at(-1)?.id ?? messageId)
-        : undefined,
-    [replyMessages, messageId],
-  );
-  const messages = replyMessages ?? activeSnapshot?.messages;
+  const messages = chain?.messages ?? activeSnapshot?.messages;
   const transcript = useMemo(
     () => foldPeerReplies(messages ?? [], { includePeerReceipts: true }),
     [messages],
@@ -144,7 +135,7 @@ export function useTranscriptView({
   );
   return {
     activeSnapshot,
-    chainReplyId,
+    chainReplyId: chain?.replyId,
     back: chain ? () => setFocus(undefined) : undefined,
     chainPaging: chain
       ? {

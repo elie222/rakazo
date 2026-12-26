@@ -447,6 +447,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     ready: shellReady,
   });
   const { scrollRequest, clearScrollRequest, jumpToReplyMessage } = useMessageJump({
+    exitChain: view.back,
     rpc,
     queries,
     thread,

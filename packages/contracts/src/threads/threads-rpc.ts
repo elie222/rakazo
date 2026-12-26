@@ -160,7 +160,11 @@ export const threadsRpc = {
         chatTarget.safeExtend({ messageId: Id, before: z.number().int().nonnegative().optional() }),
       )
       .output(
-        z.object({ messages: z.array(ThreadMessageSchema), nextCursor: z.number().nullable() }),
+        z.object({
+          messages: z.array(ThreadMessageSchema),
+          runIds: z.array(Id),
+          nextCursor: z.number().nullable(),
+        }),
       ),
     pins: oc.input(chatTarget).output(z.array(PinnedMessageSchema)),
     createReplyPage: oc

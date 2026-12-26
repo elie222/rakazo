@@ -443,8 +443,15 @@ export async function loadReplyChain(
     where: { threadId, id: { in: ids.slice(0, size).map((row) => row.id) } },
     orderBy: { seq: "asc" },
   });
+  const messages = await toThreadMessages(prisma, await withoutPeerRunMessages(prisma, rows));
+  // A group prompt can start several runs, even before any of them has saved an answer.
+  const runs = await prisma.run.findMany({
+    where: { threadId, sourceMessageId: { in: messages.map((m) => m.id) } },
+    select: { id: true },
+  });
   return {
-    messages: await toThreadMessages(prisma, await withoutPeerRunMessages(prisma, rows)),
+    messages,
+    runIds: runs.map((run) => run.id),
     nextCursor: ids.length > size ? ids[size - 1]!.seq : null,
   };
 }

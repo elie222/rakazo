@@ -144,6 +144,7 @@ describe.skipIf(!enabled)("message authors (PostgreSQL)", () => {
     expect(page.messages.at(-1)?.id).toBe(rows.at(-1)?.id);
     const last = await read(page.nextCursor!);
     expect(last.nextCursor).toBeNull();
+    expect(last.runIds).toContain(runId);
     expect(last.messages[0]?.author?.id).toBe(actor.userId);
     expect([...last.messages, ...page.messages].slice(1).map((m) => m.id)).toEqual([
       answer.id,

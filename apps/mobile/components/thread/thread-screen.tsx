@@ -485,7 +485,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     visibleMessages,
   );
   const composer = useThreadSend({
-    chainReplyId: chain ? (visibleMessages.at(-1)?.id ?? chainId) : undefined,
+    chainReplyId: chain?.replyId,
     startSideChat: sideChats.start,
     sideThreadId,
     botId,
@@ -562,6 +562,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   // Event actions read the latest committed screen state without invalidating settled rows.
   const jump = useCallback(
     (id: string) => {
+      if (chainId) router.setParams({ chainId: undefined });
       void bestEffort(
         "jump to thread message",
         applyMessageJump({
@@ -571,7 +572,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         }),
       );
     },
-    [applyMessageJump, botId, groupId, reactionView.foldedInto],
+    [applyMessageJump, botId, chainId, groupId, reactionView.foldedInto, router],
   );
   const pins = useThreadPins({
     target: groupId ? { groupId } : { botId, sideThreadId },
