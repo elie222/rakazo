@@ -16,18 +16,16 @@ import {
   checkRoutineWatch,
   compareReading,
   describeEntryChanges,
-  FILES_SCRIPT,
   parseRoutineWatch,
   RoutineWatchToolFailure,
   readItems,
-  resolveWatchPath,
   stableStringify,
   tickRoutineWatch,
   toolResultText,
   validateRoutineWatch,
-  watchFolder,
 } from "./routine-watch.js";
 import { ROUTINE_APP_DATA_NOTE } from "./routine-watch.prompt.js";
+import { FILES_SCRIPT, resolveWatchPath, watchFolder } from "./routine-watch-paths.js";
 import { MAX_TRACKED_ENTRIES } from "./routine-watch-reading.js";
 
 vi.mock("../computers/computer-lifecycle.js", async (original) => ({
