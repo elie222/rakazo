@@ -174,6 +174,35 @@ describe("approval rules", () => {
     });
   });
 
+  it("save a command for one bot as the account's is saved, never a wrapper it may always run", async () => {
+    const client = confirmationsClient();
+    const target = { botId: "bot" };
+    const command = { matchKind: "command", matchValue: "  Git   PUSH " };
+    await saveApprovalRule(client.prisma, scope, { ...command, effect: "always_allow" }, target);
+    const stored = {
+      botId: "bot",
+      userId: "user",
+      effect: "always_allow",
+      matchKind: "command",
+      matchValue: "git push",
+    };
+    expect(client.botActionApprovalRule.upsert).toHaveBeenCalledExactlyOnceWith({
+      where: { botId_userId_effect_matchKind_matchValue: stored },
+      create: { spaceId: "space", ...stored },
+      update: {},
+    });
+    for (const matchValue of ["bash", "git", "rm x; ls"])
+      await expect(
+        saveApprovalRule(
+          client.prisma,
+          scope,
+          { effect: "always_allow", matchKind: "command", matchValue },
+          target,
+        ),
+      ).rejects.toMatchObject({ kind: "BAD_REQUEST" });
+    expect(client.userActionApprovalRule.upsert).not.toHaveBeenCalled();
+  });
+
   it("use the Space's own copy when it overrides confirmations", async () => {
     const client = confirmationsClient({ overridden: true });
 

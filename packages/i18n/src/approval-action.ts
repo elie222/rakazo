@@ -1,11 +1,14 @@
 import { t } from "@lingui/core/macro";
 import type { ToolApprovalValue } from "@rakazo/contracts";
-import { ALWAYS_ALLOW_BATCH_LABEL } from "@rakazo/contracts";
+import { ALWAYS_ALLOW_BATCH_LABEL, ALWAYS_ALLOW_COMMANDS_LABEL } from "@rakazo/contracts";
+
 export function alwaysAllowActionLabel(label: string, site?: string): string {
   // The card's title names the site, and the short label keeps the buttons on one line.
   if (label === "Allow recipients for this bot") return t`Allow recipients for this bot`;
   if (site) return t`Always allow`;
   if (label === ALWAYS_ALLOW_BATCH_LABEL) return t`Always allow these tools`;
+  if (label === ALWAYS_ALLOW_COMMANDS_LABEL) return t`Always allow these commands`;
+  if (label.startsWith("Always allow ") && label !== "Always allow this tool") return label;
   return t`Always allow this tool`;
 }
 

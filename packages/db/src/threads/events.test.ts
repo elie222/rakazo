@@ -3109,6 +3109,7 @@ describe("answerRunInput approvals", () => {
 
   it.each([
     ["destination.write", {}, "tool", "destination.write", false],
+    ["shell", { command: "git push origin main" }, "command", "git push", false],
     ["web_fetch", { url: "https://docs.example.com/a?b=c" }, "site", "example.com", true],
     ["browser_navigate", { url: "https://docs.example.com/a?b=c" }, "site", "example.com", false],
     [
@@ -3197,7 +3198,10 @@ describe("answerRunInput approvals", () => {
           findMany: async () =>
             kind === "browser_navigate"
               ? [{ effect: "deny", matchKind: "tool", matchValue: "web_fetch" }]
-              : [],
+              : // Broader than the command the answer allows, so it does not stand in the way.
+                kind === "shell"
+                ? [{ effect: "require_approval", matchKind: "tool", matchValue: "shell" }]
+                : [],
         },
         userActionApprovalRule: {
           findMany: vi
@@ -3413,7 +3417,8 @@ describe("answerRunInput approvals", () => {
     answer: string,
     emailRecipients?: string[],
     botAsk?: string,
-    app?: { kind: string; request: unknown },
+    effect?: { kind: string; request: unknown },
+    matchKind = "tool",
   ) {
     const queryRaw = vi.fn().mockResolvedValue([{ id: "thread-1" }]);
     const tx = {
@@ -3452,7 +3457,7 @@ describe("answerRunInput approvals", () => {
           status: "intended",
           kind: botAsk ?? (emailRecipients ? "send_email" : "installed__install-1__resume"),
           request: { executionId: "exec-1" },
-          ...app,
+          ...effect,
           batchActions: null,
         }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -3468,7 +3473,7 @@ describe("answerRunInput approvals", () => {
         // Seen only under the lock every rule write takes, so none can land after this read.
         findMany: async () =>
           botAsk && queryRaw.mock.calls.some(([sql]) => String(sql).includes("space_members"))
-            ? [{ effect: "require_approval", matchKind: "tool", matchValue: botAsk }]
+            ? [{ effect: "require_approval", matchKind, matchValue: botAsk }]
             : [],
       },
       userActionApprovalRule: {
@@ -3520,6 +3525,21 @@ describe("answerRunInput approvals", () => {
       kind: "send_email__work",
       request: boundDirectApprovalRequest(route, {}, CATALOG_APPROVAL_TOOL),
     });
+    expect(tx.message.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { blocks: [expect.objectContaining({ status: "answered", answer: "allow" })] },
+      }),
+    );
+  });
+
+  it("records Allow once when the bot's own Ask names one command of the chain", async () => {
+    const tx = await answerScopedApproval(
+      "always",
+      undefined,
+      "rm",
+      { kind: "shell", request: { command: "rm x && git push" } },
+      "command",
+    );
     expect(tx.message.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: { blocks: [expect.objectContaining({ status: "answered", answer: "allow" })] },

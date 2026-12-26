@@ -20,9 +20,15 @@ import {
   approvalRuleTargetKey,
   connectorToolRequiresApproval,
   resolveActionApprovalForTools,
+  shellCommandRuleInput,
+  shellCommandVerdict,
   toolAllowsStandingApproval,
 } from "../action-approval.js";
 import { approvalRequestRoute, catalogApprovalDetails } from "./approval-request.js";
+import {
+  COMMON_SHELL_COMMAND_RULES,
+  commandAllowsStandingApproval,
+} from "./shell-command-safety.js";
 
 /** Whether a bot's own rules decide a tool or site differently than `rules` do without them. */
 export function botRulesDecide(
@@ -36,13 +42,23 @@ export function botRulesDecide(
   return source([...rules, ...own]) !== source([...rules]);
 }
 
-/** What an Always allow answer covers: one site, or the call's tools or batch actions. */
-export type StandingApproval = { site?: string; tools: ReadonlyArray<string | ScopedBatchAction> };
+/** What an Always allow answer covers: one site, shell commands, or the tools or batch actions. */
+export type StandingApproval = {
+  site?: string;
+  commands?: readonly string[];
+  tools: ReadonlyArray<string | ScopedBatchAction>;
+};
 
 /** The rules that answer saves. */
-export function standingApprovalRules({ site, tools }: StandingApproval): ActionApprovalRule[] {
+export function standingApprovalRules({
+  site,
+  commands,
+  tools,
+}: StandingApproval): ActionApprovalRule[] {
   const effect = "always_allow";
   if (site) return [{ effect, matchKind: "site", matchValue: site }];
+  if (commands?.length)
+    return commands.map((matchValue) => ({ effect, matchKind: "command", matchValue }));
   return tools.map((tool) =>
     typeof tool === "string"
       ? { effect, matchKind: "tool", matchValue: tool }
@@ -69,7 +85,10 @@ export function approvalRuleEffectChoices(
   rule: ActionApprovalRule,
 ): ReadonlyArray<ActionApprovalRule["effect"]> {
   if (rule.matchKind === "category") return [];
-  if (rule.matchKind === "tool" && !toolAllowsStandingApproval(rule.matchValue)) {
+  if (
+    (rule.matchKind === "tool" && !toolAllowsStandingApproval(rule.matchValue)) ||
+    (rule.matchKind === "command" && !commandAllowsStandingApproval(rule.matchValue))
+  ) {
     return APPROVAL_RULE_EFFECTS.filter((effect) => effect !== "always_allow");
   }
   return APPROVAL_RULE_EFFECTS;
@@ -193,7 +212,12 @@ export function storedApprovalCall(
   );
   const viaConnector = !isBuiltinToolName(effect.kind);
   if (site || tools.every((tool) => tool === effect.kind))
-    return { viaConnector, tools: [{ name, aliases }], site };
+    return {
+      viaConnector,
+      tools: [{ name, aliases }],
+      site,
+      ...shellCommandRuleInput(shellCommandVerdict(effect.kind, effect.request)),
+    };
   return {
     viaConnector,
     tools: tools.map((tool) =>
@@ -210,6 +234,7 @@ export function approvalRuleLabel(rule: ActionApprovalRule): string {
     if (target) return `${connectionToolActionLabel(target.path)} · ${target.connectionName}`;
   }
   if (rule.matchKind === "site") return rule.matchValue;
+  if (rule.matchKind === "command") return `Shell · ${rule.matchValue}`;
   if (rule.matchKind === "tool" && rule.matchValue.startsWith(APP_TOOL_RULE_PREFIX)) {
     try {
       const parts: unknown = JSON.parse(rule.matchValue.slice(APP_TOOL_RULE_PREFIX.length));
@@ -253,30 +278,60 @@ export function withSavedApprovalRule(
   ];
 }
 
-/** A built-in tool, or every site for one bot, that a person can add a rule for. */
-export type ApprovalRuleChoice = { matchKind: "tool" | "site"; matchValue: string; label: string };
+/** A built-in tool, a shell command, or every site for one bot, that a person can add a rule for. */
+export type ApprovalRuleChoice = {
+  matchKind: "site" | "command" | "tool";
+  matchValue: string;
+  label: string;
+};
 
 export function initialRuleEffect({ matchKind }: ApprovalRuleChoice) {
   return matchKind === "site" ? "always_allow" : "require_approval";
 }
 
 /**
- * What the rule picker lists: every built-in tool that has no rule yet, by name. Apps are left out:
- * an app rule matches a kind guessed from the action's name, which some providers' actions lack.
+ * What the rule picker lists: every built-in tool and common shell command that has no rule yet,
+ * by name. Apps are left out: an app rule matches a kind guessed from the action's name, which
+ * some providers' actions lack.
  */
 export function approvalRuleChoices(
   rules: ReadonlyArray<ActionApprovalRule>,
 ): ApprovalRuleChoice[] {
-  const taken = new Set(
+  const takenTools = new Set(
     rules.filter((rule) => rule.matchKind === "tool").map((rule) => rule.matchValue.toLowerCase()),
   );
-  return BUILTIN_TOOL_NAMES.filter((name) => !taken.has(name))
-    .map(
-      (name): ApprovalRuleChoice => ({
-        matchKind: "tool",
-        matchValue: name,
-        label: humanizeToolName(name),
-      }),
-    )
-    .sort((a, b) => a.label.localeCompare(b.label));
+  const takenCommands = new Set(
+    rules
+      .filter((rule) => rule.matchKind === "command")
+      .map((rule) => rule.matchValue.toLowerCase()),
+  );
+  const toolChoices = BUILTIN_TOOL_NAMES.filter((name) => !takenTools.has(name)).map(
+    (name): ApprovalRuleChoice => ({
+      matchKind: "tool",
+      matchValue: name,
+      label: humanizeToolName(name),
+    }),
+  );
+  const commandChoices = COMMON_SHELL_COMMAND_RULES.filter((cmd) => !takenCommands.has(cmd)).map(
+    (cmd): ApprovalRuleChoice => ({
+      matchKind: "command",
+      matchValue: cmd,
+      label: cmd,
+    }),
+  );
+  return [...toolChoices, ...commandChoices].sort((a, b) => a.label.localeCompare(b.label));
+}
+
+type ApprovalRuleChoiceGroup = {
+  kind: ApprovalRuleChoice["matchKind"];
+  choices: ApprovalRuleChoice[];
+};
+
+/** Split filtered rule choices into non-empty groups: every site, shell commands, built-in tools. */
+export function approvalRuleChoiceGroups(
+  choices: ReadonlyArray<ApprovalRuleChoice>,
+): ApprovalRuleChoiceGroup[] {
+  return (["site", "command", "tool"] as const)
+    .map((kind) => ({ kind, choices: choices.filter((choice) => choice.matchKind === kind) }))
+    .filter((group) => group.choices.length > 0);
 }

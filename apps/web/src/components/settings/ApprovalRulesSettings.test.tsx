@@ -223,6 +223,37 @@ it("adds every site to one bot's own rules, without a mode", async () => {
   }
 });
 
+it("offers one bot every site, then shell commands and tools, and starts a command as Ask", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const scope = { botId: "bot-1" };
+  const push = { effect: "require_approval", matchKind: "command", matchValue: "git push" };
+  rpcMock.approvalRules.list.mockResolvedValue([]);
+  rpcMock.approvalRules.set.mockResolvedValue({ id: "rule-1", createdAt: "", ...push });
+  rpcMock.autoReview.get.mockResolvedValue(settings);
+  const { container, root } = await render(scope);
+  try {
+    await vi.waitFor(() => expect(button(container, "Add rule")?.disabled).toBe(false));
+    expect(pickerItems(container)[0]).toBe("Every site");
+    expect(
+      [...container.querySelectorAll("[data-heading]")].map((node) =>
+        node.getAttribute("data-heading"),
+      ),
+    ).toEqual(["Shell commands", "Tools"]);
+    await act(async () => button(container, "git push")?.click());
+    expect(rpcMock.approvalRules.set).toHaveBeenCalledExactlyOnceWith({ scope, ...push });
+    await vi.waitFor(() =>
+      expect(button(container, "Ask", row("Shell · git push"))?.getAttribute("aria-pressed")).toBe(
+        "true",
+      ),
+    );
+    expect(pickerItems(container)).not.toContain("git push");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keeps one bot's rules in one order, so a switched rule stays in its row", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const shell = { id: "s", effect: "deny", matchKind: "tool", matchValue: "shell" };
@@ -527,7 +558,9 @@ it("adds a tool from the searchable picker, which leaves out tools that have a r
   try {
     await vi.waitFor(() => expect(button(container, "Add rule")!.disabled).toBe(false));
     expect(pickerItems(container)).not.toContain("Write file");
-    const search = container.querySelector<HTMLInputElement>('input[aria-label="Search tools"]')!;
+    const search = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Search tools or commands"]',
+    )!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
         search,

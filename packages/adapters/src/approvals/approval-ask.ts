@@ -7,6 +7,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   ALWAYS_ALLOW_BATCH_LABEL,
+  ALWAYS_ALLOW_COMMANDS_LABEL,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   draftBatchEntry,
   OutgoingDraft,
@@ -82,6 +83,8 @@ export type ApprovalCardOptions = {
   botAsks?: ActionApprovalRule[];
   /** The call as rules see it, by default one tool under its own name. */
   call?: ApprovalCall;
+  /** Consequential shell command keys eligible for a narrow `matchKind: "command"` rule. */
+  shellCommands?: string[];
   outgoingDraft?: ConnectorTool["outgoingDraft"];
   allowOutgoingDraft?: boolean;
 };
@@ -133,6 +136,7 @@ function approvalAskBlock(
       options?.botAsks ?? [],
       standingApprovalRules({
         site: fetchSite,
+        commands: options?.shellCommands,
         tools: batch ? batchTargets(actions, scope) : [toolName],
       }),
       options?.call ?? { tools: [{ name: toolName }], site: fetchSite },
@@ -334,9 +338,13 @@ function approvalAskBlock(
                 id: "always",
                 label: fetchSite
                   ? `Always allow ${fetchSite}`
-                  : scopedActions.length > 1
-                    ? ALWAYS_ALLOW_BATCH_LABEL
-                    : "Always allow this tool",
+                  : options?.shellCommands?.length === 1
+                    ? `Always allow ${options.shellCommands[0]}`
+                    : options?.shellCommands && options.shellCommands.length > 1
+                      ? ALWAYS_ALLOW_COMMANDS_LABEL
+                      : scopedActions.length > 1
+                        ? ALWAYS_ALLOW_BATCH_LABEL
+                        : "Always allow this tool",
               },
               { id: "deny", label: "Deny" },
             ],

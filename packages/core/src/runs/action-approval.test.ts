@@ -25,6 +25,8 @@ import {
   resolveActionApproval,
   resolveActionApprovalDetail,
   resolveActionApprovalForTools,
+  shellCommandRuleInput,
+  shellCommandVerdict,
   toolRequiresApproval,
   toolRequiresExplicitApproval,
   unattendedApprovalExpireAfterMs,
@@ -1039,8 +1041,23 @@ describe("one bot's rules", () => {
     ).toBe("allow");
   });
 
-  it("reach a connected action only by a rule for that action, whichever built-in shares its name", () => {
-    const effects = [undefined, "always_allow", "require_approval", "deny"] as const;
+  const shellCall = (command: string): ApprovalCall => ({
+    tools: [{ name: "shell" }],
+    ...shellCommandRuleInput(shellCommandVerdict("shell", { command })),
+  });
+  const MODES = ["ask", "auto", "never"] as const;
+  const EFFECTS = ["always_allow", "require_approval", "deny"] as const;
+  const strictness = (call: ApprovalCall, rules: ActionApprovalRule[], mode: ApprovalMode) =>
+    ["allow", "judge", "ask", "deny"].indexOf(
+      planActionGate({
+        resolved: resolveActionApprovalForTools({ ...call, rules }),
+        mode,
+        consequential: true,
+        checkerConfigured: true,
+      }),
+    );
+
+  it("tell a built-in, an app action, an MCP tool and a shell command of one name apart", () => {
     const looser: string[] = [];
     for (const name of BUILTIN_TOOL_NAMES) {
       const route = {
@@ -1049,54 +1066,146 @@ describe("one bot's rules", () => {
         connectionId: "work",
         toolName: name,
       };
-      const key = appToolApprovalKey(route)!;
-      const app = connectorToolApprovalIdentity(`${name}__work`, route);
-      const mcp = `mcp__files__${name}`;
-      const calls: Array<{ target: string; call: ApprovalCall }> = [
-        { target: name, call: { tools: [{ name }] } },
-        { target: key, call: { viaConnector: true, tools: [app] } },
-        { target: mcp, call: { viaConnector: true, tools: [{ name: mcp }] } },
+      const tool = (matchValue: string) => ({ matchKind: "tool", matchValue }) as const;
+      const app = tool(appToolApprovalKey(route)!);
+      const mcp = tool(`mcp__files__${name}`);
+      const command = { matchKind: "command", matchValue: name } as const;
+      const calls: Array<{ targets: object[]; call: ApprovalCall }> = [
+        { targets: [tool(name)], call: { tools: [{ name }] } },
+        {
+          targets: [app],
+          call: {
+            viaConnector: true,
+            tools: [connectorToolApprovalIdentity(`${name}__work`, route)],
+          },
+        },
+        { targets: [mcp], call: { viaConnector: true, tools: [{ name: mcp.matchValue }] } },
+        { targets: [command, tool("shell")], call: shellCall(`${name} --now`) },
       ];
-      const sets = effects.flatMap((short) =>
-        effects.flatMap((full) =>
-          [key, mcp].map((value) =>
-            [
-              { effect: short, matchValue: name },
-              { effect: full, matchValue: value },
-            ].flatMap(({ effect, matchValue }) =>
-              effect ? [{ effect, matchKind: "tool" as const, matchValue }] : [],
-            ),
-          ),
-        ),
+      const rules = [tool(name), app, mcp, command].flatMap((target) =>
+        EFFECTS.map((effect): ActionApprovalRule => ({ ...target, effect })),
       );
-      for (const { target, call } of calls) {
-        const decide = (rules: ActionApprovalRule[], mode: ApprovalMode) =>
-          planActionGate({
-            resolved: resolveActionApprovalForTools({ ...call, rules }),
-            mode,
-            consequential: true,
-            checkerConfigured: true,
-          });
-        for (const account of sets) {
-          for (const mode of ["ask", "auto"] as const) {
-            const alone = decide(account, mode);
-            for (const own of sets) {
-              const both = decide(
-                [...account, ...own.map((rule) => ({ ...rule, forBot: true }))],
-                mode,
-              );
-              const allowed = own.some(
-                (rule) => rule.effect === "always_allow" && rule.matchValue === target,
-              );
-              const order = ["deny", "ask", "judge", "allow"];
-              if (!allowed && order.indexOf(both) > order.indexOf(alone))
-                looser.push(JSON.stringify({ target, mode, account, own, alone, both }));
+      for (const { targets, call } of calls)
+        for (const mode of MODES)
+          for (const account of [[], ...rules.map((rule) => [rule])]) {
+            const alone = strictness(call, account, mode);
+            for (const own of rules) {
+              const allowed =
+                own.effect === "always_allow" &&
+                targets.some(
+                  (target) =>
+                    JSON.stringify(target) ===
+                    JSON.stringify({ matchKind: own.matchKind, matchValue: own.matchValue }),
+                );
+              if (
+                !allowed &&
+                strictness(call, [...account, { ...own, forBot: true }], mode) < alone
+              )
+                looser.push(JSON.stringify({ call, mode, account, own }));
             }
           }
-        }
-      }
     }
     expect(looser).toEqual([]);
+  });
+
+  it("ask less often than the same rules of the account only where an Allow replaces an Ask", () => {
+    const app = connectorToolApprovalIdentity("gmail_send_email__work", {
+      connectorId: "demo",
+      resourceId: "mail",
+      connectionId: "work",
+      toolName: "gmail_send_email",
+    });
+    const scoped = { connectionId: "server", connectionName: "Server", path: "mail.send" };
+    const calls: ApprovalCall[] = [
+      { tools: [{ name: "web_fetch" }], site: "example.com" },
+      { tools: [{ name: "paid_request" }], site: "example.com" },
+      { tools: [{ name: "schedule_create" }], site: "example.com" },
+      { viaConnector: true, tools: [{ ...app, connectorKind: "gmail" }] },
+      {
+        viaConnector: true,
+        tools: [{ name: scoped.path, connectionId: scoped.connectionId }],
+        wrapper: { name: "mcp__server__batch", forceAsk: true },
+      },
+      shellCall("cargo publish"),
+      shellCall("rm x && cargo publish"),
+    ];
+    const targets = [
+      ...["web_fetch", "paid_request", "schedule_create", "shell"],
+      ...[...app.aliases, app.name, "mcp__server__batch"],
+    ]
+      .map((matchValue): Omit<ActionApprovalRule, "effect"> => ({ matchKind: "tool", matchValue }))
+      .concat([
+        everySite,
+        oneSite,
+        { matchKind: "connector", matchValue: "gmail" },
+        { matchKind: "category", matchValue: "email" },
+        { matchKind: "connection_tool", matchValue: connectionToolRuleValue(scoped) },
+        ...["rm", "cargo", "cargo publish"].map(
+          (matchValue) => ({ matchKind: "command", matchValue }) as const,
+        ),
+      ]);
+    const rules = targets.flatMap((target) =>
+      EFFECTS.map((effect): ActionApprovalRule => ({ ...target, effect })),
+    );
+    const replaced = new Set<string>();
+    for (const call of calls)
+      for (const mode of MODES)
+        for (const account of rules)
+          for (const own of rules) {
+            const together = strictness(call, [account, own], mode);
+            const forBot = strictness(call, [account, { ...own, forBot: true }], mode);
+            if (forBot >= together) continue;
+            expect([account.effect, own.effect]).toEqual(["require_approval", "always_allow"]);
+            replaced.add(`${own.matchValue} over ${account.matchValue}`);
+          }
+    const different = [...replaced].filter((pair) => {
+      const [own, account] = pair.split(" over ");
+      return own !== account;
+    });
+    expect(different.sort()).toEqual(["* over web_fetch", "web_fetch over *"]);
+  });
+
+  it("weigh a shell command's rules by the command they name", () => {
+    const rule = (effect: ActionApprovalRule["effect"], matchValue: string, forBot = false) => ({
+      effect,
+      matchKind: matchValue === "shell" ? ("tool" as const) : ("command" as const),
+      matchValue,
+      forBot,
+    });
+    const allow = (value: string) => rule("always_allow", value, true);
+    const gate = (command: string, ...rules: ActionApprovalRule[]) =>
+      resolveActionApprovalForTools({ ...shellCall(command), rules }).source;
+    // The bot's Allow replaces the account's Ask on that very command, not on a longer or shorter one.
+    expect(gate("cargo publish", rule("require_approval", "cargo"), allow("cargo"))).toBe(
+      "always_allow",
+    );
+    expect(gate("cargo publish", rule("require_approval", "cargo publish"), allow("cargo"))).toBe(
+      "require_approval",
+    );
+    expect(gate("cargo publish", rule("require_approval", "cargo"), allow("cargo publish"))).toBe(
+      "require_approval",
+    );
+    // Every part of a chain counts.
+    const chain = "rm x && git push";
+    expect(gate(chain, rule("require_approval", "rm"), allow("git push"))).toBe("require_approval");
+    expect(gate(chain, rule("deny", "rm"), allow("git push"), allow("rm"))).toBe("deny");
+    expect(gate(chain, rule("require_approval", "rm"), allow("git push"), allow("rm"))).toBe(
+      "always_allow",
+    );
+    expect(gate(chain, allow("git push"))).toBe("default");
+    // A command is more specific than the Shell tool, whoever saved it.
+    expect(gate("git push", rule("require_approval", "git push"), allow("shell"))).toBe(
+      "require_approval",
+    );
+    expect(gate("git push", rule("deny", "git push"), allow("shell"))).toBe("deny");
+    expect(
+      gate("git push", rule("always_allow", "git push"), rule("require_approval", "shell", true)),
+    ).toBe("always_allow");
+    expect(gate("git push", rule("always_allow", "git push"), rule("deny", "shell", true))).toBe(
+      "deny",
+    );
+    // Nobody can always allow a wrapper, so a row saved elsewhere does nothing.
+    expect(gate("bash -c 'rm x'", allow("bash"), allow("rm"))).toBe("default");
   });
 
   it("let Every site cover the page tools although it is not a rule for them", () => {
@@ -1377,5 +1486,61 @@ describe("unattendedApprovalExpireAfterMs", () => {
     for (const raw of [undefined, "", "   ", "soon", "0", "-1000", "59999", "2592000001"]) {
       expect(unattendedApprovalExpireAfterMs(raw), String(raw)).toBe(30 * 60 * 1000);
     }
+  });
+});
+
+describe("command approval rules", () => {
+  it("resolves narrow command rules over tool rules and enforces deny and chaining", () => {
+    const allowGitPush = {
+      effect: "always_allow" as const,
+      matchKind: "command" as const,
+      matchValue: "git push",
+    };
+    const denyRm = {
+      effect: "deny" as const,
+      matchKind: "command" as const,
+      matchValue: "rm",
+    };
+    const askShell = {
+      effect: "require_approval" as const,
+      matchKind: "tool" as const,
+      matchValue: "shell",
+    };
+
+    expect(
+      resolveActionApprovalDetail({
+        toolName: "shell",
+        commands: ["git push"],
+        consequentialCommands: ["git push"],
+        commandsAllowStanding: true,
+        rules: [askShell, allowGitPush],
+      }),
+    ).toMatchObject({ decision: "allow", source: "always_allow" });
+
+    expect(
+      resolveActionApprovalDetail({
+        toolName: "shell",
+        commands: ["git push", "rm"],
+        consequentialCommands: ["git push", "rm"],
+        commandsAllowStanding: true,
+        rules: [allowGitPush, denyRm],
+      }),
+    ).toMatchObject({ decision: "deny", source: "deny" });
+
+    // A partial allow never covers an extra unallowed consequential command in a chain.
+    expect(
+      resolveActionApprovalDetail({
+        toolName: "shell",
+        commands: ["git push", "curl"],
+        consequentialCommands: ["git push", "curl"],
+        commandsAllowStanding: true,
+        rules: [allowGitPush],
+      }),
+    ).toMatchObject({ decision: "allow", source: "default" });
+
+    // Wrapper commands cannot be standing-allowed even if a rule row exists.
+    expect(
+      approvalRuleEffectChoices({ effect: "deny", matchKind: "command", matchValue: "bash" }),
+    ).toEqual(["require_approval", "deny"]);
   });
 });

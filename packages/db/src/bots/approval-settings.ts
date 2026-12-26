@@ -5,6 +5,8 @@ import {
   approvalRuleTargetKey,
   botRulesDecide,
   ClientError,
+  commandAllowsStandingApproval,
+  normalizeCommandRuleValue,
   standingApprovalRules,
   storedApprovalCall,
   toolAllowsStandingApproval,
@@ -239,7 +241,16 @@ export async function saveApprovalRule(
   keepStricter = false,
 ) {
   // The row stores the match value repaired, so the lock, the comparison and the save go by that.
-  const rule = { ...input, matchValue: storedText(input.matchValue, "matchValue") };
+  const cleanedMatchValue = storedText(input.matchValue, "matchValue");
+  const normalizedCommand =
+    input.matchKind === "command" ? normalizeCommandRuleValue(cleanedMatchValue) : undefined;
+  if (input.matchKind === "command" && !normalizedCommand) {
+    throw new ClientError("BAD_REQUEST", "Invalid shell command rule.");
+  }
+  const rule = {
+    ...input,
+    matchValue: normalizedCommand ?? cleanedMatchValue,
+  };
   if (
     rule.effect === "always_allow" &&
     rule.matchKind === "tool" &&
@@ -248,6 +259,16 @@ export async function saveApprovalRule(
     throw new ClientError(
       "BAD_REQUEST",
       "This tool requires approval each time and cannot be always allowed.",
+    );
+  }
+  if (
+    rule.effect === "always_allow" &&
+    rule.matchKind === "command" &&
+    !commandAllowsStandingApproval(rule.matchValue)
+  ) {
+    throw new ClientError(
+      "BAD_REQUEST",
+      "This command requires approval each time and cannot be always allowed.",
     );
   }
   if (

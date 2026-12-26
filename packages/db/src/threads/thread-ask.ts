@@ -26,6 +26,7 @@ import {
   isSecretAskBlock,
   messageReaction,
   resolveAskChoice,
+  standingApprovalCommands,
   standingApprovalSite,
   toolAllowsStandingApproval,
 } from "@rakazo/core";
@@ -353,10 +354,16 @@ async function commitAnswerRunInput(
       if (approvalEffect.kind !== "send_email") return null;
     } else if (input.answer === "always" || input.answer === ALLOW_ANY_SITE_ANSWER) {
       if (run.userId !== input.answeredByUserId) return null;
-      // A request to a site allows only that site. A batch allows its individual actions.
+      // A request to a site allows only that site. A shell command allows only its command prefix.
       const site = standingApprovalSite(approvalEffect, input.answer);
+      const commands = !site ? standingApprovalCommands(approvalEffect) : undefined;
       let tools: NonNullable<ReturnType<typeof storedBatchActions>> = [];
-      if (!site && approvalEffect.kind !== "web_fetch") {
+      if (
+        !site &&
+        !commands?.length &&
+        approvalEffect.kind !== "web_fetch" &&
+        approvalEffect.kind !== "shell"
+      ) {
         try {
           const actions = storedBatchActions(approvalEffect.batchActions, approvalEffect.id) ?? [
             approvalEffect.kind,
@@ -371,11 +378,11 @@ async function commitAnswerRunInput(
         }
       }
       const scope = { userId: run.userId, spaceId: input.spaceId, botId: run.botId };
-      const approval = { site, tools };
+      const approval = { site, commands, tools };
       // A legacy card, or one the bot's own rules changed under, can still acknowledge one call.
       // Show what was actually approved.
       if (
-        (!site && tools.length === 0) ||
+        (!site && !commands?.length && tools.length === 0) ||
         (await botRulesOutrank(tx, scope, approvalEffect, approval))
       )
         approvalAnswer = "allow";

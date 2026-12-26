@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ApprovalRuleChoice } from "@rakazo/core";
-import { initialRuleEffect, listSearch } from "@rakazo/core";
+import { approvalRuleChoiceGroups, initialRuleEffect, listSearch } from "@rakazo/core";
 import { approvalRulePickerChoices } from "@rakazo/i18n/approval-settings";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useLayoutEffect, useMemo, useState } from "react";
@@ -17,7 +17,7 @@ import { useScreenQuery } from "../../lib/query/screen-query";
 import { settingsTarget } from "../../lib/query/settings-target";
 
 /**
- * Picks the built-in tool a new rule names, searchable from the header, so nobody types a tool's
+ * Picks the built-in tool or shell command a new rule names, searchable from the header, so nobody types a tool's
  * name, or every site for one bot.
  */
 export default function AddApprovalRule() {
@@ -67,7 +67,7 @@ export default function AddApprovalRule() {
   useLayoutEffect(() => {
     navigation.setOptions({
       headerSearchBarOptions: {
-        placeholder: t`Search tools`,
+        placeholder: t`Search tools or commands`,
         hideWhenScrolling: false,
         autoCapitalize: "none",
         onChangeText: (event: { nativeEvent: { text: string } }) =>
@@ -81,15 +81,12 @@ export default function AddApprovalRule() {
   const { visible } = listSearch(choices ?? [], query, {
     text: (choice) => [choice.label, choice.matchValue],
   });
-  const row = (choice: ApprovalRuleChoice) => (
-    <SettingsRow
-      key={`${choice.matchKind}:${choice.matchValue}`}
-      accessibilityRole="button"
-      disabled={pending}
-      onPress={() => add.run(choice)}
-      title={choice.label}
-    />
-  );
+  const groups = approvalRuleChoiceGroups(visible);
+  const labels: Record<ApprovalRuleChoice["matchKind"], string | undefined> = {
+    site: undefined,
+    command: t`Shell commands`,
+    tool: t`Tools`,
+  };
 
   return (
     <SettingsScreen keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
@@ -103,10 +100,22 @@ export default function AddApprovalRule() {
           {error}
         </Text>
       ) : null}
-      {choices && visible.length === 0 ? (
+      {choices && groups.length === 0 ? (
         <EmptyState message={t`No matches`} />
       ) : (
-        <SettingsGroup>{visible.map(row)}</SettingsGroup>
+        groups.map((group) => (
+          <SettingsGroup key={group.kind} label={labels[group.kind]}>
+            {group.choices.map((choice) => (
+              <SettingsRow
+                key={`${choice.matchKind}:${choice.matchValue}`}
+                accessibilityRole="button"
+                disabled={pending}
+                onPress={() => add.run(choice)}
+                title={choice.label}
+              />
+            ))}
+          </SettingsGroup>
+        ))
       )}
     </SettingsScreen>
   );
