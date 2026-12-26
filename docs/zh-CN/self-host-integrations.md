@@ -10,10 +10,10 @@
 
 - `parallel` 使用新版 [Parallel MCP](https://docs.parallel.ai/integrations/mcp/quickstart) 的 Fast 模式进行搜索和页面提取。匿名访问的速率限制较低，可设置 `PARALLEL_API_KEY` 使用账户额度。
 - `keenable` 使用 [Keenable MCP](https://docs.keenable.ai) 进行搜索和页面提取。可设置 `KEENABLE_API_KEY` 提高速率限制。
-- `brave`、`exa`、`octen` 从对应服务搜索，并在本地提取页面。将相应服务的密钥设为 `WEB_SEARCH_API_KEY`。
+- `brave`、`exa`、`octen`、`searchapi` 从对应服务搜索，并在本地提取页面。将相应服务的密钥设为 `WEB_SEARCH_API_KEY`。
 - `searxng` 使用自建实例搜索，并在本地提取页面。将实例的 `/search` 完整地址设为 `WEB_SEARCH_URL`，并在实例中启用 JSON 格式。
 
-可以使用逗号分隔的列表按顺序尝试备用提供商。例如设置 `WEB_PROVIDER=parallel,brave,keyless-http`，并在 `WEB_SEARCH_API_KEY` 中配置 Brave 密钥。搜索遇到速率限制、临时 HTTP 错误或提供商超时时会自动转向下一个提供商。页面读取按相同顺序尝试已配置的读取器，并可最终回退到本地 Readability；Brave 的页面读取使用本地 Readability。由于 Brave、Exa 和 Octen 共用同一个密钥配置，每个列表最多只能包含其中之一。
+可以使用逗号分隔的列表按顺序尝试备用提供商。例如设置 `WEB_PROVIDER=parallel,brave,keyless-http`，并在 `WEB_SEARCH_API_KEY` 中配置 Brave 密钥。搜索遇到速率限制、临时 HTTP 错误或提供商超时时会自动转向下一个提供商。页面读取按相同顺序尝试已配置的读取器，并可最终回退到本地 Readability；Brave 的页面读取使用本地 Readability。由于 Brave、Exa、Octen 和 SearchApi 共用同一个密钥配置，每个列表最多只能包含其中之一。
 
 每个尝试过的搜索服务都会收到搜索查询，每个尝试过的远程页面读取器都会收到页面 URL。成功但返回空结果、取消请求或永久错误会直接结束搜索。各机器人的工具禁用设置仍然有效。移除 `WEB_PROVIDER` 即可恢复默认设置。
 
