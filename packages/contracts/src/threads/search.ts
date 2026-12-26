@@ -35,5 +35,5 @@ export const SearchHitSchema = z
 export type SearchHit = z.infer<typeof SearchHitSchema>;
 
 export const SearchQueryOutputSchema = z.object({
-  hits: z.array(SearchHitSchema).max(25),
+  hits: z.array(SearchHitSchema).max(100),
 });

@@ -20,7 +20,7 @@ import {
   UpdateExternalConversationPolicyInput,
 } from "./external-conversations.js";
 import { MessageReactionSchema } from "./reactions.js";
-import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
+import { SEARCH_QUERY_MAX_LENGTH, SearchHitKindSchema, SearchQueryOutputSchema } from "./search.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
 import { CartItemSchema, PinnedMessageSchema } from "./thread-message.js";
 import {
@@ -439,7 +439,16 @@ export const threadsRpc = {
   },
   search: {
     query: oc
-      .input(z.object({ q: z.string().max(SEARCH_QUERY_MAX_LENGTH) }))
+      .input(
+        z.object({
+          q: z.string().max(SEARCH_QUERY_MAX_LENGTH),
+          /** Only hits of this kind. */
+          kind: SearchHitKindSchema.optional(),
+          /** Only messages in this bot's or group's chat whose own text matches. */
+          botId: Id.optional(),
+          groupId: Id.optional(),
+        }),
+      )
       .output(SearchQueryOutputSchema),
   },
   links: {

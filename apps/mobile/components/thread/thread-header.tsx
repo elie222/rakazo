@@ -37,6 +37,7 @@ export function useThreadHeader({
   composingBots,
   onCleared,
   pinnedPages,
+  onFind,
   onShowPins,
   onShowCart,
   cartCount,
@@ -58,6 +59,8 @@ export function useThreadHeader({
   /** Runs once the server has cleared the conversation, from the bot's profile. */
   onCleared: () => void;
   pinnedPages?: readonly { id: string; title: string }[];
+  /** Opens Find in chat. The header rebuilds when it changes, so pass a stable function. */
+  onFind?: () => void;
   onShowPins?: () => void;
   onShowCart?: () => void;
   cartCount?: number;
@@ -165,6 +168,7 @@ export function useThreadHeader({
         color: foreground,
         onGroupSettings: () =>
           router.push({ pathname: "/group-settings", params: { groupId: groupId ?? "" } }),
+        onFind,
         onShowPins: hasPins ? () => showPins.current?.() : undefined,
         cart: hasCart ? { count: cartCount ?? 0, onPress: () => showCart.current?.() } : undefined,
         menu:
@@ -196,6 +200,7 @@ export function useThreadHeader({
       botId,
       threadId,
       pinnedPages,
+      onFind,
       hasPins,
       hasCart,
       cartCount,

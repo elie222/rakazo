@@ -314,3 +314,21 @@ it("returns no hits without querying Postgres when the query contains a NUL byte
   expect(prisma.bot.findMany).not.toHaveBeenCalled();
   expect(prisma.$queryRaw).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["file", { conversations: 0, files: 25, routines: 0, messageReads: 0 }],
+  ["routine", { conversations: 0, files: 0, routines: 100, messageReads: 0 }],
+  ["conversation", { conversations: 25, files: 0, routines: 0, messageReads: 0 }],
+  ["message", { conversations: 0, files: 0, routines: 0, messageReads: 2 }],
+] as const)("takes rows only of the kind a %s search needs", async (kind, takes) => {
+  const { prisma } = fixture(0);
+  await querySpaceSearch(prisma as never, actor, "report", undefined, { kind });
+  const taken = (read: { mock: { calls: { take: number }[][] } }) =>
+    read.mock.calls.map(([args]) => args?.take);
+  expect(taken(prisma.bot.findMany)).toEqual([takes.conversations]);
+  expect(taken(prisma.chatGroup.findMany)).toEqual([takes.conversations]);
+  expect(taken(prisma.artifact.findMany)).toEqual([takes.files, takes.files]);
+  expect(taken(prisma.routine.findMany)).toEqual([takes.routines]);
+  // The group eligibility read comes first in every search.
+  expect(prisma.$queryRaw).toHaveBeenCalledTimes(1 + takes.messageReads);
+});

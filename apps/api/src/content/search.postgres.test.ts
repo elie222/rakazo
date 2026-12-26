@@ -227,4 +227,202 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
       // Check the actual tail without assuming every pair fits in a diverse long message.
       expect(await messageIds(on.prisma, "999部署API")).toEqual([target.id]);
     }));
+
+  it("finds only message text of the chat asked for, past newer rows that match in their JSON", () =>
+    system(async () => {
+      const chat = async (name: string) => {
+        const bot = await on.prisma.bot.create({ data: { spaceId, userId, name, color: "ink" } });
+        const thread = await on.prisma.thread.create({
+          data: { spaceId, userId, botId: bot.id },
+        });
+        return { botId: bot.id, threadId: thread.id };
+      };
+      const here = await chat("Here");
+      const other = await chat("Other");
+      const group = await on.prisma.chatGroup.create({
+        data: {
+          spaceId,
+          userId,
+          name: "Both",
+          members: { create: [{ botId: here.botId }, { botId: other.botId }] },
+        },
+      });
+      const groupThread = await on.prisma.thread.create({
+        data: { spaceId, userId, groupId: group.id },
+      });
+      for (const db of [off, on]) {
+        const say = (threadId: string, text: string) =>
+          createThreadMessage(db.prisma, {
+            threadId,
+            role: "bot",
+            botId: here.botId,
+            blocks: [{ kind: "text", text }],
+          });
+        const wanted = await say(here.threadId, "be kind to https://kind.example.test");
+        await say(other.threadId, "kind elsewhere");
+        const inGroup = await say(groupThread.id, "kind in the group");
+        for (let index = 0; index < 101; index++) await say(here.threadId, `filler ${index}`);
+
+        const find = async (filter: { botId?: string; groupId?: string }) =>
+          (await querySpaceSearch(db.prisma, actor, "kind", undefined, filter)).map((hit) => [
+            hit.kind,
+            hit.messageId,
+          ]);
+        expect(await find({ botId: here.botId })).toContainEqual(["message", wanted.id]);
+        expect(await find({ groupId: group.id })).toContainEqual(["message", inGroup.id]);
+        // One message per pass so far, and never a link, a filler row or another chat's message.
+        const passes = db === off ? 1 : 2;
+        expect(await find({ botId: here.botId })).toHaveLength(passes);
+        expect(await find({ groupId: group.id })).toHaveLength(passes);
+      }
+      const all = await querySpaceSearch(off.prisma, actor, "filler", undefined, {
+        botId: here.botId,
+      });
+      expect(all).toHaveLength(100);
+      expect(await querySpaceSearch(off.prisma, actor, "filler")).toHaveLength(25);
+    }));
+
+  it("returns every kind without a filter and only its own kind with one", () =>
+    system(async () => {
+      const { prisma } = off;
+      const bot = (name: string) =>
+        prisma.bot.create({ data: { spaceId, userId, name, color: "ink" } });
+      const named = await bot("Quokka bot");
+      const peer = await bot("Peer");
+      const thread = await prisma.thread.create({ data: { spaceId, userId, botId: named.id } });
+      await prisma.chatGroup.create({
+        data: {
+          spaceId,
+          userId,
+          name: "Quokka group",
+          members: { create: [{ botId: named.id }, { botId: peer.id }] },
+        },
+      });
+      const file = await prisma.artifact.create({
+        data: {
+          spaceId,
+          userId,
+          botId: named.id,
+          name: "quokka.txt",
+          mimeType: "text/plain",
+          size: 1,
+          storageKey: `quokka-${suffix}`,
+          hash: `quokka-${suffix}`,
+          version: 1,
+        },
+      });
+      await prisma.routine.create({
+        data: {
+          spaceId,
+          botId: named.id,
+          userId,
+          name: "Quokka routine",
+          prompt: "Check",
+          crons: ["0 9 * * *"],
+          timezone: "UTC",
+        },
+      });
+      await createThreadMessage(prisma, {
+        threadId: thread.id,
+        role: "bot",
+        botId: named.id,
+        blocks: [{ kind: "text", text: `quokka https://quokka.example.test ${file.id}` }],
+      });
+      const kinds = async (kind?: "conversation" | "message" | "file" | "link" | "routine") =>
+        (await querySpaceSearch(prisma, actor, "quokka", undefined, { kind })).map(
+          (hit) => hit.kind,
+        );
+      expect(await kinds()).toEqual([
+        "conversation",
+        "conversation",
+        "file",
+        "routine",
+        "message",
+        "link",
+      ]);
+      expect(await kinds("conversation")).toEqual(["conversation", "conversation"]);
+      for (const kind of ["message", "file", "link", "routine"] as const)
+        expect(await kinds(kind)).toEqual([kind]);
+    }));
+
+  it("finds group messages under Messages when bot chats fill their own limit", () =>
+    system(async () => {
+      const { prisma } = off;
+      const peer = await prisma.bot.create({
+        data: { spaceId, userId, name: "Invoicer", color: "ink" },
+      });
+      const group = await prisma.chatGroup.create({
+        data: {
+          spaceId,
+          userId,
+          name: "Billing",
+          members: { create: [{ botId }, { botId: peer.id }] },
+        },
+      });
+      const thread = await prisma.thread.create({ data: { spaceId, userId, groupId: group.id } });
+      for (let index = 0; index < 101; index++) await say(prisma, `invoice ${index}`);
+      const inGroup = await createThreadMessage(prisma, {
+        threadId: thread.id,
+        role: "bot",
+        botId,
+        blocks: [{ kind: "text", text: "invoice for the group" }],
+      });
+      const hits = await querySpaceSearch(prisma, actor, "invoice", undefined, { kind: "message" });
+      expect(hits).toHaveLength(51);
+      expect(hits.at(-1)).toMatchObject({ groupId: group.id, messageId: inGroup.id });
+    }));
+
+  it("lists message text under Messages, not newer attachments named like it", () =>
+    system(async () => {
+      const wanted = await say(off.prisma, "the lantern is lit");
+      for (let index = 0; index < 26; index++)
+        await createThreadMessage(off.prisma, {
+          threadId,
+          role: "bot",
+          botId,
+          blocks: [
+            {
+              kind: "file",
+              artifactId: `lantern-${index}`,
+              name: `lantern-${index}.txt`,
+              mimeType: "text/plain",
+              size: 1,
+            },
+          ],
+        });
+      const search = (filter: { kind?: "message" }) =>
+        querySpaceSearch(off.prisma, actor, "lantern", undefined, filter);
+      expect((await search({ kind: "message" })).map((hit) => hit.messageId)).toEqual([wanted.id]);
+      expect(await search({})).toHaveLength(25);
+    }));
+
+  it("finds the text of a message relayed from a linked chat app, but not its stored fields", () =>
+    system(async () => {
+      for (const db of [off, on]) {
+        const relayed = await createThreadMessage(db.prisma, {
+          threadId,
+          role: "user",
+          blocks: [
+            {
+              kind: "channel_message",
+              provider: "telegram",
+              channelId: "gazebochannel",
+              fromAddress: "gazebosender",
+              fromLabel: "Sam",
+              text: `meet at the gazebo ${db === off ? "today" : "tomorrow"}`,
+            },
+          ],
+        });
+        for (const filter of [{ kind: "message" as const }, { botId }]) {
+          const find = (query: string) =>
+            querySpaceSearch(db.prisma, actor, query, undefined, filter);
+          expect((await find("gazebo"))[0]).toMatchObject({
+            kind: "message",
+            messageId: relayed.id,
+            snippet: expect.stringContaining("meet at the gazebo"),
+          });
+          expect(await find("gazebosender")).toEqual([]);
+        }
+      }
+    }));
 });

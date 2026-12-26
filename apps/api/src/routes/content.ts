@@ -309,7 +309,7 @@ export function contentRoutes(ctx: RouterContext) {
     },
     search: {
       query: authed.search.query.handler(async ({ context, input }) => ({
-        hits: await querySpaceSearch(deps.prisma, context.actor, input.q, context.signal),
+        hits: await querySpaceSearch(deps.prisma, context.actor, input.q, context.signal, input),
       })),
     },
     links: {

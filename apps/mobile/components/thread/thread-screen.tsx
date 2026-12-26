@@ -24,7 +24,6 @@ import { imageSkipFailedLabel } from "@rakazo/i18n/image-skip";
 import { replyPageDescription } from "@rakazo/i18n/page-review";
 import { modelRetryLabel } from "@rakazo/i18n/run-error";
 import { workingFallback } from "@rakazo/i18n/working-label";
-import { bestEffort } from "@rakazo/logging/best-effort";
 import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import {
@@ -115,6 +114,7 @@ import { ThreadCartContext } from "./thread-cart-context";
 import { ThreadComposerDock } from "./thread-composer-dock";
 import { ThreadEdgeFade } from "./thread-edge-fade";
 import { ThreadErrorNotice, ThreadFetchErrorNotice } from "./thread-error-notice";
+import { ThreadFindBar } from "./thread-find-bar";
 import { useThreadHeader } from "./thread-header";
 import { LoadEarlierButton, ThreadWorkingFooter } from "./thread-list-controls";
 import { ThreadMessageList } from "./thread-message-list";
@@ -548,14 +548,12 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   // Event actions read the latest committed screen state without invalidating settled rows.
   const jump = useCallback(
     (id: string) => {
-      void bestEffort(
-        "jump to thread message",
-        applyMessageJump({
-          botId,
-          groupId,
-          messageId: reactionView.foldedInto.get(id) ?? id,
-        }),
-      );
+      setError(null);
+      applyMessageJump({
+        botId,
+        groupId,
+        messageId: reactionView.foldedInto.get(id) ?? id,
+      }).catch((err: unknown) => setFetchError(errorText(err, t`Could not open message`)));
     },
     [applyMessageJump, botId, groupId, reactionView.foldedInto],
   );
@@ -577,6 +575,17 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     checkoutComposer: showingSaved || selection.ids ? undefined : composer.checkoutComposer,
   });
 
+  const [finding, setFinding] = useState(false);
+  const openFind = useCallback(() => setFinding(true), []);
+  const closeFind = useCallback(() => setFinding(false), []);
+  // The bar covers the message box, so a reply or an attachment gives the box back.
+  useEffect(closeFind, [
+    draftScope,
+    replyTarget?.id,
+    replyQuotes.length,
+    attachments.activePendingAttachments.length,
+  ]);
+
   const headerOptions = useThreadHeader({
     threadId: shownThreadId,
     botId,
@@ -591,6 +600,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     canManageAccess: currentBot?.canManageAccess,
     composingBots,
     pinnedPages: pins.pages,
+    onFind: readOnly || sideThreadId || selection.ids ? undefined : openFind,
     onShowPins: pins.show,
     onShowCart: cart.show,
     cartCount: cart.count,
@@ -862,6 +872,14 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
                   onCancel={selection.cancel}
                   onCopy={() => void selection.copy()}
                 />
+              ) : finding ? (
+                <ThreadFindBar
+                  botId={botId}
+                  groupId={groupId}
+                  focused={focused}
+                  onJump={jump}
+                  onClose={closeFind}
+                />
               ) : undefined
             }
             onRemoveAttachment={(id) =>
@@ -899,6 +917,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               allowSideChat={Boolean(sideChats.start)}
               onSlashAction={composer.runSlashAction}
               onEmptied={composer.composerEmptied}
+              onTextAdded={closeFind}
               model={composerModel}
             />
           </ThreadComposerDock>

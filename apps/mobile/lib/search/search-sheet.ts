@@ -20,10 +20,18 @@ export type SearchSheetRow = {
   destination: ReturnType<typeof mobileSearchDestination>;
 };
 
+export type SearchFilter = "all" | "message" | "bot" | "group" | "file" | "routine";
+
+function hitFilter(hit: SearchHit) {
+  if (hit.kind !== "conversation") return hit.kind;
+  return hit.groupId ? "group" : "bot";
+}
+
 export function searchSheetRows(
   spaces: readonly InboxSpace[],
   query: string,
   hits: readonly SearchHit[],
+  filter: SearchFilter = "all",
 ): SearchSheetRow[] {
   // An archived bot is in the roster only while its read-only chat opens; search skips it.
   const bots = spaces
@@ -31,7 +39,7 @@ export function searchSheetRows(
     .filter((bot) => !("archivedAt" in bot && bot.archivedAt));
   const groups = spaces.flatMap((space) => space.groups);
   const rows: SearchSheetRow[] = [
-    ...filterBots(bots, query).map(
+    ...(filter === "all" || filter === "bot" ? filterBots(bots, query) : []).map(
       (bot): SearchSheetRow => ({
         key: `bot-${bot.id}`,
         title: bot.name,
@@ -43,7 +51,7 @@ export function searchSheetRows(
         destination: { pathname: "/thread", params: { botId: bot.id, name: bot.name } },
       }),
     ),
-    ...filterBots(groups, query).map(
+    ...(filter === "all" || filter === "group" ? filterBots(groups, query) : []).map(
       (group): SearchSheetRow => ({
         key: `group-${group.id}`,
         title: group.name,
@@ -64,6 +72,7 @@ export function searchSheetRows(
   if (!query.trim()) return rows;
   const chats = new Set(rows.map((row) => row.key));
   for (const hit of dedupeSearchHits(hits)) {
+    if (filter !== "all" && filter !== hitFilter(hit)) continue;
     if (
       hit.kind === "conversation" &&
       chats.has(hit.groupId ? `group-${hit.groupId}` : `bot-${hit.botId}`)
