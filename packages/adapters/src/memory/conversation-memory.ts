@@ -6,17 +6,18 @@ import type {
 } from "@rakazo/adapter-kit";
 import { memoryRetainTurnJob } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   effectiveMemoryScope,
   isPartialReplyClientNonce,
   loadMessageAuthor,
   loadMessageAuthors,
   partialReplyClientNonce,
+  safeIsSpaceOwner,
   spaceIsShared,
   storedMessageBlocks,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { messageBlocksText } from "../runs/assembly/run-replies.prompt.js";
 import {
   isUserProgressClientNonce,
@@ -179,6 +180,7 @@ export async function answeredSteeringMessageIds(
 }
 
 type RetainDeps = {
+  events?: Pick<ThreadEvents, "publishSpaceChange">;
   jobs: JobPublisher;
   prisma: PrismaClient;
   memoryProviders: MemoryProviderResolver;
@@ -393,6 +395,39 @@ export async function retainRunConversation(
   if (!result.ok && result.accountRefused) {
     // No retry can store it. The recovery job stays: an earlier attempt may still have stored it.
     warnMemoryAccountRefused("retain", result.error);
+    // Recording a refusal must never turn it into an automatic provider retry. A concurrent
+    // clear can already have deleted the message this record belongs to.
+    if (
+      configured.retry &&
+      target &&
+      bot.userId === run.userId &&
+      (configured.retry.accountOwner
+        ? configured.retry.accountOwner === run.userId
+        : await bestEffort("memory refusal owner", safeIsSpaceOwner(deps.prisma, run)))
+    ) {
+      const saved = await bestEffort(
+        "record refused memory turn",
+        deps.prisma.refusedMemoryTurn.createMany({
+          data: [
+            {
+              sourceMessageId: run.sourceMessageId,
+              runId,
+              destination: configured.retry.destination,
+              scope,
+              storage: target.storage ?? "turn",
+              generation,
+              messageIds: [...answeredMessageIds],
+            },
+          ],
+          skipDuplicates: true,
+        }),
+      );
+      if (saved?.count)
+        await bestEffort(
+          "memory refusal signal",
+          deps.events?.publishSpaceChange?.(run.spaceId, "memory"),
+        );
+    }
     return done;
   }
   // Retrying is safe: the provider makes a repeated turn a no-op.

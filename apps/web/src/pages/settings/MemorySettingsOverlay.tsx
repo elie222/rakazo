@@ -21,6 +21,7 @@ import { Notice } from "../../components/Notice";
 import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorCode, errorText } from "../../lib/query/user-error";
+import { ResendMissedTurns } from "./ResendMissedTurns";
 import { SharedNotesSettings, SpaceSharedNotesPage } from "./SharedNotesSettings";
 
 type MemoryScope = "isolated" | "shared";
@@ -167,7 +168,8 @@ export function MemoryProviderSettings({
     },
     onFailed: () => setConfirmingDisconnect(false),
   });
-  const busy = change.pending;
+  const [resending, setResending] = useState(false);
+  const busy = change.pending || resending;
 
   useEffect(() => {
     if (!config) return;
@@ -252,6 +254,14 @@ export function MemoryProviderSettings({
                   }}
                 />
               </div>
+              {config.missedTurns && !editingProvider ? (
+                <ResendMissedTurns
+                  scope={scope}
+                  offer={config.missedTurns}
+                  disabled={change.pending}
+                  onBusyChange={setResending}
+                />
+              ) : null}
               {editingProvider && descriptor ? (
                 <ProviderSettingsForm
                   fields={descriptor.fields}

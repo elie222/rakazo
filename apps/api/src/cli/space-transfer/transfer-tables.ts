@@ -51,6 +51,9 @@ export function isSkipped(plan: TablePlan): plan is SkippedTable {
 const IN_SPACES = `"spaceId" = ANY($1)`;
 const OWN = `"userId" = ANY($2)`;
 const bySpace = { space: IN_SPACES } as const;
+const byRun = {
+  space: `"runId" IN (SELECT r.id FROM runs r WHERE r."spaceId" = ANY($1))`,
+} as const;
 const byUser = { user: OWN } as const;
 const SPACE_BOTS = `SELECT b.id FROM bots b WHERE b."spaceId" = ANY($1)`;
 const SPACE_THREADS = `SELECT th.id FROM threads th WHERE th."spaceId" = ANY($1)`;
@@ -166,7 +169,8 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   tasks: bySpace,
   task_callbacks: bySpace,
   runs: bySpace,
-  attempts: { space: `"runId" IN (SELECT r.id FROM runs r WHERE r."spaceId" = ANY($1))` },
+  attempts: byRun,
+  refused_memory_turns: byRun,
   steering_messages: {
     space: `"messageId" IN (SELECT m.id FROM messages m WHERE m."threadId" IN (${SPACE_THREADS}))`,
   },

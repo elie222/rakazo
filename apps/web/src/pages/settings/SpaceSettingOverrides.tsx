@@ -16,6 +16,7 @@ import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { ModelSettingsOverlay } from "../model-settings/ModelSettingsOverlay";
 import { MemoryProviderSettings } from "./MemorySettingsOverlay";
+import { ResendMissedTurns } from "./ResendMissedTurns";
 import { VoiceSettingsOverlay } from "./VoiceSettingsOverlay";
 
 /**
@@ -31,7 +32,7 @@ export function SpaceSettingOverrides({
 }: {
   onClose: () => void;
   onBusyChange?: (busy: boolean) => void;
-  /** Shows nothing while the Space follows every account setting. */
+  /** Hide customization controls while the Space follows every account setting. */
   hideUntilCustomized?: boolean;
   /** Opens billing, offered when a size above the plan is picked. */
   onUpgrade?: () => void;
@@ -134,7 +135,9 @@ export function SpaceSettingOverrides({
     !memoryUnknown &&
     !computerSize.data?.savedSize
   ) {
-    return null;
+    return ownsSpace && memory.data === null ? (
+      <InheritedMemoryResend onBusyChange={setMemoryBusy} />
+    ) : null;
   }
   const confirmTitle = settings.find(({ id }) => id === confirmingReset)?.resetConfirmation;
 
@@ -288,7 +291,9 @@ function MemoryProviderOverride({
           <div className="pt-3">
             <MemoryProviderSettings scope="space" onBusyChange={setBusy} />
           </div>
-        ) : null}
+        ) : (
+          <InheritedMemoryResend onBusyChange={setBusy} />
+        )}
       </SettingsRow>
       {confirming ? (
         <ConfirmDialog
@@ -302,4 +307,20 @@ function MemoryProviderOverride({
       ) : null}
     </div>
   );
+}
+
+// Account settings have no Space header. Read the inherited offer in this Space instead.
+function InheritedMemoryResend({ onBusyChange }: { onBusyChange: (busy: boolean) => void }) {
+  const queries = useSpaceQueries();
+  const { data } = useQuery(
+    queries.memory.providerConfig.queryOptions({ input: { scope: "account" } }),
+  );
+  return data?.missedTurns ? (
+    <ResendMissedTurns
+      scope="account"
+      offer={data.missedTurns}
+      connectionLabel={data.connectionLabel}
+      onBusyChange={onBusyChange}
+    />
+  ) : null;
 }

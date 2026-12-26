@@ -35,6 +35,7 @@ import {
   updateMemoryProviderConfig,
   updateMemoryProviderDefaultScope,
 } from "../integrations/memory-provider-config.js";
+import { missedMemoryTurns, resendMissedTurns } from "../integrations/missed-memory-turns.js";
 import type { RouterContext } from "./context.js";
 
 export function memoryRoutes(ctx: RouterContext) {
@@ -282,8 +283,19 @@ export function memoryRoutes(ctx: RouterContext) {
         });
         return docs.map((d) => `# ${d.path}\n\n${d.content}`).join("\n\n");
       }),
-      providerConfig: authed.memory.providerConfig.handler(({ context, input }) =>
-        readMemoryProviderConfig(deps, context.actor, input?.scope),
+      providerConfig: authed.memory.providerConfig.handler(async ({ context, input }) => {
+        const config = await readMemoryProviderConfig(deps, context.actor, input?.scope);
+        if (!config || !input?.scope) return config;
+        const missedTurns = await missedMemoryTurns(deps, context.actor, input.scope);
+        if (!missedTurns) return config;
+        // A concurrent edit must not pair one connection's label with another's consent token.
+        const latest = await readMemoryProviderConfig(deps, context.actor, input.scope);
+        return latest?.connectionVersion === config.connectionVersion
+          ? { ...config, missedTurns }
+          : latest;
+      }),
+      resendMissedTurns: authed.memory.resendMissedTurns.handler(({ context, input }) =>
+        resendMissedTurns(deps, context.actor, input),
       ),
       providers: authed.memory.providers.handler(() => memoryProviderDescriptors()),
       connectProvider: authed.memory.connectProvider.handler(async ({ context, input }) => {

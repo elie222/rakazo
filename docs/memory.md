@@ -73,6 +73,14 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
   per-turn and session storage, or replacing the connection stops pending retries. If the provider
   refuses credentials, retries stop.
 
+  If the provider refuses the account, fix the key or quota first. In the affected Space's
+  settings, its owner can choose **Resend missed turns** even when the Space
+  uses the account connection. Each confirmation sends up to five turns to the current
+  connection, including after a key change. Only the owner's runs with their own bots at the
+  same provider destination, storage mode and memory scope qualify. Group turns can include
+  other participants' messages.
+  Clearing the chat or pruning the source removes the offer.
+
   Clearing a chat deletes its sessions and documents from both banks. Deleting a bot with its
   memories also removes its retained chats, including groups it left. Other bots' copies remain.
   Cleanup retries are tied to the original connection. A network outage, a late extraction or
