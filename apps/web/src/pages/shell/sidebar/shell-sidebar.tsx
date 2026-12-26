@@ -102,6 +102,7 @@ export function ShellSidebar({
   density,
   collapsed,
   mini,
+  offcanvas = false,
   setCollapsedPref,
   createMenuOpen,
   setCreateMenuOpen,
@@ -138,6 +139,8 @@ export function ShellSidebar({
   density: BotsSidebarDensity;
   collapsed: boolean;
   mini: boolean;
+  /** Slide the sidebar off the window instead of shrinking it to icons. */
+  offcanvas?: boolean;
   setCollapsedPref: (collapsed: boolean) => void;
   createMenuOpen: boolean;
   setCreateMenuOpen: (open: boolean) => void;
@@ -213,7 +216,7 @@ export function ShellSidebar({
       />
       <TooltipProvider delay={SIDEBAR_TOOLTIP_DELAY_MS}>
         <Sidebar
-          collapsible={isMobile ? "none" : "icon"}
+          collapsible={isMobile ? "none" : offcanvas ? "offcanvas" : "icon"}
           side={document.documentElement.dir === "rtl" ? "right" : "left"}
           data-testid="bots-sidebar"
           data-space-switch="sidebar"

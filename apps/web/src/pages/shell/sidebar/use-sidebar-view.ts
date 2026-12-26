@@ -11,6 +11,7 @@ import {
 import type { SnoozedChat } from "./snoozed-chats";
 import { countUnreadChats, sidebarGroupsForSpaces, unifiedSidebarGroups } from "./space-sidebar";
 import { useDesktopRecentBots } from "./use-desktop-recent-bots";
+import { usePortraitComposerSidebar } from "./use-portrait-composer-sidebar";
 import type { SpaceRoster } from "./use-space-roster";
 
 /**
@@ -31,6 +32,7 @@ export function useSidebarView({
   searchQuery,
   now,
   openSpaceChat,
+  chatKey = null,
 }: {
   roster: Pick<SpaceRoster, "rosterRefreshed" | "retryTray">;
   filter: string | null;
@@ -45,6 +47,7 @@ export function useSidebarView({
   searchQuery: string;
   now: number;
   openSpaceChat: RefObject<(spaceId: string, path: string) => void>;
+  chatKey?: string | null;
 }) {
   const { t } = useLingui();
   // Read while rendering, so returning to chats does not animate the sidebar shut.
@@ -58,7 +61,13 @@ export function useSidebarView({
     setCollapsed(next);
     writeBotsSidebarCollapsed(userId, next);
   }
-  const mini = collapsed && !isMobile;
+  const portraitComposer = usePortraitComposerSidebar(
+    !isMobile,
+    collapsed,
+    setCollapsedPref,
+    chatKey,
+  );
+  const mini = collapsed && !isMobile && !portraitComposer.hidden;
 
   const sidebarSpaces = useMemo<Space[]>(
     () =>
@@ -128,9 +137,11 @@ export function useSidebarView({
   ]);
 
   return {
-    collapsed,
+    collapsed: portraitComposer.collapsed,
+    hidden: portraitComposer.hidden,
+    reveal: portraitComposer.reveal,
     setCollapsed,
-    setCollapsedPref,
+    setCollapsedPref: portraitComposer.setCollapsed,
     mini,
     sidebarGroups,
     snoozed,

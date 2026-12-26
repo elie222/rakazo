@@ -17,6 +17,7 @@ export function BotsSidebarLayout({
   onCollapsedChange,
   onPreviewCollapsedChange,
   computerOpen,
+  hidden = false,
   children,
   ...props
 }: ComponentProps<typeof SidebarProvider> & {
@@ -25,6 +26,7 @@ export function BotsSidebarLayout({
   onCollapsedChange: (collapsed: boolean) => void;
   onPreviewCollapsedChange: (collapsed: boolean) => void;
   computerOpen: boolean;
+  hidden?: boolean;
 }) {
   const { t } = useLingui();
   const { width, resizing, handleProps } = useSidebarResize({
@@ -47,7 +49,7 @@ export function BotsSidebarLayout({
       >
         {children}
         {/* The full-screen computer covers the sidebar, so its edge must not catch clicks there. */}
-        {computerOpen ? null : (
+        {computerOpen || hidden ? null : (
           <hr
             {...handleProps}
             data-testid="bots-sidebar-edge"

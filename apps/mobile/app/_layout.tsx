@@ -99,6 +99,7 @@ import {
   closesSplitPane,
   inboxPaneWidthDuringDrag,
   loadInboxWidth,
+  setPortraitChat,
   useSplitView,
 } from "../lib/layout/split-view";
 import { loadLinkFavicon } from "../lib/messages/link-favicons";
@@ -200,6 +201,9 @@ function SplitFrame({ children }: { children: ReactNode }) {
   const canShowInbox =
     access.state === "allowed" && split && !FULL_WINDOW_ROUTES.has(pathname) && !settingsPage;
   const showsInbox = canShowInbox && inboxShown;
+  useEffect(() => {
+    setPortraitChat(canShowInbox && pathname !== "/" ? routeKey : null);
+  }, [canShowInbox, pathname, routeKey]);
   // Dragging resizes the list natively; the width is kept when the finger lifts.
   const paneWidth = useSharedValue(inboxWidth);
   const openProgress = useSharedValue(showsInbox ? 1 : 0);

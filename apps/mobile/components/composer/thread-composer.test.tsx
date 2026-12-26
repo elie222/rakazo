@@ -84,6 +84,7 @@ vi.mock("../../lib/api/session", () => ({
   currentSessionGeneration: () => mentionApi.generation,
   subscribeSessionGeneration: () => () => {},
 }));
+vi.mock("../../lib/layout/split-view", () => ({ setComposerFocused: vi.fn() }));
 function nativeText(node: ReactNode): string {
   if (typeof node === "string") return node;
   if (!isValidElement(node)) return "";
