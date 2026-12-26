@@ -130,13 +130,42 @@ export function NativeInboxList<Item>({
   const headerInset = useTopBarInset();
   const { top, bottom } = useSafeAreaInsets();
   const visibility = useVisibleRows(avatarViewport);
-  const column = readableGutters(width, sideInsets);
+  // Prefer the list's laid-out width: on a fold the native view can settle before the window
+  // width React was given.
+  const [laidOutWidth, setLaidOutWidth] = useState<number>();
+  const layoutWidth = laidOutWidth && laidOutWidth > 0 ? laidOutWidth : width;
+  const column = readableGutters(layoutWidth, sideInsets);
   // The last spacer measures the native row width while it is visible. When it scrolls out of
   // view, use the change in the inbox column's usable width. A status bar on the chat side can
   // change the window's safe area during rotation without taking space from this pane.
-  const room = width - column.left - column.right;
-  const [measured, setMeasured] = useState<{ row: number; room: number }>();
-  const rowWidth = measured && measured.row + room - measured.room;
+  const room = layoutWidth - column.left - column.right;
+  const roomRef = useRef(room);
+  roomRef.current = room;
+  const [measured, setMeasured] = useState<{
+    row: number;
+    room: number;
+    nativeAhead?: boolean;
+    settledRow: number;
+    settledRoom: number;
+  }>();
+  // Native layout can report the new row width before `room` updates. Pairing that width with
+  // the old room would apply the resize twice once React catches up, which leaves rows wider
+  // than a cover display after a fold. Keep the last settled pair so a later gutter report
+  // cannot freeze the next offscreen room change.
+  useEffect(() => {
+    setMeasured((current) => {
+      if (!current?.nativeAhead || current.room === room) return current;
+      const row = current.settledRow + room - current.settledRoom;
+      return { row, room, settledRow: row, settledRoom: room };
+    });
+  }, [room]);
+  const rowWidth = !measured
+    ? undefined
+    : measured.room === room
+      ? measured.row
+      : measured.nativeAhead
+        ? measured.settledRow + room - measured.settledRoom
+        : measured.row + room - measured.room;
   const leadingInset = column.left - sideInsets.left;
   const trailingInset = column.right - sideInsets.right;
   const rowInsets = useMemo(
@@ -173,6 +202,45 @@ export function NativeInboxList<Item>({
       <NativeRow>{content}</NativeRow>
     </NativeListRowContext.Provider>
   );
+  const measureRow = onGeometryChange((frame) => {
+    if (frame.width <= 0) return;
+    const currentRoom = roomRef.current;
+    setMeasured((current) => {
+      if (!current) {
+        return {
+          row: frame.width,
+          room: currentRoom,
+          settledRow: frame.width,
+          settledRoom: currentRoom,
+        };
+      }
+      if (current.row === frame.width && current.room === currentRoom && !current.nativeAhead) {
+        return current;
+      }
+      // React already moved `room`, or the row now matches it: this is the settled width,
+      // including after gutters shrink a wide native report down to the readable column.
+      if (
+        currentRoom !== current.room ||
+        currentRoom !== current.settledRoom ||
+        frame.width === currentRoom
+      ) {
+        return {
+          row: frame.width,
+          room: currentRoom,
+          settledRow: frame.width,
+          settledRoom: currentRoom,
+        };
+      }
+      // Width changed while React still has the previous room: native layout moved first.
+      return {
+        row: frame.width,
+        room: currentRoom,
+        nativeAhead: true,
+        settledRow: current.settledRow,
+        settledRoom: current.settledRoom,
+      };
+    });
+  });
   // Under the floating header the list ignores the top and bottom safe area, so it adds both.
   const spacer = (key: string, height: number, measure?: ViewModifier) =>
     height > 0 ? (
@@ -205,7 +273,7 @@ export function NativeInboxList<Item>({
         }),
       ]}
     >
-      {spacer("top", topSpacer)}
+      {spacer("top", topSpacer, measureRow)}
       {/* Rows wait for the measured width: one laid out before it keeps its first size. */}
       {rowWidth === undefined ? null : (
         <>
@@ -228,24 +296,19 @@ export function NativeInboxList<Item>({
       )}
       {/* A drag resizes the pane natively before `room` updates, so a new room remounts the
           spacer to measure the row width against it. */}
-      {spacer(
-        `bottom:${room}`,
-        (floatingHeader ? bottom + 32 : 32) + bottomBar,
-        onGeometryChange((frame) => {
-          if (frame.width > 0)
-            setMeasured((current) =>
-              current?.row === frame.width && current.room === room
-                ? current
-                : { row: frame.width, room },
-            );
-        }),
-      )}
+      {spacer(`bottom:${room}`, (floatingHeader ? bottom + 32 : 32) + bottomBar, measureRow)}
     </NativeInsetList>
   );
   // The list keeps its place in the tree whether or not the pills show, so hiding them (as a
   // refresh does) never rebuilds the native list.
   return (
-    <View style={{ flex: 1 }}>
+    <View
+      style={{ flex: 1 }}
+      onLayout={(event) => {
+        const next = event.nativeEvent.layout.width;
+        if (next > 0) setLaidOutWidth((current) => (current === next ? current : next));
+      }}
+    >
       <InboxSwipeContext.Provider value={openSwipe}>{list}</InboxSwipeContext.Provider>
       {showJumpPills && canScrollNativeList ? (
         // Centred over the inbox column.
