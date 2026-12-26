@@ -42,6 +42,9 @@ vi.mock("expo-router", () => ({
   useRouter: () => ({ back, push, replace }),
   useLocalSearchParams: () => ({ groupId: "group-1" }),
 }));
+vi.mock("react-native-keyboard-controller", async () => ({
+  KeyboardAwareScrollView: (await import("react-native")).ScrollView,
+}));
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {

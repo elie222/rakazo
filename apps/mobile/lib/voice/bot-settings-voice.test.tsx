@@ -156,6 +156,9 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ botId: "bot-fixture", focus: mocks.focus }),
   useFocusEffect: (effect: () => (() => void) | undefined) => useEffect(effect, [effect]),
 }));
+vi.mock("react-native-keyboard-controller", async () => ({
+  KeyboardAwareScrollView: (await import("react-native")).ScrollView,
+}));
 vi.mock("react-native", () => {
   const view = ({
     children,

@@ -25,8 +25,9 @@ import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter }
 import type { Voice } from "expo-speech";
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import type { ScrollViewInstance } from "react-native";
 import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { AvatarPackPicker } from "../components/bots/avatar-pack-picker";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotContextCards } from "../components/bots/bot-context-cards";
@@ -87,7 +88,7 @@ function BotSettings() {
   const navigation =
     useNavigation<NativeStackNavigationProp<{ "bot-settings": BotSettingsParams }>>();
   const { botId, model: pickedModel, focus } = useLocalSearchParams<BotSettingsParams>();
-  const scrollRef = useRef<ScrollViewInstance>(null);
+  const scrollRef = useRef<KeyboardAwareScrollViewRef>(null);
   const modelY = useRef(0);
   const botQuery = useScreenQuery(formRead(rpcQuery("bots/get", { botId })), {
     enabled: Boolean(botId),
@@ -548,11 +549,12 @@ function BotSettings() {
   return (
     <>
       <Stack.Screen options={glassHeaderOptions(t`Chat settings`)} />
-      <ScrollView
+      <KeyboardAwareScrollView
         ref={scrollRef}
         style={[{ flex: 1, backgroundColor: tokens.background }, sideInsets]}
         contentContainerStyle={{ padding: 24 }}
-        automaticallyAdjustKeyboardInsets={!rootAvoidsKeyboard}
+        enabled={!rootAvoidsKeyboard}
+        bottomOffset={24}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -935,7 +937,7 @@ function BotSettings() {
         {shownError ? (
           <Text style={{ color: tokens.destructive, marginTop: 16 }}>{shownError}</Text>
         ) : null}
-      </ScrollView>
+      </KeyboardAwareScrollView>
       {avatarOpen ? (
         <Modal
           visible={avatarOpen}

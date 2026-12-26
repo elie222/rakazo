@@ -18,7 +18,8 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useContext, useRef, useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
@@ -137,11 +138,12 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
     });
 
   return (
-    <ScrollView
+    <KeyboardAwareScrollView
       style={sideInsets}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.content}
-      automaticallyAdjustKeyboardInsets={!rootAvoidsKeyboard}
+      enabled={!rootAvoidsKeyboard}
+      bottomOffset={24}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
     >
@@ -290,7 +292,7 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
           })}
         </SettingsGroup>
       ) : null}
-    </ScrollView>
+    </KeyboardAwareScrollView>
   );
 }
 
