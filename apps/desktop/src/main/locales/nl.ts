@@ -316,4 +316,28 @@ export const NL_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "Kan {host} niet bereiken",
   "Reconnecting…": "Opnieuw verbinden…",
   "Switch server": "Server wisselen",
+  "Let bots on {host} use Calendar?": "Bots op {host} Agenda laten gebruiken?",
+  "They can read your events and add new ones.":
+    "Ze kunnen je activiteiten lezen en nieuwe toevoegen.",
+  "Let bots on {host} use Reminders?": "Bots op {host} Herinneringen laten gebruiken?",
+  "They can read your reminders, add new ones and mark them done.":
+    "Ze kunnen je herinneringen lezen, nieuwe toevoegen en ze als voltooid markeren.",
+  "Let bots on {host} use Notes?": "Bots op {host} Notities laten gebruiken?",
+  "They can read your notes and create new ones.": "Ze kunnen je notities lezen en nieuwe maken.",
+  "Let bots on {host} use Messages?": "Bots op {host} Berichten laten gebruiken?",
+  "They can read your texts. You approve each text before it is sent.":
+    "Ze kunnen je berichten lezen. Je keurt elk bericht goed voordat het wordt verstuurd.",
+  "Let bots on {host} use Contacts?": "Bots op {host} Contacten laten gebruiken?",
+  "They can search your contacts.": "Ze kunnen in je contacten zoeken.",
+  "Let bots on {host} use Mail?": "Bots op {host} Mail laten gebruiken?",
+  "They can search and read your email and save drafts.":
+    "Ze kunnen je e-mail doorzoeken en lezen en concepten bewaren.",
+  "Let bots on {host} see this Mac’s location?":
+    "Bots op {host} de locatie van deze Mac laten zien?",
+  "They can see where this Mac is.": "Ze kunnen zien waar deze Mac is.",
+  "You can revoke access from the app menu.": "Je kunt de toegang intrekken via het appmenu.",
+  "Send this text to {recipient}?": "Dit bericht naar {recipient} sturen?",
+  "From a bot on {host}": "Van een bot op {host}",
+  Send: "Verstuur",
+  "Revoke Mac App Access": "Toegang tot Mac-apps intrekken",
 };

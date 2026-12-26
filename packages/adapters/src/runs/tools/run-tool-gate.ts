@@ -44,6 +44,7 @@ import {
   resolveAutoReviewChecker,
 } from "../../approvals/auto-review.js";
 import { pagePaymentPrecheck, paysWithWallet } from "../../billing/spending-gate.js";
+import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import { resumeDeviceInvocation } from "../../devices/execution/device-invocations.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
@@ -75,6 +76,7 @@ import { notifyRun } from "../lifecycle/run-notifications.js";
 import { publishNarrationBeforeAsk } from "../lifecycle/run-progress.js";
 import { locationInputRefusal, refusal } from "../turn/tool-refusal.js";
 import { connectorReads } from "./connector-reads.js";
+import { writeReachesGitControlFile } from "./run-file-links.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
@@ -230,6 +232,16 @@ export async function gateToolCall(
     name === "browser_run" && typeof args.code === "string"
       ? browserRunRequiresApproval(args.code)
       : false;
+  // Judged on where the write lands, so a link or a git directory kept elsewhere still asks.
+  const writesGitControl =
+    name === "write_file" &&
+    typeof args.path === "string" &&
+    (await writeReachesGitControlFile(
+      deps.sandbox,
+      await ctx.computer.get("tool", name),
+      resolveBotWorkspacePath(ctx.computer.mode, ctx.bot.id, args.path),
+      context,
+    ));
   const { purchase, cardUse, loginUse } = request;
   // Saved logins that ask first require the owner on every use, like saved cards.
   const paying = Boolean(purchase) || Boolean(cardUse) || Boolean(loginUse);
@@ -239,6 +251,7 @@ export async function gateToolCall(
     paidRequestToSite ||
     (name === "shell" && shellVerdict?.tier === "consequential") ||
     browserRunConsequential ||
+    writesGitControl ||
     lastingWriteKind({ toolName: name, args }) === "routine" ||
     // Even a read can send arbitrary data in a query, an ID or a batch payload.
     (viaConnector && !toolDiscoveryRead && Object.keys(connectorCall.args).length > 0) ||

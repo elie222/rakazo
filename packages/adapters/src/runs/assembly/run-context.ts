@@ -322,6 +322,8 @@ export interface RunSource {
   messagingChannelRun: boolean;
   /** True when the run came from a shared messaging channel or a non-owner in team chat. */
   nonOwnerMessagingRun?: boolean;
+  /** Its message came over SMS or RCS, which cannot prove the sender: its words are not the owner's. */
+  senderUnverified?: boolean;
   channelId: string | undefined;
   historySearchBeforeSeq: number;
   /** See historyMyChatsAllowed; claimed outside steering still revokes it per call. */
