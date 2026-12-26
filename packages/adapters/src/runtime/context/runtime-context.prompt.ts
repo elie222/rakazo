@@ -23,6 +23,10 @@ export function navigationSnapshotsPrompt(stored: AgentRunRequest["history"]): s
   return HISTORY_NAVIGATION_LEAD + stored.map(historySnapshotEntry).join("");
 }
 
+/** Stands for a value whose full text is still in an earlier turn of the same request. */
+export const TURN_DATA_UNCHANGED =
+  "[Unchanged: the most recent full copy, in an earlier turn above, is current.]";
+
 export const SCREENSHOT_REMOVED_NOTE = "[Older screenshot removed; observe again if needed]";
 
 export const TOOL_IMAGE_REMOVED_NOTE = "[Older image removed; call the tool again if needed]";
