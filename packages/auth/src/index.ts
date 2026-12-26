@@ -68,6 +68,14 @@ import { isCurrentOidcAccount, oidcDiscovery } from "./oidc.js";
 import { passkeyRelyingParty, passkeySignIn } from "./passkey.js";
 import { PHONE_PAIRING_CODE_PREFIX, phonePairing } from "./phone-pairing.js";
 import { authRateLimitOptions, CREDENTIAL_PATHS, emailRateLimit } from "./rate-limit.js";
+import {
+  endsMcpGrants,
+  REVOCATION_PATHS,
+  revokeMcpGrants,
+  revokeSessionMcpGrants,
+  revokeUnprovenCredentials,
+  signsOutEverywhere,
+} from "./session-revocation.js";
 import { signupAdmission } from "./signup/admission.js";
 import type { AppleProviderConfig, GoogleProviderConfig, SocialAuthConfig } from "./social.js";
 import {
@@ -182,23 +190,6 @@ function isUnusedEmailCodePath(path: string, body: { type?: unknown } | undefine
  * trusted proxies and drops any client-supplied copy, so a caller cannot choose its own address.
  */
 export const CLIENT_IP_HEADER = "x-rakazo-client-ip";
-
-/** Routes that end sessions other than the caller's own sign-out. Recorded per deleted session. */
-const REVOCATION_PATHS = new Set([
-  "/revoke-session",
-  "/revoke-sessions",
-  "/revoke-other-sessions",
-  "/phone-pairing/revoke",
-]);
-
-/**
- * Whether a successful request ends every other sign-in, as someone does after losing a device.
- * Installed page apps hold their own tokens, so those end with it even when no session was left.
- */
-function signsOutEverywhere(path: string, body: unknown): boolean {
-  if (path === "/revoke-sessions" || path === "/revoke-other-sessions") return true;
-  return path === "/change-password" && isRecord(body) && body.revokeOtherSessions === true;
-}
 
 /** Runs every cleanup even when one fails, then reports the first failure. */
 async function allThenThrow(work: readonly (Promise<unknown> | undefined)[]) {
@@ -337,7 +328,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       maxPasswordLength: MAX_PASSWORD_LENGTH,
       revokeSessionsOnPasswordReset: true,
       onPasswordReset: async ({ user }) => {
-        await revokePageApps(prisma, user.id);
+        await allThenThrow([revokePageApps(prisma, user.id), revokeMcpGrants(prisma, user.id)]);
         await recordSecurityEvent({
           type: "auth.password.changed",
           userId: user.id,
@@ -739,7 +730,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           signsOutEverywhere(ctx.path, ctx.body) &&
           !(ctx.context.returned instanceof APIError)
         )
-          await revokePageApps(prisma, signedIn);
+          await allThenThrow([revokePageApps(prisma, signedIn), revokeMcpGrants(prisma, signedIn)]);
         const returned = ctx.context.returned;
         // These routes fall back to the stored ID token, which is sealed at rest.
         if (
@@ -874,6 +865,11 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           },
         },
         delete: {
+          // Before the delete, while refresh tokens still name the session.
+          before: async (session, ctx) => {
+            if (endsMcpGrants(ctx?.path, session.expiresAt))
+              await revokeSessionMcpGrants(prisma, session.id);
+          },
           after: async (session, ctx) => {
             if (ctx?.path === "/sign-out") {
               await recordSecurityEvent({ type: "auth.sign_out", userId: session.userId });
@@ -1032,21 +1028,6 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
 }
 
 export type Auth = ReturnType<typeof createAuth>;
-
-async function revokeUnprovenCredentials(prisma: PrismaClient, userId: string) {
-  // Auth requests carry a database context, which a batch $transaction([...]) cannot.
-  await prisma.$transaction(async (tx) => {
-    await tx.passkey.deleteMany({ where: { userId } });
-    await tx.account.deleteMany({ where: { userId, providerId: { not: "credential" } } });
-    await tx.messagingIdentity.deleteMany({ where: { userId } });
-    await tx.messagingLinkCode.deleteMany({ where: { userId } });
-    await tx.pageApp.deleteMany({ where: { userId } });
-    await tx.userDevice.updateMany({
-      where: { userId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-  });
-}
 
 /**
  * Changing the password with revokeOtherSessions deletes every session, then signs the

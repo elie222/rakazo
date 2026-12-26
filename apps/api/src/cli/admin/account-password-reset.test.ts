@@ -26,6 +26,7 @@ function createFakePrisma(options: { hasCredential?: boolean; sessionsRevoked?: 
     $executeRaw: executeRaw,
     account: { updateMany: accountUpdateMany, create: accountCreate },
     session: { deleteMany: sessionDeleteMany },
+    oauthRefreshToken: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     desktopPushDevice: { deleteMany: desktopPushDeleteMany },
     pageApp: { deleteMany: pageAppDeleteMany },
     verification: { deleteMany: verificationDeleteMany },
