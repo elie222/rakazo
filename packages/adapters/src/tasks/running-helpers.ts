@@ -2,7 +2,7 @@ import { ACTIVE_RUN_STATUSES, BACKGROUND_HELPER_TRIGGER, redactSecrets } from "@
 import type { PrismaClient } from "@rakazo/db";
 import { storedMessageBlocks, THREAD_LOCK_TRANSACTION_OPTIONS } from "@rakazo/db";
 import type { RunContext } from "../runs/assembly/run-context.js";
-import { markReadOutsideContent } from "../runs/assembly/run-context.js";
+import { recordOutsideText } from "../runs/assembly/run-context.js";
 import { PASSED_EFFECT_STATUSES } from "../runs/lifecycle/run-effects.js";
 import { cancelThreadRuns, finishThreadStop } from "../runs/lifecycle/thread-stop.js";
 import type { StoppedHelperStep } from "./background-helpers.prompt.js";
@@ -20,20 +20,22 @@ export async function runningHelpers(
   prisma: PrismaClient,
   chat: { threadId: string; botId: string },
 ): Promise<{ id: string; name: string; task: string }[]> {
-  const runs = await prisma.run.findMany({
+  const messages = await prisma.message.findMany({
     where: {
-      botId: chat.botId,
-      trigger: BACKGROUND_HELPER_TRIGGER,
-      status: { in: [...ACTIVE_RUN_STATUSES] },
-      sourceMessage: { threadId: chat.threadId },
+      threadId: chat.threadId,
+      sourceRuns: {
+        some: {
+          botId: chat.botId,
+          trigger: BACKGROUND_HELPER_TRIGGER,
+          status: { in: [...ACTIVE_RUN_STATUSES] },
+        },
+      },
     },
-    orderBy: { createdAt: "asc" },
-    select: { sourceMessage: { select: { id: true, blocks: true } } },
+    orderBy: { seq: "asc" },
+    select: { id: true, blocks: true },
   });
-  return runs.flatMap(({ sourceMessage }) => {
-    const card =
-      sourceMessage &&
-      storedMessageBlocks(sourceMessage).find((block) => block.kind === "subagent");
+  return messages.flatMap((sourceMessage) => {
+    const card = storedMessageBlocks(sourceMessage).find((block) => block.kind === "subagent");
     return card ? [{ id: sourceMessage.id, name: card.name, task: card.task }] : [];
   });
 }
@@ -85,6 +87,6 @@ export async function stopBackgroundHelper(ctx: RunContext, id: string) {
     }),
   );
   // A helper's requests can repeat what it read outside the chat.
-  if (alreadyDone.length) await markReadOutsideContent(ctx, alreadyDone);
+  if (alreadyDone.length) recordOutsideText(ctx, alreadyDone);
   return { stopped: true, already_done: alreadyDone, note: stoppedHelperNote(alreadyDone) };
 }

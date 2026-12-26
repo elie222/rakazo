@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { useContext } from "react";
 import type { PressableProps } from "react-native";
 import {
   ActivityIndicator,
@@ -12,6 +13,7 @@ import {
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { fitImageSize } from "../../lib/messages/inline-image";
+import { ThreadColumnLayoutContext } from "../../lib/thread/scroll/thread-column";
 import { NativeSymbol } from "../native/native-symbol";
 import { useImagePreview } from "./use-image-preview";
 
@@ -29,6 +31,7 @@ export function InlineImageAttachment({
   mimeType,
   onOpen,
   pressableProps,
+  maxWidth = Number.POSITIVE_INFINITY,
 }: {
   threadTarget: MobileArtifactTarget;
   artifactId: string;
@@ -37,18 +40,21 @@ export function InlineImageAttachment({
   onOpen: () => void;
   pressableProps?: Omit<PressableProps, "onPress" | "children" | "style">;
   labelColor?: string;
+  maxWidth?: number;
 }) {
   const { t } = useLingui();
   const tokens = mobileTokens();
   const { width: windowWidth } = useWindowDimensions();
-  const maxWidth = Math.min(Math.round(windowWidth * 0.68), 400);
+  const column = useContext(ThreadColumnLayoutContext);
+  const basisWidth = column?.columnWidth ?? windowWidth;
+  const resolvedMaxWidth = Math.min(Math.round(basisWidth * 0.68), 400, maxWidth);
   const { preview: state } = useImagePreview(threadTarget, artifactId, mimeType);
 
   const canOpen = state.status !== "loading";
   const openLabel = canOpen ? t`Open image ${name}` : undefined;
 
   if (state.status === "ready") {
-    const size = fitImageSize(state.size, maxWidth, MAX_INLINE_HEIGHT);
+    const size = fitImageSize(state.size, resolvedMaxWidth, MAX_INLINE_HEIGHT);
     return (
       <Pressable
         {...pressableProps}

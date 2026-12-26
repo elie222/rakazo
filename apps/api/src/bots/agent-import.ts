@@ -497,7 +497,7 @@ export async function createImportedBots<PreparedKey>(
 }
 
 /** A bot to create from a plan: an import's files or a template build it. */
-export type ImportedBotRequest = Pick<
+type ImportedBotRequest = Pick<
   AgentImportCreateInput,
   "importKey" | "selection" | "name" | "description" | "computerMode" | "color" | "avatarSet"
 > & {

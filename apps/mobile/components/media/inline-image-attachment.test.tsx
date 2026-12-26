@@ -10,6 +10,7 @@ import {
   peekImageArtifactPreview,
   subscribeImageArtifactPreview,
 } from "../../lib/artifacts/artifact-open";
+import { ThreadColumnLayoutContext } from "../../lib/thread/scroll/thread-column";
 import { InlineImageAttachment } from "./inline-image-attachment";
 
 const recordPressable = vi.hoisted(() => vi.fn<(props: PressableProps) => void>());
@@ -23,7 +24,13 @@ vi.mock("react-native", () => ({
   Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
   ActivityIndicator: ({ accessibilityLabel }: { accessibilityLabel: string }) =>
     createElement("span", { "aria-label": accessibilityLabel }),
-  Image: () => createElement("span", { "data-preview": "" }),
+  Image: ({ style }: { style?: unknown }) =>
+    createElement("span", {
+      "data-preview": "",
+      "data-style": JSON.stringify(
+        Array.isArray(style) ? Object.assign({}, ...style) : (style ?? {}),
+      ),
+    }),
   StyleSheet: { create: <T,>(styles: T) => styles },
   useWindowDimensions: () => ({ width: 390 }),
 }));
@@ -144,6 +151,39 @@ it("hides a previous preview in the first commit for a different artifact", asyn
     expect(container.querySelector("[data-preview]")).not.toBeNull();
     await act(async () => root.render(<Attachment artifactId="second" />));
     expect(previewVisibleOnCommit).toHaveBeenLastCalledWith(false);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("caps wide inline images to the thread column and bubble maxWidth", async () => {
+  vi.mocked(imageArtifactPreview).mockResolvedValueOnce({
+    uri: "file:///wide.png",
+    size: { width: 1200, height: 600 },
+  });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <ThreadColumnLayoutContext.Provider
+          value={{ columnWidth: 382, insets: { left: 0, right: 84 } }}
+        >
+          <InlineImageAttachment
+            threadTarget={{ botId: "bot-1" }}
+            artifactId="wide-1"
+            name="wide.png"
+            mimeType="image/png"
+            maxWidth={307}
+            onOpen={() => undefined}
+          />
+        </ThreadColumnLayoutContext.Provider>,
+      ),
+    );
+    const preview = container.querySelector("[data-preview]");
+    const style = JSON.parse(preview?.getAttribute("data-style") ?? "{}");
+    // 382 * 0.68 = 260 (fits cleanly inside the 307pt bubble cap).
+    expect(style).toMatchObject({ width: 260, height: 130 });
   } finally {
     await act(async () => root.unmount());
   }

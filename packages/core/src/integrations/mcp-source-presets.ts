@@ -4,9 +4,25 @@ import { mcpAppLogo } from "./mcp-app-logos.js";
 type SourcePreset = McpSourcePreset & {
   /** Web origins the service accepts sign-in from, besides this machine. Omitted: any. */
   signInOrigins?: readonly string[];
+  /** Additional MCP endpoints suppressed from default catalog discovery when `signInOrigins` does
+   * not allow this deployment. */
+  restrictedMcpEndpoints?: readonly string[];
+  /** Preset id this entry replaces when that preset is omitted by `signInOrigins`. */
+  fallbackFor?: string;
   /** Integration provider that already offers this service when the deployment configures it. */
   replacedBy?: string;
 };
+
+export function publicSourcePreset(preset: SourcePreset): McpSourcePreset {
+  const {
+    signInOrigins: _,
+    restrictedMcpEndpoints: __,
+    fallbackFor: ___,
+    replacedBy: ____,
+    ...publicPreset
+  } = preset;
+  return publicPreset;
+}
 
 const svgLogo = (svg: string) => `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 
@@ -623,6 +639,21 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
     url: "https://api.postiz.com/mcp-oauth-dynamic",
     signIn: true,
     signInOrigins: ["https://app.rakazo.com"],
+    restrictedMcpEndpoints: [
+      "https://api.postiz.com/mcp-oauth-dynamic",
+      "https://mcp.postiz.com/mcp-oauth-dynamic",
+      "https://mcp.postiz.com/mcp",
+    ],
+  },
+  {
+    id: "postiz-api",
+    name: "Postiz",
+    kind: "api",
+    description: "Schedule and publish social media posts",
+    site: "https://postiz.com",
+    url: "https://api.postiz.com/public/v1",
+    credentialHelpUrl: "https://platform.postiz.com/settings",
+    fallbackFor: "postiz",
   },
   // A self-hosted Executor serves the same endpoint at its own origin, so the URL stays editable.
   {
@@ -667,9 +698,7 @@ export function mcpPresetForEndpoint(endpoint?: string | null): McpSourcePreset 
   if (!endpoint) return undefined;
   const key = normalizedPresetUrl(endpoint);
   const preset = key ? presetByEndpoint.get(key) : undefined;
-  if (!preset) return undefined;
-  const { signInOrigins: _, replacedBy: __, ...publicPreset } = preset;
-  return publicPreset;
+  return preset ? publicSourcePreset(preset) : undefined;
 }
 
 /** Homepage URL for a known MCP preset endpoint, so icons fall back to the brand's favicon. */

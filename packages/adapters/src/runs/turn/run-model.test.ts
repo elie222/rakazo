@@ -3,6 +3,7 @@ import { deferred } from "@rakazo/core/test-async";
 import { expect, it } from "vitest";
 import { serializeModelSecret } from "../../models/model-secret.js";
 import { CodexCatalogCache } from "../../runtime/pi/models/pi-codex-catalog.js";
+import { resolveRuntimeModel, thinkingLevelFor } from "../../runtime/pi/pi-runtime-models.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { resolvedModelRunFields, resolveModelKey } from "./run-model.js";
 
@@ -25,12 +26,14 @@ it("runs a model at its own level, else at the one its connection keeps for that
     defaultModel: "served",
     thinkingLevel: "high",
   };
-  const level = async (modelId: string, models?: Record<string, ModelSettings>) => {
+  const fields = async (modelId: string, models?: Record<string, ModelSettings>) => {
     const secret = serializeModelSecret({
       kind: "openai_compatible",
       apiKey: "fixture-key",
       baseUrl: "https://models.example.com/v1",
+      apiProtocol: "responses",
       enabledModelIds: ["served", "other"],
+      listedModels: { other: { reasoning: true, thinkingLevels: ["low", "high"] } },
       models,
     });
     const deps = {
@@ -48,11 +51,25 @@ it("runs a model at its own level, else at the one its connection keeps for that
       credential.provider,
       modelId,
     );
-    return resolvedModelRunFields(key).thinkingLevel;
+    return resolvedModelRunFields(key);
   };
-  expect(await level("served")).toBe("high");
-  expect(await level("other")).toBeNull();
-  expect(await level("served", { served: { reasoning: true, thinkingLevel: "max" } })).toBe("max");
+  expect((await fields("served")).thinkingLevel).toBe("high");
+  const own = await fields("served", { served: { reasoning: true, thinkingLevel: "max" } });
+  expect(own.thinkingLevel).toBe("max");
+  const other = await fields("other");
+  expect(other.thinkingLevel).toBeNull();
+  const { model } = resolveRuntimeModel({ provider: credential.provider, id: "other", ...other });
+  expect(thinkingLevelFor(model!)).toBe("high");
+  expect(thinkingLevelFor(model!, "xhigh")).toBe("high");
+  const overrides = { other: { apiProtocol: "anthropic-messages" as const } };
+  const runtime = async (id: string) =>
+    resolveRuntimeModel({ provider: credential.provider, id, ...(await fields(id, overrides)) })
+      .model;
+  expect((await runtime("served"))?.api).toBe("openai-responses");
+  expect(await runtime("other")).toMatchObject({
+    api: "anthropic-messages",
+    baseUrl: "https://models.example.com",
+  });
 });
 
 it("starts a statically allowed model while its cold account catalog is still loading", async () => {

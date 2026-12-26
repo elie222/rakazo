@@ -41,6 +41,15 @@ describe("listedModelDetails", () => {
     ).toEqual({ contextWindow: 200_000, maxTokens: 64_000, images: true, reasoning: false });
   });
 
+  it("distinguishes no usable reasoning efforts from an unreadable list", () => {
+    const reasoning = (levels: unknown) =>
+      listedModelDetails({ supported_reasoning_levels: levels }).reasoning;
+    expect(reasoning([])).toBe(false);
+    expect(reasoning([{ effort: "future" }])).toBe(false);
+    expect(reasoning([{ effort: null }])).toBeUndefined();
+    expect(reasoning(undefined)).toBeUndefined();
+  });
+
   it("keeps the context window when the output limit leaves no room for input", () => {
     expect(
       listedModelDetails({

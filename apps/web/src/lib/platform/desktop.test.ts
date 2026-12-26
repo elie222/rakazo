@@ -43,11 +43,14 @@ describe("window chrome", () => {
     expect(windowChromeKind(desktop("darwin"))).toBe("darwin");
   });
 
-  it("leaves the native Windows frame to Electron when advertised", () => {
-    expect(windowChromeKind({ ...desktop("win32"), nativeWindowFrame: true })).toBe("none");
-  });
+  it.each(["win32", "linux"])(
+    "leaves the native %s frame to Electron when advertised",
+    (platform) => {
+      expect(windowChromeKind({ ...desktop(platform), nativeWindowFrame: true })).toBe("none");
+    },
+  );
 
-  it("keeps controls for older frameless Windows clients and Linux", () => {
+  it("keeps controls for older frameless Windows and Linux clients", () => {
     expect(windowChromeKind(desktop("win32"))).toBe("controls");
     expect(windowChromeKind(desktop("linux"))).toBe("controls");
   });

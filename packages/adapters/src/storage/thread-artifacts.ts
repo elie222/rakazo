@@ -26,6 +26,7 @@ import {
 } from "@rakazo/core";
 import type { Artifact, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  businessChatOfRun,
   privateMemberOfRun,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withResolvedArtifactVersion,
@@ -146,7 +147,7 @@ export async function attachWorkspaceFileToThread(
   return { artifactId: row.id, block: messageBlockForArtifact(row) };
 }
 
-/** A file a private chat's run makes is that member's alone. */
+/** A file a private or Business chat's run makes is that member's alone. */
 async function runPrivateMember(prisma: PrismaClient, runId: string): Promise<string | null> {
   const run = await prisma.run.findUnique({
     where: { id: runId },
@@ -155,7 +156,11 @@ async function runPrivateMember(prisma: PrismaClient, runId: string): Promise<st
       thread: { select: { memberUserId: true, helperBotId: true } },
     },
   });
-  return run ? privateMemberOfRun(prisma, run, run.thread) : null;
+  return (
+    (run ? await privateMemberOfRun(prisma, run, run.thread) : null) ??
+    (await businessChatOfRun(prisma, runId))?.memberUserId ??
+    null
+  );
 }
 
 function attachmentBlocks(blocks: MessageBlock[] | undefined) {

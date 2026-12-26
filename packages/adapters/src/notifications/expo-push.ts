@@ -349,7 +349,6 @@ export class ExpoPushProvider implements NotificationProvider {
   async deliver(message: NotificationMessage, context: AdapterContext): Promise<ExpoPushDelivery> {
     const urgent = chatAlertNeedsAttention(message.kind) && message.attention !== false;
     const sound =
-      urgent &&
       (await bestEffort(
         "read notification sound preference",
         this.notificationSounds?.(context.userId),

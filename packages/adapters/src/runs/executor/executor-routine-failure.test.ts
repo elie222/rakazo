@@ -96,6 +96,7 @@ async function failRun(scenario: Scenario) {
     if (scenario.error) throw scenario.error;
     yield { type: "text" as const, text: "Reminder sent." };
   });
+  let routineDeleted = false;
   const prisma = {
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
@@ -121,6 +122,7 @@ async function failRun(scenario: Scenario) {
     },
     routine: {
       findUnique: vi.fn(async ({ select }: { select?: { crons?: boolean; name?: boolean } }) => {
+        if (routineDeleted) return null;
         if (scenario.lateLookupFails && select?.crons) throw new Error("lookup unavailable");
         if (scenario.routineGone && select?.name) return null;
         return {
@@ -143,7 +145,10 @@ async function failRun(scenario: Scenario) {
         };
       }),
       count: vi.fn(async () => 0),
-      deleteMany: vi.fn(async () => ({ count: 1 })),
+      deleteMany: vi.fn(async () => {
+        routineDeleted = true;
+        return { count: 1 };
+      }),
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
     chatGroup: { findMany: vi.fn(async () => []) },
@@ -409,7 +414,7 @@ describe("a routine run's prompt", () => {
   it("tells the bot it is one scheduled run, before the routine's own words", async () => {
     const { runtimeRun } = await failRun({ error: new Error("Invalid API key") });
     expect(prompt(runtimeRun)).toMatch(
-      /^This is one scheduled run of your routine "Inbox sweep": do the work now, and do not schedule it again\.[^\n]*\n\nSweep the inbox/,
+      /^This is one scheduled run of your routine "Inbox sweep": do the work now without creating a duplicate standing routine\.[^\n]*\n\nSweep the inbox/,
     );
   });
 
@@ -419,7 +424,7 @@ describe("a routine run's prompt", () => {
       routineGone: true,
     });
     expect(prompt(runtimeRun)).toMatch(
-      /^This is one scheduled run of your routine: do the work now, and do not schedule it again\.[^\n]*\n\nSweep the inbox/,
+      /^This is one scheduled run of your routine: do the work now without creating a duplicate standing routine\.[^\n]*\n\nSweep the inbox/,
     );
   });
 
@@ -436,11 +441,14 @@ describe("a routine run's prompt", () => {
 
   it("ends a routine whose last run fails for good, once none of its runs is under way", async () => {
     const endsAt = new Date(NOW.getTime() + 60 * MINUTE);
-    const { prisma } = await failRun({
+    const { prisma, send } = await failRun({
       error: new Error("Invalid API key"),
       nextRunAt: null,
       endsAt,
+      routineNotify: false,
+      notifyOnFinish: true,
     });
+    expect(send).not.toHaveBeenCalled();
     expect(prisma.routine.deleteMany).toHaveBeenCalledWith({
       where: expect.objectContaining({
         active: true,

@@ -1,5 +1,10 @@
 # Docker computers
 
+**We recommend local Docker computers only for personal, single-user installs.** All computers
+share the host kernel and a supervisor with access to the Docker socket. Per-computer limits
+do not isolate those shared resources. For shared or production instances,
+[choose a remote computer provider](./self-host-sandbox-providers.md#quick-pick).
+
 Limit what each local Docker computer can use, keep it off your network, share host folders
 with it, and optionally give its programs or its browser a GPU.
 
