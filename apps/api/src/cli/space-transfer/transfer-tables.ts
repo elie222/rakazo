@@ -142,7 +142,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   bot_sections: bySpace,
   bot_deletions: bySpace,
   bot_email_addresses: { space: `"botId" IN (${SPACE_BOTS})` },
-  bot_email_messages: bySpace,
+  bot_email_messages: { ...bySpace, cleared: ["replyState"] },
   email_labels: bySpace,
   bot_email_message_labels: {
     space: `"messageId" IN (SELECT m.id FROM bot_email_messages m WHERE m."spaceId" = ANY($1))`,
@@ -286,6 +286,14 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   external_triggers: bySpace,
 
   // Left behind
+  proactive_sources: {
+    skip: "members must authorize private suggestions again on the destination",
+    ...leftWith(IN_SPACES),
+  },
+  proactive_usage: {
+    skip: "private review and alert limits apply per install",
+    ...leftWith(IN_SPACES),
+  },
   dev_sandboxes: {
     skip: "ephemeral dev sandboxes are bound to the source install's provider",
     ...leftWith(IN_SPACES),

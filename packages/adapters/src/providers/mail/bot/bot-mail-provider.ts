@@ -15,7 +15,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { BotEmailRecipientSchema } from "@rakazo/contracts";
 import { ClientError, matchesSearchQuery, redactSecrets } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   contentEncryptionOf,
   createRowId,
@@ -25,6 +25,7 @@ import {
   storedEmailAttachments,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { proactiveScope } from "../../../proactive/state.js";
 import {
   effectiveThreadId,
   makeOutboundMessageId,
@@ -42,6 +43,7 @@ const MAX_THREAD_SCAN_MESSAGES = 500;
 
 type BotMailProviderDeps = {
   prisma: PrismaClient;
+  events?: Pick<ThreadEvents, "publishSpaceChange">;
   email?: TransactionalEmailProvider;
   inboundEmailDomain?: string;
 };
@@ -357,27 +359,48 @@ export async function sendBotEmailCore(
   const now = new Date();
 
   // Saved before it goes: a retry after a crash finds it and never sends the email twice.
-  const row = await deps.prisma.botEmailMessage.create({
-    data: {
-      id: rowId,
-      spaceId: input.bot.spaceId,
-      botId: input.bot.id,
-      key,
-      messageId: outboundMessageId,
-      threadId,
-      references,
-      fromAddress: address,
-      fromName: input.bot.name,
-      verified: true,
-      sent: true,
-      readAt: now,
-      to: input.to,
-      cc,
-      subject,
-      text: input.text,
-    },
-    select: { id: true, threadId: true, messageId: true },
-  });
+  const save = (tx: Prisma.TransactionClient) =>
+    tx.botEmailMessage.create({
+      data: {
+        id: rowId,
+        spaceId: input.bot.spaceId,
+        botId: input.bot.id,
+        key,
+        messageId: outboundMessageId,
+        threadId,
+        references,
+        fromAddress: address,
+        fromName: input.bot.name,
+        verified: true,
+        sent: true,
+        readAt: now,
+        to: input.to,
+        cc,
+        subject,
+        text: input.text,
+      },
+      select: { id: true, threadId: true, messageId: true },
+    });
+  // A deleted outbound row after a transport failure cannot prove there was no reply.
+  const { row, marked } = original
+    ? await deps.prisma.$transaction(async (tx) => {
+        const marked = await tx.botEmailMessage.updateManyAndReturn({
+          where: { botId: input.bot.id, threadId, replyState: "candidate" },
+          data: { replyState: "uncertain" },
+          select: { id: true },
+        });
+        return { row: await save(tx), marked };
+      })
+    : { row: await save(deps.prisma), marked: [] };
+
+  if (marked.length)
+    await bestEffort(
+      "withdraw private reply suggestions",
+      deps.events?.publishSpaceChange?.(
+        proactiveScope(input.bot.spaceId, input.bot.userId),
+        "proactive",
+      ),
+    );
 
   const headers: Record<string, string> = { "Message-ID": outboundMessageId };
   if (parent) {
@@ -408,6 +431,14 @@ export async function sendBotEmailCore(
     };
   }
 
+  if (marked.length)
+    await bestEffort(
+      "record confirmed mailbox reply",
+      deps.prisma.botEmailMessage.updateMany({
+        where: { id: { in: marked.map(({ id }) => id) }, replyState: "uncertain" },
+        data: { replyState: "sent" },
+      }),
+    );
   return {
     ok: true,
     result: {

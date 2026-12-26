@@ -78,6 +78,7 @@ import type {
   NotificationMessage,
   TransactionalEmail,
 } from "./notifications.js";
+import type { PersonalReader } from "./personal/reader.js";
 import type { ConnectedCalendarProvider } from "./personal-calendar.js";
 import type {
   ArtifactPut,
@@ -339,6 +340,7 @@ export interface ManagedConnectorProvider
   extends ConnectorProvider,
     Omit<ConnectionAuthProvider, "describe"> {
   calendarProvider?: ConnectedCalendarProvider;
+  personalReader?: PersonalReader;
   catalog(context: AdapterContext, query?: string): Promise<ConnectorCatalogItem[]>;
   /** The actions one app offers, to show people what connecting it gives bots. */
   listAppTools?(context: AdapterContext, externalId: string): Promise<ConnectorTool[]>;

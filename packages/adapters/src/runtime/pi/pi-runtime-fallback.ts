@@ -72,6 +72,7 @@ export interface FallbackStreamState {
   getActive(): RuntimeModelTarget;
   signal: AbortSignal;
   attempted: Set<string>;
+  singleAttemptUsed?: boolean;
   primaryFailure?: string;
   backupOutcomes: Map<string, ModelBackupOutcome>;
   /** Calls repeated, given more room or continued after a cut; bounded per run. */
@@ -333,6 +334,7 @@ export function fallbackAwareModelStream(
   const nextBackup = createBackupSelector(state, signal, () => requestContext(true), options);
   /** Moves the run to the next usable backup; false when none is left. */
   const switchToNext = async (current: RuntimeModelTarget): Promise<boolean> => {
+    if (state.request.singleAttempt) return false;
     const next = await nextBackup(current);
     if (!next || signalAborted()) return false;
     state.messagesBeforeSwitch = context.messages.length;
@@ -382,6 +384,9 @@ export function fallbackAwareModelStream(
         return;
       }
       const active = state.getActive();
+      if (state.singleAttemptUsed)
+        return finishWithThrownError(active, new Error("Model call already used"));
+      if (state.request.singleAttempt) state.singleAttemptUsed = true;
       const connectionKey = modelTargetKey(active.config);
       const thinkingLevelMap = state.thinkingLevelMaps?.get(connectionKey);
       const target = thinkingLevelMap
@@ -449,7 +454,7 @@ export function fallbackAwareModelStream(
           sentTarget,
           requestContext(),
           // With backups the switch replaces the SDK's retry, so a hung model is not waited on twice.
-          state.request.fallbackModels?.length
+          state.request.singleAttempt || state.request.fallbackModels?.length
             ? { ...attemptOptions, apiKey, reasoning, maxRetries: 0 }
             : thinkingOverride || thinkingLevelMap
               ? { ...attemptOptions, reasoning }
@@ -478,6 +483,12 @@ export function fallbackAwareModelStream(
           if (event.type === "error") paceSlot?.release();
           if (event.type === "done")
             paceSlot?.settle(event.message.usage.input + event.message.usage.cacheRead);
+          if (state.request.singleAttempt) {
+            output.push(event);
+            if (event.type === "error") return output.end(event.error);
+            if (event.type === "done") return output.end(event.message);
+            continue;
+          }
           if (event.type === "error") {
             recordFailure(target, event.error.errorMessage ?? "Model request failed.");
             let terminalEvent = event;

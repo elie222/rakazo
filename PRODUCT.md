@@ -43,6 +43,12 @@ For example, a bot comparing three options can delegate their research, answer a
 Subagents inherit the originating conversation's context, tool permissions and privacy boundaries in app, group and connected messaging chats.
 Approvals and results return to that conversation; delegation never grants access to private context that the parent could not use there.
 
+## Private suggestions
+
+An owner can opt one bot per space into [private email and calendar suggestions](docs/personal-suggestions.md).
+Every source needs permission and each periodic source has its own check interval. Calendar conflicts use no AI. Email review requires consent for the selected model and service.
+Only the owner sees evidence or draft text. Reviewing a suggestion cannot send mail, change an invitation or start a chat turn. Phone alerts are optional and contain no evidence.
+
 ## Routines
 
 A routine runs either in its chat, as a turn with the whole conversation that waits for work already under way there, or alongside it, as its own run that starts on time even while the bot is busy and posts its result in the chat.

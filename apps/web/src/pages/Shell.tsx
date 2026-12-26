@@ -900,10 +900,10 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         routineEditorProps={routineEditorProps}
         openBot={openBot}
         onConnectModelProvider={(provider) => openSettings("models", null, provider)}
+        onOpenIntegrations={() => setOverlay({ kind: "integrations" })}
         modelFocusRequest={modelFocusRequest}
         onClearBot={(bot) => dialogs.setClearTarget({ kind: "bot", chat: bot })}
       />
-
       <Suspense fallback={null}>
         <ShellDialogs
           dialogs={dialogs}

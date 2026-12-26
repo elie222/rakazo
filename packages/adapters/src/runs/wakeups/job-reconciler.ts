@@ -138,6 +138,7 @@ export function createJobReconciler(
     reconcileHomeCache?: () => Promise<void>;
     reconcileHomeStorage?: () => Promise<void>;
     reconcileIdleComputers?: () => Promise<void>;
+    reconcilePrivateSources?: () => Promise<void>;
     reconcilePhoneCallWakes?: () => Promise<void>;
     reconcileDeadJobs?: () => Promise<void>;
     /** Frees the jobs and named queues of workers whose lease lapsed. */
@@ -190,6 +191,7 @@ export function createJobReconciler(
     deps.reconcileNativeCalendarRetention,
     deps.reconcileHomeStorage,
     deps.reconcileIdleComputers,
+    deps.reconcilePrivateSources,
     deps.reconcilePhoneCallWakes,
     deps.reconcileDeadJobs,
     deps.reconcileAbandonedWorkers,

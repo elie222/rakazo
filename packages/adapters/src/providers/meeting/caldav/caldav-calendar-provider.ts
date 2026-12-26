@@ -124,7 +124,8 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
     };
     try {
       const client = this.client(account);
-      const discovered = await client.discoverAccount(signal);
+      const { homeUrls, attendeeEmails } = await client.discoverAccount(signal);
+      const discovered = { homeUrls, attendeeEmails };
       const calendars = await this.client({ ...account, ...discovered }).calendars(signal);
       if (!calendars.length) {
         throw new MeetingCalendarConnectRejected("This account has no event calendars.");

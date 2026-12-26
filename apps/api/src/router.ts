@@ -43,6 +43,7 @@ import type {
   PluginMarketplace,
   PluginRepoFetcher,
   PluginTextReader,
+  ProactiveService,
   ProtectedBrowserLauncher,
   ProviderCatalogCache,
   PushTokenStore,
@@ -91,6 +92,7 @@ import { organizationsRoutes } from "./routes/organizations.js";
 import { pagesRoutes } from "./routes/pages.js";
 import { paymentWalletRoutes } from "./routes/payment-wallet.js";
 import { pinsRoutes } from "./routes/pins.js";
+import { proactiveRoutes } from "./routes/proactive.js";
 import { routinesRoutes } from "./routes/routines.js";
 import { spacesRoutes } from "./routes/spaces.js";
 import { spendingLimitRoutes } from "./routes/spending-limit.js";
@@ -101,6 +103,7 @@ export { enqueueBotIntroRun } from "./routes/bots.js";
 export { HEARTBEAT_MS, SESSION_RECHECK_MS } from "./routes/shared.js";
 
 export interface RouterDeps {
+  proactive?: ProactiveService;
   meetings?: MeetingService;
   /** Calls bots place to phone numbers; absent where telephony is not configured. */
   phoneCalls?: PhoneCallService;
@@ -261,6 +264,7 @@ export function createRouter(deps: RouterDeps) {
     ...apiKeysRoutes(ctx),
     ...meetingRoutes(ctx),
     ...phoneCallRoutes(ctx),
+    ...proactiveRoutes(ctx),
     ...meetingCalendarRoutes(ctx),
     ...spacesRoutes(ctx),
     ...organizationsRoutes(ctx),

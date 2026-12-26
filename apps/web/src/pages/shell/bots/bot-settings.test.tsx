@@ -15,6 +15,14 @@ import { subscribeComposerOffer } from "../../../lib/composer/composer-draft";
 const updateSpeech = vi.fn(async (_input: unknown) => ({}));
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
+    proactive: {
+      list: async () => ({
+        sources: [],
+        items: [],
+        replaceRequired: false,
+        alertsAvailable: false,
+      }),
+    },
     // No earlier versions of the computer's files to restore.
     computer: {
       status: vi.fn(async () => ({ state: "stopped" })),
@@ -51,7 +59,7 @@ vi.mock("../../../lib/query/rpc", () => {
   };
 });
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
-  OptionSelect: (await importOriginal<typeof UiWeb>()).OptionSelect,
+  ...(await importOriginal<typeof UiWeb>()),
   SectionHeading: ({ variant, ...props }: ComponentProps<"h3"> & { variant?: string }) => (
     <h3 data-variant={variant} {...props} />
   ),

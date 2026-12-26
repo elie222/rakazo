@@ -2,6 +2,7 @@ import { LifecycleEmailKind } from "@rakazo/contracts";
 import { z } from "zod";
 import type { DevSandboxTemplateTarget, UnreferencedMachine } from "./computers.js";
 import type { TransactionalEmail } from "./notifications.js";
+import { PersonalCheck } from "./personal/reader.js";
 
 // Persisted by the seat_sync_backup migration. Existing jobs and leases must keep these keys.
 export const SEAT_SYNC_TASK = "billing.sync-seats" as const;
@@ -169,6 +170,7 @@ export interface BackgroundJobPayloads {
   "team_chat.ambient": { conversationId: string };
   /** Reconcile durable remote-agent intent; scope is loaded from the database. */
   "cloud_agent.poll": { agentId: string };
+  "proactive.check": z.infer<typeof PersonalCheck>;
   "meeting.calendar-sync": { connectionId: string };
   "meeting.work": {
     sessionId: string;
@@ -442,9 +444,7 @@ const payloadSchemas = {
     userId: z.string().min(1),
     computerId: z.string().min(1),
   }),
-  "dev-sandbox.cleanup": z.object({
-    sandboxId: z.string().min(1),
-  }),
+  "dev-sandbox.cleanup": z.object({ sandboxId: z.string().min(1) }),
   "dev-sandbox.machine-delete": z.object({
     kind: z.string().min(1),
     providerRef: z.string().min(1),
@@ -460,9 +460,8 @@ const payloadSchemas = {
   "team_chat.engage": z.object({ externalMessageId: z.string().min(1) }),
   "team_chat.ambient": z.object({ conversationId: z.string().min(1) }),
   "cloud_agent.poll": z.object({ agentId: z.string().min(1) }),
-  "meeting.calendar-sync": z.object({
-    connectionId: z.string().min(1),
-  }),
+  "proactive.check": PersonalCheck,
+  "meeting.calendar-sync": z.object({ connectionId: z.string().min(1) }),
   "meeting.work": z.object({
     sessionId: z.string().min(1),
     action: z.enum([

@@ -626,6 +626,39 @@ describe("send_email", () => {
         botEmailAllowedRecipients: options.allowedRecipients ?? [],
       }),
     };
+    const botEmailMessage = {
+      updateManyAndReturn: async () => [],
+      findFirst: async ({ where }: { where: { id: string } }) =>
+        where.id === "in-1" && options.original
+          ? {
+              fromAddress: "support@shop.test",
+              subject: "Hi",
+              messageId: "<message@example.test>",
+              references: [],
+              verified: true,
+              sent: false,
+              receivedAt: new Date(),
+              ...options.original,
+            }
+          : null,
+      findUnique: async ({ where }: { where: { botId_key: { key: string } } }) =>
+        saved.find((row) => row.key === where.botId_key.key) ?? null,
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        const row = {
+          ...data,
+          id: `sent-${saved.length + 1}`,
+          receivedAt: new Date(),
+        } as Saved;
+        saved.push(row);
+        return { id: row.id };
+      },
+      delete: async ({ where }: { where: { id: string } }) => {
+        saved.splice(
+          saved.findIndex((row) => row.id === where.id),
+          1,
+        );
+      },
+    };
     const ctx = {
       deps: {
         inboundEmailDomain: "bots.test",
@@ -635,43 +668,13 @@ describe("send_email", () => {
             fn({
               $queryRaw: async () => [],
               botEmailSend,
+              botEmailMessage,
               user,
               botEmailAddress: { findUnique: async () => null },
             }),
           botEmailSend,
           botEmailAddress: { findUnique: async () => ({ name: "scout" }) },
-          botEmailMessage: {
-            findFirst: async ({ where }: { where: { id: string } }) =>
-              where.id === "in-1" && options.original
-                ? {
-                    fromAddress: "support@shop.test",
-                    subject: "Hi",
-                    messageId: "<message@example.test>",
-                    references: [],
-                    verified: true,
-                    sent: false,
-                    receivedAt: new Date(),
-                    ...options.original,
-                  }
-                : null,
-            findUnique: async ({ where }: { where: { botId_key: { key: string } } }) =>
-              saved.find((row) => row.key === where.botId_key.key) ?? null,
-            create: async ({ data }: { data: Record<string, unknown> }) => {
-              const row = {
-                ...data,
-                id: `sent-${saved.length + 1}`,
-                receivedAt: new Date(),
-              } as Saved;
-              saved.push(row);
-              return { id: row.id };
-            },
-            delete: async ({ where }: { where: { id: string } }) => {
-              saved.splice(
-                saved.findIndex((row) => row.id === where.id),
-                1,
-              );
-            },
-          },
+          botEmailMessage,
         },
       },
       bot: { id: "bot-1", userId: "owner-1", spaceId: "space-1", name: 'Scout "Bot"' },

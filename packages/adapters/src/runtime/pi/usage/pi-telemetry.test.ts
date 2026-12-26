@@ -1,6 +1,9 @@
 import { once } from "node:events";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { SpanStatusCode } from "@opentelemetry/api";
@@ -223,6 +226,73 @@ describe("Pi OpenTelemetry", () => {
     const spans = output.getFinishedSpans();
     expect(spans).toHaveLength(5);
     expect(JSON.stringify(spans.map((span) => span.attributes))).not.toContain("45.500");
+  });
+
+  it("keeps a private model call out of sessions and captured content while counting usage", async () => {
+    const { output, provider } = setup(true);
+    vi.stubEnv("OTEL_CAPTURE_CONTENT", "true");
+    const sessionRoot = await mkdtemp(join(tmpdir(), "pi-private-"));
+    try {
+      const frame = {
+        id: "fixture",
+        choices: [{ index: 0, delta: { content: "private draft" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 },
+      };
+      let reject = false;
+      const runtime = new PiAgentRuntime({
+        sessionRoot,
+        modelFetch: async () =>
+          reject
+            ? Response.json(
+                { error: { message: "provider echoed private excerpt" } },
+                { status: 400 },
+              )
+            : new Response(`data: ${JSON.stringify(frame)}\n\ndata: [DONE]\n\n`, {
+                headers: { "content-type": "text/event-stream" },
+              }),
+      });
+      const run = async () => {
+        const events = [];
+        for await (const event of runtime.run(
+          {
+            ...ids,
+            threadId: "thread-fixture",
+            privateContent: true,
+            prompt: "private excerpt",
+            instructions: "fixture",
+            history: [],
+            tools: [],
+            model: {
+              provider: "openai-compatible",
+              id: "fixture",
+              baseUrl: "http://127.0.0.1:9/v1",
+              allowPrivateEndpoint: true,
+              apiKey: "fake-fixture-key",
+              maxTokens: 256,
+              contextWindow: 4096,
+            },
+          },
+          { userId: "fixture-user" },
+        ))
+          events.push(event);
+        return events;
+      };
+      const events = await run();
+      expect(events.at(-1)).toMatchObject({ type: "done", text: "private draft" });
+      expect(events).toContainEqual(expect.objectContaining({ type: "usage" }));
+      reject = true;
+      await expect(run()).rejects.toThrow("Private model request failed.");
+      await provider.forceFlush();
+      const spans = output.getFinishedSpans();
+      const request = spans.find((s) => s.name === "pi.ai.request")!;
+      expect(request.attributes["pi.ai.usage.total_tokens"]).toBe(12);
+      expect
+        .soft(JSON.stringify(spans.map(({ attributes, events }) => ({ attributes, events }))))
+        .not.toContain("private");
+      expect(await readdir(sessionRoot)).toEqual([]);
+    } finally {
+      await rm(sessionRoot, { recursive: true, force: true });
+    }
   });
 
   it("marks failures without exporting exception content and preserves the exception", async () => {

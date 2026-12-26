@@ -9,18 +9,23 @@ const current = new AsyncLocalStorage<{
   secrets: readonly string[];
 }>();
 
+type RunContent = Pick<AgentRunRequest, "privateContent"> & {
+  tools?: readonly { name: string }[];
+};
+
 // A one-time position can recur in later model prompts, answers and tool arguments.
-export function omitRunContent(request: { tools?: readonly { name: string }[] }) {
-  return request.tools?.some((tool) => tool.name === "get_current_location") ?? false;
+export function omitRunContent(request: RunContent) {
+  return (
+    request.privateContent === true ||
+    !!request.tools?.some((tool) => tool.name === "get_current_location")
+  );
 }
 
 let exporter: Promise<{ context: TelemetryContext; shutdown(): Promise<void> }> | undefined;
 
 /** Disabled deployments never load or initialize the OTel SDK. */
 export async function withPiTelemetry<T>(
-  request: Pick<AgentRunRequest, "botId" | "runId" | "routineId" | "secrets"> & {
-    tools?: readonly { name: string }[];
-  },
+  request: Pick<AgentRunRequest, "botId" | "runId" | "routineId" | "secrets"> & RunContent,
   work: (span?: TelemetrySpan) => Promise<T>,
 ): Promise<T> {
   if (

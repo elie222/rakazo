@@ -61,6 +61,7 @@ import { InlineProfileField } from "./inline-profile-field";
 import { InstructionSettings } from "./instruction-settings";
 import { MeetingSpeechSettings } from "./meeting-speech-settings";
 import { MemorySuggestionsSection } from "./memory-suggestions-section";
+import { PersonalSuggestions } from "./personal-suggestions";
 import { useMemberNotify } from "./use-member-notify";
 
 const ScratchpadSection = lazyComponent(() =>
@@ -105,6 +106,7 @@ export function BotSettings({
   onExport,
   onClear,
   onConnectProvider,
+  onOpenIntegrations,
   focusModel = 0,
 }: {
   bot: Bot;
@@ -138,6 +140,7 @@ export function BotSettings({
   onClear: () => void;
   /** Opens Settings → Models directly on a local CLI provider's setup form. */
   onConnectProvider?: (provider: string) => void;
+  onOpenIntegrations?: () => void;
 }) {
   const { t } = useLingui();
   const ids = useId();
@@ -776,6 +779,13 @@ export function BotSettings({
             <ScratchpadSection botId={bot.id} conversationMode={bot.conversationMode} />
           </Suspense>
         </ErrorBoundary>
+        {me && bot.ownerId === me.userId ? (
+          <PersonalSuggestions
+            key={`${bot.id}-private`}
+            botId={bot.id}
+            onOpenIntegrations={onOpenIntegrations}
+          />
+        ) : null}
         <MemorySuggestionsSection key={bot.id} botId={bot.id} />
         <div className="mt-6" data-testid="bot-settings-advanced">
           <SectionHeading variant="label" className="flex min-h-6 items-center">

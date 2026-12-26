@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { MessagingInboundAttachment } from "@rakazo/adapter-kit";
-import type { InboundEmail } from "@rakazo/adapters";
+import type { InboundEmail, ProactiveService } from "@rakazo/adapters";
 import {
   INBOUND_EMAIL_MAX_BYTES,
   ownerChatThreadId,
@@ -43,6 +43,7 @@ import { deliverWebhookEvent, findInboundRoutines } from "../webhooks/webhook-in
 export const INBOUND_EMAIL_PATH = "/api/v1/email/inbound";
 
 export type EmailInboundDeps = Pick<WebhookDeps, "prisma" | "jobs"> & {
+  proactive?: Pick<ProactiveService, "recordIncoming">;
   events: WebhookDeps["events"] &
     Pick<ThreadEvents, "notify"> &
     Partial<Pick<ThreadEvents, "publishSpaceChange">>;
@@ -229,7 +230,9 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   // codes and links could be someone else's, so it is saved as unverified.
   // Reading the mail takes a while; a pause that landed meanwhile still defers it.
   if (await spacePaused(deps.prisma, bot.spaceId)) return paused();
+  const candidate = !starts && !notOwnerWords && sender !== ownerEmail && named(email.to);
   const saved = await saveToInbox(deps, bot, email, email.from, {
+    candidate,
     recipient,
     capped: !starts,
     verified: email.authenticated && addressed,
@@ -328,6 +331,8 @@ const LIST_STORED_MAX = 100;
 /** A file of a saved email: kept as an artifact, or named only because it was refused. */
 type InboxFile = EmailAttachment;
 
+class PersonalCheckUnavailable extends Error {}
+
 /** Save the message to the bot's inbox once, or find it saved; null when the inbox is full. */
 async function saveToInbox(
   deps: EmailInboundDeps,
@@ -337,6 +342,7 @@ async function saveToInbox(
   options: {
     recipient: string;
     capped: boolean;
+    candidate: boolean;
     verified: boolean;
     keepFiles: boolean;
     standalone: boolean;
@@ -409,8 +415,8 @@ async function saveToInbox(
         .filter((file) => !file.inline)
         .map((file) => ({ name: file.name.slice(0, HEADER_MAX_CHARS) }));
   const rowId = createRowId();
-  try {
-    const row = await deps.prisma.$transaction(async (tx) => {
+  const insert = (proactive?: EmailInboundDeps["proactive"]) =>
+    deps.prisma.$transaction(async (tx) => {
       const resolvedThreadId = await resolveInboundThread(tx, {
         botId: bot.id,
         messageId: email.messageId,
@@ -421,7 +427,12 @@ async function saveToInbox(
         domain: deps.domain,
       });
       const threadId = resolvedThreadId ?? rowId;
-      return tx.botEmailMessage.create({
+      const begin = await proactive
+        ?.recordIncoming(tx, { spaceId: bot.spaceId, userId: bot.userId, botId: bot.id }, threadId)
+        .catch(() => {
+          throw new PersonalCheckUnavailable();
+        });
+      const message = await tx.botEmailMessage.create({
         data: {
           id: rowId,
           spaceId: bot.spaceId,
@@ -433,6 +444,7 @@ async function saveToInbox(
           fromAddress: from.address,
           fromName: from.name.slice(0, HEADER_MAX_CHARS),
           verified: options.verified,
+          ...(begin ? { replyState: "candidate" } : {}),
           to: email.to.slice(0, LIST_STORED_MAX),
           cc: email.cc.slice(0, LIST_STORED_MAX),
           subject: email.subject.slice(0, HEADER_MAX_CHARS),
@@ -442,7 +454,16 @@ async function saveToInbox(
         },
         select,
       });
+      return { id: message.id, begin };
     });
+  try {
+    const row = await insert(options.candidate ? deps.proactive : undefined).catch((error) => {
+      if (!(error instanceof PersonalCheckUnavailable)) throw error;
+      // Roll back any partial check, then save the same message and files without it.
+      getLogger().warn("retrying inbound email without a personal check");
+      return insert();
+    });
+    row.begin?.();
     return { id: row.id, files, created: true };
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;

@@ -222,6 +222,10 @@ export interface AgentRunRequest {
   runId: string;
   routineId?: string | null;
   sourceMessageId?: string | null;
+  /** Exclude request and response content from recordings, diagnostics and error details. */
+  privateContent?: boolean;
+  /** One reserved model call. No SDK retries, fallback, regeneration or continuation. */
+  singleAttempt?: boolean;
   prompt: string;
   /**
    * Group threads and shared spaces: the label the model sees on the prompt, the same as on

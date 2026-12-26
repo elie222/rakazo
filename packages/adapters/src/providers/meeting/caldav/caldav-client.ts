@@ -11,9 +11,11 @@ const MAX_CALENDARS = 50;
 export interface CalDavAccount extends MeetingCalendarAccount {
   /** The calendar homes found at sign-in, so syncs skip principal discovery. */
   homeUrls?: string[];
+  principal?: string;
 }
 
 interface CalDavCalendar {
+  owner?: string;
   url: string;
   name: string;
   timeZone?: string;
@@ -22,6 +24,7 @@ interface CalDavCalendar {
 interface CalDavObject {
   url: string;
   data: string;
+  etag?: string;
 }
 
 /** The server refused these credentials. */
@@ -111,6 +114,15 @@ function calendarTime(date: Date) {
   return `${date.toISOString().replace(/[-:]/gu, "").slice(0, 15)}Z`;
 }
 
+// iCloud discovery assigns the account to a numbered calendar host.
+function assignedCalendarHost(server: URL, url: URL) {
+  return (
+    server.origin === "https://caldav.icloud.com" &&
+    /^p[0-9]+-caldav\.icloud\.com$/u.test(url.hostname) &&
+    !url.port
+  );
+}
+
 function escapeXml(value: string) {
   return value.replace(
     /[<>&'"]/gu,
@@ -176,7 +188,11 @@ export class CalDavClient {
     }
     if (!homes.size) throw new CalDavProtocolError("The server did not name a calendar home.");
     if (homes.size > MAX_CALENDARS) throw new CalDavProtocolError("Too many calendar homes.");
-    return { homeUrls: [...homes], attendeeEmails: [...attendeeEmails] };
+    return {
+      homeUrls: [...homes],
+      attendeeEmails: [...attendeeEmails],
+      principal: principalUrl.href,
+    };
   }
 
   async calendars(signal: AbortSignal): Promise<CalDavCalendar[]> {
@@ -192,12 +208,13 @@ export class CalDavClient {
 
   private async listHomes(homes: string[], signal: AbortSignal) {
     const calendars = new Map<string, CalDavCalendar>();
+    const principal = new URL(this.account.principal ?? this.account.serverUrl);
     for (const address of homes) {
       const home = new URL(address);
       const rows = await this.propfind(
         home,
         1,
-        "<d:resourcetype/><d:displayname/><c:calendar-timezone-id/><c:calendar-timezone/><c:supported-calendar-component-set/>",
+        "<d:resourcetype/><d:owner/><d:displayname/><c:calendar-timezone-id/><c:calendar-timezone/><c:supported-calendar-component-set/>",
         signal,
         MAX_DISCOVERY_BYTES,
       );
@@ -219,7 +236,16 @@ export class CalDavClient {
         const timeZone =
           text(props["calendar-timezone-id"]) ??
           text(props["calendar-timezone"])?.match(/^TZID:([^\r\n]+)/mu)?.[1];
-        calendars.set(url.href, { url: url.href, name: text(props.displayname) ?? "", timeZone });
+        const owners = asArray(asNode(props.owner)?.href);
+        const owner = owners.length === 1 ? text(owners[0]) : undefined;
+        const base =
+          owner?.startsWith("/") && assignedCalendarHost(principal, home) ? principal : home;
+        calendars.set(url.href, {
+          url: url.href,
+          name: text(props.displayname) ?? "",
+          timeZone,
+          owner: owner ? URL.parse(owner, base)?.href : undefined,
+        });
         if (calendars.size > MAX_CALENDARS)
           throw new CalDavProtocolError("Too many calendars to read safely.");
       }
@@ -236,7 +262,7 @@ export class CalDavClient {
     const url = new URL(calendarUrl);
     const body = `<?xml version="1.0" encoding="utf-8"?>
 <c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
-  <d:prop><c:calendar-data/></d:prop>
+  <d:prop><d:getetag/><c:calendar-data/></d:prop>
   <c:filter>
     <c:comp-filter name="VCALENDAR">
       <c:comp-filter name="VEVENT">
@@ -249,7 +275,7 @@ export class CalDavClient {
     return rows.map(({ href, props }) => {
       const data = text(props["calendar-data"]);
       if (!data) throw new CalDavProtocolError("Incomplete calendar report.");
-      return { url: new URL(href, url).href, data };
+      return { url: new URL(href, url).href, data, etag: text(props.getetag) };
     });
   }
 
@@ -297,12 +323,7 @@ export class CalDavClient {
       throw new CalDavProtocolError("Calendar addresses must use HTTPS.");
     }
     const server = new URL(this.account.serverUrl);
-    // iCloud discovery assigns the account to a numbered calendar host.
-    const assignedHost =
-      server.origin === "https://caldav.icloud.com" &&
-      /^p[0-9]+-caldav\.icloud\.com$/u.test(url.hostname) &&
-      !url.port;
-    if (url.origin !== server.origin && !assignedHost) {
+    if (url.origin !== server.origin && !assignedCalendarHost(server, url)) {
       throw new CalDavProtocolError(
         "The calendar server requested credentials for another origin.",
       );

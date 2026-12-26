@@ -604,3 +604,40 @@ it.each([undefined, "UTC"])("keeps the series TZID with calendar zone %s", (time
     })),
   );
 });
+
+it("only counts confirmed commitments of this account, including an ongoing first event", () => {
+  const read = (participation: string, extra = "", status = "CONFIRMED", owned = false) =>
+    expandCalendarObject(
+      [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "BEGIN:VEVENT",
+        "UID:one",
+        "DTSTART:20261117T230000Z",
+        "DTEND:20261118T010000Z",
+        "SUMMARY:Planning",
+        status && `STATUS:${status}`,
+        participation,
+        extra,
+        "END:VEVENT",
+        "END:VCALENDAR",
+      ]
+        .filter(Boolean)
+        .join("\r\n"),
+      { ...window, busyOnly: owned ? "owned" : "shared" },
+      () => false,
+      ["me@example.test"],
+    );
+  const accepted = "ATTENDEE;PARTSTAT=ACCEPTED:mailto:me@example.test";
+  expect(read(accepted)).toHaveLength(1);
+  expect(read(accepted, "", "")).toHaveLength(1);
+  expect(read("", "", "", true)).toHaveLength(1);
+  expect(read("", "", "")).toEqual([]);
+  expect(read("", "", "TENTATIVE", true)).toEqual([]);
+  expect(read(accepted, "", "CANCELLED")).toEqual([]);
+  expect(read("ORGANIZER:mailto:me@example.test")).toHaveLength(1);
+  for (const extra of ["CLASS:PRIVATE", "TRANSP:TRANSPARENT"])
+    expect(read(accepted, extra)).toEqual([]);
+  expect(read("ATTENDEE;PARTSTAT=ACCEPTED:mailto:other@example.test")).toEqual([]);
+  expect(read("ATTENDEE;PARTSTAT=DECLINED:mailto:me@example.test")).toEqual([]);
+});

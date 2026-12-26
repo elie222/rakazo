@@ -58,6 +58,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   routineEditorProps,
   openBot,
   onConnectModelProvider,
+  onOpenIntegrations,
   modelFocusRequest,
   onClearBot,
   discardChatAttachments,
@@ -84,6 +85,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   routineEditorProps: ComponentProps<typeof RoutineEditorComponent> | null;
   openBot: (botId: string) => void;
   onConnectModelProvider?: (provider: string) => void;
+  onOpenIntegrations?: () => void;
   modelFocusRequest: number;
   onClearBot: (bot: Bot) => void;
   /** Drops a deleted chat's pending attachments with their previews. */
@@ -225,6 +227,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
                   onViewChange={setPanel}
                   onClose={() => setPanel(null)}
                   onConnectProvider={onConnectModelProvider}
+                  onOpenIntegrations={onOpenIntegrations}
                   computer={computerPanel}
                   routines={routineList}
                   focusModel={modelFocusRequest}
