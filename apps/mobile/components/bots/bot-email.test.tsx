@@ -8,7 +8,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { queryClient } from "../../lib/query/query";
+import { queryClient, rpcQuery } from "../../lib/query/query";
 import { BotEmailAddressesGroup, useBotEmail, useBotEmailRows } from "./bot-email";
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
@@ -111,12 +111,23 @@ it("claims once on a double tap and keeps the address over an older read", async
   expect(claims()).toEqual([
     ["bots/claimEmailAddress", { botId: "bot-1", name: "scout" }, expect.anything()],
   ]);
+  const stale = deferred<{ domain: string; address: null }>();
+  rpc.mockImplementationOnce(() => stale.promise);
+  await act(async () => {
+    void queryClient.invalidateQueries({
+      queryKey: rpcQuery("bots/emailAddress", { botId: "bot-1" }).queryKey,
+    });
+  });
   await act(async () => claimed.resolve({ address: "scout@mail.test" }));
   expect(button("scout@mail.test")).toBeDefined();
   expect(button("Allow recipient")).toBeDefined();
   // A read that started before the claim answers without the address.
-  await act(async () => queryClient.invalidateQueries());
+  await act(async () => stale.resolve({ domain: "mail.test", address: null }));
   expect(button("scout@mail.test")).toBeDefined();
+  // A later read can reflect an unlink on another device.
+  await act(async () => queryClient.invalidateQueries());
+  expect(button("Claim")).toBeDefined();
+  expect(button("scout@mail.test")).toBeUndefined();
 });
 
 it("shows the claimed address, not the claim form, on returning to the screen", async () => {

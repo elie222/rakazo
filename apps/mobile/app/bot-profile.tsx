@@ -202,8 +202,8 @@ function BotEmailGroup({ botId, botName }: { botId: string; botName: string }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const email = useBotEmail(botId);
-  const rows = useBotEmailRows({ botId, botName, email });
   const [claiming, setClaiming] = useState(false);
+  const rows = useBotEmailRows({ botId, botName, email, onUnlinked: () => setClaiming(false) });
   if (!email.address) return null;
   return (
     <SettingsGroup label={t`Email`}>

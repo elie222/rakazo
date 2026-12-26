@@ -23,8 +23,12 @@ INBOUND_EMAIL_SECRET=$(openssl rand -base64 32)
 Use a domain that nothing else receives mail on, and set exactly the domain the relay receives
 mail for. Once it is set, a bot's owner can get it an address under its name in the bot's
 settings, by asking the bot in chat, or when adding an **Email** trigger to a routine. Claimed
-addresses are listed in the Vault. Names are lowercase, never change, and are never given to
-another bot, even after the bot is deleted.
+addresses are listed in the Vault. Names are lowercase and never reused.
+
+To keep the bot but retire its address, open the bot’s settings and choose **More actions →
+Unlink email address** (on mobile, **Email → Unlink email address**), then confirm **Unlink**.
+The old address stops receiving mail and cannot be claimed again. Existing mail stays with
+the bot. If you claim a different address, the bot’s email routines apply to that address.
 
 ## Hand mail to Rakazo
 
