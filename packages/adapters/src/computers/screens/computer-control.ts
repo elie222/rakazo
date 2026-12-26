@@ -166,7 +166,13 @@ async function stopDamagedSandboxForRevoke(
         state: current.state,
         ...(leaseId != null ? { controlLeaseId: leaseId } : {}),
       },
-      data: { state: "suspending", updatedAt: claimAt },
+      // Park the lease on the suspending claim so concurrent expireComputerControl calls see
+      // controlHolder="none" + epoch expiry and return early without advancing updatedAt.
+      data: {
+        state: "suspending",
+        updatedAt: claimAt,
+        ...(leaseId != null ? { controlHolder: "none", controlLeaseExpiresAt: new Date(0) } : {}),
+      },
     });
     return updated.count === 1
       ? { kind: "claimed" as const, current }
@@ -187,7 +193,15 @@ async function stopDamagedSandboxForRevoke(
         "restore computer state after failed damaged stop",
         deps.prisma.computer.updateMany({
           where: { id: computer.id, state: "suspending", updatedAt: claimAt },
-          data: { state: claim.current.state },
+          data: {
+            state: claim.current.state,
+            ...(leaseId != null
+              ? {
+                  controlHolder: claim.current.controlHolder,
+                  controlLeaseExpiresAt: claim.current.controlLeaseExpiresAt,
+                }
+              : {}),
+          },
         }),
       );
       throw stopError;

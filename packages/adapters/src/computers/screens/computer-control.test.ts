@@ -354,7 +354,8 @@ describe("computer control leases", () => {
 
     await expect(expireComputerControl(harness.deps, "computer-id", "lease-1")).resolves.toBe(true);
 
-    // Claims suspending before calling stop so a concurrent or delayed expiry cannot stop a resumed sandbox.
+    // Claims suspending and parks the lease before calling stop so concurrent expiries
+    // return early without advancing updatedAt and cannot stop a resumed sandbox.
     expect(harness.prisma.computer.updateMany).toHaveBeenNthCalledWith(2, {
       where: {
         id: "computer-id",
@@ -362,7 +363,12 @@ describe("computer control leases", () => {
         state: "running",
         controlLeaseId: "lease-1",
       },
-      data: { state: "suspending", updatedAt: expect.any(Date) },
+      data: {
+        state: "suspending",
+        updatedAt: expect.any(Date),
+        controlHolder: "none",
+        controlLeaseExpiresAt: new Date(0),
+      },
     });
     expect(harness.stop).toHaveBeenCalledWith(
       expect.objectContaining({ providerRef: "computer" }),
@@ -448,7 +454,9 @@ describe("computer control leases", () => {
       kind: "boat",
       providerRef: "provider-1",
       state: "running",
+      controlHolder: "user",
       controlLeaseId: "lease-1",
+      controlLeaseExpiresAt: new Date(0),
     };
     const prisma = {
       $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
@@ -470,7 +478,12 @@ describe("computer control leases", () => {
         state: "running",
         controlLeaseId: "lease-1",
       },
-      data: { state: "suspending", updatedAt: expect.any(Date) },
+      data: {
+        state: "suspending",
+        updatedAt: expect.any(Date),
+        controlHolder: "none",
+        controlLeaseExpiresAt: new Date(0),
+      },
     });
     expect(updateMany).toHaveBeenNthCalledWith(2, {
       where: {
@@ -478,7 +491,11 @@ describe("computer control leases", () => {
         state: "suspending",
         updatedAt: expect.any(Date),
       },
-      data: { state: "running" },
+      data: {
+        state: "running",
+        controlHolder: "user",
+        controlLeaseExpiresAt: new Date(0),
+      },
     });
   });
 
