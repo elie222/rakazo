@@ -262,13 +262,21 @@ it.each([
     const own = await replay("run-1");
     expect(own.slice(0, sent.length)).toMatchObject(sent);
     const other = await replay("run-2");
-    if (block.kind !== "mcp_approval" && block.kind !== "child_bot") {
+    if (block.kind === "image") {
+      expect(own.at(-1)?.content).toEqual([{ type: "text", text: "Done." }]);
+      for (const messages of [own, other]) {
+        expect(messages.at(-2)).toMatchObject({
+          role: "user",
+          content: expect.stringContaining(block.name),
+        });
+        expect(JSON.stringify(messages)).not.toContain("[image:");
+      }
+    } else if (block.kind !== "mcp_approval" && block.kind !== "child_bot") {
       const marker = {
         bot_message_sent: "[to Planner] Update?",
         page: "[page: Plan (pageId page, version 3)]",
         ask: "Settings updated",
         file: "notes.txt",
-        image: "plan.png",
       }[block.kind];
       expect(JSON.stringify(own.at(-1)?.content)).toContain(marker);
       expect(JSON.stringify(other)).toContain(marker);
