@@ -71,6 +71,15 @@ describe("messagesHandler", () => {
     expect(ctx.helper).not.toHaveBeenCalledWith("send", expect.anything());
   });
 
+  it("refuses a text too long to show in full in the Send confirm", async () => {
+    const ctx = context({ send: { ok: true, data: true } });
+    for (const text of ["a".repeat(1001), "line\n".repeat(20)])
+      expect(await run({ ...send, input: { ...send.input, text } }, ctx)).toEqual({
+        status: "unavailable",
+      });
+    expect(ctx.confirmSend).not.toHaveBeenCalled();
+  });
+
   it("sends only while the chat holds the expected participant", async () => {
     const ctx = context({ send: { ok: false, error: "target" } });
     expect(await run(send, ctx)).toEqual({ status: "unavailable" });

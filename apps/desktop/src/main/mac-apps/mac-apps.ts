@@ -40,6 +40,12 @@ export const ok = (data: unknown) => ({ status: "ok", data }) as const;
 export const UNAVAILABLE = { status: "unavailable" } as const;
 export const CANCELLED = { status: "cancelled" } as const;
 
+/**
+ * How long the Send confirm may stay open. The server gives up 115 seconds after it hands over a
+ * write, so a late answer must never send; this leaves the send itself time to finish.
+ */
+export const SEND_CONFIRM_MS = 60_000;
+
 /** The result contract's limit for names and titles; the Mac's own can run longer. */
 const LABEL_MAX = 512;
 export const cut = (value: unknown) =>
@@ -80,7 +86,13 @@ export function createMacApps(deps: {
   /** The server the page shows; consent is per server. */
   origin: (page: IpcCaller) => string | null;
   consent: Pick<MacAppConsent, "authorize" | "allows">;
-  confirmSend: (origin: string, recipient: string, text: string) => Promise<boolean>;
+  /** Closes the dialog when `signal` aborts. */
+  confirmSend: (
+    origin: string,
+    recipient: string,
+    text: string,
+    signal: AbortSignal,
+  ) => Promise<boolean>;
   report: (error: unknown) => void;
 }) {
   const pending = new Map<string, { page: IpcCaller; controller: AbortController }>();
@@ -149,7 +161,11 @@ export function createMacApps(deps: {
           // Once started, let a prepared write finish and report its outcome.
           helper: (command, input) =>
             deps.helper(kind, command, input, prepared ? undefined : signal),
-          confirmSend: (recipient, text) => deps.confirmSend(origin, recipient, text),
+          confirmSend: async (recipient, text) => {
+            const deadline = AbortSignal.timeout(SEND_CONFIRM_MS);
+            const sent = await deps.confirmSend(origin, recipient, text, deadline);
+            return sent && !deadline.aborted;
+          },
         });
       } catch (error) {
         if (!signal.aborted) deps.report(error);

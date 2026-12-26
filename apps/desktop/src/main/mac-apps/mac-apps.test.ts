@@ -1,8 +1,9 @@
+import { deferred } from "@rakazo/core/test-async";
 import type { WebContents } from "electron";
 import { describe, expect, it, vi } from "vitest";
 import type { IpcCaller } from "../ipc/ipc.js";
 import type { MacAppHandler } from "./mac-apps.js";
-import { createMacApps } from "./mac-apps.js";
+import { CANCELLED, createMacApps, ok, SEND_CONFIRM_MS } from "./mac-apps.js";
 import { createNotesHandler } from "./notes.js";
 import { verifyMacClaim } from "./verify-claim.js";
 
@@ -258,4 +259,46 @@ it("cancels an in-flight prepare when its chat closes", async () => {
       operation: { action: "create_note", input: { title: "Club", text: "Meeting" } },
     }),
   ).toEqual({ status: "unavailable" });
+});
+
+it("ignores a Send answer that comes after the confirm deadline", async () => {
+  const deadline = new AbortController();
+  const answer = deferred<boolean>();
+  const confirmSend = vi.fn(async () => answer.promise);
+  const mac = createMacApps({
+    verifyClaim: async () => true,
+    handlers: {
+      messages: {
+        prepare: async (_operation, context) => ({
+          perform: async () =>
+            (await context.confirmSend("+15550100", "Hi")) ? ok({}) : CANCELLED,
+        }),
+      },
+    },
+    helper: vi.fn(),
+    stillFromApp: () => true,
+    ...consented,
+    confirmSend,
+    report: vi.fn(),
+  });
+  const page = caller();
+  const prepared = await mac.prepare(page, { kind: "messages", operation: {} });
+  if (!("ticket" in prepared)) throw new Error("expected a ticket");
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+  try {
+    const performing = mac.perform(page, prepared.ticket);
+    await vi.waitFor(() => expect(confirmSend).toHaveBeenCalled());
+    expect(timeout).toHaveBeenCalledWith(SEND_CONFIRM_MS);
+    expect(confirmSend).toHaveBeenCalledWith(
+      "https://app.example",
+      "+15550100",
+      "Hi",
+      deadline.signal,
+    );
+    deadline.abort();
+    answer.resolve(true);
+    expect(await performing).toEqual({ status: "cancelled" });
+  } finally {
+    timeout.mockRestore();
+  }
 });

@@ -81,17 +81,12 @@ function confirmMacAppAccess(host: string, kind: string) {
   });
 }
 
-const PREVIEW_MAX = 500;
-
-function confirmSend(origin: string, recipient: string, text: string) {
-  const preview =
-    text.length > PREVIEW_MAX
-      ? `${text.slice(0, PREVIEW_MAX).replace(/[\uD800-\uDBFF]$/, "")}…`
-      : text;
+function confirmSend(origin: string, recipient: string, text: string, signal: AbortSignal) {
   return ask({
+    signal,
     type: "question",
     message: t("Send this text to {recipient}?", { recipient: oneLine(recipient) }),
-    detail: `${preview}\n\n${t("From a bot on {host}", { host: new URL(origin).host })}`,
+    detail: `${text}\n\n${t("From a bot on {host}", { host: new URL(origin).host })}`,
     buttons: [t("Cancel"), t("Send")],
     defaultId: 0,
     cancelId: 0,

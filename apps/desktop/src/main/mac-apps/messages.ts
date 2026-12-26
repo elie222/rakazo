@@ -5,6 +5,10 @@ import { CANCELLED, cut, helperFailure, oneLine, UNAVAILABLE } from "./mac-apps.
 
 type Fields = Record<string, unknown> | null | undefined;
 
+/** The most the Send confirm shows in full; the person approves exactly what is sent. */
+const CONFIRMABLE_CHARS = 1000;
+const CONFIRMABLE_LINES = 20;
+
 /** Names only the action: the answer holds the person's texts and contacts. */
 function unreadable(action: MacMessagesOperation["action"]) {
   reportDesktopError(new Error(`Messages answer failed validation (${action})`), "desktop.ipc", {
@@ -80,6 +84,8 @@ export const messagesHandler: MacAppHandler = {
     if (target.people.length !== 1 || !recipient || oneLine(recipient) !== recipient)
       return UNAVAILABLE;
     if (/[\p{Cc}\p{Cf}]/u.test(text.replace(/[\n\r\t\u200c\u200d]/gu, ""))) return UNAVAILABLE;
+    if (text.length > CONFIRMABLE_CHARS || text.split(/\r\n|\r|\n/).length > CONFIRMABLE_LINES)
+      return UNAVAILABLE;
     return {
       perform: async () => {
         // Each text goes out under the person's own name, so each one is theirs to approve.
