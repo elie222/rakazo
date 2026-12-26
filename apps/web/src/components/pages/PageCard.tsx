@@ -24,8 +24,11 @@ function scrollParent(element: HTMLElement): HTMLElement | null {
   return null;
 }
 
-/** Previews kept running after they leave view, so scrolling back shows them drawn. */
-const LIVE_PREVIEWS = 24;
+/**
+ * Previews kept running after they leave view, so scrolling back shows them drawn. A browser keeps
+ * 16 WebGL canvases and blanks the oldest beyond that, so this leaves room for the open page.
+ */
+const LIVE_PREVIEWS = 12;
 const livePreviews = new Map<object, { near: boolean; drop: () => void }>();
 
 /**
