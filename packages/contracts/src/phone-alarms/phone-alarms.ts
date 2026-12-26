@@ -1,12 +1,9 @@
 import * as z from "zod";
 
 const label = z.string().trim().min(1).max(100);
-const hour = z.number().int().min(0).max(23);
-const minute = z.number().int().min(0).max(59);
 /** Android's Clock app takes at most a day. */
 const seconds = z.number().int().min(1).max(86_400);
 
-/** Written the way people say them; the phone gets hour and minute, or seconds. */
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Write time as 24-hour HH:MM.");
 const duration = {
   hours: z.number().int().min(1).max(24).optional(),
@@ -18,17 +15,21 @@ export function timerSeconds(input: { hours?: number; minutes?: number; seconds?
   return (input.hours ?? 0) * 3_600 + (input.minutes ?? 0) * 60 + (input.seconds ?? 0);
 }
 
+const lasts = (input: Parameters<typeof timerSeconds>[0]) =>
+  seconds.safeParse(timerSeconds(input)).success;
+
 export const PhoneAlarmActions = {
-  /** `date` is the day the owner approves; the phone sets nothing if it would ring on another. */
-  set_alarm: z.strictObject({ date: z.iso.date("Write date as YYYY-MM-DD."), time, label }),
-  start_timer: z
-    .strictObject({ ...duration, label })
-    .refine((input) => seconds.safeParse(timerSeconds(input)).success, {
-      error: "A timer needs hours, minutes or seconds, 24 hours at most in total.",
-    }),
+  set_alarm: z.strictObject({ time, label }),
+  start_timer: z.strictObject({ ...duration, label }).refine(lasts, {
+    error: "A timer needs hours, minutes or seconds, 24 hours at most in total.",
+  }),
   list_alarms: z.strictObject({}),
-  /** `alarm` is what the approval card shows in place of the id. */
-  cancel_alarm: z.strictObject({ id: z.uuid(), alarm: label }),
+  /** The card shows what the bot says the id is; the phone cancels nothing if that is wrong. */
+  cancel_alarm: z
+    .strictObject({ id: z.uuid(), time: time.optional(), ...duration, label: label.optional() })
+    .refine((input) => (input.time ? timerSeconds(input) === 0 : lasts(input)), {
+      error: "Pass the alarm's time, or the timer's hours, minutes or seconds.",
+    }),
 };
 
 export const PhoneAlarmOperation = z.discriminatedUnion("action", [
@@ -41,14 +42,19 @@ export type PhoneAlarmOperation = z.infer<typeof PhoneAlarmOperation>;
 
 /** An iPhone gives the alarm's id. Android's Clock app takes the request but never confirms it. */
 const saved = z.union([z.object({ id: z.uuid() }), z.object({ checkClockApp: z.literal(true) })]);
+/** The day it rings by the phone's clock, which can be in another time zone than the account. */
+const rings = z.object({ date: z.iso.date() });
 
 export const PhoneAlarmResults = {
-  set_alarm: saved,
+  set_alarm: saved.and(rings),
   start_timer: saved,
   list_alarms: z.object({
     alarms: z
       .array(
-        z.union([z.object({ id: z.uuid(), hour, minute }), z.object({ id: z.uuid(), seconds })]),
+        z.union([
+          z.object({ id: z.uuid(), time, label: label.optional() }),
+          z.object({ id: z.uuid(), seconds, label: label.optional() }),
+        ]),
       )
       .max(200),
   }),

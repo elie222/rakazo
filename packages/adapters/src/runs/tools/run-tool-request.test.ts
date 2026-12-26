@@ -1526,93 +1526,72 @@ describe("a schedule_update that needs an approval preview", () => {
 });
 
 describe("prepareToolRequest: phone alarms", () => {
-  const alarm = { date: "2026-12-26", time: "07:00", label: "Wake up" };
-  function prepare(
-    name: string,
-    args: Record<string, unknown>,
-    options: { timezone?: string | null; now?: string; approved?: boolean } = {},
-  ) {
-    // Friday 17:30 in UTC, already Saturday 06:30 in Auckland.
-    vi.useFakeTimers({ now: new Date(options.now ?? "2026-12-25T17:30:00Z") });
-    const { timezone = "Pacific/Auckland" } = options;
-    const ctx = {
-      deps: { prisma: { user: { findUnique: async () => ({ timezone }) } } },
-      run: { userId: "user-1", trigger: "user" },
-      bot: {},
-      state: {},
-    };
+  const id = "0b7e4c1a-52f3-4e0b-9c55-3d2a1f6e8b90";
+  function prepare(name: string, args: Record<string, unknown>, approved = false) {
     const request = {
       name,
       args,
       effectRequest: args,
-      nextApprovedTool: options.approved ? name : undefined,
+      nextApprovedTool: approved ? name : undefined,
     } as ToolRequest;
+    const ctx = { deps: {}, run: { userId: "user-1", trigger: "user" }, bot: {}, state: {} };
     return { request, refused: prepareToolRequest(ctx as never, request) };
   }
-  const wrongDay = {
-    error:
-      "Nothing was set, because that time has already passed or the phone's clock does not show it next on that date.",
-  };
-  afterEach(() => vi.useRealTimers());
 
-  const id = "0b7e4c1a-52f3-4e0b-9c55-3d2a1f6e8b90";
   it.each([
     [
       "set_alarm",
-      { ...alarm, label: " Wake up " },
-      "Set an alarm for Saturday, December 26 at 07:00?",
-      "Wake up",
+      { time: "07:00", label: " Wake up " },
+      "Set an alarm for 07:00?",
+      "Wake up\nRings once, the next time your phone's clock shows 07:00.",
     ],
     [
       "start_timer",
-      { hours: 1, minutes: 30, label: "Pasta" },
+      { minutes: 90, label: "Roast" },
       "Start a timer for 1 hour 30 minutes?",
-      "Pasta",
+      "Roast",
     ],
     [
       "cancel_alarm",
-      { id, alarm: "Wake up, 07:00" },
-      "Cancel this alarm or timer?",
-      "Wake up, 07:00",
+      { id, seconds: 1200, label: "Pasta" },
+      "Cancel the timer for 20 minutes?",
+      "Pasta",
     ],
+    ["cancel_alarm", { id, time: "07:00" }, "Cancel the alarm for 07:00?", undefined],
   ])("asks about %s in the owner's words, without an id", async (name, args, text, detail) => {
     const { request, refused } = prepare(name, args);
     await expect(refused).resolves.toBeUndefined();
     expect(request.effectRequest).toBe(request.args);
-    const summary = request.fleetSummary;
-    expect(buildApprovalAskBlock("effect-1", name, request.args, [], { summary })).toMatchObject({
-      text,
-      detail,
+    const card = buildApprovalAskBlock("effect-1", name, request.args, [], {
+      summary: request.fleetSummary,
     });
+    expect(card).toMatchObject({ text, ...(detail ? { detail } : {}) });
   });
 
   it.each([
-    ["the day after", { ...alarm, date: "2026-12-27" }, {}],
-    ["the day it still is in UTC", { ...alarm, date: "2026-12-25" }, {}],
-    ["a time just passed", alarm, { now: "2026-12-25T18:00:00Z" }],
-    // Clocks go back that day, so 24 hours after 00:30 is still 1 November.
+    ["set_alarm", { time: "7:00", label: "Wake up" }, "Write time as 24-hour HH:MM."],
     [
-      "the wrong day of a 25-hour one",
-      { ...alarm, date: "2026-11-01", time: "00:15" },
-      { timezone: "America/New_York", now: "2026-11-01T04:30:00Z" },
+      "start_timer",
+      { label: "Pasta" },
+      "A timer needs hours, minutes or seconds, 24 hours at most in total.",
     ],
-  ])("refuses %s before anyone is asked", async (_, args, options) => {
-    await expect(prepare("set_alarm", args, options).refused).resolves.toEqual(wrongDay);
+    [
+      "cancel_alarm",
+      { id, label: "Pasta" },
+      "Pass the alarm's time, or the timer's hours, minutes or seconds.",
+    ],
+    [
+      "cancel_alarm",
+      { id, time: "07:00", minutes: 20 },
+      "Pass the alarm's time, or the timer's hours, minutes or seconds.",
+    ],
+  ])("refuses %s before anyone is asked when no phone could take it", async (name, args, error) => {
+    await expect(prepare(name, args).refused).resolves.toEqual({ error });
   });
 
-  it("refuses input the phone cannot take, with a reason", async () => {
-    await expect(prepare("set_alarm", { ...alarm, time: "7:00" }).refused).resolves.toEqual({
-      error: "Write time as 24-hour HH:MM.",
-    });
-    await expect(prepare("start_timer", { label: "Pasta" }).refused).resolves.toEqual({
-      error: "A timer needs hours, minutes or seconds, 24 hours at most in total.",
-    });
-  });
-
-  it("leaves the day to the phone without a time zone, and an approved alarm as it is", async () => {
-    const args = { ...alarm, date: "2026-12-28" };
-    await expect(prepare("set_alarm", args, { timezone: null }).refused).resolves.toBeUndefined();
-    const { request, refused } = prepare("set_alarm", args, { approved: true });
+  it("leaves an approved alarm as it is", async () => {
+    const args = { time: "07:00", label: "Wake up" };
+    const { request, refused } = prepare("set_alarm", args, true);
     await expect(refused).resolves.toBeUndefined();
     expect(request.args).toBe(args);
   });

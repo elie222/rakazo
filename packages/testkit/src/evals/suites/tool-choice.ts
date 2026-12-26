@@ -1,3 +1,4 @@
+import type { CalendarResponse } from "@rakazo/contracts";
 import { z } from "zod";
 import type { Criterion, EvalCase, Evidence, Step } from "../cases.js";
 import { readCasesFile } from "../cases.js";
@@ -186,6 +187,11 @@ export const ToolChoiceCaseSchema = z
       })
       .strict()
       .optional(),
+    /**
+     * The owner writes from their phone. Each tool listed is always allowed and gets this answer;
+     * any other phone tool stops at its approval card.
+     */
+    phone: z.record(z.string(), z.custom<CalendarResponse>()).optional(),
     /** The bot has its own email address and inbox. */
     botEmail: z.literal(true).optional(),
     /** What the bot's own computer answers to shell commands, such as a site it serves locally. */
@@ -640,6 +646,7 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
     ...(parsed.skills ? { skills: parsed.skills } : {}),
     ...(parsed.wallet ? { wallet: true as const } : {}),
     ...(parsed.site ? { site: parsed.site } : {}),
+    ...(parsed.phone ? { phone: parsed.phone, alwaysAllowTools: Object.keys(parsed.phone) } : {}),
     ...(parsed.botEmail ? { botEmail: true as const } : {}),
     ...(parsed.computer ? { computer: parsed.computer } : {}),
     ...(parsed.shellUnneeded ? { shellUnneeded: true as const } : {}),

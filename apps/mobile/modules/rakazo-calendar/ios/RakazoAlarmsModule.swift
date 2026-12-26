@@ -18,6 +18,7 @@ public final class RakazoAlarmsModule: Module {
       guard #available(iOS 26.1, *) else { throw AlarmsUnavailable() }
       let time = Alarm.Schedule.Relative.Time(hour: hour, minute: minute)
       return try await schedule(
+        label,
         .alarm(
           schedule: .relative(.init(time: time, repeats: .never)),
           attributes: attributes(label, countdown: false)))
@@ -26,18 +27,26 @@ public final class RakazoAlarmsModule: Module {
     AsyncFunction("startTimer") { (seconds: Int, label: String) async throws -> String in
       guard #available(iOS 26.1, *) else { throw AlarmsUnavailable() }
       return try await schedule(
+        label,
         .timer(duration: TimeInterval(seconds), attributes: attributes(label, countdown: true)))
     }
 
     AsyncFunction("list") { () throws -> [[String: Any]] in
       guard #available(iOS 26.1, *) else { throw AlarmsUnavailable() }
+      let names = try savedNames()
       return try AlarmManager.shared.alarms.compactMap { alarm in
         let id = alarm.id.uuidString
+        var entry: [String: Any] = ["id": id]
+        entry["label"] = names[id]
         if case .relative(let schedule)? = alarm.schedule {
-          return ["id": id, "hour": schedule.time.hour, "minute": schedule.time.minute]
+          entry["hour"] = schedule.time.hour
+          entry["minute"] = schedule.time.minute
+        } else if let seconds = alarm.countdownDuration?.preAlert {
+          entry["seconds"] = Int(seconds)
+        } else {
+          return nil
         }
-        guard let seconds = alarm.countdownDuration?.preAlert else { return nil }
-        return ["id": id, "seconds": Int(seconds)]
+        return entry
       }
     }
 
@@ -68,7 +77,27 @@ private func attributes(_ label: String, countdown: Bool) -> AlarmAttributes<Rak
 
 @available(iOS 26.1, *)
 private func schedule(
+  _ label: String,
   _ configuration: AlarmManager.AlarmConfiguration<RakazoAlarmMetadata>
 ) async throws -> String {
-  try await AlarmManager.shared.schedule(id: UUID(), configuration: configuration).id.uuidString
+  let id = try await AlarmManager.shared.schedule(id: UUID(), configuration: configuration)
+    .id.uuidString
+  // The alarm is set, so failing to keep its name must not report otherwise.
+  if var names = try? savedNames() {
+    names[id] = label
+    UserDefaults.standard.set(names, forKey: namesKey)
+  }
+  return id
+}
+
+private let namesKey = "rakazo.alarmNames"
+
+/// AlarmKit gives alarms back without their names, so the app keeps them until the alarm is gone.
+@available(iOS 26.1, *)
+private func savedNames() throws -> [String: String] {
+  let saved = UserDefaults.standard.dictionary(forKey: namesKey) as? [String: String] ?? [:]
+  let set = Set(try AlarmManager.shared.alarms.map(\.id.uuidString))
+  let names = saved.filter { set.contains($0.key) }
+  if names.count < saved.count { UserDefaults.standard.set(names, forKey: namesKey) }
+  return names
 }

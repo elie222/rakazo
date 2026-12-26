@@ -120,13 +120,6 @@ export function wallClock(instant: Date, timezone = "UTC"): string {
   return `${local.year}-${pad(local.month + 1)}-${pad(local.day)}T${pad(local.hour)}:${pad(local.minute)}:${pad(local.second)}`;
 }
 
-/** The day a clock showing `wall`, as wallClock writes it, next shows `time` (HH:MM). */
-export function nextDayAt(time: string, wall: string): string {
-  const day = new Date(`${wall.slice(0, 10)}T00:00:00Z`);
-  if (`${time}:00` <= wall.slice(11)) day.setUTCDate(day.getUTCDate() + 1);
-  return day.toISOString().slice(0, 10);
-}
-
 export const DAY_MS = 86_400_000;
 
 function zoneOffset(instant: number, zone: string): number {

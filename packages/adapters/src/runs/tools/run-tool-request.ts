@@ -494,9 +494,9 @@ export async function prepareToolRequest(
     args = prepared;
     request.effectRequest = args;
   }
-  // Before the gate, so an alarm the phone would refuse shows no approval card.
+  // Before the gate, so an alarm no phone could take shows no approval card.
   if (Object.hasOwn(PhoneAlarmActions, name) && nextApprovedTool !== name) {
-    const prepared = await preparePhoneAlarm(ctx, name, args);
+    const prepared = preparePhoneAlarm(name, args);
     if ("error" in prepared) return prepared;
     ({ args, summary: request.fleetSummary } = prepared);
     request.effectRequest = args;

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { CalendarResponse } from "@rakazo/contracts";
 import type { AppEmulator } from "../apps/app-emulator.js";
 import type { SignInSiteOptions, SignInSiteState } from "../apps/sign-in-site.js";
 import { SHAPES_PICTURE, shapesPng } from "./fixtures/shapes-png.js";
@@ -182,6 +183,8 @@ export type EvalCase = {
   teammates?: Array<{ name: string; description: string }>; // Other bots in the space; never run.
   /** Skills the user added before the first step: a SKILL.md, or one with files beside it. */
   skills?: Array<string | { content: string; files: Record<string, string> }>;
+  /** The owner writes from their phone, and what it answers to each tool that reaches it. */
+  phone?: Record<string, CalendarResponse>;
   wallet?: true; // The owner connected the offline wallet emulator, so purchase tools appear.
   /**
    * The only website the bot's page browser reaches; it emails a sign-in code to the address typed,

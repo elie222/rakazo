@@ -398,7 +398,7 @@ describe.skipIf(!url)("native device execution", () => {
       const answered = answer(id);
       const cancel: PhoneAlarmOperation = {
         action: "cancel_alarm",
-        input: { id, alarm: "Wake up" },
+        input: { id, time: "07:00", label: "Wake up" },
       };
       const mac = await run("user", sessionId, macDigest);
       const phone = await run();

@@ -13,16 +13,20 @@ vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => native 
 
 // Friday, on the phone's own clock.
 beforeEach(() => vi.useFakeTimers({ now: new Date(2026, 11, 25, 6, 30) }));
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 const id = "0B7E4C1A-52F3-4E0B-9C55-3D2A1F6E8B90";
 const wake: PhoneAlarmOperation = {
   action: "set_alarm",
-  input: { date: "2026-12-25", time: "07:00", label: "Wake up" },
+  input: { time: "07:00", label: "Wake up" },
 };
+const listed = { id, hour: 7, minute: 0, label: "Wake up" };
 const cancel: PhoneAlarmOperation = {
   action: "cancel_alarm",
-  input: { id, alarm: "Wake up, 7:00" },
+  input: { id, time: "07:00", label: "Wake up" },
 };
 
 async function serve(operation: PhoneAlarmOperation, android: boolean) {
@@ -41,7 +45,7 @@ it("sets an iPhone alarm only when performed, once the owner allowed it", async 
   expect(native.setAlarm).not.toHaveBeenCalled();
   expect("perform" in prepared && (await prepared.perform())).toEqual({
     status: "ok",
-    data: { id },
+    data: { id, date: "2026-12-25" },
   });
   expect(native.setAlarm).toHaveBeenCalledExactlyOnceWith(7, 0, "Wake up");
 });
@@ -51,14 +55,14 @@ it("cancels only an iPhone alarm that is still set", async () => {
   native.list.mockResolvedValueOnce([]);
   expect(await serve(cancel, false)).toEqual({ status: "unavailable" });
   expect(native.cancel).not.toHaveBeenCalled();
-  native.list.mockResolvedValueOnce([{ id, hour: 7, minute: 0 }]);
+  native.list.mockResolvedValueOnce([listed]);
   expect(await serve(cancel, false)).toEqual({ status: "ok", data: { id } });
   expect(native.cancel).toHaveBeenCalledWith(id);
 });
 
 it("cancels an iPhone alarm whose id comes in lowercase", async () => {
   native.authorize.mockResolvedValue(true);
-  native.list.mockResolvedValueOnce([{ id, hour: 7, minute: 0 }]);
+  native.list.mockResolvedValueOnce([listed]);
   const input = { ...cancel.input, id: id.toLowerCase() };
   expect(await serve({ action: "cancel_alarm", input }, false)).toMatchObject({ status: "ok" });
 });
@@ -79,7 +83,7 @@ it("turns the written time and duration into what the phone takes, within a day"
   const label = "Pasta";
   const alarm = (time: string) => ({
     action: "set_alarm",
-    input: { date: "2026-12-25", time, label },
+    input: { time, label },
   });
   const timer = (input: object) => ({ action: "start_timer", input: { ...input, label } });
   native.setAlarm.mockReset().mockReturnValue(true);
@@ -109,21 +113,66 @@ it("turns the written time and duration into what the phone takes, within a day"
     );
 });
 
+it("names what is set, and cancels only what the owner was shown", async () => {
+  native.authorize.mockResolvedValue(true);
+  const pasta = { id: "7D1C2B3A-0F4E-4A5B-8C6D-9E0F1A2B3C4D", seconds: 1_200, label: "Pasta" };
+  native.list.mockResolvedValue([listed, { ...listed, label: undefined }, pasta]);
+  expect(await serve({ action: "list_alarms", input: {} }, false)).toEqual({
+    status: "ok",
+    data: { alarms: [{ id, time: "07:00", label: "Wake up" }, { id, time: "07:00" }, pasta] },
+  });
+  native.list.mockResolvedValue([listed, pasta]);
+  native.cancel.mockClear();
+  for (const input of [
+    { id, time: "07:30", label: "Wake up" },
+    { id, time: "07:00", label: "School run" },
+    { id: pasta.id, time: "20:00", label: "Pasta" },
+    { id: pasta.id, minutes: 10, label: "Pasta" },
+  ])
+    expect(await serve({ action: "cancel_alarm", input }, false)).toEqual({
+      status: "unavailable",
+    });
+  expect(native.cancel).not.toHaveBeenCalled();
+  const input = { id: pasta.id, minutes: 20, label: "Pasta" };
+  expect(await serve({ action: "cancel_alarm", input }, false)).toMatchObject({ status: "ok" });
+});
+
+const LONDON = "Europe/London";
+const TOKYO = "Asia/Tokyo";
 it.each([
-  ["later today", "06:30", "2026-12-25", true],
-  ["tomorrow, once today's time has passed", "07:05", "2026-12-26", true],
-  ["just past the time on the card", "07:00", "2026-12-25", false],
-  ["exactly at the time on the card", "07:00", "2026-12-25", false, 0],
-  ["a day too early", "06:30", "2026-12-26", false],
-  ["the Monday of a weekday alarm", "06:30", "2026-12-28", false],
-])("sets an alarm only for the day it rings: %s", async (_, now, date, rings, seconds = 1) => {
-  vi.setSystemTime(new Date(`2026-12-25T${now}:0${seconds}`));
+  // The same moment on both clocks, whatever time zone the account has.
+  ["London, still Saturday", LONDON, "2026-12-26T18:16:00Z", "23:00", "2026-12-26"],
+  ["Tokyo, already Sunday", TOKYO, "2026-12-26T18:16:00Z", "23:00", "2026-12-27"],
+  ["London, passed today", LONDON, "2026-12-26T18:16:00Z", "07:00", "2026-12-27"],
+  ["Tokyo, still ahead today", TOKYO, "2026-12-26T18:16:00Z", "07:00", "2026-12-27"],
+  ["the minute it already is", LONDON, "2026-12-26T07:00:00Z", "07:00", "2026-12-27"],
+  // Clocks go forward from 01:00 to 02:00 on 29 March.
+  ["the skipped hour", LONDON, "2026-03-29T00:10:00Z", "01:30", "2026-03-29"],
+  ["past the skipped hour", LONDON, "2026-03-29T00:10:00Z", "00:05", "2026-03-30"],
+  // Clocks go back from 02:00 to 01:00 on 25 October.
+  ["the repeated hour, before it", LONDON, "2026-10-24T23:10:00Z", "01:30", "2026-10-25"],
+  ["the repeated hour, passed once", LONDON, "2026-10-25T00:45:00Z", "01:30", "2026-10-25"],
+  ["the repeated hour, passed twice", LONDON, "2026-10-25T01:45:00Z", "01:30", "2026-10-26"],
+])("says the day its own clock next shows the time: %s", async (_, zone, now, time, date) => {
+  vi.stubEnv("TZ", zone);
+  vi.setSystemTime(new Date(now));
   native.authorize.mockResolvedValue(true);
   native.setAlarm.mockReset().mockReturnValue(id);
-  const input = { ...wake.input, date };
-  for (const android of [true, false]) {
-    const { status } = await serve({ action: "set_alarm", input }, android);
-    expect(status).toBe(rings ? "ok" : "cancelled");
-  }
-  expect(native.setAlarm).toHaveBeenCalledTimes(rings ? 2 : 0);
+  const alarm: PhoneAlarmOperation = { action: "set_alarm", input: { time, label: "Wake up" } };
+  expect(await serve(alarm, false)).toEqual({ status: "ok", data: { id, date } });
+  expect(await serve(alarm, true)).toEqual({ status: "ok", data: { checkClockApp: true, date } });
+});
+
+it("lets a minute about to start go by, so the day it says is the day it rings", async () => {
+  vi.setSystemTime(new Date(2026, 11, 25, 6, 59, 59, 990));
+  native.authorize.mockResolvedValue(true);
+  let setAt = 0;
+  native.setAlarm.mockReset().mockImplementation(() => {
+    setAt = Date.now();
+    return id;
+  });
+  const answer = serve(wake, false);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(await answer).toMatchObject({ data: { date: "2026-12-26" } });
+  expect(setAt).toBeGreaterThanOrEqual(new Date(2026, 11, 25, 7).getTime());
 });
