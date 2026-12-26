@@ -27,7 +27,7 @@ const NO_PLACEHOLDER_INPUTS = new Set(
   "button date datetime-local month reset submit time week".split(" "),
 );
 /** A number field stays empty for anything else. */
-const FIELD_NUMBER = /^-?\d*\.?\d+(?:e[-+]?\d+)?$/i;
+const FIELD_NUMBER = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?$/i;
 /** Elements that continue the line they are in; any other starts a new one. */
 const INLINE_TAGS = new Set(
   "a abbr b bdi bdo cite code data del dfn em font i img ins kbd label mark q s samp small span strong sub sup time tt u var wbr".split(
