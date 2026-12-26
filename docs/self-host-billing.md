@@ -184,10 +184,13 @@ are outside this limit. Reopen Members to refresh usage.
 
 ## Android subscriptions
 
-To offer the Standard own-key plan alongside web billing, upload an Android build with
-Play Billing support. In Play Console, create the subscription `own_key` with auto-renewing
-base plans `monthly` and `yearly`. Add a seven-day new-customer offer named `trial` to each.
-The app displays the recurring price returned by Play.
+To offer the Standard plan alongside web billing, upload an Android build with Play Billing
+support. In Play Console, create the subscription `own_key` with auto-renewing base plans
+`standard-monthly` ($20/month) and `standard-yearly` ($192/year) for the unified Standard plan
+(legacy `monthly` / `yearly` base plans remain supported at $15/$144 without monthly included AI
+credits). Add a seven-day new-customer offer named `trial` to each. The app prefers the unified
+base plans when both are active, falls back to the legacy pair otherwise, and displays the
+recurring price returned by Play.
 
 Enable the Android Publisher API and grant a dedicated service account access to view
 financial data and manage subscriptions for this app. Configure Play to publish subscription
@@ -202,15 +205,17 @@ Play license tester to verify activation, renewal and cancellation before rollou
 
 ## iPhone subscriptions
 
-To offer the Standard own-key plan through the App Store, create one subscription group in App
-Store Connect with four auto-renewing subscriptions at the same level:
+To offer the Standard plan through the App Store, create one subscription group in App Store
+Connect with four auto-renewing subscriptions at the same level for the unified Standard plan
+($20/month, $192/year; legacy `own_key_*` products remain supported at $15/$144 without monthly
+included AI credits, and the app falls back to them until the unified products are active):
 
-| Product ID             | Period  | Introductory offer |
-| ---------------------- | ------- | ------------------ |
-| `own_key_monthly`      | 1 month | 1 week free        |
-| `own_key_yearly`       | 1 year  | 1 week free        |
-| `own_key_monthly_paid` | 1 month | none               |
-| `own_key_yearly_paid`  | 1 year  | none               |
+| Product ID              | Period  | Introductory offer |
+| ----------------------- | ------- | ------------------ |
+| `standard_monthly`      | 1 month | 1 week free        |
+| `standard_yearly`       | 1 year  | 1 week free        |
+| `standard_monthly_paid` | 1 month | none               |
+| `standard_yearly_paid`  | 1 year  | none               |
 
 The app sells the last two to owners who already had a trial. It displays the price Apple returns.
 

@@ -40,6 +40,15 @@ export function boatCwdMissing(error: unknown): boolean {
   );
 }
 
+/** Boat's sandbox root filesystem remounted read-only, so its runner cannot start commands. */
+export function boatReadOnlyFilesystem(error: unknown): boolean {
+  return (
+    error instanceof BoatApiError &&
+    error.code === "sandbox_direct_failed" &&
+    /\bEROFS\b|read-only file system/i.test(error.message)
+  );
+}
+
 export function boatResumeInProgress(error: unknown): boolean {
   return (
     error instanceof BoatApiError &&

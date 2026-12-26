@@ -24,6 +24,7 @@ import type { MobileBot, MobileBotSection } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { SNOOZE_LABELS } from "../../lib/inbox/inbox-swipe";
+import type { ParkedPinTarget } from "../../lib/inbox/parked-pins";
 import { confirmDeleteSection } from "../../lib/inbox/sections/confirm-delete-section";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { announceToScreenReader } from "../../lib/native/announce";
@@ -31,12 +32,43 @@ import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSheet, useNativeSheet } from "../native/native-sheet";
 import { NativeSymbol } from "../native/native-symbol";
+import type { ParkedPinChoice } from "./account-inboxes";
 
 export type BotOrganizationUpdate = {
   pinned?: boolean;
   sectionId?: string | null;
   notifyOnFinish?: boolean;
 };
+
+export function ParkedPinModal({
+  target,
+  onPin,
+  onClose,
+}: {
+  target: ParkedPinChoice;
+  onPin: (target: ParkedPinTarget, options?: { alertOnError?: boolean }) => Promise<void>;
+  onClose: () => void;
+}) {
+  return (
+    <BotOrganizeModal
+      bot={{ name: target.chat.name, pinned: target.chat.pinned, sectionId: null }}
+      onClose={onClose}
+      onUpdate={async ({ pinned }) => {
+        if (pinned === undefined) return;
+        await onPin(
+          {
+            account: target.account,
+            spaceId: target.spaceId,
+            kind: target.kind,
+            chatId: target.chat.id,
+            pinned,
+          },
+          { alertOnError: false },
+        );
+      }}
+    />
+  );
+}
 
 export function BotOrganizeModal({
   bot,

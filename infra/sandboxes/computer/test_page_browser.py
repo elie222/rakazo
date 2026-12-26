@@ -2878,7 +2878,7 @@ class EnhancedBrowserTest(unittest.TestCase):
                      "eval_on_selector", "eval_on_selector_all", "bring_to_front",
                      "set_default_timeout", "expect_navigation", "wait_for_response"):
             self.assertIn(f'"{name}"', helper.PLAYWRIGHT_RUNNER)
-        for blocked in ("context", "browser", "set_input_files", "frames", "main_frame", "expect_popup"):
+        for blocked in ("context", "browser", "goto", "set_input_files", "frames", "main_frame", "expect_popup"):
             self.assertNotIn(f'"{blocked}"', helper.PLAYWRIGHT_RUNNER)
 
 

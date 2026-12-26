@@ -1820,6 +1820,37 @@ describe("BoatSandboxProvider", () => {
     }
   });
 
+  it("reports a read-only Boat sandbox filesystem (EROFS) as damaged and re-checks on next prepare", async () => {
+    let readOnly = false;
+    const original = FakeBoatApi.prototype.command;
+    const command = vi.spyOn(FakeBoatApi.prototype, "command").mockImplementation(function (
+      this: FakeBoatApi,
+      ...args
+    ) {
+      if (readOnly) {
+        return Promise.reject(
+          boatError(
+            400,
+            "sandbox_direct_failed",
+            "EROFS: read-only file system, open '/home/user/.ascii/processes/tmp-123.log'",
+          ),
+        );
+      }
+      return original.apply(this, args);
+    });
+
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    readOnly = true;
+    command.mockClear();
+
+    await expect(
+      drain(provider.execute(computer, { argv: ["ls"] }, context)),
+    ).rejects.toBeInstanceOf(SandboxDamagedError);
+    await expect(provider.prepare(computer, context)).rejects.toBeInstanceOf(SandboxDamagedError);
+    expect(command).toHaveBeenCalledTimes(2);
+  });
+
   it.each(["cancelled", "data_expired"])(
     "records the final state before replacing a %s sandbox",
     async (reason) => {

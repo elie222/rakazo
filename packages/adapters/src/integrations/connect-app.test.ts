@@ -1,6 +1,6 @@
 import type { AdapterContext, ManagedConnectorProvider } from "@rakazo/adapter-kit";
 import type { ConnectionCatalogItem, McpSourcePreset, MessageBlock } from "@rakazo/contracts";
-import { MCP_PRESET_CONNECTOR_ID } from "@rakazo/core";
+import { MCP_PRESET_CONNECTOR_ID, mcpSourcePresetsFor } from "@rakazo/core";
 import type * as db from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { connectApp } from "./connect-app.js";
@@ -240,7 +240,7 @@ describe("built-in MCP presets", () => {
   };
 
   function presetFixture(
-    installs: { source: string; secretId: string | null; config?: unknown }[] = [],
+    installs: { kind?: string; source: string; secretId: string | null; config?: unknown }[] = [],
     servers: {
       id?: string;
       spaceId?: string;
@@ -249,12 +249,22 @@ describe("built-in MCP presets", () => {
       name?: string;
       slug?: string;
     }[] = [],
+    policy: { allowPersonalMcp?: boolean; allowCustomApis?: boolean } = {},
   ) {
     const f = fixture([]);
     Object.assign(f.deps.prisma, {
-      space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalMcp: true } }) },
+      space: {
+        findUniqueOrThrow: async () => ({
+          organization: {
+            allowPersonalMcp: policy.allowPersonalMcp ?? true,
+            allowCustomApis: policy.allowCustomApis ?? true,
+          },
+        }),
+      },
       spacePolicy: { findUnique: async () => null },
-      capabilityInstall: { findMany: vi.fn(async () => installs) },
+      capabilityInstall: {
+        findMany: vi.fn(async () => installs.map((row) => ({ kind: row.kind ?? "mcp", ...row }))),
+      },
       mcpServer: { findMany: vi.fn(async () => servers) },
     });
     return f;
@@ -535,5 +545,84 @@ describe("built-in MCP presets", () => {
       status: "pending",
       message: "Connection card shown. Wait for the user to connect the app.",
     });
+  });
+
+  it("offers Postiz OAuth on hosted origins and Postiz Public API on ordinary self-hosts", async () => {
+    const hostedPresets = mcpSourcePresetsFor("https://app.rakazo.com");
+    const selfHostedPresets = mcpSourcePresetsFor("https://rakazo.self-hosted.example");
+
+    const hosted = presetFixture();
+    await connectApp(
+      hosted.deps,
+      [],
+      hosted.context,
+      hosted.target,
+      "Postiz",
+      "e-hosted",
+      hostedPresets,
+    );
+    expect(stored[0]?.blocks[0]).toMatchObject({
+      kind: "app_connect",
+      connectorId: MCP_PRESET_CONNECTOR_ID,
+      provider: "postiz",
+      name: "Postiz",
+      requestedByUserId: "user",
+    });
+    stored.length = 0;
+
+    const selfHosted = presetFixture();
+    await connectApp(
+      selfHosted.deps,
+      [],
+      selfHosted.context,
+      selfHosted.target,
+      "Postiz",
+      "e-self",
+      selfHostedPresets,
+    );
+    expect(stored[0]?.blocks[0]).toMatchObject({
+      kind: "app_connect",
+      connectorId: MCP_PRESET_CONNECTOR_ID,
+      provider: "postiz-api",
+      name: "Postiz",
+    });
+    expect(stored[0]?.blocks[0]).not.toHaveProperty("requestedByUserId");
+    stored.length = 0;
+
+    const connectedApi = presetFixture([
+      {
+        kind: "api",
+        source: "https://api.postiz.com/public/v1",
+        secretId: "sec-postiz",
+        config: { preset: "postiz-api" },
+      },
+    ]);
+    expect(
+      await connectApp(
+        connectedApi.deps,
+        [],
+        connectedApi.context,
+        connectedApi.target,
+        "postiz",
+        "e-connected",
+        selfHostedPresets,
+      ),
+    ).toMatchObject({ status: "connected" });
+    expect(stored).toHaveLength(0);
+
+    // Organization policy disabling custom APIs blocks offering the Postiz API preset.
+    const blocked = presetFixture([], [], { allowPersonalMcp: true, allowCustomApis: false });
+    expect(
+      await connectApp(
+        blocked.deps,
+        [],
+        blocked.context,
+        blocked.target,
+        "Postiz",
+        "e-blocked",
+        selfHostedPresets,
+      ),
+    ).toHaveProperty("error");
+    expect(stored).toHaveLength(0);
   });
 });

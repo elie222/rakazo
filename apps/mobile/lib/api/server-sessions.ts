@@ -258,3 +258,30 @@ export function currentSessionAccount(apiBase: string): SignedInAccount | undefi
     ? sessionAccount.account
     : undefined;
 }
+
+type AccountCacheInvalidator = {
+  forgetAccount: (apiBase: string, userId: string) => void;
+  forgetServer: (apiBase: string) => void;
+  clearAll: () => void;
+};
+
+const accountCacheInvalidators = new Set<AccountCacheInvalidator>();
+
+/** Registers a per-account cache wipe fired on sign-out, rejection, or parked-session revocation. */
+export function registerAccountCacheInvalidator(invalidator: AccountCacheInvalidator): () => void {
+  accountCacheInvalidators.add(invalidator);
+  return () => {
+    accountCacheInvalidators.delete(invalidator);
+  };
+}
+
+export function invalidateAccountCache(apiBase: string, userId = ""): void {
+  for (const invalidator of accountCacheInvalidators) {
+    if (userId) invalidator.forgetAccount(apiBase, userId);
+    else invalidator.forgetServer(apiBase);
+  }
+}
+
+export function invalidateAllAccountCaches(): void {
+  for (const invalidator of accountCacheInvalidators) invalidator.clearAll();
+}

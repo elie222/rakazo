@@ -39,11 +39,14 @@ public class RakazoLiveAudioModule: Module {
     Constant("supportsTurnTiming") { true }
     Constant("supportsPauses") { true }
     Constant("reportsGaps") { true }
-    Events("onAudio", "onPlaybackStarted", "onPlaybackDrained", "onPlaybackGap", "onFailed", "onMeetingBlock", "onMeetingError")
+    Events("onAudio", "onPlaybackStarted", "onPlaybackDrained", "onPlaybackGap", "onFailed", "onMeetingBlock", "onMeetingLevel", "onMeetingError")
 
     OnCreate {
       self.meeting.onBlock = { [weak self] uri, index in
         self?.sendEvent("onMeetingBlock", ["uri": uri, "index": index])
+      }
+      self.meeting.onLevel = { [weak self] uri, level in
+        self?.sendEvent("onMeetingLevel", ["uri": uri, "level": level])
       }
       self.meeting.onError = { [weak self] uri in
         self?.sendEvent("onMeetingError", ["uri": uri])

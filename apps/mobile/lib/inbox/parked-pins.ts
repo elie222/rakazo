@@ -221,8 +221,8 @@ export type ParkedPinDeps = {
   notifyInboxChanged: () => void;
 };
 
-export function parkedInboxQueryKey(account: Pick<ParkedAccount, "apiBase" | "userId" | "leftAt">) {
-  return ["parked-inbox", account.apiBase, account.userId, account.leftAt] as const;
+export function parkedInboxQueryKey(account: Pick<ParkedAccount, "apiBase" | "userId">) {
+  return ["parked-inbox", account.apiBase, account.userId] as const;
 }
 
 /** Collision-free key per (server, user, chat kind, chat id). */

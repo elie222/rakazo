@@ -83,7 +83,6 @@ describe("GitHubAppTriggerProvider", () => {
       },
     });
 
-    // Another tenant's installation ID not present in /user/installations must be rejected.
     await expect(
       provider.exchangeOAuthCode({
         code: "oauth-code-1",
@@ -157,7 +156,6 @@ describe("GitHubAppTriggerProvider", () => {
                 config: { repository: "acme/api" },
               },
               {
-                // Removed collaborator / org member without live read access to acme/web must be denied.
                 accountId: "acc-2",
                 spaceId: "space-1",
                 userId: "user-2",
@@ -246,7 +244,6 @@ describe("GitHubAppTriggerProvider", () => {
       refreshToken: "ghr_new",
     });
 
-    // Transient 5xx / network error propagates so GitHub retries instead of silently dropping.
     await expect(
       provider.verifyAndParseWebhook({
         rawBody: body,
