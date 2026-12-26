@@ -44,6 +44,7 @@ const resourceDirectories = {
   it: "values-it",
   ko: "values-ko",
   "pt-BR": "values-pt-rBR",
+  sv: "values-sv",
   th: "values-th",
   tr: "values-tr",
   uk: "values-uk",
@@ -86,5 +87,6 @@ describe("Android notification resources", () => {
     expect(strings("ja")).toContain("%1$sとほか%2$d件");
     expect(strings("es")).toContain("%1$s y %2$d más");
     expect(strings("pl")).toContain("%1$s i jeszcze %2$d");
+    expect(strings("sv")).toContain("%1$s och %2$d till");
   });
 });

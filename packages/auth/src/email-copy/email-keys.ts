@@ -66,6 +66,7 @@ export const EMAIL_LOCALES = [
   "pl",
   "pt-BR",
   "ru",
+  "sv",
   "tr",
   "uk",
   "zh-CN",

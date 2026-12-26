@@ -1,0 +1,11 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "Rakazo använder kameran så att du kan bifoga foton i ett meddelande till en bot.",
+    "NSPhotoLibraryUsageDescription": "Rakazo använder ditt bildbibliotek så att du kan bifoga bilder i ett meddelande till en bot.",
+    "NSPhotoLibraryAddUsageDescription": "Rakazo sparar foton och videor som du laddar ner från Artefakter i ditt bildbibliotek.",
+    "NSLocalNetworkUsageDescription": "Rakazo ansluter till en egenhostad Rakazo-server i ditt lokala nätverk.",
+    "NSMicrophoneUsageDescription": "Rakazo använder mikrofonen för röstsamtal och för att spela in möten, även när skärmen är låst.",
+    "NSSpeechRecognitionUsageDescription": "Rakazo omvandlar ditt tal till meddelanden under röstsamtal.",
+    "NSFaceIDUsageDescription": "Tillåt att Rakazo använder Face ID."
+  }
+}

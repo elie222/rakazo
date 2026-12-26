@@ -129,6 +129,7 @@
       "pl": "./locales/pl.json",
       "pt-BR": "./locales/pt-BR.json",
       "ru": "./locales/ru.json",
+      "sv": "./locales/sv.json",
       "th": "./locales/th.json",
       "tr": "./locales/tr.json",
       "uk": "./locales/uk.json",
