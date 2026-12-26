@@ -8,7 +8,7 @@ import { handleIpc } from "../ipc/ipc.js";
 import { serverHeadersFor } from "../setup/setup-config.js";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
 import { fromAppFrame } from "../windows/app-frame.js";
-import { createMiniChat } from "./controller.js";
+import type { createMiniChat } from "./controller.js";
 import { miniChatBinary, startMiniChat } from "./helper.js";
 
 type Target = { url: string; session: Session; spaceId: string | null; page?: WebContents };
@@ -25,7 +25,7 @@ function bindMiniChat(
   let background: Target | undefined;
   let active: Target | undefined;
   let client: ReturnType<typeof createMiniChat> | undefined;
-  let enabled = false;
+  let createChat: typeof createMiniChat | undefined;
   let detach: (() => void) | undefined;
 
   function current() {
@@ -63,10 +63,10 @@ function bindMiniChat(
     active = undefined;
   }
   function reconcile() {
-    const target = enabled ? current() : undefined;
+    const target = createChat ? current() : undefined;
     if (active === target) return;
     disconnect();
-    if (!target) return;
+    if (!target || !createChat) return;
     active = target;
     if (target.page) background = undefined;
     const { session, spaceId, url } = target;
@@ -99,7 +99,7 @@ function bindMiniChat(
       advertise(target.page, false);
       changed();
     };
-    const connection = createMiniChat({
+    const connection = createChat({
       origin,
       spaceId,
       async fetch(address, init) {
@@ -186,13 +186,18 @@ function bindMiniChat(
         return false;
       return client?.alert(tag, body, title) ?? false;
     },
-    setEnabled(value: boolean) {
-      enabled = value;
+    async setEnabled(enabled: boolean) {
+      // Load only after opt-in, then bind whichever page and Space are current.
+      const controller = enabled
+        ? await bestEffort("load menu bar chat", import("./controller.js"))
+        : undefined;
+      if (desktop.quitting) return;
+      createChat = controller?.createMiniChat;
       reconcile();
       changed();
     },
     get enabled() {
-      return enabled;
+      return !!createChat;
     },
     get available() {
       return !!current();
@@ -204,7 +209,7 @@ function bindMiniChat(
       return active === current() && !!client?.toggle();
     },
     dispose() {
-      enabled = false;
+      createChat = undefined;
       disconnect();
       offLocale();
       background = undefined;
@@ -228,7 +233,7 @@ export function installMiniChat(
   if (!chat) return;
   const file = path.join(app.getPath("userData"), "menu-bar-chat.txt");
   let saving = readPrivateFile(file, 8).then((pref) => {
-    if (pref === "on" && !desktop.quitting) chat.setEnabled(true);
+    if (pref === "on" && !desktop.quitting) return chat.setEnabled(true);
   });
   return {
     chat,
@@ -239,7 +244,7 @@ export function installMiniChat(
           "save menu bar chat preference",
           writePrivateFile(file, enabled ? "on" : "off").then(() => true),
         );
-        if (saved && !desktop.quitting) chat.setEnabled(enabled);
+        if (saved && !desktop.quitting) await chat.setEnabled(enabled);
         else changed();
       });
     },

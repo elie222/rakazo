@@ -256,14 +256,15 @@ export function createMiniChat(options: Options) {
   }
 
   function alert(tag: string, body: string, title?: string) {
-    if (!ready || !pipe || !pages || !body.trim()) return false;
+    // A selected panel can't present a new alert. A completion may have no
+    // matching chat message, so leave the browser notification intact.
+    if (!ready || !pipe || !pages || selection || !body.trim()) return false;
     const bot = Array.from(bots.values()).find(
       // The open chat uses its bare thread ID for failures and cancellations
       // too. Only a normal message uses the unadorned bot name as its title.
       (b) => (tag === b.threadId && title === b.name) || tag === `${b.threadId}:completion`,
     );
     if (!bot?.notifyOnFinish) return false;
-    if (selection) return selection.botId === bot.id && !!selection.current;
     if (pages.notice && pages.notice.botId !== bot.id) return false;
     const anchor = options.anchor();
     if (!anchor) return false;

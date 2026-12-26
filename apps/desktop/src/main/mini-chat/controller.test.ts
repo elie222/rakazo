@@ -647,6 +647,22 @@ it("keeps every bot selectable when photos exceed the roster byte budget", async
   }
 });
 
+it("leaves completion notices to the browser while the panel is showing a conversation", async () => {
+  const f = fixture();
+  try {
+    await flush();
+    f.ready();
+    f.action({ type: "select", botId: "a", threadId: "one" });
+    await flush();
+    expect(f.packets.at(-1)).toMatchObject({ type: "thread", threadId: "one" });
+    expect(f.chat.alert("one:completion", "Review pending")).toBe(false);
+    f.action({ type: "close" });
+    expect(f.chat.alert("one:completion", "Review pending")).toBe(true);
+  } finally {
+    f.chat.dispose();
+  }
+});
+
 it("preserves a non-message completion without inventing a transcript row", async () => {
   const f = fixture();
   try {
