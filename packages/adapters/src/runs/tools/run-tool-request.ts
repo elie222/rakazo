@@ -53,7 +53,6 @@ import { assertConnectorToolArgs, CATALOG_EXECUTE } from "../../tools/lazy-tool-
 import { SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
 import { SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { isRunTainted, markReadOutsideContent } from "../assembly/run-context.js";
 import {
   approvalReplayEffectToolName,
   CATALOG_APPROVAL_TOOL,
@@ -62,7 +61,11 @@ import {
 import { fleetPrepareDeps } from "../turn/run-model.js";
 import { refusal } from "../turn/tool-refusal.js";
 import { prepareOwnBotUpdate } from "./own-bot-update-request.js";
-import { dispatchToolName, FLEET_WRITE_TOOL_NAMES_SET } from "./run-tool-selection.js";
+import {
+  dispatchToolName,
+  FLEET_WRITE_TOOL_NAMES_SET,
+  NON_OWNER_CHAT_ALLOWED_TOOLS,
+} from "./run-tool-selection.js";
 import {
   prepareApprovalRuleSuggestion,
   SUGGEST_APPROVAL_RULE,
@@ -90,10 +93,6 @@ export interface ToolRequest {
   fleetSummary: FleetCardSummary | undefined;
   /** Gated like a consequential action, even when the tool alone is not. */
   heldForApproval: boolean;
-  /** Changes the owner's or this bot's settings: the approval model checks it after outside text. */
-  settingsChange: boolean;
-  /** Outside text may have asked for it, so a saved Always allow rule does not skip its approval. */
-  ignoresAllowRules: boolean;
   /** This page tool call completes a purchase, which a person approves each time. */
   purchase: PurchaseApproval | undefined;
   /** This page tool call types a saved card into a checkout, which a person approves each time. */
@@ -206,7 +205,6 @@ export async function resolveToolRequest(
         connectorCall = resolved.call;
       }
     } catch (error) {
-      await markReadOutsideContent(ctx);
       return { error: sanitizeConnectorError(error) };
     }
   }
@@ -328,7 +326,6 @@ export async function resolveToolRequest(
         try {
           assertConnectorToolArgs(liveSchema, args);
         } catch (error) {
-          await markReadOutsideContent(ctx);
           return { error: sanitizeConnectorError(error) };
         }
       }
@@ -347,8 +344,6 @@ export async function resolveToolRequest(
     replayEffectToolName,
     fleetSummary: undefined,
     heldForApproval: false,
-    settingsChange: false,
-    ignoresAllowRules: false,
     purchase: undefined,
     cardUse: undefined,
     loginUse: undefined,
@@ -451,15 +446,16 @@ export async function prepareToolRequest(
     if (args.path != null && args.path !== "") {
       return refusal("screenshot_with_path", "Choose either a workspace path or a screenshot.");
     }
-    // An outside request for the live screen needs review even if regular attachments are allowed.
-    if (!ctx.source.ownerStartedRun || (await isRunTainted(ctx))) {
-      request.heldForApproval = true;
-      request.ignoresAllowRules = true;
-    }
+  }
+  if (ctx.source?.nonOwnerMessagingRun && !NON_OWNER_CHAT_ALLOWED_TOOLS.has(name)) {
+    return refusal(
+      "shared_channel_tool_unavailable",
+      "This tool is unavailable after a shared-channel message.",
+    );
   }
   if (
     (SCHEDULE_TOOL_NAMES.has(name) || SKILL_TOOL_NAMES.has(name) || name === "remove_mcp_server") &&
-    (ctx.source.messagingChannelRun ||
+    (ctx.source?.messagingChannelRun ||
       (await deps.prisma.steeringMessage.findFirst({
         where: {
           runId: ctx.runId,
@@ -544,20 +540,13 @@ export async function prepareToolRequest(
     const unattended = !ctx.source.ownerStartedRun && approvalCardExpires(run.trigger);
     if (!ctx.source.ownerStartedRun && !unattended)
       return refusal("run_not_owner_started", "Bot management tools need a run you started.");
-    // Text from a channel or webhook, or whatever started a run nobody is watching, may have asked
-    // for it, so it goes through the approval mode, and an Always allow rule saved for calls the
-    // owner asked for does not skip it.
-    // Reading another bot's instructions or routine prompts waits too: a run nobody is watching
-    // may answer a bot from another Space.
+    // Reading another bot's instructions or routine prompts waits in unattended runs: a run nobody
+    // is watching may answer a bot from another Space.
     const readsPrivateText =
       unattended &&
       ((name === "list_fleet" && argumentGiven(args.bot_id)) || name === "schedule_list");
-    if (
-      readsPrivateText ||
-      (fleetWrite && (unattended || (await ctx.trust.receivedOutsideMessage())))
-    ) {
+    if (readsPrivateText || (fleetWrite && unattended)) {
       request.heldForApproval = true;
-      request.ignoresAllowRules = true;
     }
     // The card names the bot, and an approved replay acts on its id, not a name another bot
     // could take by then.
@@ -611,7 +600,6 @@ export async function prepareToolRequest(
     if ("error" in prepared) return prepared;
     ({ args, summary: request.fleetSummary } = prepared);
   }
-  if (name === "update_preferences") request.settingsChange = true;
   // The card shows the rule as it would be saved; an approved replay writes exactly that.
   if (name === SUGGEST_APPROVAL_RULE && nextApprovedTool !== name) {
     const prepared = await prepareApprovalRuleSuggestion(ctx, args);

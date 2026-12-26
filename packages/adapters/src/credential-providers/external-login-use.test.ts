@@ -236,15 +236,12 @@ async function world(options: WorldOptions = {}) {
       loadApprovalRules: async () => [],
       loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
       loadApprovalModel: async () => null,
-      loadTrustedSites: async () => new Set<string>(),
-      loadTrustedConnectors: async () => new Set<string>(),
       receivedOutsideMessage: async () => false,
     },
     providers: { browser },
     secrets,
     state: {
-      tainted: false,
-      earlierAttempt: Promise.resolve(false),
+      outsideText: "",
       walletHosts: new Set<string>(),
       screen: {
         unchangedVisualStreak: { count: 0 },
@@ -284,8 +281,6 @@ function toolRequest(args: Record<string, unknown>, extra: Partial<ToolRequest> 
     purchase: undefined,
     cardUse: undefined,
     loginUse: undefined,
-    settingsChange: false,
-    ignoresAllowRules: false,
     ...extra,
   };
 }

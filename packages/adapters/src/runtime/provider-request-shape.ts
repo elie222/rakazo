@@ -61,6 +61,7 @@ const ENUM_SETTINGS = new Set([
   "tool_choice",
   "tool_choice.type",
   "service_tier",
+  "access_programs.cyber",
   "truncation",
   "reasoning_effort",
   "reasoning.effort",

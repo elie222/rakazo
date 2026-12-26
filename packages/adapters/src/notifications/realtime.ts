@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
-import { DATABASE_KEEPALIVE } from "@rakazo/db";
+import { DATABASE_KEEPALIVE, setServerKeepalive } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Notification } from "pg";
 import { Client } from "pg";
@@ -183,6 +183,7 @@ export class PostgresRealtimeFanout implements RealtimeFanout {
     candidate.on("end", disconnected);
     try {
       await candidate.connect();
+      await setServerKeepalive(candidate);
       await candidate.query(`LISTEN ${POSTGRES_CHANNEL}`);
       if (this.closed || this.subscribers.size === 0 || this.connectingClient !== candidate) {
         await this.disposeClient(candidate);

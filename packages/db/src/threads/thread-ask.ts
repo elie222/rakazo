@@ -25,6 +25,7 @@ import {
   isSecretAskBlock,
   messageReaction,
   resolveAskChoice,
+  standingApprovalCommands,
   standingApprovalSite,
   toolAllowsStandingApproval,
 } from "@rakazo/core";
@@ -319,7 +320,11 @@ async function commitAnswerRunInput(
     }
   }
   let standingApproval:
-    | { site: string | undefined; tools: NonNullable<ReturnType<typeof storedBatchActions>> }
+    | {
+        site: string | undefined;
+        commands?: string[];
+        tools: NonNullable<ReturnType<typeof storedBatchActions>>;
+      }
     | undefined;
 
   if (approvalAsk) {
@@ -353,10 +358,16 @@ async function commitAnswerRunInput(
       if (approvalEffect.kind !== "send_email") return null;
     } else if (input.answer === "always" || input.answer === ALLOW_ANY_SITE_ANSWER) {
       if (run.userId !== input.answeredByUserId) return null;
-      // A request to a site allows only that site. A batch allows its individual actions.
+      // A request to a site allows only that site. A shell command allows only its command prefix.
       const site = standingApprovalSite(approvalEffect, input.answer);
+      const commands = !site ? standingApprovalCommands(approvalEffect) : undefined;
       let tools: NonNullable<ReturnType<typeof storedBatchActions>> = [];
-      if (!site && approvalEffect.kind !== "web_fetch") {
+      if (
+        !site &&
+        !commands?.length &&
+        approvalEffect.kind !== "web_fetch" &&
+        approvalEffect.kind !== "shell"
+      ) {
         try {
           const actions = storedBatchActions(approvalEffect.batchActions, approvalEffect.id) ?? [
             approvalEffect.kind,
@@ -370,9 +381,9 @@ async function commitAnswerRunInput(
           reportJsonColumnOnce("Skipping standing approval for invalid batch actions", error.row);
         }
       }
-      standingApproval = { site, tools };
+      standingApproval = { site, commands, tools };
       // A legacy card can still acknowledge one call. Show what was actually approved.
-      if (!site && tools.length === 0) approvalAnswer = "allow";
+      if (!site && !commands?.length && tools.length === 0) approvalAnswer = "allow";
     }
   }
 

@@ -204,7 +204,7 @@ export function modelsRoutes(ctx: RouterContext) {
       credentials: authed.models.credentials.handler(async ({ context }) => {
         try {
           return await listModelCredentials(
-            { prisma: deps.prisma, secretStore: deps.secrets },
+            { prisma: deps.prisma, secretStore: deps.secrets, codexCatalog },
             context.actor,
             { showMainModel: true },
           );

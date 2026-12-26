@@ -578,6 +578,16 @@ export async function listCollectionRecords(
   return matched;
 }
 
+export type CollectionRecordChange = {
+  action: "created" | "updated";
+  collectionId: string;
+  collectionName: string;
+  memberUserId: string | null;
+  record: CollectionRecord;
+  previousValues: Record<string, unknown> | null;
+  fields: readonly CollectionField[];
+};
+
 export async function saveCollectionRecord(
   prisma: PrismaClient,
   actor: CollectionActor,
@@ -585,6 +595,7 @@ export async function saveCollectionRecord(
   events?: ThreadEvents,
   /** The id a new record gets, so a repeated create finds the first one. */
   newRecordId?: string,
+  onChange?: (change: CollectionRecordChange) => Promise<void> | void,
 ): Promise<CollectionRecord> {
   const collection = await requireVisibleCollection(prisma, actor, input.collectionId, {
     forWrite: true,
@@ -638,6 +649,8 @@ export async function saveCollectionRecord(
       updatedAt: Date;
     };
 
+    let previousValues: Record<string, unknown> | null = null;
+
     if (targetRecordId) {
       await tx.$queryRaw`
         SELECT "id" FROM "collection_records"
@@ -652,6 +665,7 @@ export async function saveCollectionRecord(
         },
       });
       if (!existing) throw new ClientError("NOT_FOUND", "Record not found");
+      previousValues = readRecordValues(existing.id, existing.values);
       const nextStartsAt =
         input.startsAt !== undefined
           ? input.startsAt
@@ -668,7 +682,7 @@ export async function saveCollectionRecord(
         throw new ClientError("BAD_REQUEST", "End date must not precede start date");
       }
       const mergedValues = {
-        ...readRecordValues(existing.id, existing.values),
+        ...previousValues,
         ...parsed.values,
       };
       recordRow = await tx.collectionRecord.update({
@@ -793,11 +807,23 @@ export async function saveCollectionRecord(
       orderBy: [{ kind: "asc" }, { value: "asc" }],
     });
 
-    return toCollectionRecordDto({ ...recordRow, keys });
+    return {
+      record: toCollectionRecordDto({ ...recordRow, keys }),
+      previousValues,
+    };
   });
 
   await events?.publishSpaceChange?.(actor.spaceId, "collections");
-  return saved;
+  await onChange?.({
+    action: saved.previousValues ? "updated" : "created",
+    collectionId: collection.id,
+    collectionName: collection.name,
+    memberUserId: collection.memberUserId,
+    record: saved.record,
+    previousValues: saved.previousValues,
+    fields,
+  });
+  return saved.record;
 }
 
 export async function archiveCollectionRecord(
