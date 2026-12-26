@@ -256,12 +256,16 @@ final class Conversation {
   }
 
   private func resetThread() {
+    resetSubscription()
+    lastRead = nil
+    focusAfterLoad = false
+  }
+
+  private func resetSubscription() {
     thread = nil
     error = nil
     loadingOlder = false
     olderError = nil
-    lastRead = nil
-    focusAfterLoad = false
     imageQueue.removeAll()
   }
 
@@ -317,7 +321,9 @@ final class Conversation {
 
   func requestThread() {
     guard stage.subscribed else { return }
-    error = nil
+    // Retry cancels outstanding images. Wait for a fresh snapshot before
+    // visible rows can request them again, even if the messages are identical.
+    if error != nil { resetSubscription() }
     emit(Action(type: .select, session: session, botId: active.id, threadId: active.threadId))
   }
 

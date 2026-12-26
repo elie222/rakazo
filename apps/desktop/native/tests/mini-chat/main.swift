@@ -444,6 +444,32 @@ precondition(deck.source(for: otherPhoto) == "")
 deck.dismiss()
 precondition(deck.source(for: photo) == nil)
 
+// A stopped subscription never completes its in-flight image. On Retry the
+// same rows can become visible before the replacement subscription is ready.
+do {
+  var requests: [Action] = []
+  let retry = Conversation(session: "retry", bots: pages, labels: labels) { requests.append($0) }
+  retry.present(.chat)
+  retry.receive(illustrated)
+  retry.read(illustrated)
+  retry.displayImage(photo, visible: true)
+  retry.displayImage(otherPhoto, visible: true)
+  retry.failed(botId: illustrated.botId, message: "Unavailable")
+  retry.displayImage(photo, visible: false)
+  retry.displayImage(otherPhoto, visible: false)
+  retry.requestThread()
+  retry.displayImage(photo, visible: true)
+  precondition(requests.map(\.type) == [.select, .read, .image, .select])
+  retry.receive(illustrated)
+  retry.read(illustrated)
+  retry.displayImage(photo, visible: true)
+  retry.displayImage(otherPhoto, visible: true)
+  precondition(requests.map(\.type) == [.select, .read, .image, .select, .image])
+  precondition(requests.last?.artifactId == "first")
+  retry.receiveImage(photo, data: "restored")
+  precondition(retry.source(for: photo) == "restored" && requests.last?.artifactId == "second")
+}
+
 // A scroll can reach the alert before hover does. Only the selected page is live.
 // A neighboring measurement must not resize the resting alert, even after a reversal.
 let compact = Conversation(session: "compact", bots: pages, labels: labels) { actions.append($0) }
