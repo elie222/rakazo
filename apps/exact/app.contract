@@ -42,8 +42,6 @@ use ArtifactScreen from "./src/files/artifact.contract"
 use WelcomeScreen from "./src/onboarding/welcome.contract"
 use ReferralScreen from "./src/billing/referral.contract"
 use SpaceInviteScreen, OrganizationInviteScreen, RedeemScreen from "./src/invites/invites.contract"
-use BoardScreen from "./src/board/board.contract"
-use TicketScreen from "./src/board/ticket.contract"
 use showNotification, setAppBadge, clearAppBadge from "@exact/notifications"
 use callincoming, callanswer, callhangup from "@exact/calls"
 
@@ -100,10 +98,6 @@ routes nav
     redeem "/redeem/:code"
     redeemBlank "/redeem"
     referral "/invite-a-friend"
-    board "/board"
-    archivedTickets "/board/archived"
-    ticket "/ticket/:id"
-    newTicket "/new-ticket"
     linkHome "/app"
     linkBot "/app/:id"
     linkGroup "/app/g/:id"
@@ -124,7 +118,6 @@ component App
   members "./src/meetings/calendar.contract"
   members "./src/routines/routine.contract"
   members "./src/vault/vault-identity.contract"
-  members "./src/board/board.contract"
   members "./src/links/web-links.contract"
   members "./src/share/share.contract"
   members "./src/inbox/open-space-chat.contract"
@@ -578,7 +571,7 @@ component App
     else if ["/invite-a-friend", "/settings/app-icon", "/settings/organization-models", "/settings/organization-activity", "/settings/organization-shared-logins"].includes(url) or (url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice") or url.endsWith("/models") or url.endsWith("/vault") or url.endsWith("/memory")))
       nav = push(nav, url)
     else
-      nav = url == "/new-space" or url == "/new-organization" or url == "/shared-pages" or url == "/artifacts" or url == "/board" or url == "/new-ticket" or url.startsWith("/ticket/") or url.startsWith("/pages/") or (url.startsWith("/bot/") and (url.endsWith("/artifacts") or url.endsWith("/computer"))) ? push(nav, url) : (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
+      nav = url == "/new-space" or url == "/new-organization" or url == "/shared-pages" or url == "/artifacts" or url.startsWith("/pages/") or (url.startsWith("/bot/") and (url.endsWith("/artifacts") or url.endsWith("/computer"))) ? push(nav, url) : (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
   action goBack
     nav = back(nav)
   // Moves when a Models screen changed a connection or a model, so the lists read again.
@@ -1013,16 +1006,6 @@ component App
           RedeemScreen(entry=e, code=(e.name == "redeem" ? e.params.code : ""), email=session.email, close=goBack)
         if e.name == "referral" and session.signedIn
           ReferralScreen(entry=e, referral=referral, back=goBack)
-        if (e.name == "board" or e.name == "archivedTickets") and session.signedIn
-          BoardScreen(entry=e, wide=(not nativeBar), hasBots=(inbox.bots.length > 0), botNames=botNames,
-            revision=boardRevision, archived=(e.name == "archivedTickets"), open=openTicket, openArchived=openArchivedTickets,
-            create=openNewTicket, changed=boardDidChange, back=goBack)
-        if e.name == "ticket" and session.signedIn
-          TicketScreen(entry=e, ticketId=e.params.id, bots=inbox.bots, botNames=botNames, revision=boardRevision,
-            time=time, sized=false, changed=boardDidChange, chat=openOwnerChat, back=goBack)
-        if e.name == "newTicket" and session.signedIn
-          TicketScreen(entry=e, ticketId="", bots=inbox.bots, botNames=botNames, revision=boardRevision,
-            time=time, sized=(not nativeBar), changed=boardDidChange, chat=openOwnerChat, back=goBack)
         if e.name == "activity" and session.signedIn
           ActivityScreen(entry=e, spaceId=inbox.spaceId, chats=inbox.chats, time=time, revision=signals.runs + signals.roster, open=openLinked, back=goBack)
         if e.name == "mcpSignInReturn"

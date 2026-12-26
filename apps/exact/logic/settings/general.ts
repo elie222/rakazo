@@ -34,9 +34,10 @@ const NO_PREFERENCES: Preferences = {
   labs: [],
 };
 
-/** The labs this app has something to show for; it lists no other. */
+/** Account preferences also apply to the web and mobile clients. */
 const LAB_COPY: Partial<Record<LabFeature, { title: string; detail: string }>> = {
-  board: { title: "Board", detail: "A kanban board of tickets your bots can work on" },
+  mail: { title: "Mail", detail: "Show Mail on web and mobile" },
+  calendar: { title: "Calendar", detail: "Show Calendar on web and mobile" },
 };
 
 const CHAT_KEYS = [

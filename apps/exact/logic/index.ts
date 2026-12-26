@@ -11,7 +11,6 @@ import { sessionSources } from "./auth/session.ts";
 import { billingSources } from "./billing/billing.ts";
 import { referralSources } from "./billing/referral.ts";
 import { walletSources } from "./billing/wallet.ts";
-import { boardSources } from "./board/board.ts";
 import { agentImportSources } from "./bots/agent-import.ts";
 import { avatarSources } from "./bots/avatar.ts";
 import { avatarPhotoSources, prepareBotPhoto } from "./bots/avatar-photo.ts";
@@ -219,7 +218,6 @@ const sources: Sources = {
   ...pagePreviewSources,
   ...pageActionSources,
   ...artifactSources,
-  ...boardSources,
   ...vaultSources,
   ...vaultImportSources,
 };
