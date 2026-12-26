@@ -7,12 +7,13 @@ import { FileArgumentError } from "../integrations/file-arguments.js";
 /** Below this an encoded file is too short to redact from a result without mangling it. */
 const MIN_REDACTED_LENGTH = 16;
 
-const fileArgumentsOf = (call: ConnectorCall) => [...new Set(call.fileArguments)];
-
 /** The files a call sends, one for each argument it names. */
 export function mcpComputerFiles(call: ConnectorCall): ComputerFiles | undefined {
-  const paths = fileArgumentsOf(call).map((name) => call.args[name] as string);
-  return paths.length ? { paths, maxTotalBytes: COMPUTER_FILE_MAX_BYTES } : undefined;
+  const files = [...new Set(call.fileArguments)].map((field) => ({
+    path: call.args[field] as string,
+    field,
+  }));
+  return files.length ? { files, maxTotalBytes: COMPUTER_FILE_MAX_BYTES } : undefined;
 }
 
 /**
@@ -27,16 +28,13 @@ export async function resolveFileArguments(
   const files = mcpComputerFiles(call);
   if (!files) return { args: call.args, secrets: [] };
   if (!read) throw new FileArgumentError("no computer is configured for this bot");
-  const encoded: string[] = [];
+  const encoded: Record<string, string> = {};
   for await (const result of readComputerFiles(files, read)) {
     if ("error" in result) throw new FileArgumentError(result.error);
-    encoded.push(Buffer.from(result.file.content).toString("base64"));
+    encoded[result.field] = Buffer.from(result.file.content).toString("base64");
   }
   return {
-    args: {
-      ...call.args,
-      ...Object.fromEntries(fileArgumentsOf(call).map((name, index) => [name, encoded[index]])),
-    },
-    secrets: encoded.filter((content) => content.length >= MIN_REDACTED_LENGTH),
+    args: { ...call.args, ...encoded },
+    secrets: Object.values(encoded).filter((content) => content.length >= MIN_REDACTED_LENGTH),
   };
 }

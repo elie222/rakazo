@@ -38,8 +38,9 @@ When a bot needs a yes, it posts a card in the chat showing exactly what it want
 - **Always allow this tool**, or **Always allow** a site: stop asking for it.
 - **Deny**: the bot doesn't do it and carries on.
 
-When a bot sends a file from its computer to a custom MCP tool, the card shows the file's name, type
-and size. If the file changes before it is sent, nothing goes out and the bot asks again.
+When a bot sends a file from its computer to a custom MCP tool, the card shows where the file is,
+its type and its size. If the file changes before it is sent, nothing goes out and the bot asks
+again.
 
 Cards never block the chat. Keep talking to the bot, and answer the card whenever you're ready. You
 get a notification when a bot is waiting on you, if notifications are on in the bot's settings.

@@ -6362,7 +6362,7 @@ describe("MCP file arguments", () => {
       route: tool!.route!,
     };
     await expect(connector.computerFiles(call, contextWith())).resolves.toMatchObject({
-      paths: ["invoice.pdf"],
+      files: [{ field: "content", path: "invoice.pdf" }],
     });
     const changed = { ...call, route: { ...call.route, resourceRevision: 99 } };
     await expect(connector.computerFiles(changed, contextWith())).rejects.toThrow(

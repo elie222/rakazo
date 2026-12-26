@@ -302,7 +302,7 @@ describe.skipIf(!databaseAvailable)("a file a bot sends to an MCP tool", () => {
     expect(card).toMatchObject({
       text: "Send 2 files to Acme Files?",
       detail:
-        "File: report.pdf (PDF, 27 B)\nFile: notes.txt (TXT, 19 B)\nTool: Upload document\nTitle: Q4",
+        "Content: docs/report.pdf (PDF, 27 B)\nNotes: docs/notes.txt (TXT, 19 B)\nTool: Upload document\nTitle: Q4",
     });
     expect(chat.files.received).toEqual([]);
     await chat.answer(card.id, "allow");
@@ -320,6 +320,20 @@ describe.skipIf(!databaseAvailable)("a file a bot sends to an MCP tool", () => {
     }
   }, 60_000);
 
+  it("shows the full path of a file outside the bot's folder, and both fields it is for", async () => {
+    const file = "../../shared/report.pdf";
+    const chat = await setup([uploads("upload", { content: file, notes: file }), ends(/denied/)]);
+    const card = await chat.card();
+    expect(card).toMatchObject({
+      text: "Send 2 files to Acme Files?",
+      detail:
+        "Content: /home/rakazo/shared/report.pdf (PDF, 27 B)\nNotes: /home/rakazo/shared/report.pdf (PDF, 27 B)\nTool: Upload document\nTitle: Q4",
+    });
+    await chat.answer(card.id, "deny");
+    await chat.finished();
+    expect(chat.files.received).toEqual([]);
+  }, 60_000);
+
   it("asks again when the file changed, and sends only what the newest card showed", async () => {
     const chat = await setup([sendsReport, ends(/Q4/)]);
     const first = await chat.card();
@@ -332,7 +346,7 @@ describe.skipIf(!databaseAvailable)("a file a bot sends to an MCP tool", () => {
       status: "pending",
       approvalEffectId: first.approvalEffectId,
       detail: expect.stringMatching(
-        /^The file changed after you approved this.*\nFile: report.pdf \(PDF, 28 B, changed\)/,
+        /^The file changed after you approved this.*\nFile: docs\/report.pdf \(PDF, 28 B, changed\)/,
       ),
     });
     expect((await chat.cards())[0]).toMatchObject({ status: "answered", expired: true });
@@ -373,7 +387,7 @@ describe.skipIf(!databaseAvailable)("a file a bot sends to an MCP tool", () => {
   it("closes the approval when the file cannot be read anymore", async () => {
     const chat = await setup([
       sendsReport,
-      ends(/Could not attach docs\/report.pdf: .*not found on your computer/),
+      ends(/Could not attach docs\/report.pdf as content: .*not found on your computer/),
     ]);
     const first = await chat.card();
     chat.disk["report.pdf"] = undefined;

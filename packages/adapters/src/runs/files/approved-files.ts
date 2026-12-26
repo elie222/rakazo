@@ -11,6 +11,7 @@ import {
 import { bestEffort } from "@rakazo/logging";
 import type { CallFile } from "../../computers/read-computer-files.js";
 import { readComputerFiles } from "../../computers/read-computer-files.js";
+import { shownWorkspacePath } from "../../computers/screens/computer-support.js";
 import { withAllowedConnections } from "../../integrations/connection-context.js";
 import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -45,21 +46,23 @@ export async function readCallFiles(
     ctx.context.signal.throwIfAborted();
     return { files: [], error: sanitizeConnectorError(error) };
   }
-  if (!wanted?.paths.length) return { files: [] };
+  if (!wanted?.files.length) return { files: [] };
   if (ctx.computer.available !== false) await ctx.computer.get("tool", call.name);
   const files: CallFile[] = [];
   for await (const read of readComputerFiles(wanted, connectorFileReader(ctx, call))) {
     ctx.context.signal.throwIfAborted();
-    const { path } = read;
+    const { path, field } = read;
     files.push(
       "file" in read
         ? {
             path,
+            field,
+            place: shownWorkspacePath(ctx.computer.mode, ctx.bot.id, path),
             name: read.file.name,
             size: read.file.content.byteLength,
             hash: hashOf(read.file),
           }
-        : { path, name: path, size: 0, hash: "", error: read.error },
+        : { path, field, place: path, name: path, size: 0, hash: "", error: read.error },
     );
   }
   return { files, error: files.find((file) => file.error)?.error };

@@ -311,7 +311,10 @@ function approvalAskBlock(
   };
 }
 
-/** What a card says of the files a call sends: where they go, then each with its type and size. */
+/**
+ * What a card says of the files a call sends: where they go, then each with its place, type and
+ * size. Several files each carry the field they are for.
+ */
 function sentFiles(files: CallFile[], call: ConnectorCall | undefined) {
   const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
   const inTitle = (text: string) =>
@@ -323,10 +326,11 @@ function sentFiles(files: CallFile[], call: ConnectorCall | undefined) {
   return {
     title: `Send ${what} to ${inTitle(app ?? tool)}?`,
     lines: [
-      ...files.map(({ name, size, changed }) => {
+      ...files.map(({ field, place, name, size, changed }) => {
         const extension = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1];
         const type = extension ? extension.toUpperCase() : "unknown type";
-        return `File: ${oneLine(name)} (${type}, ${formatFileSize(size)}${changed ? ", changed" : ""})`;
+        const label = files.length > 1 ? readableArgumentName(field) : "File";
+        return `${oneLine(`${label}: ${place}`)} (${type}, ${formatFileSize(size)}${changed ? ", changed" : ""})`;
       }),
       ...(app ? [`Tool: ${tool}`] : []),
     ],

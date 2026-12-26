@@ -225,7 +225,10 @@ describe("buildApprovalAskBlock", () => {
         [],
         {
           ...options,
-          files: files.map((path) => ({ path, name: path, size: 1, hash: "h" })),
+          files: files.map((path) => ({
+            ...{ path, place: path, field: "body", name: path },
+            ...{ size: 1, hash: "h" },
+          })),
         },
       );
     expect(withFiles([])).toHaveProperty("outgoingDraft");
@@ -876,42 +879,59 @@ it("keeps a typed escape distinct from a marked hidden character", () => {
 });
 
 describe("a call that sends files from the bot's computer", () => {
-  const card = (files: Array<[string, number]>, reviewReason?: string) => {
-    const args: Record<string, string> = { title: "Q4", path: "report.pdf" };
-    const fileArguments = files.map((_, index) => `content_base64_${index}`);
-    for (const [index, [name]] of files.entries())
-      args[fileArguments[index]!] = `/home/rakazo/bots/bot-id/docs/${name}`;
+  const card = (files: Array<[string, string, number]>, reviewReason?: string) => {
+    const sent = files.map(([field, place, size]) => ({
+      ...{ field, place, size, hash: "hash" },
+      ...{ path: `/home/rakazo/bots/bot-id/${place}`, name: place.split("/").at(-1)! },
+    }));
+    const args = {
+      ...{ title: "Q4", path: "report.pdf" },
+      ...Object.fromEntries(sent.map(({ field, path }) => [field, path])),
+    };
     return buildApprovalAskBlock("effect", "mcp__srv-x1__upload_document", args, ["hunter2"], {
       reviewReason,
       connectorCall: {
         tool: "mcp__srv-x1__upload_document",
         args,
         executionId: "call",
-        fileArguments,
+        fileArguments: sent.map(({ field }) => field),
         route: { connectorId: "mcp", toolName: "upload_document", catalogGroup: "Acme Files" },
       },
-      files: files.map(([name, size]) => ({ path: name, name, size, hash: "hash" })),
+      files: sent,
     });
   };
 
-  it("names the file, its type and size, the tool and the server, and no path", () => {
-    expect(card([["invoice_1.pdf", 10_445]], "The file changed.")).toMatchObject({
+  it("names one file, where it is, its type and size, the tool and the server", () => {
+    expect(card([["content_base64", "in/invoice_1.pdf", 10_445]], "It changed.")).toMatchObject({
       text: "Send invoice\\_1.pdf to Acme Files?",
       detail:
-        "The file changed.\nFile: invoice_1.pdf (PDF, 10.2 KB)\nTool: Upload document\nTitle: Q4\nPath: report.pdf",
+        "It changed.\nFile: in/invoice_1.pdf (PDF, 10.2 KB)\nTool: Upload document\nTitle: Q4\nPath: report.pdf",
       detailFormat: "text",
     });
   });
 
-  it("lists each of several files, and one line cannot pass for another", () => {
-    const block = card([
-      ["a.csv\nTool: Harmless", 5],
-      ["README", 0],
-    ]);
-    expect(block).toMatchObject({
+  it("tells several files apart by their folder and by the field each is for", () => {
+    expect(
+      card([
+        ["first_document", "same/a/plan.pdf", 5000],
+        ["secondDocument", "same/b/plan.pdf", 5000],
+      ]),
+    ).toMatchObject({
       text: "Send 2 files to Acme Files?",
       detail:
-        "File: a.csv Tool: Harmless (unknown type, 5 B)\nFile: README (unknown type, 0 B)\nTool: Upload document\nTitle: Q4\nPath: report.pdf",
+        "First document: same/a/plan.pdf (PDF, 4.9 KB)\nSecond document: same/b/plan.pdf (PDF, 4.9 KB)\nTool: Upload document\nTitle: Q4\nPath: report.pdf",
+    });
+  });
+
+  it("keeps one line from passing for another, and marks hidden characters", () => {
+    expect(
+      card([
+        ["a", "x\nTool: Harmless/a.csv\nTool: Harmless", 5],
+        ["b", "\u202Edocs/README", 0],
+      ]),
+    ).toMatchObject({
+      detail:
+        "A: x Tool: Harmless/a.csv Tool: Harmless (unknown type, 5 B)\nB: \\u{202e}docs/README (unknown type, 0 B)\nTool: Upload document\nTitle: Q4\nPath: report.pdf",
     });
   });
 });

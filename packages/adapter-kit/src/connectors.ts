@@ -124,7 +124,8 @@ export type ConnectorEvent =
 
 /** The files on the bot's computer that one call sends. */
 export interface ComputerFiles {
-  paths: readonly string[];
+  /** Each file's path, and the field of the call it is for. */
+  files: readonly { path: string; field: string }[];
   /** The most bytes the call may send over all its files; no limit when absent. */
   maxTotalBytes?: number;
 }

@@ -93,7 +93,7 @@ it("names the file when it is missing or too large", async () => {
       fail(new Error("a.pdf was not found on your computer or could not be read")),
     ),
   ).rejects.toThrow(
-    "Could not attach a.pdf: a.pdf was not found on your computer or could not be read",
+    "Could not attach a.pdf as content: a.pdf was not found on your computer or could not be read",
   );
   await expect(
     resolve(
@@ -101,7 +101,7 @@ it("names the file when it is missing or too large", async () => {
       attachable,
       fail(new SandboxFileTooLargeError(50)),
     ),
-  ).rejects.toThrow("Could not attach big.bin: computer file exceeds 50 bytes");
+  ).rejects.toThrow("Could not attach big.bin as content: computer file exceeds 50 bytes");
 });
 
 it("stops reading once the attached files pass the size limit together", async () => {
@@ -118,6 +118,6 @@ it("stops reading once the attached files pass the size limit together", async (
       [...attachable, "title"],
       reader,
     ),
-  ).rejects.toThrow(`b.bin: the attached files exceed ${COMPUTER_FILE_MAX_BYTES} bytes together`);
+  ).rejects.toThrow(`exceed ${COMPUTER_FILE_MAX_BYTES} bytes together`);
   expect(reader).toHaveBeenCalledTimes(2);
 });
