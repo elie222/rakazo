@@ -330,6 +330,7 @@ type HarnessMessage = {
   botId?: string;
   blocks: MessageBlock[];
   authorUserId?: string;
+  toolHistory?: string;
 };
 
 function compactionHarness(
@@ -393,25 +394,42 @@ function compactionHarness(
           }
       : options.memoryConfig;
   const prisma = {
-    $queryRaw: vi.fn(
-      async (
-        _strings: TemplateStringsArray,
-        batchSize: number,
-        threadId: string,
-        previousCursor: number | null,
-        previousGeneration: number,
-      ) => {
-        if (
-          thread.id !== threadId ||
-          thread.historyCompactedUpToSeq !== previousCursor ||
-          thread.historyCompactionGeneration !== previousGeneration
-        ) {
-          return [];
-        }
-        thread.historyCompactionRetryAfterSeq = thread.nextMessageSeq + batchSize;
-        return [{ historyCompactionRetryAfterSeq: thread.historyCompactionRetryAfterSeq }];
-      },
-    ),
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = strings.join(" ");
+      if (sql.includes('FROM "messages"')) {
+        const [toolHistoryCap, _threadId, fromSeqExclusive, toSeqExclusive] = values as [
+          number,
+          string,
+          number,
+          number,
+        ];
+        const effectiveChars = messages
+          .filter((message) => message.seq > fromSeqExclusive && message.seq < toSeqExclusive)
+          .reduce(
+            (sum, message) =>
+              sum +
+              JSON.stringify(message.blocks).length +
+              Math.min(message.toolHistory?.length ?? 0, toolHistoryCap),
+            0,
+          );
+        return [{ effectiveChars: BigInt(effectiveChars) }];
+      }
+      const [batchSize, threadId, previousCursor, previousGeneration] = values as [
+        number,
+        string,
+        number | null,
+        number,
+      ];
+      if (
+        thread.id !== threadId ||
+        thread.historyCompactedUpToSeq !== previousCursor ||
+        thread.historyCompactionGeneration !== previousGeneration
+      ) {
+        return [];
+      }
+      thread.historyCompactionRetryAfterSeq = thread.nextMessageSeq + batchSize;
+      return [{ historyCompactionRetryAfterSeq: thread.historyCompactionRetryAfterSeq }];
+    }),
     thread: {
       findUniqueOrThrow: vi.fn(async () => ({ ...thread })),
       updateMany: vi.fn(
@@ -1793,5 +1811,31 @@ describe("compactHistory", () => {
     expect(harness.prisma.message.findMany).not.toHaveBeenCalled();
     expect(harness.runtime.run).not.toHaveBeenCalled();
     expect(harness.thread.historyCompactedUpToSeq).toBeNull();
+  });
+
+  it("re-enqueues size-triggered compaction with keepRecent when the remaining prefix still exceeds the budget", async () => {
+    const messages = Array.from({ length: 60 }, (_, i) => ({
+      seq: i,
+      role: i % 2 === 0 ? "user" : "bot",
+      blocks: [{ kind: "text" as const, text: i < 40 ? "x".repeat(10_000) : `recent ${i}` }],
+    }));
+    const harness = compactionHarness({
+      deploymentModelKey: "openrouter-key",
+      messages,
+      nextMessageSeq: 60,
+    });
+    harness.runtime.run.mockImplementationOnce(async function* () {
+      yield {
+        type: "done" as const,
+        text: "Earlier tool-heavy messages covered deployment checks, logs, database verification, and follow-up configuration decisions.",
+      };
+    });
+
+    await compactHistory(harness.deps, "thread-1", "user-1", { keepRecent: 20 });
+
+    // MAX_TRANSCRIPT_CHARS (40_000) fits only 3 of the 10k-char messages, leaving 370k+ chars
+    // before the 20-message tail.
+    expect(harness.thread.historyCompactedUpToSeq).toBe(2);
+    expect(harness.jobs.enqueue).toHaveBeenCalledWith(historyCompactJob("thread-1", "user-1", 20));
   });
 });
