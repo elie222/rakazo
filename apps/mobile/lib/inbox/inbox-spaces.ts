@@ -209,7 +209,7 @@ function spaceRows(space: Pick<InboxSpace, "bots" | "groups">, origin?: string):
   ];
 }
 
-export { parkedInboxChats } from "./parked-pins";
+export { parkedInboxChats } from "./parked-chat-actions";
 
 function splitRows(rows: InboxChat[], now: number, key: string, collapsed: ReadonlySet<string>) {
   const chats: InboxChat[] = [];

@@ -5,9 +5,9 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { useQueries } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import { useEffect, useSyncExternalStore } from "react";
-import { Alert, Platform, Text } from "react-native";
+import { Platform, Text } from "react-native";
 import { currentApiBase, readSessionInbox } from "../../lib/api/api";
-import type { MobileBot, MobileGroup } from "../../lib/api/mobile-types";
+import type { MobileBot, MobileBotSection, MobileGroup } from "../../lib/api/mobile-types";
 import { inboxAccountTitle, otherAccounts } from "../../lib/api/server-menu";
 import type { ParkedAccount } from "../../lib/api/server-sessions";
 import {
@@ -18,31 +18,21 @@ import {
   parkedAccounts,
   subscribeParkedAccounts,
 } from "../../lib/api/server-sessions";
-import { updateSessionChatPin } from "../../lib/api/session-request";
 import type { ResolvedAppearance } from "../../lib/appearance/appearance";
 import { AvatarRow } from "../../lib/bots/avatar-life";
 import { inboxCache, useInboxCacheSnapshot } from "../../lib/inbox/inbox-cache";
-import { notifyInboxChanged } from "../../lib/inbox/inbox-changes";
 import type { InboxItem, InboxSpace } from "../../lib/inbox/inbox-spaces";
 import type { InboxChatKind, InboxRowAction } from "../../lib/inbox/inbox-swipe";
-import type {
-  AccountChat,
-  AccountPinned,
-  ListRow,
-  ParkedPinDeps,
-  ParkedPinTarget,
-} from "../../lib/inbox/parked-pins";
+import type { AccountChat, AccountPinned, ListRow } from "../../lib/inbox/parked-chat-actions";
 import {
-  applyParkedPins,
+  applyParkedChatOverrides,
   buildUnifiedAccountRows,
   listRowKey,
   parkedInboxChats,
   parkedInboxQueryKey,
-  setParkedChatPinned,
-  updateSpaceChatPin,
-  useParkedPinOverrides,
-  waitForParkedAccountPins,
-} from "../../lib/inbox/parked-pins";
+  useParkedChatOverrides,
+  waitForParkedAccountActions,
+} from "../../lib/inbox/parked-chat-actions";
 import { useSnoozeClock } from "../../lib/inbox/use-snooze-clock";
 import { hapticImpact, hapticSelection } from "../../lib/native/haptics";
 import { native, useThemedStyles } from "../../lib/native/native";
@@ -56,9 +46,10 @@ import {
   useAllAccounts,
   useCollapsedAccounts,
 } from "../../lib/preferences/all-accounts";
-import { queryClient } from "../../lib/query/query";
 import { DragSafePressable } from "../ui/drag-safe-pressable";
+import { useParkedAccountActions } from "./account-inbox-actions";
 import { accountServer, useAccountSwitching } from "./account-switching";
+import type { BotOrganizationUpdate } from "./bot-organize-modal";
 import { HeadingWithMenu, SWIPE_ROWS } from "./inbox-render-item";
 import { BotRow, GroupRow, PinnedTiles, SectionChevron, SelectedChatContext } from "./inbox-rows";
 import { createInboxStyles } from "./inbox-styles";
@@ -153,26 +144,6 @@ async function loadInbox(account: ParkedAccount, signal?: AbortSignal) {
   }
 }
 
-const parkedPinDeps: ParkedPinDeps = {
-  loadServerSession,
-  parkedAccounts,
-  serverFor: accountServer,
-  updateSessionChatPin: (...args) => updateSessionChatPin(...args),
-  isActiveAccount: (account) =>
-    currentApiBase() === account.apiBase &&
-    currentSessionAccount(account.apiBase)?.userId === account.userId,
-  cancelQuery: (queryKey) => queryClient.cancelQueries({ queryKey }),
-  updateQueryData: (queryKey, kind, chatId, pinned) => {
-    queryClient.setQueryData<Pick<InboxSpace, "bots" | "groups"> | null>(queryKey, (current) =>
-      updateSpaceChatPin(current, kind, chatId, pinned),
-    );
-    const [, apiBase, userId] = queryKey;
-    inboxCache.updateChatPin({ apiBase, userId }, kind, chatId, pinned);
-  },
-  invalidateQuery: (queryKey) => queryClient.invalidateQueries({ queryKey }),
-  notifyInboxChanged,
-};
-
 export function useAccountInboxes(
   enabled: boolean,
   visible: boolean,
@@ -189,11 +160,12 @@ export function useAccountInboxes(
   const showAll = useAllAccounts();
   const savedOrder = useAccountOrder();
   const collapsed = useCollapsedAccounts();
-  const pinOverrides = useParkedPinOverrides();
+  const chatOverrides = useParkedChatOverrides();
   const cachedInboxes = useInboxCacheSnapshot();
   const others = enabled && showAll ? otherAccounts(current, active, parked) : [];
   const foreground = useAppForeground();
   const switching = useAccountSwitching(current, active);
+  const parkedActions = useParkedAccountActions(switching.canAct);
   // Hydrate any newly enabled parked account from disk immediately so it paints before network answers.
   useEffect(() => {
     for (const account of others) {
@@ -236,9 +208,11 @@ export function useAccountInboxes(
     const result = results[index];
     const key = accountKey(account);
     const rawSpace = result?.data ?? cachedInboxes.get(key)?.parked ?? null;
-    const space = rawSpace ? applyParkedPins(account, rawSpace, pinOverrides) : rawSpace;
-    const { pinned, chats } = space ? parkedInboxChats(space, now) : { pinned: [], chats: [] };
-    const totalCount = pinned.length + chats.length;
+    const space = rawSpace ? applyParkedChatOverrides(account, rawSpace, chatOverrides) : rawSpace;
+    const { pinned, chats, snoozed } = space
+      ? parkedInboxChats(space, now)
+      : { pinned: [], chats: [], snoozed: [] };
+    const totalCount = pinned.length + chats.length + snoozed.length;
     const title = inboxAccountTitle(account, accounts);
     const status = space
       ? totalCount
@@ -255,6 +229,7 @@ export function useAccountInboxes(
       space,
       pinned,
       chats,
+      snoozed,
       totalCount,
       status,
     };
@@ -280,16 +255,20 @@ export function useAccountInboxes(
       activeChatCount,
       activeHeaderKey,
       hasActiveEnd = true,
+      openSections,
     }: {
       activeRows: InboxItem[];
       activeChatCount: number;
       activeHeaderKey?: string;
       hasActiveEnd?: boolean;
+      openSections?: ReadonlySet<string>;
     }): ListRow[] {
       if (!multiAccount) return activeRows;
       return buildUnifiedAccountRows({
         ordered,
         collapsed,
+        openSections,
+        snoozedLabel: t`Snoozed`,
         canPersistOrder,
         activeRows,
         activeChatCount,
@@ -309,36 +288,21 @@ export function useAccountInboxes(
     refresh: () => Promise.all(results.map((result) => result.refetch())),
     open(account: ParkedAccount, callback: () => void) {
       if (switching.canAct()) {
-        void switching.switchToAccount(account, callback, () => waitForParkedAccountPins(account));
+        void switching.switchToAccount(account, callback, () =>
+          waitForParkedAccountActions(account),
+        );
       }
     },
-    async pinChat(
-      target: ParkedPinTarget,
-      { alertOnError = true }: { alertOnError?: boolean } = {},
-    ) {
-      if (!switching.canAct()) return;
-      const result = await setParkedChatPinned(target, parkedPinDeps);
-      if (result.ok) return;
-      const message = result.error ?? t`Try again.`;
-      const stillRelevant =
-        parkedAccounts().some(
-          (entry) =>
-            entry.apiBase === target.account.apiBase && entry.userId === target.account.userId,
-        ) || parkedPinDeps.isActiveAccount(target.account);
-      if (alertOnError) {
-        if (stillRelevant) Alert.alert(t`Could not update chat`, message);
-      } else {
-        throw new Error(message);
-      }
-    },
+    ...parkedActions,
   };
 }
 
-export type ParkedPinChoice = {
+export type ParkedOrganizeChoice = {
   account: ParkedAccount;
   spaceId: string;
   kind: InboxChatKind;
-  chat: Pick<MobileBot | MobileGroup | SpaceBot | SpaceGroup, "id" | "name" | "pinned" | "spaceId">;
+  chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup;
+  sections: readonly MobileBotSection[];
 };
 
 export function AccountInboxRow({
@@ -350,7 +314,7 @@ export function AccountInboxRow({
   canOpen,
   onOpenBot,
   onOpenGroup,
-  onSelectParkedPin,
+  onSelectParkedOrganize,
   activeHeader,
   activeEnd,
 }: {
@@ -362,7 +326,7 @@ export function AccountInboxRow({
   canOpen: () => boolean;
   onOpenBot: (bot: MobileBot | SpaceBot) => void;
   onOpenGroup: (group: MobileGroup | SpaceGroup) => void;
-  onSelectParkedPin: (choice: ParkedPinChoice) => void;
+  onSelectParkedOrganize: (choice: ParkedOrganizeChoice) => void;
   activeHeader: ReactElement;
   activeEnd: ReactElement;
 }) {
@@ -388,24 +352,47 @@ export function AccountInboxRow({
     if (!canOpen()) return;
     accounts.open(item.account, callback);
   };
-  const pin = (
+  const onAction = (
     kind: InboxChatKind,
     chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup,
-    pinned: boolean,
+    action: InboxRowAction,
   ) => {
-    void accounts.pinChat({
-      account: item.account,
-      spaceId: chat.spaceId ?? item.spaceId,
+    void accounts.runChatAction(item.account, chat.spaceId ?? item.spaceId, kind, chat, action);
+  };
+  const onOrganize = (
+    kind: InboxChatKind,
+    chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup,
+    update: BotOrganizationUpdate,
+  ) => {
+    void accounts.organizeChat(item.account, chat.spaceId ?? item.spaceId, kind, chat.id, update);
+  };
+  const onEditSection = (
+    kind: InboxChatKind,
+    chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup,
+    mode: "create" | "rename",
+    sections: readonly MobileBotSection[],
+  ) => {
+    accounts.editSectionFromMenu(
+      item.account,
+      chat.spaceId ?? item.spaceId,
       kind,
-      chatId: chat.id,
-      pinned,
-    });
+      chat,
+      mode,
+      sections,
+    );
+  };
+  const onSnooze = (
+    kind: InboxChatKind,
+    chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup,
+    until: string | null,
+  ) => {
+    void accounts.snoozeChat(item.account, chat.spaceId ?? item.spaceId, kind, chat.id, until);
   };
   const longPress = SWIPE_ROWS
     ? undefined
-    : (choice: ParkedPinChoice) => {
+    : (choice: ParkedOrganizeChoice) => {
         if (Platform.OS === "android") hapticImpact();
-        onSelectParkedPin(choice);
+        onSelectParkedOrganize(choice);
       };
   if (item.type === "accountPinned") {
     return (
@@ -415,7 +402,10 @@ export function AccountInboxRow({
         onOpenGroup={(group) =>
           open(() => onOpenGroup({ ...group, spaceId: group.spaceId ?? item.spaceId }))
         }
-        onPinAction={pin}
+        onAction={onAction}
+        onOrganize={onOrganize}
+        onEditSection={onEditSection}
+        onSnooze={onSnooze}
         onLongPressChat={longPress}
       />
     );
@@ -432,7 +422,10 @@ export function AccountInboxRow({
           else onOpenGroup({ ...chat.group, spaceId: item.spaceId });
         })
       }
-      onPinAction={pin}
+      onAction={onAction}
+      onOrganize={onOrganize}
+      onEditSection={onEditSection}
+      onSnooze={onSnooze}
       onLongPressChat={longPress}
     />
   );
@@ -442,33 +435,44 @@ export function AccountPinnedRow({
   item,
   onOpenBot,
   onOpenGroup,
-  onPinAction,
+  onAction,
+  onOrganize,
+  onEditSection,
+  onSnooze,
   onLongPressChat,
 }: {
   item: AccountPinned;
   onOpenBot: (bot: MobileBot | SpaceBot) => void;
   onOpenGroup: (group: MobileGroup | SpaceGroup) => void;
-  onPinAction: (
-    kind: InboxChatKind,
-    chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup,
-    pinned: boolean,
-  ) => void;
-  onLongPressChat?: (choice: ParkedPinChoice) => void;
-}) {
-  const handleAction = (
+  onAction: (
     kind: InboxChatKind,
     chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup,
     action: InboxRowAction,
-  ) => {
-    if (action === "pin" || action === "unpin") onPinAction(kind, chat, action === "pin");
-  };
+  ) => void;
+  onOrganize?: (
+    kind: InboxChatKind,
+    chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup,
+    update: BotOrganizationUpdate,
+  ) => void;
+  onEditSection?: (
+    kind: InboxChatKind,
+    chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup,
+    mode: "create" | "rename",
+    sections: readonly MobileBotSection[],
+  ) => void;
+  onSnooze?: (
+    kind: InboxChatKind,
+    chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup,
+    until: string | null,
+  ) => void;
+  onLongPressChat?: (choice: ParkedOrganizeChoice) => void;
+}) {
   return (
     <SelectedChatContext.Provider value={null}>
       <AvatarRow id={item.key}>
         <PinnedTiles
           chats={item.chats}
           parked
-          pinOnly
           onOpenBot={onOpenBot}
           onOpenGroup={onOpenGroup}
           onLongPressBot={
@@ -480,6 +484,7 @@ export function AccountPinnedRow({
                     spaceId: bot.spaceId ?? item.spaceId,
                     kind: "bot",
                     chat: bot,
+                    sections: item.sections,
                   })
           }
           onLongPressGroup={
@@ -491,10 +496,15 @@ export function AccountPinnedRow({
                     spaceId: group.spaceId ?? item.spaceId,
                     kind: "group",
                     chat: group,
+                    sections: item.sections,
                   })
           }
-          onBotAction={(action, bot) => handleAction("bot", bot, action)}
-          onGroupAction={(action, group) => handleAction("group", group, action)}
+          onBotAction={(action, bot) => onAction("bot", bot, action)}
+          onGroupAction={(action, group) => onAction("group", group, action)}
+          sectionsOf={() => item.sections}
+          onOrganize={onOrganize}
+          onEditSection={onEditSection}
+          onSnooze={onSnooze}
         />
       </AvatarRow>
     </SelectedChatContext.Provider>
@@ -506,26 +516,44 @@ export function AccountChatRow({
   day,
   now,
   onPress,
-  onPinAction,
+  onAction,
+  onOrganize,
+  onEditSection,
+  onSnooze,
   onLongPressChat,
 }: {
   item: AccountChat;
   day: number;
   now: number;
   onPress: () => void;
-  onPinAction?: (
+  onAction?: (
     kind: InboxChatKind,
     chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup,
-    pinned: boolean,
+    action: InboxRowAction,
   ) => void;
-  onLongPressChat?: (choice: ParkedPinChoice) => void;
+  onOrganize?: (
+    kind: InboxChatKind,
+    chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup,
+    update: BotOrganizationUpdate,
+  ) => void;
+  onEditSection?: (
+    kind: InboxChatKind,
+    chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup,
+    mode: "create" | "rename",
+    sections: readonly MobileBotSection[],
+  ) => void;
+  onSnooze?: (
+    kind: InboxChatKind,
+    chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup,
+    until: string | null,
+  ) => void;
+  onLongPressChat?: (choice: ParkedOrganizeChoice) => void;
 }) {
   const { chat } = item;
-  const handleAction = onPinAction
+  const handleAction = onAction
     ? (action: InboxRowAction) => {
-        if (action !== "pin" && action !== "unpin") return;
-        if (chat.type === "bot") onPinAction("bot", chat.bot, action === "pin");
-        else onPinAction("group", chat.group, action === "pin");
+        if (chat.type === "bot") onAction("bot", chat.bot, action);
+        else onAction("group", chat.group, action);
       }
     : undefined;
   return (
@@ -534,11 +562,14 @@ export function AccountChatRow({
         <BotRow
           bot={chat.bot}
           parkedRowKey={item.key}
-          pinOnly
           day={day}
           now={now}
           onPress={onPress}
           onAction={handleAction}
+          sections={item.sections}
+          onOrganize={onOrganize}
+          onEditSection={onEditSection}
+          onSnooze={onSnooze}
           onLongPress={
             !SWIPE_ROWS && onLongPressChat
               ? () =>
@@ -547,6 +578,7 @@ export function AccountChatRow({
                     spaceId: chat.bot.spaceId ?? item.spaceId,
                     kind: "bot",
                     chat: chat.bot,
+                    sections: item.sections,
                   })
               : undefined
           }
@@ -555,11 +587,14 @@ export function AccountChatRow({
         <GroupRow
           group={chat.group}
           parkedRowKey={item.key}
-          pinOnly
           day={day}
           now={now}
           onPress={onPress}
           onAction={handleAction}
+          sections={item.sections}
+          onOrganize={onOrganize}
+          onEditSection={onEditSection}
+          onSnooze={onSnooze}
           onLongPress={
             !SWIPE_ROWS && onLongPressChat
               ? () =>
@@ -568,6 +603,7 @@ export function AccountChatRow({
                     spaceId: chat.group.spaceId ?? item.spaceId,
                     kind: "group",
                     chat: chat.group,
+                    sections: item.sections,
                   })
               : undefined
           }

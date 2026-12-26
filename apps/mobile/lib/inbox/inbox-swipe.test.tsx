@@ -622,21 +622,4 @@ describe("iOS swipe row", () => {
     expect(empty.find('[data-ui="ContextMenu.Preview"]')!.textContent).toBe("AdaNo messages yet");
     act(() => empty.root.unmount());
   });
-
-  it("shows only pin or unpin in menu and trailing swipe for pin-only inactive account rows", () => {
-    const pinRow = render({ pinOnly: true, pinned: false });
-    expect(entries(pinRow.find('[data-ui="ContextMenu.Items"]')!)).toEqual([["Pin", "pin", null]]);
-    expect(pinRow.find('[data-ui="SwipeActions.Actions"][data-edge="leading"]')).toBeNull();
-    pinRow.press("Pin");
-    expect(pinRow.onAction).toHaveBeenCalledWith("pin");
-    act(() => pinRow.root.unmount());
-
-    const unpinRow = render({ pinOnly: true, pinned: true });
-    expect(entries(unpinRow.find('[data-ui="ContextMenu.Items"]')!)).toEqual([
-      ["Unpin", "pin.slash", null],
-    ]);
-    unpinRow.press("Unpin");
-    expect(unpinRow.onAction).toHaveBeenCalledWith("unpin");
-    act(() => unpinRow.root.unmount());
-  });
 });

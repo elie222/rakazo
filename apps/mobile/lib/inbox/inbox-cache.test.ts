@@ -212,25 +212,45 @@ describe("inbox-cache", () => {
     expect(workBootstrap?.spaces.find((s) => s.id === "space-work")?.bots).toEqual([workBot]);
   });
 
-  it("patches confirmed pin changes across active and parked snapshots without reviving forgotten accounts", () => {
+  it("patches confirmed chat updates and removals across active and parked snapshots without reviving forgotten accounts", () => {
     const store = createInboxCacheStore();
     const key = accountKey({ apiBase: SERVER_A, userId: "user-1" });
-    const bot = makeBot("b1", "Helper", { pinned: false });
+    const bot = makeBot("b1", "Helper", { pinned: false, unread: true });
+    const bot2 = makeBot("b2", "Keeper", { pinned: false });
     store.commitLive(key, store.epoch(key), {
-      active: makeActive(SERVER_A, "user-1", "space-1", [bot]),
+      active: makeActive(SERVER_A, "user-1", "space-1", [bot, bot2]),
     });
 
-    expect(store.updateChatPin({ apiBase: SERVER_A, userId: "user-1" }, "bot", "b1", true)).toBe(
-      true,
-    );
-    expect(store.get(key).parked?.bots[0]?.pinned).toBe(true);
-    expect(store.get(key).active?.bots[0]?.pinned).toBe(true);
-    expect(store.get(key).active?.spaces[0]?.bots[0]?.pinned).toBe(true);
+    expect(
+      store.patchAccountChat(
+        { apiBase: SERVER_A, userId: "user-1" },
+        { type: "update", kind: "bot", chatId: "b1", update: { pinned: true, unread: false } },
+      ),
+    ).toBe(true);
+    expect(store.get(key).parked?.bots[0]).toMatchObject({ pinned: true, unread: false });
+    expect(store.get(key).active?.bots[0]).toMatchObject({ pinned: true, unread: false });
+    expect(store.get(key).active?.spaces[0]?.bots[0]).toMatchObject({
+      pinned: true,
+      unread: false,
+    });
+
+    expect(
+      store.patchAccountChat(
+        { apiBase: SERVER_A, userId: "user-1" },
+        { type: "remove", kind: "bot", chatId: "b1" },
+      ),
+    ).toBe(true);
+    expect(store.get(key).parked?.bots.map((b) => b.id)).toEqual(["b2"]);
+    expect(store.get(key).active?.bots.map((b) => b.id)).toEqual(["b2"]);
+    expect(store.get(key).active?.spaces[0]?.bots.map((b) => b.id)).toEqual(["b2"]);
 
     store.forgetAccount(SERVER_A, "user-1");
-    expect(store.updateChatPin({ apiBase: SERVER_A, userId: "user-1" }, "bot", "b1", false)).toBe(
-      false,
-    );
+    expect(
+      store.patchAccountChat(
+        { apiBase: SERVER_A, userId: "user-1" },
+        { type: "update", kind: "bot", chatId: "b2", update: { pinned: true } },
+      ),
+    ).toBe(false);
     expect(store.get(key).source).toBe("empty");
   });
 });

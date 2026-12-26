@@ -14,7 +14,7 @@ import type { ReactElement } from "react";
 import { useContext, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import type { InboxRowAction } from "../../lib/inbox/inbox-swipe";
-import { inboxRowActions, pinOnlyRowActions } from "../../lib/inbox/inbox-swipe";
+import { inboxRowActions } from "../../lib/inbox/inbox-swipe";
 import { native, useResolvedAppearance } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
 import { NativeListRowContext } from "../native/native-list-row";
@@ -36,7 +36,6 @@ export function InboxSwipeRow({
   rowKey,
   unread,
   pinned,
-  pinOnly,
   notifyOnFinish,
   sectionId,
   sections,
@@ -53,7 +52,7 @@ export function InboxSwipeRow({
   const window = useWindowDimensions();
   const [width, setWidth] = useState(window.width);
   const [height, setHeight] = useState(() => rowHeights.get(rowKey) ?? lastRowHeight);
-  const actions = pinOnly ? pinOnlyRowActions({ pinned }) : inboxRowActions({ unread, pinned });
+  const actions = inboxRowActions({ unread, pinned });
   const nativeRow = useContext(NativeListRowContext);
   const interactiveSwipe = iosAtLeast(26);
 
@@ -78,7 +77,6 @@ export function InboxSwipeRow({
           <ChatMenuItems
             unread={unread}
             pinned={pinned}
-            pinOnly={pinOnly}
             notifyOnFinish={notifyOnFinish}
             sectionId={sectionId}
             sections={sections}

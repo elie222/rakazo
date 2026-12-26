@@ -30,7 +30,7 @@ import {
   restoreSessionToken,
   subscribeSessionGeneration,
 } from "./session.js";
-import { updateSessionChatPin } from "./session-request.js";
+import { sessionRpc } from "./session-request.js";
 
 vi.mock("../notifications/live-notifications.js", () => ({
   resumeLiveNotifications: vi.fn(async () => undefined),
@@ -245,7 +245,7 @@ describe("signed-in accounts", () => {
     await expect(readSessionInbox(record, "other-space")).resolves.toEqual(current);
   });
 
-  it("pins or unpins a parked chat without using cookies or expiring the active account on rejection", async () => {
+  it("runs a parked session RPC without using cookies or expiring the active account on rejection", async () => {
     await signInAs("active-token", "a");
     await selectSpace("active-space");
     const request = vi.fn<typeof globalThis.fetch>(async () =>
@@ -255,8 +255,8 @@ describe("signed-in accounts", () => {
     const record = { apiBase: ONE, token: "other-token", headers: ACCESS };
 
     await expect(
-      updateSessionChatPin(record, "other-space", "bot", "bot-1", true),
-    ).resolves.toEqual({ ok: false, error: "Session expired" });
+      sessionRpc(record, "other-space", "bots/update", { botId: "bot-1", pinned: true }),
+    ).resolves.toEqual({ ok: false, error: "Session expired", unauthorized: true });
     expect(request).toHaveBeenCalledWith(
       `${ONE}/rpc/bots/update`,
       expect.objectContaining({
@@ -274,14 +274,14 @@ describe("signed-in accounts", () => {
     expect(await loadSessionToken()).toBe("active-token");
     expect(selectedSpaceId()).toBe("active-space");
 
-    request.mockResolvedValueOnce(Response.json({ json: { id: "group-1", pinned: false } }));
+    request.mockResolvedValueOnce(Response.json({ json: { ok: true } }));
     await expect(
-      updateSessionChatPin(record, "other-space", "group", "group-1", false),
-    ).resolves.toEqual({ ok: true });
+      sessionRpc(record, "other-space", "bots/archive", { botId: "bot-1" }),
+    ).resolves.toEqual({ ok: true, data: undefined });
     expect(request).toHaveBeenLastCalledWith(
-      `${ONE}/rpc/groups/update`,
+      `${ONE}/rpc/bots/archive`,
       expect.objectContaining({
-        body: JSON.stringify({ json: { groupId: "group-1", pinned: false } }),
+        body: JSON.stringify({ json: { botId: "bot-1" } }),
       }),
     );
   });

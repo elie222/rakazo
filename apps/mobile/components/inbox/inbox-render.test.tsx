@@ -249,17 +249,13 @@ vi.mock("./inbox-swipe-row", () => ({
   InboxSwipeRow: ({
     rowKey,
     sections = [],
-    pinOnly,
     children,
   }: {
     rowKey: string;
     sections?: { id: string }[];
-    pinOnly?: boolean;
     children: ReactElement;
   }) => {
-    ui.swipeRows.push(
-      [rowKey, ...(pinOnly ? ["pin-only"] : sections.map((section) => section.id))].join(" "),
-    );
+    ui.swipeRows.push([rowKey, ...sections.map((section) => section.id)].join(" "));
     return children;
   },
 }));
@@ -1436,7 +1432,7 @@ it("collapses and reorders an account from its heading and long-press menu", () 
   expect(onMoveDown).toHaveBeenCalledTimes(1);
 });
 
-it("renders parked pinned avatars and rows with isolated avatar activity, no active selection leak, and pin-only actions", () => {
+it("renders parked pinned avatars and rows with isolated avatar activity, no active selection leak, and full swipe/menu actions", () => {
   const parkedAccount = {
     apiBase: "https://server-b.example.com",
     userId: "user-b",
@@ -1460,7 +1456,11 @@ it("renders parked pinned avatars and rows with isolated avatar activity, no act
     status: "idle",
     unread: false,
   } as MobileBot;
-  const onPinAction = vi.fn();
+  const sections = [{ id: "sec-b", name: "Work", position: 0, createdAt: "", updatedAt: "" }];
+  const onAction = vi.fn();
+  const onOrganize = vi.fn();
+  const onEditSection = vi.fn();
+  const onSnooze = vi.fn();
 
   render(
     <SelectedChatContext.Provider value="shared-id">
@@ -1471,10 +1471,14 @@ it("renders parked pinned avatars and rows with isolated avatar activity, no act
           account: parkedAccount,
           chats: [{ kind: "bot", bot: pinnedBot }],
           spaceId: "space-b",
+          sections,
         }}
         onOpenBot={action}
         onOpenGroup={action}
-        onPinAction={onPinAction}
+        onAction={onAction}
+        onOrganize={onOrganize}
+        onEditSection={onEditSection}
+        onSnooze={onSnooze}
       />
       <AccountChatRow
         item={{
@@ -1483,11 +1487,15 @@ it("renders parked pinned avatars and rows with isolated avatar activity, no act
           account: parkedAccount,
           chat: { type: "bot", bot: recentBot },
           spaceId: "space-b",
+          sections,
         }}
         day={0}
         now={0}
         onPress={action}
-        onPinAction={onPinAction}
+        onAction={onAction}
+        onOrganize={onOrganize}
+        onEditSection={onEditSection}
+        onSnooze={onSnooze}
       />
     </SelectedChatContext.Provider>,
   );
@@ -1498,22 +1506,22 @@ it("renders parked pinned avatars and rows with isolated avatar activity, no act
     ["shared-id", "working"],
     ["shared-id", "idle"],
   ]);
-  // Parked row uses a collision-free rowKey and pin-only swipe host.
-  expect(ui.swipeRows).toEqual(['["https://server-b.example.com","user-b"]:shared-id pin-only']);
-  // Screen-reader actions expose unpin on the parked tile and pin on the parked row.
+  // Parked row uses a collision-free rowKey and the full swipe host with its own space sections.
+  expect(ui.swipeRows).toEqual(['["https://server-b.example.com","user-b"]:shared-id sec-b']);
+  // Screen-reader actions expose the full action set (unread, archive, pin/unpin) identically to active rows.
   const pinnedButton = container.querySelector<HTMLElement>('button[aria-label="Parked Pinned"]')!;
-  expect(pinnedButton.dataset.actions).toBe("unpin");
+  expect(pinnedButton.dataset.actions).toBe("unread archive unpin");
   const recentButton = container.querySelector<HTMLElement>(
     'button[aria-label="Parked Recent, No messages yet"]',
   )!;
-  expect(recentButton.dataset.actions).toBe("pin");
+  expect(recentButton.dataset.actions).toBe("unread archive pin");
 
   act(() => ui.a11yActions.get("Parked Pinned")?.({ nativeEvent: { actionName: "unpin" } }));
   act(() =>
     ui.a11yActions.get("Parked Recent, No messages yet")?.({
-      nativeEvent: { actionName: "pin" },
+      nativeEvent: { actionName: "archive" },
     }),
   );
-  expect(onPinAction).toHaveBeenNthCalledWith(1, "bot", pinnedBot, false);
-  expect(onPinAction).toHaveBeenNthCalledWith(2, "bot", recentBot, true);
+  expect(onAction).toHaveBeenNthCalledWith(1, "bot", pinnedBot, "unpin");
+  expect(onAction).toHaveBeenNthCalledWith(2, "bot", recentBot, "archive");
 });

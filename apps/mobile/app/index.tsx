@@ -10,9 +10,9 @@ import { Redirect, useGlobalSearchParams, useIsFocused, usePathname, useRouter }
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Alert, AppState, Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { ListRow, ParkedPinChoice } from "../components/inbox/account-inboxes";
+import type { ListRow, ParkedOrganizeChoice } from "../components/inbox/account-inboxes";
 import { AccountInboxRow, useAccountInboxes } from "../components/inbox/account-inboxes";
-import { BotOrganizeModal, ParkedPinModal } from "../components/inbox/bot-organize-modal";
+import { BotOrganizeModal, ParkedOrganizeModal } from "../components/inbox/bot-organize-modal";
 import { BotReorderList } from "../components/inbox/bot-reorder-list";
 import { InboxErrorState } from "../components/inbox/inbox-error-state";
 import { InboxFooter, inboxFooterRoom } from "../components/inbox/inbox-footer";
@@ -213,7 +213,9 @@ function Home({
   const [hasSession, setHasSession] = useState(() => initialSession?.hasSession ?? false);
   const [returningUser, setReturningUser] = useState(() => initialSession?.returningUser ?? false);
   const [organizeTarget, setOrganizeTarget] = useState<OrganizeTarget | null>(null);
-  const [parkedPinTarget, setParkedPinTarget] = useState<ParkedPinChoice | null>(null);
+  const [parkedOrganizeTarget, setParkedOrganizeTarget] = useState<ParkedOrganizeChoice | null>(
+    null,
+  );
   const organizeRequestId = useRef(0);
   const [initialActivityMode] = useState(() => getCachedActivityMode());
   const [activityMode, setActivityMode] = useState(() => initialActivityMode ?? false);
@@ -793,7 +795,13 @@ function Home({
       (!activityView && (showNewBotFooter || visibleArchivedCount > 0)),
   );
   const rows: ListRow[] = accounts.multiAccount
-    ? accounts.buildRows({ activeRows, activeChatCount, activeHeaderKey, hasActiveEnd })
+    ? accounts.buildRows({
+        activeRows,
+        activeChatCount,
+        activeHeaderKey,
+        hasActiveEnd,
+        openSections: collapsed,
+      })
     : activeRows;
   const openFirstBotRoutines = () => {
     const first = visible[0];
@@ -884,7 +892,7 @@ function Home({
         canOpen={() => !spaceActionRef.current.busy && !spaceActionRef.current.recoveryId}
         onOpenBot={openBot}
         onOpenGroup={openGroup}
-        onSelectParkedPin={setParkedPinTarget}
+        onSelectParkedOrganize={setParkedOrganizeTarget}
         activeHeader={listHeader}
         activeEnd={
           <>
@@ -976,11 +984,11 @@ function Home({
           onReorder={organizeTarget.kind === "bot" && canReorder ? enterReorder : undefined}
         />
       ) : null}
-      {parkedPinTarget ? (
-        <ParkedPinModal
-          target={parkedPinTarget}
-          onPin={accounts.pinChat}
-          onClose={() => setParkedPinTarget(null)}
+      {parkedOrganizeTarget ? (
+        <ParkedOrganizeModal
+          target={parkedOrganizeTarget}
+          accounts={accounts}
+          onClose={() => setParkedOrganizeTarget(null)}
         />
       ) : null}
     </View>

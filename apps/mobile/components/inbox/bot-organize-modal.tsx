@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { SNOOZE_PRESETS, snoozePresetTime } from "@rakazo/core";
+import { chatSnoozed, SNOOZE_PRESETS, snoozePresetTime } from "@rakazo/core";
 import type { ComponentRef, ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ViewStyle } from "react-native";
@@ -24,7 +24,6 @@ import type { MobileBot, MobileBotSection } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { SNOOZE_LABELS } from "../../lib/inbox/inbox-swipe";
-import type { ParkedPinTarget } from "../../lib/inbox/parked-pins";
 import { confirmDeleteSection } from "../../lib/inbox/sections/confirm-delete-section";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { announceToScreenReader } from "../../lib/native/announce";
@@ -32,7 +31,7 @@ import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSheet, useNativeSheet } from "../native/native-sheet";
 import { NativeSymbol } from "../native/native-symbol";
-import type { ParkedPinChoice } from "./account-inboxes";
+import type { ParkedOrganizeChoice, useAccountInboxes } from "./account-inboxes";
 
 export type BotOrganizationUpdate = {
   pinned?: boolean;
@@ -40,32 +39,33 @@ export type BotOrganizationUpdate = {
   notifyOnFinish?: boolean;
 };
 
-export function ParkedPinModal({
+export function ParkedOrganizeModal({
   target,
-  onPin,
+  accounts,
   onClose,
 }: {
-  target: ParkedPinChoice;
-  onPin: (target: ParkedPinTarget, options?: { alertOnError?: boolean }) => Promise<void>;
+  target: ParkedOrganizeChoice;
+  accounts: ReturnType<typeof useAccountInboxes>;
   onClose: () => void;
 }) {
+  const { account, spaceId, kind, chat, sections } = target;
   return (
     <BotOrganizeModal
-      bot={{ name: target.chat.name, pinned: target.chat.pinned, sectionId: null }}
+      bot={chat}
+      sections={[...sections]}
       onClose={onClose}
-      onUpdate={async ({ pinned }) => {
-        if (pinned === undefined) return;
-        await onPin(
-          {
-            account: target.account,
-            spaceId: target.spaceId,
-            kind: target.kind,
-            chatId: target.chat.id,
-            pinned,
-          },
-          { alertOnError: false },
-        );
-      }}
+      onUpdate={(update) =>
+        accounts.organizeChat(account, spaceId, kind, chat.id, update, { alertOnError: false })
+      }
+      snoozed={chatSnoozed(chat, Date.now())}
+      onSnooze={(until) =>
+        accounts.snoozeChat(account, spaceId, kind, chat.id, until, { alertOnError: false })
+      }
+      onCreateSection={(name) => accounts.createSection(account, spaceId, kind, chat.id, name)}
+      onRenameSection={(sectionId, name) =>
+        accounts.renameSection(account, spaceId, sectionId, name)
+      }
+      onDeleteSection={(sectionId) => accounts.deleteSection(account, spaceId, sectionId)}
     />
   );
 }
