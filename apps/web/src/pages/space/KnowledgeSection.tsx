@@ -36,6 +36,7 @@ import {
 } from "../../components/integrations/space-availability";
 import { useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
+import { errorText } from "../../lib/query/user-error";
 import { useOrganizations } from "../../lib/spaces/organizations";
 import { memoryDocumentLabel, useMemoryDocumentActions } from "../settings/SharedNotesSettings";
 
@@ -448,8 +449,8 @@ export function AgentSkills({
       } catch {
         setError(t`Could not load`);
       }
-    } catch {
-      setError(t`Could not save skill`);
+    } catch (err) {
+      setError(errorText(err, t`Could not save skill`));
     } finally {
       setBusy(false);
     }
@@ -475,8 +476,8 @@ export function AgentSkills({
       } catch {
         setError(t`Could not load`);
       }
-    } catch {
-      setError(t`Could not delete skill`);
+    } catch (err) {
+      setError(errorText(err, t`Could not delete skill`));
     } finally {
       setBusy(false);
     }

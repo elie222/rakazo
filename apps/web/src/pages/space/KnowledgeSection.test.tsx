@@ -161,7 +161,9 @@ it("submits the chosen shared scope after losing management permission", async (
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   organization.role = "admin";
   api.list.mockResolvedValue([]);
-  api.create.mockRejectedValue(new ORPCError("FORBIDDEN"));
+  api.create.mockRejectedValue(
+    new ORPCError("BAD_REQUEST", { message: "A skill with that name already exists." }),
+  );
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -180,7 +182,7 @@ it("submits the chosen shared scope after losing management permission", async (
       content: expect.stringContaining("name: my-skill"),
       organization: true,
     });
-    expect(container.textContent).toContain("Could not save skill");
+    expect(container.textContent).toContain("A skill with that name already exists.");
   } finally {
     await act(async () => root.unmount());
     container.remove();
