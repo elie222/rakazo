@@ -78,6 +78,7 @@ export async function saveFiles(
   const names = distinctNames(files.map(({ file }) => file.path));
   const blocks = new Map<CloudAgentFile, FileBlock>();
   await mapConcurrent(files, FILES_AT_ONCE, async ({ file, maxBytes }) => {
+    let keeping = false;
     try {
       const bytes = await file.read(maxBytes).catch((error: unknown) => {
         if (error instanceof ResponseTooLargeError) throw error;
@@ -96,6 +97,7 @@ export async function saveFiles(
             onAttached: async (tx) => {
               // A save that outlasts the limit is not shown, so it must not be kept either.
               signal.throwIfAborted();
+              keeping = true;
               // Clearing a private chat deletes the run that marks its files private.
               await tx.message.findUniqueOrThrow({ where: { id: card.id }, select: { id: true } });
             },
@@ -103,7 +105,10 @@ export async function saveFiles(
         ),
       );
       saving = Promise.allSettled([attached]);
-      const { block } = await withAbort(attached, signal);
+      const { block } = await withAbort(attached, signal).catch((error: unknown) => {
+        if (keeping) return attached;
+        throw error;
+      });
       blocks.set(file, block);
     } catch {
       // The error can hold a signed link, so only the failure is logged.

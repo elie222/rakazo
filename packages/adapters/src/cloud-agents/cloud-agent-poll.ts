@@ -444,27 +444,24 @@ async function finishPoll(
         });
         seq = event.seq;
       }
-      // A follow-up's card is far up the chat. One message per block, as history expects.
-      if (!first && message.runId) {
-        const blocks: MessageBlock[] = [...files];
-        if (missing) {
+      // The launch card is far up the chat by now, so a follow-up's files get a card of their own.
+      if (!first && copied && message.runId) {
+        const card: MessageBlock = {
+          ...cloudAgentBlock(saved),
           // Apps update every card with the agent's id, and this one records a single run.
-          const agentId = `${agent.id}:${saved.generation}`;
-          blocks.push({ ...cloudAgentBlock(saved), agentId, missingFiles: missing });
-        }
-        for (const block of blocks) {
-          const run = { ...agent, id: message.runId };
-          const posted = await persistMessageInTransaction(
-            tx,
-            run,
-            "bot",
-            [block],
-            undefined,
-            undefined,
-            true,
-          );
-          seq = posted.eventSeq;
-        }
+          agentId: `${agent.id}:${saved.generation}`,
+          ...(missing ? { missingFiles: missing } : {}),
+        };
+        const posted = await persistMessageInTransaction(
+          tx,
+          { ...agent, id: message.runId },
+          "bot",
+          [card, ...files],
+          undefined,
+          undefined,
+          true,
+        );
+        seq = posted.eventSeq;
       }
       if (terminal && saved.wakeGeneration < saved.generation) {
         // Provider text is untrusted. Wake with local identity and status only.

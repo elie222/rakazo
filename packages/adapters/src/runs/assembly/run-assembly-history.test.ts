@@ -287,6 +287,28 @@ it.each([
   },
 );
 
+it("keeps a coding agent's card in the turn that launched it once files join it", async () => {
+  const card = { kind: "cloud_agent", agentId: "agent", title: "Fix", status: "finished", url: "" };
+  const file = { kind: "image", artifactId: "shot", name: "shot.png", mimeType: "image/png" };
+  const followUp = [{ ...card, agentId: "agent:1" }, file, { ...file, name: "phone.png" }];
+  const { history } = await conversationHistory(
+    [
+      chatMessage(1, "user"),
+      chatMessage(2, "bot", "run-1", [card, file] as MessageBlock[]),
+      chatMessage(3, "bot", "run-1", followUp as MessageBlock[]),
+    ],
+    { externalConversationId: null },
+  );
+  expect(history[1]).toMatchObject({
+    content: "[image: shot.png]",
+    turn: { runId: "run-1", kind: "outbound" },
+  });
+  expect(history[2]).toMatchObject({
+    content: "[image: shot.png]\n[image: phone.png]",
+    turn: { runId: "run-1", kind: "outbound" },
+  });
+});
+
 describe("team-chat conversation history", () => {
   // 1 earlier message, 2 this run's request, 3 a later message's transcript copy, 4 the request
   // of a parallel run, 5 that run's answer, 6 this run's own reply after resuming.

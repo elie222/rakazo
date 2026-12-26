@@ -643,7 +643,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       expect(saved.map((file) => file.version)).toEqual([1, 1, 1, 1]);
     });
 
-    it("posts a follow-up's files once each at the end of the chat, even after a stop", async () => {
+    it("posts a follow-up's files on a card of its own at the end of the chat, even after a stop", async () => {
       const { h, id, end, message, names } = await launched();
       await end(["demo.mp4"]);
       await h.tool("reply", { id, prompt: "Again" });
@@ -662,16 +662,22 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
         orderBy: { seq: "asc" },
       });
       expect(posted).toMatchObject([
-        { role: "bot", runId: h.run.id, blocks: [{ kind: "image", name: "mobile.png" }] },
-        { role: "bot", runId: h.run.id, blocks: [{ kind: "file", name: "notes.txt" }] },
+        {
+          role: "bot",
+          runId: h.run.id,
+          blocks: [
+            { kind: "cloud_agent", agentId: `${id}:1`, status: "finished" },
+            { kind: "image", name: "mobile.png" },
+            { kind: "file", name: "notes.txt" },
+          ],
+        },
       ]);
       const events = await asSystem(prisma).event.findMany({
         where: { threadId: h.thread.id },
         orderBy: { seq: "desc" },
-        take: 3,
+        take: 2,
       });
       expect(events.map((event) => event.type)).toEqual([
-        "thread.message.created",
         "thread.message.created",
         "thread.cloud_agent",
       ]);
@@ -738,7 +744,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
           });
         await h.poll(id);
         await h.poll(id);
-        expect(await posted(h)).toEqual(["cloud_agent", "shot.png"]);
+        expect(await posted(h)).toEqual(["cloud_agent", "cloud_agent", "shot.png"]);
         expect(await h.state(id)).toMatchObject({ ...ended, followup: null });
         expect(await h.runs(id)).toHaveLength(2);
         expect(await h.wakes()).toHaveLength(2);
@@ -764,11 +770,11 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
         await end(["shot.png"]);
         expect(h.deps.artifacts.put).toHaveBeenCalledOnce();
         expect(await h.state(id)).toMatchObject(ended);
-        expect(await posted(h)).toEqual(["cloud_agent", "shot.png"]);
+        expect(await posted(h)).toEqual(["cloud_agent", "cloud_agent", "shot.png"]);
         expect(await h.wakes()).toHaveLength(2);
         await h.tool("cancel", { id });
         await h.poll(id);
-        expect(await posted(h)).toEqual(["cloud_agent", "shot.png"]);
+        expect(await posted(h)).toEqual(["cloud_agent", "cloud_agent", "shot.png"]);
         expect(await h.wakes()).toHaveLength(2);
       },
     );
@@ -866,6 +872,30 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       expect(await names()).toEqual(["cloud_agent"]);
     }, 10_000);
 
+    it("shows a file whose save was already going through when the limit ended", async () => {
+      const { h, id, end, message, names } = await launched();
+      const limit = copyLimit();
+      h.deps.events.publishSpaceChange.mockImplementationOnce(async () => limit.end());
+      try {
+        await end(["shot.png"]);
+      } finally {
+        limit.restore();
+      }
+      expect(await names()).toEqual(["cloud_agent", "shot.png"]);
+      expect(missingOf(await message())[0]).toBeUndefined();
+      expect(await h.state(id)).toMatchObject(ended);
+    });
+
+    it("posts no second card for a follow-up that names no files", async () => {
+      const { h, id, end } = await launched();
+      await end(["shot.png"]);
+      await h.tool("reply", { id, prompt: "Again" });
+      await h.poll(id);
+      await end([]);
+      expect(await posted(h)).toEqual(["cloud_agent", "shot.png"]);
+      expect(await h.wakes()).toHaveLength(2);
+    });
+
     it.each([
       ["has an unsupported type", "demo.webm", "demo.webm"],
       ["is too large", "large.png", "large.png"],
@@ -905,7 +935,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       });
     });
 
-    it("keeps each run's missing files apart, a follow-up's after its own files", async () => {
+    it("keeps each run's missing files apart, a follow-up's with its own files", async () => {
       const { h, id, end, message } = await launched();
       await end(["first.webm"]);
       await h.tool("reply", { id, prompt: "Again" });
@@ -915,7 +945,6 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       await end(["second.svg", "shot.png"]);
       expect(await chat(h)).toMatchObject([
         [{ kind: "cloud_agent", status: "finished", missingFiles: first }],
-        [{ kind: "image", name: "shot.png" }],
         [
           {
             kind: "cloud_agent",
@@ -923,6 +952,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
             status: "finished",
             missingFiles: { count: 1, names: ["second.svg"] },
           },
+          { kind: "image", name: "shot.png" },
         ],
       ]);
       expect(await h.wakes()).toHaveLength(2);
