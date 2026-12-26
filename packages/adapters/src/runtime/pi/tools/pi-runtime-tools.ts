@@ -427,6 +427,8 @@ function toAgentTool(
           const startedAt = Date.now();
           let result: unknown;
           let failure: unknown;
+          // Built-in definitions found by find_tool are our own text, so they are never cut short.
+          let foundBuiltinsOnly = false;
           try {
             result = await (async () => {
               if (tool.name === READ_TOOL_RESULT && !tool.route && host.toolResultRecovery) {
@@ -541,7 +543,7 @@ function toAgentTool(
                   host.computerModeAllowed && !host.computerModeAllowed()
                     ? deferred.filter((candidate) => !COMPUTER_MODE_TOOLS.has(candidate.name))
                     : deferred;
-                const { hits, result } = await findTools(
+                const { hits, result, builtinsOnly } = await findTools(
                   { deferred: findable, listed, search: host.request.searchTools },
                   args,
                   host.request.unavailableToolReasons,
@@ -552,6 +554,7 @@ function toAgentTool(
                   host.foundConnectorTools ??= new Map();
                   host.foundConnectorTools.set(hit.id, hit.connectorId);
                 }
+                foundBuiltinsOnly = builtinsOnly;
                 return {
                   content: [{ type: "text", text: JSON.stringify(result) }],
                   details: result,
@@ -621,9 +624,10 @@ function toAgentTool(
             const reported = markSoftFailure(result as AgentToolResult<unknown>);
             // The sandbox needs intact data without model-facing budget warnings.
             if (host.scriptExecution) return reported;
-            const finished = keepToolResultWhole(tool.name, args)
-              ? reported
-              : boundAgentToolResult(reported);
+            const finished =
+              foundBuiltinsOnly || keepToolResultWhole(tool.name, args)
+                ? reported
+                : boundAgentToolResult(reported);
             // Counted when the call finishes, so parallel siblings have taken their slots.
             const budgetWarning = host.steersBudgetWarning
               ? undefined

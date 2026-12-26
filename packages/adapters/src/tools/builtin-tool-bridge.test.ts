@@ -64,13 +64,10 @@ describe("built-in tool bridge", () => {
       "message_bot",
       "message_user",
       "read_file",
-      "read_history",
       "remember",
       "request_secret",
       "request_takeover",
       "run_subagent",
-      "schedule_list",
-      "search_history",
       "shell",
       "skill_read",
       "task_catalog",
@@ -80,13 +77,16 @@ describe("built-in tool bridge", () => {
       "write_file",
     ]);
     // Measure what Pi sends for the listed tools on an owner chat run.
+    // Schedules, history, meeting transcripts and email are found with find_tool.
     const definitions = toAgentTools(
       ownerChat,
       hostFor(async () => ({ ok: true })),
     ).map(({ name, description, parameters }) => ({ name, description, parameters }));
-    expect(Buffer.byteLength(JSON.stringify(definitions))).toBeLessThanOrEqual(20_000);
+    expect(Buffer.byteLength(JSON.stringify(definitions))).toBeLessThanOrEqual(17_000);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
+        "schedule_create",
+        "update_preferences",
         "diagnose",
         "render_plot",
         "show_products",
