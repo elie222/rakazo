@@ -18,6 +18,7 @@ import {
   selectVoiceProvider,
   voiceConnectionForm,
   voiceConnectionInput,
+  voiceProviderChoices,
   voiceProviderSelection,
   voiceUsesServerEndpoint,
 } from "@rakazo/contracts";
@@ -36,6 +37,7 @@ import { SettingsGroup, SettingsSwitch } from "../../components/settings/setting
 import { SettingsScreen } from "../../components/settings/settings-screen";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
+import type { MenuPickerChoice } from "../../components/ui/menu-picker";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../../lib/api/user-error";
 import {
@@ -387,11 +389,9 @@ export default function VoiceSettings() {
     }
   }
 
+  const picker = voiceProviderChoices(catalog, provider, credentials);
   const selected = catalog.find((entry) => entry.id === provider);
   const credential = credentials.find((entry) => entry.provider === provider);
-  const hiddenSelfHosted =
-    !catalog.some((entry) => entry.id === OPENAI_COMPATIBLE_PROVIDER_ID) &&
-    credentials.some((entry) => entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID);
 
   const selfHosted = voiceUsesServerEndpoint(selected);
   const listsSpeechModels = Boolean(selected?.speechModels && credential);
@@ -631,15 +631,17 @@ export default function VoiceSettings() {
     }
   }
 
-  const providerChoices = [
-    ...includedVoiceOption(status).map(({ value, label }) => ({
-      key: value,
-      label,
-      disabled: transcriptionOnly,
-    })),
-    ...catalog.map((entry) => ({ key: entry.id, label: entry.name })),
-    ...(deviceSettings ? [{ key: DEVICE_CHOICE, label: t`This device` }] : []),
-  ];
+  const providerChoices: MenuPickerChoice[] = picker.providers.map(({ value: key, label }) => ({
+    key,
+    label,
+  }));
+  for (const { value: key, label } of includedVoiceOption(status))
+    providerChoices.unshift({ key, label, disabled: transcriptionOnly });
+  if (deviceSettings) providerChoices.push({ key: DEVICE_CHOICE, label: t`This device` });
+  function changeProvider(key: string) {
+    if (key === (showingDevice ? DEVICE_CHOICE : provider)) return;
+    void (key === DEVICE_CHOICE ? chooseDeviceVoice(true) : chooseProvider(key));
+  }
   const failure = error ?? loadError;
   const shownError = error ?? (status ? loadError : null);
 
@@ -675,11 +677,17 @@ export default function VoiceSettings() {
             placeholder={t`Choose a provider`}
             choices={providerChoices}
             value={showingDevice ? DEVICE_CHOICE : provider}
-            onChange={(key) => {
-              if (key === (showingDevice ? DEVICE_CHOICE : provider)) return;
-              void (key === DEVICE_CHOICE ? chooseDeviceVoice(true) : chooseProvider(key));
-            }}
+            onChange={changeProvider}
           />
+          {!showingDevice && picker.regions.length ? (
+            <MenuPicker
+              label={t`Region`}
+              disabled={pending !== null || !deviceVoiceReady}
+              choices={picker.regions.map(({ value, label }) => ({ key: value, label }))}
+              value={provider}
+              onChange={changeProvider}
+            />
+          ) : null}
         </View>
       ) : null}
       {deviceVoiceReady && showingDevice ? (
@@ -688,7 +696,7 @@ export default function VoiceSettings() {
         </Text>
       ) : null}
       {/* Connections belong to the account, so a space never removes them. */}
-      {hiddenSelfHosted && scope === "account" ? (
+      {picker.hiddenSelfHosted && scope === "account" ? (
         <NativeActionButton
           label={t`Disconnect Self-hosted`}
           prominence="quiet"

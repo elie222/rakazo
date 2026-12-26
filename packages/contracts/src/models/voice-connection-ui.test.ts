@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { voiceConnectionForm } from "./voice-connection-ui.js";
+import { voiceConnectionForm, voiceProviderChoices } from "./voice-connection-ui.js";
 
 const entry = {
   id: "xai",
@@ -74,4 +74,28 @@ describe("voiceConnectionForm", () => {
       });
     }
   });
+});
+
+it("groups regions, opens the saved region and respects an explicit switch to an unconnected one", () => {
+  const base = { description: "", transcribe: false };
+  const catalog = [
+    { ...base, id: "single", name: "Single" },
+    { ...base, id: "a", name: "Speech A", region: { group: "Speech", label: "A" } },
+    { ...base, id: "b", name: "Speech B", region: { group: "Speech", label: "B" } },
+  ];
+  const saved = [{ provider: "b" }];
+  expect(voiceProviderChoices(catalog, "single", saved)).toEqual({
+    providers: [
+      { value: "single", label: "Single", connected: false },
+      { value: "b", label: "Speech", connected: true },
+    ],
+    regions: [],
+    hiddenSelfHosted: false,
+  });
+  const switched = voiceProviderChoices(catalog, "a", saved);
+  expect(switched.providers[1]).toEqual({ value: "a", label: "Speech", connected: false });
+  expect(switched.regions).toEqual([
+    { value: "a", label: "A" },
+    { value: "b", label: "B" },
+  ]);
 });
