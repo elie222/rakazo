@@ -1,0 +1,15 @@
+[Unit]
+Description=Restrict Rakazo bot-computer egress (rakazo-c* bridges)
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/rakazo-computer-egress --apply
+# Re-applies the restricted-egress rules at boot. The script that installs this unit and the
+# rules it applies live in infra/compose/restrict-computer-egress.sh; `sudo bash
+# restrict-computer-egress.sh` installs the script to the ExecStart path above and enables it.
+
+[Install]
+WantedBy=multi-user.target
