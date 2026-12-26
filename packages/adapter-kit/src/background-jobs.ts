@@ -444,9 +444,7 @@ const payloadSchemas = {
     userId: z.string().min(1),
     computerId: z.string().min(1),
   }),
-  "dev-sandbox.cleanup": z.object({
-    sandboxId: z.string().min(1),
-  }),
+  "dev-sandbox.cleanup": z.object({ sandboxId: z.string().min(1) }),
   "dev-sandbox.machine-delete": z.object({
     kind: z.string().min(1),
     providerRef: z.string().min(1),
@@ -463,9 +461,7 @@ const payloadSchemas = {
   "team_chat.ambient": z.object({ conversationId: z.string().min(1) }),
   "cloud_agent.poll": z.object({ agentId: z.string().min(1) }),
   "proactive.check": PersonalCheck,
-  "meeting.calendar-sync": z.object({
-    connectionId: z.string().min(1),
-  }),
+  "meeting.calendar-sync": z.object({ connectionId: z.string().min(1) }),
   "meeting.work": z.object({
     sessionId: z.string().min(1),
     action: z.enum([
