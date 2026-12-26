@@ -10,7 +10,7 @@ final class PanelSwipe {
   private(set) var position: CGFloat = 0
   private(set) var flight: MenuFlight?
   // Adjacent pages stay mounted and can scroll before their live snapshot arrives.
-  @ObservationIgnored private var readingHistory: Set<DraftKey> = []
+  @ObservationIgnored private var readingHistory: Set<ConversationKey> = []
   @ObservationIgnored var previewAtTop = true
   @ObservationIgnored var previewAtBottom = true
   private enum Axis { case bots, panel, transcript }
@@ -25,9 +25,9 @@ final class PanelSwipe {
   private var target: CGFloat { start - distance / (strip ? Self.stripStride : Self.pageWidth) }
   private var boundedTarget: CGFloat { min(lastSlot, max(firstSlot, target)) }
 
-  func atBottom(_ key: DraftKey) -> Bool { !readingHistory.contains(key) }
+  func atBottom(_ key: ConversationKey) -> Bool { !readingHistory.contains(key) }
 
-  func setAtBottom(_ bottom: Bool, for key: DraftKey) {
+  func setAtBottom(_ bottom: Bool, for key: ConversationKey) {
     if bottom { readingHistory.remove(key) } else { readingHistory.insert(key) }
   }
 
@@ -56,7 +56,8 @@ final class PanelSwipe {
       guard delta != .zero else { return false }
       // A trackpad scroll can arrive before the pointer's hover event.
       if chat.stage == .preview { chat.present(.reply) }
-      if chat.stage.subscribed && chat.bots.count > 1 {
+      let canSwitch = chat.stage.subscribed && chat.bots.count > 1
+      if canSwitch {
         pending.width += delta.width
         pending.height += delta.height
         guard max(abs(pending.width), abs(pending.height)) >= 5 else { return true }
@@ -65,7 +66,7 @@ final class PanelSwipe {
       }
       let horizontal = abs(delta.width) > abs(delta.height)
       if horizontal {
-        axis = chat.stage.subscribed && chat.bots.count > 1 ? .bots : .transcript
+        axis = canSwitch ? .bots : .transcript
       } else if overHistory && (!atBottom(chat.active.key) || delta.height > 0) {
         axis = .transcript
       } else if overPreview && (delta.height > 0 ? !previewAtTop : !previewAtBottom) {

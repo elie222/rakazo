@@ -10,6 +10,8 @@ import {
   isRetryableError,
   MAX_RPC_RESPONSE_BYTES,
   readResponseWithin,
+  requestDeadline,
+  withAbort,
 } from "@rakazo/core";
 
 let build: Promise<string | undefined> | undefined;
@@ -42,6 +44,27 @@ export async function scopedRequest(
   return { headers, credentials: "include", redirect: "error" };
 }
 
+// Bound both the fetch and the body read, including transports that ignore
+// cancellation. Only one-shot reads use this deadline, never the live stream.
+export async function readThread<T>(
+  parent: AbortSignal,
+  request: (options: { signal: AbortSignal; context: { maxBytes: number } }) => Promise<T>,
+  maxBytes = MAX_RPC_RESPONSE_BYTES,
+) {
+  const deadline = requestDeadline(5000, "Menu bar chat read timed out", parent);
+  const { signal } = deadline;
+  try {
+    signal.throwIfAborted();
+    return await withAbort(request({ signal, context: { maxBytes } }), signal);
+  } catch (error) {
+    if (signal.aborted && !parent.aborted && isRetryableError(error))
+      throw new DOMException(signal.reason.message, "TimeoutError");
+    throw error;
+  } finally {
+    deadline.dispose();
+  }
+}
+
 export function createMiniRpc(
   origin: string,
   fetch: (url: string, init: RequestInit) => Promise<Response>,
@@ -50,7 +73,7 @@ export function createMiniRpc(
 ): ContractRouterClient<AppContract> {
   const url = new URL("/rpc", origin);
   return createORPCClient(
-    new RPCLink<{ neighbor?: boolean }>({
+    new RPCLink<{ maxBytes?: number }>({
       url,
       async fetch(request, _init, { signal, context }) {
         // Pass bytes to Electron instead of replaying a Node request stream.
@@ -61,7 +84,7 @@ export function createMiniRpc(
           body: request.body ? await request.arrayBuffer() : undefined,
           signal,
         });
-        if (context.neighbor === undefined) return response;
+        if (context.maxBytes === undefined) return response;
         if (signal?.aborted) {
           cancelResponseBody(response);
           signal.throwIfAborted();
@@ -72,7 +95,7 @@ export function createMiniRpc(
           throw Object.assign(new Error("Menu bar preview refused"), { status: response.status });
         }
         const bytes = await readResponseWithin(response, {
-          maxBytes: context.neighbor ? 2 * 1024 * 1024 : MAX_RPC_RESPONSE_BYTES,
+          maxBytes: context.maxBytes,
           tooLargeMessage: "Menu bar preview is too large",
           signal,
         });

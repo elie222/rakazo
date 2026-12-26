@@ -14,6 +14,11 @@ struct Labels: Decodable {
   let expand, empty, reply, send, loading, older, open, retry, unread, typing: String
 }
 
+// A bot can switch between private and shared conversations.
+struct ConversationKey: Hashable {
+  let bot, thread: String
+}
+
 struct Bot: Decodable, Identifiable {
   let id, name: String
   let unread: Bool
@@ -23,7 +28,7 @@ struct Bot: Decodable, Identifiable {
   var threadId: String
   var preview: String?
   var updatedAt: String?
-  var key: DraftKey { DraftKey(bot: id, thread: threadId) }
+  var key: ConversationKey { ConversationKey(bot: id, thread: threadId) }
 }
 
 struct Message: Decodable, Identifiable {
@@ -31,10 +36,17 @@ struct Message: Decodable, Identifiable {
   let outgoing: Bool
   var images: [String]?
   var overflow: Bool?
+
+  func attachments(in key: ConversationKey) -> [ImageKey] {
+    (images ?? []).map {
+      ImageKey(botId: key.bot, threadId: key.thread, messageId: id, artifactId: $0)
+    }
+  }
 }
 
 struct ImageKey: Hashable, Decodable {
   let botId, threadId, messageId, artifactId: String
+  var conversation: ConversationKey { ConversationKey(bot: botId, thread: threadId) }
 }
 
 struct Transcript: Decodable {
@@ -44,10 +56,10 @@ struct Transcript: Decodable {
   let running, canSend, hasMore: Bool
   var separateNotice: Bool?
 
-  var key: DraftKey { DraftKey(bot: botId, thread: threadId) }
+  var key: ConversationKey { ConversationKey(bot: botId, thread: threadId) }
 
   func contains(_ image: ImageKey) -> Bool {
-    image.botId == botId && image.threadId == threadId
+    image.conversation == key
       && messages.contains {
         $0.id == image.messageId && $0.images?.contains(image.artifactId) == true
       }
@@ -59,7 +71,7 @@ struct Update: Decodable {
     case roster([Bot], Labels)
     case toggle(Anchor)
     case restored(String)
-    case alert(Anchor, DraftKey, String)
+    case alert(Anchor, ConversationKey, String)
     case preview(Transcript)
     case thread(Transcript)
     case image(ImageKey, String?)
@@ -90,7 +102,7 @@ struct Update: Decodable {
     case "alert":
       event = .alert(
         try fields.decode(Anchor.self, forKey: .anchor),
-        DraftKey(bot: try string(.botId), thread: try string(.threadId)), try string(.text))
+        ConversationKey(bot: try string(.botId), thread: try string(.threadId)), try string(.text))
     case "preview":
       event = .preview(try Transcript(from: decoder))
     case "thread":

@@ -2,6 +2,21 @@ import SwiftUI
 
 // One presentation drives the glass, composer, avatar and summary.
 struct MenuFlight: Equatable {
+  // AppKit's wheel targets and SwiftUI's scroll clips share the same insets.
+  static let panelWidth: CGFloat = 410
+  static let menuGap: CGFloat = 7
+  static let padding: CGFloat = 11
+  static let composerHeight: CGFloat = 42
+  static let composerInset = composerHeight + padding
+  static let chatHeader: CGFloat = 76
+  static let chatFooter = composerInset + padding
+  static let transcriptInset: CGFloat = 14
+  static let transcriptWidth = Stage.chat.width - 2 * transcriptInset
+  static let titleHeight: CGFloat = 16
+  static let titleSpacing: CGFloat = 5
+  static let previewHeader = padding + titleHeight + titleSpacing
+  static let previewInsets = previewHeader + padding
+
   static let closeTime = 0.39
   static let openMotion = Animation.spring(duration: 0.52, bounce: 0.29)
   var visible: CGFloat = 0
@@ -35,7 +50,10 @@ struct MenuFlight: Equatable {
   var chatHeight: CGFloat {
     min(availableHeight, max(Stage.chat.height, previewHeight + Self.historyRoom))
   }
-  var transcriptHeight: CGFloat { chatHeight - 140 }
+  var transcriptHeight: CGFloat { chatHeight - Self.chatHeader - Self.chatFooter }
+  var viewportHeight: CGFloat { max(0, height - Self.chatHeader - Self.chatFooter) }
+  var composerSpace: CGFloat { Self.composerInset * composer }
+  var composerTop: CGFloat { height - 26 * (1 - composer) - composerSpace }
   var height: CGFloat {
     let compact = previewHeight + (Stage.reply.height - Stage.preview.height) * composer
     return compact + (chatHeight - compact) * expansion
@@ -62,18 +80,20 @@ struct MenuFlight: Equatable {
   var row: CGFloat { smooth(travel, 0.22, 0.84) }
   var summary: CGFloat { 1 - smooth(expansion, 0, 0.17) }
   var messages: CGFloat { smooth(expansion, 0.02, 0.52) }
-  var viewportHeight: CGFloat { max(0, height - 140) }
   var movingBubble: Bool { expansion > 0 && expansion < 1 }
-  var bubbleTop: CGFloat { 30 + 46 * smooth(expansion, 0, 0.32) }
+  var bubbleTop: CGFloat { 30 + (Self.chatHeader - 30) * smooth(expansion, 0, 0.32) }
 
   func bubbleFrame(from source: CGRect, to row: CGRect?) -> CGRect {
     // The transcript is bottom-aligned in a growing viewport. Resolve the
     // destination at full size before applying the finger's progress once.
-    let lastBottom = chatHeight - 75
+    let lastBottom = chatHeight - Self.chatFooter - Self.padding
     let end =
       row?.offsetBy(
         dx: (Stage.chat.width - width) / 2, dy: transcriptHeight - viewportHeight
-      ) ?? CGRect(x: 14, y: lastBottom - source.height, width: source.width, height: source.height)
+      )
+      ?? CGRect(
+        x: Self.transcriptInset, y: lastBottom - source.height, width: source.width,
+        height: source.height)
     func mix(_ from: CGFloat, _ to: CGFloat) -> CGFloat { from + (to - from) * expansion }
     var frame = CGRect(
       x: mix(source.minX, end.minX), y: mix(source.minY, end.minY),
@@ -115,7 +135,7 @@ struct MenuMark: View {
       }
       return mark
     }
-    return NSImage(named: "QuickAskTemplate")
+    return nil
   }()
 
   var body: some View {

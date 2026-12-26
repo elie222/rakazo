@@ -33,9 +33,7 @@ struct BotAvatar: View {
         }.value
         guard !Task.isCancelled else { return }
         image = thumbnail.map { NSImage(cgImage: $0, size: .zero) }
-      } else if icon.hasPrefix("data:image/svg+xml;base64,")
-        || icon.hasPrefix("data:image/png;base64,")
-      {
+      } else if icon.hasPrefix("data:image/svg+xml;base64,") {
         image = NSImage(data: bytes)
       } else {
         image = nil
@@ -70,7 +68,7 @@ struct BotStrip: View {
       .compositingGroup()
       .frame(width: Stage.chat.width, height: 72)
       .padding(.top, top)
-      .frame(width: 410)
+      .frame(width: MenuFlight.panelWidth)
       .mask {
         ZStack {
           StripFade(position: position, last: CGFloat(chat.bots.count - 1))

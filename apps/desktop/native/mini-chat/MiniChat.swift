@@ -94,6 +94,7 @@ final class MiniChat: NSObject, NSApplicationDelegate {
       chat = Conversation(session: update.session, bots: bots, labels: labels, emit: Self.emit)
       chat?.onStageChange = { [weak self] stage in self?.refresh(stage) }
       chat?.onReturnToTray = { [weak self] in self?.restoreTray() }
+      return
     }
     guard let chat, chat.session == update.session else { return }
     switch update.event {
@@ -153,7 +154,9 @@ final class MiniChat: NSObject, NSApplicationDelegate {
       host.safeAreaRegions = []
       panel.contentView = host
     }
-    let target = NSRect(x: center - 205, y: frame.maxY - height, width: 410, height: height)
+    let target = NSRect(
+      x: center - MenuFlight.panelWidth / 2, y: frame.maxY - height,
+      width: MenuFlight.panelWidth, height: height)
     if panel.frame != target { panel.setFrame(target, display: true) }
   }
 
@@ -245,7 +248,8 @@ final class MiniChat: NSObject, NSApplicationDelegate {
     let height = chat?.flight.height ?? stage.height
     return NSRect(
       x: panel.frame.midX - stage.width / 2,
-      y: panel.frame.maxY - menuHeight - 7 - height, width: stage.width, height: height)
+      y: panel.frame.maxY - menuHeight - MenuFlight.menuGap - height, width: stage.width,
+      height: height)
   }
 
   private func updatePointer() {
@@ -288,20 +292,24 @@ final class MiniChat: NSObject, NSApplicationDelegate {
       return consumeMomentum
     }
     let point = panel.convertPoint(toScreen: event.locationInWindow)
-    guard swipe.tracking || bubble.contains(point) else { return false }
-    let y = bubble.maxY - point.y
+    let bounds = bubble
+    guard swipe.tracking || bounds.contains(point) else { return false }
+    let y = bounds.maxY - point.y
     // Controls follow the finger. History keeps NSScrollView's configured direction.
+    let inHeader = y < MenuFlight.chatHeader
     let history =
-      chat.stage == .chat && y >= 76 && y < bubble.height - 64
-      && abs(point.x - bubble.midX) < TranscriptPager.width / 2
-    let overPreview = chat.stage == .reply && y >= 32 && y < bubble.height - 53
+      chat.stage == .chat && !inHeader && y < bounds.height - MenuFlight.chatFooter
+      && abs(point.x - bounds.midX) < MenuFlight.transcriptWidth / 2
+    let overPreview =
+      chat.stage == .reply && y >= MenuFlight.previewHeader
+      && y < bounds.height - MenuFlight.composerInset
     let scale: CGFloat =
       event.hasPreciseScrollingDeltas ? (event.isDirectionInvertedFromDevice ? 1 : -1) : 20
     let delta = CGSize(
       width: event.scrollingDeltaX * scale,
       height: event.scrollingDeltaY * (history || overPreview ? abs(scale) : scale))
     consumeMomentum = swipe.move(
-      delta, inHeader: y < 76, overHistory: history, chat: chat,
+      delta, inHeader: inHeader, overHistory: history, chat: chat,
       overPreview: overPreview)
     if event.phase.isEmpty {
       wheelEnd = Task {

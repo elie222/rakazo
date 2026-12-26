@@ -23,7 +23,7 @@ struct PreviewPager: View {
   var body: some View {
     let pages = chat.bots.enumerated().filter { abs(CGFloat($0.offset) - position) < 2 }
     ZStack(alignment: .top) {
-      ForEach(pages, id: \.element.id) { index, bot in
+      ForEach(pages, id: \.element.key) { index, bot in
         let distance = CGFloat(index) - position
         let active = bot.id == chat.active.id
         PreviewPage(chat: chat, bot: bot, flight: flight, active: active)
@@ -33,7 +33,7 @@ struct PreviewPager: View {
           .accessibilityHidden(!active)
       }
     }
-    .frame(width: flight.width, height: flight.height - 53 * flight.composer, alignment: .top)
+    .frame(width: flight.width, height: flight.height - flight.composerSpace, alignment: .top)
     .mask {
       LinearGradient(
         stops: [
@@ -85,13 +85,13 @@ private struct PreviewPage: View {
     let outgoing = message?.outgoing == true
     let alignment: Alignment = outgoing ? .trailing : .leading
     let text = chat.preview(for: bot)
-    VStack(alignment: .leading, spacing: 5) {
+    VStack(alignment: .leading, spacing: MenuFlight.titleSpacing) {
       Text(verbatim: bot.name)
         .font(.system(size: 13, weight: .semibold))
         .lineLimit(1)
         .padding(.leading, 8)
         .padding(.trailing, 26)
-        .frame(height: 16)
+        .frame(height: MenuFlight.titleHeight)
         .opacity(flight.summary)
       ScrollView {
         VStack(alignment: outgoing ? .trailing : .leading, spacing: 5) {
@@ -103,10 +103,8 @@ private struct PreviewPage: View {
               .opacity(flight.summary)
           }
           if let message {
-            ForEach(message.images ?? [], id: \.self) { artifact in
-              let key = ImageKey(
-                botId: bot.id, threadId: bot.threadId, messageId: message.id, artifactId: artifact)
-              InlineImage(chat: chat, key: key, compact: true)
+            ForEach(message.attachments(in: bot.key), id: \.self) { key in
+              MessageImage(chat: chat, key: key, active: chat.stage != .chat)
                 .opacity(flight.summary)
             }
           }
@@ -127,12 +125,13 @@ private struct PreviewPage: View {
           // Measure the content rather than the clipped viewport. Publish it
           // after the notification's presentation transaction has finished.
           Task { @MainActor in
-            chat.measureSummary(max(Stage.preview.height, height + 43), for: bot.id)
+            chat.measureSummary(
+              max(Stage.preview.height, height + MenuFlight.previewInsets), for: bot.key)
           }
         }
       }
       .scrollBounceBehavior(.basedOnSize)
-      .frame(height: flight.previewHeight - 43)
+      .frame(height: flight.previewHeight - MenuFlight.previewInsets)
       .onScrollGeometryChange(for: Edges.self) { geometry in
         Edges(
           top: geometry.visibleRect.minY <= 1,
@@ -147,7 +146,7 @@ private struct PreviewPage: View {
       }
     }
     .padding(.horizontal, 12)
-    .padding(.vertical, 11)
+    .padding(.vertical, MenuFlight.padding)
     .frame(width: flight.width, alignment: .leading)
     .contentShape(Rectangle())
     .onTapGesture { expand() }
@@ -190,11 +189,11 @@ struct TravelingBubble: View {
       .mask {
         VStack(spacing: 0) {
           LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-            .frame(height: 11 * flight.expansion)
+            .frame(height: MenuFlight.padding * flight.expansion)
           Color.black
         }
         .padding(.top, flight.bubbleTop)
-        .padding(.bottom, 53 * flight.composer)
+        .padding(.bottom, flight.composerSpace)
       }
       .allowsHitTesting(false)
       .accessibilityHidden(true)

@@ -10,12 +10,12 @@ import {
   sliceWellFormed,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
-import type { Rectangle } from "electron";
 import type { MiniChatPipe } from "./helper.js";
 import { miniChatError, miniChatLabels } from "./labels.js";
 import { loadMessageImage, loadPhoto } from "./photos.js";
-import type { MiniChatAction, MiniChatUpdate } from "./protocol.js";
+import type { MenuAnchor, MiniChatAction, MiniChatUpdate } from "./protocol.js";
 import { miniChatAction, miniChatUpdate } from "./protocol.js";
+import type { MenuBot } from "./roster.js";
 import { cachePhoto, panelBots, rosterForSpace } from "./roster.js";
 import { createMiniRpc } from "./rpc.js";
 import { followMiniChat, miniChatPages } from "./thread.js";
@@ -24,10 +24,9 @@ type Options = {
   origin: string;
   spaceId: string | null;
   fetch: Parameters<typeof createMiniRpc>[1];
-  anchor: () => Rectangle | undefined;
+  anchor: () => MenuAnchor | undefined;
   reveal: (botId: string) => void;
-  standalone: () => boolean;
-  previews: () => boolean;
+  previewSource: () => "page" | "background" | undefined;
   coverTray: (covered: boolean) => void;
   changed: () => void;
   failed: () => void;
@@ -39,21 +38,35 @@ export function createMiniChat(options: Options) {
   const session = randomUUID();
   const lifetime = new AbortController();
   const { signal } = lifetime;
-  let identity: { userId: string; spaceId: string; streamReplies: boolean } | undefined;
-  let client: ReturnType<typeof createMiniRpc> | undefined;
-  let bots: ReturnType<typeof rosterForSpace> = new Map();
+  let account: Awaited<ReturnType<typeof discover>> | undefined;
+  let bots = new Map<string, MenuBot>();
   let selection: ReturnType<typeof followMiniChat> | undefined;
-  let pages: ReturnType<typeof miniChatPages> | undefined;
   let wake: NodeJS.Timeout | undefined;
   let pipe: MiniChatPipe | undefined;
   let ready = false;
   let completion: { threadId: string; text: string; lastId?: string } | undefined;
-  let roster: Extract<MiniChatUpdate, { type: "roster" }> | undefined;
-  let lastRoster: unknown[] = [];
+  let lastRoster: { labels: ReturnType<typeof miniChatLabels>; bots: MenuBot[] } | undefined;
+
+  async function discover(feedSignal: AbortSignal) {
+    const { origin, fetch, spaceId } = options;
+    const me = await createMiniRpc(origin, fetch, spaceId).me(undefined, { signal: feedSignal });
+    feedSignal.throwIfAborted();
+    if (!me.userId || !me.spaceId || (spaceId && me.spaceId !== spaceId)) {
+      throw Object.assign(new Error("Invalid menu bar account"), { status: 401 });
+    }
+    const scope = {
+      session,
+      userId: me.userId,
+      spaceId: me.spaceId,
+      streamReplies: me.chatPreferences?.streamReplies ?? false,
+    };
+    const rpc = createMiniRpc(origin, fetch, me.spaceId, me.userId);
+    return { scope, rpc, pages: miniChatPages(rpc.threads, scope, write) };
+  }
 
   function close() {
     completion = undefined;
-    pages?.close();
+    account?.pages.close();
     selection?.close();
     selection = undefined;
   }
@@ -63,8 +76,7 @@ export function createMiniChat(options: Options) {
     pipe?.stop();
     pipe = undefined;
     ready = false;
-    roster = undefined;
-    lastRoster = [];
+    lastRoster = undefined;
   }
   function dispose() {
     if (signal.aborted) return;
@@ -81,7 +93,7 @@ export function createMiniChat(options: Options) {
     options.failed();
   }
   function write(update: MiniChatUpdate) {
-    if (!ready || !pipe) return;
+    if (!ready || !pipe) return false;
     // Some completion notices (for example, a suggestion for a reviewer)
     // have no corresponding message. Preserve the notice until a matching
     // reply or a newer message arrives, without inserting it into history.
@@ -103,8 +115,9 @@ export function createMiniChat(options: Options) {
       }
     }
     const parsed = miniChatUpdate.safeParse(update);
-    if (!parsed.success && update.type === "preview") return;
-    if (!parsed.success || !pipe.write(parsed.data)) fail();
+    if (parsed.success && pipe.write(parsed.data)) return true;
+    if (parsed.success || update.type !== "preview") fail();
+    return false;
   }
   function showRoster() {
     if (signal.aborted) return;
@@ -115,18 +128,20 @@ export function createMiniChat(options: Options) {
       }
       return;
     }
-    const labels = miniChatLabels();
-    const key = [labels, ...bots.values()];
-    if (isDeepStrictEqual(key, lastRoster)) return;
-    lastRoster = key;
-    roster = { type: "roster", session, bots: panelBots(bots), labels };
-    if (pipe) return write(roster);
+    if (pipe) {
+      if (!ready) return;
+      const roster = { labels: miniChatLabels(), bots: [...bots.values()] };
+      if (isDeepStrictEqual(roster, lastRoster)) return;
+      lastRoster = roster;
+      write({ type: "roster", session, labels: roster.labels, bots: panelBots(bots) });
+      return;
+    }
     try {
       const next = options.start((value) => {
         if (signal.aborted || next !== pipe) return;
-        if (!ready && (value as { type?: unknown })?.type === "ready" && roster) {
+        if (!ready && (value as { type?: unknown })?.type === "ready") {
           ready = true;
-          write(roster);
+          showRoster();
           options.changed();
           return;
         }
@@ -140,17 +155,18 @@ export function createMiniChat(options: Options) {
   }
 
   const refreshes = createRefreshCoalescer(async () => {
-    if (!identity || !client || signal.aborted) return;
-    const list = await client.bots.list(undefined, { signal });
+    if (!account || signal.aborted) return;
+    const { scope, rpc, pages } = account;
+    const list = await rpc.bots.list(undefined, { signal });
     if (signal.aborted) return;
     const now = Date.now();
     const previous = bots;
-    bots = rosterForSpace(list, identity.spaceId, previous, now);
+    bots = rosterForSpace(list, scope.spaceId, previous, now);
     clearTimeout(wake);
     const next = nextChatWake(list, now);
     if (next !== null) wake = setTimeout(refresh, Math.min(next - now, 2147483647));
     if (selection && bots.get(selection.botId)?.threadId !== selection.threadId) close();
-    else pages?.update(bots);
+    else pages.update(bots);
     showRoster();
     // File references can arrive instead of inline photos. Publish the strip immediately,
     // then update it once for the batch. Repeated roster signals reuse the same version.
@@ -158,7 +174,7 @@ export function createMiniChat(options: Options) {
     for (const { id, version } of bots.values()) {
       if (!version || previous.get(id)?.version === version) continue;
       pending.push(
-        loadPhoto(options, identity, id, version, signal).then((photo) => {
+        loadPhoto(options, scope, id, version, signal).then((photo) => {
           if (photo && !signal.aborted) cachePhoto(bots, id, version, photo);
         }),
       );
@@ -174,31 +190,11 @@ export function createMiniChat(options: Options) {
   function error(botId: string, details: { nonce?: string; older?: true } = {}) {
     write({ type: "error", session, botId, ...details, message: miniChatError(!!details.nonce) });
   }
-  function select(botId: string) {
-    const bot = bots.get(botId);
-    if (!identity || !client || !bot || !pages) return;
-    if (completion?.threadId !== bot.threadId) completion = undefined;
-    selection?.close();
-    selection = followMiniChat(
-      client.threads,
-      {
-        session,
-        userId: identity.userId,
-        spaceId: identity.spaceId,
-        botId,
-        threadId: bot.threadId,
-      },
-      write,
-      (details) => error(botId, details),
-      identity.streamReplies,
-      pages.select(bot, bots),
-    );
-  }
   async function send({ botId, threadId, nonce, text }: Extract<MiniChatAction, { type: "send" }>) {
-    if (!client || !selection?.current?.canSend) return error(botId, { nonce });
+    if (!account || !selection?.current?.canSend) return error(botId, { nonce });
     const current = () => !signal.aborted && bots.get(botId)?.threadId === threadId;
     try {
-      await client.threads.send(
+      await account.rpc.threads.send(
         { botId, expectedThreadId: threadId, clientNonce: nonce, text },
         { signal },
       );
@@ -213,25 +209,33 @@ export function createMiniChat(options: Options) {
   function receive(action: MiniChatAction) {
     if (action.type === "tray") {
       options.coverTray(action.covered);
-      if (
-        !action.covered &&
-        action.nonce &&
-        !pipe?.write({ type: "restored", session, nonce: action.nonce })
-      )
-        fail();
+      if (!action.covered && action.nonce)
+        write({ type: "restored", session, nonce: action.nonce });
       return;
     }
     if (action.type === "close") return close();
-    const { botId } = action;
-    const account = identity;
-    if (!client || !account || bots.get(botId)?.threadId !== action.threadId) return;
-    if (action.type === "select") return select(botId);
-    const target = selection ?? pages?.notice;
-    if (target?.botId !== botId || target.threadId !== action.threadId) return;
+    const { botId, threadId } = action;
+    const bot = bots.get(botId);
+    if (!account || !bot || bot.threadId !== threadId) return;
+    const { rpc, pages, scope } = account;
+    if (action.type === "select") {
+      if (completion?.threadId !== threadId) completion = undefined;
+      selection?.close();
+      selection = followMiniChat(
+        rpc.threads,
+        { ...scope, botId, threadId },
+        write,
+        (details) => error(botId, details),
+        pages.select(bot, bots),
+      );
+      return;
+    }
+    const target = selection ?? pages.notice;
+    if (target?.botId !== botId || target.threadId !== threadId) return;
     if (action.type === "open") return options.reveal(botId);
     if (action.type === "image")
       return void target.image(action, (signal) =>
-        loadMessageImage(options, account, botId, action.artifactId, signal),
+        loadMessageImage(options, scope, botId, action.artifactId, signal),
       );
     if (!selection) return;
     if (action.type === "older") return void selection.older();
@@ -239,7 +243,7 @@ export function createMiniChat(options: Options) {
     const { displayedSeq } = action;
     if (displayedSeq !== selection.current?.displayedSeq) return;
     const owner = selection;
-    const threads = client.threads;
+    const { threads } = rpc;
     // markRead resolves the bot's current conversation on the server. Check
     // that target again and cancel the write if this selection is retired.
     const readSignal = deadlineSignal(5000, owner.signal);
@@ -256,80 +260,61 @@ export function createMiniChat(options: Options) {
     );
   }
 
-  function alert(tag: string, body: string, title?: string) {
-    // A selected panel can't present a new alert. A completion may have no
-    // matching chat message, so leave the browser notification intact.
-    if (!options.previews() || !ready || !pipe || !pages || selection || !body.trim()) return false;
-    const bot = Array.from(bots.values()).find(
-      // The open chat uses its bare thread ID for failures and cancellations
-      // too. Only a normal message uses the unadorned bot name as its title.
-      (b) => (tag === b.threadId && title === b.name) || tag === `${b.threadId}:completion`,
-    );
-    if (!bot?.notifyOnFinish) return false;
+  function preview(bot: MenuBot, body: string, kind: "message" | "completion") {
+    // An open conversation can't display another alert, so leave it with the browser.
+    if (!account || !ready || selection || !bot.notifyOnFinish || !body.trim()) return false;
+    const { pages } = account;
     if (pages.notice && pages.notice.botId !== bot.id) return false;
     const anchor = options.anchor();
     if (!anchor) return false;
-    const accepted = pipe.write({
-      type: "alert",
-      session,
-      botId: bot.id,
-      threadId: bot.threadId,
-      text: sliceWellFormed(body, 1024),
-      anchor,
-    });
-    if (accepted) {
-      completion =
-        tag === `${bot.threadId}:completion`
-          ? {
-              threadId: bot.threadId,
-              text: plainTextFromMarkdown(body)
-                .replace(/(?:…|\.\.\.)$/, "")
-                .trim(),
-            }
-          : undefined;
-      pages.preview(bot);
+    const text = sliceWellFormed(body, 1024);
+    if (!write({ type: "alert", session, botId: bot.id, threadId: bot.threadId, text, anchor })) {
+      return false;
     }
-    return accepted;
+    completion =
+      kind === "completion"
+        ? {
+            threadId: bot.threadId,
+            text: plainTextFromMarkdown(text)
+              .replace(/(?:…|\.\.\.)$/, "")
+              .trim(),
+          }
+        : undefined;
+    pages.preview(bot);
+    return true;
+  }
+
+  function alert(tag: string, body: string, title: string) {
+    if (options.previewSource() !== "page") return false;
+    // Failures and cancellations also use the bare thread ID, with a different title.
+    for (const bot of bots.values()) {
+      if (tag === bot.threadId && title === bot.name) return preview(bot, body, "message");
+      if (tag === `${bot.threadId}:completion`) return preview(bot, body, "completion");
+    }
+    return false;
   }
 
   // Pin every request after discovery, including reconnects, to the same user and Space.
   const stopFeed = followStream(
     async (feedSignal) => {
-      if (!identity) {
-        const me = await createMiniRpc(options.origin, options.fetch, options.spaceId).me(
-          undefined,
-          { signal: feedSignal },
-        );
-        feedSignal.throwIfAborted();
-        if (!me.userId || !me.spaceId || (options.spaceId && me.spaceId !== options.spaceId)) {
-          throw Object.assign(new Error("Invalid menu bar account"), { status: 401 });
-        }
-        identity = {
-          userId: me.userId,
-          spaceId: me.spaceId,
-          streamReplies: me.chatPreferences?.streamReplies ?? false,
-        };
-        client = createMiniRpc(options.origin, options.fetch, me.spaceId, me.userId);
-        pages = miniChatPages(client.threads, { session, ...identity }, write);
-      }
-      const rpc = client!;
-      const events = rpc.notifications.subscribe(undefined, { signal: feedSignal });
+      account ??= await discover(feedSignal);
+      const events = account.rpc.notifications.subscribe(undefined, { signal: feedSignal });
       await Promise.all([events, refreshes.invalidate()]);
       return events;
     },
     (frame) => {
       if (frame.type === "roster" || frame.type === "organizations") refresh();
       const notice = frame.alert;
-      // While a page exists its notification decision already accounts for focus, mute and calls.
       if (
-        options.standalone() &&
-        notice?.kind === "completion" &&
-        !notice.groupId &&
-        !notice.externalConversationId &&
-        notice.spaceId === identity?.spaceId &&
-        bots.get(notice.botId)?.threadId === notice.threadId
+        options.previewSource() !== "background" ||
+        notice?.kind !== "completion" ||
+        notice.groupId ||
+        notice.externalConversationId ||
+        notice.spaceId !== account?.scope.spaceId
       )
-        alert(`${notice.threadId}:completion`, notice.body);
+        return;
+      const bot = bots.get(notice.botId);
+      if (bot && bot.threadId === notice.threadId) preview(bot, notice.body, "completion");
     },
     fail,
   );
@@ -343,7 +328,7 @@ export function createMiniChat(options: Options) {
     showRoster,
     toggle() {
       const anchor = options.anchor();
-      return !!(ready && anchor && pipe?.write({ type: "toggle", session, anchor }));
+      return !!anchor && write({ type: "toggle", session, anchor });
     },
   };
 }

@@ -1,165 +1,45 @@
-import { toUSVString } from "node:util";
 import type { ContractRouterClient } from "@orpc/contract";
-import type { AppContract, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
-import { isAttachmentImageMimeType, visibleTranscriptBlock } from "@rakazo/contracts";
+import type { AppContract, ThreadMessagePage, ThreadSnapshot } from "@rakazo/contracts";
 import {
-  activeThreadRuns,
-  channelMessageSender,
   createRefreshCoalescer,
-  isComposingProgress,
-  isDurableMessage,
-  isOwnMessage,
-  isQuestionAskBlock,
   isRetryableError,
-  isRunWaitingOnUser,
-  isRunWorking,
   isThreadSnapshotEvent,
   isTimeoutError,
   needsThreadSnapshotAfterEvent,
-  newestMessageSeq,
   prependThreadHistoryPage,
-  previewMessageText,
-  productTextLines,
   ResponseTooLargeError,
   reconcileRefreshedThread,
   reduceThreadSnapshot,
-  requestDeadline,
   runThreadSubscription,
-  userVisibleMessages,
-  withAbort,
-  withLiveStreamingProgress,
 } from "@rakazo/core";
-import { t } from "../i18n.js";
 import type { MiniChatAction, MiniChatUpdate } from "./protocol.js";
-import { miniImageMaxCount, miniTranscriptBytes, miniTranscriptRows } from "./protocol.js";
+import { readThread } from "./rpc.js";
+import type { RowCache } from "./transcript.js";
+import { miniTranscript } from "./transcript.js";
 
 export type MiniRpc = Pick<
   ContractRouterClient<AppContract>["threads"],
-  "get" | "head" | "messages" | "subscribe" | "send" | "markRead"
+  "get" | "head" | "messages" | "subscribe"
 >;
 type ThreadUpdate = Extract<MiniChatUpdate, { type: "thread" }>;
 type ImageRequest = Extract<MiniChatAction, { type: "image" }>;
 type ImageUpdate = Extract<MiniChatUpdate, { type: "image" }>;
 type Row = ThreadUpdate["messages"][number];
-type Target = { session: string; userId: string; spaceId: string; botId: string; threadId: string };
-type RowCache = WeakMap<ThreadMessage, { row: Row; bytes: number }>;
+type Scope = { session: string; userId: string; spaceId: string; streamReplies: boolean };
+type Target = Scope & { botId: string; threadId: string };
 
-function miniRow(message: ThreadMessage, userId: string): Row | undefined {
-  if (message.role === "system") return;
-  const images = new Set<string>();
-  const lines: string[] = [];
-  for (const raw of message.blocks) {
-    const block = visibleTranscriptBlock(raw);
-    // Keep entire user-visible bubbles. Reply excerpts are intentionally shorter
-    // and must never replace a channel message or a conversational question.
-    if (
-      block.kind === "text" ||
-      block.kind === "channel_message" ||
-      block.kind === "meta" ||
-      (block.kind === "progress" && !block.activity) ||
-      (block.kind === "ask" && isQuestionAskBlock(block))
-    ) {
-      if (block.text) lines.push(block.text);
-    } else if (block.kind === "feedback_receipt") {
-      lines.push(block.description);
-    } else if (block.kind === "products") {
-      lines.push(...productTextLines(block));
-    } else if (block.kind === "choice") {
-      lines.push(block.question);
-    } else if (block.kind === "card") {
-      for (const line of block.lines) lines.push(`${line.k} → ${line.v}`);
-    } else if (
-      (block.kind === "image" || block.kind === "file") &&
-      isAttachmentImageMimeType(block.mimeType) &&
-      typeof block.artifactId === "string" &&
-      /^[a-zA-Z0-9_-]{1,256}$/.test(block.artifactId) &&
-      images.size < miniImageMaxCount
-    ) {
-      images.add(block.artifactId);
-    }
-  }
-  let body = lines.join("\n").trim();
-  if (!body) {
-    if (!isDurableMessage(message)) return;
-    if (!images.size) {
-      const open = t("Open in Rakazo");
-      body = previewMessageText(message, { photo: open, attachment: open, message: open });
-    }
-  }
-  const sender = channelMessageSender(message.blocks);
-  const outgoing = !sender && isOwnMessage(message, userId);
-  const name = !outgoing && message.role === "user" ? (sender ?? message.author?.name) : undefined;
-  return {
-    id: message.id,
-    text: toUSVString([name, body].filter(Boolean).join(": ")),
-    outgoing,
-    ...(images.size && { images: [...images] }),
-  };
-}
-
-function miniTranscript(
-  snapshot: ThreadSnapshot,
-  userId: string,
-  cache: RowCache,
-  neighbor = false,
-) {
-  const messages: Row[] = [];
-  const displayed: ThreadMessage[] = [];
-  const visible = userVisibleMessages(snapshot.messages);
-  // Reserve space for the envelope and an explicit link to the full chat
-  // at the boundary. Never send a partial line as if it were the whole reply.
-  const capacity = (neighbor ? 64 * 1024 : miniTranscriptBytes) - 8192;
-  let budget = capacity;
-  let hasMore = snapshot.olderCursor !== null;
-  for (let i = visible.length - 1; i >= 0; i--) {
-    const message = visible[i]!;
-    let item = cache.get(message);
-    if (!item) {
-      const row = miniRow(message, userId);
-      if (!row) continue;
-      const bytes =
-        row.text.length > capacity ? capacity + 1 : Buffer.byteLength(JSON.stringify(row)) + 1;
-      item = { row, bytes };
-      cache.set(message, item);
-    }
-    budget -= item.bytes;
-    if (budget < 0 || (messages.length === miniTranscriptRows - 1 && i > 0)) {
-      if (!neighbor || messages.length === 0) {
-        messages.push({
-          id: item.row.id,
-          text: t("Open in Rakazo"),
-          outgoing: item.row.outgoing,
-          overflow: true,
-        });
-      }
-      hasMore = false;
-      break;
-    }
-    messages.push(item.row);
-    displayed.push(message);
-    if (neighbor && messages.length === 8) {
-      hasMore = false;
-      break;
-    }
-  }
-  const runs = activeThreadRuns(snapshot);
-  return {
-    messages: messages.reverse(),
-    displayedSeq: newestMessageSeq(displayed),
-    hasMore,
-    running: runs.some((run) => isRunWorking(run.status)) && !displayed.some(isComposingProgress),
-    // Approval cards, login prompts and computer takeover require the full chat.
-    canSend: !runs.some((run) => isRunWaitingOnUser(run.status)),
-  };
+function belongsToThread(page: ThreadMessagePage, threadId: string) {
+  return (
+    page.threadId === threadId && page.messages.every((message) => message.threadId === threadId)
+  );
 }
 
 function matches(next: ThreadSnapshot, botId: string, threadId: string, spaceId: string) {
   return (
     next.botId === botId &&
-    next.threadId === threadId &&
     !next.groupId &&
     (next.spaceId === undefined || next.spaceId === spaceId) &&
-    next.messages.every((message) => message.threadId === threadId)
+    belongsToThread(next, threadId)
   );
 }
 
@@ -168,26 +48,14 @@ type Bot = Pick<
   "id" | "threadId" | "preview" | "updatedAt"
 >;
 type Page = Omit<Bot, "id"> & { stop: AbortController; pending?: Promise<ThreadSnapshot> };
+const neighborResponseBytes = 2 * 1024 * 1024;
 
-// Bound both the fetch and the body read, including transports that ignore
-// cancellation. Only one-shot reads use this deadline, never the live stream.
-async function read<T>(
-  parent: AbortSignal,
-  request: (options: { signal: AbortSignal; context: { neighbor: boolean } }) => Promise<T>,
-  neighbor = false,
-) {
-  const deadline = requestDeadline(5000, "Menu bar chat read timed out", parent);
-  const { signal } = deadline;
-  try {
-    signal.throwIfAborted();
-    return await withAbort(request({ signal, context: { neighbor } }), signal);
-  } catch (error) {
-    if (signal.aborted && !parent.aborted && isRetryableError(error))
-      throw new DOMException(signal.reason.message, "TimeoutError");
-    throw error;
-  } finally {
-    deadline.dispose();
-  }
+function pageMatches(page: Page, bot: Bot) {
+  return (
+    page.threadId === bot.threadId &&
+    page.preview === bot.preview &&
+    page.updatedAt === bot.updatedAt
+  );
 }
 
 function imageReader(
@@ -221,7 +89,7 @@ type Notice = {
  * Swift owns display copies once the original snapshots have been released. */
 export function miniChatPages(
   threads: Pick<MiniRpc, "get">,
-  scope: Omit<Target, "botId" | "threadId"> & { streamReplies: boolean },
+  scope: Scope,
   publish: (update: Extract<MiniChatUpdate, { type: "preview" }> | ImageUpdate) => void,
 ) {
   const pages = new Map<string, Page>();
@@ -231,23 +99,18 @@ export function miniChatPages(
   function load({ id: botId, threadId, preview, updatedAt }: Bot) {
     pages.get(botId)?.stop.abort();
     const stop = new AbortController();
-    const alert = botId === notice?.botId;
-    const neighbor = !alert && botId !== active;
-    const pending = read(stop.signal, (options) => threads.get({ botId }, options), neighbor).catch(
-      (error) => {
-        // Opening an alert or swiping may have promoted a read that is
-        // already near its deadline. Give the live request its own budget.
-        if (
-          !(neighbor || alert) ||
-          stop.signal.aborted ||
-          active !== botId ||
-          !isRetryableError(error) ||
-          !(isTimeoutError(error) || (neighbor && error instanceof ResponseTooLargeError))
-        )
-          throw error;
-        return read(stop.signal, (options) => threads.get({ botId }, options));
-      },
-    );
+    const speculative = botId !== active;
+    const neighbor = speculative && botId !== notice?.botId;
+    const get = (maxBytes?: number) =>
+      readThread(stop.signal, (options) => threads.get({ botId }, options), maxBytes);
+    const pending = get(neighbor ? neighborResponseBytes : undefined).catch((error) => {
+      // Only a preview promoted while in flight gets a fresh live read budget.
+      const promoted = speculative && active === botId && !stop.signal.aborted;
+      const exhausted =
+        isTimeoutError(error) || (neighbor && error instanceof ResponseTooLargeError);
+      if (promoted && exhausted && isRetryableError(error)) return get();
+      throw error;
+    });
     const page: Page = { threadId, preview, updatedAt, stop, pending };
     pages.set(botId, page);
     void pending
@@ -259,9 +122,8 @@ export function miniChatPages(
           !matches(next, botId, threadId, scope.spaceId)
         )
           return;
-        const shown = withLiveStreamingProgress(next, scope.streamReplies)!;
         const current = botId === notice?.botId ? notice : undefined;
-        const { messages, running } = miniTranscript(shown, scope.userId, new WeakMap(), !current);
+        const { messages, running } = miniTranscript(next, { ...scope, neighbor: !current });
         if (current) current.latest = messages.at(-1);
         publish({
           type: "preview",
@@ -272,7 +134,7 @@ export function miniChatPages(
           running,
           canSend: false,
           hasMore: false,
-          displayedSeq: 0,
+          displayedSeq: null,
         });
       })
       .catch(() => {
@@ -299,7 +161,7 @@ export function miniChatPages(
       const bot = bots.get(notice.botId);
       if (bot?.threadId !== notice.threadId) return close();
       const page = pages.get(notice.botId);
-      if (!page || bot.updatedAt !== page.updatedAt || bot.preview !== page.preview) load(bot);
+      if (!page || !pageMatches(page, bot)) load(bot);
       return;
     }
     if (!active) return;
@@ -309,13 +171,7 @@ export function miniChatPages(
     for (const [id, page] of pages) {
       if (id === active) continue;
       const bot = bots.get(id);
-      if (
-        neighbors.includes(id) &&
-        bot?.threadId === page.threadId &&
-        bot.preview === page.preview &&
-        bot.updatedAt === page.updatedAt
-      )
-        continue;
+      if (bot && neighbors.includes(id) && pageMatches(page, bot)) continue;
       page.stop.abort();
       pages.delete(id);
     }
@@ -364,13 +220,13 @@ export function followMiniChat(
   target: Target,
   publish: (update: ThreadUpdate | ImageUpdate) => void,
   report: (details?: { older: true }) => void,
-  streamReplies: boolean,
-  initial?: Promise<ThreadSnapshot>,
+  initial: Promise<ThreadSnapshot>,
 ) {
-  const { session, userId, spaceId, botId, threadId } = target;
+  const { session, spaceId, botId, threadId } = target;
   const lifetime = new AbortController();
   const signal: AbortSignal = lifetime.signal;
-  const rows: RowCache = new WeakMap();
+  const cache: RowCache = new WeakMap();
+  let firstRead: Promise<ThreadSnapshot> | undefined = initial;
   let snapshot: ThreadSnapshot | null = null;
   let last: ThreadUpdate | undefined;
   let paging = false;
@@ -379,8 +235,7 @@ export function followMiniChat(
   function commit(next: ThreadSnapshot | null, history = false) {
     if (signal.aborted || !next) return;
     snapshot = next;
-    const shown = withLiveStreamingProgress(next, streamReplies)!;
-    const page = miniTranscript(shown, userId, rows);
+    const page = miniTranscript(next, { ...target, cache });
     // A history page containing only hidden prompts still has to finish loading.
     if (
       !history &&
@@ -408,8 +263,8 @@ export function followMiniChat(
   }
 
   async function refresh() {
-    const request = initial ?? read(signal, (options) => threads.get({ botId }, options));
-    initial = undefined;
+    const request = firstRead ?? readThread(signal, (options) => threads.get({ botId }, options));
+    firstRead = undefined;
     const next = await request.catch(handleTimeout);
     if (signal.aborted) return null;
     if (!matches(next, botId, threadId, spaceId)) {
@@ -437,7 +292,7 @@ export function followMiniChat(
     loadInitial: refresh,
     refresh,
     loadHead: async () => {
-      const head = await read(signal, (options) => threads.head({ botId }, options)).catch(
+      const head = await readThread(signal, (options) => threads.head({ botId }, options)).catch(
         handleTimeout,
       );
       if (head.threadId !== threadId) fail();
@@ -485,13 +340,11 @@ export function followMiniChat(
       const before = snapshot.olderCursor;
       paging = true;
       try {
-        const page = await read(signal, (options) => threads.messages({ botId, before }, options));
+        const page = await readThread(signal, (options) =>
+          threads.messages({ botId, before }, options),
+        );
         if (signal.aborted) return;
-        if (
-          page.threadId !== threadId ||
-          page.messages.some((message) => message.threadId !== threadId)
-        )
-          return fail();
+        if (!belongsToThread(page, threadId)) return fail();
         if (snapshot.olderCursor === before) commit(prependThreadHistoryPage(snapshot, page), true);
       } catch (error) {
         if (signal.aborted) return;

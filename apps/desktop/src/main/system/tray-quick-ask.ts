@@ -5,6 +5,7 @@ import { DESKTOP_RECENT_BOTS_LIMIT } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
 import type { BrowserWindow, MenuItemConstructorOptions, WebContents } from "electron";
 import { app, Menu, nativeImage, Tray } from "electron";
+import { desktopBot } from "../desktop-bot.js";
 import { desktop } from "../desktop-state.js";
 import { onDesktopLocaleChange, t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
@@ -12,7 +13,6 @@ import { installMiniChat } from "../mini-chat/install.js";
 import { navigateWindowToDeepLink } from "../windows/deep-link.js";
 import { revealSecondInstanceWindow, secondInstanceWindow } from "../windows/second-instance.js";
 import { createBadgeHandler } from "./badge.js";
-import { desktopBot } from "./tray-bot.js";
 
 const FOCUS_COMPOSER = `(() => {
   const focus = () => {
@@ -81,15 +81,15 @@ export function registerDesktopTrayQuickAsk(
   let covered = false;
   let manualMenu: Menu | undefined;
   const recentByWindow = new WeakMap<WebContents, DesktopRecentBot[]>();
-  const mini = installMiniChat(
-    () => {
+  const mini = installMiniChat({
+    anchor() {
       const bounds = tray?.getBounds();
       return bounds?.width && bounds.height && !desktop.setupWindow
         ? { ...bounds, iconSlotWidth }
         : undefined;
     },
     refreshMenu,
-    (botId, origin) => {
+    openBot(botId, origin) {
       if (desktop.quitting || desktop.setupWindow) return;
       const open = (win: BrowserWindow) => {
         if (
@@ -107,7 +107,7 @@ export function registerDesktopTrayQuickAsk(
       const win = reveal(false);
       if (win) open(win);
     },
-    (next) => {
+    coverTray(next) {
       if (!tray || !trayIcon || covered === next) return;
       // Keep the status item's hit area and unread title in place while AppKit
       // animates the icon across the menu bar boundary.
@@ -120,7 +120,7 @@ export function registerDesktopTrayQuickAsk(
       covered = next;
       if (!covered) updateUnreadTitle();
     },
-  );
+  });
 
   function reveal(
     focusComposer: boolean,
@@ -209,11 +209,30 @@ export function registerDesktopTrayQuickAsk(
     return win && !win.isDestroyed() ? win.webContents : undefined;
   }
 
+  function chatMenuItems(): MenuItemConstructorOptions[] {
+    const preferences = mini?.sync();
+    if (!mini || !preferences) return [];
+    const checkbox = (
+      key: keyof typeof preferences,
+      label: string,
+    ): MenuItemConstructorOptions => ({
+      label,
+      type: "checkbox",
+      checked: preferences[key],
+      click: (item) => mini.choose(key, item.checked),
+    });
+    const items = [checkbox("enabled", t("Menu bar chat"))];
+    if (preferences.enabled)
+      items.push(checkbox("previews", t("Show message previews in menu bar")));
+    return items;
+  }
+
   function refreshMenu() {
+    const chatItems = chatMenuItems();
     if (!tray) return;
-    mini?.chat.reconcile();
     const menu: MenuItemConstructorOptions[] = [
       { label: t("Quick Ask"), click: () => reveal(true) },
+      ...chatItems,
       ...(pointAsk?.inTray()
         ? [
             {
@@ -250,23 +269,6 @@ export function registerDesktopTrayQuickAsk(
       { role: "quit", label: t("Quit {name}", { name: app.name }) },
     ];
     const menuOwner = currentContents();
-    const preferences = mini?.chat.preferences;
-    if (mini && preferences && mini.chat.available) {
-      menu.splice(1, 0, {
-        label: t("Menu bar chat"),
-        type: "checkbox",
-        checked: preferences.enabled,
-        click: (item) => mini.choose("enabled", item.checked),
-      });
-      if (preferences.enabled) {
-        menu.splice(2, 0, {
-          label: t("Show message previews in menu bar"),
-          type: "checkbox",
-          checked: preferences.previews,
-          click: (item) => mini.choose("previews", item.checked),
-        });
-      }
-    }
     const recentBots = menuOwner && recentByWindow.get(menuOwner);
     if (isMac && menuOwner && recentBots?.length) {
       menu.unshift(
@@ -309,7 +311,7 @@ export function registerDesktopTrayQuickAsk(
         settings.enabled = settingsAvailable();
       });
     }
-    manualMenu = mini?.chat.ready ? contextMenu : undefined;
+    manualMenu = mini?.ready ? contextMenu : undefined;
     tray.setContextMenu(manualMenu ? null : contextMenu);
   }
 
@@ -371,14 +373,14 @@ export function registerDesktopTrayQuickAsk(
           tray.on("right-click", showMenu);
           tray.on("click", (event) => {
             if (!manualMenu) return;
-            if (event.ctrlKey || !mini.chat.toggle()) showMenu();
+            if (event.ctrlKey || !mini.toggle()) showMenu();
           });
         }
         const detachLocale = onDesktopLocaleChange(() => {
           void bestEffort("translate desktop tray menu", (async () => refreshMenu())());
         });
         app.once("will-quit", () => {
-          mini?.chat.dispose();
+          mini?.dispose();
           detachLocale();
           tray?.destroy();
           tray = undefined;

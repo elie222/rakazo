@@ -2,15 +2,15 @@ import SwiftUI
 
 struct MiniView: View {
   let chat: Conversation
-  var menuHeight: CGFloat
-  var iconOffset: CGFloat
-  var iconCenterY: CGFloat?
+  let menuHeight: CGFloat
+  let iconOffset: CGFloat
+  let iconCenterY: CGFloat
   @State private var mounted = false
 
   var body: some View {
     MiniPanel(
-      chat: chat, top: menuHeight + 7,
-      origin: CGPoint(x: iconOffset, y: iconCenterY ?? menuHeight / 2),
+      chat: chat, top: menuHeight + MenuFlight.menuGap,
+      origin: CGPoint(x: iconOffset, y: iconCenterY),
       flight: mounted ? chat.flight : MenuFlight(), position: chat.swipe.position
     )
     .onAppear {
@@ -28,8 +28,8 @@ private struct MiniPanel: View, Animatable {
   let origin: CGPoint
   var flight: MenuFlight
   var position: CGFloat
-  @State private var loading: DraftKey?
-  @FocusState private var focused: DraftKey?
+  @State private var loading: ConversationKey?
+  @FocusState private var focused: ConversationKey?
   @Environment(\.colorScheme) private var scheme
 
   typealias Pair = AnimatablePair<CGFloat, CGFloat>
@@ -81,7 +81,7 @@ private struct MiniPanel: View, Animatable {
         )
         .frame(height: flight.viewportHeight, alignment: .bottom)
         .clipped()
-        .offset(y: 76)
+        .offset(y: MenuFlight.chatHeader)
         .opacity(flight.messages)
         .allowsHitTesting(expanded)
         .accessibilityHidden(!expanded)
@@ -98,8 +98,8 @@ private struct MiniPanel: View, Animatable {
       }
       composer
         .animation(chat.reduceMotion ? nil : .easeOut(duration: 0.16), value: chat.thread?.key)
-        .frame(width: flight.width - 20, height: 42)
-        .offset(y: flight.height - (26 + 27 * flight.composer))
+        .frame(width: flight.width - 20, height: MenuFlight.composerHeight)
+        .offset(y: flight.composerTop)
         .opacity(flight.composer)
         .allowsHitTesting(chat.stage.subscribed)
         .disabled(!chat.stage.subscribed)
@@ -157,7 +157,7 @@ private struct MiniPanel: View, Animatable {
         if !Task.isCancelled { loading = key }
       }
       .padding(.horizontal, 7)
-      .frame(height: 42)
+      .frame(height: MenuFlight.composerHeight)
       .background(.background.opacity(scheme == .dark ? 0.23 : 0.38), in: Capsule())
       .overlay(Capsule().strokeBorder(.primary.opacity(0.15), lineWidth: 0.7))
     } else {

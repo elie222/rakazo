@@ -39,7 +39,8 @@ struct TranscriptView: View {
             .visualEffect { content, geometry in
               let height = min(
                 geometry.size.height,
-                (geometry.bounds(of: .scrollView)?.height ?? geometry.size.height) - 11)
+                (geometry.bounds(of: .scrollView)?.height ?? geometry.size.height)
+                  - MenuFlight.padding)
               return content.offset(y: max(0, height - (start ?? height)))
             }
         }
@@ -117,11 +118,8 @@ struct TranscriptView: View {
   private func bubble(_ message: Message) -> some View {
     let alignment: Alignment = message.outgoing ? .trailing : .leading
     return VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 5) {
-      ForEach(message.images ?? [], id: \.self) { artifact in
-        let key = ImageKey(
-          botId: thread.botId, threadId: thread.threadId,
-          messageId: message.id, artifactId: artifact)
-        InlineImage(chat: chat, key: key)
+      ForEach(message.attachments(in: thread.key), id: \.self) { key in
+        MessageImage(chat: chat, key: key, active: chat.stage == .chat)
       }
       if message.overflow == true {
         Button(chat.labels.open) { chat.open() }.buttonStyle(.glass)
@@ -138,26 +136,6 @@ struct TranscriptView: View {
     .frame(maxWidth: MessageBubble.width, alignment: alignment)
     .frame(maxWidth: .infinity, alignment: alignment)
     .transition(.opacity.combined(with: .offset(y: 12)))
-  }
-}
-
-struct InlineImage: View {
-  let chat: Conversation
-  let key: ImageKey
-  var compact = false
-  @State private var visible = false
-
-  var body: some View {
-    let live =
-      (compact ? chat.stage != .chat : chat.stage == .chat) && chat.active.id == key.botId
-      && ((chat.stage == .preview && compact)
-        || (chat.thread?.botId == key.botId && chat.thread?.threadId == key.threadId))
-    MessageImage(source: chat.source(for: key), labels: chat.labels, open: chat.open)
-      .onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
-      .onChange(of: visible && live ? chat.stage : .hidden, initial: true) { _, stage in
-        chat.displayImage(key, visible: stage != .hidden)
-      }
-      .onDisappear { chat.displayImage(key, visible: false) }
   }
 }
 

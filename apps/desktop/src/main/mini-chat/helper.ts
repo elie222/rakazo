@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { app } from "electron";
+import type { MiniChatUpdate } from "./protocol.js";
 
 export function miniChatBinary() {
   if (
@@ -16,7 +17,7 @@ export function miniChatBinary() {
 }
 
 export interface MiniChatPipe {
-  write: (packet: object) => boolean;
+  write: (packet: MiniChatUpdate) => boolean;
   stop: () => void;
 }
 

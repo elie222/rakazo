@@ -7,10 +7,11 @@ import {
   notificationAvatarSource,
   truncatedPlainText,
 } from "@rakazo/core";
-import { desktopBot } from "../system/tray-bot.js";
+import { desktopBot } from "../desktop-bot.js";
 import { avatarSource } from "./photos.js";
+import { miniBotLimit, miniSnippetLength } from "./protocol.js";
 
-type Row = Pick<
+export type MenuBot = Pick<
   ListedBot,
   "id" | "name" | "threadId" | "unread" | "color" | "avatarSet" | "notifyOnFinish" | "updatedAt"
 > & { version?: string; photo?: string; preview?: string };
@@ -20,7 +21,7 @@ const iconBudget = 4 * 1024 * 1024 - 640 * 1024;
 
 function snippet(bot: ListedBot) {
   if (!bot.preview) return;
-  const text = truncatedPlainText(bot.preview, 160)
+  const text = truncatedPlainText(bot.preview, miniSnippetLength)
     .replace(/[\p{Cc}\p{Bidi_Control}]/gu, " ")
     .trim();
   if (
@@ -33,7 +34,7 @@ function snippet(bot: ListedBot) {
     return text;
 }
 
-function artwork({ id, color, avatarSet }: Row) {
+function artwork({ id, color, avatarSet }: MenuBot) {
   const data = notificationAvatarSource({ id, color, avatarSet });
   const prefix = "data:image/svg+xml,";
   if (!data.startsWith(prefix)) return;
@@ -45,17 +46,17 @@ function artwork({ id, color, avatarSet }: Row) {
 export function rosterForSpace(
   bots: ListedBot[],
   spaceId: string,
-  previous: Map<string, Row>,
+  previous: Map<string, MenuBot>,
   now: number,
 ) {
-  const available = new Map<string, Row>();
+  const available = new Map<string, MenuBot>();
   for (const bot of bots) {
     if (
       bot.spaceId !== spaceId ||
       bot.archivedAt ||
       chatSnoozed(bot, now) ||
-      !bot.threadId ||
       typeof bot.threadId !== "string" ||
+      !bot.threadId ||
       bot.threadId.length > 256
     )
       continue;
@@ -73,10 +74,10 @@ export function rosterForSpace(
       avatarSet: bot.avatarSet,
       notifyOnFinish: bot.notifyOnFinish,
       version,
-      photo: old && (version ? version === old.version : photo === old.photo) ? old.photo : photo,
+      photo: version && old?.version === version ? old.photo : photo,
     });
   }
-  const result = new Map<string, Row>();
+  const result = new Map<string, MenuBot>();
   let budget = iconBudget;
   for (const id of new Set([...previous.keys(), ...available.keys()])) {
     const row = available.get(id);
@@ -84,12 +85,12 @@ export function rosterForSpace(
     if (row.photo && row.photo.length > budget) row.photo = undefined;
     budget -= row.photo?.length ?? 0;
     result.set(id, row);
-    if (result.size === 200) break;
+    if (result.size === miniBotLimit) break;
   }
   return result;
 }
 
-export function cachePhoto(bots: Map<string, Row>, id: string, version: string, photo: string) {
+export function cachePhoto(bots: Map<string, MenuBot>, id: string, version: string, photo: string) {
   const row = bots.get(id);
   if (row?.version !== version) return;
   let budget = iconBudget;
@@ -97,7 +98,7 @@ export function cachePhoto(bots: Map<string, Row>, id: string, version: string, 
   if (photo.length <= budget) bots.set(id, { ...row, photo });
 }
 
-export function panelBots(bots: Map<string, Row>) {
+export function panelBots(bots: Map<string, MenuBot>) {
   let budget = iconBudget;
   return Array.from(bots.values(), (bot) => {
     const row = {

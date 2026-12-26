@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct TranscriptPager: View {
-  static let width: CGFloat = 326
   let chat: Conversation
   let movingBubble: Bool
   let height: CGFloat
@@ -12,18 +11,18 @@ struct TranscriptPager: View {
     // Keep visible tap targets mounted so their pages can animate from outside the clip.
     let pages = chat.bots.enumerated().filter { abs(CGFloat($0.offset) - position) <= 2.5 }
     ZStack {
-      ForEach(pages, id: \.element.id) { index, bot in
+      ForEach(pages, id: \.element.key) { index, bot in
         let distance = min(1, max(-1, CGFloat(index) - position))
         let active = bot.id == chat.active.id
         let offset = (CGFloat(index) - presentedPosition) * PanelSwipe.pageWidth
         // Preserve the outgoing page until it clears the clip. A new drag can
         // bring it back before the previous spring has finished.
-        let departing = abs(distance) == 1 && abs(offset) < Self.width
+        let departing = abs(distance) == 1 && abs(offset) < MenuFlight.transcriptWidth
         TranscriptPage(
           chat: chat, bot: bot, movingBubble: active && movingBubble,
           followLatest: !active && !departing
         )
-        .frame(width: Self.width, height: height)
+        .frame(width: MenuFlight.transcriptWidth, height: height)
         // Scaling an NSScrollView during the slide shifts its vertical offset.
         .opacity(1 - pow(abs(distance), 4))
         .offset(x: distance * PanelSwipe.pageWidth)
@@ -31,7 +30,7 @@ struct TranscriptPager: View {
         .accessibilityHidden(!active || chat.thread == nil)
       }
     }
-    .frame(width: Self.width, height: height)
+    .frame(width: MenuFlight.transcriptWidth, height: height)
     .clipped()
   }
 }
@@ -57,10 +56,9 @@ private struct TranscriptPage: View {
       } else {
         TranscriptView(
           chat: chat, thread: thread,
-          movingID: movingBubble ? chat.previewMessage(for: bot)?.id : nil,
+          movingID: movingBubble ? thread.messages.last?.id : nil,
           excerptHeight: excerptHeight, followLatest: followLatest
         )
-        .id(thread.key)
         .transition(.identity)
       }
     } else if !chat.preview(for: bot).isEmpty {
@@ -79,7 +77,7 @@ private struct TranscriptPage: View {
           }
           .opacity(movingBubble ? 0 : 1)
           .frame(maxWidth: MessageBubble.width, alignment: .leading)
-          .padding(.bottom, 11)
+          .padding(.bottom, MenuFlight.padding)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
       .defaultScrollAnchor(.bottom, for: .alignment)

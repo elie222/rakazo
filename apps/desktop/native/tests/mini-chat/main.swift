@@ -81,7 +81,7 @@ func snapshot(_ seq: Int) -> Transcript {
 // A preview must not start a subscription, move focus or mark messages read.
 chat.notify(botId: bots[1].id, threadId: bots[1].threadId, text: "New reply")
 precondition(chat.stage == .preview && chat.focusRequest == 0 && actions.isEmpty)
-chat.measureSummary(158, for: chat.active.id)
+chat.measureSummary(158, for: chat.active.key)
 precondition(chat.flight.height == 158 && chat.flight.composer == 0)
 chat.present(.reply)
 precondition(chat.flight.height == 158 + Stage.reply.height - Stage.preview.height)
@@ -94,7 +94,7 @@ precondition(chat.active.id == bots[1].id && actions.map(\.type) == [.select])
 // A bottom marker from a previous streaming frame cannot acknowledge the new frame.
 chat.present(.chat)
 precondition(chat.flight.height == Stage.chat.height && chat.flight.summary == 0)
-chat.measureSummary(Stage.preview.height, for: chat.active.id)
+chat.measureSummary(Stage.preview.height, for: chat.active.key)
 let next = snapshot(2)
 chat.receive(next)
 chat.read(first)
@@ -232,7 +232,7 @@ func page(_ i: Int, live: Bool = false) -> Transcript {
   Transcript(
     botId: pages[i].id, threadId: pages[i].threadId,
     messages: [Message(id: "r", text: live ? "New" : "Preview", outgoing: false)],
-    displayedSeq: live ? 10 : 0, running: false, canSend: live, hasMore: false)
+    displayedSeq: live ? 10 : nil, running: false, canSend: live, hasMore: false)
 }
 deck.present(.chat, bot: pages[2])
 deck.preload(page(1))
@@ -265,6 +265,22 @@ deck.dismiss()
 deck.preload(page(1))
 precondition(deck.page(for: pages[3]) == nil)
 
+// A delayed tap or layout callback for a replaced conversation must not
+// switch the new roster back to the old thread or carry over its height.
+deck.roster(pages, labels: labels)
+deck.measureSummary(220, for: pages[1].key)
+deck.roster(renewed, labels: labels)
+let beforeStaleTap = actions.count
+deck.present(.chat, bot: pages[1])
+precondition(deck.stage == .hidden && actions.count == beforeStaleTap)
+deck.measureSummary(240, for: pages[1].key)
+deck.notify(botId: renewed[1].id, threadId: renewed[1].threadId, text: "New conversation")
+precondition(deck.active.key == renewed[1].key && deck.flight.height == Stage.preview.height)
+deck.roster(renewed.reversed(), labels: labels)
+precondition(deck.active.key == renewed[1].key && deck.index == 3 && deck.swipe.position == 3)
+deck.dismiss()
+deck.roster(renewed, labels: labels)
+
 // A large image may arrive after another page is already on screen.
 // Only request live, visible images, one at a time and once per open panel.
 let illustrated = Transcript(
@@ -275,6 +291,7 @@ let photo = ImageKey(botId: "b0", threadId: "t0", messageId: "m", artifactId: "f
 let otherPhoto = ImageKey(botId: "b0", threadId: "t0", messageId: "m", artifactId: "second")
 deck.present(.chat, bot: renewed[0])
 deck.preload(illustrated)
+precondition(deck.page(for: renewed[0]) == nil)
 deck.displayImage(photo, visible: true)
 precondition(actions.last?.type == .select)
 deck.receive(illustrated)
@@ -301,7 +318,7 @@ precondition(deck.source(for: photo) == nil)
 // A neighboring measurement must not resize the resting alert, even after a reversal.
 let compact = Conversation(session: "compact", bots: pages, labels: labels) { actions.append($0) }
 compact.notify(botId: "b1", threadId: "t1", text: "Notice")
-compact.measureSummary(178, for: "b2")
+compact.measureSummary(178, for: pages[2].key)
 precondition(compact.flight.height == Stage.preview.height)
 precondition(compact.preview(for: pages[1]) == "Notice")
 precondition(compact.preview(for: pages[2]) == "Latest 2")
@@ -371,13 +388,13 @@ let noticePage = Transcript(
     Message(id: "ask", text: "Previous", outgoing: true),
     Message(id: "answer", text: longText, outgoing: false),
   ],
-  displayedSeq: 0, running: false, canSend: false, hasMore: false)
+  displayedSeq: nil, running: false, canSend: false, hasMore: false)
 let beforeAlert = actions.count
 notice.notify(botId: "b0", threadId: "t0", text: "Short")
 notice.preload(page(1))
 notice.preload(noticePage)
 precondition(notice.page(for: pages[1]) == nil && notice.preview(for: pages[0]) == longText)
-notice.measureSummary(20000, for: "b0")
+notice.measureSummary(20000, for: pages[0].key)
 precondition(notice.flight.height == notice.flight.previewLimit)
 notice.read(noticePage)
 notice.older(noticePage)
@@ -395,7 +412,7 @@ notice.dismiss()
 notice.notify(botId: "b0", threadId: "t0", text: "Image")
 notice.preload(noticePage)
 let photoOnly = Transcript(
-  botId: "b0", threadId: "t0", messages: illustrated.messages, displayedSeq: 0, running: false,
+  botId: "b0", threadId: "t0", messages: illustrated.messages, displayedSeq: nil, running: false,
   canSend: false, hasMore: false)
 notice.preload(photoOnly)
 precondition(notice.preview(for: pages[0]).isEmpty)
@@ -456,7 +473,7 @@ notice.notify(botId: "b0", threadId: "shared", text: noticeText)
 for messages in [[], firstTurn.messages] {
   notice.preload(
     Transcript(
-      botId: "b0", threadId: "shared", messages: messages, displayedSeq: 0,
+      botId: "b0", threadId: "shared", messages: messages, displayedSeq: nil,
       running: false, canSend: false, hasMore: false, separateNotice: true))
   if messages.isEmpty {
     precondition(notice.preview(for: shared[0]) == noticeText)

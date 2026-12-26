@@ -21,10 +21,6 @@ enum Stage {
   var subscribed: Bool { self == .chat || self == .reply }
 }
 
-struct DraftKey: Hashable {
-  let bot, thread: String
-}
-
 struct Draft {
   var text = ""
   var nonce: String?
@@ -41,24 +37,25 @@ final class Conversation {
   let swipe = PanelSwipe()
   private(set) var bots: [Bot]
   private(set) var labels: Labels
-  private(set) var active: Bot
+  private(set) var index = 0
+  var active: Bot { bots[index] }
   private(set) var stage = Stage.hidden
   private(set) var thread: Transcript?
   // Only the live thread can own the composer, pagination or a read receipt.
   private var recent: [Transcript] = []
   private var images: [(key: ImageKey, source: String)] = []
   @ObservationIgnored private var imageQueue: [ImageKey] = []
-  private var summaryHeights: [String: CGFloat] = [:]
+  private var summaryHeights: [ConversationKey: CGFloat] = [:]
   var availableHeight: CGFloat = 600
   private(set) var error: String?
   private(set) var loadingOlder = false
   private(set) var olderError: String?
   private(set) var focusRequest = 0
-  private var drafts: [DraftKey: Draft] = [:]
+  private var drafts: [ConversationKey: Draft] = [:]
   private var timeout: Task<Void, Never>?
   private var focusAfterLoad = false
   private var lastRead: Int?
-  private var alert: (key: DraftKey, text: String)?
+  private var alert: (key: ConversationKey, text: String)?
   private let emit: (Action) -> Void
   var onStageChange: ((Stage) -> Void)?
   var onReturnToTray: (() -> Void)?
@@ -67,7 +64,6 @@ final class Conversation {
     self.session = session
     self.bots = bots
     self.labels = labels
-    self.active = bots[0]
     self.emit = emit
   }
 
@@ -79,8 +75,8 @@ final class Conversation {
     let slot = max(0, min(swipe.position, CGFloat(bots.count - 1)))
     let left = Int(slot)
     let right = min(left + 1, bots.count - 1)
-    let a = min(summaryHeights[bots[left].id] ?? Stage.preview.height, pose.previewLimit)
-    let b = min(summaryHeights[bots[right].id] ?? Stage.preview.height, pose.previewLimit)
+    let a = min(summaryHeights[bots[left].key] ?? Stage.preview.height, pose.previewLimit)
+    let b = min(summaryHeights[bots[right].key] ?? Stage.preview.height, pose.previewLimit)
     // Make room for the taller bubble as it enters, and keep that room
     // until most of it has left the page on the reverse swipe.
     let t = slot - CGFloat(left)
@@ -88,19 +84,19 @@ final class Conversation {
     pose.extraHeight = max(0, a + (b - a) * amount - Stage.preview.height)
     return pose
   }
-  func measureSummary(_ height: CGFloat, for botID: String) {
-    guard summaryHeights[botID] != height, bots.contains(where: { $0.id == botID }) else { return }
-    withAnimation(reduceMotion ? nil : .smooth(duration: 0.18)) { summaryHeights[botID] = height }
+  func measureSummary(_ height: CGFloat, for key: ConversationKey) {
+    guard summaryHeights[key] != height, bots.contains(where: { $0.key == key }) else { return }
+    withAnimation(reduceMotion ? nil : .smooth(duration: 0.18)) { summaryHeights[key] = height }
   }
-  var index: Int { bots.firstIndex { $0.id == active.id } ?? 0 }
   func previewMessage(for bot: Bot) -> Message? {
     page(for: bot)?.messages.last
   }
 
   func preview(for bot: Bot) -> String {
-    if let message = previewMessage(for: bot) { return message.text }
+    let page = page(for: bot)
+    if let message = page?.messages.last { return message.text }
     if let alert, alert.key == bot.key { return alert.text }
-    return page(for: bot) == nil ? (bot.preview ?? "") : ""
+    return page == nil ? (bot.preview ?? "") : ""
   }
 
   func separateNotice(for bot: Bot) -> String? {
@@ -122,65 +118,43 @@ final class Conversation {
   }
 
   func preload(_ update: Transcript) {
-    guard stage != .hidden, thread?.botId != update.botId,
+    guard stage != .hidden, !update.canSend, update.displayedSeq == nil,
+      thread?.botId != update.botId,
       let slot = bots.firstIndex(where: { $0.key == update.key })
     else { return }
     if stage == .preview {
-      guard slot == index, !update.canSend, update.displayedSeq == 0 else { return }
-      let first = imageQueue.first
-      imageQueue.removeAll { update.messages.last?.id != $0.messageId || !update.contains($0) }
-      remember(update)
-      if first != imageQueue.first { loadNextImage() }
-      return
+      guard slot == index else { return }
     } else {
       guard abs(slot - index) <= 1, !recent.contains(where: { $0.key == update.key }) else {
         return
       }
     }
     remember(update)
+    if stage == .preview { pruneImageQueue() }
   }
 
   func roster(_ list: [Bot], labels: Labels) {
     self.labels = labels
+    let selected = active.key
     let known = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
-    func matches(_ key: DraftKey) -> Bool {
-      guard let bot = known[key.bot] else { return false }
-      return bot.key == key
-    }
+    func matches(_ key: ConversationKey) -> Bool { known[key.bot]?.key == key }
+    if !matches(selected) { dismiss() }
     drafts = drafts.filter { matches($0.key) }
-    images.removeAll { !matches(DraftKey(bot: $0.key.botId, thread: $0.key.threadId)) }
+    summaryHeights = summaryHeights.filter { matches($0.key) }
+    images.removeAll { !matches($0.key.conversation) }
     recent.removeAll { page in
       guard matches(page.key) else { return true }
       let prior = bots.first { $0.id == page.botId }
       return prior?.preview != known[page.botId]?.preview
         || prior?.updatedAt != known[page.botId]?.updatedAt
     }
-    if let current = thread, !matches(current.key) {
-      thread = nil
-      imageQueue.removeAll()
-      lastRead = nil
-      loadingOlder = false
-    }
-    guard !list.isEmpty else {
-      dismiss()
-      return
-    }
+    guard !list.isEmpty else { return }
     let changed = list.map(\.id) != bots.map(\.id)
-    if changed { summaryHeights = summaryHeights.filter { known[$0.key] != nil } }
     bots = list
-    guard let selected = list.first(where: { $0.id == active.id }) else {
-      dismiss()
-      active = list[0]
-      thread = nil
-      swipe.settle(at: 0)
-      return
+    if changed {
+      index = list.firstIndex { $0.id == selected.bot } ?? 0
+      swipe.settle(at: index)
     }
-    if selected.key != active.key {
-      dismiss()
-      summaryHeights[selected.id] = nil
-    }
-    active = selected
-    if changed { swipe.settle(at: index) }
   }
 
   func notify(botId: String, threadId: String, text: String) {
@@ -192,8 +166,10 @@ final class Conversation {
   }
 
   func present(_ next: Stage, bot: Bot? = nil, focus: Bool = false) {
+    let key = bot?.key ?? active.key
+    guard let slot = bots.firstIndex(where: { $0.key == key }) else { return }
     timeout?.cancel()
-    let changed = bot.map { $0.id != active.id } ?? false
+    let changed = slot != index
     let select = next.subscribed && (!stage.subscribed || changed)
     if next == .preview {
       // An alert can precede the roster change that invalidates the old page.
@@ -213,14 +189,15 @@ final class Conversation {
     if next == .hidden || (changed && next != .preview) { alert = nil }
     // A notification may address another bot while the strip is hidden.
     // Center its slot before starting the dissolve at the menu item.
+    func center() {
+      index = slot
+      swipe.settle(at: slot)
+    }
     let centerFirst = changed && !stage.subscribed
-    if centerFirst, let bot {
+    if centerFirst {
       var placement = Transaction(animation: nil)
       placement.disablesAnimations = true
-      withTransaction(placement) {
-        active = bot
-        swipe.settle(at: index)
-      }
+      withTransaction(placement, center)
     }
     let animation: Animation
     if next == .hidden {
@@ -236,10 +213,7 @@ final class Conversation {
       // Keep the drag pose until its destination is installed. Releasing it
       // first would briefly restore the stage where the gesture began.
       stage = next
-      if !centerFirst {
-        if let bot { active = bot }
-        swipe.settle(at: index)
-      }
+      if !centerFirst { center() }
     }
     if next == .hidden {
       // Reopening the same conversation must not replace a whole transcript
@@ -283,13 +257,9 @@ final class Conversation {
   func receive(_ update: Transcript) {
     guard stage.subscribed, active.key == update.key
     else { return }
-    let firstSnapshot = thread == nil
-    if thread?.threadId != update.threadId { lastRead = nil }
+    if thread == nil { recent.removeAll { $0.key == update.key } }
     thread = update
-    if firstSnapshot { recent.removeAll { $0.botId == update.botId } }
-    let first = imageQueue.first
-    imageQueue.removeAll { !update.contains($0) }
-    if first != imageQueue.first { loadNextImage() }
+    pruneImageQueue()
     if focusAfterLoad {
       focusRequest += 1
       focusAfterLoad = false
@@ -311,12 +281,19 @@ final class Conversation {
     images.first { $0.key == key }?.source
   }
 
+  var imagePage: Transcript? {
+    stage == .preview ? page(for: active) : thread
+  }
+
   private func allowsImage(_ key: ImageKey) -> Bool {
-    guard key.botId == active.id else { return false }
-    if stage == .chat { return thread?.contains(key) == true }
-    let page = stage == .preview ? page(for: active) : thread
-    return stage != .hidden && page?.messages.last?.id == key.messageId
-      && page?.contains(key) == true
+    guard let page = imagePage else { return false }
+    return (stage == .chat || page.messages.last?.id == key.messageId) && page.contains(key)
+  }
+
+  private func pruneImageQueue() {
+    let first = imageQueue.first
+    imageQueue.removeAll { !allowsImage($0) }
+    if first != imageQueue.first { loadNextImage() }
   }
 
   func displayImage(_ key: ImageKey, visible: Bool) {
@@ -365,10 +342,10 @@ final class Conversation {
         displayedSeq: seq))
   }
 
-  func draft(_ key: DraftKey) -> Draft { drafts[key] ?? Draft() }
+  func draft(_ key: ConversationKey) -> Draft { drafts[key] ?? Draft() }
 
   // A field editor can commit marked text after its owner has switched chats.
-  func binding(_ key: DraftKey) -> Binding<String> {
+  func binding(_ key: ConversationKey) -> Binding<String> {
     Binding(
       get: { self.draft(key).text },
       set: { text in
@@ -382,7 +359,7 @@ final class Conversation {
       })
   }
 
-  func send(_ key: DraftKey) {
+  func send(_ key: ConversationKey) {
     let draft = draft(key)
     guard stage.subscribed, active.id == key.bot, key == thread?.key, thread?.canSend == true,
       error == nil, draft.canSubmit

@@ -1,14 +1,17 @@
+import { streamToEventIterator } from "@orpc/client";
 import type { ProductEvent, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { expect, it, vi } from "vitest";
 import { createMiniRpc } from "./rpc.js";
 import type { MiniRpc } from "./thread.js";
 import { followMiniChat, miniChatPages } from "./thread.js";
+import { miniTranscript } from "./transcript.js";
 
 const target = {
   session: "mini",
   spaceId: "space",
   userId: "me",
+  streamReplies: true,
   botId: "a",
   threadId: "thread-a",
 };
@@ -36,7 +39,6 @@ function snapshot(overrides: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
 function watch(
   initial: ThreadSnapshot | Promise<ThreadSnapshot>,
   options: {
-    streamReplies?: boolean;
     event?: Partial<ProductEvent>;
     refresh?: MiniRpc["get"];
     older?: MiniRpc["messages"];
@@ -45,44 +47,43 @@ function watch(
   const publish = vi.fn<Parameters<typeof followMiniChat>[2]>();
   const report = vi.fn();
   let feed: AbortSignal | undefined;
-  const subscribe = vi.fn(async (_: unknown, { signal }: { signal: AbortSignal }) => {
-    feed = signal;
-    return (async function* () {
-      if (options.event)
-        yield {
-          id: "event",
-          type: "thread.message.created",
-          spaceId: target.spaceId,
-          botId: target.botId,
-          threadId: target.threadId,
-          seq: 7,
-          createdAt: "2026-01-01T00:00:01Z",
-          payload: {
-            seq: 7,
-            messageId: "m7",
-            role: "bot",
-            blocks: [{ kind: "text", text: "live" }],
-          },
-          ...options.event,
-        };
-      if (!signal.aborted)
-        await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
-    })();
+  const subscribe = vi.fn<MiniRpc["subscribe"]>(async (_, request) => {
+    feed = request?.signal;
+    return streamToEventIterator(
+      new ReadableStream<ProductEvent>({
+        start(controller) {
+          if (options.event)
+            controller.enqueue({
+              id: "event",
+              type: "thread.message.created",
+              spaceId: target.spaceId,
+              botId: target.botId,
+              threadId: target.threadId,
+              seq: 7,
+              createdAt: "2026-01-01T00:00:01Z",
+              payload: {
+                seq: 7,
+                messageId: "m7",
+                role: "bot",
+                blocks: [{ kind: "text", text: "live" }],
+              },
+              ...options.event,
+            });
+        },
+      }),
+    );
   });
-  const rpc = {
+  const rpc: MiniRpc = {
     get: options.refresh ?? (async () => initial),
     head: async () => ({ threadId: target.threadId, cursor: 6 }),
     subscribe,
-    messages: options.older,
-  } as unknown as MiniRpc;
-  const chat = followMiniChat(
-    rpc,
-    target,
-    publish,
-    report,
-    options.streamReplies ?? true,
-    Promise.resolve(initial),
-  );
+    messages:
+      options.older ??
+      (async () => {
+        throw new Error("Unexpected history request");
+      }),
+  };
+  const chat = followMiniChat(rpc, target, publish, report, Promise.resolve(initial));
   return {
     chat,
     publish,
@@ -94,7 +95,7 @@ function watch(
   };
 }
 
-it("keeps shared-chat authors distinct and hides trigger prompts, private tool activity and disabled streaming", async () => {
+it("keeps shared-chat authors distinct and hides trigger prompts, private tool activity and disabled streaming", () => {
   const first = snapshot({
     messages: [
       { ...message(5), role: "user", author: { name: "Other", id: "member" } },
@@ -113,90 +114,87 @@ it("keeps shared-chat authors distinct and hides trigger prompts, private tool a
       },
     ],
   });
-  const shown = watch(first);
-  const hidden = watch(first, { streamReplies: false });
-  try {
-    await flush();
-    expect(shown.chat.current?.messages).toEqual([
-      { id: "m5", text: "Other: hello", outgoing: false },
-      { id: "progress:run", text: "writing", outgoing: false },
-    ]);
-    expect(shown.chat.current?.displayedSeq).toBe(5);
-    expect(hidden.chat.current?.messages.map((m) => m.id)).toEqual(["m5"]);
-  } finally {
-    shown.chat.close();
-    hidden.chat.close();
-  }
+  const shown = miniTranscript(first, target);
+  const hidden = miniTranscript(first, { ...target, streamReplies: false });
+  expect(shown.messages).toEqual([
+    { id: "m5", text: "Other: hello", outgoing: false },
+    { id: "progress:run", text: "writing", outgoing: false },
+  ]);
+  expect(shown.displayedSeq).toBe(5);
+  expect(hidden.messages.map((m) => m.id)).toEqual(["m5"]);
 });
 
-it("retains a bounded set of pictures in message order and omits hidden triggers", async () => {
+it("bounds inline pictures, keeps file names and omits hidden triggers", () => {
   const images = Array.from({ length: 12 }, (_, i) => ({
     kind: "image" as const,
     mimeType: "image/png",
     artifactId: `picture-${i}`,
     name: "picture.png",
   }));
-  const { chat } = watch(
+  const page = miniTranscript(
     snapshot({
       messages: [
         { ...message(3), role: "user", blocks: [images[0]!, { kind: "delivery" }] },
         { ...message(4), blocks: [{ ...images[0]!, kind: "file", size: 80 }] },
         { ...message(5), blocks: [images[0]!, ...images] },
+        {
+          ...message(6),
+          blocks: [
+            {
+              kind: "file",
+              artifactId: "document",
+              mimeType: "text/plain",
+              name: "notes.txt",
+              size: 80,
+            },
+          ],
+        },
       ],
     }),
+    target,
   );
-  try {
-    await flush();
-    expect(chat.current?.messages).toEqual([
-      { id: "m4", text: "", images: ["picture-0"], outgoing: false },
-      {
-        id: "m5",
-        text: "",
-        images: images.slice(0, 10).map((image) => image.artifactId),
-        outgoing: false,
-      },
-    ]);
-    expect(chat.current?.displayedSeq).toBe(5);
-  } finally {
-    chat.close();
-  }
+  expect(page.messages).toEqual([
+    { id: "m4", text: "", images: ["picture-0"], outgoing: false },
+    {
+      id: "m5",
+      text: "",
+      images: images.slice(0, 10).map((image) => image.artifactId),
+      outgoing: false,
+    },
+    { id: "m6", text: "notes.txt", outgoing: false },
+  ]);
+  expect(page.displayedSeq).toBe(6);
 });
 
-it("keeps full long text and provides the first omitted row as a link to the rest of the chat", async () => {
+it("keeps full long text and provides the first omitted row as a link to the rest of the chat", () => {
   const text = `${"雪".repeat(99_998)}🌍`;
-  const { chat } = watch(
+  const page = miniTranscript(
     snapshot({
       messages: Array.from({ length: 40 }, (_, i) => message(i, text)),
     }),
+    target,
   );
-  try {
-    await flush();
-    expect(Buffer.byteLength(JSON.stringify(chat.current))).toBeLessThan(1024 * 1024);
-    expect(chat.current?.messages.at(-1)?.id).toBe("m39");
-    expect(chat.current?.messages.at(-1)?.text).toBe(text);
-    expect(chat.current?.messages[0]).toMatchObject({ id: "m36", overflow: true });
-    expect(chat.current?.messages[1]?.text).toBe(text);
-    expect(chat.current?.hasMore).toBe(false);
-  } finally {
-    chat.close();
-  }
+  expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThan(1024 * 1024);
+  expect(page.messages.at(-1)?.id).toBe("m39");
+  expect(page.messages.at(-1)?.text).toBe(text);
+  expect(page.messages[0]).toMatchObject({ id: "m36", overflow: true });
+  expect(page.messages[1]?.text).toBe(text);
+  expect(page.hasMore).toBe(false);
 });
 
-it("never acknowledges an unrepresentable latest reply as displayed", async () => {
-  const { chat } = watch(snapshot({ messages: [message(4), message(5, "雪".repeat(400_000))] }));
-  try {
-    await flush();
-    expect(chat.current?.messages.at(-1)).toMatchObject({ id: "m5", overflow: true });
-    expect(chat.current?.displayedSeq).toBeNull();
-    expect(chat.current?.hasMore).toBe(false);
-  } finally {
-    chat.close();
-  }
+it("never acknowledges an unrepresentable latest reply as displayed", () => {
+  const page = miniTranscript(
+    snapshot({ messages: [message(4), message(5, "雪".repeat(400_000))] }),
+    target,
+  );
+  expect(page.messages.at(-1)).toMatchObject({ id: "m5", overflow: true });
+  expect(page.displayedSeq).toBeNull();
+  expect(page.hasMore).toBe(false);
 });
 
-it("keeps channel attribution and full visible question and streaming text without protected detail", async () => {
+it("keeps channel attribution and full visible question and streaming text without protected detail", () => {
   const text = `${"a".repeat(99_998)}🌍`;
-  const { chat } = watch(
+  const page = miniTranscript(
     snapshot({
       messages: [
         {
@@ -222,18 +220,14 @@ it("keeps channel attribution and full visible question and streaming text witho
         { ...message(5), id: "progress:run", blocks: [{ kind: "progress", text }] },
       ],
     }),
+    target,
   );
-  try {
-    await flush();
-    const messages = chat.current!.messages;
-    expect(messages[0]?.text).toBe(`Studio: ${text}\ncaption`);
-    expect(messages[0]?.outgoing).toBe(false);
-    expect(messages[1]?.text).toBe(text);
-    expect(messages[2]?.text).not.toMatch(/protected|never/);
-    expect(messages[3]?.text).toBe(text);
-  } finally {
-    chat.close();
-  }
+  const { messages } = page;
+  expect(messages[0]?.text).toBe(`Studio: ${text}\ncaption`);
+  expect(messages[0]?.outgoing).toBe(false);
+  expect(messages[1]?.text).toBe(text);
+  expect(messages[2]?.text).not.toMatch(/protected|never/);
+  expect(messages[3]?.text).toBe(text);
 });
 
 it("previews only the compact visible suffix of the expected direct thread", async () => {
@@ -305,7 +299,7 @@ it("cancels a stalled alert response body and opens with one fresh read on immed
     .mockResolvedValueOnce(Response.json({ json: snapshot() }));
   const rpc = createMiniRpc("https://chat.example.test", request);
   const publish = vi.fn();
-  const pages = miniChatPages(rpc.threads, { ...target, streamReplies: true }, publish);
+  const pages = miniChatPages(rpc.threads, target, publish);
   const bot = { id: target.botId, threadId: target.threadId };
   try {
     pages.preview(bot);
@@ -334,7 +328,7 @@ it("times out even when the transport ignores abort, shows retry once, then reco
     reads.push(options!.signal!);
     return reads.length < 3 ? stalled.promise : snapshot();
   };
-  const pages = miniChatPages({ get }, { ...target, streamReplies: true }, vi.fn());
+  const pages = miniChatPages({ get }, target, vi.fn());
   const bot = { id: target.botId, threadId: target.threadId };
   pages.preview(bot);
   const run = watch(pages.select(bot, new Map([[bot.id, bot]])), { refresh: get });
