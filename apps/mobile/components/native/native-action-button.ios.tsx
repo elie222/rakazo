@@ -8,6 +8,7 @@ import {
   contentShape,
   controlSize,
   disabled as disable,
+  dynamicTypeSize,
   font,
   foregroundStyle,
   frame,
@@ -118,6 +119,8 @@ export function NativeActionButton({
         role={role}
         modifiers={[
           ...(accessibilityActions?.length ? [accessibilityHidden(true)] : []),
+          // Match capTextScaling()'s xxxLarge ceiling so SwiftUI buttons stay proportional to RN text at AX sizes.
+          dynamicTypeSize({ max: "xxxLarge" }),
           buttonStyle(
             variant
               ? "plain"
