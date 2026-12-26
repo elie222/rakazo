@@ -1,5 +1,6 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { Actor, ModelCredential } from "@rakazo/contracts";
+import { ThinkingLevelSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { comparePreferenceOrder, newestModelCredentialOrder, personalModelIn } from "@rakazo/db";
 import { modelCredentialDto } from "./model-connect.js";
@@ -117,6 +118,9 @@ export async function listModelCredentials(
       ...credential,
       ...(runsMain && own.defaultModel !== shown.defaultModel
         ? { preferenceModelId: own.defaultModel }
+        : {}),
+      ...(runsMain && source?.kind === "openai_compatible"
+        ? { preferenceThinkingLevel: ThinkingLevelSchema.safeParse(own.thinkingLevel).data ?? null }
         : {}),
       ...(runsMain &&
       shown.defaultModel &&
