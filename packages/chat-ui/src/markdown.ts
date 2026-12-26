@@ -114,6 +114,45 @@ function rewriteProse(
 const MODEL_MENTION_LINK = /\[([^\]\n]*)\]\(\s*<?rakazo-mention:[^)\n]*\)/gi;
 const OPENS_WITH_BLOCK = /^\s*(#|>|\||```|~~~|[$]{2,}|\\\[|[-*+]\s|\d+[.)]\s)/;
 
+function mentionMarkdown(name: string, id: string) {
+  return `[${name.replace(/[\\[\]*_`<>]/g, "\\$&")}](${MENTION_URL_PREFIX}${encodeURIComponent(id)})`;
+}
+
+/** Link explicit tags only in prose, leaving existing links, images and code intact. */
+export function linkBotTags(
+  text: string,
+  tag: (prose: string, link: typeof mentionMarkdown) => string,
+): string {
+  let tree: ReturnType<typeof chatParser.parse>;
+  try {
+    tree = chatParser.parse(text);
+  } catch {
+    return text;
+  }
+  let result = "";
+  let offset = 0;
+  function visit(node: typeof tree | (typeof tree.children)[number]) {
+    if (node.type === "link" || node.type === "linkReference") return;
+    if ("children" in node) {
+      for (const child of node.children) visit(child);
+      return;
+    }
+    if (node.type !== "text" || !node.value.includes("@")) return;
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (start === undefined || end === undefined) return;
+    // Keep formatting outside the match and preserve Markdown escapes in the source.
+    result += text.slice(offset, start);
+    const parts = text.slice(start, end).split(/(\\[\\@])/);
+    for (const [i, part] of parts.entries()) {
+      result += i % 2 === 0 && part.includes("@") ? tag(part, mentionMarkdown) : part;
+    }
+    offset = end;
+  }
+  visit(tree);
+  return result + text.slice(offset);
+}
+
 function linkFirstName(
   text: string,
   name: string,
@@ -158,7 +197,7 @@ export function withMentions(
   for (const mention of mentions) {
     const name = mention.name.trim();
     if (!name) continue;
-    const link = `[${name.replace(/[\\[\]*_`<>]/g, "\\$&")}](${MENTION_URL_PREFIX}${encodeURIComponent(mention.id)})`;
+    const link = mentionMarkdown(name, mention.id);
     const placed = result.some((text, index) => {
       const linked = linkFirstName(text, name, link, trees, parser);
       if (linked !== undefined) result[index] = linked;

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import type { ComponentProps } from "react";
-import { act, createContext } from "react";
+import type { ComponentProps, ReactNode } from "react";
+import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MobileSnapshot } from "../../lib/api/mobile-types";
@@ -24,9 +24,11 @@ vi.mock("react-native", () => ({
     return <button type="button">{children as never}</button>;
   },
   StyleSheet: { create: <T,>(styles: T) => styles },
-  Text: "span",
+  I18nManager: { isRTL: false },
+  useWindowDimensions: () => ({ fontScale: 1 }),
+  Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
   TextInput: "input",
-  View: "div",
+  View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
 
 vi.mock("react-native-reanimated", () => ({
@@ -42,24 +44,12 @@ vi.mock("../../lib/api/network-cache", () => ({ clearNetworkCache: vi.fn() }));
 vi.mock("../../lib/artifacts/artifact-open", () => ({ openMobileArtifact: vi.fn() }));
 vi.mock("../../lib/native/native", () => ({ native: {}, useResolvedAppearance: () => "dark" }));
 
-vi.mock("@rakazo/chat-ui/native", () => ({
-  MarkdownLongPressContext: createContext(undefined),
-  ChatMarkdown: () => null,
-  plainTextLinkParts: (text: string) =>
-    text
-      .split(/(\[[^\]]*\]\(page:[^)]+\))/)
-      .filter(Boolean)
-      .map((piece) => {
-        const page = piece.match(/^\[([^\]]*)\]\(page:([^)]+)\)$/);
-        return page
-          ? { type: "page", value: page[1], pageId: page[2] }
-          : { type: "text", value: piece };
-      }),
-  withBlockMentions: <T,>(blocks: T) => blocks,
-}));
-
-vi.mock("../messages/message-caption", () => ({
-  MessageCaption: ({ text }: { text: string }) => <span>{text}</span>,
+const markdown = vi.hoisted(() => vi.fn());
+vi.mock("react-native-enriched-markdown", () => ({
+  EnrichedMarkdownText: (props: { markdown: string }) => {
+    markdown(props);
+    return <span>{props.markdown}</span>;
+  },
 }));
 vi.mock("../cards/ComputerCard", () => ({
   ComputerCard: ({ onOpen }: { onOpen: () => void }) => {
@@ -84,6 +74,7 @@ vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../lib/pages/page-card", () => ({ PageCard: () => null }));
 vi.mock("./mcp-app-card", () => ({ McpAppCard: () => null }));
 
+import { ArchivedReplyBots } from "../../lib/messages/message-mentions";
 import { MessageBubble } from "./message-bubble";
 import { QuoteLines } from "./reply-line";
 
@@ -115,7 +106,7 @@ type SurfaceProps = {
   onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void;
 };
 
-describe("bots named in a sent message", () => {
+describe("bots named in a message", () => {
   let container: HTMLDivElement;
   const onOpenBot = vi.fn();
   const forwarded = vi.fn();
@@ -156,6 +147,80 @@ describe("bots named in a sent message", () => {
     return surfaces.find((props) => props.accessible) as SurfaceProps | undefined;
   }
   const action = (actionName: string) => ({ nativeEvent: { actionName } });
+
+  it("opens a tagged bot from a direct reply's list, prose and VoiceOver actions", () => {
+    const root = createRoot(container);
+    const text = "- @Design Lead — layout\n\nAsk _@design lead_ and `@Lee`.";
+    const bots = [
+      { id: "design", name: "Design Lead", color: "#112233" },
+      { id: "lee", name: "Lee", color: "#445566" },
+    ] as BubbleProps["bots"];
+    act(() =>
+      root.render(
+        <Bubble
+          bots={bots}
+          onOpenBot={onOpenBot}
+          message={{ id: "message", role: "bot", blocks: [{ kind: "text", text }] }}
+        />,
+      ),
+    );
+    const { markdown: source, onLinkPress } = markdown.mock.lastCall![0];
+    const tags = [...source.matchAll(/\[(@[^\]]+)\]\((rakazo-mention:[^)]+)\)/g)];
+    expect(tags.map((tag) => tag[1])).toEqual(["@Design Lead", "@design lead"]);
+    onLinkPress({ url: "rakazo-mention:lee" });
+    expect(onOpenBot).not.toHaveBeenCalled();
+    for (const tag of tags) onLinkPress({ url: tag[2] });
+    const surface = surfaces.find((props) => props.accessible) as SurfaceProps;
+    expect(surface.accessibilityActions).toEqual([
+      { name: "open-bot:design", label: "Open Design Lead" },
+    ]);
+    surface.onAccessibilityAction!(action("open-bot:design"));
+    expect(onOpenBot.mock.calls).toEqual(Array(3).fill(["design", "Design Lead"]));
+    act(() => root.unmount());
+  });
+
+  it("keeps unknown, ambiguous and archived names, code and links out of navigation", () => {
+    const root = createRoot(container);
+    const text =
+      "\\@Ada @Unknown @Lee West @Old @everyone `@Ada` [@Ada](page:notes) https://example.test/@Ada\n\n```\n@Ada\n```";
+    const bots = [
+      { id: "ada", name: "Ada" },
+      { id: "lee", name: "Lee" },
+      { id: "one", name: "Lee West" },
+      { id: "other", name: "LEE WEST" },
+      { id: "old", name: "Old", archivedAt: "2026-01-01" },
+    ] as BubbleProps["bots"];
+    act(() =>
+      root.render(
+        <Bubble
+          bots={bots}
+          message={{ id: "message", role: "bot", blocks: [{ kind: "text", text }] }}
+        />,
+      ),
+    );
+    expect(markdown.mock.lastCall![0].markdown).toBe(text);
+    act(() => root.unmount());
+  });
+
+  it("does not open a shorter active name while archived names load or match", () => {
+    const root = createRoot(container);
+    const text = "Ask @Lee West.";
+    const bots = [{ id: "lee", name: "Lee" }] as BubbleProps["bots"];
+    for (const archived of [null, [{ name: "Lee West" }]]) {
+      act(() =>
+        root.render(
+          <ArchivedReplyBots value={archived}>
+            <Bubble
+              bots={bots}
+              message={{ id: "message", role: "bot", blocks: [{ kind: "text", text }] }}
+            />
+          </ArchivedReplyBots>,
+        ),
+      );
+      expect(markdown.mock.lastCall![0].markdown).toBe(text);
+    }
+    act(() => root.unmount());
+  });
 
   it("keeps message actions on each quote button without a separate caption", () => {
     const root = createRoot(container);
@@ -226,7 +291,8 @@ describe("bots named in a sent message", () => {
       { name: "reply", label: "Reply" },
     ]);
     surfaces.length = 0;
-    expect(surface("@Ada replied", "bot")!.accessibilityActions).toEqual([
+    // A reply's own tags can open bots, but the group's mention targets, like everyone, do not apply.
+    expect(surface("@everyone replied", "bot")!.accessibilityActions).toEqual([
       { name: "reply", label: "Reply" },
     ]);
   });

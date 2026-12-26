@@ -55,6 +55,8 @@ import {
   useContentBottomInset,
 } from "../../lib/layout/content-bottom-inset";
 import { useSplitView } from "../../lib/layout/split-view";
+import { ArchivedReplyBots } from "../../lib/messages/message-mentions";
+import { replyMayTagBots } from "../../lib/messages/message-presentation";
 import { announceToScreenReader } from "../../lib/native/announce";
 import { useThemedStyles } from "../../lib/native/native";
 import { NewestPageCards } from "../../lib/pages/page-card";
@@ -313,6 +315,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const { reactionView, peerTranscript, setExpandedPeerMarkers } = transcript;
   const visibleMessages = transcript.visibleMessages;
   const selection = useThreadSelection({ threadKey, focused, messages: visibleMessages });
+  const hasReplyTags = useMemo(() => visibleMessages.some(replyMayTagBots), [visibleMessages]);
+  const archived = useScreenQuery(rpcQuery("bots/listArchived"), { enabled: hasReplyTags }).data;
   const newestPages = useMemo(() => newestPageCards(visibleMessages), [visibleMessages]);
   const latestMessage = latestArrivalMessage(reactionView.visibleMessages, peerTranscript.markerOf);
   // The group's members in its order, once the chat or its group list has loaded them; the
@@ -792,25 +796,27 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
           <ThreadColumnLayoutContext.Provider value={columnLayout}>
             <ComposerOfferContext value={composer.offerText}>
               <NewestPageCards.Provider value={newestPages}>
-                <ThreadMessageList
-                  scroll={scroll}
-                  pinnedListHandlers={paging.pinnedListHandlers}
-                  threadKey={threadKey}
-                  headerClearance={headerClearance}
-                  bottomInset={bottomInset}
-                  columnPadding={columnPadding}
-                  visibleMessages={visibleMessages}
-                  liveItems={liveItems}
-                  renderItem={renderItem}
-                  renderMessageRow={renderMessageRow}
-                  extraData={listExtraData}
-                  loadEarlierControl={loadEarlierControl}
-                  failedSendBubbles={failedSendBubbles}
-                  errorNotice={errorNotice}
-                  workingFooter={workingFooter}
-                  loadingNewer={paging.loadingNewer}
-                  showLatest={showLatest}
-                />
+                <ArchivedReplyBots value={archived ?? null}>
+                  <ThreadMessageList
+                    scroll={scroll}
+                    pinnedListHandlers={paging.pinnedListHandlers}
+                    threadKey={threadKey}
+                    headerClearance={headerClearance}
+                    bottomInset={bottomInset}
+                    columnPadding={columnPadding}
+                    visibleMessages={visibleMessages}
+                    liveItems={liveItems}
+                    renderItem={renderItem}
+                    renderMessageRow={renderMessageRow}
+                    extraData={listExtraData}
+                    loadEarlierControl={loadEarlierControl}
+                    failedSendBubbles={failedSendBubbles}
+                    errorNotice={errorNotice}
+                    workingFooter={workingFooter}
+                    loadingNewer={paging.loadingNewer}
+                    showLatest={showLatest}
+                  />
+                </ArchivedReplyBots>
               </NewestPageCards.Provider>
             </ComposerOfferContext>
           </ThreadColumnLayoutContext.Provider>
