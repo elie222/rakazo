@@ -1,4 +1,5 @@
 import type { AgentHomeStore, JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sleepComputerIfIdle } from "../computers/computer-idle.js";
@@ -275,14 +276,14 @@ function watchLeaseHarness(
 ) {
   const holdWatch = options.holdWatch ?? true;
   const holdProvision = options.holdProvision ?? false;
-  let finishWatch = () => {};
-  const watchGate = new Promise<void>((resolve) => {
-    finishWatch = resolve;
-  });
-  let markStarted = () => {};
-  const watchStarted = new Promise<void>((resolve) => {
-    markStarted = resolve;
-  });
+  const watchGate = deferred();
+  const watchStarted = deferred();
+  const finishWatch = () => {
+    watchGate.resolve();
+  };
+  const markStarted = () => {
+    watchStarted.resolve();
+  };
   let stopped = false;
   const computer = {
     id: "computer-1",
@@ -347,8 +348,8 @@ function watchLeaseHarness(
     }
     markStarted();
     if (holdWatch) {
-      if (ctx?.signal) await waitForGateOrAbort(watchGate, ctx.signal);
-      else await watchGate;
+      if (ctx?.signal) await waitForGateOrAbort(watchGate.promise, ctx.signal);
+      else await watchGate.promise;
     }
     if (options.exit?.throwTimeout) throw new DOMException("timed out", "TimeoutError");
     if (stopped) {
@@ -529,7 +530,7 @@ function watchLeaseHarness(
   vi.mocked(provisionComputer).mockImplementation(async (_deps, _computerId, ctx) => {
     if (holdProvision) {
       markStarted();
-      await waitForGateOrAbort(watchGate, ctx.signal);
+      await waitForGateOrAbort(watchGate.promise, ctx.signal);
     }
     return {
       id: computer.id,
@@ -558,7 +559,7 @@ function watchLeaseHarness(
     execute,
     updateMany,
     prisma,
-    watchStarted,
+    watchStarted: watchStarted.promise,
     finishWatch,
     scheduledAt,
     target: { threadId: "thread-1", botId: "bot-1" },
