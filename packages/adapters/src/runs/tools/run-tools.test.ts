@@ -357,6 +357,13 @@ describe("dispatchTool audit outcomes", () => {
     expect(ctx.state.outsideText).toBe("");
   });
 
+  it("refuses browser_run at execution time when shell is disabled", async () => {
+    const ctx = dispatchContext(false);
+    ctx.tools.disabled.add("shell");
+    const result = await applyTool(ctx as never, "browser_run", { code: "print(1)" }, "call-1");
+    expect(result).toEqual({ error: "This tool is disabled for this bot." });
+  });
+
   it("records an ordinary successful call as a success", async () => {
     const ctx = dispatchContext(true);
     const result = await applyTool(ctx as never, "update_preferences", {}, "call-1");

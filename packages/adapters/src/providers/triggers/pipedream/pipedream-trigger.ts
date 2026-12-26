@@ -341,8 +341,8 @@ export class PipedreamTriggerProvider implements AppTriggerProvider {
         ? input.credentials.externalUserId
         : input.accountId;
     const configuredProps: Record<string, unknown> = {
-      [input.app]: { authProvisionId: input.externalAccountId },
       ...(input.config ?? {}),
+      [input.app]: { authProvisionId: input.externalAccountId },
     };
     const deployed = await this.client.deployTrigger({
       id: input.event,
