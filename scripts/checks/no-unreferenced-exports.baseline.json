@@ -642,7 +642,6 @@
   "packages/core/src/integrations/mcp-app.ts:MCP_APP_MESSAGE_MAX_LENGTH",
   "packages/core/src/integrations/mcp-app.ts:McpAppHostOptions",
   "packages/core/src/integrations/mcp-app.ts:mcpAppLink",
-  "packages/core/src/integrations/mcp-server-update.ts:mcpEditedHeaderName",
   "packages/core/src/integrations/plugin-catalog.ts:PluginBrand",
   "packages/core/src/messages/attachments.ts:attachmentKindForMimeType",
   "packages/core/src/messages/events.ts:LiveMessageUpdate",

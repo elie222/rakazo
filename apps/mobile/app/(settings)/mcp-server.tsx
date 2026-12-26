@@ -1,7 +1,12 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { McpServer } from "@rakazo/contracts";
-import { mcpServerConnection, mcpServerNeedsSignIn } from "@rakazo/contracts";
+import {
+  MCP_MAX_HEADER_VALUE_LENGTH,
+  MCP_MAX_HEADERS,
+  mcpServerConnection,
+  mcpServerNeedsSignIn,
+} from "@rakazo/contracts";
 import type {
   AppPermissionTool,
   McpServerAccess,
@@ -10,7 +15,7 @@ import type {
 } from "@rakazo/core";
 import {
   mcpAdvancedInUse,
-  mcpHeaderEditValid,
+  mcpHeaderRowsValid,
   mcpServerTakesAccounts,
   mcpToolAccess,
   remoteMcpServerChanged,
@@ -23,7 +28,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import { BotAvatar } from "../../components/bots/bot-avatar";
-import { McpHeaderGroup } from "../../components/integrations/mcp-header-group";
+import { HeaderRowsEditor } from "../../components/integrations/header-rows-editor";
 import { McpOAuthClientGroup } from "../../components/integrations/mcp-oauth-client-group";
 import { McpServerAccountScreen } from "../../components/integrations/mcp-server-account-screen";
 import { ToolPermissions } from "../../components/integrations/tool-permissions";
@@ -110,8 +115,7 @@ function McpServerScreen({ id }: { id: string }) {
     endpoint: "",
     token: "",
     transport: "streamable_http",
-    headerName: "",
-    headerValue: "",
+    headers: [],
     oauthClientId: "",
     oauthClientSecret: "",
     oauthScope: "",
@@ -182,7 +186,7 @@ function McpServerScreen({ id }: { id: string }) {
     (!remote ||
       (Boolean(draft.endpoint.trim()) &&
         !!server &&
-        mcpHeaderEditValid(server.headerKeys, draft.headerName, draft.headerValue)));
+        mcpHeaderRowsValid(draft.headers, server.headerKeys)));
 
   useScreenHeader({
     title: server?.name ?? "",
@@ -392,11 +396,13 @@ function McpServerScreen({ id }: { id: string }) {
                   </View>
                 </SettingsGroup>
               )}
-              <McpHeaderGroup
-                draft={draft}
-                edit={edit}
-                busy={busy}
-                stored={server.headerKeys.length > 0}
+              <HeaderRowsEditor
+                rows={draft.headers}
+                onChange={(headers) => edit({ headers })}
+                disabled={busy}
+                savedValuePlaceholder={(row) => server.headerKeys.includes(row.name)}
+                maxRows={MCP_MAX_HEADERS}
+                maxValueLength={MCP_MAX_HEADER_VALUE_LENGTH}
               />
               <McpOAuthClientGroup
                 draft={draft}

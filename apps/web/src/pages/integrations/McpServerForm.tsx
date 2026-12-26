@@ -1,8 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Bot, McpServer, McpTransport } from "@rakazo/contracts";
+import type { Bot, McpServer, McpTransport, ModelHeaderRow } from "@rakazo/contracts";
+import { MCP_MAX_HEADER_VALUE_LENGTH, MCP_MAX_HEADERS } from "@rakazo/contracts";
 import {
   deriveMcpSlug,
-  mcpHeaderEditValid,
+  mcpHeaderRows,
+  mcpHeaderRowsValid,
   mcpOAuthClientInput,
   mcpOAuthIssuerHint,
   mcpServerHeaders,
@@ -34,6 +36,7 @@ import {
   McpOAuthClientLinks,
   McpRedirectUriField,
 } from "../../components/integrations/McpOAuthClientSetup";
+import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
 import { mcpOAuthRedirectUri } from "../../lib/integrations/mcp-connect";
 
 type EnvRow = { id: number; name: string; value: string; file: boolean };
@@ -50,8 +53,7 @@ export type McpServerDraft = {
   name: string;
   endpoint: string;
   secret: string;
-  headerName: string;
-  headerValue: string;
+  headers: ModelHeaderRow[];
   oauthClientId: string;
   oauthClientSecret: string;
   oauthAuthorizationServer: string;
@@ -91,8 +93,7 @@ export function emptyMcpServerDraft(transport: McpTransport): McpServerDraft {
     name: "",
     endpoint: "",
     secret: "",
-    headerName: "Authorization",
-    headerValue: "",
+    headers: [],
     oauthClientId: "",
     oauthClientSecret: "",
     oauthAuthorizationServer: "",
@@ -124,7 +125,7 @@ export function mcpServerDraftFor(
     endpoint: server.endpoint ?? "",
     command: server.command ?? "",
     verbatimResults: server.verbatimResults,
-    headerName: server.headerKeys[0] ?? "Authorization",
+    headers: mcpHeaderRows(server.headerKeys),
     oauthClientId: server.oauthClientId ?? "",
     oauthAuthorizationServer: server.oauthAuthorizationServer ?? "",
     envRows: rows.length > 0 ? rows : draft.envRows,
@@ -151,11 +152,7 @@ export function duplicateEnvNames(envRows: EnvRow[]): Set<string> {
 /** The server config a draft saves, with the header and OAuth client rules mobile shares. */
 export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null) {
   const slug = deriveMcpSlug(draft.name);
-  const headers = mcpServerHeaders({
-    storedKeys: editing?.headerKeys ?? [],
-    name: draft.headerName,
-    value: draft.headerValue,
-  });
+  const headers = mcpServerHeaders(draft.headers);
   const oauthEdit = {
     clientId: draft.oauthClientId,
     clientSecret: draft.oauthClientSecret,
@@ -323,7 +320,7 @@ export function McpServerForm({
             onValueChange={(value) =>
               update({
                 transport: value as McpTransport,
-                ...(!editing ? { secret: "", headerValue: "", auth: undefined } : {}),
+                ...(!editing ? { secret: "", headers: [], auth: undefined } : {}),
               })
             }
           >
@@ -410,8 +407,7 @@ export function McpServerForm({
                 update({
                   auth: auth as McpServerDraft["auth"],
                   secret: "",
-                  headerName: "x-api-key",
-                  headerValue: "",
+                  headers: auth === "header" ? mcpHeaderRows(["x-api-key"]) : [],
                 })
               }
               options={[
@@ -425,7 +421,7 @@ export function McpServerForm({
         ) : null}
         {!editing && draft.transport !== "stdio" && draft.auth === "bearer" ? tokenField : null}
         {!editing && draft.transport !== "stdio" && draft.auth === "header" ? (
-          <McpHeaderFields draft={draft} update={update} />
+          <McpHeadersEditor draft={draft} update={update} disabled={saving} />
         ) : null}
         <Disclosure
           open={draft.advancedOpen}
@@ -538,7 +534,12 @@ export function McpServerForm({
                 ) : null}
               </Field>
             ) : editing ? (
-              <McpHeaderFields draft={draft} update={update} />
+              <McpHeadersEditor
+                draft={draft}
+                update={update}
+                savedNames={editing.headerKeys}
+                disabled={saving}
+              />
             ) : null}
             <McpOAuthClientFields
               draft={draft}
@@ -583,10 +584,10 @@ export function McpServerForm({
             draft.transport !== "stdio" &&
             ((draft.auth === "bearer" && !draft.secret.trim()) ||
               (draft.auth === "header" &&
-                (!draft.headerName.trim() || !draft.headerValue.trim())))) ||
+                Object.keys(mcpServerHeaders(draft.headers)).length === 0))) ||
           (draft.transport === "stdio" && duplicateNames.size > 0) ||
-          (editing !== null &&
-            !mcpHeaderEditValid(editing.headerKeys, draft.headerName, draft.headerValue))
+          (draft.transport !== "stdio" &&
+            !mcpHeaderRowsValid(draft.headers, editing?.headerKeys ?? []))
         }
         onClick={onSave}
       >
@@ -608,31 +609,27 @@ export function McpServerForm({
   );
 }
 
-/** The header a remote server or account sends, e.g. its API key. */
-export function McpHeaderFields({
+/** The headers a remote server or account sends, e.g. its API key. */
+export function McpHeadersEditor({
   draft,
   update,
+  savedNames,
+  disabled,
 }: {
-  draft: Pick<McpServerDraft, "headerName" | "headerValue">;
+  draft: Pick<McpServerDraft, "headers">;
   update: (patch: Partial<McpServerDraft>) => void;
+  savedNames?: string[];
+  disabled: boolean;
 }) {
-  const { t } = useLingui();
   return (
-    <div className="grid grid-cols-[.7fr_1fr] gap-2">
-      <Input
-        aria-label={t`Header name`}
-        value={draft.headerName}
-        onChange={(e) => update({ headerName: e.target.value })}
-      />
-      <Input
-        aria-label={t`Header value`}
-        type="password"
-        autoComplete="new-password"
-        value={draft.headerValue}
-        onChange={(e) => update({ headerValue: e.target.value })}
-        placeholder={t`Optional header value`}
-      />
-    </div>
+    <ModelHeadersEditor
+      rows={draft.headers}
+      savedNames={savedNames}
+      onChange={(headers) => update({ headers })}
+      disabled={disabled}
+      maxRows={MCP_MAX_HEADERS}
+      maxValueLength={MCP_MAX_HEADER_VALUE_LENGTH}
+    />
   );
 }
 

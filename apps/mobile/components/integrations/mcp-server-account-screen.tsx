@@ -1,5 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
-import { canReuseMcpOAuthClient, mcpServerAccountInput } from "@rakazo/core";
+import type { ModelHeaderRow } from "@rakazo/contracts";
+import { MCP_MAX_HEADER_VALUE_LENGTH, MCP_MAX_HEADERS } from "@rakazo/contracts";
+import {
+  canReuseMcpOAuthClient,
+  mcpHeaderRows,
+  mcpHeaderRowsValid,
+  mcpServerAccountInput,
+} from "@rakazo/core";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text } from "react-native";
@@ -13,13 +20,13 @@ import { formRead, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { SettingsGroup, SettingsInputRow, SettingsRow } from "../settings/settings-group";
 import { LoadFailure } from "../ui/load-failure";
-import { McpHeaderGroup } from "./mcp-header-group";
+import { HeaderRowsEditor } from "./header-rows-editor";
 import { McpOAuthClientGroup } from "./mcp-oauth-client-group";
 
 const emptyDraft = {
   name: "",
-  headerName: "",
-  headerValue: "",
+  /** Null until edited: the server's own header names, for the account's values. */
+  headers: null as ModelHeaderRow[] | null,
   oauthClientId: "",
   oauthClientSecret: "",
   oauthScope: "",
@@ -27,7 +34,7 @@ const emptyDraft = {
 };
 type Draft = typeof emptyDraft;
 
-/** Adds another account to a remote MCP server: its name, its own header and the OAuth client it
+/** Adds another account to a remote MCP server: its name, its own headers and the OAuth client it
  * signs in with. */
 export function McpServerAccountScreen({ id }: { id: string }) {
   const router = useRouter();
@@ -37,18 +44,15 @@ export function McpServerAccountScreen({ id }: { id: string }) {
   const serversRead = formRead(rpcQuery("mcp/servers/list"));
   const servers = useScreenQuery(serversRead, { onForeground: false });
   const server = servers.data?.find((item) => item.id === id) ?? null;
-  const parentHeader = server?.headerKeys[0] ?? "";
+  const parentHeaders = server?.headerKeys ?? [];
   const loadFailure = servers.error;
   const [advanced, setAdvanced] = useState(false);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const headers = draft.headers ?? mcpHeaderRows(parentHeaders);
   const failure = (error: Error) => errorText(error, t`Could not add account`);
   const add = useSave({
     save: (next: Draft, send) =>
-      send(
-        "mcp/servers/addAccount",
-        // A header typed without a name goes under the one the server sends.
-        mcpServerAccountInput(id, { ...next, headerName: next.headerName || parentHeader }, server),
-      ),
+      send("mcp/servers/addAccount", mcpServerAccountInput(id, { ...next, headers }, server)),
     stale: [serversRead.queryKey],
     // The account's own screen is where it signs in.
     onSaved: (account) => router.replace({ pathname: "/mcp-server", params: { id: account.id } }),
@@ -60,7 +64,7 @@ export function McpServerAccountScreen({ id }: { id: string }) {
     title: server ? t`Add ${server.name} account` : "",
     action: {
       label: t`Add`,
-      disabled: !server || !draft.name.trim(),
+      disabled: !server || !draft.name.trim() || !mcpHeaderRowsValid(headers, parentHeaders),
       busy: add.pending,
       onPress: () => add.run(draft),
     },
@@ -96,12 +100,12 @@ export function McpServerAccountScreen({ id }: { id: string }) {
         </SettingsGroup>
       ) : (
         <>
-          <McpHeaderGroup
-            draft={draft}
-            edit={edit}
-            busy={add.pending}
-            stored={false}
-            namePlaceholder={parentHeader || undefined}
+          <HeaderRowsEditor
+            rows={headers}
+            onChange={(next) => edit({ headers: next })}
+            disabled={add.pending}
+            maxRows={MCP_MAX_HEADERS}
+            maxValueLength={MCP_MAX_HEADER_VALUE_LENGTH}
           />
           <McpOAuthClientGroup
             draft={draft}

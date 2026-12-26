@@ -1049,7 +1049,7 @@ it("links callback mismatches in MCP settings to the shared recovery guide", asy
   }
 });
 
-it("keeps Save off while a stored header is renamed without a new value", async () => {
+it("asks for a renamed header's value and saves another header beside it", async () => {
   const server = {
     id: "srv_1",
     slug: "docs",
@@ -1071,8 +1071,9 @@ it("keeps Save off while a stored header is renamed without a new value", async 
   mocks.list.mockReset().mockResolvedValue([server]);
   const host = document.createElement("div");
   const root = createRoot(host);
-  const type = (label: string, value: string) => {
-    const input = host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+  const type = (field: string | Element, value: string) => {
+    const input =
+      typeof field === "string" ? host.querySelector(`input[aria-label="${field}"]`)! : field;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   };
@@ -1095,6 +1096,23 @@ it("keeps Save off while a stored header is renamed without a new value", async 
     expect(saveButton()?.disabled).toBe(true);
     await act(async () => type("Header value", "new"));
     expect(saveButton()?.disabled).toBe(false);
+
+    const add = Array.from(host.querySelectorAll("button")).find(
+      (item) => item.textContent === "Add header",
+    );
+    await act(async () => add?.click());
+    const second = (label: string) => host.querySelectorAll(`input[aria-label="${label}"]`)[1]!;
+    await act(async () => type(second("Header name"), "X-Team"));
+    expect(saveButton()?.disabled).toBe(true);
+    await act(async () => type(second("Header value"), "team"));
+    await act(async () => saveButton()?.click());
+    await vi.waitFor(() =>
+      expect(mocks.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          config: expect.objectContaining({ headers: { "X-Key": "new", "X-Team": "team" } }),
+        }),
+      ),
+    );
   } finally {
     await act(async () => root.unmount());
   }

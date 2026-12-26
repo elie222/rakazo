@@ -1,11 +1,16 @@
-import type { McpServer, McpServerAccountInput, McpServerConfigInput } from "@rakazo/contracts";
+import type {
+  McpServer,
+  McpServerAccountInput,
+  McpServerConfigInput,
+  ModelHeaderRow,
+} from "@rakazo/contracts";
 import { McpToolNamesSchema } from "@rakazo/contracts";
 import { appToolLabel } from "../messages/events.js";
 import type { AppPermissionTool } from "../runs/approval/approval-rule-settings.js";
 
 /**
- * The save rules web and mobile share for a remote MCP server's form. A form edits one header,
- * starting from the first stored one, and never reads a stored value back.
+ * The save rules web and mobile share for a remote MCP server's form. A form lists the stored
+ * headers and never reads a stored value back.
  */
 
 /** Which bots can use a server: every bot, or only `botIds`. */
@@ -15,42 +20,41 @@ export function sameMcpServerAccess(a: McpServerAccess, b: McpServerAccess): boo
   return a.allBots === b.allBots && [...a.botIds].sort().join() === [...b.botIds].sort().join();
 }
 
-/** The edited header's name: a value typed without one goes in Authorization. */
-export function mcpEditedHeaderName(name: string, value: string): string {
-  return name.trim() || (value.trim() ? "Authorization" : "");
+/** A header row's name: a value typed without one goes in Authorization. */
+function headerRowName(row: ModelHeaderRow): string {
+  return row.name.trim() || (row.value.trim() ? "Authorization" : "");
+}
+
+/** Rows for saved headers. Their values are never read back, so each starts blank. */
+export function mcpHeaderRows(names: readonly string[]): ModelHeaderRow[] {
+  return names.map((name) => ({ name, value: "" }));
 }
 
 /**
- * The headers a remote server saves. A stored header is sent blank, which keeps its value
- * (the API drops it instead when the URL moves). A typed value is saved under the edited name
- * and replaces the edited stored header, and clearing the name removes it. A rename without a value keeps the stored header,
- * since its value cannot be moved.
+ * The headers a remote server saves. A blank value keeps the stored one (the API drops it instead
+ * when the URL moves), and a stored header without a row is removed. Empty rows are left out.
  */
-export function mcpServerHeaders(input: {
-  storedKeys: readonly string[];
-  name: string;
-  value: string;
-}): Record<string, string> {
-  const name = mcpEditedHeaderName(input.name, input.value);
-  const value = input.value.trim();
-  const edited = input.storedKeys[0];
-  const headers: Record<string, string> = Object.fromEntries(
-    input.storedKeys.map((key) => [key, ""]),
+export function mcpServerHeaders(rows: readonly ModelHeaderRow[]): Record<string, string> {
+  return Object.fromEntries(
+    rows.map((row) => [headerRowName(row), row.value.trim()]).filter(([name]) => name),
   );
-  if (edited && name !== edited && (value || !name)) delete headers[edited];
-  if (name && value) headers[name] = value;
-  return headers;
 }
 
-/** Whether the edited header can be saved: renaming a stored header needs a new value. */
-export function mcpHeaderEditValid(
-  storedKeys: readonly string[],
-  name: string,
-  value: string,
+/**
+ * Whether the rows can be saved: each name is used once, and a header without a value keeps a
+ * stored one. Renaming a stored header needs its value again, since that cannot be moved.
+ */
+export function mcpHeaderRowsValid(
+  rows: readonly ModelHeaderRow[],
+  storedNames: readonly string[],
 ): boolean {
-  const stored = storedKeys[0];
-  const edited = mcpEditedHeaderName(name, value);
-  return !stored || !edited || edited === stored || Boolean(value.trim());
+  const names = rows.map(headerRowName).filter(Boolean);
+  return (
+    new Set(names.map((name) => name.toLowerCase())).size === names.length &&
+    rows.every(
+      (row) => row.value.trim() || !row.name.trim() || storedNames.includes(row.name.trim()),
+    )
+  );
 }
 
 type McpOAuthClientEdit = {
@@ -122,15 +126,14 @@ export function mcpServerTakesAccounts(
 
 type McpServerAccountDraft = {
   name: string;
-  headerName: string;
-  headerValue: string;
+  headers: ModelHeaderRow[];
   oauthClientId: string;
   oauthClientSecret: string;
   oauthScope: string;
   oauthParams: string;
 };
 
-/** Adds another account to `serverId` with its own header and optional OAuth client. */
+/** Adds another account to `serverId` with its own headers and optional OAuth client. */
 export function mcpServerAccountInput(
   serverId: string,
   draft: McpServerAccountDraft,
@@ -139,11 +142,8 @@ export function mcpServerAccountInput(
   return {
     id: serverId,
     name: draft.name.trim(),
-    headers: mcpServerHeaders({
-      storedKeys: [],
-      name: draft.headerName,
-      value: draft.headerValue,
-    }),
+    // The form suggests the parent's header names; one left blank has nothing to send.
+    headers: mcpServerHeaders(draft.headers.filter((row) => row.value.trim())),
     oauthClient: mcpOAuthClientInput({
       clientId: draft.oauthClientId,
       clientSecret: draft.oauthClientSecret,
@@ -163,8 +163,7 @@ export type RemoteMcpServerEdit = {
   endpoint: string;
   token: string;
   transport: "streamable_http" | "sse";
-  headerName: string;
-  headerValue: string;
+  headers: ModelHeaderRow[];
   oauthClientId: string;
   oauthClientSecret: string;
   oauthScope: string;
@@ -178,8 +177,7 @@ export function remoteMcpServerEdit(server: McpServer): RemoteMcpServerEdit {
     endpoint: server.endpoint ?? "",
     token: "",
     transport: server.transport === "sse" ? "sse" : "streamable_http",
-    headerName: server.headerKeys[0] ?? "Authorization",
-    headerValue: "",
+    headers: mcpHeaderRows(server.headerKeys),
     oauthClientId: server.oauthClientId ?? "",
     oauthClientSecret: "",
     oauthScope: "",
@@ -199,14 +197,14 @@ export function mcpAdvancedInUse(server: McpServer): boolean {
 }
 
 export function remoteMcpServerChanged(server: McpServer, edit: RemoteMcpServerEdit): boolean {
-  const stored = server.headerKeys[0];
+  const headers = mcpServerHeaders(edit.headers);
   return (
     edit.name.trim() !== server.name ||
     edit.endpoint.trim() !== server.endpoint ||
     Boolean(edit.token.trim()) ||
     edit.transport !== server.transport ||
-    Boolean(edit.headerValue.trim()) ||
-    (stored !== undefined && mcpEditedHeaderName(edit.headerName, edit.headerValue) !== stored) ||
+    Object.values(headers).some(Boolean) ||
+    Object.keys(headers).sort().join() !== [...server.headerKeys].sort().join() ||
     remoteMcpOAuthClient(server, edit) !== undefined ||
     edit.verbatimResults !== server.verbatimResults
   );
@@ -226,11 +224,7 @@ export function remoteMcpServerUpdate(
     verbatimResults: edit.verbatimResults,
     transport: edit.transport,
     endpoint: edit.endpoint.trim(),
-    headers: mcpServerHeaders({
-      storedKeys: server.headerKeys,
-      name: edit.headerName,
-      value: edit.headerValue,
-    }),
+    headers: mcpServerHeaders(edit.headers),
     // A blank token keeps the stored one.
     secret: edit.token.trim() || undefined,
     oauthClient: remoteMcpOAuthClient(server, edit),
