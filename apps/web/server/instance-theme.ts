@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import type { ResolvedAppearance, WebColorTokens } from "@rakazo/ui-tokens";
 import { cssVariableName, webDarkTokens } from "@rakazo/ui-tokens";
+import { MANIFEST_FILE, webManifest } from "./pwa-plugin.js";
 
 export const INSTANCE_THEME_PATH = "/instance-theme.css";
 const FONT_PATH = "/instance-theme/font/";
@@ -13,6 +14,8 @@ const FONT_STACK = /^[\w\s"',-]+$/;
 const FAMILY = /^[\w -]+$/;
 const WEIGHT = /^\d{3}(?: \d{3})?$/;
 const LENGTH = /^\d+(?:\.\d+)?(?:px|rem)$/;
+// Letters, digits, spaces and plain punctuation, up to 40 characters. No double quotes or angle brackets.
+const NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .,&'’()+-]{0,39}$/u;
 const FONT_TYPES: Record<string, { format: string; mime: string }> = {
   ".woff2": { format: "woff2", mime: "font/woff2" },
   ".woff": { format: "woff", mime: "font/woff" },
@@ -26,6 +29,7 @@ type Overlay = Partial<Record<keyof WebColorTokens, string>>;
 type FontFile = { family: string; file: string; weight?: string };
 
 export type InstanceTheme = {
+  name?: string;
   dark: Overlay;
   light: Overlay;
   fonts: { sans?: string; mono?: string; files: FontFile[] };
@@ -88,14 +92,18 @@ function inside(dir: string, file: string): boolean {
 export function parseInstanceTheme(source: string, themeDir: string): InstanceTheme {
   const raw: unknown = JSON.parse(source);
   if (!raw || typeof raw !== "object") throw new Error("theme must be an object");
-  const { dark, light, fonts, radius, ...rest } = raw as Record<string, unknown>;
+  const { name, dark, light, fonts, radius, ...rest } = raw as Record<string, unknown>;
   const unknownKey = Object.keys(rest)[0];
   if (unknownKey) throw new Error(`${unknownKey} is not a theme field`);
+  if (name !== undefined && (typeof name !== "string" || !NAME.test(name))) {
+    throw new Error("name must be up to 40 letters, digits, spaces or plain punctuation");
+  }
   const fontObject = (fonts ?? {}) as Record<string, unknown>;
   if (radius !== undefined && (typeof radius !== "string" || !LENGTH.test(radius))) {
     throw new Error('radius must look like "12px" or "0.5rem"');
   }
   return {
+    name,
     dark: readOverlay(dark, "dark"),
     light: readOverlay(light, "light"),
     fonts: {
@@ -146,20 +154,27 @@ export function renderInstanceThemeCss(theme: InstanceTheme): string {
     .join("\n\n");
 }
 
-/** Links the theme after the app's own head, so instances without one make no extra request. */
-export function withInstanceThemeLink(html: string): string {
-  return html.replace(
+/** Names the page's tab, installed app and link preview, then links the theme's stylesheet. */
+function withInstanceTheme(html: string, name: string | undefined): string {
+  // Of the characters NAME allows, only "&" means anything in HTML text or a quoted attribute.
+  const text = name?.replaceAll("&", "&amp;");
+  const named = text
+    ? html
+        .replace("<title>Rakazo</title>", `<title>${text}</title>`)
+        .replaceAll('content="Rakazo"', `content="${text}"`)
+    : html;
+  return named.replace(
     "</head>",
     `  <link rel="stylesheet" href="${INSTANCE_THEME_PATH}" />\n  </head>`,
   );
 }
 
 /**
- * Serves `RAKAZO_THEME`'s stylesheet and font files. The file is re-read when it changes, so a
- * self-hoster sees edits on reload; an unchanged file is parsed once, and a bad file is logged
- * and serves nothing.
+ * Serves `RAKAZO_THEME`'s stylesheet, font files and named manifest, and rewrites the page for it.
+ * The file is re-read when it changes, so a self-hoster sees edits on reload; an unchanged file is
+ * parsed once, and a bad file is logged and changes nothing.
  */
-export function instanceThemeMiddleware(themeFile: string, warn: (reason: string) => void) {
+export function createInstanceTheme(themeFile: string, warn: (reason: string) => void) {
   let parsed: { stamp: string; theme: InstanceTheme } | undefined;
   const loadTheme = (): InstanceTheme => {
     // ctime changes on every write or replace and, unlike mtime, cannot be set back by a copy.
@@ -173,7 +188,15 @@ export function instanceThemeMiddleware(themeFile: string, warn: (reason: string
     parsed = { stamp, theme };
     return theme;
   };
-  return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+  const loadName = (): string | undefined => {
+    try {
+      return loadTheme().name;
+    } catch (error) {
+      warn(error instanceof Error ? error.message : String(error));
+      return undefined;
+    }
+  };
+  const middleware = (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     const pathname = req.url?.split("?", 1)[0] ?? "";
     if (pathname === INSTANCE_THEME_PATH) {
       res.setHeader("content-type", "text/css; charset=utf-8");
@@ -185,6 +208,14 @@ export function instanceThemeMiddleware(themeFile: string, warn: (reason: string
         warn(error instanceof Error ? error.message : String(error));
       }
       res.end(css);
+      return;
+    }
+    if (pathname === `/${MANIFEST_FILE}`) {
+      const name = loadName();
+      if (!name) return next();
+      res.setHeader("content-type", "application/manifest+json; charset=utf-8");
+      res.setHeader("cache-control", "no-cache");
+      res.end(JSON.stringify(webManifest(name), null, 2));
       return;
     }
     if (!pathname.startsWith(FONT_PATH)) return next();
@@ -206,4 +237,5 @@ export function instanceThemeMiddleware(themeFile: string, warn: (reason: string
       next();
     }
   };
+  return { middleware, rewritePage: (html: string) => withInstanceTheme(html, loadName()) };
 }
