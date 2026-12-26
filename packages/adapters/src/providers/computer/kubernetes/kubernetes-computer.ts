@@ -1,6 +1,7 @@
 import { DEFAULT_COMPUTER_SCREEN } from "@rakazo/core";
 import type { ComputerProviderDefinition } from "../../../computers/computer-provider-descriptor.js";
 import {
+  linuxComputerBrowsers,
   optional,
   positiveInteger,
   stringMap,
@@ -8,8 +9,10 @@ import {
 
 export const kubernetesComputer: ComputerProviderDefinition = {
   capabilities: {
+    browsers: linuxComputerBrowsers,
     terminal: true,
     inPlaceUpdate: true,
+    forceRestart: false,
     nativeShell: false,
     runsOnUserMachine: false,
     screen: DEFAULT_COMPUTER_SCREEN,
@@ -23,6 +26,7 @@ export const kubernetesComputer: ComputerProviderDefinition = {
     kubernetesComputerImage: { name: "KUBERNETES_SANDBOX_COMPUTER_IMAGE" },
     kubernetesCpuLimit: { name: "KUBERNETES_SANDBOX_CPU_LIMIT" },
     kubernetesMemoryLimit: { name: "KUBERNETES_SANDBOX_MEMORY_LIMIT" },
+    kubernetesEphemeralStorageLimit: { name: "KUBERNETES_SANDBOX_EPHEMERAL_STORAGE_LIMIT" },
     kubernetesPodAnnotations: stringMap("KUBERNETES_SANDBOX_POD_ANNOTATIONS"),
     kubernetesPodLabels: stringMap("KUBERNETES_SANDBOX_POD_LABELS"),
     kubernetesReadyTimeoutMs: positiveInteger("KUBERNETES_SANDBOX_READY_TIMEOUT_MS"),
@@ -42,6 +46,7 @@ export const kubernetesComputer: ComputerProviderDefinition = {
       computerImage: opts.kubernetesComputerImage,
       cpuLimit: opts.kubernetesCpuLimit,
       memoryLimit: opts.kubernetesMemoryLimit,
+      ephemeralStorageLimit: opts.kubernetesEphemeralStorageLimit,
       podAnnotations: opts.kubernetesPodAnnotations,
       podLabels: opts.kubernetesPodLabels,
       readyTimeoutMs: opts.kubernetesReadyTimeoutMs,

@@ -25,6 +25,7 @@ and worker and restart both.
 Use a comma-separated list to try backups in order. For example, set
 `WEB_PROVIDER=parallel,brave,keyless-http` and configure a Brave key in `WEB_SEARCH_API_KEY`.
 Search moves to the next provider after rate limits, temporary HTTP errors, or provider timeouts.
+It also moves on when SearXNG finds nothing and reports that some of its engines failed.
 Page reading follows the configured readers in the same order, with local Readability available
 as a final fallback. Brave uses local Readability for page reading. Each list can include only
 one of Brave, Exa, or Octen because those providers use the same key setting.
@@ -61,8 +62,10 @@ For [Hindsight](https://github.com/vectorize-io/hindsight) 1.0 or later, the key
 the server has no authentication. Hindsight needs its own LLM provider to extract facts. Rakazo
 creates a bank per bot and, for the Shared scope, one per Space. Bank names use the reserved
 `rakazo-` prefix and fixed-length hashes of the identifiers so legacy identifiers cannot collide.
-It does not configure banks, so set extraction missions in Hindsight if you want them. Rakazo sends each finished turn (unless **Learn from conversations** is off) and the
-facts bots save; banks under **Recall from banks** are only read. A bank under **Recall from banks**
+Set extraction missions in Hindsight if you want them. To use **Sessions**, enable document text
+storage on Hindsight 1.4 or newer. Leave **Use Sessions** off for banks that only store facts.
+Bots can still save individual facts when **Learn from conversations** is off.
+Banks under **Recall from banks** are only read. A bank under **Recall from banks**
 must be on the same Hindsight server or Cloud account; an app that runs Hindsight embedded on its
 own machine keeps its banks there. All names starting with `rakazo-` are reserved and cannot be
 listed there, including banks created by another app using that prefix.
@@ -117,21 +120,77 @@ keyed by.
 
 ### Servers that need your own OAuth client
 
-Most servers offered under **Browse MCP servers** sign in with one click. These need an OAuth
+Many servers offered under **Browse MCP servers** register automatically. These need an OAuth
 client you create in the provider's console first. In each, register
-`<your web origin>/mcp/oauth/callback` as the redirect URL, then paste the client ID and secret
+`<your web origin>/mcp/oauth/callback` as the redirect URL, then paste the client ID and, if required, the secret
 when Rakazo asks, or add them once for everyone under **Admin → Server defaults → MCP OAuth
 clients** with the issuer and servers below.
 
-| Server                                                      | Issuer                        | Servers to list                                                                                   | Create the client                                                                                                                                                                                                                          |
-| ----------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Google Workspace, Search Console, Analytics, BigQuery, Maps | `https://accounts.google.com` | `https://gmailmcp.googleapis.com`, `https://searchconsole.googleapis.com`, and the others you use | [Google Cloud console](https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true): a **Web application** client; set **Authorization parameters** to `access_type=offline&prompt=consent` |
-| Slack                                                       | `https://mcp.slack.com`       | `https://mcp.slack.com`                                                                           | [Slack apps](https://api.slack.com/apps): an app internal to your workspace, with the redirect URL under **OAuth & Permissions** and the user scopes for the tools you want ([guide](https://docs.slack.dev/ai/slack-mcp-server))          |
-| HubSpot                                                     | `https://mcp.hubspot.com`     | `https://mcp.hubspot.com`                                                                         | [MCP connectors](https://app.hubspot.com/l/mcp-auth-apps/): **Create MCP connector** ([guide](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector))                                       |
-| Asana                                                       | `https://app.asana.com`       | `https://mcp.asana.com`                                                                           | [My apps](https://app.asana.com/0/my-apps): **Create new app**, type **MCP app**, and under **Manage distribution** allow your workspace ([guide](https://developers.asana.com/docs/integrating-with-asanas-mcp-server))                   |
+| Server                                                      | Issuer                        | Servers to list                                                                                   | Create the client                                                                                                                                                                                                                 |
+| ----------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Google Workspace, Search Console, Analytics, BigQuery, Maps | `https://accounts.google.com` | `https://gmailmcp.googleapis.com`, `https://searchconsole.googleapis.com`, and the others you use | [Google Cloud console](https://console.cloud.google.com/auth/clients/create): a **Web application** client; set **Authorization parameters** to `access_type=offline&prompt=consent`                                              |
+| Slack                                                       | `https://mcp.slack.com`       | `https://mcp.slack.com`                                                                           | [Slack apps](https://api.slack.com/apps): an app internal to your workspace, with the redirect URL under **OAuth & Permissions** and the user scopes for the tools you want ([guide](https://docs.slack.dev/ai/slack-mcp-server)) |
+| HubSpot                                                     | `https://mcp.hubspot.com`     | `https://mcp.hubspot.com`                                                                         | [MCP connectors](https://app.hubspot.com/l/mcp-auth-apps/): **Create MCP connector** ([guide](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector))                              |
+| Asana                                                       | `https://app.asana.com`       | `https://mcp.asana.com`                                                                           | [My apps](https://app.asana.com/0/my-apps): **Create new app**, type **MCP app**, and under **Manage distribution** allow your workspace ([guide](https://developers.asana.com/docs/integrating-with-asanas-mcp-server))          |
 
-Any other server that asks for a client works the same way: its provider's documentation names
-the console, and the issuer is the authorization server the setup form shows.
+#### Use one Google client for several services
+
+Connect one Google service first. When you connect another built-in Google service, Rakazo
+can reuse the client ID and secret from your enabled personal connections in that Space.
+If several client IDs are available, enter the one you want. A client configured on the
+destination or by an admin takes precedence.
+
+Enable each service's API in the same Google Cloud project. Choose services as you need them
+in Rakazo. Google asks for permissions for each service separately. If you grant only some
+permissions, operations that need the others can fail. Sign in again to grant more access.
+
+Each connection saves its own copy of the client and its own tokens. If you rotate the secret,
+update each copy or use an admin default for centrally managed credentials.
+
+#### Connect multiple Gmail inboxes
+
+Google's **Quick setup for personal use** limits the client to the Google Account that created
+it, even if both inboxes belong to you. For two or more inboxes, follow the
+[Gmail MCP multi-user or custom setup](https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server#enable-apis)
+once, starting at **Enable the APIs**.
+
+1. Enable the **Gmail API** and **Gmail MCP API**. Configure the consent screen and Gmail scopes
+   in **Data Access**. For accounts in different Workspace organizations, choose **External**
+   under **Audience**. While testing, add each address under **Test users**. Each organization's
+   administrator must allow the app and the requested access.
+2. Create a **Web application** OAuth client. Select **Use this client for an AI-powered agent**
+   and register the exact redirect URI shown by Rakazo.
+3. Enter the client ID and secret once on the original Gmail server in Rakazo. Sign in and
+   grant access to the first inbox.
+4. In **Manage MCP servers**, open that server's menu and choose **Add account**. Name the
+   inbox, leave **Advanced** unchanged, then choose the other Google Account and grant access.
+   Repeat this step for each additional inbox. Rakazo reuses the client registration and stores
+   separate access and refresh tokens for each inbox.
+
+**Already using Personal mode?** Google may show `403 client_user_mismatch` on its own page
+without returning to Rakazo. Close that page. Retrying with the same Personal client or adding
+test users to it won't unlock another account.
+
+Prepare the new client first. Keep the original server and its assignments. When you're ready
+to sign in again, choose **Edit** on the original Gmail server and replace its client using
+step 3. Saving a different client clears that inbox's old grant. Authorize the original inbox
+again and verify it works before adding the next one. Other saved accounts keep their own
+credentials. If an unfinished account already copied the Personal client, delete only that
+unused entry and repeat step 4. Leave working accounts in place.
+
+#### Other MCP servers
+
+**Meta Ads** advertises automatic registration but can reject a new client before login.
+In a [Meta developer app](https://developers.facebook.com/documentation/ads-commerce/ads-ai-connectors/ads-mcp-server/ads-mcp-server-get-started),
+add **Create & manage ads with ads MCP server**. In **Facebook Login for Business**, register the
+exact redirect URI shown in Rakazo, including the scheme and port. Even on mobile, use the web
+callback above. Enter the **App ID** as the client ID and leave the secret blank. For a server
+default, use issuer `https://www.facebook.com/ads` and server `https://mcp.facebook.com`.
+The issuer path matters because other Meta tools use different issuers.
+
+Some providers restrict access to approved clients. Check the provider's eligibility rules
+before creating an app. A registration endpoint alone does not guarantee that a provider
+accepts your callback or issues client IDs to new apps.
 
 Composio's own MCP server is offered only while Composio is not set up as this server's
 integration provider, and an offered server is hidden when the connected-app catalog already has
@@ -143,11 +202,15 @@ loopback addresses desktop apps use, and refuse `<your web origin>/mcp/oauth/cal
 instead and reads the result from its own sign-in window. A browser and the mobile app cannot,
 and show the provider's refusal.
 
+For **Postiz**, hosted Rakazo connects through Postiz's OAuth MCP server, while self-hosted
+deployments on their own domain offer Postiz's Public API with an API key instead and suppress
+default Postiz MCP catalog entries. You can still add a custom Postiz MCP server manually.
+
 Stdio MCP servers can use OAuth too. They do not authorize themselves (the MCP spec has them
 read credentials from the environment), so Rakazo runs the flow for them. They are off unless
 the API and worker have `MCP_STDIO_ENABLED=true` and the command is listed in
 `MCP_STDIO_ALLOWED_COMMANDS`. A stdio server runs inside the API and worker with their access,
-so only admins (verified accounts listed in `RAKAZO_ADMIN_EMAILS`) can add or edit one, in
+so only [server admins](./self-host-accounts.md#server-admin-setup) can add or edit one, in
 **Settings** or through an agent import; with no admins listed, nobody can. Bots never add stdio servers. Everyone can still add remote servers, and a
 stdio server an admin added keeps working for everyone it is available to. When adding the
 server, enter the OAuth client, its
@@ -214,8 +277,10 @@ To offer a larger managed app catalog in Integrations, set a [Composio](https://
 Platform project key as `COMPOSIO_API_KEY` on the API and worker. Pipedream is another managed
 connector provider. Set `PIPEDREAM_CLIENT_ID`, `PIPEDREAM_CLIENT_SECRET`, `PIPEDREAM_PROJECT_ID`
 and `PIPEDREAM_ENVIRONMENT` (`development` or `production`) on both services. DigitalOcean Action
-Gateway is a third: set `DIGITALOCEAN_ACTION_GATEWAY_TOKEN` to a DigitalOcean API token with the
-Action Gateway scopes on both services. Apps that need your own OAuth app appear once you register
+Gateway is a third: it uses `DIGITALOCEAN_TOKEN`, the token
+[DigitalOcean computers](./self-host-sandbox-providers.md#digitalocean-computers) and models also use,
+or `DIGITALOCEAN_ACTION_GATEWAY_TOKEN` when set. Give the token the Action Gateway scopes, and set it
+on both services. Apps that need your own OAuth app appear once you register
 one for them in Action Gateway. Recreate the services with the updated environment. People authorize their individual apps from Integrations.
 
 People can also bring a personal tool gateway as an MCP connection. The built-in **Executor**
@@ -229,6 +294,11 @@ anonymous callers a small hourly quota per address. If plugin previews start to 
 `PLUGIN_GITHUB_TOKEN` on the API. The token is sent only to `api.github.com`.
 Anyone who can browse or import plugins triggers requests using this token, so use only
 a classic token with no scopes to avoid granting private repo or other access.
+
+The API reads the Cursor and xAI plugin registries from GitHub when it starts, and again when
+someone browses plugins. Set `PLUGIN_REGISTRIES_ENABLED=false` on the API to stop both. Their
+plugins leave the list; built-in skill packs and approved submissions stay. Previewing or
+importing a plugin hosted on GitHub still contacts GitHub.
 
 A call on a shared mailbox is refused when the Outlook sign-in does not request the matching
 `.Shared` permission, and a connection made through Composio's default Outlook setup has been seen
@@ -252,14 +322,29 @@ direct-message and group flows. Teams, WhatsApp, Feishu/Lark, and Photon are dir
 Slack channels use workspace installations; Telegram and iMessage through Sendblue use personal
 group linking.
 
-Each platform turns on when its full set of credentials is present on the API and worker.
+To set up Slack, Microsoft Teams, Telegram and other server chat apps without editing
+`.env`, open **Settings → Messaging → Server chat apps** on web or desktop. Verified
+[server admins](./self-host-accounts.md#server-admin-setup) already have access. If you see **Self-hosted setup**,
+the operator can grant a verified account access to manage all server chat apps without
+granting other admin permissions. Run this once inside the API container:
+
+```sh
+node dist/cli/admin.js messaging access grant you@example.com
+```
+
+Reload Settings, choose **Set up**, copy the webhook URL to the chat app and save its credentials.
+They're encrypted in the database and take effect without a restart. To remove the grant,
+run `node dist/cli/admin.js messaging access revoke you@example.com`. This leaves configured
+apps and server admin access intact. Workspace-based Slack installations keep their own setup.
+
+Alternatively, each platform turns on when its full set of credentials is present on the API and worker.
 Webhooks arrive at `/api/v1/messaging/webhook/<provider>`.
 
 | Platform                    | Settings                                                                                                                                                                                           |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | iMessage and SMS (Sendblue) | `SENDBLUE_API_KEY_ID`, `SENDBLUE_API_SECRET`, `SENDBLUE_SIGNING_SECRET`, `SENDBLUE_PHONE_NUMBER`                                                                                                   |
 | WhatsApp Business Cloud     | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`; optional `WHATSAPP_API_URL`, `WHATSAPP_BOT_USERNAME`                                          |
-| Telegram                    | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET_TOKEN`; `TELEGRAM_GROUPS=off` for direct chats only                                                                                                 |
+| Telegram                    | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET_TOKEN`; `TELEGRAM_GROUPS=off` for direct chats only; `TELEGRAM_BUSINESS_MODE=on` for Telegram Business chats                                        |
 | iMessage (Photon)           | `PHOTON_PROJECT_ID`, `PHOTON_PROJECT_SECRET`; `PHOTON_WEBHOOK_SECRET` to receive by webhook instead of the stream; more projects as `PHOTON_PROJECT_ID_<NAME>` plus `PHOTON_PROJECT_SECRET_<NAME>` |
 | Feishu/Lark                 | `LARK_APP_ID`, `LARK_APP_SECRET`, `LARK_VERIFICATION_TOKEN`; `LARK_ENCRYPT_KEY` when event encryption is on; `LARK_DOMAIN` (`feishu`, the default, or `lark`)                                      |
 | Microsoft Teams             | `TEAMS_APP_ID`, `TEAMS_APP_PASSWORD`, `TEAMS_APP_TENANT_ID` (single-tenant, direct messages only)                                                                                                  |
@@ -367,8 +452,10 @@ settings so other workspaces can install it. Enable Slack Events API delivery to
 message/history, channel/user lookup, file read and write, and reaction-write scopes it uses;
 reinstall the Slack app after changing scopes. Socket Mode is not used.
 
-Replies post as the Slack app's bot user, so every Rakazo bot answering in a workspace shows
-that one name and icon. Change the name in the app manifest
+Each Rakazo bot's replies show that bot's name, which needs the `chat:write.customize` scope. A
+workspace connected before Rakazo asked for it shows the Slack app's name until you add the scope
+to the app and connect the workspace again. The icon, files and Rakazo's own notices always show
+as the Slack app. Change the app's name in the app manifest
 (`features.bot_user.display_name`); editing it under App Home does not change what Slack shows.
 The bot's @handle is set when the app is first installed in a workspace and does not follow
 later name changes.
@@ -398,8 +485,11 @@ installations require a workspace-level bot token without Slack token rotation;
 Enterprise Grid org-wide installs and rotating tokens are rejected explicitly.
 
 The older `SLACK_BOT_TOKEN` plus `SLACK_SIGNING_SECRET` configuration still supports
-a single workspace. OAuth mode takes precedence when configured; existing static
+a single workspace. Its bot token needs the `files:write` scope to post files bots attach
+to their replies; without it, the reply's text still posts and the thread says the file
+could not be sent. OAuth mode takes precedence when configured; existing static
 Slack identities/conversations must be relinked before using workspace installs.
+Add `chat:write.customize` too for replies to show each bot's name.
 `TEAM_CHAT_BOT_ID` only selects a channel bot for the static configuration. It does
 not override workspace installations or personal DMs. Slack tools authorized from
 the Integrations screen are a separate connection from this messaging surface.

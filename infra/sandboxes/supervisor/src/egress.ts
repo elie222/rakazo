@@ -8,7 +8,7 @@ import {
   ensureComputerImage,
   screenNetworkMode,
 } from "./context.js";
-import { EgressNotEnforced, verifyRestrictedEgress } from "./egress-probe.js";
+import { EgressDnsUnreachable, EgressNotEnforced, verifyRestrictedEgress } from "./egress-probe.js";
 
 // `auto` starts open and becomes restricted once the probe shows the host rules are in place.
 export let computerEgressMode: ComputerEgressMode =
@@ -16,13 +16,17 @@ export let computerEgressMode: ComputerEgressMode =
 // Enforcement is host-side (DOCKER-USER/INPUT on rakazo-c* bridges); the flag only
 // names the interfaces. Refuse restricted computers until a probe shows the host
 // rules are in place. Only success is cached, so installing the rules needs no restart.
-// `auto` keeps the first answer a completed probe gives: restricted when the rules are in place,
-// otherwise open with a warning, which is how computers ran before the rules existed. A probe
-// that could not finish decides nothing: the provision fails and the next one probes again.
+// `auto` keeps a restricted answer. When a completed probe finds the rules missing it runs open
+// with a warning, which is how computers ran before the rules existed, and a start at least
+// MISSING_RECHECK_MS later probes again: a supervisor that starts with the host can probe before
+// the host's firewall service has restored the rules. A probe that could not finish decides
+// nothing: the provision fails and the next one probes again.
 // In both modes, once the rules are in place, a configured SANDBOX_COMPUTER_DNS that no server
 // answers fails the provision the same way, so the next one probes again.
+const MISSING_RECHECK_MS = 60_000;
 let egressAttempt: Promise<void> | undefined;
 let egressCheck: "pending" | "verified" | "missing" | "failed" = "pending";
+let missingAt: number | undefined;
 
 export async function ensureComputerEgress() {
   const needsCheck = screenNetworkMode !== "internal" && computerEgressSetting !== "open";
@@ -34,6 +38,13 @@ export async function ensureComputerEgress() {
   }
   if (!needsCheck) return;
 
+  if (
+    egressCheck === "missing" &&
+    missingAt !== undefined &&
+    performance.now() - missingAt >= MISSING_RECHECK_MS
+  ) {
+    egressAttempt = undefined;
+  }
   if (!egressAttempt) {
     egressCheck = "pending";
     egressAttempt = verifyRestrictedEgress(docker, COMPUTER_IMAGE, computerDns).then(
@@ -44,13 +55,25 @@ export async function ensureComputerEgress() {
       },
       (error) => {
         const missing = error instanceof EgressNotEnforced;
-        egressCheck = missing ? "missing" : "failed";
-        if (missing && computerEgressSetting === "auto") {
-          getLogger().warn("computer egress is open: the host firewall rules are not installed", {
-            error: error.message,
-          });
+        // A re-check that could not finish keeps the open fallback it was checking. One that found
+        // the rules in place but no DNS server answering fails the start, as a first check would.
+        const unfinishedRecheck =
+          missingAt !== undefined && !(error instanceof EgressDnsUnreachable);
+        if (computerEgressSetting === "auto" && (missing || unfinishedRecheck)) {
+          if (missingAt === undefined) {
+            getLogger().warn("computer egress is open: the host firewall rules are not installed", {
+              error: error.message,
+            });
+          } else if (!missing) {
+            getLogger().error("computer egress re-check failed; egress stays open", error);
+          }
+          egressCheck = "missing";
+          missingAt = performance.now();
           return;
         }
+        egressCheck = missing ? "missing" : "failed";
+        // The rules were found, so the open fallback ends: checks from here on are first checks.
+        if (error instanceof EgressDnsUnreachable) missingAt = undefined;
         egressAttempt = undefined;
         throw error;
       },

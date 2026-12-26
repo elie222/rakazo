@@ -160,8 +160,12 @@ The guard does not protect arbitrary direct `ufw` commands or SSH daemon configu
 To deploy from CI, install `infra/compose/deploy-launcher.sh` as `/usr/local/sbin/rakazo-deploy-main`
 and give CI a key restricted to it in the deploy user's `authorized_keys`
 (`restrict,command="/usr/local/sbin/rakazo-deploy-main" ssh-ed25519 …`). CI deploys a main commit
-only after its checks pass and `ci.yml` has published its images, so the host pulls
-`<RAKAZO_DEPLOY_IMAGE>:sha-<commit>` instead of building next to live traffic.
+only after its tests pass and the AMD64 app image passes its credential scan and publication.
+On x86_64 the launcher tries `<RAKAZO_DEPLOY_IMAGE>:cloud-amd64-<commit>` first. If that pull fails,
+it tries the same commit's multi-architecture tag, `<RAKAZO_DEPLOY_IMAGE>:sha-<commit>`, within the
+same timeout. Rollbacks that need to pull the previous revision follow the same order.
+Other architectures use only the multi-architecture tag. It is published for releases, scheduled
+snapshots and manual image builds, so other commits may require a local build on those hosts.
 `RAKAZO_DEPLOY_IMAGE` defaults to `ghcr.io/<owner>/<repo>/app` for the GitHub repository the
 checkout tracks, so a fork pulls what its own CI published. If the pull fails or takes longer than
 `RAKAZO_DEPLOY_PULL_TIMEOUT` (default `5m`), the deploy logs a warning and builds the checkout on
@@ -186,7 +190,20 @@ settings) in a root-owned `/etc/rakazo/deploy.env` readable by the deploy user. 
 a change to the launcher itself needs
 `sudo install -m 0755 infra/compose/deploy-launcher.sh /usr/local/sbin/rakazo-deploy-main`.
 
+### Interrupted concurrent index builds
+
+If a migration containing only `CREATE INDEX CONCURRENTLY` fails, first confirm the build
+has stopped in `pg_stat_progress_create_index`. Check the named index in `pg_index` and
+compare its definition with the migration. If it matches and `indisvalid` is true, mark
+the migration applied with Prisma `migrate resolve --applied <migration-name>`. If the
+build left an invalid index, drop that index with `DROP INDEX CONCURRENTLY` outside a
+transaction. Once the index is absent, use `migrate resolve --rolled-back <migration-name>`
+for the failed record and rerun the deploy. Never mark an invalid index applied.
+
 ## Docker computers on the production stack
+
+Use this override only for a personal, single-user install. For shared or production instances,
+keep bot computers off the application host and [choose a remote provider](./self-host-sandbox-providers.md#quick-pick).
 
 Layer `infra/compose/docker-compose.prod.docker.yml` after the base file in every Compose
 invocation to run bot computers as local Docker containers instead of a remote provider:

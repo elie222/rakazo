@@ -1,13 +1,11 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { McpServer, MessageBlock } from "@rakazo/contracts";
-import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import { useAppConnectAccount } from "@rakazo/chat-ui/hooks";
+import type { MessageBlock } from "@rakazo/contracts";
 import {
   appConnectedInput,
   appConnectRequest,
   appConnectState,
-  errorCode,
-  findOAuthSetupServer,
   mcpPresetForBlock,
   mcpPresetFormState,
   mcpPresetInstallInput,
@@ -103,7 +101,28 @@ export function AppConnectCard({
     userCode: string;
     verificationUri: string;
   } | null>(null);
-  const [oauthSetupServer, setOauthSetupServer] = useState<McpServer | null>(null);
+  const accountServers = useScreenQuery(rpcQuery("mcp/servers/list"), {
+    enabled: Boolean(block.accountServerId || block.accountParentId),
+  });
+  const {
+    appCard,
+    accountName,
+    setAccountName,
+    accountId,
+    loadingParent,
+    retryParent,
+    existing,
+    connected,
+    accountTitle,
+    adding,
+    canEdit,
+    showAccountActions,
+    missingName,
+    toggleAccount,
+    oauthSetupServer,
+    setOauthSetupServer,
+    accountRequest,
+  } = useAppConnectAccount(block, endpoint, threadId, messageId, accountServers, botId);
   const [copiedCode, setCopiedCode] = useState(false);
   const [slowWaiting, setSlowWaiting] = useState(false);
   const connectionAttempt = useRef<AbortController | null>(null);
@@ -115,7 +134,15 @@ export function AppConnectCard({
   useEffect(() => () => connectionAttempt.current?.abort(), []);
 
   const connect = useSave({
-    save: async ({ endpoint, credential }: { endpoint: string; credential: string }, send) => {
+    save: async (
+      {
+        endpoint,
+        credential,
+        editClient,
+        useExisting,
+      }: { endpoint: string; credential: string; editClient?: boolean; useExisting?: boolean },
+      send,
+    ) => {
       if (!threadId) return false;
       connectionAttempt.current?.abort();
       const controller = new AbortController();
@@ -125,6 +152,7 @@ export function AppConnectCard({
         // The sidebar shows connected apps; it reads them again now rather than on its next visit,
         // keeping what it shows until the new answer arrives.
         void refreshRpcQueries("connections/list");
+        if (appCard) return true;
         await send("onboarding/appConnected", appConnectedInput(botId, threadId, block, messageId));
         return !controller.signal.aborted;
       };
@@ -169,41 +197,28 @@ export function AppConnectCard({
             return false;
           }
           if (presetAuthMode === "oauth") {
-            try {
-              const started = await send("mcp/servers/connect", {
-                name: preset.name,
-                endpoint,
-                client: "mobile",
-                botId,
-              });
-              if (controller.signal.aborted) return false;
-              const result = await finishMcpSignIn(send, started.signIn);
-              if (controller.signal.aborted) return false;
-              if (result === "connected" || result === "already_connected") {
-                return await completeCard();
-              }
-              if (result === "authorization_not_requested") {
-                throw new Error(t`This server did not request browser authorization.`);
-              }
-              return false;
-            } catch (oauthError) {
-              if (
-                !controller.signal.aborted &&
-                errorCode(oauthError) === MCP_OAUTH_CLIENT_REQUIRED
-              ) {
-                const servers =
-                  (await bestEffort(
-                    "load MCP servers for OAuth setup",
-                    send("mcp/servers/list", undefined),
-                  )) ?? [];
-                const server = findOAuthSetupServer(servers, endpoint);
-                if (server && !controller.signal.aborted) {
-                  setOauthSetupServer(server);
-                  return false;
-                }
-              }
-              throw oauthError;
-            }
+            const { onServer, ...request } = accountRequest(
+              !!editClient,
+              controller.signal,
+              useExisting,
+            );
+            const started = await send("mcp/servers/connect", {
+              name: preset.name,
+              endpoint,
+              client: "mobile",
+              botId,
+              ...request,
+            });
+            onServer(started);
+            if (started.setupRequired) return false;
+            const result = await finishMcpSignIn(send, started.signIn, controller.signal);
+            if (controller.signal.aborted) return false;
+            if (result === "connected" || result === "already_connected")
+              return await completeCard();
+            if (result === "authorization_not_requested")
+              throw new Error(t`This server did not request browser authorization.`);
+
+            return false;
           }
           await send(
             "capabilities/install",
@@ -257,6 +272,7 @@ export function AppConnectCard({
       setOauthSetupServer(null);
       setLocalStatus("connected");
       void refreshRpcQueries("connections/list");
+      if (appCard) return;
       await bestEffort(
         "notify connected app",
         send("onboarding/appConnected", appConnectedInput(botId, threadId, block, messageId)),
@@ -287,28 +303,52 @@ export function AppConnectCard({
             onAccessibilityAction={onAccessibilityAction}
             style={{ color: tokens.foreground, ...typeScale.cardTitle }}
           >
-            {view.title}
+            {accountTitle ?? view.title}
           </Text>
           <Text style={{ color: tokens.mutedForeground, ...typeScale.secondary }} numberOfLines={1}>
             {block.organizationConnectionId ? t`Organization` : view.description}
           </Text>
         </View>
         {view.showAuthorize &&
+        !existing &&
         !needsForm &&
         !oauthSetupServer &&
         !readOnly &&
         threadId &&
         canAuthorize ? (
-          <NativeActionButton
-            label={block.organizationConnectionId && !busy ? t`Reconnect` : view.actionLabel}
-            accessibilityLabel={
-              block.organizationConnectionId ? t`Reconnect` : t`Connect ${ph({ name: block.name })}`
-            }
-            fill={false}
-            busy={busy}
-            style={{ alignSelf: "center" }}
-            onPress={authorize}
-          />
+          retryParent ? (
+            <NativeActionButton
+              fill={false}
+              label={t`Retry loading accounts`}
+              onPress={retryParent}
+            />
+          ) : (
+            <NativeActionButton
+              label={
+                adding && !busy
+                  ? t`Add account`
+                  : block.organizationConnectionId && !busy
+                    ? t`Reconnect`
+                    : block.accountParentId && !busy
+                      ? t`Sign in`
+                      : view.actionLabel
+              }
+              accessibilityLabel={
+                adding
+                  ? t`Add account`
+                  : block.organizationConnectionId
+                    ? t`Reconnect`
+                    : block.accountParentId
+                      ? t`Sign in`
+                      : t`Connect ${ph({ name: block.name })}`
+              }
+              fill={false}
+              busy={busy}
+              disabled={busy || loadingParent || missingName}
+              style={{ alignSelf: "center" }}
+              onPress={authorize}
+            />
+          )
         ) : !view.showAuthorize ? (
           <Text
             style={{ color: tokens.success, ...typeScale.secondary, fontWeight: fontWeight.medium }}
@@ -321,6 +361,71 @@ export function AppConnectCard({
           >{t`Needs sign-in`}</Text>
         ) : null}
       </View>
+      {view.showAuthorize && !loadingParent && showAccountActions && !readOnly && threadId ? (
+        <View style={styles.tokenForm}>
+          {connected.map((row) => (
+            <View key={row.id} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Text
+                numberOfLines={1}
+                style={{ flex: 1, color: tokens.foreground, ...typeScale.secondary }}
+              >
+                {row.name}
+              </Text>
+              {row === existing ? (
+                <NativeActionButton
+                  fill={false}
+                  prominence="secondary"
+                  disabled={busy}
+                  label={t`Use existing`}
+                  onPress={() => connect.run({ endpoint, credential: "", useExisting: true })}
+                />
+              ) : (
+                <Text
+                  style={{ color: tokens.success, ...typeScale.secondary }}
+                >{t`Connected`}</Text>
+              )}
+            </View>
+          ))}
+          {adding ? (
+            <TextInput
+              accessibilityLabel={t`Account name`}
+              placeholder={existing ? t`Account name (optional)` : t`Account name`}
+              maxLength={60}
+              value={accountName ?? ""}
+              editable={!busy}
+              onChangeText={setAccountName}
+              placeholderTextColor={native.tertiaryLabel}
+              style={[styles.tokenInput, { borderColor: tokens.border, color: tokens.foreground }]}
+            />
+          ) : null}
+          {existing ? (
+            <NativeActionButton
+              disabled={busy}
+              busy={busy}
+              label={t`Add another account`}
+              onPress={authorize}
+            />
+          ) : null}
+          {canEdit ? (
+            <NativeActionButton
+              fill={false}
+              prominence="secondary"
+              disabled={busy}
+              label={t`Edit OAuth client`}
+              onPress={() => connect.run({ endpoint, credential: "", editClient: true })}
+            />
+          ) : null}
+          {!accountId && !existing ? (
+            <NativeActionButton
+              fill={false}
+              prominence="secondary"
+              disabled={busy}
+              label={accountName === null ? t`Add another` : t`Cancel`}
+              onPress={toggleAccount}
+            />
+          ) : null}
+        </View>
+      ) : null}
       {view.showAuthorize && devicePrompt ? (
         <View style={[styles.deviceRow, { backgroundColor: native.fillPressed }]}>
           <Text selectable style={[styles.deviceCode, { color: tokens.foreground }]}>
@@ -351,6 +456,8 @@ export function AppConnectCard({
       {view.showAuthorize && oauthSetupServer && !readOnly && threadId && canAuthorize ? (
         <McpOAuthClientSetup
           server={oauthSetupServer}
+          botId={botId}
+          card={appCard}
           stale={[["rpc", "mcp/servers/list"]]}
           onDone={() => finishOAuthSetup.run(undefined)}
           onCancel={() => setOauthSetupServer(null)}
@@ -385,7 +492,13 @@ export function AppConnectCard({
               autoCapitalize="none"
               autoCorrect={false}
               editable={!busy}
-              placeholder={preset?.credentialHelpUrl ? t`Personal access token` : t`Bearer token`}
+              placeholder={
+                preset?.kind === "api"
+                  ? t`API key`
+                  : preset?.credentialHelpUrl
+                    ? t`Personal access token`
+                    : t`Bearer token`
+              }
               placeholderTextColor={native.tertiaryLabel}
               style={[styles.tokenInput, { borderColor: tokens.border, color: tokens.foreground }]}
             />
@@ -400,7 +513,9 @@ export function AppConnectCard({
               <NativeActionButton
                 fill={false}
                 prominence="secondary"
-                label={t`Create a personal access token`}
+                label={
+                  preset.kind === "api" ? t`Get your API key` : t`Create a personal access token`
+                }
                 onPress={() => {
                   const helpUrl = preset.credentialHelpUrl;
                   if (helpUrl) void openExternalUrl(helpUrl);

@@ -96,20 +96,17 @@ it("marks the section on screen", async () => {
   await render("/app", WORKSPACE_APPS);
   expect(host.textContent).toContain("chats");
   expect(current()).toBe("Chats");
-  await render("/app/board", WORKSPACE_APPS);
-  expect(host.textContent).toContain("board");
-  expect(current()).toBe("Tasks");
-  await render("/app/board/", WORKSPACE_APPS);
-  expect(current()).toBe("Tasks");
   await render("/app/mail", WORKSPACE_APPS);
   expect(host.textContent).toContain("mail");
   expect(current()).toBe("Mail");
   await render("/app/calendar", WORKSPACE_APPS);
   expect(host.textContent).toContain("calendar");
   expect(current()).toBe("Calendar");
+  await render("/app/calendar/", WORKSPACE_APPS);
+  expect(current()).toBe("Calendar");
   await render("/app/collections/col-1", WORKSPACE_APPS);
   expect(host.textContent).toContain("collection");
-  expect(current()).toBe("CRM");
+  expect(current()).toBe("Lists");
 });
 
 it("leaves the page alone when no workspace app is enabled", async () => {

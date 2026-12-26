@@ -30,6 +30,13 @@ describe("page app registry", () => {
     expect((await registry.list()).map((entry) => entry.appId)).toEqual(["b"]);
   });
 
+  it("recovers a null registry before recording the next install", async () => {
+    await writeFile(path.join(dir, "page-apps.json"), "null");
+    const registry = createRegistry(dir, async () => [app("old")]);
+    await registry.put(app("new"));
+    expect((await registry.list()).map((entry) => entry.appId)).toEqual(["old", "new"]);
+  });
+
   it("leaves out entries it cannot use and rebuilds a broken file from the bundles", async () => {
     const file = path.join(dir, "page-apps.json");
     await writeFile(

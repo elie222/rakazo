@@ -1,11 +1,14 @@
 import type { IntegrationCatalogResult, IntegrationCatalogSurface } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  addedMcpEndpoints,
   addMenuPresets,
   browseMcpPresets,
   catalogMcpServers,
+  filterCatalogResultsForOrigin,
   isFirstPartyCatalogHost,
   mcpSourcePresetsFor,
+  presetAuth,
   presetsOutsideCatalog,
   signInMcpServers,
 } from "./integration-catalog.js";
@@ -88,14 +91,109 @@ describe("signInMcpServers", () => {
 describe("mcpSourcePresetsFor", () => {
   const ids = (webOrigin: string) => mcpSourcePresetsFor(webOrigin).map(({ id }) => id);
 
-  it("offers a service that limits sign-in origins only where it signs in", () => {
-    expect(ids("https://app.rakazo.com")).toContain("postiz");
-    expect(ids("http://127.0.0.1:5173")).toContain("postiz");
-    expect(ids("https://rakazo.self-hosted.example")).not.toContain("postiz");
+  it("offers Postiz MCP OAuth where approved and Postiz Public API on ordinary self-hosts", () => {
+    const hosted = mcpSourcePresetsFor("https://app.rakazo.com");
+    expect(hosted.find(({ id }) => id === "postiz")).toMatchObject({
+      name: "Postiz",
+      url: "https://api.postiz.com/mcp-oauth-dynamic",
+      signIn: true,
+    });
+    expect(hosted.map(({ id }) => id)).not.toContain("postiz-api");
+
+    const loopback = mcpSourcePresetsFor("http://127.0.0.1:5173");
+    expect(loopback.map(({ id }) => id)).toContain("postiz");
+    expect(loopback.map(({ id }) => id)).not.toContain("postiz-api");
+
+    const selfHosted = mcpSourcePresetsFor("https://rakazo.self-hosted.example");
+    expect(selfHosted.map(({ id }) => id)).not.toContain("postiz");
+    const postizApi = selfHosted.find(({ id }) => id === "postiz-api");
+    expect(postizApi).toMatchObject({
+      id: "postiz-api",
+      name: "Postiz",
+      kind: "api",
+      url: "https://api.postiz.com/public/v1",
+      credentialHelpUrl: "https://platform.postiz.com/settings",
+    });
+    expect(postizApi?.signIn).toBeUndefined();
+    expect(presetAuth(postizApi ?? null)).toBe("header");
+    expect(selfHosted.map(({ id }) => id)).toContain("linear");
+  });
+
+  it("offers PostOnce only where its sign-in is approved", () => {
     expect(ids("https://app.rakazo.com")).toContain("postonce");
     expect(ids("http://127.0.0.1:5173")).toContain("postonce");
     expect(ids("https://rakazo.self-hosted.example")).not.toContain("postonce");
-    expect(ids("https://rakazo.self-hosted.example")).toContain("linear");
+  });
+
+  it("marks installed built-in API sources as added endpoints", () => {
+    expect(
+      addedMcpEndpoints([{ kind: "api", source: "https://api.postiz.com/public/v1" }], []).has(
+        "https://api.postiz.com/public/v1",
+      ),
+    ).toBe(true);
+  });
+
+  it("suppresses Postiz MCP surfaces from default catalog discovery on ordinary self-hosts only", () => {
+    const catalog: IntegrationCatalogResult[] = [
+      {
+        domain: "postiz.com",
+        name: "Postiz",
+        description: "Schedule posts",
+        pageUrl: null,
+        surfaces: [
+          {
+            kind: "mcp",
+            slug: "postiz-oauth",
+            source: "https://api.postiz.com/mcp-oauth-dynamic",
+            auth: oauth,
+          },
+          {
+            kind: "mcp",
+            slug: "postiz-mcp-oauth",
+            source: "https://mcp.postiz.com/mcp-oauth-dynamic",
+            auth: oauth,
+          },
+          {
+            kind: "mcp",
+            slug: "postiz-mcp",
+            source: "https://mcp.postiz.com/mcp",
+            auth: { type: "bearer", headerName: null, note: null },
+          },
+          {
+            kind: "openapi",
+            slug: "postiz-openapi",
+            source: "https://docs.postiz.com/public-api/openapi.json",
+            auth: { type: "header", headerName: "Authorization", note: null },
+          },
+        ],
+      },
+      result("Linear", [{ kind: "mcp", source: "https://mcp.linear.app/mcp", auth: oauth }]),
+    ];
+
+    const selfHosted = filterCatalogResultsForOrigin(catalog, "https://rakazo.self-hosted.example");
+    expect(catalogMcpServers(selfHosted)).toEqual([
+      { name: "Linear", source: "https://mcp.linear.app/mcp", auth: oauth },
+    ]);
+    expect(selfHosted.find(({ domain }) => domain === "postiz.com")?.surfaces).toEqual([
+      {
+        kind: "openapi",
+        slug: "postiz-openapi",
+        source: "https://docs.postiz.com/public-api/openapi.json",
+        auth: { type: "header", headerName: "Authorization", note: null },
+      },
+    ]);
+
+    // Hosted and loopback deployments keep the approved OAuth MCP discovery surfaces.
+    expect(
+      catalogMcpServers(filterCatalogResultsForOrigin(catalog, "https://app.rakazo.com")).map(
+        ({ source }) => source,
+      ),
+    ).toContain("https://api.postiz.com/mcp-oauth-dynamic");
+    expect(
+      catalogMcpServers(filterCatalogResultsForOrigin(catalog, "http://127.0.0.1:5173")).map(
+        ({ source }) => source,
+      ),
+    ).toContain("https://api.postiz.com/mcp-oauth-dynamic");
   });
 
   it("leaves out an aggregator the deployment already runs as its integration provider", () => {

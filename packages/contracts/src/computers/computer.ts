@@ -4,6 +4,10 @@ import type { ProviderSettingsField } from "../models/provider-settings.js";
 import { ProviderSettingsFieldSchema } from "../models/provider-settings.js";
 import type { SettingsScope } from "../settings-scope.js";
 
+/** Null uses the computer image's browser. Only explicit choices download an extra browser. */
+export const ComputerBrowserSchema = z.enum(["camouwolf"]);
+export type ComputerBrowser = z.infer<typeof ComputerBrowserSchema>;
+
 export const ComputerModeSchema = z.enum(["team", "dedicated"]);
 export type ComputerMode = z.infer<typeof ComputerModeSchema>;
 
@@ -59,7 +63,29 @@ export const COMPUTER_BUSY_ERROR = "COMPUTER_BUSY";
 export const ComputerHomeVersionSchema = z.object({ id: Id, savedAt: IsoDate });
 export type ComputerHomeVersion = z.infer<typeof ComputerHomeVersionSchema>;
 
+export const AWAKE_HOURS = [0, 1, 4, 8, 24] as const;
+export type AwakeHours = (typeof AWAKE_HOURS)[number];
+
+export const BackupGroupSchema = z.object({
+  kind: z.enum(["archives", "git", "browser", "other"]),
+  files: z.number().int().positive(),
+  bytes: z.number().int().nonnegative(),
+});
+export type BackupGroup = z.infer<typeof BackupGroupSchema>;
+
+export const ComputerBackupSchema = z.object({
+  verifiedAt: IsoDate,
+  files: z.number().int().nonnegative(),
+  bytes: z.number().int().nonnegative(),
+  largestFileBytes: z.number().int().nonnegative(),
+});
+
+export const ComputerHomeInventorySchema = ComputerBackupSchema.extend({ revision: Id });
+export type ComputerBackup = z.infer<typeof ComputerBackupSchema>;
+
 export const ComputerStatusSchema = z.object({
+  /** Omitted when a timed hold isn't available. Null means automatic sleep. */
+  awakeUntil: IsoDate.nullable().optional(),
   botId: Id,
   computerId: Id.optional(),
   mode: ComputerModeSchema,
@@ -79,12 +105,26 @@ export const ComputerStatusSchema = z.object({
   runsOnUserMachine: z.boolean().optional(),
   /** Set only while the user should see that the disk is nearly full. */
   diskFullPercent: z.number().int().min(0).max(100).optional(),
+  backup: ComputerBackupSchema.optional(),
+  backupLimit: z
+    .object({
+      unit: z.enum(["bytes", "files"]),
+      maximum: z.number().int().nonnegative().optional(),
+      selected: z.number().int().nonnegative().optional(),
+      groups: z.array(BackupGroupSchema).max(4).optional(),
+      lastSavedAt: IsoDate.optional(),
+    })
+    .optional(),
   /** True when other people share the Space, and with it this computer and its browser sign-ins. */
   shared: z.boolean().optional(),
   /** True when another person in the Space has control, so this viewer only watches. */
   controlledByOther: z.boolean().optional(),
   /** This computer has work or a screen lease which would prevent repair. */
   repairBlocked: z.boolean().optional(),
+  /** Set only when force restart is not offered for this computer; absent when it is. */
+  forceRestartUnavailable: z.boolean().optional(),
+  /** Whether the viewer may erase it. */
+  canErase: z.boolean().optional(),
   /** The viewer's own control lease, set only for the person holding it; closing hands it back. */
   controlLeaseId: Id.optional(),
 });

@@ -1,8 +1,8 @@
 import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
-import type { CuaToolClient, CuaToolResult } from "./cua-host-screen.js";
+import type { CuaHostScreenOptions, CuaToolClient, CuaToolResult } from "./cua-host-screen.js";
 import { createCuaHostScreen } from "./cua-host-screen.js";
-import { HostScreenError } from "./host-screen.js";
+import { HOST_SCREEN_MAX_TREE_CHARS, HostScreenError } from "./host-screen.js";
 
 const scope = { botId: "bot-1", signal: new AbortController().signal };
 const textEdit = { name: "TextEdit", bundle_id: "com.apple.TextEdit", pid: 41, running: true };
@@ -18,7 +18,10 @@ const windowState: CuaToolResult = {
 };
 
 /** A driver that answers from `handlers` and records every call. */
-function driver(handlers: Record<string, (args: Record<string, unknown>) => CuaToolResult>) {
+function driver(
+  handlers: Record<string, (args: Record<string, unknown>) => CuaToolResult>,
+  watch?: CuaHostScreenOptions["watch"],
+) {
   const calls: Array<[string, Record<string, unknown>]> = [];
   const client: CuaToolClient = {
     call: async (name, args) => {
@@ -30,7 +33,7 @@ function driver(handlers: Record<string, (args: Record<string, unknown>) => CuaT
   };
   const connect = vi.fn(async () => client);
   const permissions = vi.fn(async () => undefined);
-  const screen = createCuaHostScreen({ connect, permissions, selfPid: 99, idleMs: 60_000 });
+  const screen = createCuaHostScreen({ watch, connect, permissions, selfPid: 99, idleMs: 60_000 });
   return { screen, calls, client, connect, permissions };
 }
 
@@ -48,12 +51,347 @@ const runningTextEdit = {
 };
 
 describe("Cua host screen", () => {
+  it("checks the granted snapshot before filling and never falls back to replacing text", async () => {
+    const { screen, calls } = driver(runningTextEdit);
+    const fill = vi.fn(async () => false);
+    const live = { ...scope, pid: 41, live: true, liveGrant: "grant", fill };
+    const { snapshot } = await screen.observe(live, textEdit.bundle_id);
+    const action = { kind: "fill" as const, label: "Supplier", value: "Birch" };
+    await screen.act({ ...live, snapshot: "stale" }, textEdit.bundle_id, [action]);
+    expect(fill).not.toHaveBeenCalled();
+    const result = await screen.act({ ...live, snapshot }, textEdit.bundle_id, [action]);
+    expect(fill).toHaveBeenCalledWith(41, 8, "Supplier", "Birch", expect.any(AbortSignal));
+    expect(result.completed).toBe(0);
+    expect(calls.some(([name]) => name === "set_value" || name === "type_text")).toBe(false);
+    await screen.close();
+  });
+
+  it("keeps Notes actions out of the Raycast launcher when the floating editor disappears", async () => {
+    const app = "com.raycast.macos";
+    const live = {
+      ...scope,
+      live: true,
+      pid: 41,
+      application: async () => ({ appId: app, name: "Raycast" }),
+    };
+    const notes = { window_id: 9, pid: 41, layer: 8, is_on_screen: true, title: "Notes" };
+    const { screen, calls } = driver({
+      ...runningTextEdit,
+      list_windows: () => ({
+        structuredContent: { windows: [{ ...notes, window_id: 8, title: "Main Window" }, notes] },
+      }),
+    });
+    const { snapshot } = await screen.observe(live, app);
+    expect(calls.at(-1)?.[1].window_id).toBe(9);
+    notes.is_on_screen = false;
+    const result = await screen.act({ ...live, snapshot }, app, [{ kind: "click", element: 1 }]);
+    expect(result.completed).toBe(0);
+    expect(calls.some(([name]) => name === "click")).toBe(false);
+    await screen.close();
+  });
+  describe("picking a browser's main window", () => {
+    const main = {
+      window_id: 8,
+      pid: 41,
+      layer: 0,
+      is_on_screen: true,
+      z_index: 10,
+      title: "Start Page",
+      bounds: { x: 0, y: 38, width: 1556, height: 900 },
+    };
+    async function observedWindow(windows: Array<Record<string, unknown>>) {
+      const { screen, calls } = driver({
+        ...runningTextEdit,
+        list_windows: () => ({ structuredContent: { windows } }),
+      });
+      await screen.observe({ ...scope, live: true, pid: 41 }, textEdit.bundle_id);
+      await screen.close();
+      return calls.find(([name]) => name === "get_window_state")?.[1].window_id;
+    }
+
+    it("skips a toolbar strip above the main window", async () => {
+      const strip = {
+        ...main,
+        window_id: 9,
+        z_index: 20,
+        title: "",
+        bounds: { x: 0, y: 38, width: 1556, height: 63 },
+      };
+      expect(await observedWindow([strip, main])).toBe(8);
+    });
+
+    it("skips an address-bar suggestion popup above the main window", async () => {
+      const popup = {
+        ...main,
+        window_id: 9,
+        z_index: 20,
+        title: "",
+        bounds: { x: 120, y: 90, width: 620, height: 240 },
+      };
+      expect(await observedWindow([main, popup])).toBe(8);
+    });
+
+    it("keeps a reasonably sized dialog on top of the main window", async () => {
+      const dialog = {
+        ...main,
+        window_id: 9,
+        z_index: 20,
+        title: "Open",
+        bounds: { x: 300, y: 200, width: 900, height: 560 },
+      };
+      expect(await observedWindow([main, dialog])).toBe(9);
+    });
+
+    it("keeps a smaller titled document in front of a larger one", async () => {
+      const document = {
+        ...main,
+        window_id: 9,
+        z_index: 20,
+        title: "Notes.txt",
+        bounds: { x: 200, y: 150, width: 600, height: 400 },
+      };
+      expect(await observedWindow([main, document])).toBe(9);
+    });
+
+    it("skips a titled toolbar strip above the main window", async () => {
+      const strip = {
+        ...main,
+        window_id: 9,
+        z_index: 20,
+        title: "Start Page",
+        bounds: { x: 0, y: 38, width: 1556, height: 63 },
+      };
+      expect(await observedWindow([strip, main])).toBe(8);
+    });
+
+    it("still picks a small window when it is the only one", async () => {
+      const small = { ...main, title: "", bounds: { x: 0, y: 38, width: 1556, height: 63 } };
+      expect(await observedWindow([small])).toBe(8);
+    });
+
+    it("does not let non-finite bounds disable popup filtering", async () => {
+      const malformed = {
+        ...main,
+        window_id: 7,
+        z_index: 5,
+        title: "",
+        bounds: { x: 0, y: 0, width: Number.NaN, height: 100 },
+      };
+      const popup = {
+        ...main,
+        window_id: 9,
+        z_index: 20,
+        title: "",
+        bounds: { x: 120, y: 90, width: 620, height: 240 },
+      };
+      expect(await observedWindow([malformed, main, popup])).toBe(8);
+    });
+
+    it("does not treat a window with incomplete bounds as a strip", async () => {
+      const incomplete = {
+        ...main,
+        window_id: 9,
+        z_index: 20,
+        title: "Start Page",
+        bounds: { x: 0, y: 38, width: 1556 },
+      };
+      expect(await observedWindow([main, incomplete])).toBe(9);
+    });
+
+    it("does not skip a small private window in front of the main window", async () => {
+      const privateWindow = {
+        ...main,
+        window_id: 9,
+        z_index: 20,
+        title: "Incognito",
+        bounds: { x: 400, y: 240, width: 420, height: 280 },
+      };
+      const { screen } = driver({
+        ...runningTextEdit,
+        list_windows: () => ({ structuredContent: { windows: [main, privateWindow] } }),
+      });
+      await expect(
+        screen.observe({ ...scope, live: true, pid: 41 }, textEdit.bundle_id),
+      ).rejects.toThrow("Private window.");
+      await screen.close();
+    });
+  });
+
+  it("only reads the selected process when app names collide and never relaunches it", async () => {
+    const other = { ...textEdit, pid: 52, bundle_id: "other.TextEdit" };
+    const { screen, calls } = driver({
+      ...runningTextEdit,
+      list_apps: () => ({ structuredContent: { apps: [other, textEdit] } }),
+    });
+    await expect(
+      screen.observe({ ...scope, live: true, pid: 41 }, other.bundle_id),
+    ).rejects.toThrow(HostScreenError);
+    await screen.observe({ ...scope, live: true, pid: 41 }, textEdit.bundle_id);
+    expect(calls.find(([name]) => name === "list_windows")?.[1].pid).toBe(41);
+    await expect(
+      screen.observe({ ...scope, live: true, pid: 43 }, textEdit.bundle_id),
+    ).rejects.toThrow(HostScreenError);
+    expect(calls.at(-1)?.[0]).toBe("list_apps");
+    await screen.close();
+  });
+  it("rechecks the selected process before acting even when its display name stays the same", async () => {
+    const { screen, calls } = driver(runningTextEdit);
+    let appId = textEdit.bundle_id;
+    const live = {
+      ...scope,
+      live: true,
+      pid: 41,
+      application: async () => ({ appId, name: "TextEdit" }),
+    };
+    const { snapshot } = await screen.observe(live, textEdit.bundle_id);
+    expect(calls.map(([name]) => name)).toEqual(["list_windows", "get_window_state"]);
+    appId = "other.TextEdit";
+    const result = await screen.act({ ...live, snapshot }, textEdit.bundle_id, [
+      { kind: "click", element: 1 },
+    ]);
+    expect(result.completed).toBe(0);
+    expect(calls).toHaveLength(2);
+    await expect(
+      screen.observe({ ...live, pid: 42, application: async () => undefined }, textEdit.bundle_id),
+    ).rejects.toThrow(HostScreenError);
+    expect(calls.at(-1)?.[0]).toBe("list_apps");
+    await screen.close();
+  });
+
+  it("uses the driver after a helper failure only for the granted process and a live signal", async () => {
+    const { screen, calls } = driver(runningTextEdit);
+    const live = {
+      ...scope,
+      live: true,
+      pid: 41,
+      application: async () => {
+        throw new Error("helper stopped");
+      },
+    };
+    expect((await screen.observe(live, textEdit.bundle_id)).snapshot).toBeTruthy();
+    await expect(screen.observe({ ...live, pid: 42 }, textEdit.bundle_id)).rejects.toThrow(
+      HostScreenError,
+    );
+    const controller = new AbortController();
+    const before = calls.length;
+    await expect(
+      screen.observe(
+        {
+          ...live,
+          signal: controller.signal,
+          application: async () => {
+            controller.abort();
+            throw controller.signal.reason;
+          },
+        },
+        textEdit.bundle_id,
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(calls).toHaveLength(before);
+    await screen.close();
+  });
+
+  it("blocks private titles on a returned snapshot and during a live stream", async () => {
+    let title = "Untitled";
+    let snapshotTitle = "Incognito";
+    const { screen, calls } = driver(
+      {
+        ...runningTextEdit,
+        list_windows: () => ({
+          structuredContent: { windows: [{ window_id: 8, pid: 41, title }] },
+        }),
+        get_window_state: () => ({
+          structuredContent: { ...windowState.structuredContent, window_title: snapshotTitle },
+        }),
+      },
+      async function* () {
+        title = "Private Browsing";
+        yield { jpeg: "private", text: "", recognized: "" };
+      },
+    );
+    const live = { ...scope, live: true, pid: 41 };
+    await expect(screen.observe(live, textEdit.bundle_id)).rejects.toThrow("Private window");
+    snapshotTitle = title;
+    const { snapshot } = await screen.observe(live, textEdit.bundle_id);
+    const frames = screen.watch!({ ...live, snapshot }, textEdit.bundle_id);
+    await expect(frames[Symbol.asyncIterator]().next()).rejects.toThrow("Private window");
+    await expect(screen.observe(live, textEdit.bundle_id)).rejects.toThrow("Private window");
+    const result = await screen.act({ ...live, snapshot }, textEdit.bundle_id, [
+      { kind: "click", element: 1 },
+    ]);
+    expect(result.completed).toBe(0);
+    expect(calls.some(([name]) => name === "click")).toBe(false);
+    await screen.close();
+  });
+
+  it("reports driver and local truncation separately from the displayed text", async () => {
+    const state = { ...windowState.structuredContent, truncated: false, tree_markdown: "Open" };
+    const { screen, calls } = driver({
+      ...runningTextEdit,
+      get_window_state: () => ({ structuredContent: state }),
+    });
+    const complete = async () =>
+      (await screen.observe({ ...scope, live: true }, "TextEdit")).treeComplete;
+    expect(await complete()).toBe(true);
+    expect(calls.at(-1)).toEqual([
+      "get_window_state",
+      expect.objectContaining({ include_screenshot: false }),
+    ]);
+    state.truncated = true;
+    expect(await complete()).toBe(false);
+    state.truncated = false;
+    state.tree_markdown = "x".repeat(HOST_SCREEN_MAX_TREE_CHARS + 1);
+    expect(await complete()).toBe(false);
+    await screen.close();
+  });
+
+  it.each(["text", "recognized"])(
+    "blocks a credential visible only in the frame’s %s",
+    async (field) => {
+      const { screen } = driver(runningTextEdit, async function* () {
+        yield { jpeg: "first", text: "safe", recognized: "safe" };
+        yield {
+          jpeg: "second",
+          text: "safe",
+          recognized: "safe",
+          [field]: `ghp_${"a".repeat(36)}`,
+        };
+      });
+      const live = { ...scope, live: true, pid: 41 };
+      const { snapshot } = await screen.observe(live, textEdit.bundle_id);
+      const frames = screen.watch!({ ...live, snapshot }, textEdit.bundle_id)[
+        Symbol.asyncIterator
+      ]();
+      expect((await frames.next()).value).toBe("first");
+      await expect(frames.next()).rejects.toThrow(/password or key/);
+      await screen.close();
+    },
+  );
+
+  it("binds window images to the observed app and snapshot", async () => {
+    const { screen } = driver(runningTextEdit, async function* (pid, id) {
+      yield { jpeg: `${pid}/${id}`, text: "safe", recognized: "safe" };
+    });
+    const { snapshot } = await screen.observe({ ...scope, live: true }, "TextEdit");
+    const read = async (app: string, token = snapshot) => {
+      const values = [];
+      for await (const frame of screen.watch!({ ...scope, pid: 41, snapshot: token }, app))
+        values.push(frame);
+      return values;
+    };
+    expect(await read("Other")).toEqual([]);
+    expect(await read("TextEdit", "stale")).toEqual([]);
+    expect(await read("TextEdit")).toEqual(["41/8"]);
+    await screen.close();
+  });
+
   it("checks permissions before starting the driver, then observes the app's front window", async () => {
     const { screen, calls, connect, permissions } = driver(runningTextEdit);
     const observed = await screen.observe(scope, "textedit", { query: "Hello" });
     expect(permissions).toHaveBeenCalledBefore(connect);
     expect(observed).toEqual({
       app: "TextEdit",
+      bundleId: textEdit.bundle_id,
       title: "Untitled",
       tree: '- [0] AXWindow "Untitled"\n  - [1] AXTextArea',
       image: { mimeType: "image/png", data: "iVBORw0KGgo=", width: 880, height: 448 },
@@ -282,4 +620,25 @@ describe("Cua host screen", () => {
       vi.useRealTimers();
     }
   });
+});
+
+it("rejects a live click when a different observation has replaced the numbered controls", async () => {
+  let id = "first";
+  const { screen, calls } = driver({
+    ...runningTextEdit,
+    get_window_state: () => ({
+      ...windowState,
+      structuredContent: { ...windowState.structuredContent, snapshot_id: id },
+    }),
+  });
+  const view = await screen.observe({ ...scope, live: true }, "TextEdit");
+  expect(view.image).toBeUndefined();
+  id = "second";
+  await screen.observe(scope, "TextEdit");
+  const result = await screen.act({ ...scope, snapshot: view.snapshot }, "TextEdit", [
+    { kind: "click", element: 1 },
+  ]);
+  expect(result.completed).toBe(0);
+  expect(calls.map(([name]) => name)).not.toContain("click");
+  await screen.close();
 });

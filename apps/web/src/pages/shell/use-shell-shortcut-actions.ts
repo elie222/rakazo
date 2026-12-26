@@ -211,7 +211,10 @@ export function useShellShortcutActions({
     shortcutsOpen,
     setShortcutsOpen,
     findOpen,
-    setFindOpen,
+    closeFind: () => {
+      setFindOpen(false);
+      focusComposer();
+    },
     findInputRef,
   };
 }

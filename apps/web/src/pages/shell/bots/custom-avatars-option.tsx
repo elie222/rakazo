@@ -45,7 +45,7 @@ function CustomAvatarsItem({ onOpenBot }: { onOpenBot: (bot: Bot) => void }) {
   if (!canCreateAvatarDesigner(generation.data)) return null;
   return (
     <CustomAvatarAction disabled={request.pending} onClick={() => request.run()}>
-      <Trans>Generate a matching set</Trans>
+      <Trans>Generate a set</Trans>
     </CustomAvatarAction>
   );
 }

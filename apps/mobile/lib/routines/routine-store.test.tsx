@@ -1,13 +1,19 @@
 // @vitest-environment jsdom
 import type { Routine } from "@rakazo/contracts";
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../api/api";
 import { queryClient, rpcQuery } from "../query/query";
-import { saveBotRoutine, useBotRoutines, WebhookKeyForbiddenError } from "./routine-store";
+import {
+  loadBotRoutines,
+  saveBotRoutine,
+  setRoutineActive,
+  useBotRoutines,
+  WebhookKeyForbiddenError,
+} from "./routine-store";
 
 vi.mock("../api/api", () => ({
   rpc: vi.fn(),
@@ -105,4 +111,51 @@ it("distinguishes webhook key forbidden from routine save forbidden", async () =
   );
   expect(error).toBe(routineForbidden);
   expect(error).not.toBeInstanceOf(WebhookKeyForbiddenError);
+});
+
+it("aborts the retry delay immediately when the query is cancelled", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(rpc).mockClear();
+    vi.mocked(rpc).mockRejectedValueOnce(new Error("transient failure"));
+    const pending = loadBotRoutines("bot-1");
+    await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(1));
+
+    await queryClient.cancelQueries({ queryKey: key, exact: true });
+    await pending;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(rpc).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("restores a delayed schedule when pausing fails", async () => {
+  const row = { ...routine, active: true } as Routine;
+  queryClient.setQueryData(key, [row]);
+  const onError = vi.fn();
+  vi.mocked(rpc).mockRejectedValueOnce(new Error("offline"));
+  await update(() => setRoutineActive("bot-1", row, false, onError));
+  expect(onError).toHaveBeenCalledOnce();
+  expect(queryClient.getQueryData(key)).toEqual([row]);
+});
+
+it("replays a refresh interrupted by a failed toggle so other routines still appear", async () => {
+  const row = { ...routine, active: true } as Routine;
+  const other = { ...row, id: "routine-2" };
+  queryClient.setQueryData(key, [row]);
+  const read = deferred<Routine[]>();
+  vi.mocked(rpc)
+    .mockReturnValueOnce(read.promise)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce([row, other]);
+
+  const refresh = loadBotRoutines("bot-1", { fresh: true });
+  await act(async () => {
+    await flush();
+  });
+  await update(() => setRoutineActive("bot-1", row, false, vi.fn()));
+  read.resolve([row, other]);
+  await refresh;
+  expect(queryClient.getQueryData(key)).toEqual([row, other]);
 });

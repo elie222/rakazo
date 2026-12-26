@@ -63,6 +63,10 @@ it("limits each date input by the other so From cannot pass To", async () => {
     await show("2026-09-10", "2026-09-20");
     expect(input("activity-date-from")?.getAttribute("max")).toBe("2026-09-20");
     expect(input("activity-date-to")?.getAttribute("min")).toBe("2026-09-10");
+    // The filter chips name each day in the reader's language rather than repeating the raw value.
+    expect(container.textContent).toContain("Sep 10, 2026");
+    expect(container.textContent).toContain("Sep 20, 2026");
+    expect(container.textContent).not.toContain("From 2026-09-10");
     await show("", "");
     expect(input("activity-date-from")?.hasAttribute("max")).toBe(false);
     expect(input("activity-date-to")?.hasAttribute("min")).toBe(false);

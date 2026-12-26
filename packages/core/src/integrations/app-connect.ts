@@ -6,9 +6,9 @@ import type {
 } from "@rakazo/contracts";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { connectionLabelFrom } from "./connection-catalog.js";
-import { featuredConnectorProvidersMatch } from "./featured-connectors.js";
+import { featuredConnectorProvidersMatch, normalizeConnectorKey } from "./featured-connectors.js";
 import { presetAuth } from "./integration-catalog.js";
-import { MCP_SOURCE_PRESETS } from "./mcp-source-presets.js";
+import { MCP_SOURCE_PRESETS, publicSourcePreset } from "./mcp-source-presets.js";
 
 /** Synthetic connector id for inline `app_connect` cards backed by a built-in MCP preset. */
 export const MCP_PRESET_CONNECTOR_ID = "mcp_preset";
@@ -24,8 +24,26 @@ export function mcpPresetForBlock(
     (entry) => entry.id.toLowerCase() === block.provider.toLowerCase(),
   );
   if (!preset) return undefined;
-  const { signInOrigins: _, replacedBy: __, ...publicPreset } = preset;
-  return publicPreset;
+  return publicSourcePreset(preset);
+}
+
+/** A fixed browser OAuth preset can resume the same chat card on any client. */
+export function appOAuthRequest(
+  block: AppConnectBlock,
+  botId?: string,
+  threadId?: string,
+  messageId?: string,
+) {
+  const preset = mcpPresetForBlock(block);
+  if (!preset?.url || !preset.signIn || preset.deviceFlow || !botId || !threadId || !messageId)
+    return;
+  const id = block.accountServerId ?? block.accountParentId;
+  return {
+    name: preset.name,
+    endpoint: preset.url,
+    card: { botId, threadId, messageId, appProvider: block.provider },
+    account: id ? { id } : undefined,
+  };
 }
 
 /** Shared form gating and endpoint resolution for preset-backed `AppConnectCard` on web and mobile. */
@@ -36,7 +54,7 @@ export function mcpPresetFormState(
   const authMode = preset ? presetAuth(preset) : null;
   const hasDeviceFlow = Boolean(preset?.deviceFlow);
   const needsUrl = Boolean(preset && !preset.url);
-  const needsToken = !hasDeviceFlow && authMode === "bearer";
+  const needsToken = !hasDeviceFlow && (authMode === "bearer" || authMode === "header");
   const needsForm = needsUrl || needsToken;
   const endpoint = preset ? (preset.url ?? input.endpointUrl.trim()) : "";
   const token = input.token.trim();
@@ -44,14 +62,14 @@ export function mcpPresetFormState(
   return { authMode, hasDeviceFlow, needsUrl, needsToken, needsForm, endpoint, token, canSubmit };
 }
 
-/** Shared `capabilities/install` input for non-OAuth MCP presets across every client. */
+/** Shared `capabilities/install` input for non-OAuth presets across every client. */
 export function mcpPresetInstallInput(
-  preset: Pick<McpSourcePreset, "id" | "name"> & { url: string },
+  preset: Pick<McpSourcePreset, "id" | "name" | "kind"> & { url: string },
   credential?: string,
 ) {
   const trimmed = credential?.trim();
   return {
-    kind: "mcp" as const,
+    kind: preset.kind ?? ("mcp" as const),
     name: preset.name,
     source: preset.url,
     ...(trimmed ? { credential: trimmed } : {}),
@@ -101,6 +119,25 @@ export function matchConnectedAppCatalog(catalog: ConnectionCatalogItem[], app: 
       app,
     ) ?? matchAppCatalog(catalog, app)
   );
+}
+
+/** Match a built-in MCP preset to a managed connector catalog entry, preferring a connected one. */
+export function matchManagedCatalogPreset(
+  catalog: readonly ConnectionCatalogItem[],
+  preset: Pick<McpSourcePreset, "id" | "name">,
+): ConnectionCatalogItem | undefined {
+  const idKey = normalizeConnectorKey(preset.id);
+  const nameKey = normalizeConnectorKey(preset.name);
+  const matches = (entry: ConnectionCatalogItem) => {
+    const slugKey = normalizeConnectorKey(entry.slug);
+    return (
+      slugKey === idKey ||
+      slugKey === nameKey ||
+      featuredConnectorProvidersMatch(entry.slug, preset.id) ||
+      featuredConnectorProvidersMatch(entry.slug, preset.name)
+    );
+  };
+  return catalog.find((entry) => entry.connected && matches(entry)) ?? catalog.find(matches);
 }
 
 export function appConnectCard(entry: ConnectionCatalogItem): AppConnectBlock {
@@ -153,39 +190,13 @@ export function connectedAppBlock(
     : block;
 }
 
-/** Find the oldest manageable MCP server for a preset endpoint, matching `mcp/servers/connect`. */
-export function findOAuthSetupServer<
-  T extends {
-    endpoint: string | null;
-    enabled: boolean;
-    accountOfId?: string | null;
-    manageable?: boolean;
-    createdAt?: string;
-  },
->(servers: readonly T[], endpoint: string): T | undefined {
-  let normalized: string;
+export function normalizeMcpEndpoint(url: string | null | undefined): string | null {
+  if (!url) return null;
   try {
-    normalized = new URL(endpoint).href;
+    return new URL(url).href;
   } catch {
-    return undefined;
+    return null;
   }
-  let match: T | undefined;
-  for (const server of servers) {
-    if (!server.enabled || (server.accountOfId ?? null) !== null || server.manageable === false)
-      continue;
-    if (!server.endpoint) continue;
-    let candidate: string;
-    try {
-      candidate = new URL(server.endpoint).href;
-    } catch {
-      continue;
-    }
-    if (candidate !== normalized) continue;
-    if (!match || (server.createdAt && (!match.createdAt || server.createdAt < match.createdAt))) {
-      match = server;
-    }
-  }
-  return match;
 }
 
 /** Shared completion input for inline cards on every client. */

@@ -19,6 +19,7 @@ import { positiveIntFromEnv } from "../deployment/env-flag.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { isApprovalAskBlock, isSecretAskBlock } from "../runs/action-approval.js";
 import { skippedImageMarker } from "./attachments.prompt.js";
+import { pointSourceNote } from "./point-sources.prompt.js";
 import { productTextLines } from "./product-text.js";
 
 export class AttachmentValidationError extends Error {
@@ -274,6 +275,7 @@ function blockHistoryText(block: MessageBlock): string {
   // without them a later turn cannot tell what it already did.
   if (block.kind === "steps") return toolStepsHistoryText(block.steps);
   if (block.kind === "chart") return `[chart: ${block.name}]`;
+  if (block.kind === "point_source") return pointSourceNote(block);
   if (block.kind === "products") return `[products: ${productTextLines(block).join("; ")}]`;
   if (block.kind === "app") return `[app: ${block.server} showed ${block.tool}]`;
   if (block.kind === "image") {
@@ -375,6 +377,7 @@ const EXTENSION_MIME_TYPES: Record<string, AttachmentMimeType> = {
   ".md": "text/markdown",
   ".markdown": "text/markdown",
   ".csv": "text/csv",
+  ".tsv": "text/tab-separated-values",
   ".xls": "application/vnd.ms-excel",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -406,6 +409,7 @@ const MIME_TYPE_EXTENSIONS: Record<AttachmentMimeType, string> = {
   "text/plain": ".txt",
   "text/markdown": ".md",
   "text/csv": ".csv",
+  "text/tab-separated-values": ".tsv",
   "application/vnd.ms-excel": ".xls",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
@@ -469,8 +473,11 @@ export function matchesArtifactDateFilter(
 ): boolean {
   if (filter === "all") return true;
   if (filter === "today") return dayNumber(made) === dayNumber(today);
-  if (filter === "week")
-    return dayNumber(made) >= dayNumber(today) - ((today.weekday - weekStartsOn + 7) % 7);
+  if (filter === "week") {
+    const first = dayNumber(today) - ((today.weekday - weekStartsOn + 7) % 7);
+    const day = dayNumber(made);
+    return day >= first && day < first + 7;
+  }
   return made.year === today.year && made.month === today.month;
 }
 
@@ -523,6 +530,9 @@ export function inferAttachmentMimeType(
   const extensionType = dot < 0 ? undefined : EXTENSION_MIME_TYPES[name.slice(dot).toLowerCase()];
   // Some browsers and native document pickers report Markdown as text/plain.
   if (extensionType === "text/markdown" && (!reportedType || reportedType === "text/plain")) {
+    return extensionType;
+  }
+  if (extensionType && reportedType === "text/plain" && /\.[ct]sv$/i.test(name)) {
     return extensionType;
   }
   // Windows reports .csv as an Excel file when Excel is installed.

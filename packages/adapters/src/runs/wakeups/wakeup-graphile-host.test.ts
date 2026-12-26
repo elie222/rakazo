@@ -1,3 +1,4 @@
+import type { EventEmitter } from "node:events";
 import { getHeapStatistics } from "node:v8";
 import {
   HISTORY_COMPACT_MAX_ATTEMPTS,
@@ -32,6 +33,7 @@ vi.mock("graphile-worker", async (importOriginal) => ({
 }));
 
 import { RunExecutionHost } from "../lifecycle/run-execution.js";
+import { JOB_WORKER_LEASE_TTL_MS } from "./job-worker-leases.js";
 import {
   createReservedGraphileJobWorkerHost,
   createRoutineRetryNoticeReconciler,
@@ -392,6 +394,30 @@ describe("GraphileJobWorkerHost runner lifecycle", () => {
     vi.mocked(process.availableMemory).mockRestore();
     vi.mocked(process.constrainedMemory).mockRestore();
     vi.useRealTimers();
+  });
+
+  it("records a lease for the runner's worker pool and deletes it once the runner stops", async () => {
+    const graphile = mockRunner();
+    run.mockImplementationOnce(async (options: { events?: EventEmitter }) => {
+      options.events?.emit("pool:create", { workerPool: { id: "pool-lease" } });
+      return graphile.runner;
+    });
+    const query = vi.fn(async () => ({ rows: [] }));
+    const host = new GraphileJobWorkerHost({ query } as never, { concurrency: 1 });
+    try {
+      await host.start(handlers());
+      expect(query).toHaveBeenCalledWith(expect.stringContaining("insert into leases"), [
+        "job-worker:pool-lease",
+        JOB_WORKER_LEASE_TTL_MS,
+      ]);
+    } finally {
+      await host.stop();
+    }
+    await vi.waitFor(() =>
+      expect(query).toHaveBeenCalledWith(expect.stringContaining("delete from leases"), [
+        "job-worker:pool-lease",
+      ]),
+    );
   });
 
   it("stops waiting for a handed-off run that outlives the drain deadline", async () => {
@@ -768,6 +794,26 @@ describe("GraphileJobWorkerHost runner lifecycle", () => {
     expect(second.runner.stop).toHaveBeenCalled();
   });
 
+  it("reports an initial database outage until the embedded queue connects", async () => {
+    const outage = new DatabaseOutage();
+    const ready = deferred<void>();
+    const next = mockRunner();
+    run.mockRejectedValueOnce(tooMany).mockResolvedValueOnce(next.runner);
+    const host = new GraphileJobWorkerHost({} as Pool, {
+      embedded: true,
+      sleep: () => ready.promise,
+      outage,
+    });
+    await host.start(handlers());
+    expect(host.jobsDownSince()).toBeDefined();
+    expect(outage.unavailable).toBe(true);
+    ready.resolve();
+    await vi.waitFor(() => expect(host.jobsDownSince()).toBeUndefined());
+    expect(outage.unavailable).toBe(false);
+    await host.stop();
+    expect(next.runner.stop).toHaveBeenCalledOnce();
+  });
+
   it("backs off then restarts when job writes stop the runner on a pool checkout timeout", async () => {
     const first = mockRunner();
     const second = mockRunner();
@@ -809,6 +855,17 @@ describe("GraphileJobWorkerHost runner lifecycle", () => {
 
     await host.stop();
     expect(recovered.runner.stop).toHaveBeenCalled();
+  });
+
+  it("keeps a fatal embedded runner failure local and reports the queue down", async () => {
+    const first = mockRunner();
+    run.mockResolvedValueOnce(first.runner);
+    const host = new GraphileJobWorkerHost({} as Pool, { embedded: true });
+    await host.start(handlers());
+    first.rejectLife(new Error("runner exploded"));
+    await vi.waitFor(() => expect(host.jobsDownSince()).toBeDefined());
+    await host.stop();
+    expect(run).toHaveBeenCalledTimes(1);
   });
 
   it("leaves a runner failure that is not the database to the process, without restarting", async () => {

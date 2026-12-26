@@ -63,7 +63,7 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mirrorRef = useRef<HTMLDivElement>(null);
   const [composerExpanded, setComposerExpanded] = useState(false);
-  const attachButtonRef = useRef<HTMLButtonElement>(null);
+  const attachButtonRef = useRef<HTMLElement>(null);
   const composerActionsRef = useRef<HTMLDivElement>(null);
   const composerBarRef = useRef<HTMLDivElement>(null);
   const composerFieldRef = useRef<HTMLDivElement>(null);

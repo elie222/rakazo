@@ -17,6 +17,8 @@ import {
   pageUrlOrigin,
   refreshProviderLogins,
   relabelVaultItem,
+  releaseCalendarAutoJoin,
+  resumeQuotaWait,
   revealBotSecret,
   SpaceVaultNotInUseError,
   stopCancelledGroupRuns,
@@ -31,6 +33,7 @@ import type {
   Actor,
   BotSecretMetadata,
   SettingsScope,
+  UpdateBotInput,
   VaultImportInput,
   VaultImportReason,
   VaultImportResult,
@@ -42,6 +45,7 @@ import {
   botInboundPath,
   botInboundUrl,
   disabledBuiltinToolSet,
+  mergeDisabledBuiltinTools,
   noneSkipped,
   resolveBotAvatarSet,
   VaultPolicy,
@@ -52,16 +56,20 @@ import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   assertCanChangeBot,
+  botAsSeenBy,
   botProfileLabelsChanged,
   commitBotUpdate,
   conversationModeOf,
   deploymentModelChangesScope,
+  distributeBot,
   getBotAccess,
   IsolationError,
   isRecordNotFound,
+  recordAuditEvent,
   recordSecurityEvent,
   runAsSystem,
   setBotAccess,
+  setBotNotifyFor,
   settingsTarget,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -79,11 +87,9 @@ import { enqueueBotIntroRun } from "../bots/bot-intro.js";
 import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval, memberComputersOnModeSwitch } from "../bots/bot-removal.js";
 import { anySharedAsTemplate } from "../bots/bot-template-shares.js";
-import {
-  botEmailAddress,
-  botEmailAddresses,
-  claimBotEmailAddress,
-} from "../email/bot-email-address.js";
+import { botUpdateAccess } from "../bots/bot-update-access.js";
+import { botUpdateData, expectedModelFor, ownMuteWrite } from "../bots/bot-update-data.js";
+import { botEmailRoutes } from "../email/bot-email-address.js";
 import type { RouterDeps } from "../router.js";
 import { restoreBotAndRoutines, resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
 import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
@@ -312,6 +318,7 @@ export function botsRoutes(ctx: RouterContext) {
         // Older apps always send Original, which would pin every new bot to it.
         const { avatarSet: _ignored, ...request } = input;
         const bot = await repos.createBot(context.actor, request);
+        deps.analytics?.capture(context.actor.userId, { name: "bot_created", origin: "custom" });
         await enqueueBotIntroRun(deps, context.actor, bot).catch((error) => {
           getLogger().error("bot intro run enqueue", error);
         });
@@ -321,12 +328,33 @@ export function botsRoutes(ctx: RouterContext) {
         previewAgentImport(agentImportServices as AgentImportServices, context.actor, input),
       ),
       // An imported bot starts inert: no intro run, paused routines, unapproved servers.
-      importCreate: authed.bots.importCreate.handler(async ({ context, input }) =>
-        createImportedBot(agentImportServices, context.actor, input, context.signal),
-      ),
-      importMany: authed.bots.importMany.handler(async ({ context, input }) =>
-        createImportedBots(agentImportServices, context.actor, input, context.signal),
-      ),
+      importCreate: authed.bots.importCreate.handler(async ({ context, input }) => {
+        const result = await createImportedBot(
+          agentImportServices,
+          context.actor,
+          input,
+          context.signal,
+        );
+        deps.analytics?.capture(context.actor.userId, { name: "bot_created", origin: "import" });
+        return result;
+      }),
+      importMany: authed.bots.importMany.handler(async ({ context, input }) => {
+        const result = await createImportedBots(
+          agentImportServices,
+          context.actor,
+          input,
+          context.signal,
+        );
+        for (const item of result) {
+          if ("bot" in item) {
+            deps.analytics?.capture(context.actor.userId, {
+              name: "bot_created",
+              origin: "import",
+            });
+          }
+        }
+        return result;
+      }),
       importGroups: authed.bots.importGroups.handler(async ({ context, input }) =>
         createImportedGroups(
           agentImportServices as AgentImportServices,
@@ -341,11 +369,15 @@ export function botsRoutes(ctx: RouterContext) {
       ...botTemplateRoutes(ctx),
       duplicate: authed.bots.duplicate.handler(async ({ context, input }) => {
         const source = await repos.getBot(context.actor, input.botId);
+        const sourceDefault = await deps.prisma.bot.findUnique({
+          where: { id: source.id },
+          select: { notifyOnFinish: true },
+        });
         const duplicate = await repos.createBot(context.actor, {
           name: duplicateBotName(source.name),
           description: source.description,
           instructions: source.instructions,
-          notifyOnFinish: source.notifyOnFinish,
+          notifyOnFinish: sourceDefault?.notifyOnFinish ?? true,
           dailyCheckIns: source.dailyCheckIns,
           color: source.color,
           avatarSet: resolveBotAvatarSet(source.avatarSet),
@@ -375,6 +407,7 @@ export function botsRoutes(ctx: RouterContext) {
             })),
           });
         }
+        deps.analytics?.capture(context.actor.userId, { name: "bot_created", origin: "duplicate" });
         return duplicate;
       }),
       reorder: authed.bots.reorder.handler(async ({ context, input }) => {
@@ -383,17 +416,12 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       update: authed.bots.update.handler(async ({ context, input }) => {
         const existing = await repos.getBot(context.actor, input.botId);
-        const modeChange =
-          input.conversationMode !== undefined &&
-          input.conversationMode !== conversationModeOf(existing);
-        await assertCanChangeBot(deps.prisma, context.actor, existing, { modeChange });
+        const modeChange = await botUpdateAccess(deps.prisma, context.actor, existing, input);
         const expectedTools = input.expectedDisabledBuiltinTools;
         if (expectedTools) {
           const current = disabledBuiltinToolSet(existing.disabledBuiltinTools);
-          if (
-            expectedTools.length !== current.size ||
-            expectedTools.some((tool) => !current.has(tool))
-          ) {
+          const expected = disabledBuiltinToolSet(expectedTools);
+          if (expected.size !== current.size || [...expected].some((tool) => !current.has(tool))) {
             throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
           }
         }
@@ -427,88 +455,103 @@ export function botsRoutes(ctx: RouterContext) {
           : input.avatarSet;
         const compareAvatar =
           input.expectedColor !== undefined || input.expectedAvatarSet !== undefined;
-        const expectedModel =
-          modelPatch || thinkingLevel !== undefined
-            ? {
-                modelProvider: existing.modelProvider,
-                modelId: existing.modelId,
-                modelCredentialId: existing.modelCredentialId ?? null,
-                thinkingLevel: existing.thinkingLevel,
-              }
-            : undefined;
-        const updated = await commitBotUpdate({
-          onModeSwitch: memberComputersOnModeSwitch(deps, context.actor, input),
-          actor: context.actor,
-          prisma: deps.prisma,
-          notify: (threadId, seq) => deps.events.notify(threadId, seq),
-          spaceId: context.actor.spaceId,
-          threadId: existing.thread.id,
-          botId: input.botId,
-          emitBotUpdated:
-            botProfileLabelsChanged({ ...input, avatarSet }) ||
-            input.expectedSettings !== undefined ||
-            input.dailyCheckIns !== undefined ||
-            input.replyMode !== undefined ||
-            modeChange,
-          expectedInstructions: input.expectedInstructions,
-          expectedModel,
-          expectedSettings: {
-            ...input.expectedSettings,
-            color: input.expectedColor,
-            avatarSet: input.expectedAvatarSet,
-          },
-          expectedUserAvatarSet: owner
-            ? { userId: existing.userId, botAvatarSet: owner.botAvatarSet }
-            : undefined,
-          expectedDisabledBuiltinTools: expectedTools ? existing.disabledBuiltinTools : undefined,
-          data: {
-            name: input.name,
-            description: input.description,
-            instructions: input.instructions,
-            notifyOnFinish: input.notifyOnFinish,
-            color: input.color,
-            avatarSet,
-            avatarSetPinned: owner && avatarSet !== resolveBotAvatarSet(owner.botAvatarSet),
-            pinned: input.pinned,
-            memoryScope: input.memoryScope,
-            sectionId: input.sectionId,
-            voiceId: input.voiceId,
-            autoSpeak: input.autoSpeak,
-            ...modelPatch,
-            thinkingLevel,
-            ...(input.teamChatAmbientEnabled !== undefined
-              ? { teamChatAmbientEnabled: input.teamChatAmbientEnabled }
-              : {}),
-            ...(input.teamChatRules !== undefined ? { teamChatRules: input.teamChatRules } : {}),
-            ...(input.crossSpaceCommunication !== undefined
-              ? { crossSpaceCommunication: input.crossSpaceCommunication }
-              : {}),
-            ...(input.dailyCheckIns !== undefined ? { dailyCheckIns: input.dailyCheckIns } : {}),
-            ...(input.fleetManagement !== undefined
-              ? { fleetManagement: input.fleetManagement }
-              : {}),
-            ...(input.replyMode !== undefined ? { replyMode: input.replyMode } : {}),
-            ...(modeChange ? { conversationMode: input.conversationMode } : {}),
-            ...(input.disabledBuiltinTools !== undefined
-              ? { disabledBuiltinTools: input.disabledBuiltinTools }
-              : {}),
-          },
-        }).catch((error) => {
-          if (expectedTools && isRecordNotFound(error))
-            throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
-          if (compareAvatar && isRecordNotFound(error))
-            throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
-          if (input.expectedSettings && isRecordNotFound(error))
-            throw new ClientError(
-              "CONFLICT",
-              "Settings changed; review the current settings first.",
-            );
-          if (expectedModel && isRecordNotFound(error))
-            throw new ClientError("CONFLICT", "Model settings changed. Try again.");
-          throw error;
+        // Notifications are each member's own, so compare with the caller's own mute.
+        const before =
+          input.notifyOnFinish === undefined
+            ? existing
+            : await botAsSeenBy(
+                deps.prisma,
+                { botId: input.botId, userId: context.actor.userId },
+                existing,
+              );
+        const data = botUpdateData(input, {
+          avatarSet,
+          avatarSetPinned: owner && avatarSet !== resolveBotAvatarSet(owner.botAvatarSet),
+          modelPatch,
+          // The change was validated above against the allowed levels.
+          thinkingLevel: thinkingLevel as UpdateBotInput["thinkingLevel"],
+          conversationMode: modeChange ? input.conversationMode : undefined,
         });
-        if (!updated) throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
-        for (const setting of changedBotSettings(existing, input)) {
+        if (data.disabledBuiltinTools !== undefined) {
+          data.disabledBuiltinTools = mergeDisabledBuiltinTools(
+            data.disabledBuiltinTools,
+            existing.disabledBuiltinTools,
+            expectedTools,
+          );
+        }
+        const expectedModel = expectedModelFor(
+          existing,
+          Boolean(modelPatch) || thinkingLevel !== undefined,
+        );
+        // A mute alone is the member's own: the shared bot and its updatedAt stay as they are.
+        const ownMute = await ownMuteWrite(
+          deps.prisma,
+          { botId: input.botId, userId: context.actor.userId },
+          existing,
+          input.notifyOnFinish,
+        );
+        const writesShared =
+          Object.values(data).some((value) => value !== undefined) ||
+          input.expectedInstructions !== undefined ||
+          input.expectedSettings !== undefined ||
+          compareAvatar ||
+          expectedTools ||
+          expectedModel !== undefined;
+        if (writesShared) {
+          const updated = await commitBotUpdate({
+            onModeSwitch: memberComputersOnModeSwitch(deps, context.actor, input),
+            actor: context.actor,
+            prisma: deps.prisma,
+            notify: (threadId, seq) => deps.events.notify(threadId, seq),
+            spaceId: context.actor.spaceId,
+            threadId: existing.thread.id,
+            botId: input.botId,
+            emitBotUpdated:
+              botProfileLabelsChanged({ ...input, avatarSet }) ||
+              input.expectedSettings !== undefined ||
+              input.dailyCheckIns !== undefined ||
+              input.speakInInternalMeetings !== undefined ||
+              input.speakInExternalMeetings !== undefined ||
+              input.replyMode !== undefined ||
+              modeChange,
+            expectedInstructions: input.expectedInstructions,
+            expectedModel,
+            expectedSettings: {
+              ...input.expectedSettings,
+              color: input.expectedColor,
+              avatarSet: input.expectedAvatarSet,
+            },
+            expectedUserAvatarSet: owner
+              ? { userId: existing.userId, botAvatarSet: owner.botAvatarSet }
+              : undefined,
+            expectedDisabledBuiltinTools: expectedTools ? existing.disabledBuiltinTools : undefined,
+            // The caller's mute lands with the profile, so a failed save changes neither.
+            ownNotify: ownMute,
+            data,
+          }).catch((error) => {
+            if (expectedTools && isRecordNotFound(error))
+              throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
+            if (compareAvatar && isRecordNotFound(error))
+              throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
+            if (input.expectedSettings && isRecordNotFound(error))
+              throw new ClientError(
+                "CONFLICT",
+                "Settings changed; review the current settings first.",
+              );
+            if (expectedModel && isRecordNotFound(error))
+              throw new ClientError("CONFLICT", "Model settings changed. Try again.");
+            throw error;
+          });
+          if (!updated) throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
+          if (modelPatch) await resumeQuotaWait(deps, context.actor, input.botId);
+        }
+        if (ownMute && !writesShared)
+          await setBotNotifyFor(
+            deps.prisma,
+            { botId: input.botId, spaceId: context.actor.spaceId, userId: context.actor.userId },
+            ownMute.notify,
+          );
+        for (const setting of changedBotSettings(before, input)) {
           deps.analytics?.capture(context.actor.userId, { name: "bot_setting_changed", setting });
         }
         return repos.getBotView(context.actor, input.botId);
@@ -516,8 +559,20 @@ export function botsRoutes(ctx: RouterContext) {
       getAccess: authed.bots.getAccess.handler(({ context, input }) =>
         getBotAccess(deps.prisma, context.actor, input.botId),
       ),
+      distribute: authed.bots.distribute.handler(async ({ context, input }) => {
+        const access = await distributeBot(deps.prisma, context.actor, input);
+        await recordAuditEvent({
+          action: "space.member.added",
+          actor: { type: "user", id: context.actor.userId },
+          spaceId: context.actor.spaceId,
+          target: { type: "user", id: input.userId },
+        });
+        return access;
+      }),
       setAccess: authed.bots.setAccess.handler(({ context, input }) =>
-        setBotAccess(deps.prisma, context.actor, input),
+        setBotAccess(deps.prisma, context.actor, input, (tx, retained) =>
+          releaseCalendarAutoJoin(tx, input.botId, deps, retained),
+        ),
       ),
       restoreInstructions: authed.bots.restoreInstructions.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
@@ -558,6 +613,7 @@ export function botsRoutes(ctx: RouterContext) {
         await assertCanChangeBot(deps.prisma, context.actor, bot, { manageAccess: true });
         await archiveBot(
           {
+            meetingCalendar: deps.meetingCalendar,
             prisma: deps.prisma,
             sandbox: deps.sandbox,
             home: deps.home,
@@ -571,6 +627,7 @@ export function botsRoutes(ctx: RouterContext) {
           { actor: context.actor },
         );
         await templateListingChanged(await anySharedAsTemplate(deps.prisma, [bot.id]));
+        deps.analytics?.capture(context.actor.userId, { name: "bot_archived" });
         return { ok: true as const };
       }),
       restore: authed.bots.restore.handler(async ({ context, input }) => {
@@ -587,26 +644,14 @@ export function botsRoutes(ctx: RouterContext) {
           deleteMemories: input.deleteMemories,
         });
         await templateListingChanged(shared);
+        deps.analytics?.capture(context.actor.userId, { name: "bot_deleted" });
         return { ok: true as const, ...result };
       }),
       removePreview: authed.bots.removePreview.handler(async ({ context, input }) => {
         const bot = await loadBotForRemoval(deps.prisma, repos, context.actor, input.botId);
         return groupsRemovedByDeletingBot(deps.prisma, bot.id);
       }),
-      emailAddress: authed.bots.emailAddress.handler(async ({ context, input }) => {
-        const bot = await repos.getBot(context.actor, input.botId);
-        // The address and its inbox are the owner's: other members of the Space never see it.
-        if (bot.userId !== context.actor.userId) return null;
-        return botEmailAddress(deps.prisma, deps.env.inboundEmailDomain, bot.id);
-      }),
-      emailAddresses: authed.bots.emailAddresses.handler(async ({ context }) =>
-        botEmailAddresses(deps.prisma, deps.env.inboundEmailDomain, context.actor),
-      ),
-      claimEmailAddress: authed.bots.claimEmailAddress.handler(async ({ context, input }) => {
-        const bot = await repos.getBot(context.actor, input.botId);
-        if (bot.userId !== context.actor.userId) throw new ORPCError("FORBIDDEN");
-        return claimBotEmailAddress(deps.prisma, deps.env.inboundEmailDomain, bot.id, input.name);
-      }),
+      ...botEmailRoutes(ctx),
       rotateWebhookSecret: authed.bots.rotateWebhookSecret.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         // Webhook runs act as the bot's creator, so only the creator can issue its secret.
@@ -716,7 +761,9 @@ export function botsRoutes(ctx: RouterContext) {
           metadata: { procedure: "bots.revealWebhookSecret", kind: "webhook", botId: bot.id },
         });
         const origin = deps.env.publishedInboundOrigin;
-        return origin ? { secret, url: botInboundUrl(origin, bot.id, "webhook") } : { secret };
+        if (!origin) return { secret };
+        const inbound = (kind: "webhook" | "github") => botInboundUrl(origin, bot.id, kind);
+        return { secret, url: inbound("webhook"), githubUrl: inbound("github") };
       }),
     },
     groups: {
@@ -726,6 +773,9 @@ export function botsRoutes(ctx: RouterContext) {
       list: authed.groups.list.handler(async ({ context }) => groupRepos.listGroups(context.actor)),
       listArchived: authed.groups.listArchived.handler(async ({ context }) =>
         groupRepos.listGroups(context.actor, { archived: true }),
+      ),
+      exists: authed.groups.exists.handler(async ({ context, input }) =>
+        groupRepos.groupExists(context.actor, input.groupId),
       ),
       get: authed.groups.get.handler(async ({ context, input }) => {
         const group = await groupRepos.getGroup(context.actor, input.groupId);

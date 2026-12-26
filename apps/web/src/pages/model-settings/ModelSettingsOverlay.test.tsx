@@ -44,6 +44,7 @@ const autoReview = vi.hoisted(() => ({ get: vi.fn() }));
 
 vi.mock("../../lib/query/rpc", () => {
   const rpc = {
+    analytics: { starterCreditRecovery: vi.fn(async () => ({ attempt: null })) },
     models,
     autoReview,
     usage: { limits: vi.fn(async () => []) },
@@ -571,12 +572,15 @@ it("resets a customized model to its defaults", async () => {
 it("lets a model the catalog cannot describe read images and think", async () => {
   vi.mocked(rpc.me).mockResolvedValue(account("openai-compatible", "model-a"));
   models.list.mockResolvedValue([compatibleEntry]);
-  models.credentials.mockResolvedValue([compatibleCredential]);
+  models.credentials.mockResolvedValue([
+    { ...compatibleCredential, modelLabels: { "model-a": "Local Vision" } },
+  ]);
   models.saveModelSettings.mockResolvedValue({ ok: true });
 
   const view = await renderSettings();
   try {
     await rowMenu("Manage model");
+    expect(view.container.textContent).toContain("Local Vision");
     expect(labeled(view.container, "Maximum output tokens")?.placeholder).toBe("4096");
     expect(labeled(view.container, "Maximum images per request")).toBeNull();
     await click(labeled(view.container, "Supports images"));
@@ -696,16 +700,9 @@ it("keeps the computer-use model out of sight while the main model can see", asy
   try {
     expect(section("main").textContent).toContain("DeepSeek Chat");
     expect(view.container.querySelector('[data-testid="model-role-computer"]')).toBeNull();
-    // Someone who wants screen work on another model asks for it from the main model's menu.
+    // Someone who wants screen work on another model opens More models.
     await click(
-      section("main").querySelector(
-        '[data-testid="model-role-row-1"] button[aria-label$=" options"]',
-      ),
-    );
-    await click(
-      [...document.querySelectorAll('[role="menuitem"]')].find(
-        (entry) => entry.textContent === "Computer-use model…",
-      ),
+      view.container.querySelector('[data-testid="more-models-section"] button[aria-expanded]'),
     );
     expect(
       section("computer").querySelector('[data-testid="model-role-default"]')?.textContent,
@@ -826,6 +823,28 @@ it("connects the main model from the empty default row as the space default", as
     expect(models.setRole).not.toHaveBeenCalled();
     expect(models.role.mock.calls.length).toBeGreaterThan(loads);
     expect(titles(view.container)).toEqual([]);
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("clears a refused key's message once a new key is typed", async () => {
+  models.connect.mockRejectedValueOnce(new Error("Incorrect API key provided"));
+  vi.mocked(rpc.me).mockResolvedValue({
+    ...account("deepseek", "deepseek-chat"),
+    needsModel: false,
+    starterCredits: true,
+  });
+  const view = await renderSettings();
+  try {
+    await pick("Connect a model", "DeepSeek");
+    await typeInto(keyField(view.container), "sk-fixture-wrong");
+    await click(buttons(view.container, "Connect API key")[0]);
+    expect(view.container.textContent).toContain("Incorrect API key provided");
+    expect(buttons(view.container, "Try with Rakazo credits")).toHaveLength(1);
+    await typeInto(keyField(view.container), "sk-fixture-right");
+    expect(view.container.textContent).not.toContain("Incorrect API key provided");
+    expect(view.container.textContent).not.toContain("Try with Rakazo credits");
   } finally {
     await view.unmount();
   }
@@ -1202,7 +1221,9 @@ it("offers a saved compatible model in the main picker and uses it", async () =>
 it("names each model checkbox by its id alone", async () => {
   const view = await renderCompatibleWithProbe(["model-a", "model-b"]);
   try {
-    const names = [...view.container.querySelectorAll("[role='checkbox']")].map(accessibleName);
+    const names = [
+      ...view.container.querySelectorAll("[data-testid='compatible-model-rows'] [role='checkbox']"),
+    ].map(accessibleName);
     expect(names).toEqual(["model-a", "model-b"]);
   } finally {
     await view.unmount();
@@ -1257,6 +1278,46 @@ it("hides a credential in a refused save's message", async () => {
     await click(buttons(view.container, "Save")[0]);
     expect(view.container.textContent).toContain("Incorrect API key provided: •••. Check the key.");
     expect(view.container.textContent).not.toContain("example-1234");
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("leaves a refused save's message behind with its provider page", async () => {
+  models.connect.mockRejectedValue(new Error("In use by Helper"));
+  const view = await renderCompatible({
+    ...compatibleCredential,
+    enabledModelIds: ["model-a", "model-b"],
+  });
+  try {
+    await act(async () => {
+      modelCheckbox(view.container, "model-b").click();
+    });
+    await click(buttons(view.container, "Save")[0]);
+    expect(view.container.textContent).toContain("In use by Helper");
+    await click(view.container.querySelector('button[aria-label="Back"]'));
+    expect(view.container.textContent).not.toContain("In use by Helper");
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("leaves a refused key's message behind with a connection form closed while it saves", async () => {
+  const finishSave = deferred<unknown>();
+  models.connect.mockImplementationOnce(() => finishSave.promise);
+  const view = await renderSettings();
+  try {
+    await click(buttons(view.container, "Add provider")[0]);
+    await choose("DeepSeek");
+    await typeInto(keyField(view.container), "sk-fixture-wrong");
+    await click(buttons(view.container, "Connect API key")[0]);
+    await click(
+      view.container.querySelector('[data-testid="model-connection"] button[aria-label="Close"]'),
+    );
+    await act(async () => {
+      finishSave.reject(new Error("Incorrect API key provided"));
+    });
+    expect(view.container.textContent).not.toContain("Incorrect API key provided");
   } finally {
     await view.unmount();
   }
@@ -1337,6 +1398,33 @@ it("offers the three wire protocols only on a custom endpoint, keeping the saved
     expect(catalog.container.querySelector('[aria-label="Protocol"]')).toBeNull();
   } finally {
     await catalog.unmount();
+  }
+});
+
+it("clears the typed key when choosing Messages changes the gateway path", async () => {
+  models.probeOpenAiCompatible.mockResolvedValue({ models: ["model-a"] });
+  const view = await renderCompatible();
+  try {
+    const baseUrl = "https://gateway.example.test/team/v1";
+    await typeInto(baseUrlField(view.container), `${baseUrl}/messages`);
+    await typeInto(compatibleKeyField(view.container), "fixture-key");
+    await click(protocolField(view.container));
+    await choose("Anthropic Messages");
+    expect(baseUrlField(view.container).value).toBe(baseUrl);
+    expect(compatibleKeyField(view.container).value).toBe("");
+    await act(async () =>
+      vi.waitFor(() =>
+        expect(models.probeOpenAiCompatible).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            baseUrl,
+            apiKey: undefined,
+            apiProtocol: "anthropic-messages",
+          }),
+        ),
+      ),
+    );
+  } finally {
+    await view.unmount();
   }
 });
 
@@ -2096,6 +2184,9 @@ it("shows localized errorText guidance instead of raw error.message when saving 
 
   const view = await renderSettings();
   try {
+    await click(
+      view.container.querySelector('[data-testid="more-models-section"] button[aria-expanded]'),
+    );
     const imageSection = await vi.waitFor(() => {
       const section = view.container.querySelector('[data-testid="model-role-image"]');
       expect(section).not.toBeNull();
@@ -2227,6 +2318,39 @@ it("ModelSettingsOverlay opens directly on an initial local CLI provider", async
       'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
     );
     expect(onClearInitialProvider).toHaveBeenCalledOnce();
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("opens an initial provider's connection that expired since settings last showed it", async () => {
+  models.list.mockResolvedValue([
+    {
+      provider: "openai-codex",
+      providerName: "ChatGPT",
+      id: "fixture-model",
+      label: "Fixture model",
+      billing: "Subscription",
+      auth: "oauth",
+      signIn: "device-code",
+      oauthLabel: "Sign in with ChatGPT",
+    },
+  ]);
+  const work = { id: "work", label: "Work", provider: "openai-codex", authKind: "oauth" };
+  const home = { id: "home", label: "Home", provider: "openai-codex", authKind: "oauth" };
+  const queryClient = testQueryClient();
+  models.credentials.mockResolvedValue([work, home]);
+  const earlier = await renderSettings(true, queryClient);
+  await act(flush);
+  await earlier.unmount();
+
+  models.credentials.mockResolvedValue([work, { ...home, reconnectRequired: true }]);
+  const view = await renderSettings(true, queryClient, "account", "openai-codex");
+  try {
+    await act(flush);
+    const page = view.container.querySelector('[data-testid="model-provider-page"]');
+    expect(page?.textContent).toContain("Home");
+    expect(buttons(view.container, "Sign in again")).toHaveLength(1);
   } finally {
     await view.unmount();
   }

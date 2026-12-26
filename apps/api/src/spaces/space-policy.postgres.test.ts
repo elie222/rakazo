@@ -3,13 +3,20 @@ import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import {
+  checkRoutineWatch,
   EncryptedSecretStore,
+  InstalledConnectorProvider,
+  McpEventClient,
   McpOAuthBroker,
+  mcpPresetCatalogItems,
   previewPluginInstall,
+  RoutineWatchRetry,
+  RoutineWatchToolFailure,
   spawnBot,
+  T3CodeConnections,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { SPACE_ALLOWED_TOOLS_MAX } from "@rakazo/contracts";
+import { RoutineWatchStateSchema, SPACE_ALLOWED_TOOLS_MAX } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   allowedCapabilityInstallWhere,
@@ -107,7 +114,7 @@ describePostgres("Space policies (PostgreSQL)", () => {
       email: `${userId}@example.test`,
       isDeploymentOwner: false,
     });
-    return { spaceId, owner: actor(owner), member: actor(member) };
+    return { spaceId, organizationId, owner: actor(owner), member: actor(member) };
   }
 
   async function call(actor: Actor, path: string, input?: unknown) {
@@ -278,6 +285,40 @@ describePostgres("Space policies (PostgreSQL)", () => {
     expect(saved.json).toMatchObject({ model: locked, allowedTools: ["app:github"] });
   });
 
+  it("creates one child per name across concurrent retries of the same run", async () => {
+    const { spaceId, owner } = await team();
+    const lead = await system.bot.create({
+      data: { userId: owner.userId, spaceId, name: "Lead", color: "#000000" },
+    });
+    const actor = { userId: owner.userId, botId: lead.id, spaceId };
+    const thread = await system.thread.create({ data: actor });
+    const context = { ...actor, threadId: thread.id, status: "running" };
+    const task = await system.task.create({ data: { ...context, prompt: "Set up helpers" } });
+    const newRun = async () =>
+      (await system.run.create({ data: { ...context, taskId: task.id, trigger: "user" } })).id;
+    const runId = await newRun();
+    const spawn = (name: string, run = runId, instructions?: string) =>
+      spawnBot(
+        { prisma: system, jobs: {} as JobPublisher },
+        {
+          spawnedBy: { id: lead.id, name: lead.name, spaceId, userId: owner.userId },
+          runId: run,
+          name,
+          instructions,
+        },
+      );
+    const pair = await Promise.all([spawn("Scout", runId, "Check the queue."), spawn(" scout ")]);
+    const children = pair.map((result) => {
+      if ("error" in result) throw new Error(result.error);
+      return result;
+    });
+    expect(children[0]?.botId).toBe(children[1]?.botId);
+    expect(children.filter((child) => child.duplicate)).toHaveLength(1);
+    await spawn("Writer");
+    await spawn("Scout", await newRun());
+    expect(await system.bot.count({ where: { spaceId, parentBotId: lead.id } })).toBe(3);
+  });
+
   it("keeps creating bots to owners, and runs every bot the locked model", async () => {
     const { spaceId, owner, member } = await team();
     await call(owner, "spacePolicy/save", strict);
@@ -294,7 +335,6 @@ describePostgres("Space policies (PostgreSQL)", () => {
         {
           spawnedBy: { id: lead.id, name: lead.name, spaceId, userId: member.userId },
           runId: randomUUID(),
-          spawnKey: "helper",
           name: "Helper",
         },
       ),
@@ -422,6 +462,441 @@ describePostgres("Space policies (PostgreSQL)", () => {
       allowedTools: [`mcp:${own.id}`, `mcp:${foreign.id}`],
     });
     expect(saved.json.allowedTools).toEqual([`mcp:${own.id}`]);
+  });
+
+  it("restricts existing personal tools in the active organization even for a Space owner", async () => {
+    const { spaceId, organizationId, owner, member } = await team();
+    const config = {
+      name: "Notes",
+      slug: "notes",
+      transport: "streamable_http",
+      endpoint: "https://notes.example.test/mcp",
+    };
+    const personal = await call(owner, "mcp/servers/create", config);
+    expect(personal.status).toBe(200);
+    const personalId = personal.json.id as string;
+    const shared = {
+      ...config,
+      name: "Wiki",
+      slug: "wiki",
+      endpoint: "https://wiki.example.test/mcp",
+    };
+    const set = async (key: string, allowed: boolean) =>
+      expect(
+        (await call(owner, "organizations/setPolicy", { organizationId, key, allowed })).status,
+      ).toBe(200);
+    await set("allowPersonalMcp", false);
+    expect((await call(owner, "mcp/servers/create", shared)).status).toBe(403);
+    expect((await call(owner, "mcp/servers/createForOrganization", shared)).status).toBe(200);
+    const visible = async (actor: Actor) =>
+      runAsTenant(actor, async () =>
+        prisma.mcpServer.findMany({
+          where: await usableMcpServerIn(prisma, actor),
+          select: { slug: true },
+          orderBy: { slug: "asc" },
+        }),
+      );
+    await expect(visible(member)).resolves.toEqual([{ slug: "wiki" }]);
+    await system.capabilityInstall.create({
+      data: {
+        kind: "mcp",
+        name: "Files",
+        source: "https://files.example.test/mcp",
+        spaceId,
+        userId: owner.userId,
+      },
+    });
+    const catalog = () =>
+      runAsTenant(owner, () =>
+        mcpPresetCatalogItems(
+          prisma,
+          owner,
+          ["notes", "wiki", "files", "calendar"].map((id) => ({
+            id,
+            name: id,
+            url: `https://${id}.example.test/mcp`,
+            noAuth: true,
+          })),
+        ),
+      );
+    await expect(catalog()).resolves.toMatchObject([{ slug: "wiki", connected: true }]);
+    await expect(visible(owner)).resolves.toEqual([{ slug: "wiki" }]);
+    expect((await call(owner, "mcp/oauth/begin", { serverId: personalId })).status).toBe(403);
+    const bot = await system.bot.create({
+      data: { userId: owner.userId, spaceId, name: "Reader", color: "#000000" },
+    });
+    expect(
+      (await call(owner, "mcp/assignments/approve", { botId: bot.id, serverId: personalId }))
+        .status,
+    ).toBe(403);
+    expect(await system.botMcpServer.count({ where: { botId: bot.id } })).toBe(0);
+    for (const change of [{ secret: "fake-token" }, { endpoint: "https://new.example.test/mcp" }]) {
+      const result = await call(owner, "mcp/servers/update", {
+        id: personalId,
+        config: { ...config, ...change },
+      });
+      expect(result.status).toBe(403);
+    }
+    expect(await system.mcpServer.findUniqueOrThrow({ where: { id: personalId } })).toMatchObject({
+      secretId: null,
+      endpoint: config.endpoint,
+    });
+    const restricted = { ...strict, allowedTools: [`mcp:${personalId}`] };
+    expect((await call(owner, "spacePolicy/save", restricted)).status).toBe(200);
+    await expect(visible(owner)).resolves.toEqual([]);
+    await set("allowPersonalMcp", true);
+    await expect(visible(owner)).resolves.toEqual([{ slug: "notes" }]);
+    await expect(catalog()).resolves.toMatchObject([
+      { slug: "notes", connected: true },
+      { slug: "wiki", connected: false },
+      { slug: "files", connected: false },
+      { slug: "calendar", connected: false },
+    ]);
+    const installed = await system.capabilityInstall.create({
+      data: {
+        kind: "api",
+        name: "Notes",
+        source: "https://notes.example.test",
+        spaceId,
+        userId: owner.userId,
+      },
+    });
+    await call(owner, "spacePolicy/save", {
+      ...strict,
+      allowedTools: [`capability:${installed.id}`],
+    });
+    const connected = async () =>
+      system.capabilityInstall.count({
+        where: { id: installed.id, AND: [await allowedCapabilityInstallWhere(system, spaceId)] },
+      });
+    expect(await connected()).toBe(1);
+    await set("allowCustomApis", false);
+    expect(await connected()).toBe(0);
+  });
+
+  it.each(["api", "graphql"])("defers a blocked %s watch until access returns", async (kind) => {
+    const { owner, spaceId, organizationId } = await team();
+    const userId = owner.userId;
+    const operation =
+      kind === "api"
+        ? { id: "list", name: "list_notes", method: "GET", path: "/notes" }
+        : { id: "read_email", operationType: "query", fieldName: "messages" };
+    const install = await system.capabilityInstall.create({
+      data: {
+        spaceId,
+        userId,
+        kind,
+        name: "Notes",
+        source: "https://notes.example.test",
+        config: { auth: { type: "none" }, operations: [{ ...operation, readOnly: true }] },
+      },
+    });
+    const fetch = vi.fn(async () => Response.json({ data: { messages: [] } }));
+    const connector = new InstalledConnectorProvider(prisma, deps.secrets, {
+      ...deps.remoteConnectors,
+      fetch,
+    });
+    const tool = kind === "api" ? "list_notes" : `installed__${install.id}__read_email`;
+    const check = () =>
+      runAsTenant(owner, () =>
+        checkRoutineWatch(
+          {
+            prisma,
+            connector,
+            jobs: deps.jobs,
+            events: deps.events,
+            sandbox: deps.sandbox,
+            home: deps.home,
+          },
+          {
+            id: "watch",
+            botId: "bot",
+            spaceId,
+            userId,
+            watch: { kind: "tool", tool },
+            watchState: null,
+          },
+        ),
+      );
+    const allow = (allowCustomApis: boolean) =>
+      system.organization.update({
+        where: { id: organizationId },
+        data: { allowCustomApis },
+      });
+    await allow(false);
+    await expect(check()).rejects.toBeInstanceOf(RoutineWatchRetry);
+    const discover = vi.spyOn(connector, "discoverTools").mockResolvedValueOnce([
+      {
+        name: tool,
+        description: "Read",
+        inputSchema: { type: "object" },
+        readOnly: true,
+        route: { connectorId: "installed", resourceId: "different", toolName: tool },
+      },
+    ]);
+    const execute = vi.spyOn(connector, "execute");
+    await expect(check()).rejects.toBeInstanceOf(RoutineWatchRetry);
+    expect(execute).not.toHaveBeenCalled();
+    discover.mockRestore();
+    execute.mockRestore();
+    expect(fetch).not.toHaveBeenCalled();
+    await allow(true);
+    await expect(check()).resolves.toMatchObject({ changed: false });
+    expect(fetch).toHaveBeenCalledOnce();
+    await allow(false);
+    await system.capabilityInstall.delete({ where: { id: install.id } });
+    await expect(check()).rejects.toBeInstanceOf(RoutineWatchToolFailure);
+  });
+
+  it("defers ambiguous bare preset watches but still runs identified installations", async () => {
+    const { owner, spaceId, organizationId } = await team();
+    const { userId } = owner;
+    const install = await system.capabilityInstall.create({
+      data: { spaceId, userId, kind: "mcp", name: "Notes", source: "https://notes.example.test" },
+    });
+    const execute = vi.fn(async function* () {
+      yield { type: "result" as const, data: [] };
+    });
+    const check = (
+      watchState: unknown,
+      resourceId?: string,
+      name = "list_notes",
+      connectorId = "installed",
+    ) =>
+      runAsTenant(owner, () =>
+        checkRoutineWatch(
+          {
+            prisma,
+            jobs: deps.jobs,
+            events: deps.events,
+            sandbox: deps.sandbox,
+            home: deps.home,
+            connector: {
+              describe: vi.fn(),
+              discoverTools: async () =>
+                resourceId
+                  ? [
+                      {
+                        name,
+                        description: "Read",
+                        inputSchema: { type: "object" },
+                        readOnly: true,
+                        route: { connectorId, resourceId, toolName: name },
+                      },
+                    ]
+                  : [],
+              execute,
+            },
+          },
+          {
+            id: "watch",
+            botId: "bot",
+            spaceId,
+            userId,
+            watch: { kind: "tool", tool: name },
+            watchState,
+          },
+        ),
+      );
+    const allow = (allowPersonalMcp: boolean) =>
+      system.organization.update({
+        where: { id: organizationId },
+        data: { allowPersonalMcp },
+      });
+    const baseline = await check(null, install.id);
+    expect(RoutineWatchStateSchema.parse(baseline.state)).not.toHaveProperty("installId");
+    await expect(check(baseline.state, "different")).rejects.toBeInstanceOf(
+      RoutineWatchToolFailure,
+    );
+    await allow(false);
+    await expect(check(null)).rejects.toBeInstanceOf(RoutineWatchRetry);
+    await expect(check(baseline.state, "different")).rejects.toBeInstanceOf(RoutineWatchRetry);
+    expect(execute).toHaveBeenCalledOnce();
+    await expect(check(null, "different")).rejects.toBeInstanceOf(RoutineWatchRetry);
+    expect(execute).toHaveBeenCalledOnce();
+    await expect(
+      check(null, "unrelated", "installed__unrelated__list_contacts"),
+    ).resolves.toMatchObject({
+      changed: false,
+    });
+    await allow(true);
+    await expect(check(baseline.state, install.id)).resolves.toMatchObject({ changed: false });
+    const native = await check(null, "app", "list_items", "native");
+    await allow(false);
+    await expect(check(native.state, "app", "list_items", "native")).resolves.toMatchObject({
+      changed: false,
+    });
+    execute.mockClear();
+    await expect(check(native.state, "other", "list_items", "native")).rejects.toBeInstanceOf(
+      RoutineWatchToolFailure,
+    );
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("never sends a personal MCP watch to a shared server with the same slug", async () => {
+    const { owner, spaceId, organizationId } = await team();
+    const { userId } = owner;
+    const server = {
+      slug: "my__notes",
+      name: "Notes",
+      allBots: true,
+      transport: "streamable_http",
+      endpoint: "https://notes.example.test/mcp",
+    };
+    const personal = await system.mcpServer.create({ data: { ...server, spaceId, userId } });
+    const shared = await system.mcpServer.create({
+      data: { ...server, organizationId, endpoint: "https://shared.example.test/mcp" },
+    });
+    const name = "mcp__my__notes__read";
+    const execute = vi.fn(async function* () {
+      yield { type: "result" as const, data: [] };
+    });
+    const check = (resourceId?: string, lazy = false, watchState: unknown = null) =>
+      runAsTenant(owner, () =>
+        checkRoutineWatch(
+          {
+            prisma,
+            jobs: deps.jobs,
+            events: deps.events,
+            sandbox: deps.sandbox,
+            home: deps.home,
+            connector: {
+              describe: vi.fn(),
+              discoverTools: async () =>
+                resourceId
+                  ? [
+                      {
+                        name,
+                        description: "Read",
+                        inputSchema: { type: "object" },
+                        readOnly: true,
+                        route: { connectorId: "mcp", resourceId, toolName: "read" },
+                      },
+                    ]
+                  : [],
+              resolveCall: async (call) => {
+                if (watchState && resourceId) {
+                  const route = { connectorId: "mcp", resourceId, toolName: "read" };
+                  return {
+                    call: { ...call, route },
+                    tool: {
+                      name,
+                      description: "Read",
+                      inputSchema: { type: "object" },
+                      readOnly: true,
+                      route,
+                    },
+                  };
+                }
+                if (lazy) throw new Error("Missing catalog entry");
+                return undefined;
+              },
+              execute,
+            },
+          },
+          {
+            id: "watch",
+            botId: "bot",
+            spaceId,
+            userId,
+            watch: { kind: "tool", tool: name },
+            watchState,
+          },
+        ),
+      );
+    const allow = (allowPersonalMcp: boolean) =>
+      system.organization.update({
+        where: { id: organizationId },
+        data: { allowPersonalMcp },
+      });
+    await allow(false);
+    await expect(check(shared.id)).rejects.toBeInstanceOf(RoutineWatchRetry);
+    await expect(check()).rejects.toBeInstanceOf(RoutineWatchRetry);
+    await expect(check(undefined, true)).rejects.toBeInstanceOf(RoutineWatchRetry);
+    expect(execute).not.toHaveBeenCalled();
+    await allow(true);
+    const pinned = await check(personal.id);
+    expect(pinned.state.routeKey).toBeTruthy();
+    expect(execute).toHaveBeenCalledOnce();
+
+    const restricted = { ...strict, allowedTools: [`mcp:${shared.id}`] };
+    expect((await call(owner, "spacePolicy/save", restricted)).status).toBe(200);
+    await expect(check(shared.id)).rejects.toBeInstanceOf(RoutineWatchRetry);
+    await expect(check(shared.id, false, pinned.state)).rejects.toBeInstanceOf(RoutineWatchRetry);
+    expect(execute).toHaveBeenCalledOnce();
+    expect((await call(owner, "spacePolicy/save", { ...strict, allowedTools: null })).status).toBe(
+      200,
+    );
+
+    await system.mcpServer.update({ where: { id: personal.id }, data: { slug: "my" } });
+    await allow(false);
+    // The hidden server may own notes__read, which has the same qualified name.
+    await expect(check(shared.id)).rejects.toBeInstanceOf(RoutineWatchRetry);
+    await system.mcpServer.update({ where: { id: personal.id }, data: { slug: "renamed" } });
+    await expect(check(shared.id, false, pinned.state)).rejects.toBeInstanceOf(RoutineWatchRetry);
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it("keeps cleanup available and pauses event polling while personal MCP is blocked", async () => {
+    const { owner, spaceId, organizationId } = await team();
+    const userId = owner.userId;
+    const bot = await system.bot.create({
+      data: { spaceId, userId, name: "Watcher", color: "#000000" },
+    });
+    const scope = { spaceId, userId, botId: bot.id };
+    const server = await system.mcpServer.create({
+      data: {
+        spaceId,
+        userId,
+        slug: "agent",
+        name: "Agent",
+        transport: "streamable_http",
+        endpoint: "https://agent.example.test/mcp",
+        allBots: true,
+      },
+    });
+    const oauth = deps.mcpOAuth!;
+    const events = new McpEventClient(prisma, deps.secrets, oauth, {
+      fetch: async () => {
+        throw new Error("A blocked server must not be contacted.");
+      },
+      resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
+    });
+    const cloud = new T3CodeConnections(prisma, {
+      providerFor: (row, actor) =>
+        oauth.providerFor(row, actor, {
+          material: { oauth: { tokens: { access_token: "fake-token", token_type: "Bearer" } } },
+        }),
+    });
+    await system.organization.update({
+      where: { id: organizationId },
+      data: { allowPersonalMcp: false },
+    });
+    await runAsTenant(owner, async () => {
+      const key = `mcp:${server.id}`;
+      expect((await cloud.forKey(key, owner))?.baseUrl).toBe(server.endpoint);
+      expect(await cloud.forKey(key, { ...owner, botIds: [bot.id] })).toBeNull();
+      expect(await events.servers(scope)).toEqual([]);
+      await expect(events.types(scope, server.id)).rejects.toMatchObject({ retryable: true });
+    });
+    await system.organization.update({
+      where: { id: organizationId },
+      data: { allowPersonalMcp: true },
+    });
+    expect((await call(owner, "spacePolicy/save", { ...strict, allowedTools: [] })).status).toBe(
+      200,
+    );
+    await runAsTenant(owner, async () => {
+      await expect(events.types(scope, server.id)).rejects.toMatchObject({ retryable: true });
+    });
+    expect((await call(owner, "spacePolicy/save", { ...strict, allowedTools: null })).status).toBe(
+      200,
+    );
+    await runAsTenant(owner, async () => {
+      expect(await events.servers(scope)).toHaveLength(1);
+      await prisma.mcpServer.update({ where: { id: server.id }, data: { enabled: false } });
+      await expect(events.types(scope, server.id)).rejects.toMatchObject({ retryable: false });
+    });
   });
 
   it("leaves a connected tool the Space doesn't allow out of its runs", async () => {

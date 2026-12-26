@@ -1,7 +1,8 @@
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import type { Notification } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RealtimeListenerClient } from "./realtime.js";
-import { PostgresRealtimeFanout } from "./realtime.js";
+import { InMemoryRealtimeFanout, PostgresRealtimeFanout } from "./realtime.js";
 
 class FakeClient implements RealtimeListenerClient {
   readonly queries: string[] = [];
@@ -84,7 +85,12 @@ describe("PostgresRealtimeFanout", () => {
     );
 
     expect(clients).toHaveLength(1);
-    await vi.waitFor(() => expect(clients[0]?.queries).toEqual(["LISTEN rakazo_events"]));
+    await vi.waitFor(() =>
+      expect(clients[0]?.queries).toEqual([
+        expect.stringContaining("tcp_keepalives_idle"),
+        "LISTEN rakazo_events",
+      ]),
+    );
     received.forEach((subscriber) => {
       subscriber.mockClear();
     });
@@ -115,15 +121,43 @@ describe("PostgresRealtimeFanout", () => {
     await realtime.close();
   });
 
+  it("shares change checkpoints across replicas and discards history on a listener gap", async () => {
+    vi.useFakeTimers();
+    const first = setup();
+    const second = setup({ reconnectBaseMs: 1 });
+    for (const { realtime } of [first, second]) await realtime.subscribe("unrelated", () => {});
+    await vi.advanceTimersByTimeAsync(0);
+    const topic = "space-changes:one";
+    await first.realtime.publish(topic, "pins");
+    for (const { clients } of [first, second])
+      clients[0]?.notify("rakazo_events", String(first.published[0]?.values[1]));
+    const cursor = first.realtime.changeCursor();
+    if (!cursor) throw new Error("Missing checkpoint");
+    second.clients[0]?.notify("rakazo_events", JSON.stringify({ topic, payload: "runs" }));
+    expect(second.realtime.changesSince(cursor)).toEqual([{ topic, payload: "runs" }]);
+    second.clients[0]?.disconnect();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(second.realtime.changesSince(cursor)).toBeUndefined();
+    await first.realtime.close();
+    await second.realtime.close();
+  });
+
   it("reconnects one listener after a disconnect", async () => {
     vi.useFakeTimers();
     const { realtime, clients } = setup({ reconnectBaseMs: 1 });
     const received = vi.fn();
+    const states: boolean[] = [];
+    const unwatch = realtime.watchConnection((connected) => states.push(connected));
     await realtime.subscribe("thread:a", received);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(states).toEqual([false, true]);
     received.mockClear();
     clients[0]?.disconnect();
+    expect(states.at(-1)).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(clients).toHaveLength(2);
+    expect(states).toEqual([false, true, false, true]);
+    unwatch();
     expect(received).toHaveBeenCalledWith("");
     received.mockClear();
     clients[1]?.notify(
@@ -131,6 +165,23 @@ describe("PostgresRealtimeFanout", () => {
       JSON.stringify({ topic: "thread:a", payload: "after-reconnect" }),
     );
     expect(received).toHaveBeenCalledWith("after-reconnect");
+    await realtime.close();
+  });
+
+  it("keeps delivering and reconnecting when a connection observer throws", async () => {
+    vi.useFakeTimers();
+    const { realtime, clients } = setup({ reconnectBaseMs: 1 });
+    const received = vi.fn();
+    realtime.watchConnection((connected) => {
+      if (connected) throw new Error("broken observer");
+    });
+    await realtime.subscribe("thread:a", received);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(received).toHaveBeenCalledWith("");
+    clients[0]?.disconnect();
+    await vi.advanceTimersByTimeAsync(1);
+    clients[1]?.notify("rakazo_events", JSON.stringify({ topic: "thread:a", payload: "wake" }));
+    expect(received).toHaveBeenCalledWith("wake");
     await realtime.close();
   });
 
@@ -166,4 +217,63 @@ describe("PostgresRealtimeFanout", () => {
     await unsubscribe();
     await realtime.close();
   });
+
+  it("reports listener history stats and logs connect and disconnect transitions", async () => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      const { realtime, clients } = setup();
+      expect(realtime.changeHistoryStats()).toEqual({
+        connected: false,
+        historySize: 0,
+        evicted: false,
+        listenerUptimeMs: null,
+      });
+
+      const unsubscribe = await realtime.subscribe("space-changes:s1", vi.fn());
+      await vi.waitFor(() => expect(realtime.changeHistoryStats().connected).toBe(true));
+      expect(realtime.changeHistoryStats().historySize).toBe(0);
+
+      clients[0]?.notify(
+        "rakazo_events",
+        JSON.stringify({ topic: "space-changes:s1", payload: "pins", id: "c1" }),
+      );
+      expect(realtime.changeHistoryStats()).toMatchObject({
+        connected: true,
+        historySize: 1,
+        evicted: false,
+      });
+
+      clients[0]?.disconnect();
+      expect(realtime.changeHistoryStats()).toEqual({
+        connected: false,
+        historySize: 0,
+        evicted: false,
+        listenerUptimeMs: null,
+      });
+      expect(sink.events.map((e) => e.message)).toEqual([
+        "realtime.listener.connected",
+        "realtime.listener.disconnected",
+      ]);
+      expect(sink.events[1]?.["realtime.history_size"]).toBe(1);
+
+      await unsubscribe();
+      await realtime.close();
+    } finally {
+      installLogger(previous);
+    }
+  });
+});
+
+it("delivers in-memory signals despite a broken subscriber", async () => {
+  const realtime = new InMemoryRealtimeFanout();
+  const healthy = vi.fn();
+  await realtime.subscribe("thread:a", () => {
+    throw new Error("broken subscriber");
+  });
+  await realtime.subscribe("thread:a", healthy);
+  await realtime.publish("thread:a", "wake");
+  expect(healthy).toHaveBeenCalledWith("wake");
+  await realtime.close();
 });

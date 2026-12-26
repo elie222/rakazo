@@ -14,17 +14,29 @@ import {
 } from "@rakazo/ui-web";
 import { SparklesIcon } from "lucide-react";
 import { useState } from "react";
+import { CreditAmountSelect } from "../../components/billing/PlanControls";
 import { FoundModelPicker } from "../../components/models/FoundModelPicker";
 import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
 import { ModelMarkIcon } from "../../components/models/ModelMarkIcon";
+import { StarterCreditRecoveryButton } from "../../components/models/StarterCreditRecoveryButton";
 import { SubscriptionSignInSteps } from "../../components/models/SubscriptionSignInSteps";
+import { Notice } from "../../components/Notice";
 import { CompatibleKeyField } from "../model-settings/compatible-key-field";
 import { ModelApiKeyAdvice } from "../model-settings/ModelApiKeyAdvice";
 import type { OnboardingModel } from "./use-onboarding-model";
 
 const CUSTOM_MODEL_OPTION = "__rakazo_custom_model__";
 
-export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId: string }) {
+export function ModelStep({
+  model,
+  fieldId,
+  onRetryCatalog,
+}: {
+  model: OnboardingModel;
+  fieldId: string;
+  /** Set when the provider list failed to load. */
+  onRetryCatalog?: () => void;
+}) {
   const { t } = useLingui();
   const [showMoreProviders, setShowMoreProviders] = useState(false);
   const {
@@ -36,9 +48,16 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
     compatibleKeyRequired,
     chooseProvider,
     credits,
+    starterCredits,
+    continueWithCredits,
     endpointPreset,
     error,
-    fundWithCredits,
+    funding,
+    needsPlan,
+    creditAmounts,
+    amount,
+    setAmount,
+    offerCredits,
     gatewayId,
     projectId,
     region,
@@ -75,6 +94,22 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
       <h1 className="text-display font-medium text-foreground">
         <Trans>Connect a model</Trans>
       </h1>
+      {starterCredits ? (
+        <p className="mt-3 text-body text-muted-foreground">
+          <Trans>
+            Use your own AI account or API key. You can also try Rakazo with free starter credits,
+            then connect your AI or buy more credits.
+          </Trans>
+        </p>
+      ) : null}
+      {onRetryCatalog ? (
+        <Notice tone="error" className="mt-8">
+          <Trans>Could not load models.</Trans>{" "}
+          <Button type="button" variant="text" onClick={onRetryCatalog}>
+            <Trans>Try again</Trans>
+          </Button>
+        </Notice>
+      ) : null}
       <div className="mt-8 block text-body font-medium text-foreground">
         {providerOptions.main.length > 0 ? (
           <div className="grid grid-cols-2 gap-2.5">
@@ -227,7 +262,7 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
                   aria-describedby={`${fieldId}-key-advice`}
                   value={apiKey}
                   onChange={(e) => updateApiKey(e.target.value)}
-                  placeholder="sk-…"
+                  placeholder={selected?.keyPlaceholder ?? "sk-…"}
                   type="password"
                   autoComplete="new-password"
                   className="mt-2"
@@ -278,13 +313,33 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
           ) : null}
         </>
       ) : null}
-      {error ? <p className="mt-3 text-body text-destructive">{error}</p> : null}
+      {credits && needsPlan ? (
+        <div className="mt-6 space-y-3">
+          <p className="text-body text-muted-foreground">
+            <Trans>
+              Your plan requires your own AI. Rakazo credits are billed immediately and your current
+              plan won’t renew.
+            </Trans>
+          </p>
+          <CreditAmountSelect monthly offered={creditAmounts} value={amount} onChange={setAmount} />
+        </div>
+      ) : null}
+      {error ? (
+        <div className="mt-3">
+          <p role="alert" className="text-body text-destructive">
+            {error}
+          </p>
+          {starterCredits && !credits && provider && !model.oauthPending ? (
+            <StarterCreditRecoveryButton onClick={continueWithCredits} />
+          ) : null}
+        </div>
+      ) : null}
       <Button
         className="mt-6"
-        disabled={!credits && !canSaveModel}
-        onClick={() => void (credits ? fundWithCredits() : saveModel())}
+        disabled={funding.pending || (credits ? !offerCredits : !canSaveModel)}
+        onClick={() => (credits ? continueWithCredits() : saveModel())}
       >
-        <Trans>Continue</Trans>
+        {credits && needsPlan ? <Trans>Subscribe</Trans> : <Trans>Continue</Trans>}
       </Button>
     </div>
   );
@@ -320,6 +375,7 @@ function CompatibleModelSelection({ model }: { model: OnboardingModel }) {
     modelId,
     discoverModels,
     probeError,
+    probeLabels,
     probeModels,
     probing,
     resetOpenAiCompatibleProbe,
@@ -337,6 +393,7 @@ function CompatibleModelSelection({ model }: { model: OnboardingModel }) {
         {probeModels.length && !manualModelId ? (
           <FoundModelPicker
             models={probeModels}
+            labels={probeLabels}
             value={modelId}
             onChange={(next) => {
               setManualModelId(next === CUSTOM_MODEL_OPTION);

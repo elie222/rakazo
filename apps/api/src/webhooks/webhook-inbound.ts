@@ -12,7 +12,7 @@ import {
   ownerChatThreadId,
   wakeRun,
 } from "@rakazo/adapters";
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock, RoutineEmailSenders } from "@rakazo/contracts";
 import type { RoutineEvent } from "@rakazo/core";
 import { inboundRoutineBlock, jsonEventField } from "@rakazo/core";
 import type { Prisma, PrismaClient, SendUserMessageInput } from "@rakazo/db";
@@ -27,7 +27,7 @@ import type { Context } from "hono";
 export const WEBHOOK_MAX_BODY_BYTES = 64 * 1024;
 export const WEBHOOK_SECRET_KIND = "webhook";
 
-export type WebhookEvents = {
+type WebhookEvents = {
   sendUserMessage(input: {
     spaceId: string;
     threadId: string;
@@ -53,7 +53,7 @@ export type WebhookDeps = {
   jobs: Pick<JobPublisher, "enqueue">;
 };
 
-export type WebhookTarget = {
+type WebhookTarget = {
   bot: {
     id: string;
     spaceId: string;
@@ -65,7 +65,7 @@ export type WebhookTarget = {
   expected: string;
 };
 
-export type InboundTarget = {
+type InboundTarget = {
   bot: Pick<WebhookTarget["bot"], "id" | "spaceId" | "userId">;
   threadId: string;
   memberUserId?: string | null;
@@ -305,6 +305,38 @@ export async function webhookDeliveryResponse(
   }
 }
 
+/** A delivery acts as the target user, so only their routines may run with it. */
+export function findInboundRoutines(
+  prisma: Pick<PrismaClient, "routine">,
+  { bot, threadId }: InboundTarget,
+  source:
+    | { webhookEnabled: true }
+    | { githubEnabled: true }
+    | { emailSenders: { in: RoutineEmailSenders[] } }
+    | { messageProvider: string },
+) {
+  return prisma.routine.findMany({
+    where: {
+      ...source,
+      botId: bot.id,
+      spaceId: bot.spaceId,
+      ...inboundRoutineOwnerWhere(bot.userId, threadId),
+      active: true,
+    },
+    select: {
+      id: true,
+      name: true,
+      prompt: true,
+      modelProvider: true,
+      modelId: true,
+      thinkingLevel: true,
+      eventFilters: true,
+      memberUserId: true,
+    },
+    orderBy: { updatedAt: "desc" },
+  });
+}
+
 export function inboundRoutineOwnerWhere(
   userId: string,
   threadId: string,
@@ -367,7 +399,9 @@ export async function deliverWebhookEvent(
                 ? "Inbound messaging event:"
                 : input.source === "email"
                   ? "Inbound email:"
-                  : "Inbound webhook payload:",
+                  : input.source === "app_trigger"
+                    ? "Inbound app event:"
+                    : "Inbound webhook payload:",
             input.prompt,
           ].join("\n")
         : input.prompt;

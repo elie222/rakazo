@@ -1,9 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { BotAccess, BotMemberRole, SetBotAccessInput } from "@rakazo/contracts";
+import type { BotAccess, BotMemberRole, RpcInput, SetBotAccessInput } from "@rakazo/contracts";
 import { Button, Field, FieldLabel, OptionSelect } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useEffect, useId } from "react";
+import { useEffect, useId, useState } from "react";
+import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { Notice } from "../../../components/Notice";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { PanelSection, SettingsCard } from "./bot-settings-sections";
@@ -29,10 +30,16 @@ export function BotAccessSection({
     void queryClient.invalidateQueries({ queryKey: accessOptions.queryKey });
   }, [refreshKey, queryClient, accessOptions.queryKey]);
 
+  const [invite, setInvite] = useState<RpcInput<"bots/distribute"> | null>(null);
   const save = useSave({
-    save: (input: SetBotAccessInput, rpc) => rpc.bots.setAccess(input),
+    save: (input: SetBotAccessInput | RpcInput<"bots/distribute">, rpc) =>
+      "userId" in input ? rpc.bots.distribute(input) : rpc.bots.setAccess(input),
     failed: t`Could not update access`,
-    stale: () => [queries.bots.list.key(), queries.bots.get.key({ input: { botId } })],
+    stale: (input) => [
+      queries.bots.list.key(),
+      queries.bots.get.key({ input: { botId } }),
+      ...("userId" in input ? [queries.spaces.members.list.key()] : []),
+    ],
     onSaved: (updated) => {
       queryClient.setQueryData(accessOptions.queryKey, updated);
     },
@@ -43,6 +50,8 @@ export function BotAccessSection({
 
   if (!data) return null;
 
+  const sharing = data.organizationSharing;
+  const person = sharing?.people.find((entry) => entry.userId === invite?.userId);
   const selectedIds = new Set(data.members.map((member) => member.userId));
   const addable = data.spaceMembers.filter((person) => !selectedIds.has(person.userId));
   const restrictDisabled = data.canRestrictReason !== null && data.access === "space";
@@ -70,6 +79,7 @@ export function BotAccessSection({
           </FieldLabel>
           <OptionSelect
             id={`${id}-access`}
+            className="w-fit max-w-2/3"
             size="sm"
             value={data.access}
             disabled={save.pending}
@@ -108,6 +118,7 @@ export function BotAccessSection({
             </FieldLabel>
             <OptionSelect
               id={`${id}-space-role`}
+              className="w-fit max-w-2/3"
               size="sm"
               value={data.spaceRole}
               disabled={save.pending}
@@ -225,6 +236,41 @@ export function BotAccessSection({
               </div>
             ) : null}
           </div>
+        ) : null}
+        {sharing && privateChats ? (
+          <Field orientation="horizontal" className="min-h-12 justify-between gap-3">
+            <FieldLabel htmlFor={`${id}-organization`} className="font-normal text-foreground">
+              <Trans>Organization members</Trans>
+            </FieldLabel>
+            <OptionSelect
+              id={`${id}-organization`}
+              className="w-fit max-w-2/3"
+              size="sm"
+              value=""
+              placeholder={t`Add to Space`}
+              disabled={save.pending}
+              options={sharing.people.map(({ userId, name, email }) => ({
+                value: userId,
+                label: name || email,
+              }))}
+              onValueChange={(userId) => {
+                if (userId) setInvite({ botId, userId, expectedUpdatedAt: data.updatedAt });
+              }}
+            />
+            {invite && person ? (
+              <ConfirmDialog
+                title={t`Add ${person.email} to ${sharing.spaceName}?`}
+                description={t`They can use this bot in a private chat and access all shared content in this Space. Only owners can edit this bot.`}
+                variant="default"
+                confirmLabel={t`Add to Space`}
+                onCancel={() => setInvite(null)}
+                onConfirm={() => {
+                  save.run(invite);
+                  setInvite(null);
+                }}
+              />
+            ) : null}
+          </Field>
         ) : null}
       </SettingsCard>
     </PanelSection>

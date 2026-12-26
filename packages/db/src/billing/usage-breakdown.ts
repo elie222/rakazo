@@ -1,5 +1,11 @@
-import type { Actor, UsageBreakdown, UsageBreakdownInput } from "@rakazo/contracts";
-import { MediaModelRoleSchema } from "@rakazo/contracts";
+import type {
+  Actor,
+  UsageBillingSource,
+  UsageBreakdown,
+  UsageBreakdownInput,
+  UsageFigure,
+} from "@rakazo/contracts";
+import { MediaModelRoleSchema, UsageBillingSourceSchema } from "@rakazo/contracts";
 import { validTimezoneOrUtc, wallClock, zonedDateTime } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
@@ -31,6 +37,7 @@ type BreakdownRow = {
   models: (Totals & {
     provider: string;
     model: string;
+    billing: string | null;
     cachedTokens: number | null;
     cachedComplete: boolean | null;
   })[];
@@ -43,16 +50,57 @@ type BreakdownRow = {
 const nextDay = (day: string) =>
   new Date(Date.parse(`${day}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
 
-// A measured sum with nothing in it is a group of media only, which has no such figure; a point
-// on the chart counts that as nothing, so a month adding it up stays known.
-const complete = (value: number | null, measured: boolean | null, nothing: 0 | null = null) =>
-  measured ? (value ?? nothing) : null;
+/**
+ * Each figure summed over the calls that reported it, naming in `partial` those some calls did
+ * not. A partial sum of zero says nothing about the rest, so it is unknown. `nothing` is what a
+ * complete figure with no calls behind it reads as: a group of media only has no token count.
+ */
+export function knownFigures<Figure extends UsageFigure>(
+  figures: Record<Figure, { sum: number | null; complete: boolean | null }>,
+  nothing: 0 | null = null,
+) {
+  const values = {} as Record<Figure, number | null>;
+  const partial: UsageFigure[] = [];
+  for (const figure of Object.keys(figures) as Figure[]) {
+    const { sum, complete } = figures[figure];
+    values[figure] = complete ? (sum ?? nothing) : sum || null;
+    if (!complete && sum) partial.push(figure);
+  }
+  return { ...values, ...(partial.length > 0 ? { partial } : {}) };
+}
+
+const measuredFigures = (row: Measures) => ({
+  inputTokens: { sum: row.inputTokens, complete: row.inputComplete },
+  outputTokens: { sum: row.outputTokens, complete: row.outputComplete },
+  totalTokens: { sum: row.totalTokens, complete: row.totalComplete },
+  costUsd: { sum: row.costUsd, complete: row.costComplete },
+});
 const totalsOf = (row: Measures, nothing: 0 | null = null) => ({
   modelCalls: row.modelCalls ?? 0,
-  inputTokens: complete(row.inputTokens, row.inputComplete, nothing),
-  outputTokens: complete(row.outputTokens, row.outputComplete, nothing),
-  totalTokens: complete(row.totalTokens, row.totalComplete, nothing),
-  costUsd: complete(row.costUsd, row.costComplete, nothing),
+  ...knownFigures(measuredFigures(row), nothing),
+});
+
+const NO_USAGE: Measures = {
+  modelCalls: 0,
+  inputTokens: 0,
+  inputComplete: true,
+  outputTokens: 0,
+  outputComplete: true,
+  totalTokens: 0,
+  totalComplete: true,
+  costUsd: 0,
+  costComplete: true,
+};
+const addMeasures = (a: Measures, b: Measures): Measures => ({
+  modelCalls: (a.modelCalls ?? 0) + (b.modelCalls ?? 0),
+  inputTokens: (a.inputTokens ?? 0) + (b.inputTokens ?? 0),
+  inputComplete: !!a.inputComplete && !!b.inputComplete,
+  outputTokens: (a.outputTokens ?? 0) + (b.outputTokens ?? 0),
+  outputComplete: !!a.outputComplete && !!b.outputComplete,
+  totalTokens: (a.totalTokens ?? 0) + (b.totalTokens ?? 0),
+  totalComplete: !!a.totalComplete && !!b.totalComplete,
+  costUsd: (a.costUsd ?? 0) + (b.costUsd ?? 0),
+  costComplete: !!a.costComplete && !!b.costComplete,
 });
 
 async function memberTimezone(prisma: PrismaClient, userId: string) {
@@ -164,7 +212,7 @@ async function breakdown(
     WITH RECURSIVE calls AS (
       SELECT COALESCE(u."parentRunId", u."runId") AS "runId",
         width_bucket(u."createdAt", ${dayStarts}::timestamp(3)[]) AS day,
-        u.provider, u.model, u."botId",
+        u.provider, u.model, u."botId", u.billing,
         COUNT(*) AS "modelCalls",
         SUM(u."inputTokens")::double precision AS "inputTokens",
         BOOL_AND(u."inputTokens" IS NOT NULL OR ${isMedia}) AS "inputComplete",
@@ -181,7 +229,7 @@ async function breakdown(
         BOOL_AND(COALESCE(u."cacheReadTokens" > 0 OR (u."cacheReadTokens" = 0 AND u."totalTokens" IS NOT NULL), false) OR ${isMedia}) AS "cachedComplete"
       FROM usage_records u
       WHERE ${owned} AND u."createdAt" <= ${now}::timestamp(3) ${since}
-      GROUP BY 1, 2, 3, 4, 5
+      GROUP BY 1, 2, 3, 4, 5, 6
     ), selected AS (
       SELECT * FROM calls u WHERE true ${selection}
     ), by_run AS (
@@ -201,9 +249,9 @@ async function breakdown(
         SELECT ${runs}, ${measures}, SUM(u."unpricedCalls")::int AS "unpricedCalls" FROM selected u
       ) t) AS totals,
       (SELECT COALESCE(json_agg(t ORDER BY ${largestFirst}), '[]') FROM (
-        SELECT u.provider, u.model, ${runs}, ${measures},
+        SELECT u.provider, u.model, u.billing, ${runs}, ${measures},
           SUM(u."cachedTokens") AS "cachedTokens", BOOL_AND(u."cachedComplete") AS "cachedComplete"
-        FROM selected u GROUP BY u.provider, u.model
+        FROM selected u GROUP BY u.provider, u.model, u.billing
       ) t) AS models,
       (SELECT COALESCE(json_agg(t), '[]') FROM (
         SELECT u.day, ${measures} FROM selected u GROUP BY u.day
@@ -244,57 +292,50 @@ async function breakdown(
         costUsd: 0,
       };
     }
-    // A few calls without a count (an interrupted one) must not blank the whole total.
-    const tokensPartial = !raw.totalComplete && raw.totalTokens !== null;
+    const known = totalsOf(raw);
     return {
       runs: raw.runs,
-      ...totalsOf({ ...raw, totalComplete: raw.totalComplete || tokensPartial }),
-      tokensPartial,
+      ...known,
       unpricedCalls: raw.unpricedCalls ?? 0,
     };
   })();
 
-  type Point = ReturnType<typeof totalsOf>;
-  const points = new Map(row.days.map((point) => [days[point.day - 1], totalsOf(point, 0)]));
+  const measuredDays = new Map(row.days.map((point) => [days[point.day - 1], point]));
   const overTimeUnit =
     input.range === "all" && Date.parse(lastDay) - Date.parse(firstDay) > 60 * DAY_MS
       ? "month"
       : "day";
-  const empty: Point = {
-    modelCalls: 0,
-    inputTokens: 0,
-    outputTokens: 0,
-    totalTokens: 0,
-    costUsd: 0,
-  };
-  const add = (a: number | null, b: number | null) => (a == null || b == null ? null : a + b);
-  const overTime: ({ date: string } & Point)[] = [];
+  const measured = new Map<string, Measures>();
   // Every day or month in the range gets a point, so quiet stretches show as gaps.
   for (const day of row.days.length > 0 ? days : []) {
     const date = overTimeUnit === "month" ? `${day.slice(0, 7)}-01` : day;
-    const point = points.get(day) ?? empty;
-    const last = overTime.at(-1);
-    if (last?.date !== date) {
-      overTime.push({ date, ...point });
-      continue;
-    }
-    last.modelCalls += point.modelCalls;
-    last.inputTokens = add(last.inputTokens, point.inputTokens);
-    last.outputTokens = add(last.outputTokens, point.outputTokens);
-    last.totalTokens = add(last.totalTokens, point.totalTokens);
-    last.costUsd = add(last.costUsd, point.costUsd);
+    measured.set(
+      date,
+      addMeasures(measured.get(date) ?? NO_USAGE, measuredDays.get(day) ?? NO_USAGE),
+    );
   }
+  const overTime = [...measured].map(([date, point]) => ({ date, ...totalsOf(point, 0) }));
 
   return {
     range: input.range,
     totals,
     modelOptions: row.modelOptions,
-    models: row.models.map((model) => ({
-      provider: model.provider,
-      model: model.model,
-      ...totalsOf(model),
-      cachedTokens: complete(model.cachedTokens, model.cachedComplete),
-    })),
+    models: row.models.map((model) => {
+      const parsedBilling = model.billing
+        ? UsageBillingSourceSchema.safeParse(model.billing)
+        : null;
+      const billing: UsageBillingSource | null = parsedBilling?.success ? parsedBilling.data : null;
+      return {
+        provider: model.provider,
+        model: model.model,
+        ...(billing ? { billing } : {}),
+        modelCalls: model.modelCalls ?? 0,
+        ...knownFigures({
+          ...measuredFigures(model),
+          cachedTokens: { sum: model.cachedTokens, complete: model.cachedComplete },
+        }),
+      };
+    }),
     routines: row.routines.map((routine) => ({
       id: routine.routineId,
       name: routine.name,

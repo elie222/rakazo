@@ -119,6 +119,54 @@ describe("thread event reduction", () => {
     expect(answerableAskMessageIds(asked, "someone-else")).toEqual(new Set());
   });
 
+  it("makes a background helper tool question answerable and clears it when settled", () => {
+    const initial = snapshot([]);
+    const asked = reduceThreadSnapshot(initial, {
+      type: "thread.message.created",
+      threadId: initial.threadId,
+      runId: "helper-run",
+      payload: {
+        messageId: "helper-question",
+        role: "bot",
+        trigger: "helper",
+        userId: "me",
+        blocks: [
+          {
+            kind: "tool_question",
+            question: { source: "Gmail", message: "Read email?", fields: [] },
+            status: "pending",
+            expiresAt: "2026-11-18T00:04:00.000Z",
+            publicKey: "key",
+          },
+        ],
+      },
+    });
+    expect(asked?.run).toBeNull();
+    expect(answerableAskMessageIds(asked, "me")).toEqual(new Set(["helper-question"]));
+    expect(answerableAskMessageIds(asked, "someone-else")).toEqual(new Set());
+
+    const settled = reduceThreadSnapshot(asked, {
+      type: "thread.message.updated",
+      threadId: initial.threadId,
+      runId: "helper-run",
+      payload: {
+        messageId: "helper-question",
+        role: "bot",
+        blocks: [
+          {
+            kind: "tool_question",
+            question: { source: "Gmail", message: "Read email?", fields: [] },
+            status: "accepted",
+            expiresAt: "2026-11-18T00:04:00.000Z",
+            publicKey: "key",
+          },
+        ],
+      },
+    });
+    expect(settled?.activeRuns).toEqual([]);
+    expect(answerableAskMessageIds(settled, "me")).toEqual(new Set());
+  });
+
   it("keeps a private card answerable through a new send receipt and run start", () => {
     const paused = { ...threadRun("paused"), status: "waiting_input" as const };
     const ask = {
@@ -135,6 +183,15 @@ describe("thread event reduction", () => {
     const started = reduceThreadSnapshot(receipt, event({ type: "run.started", runId: "new" }));
     expect(answerableAskMessageIds(started)).toEqual(new Set(["ask"]));
     expect(started?.activeRuns?.map((run) => run.id)).toEqual(["paused", "new"]);
+  });
+
+  it("keeps a late receipt from requeuing a second run already waiting for input", () => {
+    const first = { ...threadRun("first"), status: "waiting_input" as const };
+    const second = { ...threadRun("second"), status: "waiting_input" as const };
+    const shown = { ...snapshot([]), run: first, activeRuns: [first, second] };
+    const receipt = { botId: "bot-1", runId: second.id, taskId: second.taskId };
+
+    expect(applyThreadSendReceipt(shown, receipt)).toBe(shown);
   });
 
   it("does not replace authoritative active or group run state with a send receipt", () => {
@@ -320,6 +377,32 @@ describe("thread event reduction", () => {
 
     expect(mergeThreadSnapshot(live, stale)).toBe(live);
     expect(mergeThreadSnapshot(live, stale, true)).toBe(live);
+  });
+
+  it("drops an empty retry row so the other bot's activity stays visible", () => {
+    const other = {
+      ...message("progress:other", [{ kind: "progress", text: "Reading", activity: true }]),
+      runId: "other",
+    };
+    const retry = reduceThreadSnapshot(
+      snapshot([other]),
+      event({
+        type: "thread.progress",
+        seq: 4,
+        runId: "run-1",
+        payload: { activity: true, modelRetry: true, text: "Retrying" },
+      }),
+    );
+    const cleared = reduceThreadSnapshot(
+      retry,
+      event({
+        type: "thread.progress",
+        seq: 5,
+        runId: "run-1",
+        payload: { activity: true, text: "" },
+      }),
+    );
+    expect(cleared?.messages).toEqual([other]);
   });
 
   it("accumulates progress deltas and keeps only the active progress message", () => {

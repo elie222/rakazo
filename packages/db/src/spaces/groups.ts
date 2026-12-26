@@ -2,6 +2,7 @@ import type { Actor, Group, GroupMember, SpaceGroup } from "@rakazo/contracts";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, resolveBotAvatarSet } from "@rakazo/contracts";
 import { ClientError, displayName } from "@rakazo/core";
 import { deletePageShareSecrets } from "../artifacts/page-shares.js";
+import { businessVisibleWhere } from "../bots/business-chats.js";
 import {
   expireComputerExecutionLeases,
   restoreBotUnderComputerQuota,
@@ -19,7 +20,8 @@ import {
   previewFromBlocks,
   primaryActiveRun,
 } from "../threads/thread-listing.js";
-import { readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
+import type { ThreadReadState } from "../threads/thread-reads.js";
+import { mutedFor, readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
 import { lockSpaceForContentCreation } from "./spaces.js";
 
 type GroupRecord = {
@@ -34,7 +36,7 @@ type GroupRecord = {
   updatedAt: Date;
   thread: {
     id: string;
-    reads: Array<{ unread: boolean; snoozedUntil: Date | null }>;
+    reads: ThreadReadState[];
     messages: Array<{ blocks: unknown }>;
   } | null;
   members: Array<{
@@ -53,7 +55,7 @@ type SpaceGroupRecord = Pick<
   "id" | "spaceId" | "name" | "pinned" | "sectionId" | "updatedAt" | "members"
 > & {
   thread: {
-    reads: Array<{ unread: boolean; snoozedUntil: Date | null }>;
+    reads: ThreadReadState[];
     messages: Array<{ blocks: unknown }>;
   } | null;
 };
@@ -88,6 +90,7 @@ function mapGroup(group: GroupRecord): Group {
     preview,
     unread: unreadFor(group.thread),
     snoozedUntil: snoozedUntilFor(group.thread),
+    muted: mutedFor(group.thread),
     updatedAt: group.updatedAt.toISOString(),
     createdAt: group.createdAt.toISOString(),
   };
@@ -105,6 +108,7 @@ function mapSpaceGroup(group: SpaceGroupRecord): SpaceGroup {
     preview: previewFromBlocks(group.thread.messages[0]?.blocks),
     unread: unreadFor(group.thread),
     snoozedUntil: snoozedUntilFor(group.thread),
+    muted: mutedFor(group.thread),
     updatedAt: group.updatedAt.toISOString(),
   };
 }
@@ -209,27 +213,32 @@ function memberRowsInOrder(groupId: string, botIds: string[], base = Date.now())
 
 const groupMemberOrder = [{ createdAt: "asc" as const }, { botId: "asc" as const }];
 
-const groupMembersInclude = {
-  where: { bot: { archivedAt: null } },
-  include: {
-    bot: {
-      select: {
-        id: true,
-        name: true,
-        color: true,
-        avatarSet: true,
-        runs: activeRunSelection,
+function groupMembersInclude(userId: string) {
+  return {
+    where: { bot: { archivedAt: null } },
+    include: {
+      bot: {
+        select: {
+          id: true,
+          name: true,
+          color: true,
+          avatarSet: true,
+          runs: {
+            ...activeRunSelection,
+            where: { ...activeRunSelection.where, thread: businessVisibleWhere(userId) },
+          },
+        },
       },
     },
-  },
-  orderBy: groupMemberOrder,
-} as const;
+    orderBy: groupMemberOrder,
+  } as const;
+}
 
-/** A group as `userId` sees it: their own read state. */
+/** A group as `userId` sees it: their own read state, and its bots' work they may know of. */
 function groupInclude(userId: string) {
   return {
     thread: { include: { reads: readStateFor(userId) } },
-    members: groupMembersInclude,
+    members: groupMembersInclude(userId),
   } as const;
 }
 
@@ -239,7 +248,7 @@ function archivedGroupInclude(userId: string) {
     thread: groupInclude(userId).thread,
     members: {
       include: {
-        bot: { select: { ...groupMembersInclude.include.bot.select, archivedAt: true } },
+        bot: { select: { ...groupMembersInclude(userId).include.bot.select, archivedAt: true } },
       },
       orderBy: groupMemberOrder,
     },
@@ -362,7 +371,7 @@ export function createGroupRepos(prisma: PrismaClient) {
           sectionId: true,
           updatedAt: true,
           thread: { select: { id: true, reads: readStateFor(userId) } },
-          members: groupMembersInclude,
+          members: groupMembersInclude(userId),
         },
         orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }],
       }),
@@ -423,6 +432,14 @@ export function createGroupRepos(prisma: PrismaClient) {
     },
 
     listSpaceGroupsForSpaces,
+
+    async groupExists(actor: Actor, groupId: string) {
+      const group = await prisma.chatGroup.findFirst({
+        where: { id: groupId, spaceId: actor.spaceId },
+        select: { id: true },
+      });
+      return group !== null;
+    },
 
     async getGroup(actor: Actor, groupId: string, options: { includeArchived?: boolean } = {}) {
       const group = await prisma.chatGroup.findFirst({

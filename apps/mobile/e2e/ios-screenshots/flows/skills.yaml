@@ -7,7 +7,7 @@ name: Skills
       RAKAZO_ACTIVE_EMAIL: ${RAKAZO_SCREENSHOT_EMAIL}
 - openLink: "rakazo:///skills"
 - extendedWaitUntil:
-    visible: ".*Review Kit.*"
+    visible: ".*Your skills.*"
     timeout: 20000
 - waitForAnimationToEnd:
     timeout: 3000
@@ -28,7 +28,10 @@ name: Skills
     timeout: 3000
 - takeScreenshot: 03-new-skill
 - openLink: "rakazo:///skills"
-- tapOn: ".*Review Kit.*"
+- extendedWaitUntil:
+    visible: ".*Find a Domain.*|.*Review Kit.*"
+    timeout: 15000
+- tapOn: ".*Find a Domain.*|.*Review Kit.*"
 - extendedWaitUntil:
     visible: ".*Install.*|.*Add.*"
     timeout: 15000
@@ -37,12 +40,12 @@ name: Skills
 - takeScreenshot: 04-plugin
 - openLink: "rakazo:///bot-templates"
 - extendedWaitUntil:
-    visible: "Morning briefing"
+    visible: ".*Morning briefing.*"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 05-bot-templates
-- tapOn: "Morning briefing"
+- tapOn: ".*Morning briefing.*"
 - extendedWaitUntil:
     visible: "Create bot"
     timeout: 15000

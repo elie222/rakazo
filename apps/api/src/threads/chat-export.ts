@@ -65,9 +65,18 @@ function askLines(block: Block<"ask">): string[] {
   const text = closedText(block.text, closed);
   if (isQuestionAskBlock(block)) {
     // A typed reply with its own message is already in the file.
-    const typed = answer && !chosen && !block.answerMessageId ? `> ${oneLine(answer)}` : "";
+    const reply = block.selectedIds
+      ? block.otherAnswer
+      : !chosen && !block.answerMessageId
+        ? answer
+        : undefined;
+    const typed = answer && reply ? `> ${oneLine(reply)}` : "";
     const options = (actions ?? []).map((action, index) =>
-      option(askOptionLetter(index), action.label, action.id === chosen?.id),
+      option(
+        askOptionLetter(index),
+        action.label,
+        block.selectedIds?.includes(action.id) ?? action.id === chosen?.id,
+      ),
     );
     return [text, options.join("\n"), typed];
   }
@@ -140,6 +149,7 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
       .map((line) => `- ${line}`)
       .join("\n"),
   ],
+  point_source: (block) => [titled("↖", `${block.app}: ${block.label}`)],
   page: (block) => [titled("📄", block.title)],
   chart: (block) => [titled("📊", block.name)],
   skill_draft: (block) => [titled("📋", block.name, block.status), block.goal],

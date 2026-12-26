@@ -1,6 +1,7 @@
 import type { Run, RunStatus, RunTrigger, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import { RUN_TRIGGERS } from "@rakazo/contracts";
 import {
+  clearQuotaWaitActivity,
   isRunTerminalEvent,
   progressMessageId,
   reduceLiveMessageBlocks,
@@ -165,6 +166,13 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const previousRun =
       prev.activeRuns?.find((candidate) => candidate.id === runId) ??
       (prev.run?.id === runId ? prev.run : undefined);
+    const liveId = progressMessageId(event);
+    const messages = prev.messages.flatMap((message) => {
+      if (message.id !== liveId) return [message];
+      const blocks = clearQuotaWaitActivity(message.blocks);
+      if (blocks === message.blocks) return [message];
+      return blocks.length ? [{ ...message, blocks }] : [];
+    });
     const run = runFromStartedEvent(event, runId, previousRun);
     if (!run.userId && prev.run?.id === run.id) run.userId = prev.run.userId;
     // Paused cards remain answerable when new work starts in any thread.
@@ -178,6 +186,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       ...prev,
       cursor,
       members,
+      messages,
       run: prev.groupId && prev.run?.status === "failed" && prev.run.id !== run.id ? prev.run : run,
       activeRuns,
     };
@@ -192,11 +201,16 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const knownInActive = Boolean(
       runId && prev.activeRuns?.some((candidate) => candidate.id === runId),
     );
+    const alreadyTerminal =
+      (knownInRun && prev.run && !isActive(prev.run.status as RunStatus)) ||
+      Boolean(runId && !knownInActive && prev.latestTerminal?.id === runId);
+    if (alreadyTerminal) return advanced();
     // Peer bot_message runs are omitted from snapshots while busy; the first wait
     // event is how an open thread learns they need ask/takeover UI.
     const needsInsert = Boolean(runId) && !knownInRun && !knownInActive;
     const changes = (candidate: LiveThreadRun) =>
-      candidate.status !== status || Boolean(userId && candidate.userId !== userId);
+      isActive(candidate.status as RunStatus) &&
+      (candidate.status !== status || Boolean(userId && candidate.userId !== userId));
     const runChanged = Boolean(knownInRun && prev.run && changes(prev.run));
     const activeRunChanged = Boolean(
       knownInActive &&
@@ -365,7 +379,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     return {
       ...prev,
       cursor,
-      messages: [...remaining, liveRow(prev, event, liveId, blocks)],
+      messages: blocks.length ? [...remaining, liveRow(prev, event, liveId, blocks)] : remaining,
     };
   }
   if (event.type === "agent.tool.completed") return advanced();
@@ -434,18 +448,46 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const without = remaining.filter(
       (message) => message.id === id || !replacedSubagent(message, replacedSubagentIds),
     );
-    // Helper execution stays in its own thread. Answering its visible card ends the
-    // chat's waiting state; no hidden run.started event will arrive here to do that.
+    // Helper execution stays in its own thread. A pending tool_question enters activeRuns so the
+    // card is answerable, and answering either card ends that waiting state here.
     const requestRunId = event.runId ?? known?.runId;
-    const answeredHelper =
-      blocks.some((block) => block.kind === "ask") &&
-      blocks.every((block) => block.kind !== "ask" || block.status === "answered") &&
+    const pendingHelperToolQuestion =
+      Boolean(requestRunId) &&
+      payload.trigger === BACKGROUND_HELPER_TRIGGER &&
+      blocks.some((block) => block.kind === "tool_question" && block.status === "pending") &&
+      !activeThreadRuns(prev).some((run) => run.id === requestRunId);
+    const settledHelper =
+      ((blocks.some((block) => block.kind === "ask") &&
+        blocks.every((block) => block.kind !== "ask" || block.status === "answered")) ||
+        (blocks.some((block) => block.kind === "tool_question") &&
+          blocks.every((block) => block.kind !== "tool_question" || block.status !== "pending"))) &&
       activeThreadRuns(prev).some(
         (run) => run.id === requestRunId && run.trigger === BACKGROUND_HELPER_TRIGGER,
       );
-    const activeRuns = answeredHelper
-      ? activeThreadRuns(prev).filter((run) => run.id !== requestRunId)
-      : prev.activeRuns;
+    const activeRuns: LiveThreadRun[] | undefined =
+      pendingHelperToolQuestion && requestRunId
+        ? [
+            ...activeThreadRuns(prev),
+            {
+              id: requestRunId,
+              botId: event.botId,
+              threadId: event.threadId ?? prev.threadId,
+              taskId: requestRunId,
+              ...(typeof payload.userId === "string" ? { userId: payload.userId } : {}),
+              status: "running",
+              trigger: "helper",
+              routineId: null,
+              modelProvider: null,
+              modelId: null,
+              error: null,
+              startedAt: event.createdAt,
+              completedAt: null,
+              createdAt: event.createdAt,
+            },
+          ]
+        : settledHelper
+          ? activeThreadRuns(prev).filter((run) => run.id !== requestRunId)
+          : prev.activeRuns;
     const messages = upsertMessageById(without, next);
     // Tool cards can be posted mid-turn. The streamed reply keeps growing below it.
     if (live && isMidTurnCardMessage(blocks)) messages.push(live);
@@ -454,7 +496,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       cursor,
       messages,
       activeRuns,
-      run: answeredHelper && prev.run?.id === requestRunId ? (activeRuns?.[0] ?? null) : prev.run,
+      run: settledHelper && prev.run?.id === requestRunId ? (activeRuns?.[0] ?? null) : prev.run,
     };
   }
   return prev;
@@ -552,7 +594,11 @@ export function applyThreadSendReceipt<S extends LiveThreadSnapshot>(
     return snapshot;
   }
   const currentRuns = activeThreadRuns(snapshot);
-  if (currentRuns.some((run) => QUEUE_HOLDING_RUN_STATUSES.some((s) => s === run.status)))
+  if (
+    currentRuns.some(
+      (run) => run.id === receipt.runId || QUEUE_HOLDING_RUN_STATUSES.some((s) => s === run.status),
+    )
+  )
     return snapshot;
   const createdAt = receipt.createdAt ?? new Date().toISOString();
   const run: Run = {

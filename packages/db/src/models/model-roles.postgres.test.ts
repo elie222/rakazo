@@ -4,7 +4,7 @@ import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem } from "../database/row-security.js";
 import { setSpaceSettingOverride } from "../spaces/space-settings.js";
-import { getModelRole, updateModelRole } from "./model-roles.js";
+import { getModelRole, mediaModelPrimaries, updateModelRole } from "./model-roles.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
@@ -82,6 +82,42 @@ describePostgres("model roles (PostgreSQL)", () => {
     await prisma.organization.deleteMany({ where: { id: organizationId } });
     await prisma.user.deleteMany({ where: { id: userId } });
     await close();
+  });
+
+  it("keeps a blocked image destination distinct from an unset one for media routing", async () => {
+    const target = { ...scope, scope: "account" as const };
+    const primary = {
+      provider: "openai-compatible",
+      modelId: "lab/draw",
+      credentialId: compatible,
+    };
+    await updateModelRole(prisma, target, "image", { primary });
+    const where = { id: organizationId };
+    await prisma.organization.update({ where, data: { allowPersonalModels: false } });
+    try {
+      expect((await mediaModelPrimaries(prisma, scope)).image?.provider).toBe(primary.provider);
+    } finally {
+      await prisma.organization.update({ where, data: { allowPersonalModels: true } });
+    }
+  });
+
+  it("does not reuse or erase a hidden connection when saving managed choices", async () => {
+    const personal = { provider: "azure", modelId: "gpt-5", credentialId: anthropic };
+    await updateModelRole(prisma, scope, "main", { backups: [personal] });
+    const where = { id: organizationId };
+    await prisma.organization.update({ where, data: { allowPersonalModels: false } });
+    try {
+      const primary = { provider: "azure", modelId: "gpt-5" };
+      const saved = await updateModelRole(prisma, scope, "main", { primary, backups: [] });
+      expect(saved.primary).not.toHaveProperty("credentialId");
+      expect(saved.backups).toEqual([]);
+      expect(await getModelRole(prisma, scope, "main")).toMatchObject({
+        primary,
+        backups: [personal],
+      });
+    } finally {
+      await prisma.organization.update({ where, data: { allowPersonalModels: true } });
+    }
   });
 
   it.each(["account", "space"] as const)(

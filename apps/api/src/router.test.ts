@@ -47,6 +47,7 @@ describe("account preferences", () => {
       );
     const prisma = {
       user: {
+        findFirst: async () => null,
         update,
         updateMany,
         findUnique: vi.fn(async () => ({ timezone: user.timezone })),
@@ -144,6 +145,28 @@ describe("account preferences", () => {
       anonymous.analytics.screen({ screen: "chat", surface: "web" }),
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
     expect(capture).toHaveBeenCalledTimes(1);
+  });
+
+  it("records voice timings without accepting conversation content", async () => {
+    const { deps, actor } = preferencesDeps("robot");
+    const capture = vi.fn();
+    deps.analytics = { capture, setPersonProperties: vi.fn(), flush: async () => undefined };
+    const client = createRouterClient(createRouter(deps), { context: { actor } as never });
+    const event = {
+      surface: "ios",
+      mode: "fallback",
+      outcome: "playing",
+      elapsedMs: 350,
+      playbackStartMs: 350,
+    } as const;
+    await client.analytics.voiceTiming(event);
+    await expect(
+      client.analytics.voiceTiming({ ...event, text: "private" } as never),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(capture).toHaveBeenCalledExactlyOnceWith(actor.userId, {
+      name: "voice_timing",
+      ...event,
+    });
   });
 
   it("reports model credential store outages as service unavailable", async () => {
@@ -316,6 +339,86 @@ describe("account preferences", () => {
     expect(fetch).not.toHaveBeenCalled();
     await request(true);
     expect(fetch).toHaveBeenCalled();
+  });
+
+  it("offers Postiz MCP OAuth on hosted origins and Postiz Public API without MCP discovery on ordinary self-hosts", async () => {
+    const postizFeed = {
+      results: [
+        {
+          domain: "postiz.com",
+          name: "Postiz",
+          description: "Schedule posts",
+          url: "https://integrations.example/postiz.com/",
+          surfaces: [
+            {
+              kind: "mcp",
+              slug: "postiz-oauth",
+              url: "https://api.postiz.com/mcp-oauth-dynamic",
+              auth: { kind: "oauth" },
+            },
+            {
+              kind: "openapi",
+              slug: "postiz-api",
+              url: "https://docs.postiz.com/public-api/openapi.json",
+              auth: { kind: "token", header: "Authorization: {key}" },
+            },
+          ],
+        },
+      ],
+    };
+
+    const runForOrigin = async (webOrigin: string) => {
+      const { actor, deps } = preferencesDeps("robot");
+      deps.env = { ...deps.env, webOrigin };
+      deps.remoteConnectors = {
+        fetch: vi.fn(
+          async () =>
+            new Response(JSON.stringify(postizFeed), {
+              headers: { "content-type": "application/json" },
+            }),
+        ),
+      } as RouterDeps["remoteConnectors"];
+      const handler = new RPCHandler(createRouter(deps));
+      const presetsRes = await handle(
+        handler,
+        new Request("http://127.0.0.1/rpc/capabilities/sourcePresets", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ json: {} }),
+        }),
+        { prefix: "/rpc", context: { actor } },
+      );
+      const searchRes = await handle(
+        handler,
+        new Request("http://127.0.0.1/rpc/capabilities/catalogSearch", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ json: { query: "postiz", usePublicCatalog: true } }),
+        }),
+        { prefix: "/rpc", context: { actor } },
+      );
+      return {
+        presets: ((await presetsRes.json()) as { json: Array<{ id: string; kind?: string }> }).json,
+        search: (
+          (await searchRes.json()) as {
+            json: { results: Array<{ surfaces: Array<{ kind: string; source: string | null }> }> };
+          }
+        ).json,
+      };
+    };
+
+    const hosted = await runForOrigin("https://app.rakazo.com");
+    expect(hosted.presets.map((p) => p.id)).toContain("postiz");
+    expect(hosted.presets.map((p) => p.id)).not.toContain("postiz-api");
+    expect(hosted.search.results[0]?.surfaces.map((s) => s.kind)).toEqual(["mcp", "openapi"]);
+
+    const selfHosted = await runForOrigin("https://rakazo.self-hosted.example");
+    expect(selfHosted.presets.map((p) => p.id)).not.toContain("postiz");
+    expect(selfHosted.presets.find((p) => p.id === "postiz-api")).toMatchObject({
+      id: "postiz-api",
+      kind: "api",
+    });
+    expect(selfHosted.search.results[0]?.surfaces.map((s) => s.kind)).toEqual(["openapi"]);
   });
 
   it("accepts an avatar style from an older app without storing it", async () => {
@@ -695,21 +798,15 @@ describe("billing", () => {
     billing?: RouterDeps["billing"],
     signupSurvey: { userId: string } | null = null,
     analytics?: RouterDeps["analytics"],
-    experiment?: {
-      assignment: NonNullable<RouterDeps["experiments"]>;
-      surface: string;
-      hadPlan?: boolean;
-    },
   ) {
     const prisma = {
       user: {
+        findFirst: async () => null,
         findUniqueOrThrow: vi.fn().mockResolvedValue({
           email: "user@rakazo.test",
           name: "Test User",
           avatarStyle: "robot",
           signupSurvey,
-          signupSurface: experiment?.surface,
-          billingTrialUsedAt: experiment?.hadPlan ? surveyCreatedAt : null,
           secrets: [],
         }),
       },
@@ -721,7 +818,6 @@ describe("billing", () => {
       prisma,
       billing,
       analytics,
-      experiments: experiment?.assignment,
       env: {
         defaultProvider: "fake",
         defaultModel: "fake-model",
@@ -775,35 +871,6 @@ describe("billing", () => {
     await expect(billingDeps(false, billing, { userId: "user-1" }).me()).resolves.toMatchObject({
       needsSignupSurvey: false,
     });
-  });
-
-  it("only moves the survey for web and desktop signups assigned survey-first", async () => {
-    const billing = { status: vi.fn() } as unknown as RouterDeps["billing"];
-    const assignment = {
-      variant: vi.fn().mockReturnValue("survey-first"),
-      tags: vi.fn(),
-      running: vi.fn(),
-    };
-    for (const surface of ["web", "desktop", "ios"]) {
-      const client = billingDeps(false, billing, null, undefined, { assignment, surface });
-      await expect(client.me()).resolves.toMatchObject({
-        signupSurveyBeforePayment: surface !== "ios",
-      });
-    }
-    expect(assignment.variant).toHaveBeenCalledWith("signup-survey-order", "user-1");
-    await expect(
-      billingDeps(false, billing, null, undefined, {
-        assignment,
-        surface: "web",
-        hadPlan: true,
-      }).me(),
-    ).resolves.toMatchObject({ signupSurveyBeforePayment: false });
-    await expect(
-      billingDeps(false, billing, { userId: "user-1" }, undefined, {
-        assignment,
-        surface: "web",
-      }).me(),
-    ).resolves.toMatchObject({ signupSurveyBeforePayment: false });
   });
 
   it("sends survey choices and email-redacted text to analytics on billing deployments", async () => {
@@ -906,6 +973,7 @@ describe("updater owner gate", () => {
   function updaterDeps() {
     const prisma = {
       user: {
+        findUnique: async () => null,
         findUniqueOrThrow: vi.fn().mockResolvedValue({
           email: "user@rakazo.test",
           name: "Test User",
@@ -1002,7 +1070,11 @@ describe("server operation authorization", () => {
   it.each([false, true])(
     "rejects server administration even with legacy owner flag %s",
     async (isDeploymentOwner) => {
-      const prisma = { deploymentSettings: { update: vi.fn() }, $transaction: vi.fn() };
+      const prisma = {
+        user: { findUnique: async () => null },
+        deploymentSettings: { update: vi.fn() },
+        $transaction: vi.fn(),
+      };
       const client = createRouterClient(
         createRouter({
           prisma,

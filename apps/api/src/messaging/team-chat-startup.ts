@@ -12,23 +12,3 @@ export function prefersTeamChatSurface(
       Boolean(event.workspaceId))
   );
 }
-
-export function settleWithTimeout(
-  task: Promise<unknown> | undefined,
-  timeoutMs: number,
-): Promise<"done" | "timeout"> {
-  if (!task) return Promise.resolve("done");
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([
-    task.then(
-      () => "done" as const,
-      () => "done" as const,
-    ),
-    new Promise<"timeout">((resolve) => {
-      timer = setTimeout(() => resolve("timeout"), timeoutMs);
-      timer.unref?.();
-    }),
-  ]).finally(() => {
-    if (timer) clearTimeout(timer);
-  });
-}

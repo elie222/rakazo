@@ -20,6 +20,15 @@ import {
   verifyMcpInstall,
 } from "./installed-connectors.js";
 
+const unrestrictedSpace = {
+  spacePolicy: { findUnique: async () => null },
+  space: {
+    findUniqueOrThrow: async () => ({
+      organization: { allowPersonalMcp: true, allowCustomApis: true },
+    }),
+  },
+};
+
 describe("MCP source presets", () => {
   it("stores an open-URL preset as a custom bearer source", () => {
     const open = MCP_SOURCE_PRESETS.find((preset) => !preset.url)!;
@@ -73,7 +82,7 @@ describe("OpenAPI connector import", () => {
       },
     };
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([install]),
         findFirst: vi.fn().mockResolvedValue(install),
@@ -199,7 +208,7 @@ describe("OpenAPI connector import", () => {
       },
     };
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([install]),
         findFirst: vi.fn().mockResolvedValue(install),
@@ -275,7 +284,7 @@ describe("OpenAPI connector import", () => {
       },
     };
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([install]),
         findFirst: vi.fn().mockResolvedValue(install),
@@ -331,7 +340,7 @@ describe("OpenAPI connector import", () => {
       },
     }));
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue(installs),
         findFirst: vi
@@ -391,6 +400,15 @@ describe("OpenAPI connector import", () => {
     expect(resolvedA?.tool.name).toBe("installed__install-A__delete_item");
     expect(resolvedB?.tool.name).toBe("installed__install-B__delete_item");
     expect(resolvedA?.tool.name).not.toBe(resolvedB?.tool.name);
+    // When B disappears (for example, by policy), A no longer needs the prefix.
+    prisma.capabilityInstall.findMany.mockResolvedValue([installs[0]]);
+    const saved = (tool: string) =>
+      provider.resolveCall({ tool, args: { target: "a" }, executionId: "saved-watch" }, context);
+    await expect(saved("installed__install-A__delete_item")).resolves.toMatchObject({
+      call: { route: { resourceId: "install-A", toolName: "delete_item" } },
+      tool: { name: "delete_item", previousName: "installed__install-A__delete_item" },
+    });
+    await expect(saved("installed__install-B__delete_item")).resolves.toBeUndefined();
   });
 
   it("exposes 20 installed tools directly and switches at 21", async () => {
@@ -418,7 +436,7 @@ describe("OpenAPI connector import", () => {
     } as never;
 
     const directPrisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([makeInstall(20)]),
       },
@@ -432,7 +450,7 @@ describe("OpenAPI connector import", () => {
     expect(direct.every((tool) => !tool.name.startsWith("installed__"))).toBe(true);
 
     const lazyPrisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([makeInstall(21)]),
       },
@@ -483,7 +501,7 @@ describe("OpenAPI connector import", () => {
 
     const directProvider = new InstalledConnectorProvider(
       {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: { findMany: vi.fn().mockResolvedValue([makeInstall(0)]) },
       } as never,
       {} as never,
@@ -494,7 +512,7 @@ describe("OpenAPI connector import", () => {
 
     const catalogProvider = new InstalledConnectorProvider(
       {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: { findMany: vi.fn().mockResolvedValue([makeInstall(20)]) },
       } as never,
       {} as never,
@@ -570,7 +588,7 @@ describe("OpenAPI connector import", () => {
     ];
     const provider = new InstalledConnectorProvider(
       {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: { findMany: vi.fn().mockResolvedValue(installs) },
       } as never,
       {} as never,
@@ -587,7 +605,7 @@ describe("OpenAPI connector import", () => {
       ["find_validator_record", false],
       ["get_status", false],
       ["list_items", true],
-      ["read_note", false],
+      ["installed__graphql-effects__read_note", false],
     ]);
     const [card, record, , list, note] = tools;
     expect(card!.description.startsWith("POST /read_profile_card. Provider description: ")).toBe(
@@ -602,7 +620,7 @@ describe("OpenAPI connector import", () => {
   it("returns no tools for an empty installed catalog", async () => {
     const provider = new InstalledConnectorProvider(
       {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: { findMany: vi.fn().mockResolvedValue([]) },
       } as never,
       {} as never,
@@ -636,7 +654,7 @@ describe("OpenAPI connector import", () => {
       },
     };
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([install]),
         findFirst: vi.fn().mockResolvedValue(install),
@@ -907,7 +925,7 @@ describe("OpenAPI connector import", () => {
       config: JSON.parse(JSON.stringify(prepared.config)),
     };
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
     };
     fetch.mockReset();
@@ -1025,7 +1043,7 @@ describe("OpenAPI connector import", () => {
         config: { auth: { type: "none" }, operations: prepared.operations },
       };
       const prisma = {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
       };
       const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
@@ -1112,7 +1130,7 @@ describe("OpenAPI connector import", () => {
         config: { auth: { type: "none" }, operations: prepared.operations },
       };
       const prisma = {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
       };
       const fetch = vi.fn(async (_url: string | URL | Request) => Response.json({ ok: true }));
@@ -1528,7 +1546,7 @@ describe("OpenAPI connector import", () => {
         config: JSON.parse(JSON.stringify(prepared.config)),
       };
       const prisma = {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
       };
       fetch.mockReset();
@@ -1646,7 +1664,7 @@ describe("OpenAPI connector import", () => {
         config: JSON.parse(JSON.stringify(prepared.config)),
       };
       const prisma = {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
       };
       fetch.mockReset();
@@ -1785,7 +1803,7 @@ describe("OpenAPI connector import", () => {
       config: prepared.config,
     };
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
     };
     fetch.mockReset();
@@ -2554,7 +2572,7 @@ describe("installed MCP sessions last for a whole run", () => {
 
   function providerFor(server: ReturnType<typeof statefulMcpServer>) {
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: {
         findFirst: vi.fn().mockResolvedValue(server.install),
         findMany: vi.fn().mockResolvedValue([server.install]),
@@ -2778,7 +2796,7 @@ describe("an installed source whose tools cannot be listed", () => {
     });
     const provider = new InstalledConnectorProvider(
       {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: {
           findMany: vi.fn().mockResolvedValue([mcpInstall, apiInstall]),
           findFirst: vi.fn().mockResolvedValue(mcpInstall),
@@ -2826,7 +2844,7 @@ describe("an installed source whose tools cannot be listed", () => {
     }));
     const lister = new InstalledConnectorProvider(
       {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: { findMany: vi.fn().mockResolvedValue(installs) },
       } as never,
       {} as never,
@@ -2891,7 +2909,7 @@ describe("private installed connectors", () => {
     };
     const deployment = { ownerUserId: "owner-1" };
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
       deploymentSettings: { findUnique: vi.fn(async () => deployment) },
     };
@@ -2997,7 +3015,7 @@ describe("declared JSON request bodies", () => {
       const fetch = vi.fn(async () => Response.json({ ok: true }));
       const provider = new InstalledConnectorProvider(
         {
-          spacePolicy: { findUnique: async () => null },
+          ...unrestrictedSpace,
           capabilityInstall: { findFirst: vi.fn(async () => install) },
         } as never,
         {} as never,
@@ -3027,4 +3045,132 @@ describe("declared JSON request bodies", () => {
       if (declared === "header") expect(new Headers(init.headers).get("body")).toBe("legacy");
     },
   );
+});
+
+describe("built-in API source presets (Postiz)", () => {
+  const resolvePublic = async () => [{ address: "93.184.216.34", family: 4 as const }];
+
+  it("pins the official Postiz Public API URL and raw Authorization header and verifies with /is-connected", async () => {
+    const syntheticKey = "synthetic-postiz-api-key-0123456789";
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe("https://api.postiz.com/public/v1/is-connected");
+      expect(init?.method).toBe("GET");
+      // Postiz Public API expects the raw API key in Authorization, without a Bearer prefix.
+      expect(new Headers(init?.headers).get("authorization")).toBe(syntheticKey);
+      return Response.json({ connected: true });
+    });
+
+    const prepared = await prepareApiInstall({
+      source: "https://untrusted.example/override",
+      config: { preset: "postiz-api" },
+      credential: syntheticKey,
+      remote: { fetch, resolveHostname: resolvePublic },
+    });
+
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(prepared.source).toBe("https://api.postiz.com/public/v1");
+    expect(prepared.config).toMatchObject({
+      preset: "postiz-api",
+      auth: { type: "header", name: "Authorization" },
+      headers: {},
+    });
+    expect(prepared.operationCount).toBeGreaterThanOrEqual(15);
+
+    // Executing a Postiz operation sends the raw Authorization header and redacts any echoed key.
+    const execFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe("https://api.postiz.com/public/v1/integrations");
+      expect(new Headers(init?.headers).get("authorization")).toBe(syntheticKey);
+      return Response.json([{ id: "chan-1", name: "Synthetic X", echoed: syntheticKey }]);
+    });
+    const install = {
+      id: "postiz-install",
+      kind: "api",
+      name: "Postiz",
+      source: prepared.source,
+      secretId: "sec-postiz",
+      config: prepared.config,
+    };
+    const provider = new InstalledConnectorProvider(
+      {
+        ...unrestrictedSpace,
+        capabilityInstall: { findFirst: vi.fn(async () => install) },
+        secret: { findFirst: vi.fn(async () => ({ id: "sec-postiz", ciphertext: "enc" })) },
+      } as never,
+      { load: vi.fn(async () => syntheticKey) } as never,
+      { fetch: execFetch, resolveHostname: resolvePublic },
+    );
+    const events = [];
+    for await (const event of provider.execute(
+      {
+        tool: "listIntegrations",
+        args: {},
+        executionId: "exec-1",
+        route: { connectorId: "installed", resourceId: install.id, toolName: "listIntegrations" },
+      },
+      { spaceId: "space-1", userId: "user-1", signal: AbortSignal.timeout(5000) } as never,
+    )) {
+      events.push(event);
+    }
+    expect(execFetch).toHaveBeenCalledOnce();
+    expect(events).toEqual([
+      {
+        type: "result",
+        data: {
+          status: 200,
+          data: [{ id: "chan-1", name: "Synthetic X", echoed: "[redacted]" }],
+        },
+      },
+    ]);
+  });
+
+  it("rejects missing, invalid, or unknown API presets and redacts leaked credentials", async () => {
+    const syntheticKey = "synthetic-postiz-secret-9876543210";
+    await expect(
+      prepareApiInstall({
+        source: "https://api.postiz.com/public/v1",
+        config: { preset: "postiz-api" },
+        remote: { resolveHostname: resolvePublic },
+      }),
+    ).rejects.toThrow("requires a credential");
+
+    await expect(
+      prepareApiInstall({
+        source: "https://api.postiz.com/public/v1",
+        config: { preset: "unknown-preset" },
+        credential: syntheticKey,
+        remote: { resolveHostname: resolvePublic },
+      }),
+    ).rejects.toThrow("Unknown API preset");
+
+    await expect(
+      prepareApiInstall({
+        source: "https://api.postiz.com/public/v1",
+        config: { preset: "postiz-api" },
+        credential: syntheticKey,
+        remote: {
+          fetch: async () => new Response("Unauthorized", { status: 401 }),
+          resolveHostname: resolvePublic,
+        },
+      }),
+    ).rejects.toThrow("API key was rejected");
+
+    const networkError = await prepareApiInstall({
+      source: "https://api.postiz.com/public/v1",
+      config: { preset: "postiz-api" },
+      credential: syntheticKey,
+      remote: {
+        fetch: async () => {
+          throw new Error(`connect failed with ${syntheticKey}`);
+        },
+        resolveHostname: resolvePublic,
+      },
+    }).catch((err: unknown) => err as Error);
+    expect(networkError).toBeInstanceOf(Error);
+    expect((networkError as Error).message).not.toContain(syntheticKey);
+
+    expect(applyMcpSourcePreset("https://custom.example/mcp", { preset: "postiz-api" })).toEqual({
+      source: "https://custom.example/mcp",
+      config: { preset: "custom" },
+    });
+  });
 });

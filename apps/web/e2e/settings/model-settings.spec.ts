@@ -628,10 +628,10 @@ test("model funding connections", async ({ page }, testInfo) => {
   });
 });
 
-test("Configured models shows a bot and the routine that inherits its model", async ({
+test("Bot models shows a bot and the routine that inherits its model", async ({
   page,
 }, testInfo) => {
-  await signup(page, `models-in-use-${Date.now()}@rakazo.test`, "password12", "Configured models");
+  await signup(page, `models-in-use-${Date.now()}@rakazo.test`, "password12", "Bot models");
   await completeOnboarding(page);
   const botId = activeBotId(page);
   await rpc(page, "routines/create", {
@@ -644,7 +644,7 @@ test("Configured models shows a bot and the routine that inherits its model", as
   });
   await openUserSettings(page, "models");
   const section = page.getByTestId("models-in-use");
-  await section.getByRole("button", { name: "Configured models" }).click();
+  await section.getByRole("button", { name: "Bot models" }).click();
   const group = section.getByTestId(`models-in-use-bot-${botId}`);
   const bot = group.getByRole("button", { name: "Change model for Chief" });
   const routine = group.getByRole("button", { name: "Change model for Morning digest" });
@@ -716,6 +716,7 @@ test("image and video models are chosen from the connections that make them", as
   });
   await page.reload();
   await openUserSettings(page, "models");
+  await page.getByRole("button", { name: /More models/ }).click();
   const image = page.getByRole("button", { name: "Change Image model" });
   await expect(image).toHaveText("OpenAI: GPT Image 2OpenRouter");
   await expect(page.getByRole("button", { name: "Change Video model" })).toHaveText(
@@ -823,7 +824,7 @@ test("a device-code sign-in shows its setup before issuing the code", async ({
     route.fulfill({ json: { json: { status: "pending" } } }),
   );
   await signup(page, `device-code-${stamp}@rakazo.test`, "password12", "Device Code Preview");
-  await chooseOption(page.getByLabel("Provider", { exact: true }), "ChatGPT subscription");
+  await page.getByRole("button", { name: "ChatGPT subscription", exact: true }).click();
   await expect(
     page.getByText("Turn on device code sign-in in ChatGPT security settings"),
   ).toBeVisible();
@@ -875,7 +876,7 @@ test("a pasted-code sign-in opens its page from a click and then takes the code"
     route.fulfill({ json: { json: { status: "pending" } } }),
   );
   await signup(page, `paste-code-${stamp}@rakazo.test`, "password12", "Paste Code Preview");
-  await chooseOption(page.getByLabel("Provider", { exact: true }), "Claude subscription");
+  await page.getByRole("button", { name: "Claude subscription", exact: true }).click();
   await page.getByRole("button", { name: "Sign in with Claude" }).click();
   const open = page.getByRole("link", { name: "Open auth.example.test" });
   await expect(open).toHaveAttribute("href", "https://auth.example.test/oauth/authorize?state=e2e");

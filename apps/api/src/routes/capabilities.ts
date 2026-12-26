@@ -20,6 +20,7 @@ import {
   CURATED_SKILL_PACKS,
   comparePlugins,
   containsSecret,
+  filterCatalogResultsForOrigin,
   mapConcurrent,
   matchesPluginQuery,
   mcpSourcePresetsFor,
@@ -28,6 +29,7 @@ import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
   allowConnectedTool,
+  assertPersonalToolAllowed,
   assertToolAllowed,
   itemSecretIn,
   managedOrganizationId,
@@ -160,6 +162,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           },
         });
       }
+      if (params.kind !== "skill") await assertPersonalToolAllowed(tx, actor.spaceId, params.kind);
       const install = await tx.capabilityInstall.create({
         data: {
           spaceId: actor.spaceId,
@@ -262,6 +265,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
       sourcePresets: authed.capabilities.sourcePresets.handler(() => availableSourcePresets()),
       deviceFlow: {
         begin: authed.capabilities.deviceFlow.begin.handler(async ({ context, input }) => {
+          await assertPersonalToolAllowed(deps.prisma, context.actor.spaceId, "mcp");
           await assertToolAllowed(deps.prisma, context.actor);
           const presets = await availableSourcePresets();
           const preset = presets.find(
@@ -280,6 +284,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           });
         }),
         poll: authed.capabilities.deviceFlow.poll.handler(async ({ context, input }) => {
+          await assertPersonalToolAllowed(deps.prisma, context.actor.spaceId, "mcp");
           await assertToolAllowed(deps.prisma, context.actor);
           if (!deps.env.deviceFlowKey) {
             throw new ClientError("SERVICE_UNAVAILABLE", "Device sign-in is not configured.");
@@ -324,12 +329,15 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           deps.env.integrationsCatalogUrl ??
           (input.usePublicCatalog ? PUBLIC_INTEGRATION_CATALOG_URL : undefined);
         if (!baseUrl) return { enabled: false, results: [] };
-        const results = await searchIntegrationCatalog({
-          baseUrl,
-          query: input.query,
-          signal: context.signal ?? new AbortController().signal,
-          fetch: deps.remoteConnectors?.fetch,
-        });
+        const results = filterCatalogResultsForOrigin(
+          await searchIntegrationCatalog({
+            baseUrl,
+            query: input.query,
+            signal: context.signal ?? new AbortController().signal,
+            fetch: deps.remoteConnectors?.fetch,
+          }),
+          deps.env.webOrigin,
+        );
         return { enabled: true, results };
       }),
       install: authed.capabilities.install.handler(async ({ context, input }) => {
@@ -352,7 +360,10 @@ export function capabilitiesRoutes(ctx: RouterContext) {
         }
         if (input.organization)
           throw new ClientError("BAD_REQUEST", "Only plugins can be shared here.");
-        if (input.kind !== "skill") await assertToolAllowed(deps.prisma, context.actor);
+        if (input.kind !== "skill") {
+          await assertPersonalToolAllowed(deps.prisma, context.actor.spaceId, input.kind);
+          await assertToolAllowed(deps.prisma, context.actor);
+        }
         let source = input.source.trim();
         let config = input.config;
         const credential = input.credential?.trim() || undefined;

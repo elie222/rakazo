@@ -6,7 +6,7 @@ import { readCatalog, resolveScope, selectRows } from "./transfer-selection.js";
 
 const SAMPLE = 20;
 
-export type VerifyReport = {
+type VerifyReport = {
   rows: Record<string, number>;
   opened: Record<string, number>;
   failures: string[];
@@ -64,6 +64,23 @@ export async function verifyTransfer(input: {
           where: { thread: inSpaces },
           take: SAMPLE,
           select: { blocks: true, toolHistory: true },
+        })
+      ).length,
+  );
+  await check(
+    "team chat",
+    async () =>
+      (
+        await prisma.externalMessage.findMany({
+          where: { externalConversation: inSpaces },
+          take: SAMPLE,
+          select: {
+            externalConversation: { select: { id: true } },
+            content: true,
+            batchContext: true,
+            engagementReason: true,
+            voiceTranscripts: true,
+          },
         })
       ).length,
   );

@@ -1,7 +1,6 @@
-import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import { createHash } from "node:crypto";
 import { Agent } from "@earendil-works/pi-agent-core";
-import type { AssistantMessage, Context, JsonValue, Message } from "@earendil-works/pi-ai";
-import { validateToolArguments } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
 import type {
   AdapterContext,
   AgentRunRequest,
@@ -12,92 +11,47 @@ import type {
   ModelCallObserver,
 } from "@rakazo/adapter-kit";
 import { ModelAccountError, ModelOutputError, TransientModelError } from "@rakazo/adapter-kit";
-import {
-  MISSING_TOOL_FINAL_RESPONSE_ERROR,
-  MODEL_IMAGE_INPUT_ERROR,
-  MODEL_OUTPUT_CUT_ERROR,
-  modelFallbackFailure,
-} from "@rakazo/core";
-import { getLogger } from "@rakazo/logging";
-import {
-  isTerminatingReplyResult,
-  terminatingReplyText,
-  uncertainEffectResult,
-} from "../../approvals/approval-effect.js";
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
+import { MODEL_IMAGE_INPUT_ERROR, normalizeRunError } from "@rakazo/core";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
 import { withAutomatedLabels } from "../../messaging/automated-messages.js";
 import { withCloudflareAuth } from "../../models/endpoints/cloudflare-ai-gateway.js";
-import {
-  CUT_REPLY_CONTINUATION_PROMPT,
-  cutReplyAtLimitPrompt,
-  SILENT_ALLOWED_TOOL_CONTINUATION_PROMPT,
-  SILENT_TOOL_CONTINUATION_PROMPT,
-} from "../../runs/assembly/continuation.prompt.js";
-import {
-  midTaskMessageFromPrompt,
-  midTaskMessagePrompt,
-} from "../../runs/assembly/run-replies.prompt.js";
-import { runToolCallIds, uniqueToolCallIdStream } from "../../runs/turn/tool-call-ids.js";
-import type { ComputerModeCheckpoint } from "../../runs/turn/turn-checkpoint.js";
-import {
-  restoreTurnCheckpoint,
-  serializeTurnCheckpoint,
-  unresolvedTurnCheckpointCalls,
-  withoutSavedToolEvidence,
-} from "../../runs/turn/turn-checkpoint.js";
+import { turnMedia } from "../../models/endpoints/turn-media.js";
+import { CUT_REPLY_CONTINUATION_PROMPT } from "../../runs/assembly/continuation.prompt.js";
+import { uniqueToolCallIdStream } from "../../runs/turn/tool-call-ids.js";
+import type { ComputerModeCheckpoint, TurnCheckpoint } from "../../runs/turn/turn-checkpoint.js";
+import { restoreTurnCheckpoint, serializeTurnCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import { ContextBudgetError } from "../context/context-selection.js";
-import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
+import { projectReplayedToolResults } from "../context/replayed-tool-results.js";
 import type { RuntimeContextDecision } from "../context/runtime-context.js";
 import { createRuntimeContextPolicy, withLeadingUser } from "../context/runtime-context.js";
+import { turnHistorySignals } from "../context/turn-cache.js";
 import type { RejectedProviderRequest } from "../provider-request-shape.js";
 import { attachRejectedRequests, rejectedRequestsOf } from "../provider-request-shape.js";
-import { fallbackSystemPrompt } from "../runtime.prompt.js";
 import { withoutThinkingFrom } from "../thinking-signatures.js";
-import { withModelServerCheck } from "./models/pi-model-server-check.js";
 import { estimatePiImageTokens } from "./pi-image-context.js";
 import {
   buildTurnCheckpoint,
-  isAnsweredOnResumeCall,
-  isAnsweredOnResumeResult,
   isTurnEndingAfterToolBatch,
   serializeCapturedTurnCheckpoint,
-  shouldRecordFinishedToolCall,
 } from "./pi-runtime-checkpoint.js";
-import {
-  assistantText,
-  messageHasToolCall,
-  modelFailure,
-  providerFailureText,
-  sanitizeError,
-  sanitizeProviderError,
-} from "./pi-runtime-errors.js";
+import { sanitizeError } from "./pi-runtime-errors.js";
 import type { FallbackStreamState } from "./pi-runtime-fallback.js";
-import {
-  continuationRepeat,
-  fallbackAwareModelStream,
-  MAX_CONTINUATION_MARKER,
-  MAX_CONTINUATION_OVERLAP,
-  MAX_SELF_RECOVERIES_PER_RUN,
-} from "./pi-runtime-fallback.js";
-import {
-  isHistoryReply,
-  speakerText,
-  toHistory,
-  toPiImages,
-  withoutSteeringMessages,
-} from "./pi-runtime-history.js";
+import { fallbackAwareModelStream } from "./pi-runtime-fallback.js";
 import type { RuntimeModelTarget } from "./pi-runtime-models.js";
 import {
   cardOutputCeiling,
   modelForCompletion,
-  modelTargetKey,
   resizeRuntimeTarget,
   resolveRuntimeModel,
   sameModelTarget,
   thinkingLevelFor,
 } from "./pi-runtime-models.js";
-import { captureTurnTranscript } from "./pi-runtime-transcript.js";
-import type { PiSessionHandle, PiSessionRecorder } from "./pi-session.js";
+import { createTurnOutput } from "./pi-runtime-output.js";
+import { captureTurnTranscript, captureVisibleHistoryPrefix } from "./pi-runtime-transcript.js";
+import { preparePiTurn } from "./pi-runtime-turn.js";
+import type { PiSessionRecorder } from "./pi-session.js";
 import { PiJsonlSessionRecorder } from "./pi-session.js";
 import { conversationSessionId, reliableModelStream } from "./stream/pi-runtime-stream.js";
 import { withPiThinkingActivity } from "./stream/pi-thinking-activity.js";
@@ -111,27 +65,21 @@ import {
 } from "./tools/pi-runtime-computer-mode.js";
 import type { ToolCallBudget, ToolHost } from "./tools/pi-runtime-tools.js";
 import {
-  agentToolDefinitions,
   createQueue,
-  describeToolActivity,
   maxToolCallsPerTurn,
-  redactAskUserDetailInMessage,
+  prepareAgentTools,
   releaseToolCallBudget,
-  toAgentTools,
-  toolCallBudgetExceededMessage,
   toolCallBudgetFor,
-  WRAP_UP_STOPPED_NOTE,
 } from "./tools/pi-runtime-tools.js";
 import { turnBudget } from "./tools/turn-budget.js";
+import type { Upstream } from "./usage/pi-cache-observation.js";
+import { cacheObservation } from "./usage/pi-cache-observation.js";
+import { effectivePiCacheRetention } from "./usage/pi-cache-retention.js";
 import { withPiTelemetry } from "./usage/pi-telemetry.js";
 import { observedPiStream } from "./usage/pi-usage.js";
 
 const MAX_REJECTED_REQUESTS = 5;
 const running = new Map<string, { controller: AbortController; work: Promise<void> }>();
-// Some OpenAI-compatible models return EOS immediately after a tool result
-// instead of taking another assistant turn. A bounded internal follow-up keeps
-// that provider quirk from making a long task look complete after one step.
-const MAX_SILENT_TOOL_CONTINUATIONS = 3;
 
 // Shown as a failed-run error, not an assistant message. Asking the user to
 // continue stores that sentence as the reply, and the next "continue" runs
@@ -238,20 +186,21 @@ export class PiAgentRuntime implements AgentRuntime {
       let trackedBudget: ToolCallBudget | undefined;
       let yielded = false;
       let handBackFailed = false;
-      // Ends the turn only once the run's executor has saved it and handed the run back.
-      const handBack = (checkpoint: string) =>
+      // Queue behind the step's reply events and wait for the executor before the next request.
+      const saveStep = (checkpoint: string, action: "continue" | "yield", retryAt?: number) =>
         new Promise<boolean>((resolve) => {
           if (signal.aborted) return resolve(false);
           const stop = () => resolve(false);
           signal.addEventListener("abort", stop, { once: true });
-          queue.push({
-            type: "yielded",
-            checkpoint,
-            answer: (handedBack) => {
-              signal.removeEventListener("abort", stop);
-              resolve(handedBack);
-            },
-          });
+          const answer = (handedBack: boolean) => {
+            signal.removeEventListener("abort", stop);
+            resolve(handedBack);
+          };
+          queue.push(
+            action === "yield"
+              ? { type: "yielded", retryAt, checkpoint, answer }
+              : { type: "checkpoint", blob: checkpoint, resume: () => answer(false) },
+          );
         });
       let resumeHost: ToolHost | undefined;
       try {
@@ -279,6 +228,16 @@ export class PiAgentRuntime implements AgentRuntime {
           queue.push({ type: "done" });
           return;
         }
+        // Overlap the initial steering DB probe with model, tool, and host setup.
+        let initialSteeringPromise: Promise<AgentSteeringMessage[]> | undefined;
+        if (request.claimSteering) {
+          request.onResponseStage?.("steering_start");
+          initialSteeringPromise = request.claimSteering([]).finally(() => {
+            request.onResponseStage?.("steering_done");
+          });
+          // Observed early so a synchronous setup throw never creates an unhandled rejection.
+          void bestEffort("claim initial steering", initialSteeringPromise);
+        }
         const { models, model, apiKey } = selectedModel;
         const toolDefs = request.tools;
         const completionModel = modelForCompletion(
@@ -291,6 +250,7 @@ export class PiAgentRuntime implements AgentRuntime {
           typeof saved?.toolCallCount === "number" ? saved.toolCallCount : 0,
         );
         const initialModelTarget: RuntimeModelTarget = {
+          media: request.loadTurnMedia && turnMedia(request.loadTurnMedia, model, request.model),
           config: request.model,
           models,
           model: completionModel,
@@ -315,7 +275,6 @@ export class PiAgentRuntime implements AgentRuntime {
               computer: turnModelSelection(computer.config),
             }
           : undefined;
-        let streamed = "";
         const host: ToolHost = {
           queue,
           context,
@@ -336,125 +295,53 @@ export class PiAgentRuntime implements AgentRuntime {
           pausePending: false,
           pendingShells: [],
           modelResponses: 0,
-          hasNarrated: () => Boolean(streamed.trim()),
           steersBudgetWarning: true,
         };
         resumeHost = host;
-        const allTools = toAgentTools(toolDefs, host);
-        const toolsByAgentName = agentToolDefinitions(toolDefs);
-        // Replayed calls to tools the model no longer has say so in their results.
-        const offeredToolNames = new Set(allTools.map((tool) => tool.name));
-        // Tools the run can call but does not list are reached through use_tool, and replay so.
-        const deferredToolNames = new Set(
-          [...toolsByAgentName.keys()].filter((name) => !offeredToolNames.has(name)),
+        const output = createTurnOutput(host, saved?.quotaContinuation);
+        host.hasNarrated = output.hasNarrated;
+        const { tools: allTools, definitions } = prepareAgentTools(toolDefs, host);
+        const prepared = await preparePiTurn(
+          host,
+          allTools,
+          this.sessionRecorder,
+          definitions,
+          initialSteeringPromise,
         );
+        request.onResponseStage?.("pi_prepared");
+        const {
+          toolsByAgentName,
+          history,
+          representedHistoryIds,
+          systemPrompt,
+          piSession,
+          toolCallIds,
+        } = prepared;
         let tools = allTools;
-        const seenSteeringIds: string[] = [];
-        const initialSteering = request.claimSteering ? await request.claimSteering([]) : [];
-        let hasCurrentImages = Boolean(
-          request.currentRunRequiresImageInput ||
-            (request.currentTurnImages?.length && !request.currentTurnImageFileFallback) ||
-            initialSteering.some((item) => item.images?.length && !item.imageFileFallback),
-        );
-        seenSteeringIds.push(...initialSteering.map((item) => item.id));
-        // The history messages this turn's transcript stands for: its prompt and its steering.
-        // A steering continuation's source is also one of its steering messages.
-        const turnMessageIds = new Set([
-          ...(request.sourceMessageId ? [request.sourceMessageId] : []),
-          ...initialSteering.map((item) => item.messageId),
-        ]);
-        // A computer-mode checkpoint was written by the computer model; keep its thinking.
-        const restored = request.turnCheckpoint
-          ? restoreTurnCheckpoint(
-              request.turnCheckpoint,
-              mode === "computer" && computer ? computer.model : model,
-            )
-          : undefined;
-        if (restored?.foundConnectorTools)
-          host.foundConnectorTools = new Map(restored.foundConnectorTools);
-        const history =
-          restored?.messages ??
-          toHistory(
-            withoutSteeringMessages(request.history, initialSteering),
-            request.prompt,
-            request.sourceMessageId,
-            offeredToolNames,
-            deferredToolNames,
-          );
-        const representedHistoryIds = new Set(
-          restored
-            ? (restored.historyMessageIds ??
-                history.flatMap((message) => {
-                  const id = (message as Message & { rakazoMessageId?: string }).rakazoMessageId;
-                  return id ? [id] : [];
-                }))
-            : [
-                ...request.history.flatMap((message) => (message.id ? [message.id] : [])),
-                ...(request.sourceMessageId ? [request.sourceMessageId] : []),
-                ...initialSteering.map((item) => item.messageId),
-              ],
-        );
-        // In a group the person's mid-run messages carry the same label as their history and
-        // prompt; the raw text stays what ids and content are matched on.
-        const steeringText = (item: AgentSteeringMessage) =>
-          !request.promptSpeaker
-            ? item.text
-            : item.origin === "user"
-              ? speakerText(request.promptSpeaker, item.text)
-              : neutralizeSpeakerLabels(item.text);
-        const promptWithSteering = (
-          text: (item: AgentSteeringMessage) => string,
-          prompt = request.prompt,
-        ) =>
-          initialSteering.length
-            ? `${prompt}\n\nAdditional user context:\n${initialSteering.map(text).join("\n")}`
-            : prompt;
-        const initialPrompt = promptWithSteering((item) => item.text);
-        const systemPrompt =
-          restored?.systemPrompt ??
-          (request.instructions ||
-            fallbackSystemPrompt(toolDefs.some((tool) => tool.name === "computer_observe")));
         const thinkingLevel = thinkingLevelFor(model, request.model.thinkingLevel);
-        let piSession: PiSessionHandle | undefined;
-        // Never write an unscoped transcript. Production requests carry userId;
-        // callers without an authenticated context simply skip optional recording.
-        if (this.sessionRecorder && context?.userId) {
-          try {
-            piSession = await this.sessionRecorder.start({
-              runId: request.runId,
-              threadId: request.threadId,
-              botId: request.botId,
-              userId: context.userId,
-              traceId: context?.traceId,
-              // A resumed computer-mode turn starts on the computer model.
-              provider: host.activeModel.model.provider,
-              model: host.activeModel.model.id,
-              thinkingLevel: thinkingLevelFor(
-                host.activeModel.model,
-                host.activeModel.config.thinkingLevel,
-              ),
-              systemPrompt,
-              initialMessages: history.map(withoutSavedToolEvidence),
-            });
-          } catch (error) {
-            getLogger().warn("Pi session recording could not start", {
-              runId: request.runId,
-              error,
-            });
-          }
-        }
-
-        let contextPolicy = createRuntimeContextPolicy(request, context, {
-          credentialScope: apiKey,
-          imageTokens: estimatePiImageTokens,
-          toolResultRecoveryNotice: host.toolResultRecovery?.notice,
-        });
-        const contextPolicyFor = (target: RuntimeModelTarget) =>
+        const contextPolicyFor = (
+          target: RuntimeModelTarget,
+          checkpointProof?: TurnCheckpoint["cacheProof"],
+        ) =>
           createRuntimeContextPolicy({ ...request, model: target.config }, context, {
+            checkpointProof,
             credentialScope: target.credentials?.accessToken ?? target.apiKey,
             imageTokens: estimatePiImageTokens,
             toolResultRecoveryNotice: host.toolResultRecovery?.notice,
           });
+        let contextPolicy = contextPolicyFor(host.activeModel, saved?.cacheProof);
+        const replayBudget = Number(process.env.RAKAZO_REPLAYED_TOOL_TEXT_BUDGET_BYTES ?? 0);
+        const wireContext = (prepared: Context) =>
+          withLeadingUser(
+            host.toolResultRecovery && Number.isSafeInteger(replayBudget) && replayBudget > 0
+              ? projectReplayedToolResults(
+                  prepared,
+                  host.toolResultRecovery,
+                  replayBudget,
+                  request.verbatimMcpServers,
+                )
+              : prepared,
+          );
         let sentContext: { context: Context; sourceLength: number } | undefined;
         const prepareContext = (
           ctx: Context,
@@ -465,7 +352,7 @@ export class PiAgentRuntime implements AgentRuntime {
             const prepared = contextPolicy.prepareContext(ctx, target.model, outputTokens);
             // The checkpoint keeps what the policy chose; the opening turn is added to each call.
             sentContext = { context: prepared, sourceLength: ctx.messages.length };
-            return withLeadingUser(prepared);
+            return wireContext(prepared);
           } catch (error) {
             if (error instanceof ContextBudgetError) {
               getLogger().warn("model.context_limit.exceeded", {
@@ -481,9 +368,33 @@ export class PiAgentRuntime implements AgentRuntime {
         const usageHooks = {
           imageTokens: estimatePiImageTokens,
           recordUsage: request.onUsage,
-          onUsage: (usage: AgentUsage) => {
-            contextPolicy.onUsage(usage);
+          staticInstructionsLength: request.turnCheckpoint
+            ? undefined
+            : request.staticInstructionsLength,
+          onUsage: (usage: AgentUsage, upstream?: Upstream) => {
+            contextPolicy.onUsage(usage, upstream);
             const decision = contextPolicy.getDecision();
+            if (decision?.turnReuse) {
+              const { previousInputTokens, previousUpstream, ...diagnostic } = decision.turnReuse;
+              getLogger().info("model.turn_cache", {
+                ...diagnostic,
+                userTriggered: request.userTriggered,
+                operation: request.usageOperationKind ?? "answer",
+                api: activeStreamTarget.model.api,
+                strategy: decision.strategy,
+                ...turnHistorySignals(request.history),
+                droppedMessages: decision.droppedMessages,
+                truncatedToolResults: decision.truncatedToolResults,
+                // Log numeric buckets together. Keys containing "token" are secret-redacted.
+                ...cacheObservation(
+                  activeStreamTarget.model,
+                  usage,
+                  previousInputTokens,
+                  previousUpstream,
+                  upstream,
+                ),
+              });
+            }
             if (decision)
               this.onContextDecision?.({
                 ...decision,
@@ -499,14 +410,7 @@ export class PiAgentRuntime implements AgentRuntime {
         const hasBackups = Boolean(request.fallbackModels?.length);
         let agent: Agent;
         let activeStreamTarget = host.activeModel;
-        // A tool result that ended the turn carries the reply the user must still see.
-        let terminatedReply: string | undefined;
         const budget = turnBudget(host.toolCallBudget, request.wrapUpAfterToolCalls);
-        // Whether ending now would leave the user nothing: no text shown, no tools run, and the run
-        // may not stay silent. Such a run answers with the empty-response text, so an empty model
-        // reply is repeated first.
-        const wouldEndEmpty = () =>
-          !request.allowSilentEmpty && toolCalls === 0 && !streamed.trim();
         let fallbackState: FallbackStreamState = {
           request,
           getActive: () => activeStreamTarget,
@@ -516,13 +420,44 @@ export class PiAgentRuntime implements AgentRuntime {
           backupOutcomes: new Map(),
           selfRecoveries: 0,
           cutReplies: new WeakMap(),
-          retriesEmptyReply: wouldEndEmpty,
-          requiresImageInput: () => hasCurrentImages,
+          retriesEmptyReply: output.wouldEndEmpty,
+          onRetrying: output.onRetrying,
+          requiresImageInput: () => prepared.hasCurrentImages,
           stream: (target, ctx, options) => {
             let accepted = false;
-            if (hasCurrentImages && !target.model.input.includes("image")) {
+            if (prepared.hasCurrentImages && !target.model.input.includes("image")) {
               throw new Error(MODEL_IMAGE_INPUT_ERROR);
             }
+            // Scope the session after fallback selects the connection, independently of history.
+            const config = target.config;
+            if (
+              config.provider === OPENAI_COMPATIBLE_PROVIDER_ID &&
+              config.cacheCapabilities?.sessionAffinity
+            ) {
+              const sessionId = createHash("sha256")
+                .update(
+                  JSON.stringify([
+                    context?.spaceId,
+                    context?.userId,
+                    request.threadId,
+                    request.botId,
+                    config.connectionId,
+                    config.baseUrl,
+                  ]),
+                )
+                .digest("hex");
+              options = {
+                ...options,
+                sessionId,
+                headers: { "x-session-id": sessionId, ...options?.headers },
+              };
+            }
+            const requestedCacheRetention = target.config.cacheCapabilities?.retentionMode;
+            const cacheRetention = effectivePiCacheRetention(
+              target.model,
+              requestedCacheRetention,
+              request.preferLongAnthropicCache,
+            );
             return withPiThinkingActivity(
               reliableModelStream(
                 target.models,
@@ -533,11 +468,21 @@ export class PiAgentRuntime implements AgentRuntime {
                 () => target.credentials?.accessToken ?? target.apiKey,
                 (preparedOptions) => {
                   preparedOptions.signal?.throwIfAborted();
+                  const preparedContext = prepareContext(ctx, target, preparedOptions.maxTokens);
                   return observedPiStream(
                     target.models,
                     target.model,
-                    prepareContext(ctx, target, preparedOptions.maxTokens),
-                    preparedOptions,
+                    preparedContext,
+                    target.media && prepared.currentPrompt
+                      ? target.media(
+                          preparedOptions,
+                          prepared.currentPrompt,
+                          contextPolicy.remainingInputTokens(
+                            target.model,
+                            preparedOptions.maxTokens,
+                          ),
+                        )
+                      : preparedOptions,
                     (event) => queue.push(event),
                     target.config.callObserver ?? this.modelCallObserver,
                     {
@@ -548,6 +493,8 @@ export class PiAgentRuntime implements AgentRuntime {
                     },
                     {
                       ...usageHooks,
+                      shortTrailingCache:
+                        requestedCacheRetention === undefined && cacheRetention === "long",
                       onProviderError: (message) => providerFailures.set(message.content, accepted),
                       onRejectedRequest: (rejection, model) => {
                         accepted = !rejection;
@@ -566,7 +513,8 @@ export class PiAgentRuntime implements AgentRuntime {
                     },
                   );
                 },
-                target.config.cacheCapabilities?.retentionMode,
+                cacheRetention,
+                () => request.onResponseStage?.("model_fetch"),
               ),
               setThinking,
             );
@@ -586,7 +534,7 @@ export class PiAgentRuntime implements AgentRuntime {
             const policy = contextPolicyFor(target);
             const prepared = policy.prepareContext(ctx, target.model, outputTokens);
             return {
-              context: { ...ctx, ...withLeadingUser(prepared) },
+              context: { ...ctx, ...wireContext(prepared) },
               bounded: policy.getDecision()?.strategy !== "current",
             };
           },
@@ -627,8 +575,8 @@ export class PiAgentRuntime implements AgentRuntime {
           host.models = target.models;
           host.model = target.model;
           host.apiKey = target.credentials?.accessToken ?? target.apiKey;
-          contextPolicy = contextPolicyFor(target);
           if (agent) {
+            contextPolicy = contextPolicyFor(target);
             agent.state.model = target.model;
             agent.state.thinkingLevel = thinkingLevelFor(target.model, target.config.thinkingLevel);
           }
@@ -700,19 +648,20 @@ export class PiAgentRuntime implements AgentRuntime {
               mode === "computer",
             );
         }
-        const toolCallIds = runToolCallIds(history as Message[], host.providerToolCallIds);
         agent = new Agent({
           sessionId: conversationSessionId(request.threadId, request.botId),
           steeringMode: "all",
-          streamFn: (_m, ctx, options) =>
-            uniqueToolCallIdStream(
+          streamFn: (_m, ctx, options) => {
+            request.onResponseStage?.("model_request");
+            return uniqueToolCallIdStream(
               fallbackAwareModelStream(
                 fallbackState,
                 ctx,
                 withAutomatedLabels({ ...options, fetch: this.modelFetch ?? options?.fetch }),
               ),
               toolCallIds,
-            ),
+            );
+          },
           getApiKey:
             hasBackups || computer
               ? async () => activeStreamTarget.credentials?.accessToken ?? activeStreamTarget.apiKey
@@ -727,18 +676,17 @@ export class PiAgentRuntime implements AgentRuntime {
               turn,
               turnSignal,
             );
-            // Between steps a stopping process hands the turn back, so the next process resumes
-            // here instead of repeating a step cut off at the drain limit. A running shell's
-            // output would only reach this process, so the turn keeps going until it is read.
-            // The hand-back is only a shortcut: when it fails, the turn goes on here as before.
+            // A process may die during the next model call without ever seeing a stop signal.
+            // Save only whole batches. A running shell still owes this process its output.
+            const handBack = request.yieldSignal?.aborted && !handBackFailed;
             if (
-              request.yieldSignal?.aborted &&
-              !handBackFailed &&
+              (handBack || (request.checkpointSteps && !host.toolCallBudget.exceeded)) &&
               turn.toolResults.length > 0 &&
+              !signal.aborted &&
               !turnSignal?.aborted &&
               !host.pausePending &&
-              !terminatedReply &&
-              !joinCutReply &&
+              !output.terminatedReply &&
+              !output.joiningReply &&
               host.pendingShells.length === 0
             ) {
               const checkpoint = turnCheckpointAt("");
@@ -748,18 +696,20 @@ export class PiAgentRuntime implements AgentRuntime {
                   content: finishedShells,
                   timestamp: Date.now(),
                 });
-              if (await handBack(serializeTurnCheckpoint(checkpoint))) {
+              if (
+                await saveStep(serializeTurnCheckpoint(checkpoint), handBack ? "yield" : "continue")
+              ) {
                 yielded = true;
                 return { action: "end" };
               }
-              handBackFailed = true;
+              if (handBack) handBackFailed = true;
             }
             // An external abort still lets the run fail; internal stops end the loop cleanly.
             if (
               !signal.aborted &&
               isTurnEndingAfterToolBatch({
                 pausePending: host.pausePending,
-                terminatedReply,
+                terminatedReply: output.terminatedReply,
                 toolCallBudgetExceeded: host.toolCallBudget.exceeded,
               })
             ) {
@@ -793,45 +743,17 @@ export class PiAgentRuntime implements AgentRuntime {
                   ),
                 }
               : undefined;
-            if (!request.claimSteering) return update;
             if (
               turnSignal?.aborted ||
               isTurnEndingAfterToolBatch({
                 pausePending: host.pausePending,
-                terminatedReply,
+                terminatedReply: output.terminatedReply,
                 toolCallBudgetExceeded: host.toolCallBudget.exceeded,
               })
             )
               return update;
-            const steering = await request.claimSteering([...seenSteeringIds]);
-            if (steering.length === 0) return update;
-            seenSteeringIds.push(...steering.map((item) => item.id));
-            for (const item of steering) {
-              representedHistoryIds.add(item.messageId);
-              turnMessageIds.add(item.messageId);
-            }
-            if (steering.some((item) => item.images?.length && !item.imageFileFallback))
-              hasCurrentImages = true;
-            const messages = steering.map((item): Message => {
-              const images = toPiImages(item.images);
-              const text =
-                item.origin === "user"
-                  ? midTaskMessagePrompt(
-                      steeringText(item),
-                      toolDefs.some((tool) => tool.name === "message_user"),
-                    )
-                  : midTaskMessageFromPrompt(steeringText(item), item.origin);
-              return {
-                role: "user",
-                content: images.length ? [{ type: "text", text }, ...images] : text,
-                timestamp: Date.now(),
-              };
-            });
-            // Ordered with the turn's other events, so the run can treat it as a turn boundary.
-            queue.push({
-              type: "steered",
-              fromRunUser: steering.some((item) => item.origin === "user"),
-            });
+            const messages = await prepared.claimSteering();
+            if (!messages) return update;
             // Returned rather than steered: Pi polls its steering queue once per turn before
             // this hook runs, and skips the poll after it when that one found a message, such
             // as a finished shell's output. Returned messages always go into the next request.
@@ -848,10 +770,6 @@ export class PiAgentRuntime implements AgentRuntime {
           },
         });
 
-        let restoringCalls = false;
-        // Pi publishes parallel results into state only after the entire batch.
-        // Retain completed siblings separately so a pause can include them now.
-        const finishedCalls = new Map<string, Message>();
         const turnCheckpointAt = (pendingToolCallId: string) => {
           const active = activeStreamTarget.config;
           const backup =
@@ -860,10 +778,11 @@ export class PiAgentRuntime implements AgentRuntime {
             (saved?.backupModel || !sameModelTarget(active, request.model))
               ? turnModelSelection(active)
               : undefined;
-          return buildTurnCheckpoint({
+          const checkpoint = buildTurnCheckpoint({
             sentContext,
             stateMessages: agent.state.messages,
-            restoringCalls,
+            scriptExecution: host.scriptExecution,
+            restoringCalls: prepared.restoringCalls,
             tools,
             pendingToolCallId,
             toolCallCount: host.toolCallBudget.count,
@@ -874,14 +793,16 @@ export class PiAgentRuntime implements AgentRuntime {
             modelId: activeStreamTarget.model.id,
             systemPrompt,
             representedHistoryIds,
+            turnMessageIds: prepared.turnMessageIds,
             foundConnectorTools: host.foundConnectorTools,
           });
+          return { ...checkpoint, cacheProof: contextPolicy.checkpointProof() };
         };
         host.captureCheckpoint = async (toolCallId, executionId) => {
           if (!request.onCheckpoint) return;
           const checkpoint = turnCheckpointAt(toolCallId);
           await request.onCheckpoint(
-            () => serializeCapturedTurnCheckpoint(checkpoint, toolCallId, finishedCalls),
+            () => serializeCapturedTurnCheckpoint(checkpoint, output.finishedCalls),
             executionId,
           );
         };
@@ -896,442 +817,14 @@ export class PiAgentRuntime implements AgentRuntime {
         }
         signal.addEventListener("abort", onAbort);
 
-        let currentMessageStreamed = "";
-        let toolCalls = 0;
-        let toolActivityShowing = false;
-        const runningToolSteps = new Map<string, string>();
-        let silentToolContinuations = 0;
-        // A reply cut off by a dropped connection continues in the same bubble: no turn break,
-        // and a continuation that starts by repeating the end of the cut text loses that repeat.
-        let joinCutReply: { tail: string; held: string; requested: boolean } | undefined;
-        let limitContinuation: { tail: string; start: number } | undefined;
-        let outputCutFailed = false;
-        // What the last join dropped from the start of a continuation, which the completed
-        // message still holds.
-        let joinDropped = "";
-        const releaseJoin = () => {
-          if (!joinCutReply) return;
-          const { tail, held, requested } = joinCutReply;
-          joinCutReply = undefined;
-          joinDropped = held.slice(0, continuationRepeat(tail, held, requested));
-          const text = held.slice(joinDropped.length);
-          if (!text) return;
-          streamed += text;
-          queue.push({ type: "text", text });
-        };
-        let toolWorkPendingFinal = false;
-        // Text streamed before this point is tool-turn narration. Only text after
-        // it counts as the final reply, including when the completed message omits it.
-        let streamedBeforePendingFinal = 0;
-        agent.subscribe(async (event, turnSignal) => {
-          if (event.type === "tool_execution_end" && isTerminatingReplyResult(event.result)) {
-            terminatedReply = terminatingReplyText(event.result) ?? terminatedReply;
-          }
-          if (
-            event.type === "tool_execution_end" &&
-            shouldRecordFinishedToolCall(event, turnSignal)
-          ) {
-            finishedCalls.set(event.toolCallId, {
-              role: "toolResult",
-              toolCallId: event.toolCallId,
-              toolName: event.toolName,
-              content: event.result.content,
-              details: event.result.details,
-              isError: event.isError,
-              timestamp: Date.now(),
-            });
-          }
-          if (event.type === "tool_execution_end" && runningToolSteps.has(event.toolCallId)) {
-            const shown = [...runningToolSteps.keys()].at(-1) === event.toolCallId;
-            runningToolSteps.delete(event.toolCallId);
-            if (shown && toolActivityShowing) {
-              const next = [...runningToolSteps.values()].at(-1) ?? "";
-              toolActivityShowing = Boolean(next);
-              queue.push({ type: "progress", text: next, activity: true });
-            }
-          }
-          if (event.type === "message_end") {
-            stopThinking();
-            // Before any copy is kept: the recording below, and the checkpoint and provider
-            // payloads that reuse this same message object.
-            redactAskUserDetailInMessage(event.message, request.secrets);
-            await piSession?.appendMessage(withoutSavedToolEvidence(event.message));
-          }
-          if (event.type === "tool_execution_start") {
-            stopThinking();
-            finishedCalls.delete(event.toolCallId);
-            // Pi 1.6+ still emits start/end for trailing calls after abort so it can record
-            // "Operation aborted"; skip activity and counting for calls that will not execute.
-            const budget = host.toolCallBudget;
-            if (turnSignal?.aborted || budget.exceeded) return;
-            // A call past the limit is refused, not run.
-            if (budget.limit > 0 && budget.count >= budget.limit) return;
-            toolCalls += 1;
-            const step = describeToolActivity(event.toolName, event.args, (name) =>
-              toolsByAgentName.get(name),
-            );
-            runningToolSteps.delete(event.toolCallId);
-            runningToolSteps.set(event.toolCallId, step);
-            // Live activity feedback: without this the thread shows a bare
-            // "working…" for the whole tool call with nothing actionable.
-            toolActivityShowing = true;
-            queue.push({ type: "progress", text: step, activity: true });
-          }
-          if (event.type === "message_start" && event.message.role === "assistant") {
-            host.modelResponses = (host.modelResponses ?? 0) + 1;
-            currentMessageStreamed = "";
-            // A later assistant turn supersedes a terminating result's carried reply,
-            // except the empty aborted message of a turn the result itself ended.
-            if (event.message.stopReason !== "aborted") terminatedReply = undefined;
-            if (!joinCutReply) joinDropped = "";
-            // A later message (after a finished shell or steering, not only a tool call)
-            // must not run its text straight on from the previous one.
-            if (streamed && !joinCutReply) queue.push({ type: "turn" });
-          }
-          if (
-            event.type === "message_update" &&
-            event.assistantMessageEvent.type === "thinking_delta"
-          ) {
-            const delta = event.assistantMessageEvent.delta;
-            if (delta) queue.push({ type: "thinking_delta", text: delta });
-          }
-          if (
-            event.type === "message_update" &&
-            event.assistantMessageEvent.type === "text_delta"
-          ) {
-            const delta = event.assistantMessageEvent.delta;
-            if (delta) {
-              if (toolActivityShowing) {
-                // Real text replaces the activity line instead of appending to it.
-                toolActivityShowing = false;
-                queue.push({ type: "progress", text: "", activity: true });
-              }
-              currentMessageStreamed += delta;
-              if (joinCutReply) {
-                joinCutReply.held += delta;
-                const decidable =
-                  Math.min(joinCutReply.tail.length, MAX_CONTINUATION_OVERLAP) +
-                  MAX_CONTINUATION_MARKER;
-                if (joinCutReply.held.length > decidable) releaseJoin();
-              } else {
-                streamed += delta;
-                queue.push({ type: "text", text: delta });
-              }
-            }
-          }
-          if (event.type === "turn_end") {
-            const messageText =
-              event.message.role === "assistant" ? assistantText(event.message) : "";
-            const hasToolCalls = messageHasToolCall(event.message);
-            const hasToolResults = event.toolResults.length > 0;
-
-            // Text in a turn that also contains a tool call is narration, not a final
-            // response. Keep the run alive until a later text-only turn answers the user.
-            if (hasToolCalls && hasToolResults && !host.pausePending) {
-              toolWorkPendingFinal = true;
-              silentToolContinuations = 0;
-              streamedBeforePendingFinal = streamed.length;
-            } else if (toolWorkPendingFinal && !hasToolCalls && !hasToolResults) {
-              const streamedFinal = streamed.slice(streamedBeforePendingFinal).trim();
-              if (messageText.trim() || streamedFinal) {
-                toolWorkPendingFinal = false;
-                silentToolContinuations = 0;
-                // A provider can put the answer only on the completed message after
-                // narration already filled `streamed`, so message_end will not emit it.
-                if (messageText.trim() && !streamedFinal) {
-                  streamed += messageText;
-                  queue.push({ type: "text", text: messageText });
-                }
-              } else if (
-                // A provider failure is not an empty success. Do not schedule
-                // another model turn that would hide the error.
-                !providerFailureText(event.message) &&
-                !host.pausePending &&
-                silentToolContinuations < MAX_SILENT_TOOL_CONTINUATIONS
-              ) {
-                silentToolContinuations += 1;
-                agent.followUp({
-                  role: "user",
-                  content: request.allowSilentEmpty
-                    ? SILENT_ALLOWED_TOOL_CONTINUATION_PROMPT
-                    : SILENT_TOOL_CONTINUATION_PROMPT,
-                  timestamp: Date.now(),
-                });
-              }
-            }
-          }
-          if (event.type === "message_end" && event.message.role === "assistant") {
-            const text = assistantText(event.message);
-            // The completed text can hold more of a continuation than arrived as deltas, so its
-            // repeat of the cut reply is judged on all of it.
-            if (
-              joinCutReply &&
-              !messageHasToolCall(event.message) &&
-              text.startsWith(joinCutReply.held)
-            ) {
-              joinCutReply.held = text;
-              currentMessageStreamed = text;
-            }
-            releaseJoin();
-            const streamedThisMessage = currentMessageStreamed;
-            currentMessageStreamed = "";
-            const continued =
-              streamedThisMessage.length > 0 && text.startsWith(streamedThisMessage);
-            const textToEmit = continued ? text.slice(streamedThisMessage.length) : text;
-            const sincePendingFinal = streamed.slice(streamedBeforePendingFinal);
-            const alreadyEmitted =
-              !continued &&
-              (streamedThisMessage.includes(text) || sincePendingFinal.endsWith(text));
-            if (textToEmit && !messageHasToolCall(event.message) && !alreadyEmitted) {
-              streamed += textToEmit;
-              queue.push({ type: "text", text: textToEmit });
-            } else if (text && !streamed) {
-              streamed = text;
-              queue.push({ type: "text", text });
-            }
-            let cutBy = fallbackState.cutReplies?.get(event.message.content);
-            let tail = text;
-            // A normal stop only finishes the cut reply if the join added new text.
-            if (
-              limitContinuation &&
-              !messageHasToolCall(event.message) &&
-              event.message.stopReason === "stop" &&
-              !streamed.slice(limitContinuation.start).trim() &&
-              !cutBy
-            ) {
-              if (fallbackState.selfRecoveries >= MAX_SELF_RECOVERIES_PER_RUN) {
-                outputCutFailed = true;
-              } else {
-                fallbackState.selfRecoveries += 1;
-                cutBy = "limit";
-                tail = limitContinuation.tail;
-              }
-            }
-            limitContinuation = undefined;
-            if (cutBy) {
-              limitContinuation = cutBy === "limit" ? { tail, start: streamed.length } : undefined;
-              joinCutReply = { tail, held: "", requested: cutBy === "limit" };
-              agent.followUp({
-                role: "user",
-                content:
-                  cutBy === "limit" ? cutReplyAtLimitPrompt(tail) : CUT_REPLY_CONTINUATION_PROMPT,
-                timestamp: Date.now(),
-              });
-            }
-          }
+        output.subscribe(agent, {
+          stopThinking,
+          piSession,
+          toolsByAgentName,
+          getFallbackState: () => fallbackState,
         });
-
-        // No "working…" progress push here: the shell already renders its own
-        // placeholder while a run is active, and emitting one here shows two.
-        const images = toPiImages([
-          ...(request.currentTurnImages ?? []),
-          ...initialSteering.flatMap((item) => item.images ?? []),
-        ]);
         try {
-          if (restored) {
-            // Complete unresolved calls before another model choice. The executor
-            // still enforces canonical approved arguments, routes and idempotency.
-            // A terminating result ends the resumed turn like the live one.
-            let replayTerminated = false;
-            // Whether this resume answers a human pause (ask_user / takeover);
-            // the choice-reminder tail below only applies to those interactions.
-            let resumedAnsweredInteraction = false;
-            const unresolved = new Set(unresolvedTurnCheckpointCalls(history as Message[]));
-            if (restored.executionMode !== "sequential") {
-              for (const message of [...history]) {
-                if (message.role !== "assistant") continue;
-                for (const call of message.content) {
-                  if (
-                    call.type !== "toolCall" ||
-                    !unresolved.has(call) ||
-                    call.id === restored.pendingToolCallId
-                  )
-                    continue;
-                  agent.state.messages.push({
-                    role: "toolResult",
-                    toolCallId: call.id,
-                    toolName: call.name,
-                    content: [
-                      {
-                        type: "text",
-                        text: JSON.stringify(uncertainEffectResult(call.name, call.arguments)),
-                      },
-                    ],
-                    isError: true,
-                    timestamp: Date.now(),
-                  });
-                  unresolved.delete(call);
-                }
-              }
-            }
-            restoringCalls = true;
-            for (const message of [...history]) {
-              if (message.role !== "assistant") continue;
-              for (const call of message.content) {
-                if (call.type !== "toolCall" || !unresolved.has(call)) continue;
-                const tool = tools.find((candidate) => candidate.name === call.name);
-                if (!tool) throw new Error("Pending checkpoint tool is no longer available");
-                const interaction =
-                  call.id === restored.pendingToolCallId && isAnsweredOnResumeCall(call);
-                if (interaction) resumedAnsweredInteraction = true;
-                let result: AgentToolResult<JsonValue | undefined>;
-                try {
-                  signal.throwIfAborted();
-                  // Already answered: do not validate or run it again. A use_tool wrapper may
-                  // store its arguments as JSON text, which validation would reject.
-                  if (interaction) {
-                    result = {
-                      ...request.resumeToolResult,
-                      content: request.resumeToolResult?.content ?? [
-                        { type: "text", text: initialPrompt },
-                      ],
-                      details: undefined,
-                    };
-                  } else {
-                    const args = validateToolArguments(tool, {
-                      ...call,
-                      arguments: (tool.prepareArguments?.(call.arguments) ??
-                        call.arguments) as typeof call.arguments,
-                    });
-                    result = await tool.execute(call.id, args, signal);
-                  }
-                } catch (error) {
-                  signal.throwIfAborted();
-                  result = {
-                    content: [
-                      {
-                        type: "text",
-                        text: sanitizeError(error instanceof Error ? error.message : String(error)),
-                      },
-                    ],
-                    details: {},
-                    isError: true,
-                  };
-                }
-                agent.state.messages.push({
-                  role: "toolResult",
-                  toolCallId: call.id,
-                  toolName: call.name,
-                  content: result.content,
-                  details: result.details,
-                  isError: result.isError ?? false,
-                  timestamp: Date.now(),
-                });
-                unresolved.delete(call);
-                toolCalls += 1;
-                await piSession?.appendMessage(
-                  withoutSavedToolEvidence(agent.state.messages.at(-1)!),
-                );
-                if (host.pausePending || isTerminatingReplyResult(result)) {
-                  if (!host.pausePending) {
-                    // Replay must not run more calls or another model turn after the
-                    // result that already ended this turn; its reply is the final one.
-                    terminatedReply = terminatingReplyText(result) ?? terminatedReply;
-                    replayTerminated = true;
-                  }
-                  break;
-                }
-              }
-              if (host.pausePending || replayTerminated) break;
-            }
-            restoringCalls = false;
-            for (const id of request.resumeToolResult?.historyMessageIds ?? [])
-              representedHistoryIds.add(id);
-            if (!host.pausePending && !replayTerminated) {
-              const addedHistory = withoutSteeringMessages(request.history, initialSteering).filter(
-                (message) => message.id && !representedHistoryIds.has(message.id),
-              );
-              const replayed = toHistory(
-                addedHistory,
-                "",
-                undefined,
-                offeredToolNames,
-                deferredToolNames,
-              );
-              for (const id of runToolCallIds(replayed as Message[]).used) toolCallIds.used.add(id);
-              // A checkpoint saved by a run that loaded no thread history (for
-              // example a routine strategic-initiative check-in) owns only its
-              // own pause turn, so the history loaded on resume predates that
-              // turn. Appending it after the answered ask_user toolResult and
-              // then popping trailing historical replies leaves an already
-              // answered older user message as the final turn; the model then
-              // re-answers that stale message instead of the card choice
-              // (elie222/rakazo#8232). Put that pre-checkpoint history before
-              // the restored pause turn. Checkpoints that already represented
-              // the thread history keep the append path for intervening turns.
-              const historyPredatesCheckpoint =
-                (restored.historyMessageIds?.length ?? 0) === 0 && replayed.length > 0;
-              if (historyPredatesCheckpoint) {
-                agent.state.messages.unshift(...replayed);
-              } else {
-                agent.state.messages.push(...replayed);
-              }
-              for (const message of addedHistory)
-                if (message.id) representedHistoryIds.add(message.id);
-              for (const item of initialSteering) {
-                // Messages this run took up mid-turn stay its steering until it ends, and the
-                // saved turn may already hold them.
-                if (representedHistoryIds.has(item.messageId)) continue;
-                representedHistoryIds.add(item.messageId);
-                const images = toPiImages(item.images);
-                agent.state.messages.push({
-                  role: "user",
-                  content: images.length
-                    ? [{ type: "text", text: steeringText(item) }, ...images]
-                    : steeringText(item),
-                  timestamp: Date.now(),
-                });
-              }
-              // A run cannot continue from an assistant message. What trails here is this
-              // bot's own earlier reply, which the restored transcript already carries; a
-              // continue from its tool results would extend that old reply. The unshift
-              // branch above keeps the answered choice toolResult at the tail; the push
-              // branch can still expose a historical user turn after this cleanup.
-              for (let last = agent.state.messages.at(-1); isHistoryReply(last); ) {
-                agent.state.messages.pop();
-                last = agent.state.messages.at(-1);
-              }
-              // Alternative rakazo#8232 trigger: a regular card whose checkpoint already
-              // represented the earlier history replays turns that arrived while the card
-              // waited. After popping trailing historical replies, an intervening user
-              // message can be left as the final turn, so the model answers that newer
-              // message instead of the card choice. When the tail is not the answered
-              // ask_user result, carry the same choice text as the final user turn.
-              if (resumedAnsweredInteraction && !historyPredatesCheckpoint && replayed.length > 0) {
-                const tail = agent.state.messages.at(-1);
-                const endsOnAnsweredResult = isAnsweredOnResumeResult(tail, agent.state.messages);
-                if (!endsOnAnsweredResult) {
-                  const choiceText = (request.resumeToolResult?.content ?? [])
-                    .map((part) => part.text)
-                    .join("\n")
-                    .trim();
-                  if (choiceText) {
-                    agent.state.messages.push({
-                      role: "user",
-                      content: choiceText,
-                      timestamp: Date.now(),
-                    });
-                  }
-                }
-              }
-              toolWorkPendingFinal = true;
-              await agent.continue();
-            }
-          } else {
-            // Only the person's messages go under their label; anyone else's is framed by origin.
-            await agent.prompt(
-              promptWithSteering(
-                (item) =>
-                  item.origin === "user"
-                    ? steeringText(item)
-                    : midTaskMessageFromPrompt(steeringText(item), item.origin),
-                request.promptSpeaker
-                  ? speakerText(request.promptSpeaker, request.prompt)
-                  : request.prompt,
-              ),
-              images?.length ? images : undefined,
-            );
-          }
+          await prepared.start(agent, output, () => tools);
         } finally {
           try {
             await agent.waitForIdle();
@@ -1340,161 +833,115 @@ export class PiAgentRuntime implements AgentRuntime {
           }
         }
         // A continuation that failed or stopped early still hands over what it wrote.
-        releaseJoin();
+        output.releaseJoin();
         if (yielded) return;
 
-        // Budget abort stops the agent underneath the model, which leaves
-        // errorMessage set. Treat that as a soft stop so the turn still ends
-        // with a durable assistant message instead of a failed run.
-        let budgetExceeded = host.toolCallBudget.exceeded || budget.ignoredWrapUp;
-        const terminalMessage = agent.state.messages.at(-1);
-        // pi-agent-core records provider failures as an empty assistant message and
-        // still resolves the run; state.errorMessage misses length stops and failures
-        // that never landed on state.
-        const providerFailure =
-          !budgetExceeded && terminalMessage ? providerFailureText(terminalMessage) : undefined;
-        const error = outputCutFailed
-          ? MODEL_OUTPUT_CUT_ERROR
-          : agent.state.errorMessage || providerFailure;
-        // A turn whose calls past the limit were refused, and which then failed or still ended
-        // on tool work, ends with the limit message as it would have without the refusals.
+        const last = agent.state.messages.at(-1);
         if (
-          !budgetExceeded &&
-          (host.toolCallBudget.refused ?? 0) > 0 &&
-          !terminatedReply &&
-          !host.pausePending &&
+          request.allowQuotaWait &&
           !signal.aborted &&
-          (error || toolWorkPendingFinal)
+          !host.pausePending &&
+          !output.terminatedReply &&
+          mode === "main" &&
+          last?.role === "assistant" &&
+          last.stopReason === "error" &&
+          providerFailures.has(last.content) &&
+          last.errorMessage
         ) {
-          budgetExceeded = true;
-        }
-        // A turn ended at a terminating tool result leaves the abort's message on the
-        // agent; the reply that result carries is the answer, not a failure.
-        const endedAtToolResult = Boolean(terminatedReply) && !host.pausePending && !signal.aborted;
-        if (
-          error &&
-          !budgetExceeded &&
-          !endedAtToolResult &&
-          (!host.pausePending || signal.aborted)
-        ) {
-          let message = sanitizeProviderError(activeStreamTarget.model.provider, error);
-          const failedAfterAccepting =
-            terminalMessage?.role === "assistant" &&
-            providerFailures.get(terminalMessage.content) === true;
+          const { kind, resetAt: retryAt, status } = normalizeRunError(last.errorMessage);
           if (
-            !signal.aborted &&
-            terminalMessage?.role === "assistant" &&
-            terminalMessage.stopReason !== "aborted" &&
-            fallbackState.primaryFailure &&
-            fallbackState.backupOutcomes.size > 0 &&
-            (request.fallbackModels ?? []).every(
-              (choice) =>
-                sameModelTarget(choice, request.model) ||
-                fallbackState.backupOutcomes.has(modelTargetKey(choice)),
-            )
+            kind === "spending" &&
+            status === 429 &&
+            retryAt &&
+            // Longer delays overflow the run starter timer and fire immediately.
+            retryAt - Date.now() <= 2_147_483_647
           ) {
-            message = modelFallbackFailure(fallbackState.primaryFailure, [
-              ...fallbackState.backupOutcomes.values(),
-            ]);
-          } else if (!failedAfterAccepting) {
-            message = await withModelServerCheck(message, activeStreamTarget.config, signal);
-          }
-          const failure = modelFailure(error, message, {
-            provider: activeStreamTarget.config.provider,
-            primaryProvider: fallbackState.request.model.provider,
-            failedAfterAccepting,
-          });
-          // Only a rejection nothing explains needs its request's shape to be reproduced.
-          throw failure.constructor === Error
-            ? attachRejectedRequests(failure, rejectedRequests)
-            : failure;
-        }
-        // Only an assistant message can hold the answer a provider left off the deltas;
-        // a trailing tool result is tool output, not the model's reply.
-        if (
-          !budgetExceeded &&
-          terminalMessage?.role === "assistant" &&
-          !messageHasToolCall(terminalMessage)
-        ) {
-          const completedText = assistantText(terminalMessage);
-          const terminalText =
-            joinDropped && completedText.startsWith(joinDropped)
-              ? completedText.slice(joinDropped.length)
-              : completedText;
-          const sincePendingFinal = streamed.slice(streamedBeforePendingFinal);
-          if (terminalText.trim() && !sincePendingFinal.includes(terminalText)) {
-            const missing =
-              sincePendingFinal && terminalText.startsWith(sincePendingFinal)
-                ? terminalText.slice(sincePendingFinal.length)
-                : terminalText;
-            if (missing) {
-              queue.push({ type: "text", text: missing });
-              streamed += missing;
-              toolWorkPendingFinal = false;
+            const checkpoint = turnCheckpointAt("");
+            // Resolve the current bot selection on resume, even after a backup failed.
+            delete checkpoint.backupModel;
+            delete checkpoint.computerMode;
+            // Never replay incomplete tool calls from the failed response.
+            checkpoint.messages.pop();
+            const partial = output.quotaContinuation();
+            // Replace the previous join only when the same reply was interrupted again.
+            const note = checkpoint.messages.at(-1);
+            if (
+              partial &&
+              saved?.quotaContinuation &&
+              note?.role === "user" &&
+              note.content === CUT_REPLY_CONTINUATION_PROMPT &&
+              checkpoint.messages.at(-2)?.role === "assistant" &&
+              partial.text.startsWith(saved.quotaContinuation.text)
+            ) {
+              checkpoint.messages.splice(-2);
             }
+            await deliverFinishedShells(
+              (content) => {
+                checkpoint.messages.push({ role: "user", content, timestamp: Date.now() });
+              },
+              host.pendingShells,
+              { toolResults: [] },
+              signal,
+            );
+            if (partial) {
+              checkpoint.quotaContinuation = partial;
+              checkpoint.messages.push(
+                {
+                  ...last,
+                  stopReason: "stop",
+                  errorMessage: undefined,
+                  content: [{ type: "text", text: partial.text }],
+                },
+                { role: "user", content: CUT_REPLY_CONTINUATION_PROMPT, timestamp: Date.now() },
+              );
+            }
+            yielded = await saveStep(serializeTurnCheckpoint(checkpoint), "yield", retryAt);
+            if (yielded) return;
           }
         }
-        if (budgetExceeded) {
-          const budgetMessage = budget.ignoredWrapUp
-            ? WRAP_UP_STOPPED_NOTE
-            : toolCallBudgetExceededMessage(host.toolCallBudget.limit);
-          if (streamed.trim()) {
-            const suffix = `\n\n${budgetMessage}`;
-            queue.push({ type: "text", text: suffix });
-            streamed += suffix;
-          } else {
-            queue.push({ type: "text", text: budgetMessage });
-            streamed = budgetMessage;
-          }
-        } else if (terminatedReply && !host.pausePending) {
-          // The turn ended at a terminating tool result; its reply is the final answer.
-          if (streamed.trim()) {
-            const suffix = `\n\n${terminatedReply}`;
-            queue.push({ type: "text", text: suffix });
-            streamed += suffix;
-          } else {
-            queue.push({ type: "text", text: terminatedReply });
-            streamed = terminatedReply;
-          }
-        } else if (!host.pausePending && toolWorkPendingFinal) {
-          if (request.allowSilentEmpty) {
-            // Scheduled/FYI runs may finish after tools with no user-visible text.
-            streamed = "";
-          } else {
-            throw new ModelOutputError(MISSING_TOOL_FINAL_RESPONSE_ERROR);
-          }
-        } else if (!streamed.trim() && !host.pausePending) {
-          streamed = "";
-          const lastMessage = agent.state.messages.at(-1);
-          const fallback = lastMessage?.role === "assistant" ? assistantText(lastMessage) : "";
-          if (fallback.trim()) {
-            queue.push({ type: "text", text: fallback });
-            streamed = fallback;
-          } else if (toolWorkPendingFinal && !request.allowSilentEmpty) {
-            throw new ModelOutputError(MISSING_TOOL_FINAL_RESPONSE_ERROR);
-          } else if (wouldEndEmpty()) {
-            streamed = request.emptyResponseText?.trim() || "No response. Try again.";
-            queue.push({ type: "text", text: streamed });
-          }
-        }
-        // A turn that started fresh and ended in the model's own reply is kept as it was sent.
+
+        const { streamed, budgetExceeded, terminalMessage } = await output.finish(agent, {
+          ignoredWrapUp: budget.ignoredWrapUp,
+          fallbackState,
+          providerFailures,
+          rejectedRequests,
+        });
+        // A turn that ended in the model's own reply is kept as it was sent.
         // Only a turn with its person's message in history can stand in for it there.
         if (
           request.onTranscript &&
           request.sourceMessageId &&
-          !restored &&
+          prepared.turnMessageIds &&
           !budgetExceeded &&
-          !terminatedReply
+          !output.terminatedReply
         ) {
           const transcript = host.pausePending
             ? undefined
             : captureTurnTranscript(
                 sentContext?.context.messages,
                 terminalMessage,
-                [...turnMessageIds],
+                [...prepared.turnMessageIds],
                 request.sourceMessageId,
+                contextPolicy.turnCache(),
               );
           if (transcript) request.onTranscript(transcript);
+        } else if (request.onTranscript && request.sourceMessageId && prepared.turnMessageIds) {
+          getLogger().info("model.turn_transcript_skipped", {
+            reason: budgetExceeded ? "budget" : "tool-terminated",
+          });
+        }
+        if (
+          request.onVisibleTurnCache &&
+          request.sourceMessageId &&
+          !host.pausePending &&
+          !budgetExceeded
+        ) {
+          const hint = captureVisibleHistoryPrefix(
+            sentContext?.context.messages,
+            request.sourceMessageId,
+            contextPolicy.turnCache(),
+          );
+          if (hint) request.onVisibleTurnCache(hint);
         }
         queue.push(streamed.trim() ? { type: "done", text: streamed } : { type: "done" });
       } catch (error) {

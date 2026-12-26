@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Auth } from "@rakazo/auth";
-import { checkBreachedPassword } from "@rakazo/auth";
+import { checkBreachedPassword, unprovenAddressRecord } from "@rakazo/auth";
 import { isMessagingEmail, MAX_PASSWORD_LENGTH } from "@rakazo/core";
 import type { Db, HeldLease } from "@rakazo/db";
 import {
@@ -44,12 +44,15 @@ async function claimFirstAccount(
         name: "Account",
         email,
         emailVerified: true,
+        // The setup link is issued from a server shell, the same trust as the admin CLI grant.
+        serverAdmin: true,
         accounts: {
           create: { id: randomUUID(), accountId: id, providerId: "credential", password: hash },
         },
       },
       select: { id: true },
     });
+    await tx.verification.create({ data: { id: randomUUID(), ...unprovenAddressRecord(id) } });
     await bootstrapUserSpace(tx, user);
     await tx.deploymentSettings.update({
       where: { id: "default" },
@@ -126,7 +129,7 @@ export function mountFirstAccount(
           await recordSecurityEvent({
             type: "auth.sign_up",
             userId: claim.userId,
-            metadata: { via: "/first-account" },
+            metadata: { via: "/first-account", serverAdmin: true },
           });
         }
         return c.body(null, claim.status);

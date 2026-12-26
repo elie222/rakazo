@@ -10,34 +10,32 @@ import {
   MCP_PRESET_CONNECTOR_ID,
   matchAppCatalog,
   matchesAppConnection,
-  mcpEndpointRequiresOAuthClient,
   mcpPresetCatalogItem,
+  mcpPresetClientRequirement,
+  normalizeMcpEndpoint,
   presetsOutsideCatalog,
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  allowedCapabilityInstallWhere,
   appendEventInTransaction,
   assertToolAllowed,
   createThreadMessageInTransaction,
+  mcpServerIn,
+  organizationPolicyForSpace,
   personalOrOrganizationItemIn,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   ToolNotAllowedError,
+  usableMcpServerIn,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { loadOrganizationReconnectCheck } from "./connection-context.js";
 import { DEFAULT_CONNECTOR_ID } from "./connector-registry.js";
 
-const RECENT_MESSAGES = 50;
+type PresetDb = Pick<PrismaClient, "capabilityInstall" | "mcpServer" | "space" | "spacePolicy">;
 
-function normalizeEndpoint(url: string | null | undefined): string | null {
-  if (!url) return null;
-  try {
-    return new URL(url).href;
-  } catch {
-    return null;
-  }
-}
+const RECENT_MESSAGES = 50;
 
 function presetKey(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -56,48 +54,59 @@ function installPresetId(config: unknown): string | null {
  * default endpoint, saved preset id, or server name/slug.
  */
 export async function mcpPresetCatalogItems(
-  prisma: Pick<PrismaClient, "capabilityInstall" | "mcpServer">,
+  prisma: PresetDb,
   scope: { spaceId: string; userId: string },
   presets: readonly McpSourcePreset[],
 ): Promise<ConnectorCatalogItem[]> {
   if (presets.length === 0) return [];
-  const where = personalOrOrganizationItemIn(scope);
+  const [installsAllowed, serversAllowed, policy] = await Promise.all([
+    allowedCapabilityInstallWhere(prisma, scope.spaceId),
+    usableMcpServerIn(prisma, scope),
+    organizationPolicyForSpace(prisma, scope.spaceId),
+  ]);
   const [installs, servers] = await Promise.all([
     prisma.capabilityInstall.findMany({
-      where: { ...where, kind: "mcp" },
-      select: { source: true, secretId: true, config: true },
+      where: {
+        ...personalOrOrganizationItemIn(scope),
+        kind: { in: ["mcp", "api"] },
+        AND: [installsAllowed],
+      },
+      select: { kind: true, source: true, secretId: true, config: true },
     }),
     prisma.mcpServer.findMany({
-      where: { ...where, enabled: true, endpoint: { not: null } },
+      where: { ...serversAllowed, endpoint: { not: null } },
       select: { endpoint: true, secretId: true, name: true, slug: true },
     }),
   ]);
   const saved = [
     ...installs.map((row) => ({
-      url: normalizeEndpoint(row.source),
+      kind: row.kind === "api" ? ("api" as const) : ("mcp" as const),
+      url: normalizeMcpEndpoint(row.source),
       secretId: row.secretId,
       presetId: installPresetId(row.config),
       nameKey: null as string | null,
       slugKey: null as string | null,
     })),
     ...servers.map((row) => ({
-      url: normalizeEndpoint(row.endpoint),
+      kind: "mcp" as const,
+      url: normalizeMcpEndpoint(row.endpoint),
       secretId: row.secretId,
       presetId: null as string | null,
       nameKey: row.name ? presetKey(row.name) : null,
       slugKey: row.slug ? presetKey(row.slug) : null,
     })),
   ];
-  const eligibleRows = (noAuth: boolean) =>
-    noAuth ? saved : saved.filter((row) => Boolean(row.secretId));
-  return presets.map((preset) => {
-    const rows = eligibleRows(Boolean(preset.noAuth));
-    const fixedUrl = normalizeEndpoint(preset.url);
+  const eligibleRows = (kind: "mcp" | "api", noAuth: boolean) =>
+    saved.filter((row) => row.kind === kind && (noAuth || Boolean(row.secretId)));
+  return presets.flatMap((preset) => {
+    const kind = preset.kind ?? "mcp";
+    const rows = eligibleRows(kind, Boolean(preset.noAuth));
+    const fixedUrl = normalizeMcpEndpoint(preset.url);
     let connected: boolean;
     if (fixedUrl !== null) {
       connected = rows.some((row) => row.url === fixedUrl);
     } else {
-      const defaultUrl = normalizeEndpoint(preset.defaultUrl);
+      const defaultUrl = normalizeMcpEndpoint(preset.defaultUrl);
       const id = preset.id.toLowerCase();
       const idKey = presetKey(preset.id);
       const nameKey = presetKey(preset.name);
@@ -109,7 +118,8 @@ export async function mcpPresetCatalogItems(
           row.slugKey === idKey,
       );
     }
-    return mcpPresetCatalogItem(preset, connected);
+    const allowed = kind === "api" ? policy.allowCustomApis : policy.allowPersonalMcp;
+    return connected || allowed ? [mcpPresetCatalogItem(preset, connected)] : [];
   });
 }
 
@@ -129,7 +139,7 @@ export function appendPresetsOutsideCatalog(
 }
 
 export async function isMcpPresetConnected(
-  prisma: Pick<PrismaClient, "capabilityInstall" | "mcpServer">,
+  prisma: PresetDb,
   scope: { spaceId: string; userId: string },
   preset: McpSourcePreset,
 ): Promise<boolean> {
@@ -220,41 +230,74 @@ export async function connectApp(
         checkShared({ provider: entry.slug, providerRef: row.providerRef ?? null }),
       )
     : entry.connected && ((await provider?.needsReconnect?.(context, entry.slug)) ?? false);
-  if (entry.connected && !reconnect)
-    return {
-      status: "connected",
-      message: "This app is already connected and its tools are available.",
-    };
+  const preset =
+    entry.connectorId === MCP_PRESET_CONNECTOR_ID
+      ? presets.find((candidate) => candidate.id.toLowerCase() === entry.slug.toLowerCase())
+      : undefined;
+  const oauthEndpoint = preset?.signIn && !preset.deviceFlow && preset.url;
+  if (entry.connected && !reconnect && (orgOnly || (!provider && !oauthEndpoint)))
+    return { status: "connected", accessVerified: false };
+
+  // A saved OAuth client alone can mark a preset connected, even before sign-in succeeds.
+  const parent = oauthEndpoint
+    ? (
+        await deps.prisma.mcpServer.findMany({
+          where: {
+            ...mcpServerIn(context),
+            userId: context.userId,
+            organizationId: null,
+            enabled: true,
+            accountOfId: null,
+            endpoint: { not: null },
+            transport: { not: "stdio" },
+          },
+          select: { id: true, endpoint: true, spaceId: true, installId: true, secretId: true },
+          orderBy: { createdAt: "asc" },
+        })
+      ).find(
+        (server) => normalizeMcpEndpoint(server.endpoint) === normalizeMcpEndpoint(oauthEndpoint),
+      )
+    : undefined;
   const block = {
     ...appConnectCard({ ...entry, connected: false }),
-    ...(orgOnly ? { organizationConnectionId: shared.id } : {}),
+    ...(oauthEndpoint ? { requestedByUserId: context.userId } : {}),
+    ...(orgOnly && reconnect ? { organizationConnectionId: shared.id } : {}),
+    ...(parent
+      ? parent.spaceId === context.spaceId && !parent.installId
+        ? { accountParentId: parent.id }
+        : { accountServerId: parent.id }
+      : {}),
   };
   const committed = await deps.prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
     const nonce = `connect-app:${effectId}`;
     const replayed = await tx.message.findFirst({
       where: { threadId: target.threadId, clientNonce: nonce },
-      select: { id: true },
-    });
-    if (replayed) return null;
-    // A later request needs a card tied to its own run, even when the app is the same.
-    const recent = await tx.message.findMany({
-      where: { threadId: target.threadId, runId: target.id },
       select: { id: true, blocks: true },
-      orderBy: { createdAt: "desc" },
-      take: RECENT_MESSAGES,
     });
-    if (
-      recent.some((message) =>
-        storedMessageBlocks(message).some(
-          (candidate) =>
-            matchesAppConnection(candidate, entry.connectorId, entry.slug, DEFAULT_CONNECTOR_ID) &&
-            candidate.status === "pending" &&
-            candidate.organizationConnectionId === block.organizationConnectionId,
-        ),
-      )
-    )
-      return null;
+    // A later request needs a card tied to its own run, even when the app is the same.
+    const recent = replayed
+      ? [replayed]
+      : await tx.message.findMany({
+          where: {
+            threadId: target.threadId,
+            runId: target.id,
+            clientNonce: { startsWith: "connect-app:" },
+          },
+          select: { id: true, blocks: true },
+          orderBy: { createdAt: "desc" },
+          take: RECENT_MESSAGES,
+        });
+    for (const message of recent) {
+      for (const candidate of storedMessageBlocks(message)) {
+        if (
+          matchesAppConnection(candidate, entry.connectorId, entry.slug, DEFAULT_CONNECTOR_ID) &&
+          candidate.organizationConnectionId === block.organizationConnectionId
+        )
+          return candidate.status;
+      }
+    }
+    if (replayed) return "pending" as const;
     const message = await createThreadMessageInTransaction(tx, {
       threadId: target.threadId,
       botId: target.botId,
@@ -273,34 +316,37 @@ export async function connectApp(
     });
     return event;
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
-  if (committed)
+  if (committed === "connected") return { status: "connected", accessVerified: false };
+  if (committed !== "pending")
     await deps.events.notify(
       target.threadId,
       committed.seq,
       committed.firstResponse ? target.id : undefined,
     );
-  const shown = committed ? "Connection card shown." : "Connection card already shown.";
+  const shown =
+    committed !== "pending" ? "Connection card shown." : "Connection card already shown.";
   if (reconnect) {
     return {
       status: "pending",
       message: `${shown} The saved connection gives this app no tools, so the user must reconnect it. Wait for them to do so.`,
     };
   }
-  const preset =
-    entry.connectorId === MCP_PRESET_CONNECTOR_ID
-      ? presets.find((candidate) => candidate.id.toLowerCase() === entry.slug.toLowerCase())
-      : undefined;
-  const presetUrl = preset?.url;
+  // A saved secret may already contain a client. Let sign-in discover whether setup is needed.
+  const presetUrl = parent?.secretId ? undefined : preset?.url;
+  const requirement = mcpPresetClientRequirement(presetUrl);
   const hasDefaultClient =
-    presetUrl && mcpEndpointRequiresOAuthClient(presetUrl) && deps.hasDefaultMcpOAuthClient
+    presetUrl && requirement && deps.hasDefaultMcpOAuthClient
       ? ((await bestEffort(
           "check default MCP OAuth client",
           deps.hasDefaultMcpOAuthClient(presetUrl),
         )) ?? false)
       : false;
-  const needsOAuthClient =
-    Boolean(presetUrl && mcpEndpointRequiresOAuthClient(presetUrl)) && !hasDefaultClient;
-  if (needsOAuthClient) {
+  if (requirement && !hasDefaultClient) {
+    if (!requirement.requiresClientSecret)
+      return {
+        status: "pending",
+        message: `${shown} The user needs an OAuth client ID only. Connect opens setup with the redirect URI and provider guide. Wait for the user to finish setup.`,
+      };
     const hasComposio = presets.some((candidate) => candidate.id === "composio");
     return {
       status: "pending",

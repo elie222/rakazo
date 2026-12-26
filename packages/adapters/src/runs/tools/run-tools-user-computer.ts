@@ -1,6 +1,5 @@
 import path from "node:path";
 import type { AgentToolExecutionResult, ProcessEvent } from "@rakazo/adapter-kit";
-import type { ApprovalMode } from "@rakazo/core";
 import { redactSecrets } from "@rakazo/core";
 import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -34,7 +33,6 @@ import {
 } from "../../computers/screens/host-screen.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { isRunTaintedBeyondOwnComputer } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
 
 export {
@@ -74,69 +72,6 @@ export function userComputerOwner(input: {
   return allowed ? input.runUserId : undefined;
 }
 
-/**
- * The user's own computer asks a person first in Ask and Auto, whatever the rules allow, until they
- * choose "Allow in this space"; Never ask runs it, since pairing was consent, and a block refuses it. These tools run
- * only in the user's own runs (see userComputerOwner), so any effect of them past "intended" in
- * this space traces back to that approval. Removing every paired computer ends it, so pairing again
- * asks again. Screen control is approved per app. A routine runs unattended, so once it has read
- * outside content, such as a fetched page, every call asks again whatever the mode or earlier
- * approvals. The owner's own computer output does not count, so a routine can take several steps.
- */
-export async function userComputerGate(
-  ctx: RunContext,
-  blocked: boolean,
-  name: string,
-  args: Record<string, unknown>,
-  mode: ApprovalMode,
-): Promise<"deny" | "allow" | "ask"> {
-  if (blocked) return "deny";
-  if (ctx.run.trigger === "routine" && (await isRunTaintedBeyondOwnComputer(ctx))) return "ask";
-  // Pairing the desktop was the owner's consent; Never ask does not ask again.
-  if (mode === "never") return "allow";
-  const { deps, run } = ctx;
-  const pairedSince = await deps.userDevices?.pairedSince(run.userId);
-  if (!pairedSince) return "ask";
-  const where = {
-    spaceId: run.spaceId,
-    status: { in: ["approved", "executing", "completed", "uncertain"] },
-    createdAt: { gte: pairedSince },
-    run: { userId: run.userId },
-  };
-  if (!USER_COMPUTER_SCREEN_TOOLS.has(name)) {
-    const allowed = await deps.prisma.externalEffect.findFirst({
-      where: { ...where, kind: USER_COMPUTER_SHELL_TOOL },
-      select: { id: true },
-    });
-    return allowed ? "allow" : "ask";
-  }
-  const app = userComputerAppName(args.app).toLowerCase();
-  if (!app) return "ask";
-  // Every screen action records an effect, so page through them rather than cap the search.
-  let cursor: string | undefined;
-  for (;;) {
-    const page = await deps.prisma.externalEffect.findMany({
-      where: { ...where, kind: { in: [...USER_COMPUTER_SCREEN_TOOLS] } },
-      select: { id: true, request: true },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: SCREEN_APPROVAL_PAGE,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-    });
-    if (
-      page.some(
-        (effect) =>
-          userComputerAppName((effect.request as { app?: unknown } | null)?.app).toLowerCase() ===
-          app,
-      )
-    )
-      return "allow";
-    if (page.length < SCREEN_APPROVAL_PAGE) return "ask";
-    cursor = page.at(-1)!.id;
-  }
-}
-
-const SCREEN_APPROVAL_PAGE = 200;
-
 /** The working directory on the user's computer: their home or a folder inside it. */
 export function userComputerCwd(environment: HostComputerEnvironment, cwd: unknown): string {
   const paths = environment.platform === "win32" ? path.win32 : path.posix;
@@ -152,7 +87,7 @@ export function userComputerCwd(environment: HostComputerEnvironment, cwd: unkno
   return resolved;
 }
 
-async function lastValue<T>(values: AsyncIterable<T>): Promise<T> {
+export async function lastDeviceValue<T>(values: AsyncIterable<T>): Promise<T> {
   let result: { value: T } | undefined;
   for await (const value of values) result = { value };
   if (!result) throw new Error("no response");
@@ -311,10 +246,10 @@ export async function userComputerShell(ctx: RunContext, call: ToolCall) {
   const command = String(call.args.command ?? "");
   try {
     // The device only executes for a provisioned bot; provisioning is idempotent.
-    await lastValue(
+    await lastDeviceValue(
       devices.request(owner, { method: "provision", botId: bot.id, runId }, signal, deviceId),
     );
-    const environment = await lastValue(
+    const environment = await lastDeviceValue(
       devices.request<HostComputerEnvironment>(
         owner,
         { method: "environment", botId: bot.id, runId },
@@ -407,16 +342,18 @@ async function userComputerScreen(ctx: RunContext, call: ToolCall, request: Scre
   const { deviceId } = connected.device;
   const { signal } = ctx.context;
   try {
-    const value = await lastValue(
+    const value = await lastDeviceValue(
       devices.request<HostScreenObservation | HostScreenActResult>(
         owner,
-        { ...request, botId: ctx.bot.id, runId: ctx.runId },
+        { ...request, botId: ctx.bot.id, botName: ctx.bot.name, runId: ctx.runId },
         signal,
         deviceId,
       ),
     );
     if (request.method === "screenObserve")
-      return call.finish(screenToolResult(ctx, value as HostScreenObservation, "observed"));
+      return call.finish(
+        screenToolResult(ctx, deviceId, value as HostScreenObservation, "observed"),
+      );
     const acted = value as HostScreenActResult;
     const total = request.actions.length;
     const note = `completed ${acted.completed} of ${total} action${total === 1 ? "" : "s"}${
@@ -424,7 +361,7 @@ async function userComputerScreen(ctx: RunContext, call: ToolCall, request: Scre
     }`;
     return call.finish(
       acted.observation
-        ? screenToolResult(ctx, acted.observation, note)
+        ? screenToolResult(ctx, deviceId, acted.observation, note)
         : { completed: acted.completed, ...(acted.error ? { error: note } : {}) },
     );
   } catch (error) {
@@ -437,15 +374,17 @@ async function userComputerScreen(ctx: RunContext, call: ToolCall, request: Scre
   }
 }
 
-/** Only the window's name and size are stored; the rows and screenshot reach the model alone. */
+/** Only device and app identity, window title and size are stored; the rows and screenshot reach the model alone. */
 function screenToolResult(
   ctx: RunContext,
+  deviceId: string,
   observation: HostScreenObservation,
   note: string,
 ): AgentToolExecutionResult {
   const image = ctx.computer.acceptsImages ? observation.image : undefined;
   const details = {
     app: observation.app,
+    ...(observation.bundleId ? { bundleId: observation.bundleId } : {}),
     ...(observation.title ? { title: redactSecrets(observation.title, ctx.secrets) } : {}),
     ...(image ? { width: image.width, height: image.height } : {}),
   };
@@ -458,6 +397,6 @@ function screenToolResult(
       },
       ...(image ? [{ type: "image" as const, data: image.data, mimeType: image.mimeType }] : []),
     ],
-    details,
+    details: { ...details, deviceId },
   });
 }

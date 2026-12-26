@@ -16,7 +16,6 @@ import type { InboxRowAction } from "./inbox-swipe";
 import {
   applyUnreadOverrides,
   chatTarget,
-  createLatestQueue,
   inboxRowActionList,
   inboxRowActions,
   unreadOverrideKey,
@@ -297,45 +296,6 @@ describe("inbox row actions", () => {
   });
 });
 
-describe("latest queue", () => {
-  it("runs one request per key and settles after the newest value", async () => {
-    const send = createLatestQueue<number>();
-    const sent: Array<[string, number]> = [];
-    const pending: Array<() => void> = [];
-    const settled = vi.fn();
-    const request = (key: string) => (value: number) => {
-      sent.push([key, value]);
-      return new Promise<void>((resolve) => pending.push(resolve));
-    };
-    const a = send("a", 1, request("a"), settled);
-    void send("a", 2, request("a"), settled);
-    void send("a", 3, request("a"), settled);
-    const b = send("b", 1, request("b"), settled);
-    expect(sent).toEqual([
-      ["a", 1],
-      ["b", 1],
-    ]);
-    pending.shift()!();
-    await vi.waitFor(() => expect(sent).toHaveLength(3));
-    expect(sent[2]).toEqual(["a", 3]);
-    expect(settled).not.toHaveBeenCalled();
-    pending.shift()!();
-    await b;
-    pending.shift()!();
-    await a;
-    expect(settled).toHaveBeenCalledTimes(2);
-  });
-
-  it("settles and rejects when a request fails", async () => {
-    const send = createLatestQueue<boolean>();
-    const settled = vi.fn();
-    await expect(
-      send("a", true, () => Promise.reject(new Error("offline")), settled),
-    ).rejects.toThrow("offline");
-    expect(settled).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe("iOS swipe row", () => {
   const sections = [
     { id: "s1", name: "Work" },
@@ -349,8 +309,8 @@ describe("iOS swipe row", () => {
     const { key = "bot:1", ...props } = row;
     const activeSwipe: { current: OpenSwipe | null } = { current: null };
     const onAction = vi.fn<(action: InboxRowAction) => void>();
-    const onOrganize = vi.fn<InboxSwipeRowProps["onOrganize"]>();
-    const onEditSection = vi.fn<InboxSwipeRowProps["onEditSection"]>();
+    const onOrganize = vi.fn<NonNullable<InboxSwipeRowProps["onOrganize"]>>();
+    const onEditSection = vi.fn<NonNullable<InboxSwipeRowProps["onEditSection"]>>();
     const onSnooze = vi.fn<NonNullable<InboxSwipeRowProps["onSnooze"]>>();
     const container = document.createElement("div");
     const root = createRoot(container);

@@ -20,8 +20,9 @@ export function transcriptTime(offsetMs: number): string {
 export type MeetingCalendarAction = "once" | "series" | "skip" | "removeSeries";
 
 export function meetingCalendarActions(
-  event: Pick<MeetingCalendarOccurrence, "selection" | "recurring">,
+  event: Pick<MeetingCalendarOccurrence, "selection" | "recurring" | "automatic">,
 ): MeetingCalendarAction[] {
+  if (event.automatic) return event.recurring ? ["once", "series", "skip"] : ["once", "skip"];
   if (event.selection === "series") return ["skip", "removeSeries"];
   if (event.selection === "once") return event.recurring ? ["series", "skip"] : ["skip"];
   return event.recurring ? ["once", "series"] : ["once"];

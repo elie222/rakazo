@@ -36,7 +36,7 @@ function nameOf(el: Element) {
 }
 
 /** The live page helper's isolated-world script, run here against a page. */
-function page(html: string) {
+function page(html: string, now = () => 0) {
   const source = readFileSync(
     new URL("../../../../infra/sandboxes/computer/rakazo-page-browser", import.meta.url),
     "utf8",
@@ -52,6 +52,8 @@ function page(html: string) {
     },
   );
   const win = dom.window;
+  // Keep jsdom and CI scheduling time out of the order-line budget unless testing expiry.
+  Object.defineProperty(win.performance, "now", { value: now });
   // jsdom has no layout: every element is a 10 px square.
   (win.Element.prototype as unknown as { getBoundingClientRect: unknown }).getBoundingClientRect =
     () => ({ width: 10, height: 10, top: 0, left: 0, right: 10, bottom: 10, x: 0, y: 0 });
@@ -369,7 +371,123 @@ describe("purchase detection in the page helper", () => {
     expect(none.intent("Pay now")?.amount).toBe("");
   });
 
+  it("reads right-to-left shekel totals on long checkouts, split tags, bidi marks and savings summaries", () => {
+    const longCart = Array.from({ length: 450 }, (_, i) => `<p>מוצר ${i + 1}\n10.00 ₪</p>`).join(
+      "\n",
+    );
+    const shufersal = page(`
+      <main dir="rtl">
+        ${longCart}
+        <div>
+          <p>סה"כ מוצרים: 640.00 ₪</p>
+          <p>דמי משלוח: 29.90 ₪</p>
+          <p>סה"כ הנחות: 10.64 ₪</p>
+          <p>סה"כ לתשלום</p>
+          <p></p>
+          <p>659.26\u200e  ₪</p>
+          <p>סה"כ חיסכון בהזמנה זו: 42.50 ₪ (מתוך 701.76 ₪)</p>
+        </div>
+        <button type="button">אישור תשלום</button>
+      </main>`);
+    expect(shufersal.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
+
+    const splitLines = page(
+      `<p>סה"כ לתשלום</p>\n<span>659</span>\n<span>.26</span>\n<span>₪</span>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(splitLines.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
+
+    const splitPair = page(
+      `<p>סה"כ לתשלום</p>\n<span>659.26</span>\n<span>₪</span>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(splitPair.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
+
+    const bidiIsolate = page(
+      `<p>סה"כ לתשלום: \u2066659.26\u2069 ₪</p>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(bidiIsolate.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
+
+    const rtlAmountFirst = page(
+      `<div class="total-row"><span>659.26 ₪</span>\n<span>סה"כ לתשלום</span></div>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(rtlAmountFirst.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
+
+    // Amount-first RTL total row followed by a separate split fee row keeps the total row's amount.
+    const rtlFollowedByFee = page(
+      `<div class="total-row"><span>659.26 ₪</span>\n<span>סה"כ לתשלום</span></div>\n<div class="fee-row"><span>29.90</span>\n<span>₪</span>\n<span>דמי משלוח</span></div>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(rtlFollowedByFee.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
+
+    // Amount-first RTL row whose Hebrew total label is split across child spans still reads the total.
+    const rtlSplitLabel = page(
+      `<div class="total-row"><span>659.26 ₪</span>\n<span class="label"><span>סה"כ</span> <span>לתשלום</span></span></div>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(rtlSplitLabel.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
+
+    // Split prices with a trailing decimal separator retain their cents.
+    const trailingSepCurrencyFirst = page(
+      `<p>סה"כ לתשלום</p>\n<span>₪</span>\n<span>659.</span>\n<span>26</span>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(trailingSepCurrencyFirst.intent("אישור תשלום")?.amount).toBe("₪659.26");
+    const trailingSepInline = page(
+      `<p>סה"כ לתשלום</p>\n<span>₪659.</span>\n<span>26</span>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(trailingSepInline.intent("אישור תשלום")?.amount).toBe("₪659.26");
+    const trailingSepCurrencyAfter = page(
+      `<p>סה"כ לתשלום</p>\n<span>659.</span>\n<span>26</span>\n<span>₪</span>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(trailingSepCurrencyAfter.intent("אישור תשלום")?.amount).toBe("659.26 ₪");
+
+    // A partial scan could miss a conflicting total.
+    const oversized = page(
+      `<p>Total $10\n${"item\n".repeat(4000)}Total $20</p><button>Pay now</button>`,
+    );
+    expect(oversized.intent("Pay now")?.amount).toBe("?");
+
+    // Never steal a sibling fee when the total line itself names no amount.
+    const unrelatedSibling = page(
+      `<div><span>דמי משלוח</span>\n<span>29.90 ₪</span>\n<span>סה"כ לתשלום</span></div>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(unrelatedSibling.intent("אישור תשלום")?.amount).toBe("");
+
+    const shekelWord = page(
+      `<p>לתשלום: 659.26 ש”ח</p>\n<button type="button">אישור תשלום</button>`,
+    );
+    expect(shekelWord.intent("אישור תשלום")?.amount).toBe("659.26 ש”ח");
+  });
+
+  it.each(["₪659.26", "659.26 ₪", "659,26 ILS"])("accepts an equivalent total of %s", (other) => {
+    const checkout = page(`<p>Amount due ₪659.26\nTotal ${other}</p><button>Pay now</button>`);
+    expect(checkout.intent("Pay now")?.amount).toBe("₪659.26");
+  });
+
+  it.each(["Continue to pay", "מעבר לתשלום", "המשך לתשלום"])(
+    "ignores unpriced navigation: %s",
+    (label) => {
+      const checkout = page(
+        `<p>Total: $10</p>\n<button>${label}</button>\n<button>Pay now</button>`,
+      );
+      expect(checkout.intent("Pay now")?.amount).toBe("$10");
+    },
+  );
+
   it.each([
+    "<button>מעבר לתשלום</button>\n<p>$100</p>",
+    '<button type="button">Amount due</button>\n<p>$100</p>',
+    '<a href="#summary">Total</a>\n<p>100</p>\n<p>$</p>',
+    '<p>100 ₪</p>\n<button>סה"כ לתשלום</button>',
+  ])("keeps conflicting prices next to interactive labels: %s", (row) => {
+    const checkout = page(`<p>Total: $10</p>\n${row}\n<button>Pay now</button>`);
+    expect(checkout.intent("Pay now")?.amount).toBe("?");
+  });
+
+  it.each([
+    "$10\nAmount due: unavailable",
+    "$10\nAmount due: $10.001",
+    "₪659.26\nTotal ₪29.90",
+    "₪29.90\nAmount due ₪659.26",
+    "₪659.26 or ₪29.90\nTotal ₪29.90",
+    "₪659.26\nTotal\n29.90\n₪",
+    "₪659.26\nTotal $659.26",
     "$100, fee .99 USD",
     `$${"0".repeat(40)}1, total $100`,
     "\n.99 USD $100",
@@ -973,22 +1091,17 @@ describe("a key on the screen", () => {
   });
 
   it("finds the order summary at the end of a long page", () => {
-    const { intent, win } = page(`<div>${"<span>Item</span>".repeat(8000)}</div>
+    const { intent } = page(`<div>${"<span>Item</span>".repeat(8000)}</div>
       <p><span>Bananas × 6</span> <span>$3.00</span></p>
       <p>Total: $3.00</p><button>Place order</button>`);
-    // jsdom is slow over so many elements: the clock stands still, so the time budget is not what is tested.
-    (win as unknown as { performance: { now: () => number } }).performance.now = () => 0;
     expect(intent("Place order")?.items).toEqual([{ name: "Bananas × 6", amount: "$3.00" }]);
   });
 
   it("lists no order lines when reading them would hold up the purchase check", () => {
     const html = `<p><span>Bananas × 6</span> <span>$3.00</span></p>
       <p>Total: $3.00</p><button>Place order</button>`;
-    const { intent, win } = page(html);
     let now = 0;
-    // Each look at the clock moves it a second on: the reader is out of time at once.
-    (win as unknown as { performance: { now: () => number } }).performance.now = () =>
-      (now += 1000);
+    const { intent } = page(html, () => (now += 1000));
     expect(intent("Place order")).toMatchObject({ label: "Place order", amount: "$3.00" });
     expect(intent("Place order")).not.toHaveProperty("items");
   });

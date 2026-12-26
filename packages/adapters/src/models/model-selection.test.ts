@@ -253,7 +253,7 @@ describe("defaultCatalogModelId", () => {
 describe("subscriptionSignInChoice", () => {
   it("runs the plan's stronger model when the key default was left in place", () => {
     expect(subscriptionSignInChoice("anthropic", "claude-haiku-5-5", null)).toEqual({
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       thinkingLevel: "low",
     });
     expect(subscriptionSignInChoice("openai-codex", undefined, undefined)).toEqual({
@@ -492,7 +492,7 @@ describe("space catalog auth", () => {
     expect(auth.byProvider["openai-codex"]).toBe("oauth");
     expect(credentialFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { userId: scope.userId },
+        where: expect.objectContaining({ userId: scope.userId }),
       }),
     );
     expect(listsSpark(auth)).toBe(false);

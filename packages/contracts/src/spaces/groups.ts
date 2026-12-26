@@ -1,4 +1,5 @@
 import * as z from "zod";
+import type { Bot } from "../bots/bot.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
 import { Id } from "../ids.js";
 import { ThreadMessageSchema } from "../threads/thread-message.js";
@@ -15,6 +16,11 @@ export type GroupMember = z.infer<typeof GroupMemberSchema>;
 export const GROUP_MEMBER_MIN = 2;
 export const GROUP_MEMBER_MAX = 10;
 export const GROUP_NAME_MAX_LENGTH = 80;
+
+/** A group is visible across the Space, so a restricted bot cannot join it. */
+export function canJoinGroup(bot: Pick<Bot, "archivedAt" | "access">) {
+  return !bot.archivedAt && bot.access !== "selected";
+}
 
 /** Preserve pick order and the group name limit without splitting a surrogate pair. */
 export function defaultGroupName(names: readonly string[]): string {
@@ -36,6 +42,8 @@ export const GroupSchema = z.object({
   unread: z.boolean(),
   /** Hidden from the viewer's chat list until then; past, the chat has just woken. */
   snoozedUntil: z.string().nullable().optional(),
+  /** The viewer muted this chat: no pushes or alerts for its news. */
+  muted: z.boolean().optional(),
   updatedAt: z.string(),
   createdAt: z.string(),
 });

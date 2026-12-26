@@ -1,11 +1,16 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { openExternalUrl } from "./open-url";
+import { openExternalUrl, openProviderPage } from "./open-url";
 
-const mocks = vi.hoisted(() => ({ openURL: vi.fn(), openBrowserAsync: vi.fn() }));
-vi.mock("react-native", () => ({ Linking: { openURL: mocks.openURL } }));
+const mocks = vi.hoisted(() => ({
+  openURL: vi.fn(),
+  openBrowserAsync: vi.fn(),
+  platform: { OS: "ios" },
+}));
+vi.mock("react-native", () => ({ Linking: { openURL: mocks.openURL }, Platform: mocks.platform }));
 vi.mock("expo-web-browser", () => ({ openBrowserAsync: mocks.openBrowserAsync }));
 
 beforeEach(() => {
+  mocks.platform.OS = "ios";
   mocks.openURL.mockReset().mockResolvedValue(true);
   mocks.openBrowserAsync.mockReset().mockResolvedValue({ type: "opened" });
 });
@@ -44,4 +49,14 @@ it("settles without a browser fallback when nothing can open the link", async ()
   expect(mocks.openBrowserAsync).not.toHaveBeenCalled();
   mocks.openBrowserAsync.mockRejectedValue(new Error("no browser"));
   await expect(openExternalUrl("https://example.test/")).resolves.toBeUndefined();
+});
+
+it("opens provider pages in a browser tab on Android, where the provider's app would take them", async () => {
+  await openProviderPage("https://chatgpt.com/#settings/Security");
+  expect(mocks.openURL).toHaveBeenCalledWith("https://chatgpt.com/#settings/Security");
+  mocks.platform.OS = "android";
+  mocks.openURL.mockClear();
+  await openProviderPage("https://chatgpt.com/#settings/Security");
+  expect(mocks.openURL).not.toHaveBeenCalled();
+  expect(mocks.openBrowserAsync).toHaveBeenCalledWith("https://chatgpt.com/#settings/Security");
 });

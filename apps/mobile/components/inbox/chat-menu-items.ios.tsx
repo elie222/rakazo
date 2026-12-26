@@ -18,7 +18,7 @@ export function ChatActionButton({
 }: {
   action: InboxRowAction;
   /** The chat's leading swipe action, filled blue as a swipe button. */
-  leading: InboxRowAction;
+  leading?: InboxRowAction;
   swipe?: boolean;
   onAction: (action: InboxRowAction) => void;
 }) {
@@ -44,12 +44,13 @@ export function ChatMenuItems({
   pinned,
   notifyOnFinish,
   sectionId,
-  sections,
+  sections = [],
   onAction,
   onOrganize,
   onEditSection,
   snoozed,
   onSnooze,
+  onReorder,
 }: ChatMenuProps) {
   const { t, i18n } = useLingui();
   const { leading } = inboxRowActions({ unread, pinned });
@@ -57,13 +58,16 @@ export function ChatMenuItems({
     <ChatActionButton action={action} leading={leading} onAction={onAction} />
   );
   function moveTo(id: string | null) {
-    if (id !== (sectionId ?? null)) onOrganize({ sectionId: id });
+    if (id !== (sectionId ?? null)) onOrganize?.({ sectionId: id });
   }
   return (
     <>
       {button(leading)}
       {button(pinned ? "unpin" : "pin")}
-      {notifyOnFinish === undefined ? null : (
+      {onReorder ? (
+        <Button label={t`Reorder`} systemImage="arrow.up.arrow.down" onPress={onReorder} />
+      ) : null}
+      {notifyOnFinish === undefined || !onOrganize ? null : (
         <Button
           label={notifyOnFinish ? t`Silence notifications` : t`Resume notifications`}
           systemImage={notifyOnFinish ? "bell.slash" : "bell"}
@@ -83,30 +87,36 @@ export function ChatMenuItems({
           ))}
         </Menu>
       )}
-      <Menu label={t`Move to`} systemImage="folder">
-        {sections.map((section) => (
+      {onOrganize && onEditSection ? (
+        <Menu label={t`Move to`} systemImage="folder">
+          {sections.map((section) => (
+            <Toggle
+              key={section.id}
+              label={section.name}
+              isOn={sectionId === section.id}
+              onIsOnChange={() => moveTo(section.id)}
+            />
+          ))}
           <Toggle
-            key={section.id}
-            label={section.name}
-            isOn={sectionId === section.id}
-            onIsOnChange={() => moveTo(section.id)}
+            label={t`Unassigned`}
+            isOn={sectionId == null}
+            onIsOnChange={() => moveTo(null)}
           />
-        ))}
-        <Toggle label={t`Unassigned`} isOn={sectionId == null} onIsOnChange={() => moveTo(null)} />
-        <Divider />
-        <Button
-          label={t`New section`}
-          systemImage="folder.badge.plus"
-          onPress={() => onEditSection("create")}
-        />
-        {sections.some((section) => section.id === sectionId) ? (
+          <Divider />
           <Button
-            label={t`Rename section`}
-            systemImage="pencil"
-            onPress={() => onEditSection("rename")}
+            label={t`New section`}
+            systemImage="folder.badge.plus"
+            onPress={() => onEditSection("create")}
           />
-        ) : null}
-      </Menu>
+          {sections.some((section) => section.id === sectionId) ? (
+            <Button
+              label={t`Rename section`}
+              systemImage="pencil"
+              onPress={() => onEditSection("rename")}
+            />
+          ) : null}
+        </Menu>
+      ) : null}
       {button("archive")}
       {button("delete")}
     </>

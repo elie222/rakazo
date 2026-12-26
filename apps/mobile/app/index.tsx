@@ -3,28 +3,22 @@ import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
 import { enabledWorkspaceApps } from "@rakazo/contracts";
 import { accountDisplay, chatSnoozed } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import { useQuery } from "@tanstack/react-query";
 import type { Href } from "expo-router";
 import { Redirect, useGlobalSearchParams, useIsFocused, usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { ListViewToken } from "react-native";
-import {
-  ActivityIndicator,
-  Alert,
-  AppState,
-  FlatList,
-  Platform,
-  Pressable,
-  RefreshControl,
-  Text,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { ActivityIndicator, Alert, AppState, Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { BotOrganizeModal } from "../components/inbox/bot-organize-modal";
-import { ActivitySection } from "../components/inbox/inbox-activity";
+import type { ListRow, ParkedOrganizeChoice } from "../components/inbox/account-inboxes";
+import { AccountInboxRow, useAccountInboxes } from "../components/inbox/account-inboxes";
+import { BotOrganizeModal, ParkedOrganizeModal } from "../components/inbox/bot-organize-modal";
+import { BotReorderList } from "../components/inbox/bot-reorder-list";
 import { InboxErrorState } from "../components/inbox/inbox-error-state";
 import { InboxFooter, inboxFooterRoom } from "../components/inbox/inbox-footer";
 import { InboxHeader, inboxHeaderHeight } from "../components/inbox/inbox-header";
+import { InboxList } from "../components/inbox/inbox-list";
+import { InboxListHeader } from "../components/inbox/inbox-list-header";
 import {
   InboxListFooter,
   InboxNewBot,
@@ -32,51 +26,50 @@ import {
   useInboxRenderItem,
 } from "../components/inbox/inbox-render-item";
 import { CompactRowsContext, SelectedChatContext } from "../components/inbox/inbox-rows";
-import { createInboxStyles, inboxListPadding } from "../components/inbox/inbox-styles";
+import { createInboxStyles } from "../components/inbox/inbox-styles";
 import { INBOX_TOOLBAR_ROOM, InboxToolbar } from "../components/inbox/inbox-toolbar";
-import { NativeInboxList } from "../components/inbox/native-inbox-list";
-import {
-  OnboardingChecklist,
-  useOnboardingChecklist,
-} from "../components/inbox/onboarding-checklist";
+import { useOnboardingChecklist } from "../components/inbox/onboarding-checklist";
 import { PickChatPane } from "../components/inbox/pick-chat-pane";
-import { PinnedPagesSection, usePinnedPages } from "../components/inbox/pinned-pages-section";
-import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
+import { usePinnedPages } from "../components/inbox/pinned-pages-section";
 import { currentApiBase } from "../lib/api/api";
-import { selectSpace } from "../lib/api/api-server";
 import type { MobileBot, MobileGroup } from "../lib/api/mobile-types";
 import { useRosterSignals, useSpaceChanges } from "../lib/api/roster-signals";
 import {
   currentReadySessionGeneration,
+  currentSessionAccountGeneration,
   currentSessionGeneration,
+  peekSettledSessionToken,
   settledSessionToken,
   subscribeSessionGeneration,
 } from "../lib/api/session";
 import { errorText } from "../lib/api/user-error";
-import { mobileTokens, resolveMobileAppearance } from "../lib/appearance/appearance";
+import { resolveMobileAppearance } from "../lib/appearance/appearance";
 import { signOut } from "../lib/auth/api-auth";
 import { explicitSignInRoute } from "../lib/auth/auth-routing";
-import { hasSignedInBefore, rememberSignedIn } from "../lib/auth/returning-user";
-import { AvatarViewportScope, createAvatarViewport } from "../lib/bots/avatar-life";
-import { mobileLogoAvatarActivity } from "../lib/bots/logo-avatar-activity";
+import {
+  getCachedSignedInBefore,
+  hasSignedInBefore,
+  rememberSignedIn,
+} from "../lib/auth/returning-user";
 import { useUiLocale } from "../lib/i18n/i18n";
+import { fetchSpaceActivity } from "../lib/inbox/activity";
 import { useArchivedCount } from "../lib/inbox/archived/use-archived-count";
 import { chatRpc } from "../lib/inbox/chat-rpc";
 import type { CreateAction } from "../lib/inbox/create-chooser";
+import { creationSpace } from "../lib/inbox/create-chooser";
+import { getSettledStartupSession } from "../lib/inbox/inbox-cache-disk";
 import { onInboxChanged, onOpenChatFromInbox } from "../lib/inbox/inbox-changes";
 import { retainInboxValue } from "../lib/inbox/inbox-retention";
-import type { InboxItem, InboxSpace, PinnedChat } from "../lib/inbox/inbox-spaces";
+import type { InboxSpace } from "../lib/inbox/inbox-spaces";
 import {
+  buildInboxListData,
   canDeleteInboxSpace,
   deleteSpaceTitle,
   inboxHasNoChats,
-  inboxItemKey,
   inboxNeedsCreateHint,
-  inboxSignal,
   removeInboxSpace,
   retryInboxSpaceFallback,
   selectInboxSpace,
-  spaceInboxItems,
 } from "../lib/inbox/inbox-spaces";
 import { applyUnreadOverrides, withoutArchiving } from "../lib/inbox/inbox-swipe";
 import { inboxChats, preloadChats } from "../lib/inbox/preload-chats";
@@ -84,37 +77,40 @@ import { loadSavedInbox } from "../lib/inbox/saved-chats";
 import type { OrganizeTarget } from "../lib/inbox/sections/organize-target";
 import { findOrganizeTarget } from "../lib/inbox/sections/organize-target";
 import { useCollapsedSections } from "../lib/inbox/sections/use-collapsed-sections";
+import { useBotReorder } from "../lib/inbox/use-bot-reorder";
 import { useInbox, useInboxPrompts } from "../lib/inbox/use-inbox";
 import { useInboxChatActions } from "../lib/inbox/use-inbox-chat-actions";
 import { useInboxDay } from "../lib/inbox/use-inbox-day";
 import { useInboxHeader } from "../lib/inbox/use-inbox-header";
-import { useSnoozeClock } from "../lib/inbox/use-snooze-clock";
+import { useInboxView } from "../lib/inbox/use-inbox-view";
 import { useSpaceActivity } from "../lib/inbox/use-space-activity";
 import { readableGutters } from "../lib/layout/adaptive-layout";
 import { useContentBottomInset } from "../lib/layout/content-bottom-inset";
-import { useTopBarInset } from "../lib/layout/floating-header";
 import { useSplitView } from "../lib/layout/split-view";
 import { hapticImpact, hapticSelection } from "../lib/native/haptics";
 import { native, useThemedStyles } from "../lib/native/native";
 import { iosAtLeast } from "../lib/native/native-controls";
 import { forgetAppBadge, syncInboxAppBadge, unreadChatCount } from "../lib/notifications/app-badge";
 import { registerPushToken } from "../lib/notifications/push";
-import { loadActivityMode, saveActivityMode } from "../lib/preferences/activity-mode";
-import { usePublishSearchInbox } from "../lib/search/use-publish-search-inbox";
-import { organizationSwitchEpoch, subscribeOrganizationSwitch } from "../lib/spaces/organizations";
+import {
+  getCachedActivityMode,
+  loadActivityMode,
+  saveActivityMode,
+} from "../lib/preferences/activity-mode";
+import { queryClient, rpcQuery } from "../lib/query/query";
+import {
+  openInboxChat,
+  organizationSwitchEpoch,
+  selectSpaceAcrossOrganizations,
+  subscribeOrganizationSwitch,
+} from "../lib/spaces/organizations";
 import { confirmUnsentSendLoss } from "../lib/thread/send/unsent-send-warning";
 
-/** A row counts as on screen as soon as any of it shows. */
-const AVATAR_VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 // A list narrower than this, beside an open chat, uses tighter rows.
 const COMPACT_LIST_WIDTH = 360;
 
-async function openMobileSpace(spaceId: string | undefined, open: () => void) {
-  if (spaceId && !(await selectSpace(spaceId))) {
-    Alert.alert(t`Could not switch spaces`, t`Try again.`);
-    return;
-  }
-  open();
+function openMobileSpace(spaceId: string | undefined, open: () => void) {
+  return openInboxChat(spaceId, open, () => Alert.alert(t`Could not switch spaces`, t`Try again.`));
 }
 
 export default function HomeRoute() {
@@ -133,36 +129,42 @@ export function InboxPane(props: InboxPaneProps) {
   return <HomeSession embedded {...props} />;
 }
 
-export function HomeSession({
-  embedded = false,
-  visible = true,
-  onSelectSpace,
-  onShareSelect,
-}: InboxPaneProps & { embedded?: boolean }) {
+type HomeProps = InboxPaneProps & { embedded?: boolean };
+
+export function HomeSession(props: HomeProps) {
+  const account = useSyncExternalStore(subscribeSessionGeneration, currentSessionAccountGeneration);
+  return <AccountInbox key={account} {...props} />;
+}
+
+function AccountInbox({ embedded = false, visible = true, ...props }: HomeProps) {
   const generation = useSyncExternalStore(subscribeSessionGeneration, currentSessionGeneration);
   const ready = useSyncExternalStore(subscribeSessionGeneration, currentReadySessionGeneration);
+  const inboxFilter = useState<string | null>(null);
   const organizationEpoch = useSyncExternalStore(
     subscribeOrganizationSwitch,
     organizationSwitchEpoch,
   );
   return (
     <Home
-      key={`${generation}:${ready}:${organizationEpoch}`}
       embedded={embedded}
       visible={visible}
-      onSelectSpace={onSelectSpace}
-      onShareSelect={onShareSelect}
+      inboxFilter={inboxFilter}
+      key={`${generation}:${ready}:${organizationEpoch}`}
+      {...props}
     />
   );
 }
 
 function Home({
+  inboxFilter: [filter, setFilter],
   embedded,
   visible: sidebarVisible = true,
   onSelectSpace,
   onShareSelect,
-}: InboxPaneProps & { embedded: boolean }) {
-  const tokens = mobileTokens();
+}: InboxPaneProps & {
+  embedded: boolean;
+  inboxFilter: [string | null, (id: string | null) => void];
+}) {
   const appearance = resolveMobileAppearance();
   const styles = useThemedStyles(createInboxStyles);
   const { t } = useLingui();
@@ -176,6 +178,7 @@ function Home({
   });
   const {
     bots,
+    unreadOverrides,
     setBots,
     groups,
     setGroups,
@@ -190,36 +193,48 @@ function Home({
     inboxLoading,
     loadFailure,
     refreshing,
-    billingReady,
     badgeLoad,
     inboxRequestId,
     inboxLoaded,
     creatingFirstBot,
     loadBots,
     refreshBots,
-  } = useInbox(spaceActionRef, paneVisible);
-  const [sessionLoaded, setSessionLoaded] = useState(false);
-  const [hasSession, setHasSession] = useState(false);
-  const [returningUser, setReturningUser] = useState(false);
+  } = useInbox(spaceActionRef);
+  const [initialSession] = useState(() => {
+    const startup = getSettledStartupSession();
+    if (startup) return startup;
+    const peeked = peekSettledSessionToken();
+    const before = getCachedSignedInBefore();
+    return peeked !== undefined && before !== null
+      ? { hasSession: Boolean(peeked), returningUser: before }
+      : null;
+  });
+  const [sessionLoaded, setSessionLoaded] = useState(() => initialSession !== null);
+  const [hasSession, setHasSession] = useState(() => initialSession?.hasSession ?? false);
+  const [returningUser, setReturningUser] = useState(() => initialSession?.returningUser ?? false);
   const [organizeTarget, setOrganizeTarget] = useState<OrganizeTarget | null>(null);
+  const [parkedOrganizeTarget, setParkedOrganizeTarget] = useState<ParkedOrganizeChoice | null>(
+    null,
+  );
   const organizeRequestId = useRef(0);
-  const [activityMode, setActivityMode] = useState(false);
-  const [activityModeLoaded, setActivityModeLoaded] = useState(false);
+  const [initialActivityMode] = useState(() => getCachedActivityMode());
+  const [activityMode, setActivityMode] = useState(() => initialActivityMode ?? false);
+  const [activityModeLoaded, setActivityModeLoaded] = useState(() => initialActivityMode !== null);
   const [spaceBusy, setSpaceBusy] = useState(false);
   const [spaceRecoveryId, setSpaceRecoveryId] = useState<string | null>(null);
   const userId = me?.userId;
   const { collapsed, toggleCollapsed, loaded: collapsedLoaded } = useCollapsedSections(userId);
-  // Collapsed sections and the view load before the inbox first renders, so neither jumps on launch.
   const ready = sessionLoaded && collapsedLoaded && activityModeLoaded;
 
   useEffect(() => {
+    if (activityModeLoaded) return;
     void loadActivityMode().then((on) => {
       setActivityMode(on);
       setActivityModeLoaded(true);
     });
-  }, []);
+  }, [activityModeLoaded]);
 
-  useInboxPrompts(paneVisible, userId, billingReady);
+  useInboxPrompts(paneVisible, userId);
 
   const toggleActivityMode = useCallback(() => {
     hapticSelection();
@@ -238,23 +253,22 @@ function Home({
   }, []);
 
   useEffect(() => {
+    if (sessionLoaded) return;
     void Promise.all([settledSessionToken(), hasSignedInBefore()]).then(([token, before]) => {
-      // Sessions saved before this mark existed are recorded on their first open.
       if (token) void rememberSignedIn();
       setHasSession(Boolean(token));
       setReturningUser(before);
       setSessionLoaded(true);
     });
-  }, []);
+  }, [sessionLoaded]);
 
   useEffect(() => {
     if (!hasSession || onShareSelect) return;
     void registerPushToken().catch(() => undefined);
   }, [hasSession, onShareSelect]);
 
-  // Show the inbox saved on this device until the first live load replaces it.
   useEffect(() => {
-    if (!hasSession) return;
+    if (!hasSession || me !== null || inboxLoaded.current) return;
     let cancelled = false;
     void loadSavedInbox().then((saved) => {
       if (cancelled || !saved || inboxLoaded.current) return;
@@ -267,21 +281,25 @@ function Home({
     return () => {
       cancelled = true;
     };
-  }, [hasSession]);
+  }, [hasSession, me]);
 
   const inboxShown = hasSession && paneVisible;
-  useRosterSignals(loadBots, inboxShown);
-  useSpaceChanges("preferences", loadBots, inboxShown, { onForeground: false });
+  // Keep phone inbox live while a chat sits above it so Back paints up-to-date bots with zero reload.
+  const rosterActive = hasSession && (onShareSelect || embedded ? paneVisible : true);
+  useRosterSignals(loadBots, rosterActive);
+  useSpaceChanges("preferences", loadBots, rosterActive, { onForeground: false });
   useEffect(
     () =>
-      paneVisible ? onInboxChanged(() => void refreshBots().catch(() => undefined)) : undefined,
-    [paneVisible, refreshBots],
+      rosterActive
+        ? onInboxChanged(
+            () => void (paneVisible ? refreshBots() : loadBots()).catch(() => undefined),
+          )
+        : undefined,
+    [rosterActive, paneVisible, refreshBots, loadBots],
   );
 
-  const archivedCount = useArchivedCount(me?.spaceId, hasSession);
   const hasPinnedPages = usePinnedPages(hasSession && !onShareSelect).length > 0;
   const {
-    unreadOverrides,
     archiving,
     updateChat,
     botAction,
@@ -296,6 +314,7 @@ function Home({
     snoozeChat,
   } = useInboxChatActions({
     confirmationActive: inboxShown,
+    inboxRequestId,
     loadBots,
     setBots,
     setGroups,
@@ -304,11 +323,12 @@ function Home({
 
   const { activity, activityStatus, clearActivity, activityRequestId, loadActivity } =
     useSpaceActivity({
-      hasSession,
-      activityMode,
+      active: hasSession && activityMode,
       inSight: paneVisible,
+      readActivity: fetchSpaceActivity,
       spaceActionRef,
     });
+  useSpaceChanges("runs", loadActivity, hasSession && activityMode && paneVisible);
 
   const visible = useMemo(
     () => withoutArchiving("bot", applyUnreadOverrides("bot", bots, unreadOverrides), archiving),
@@ -353,10 +373,33 @@ function Home({
           : [],
     [shownSpaces, me, visible, visibleGroups, botSections, t, locale],
   );
-  usePublishSearchInbox(inboxSpaces, me !== null);
-  const snoozeNow = useSnoozeClock(
-    inboxSpaces.flatMap((space) => [...space.bots, ...space.groups]),
+  const inbox = useInboxView(inboxSpaces, me !== null, filter);
+  useEffect(() => {
+    if (filter && !inboxLoading && inboxLoaded.current && !inbox.selected) setFilter(null);
+  }, [filter, inbox.selected, inboxLoaded, inboxLoading, setFilter]);
+  const archivedCount = useArchivedCount(
+    me?.spaceId,
+    hasSession,
+    inbox.spaces,
+    inbox.selected?.value,
   );
+  const accounts = useAccountInboxes(
+    hasSession && !onShareSelect && !activityMode,
+    paneVisible,
+    inboxSpaces,
+    me?.userId,
+  );
+  const snoozeNow = accounts.now;
+  const { reordering, canReorder, reorderSpaces, enterReorder, exitReorder, commitReorder } =
+    useBotReorder({
+      currentSpaceId: me?.spaceId,
+      baseBots: bots,
+      baseSpaces: spaces,
+      displaySpaces: inbox.spaces,
+      now: snoozeNow,
+      disabled: Boolean(onShareSelect || activityMode || inbox.labels.size),
+      loadBots,
+    });
   // Rows read only each space's sections; keeping the list while they are unchanged keeps the row
   // renderer, so a new preview doesn't re-render every row.
   const [keptSections, setKeptSections] = useState<Pick<InboxSpace, "id" | "botSections">[]>([]);
@@ -365,50 +408,15 @@ function Home({
     inboxSpaces.map(({ id, botSections }) => ({ id, botSections })),
   );
   if (spaceSections !== keptSections) setKeptSections(spaceSections);
-  const listData = useMemo((): InboxItem[] => {
-    // Only bot threads support importing shares; use the same rows for every target.
-    if (onShareSelect)
-      return spaceInboxItems(
-        inboxSpaces
-          .filter((space) => space.bots.length > 0)
-          .map((space) => ({ ...space, groups: [] })),
-        collapsed,
-        undefined,
-        snoozeNow,
-      );
-    // Pins sit above the list as tiles, as on desktop.
-    const otherSpaces = shownSpaces.filter((space) => space.id !== me?.spaceId);
-    const pinned: PinnedChat[] = [
-      ...[...visible, ...otherSpaces.flatMap((space) => space.bots)]
-        .filter((bot) => bot.pinned && !chatSnoozed(bot, snoozeNow))
-        .map((bot) => ({ kind: "bot" as const, bot })),
-      ...[...visibleGroups, ...otherSpaces.flatMap((space) => space.groups)]
-        .filter((group) => group.pinned && !chatSnoozed(group, snoozeNow))
-        .map((group) => ({ kind: "group" as const, group })),
-    ];
-    // A snoozed pin waits under Snoozed rather than in the tiles.
-    const sidebarSpaces = inboxSpaces.map((space) => ({
-      ...space,
-      bots: space.bots.filter((bot) => !bot.pinned || chatSnoozed(bot, snoozeNow)),
-      groups: space.groups.filter((group) => !group.pinned || chatSnoozed(group, snoozeNow)),
-    }));
-    const items: InboxItem[] = spaceInboxItems(sidebarSpaces, collapsed, me?.spaceId, snoozeNow);
-    return pinned.length > 0 ? [{ type: "pinned", chats: pinned }, ...items] : items;
-  }, [
-    inboxSpaces,
-    collapsed,
-    me?.spaceId,
-    shownSpaces,
-    visible,
-    visibleGroups,
-    locale,
-    onShareSelect,
-    snoozeNow,
-  ]);
-  // The first chats the inbox lists open from a saved copy on their first tap.
+  const listData = useMemo(
+    () => buildInboxListData(inbox, collapsed, me?.spaceId, snoozeNow, Boolean(onShareSelect)),
+    [inbox, collapsed, me?.spaceId, locale, onShareSelect, snoozeNow],
+  );
+  // Inbox changes refresh saved messages even for chats that have never been opened.
   useEffect(() => {
-    if (inboxLoaded.current && !onShareSelect) void preloadChats(inboxChats(listData));
-  }, [listData, onShareSelect]);
+    if (paneVisible && inboxLoaded.current && !onShareSelect)
+      void bestEffort("refresh inbox chats", preloadChats(inboxChats(listData)));
+  }, [listData, onShareSelect, paneVisible, badgeLoad]);
   // Snoozed chats stay off the icon until they wake.
   const badgeCount = me
     ? unreadChatCount(
@@ -437,52 +445,22 @@ function Home({
   const insets = useSafeAreaInsets();
   const contentBottomInset = useContentBottomInset();
   // An unfolded or tablet window keeps the inbox in a centred column.
-  const windowWidth = useWindowDimensions().width;
-  const { inboxWidth } = useSplitView();
-  const compactRows = embedded && inboxWidth < COMPACT_LIST_WIDTH;
+  const { inboxWidth, windowWidth } = useSplitView();
   const inboxInsets = { left: insets.left, right: embedded ? 0 : insets.right };
   const inboxLayoutWidth = embedded ? inboxWidth : windowWidth;
   const columnInsets = readableGutters(inboxLayoutWidth, inboxInsets);
+  const compactRows =
+    embedded && inboxLayoutWidth - columnInsets.left - columnInsets.right < COMPACT_LIST_WIDTH;
   // Liquid Glass uses the native bar: glass bar items and a native menu.
   // The list beside a chat and the share picker have no navigation bar of their own.
   const nativeHeader = iosAtLeast(26) && !embedded && !onShareSelect;
-  const showToolbar = nativeHeader && ready && hasSession;
+  const showToolbar = nativeHeader && ready && hasSession && !reordering;
   const topBarRoom = nativeHeader || onShareSelect ? 0 : inboxHeaderHeight(insets.top, embedded);
   const bottomBarRoom = showToolbar
     ? INBOX_TOOLBAR_ROOM
     : embedded && !onShareSelect
       ? inboxFooterRoom(insets.bottom)
       : 0;
-  const topBarInset = useTopBarInset();
-  const listRef = useRef<FlatList<InboxItem>>(null);
-  const jumpSignals = useSyncExternalStore(
-    mobileLogoAvatarActivity.subscribe,
-    useMemo(() => {
-      let previous: ReturnType<typeof inboxSignal>[] = [];
-      return () => {
-        const next = listData.map(inboxSignal);
-        if (
-          next.length !== previous.length ||
-          next.some(
-            (signal, index) =>
-              signal.unread !== previous[index]?.unread ||
-              signal.attention !== previous[index]?.attention,
-          )
-        )
-          previous = next;
-        return previous;
-      };
-    }, [listData]),
-  );
-  const jumpKeys = useMemo(() => listData.map(inboxItemKey), [listData]);
-  const unreadJump = useUnreadJumpPills({
-    signals: jumpSignals,
-    keys: jumpKeys,
-    listRef,
-    topInset: nativeHeader ? topBarInset : topBarRoom,
-    bottomInset: contentBottomInset + bottomBarRoom,
-    restingOffset: nativeHeader ? -topBarInset : 0,
-  });
   const router = useRouter();
   const pathname = usePathname();
   const openParams = useGlobalSearchParams<{ botId?: string; groupId?: string }>();
@@ -554,7 +532,7 @@ function Home({
         const selected =
           spaceActionRef.current.recoveryId === spaceId
             ? await retryInboxSpaceFallback(spaceId, refresh)
-            : await selectInboxSpace(spaceId, refresh);
+            : await selectInboxSpace(spaceId, refresh, selectSpaceAcrossOrganizations);
         if (!selected) throw new Error(t`Could not switch spaces`);
       } catch (err) {
         const message = errorText(err, t`Could not switch spaces`);
@@ -638,31 +616,41 @@ function Home({
     [router],
   );
 
-  const newBot = useCallback(
-    (spaceId?: string) =>
-      openCreate({
-        pathname: "/new-bot",
-        params: { avatarSet: me?.botAvatarSet, ...(spaceId ? { spaceId } : {}) },
-      }),
-    [me?.botAvatarSet, openCreate],
-  );
-
+  const filteredTarget = creationSpace(inbox, me?.spaceId);
   const runCreateAction = useCallback(
-    (action: CreateAction) => {
-      if (action === "bot") newBot();
-      else if (action === "section") {
-        if (Platform.OS === "ios" && spaces.length === 1) promptCreateSection();
-        else openCreate("/new-section");
-      } else openCreate(action === "group" ? "/new-group" : "/new-space");
+    (action: CreateAction, spaceId = filteredTarget) => {
+      if (action === "section" && Platform.OS === "ios" && spaces.length === 1 && !spaceId)
+        return promptCreateSection();
+      openCreate({
+        pathname: `/new-${action}`,
+        params: {
+          ...(spaceId ? { spaceId } : {}),
+          ...(action === "bot" ? { avatarSet: me?.botAvatarSet } : {}),
+        },
+      });
     },
-    [newBot, openCreate, promptCreateSection, spaces.length],
+    [filteredTarget, me?.botAvatarSet, openCreate, promptCreateSection, spaces.length],
+  );
+  const newBot = useCallback(
+    (spaceId?: string) => runCreateAction("bot", spaceId),
+    [runCreateAction],
   );
 
-  const workspaceApps = useMemo(() => enabledWorkspaceApps(me?.labs), [me?.labs]);
+  const collectionsQuery = useQuery(
+    { ...rpcQuery("collections/list", {}), enabled: hasSession && ready },
+    queryClient,
+  );
+  const hasCollections = (collectionsQuery.data?.length ?? 0) > 0;
+  const workspaceApps = useMemo(
+    () => enabledWorkspaceApps(me?.labs, { showCollections: hasCollections }),
+    [me?.labs, hasCollections],
+  );
   useInboxHeader({
     nativeHeader,
     ready,
     hasSession,
+    reordering,
+    onDoneReordering: exitReorder,
     activityMode,
     toggleActivityMode,
     runCreateAction,
@@ -672,21 +660,21 @@ function Home({
   const openBot = useCallback(
     (bot: MobileBot | SpaceBot) => {
       if (spaceActionRef.current.busy || spaceActionRef.current.recoveryId) return;
-      void openMobileSpace(bot.spaceId, () => {
+      void openMobileSpace(bot.spaceId ?? me?.spaceId, () => {
         if (onShareSelect) onShareSelect(bot);
         else openChat({ pathname: "/thread", params: { botId: bot.id, name: bot.name } });
       });
     },
-    [openChat, onShareSelect],
+    [openChat, onShareSelect, me?.spaceId],
   );
   const openGroup = useCallback(
     (group: MobileGroup | SpaceGroup) => {
       if (spaceActionRef.current.busy || spaceActionRef.current.recoveryId) return;
-      void openMobileSpace(group.spaceId, () =>
+      void openMobileSpace(group.spaceId ?? me?.spaceId, () =>
         openChat({ pathname: "/group-thread", params: { groupId: group.id, name: group.name } }),
       );
     },
-    [openChat],
+    [openChat, me?.spaceId],
   );
   const organize = useCallback(
     async (kind: "bot" | "group", chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup) => {
@@ -729,11 +717,7 @@ function Home({
     [organize],
   );
 
-  const [avatarViewport] = useState(createAvatarViewport);
-  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ListViewToken[] }) =>
-    avatarViewport.update(viewableItems.map((token) => token.key)),
-  ).current;
-  const renderItem = useInboxRenderItem({
+  const renderActiveItem = useInboxRenderItem({
     appearance,
     botAction,
     chooseInboxSpace,
@@ -751,6 +735,7 @@ function Home({
     organizeBot,
     organizeFromMenu,
     organizeGroup,
+    onReorderBots: canReorder ? enterReorder : undefined,
     snoozeChat,
     spaceBusy,
     spaceRecoveryId,
@@ -761,7 +746,7 @@ function Home({
 
   const checklist = useOnboardingChecklist({
     userId,
-    enabled: Boolean(ready && hasSession && !onShareSelect && !creatingFirstBot && billingReady),
+    enabled: Boolean(ready && hasSession && !onShareSelect && !creatingFirstBot),
   });
 
   if (!ready) {
@@ -781,65 +766,93 @@ function Home({
   const activityView = !onShareSelect && activityMode && Boolean(userId);
   const showActivity = activityView && !showLoadFailure;
   const showPins = !onShareSelect && !activityView && !showLoadFailure && hasPinnedPages;
-  const showChecklist =
+  const showOnboarding =
     !onShareSelect && !activityView && !showLoadFailure && !creatingFirstBot && checklist.visible;
-  const rows = activityView || showLoadFailure ? [] : listData;
-  const hasListHeader = Boolean(
-    inlineError || spaceRecoveryId || showActivity || showPins || showChecklist,
+  const activeRows = activityView || showLoadFailure ? [] : listData;
+  const activeChatCount = inbox.spaces.reduce(
+    (total, space) =>
+      total +
+      space.bots.filter((bot) => !chatSnoozed(bot, snoozeNow)).length +
+      space.groups.filter((group) => !chatSnoozed(group, snoozeNow)).length,
+    0,
   );
+  const showFilter = !onShareSelect && !activityView && inbox.options.length > 1;
+  const hasActiveHeader = Boolean(
+    showFilter || inlineError || spaceRecoveryId || showActivity || showPins || showOnboarding,
+  );
+  const activeHeaderKey = hasActiveHeader
+    ? showOnboarding
+      ? `accountHeader:${checklist.layoutKey}`
+      : "accountHeader"
+    : undefined;
+  const showNewBotFooter =
+    !onShareSelect && !showLoadFailure && !creatingFirstBot && inboxNeedsCreateHint(listData);
+  const visibleArchivedCount = onShareSelect ? 0 : archivedCount;
+  const hasActiveEnd = Boolean(
+    (!activeRows.length &&
+      (Boolean(showLoadFailure && loadFailure) ||
+        (!activityView && Boolean(me) && !onShareSelect && !creatingFirstBot))) ||
+      (!activityView && (showNewBotFooter || visibleArchivedCount > 0)),
+  );
+  const rows: ListRow[] = accounts.multiAccount
+    ? accounts.buildRows({
+        activeRows,
+        activeChatCount,
+        activeHeaderKey,
+        hasActiveEnd,
+        openSections: collapsed,
+      })
+    : activeRows;
+  const openFirstBotRoutines = () => {
+    const first = visible[0];
+    if (!first) return newBot();
+    void openMobileSpace(first.spaceId ?? me?.spaceId, () =>
+      router.push({ pathname: "/routines", params: { botId: first.id, name: first.name } }),
+    );
+  };
   const listHeader = (
-    <>
-      {inlineError ? <Text style={styles.error}>{inlineError}</Text> : null}
-      {spaceRecoveryId ? (
-        <Pressable
-          accessibilityRole="button"
-          disabled={spaceBusy}
-          onPress={() => void chooseInboxSpace(spaceRecoveryId)}
-          style={styles.recoveryAction}
-        >
-          <Text style={styles.spaceTitle}>{t`Try again.`}</Text>
-        </Pressable>
-      ) : null}
-      {showPins ? <PinnedPagesSection enabled /> : null}
-      {showChecklist ? (
-        <OnboardingChecklist
-          checklist={checklist}
-          onWriteMessage={() => (visible[0] ? openBot(visible[0]) : newBot())}
-          onOpenIntegrations={() => router.push("/integrations")}
-          onOpenRoutines={() => {
-            const first = visible[0];
-            if (!first) return newBot();
-            void openMobileSpace(first.spaceId, () =>
-              router.push({ pathname: "/routines", params: { botId: first.id, name: first.name } }),
-            );
-          }}
-          onCreateBot={() => newBot()}
-        />
-      ) : null}
-      {showActivity ? (
-        <ActivitySection
-          activity={activity}
-          status={activityStatus}
-          bots={visible}
-          groups={visibleGroups}
-          toggledSections={collapsed}
-          onToggleSection={toggleCollapsed}
-          openChat={openChat}
-          swipe={
-            SWIPE_ROWS
-              ? {
-                  botAction,
-                  groupAction,
-                  sections: botSections,
-                  onOrganize: organizeFromMenu,
-                  onEditSection: editSectionFromMenu,
-                  onSnooze: snoozeChat,
-                }
-              : undefined
-          }
-        />
-      ) : null}
-    </>
+    <InboxListHeader
+      filter={showFilter ? { inbox, setFilter } : undefined}
+      inlineError={inlineError}
+      spaceRecoveryId={spaceRecoveryId}
+      spaceBusy={spaceBusy}
+      onRetrySpace={(spaceId) => void chooseInboxSpace(spaceId)}
+      showPins={showPins}
+      onboarding={
+        showOnboarding
+          ? {
+              checklist,
+              onWriteMessage: () => (visible[0] ? openBot(visible[0]) : newBot()),
+              onOpenIntegrations: () => router.push("/integrations"),
+              onOpenRoutines: openFirstBotRoutines,
+              onCreateBot: () => newBot(),
+            }
+          : undefined
+      }
+      activity={
+        showActivity
+          ? {
+              activity,
+              status: activityStatus,
+              bots: visible,
+              groups: visibleGroups,
+              toggledSections: collapsed,
+              onToggleSection: toggleCollapsed,
+              openChat,
+              swipe: SWIPE_ROWS
+                ? {
+                    botAction,
+                    groupAction,
+                    sections: botSections,
+                    onOrganize: organizeFromMenu,
+                    onEditSection: editSectionFromMenu,
+                    onSnooze: snoozeChat,
+                  }
+                : undefined,
+            }
+          : undefined
+      }
+    />
   );
   const listEmpty =
     showLoadFailure && loadFailure ? (
@@ -860,12 +873,41 @@ function Home({
           ? () => newBot()
           : undefined
       }
+      organizationId={inbox.selected?.value}
       archivedCount={onShareSelect ? 0 : archivedCount}
     />
   );
+  const renderItem = ({ item }: { item: ListRow }) =>
+    item.type === "accountHeader" ||
+    item.type === "accountEnd" ||
+    item.type === "accountTitle" ||
+    item.type === "accountPinned" ||
+    item.type === "accountChat" ? (
+      <AccountInboxRow
+        item={item}
+        accounts={accounts}
+        appearance={appearance}
+        day={day}
+        now={snoozeNow}
+        canOpen={() => !spaceActionRef.current.busy && !spaceActionRef.current.recoveryId}
+        onOpenBot={openBot}
+        onOpenGroup={openGroup}
+        onSelectParkedOrganize={setParkedOrganizeTarget}
+        activeHeader={listHeader}
+        activeEnd={
+          <>
+            {!activeRows.length ? listEmpty : null}
+            {listFooter}
+          </>
+        }
+      />
+    ) : (
+      renderActiveItem({ item })
+    );
   const refreshInbox = () =>
-    Promise.all([refreshBots(), loadActivity(), checklist.refresh()]).then(() => undefined);
-
+    Promise.all([refreshBots(), loadActivity(), checklist.refresh(), accounts.refresh()]).then(
+      () => undefined,
+    );
   return (
     <View style={styles.screen}>
       {showToolbar ? <InboxToolbar /> : null}
@@ -873,69 +915,33 @@ function Home({
       <SelectedChatContext.Provider value={embedded ? selectedChatId : null}>
         <CompactRowsContext.Provider value={compactRows}>
           <View style={styles.listArea}>
-            <AvatarViewportScope viewport={avatarViewport}>
-              {/* iOS shows the inbox as one native list; other platforms keep the FlatList. */}
-              {SWIPE_ROWS ? (
-                <NativeInboxList<InboxItem>
-                  data={rows}
-                  keyExtractor={inboxItemKey}
-                  renderItem={renderItem}
-                  isNativeRow={(item) =>
-                    item.type === "heading" ||
-                    item.type === "pinned" ||
-                    (!onShareSelect && (item.type === "bot" || item.type === "group"))
-                  }
-                  header={hasListHeader ? listHeader : null}
-                  headerKey={showChecklist ? checklist.layoutKey : undefined}
-                  empty={listEmpty}
-                  footer={listFooter}
-                  sideInsets={inboxInsets}
-                  width={inboxLayoutWidth}
-                  avatarViewport={avatarViewport}
-                  onRefresh={refreshInbox}
-                  signals={jumpSignals}
-                  showJumpPills={!onShareSelect && !refreshing && !inboxHasNoChats(rows)}
-                  topBar={topBarRoom}
-                  bottomBar={bottomBarRoom}
-                />
-              ) : (
-                <FlatList<InboxItem>
-                  ref={listRef}
-                  {...unreadJump.listProps}
-                  style={{ flex: 1 }}
-                  // Rows scrolled out of view freeze their avatars until they come back.
-                  onViewableItemsChanged={onViewableItemsChanged}
-                  viewabilityConfig={AVATAR_VIEWABILITY}
-                  data={rows}
-                  keyExtractor={inboxItemKey}
-                  keyboardDismissMode="interactive"
-                  keyboardShouldPersistTaps="handled"
-                  indicatorStyle={appearance === "dark" ? "white" : "black"}
-                  contentContainerStyle={[
-                    styles.list,
-                    inboxListPadding(columnInsets, topBarRoom, bottomBarRoom),
-                  ]}
-                  contentInsetAdjustmentBehavior="automatic"
-                  refreshControl={
-                    <RefreshControl
-                      refreshing={refreshing}
-                      onRefresh={() => void refreshInbox()}
-                      progressViewOffset={topBarRoom}
-                      tintColor={native.secondaryLabel}
-                      colors={[tokens.mutedForeground]}
-                      progressBackgroundColor={tokens.muted}
-                    />
-                  }
-                  ListHeaderComponent={listHeader}
-                  ListEmptyComponent={listEmpty}
-                  ListFooterComponent={listFooter}
-                  renderItem={renderItem}
-                />
-              )}
-            </AvatarViewportScope>
-            {SWIPE_ROWS || onShareSelect || refreshing || inboxHasNoChats(rows)
-              ? null
-              : unreadJump.overlay}
+            {reordering ? (
+              <BotReorderList
+                spaces={reorderSpaces}
+                now={snoozeNow}
+                columnInsets={columnInsets}
+                topBar={nativeHeader ? 0 : topBarRoom}
+                bottomBar={contentBottomInset}
+                onReorder={commitReorder}
+              />
+            ) : (
+              <InboxList
+                rows={rows}
+                renderItem={renderItem}
+                listHeader={!accounts.multiAccount && hasActiveHeader ? listHeader : undefined}
+                headerKey={showOnboarding ? checklist.layoutKey : undefined}
+                listEmpty={listEmpty}
+                listFooter={accounts.multiAccount ? undefined : listFooter}
+                sharing={!!onShareSelect}
+                inboxInsets={inboxInsets}
+                inboxLayoutWidth={inboxLayoutWidth}
+                nativeHeader={nativeHeader}
+                refreshing={refreshing}
+                refreshInbox={refreshInbox}
+                topBarRoom={topBarRoom}
+                bottomBarRoom={bottomBarRoom}
+              />
+            )}
           </View>
         </CompactRowsContext.Provider>
       </SelectedChatContext.Provider>
@@ -943,6 +949,8 @@ function Home({
         <InboxHeader
           embedded={embedded}
           initials={initials}
+          reordering={reordering}
+          onDoneReordering={exitReorder}
           activityMode={activityMode}
           toggleActivityMode={toggleActivityMode}
           runCreateAction={runCreateAction}
@@ -951,7 +959,7 @@ function Home({
         />
       )}
       {/* Keep Settings available even if the account details haven't loaded. */}
-      {embedded && !onShareSelect ? <InboxFooter columnInsets={columnInsets} /> : null}
+      {embedded && !onShareSelect && !reordering && <InboxFooter columnInsets={columnInsets} />}
       {organizeChat && organizeTarget ? (
         <BotOrganizeModal
           bot={organizeChat}
@@ -973,6 +981,14 @@ function Home({
             await chatRpc(organizeTarget.spaceId, "botSections/remove", { sectionId });
             await loadBots();
           }}
+          onReorder={organizeTarget.kind === "bot" && canReorder ? enterReorder : undefined}
+        />
+      ) : null}
+      {parkedOrganizeTarget ? (
+        <ParkedOrganizeModal
+          target={parkedOrganizeTarget}
+          accounts={accounts}
+          onClose={() => setParkedOrganizeTarget(null)}
         />
       ) : null}
     </View>

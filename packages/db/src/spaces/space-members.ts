@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { JobPublisher } from "@rakazo/adapter-kit";
+import { TRANSFERRED_WATCH_ROUTE } from "@rakazo/contracts";
 import { ClientError, displayName } from "@rakazo/core";
 import { GUEST_ROLE, isOwnerRole } from "../billing/billing.js";
 import type { RetiredMemberComputer } from "../computers/computers.js";
@@ -122,6 +123,7 @@ export async function listSpaceMembers(
   openInvites: number;
   addable?: Array<{ userId: string; name: string; email: string; image: string | null }>;
   organizationName?: string;
+  enrollOrganizationMembers?: boolean;
 }> {
   const rows = await prisma.spaceMember.findMany({
     where: { spaceId: input.spaceId },
@@ -129,7 +131,13 @@ export async function listSpaceMembers(
       userId: true,
       role: true,
       space: {
-        select: { name: true, organizationId: true, organization: { select: { name: true } } },
+        select: {
+          name: true,
+          organizationId: true,
+          isDefault: true,
+          enrollOrganizationMembers: true,
+          organization: { select: { name: true } },
+        },
       },
       member: {
         select: { role: true, user: { select: { name: true, email: true, image: true } } },
@@ -159,26 +167,46 @@ export async function listSpaceMembers(
       where: { spaceId: input.spaceId, acceptedAt: null, expiresAt: { gt: new Date() } },
     }),
     inOrganization
-      ? prisma.member.findMany({
-          where: {
-            organizationId: self.space.organizationId,
-            role: { not: GUEST_ROLE },
-            spaceMemberships: { none: { spaceId: input.spaceId } },
-          },
-          select: { userId: true, user: { select: { name: true, email: true, image: true } } },
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        })
+      ? addableOrganizationMembers(prisma, self.space.organizationId, input.spaceId)
       : [],
   ]);
-  const addable = others.map(({ userId, user }) => ({ userId, ...user }));
   return {
     spaceName: self.space.name,
     members,
     canManage,
     openInvites,
-    addable,
+    addable: others,
     organizationName: self.space.organization.name,
+    enrollOrganizationMembers:
+      !self.space.isDefault &&
+      inOrganization &&
+      (self.space.enrollOrganizationMembers || organizationRole(self.member.role) !== "member")
+        ? self.space.enrollOrganizationMembers
+        : undefined,
   };
+}
+
+export async function addableOrganizationMembers(
+  prisma: Pick<PrismaClient, "member">,
+  organizationId: string,
+  spaceId: string,
+) {
+  const others = await prisma.member.findMany({
+    where: {
+      organizationId,
+      role: { not: GUEST_ROLE },
+      spaceMemberships: { none: { spaceId } },
+    },
+    select: {
+      userId: true,
+      _count: { select: { spaceMemberships: true } },
+      user: { select: { name: true, email: true, image: true } },
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  return others
+    .filter((row) => row._count.spaceMemberships < MAX_SPACES_PER_MEMBER)
+    .map(({ userId, user }) => ({ userId, ...user }));
 }
 
 /**
@@ -189,51 +217,61 @@ export async function addSpaceMember(
   prisma: PrismaClient,
   input: SpaceRef & { memberUserId: string },
 ): Promise<boolean> {
-  return prisma.$transaction(async (tx) => {
-    // Under the lock a deletion and a handover take, so the owner and the Space are current.
-    await lockSpaceDeletion(tx, input.spaceId);
-    await requireSpaceOwner(tx, input);
-    const space = await tx.space.findUnique({
-      where: { id: input.spaceId },
-      select: { organizationId: true, deletingAt: true },
-    });
-    if (!space || space.deletingAt) throw new SpaceNotFoundError();
-    // Locked, so a removal from the organization either finishes first or waits for this. Both
-    // people must still be full members: an owner whose removal is finishing adds nobody.
-    const rows = await tx.$queryRaw<Array<{ userId: string; role: string }>>`
+  return prisma.$transaction((tx) => addSpaceMemberInTransaction(tx, input));
+}
+
+export async function addSpaceMemberInTransaction(
+  tx: Prisma.TransactionClient,
+  input: SpaceRef & { memberUserId: string; requireOrganizationAdmin?: boolean },
+): Promise<boolean> {
+  // Under the lock a deletion and a handover take, so the owner and the Space are current.
+  await lockSpaceDeletion(tx, input.spaceId);
+  await requireSpaceOwner(tx, input);
+  const space = await tx.space.findUnique({
+    where: { id: input.spaceId },
+    select: { organizationId: true, deletingAt: true },
+  });
+  if (!space || space.deletingAt) throw new SpaceNotFoundError();
+  // Locked, so a removal from the organization either finishes first or waits for this. Both
+  // people must still be full members: an owner whose removal is finishing adds nobody.
+  const rows = await tx.$queryRaw<Array<{ userId: string; role: string }>>`
       SELECT "userId", role FROM "member"
       WHERE "organizationId" = ${space.organizationId}
         AND "userId" IN (${input.memberUserId}, ${input.userId})
       ORDER BY "userId"
       FOR UPDATE
     `;
-    const full = (userId: string) =>
-      rows.some((row) => row.userId === userId && row.role !== GUEST_ROLE);
-    if (!full(input.userId)) throw new SpaceOwnerRequiredError();
-    if (!full(input.memberUserId)) throw new SpaceMemberNotFoundError();
-    const already = await tx.spaceMember.findUnique({
-      where: { spaceId_userId: { spaceId: input.spaceId, userId: input.memberUserId } },
-      select: { id: true },
-    });
-    if (already) return false;
-    const count = await tx.spaceMember.count({
-      where: { organizationId: space.organizationId, userId: input.memberUserId },
-    });
-    if (count >= MAX_SPACES_PER_MEMBER) throw new SpaceLimitError();
-    await tx.spaceMember.upsert({
-      where: { spaceId_userId: { spaceId: input.spaceId, userId: input.memberUserId } },
-      create: {
-        id: randomUUID(),
-        spaceId: input.spaceId,
-        organizationId: space.organizationId,
-        userId: input.memberUserId,
-        role: "member",
-        createdAt: new Date(),
-      },
-      update: {},
-    });
-    return true;
+  const full = (userId: string) =>
+    rows.some((row) => row.userId === userId && row.role !== GUEST_ROLE);
+  if (!full(input.userId)) throw new SpaceOwnerRequiredError();
+  if (
+    input.requireOrganizationAdmin &&
+    organizationRole(rows.find((row) => row.userId === input.userId)?.role ?? "") === "member"
+  )
+    throw new OrganizationAdminRequiredError();
+  if (!full(input.memberUserId)) throw new SpaceMemberNotFoundError();
+  const already = await tx.spaceMember.findUnique({
+    where: { spaceId_userId: { spaceId: input.spaceId, userId: input.memberUserId } },
+    select: { id: true },
   });
+  if (already) return false;
+  const count = await tx.spaceMember.count({
+    where: { organizationId: space.organizationId, userId: input.memberUserId },
+  });
+  if (count >= MAX_SPACES_PER_MEMBER) throw new SpaceLimitError();
+  await tx.spaceMember.upsert({
+    where: { spaceId_userId: { spaceId: input.spaceId, userId: input.memberUserId } },
+    create: {
+      id: randomUUID(),
+      spaceId: input.spaceId,
+      organizationId: space.organizationId,
+      userId: input.memberUserId,
+      role: "member",
+      createdAt: new Date(),
+    },
+    update: {},
+  });
+  return true;
 }
 
 /** Owner only. The removed person's bots, chats and routines stay with the space. */
@@ -477,14 +515,18 @@ async function departSpace(
               id: true,
               organizationId: true,
               role: true,
-              member: { select: { role: true } },
             },
           });
           if (!departing) throw new SpaceMemberNotFoundError();
-          // A removal from the organization stops for someone who has joined it again meanwhile:
-          // they are a full member once more, and keep their Spaces.
-          if (fallbackOwnerId && departing.member.role !== GUEST_ROLE)
-            throw new SpaceMemberNotFoundError();
+          if (fallbackOwnerId) {
+            // Serialize the handover with a guest upgrade, even when other Spaces remain
+            // and cleanup would never write the organization membership.
+            const [guest] = await tx.$queryRaw<Array<{ id: string }>>`
+              SELECT id FROM "member" WHERE "organizationId" = ${departing.organizationId}
+                AND "userId" = ${userId} AND role = ${GUEST_ROLE} FOR UPDATE
+            `;
+            if (!guest) throw new SpaceMemberNotFoundError();
+          }
           const others = await tx.spaceMember.findMany({
             where: { spaceId, userId: { not: userId } },
             select: { id: true, userId: true, role: true, member: { select: { role: true } } },
@@ -622,19 +664,16 @@ async function departSpace(
             data: { active: false, nextRunAt: null, resumeOnRestore: false },
           });
           // Paused: the owner's accounts must not start running someone else's prompt unasked.
-          await tx.routine.updateMany({
-            where: { spaceId, userId, memberUserId: null },
-            // A watch restarts from the owner's accounts, not the departed person's results.
-            // Backoff earned on their accounts does not hold the owner back either.
-            data: {
-              userId: ownerId,
-              active: false,
-              nextRunAt: null,
-              watchState: Prisma.DbNull,
-              accountFailures: 0,
-              resumeOnRestore: false,
-            },
-          });
+          // Drop the departed member's routing pins along with their last reading and backoff.
+          await tx.$executeRaw`
+            UPDATE routines
+            SET "userId" = ${ownerId}, active = false, "nextRunAt" = NULL,
+                watch = CASE WHEN watch->>'kind' = 'tool'
+                  THEN (watch - 'installId' - 'installName') || jsonb_build_object('routeKey', ${TRANSFERRED_WATCH_ROUTE}::text)
+                  ELSE watch END,
+                "watchState" = NULL, "accountFailures" = 0, "resumeOnRestore" = false, "updatedAt" = now()
+            WHERE "spaceId" = ${spaceId} AND "userId" = ${userId} AND "memberUserId" IS NULL
+          `;
 
           const own = { spaceId, userId };
           await tx.botSecret.deleteMany({ where: own });

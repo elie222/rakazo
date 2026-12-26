@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   focusCount: 0,
   rules: [] as { id: string }[],
   selectedSpace: "space-selected",
+  browser: undefined as undefined | null | string,
   computerSize: null as { savedSize: string | null } | null,
 }));
 type SwitchProps = {
@@ -167,6 +168,7 @@ beforeEach(async () => {
   state.overrides = [];
   state.focusCount = 0;
   state.rules = [];
+  state.browser = undefined;
   state.computerSize = null;
   state.selectedSpace = "space-selected";
   state.push.mockReset();
@@ -175,6 +177,17 @@ beforeEach(async () => {
   state.rpc
     .mockReset()
     .mockImplementation(async (proc: string, input?: Record<string, unknown>) => {
+      if (proc === "spaceSettings/browser")
+        return state.browser === undefined
+          ? null
+          : {
+              current: state.browser,
+              choices: [{ id: "camouwolf", name: "Camouwolf", experimental: true }],
+            };
+      if (proc === "spaceSettings/setBrowser") {
+        state.browser = input!.browser as string | null;
+        return { ok: true };
+      }
       if (proc === "spaceSettings/overrides") return state.overrides;
       if (proc === "spaceSettings/setOverride") {
         const setting = input!.setting as string;
@@ -252,6 +265,50 @@ it("follows the account until a setting is customized, then opens the same scree
     spaceContext,
   );
   expect(control("Customize Models")?.checked).toBe(false);
+});
+
+it("recovers the browser picker after a failed initial read", async () => {
+  const base = state.rpc.getMockImplementation()!;
+  state.browser = "camouwolf";
+  state.rpc.mockImplementation(async (proc: string, input?: Record<string, unknown>) => {
+    if (proc === "spaceSettings/browser") throw new Error("offline");
+    return base(proc, input);
+  });
+  queryClient.clear();
+  await render();
+  const row = container.querySelector<HTMLButtonElement>(
+    '[data-row="Computer browser: Retry"] button',
+  );
+  expect(row).toBeTruthy();
+  state.rpc.mockImplementation(base);
+  await press(row!);
+  await act(flush);
+  expect(container.textContent).toContain("Camouwolf");
+});
+
+it("changes and resets the browser in the open Space even when another is selected", async () => {
+  state.browser = null;
+  queryClient.clear();
+  await render();
+  for (const [label, browser] of [
+    ["Camouwolf", "camouwolf"],
+    ["Default", null],
+  ] as const) {
+    const choice = [...container.querySelectorAll<HTMLButtonElement>("[data-menu]")].find(
+      (option) => option.textContent?.startsWith(label),
+    );
+    await press(choice!);
+    await act(flush);
+    expect(state.rpc).toHaveBeenCalledWith("spaceSettings/setBrowser", { browser }, spaceContext);
+  }
+  state.browser = undefined;
+  state.focusCount += 1;
+  await render();
+  expect(
+    [...container.querySelectorAll("[data-menu]")].some((option) =>
+      option.textContent?.startsWith("Camouwolf"),
+    ),
+  ).toBe(false);
 });
 
 it("sizes the Space's computers like the account's until a size is chosen for it", async () => {
@@ -577,4 +634,20 @@ it("reads nothing out when a save fails after the screen has gone", async () => 
   await act(async () => root.render(createElement("div")));
   await act(async () => save.finish(new Error("offline")));
   expect(state.announce).not.toHaveBeenCalled();
+});
+
+it("keeps a saved override when an older focus refresh finishes late", async () => {
+  const base = state.rpc.getMockImplementation()!;
+  const refresh = deferred<string[]>();
+  state.rpc.mockImplementation(async (proc: string, input?: Record<string, unknown>) =>
+    proc === "spaceSettings/overrides" ? refresh.promise : base(proc, input),
+  );
+  state.focusCount += 1;
+  await render();
+  await press(control("Customize Models")!);
+  expect(control("Customize Models")?.checked).toBe(true);
+
+  await act(async () => refresh.resolve([]));
+  await act(flush);
+  expect(control("Customize Models")?.checked).toBe(true);
 });

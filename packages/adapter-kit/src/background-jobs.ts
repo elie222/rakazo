@@ -3,7 +3,13 @@ import { z } from "zod";
 import type { DevSandboxTemplateTarget, UnreferencedMachine } from "./computers.js";
 import type { TransactionalEmail } from "./notifications.js";
 
+// Persisted by the seat_sync_backup migration. Existing jobs and leases must keep these keys.
+export const SEAT_SYNC_TASK = "billing.sync-seats" as const;
+export const SEAT_JOB_PREFIX = `${SEAT_SYNC_TASK}:`;
+export const SEAT_LEASE_PREFIX = "billing-seats:";
+
 export interface BackgroundJobPayloads {
+  [SEAT_SYNC_TASK]: { organizationId: string };
   "run.continue": { runId: string };
   "page.revise": { requestId: string };
   /** Removes an installed page app whose token was never used: its install never finished. */
@@ -11,7 +17,8 @@ export interface BackgroundJobPayloads {
   "routine.wakeup": { routineId: string; scheduledFor: string };
   /** Run a failed routine run once more; the payload names the failed run. */
   "routine.retry": { runId: string };
-  "computer.sleep": { computerId: string };
+  "computer.checkpoint": { computerId: string; target: string };
+  "computer.sleep": { computerId: string; renewHold?: boolean };
   /** Tell an API caller's callback address that its task settled; rechecks until it does. */
   "task.callback": { taskId: string };
   "computer.update": { updateId: string };
@@ -29,16 +36,13 @@ export interface BackgroundJobPayloads {
    * process, or settle it when the call already ended.
    */
   "phone_call.recover": { callId: string };
+  /** Retry termination independently of the media lease, which postpones recovery. */
+  "phone_call.hangup": { callId: string };
+  /** Wake the thread once the media holder finishes writing the final transcript. */
+  "phone_call.wake": { callId: string; threadId: string };
   "history.compact": { threadId: string; userId?: string };
   /** Retry a failed post-clear purge without relying on deleted thread/run rows. */
-  "memory.purge-history": {
-    spaceId: string;
-    userId: string;
-    botId: string;
-    threadId: string;
-    generations: number[];
-    connectionIdentity: string;
-  };
+  "memory.purge-history": z.infer<typeof memoryPurge>;
   /**
    * `messageIds`: what the person sent while the run worked, which the run also answered.
    * `pending`: cleanup captured before submission. `unconfirmed` keeps checking through the
@@ -60,6 +64,8 @@ export interface BackgroundJobPayloads {
       source: { spaceId: string; userId: string; botId: string; threadId: string };
     };
   };
+  /** A separate task keeps older workers from dropping the destination check during a deploy. */
+  "memory.submit-turn": z.infer<typeof memorySubmission>;
   /** Backup for one recorded outgoing chat message, and the conversation queued behind it. */
   "messaging.send": { outboundId: string };
   /**
@@ -172,7 +178,7 @@ export interface BackgroundJobPayloads {
       | "transcript"
       | "transcript-check"
       | "cleanup";
-    detached?: { provider: string; externalId?: string; recordingId?: string };
+    detached?: { provider: string; scheduled?: boolean; externalId?: string; recordingId?: string };
   };
   "purchase.poll": { purchaseId: string };
   /** Check a submitted video and post it when ready; the ID is the bot-visible job ID. */
@@ -245,13 +251,17 @@ export interface BackgroundJobAttempt {
   max: number;
 }
 
-export type BackgroundJobHandlers = {
+type JobHandlers = {
   [Name in BackgroundJobName]: (
     payload: BackgroundJobPayloads[Name],
     execution?: BackgroundJobExecution,
     attempt?: BackgroundJobAttempt,
   ) => Promise<void>;
 };
+
+// Only the API has billing credentials. General workers must not claim seat updates.
+export type BackgroundJobHandlers = Omit<JobHandlers, "billing.sync-seats"> &
+  Partial<Pick<JobHandlers, "billing.sync-seats">>;
 
 /**
  * Files one direct message's backup settle lists by name, those past the attachment cap
@@ -271,7 +281,29 @@ const lifecycleEmailPayload = z.object({
   }),
 });
 
+const memorySubmission = z.object({
+  runId: z.string().min(1),
+  messageIds: z.array(z.string().min(1)).optional(),
+  target: z.object({
+    connectionIdentity: z.string().min(1),
+    generation: z.number().int().min(0),
+    scope: z.enum(["isolated", "shared"]),
+    storage: z.enum(["turn", "session"]).optional(),
+  }),
+});
+
+const memoryPurge = z.object({
+  spaceId: z.string().min(1),
+  userId: z.string().min(1),
+  botId: z.string().min(1),
+  threadId: z.string().min(1),
+  generations: z.array(z.number().int().min(0)).min(1),
+  connectionIdentity: z.string().min(1),
+  recheck: z.literal(true).optional(),
+});
+
 const payloadSchemas = {
+  [SEAT_SYNC_TASK]: z.object({ organizationId: z.string().min(1) }),
   "page.revise": z.object({ requestId: z.string().min(1) }),
   "page.app-unused": z.object({ appId: z.string().min(1) }),
   "run.continue": z.object({ runId: z.string().min(1) }),
@@ -281,7 +313,11 @@ const payloadSchemas = {
   }),
   "routine.retry": z.object({ runId: z.string().min(1) }),
   "computer.update": z.object({ updateId: z.string().min(1) }),
-  "computer.sleep": z.object({ computerId: z.string().min(1) }),
+  "computer.checkpoint": z.object({
+    computerId: z.string().min(1),
+    target: z.string().regex(/^[a-f0-9]{64}$/),
+  }),
+  "computer.sleep": z.object({ computerId: z.string().min(1), renewHold: z.boolean().optional() }),
   "task.callback": z.object({ taskId: z.string().min(1) }),
   "computer.control-expire": z.object({
     computerId: z.string().min(1),
@@ -297,19 +333,15 @@ const payloadSchemas = {
     releaseAnswerKey: z.uuid().optional(),
   }),
   "phone_call.recover": z.object({ callId: z.uuid() }),
+  "phone_call.hangup": z.object({ callId: z.uuid() }),
+  "phone_call.wake": z.object({ callId: z.uuid(), threadId: z.string().min(1) }),
   // The member whose turn asked for it, who pays; older jobs name only the thread.
   "history.compact": z.object({
     threadId: z.string().min(1),
     userId: z.string().min(1).optional(),
   }),
-  "memory.purge-history": z.object({
-    spaceId: z.string().min(1),
-    userId: z.string().min(1),
-    botId: z.string().min(1),
-    threadId: z.string().min(1),
-    generations: z.array(z.number().int().min(0)).min(1),
-    connectionIdentity: z.string().min(1),
-  }),
+  "memory.purge-history": memoryPurge,
+  "memory.submit-turn": memorySubmission,
   "memory.retain-turn": z.object({
     runId: z.string().min(1),
     messageIds: z.array(z.string().min(1)).optional(),
@@ -425,7 +457,9 @@ const payloadSchemas = {
   "team_chat.engage": z.object({ externalMessageId: z.string().min(1) }),
   "team_chat.ambient": z.object({ conversationId: z.string().min(1) }),
   "cloud_agent.poll": z.object({ agentId: z.string().min(1) }),
-  "meeting.calendar-sync": z.object({ connectionId: z.string().min(1) }),
+  "meeting.calendar-sync": z.object({
+    connectionId: z.string().min(1),
+  }),
   "meeting.work": z.object({
     sessionId: z.string().min(1),
     action: z.enum([
@@ -439,6 +473,7 @@ const payloadSchemas = {
     ]),
     detached: z
       .object({
+        scheduled: z.boolean().optional(),
         provider: z.string().min(1),
         externalId: z.string().min(1).optional(),
         recordingId: z.string().min(1).optional(),
@@ -463,7 +498,7 @@ export function parseBackgroundJob(name: string, payload: unknown): BackgroundJo
 }
 
 export async function dispatchBackgroundJob(
-  handlers: BackgroundJobHandlers,
+  handlers: Partial<BackgroundJobHandlers>,
   name: string,
   payload: unknown,
   execution?: BackgroundJobExecution,
@@ -475,6 +510,7 @@ export async function dispatchBackgroundJob(
     execution?: BackgroundJobExecution,
     attempt?: BackgroundJobAttempt,
   ) => Promise<void>;
+  if (!handler) throw new Error(`No handler registered for ${name}`);
   if (attempt) await handler(job.payload, execution, attempt);
   else if (execution) await handler(job.payload, execution);
   else await handler(job.payload);
@@ -661,20 +697,6 @@ export function callExpireJob(
   };
 }
 
-export function phoneCallRecoverJobKey(callId: string): string {
-  return `phone_call.recover:${callId}`;
-}
-
-/** Recovers a phone call once its lease would have lapsed without renewal. */
-export function phoneCallRecoverJob(callId: string, availableAt: Date): BackgroundJob {
-  return {
-    name: "phone_call.recover",
-    payload: { callId },
-    availableAt,
-    replaceKey: phoneCallRecoverJobKey(callId),
-  };
-}
-
 export function historyCompactJobKey(threadId: string): string {
   return `history.compact:${threadId}`;
 }
@@ -797,7 +819,8 @@ export function memoryPurgeHistoryJob(
   return {
     name: "memory.purge-history",
     payload,
-    replaceKey: `memory.purge-history:${JSON.stringify([payload.spaceId, payload.botId, payload.threadId, payload.generations, payload.connectionIdentity])}`,
+    ...(payload.recheck && { availableAt: new Date(Date.now() + 120_000) }),
+    replaceKey: `memory.purge-history:${payload.recheck ? "recheck:" : ""}${JSON.stringify([payload.spaceId, payload.botId, payload.threadId, payload.generations, payload.connectionIdentity])}`,
     maxAttempts: 12,
   };
 }

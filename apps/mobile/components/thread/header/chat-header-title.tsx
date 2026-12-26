@@ -2,14 +2,17 @@ import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot } from "@rakazo/contracts";
 import { displayName as safeDisplayName } from "@rakazo/core";
 import { useNavigation, useRouter } from "expo-router";
-import { useSyncExternalStore } from "react";
-import { Pressable } from "react-native";
+import { useContext, useSyncExternalStore } from "react";
+import { I18nManager, Pressable, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { MobileBot, MobileGroup } from "../../../lib/api/mobile-types";
 import { AvatarScreenFocus } from "../../../lib/bots/avatar-life";
+import { InboxBesideContext } from "../../../lib/layout/side-insets";
 import { useThemedStyles } from "../../../lib/native/native";
 import type { ChatTitleRoute } from "../../../lib/navigation/chat-settings-route";
 import { chatTitleRoute } from "../../../lib/navigation/chat-settings-route";
 import { useInboxBot, useInboxGroup } from "../../../lib/search/search-inbox";
+import { threadHeaderSidePadding } from "../../../lib/thread/scroll/thread-edges";
 import { GlassSurface } from "../../native/glass-surface";
 import { CHAT_TITLE_AVATAR_SIZE, ChatTitleAvatar } from "./chat-title-avatar";
 import { ChatTitleLabel } from "./chat-title-label";
@@ -31,6 +34,7 @@ export type ChatTitle = {
 
 /** The route params a chat screen opens with. */
 export type ChatTitleParams = {
+  threadId?: string;
   botId?: string;
   groupId?: string;
   name?: string;
@@ -79,6 +83,12 @@ export function ChatHeaderTitle({
   // avatar takes the route's focus from here and stops when another screen covers the chat.
   const navigation = useNavigation();
   const styles = useThemedStyles(createThreadHeaderStyles);
+  const insets = useSafeAreaInsets();
+  const besideInbox = useContext(InboxBesideContext);
+  const sidePadding = threadHeaderSidePadding(insets, {
+    besideInbox,
+    rtl: I18nManager.isRTL,
+  });
   const published = useSyncExternalStore(subscribe, () => titles.get(routeKey));
   const inboxBot = useInboxBot(params.botId);
   const inboxGroup = useInboxGroup(params.groupId);
@@ -99,7 +109,7 @@ export function ChatHeaderTitle({
   const members = inGroup ? (title.members ?? inboxGroup?.members) : undefined;
   const label = safeDisplayName(title.name, inGroup ? t`Group` : t`Bot`) || t`Thread`;
   const opens = title.opens;
-  return (
+  const pill = (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
@@ -119,5 +129,12 @@ export function ChatHeaderTitle({
         <ChatTitleLabel label={label} placeholder={!title.name} style={styles.title} />
       </GlassSurface>
     </Pressable>
+  );
+  return sidePadding.paddingStart || sidePadding.paddingEnd ? (
+    <View pointerEvents="box-none" style={sidePadding}>
+      {pill}
+    </View>
+  ) : (
+    pill
   );
 }

@@ -1,11 +1,43 @@
-import type { PageLiveBinding } from "@rakazo/contracts";
+import type { PageCollectionBinding, PageLiveBinding, PageWidgetLayout } from "@rakazo/contracts";
 import {
+  PAGE_COLLECTIONS_MAX,
   PAGE_LIVE_ARGS_MAX_BYTES,
   PAGE_LIVE_SOURCES_MAX,
   PAGE_SOURCE_ID_MAX_LENGTH,
+  PageCollectionBindingSchema,
   PageLiveBindingSchema,
+  WidgetLayoutSchema,
 } from "@rakazo/contracts";
 import { transform } from "sucrase";
+
+export { widgetValues } from "./widget.js";
+
+type DeclaredWidget = PageWidgetLayout & {
+  id: string;
+  snapshot: unknown;
+  live: PageLiveBinding | null;
+};
+
+export function pageWidget(source: string): DeclaredWidget | undefined {
+  let found: DeclaredWidget | undefined;
+  for (const [id, entry] of Object.entries(declaredObject(source) ?? {})) {
+    if (!entry || typeof entry !== "object" || !("widget" in entry)) continue;
+    if (found) throw new Error("Only one source can define a Home Screen widget.");
+    const layout = WidgetLayoutSchema.safeParse(entry.widget);
+    if (!layout.success)
+      throw new Error(
+        "A widget needs layout metrics or list and 1–6 fields with a label and a path array.",
+      );
+    const record = entry as Record<string, unknown>;
+    found = {
+      id,
+      ...layout.data,
+      snapshot: record.value ?? record.snapshot,
+      live: liveOf(id, entry),
+    };
+  }
+  return found;
+}
 
 /**
  * Page JSX to a CommonJS body. The save check compiles once and keeps the viewer code. The
@@ -24,7 +56,8 @@ export function compilePageSource(source: string): string {
   ).code;
 }
 
-const SOURCES_PRAGMA = /^\uFEFF?\s*\/\*(?!\*)[ \t]*page-sources[ \t]*\r?\n([\s\S]*?)\*\//;
+const SOURCES_PRAGMA =
+  /^\uFEFF?\s*\/\*(?!\*)[ \t]*page-sources(?:[ \t]*\r?\n|[ \t]+(?=\{))([\s\S]*?)\*\//;
 
 const encoder = new TextEncoder();
 
@@ -42,11 +75,68 @@ function declaredObject(source: string): Record<string, unknown> | null {
     : null;
 }
 
-function liveOf(id: string, entry: unknown): PageLiveBinding | null {
-  if (!entry || typeof entry !== "object" || !Object.hasOwn(entry, "live")) return null;
+/** The page with new snapshots for sources it already declares; everything else stays as it is. */
+export function replaceSourceData(
+  source: string,
+  data: Record<string, unknown>,
+  asOf: string,
+): string {
+  const declared = declaredObject(source) ?? {};
+  const next = { ...declared };
+  for (const [id, snapshot] of Object.entries(data)) {
+    if (!Object.hasOwn(declared, id))
+      throw new Error(`The page declares no source "${id}" in its page-sources comment.`);
+    const entry = declared[id];
+    // Readers prefer value over snapshot, so an old one would hide the new data.
+    const { value: _value, ...rest } = (entry && typeof entry === "object" ? entry : {}) as Record<
+      string,
+      unknown
+    >;
+    next[id] = { ...rest, snapshot, asOf };
+  }
+  return source.replace(SOURCES_PRAGMA, (comment, old: string) => {
+    // One line stays one line and an indented block stays indented, so an approval card shows
+    // only what changed.
+    const json = JSON.stringify(next, null, old.trim().includes("\n") ? 2 : 0);
+    // "*/" inside a value would end the comment early.
+    return comment.replace(`${old}*/`, () => `${json.replaceAll("*/", "*\\/")}\n*/`);
+  });
+}
+
+function checkSourceId(id: string) {
   if (id.length > PAGE_SOURCE_ID_MAX_LENGTH) {
     throw new Error(`Source id "${id.slice(0, 20)}…" is longer than ${PAGE_SOURCE_ID_MAX_LENGTH}.`);
   }
+}
+
+function collectionOf(id: string, entry: unknown): PageCollectionBinding | null {
+  if (!entry || typeof entry !== "object" || !Object.hasOwn(entry, "collection")) return null;
+  checkSourceId(id);
+  const parsed = PageCollectionBindingSchema.safeParse(entry);
+  if (!parsed.success) {
+    throw new Error(
+      `Source "${id}": a list source is {"collection": "<collection id>", "fields"?: [field ids], "allow"?: ["create", "update", "delete"]} and nothing else.`,
+    );
+  }
+  return parsed.data;
+}
+
+/** The lists a page connects to, by source id, checked for shape. Read back as live bindings are. */
+export function pageCollectionBindings(source: string): Record<string, PageCollectionBinding> {
+  const bindings: Record<string, PageCollectionBinding> = Object.create(null);
+  for (const [id, entry] of Object.entries(declaredObject(source) ?? {})) {
+    const binding = collectionOf(id, entry);
+    if (binding) bindings[id] = binding;
+  }
+  if (Object.keys(bindings).length > PAGE_COLLECTIONS_MAX) {
+    throw new Error(`A page connects to at most ${PAGE_COLLECTIONS_MAX} lists.`);
+  }
+  return bindings;
+}
+
+function liveOf(id: string, entry: unknown): PageLiveBinding | null {
+  if (!entry || typeof entry !== "object" || !Object.hasOwn(entry, "live")) return null;
+  checkSourceId(id);
   const parsed = PageLiveBindingSchema.safeParse((entry as { live: unknown }).live);
   if (!parsed.success) {
     throw new Error(
@@ -83,13 +173,17 @@ export function pageLiveBindings(source: string): Record<string, PageLiveBinding
  * A page may open with a comment declaring data sources: `/* page-sources` then a JSON object
  * of snapshots keyed by id. useSource reads them back. A source with `live` is also refreshed by
  * the host; the viewer code keeps only whether it is live and how often, never the tool or args.
+ * Of a list source it keeps only that it is one.
  */
 export function declaredSources(source: string): string {
   const declared = declaredObject(source);
   if (!declared) return "";
+  pageWidget(source);
   const bindings = pageLiveBindings(source);
+  const collections = pageCollectionBindings(source);
   const visible = Object.fromEntries(
     Object.entries(declared).map(([id, entry]) => {
+      if (collections[id]) return [id, { collection: true }];
       const live = bindings[id];
       if (!live || !entry || typeof entry !== "object") return [id, entry];
       const { live: _live, ...rest } = entry as Record<string, unknown>;

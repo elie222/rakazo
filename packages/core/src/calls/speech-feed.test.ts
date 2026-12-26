@@ -191,8 +191,9 @@ describe("createSpeechFeed", () => {
     const fake = fakeVoice();
     const feed = createSpeechFeed(fake.voice);
     const rendering = settled(feed.push("One."));
-    fake.prepared.get("One.")?.resolve(["One."]);
+    fake.prepared.get("One.")?.resolve(["One.", "Two."]);
     await flush();
+    expect([...fake.rendered.keys()]).toEqual(["One."]);
     fake.rendered.get("One.")?.reject(new Error("render failed"));
     await flush();
     expect(rendering.value).toBe("failed");

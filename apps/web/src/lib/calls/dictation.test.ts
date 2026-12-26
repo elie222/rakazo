@@ -1,7 +1,7 @@
 import { MAX_TRANSCRIPTION_RESPONSE_BYTES, VOICE_RESPONSE_TIMEOUT_MS } from "@rakazo/core";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { voiceWorkInProgress } from "./call-activity";
+import { beginCallAnswer, beginMeetingCapture, voiceWorkInProgress } from "./call-activity";
 import {
   callInputAvailable,
   dictation as composerDictation,
@@ -11,6 +11,8 @@ import {
   webSpeechAvailable,
   webSpeechNeedsServerFallback,
 } from "./dictation.js";
+import { claimMeetingMicrophone } from "./meeting-microphone.js";
+import { transcribeAudio } from "./transcribe-audio.js";
 import { ensureVoiceConsent } from "./voice-consent.js";
 
 vi.mock("./voice-consent.js", () => ({
@@ -74,6 +76,10 @@ describe("Dictation recorder fallback", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(dictation.state.status).toBe("transcribing");
     expect(voiceWorkInProgress()).toBe(true);
+    const meeting = new AbortController();
+    beginMeetingCapture(() => meeting.abort(), meeting.signal);
+    expect(meeting.signal.aborted).toBe(false);
+    meeting.abort();
     consent.resolve();
     await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith("Synthetic transcript"));
     expect(voiceWorkInProgress()).toBe(false);
@@ -190,7 +196,11 @@ describe("Dictation recorder fallback", () => {
     await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith("line one\n\nline two"));
   });
 
-  it("keeps transcription in the space where recording started", async () => {
+  it.each([
+    { spaceId: undefined, expectedSpaceId: "space-support" },
+    { spaceId: "space-bound", expectedSpaceId: "space-bound" },
+    { spaceId: null, expectedSpaceId: null },
+  ])("keeps transcription in $expectedSpaceId", async ({ spaceId, expectedSpaceId }) => {
     const store = new Map<string, string>([["rakazo:space-id", "space-support"]]);
     const localStorage = {
       getItem: (key: string) => store.get(key) ?? null,
@@ -233,7 +243,7 @@ describe("Dictation recorder fallback", () => {
 
     const onFinal = vi.fn();
     const dictation = new Dictation();
-    await dictation.listen({ mode: "hold", transcribe: true, onFinal });
+    await dictation.listen({ mode: "hold", transcribe: true, spaceId, onFinal });
     store.set("rakazo:space-id", "space-other");
     dictation.submitHold();
     await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith("hello"));
@@ -243,7 +253,7 @@ describe("Dictation recorder fallback", () => {
       expect.objectContaining({ credentials: "include" }),
     );
     const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
-    expect(headers.get("x-rakazo-space-id")).toBe("space-support");
+    expect(headers.get("x-rakazo-space-id")).toBe(expectedSpaceId);
     expect(headers.get("content-type")).toBe("application/json");
   });
 
@@ -1271,6 +1281,16 @@ describe("Dictation web speech", () => {
     instances = [];
     vi.stubGlobal("window", { SpeechRecognition: FakeRecognition });
     vi.stubGlobal("navigator", { language: "en-US" });
+  });
+
+  it("releases speech recognition after a terminal capture error", async () => {
+    const dictation = new Dictation();
+    await dictation.listen({ mode: "hold", onFinal: vi.fn() });
+    const rec = instances[0]!;
+    rec.onerror?.({ error: "audio-capture" });
+    expect(rec.abort).toHaveBeenCalledOnce();
+    expect(rec.onend).toBeNull();
+    expect(dictation.state.status).toBe("idle");
   });
 
   type Part = string | { transcript: string; isFinal: true };
@@ -2321,9 +2341,69 @@ describe("Dictation web speech", () => {
   });
 });
 
+it("binds the audio upload to the recording owner and Space even after a selection change", async () => {
+  const fetch = vi.fn(async (_path: string, _init: RequestInit) =>
+    Response.json({ text: "Notes" }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  vi.stubGlobal("window", { localStorage: { getItem: () => "new-space" } });
+  await transcribeAudio(new Uint8Array([0, 255, 128]), {
+    spaceId: "original-space",
+    expectedUserId: "original-user",
+    signal: new AbortController().signal,
+    mimeType: "audio/wav",
+  });
+  const init = fetch.mock.calls[0]![1];
+  const headers = new Headers(init.headers);
+  expect(headers.get("x-rakazo-expected-user-id")).toBe("original-user");
+  expect(headers.get("x-rakazo-space-id")).toBe("original-space");
+  expect(JSON.parse(String(init.body))).toMatchObject({
+    audioBase64: "AP+A",
+    mimeType: "audio/wav",
+  });
+});
+
 describe("transcriptionLanguage", () => {
   it("hints the provider with the language the caller picked", () => {
     vi.stubGlobal("navigator", { language: "es-ES" });
     expect(transcriptionLanguage()).toBe("es");
   });
+});
+
+it("stops meeting capture before an incoming call takes over the microphone", () => {
+  const controller = new AbortController();
+  beginMeetingCapture(() => controller.abort(), controller.signal);
+  expect(voiceWorkInProgress()).toBe(true);
+  const done = beginCallAnswer();
+  expect(controller.signal.aborted).toBe(true);
+  expect(() => beginMeetingCapture(vi.fn(), new AbortController().signal)).toThrow();
+  done();
+  expect(voiceWorkInProgress()).toBe(false);
+});
+
+it("interrupts a meeting in another tab before starting composer dictation", async () => {
+  const meeting = new AbortController();
+  const other = new AbortController();
+  const start = vi.fn(() => meeting.signal.aborted);
+  vi.stubGlobal("window", {
+    SpeechRecognition: class {
+      start = start;
+      abort() {}
+    },
+  });
+  try {
+    await claimMeetingMicrophone(meeting.signal, () => meeting.abort());
+    await composerDictation.listen({ mode: "hold", onFinal: vi.fn() });
+    expect(start).toHaveReturnedWith(true);
+    await expect(claimMeetingMicrophone(other.signal, vi.fn())).rejects.toMatchObject({
+      code: "MICROPHONE_BUSY",
+    });
+    composerDictation.stop();
+    await flush();
+    await claimMeetingMicrophone(other.signal, vi.fn());
+  } finally {
+    composerDictation.stop();
+    meeting.abort();
+    other.abort();
+  }
 });

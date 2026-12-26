@@ -224,8 +224,21 @@ export function holdSessionReads<T>(work: () => Promise<T>): Promise<T> {
  * so a request aimed at the server being left cannot pick up the next server's session.
  */
 export async function settledSessionToken() {
+  const snapshot = await settledSessionSnapshot();
+  return snapshot.ok ? snapshot.value : "";
+}
+
+/** Synchronous read when the current session is already settled in memory; undefined if unknown. */
+export function peekSettledSessionToken(): string | undefined {
+  if (switchingSession || sessionInvalidated || sessionSaves > 0) return undefined;
+  if (sessionFallback !== undefined) return sessionFallback;
+  if (cachedSessionToken?.generation === sessionGeneration) return cachedSessionToken.value;
+  return undefined;
+}
+
+export async function settledSessionSnapshot() {
   while (switchingSession) await switchingSession;
-  return loadSessionToken();
+  return snapshotSessionToken();
 }
 
 export async function loadSessionToken() {

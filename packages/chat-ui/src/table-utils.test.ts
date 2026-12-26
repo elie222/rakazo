@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { HastNode } from "./table-utils";
 import {
+  columnMinWidths,
   columnSortLabel,
   compareCellText,
   extractTable,
@@ -293,6 +294,18 @@ describe("sortRows", () => {
     expect(sortRows(rows, 1, "asc").at(-1)).toEqual(["Gamma", ""]);
   });
 
+  it.each(["$", "¥", "￥", "₹", "₩", "₱", "₪", "฿", "₦"])("sorts %s amounts by value", (symbol) => {
+    const prices = [`${symbol}1,200`, `${symbol}980`, `${symbol}15,000`].map((price) => [price]);
+    expect(sortRows(prices, 0, "asc")).toEqual([prices[1], prices[0], prices[2]]);
+    expect(isNumericColumn(prices, 0)).toBe(true);
+  });
+
+  it("keeps amounts that may use a decimal comma in text order", () => {
+    const prices = [["100 ₺"], ["12,50 ₺"]];
+    expect(sortRows(prices, 0, "asc")).toEqual([["12,50 ₺"], ["100 ₺"]]);
+    expect(parseNumericText("1.200 ₺")).toBeNull();
+  });
+
   it("sorts leading-dot decimals with other numbers in both directions", () => {
     const values = [[".5"], [""], ["2"], ["-.5"], [".25"], ["0.1"]];
     expect(sortRows(values, 0, "asc")).toEqual([["-.5"], ["0.1"], [".25"], [".5"], ["2"], [""]]);
@@ -491,5 +504,20 @@ describe("compareCellText", () => {
   it("compares numerically when both parse", () => {
     expect(compareCellText("2", "10")).toBeLessThan(0);
     expect(compareCellText("$5", "5")).toBe(0);
+  });
+});
+
+describe("columnMinWidths", () => {
+  it("counts CJK and fullwidth characters as 2ch and caps at 16ch", () => {
+    const widths = columnMinWidths(
+      ["项目", "English", "超长中文内容".repeat(10)],
+      [["简体中文", "value", "日本語と한국어"]],
+    );
+    // 4 wide CJK characters => 8ch
+    expect(widths[0]).toBe("calc(8ch + 1rem)");
+    // 7 ASCII characters => 7ch
+    expect(widths[1]).toBe("calc(7ch + 1rem)");
+    // 60 wide characters (120ch) capped at 16ch
+    expect(widths[2]).toBe("calc(16ch + 1rem)");
   });
 });

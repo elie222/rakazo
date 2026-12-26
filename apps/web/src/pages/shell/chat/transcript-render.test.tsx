@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
-import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
+import type { Bot, MessageBlock, ThreadMessage } from "@rakazo/contracts";
+import { MODEL_RETRY_ACTIVITY, reduceLiveMessageBlocks } from "@rakazo/core";
 import { act, useCallback, useMemo, useRef } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
+import { PointPanelContext } from "../point-ask/point-panel-context";
+import { pointPanelParts } from "../point-ask/point-panel-parts";
+import { useBotCall } from "../use-bot-call";
 import { Transcript } from "./transcript";
 
 const messageRenders = vi.hoisted(() => new Map<string, number>());
@@ -67,9 +71,11 @@ function message(id: string, text: string): ThreadMessage {
 function Host({
   messages,
   onReply,
+  running = false,
 }: {
   messages: ThreadMessage[];
   onReply?: (message: ThreadMessage) => void;
+  running?: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const artifactTarget = useMemo(() => ({ botId: "bot" }), []);
@@ -101,7 +107,7 @@ function Host({
       loadingOlder={false}
       answerableAskIds={none}
       dismissableAskIds={none}
-      running={false}
+      running={running}
       workingBots={[]}
       onLoadOlder={reply}
       onOpenBot={reply}
@@ -125,6 +131,72 @@ function Host({
     />
   );
 }
+
+it("draws one row for each peer's exchange", () => {
+  const receipt = (id: string, peerId: string): ThreadMessage => ({
+    ...message(id, ""),
+    blocks: [{ kind: "bot_message_sent", toBotId: peerId, toBotName: peerId, text: "Request" }],
+  });
+  act(() =>
+    root.render(
+      <Host
+        messages={[
+          receipt("a1", "a"),
+          receipt("b1", "b"),
+          receipt("a2", "a"),
+          message("reply", "Done"),
+          receipt("a3", "a"),
+        ]}
+      />,
+    ),
+  );
+  const rows = [...container.querySelectorAll("[data-message-id]")];
+  expect(rows.map((row) => row.getAttribute("data-message-id"))).toEqual([
+    "a1",
+    "b1",
+    "reply",
+    "a3",
+  ]);
+});
+
+it("keeps search context between calls until the next activity or reply", () => {
+  let blocks: MessageBlock[] = [];
+  const update = (event: Parameters<typeof reduceLiveMessageBlocks>[1]) => {
+    blocks = reduceLiveMessageBlocks(blocks, event);
+    act(() =>
+      root.render(<Host running messages={[{ ...message("progress:run", ""), blocks }]} />),
+    );
+  };
+  update({ type: "tool", name: "web_search" });
+  update({ type: "tool", name: "web_search" });
+  update({ type: "progress", payload: { activity: true, text: "" } });
+  update({ type: "progress", payload: { thinkingDelta: "private" } });
+  expect(container.textContent).toContain("Web searches · 2");
+  expect(container.textContent).not.toContain("private");
+  update({ type: "progress", payload: { activity: true, text: "Reading example.org" } });
+  expect(container.textContent).toContain("Reading example.org");
+  expect(container.textContent).not.toContain("Web searches");
+  update({ type: "progress", payload: { delta: "Here are the results." } });
+  expect(container.textContent).not.toContain("Reading example.org");
+  expect(container.textContent).not.toContain("Web searches");
+});
+
+it("keeps an active retry visible while another bot writes and hides it once cleared", () => {
+  const retry: ThreadMessage = {
+    ...message("progress:one", ""),
+    botId: "one",
+    blocks: [{ kind: "progress", activity: true, modelRetry: true, text: "Fallback" }],
+  };
+  const writing: ThreadMessage = {
+    ...message("progress:two", ""),
+    botId: "two",
+    blocks: [{ kind: "progress", text: "Draft" }],
+  };
+  act(() => root.render(<Host running messages={[retry, writing]} />));
+  expect(container.textContent).toContain(MODEL_RETRY_ACTIVITY);
+  act(() => root.render(<Host running messages={[writing]} />));
+  expect(container.textContent).not.toContain(MODEL_RETRY_ACTIVITY);
+});
 
 it.each([false, true])(
   "leaves an unchanged message unrendered when a later one updates (mentions: %s)",
@@ -293,4 +365,87 @@ it("replies to the swiped message on release and leaves controls alone", () => {
   touch(photo, "touchmove", 170);
   expect(touch(photo, "touchend", 170)).toBe(false);
   expect(reply).toHaveBeenCalledExactlyOnceWith(target);
+});
+
+it("shows only the pointed exchange in the point panel, the bot alone first and then dots before what it is doing", () => {
+  const at = (id: string, seq: number): ThreadMessage => ({ ...message(id, id), seq });
+  const show = (live?: MessageBlock[]) =>
+    act(() =>
+      root.render(
+        <PointPanelContext value={{ icons: new Map(), since: 5, ...pointPanelParts }}>
+          <Host
+            messages={[
+              at("old", 3),
+              at("asked", 5),
+              at("answer", 6),
+              ...(live ? [{ ...at("progress:run", 0), blocks: live }] : []),
+            ]}
+            running
+          />
+        </PointPanelContext>,
+      ),
+    );
+  const working = () => container.querySelector<HTMLElement>('[data-testid="point-working"]');
+  const dots = () => working()?.querySelector(':scope > [aria-hidden="true"]');
+  show();
+  expect(container.querySelector('[data-testid="message-old"]')).toBeNull();
+  for (const id of ["asked", "answer"])
+    expect(container.querySelector(`[data-testid="message-${id}"]`)).not.toBeNull();
+  expect(container.textContent).not.toContain("Open in Rakazo");
+  expect(working()?.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("Thinking…");
+  expect(working()?.textContent).toBe("");
+  expect(dots()).toBeNull();
+  show([{ kind: "progress", text: "Using service: Linear", activity: true }]);
+  expect(working()?.textContent).toBe("Working in Linear");
+  expect(dots()?.children).toHaveLength(3);
+  expect(working()?.querySelector('[role="img"]')).toBeNull();
+  show([{ kind: "progress", text: "Fallback", activity: true, modelRetry: true }]);
+  expect(working()?.textContent).toBe(MODEL_RETRY_ACTIVITY);
+  show([{ kind: "steps", steps: [{ label: "Used Linear", count: 1 }] }]);
+  expect(working()?.textContent).toBe("Putting it together");
+  expect(dots()?.children).toHaveLength(3);
+});
+
+it("offers a call only once the voice status is known", () => {
+  let result: ReturnType<typeof useBotCall> | undefined;
+  function CallHost({ voiceStatus }: { voiceStatus: null | undefined }) {
+    result = useBotCall({
+      bot: { id: "bot", name: "Helper" } as Bot,
+      phoneCallsEnabled: true,
+      voiceStatus,
+      openVoiceSettings: vi.fn(),
+      spaceId: null,
+    });
+    return null;
+  }
+  act(() => root.render(<CallHost voiceStatus={undefined} />));
+  expect(result?.voiceCall?.loading).toBe(true);
+  expect(result?.onCallBack).toBeUndefined();
+  act(() => root.render(<CallHost voiceStatus={null} />));
+  expect(result?.voiceCall?.loading).toBe(false);
+  expect(result?.onCallBack).toBeDefined();
+});
+
+it("keeps the transcript callback stable and opens the current voice settings", () => {
+  const bot = { id: "bot", name: "Helper" } as Bot;
+  const first = vi.fn();
+  const latest = vi.fn();
+  let callback: (() => void) | undefined;
+  function CallHost({ open }: { open: () => void }) {
+    callback = useBotCall({
+      bot,
+      phoneCallsEnabled: true,
+      voiceStatus: null,
+      openVoiceSettings: open,
+      spaceId: null,
+    }).onCallBack;
+    return null;
+  }
+  act(() => root.render(<CallHost open={first} />));
+  const original = callback;
+  act(() => root.render(<CallHost open={latest} />));
+  expect(callback).toBe(original);
+  act(() => callback?.());
+  expect(latest).toHaveBeenCalledOnce();
+  expect(first).not.toHaveBeenCalled();
 });

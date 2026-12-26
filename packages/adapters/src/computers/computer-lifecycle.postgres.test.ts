@@ -3,31 +3,45 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AdapterContext, JobPublisher } from "@rakazo/adapter-kit";
+import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { asSystem, createDb, provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { asSystem, createDb, Prisma, provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakeSandboxProvider } from "../providers/computer/fake/fake-sandbox.js";
 import { takeoverContinuePlan } from "../runs/turn/takeover-resume.js";
 import { LocalAgentHomeStore } from "../storage/home.js";
-import { sleepComputerIfIdle } from "./computer-idle.js";
+import { currentSaveLimit } from "./computer-disk.js";
+import { createIdleComputerSweeper, sleepComputerIfIdle } from "./computer-idle.js";
 import {
   acquireComputerExecutionLease,
   ComputerBusyError,
+  ComputerRecoveryRequiredError,
+  EXECUTION_LEASE_MS,
   holdComputerExecutionLeaseForTakeover,
   provisionComputer,
+  recoverAbandonedBoot,
   releaseComputerExecutionLease,
   renewComputerExecutionLease,
   replaceComputer,
   waitForRunComputerLease,
 } from "./computer-lifecycle.js";
+import { needsOriginalDisk } from "./computer-recovery.js";
+import { retireComputer } from "./computer-replacement.js";
 import {
   hasComputerRepairConflict,
   performComputerUpdate,
   queueComputerUpdate,
   reconcileComputerUpdates,
 } from "./computer-update.js";
-import { checkpointAndStopComputer, checkpointRunComputerWorkspace } from "./computer-workspace.js";
+import {
+  checkpointAndRecordComputerWorkspace,
+  checkpointAndStopComputer,
+  checkpointComputerWorkspace,
+  checkpointRunComputerWorkspace,
+} from "./computer-workspace.js";
+import { sandboxNotFoundError } from "./sandbox/sandbox-errors.js";
+import { revokeScreenControl } from "./screens/computer-control.js";
 import { toComputerRef } from "./screens/computer-support.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -61,11 +75,490 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
 
   afterAll(async () => close?.());
 
+  async function runSaveFixture(limits?: { maxBytes: number; maxFiles: number }) {
+    const root = await mkdtemp(path.join(tmpdir(), "rakazo-save-limit-"));
+    const sandbox = new FakeSandboxProvider();
+    const home = new LocalAgentHomeStore(root, limits);
+    const deps = { prisma, sandbox, home };
+    const context = {
+      operationId: "save",
+      traceId: "save",
+      spaceId: identity.spaceId,
+      userId: identity.userId,
+      botId: identity.botId,
+      signal: new AbortController().signal,
+    };
+    const key = randomUUID();
+    const ref = await sandbox.provision({ botId: key, homePath: home.pathFor(key) }, context);
+    const row = await prisma.computer.create({
+      data: {
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        kind: ref.kind,
+        scope: "team",
+        scopeKey: key,
+        diskUsedBytes: 100n * 1024n,
+        homeKey: key,
+        providerRef: ref.providerRef,
+        state: "running",
+      },
+    });
+    const save = () => checkpointRunComputerWorkspace(deps, row, ref, context);
+    return { root, sandbox, home, deps, context, ref, row, save };
+  }
+
+  it.each(["export", "commit"])(
+    "does not record or release a run save replaced during %s on the same disk",
+    async (stage) => {
+      const { root, sandbox, home, row, save } = await runSaveFixture();
+      try {
+        const successor = new Date(Date.now() + 6 * 60_000);
+        const replaceClaim = () =>
+          prisma.computer.update({ where: { id: row.id }, data: { updatedAt: successor } });
+        vi.spyOn(sandbox, "exportWorkspace").mockImplementationOnce(async function* () {
+          if (stage === "export") await replaceClaim();
+          yield { path: "old", content: Buffer.from("old") };
+        });
+        const commit = vi.spyOn(home, "commit").mockImplementationOnce(async () => {
+          await replaceClaim();
+          return "late-revision";
+        });
+        const result = await save();
+        expect(await prisma.computer.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({
+          state: "suspending",
+          updatedAt: successor,
+          homeRevision: row.homeRevision,
+        });
+        expect(result).toBeUndefined();
+        expect(commit).toHaveBeenCalledTimes(stage === "export" ? 0 : 1);
+      } finally {
+        await prisma.computer.delete({ where: { id: row.id } });
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("retries after cleanup even when the disk is still larger than at run start", async () => {
+    const { root, sandbox, context, ref, row, save } = await runSaveFixture({
+      maxBytes: 128 * 1024,
+      maxFiles: 10,
+    });
+    let used = 300;
+    vi.spyOn(sandbox, "execute").mockImplementation(async function* () {
+      yield { type: "stdout", data: `disk 400 ${used} ${400 - used} 75% /` };
+      yield { type: "exit", code: 0 };
+    });
+    try {
+      const write = (kib: number) =>
+        sandbox.writeFile(ref, { path: "file", content: Buffer.alloc(kib * 1024) }, context);
+      await write(200);
+      await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+      await expect(save()).resolves.toBeUndefined();
+      await write(20);
+      used = 120;
+      await expect(save()).resolves.toBeTruthy();
+    } finally {
+      await prisma.computer.delete({ where: { id: row.id } });
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("compares cleanup after wake with the disk usage at the refused sleep save", async () => {
+    const { root, sandbox, deps, context, ref, row, save } = await runSaveFixture({
+      maxBytes: 2,
+      maxFiles: 10,
+    });
+    const lifecycle = {
+      ...deps,
+      jobs: { enqueue: vi.fn(), cancel: vi.fn(), cancelIn: vi.fn() } as unknown as JobPublisher,
+      events: { append: vi.fn() } as unknown as ThreadEvents,
+      dataDir: root,
+    };
+    let used = 300;
+    vi.spyOn(sandbox, "execute").mockImplementation(async function* () {
+      yield { type: "stdout", data: `disk 400 ${used} ${400 - used} 75% /` };
+      yield { type: "exit", code: 0 };
+    });
+    try {
+      await sandbox.writeFile(ref, { path: "file", content: Buffer.from("abc") }, context);
+      await sleepComputerIfIdle(lifecycle, row.id);
+      const asleep = await prisma.computer.findUniqueOrThrow({ where: { id: row.id } });
+      expect(asleep.state).toBe("suspended");
+      expect(currentSaveLimit(asleep)?.diskUsedBytes).toBe(300 * 1024);
+      await provisionComputer(lifecycle, row.id, { ...context, botId: undefined });
+      await expect(save()).resolves.toBeUndefined();
+      await sandbox.writeFile(ref, { path: "file", content: Buffer.from("a") }, context);
+      used = 120;
+      await expect(save()).resolves.toBeTruthy();
+    } finally {
+      await prisma.computer.delete({ where: { id: row.id } });
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each(["idle", "screen"])(
+    "keeps a refused save through %s cleanup when the disk disappears",
+    async (cleanup) => {
+      const { root, sandbox, deps, context, ref, row, save } = await runSaveFixture({
+        maxBytes: 2,
+        maxFiles: 10,
+      });
+      const lifecycle = {
+        ...deps,
+        jobs: { enqueue: vi.fn(), cancel: vi.fn(), cancelIn: vi.fn() } as unknown as JobPublisher,
+        events: { append: vi.fn() } as unknown as ThreadEvents,
+        dataDir: root,
+      };
+      try {
+        await sandbox.writeFile(ref, { path: "file", content: Buffer.from("a") }, context);
+        await expect(save()).resolves.toBeTruthy();
+        await sandbox.writeFile(ref, { path: "file", content: Buffer.from("abc") }, context);
+        await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+        const gone = sandboxNotFoundError("missing disk");
+        if (cleanup === "idle") {
+          // Older releases recorded the refusal without identifying the disk.
+          await prisma.$executeRaw`
+            UPDATE "computers" SET "homeSaveLimit" = "homeSaveLimit" - 'disk' WHERE id = ${row.id}
+          `;
+          vi.spyOn(sandbox, "exportWorkspace").mockImplementation(() => {
+            throw gone;
+          });
+          await sleepComputerIfIdle(lifecycle, row.id);
+        } else {
+          Object.assign(sandbox, {
+            setScreenControl: async () => {
+              throw gone;
+            },
+          });
+          const { id, homeKey, kind, providerRef } = row;
+          // Replay the refusal with its write still uncommitted when screen cleanup starts.
+          const refused = await prisma.computer.findUniqueOrThrow({ where: { id } });
+          await prisma.computer.update({
+            where: { id },
+            data: { homeSaveLimit: Prisma.DbNull, updatedAt: refused.updatedAt },
+          });
+          let release: Promise<void> | undefined;
+          try {
+            await prisma.$transaction(async (tx) => {
+              await tx.computer.update({
+                where: { id },
+                data: { homeSaveLimit: refused.homeSaveLimit!, updatedAt: refused.updatedAt },
+              });
+              release = revokeScreenControl(
+                deps,
+                { id, homeKey, kind, providerRef },
+                context,
+                undefined,
+              );
+              await vi.waitFor(async () => {
+                const [blocked] = await tx.$queryRaw<[{ waiting: boolean }]>`
+                  SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting`;
+                expect(blocked.waiting).toBe(true);
+              });
+            });
+          } finally {
+            await release;
+          }
+        }
+        const stopped = await prisma.computer.findUniqueOrThrow({ where: { id: row.id } });
+        expect(stopped.state).toBe("stopped");
+        expect(stopped.providerRef).toBe(ref.providerRef);
+        vi.spyOn(sandbox, "provision").mockRejectedValueOnce(gone);
+        await expect(
+          provisionComputer(lifecycle, row.id, { ...context, botId: undefined }),
+        ).rejects.toBeInstanceOf(ComputerRecoveryRequiredError);
+        if (cleanup === "idle") {
+          await retireComputer(lifecycle, row.id, "recover", context);
+          await provisionComputer(lifecycle, row.id, { ...context, botId: undefined });
+          const next = await prisma.computer.findUniqueOrThrow({ where: { id: row.id } });
+          expect(next.state).toBe("running");
+          expect(needsOriginalDisk(next)).toBe(false);
+        }
+      } finally {
+        await prisma.computer.delete({ where: { id: row.id } });
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each(["opened", "stopped", "restarted"] as const)(
+    "keeps a refused backup when the computer is %s during the save without moving updatedAt",
+    async (activity) => {
+      const { root, sandbox, deps, context, ref, row, save } = await runSaveFixture({
+        maxBytes: 2,
+        maxFiles: 10,
+      });
+      try {
+        await sandbox.writeFile(ref, { path: "file", content: Buffer.from("a") }, context);
+        await expect(save()).resolves.toBeTruthy();
+        await sandbox.writeFile(ref, { path: "file", content: Buffer.from("abc") }, context);
+        let stampAfterActivity: Date | undefined;
+        const exportWorkspace = sandbox.exportWorkspace.bind(sandbox);
+        vi.spyOn(sandbox, "exportWorkspace").mockImplementationOnce(async function* (...args) {
+          if (activity === "opened") {
+            const updated = await prisma.computer.update({
+              where: { id: row.id },
+              data: { updatedAt: new Date(Date.now() + 2_000) },
+            });
+            stampAfterActivity = updated.updatedAt;
+          } else if (activity === "stopped") {
+            const updated = await prisma.computer.update({
+              where: { id: row.id },
+              data: { state: "suspended", updatedAt: new Date(Date.now() + 2_000) },
+            });
+            stampAfterActivity = updated.updatedAt;
+          } else {
+            await prisma.computer.update({ where: { id: row.id }, data: { state: "suspending" } });
+            await prisma.computer.update({ where: { id: row.id }, data: { state: "stopped" } });
+            await prisma.computer.update({ where: { id: row.id }, data: { state: "booting" } });
+            const updated = await prisma.computer.update({
+              where: { id: row.id },
+              data: { state: "running", updatedAt: new Date(Date.now() + 2_000) },
+            });
+            stampAfterActivity = updated.updatedAt;
+          }
+          yield* exportWorkspace(...args);
+        });
+
+        await expect(
+          checkpointAndRecordComputerWorkspace(deps, row, ref, context, { trigger: "run" }),
+        ).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+
+        const after = await prisma.computer.findUniqueOrThrow({ where: { id: row.id } });
+        expect(after.updatedAt.getTime()).toBe(stampAfterActivity!.getTime());
+        expect(needsOriginalDisk(after)).toBe(true);
+        expect(currentSaveLimit(after)?.limit).toBe("bytes");
+      } finally {
+        await prisma.computer.delete({ where: { id: row.id } });
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("keeps the original disk when a backup is refused after idle sleep reads the computer", async () => {
+    const { root, sandbox, deps, context, ref, row, save } = await runSaveFixture({
+      maxBytes: 2,
+      maxFiles: 10,
+    });
+    const lifecycle = {
+      ...deps,
+      jobs: { enqueue: vi.fn(), cancel: vi.fn(), cancelIn: vi.fn() } as unknown as JobPublisher,
+      events: { append: vi.fn() } as unknown as ThreadEvents,
+      dataDir: root,
+    };
+    try {
+      await sandbox.writeFile(ref, { path: "file", content: Buffer.from("a") }, context);
+      await expect(save()).resolves.toBeTruthy();
+      await sandbox.writeFile(ref, { path: "file", content: Buffer.from("abc") }, context);
+      const gone = sandboxNotFoundError("missing disk");
+      const exportWorkspace = sandbox.exportWorkspace.bind(sandbox);
+      vi.spyOn(sandbox, "exportWorkspace")
+        .mockImplementationOnce(() => ({
+          [Symbol.asyncIterator]: () => ({
+            next: async () => {
+              // A concurrent save hits the limit after idle sleep read the computer.
+              await expect(
+                checkpointComputerWorkspace(deps.home, sandbox, row.homeKey, ref, context, {
+                  prisma,
+                  computer: row,
+                  trigger: "run",
+                }),
+              ).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+              throw gone;
+            },
+          }),
+        }))
+        .mockImplementation(exportWorkspace);
+
+      await sleepComputerIfIdle(lifecycle, row.id);
+
+      const stopped = await prisma.computer.findUniqueOrThrow({ where: { id: row.id } });
+      expect(stopped.state).toBe("stopped");
+      expect(stopped.providerRef).toBe(ref.providerRef);
+      vi.spyOn(sandbox, "provision").mockRejectedValueOnce(gone);
+      await expect(
+        provisionComputer(lifecycle, row.id, { ...context, botId: undefined }),
+      ).rejects.toBeInstanceOf(ComputerRecoveryRequiredError);
+    } finally {
+      await prisma.computer.delete({ where: { id: row.id } });
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each(["before_claim", "during_provision"] as const)(
+    "requires recovery when a backup is refused %s while start is in flight",
+    async (timing) => {
+      const { root, sandbox, deps, context, ref, row, save } = await runSaveFixture({
+        maxBytes: 2,
+        maxFiles: 10,
+      });
+      const lifecycle = {
+        ...deps,
+        jobs: { enqueue: vi.fn(), cancel: vi.fn(), cancelIn: vi.fn() } as unknown as JobPublisher,
+        events: { append: vi.fn() } as unknown as ThreadEvents,
+        dataDir: root,
+      };
+      try {
+        await sandbox.writeFile(ref, { path: "file", content: Buffer.from("a") }, context);
+        await expect(save()).resolves.toBeTruthy();
+        await sandbox.writeFile(ref, { path: "file", content: Buffer.from("abc") }, context);
+        const exportStarted = deferred();
+        const finishExport = deferred();
+        const realExport = sandbox.exportWorkspace.bind(sandbox);
+        let inFlightSave: Promise<unknown> | undefined;
+        if (timing === "during_provision") {
+          vi.spyOn(sandbox, "exportWorkspace").mockImplementationOnce(async function* (...args) {
+            exportStarted.resolve();
+            await finishExport.promise;
+            yield* realExport(...args);
+          });
+          inFlightSave = checkpointComputerWorkspace(
+            deps.home,
+            sandbox,
+            row.homeKey,
+            ref,
+            context,
+            {
+              prisma,
+              computer: row,
+              trigger: "run",
+            },
+          );
+          await exportStarted.promise;
+        }
+        const gone = sandboxNotFoundError("missing disk");
+        vi.spyOn(sandbox, "isRunning").mockImplementationOnce(async () => {
+          if (timing === "before_claim") {
+            await expect(
+              checkpointComputerWorkspace(deps.home, sandbox, row.homeKey, ref, context, {
+                prisma,
+                computer: row,
+                trigger: "run",
+              }),
+            ).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+          }
+          return false;
+        });
+        const realProvision = sandbox.provision.bind(sandbox);
+        vi.spyOn(sandbox, "provision").mockImplementationOnce(
+          async (req: { botId: string; homePath: string; resumeOnly?: boolean }, ctx) => {
+            if (timing === "before_claim") {
+              expect(req.resumeOnly).toBe(true);
+              throw gone;
+            }
+            finishExport.resolve();
+            await expect(inFlightSave).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+            const replacement = await realProvision(
+              { botId: req.botId, homePath: req.homePath },
+              ctx,
+            );
+            return { ...replacement, fresh: true };
+          },
+        );
+
+        await expect(
+          provisionComputer(lifecycle, row.id, { ...context, botId: undefined }),
+        ).rejects.toBeInstanceOf(ComputerRecoveryRequiredError);
+
+        const after = await prisma.computer.findUniqueOrThrow({ where: { id: row.id } });
+        expect(after.providerRef).toBe(ref.providerRef);
+        expect(needsOriginalDisk(after)).toBe(true);
+      } finally {
+        await prisma.computer.delete({ where: { id: row.id } });
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("backs off only proven workspace refusals when staging has less room than the save limit", async () => {
+    // Use a synthetic limit above local capacity without allocating any files.
+    const maxBytes = 2 ** 49;
+    const { root, sandbox, row, save } = await runSaveFixture({ maxBytes, maxFiles: 10 });
+    const exports = vi.spyOn(sandbox, "exportWorkspace");
+    try {
+      for (const bytes of [maxBytes, maxBytes + 1]) {
+        exports.mockImplementationOnce(() => {
+          throw new WorkspaceTooLargeError("bytes", { bytes, files: 1 });
+        });
+        await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+      }
+      await expect(save()).resolves.toBeUndefined();
+      expect(exports).toHaveBeenCalledTimes(2);
+    } finally {
+      await prisma.computer.delete({ where: { id: row.id } });
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("backs off oversized run saves across workers but still checkpoints before stop", async () => {
+    const limits = { maxBytes: 2, maxFiles: 10 };
+    const { root, sandbox, deps, context, ref, row, save } = await runSaveFixture(limits);
+    const exports = vi.spyOn(sandbox, "exportWorkspace");
+    try {
+      await sandbox.writeFile(ref, { path: "file", content: Buffer.from("abc") }, context);
+      await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+      await expect(save()).resolves.toBeUndefined();
+      expect(exports).toHaveBeenCalledTimes(1);
+      await prisma.computer.update({ where: { id: row.id }, data: { diskUsedBytes: 50n * 1024n } });
+      await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+      const transition = (state: string) =>
+        prisma.computer.update({ where: { id: row.id }, data: { state } });
+      await transition("suspending");
+      const asleep = await transition("suspended");
+      expect(currentSaveLimit(asleep)?.limit).toBe("bytes");
+      expect(currentSaveLimit({ ...asleep, providerRef: "replacement" })).toBeUndefined();
+      const resumed = await provisionComputer(
+        {
+          ...deps,
+          jobs: { enqueue: vi.fn(), cancel: vi.fn(), cancelIn: vi.fn() } as unknown as JobPublisher,
+          events: { append: vi.fn() } as unknown as ThreadEvents,
+          dataDir: root,
+        },
+        row.id,
+        { ...context, botId: undefined },
+      );
+      expect(resumed.providerRef).toBe(ref.providerRef);
+      const currentLimit = async () =>
+        currentSaveLimit(await prisma.computer.findUniqueOrThrow({ where: { id: row.id } }));
+      expect((await currentLimit())?.retryAt).toBe(currentSaveLimit(asleep)?.retryAt);
+      await expect(save()).resolves.toBeUndefined();
+      limits.maxBytes = 3;
+      await expect(save()).resolves.toBeTruthy();
+      expect(await currentLimit()).toBeUndefined();
+      limits.maxBytes = 2;
+      await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+      const now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now + 31 * 60_000);
+      try {
+        await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+        await sandbox.writeFile(ref, { path: "file", content: Buffer.from("a") }, context);
+        await expect(save()).resolves.toBeUndefined();
+        // Cleanup during a run happens after its initial disk measurement.
+        vi.spyOn(sandbox, "execute").mockImplementationOnce(async function* () {
+          yield { type: "stdout", data: "disk 100 20 80 20% /" };
+          yield { type: "exit", code: 0 };
+        });
+        await expect(save()).resolves.toBeTruthy();
+        await sandbox.writeFile(ref, { path: "file", content: Buffer.from("abc") }, context);
+        await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+        await sandbox.writeFile(ref, { path: "file", content: Buffer.from("a") }, context);
+        await expect(checkpointAndStopComputer(deps, row, ref, context)).resolves.toBe("stopped");
+        expect(exports).toHaveBeenCalledTimes(8);
+      } finally {
+        clock.mockRestore();
+      }
+    } finally {
+      await prisma.computer.delete({ where: { id: row.id } });
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it.each([
     "update",
     "start",
     "stop",
     "reconnect",
+    "abandoned",
     "running",
     "vanished",
     "crashed",
@@ -200,7 +693,10 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
           providerRef: first.providerRef,
           restorePending: true,
         });
-        const { homeRevisionAt: savedAt } = await row();
+        const { homeRevisionAt: savedAt, restoreRetryAt } = await row();
+        if (next !== "unprepared" && next !== "update") {
+          expect(restoreRetryAt).toBeInstanceOf(Date);
+        }
 
         const expected = ["a.txt", "b.txt"];
         if (next === "start") {
@@ -223,8 +719,18 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
             data: { state: "suspending", updatedAt: new Date(0) },
           });
           failRestore();
-          await expect(provisionComputer(deps, computerId, context)).rejects.toThrow();
-          expect(await row()).toMatchObject({ state: "error", restorePending: true });
+          await expect(provisionComputer(deps, computerId, context)).rejects.toBeInstanceOf(
+            ComputerRecoveryRequiredError,
+          );
+          expect(await row()).toMatchObject({ state: "quarantined", restorePending: true });
+          await expect(provisionComputer(deps, computerId, context)).rejects.toBeInstanceOf(
+            ComputerRecoveryRequiredError,
+          );
+          expect(await homeFiles()).toEqual(expected);
+          await replaceComputer(deps, computerId, "recover", context);
+          expect((await row()).restoreRetryAt).toBeNull();
+          return;
+        } else if (next === "abandoned") {
           // Idle sleep stops an abandoned claim on it without saving.
           await prisma.computer.update({
             where: { id: computerId },
@@ -261,6 +767,7 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
         }
         const replacement = await replaceComputer(deps, computerId, "update", context);
         expect(await homeFiles()).toEqual(expected);
+        expect((await row()).restoreRetryAt).toBeNull();
         if (next === "update") expect((await row()).homeRevisionAt).toEqual(savedAt);
         expect([...sandbox.boxes.get(replacement.id)!.files.keys()].sort()).toEqual(expected);
       } finally {
@@ -1358,4 +1865,135 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
       }
     },
   );
+
+  it("recovers abandoned booting computers for Team and dedicated scopes without touching live starts", async () => {
+    const staleAt = new Date(Date.now() - EXECUTION_LEASE_MS - 1_000);
+    const futureLease = new Date(Date.now() + 60_000);
+    const jobs = { enqueue: vi.fn().mockResolvedValue(undefined) } as unknown as JobPublisher;
+    const events = { append: vi.fn().mockResolvedValue(undefined) } as unknown as ThreadEvents;
+    const dedicatedBot = await prisma.bot.create({
+      data: {
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        name: "Dedicated Bot",
+        color: "#3b82f6",
+      },
+    });
+    const dedicatedComputer = await prisma.computer.create({
+      data: {
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        scope: "dedicated",
+        scopeKey: `dedicated:${dedicatedBot.id}`,
+        homeKey: `dedicated-${dedicatedBot.id}`,
+        kind: "e2b",
+        state: "booting",
+        providerRef: null,
+        updatedAt: staleAt,
+      },
+    });
+    await prisma.bot.update({
+      where: { id: dedicatedBot.id },
+      data: { computerId: dedicatedComputer.id },
+    });
+    const dedicatedThread = await prisma.thread.create({
+      data: {
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        botId: dedicatedBot.id,
+      },
+    });
+    const dedicatedTask = await prisma.task.create({
+      data: {
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        botId: dedicatedBot.id,
+        threadId: dedicatedThread.id,
+        prompt: "test",
+        status: "running",
+      },
+    });
+    const liveRun = await prisma.run.create({
+      data: {
+        spaceId: identity.spaceId,
+        botId: dedicatedBot.id,
+        threadId: dedicatedThread.id,
+        taskId: dedicatedTask.id,
+        userId: identity.userId,
+        status: "running",
+        trigger: "chat",
+        leaseOwner: "worker-1",
+        leaseExpiresAt: futureLease,
+        computerUseStartedAt: new Date(),
+      },
+    });
+    try {
+      // 1. Team computer with a live execution lease stays booting even when updatedAt is stale.
+      await prisma.computer.update({
+        where: { id: computerId },
+        data: { state: "booting", providerRef: null, maintenanceId: null, updatedAt: staleAt },
+      });
+      await prisma.computerExecutionLease.upsert({
+        where: { computerId_botId: { computerId, botId: identity.botId } },
+        update: { runId: "boot:live", fence: 99, expiresAt: futureLease },
+        create: {
+          computerId,
+          botId: identity.botId,
+          runId: "boot:live",
+          fence: 99,
+          expiresAt: futureLease,
+        },
+      });
+      await createIdleComputerSweeper({ prisma, jobs, events })();
+      expect(await prisma.computer.findUniqueOrThrow({ where: { id: computerId } })).toMatchObject({
+        state: "booting",
+      });
+      // 2. Dedicated computer with a live run lease stays booting even when updatedAt is stale.
+      expect(
+        await prisma.computer.findUniqueOrThrow({ where: { id: dedicatedComputer.id } }),
+      ).toMatchObject({ state: "booting" });
+
+      // 3. Once leases expire, both Team and dedicated abandoned boots transition to error.
+      await prisma.computerExecutionLease.updateMany({
+        where: { computerId },
+        data: { expiresAt: new Date(0) },
+      });
+      await prisma.run.update({
+        where: { id: liveRun.id },
+        data: { leaseExpiresAt: new Date(0) },
+      });
+      await createIdleComputerSweeper({ prisma, jobs, events })();
+      expect(await prisma.computer.findUniqueOrThrow({ where: { id: computerId } })).toMatchObject({
+        state: "error",
+      });
+      expect(
+        await prisma.computer.findUniqueOrThrow({ where: { id: dedicatedComputer.id } }),
+      ).toMatchObject({ state: "error" });
+
+      // 4. Fresh booting claim is never touched.
+      await prisma.computer.update({
+        where: { id: computerId },
+        data: { state: "booting", updatedAt: new Date() },
+      });
+      const fresh = await prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
+      await expect(recoverAbandonedBoot({ prisma }, fresh)).resolves.toBe(false);
+      expect(await prisma.computer.findUniqueOrThrow({ where: { id: computerId } })).toMatchObject({
+        state: "booting",
+      });
+    } finally {
+      await prisma.run.deleteMany({ where: { id: liveRun.id } });
+      await prisma.task.deleteMany({ where: { id: dedicatedTask.id } });
+      await prisma.thread.deleteMany({ where: { id: dedicatedThread.id } });
+      await prisma.bot.deleteMany({ where: { id: dedicatedBot.id } });
+      await prisma.computer.deleteMany({ where: { id: dedicatedComputer.id } });
+      await prisma.computerExecutionLease.updateMany({
+        where: { computerId },
+        data: { expiresAt: new Date(0) },
+      });
+      await prisma.computer.update({
+        where: { id: computerId },
+        data: { state: "stopped", providerRef: null, maintenanceId: null },
+      });
+    }
+  });
 });

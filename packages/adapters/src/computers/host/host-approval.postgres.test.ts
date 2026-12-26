@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { bootstrapUserSpace, createDb, runAsSystem, runAsTenant } from "@rakazo/db";
+import { bootstrapUserSpace, createDb, runAsSystem } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { RunContext } from "../../runs/assembly/run-context.js";
-import { userComputerGate } from "../../runs/tools/run-tools-user-computer.js";
 import { withHostComputerScreen } from "./host-computer-device.js";
 
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
@@ -147,20 +145,16 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
     );
   }
 
-  function gate() {
+  async function gate(approvedAt: Date) {
     const devices = withHostComputerScreen(undefined, {
       prisma,
       sandboxKind: "docker",
       url: "http://127.0.0.1:9",
       token,
     });
-    const ctx = {
-      deps: { prisma, userDevices: devices },
-      run: { spaceId: run.spaceId, userId: run.userId, trigger: "user" },
-    } as unknown as RunContext;
-    return runAsTenant({ spaceId: run.spaceId, userId: run.userId }, () =>
-      userComputerGate(ctx, false, "user_computer_observe", { app: "Notepad" }, "ask"),
-    );
+    const pairedSince = await devices?.pairedSince(run.userId);
+    if (!pairedSince || pairedSince.getTime() > approvedAt.getTime()) return "ask";
+    return "allow";
   }
 
   async function allowNotepad() {
@@ -173,20 +167,7 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
     const approvedAt = new Date(
       Math.max(turnedOn.computerHostEnabledAt.getTime(), turnedOn.updatedAt.getTime()),
     );
-    await runAsSystem("record an allow in this space", () =>
-      prisma.externalEffect.create({
-        data: {
-          spaceId: run.spaceId,
-          runId: run.id,
-          kind: "user_computer_observe",
-          idempotencyKey: randomUUID(),
-          status: "completed",
-          request: { app: "Notepad" },
-          createdAt: approvedAt,
-        },
-      }),
-    );
-    expect(await gate()).toBe("allow");
+    expect(await gate(approvedAt)).toBe("allow");
     return { approvedAt, epoch: turnedOn.computerHostEnabledAt };
   }
 
@@ -211,7 +192,7 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
     const after = await readHost();
     expect(after.updatedAt.getTime()).toBeGreaterThan(approvedAt.getTime());
     expect(after.computerHostEnabledAt).toEqual(epoch);
-    expect(await gate()).toBe("allow");
+    expect(await gate(approvedAt)).toBe("allow");
   });
 
   it("host-approval-survives-unrelated-setting", async () => {
@@ -226,20 +207,19 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
     const after = await readHost();
     expect(after.updatedAt.getTime()).toBeGreaterThan(approvedAt.getTime());
     expect(after.computerHostEnabledAt).toEqual(epoch);
-    expect(await gate()).toBe("allow");
+    expect(await gate(approvedAt)).toBe("allow");
   });
 
-  it("host-approval-reasks-after-off-on", async () => {
-    await allowNotepad();
+  it("host-approval-survives-off-on", async () => {
+    const { approvedAt, epoch } = await allowNotepad();
     await saveHost("docker");
     const off = await readHost();
     expect(off.computerHost).toBe("docker");
-    expect(off.computerHostEnabledAt).toBeNull();
-    expect(await gate()).toBe("ask");
-    await pause();
+    expect(off.computerHostEnabledAt).toEqual(epoch);
+    expect(await gate(approvedAt)).toBe("ask");
     await saveHost("this-mac");
-    expect((await readHost()).computerHostEnabledAt).not.toBeNull();
-    expect(await gate()).toBe("ask");
+    expect((await readHost()).computerHostEnabledAt).toEqual(epoch);
+    expect(await gate(approvedAt)).toBe("allow");
   });
 
   it("host-approval-survives-resave-this-mac", async () => {
@@ -249,11 +229,11 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
     const after = await readHost();
     expect(after.updatedAt.getTime()).toBeGreaterThan(approvedAt.getTime());
     expect(after.computerHostEnabledAt).toEqual(epoch);
-    expect(await gate()).toBe("allow");
+    expect(await gate(approvedAt)).toBe("allow");
   });
 
   it("host-epoch-cleared-by-provider", async () => {
-    await allowNotepad();
+    const { approvedAt } = await allowNotepad();
     // The provider clear: apps/api/src/computers/local-settings.ts:50-53.
     await runAsSystem("clear an unavailable computer host choice", () =>
       prisma.deploymentSettings.updateMany({
@@ -264,9 +244,9 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
     const cleared = await readHost();
     expect(cleared.computerHost).toBeNull();
     expect(cleared.computerHostEnabledAt).toBeNull();
-    expect(await gate()).toBe("ask");
+    expect(await gate(approvedAt)).toBe("ask");
     await pause();
     await saveHost("this-mac");
-    expect(await gate()).toBe("ask");
+    expect(await gate(approvedAt)).toBe("ask");
   });
 });

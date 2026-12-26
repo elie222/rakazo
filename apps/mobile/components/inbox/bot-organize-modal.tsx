@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { SNOOZE_PRESETS, snoozePresetTime } from "@rakazo/core";
+import { chatSnoozed, SNOOZE_PRESETS, snoozePresetTime } from "@rakazo/core";
 import type { ComponentRef, ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ViewStyle } from "react-native";
@@ -31,12 +31,44 @@ import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSheet, useNativeSheet } from "../native/native-sheet";
 import { NativeSymbol } from "../native/native-symbol";
+import type { ParkedOrganizeChoice, useAccountInboxes } from "./account-inboxes";
 
 export type BotOrganizationUpdate = {
   pinned?: boolean;
   sectionId?: string | null;
   notifyOnFinish?: boolean;
 };
+
+export function ParkedOrganizeModal({
+  target,
+  accounts,
+  onClose,
+}: {
+  target: ParkedOrganizeChoice;
+  accounts: ReturnType<typeof useAccountInboxes>;
+  onClose: () => void;
+}) {
+  const { account, spaceId, kind, chat, sections } = target;
+  return (
+    <BotOrganizeModal
+      bot={chat}
+      sections={[...sections]}
+      onClose={onClose}
+      onUpdate={(update) =>
+        accounts.organizeChat(account, spaceId, kind, chat.id, update, { alertOnError: false })
+      }
+      snoozed={chatSnoozed(chat, Date.now())}
+      onSnooze={(until) =>
+        accounts.snoozeChat(account, spaceId, kind, chat.id, until, { alertOnError: false })
+      }
+      onCreateSection={(name) => accounts.createSection(account, spaceId, kind, chat.id, name)}
+      onRenameSection={(sectionId, name) =>
+        accounts.renameSection(account, spaceId, sectionId, name)
+      }
+      onDeleteSection={(sectionId) => accounts.deleteSection(account, spaceId, sectionId)}
+    />
+  );
+}
 
 export function BotOrganizeModal({
   bot,
@@ -48,25 +80,31 @@ export function BotOrganizeModal({
   onDeleteSection,
   snoozed,
   onSnooze,
+  onReorder,
 }: {
   bot: Pick<MobileBot, "name" | "pinned" | "sectionId"> &
     Partial<Pick<MobileBot, "notifyOnFinish">>;
-  sections: MobileBotSection[];
+  sections?: MobileBotSection[];
   onClose: () => void;
   onUpdate: (update: BotOrganizationUpdate) => Promise<void>;
-  onCreateSection: (name: string) => Promise<void>;
-  onRenameSection: (sectionId: string, name: string) => Promise<void>;
-  onDeleteSection: (sectionId: string) => Promise<void>;
+  onCreateSection?: (name: string) => Promise<void>;
+  onRenameSection?: (sectionId: string, name: string) => Promise<void>;
+  onDeleteSection?: (sectionId: string) => Promise<void>;
   /** Snoozed until a time still ahead. */
   snoozed?: boolean;
   /** An ISO wake time, or null to unsnooze. */
   onSnooze?: (until: string | null) => Promise<void>;
+  /** Closes the sheet and enters bot reorder mode. */
+  onReorder?: () => void;
 }) {
   const Sheet = useNativeSheet();
   const styles = useThemedStyles(createBotOrganizeStyles);
   const sideInsets = useSideInsets();
   const { t, i18n } = useLingui();
-  const currentSection = sections.find((section) => section.id === bot.sectionId) ?? null;
+  const canManageSections = Boolean(
+    sections && onCreateSection && onRenameSection && onDeleteSection,
+  );
+  const currentSection = (sections ?? []).find((section) => section.id === bot.sectionId) ?? null;
   const [mode, setMode] = useState<"idle" | "create" | "rename">("idle");
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
@@ -101,7 +139,7 @@ export function BotOrganizeModal({
   }
 
   function confirmDelete() {
-    if (!currentSection) return;
+    if (!currentSection || !onDeleteSection) return;
     confirmDeleteSection(
       currentSection,
       () => void save(() => onDeleteSection(currentSection.id), t`Could not delete section`),
@@ -136,6 +174,20 @@ export function BotOrganizeModal({
         />
         <Text style={styles.actionLabel}>{bot.pinned ? t`Unpin` : t`Pin`}</Text>
       </Pressable>
+      {onReorder ? (
+        <Pressable
+          accessibilityRole="button"
+          disabled={saving}
+          onPress={() => {
+            onClose();
+            onReorder();
+          }}
+          style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+        >
+          <NativeSymbol ios="arrow.up.arrow.down" android="swap-vertical-outline" size={18} />
+          <Text style={styles.actionLabel}>{t`Reorder`}</Text>
+        </Pressable>
+      ) : null}
       {typeof bot.notifyOnFinish === "boolean" ? (
         <Pressable
           accessibilityRole="button"
@@ -182,95 +234,101 @@ export function BotOrganizeModal({
           ))}
         </>
       ) : null}
-      <Text style={styles.sectionLabel}>{t`Move to`}</Text>
-      <ScrollView
-        style={styles.sectionOptions}
-        keyboardShouldPersistTaps="handled"
-        nestedScrollEnabled={Sheet ? true : undefined}
-      >
-        {sections.map((section) => (
-          <SectionOption
-            key={section.id}
-            label={section.name}
-            selected={bot.sectionId === section.id}
-            disabled={saving || bot.sectionId === section.id}
-            onPress={() => void save(() => onUpdate({ sectionId: section.id }))}
-          />
-        ))}
-        <SectionOption
-          label={t`Unassigned`}
-          selected={bot.sectionId === null}
-          disabled={saving || bot.sectionId === null}
-          onPress={() => void save(() => onUpdate({ sectionId: null }))}
-        />
-      </ScrollView>
-      {mode === "create" || mode === "rename" ? (
-        <View style={styles.newSectionRow}>
-          <TextInput
-            autoFocus
-            value={name}
-            onChangeText={setName}
-            maxLength={60}
-            placeholder={t`Section name`}
-            placeholderTextColor={native.secondaryLabel}
-            style={[styles.newSectionInput, Sheet ? styles.nativeSheetInput : null]}
-          />
-          <NativeActionButton
-            label={mode === "rename" ? t`Save` : t`Create`}
-            accessibilityLabel={mode === "rename" ? t`Save section name` : t`Create section`}
-            fill={false}
-            style={{ alignSelf: "center" }}
-            disabled={
-              saving || !name.trim() || (mode === "rename" && name.trim() === currentSection?.name)
-            }
-            onPress={() => {
-              const trimmed = name.trim();
-              if (mode === "rename" && currentSection) {
-                void save(() => onRenameSection(currentSection.id, trimmed));
-                return;
-              }
-              void save(() => onCreateSection(trimmed));
-            }}
-          />
-        </View>
-      ) : (
+      {canManageSections && sections && onCreateSection && onRenameSection ? (
         <>
-          <Pressable
-            disabled={saving}
-            onPress={startCreate}
-            style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+          <Text style={styles.sectionLabel}>{t`Move to`}</Text>
+          <ScrollView
+            style={styles.sectionOptions}
+            keyboardShouldPersistTaps="handled"
+            nestedScrollEnabled={Sheet ? true : undefined}
           >
-            <NativeSymbol ios="folder.badge.plus" android="folder-outline" size={18} />
-            <Text style={styles.actionLabel}>{t`New section`}</Text>
-          </Pressable>
-          {currentSection ? (
-            <Pressable
-              disabled={saving}
-              onPress={startRename}
-              style={({ pressed }) => [styles.action, pressed && styles.pressed]}
-            >
-              <NativeSymbol ios="pencil" android="pencil-outline" size={18} />
-              <Text style={styles.actionLabel}>{t`Rename section`}</Text>
-            </Pressable>
-          ) : null}
-          {currentSection ? (
-            <Pressable
-              accessibilityRole="button"
-              disabled={saving}
-              onPress={confirmDelete}
-              style={({ pressed }) => [styles.action, pressed && styles.pressed]}
-            >
-              <NativeSymbol
-                ios="trash"
-                android="trash-outline"
-                size={18}
-                color={mobileTokens().destructive}
+            {sections.map((section) => (
+              <SectionOption
+                key={section.id}
+                label={section.name}
+                selected={bot.sectionId === section.id}
+                disabled={saving || bot.sectionId === section.id}
+                onPress={() => void save(() => onUpdate({ sectionId: section.id }))}
               />
-              <Text style={[styles.actionLabel, styles.destructive]}>{t`Delete section`}</Text>
-            </Pressable>
-          ) : null}
+            ))}
+            <SectionOption
+              label={t`Unassigned`}
+              selected={bot.sectionId === null}
+              disabled={saving || bot.sectionId === null}
+              onPress={() => void save(() => onUpdate({ sectionId: null }))}
+            />
+          </ScrollView>
+          {mode === "create" || mode === "rename" ? (
+            <View style={styles.newSectionRow}>
+              <TextInput
+                autoFocus
+                value={name}
+                onChangeText={setName}
+                maxLength={60}
+                placeholder={t`Section name`}
+                placeholderTextColor={native.secondaryLabel}
+                style={[styles.newSectionInput, Sheet ? styles.nativeSheetInput : null]}
+              />
+              <NativeActionButton
+                label={mode === "rename" ? t`Save` : t`Create`}
+                accessibilityLabel={mode === "rename" ? t`Save section name` : t`Create section`}
+                fill={false}
+                style={{ alignSelf: "center" }}
+                disabled={
+                  saving ||
+                  !name.trim() ||
+                  (mode === "rename" && name.trim() === currentSection?.name)
+                }
+                onPress={() => {
+                  const trimmed = name.trim();
+                  if (mode === "rename" && currentSection) {
+                    void save(() => onRenameSection(currentSection.id, trimmed));
+                    return;
+                  }
+                  void save(() => onCreateSection(trimmed));
+                }}
+              />
+            </View>
+          ) : (
+            <>
+              <Pressable
+                disabled={saving}
+                onPress={startCreate}
+                style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+              >
+                <NativeSymbol ios="folder.badge.plus" android="folder-outline" size={18} />
+                <Text style={styles.actionLabel}>{t`New section`}</Text>
+              </Pressable>
+              {currentSection ? (
+                <Pressable
+                  disabled={saving}
+                  onPress={startRename}
+                  style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+                >
+                  <NativeSymbol ios="pencil" android="pencil-outline" size={18} />
+                  <Text style={styles.actionLabel}>{t`Rename section`}</Text>
+                </Pressable>
+              ) : null}
+              {currentSection ? (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={saving}
+                  onPress={confirmDelete}
+                  style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+                >
+                  <NativeSymbol
+                    ios="trash"
+                    android="trash-outline"
+                    size={18}
+                    color={mobileTokens().destructive}
+                  />
+                  <Text style={[styles.actionLabel, styles.destructive]}>{t`Delete section`}</Text>
+                </Pressable>
+              ) : null}
+            </>
+          )}
         </>
-      )}
+      ) : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <NativeActionButton
         label={t`Cancel`}

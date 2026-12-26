@@ -1,5 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, GROUP_NAME_MAX_LENGTH } from "@rakazo/contracts";
+import {
+  canJoinGroup,
+  GROUP_MEMBER_MAX,
+  GROUP_MEMBER_MIN,
+  GROUP_NAME_MAX_LENGTH,
+} from "@rakazo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -25,14 +30,18 @@ import type { SettingsTarget } from "../lib/query/settings-target";
 import { useChatExport } from "../lib/thread/chat-export";
 
 export default function GroupSettingsScreen() {
+  const { groupId } = useLocalSearchParams<{ groupId: string }>();
+  // The group belongs to the Space it was opened in; its reads and saves stay there.
+  const [spaceId] = useState(() => selectedSpaceId() ?? undefined);
+  return <GroupSettingsForm key={groupId} groupId={groupId} spaceId={spaceId} />;
+}
+
+function GroupSettingsForm({ groupId, spaceId }: { groupId: string; spaceId?: string }) {
   const rootAvoidsKeyboard = useContext(CallKeyboardContext);
   const sideInsets = useSideInsets();
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const router = useRouter();
-  const { groupId } = useLocalSearchParams<{ groupId: string }>();
-  // The group belongs to the Space it was opened in; its reads and saves stay there.
-  const [spaceId] = useState(() => selectedSpaceId() ?? undefined);
   const target: SettingsTarget | undefined = spaceId ? { scope: "space", spaceId } : undefined;
   const groupsQuery = useQuery(formRead(rpcQuery("groups/list", undefined, spaceId)), queryClient);
   const botsQuery = useQuery(formRead(rpcQuery("bots/list", undefined, spaceId)), queryClient);
@@ -81,10 +90,8 @@ export default function GroupSettingsScreen() {
       setGroup(null);
       return;
     }
-    const ids = new Set([
-      ...nextBots.map((bot) => bot.id),
-      ...nextGroup.members.map((member) => member.botId),
-    ]);
+    const eligible = nextBots.filter(canJoinGroup);
+    const ids = new Set(eligible.map((bot) => bot.id));
     const previous = baseline.current;
     const previousMembers = new Set(previous?.members.map((member) => member.botId));
     // Another group opened in place starts from its own read, not the previous group's edits.
@@ -110,7 +117,7 @@ export default function GroupSettingsScreen() {
             ]),
           ],
     );
-    setBots(nextBots.filter((bot) => !bot.archivedAt));
+    setBots(eligible);
   }, [
     groupsQuery.isFetchedAfterMount,
     groupsQuery.data,
@@ -192,6 +199,7 @@ export default function GroupSettingsScreen() {
       >
         <Text style={{ color: tokens.mutedForeground, fontSize: 14 }}>{t`Name`}</Text>
         <TextInput
+          editable={!!group && !pending}
           value={name}
           onChangeText={setName}
           maxLength={GROUP_NAME_MAX_LENGTH}

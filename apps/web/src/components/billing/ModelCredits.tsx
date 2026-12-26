@@ -10,13 +10,21 @@ import {
   isCancelledTrial,
   MODEL_CREDIT_AMOUNTS,
   ModelCreditAmountSchema,
+  offeredCreditAmounts,
+  usdToCredits,
 } from "@rakazo/contracts";
-import { ownKeySubscriptionCents, subscribedTier, tierPriceCents } from "@rakazo/core";
+import {
+  formatComputerHoursLeft,
+  ownKeySubscriptionCents,
+  subscribedTier,
+  tierPriceCents,
+} from "@rakazo/core";
 import {
   billingDateLabel,
   formatBillingAmount,
   formatBillingDate,
   formatBillingPrice,
+  formatCredits,
 } from "@rakazo/i18n/billing";
 import { tierComputerDescription } from "@rakazo/i18n/computer-usage";
 import {
@@ -146,36 +154,30 @@ export function ModelCreditsSettings({
   });
   const action = change.run;
   const pending = change.pending;
-  const balance = new Intl.NumberFormat(i18n.locale, {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(status.balanceUsd ?? 0);
+  const balance = formatCredits(usdToCredits(status.balanceUsd ?? 0), i18n.locale);
   const freeUntil = status.byokFreeUntil
     ? formatBillingDate(status.byokFreeUntil, i18n.locale || "en")
     : null;
-  const price = status.byokPriceCents
-    ? formatBillingAmount(status.byokPriceCents, "usd", i18n.locale)
-    : null;
+  const price =
+    !status.storeManaged && status.byokPriceCents
+      ? formatBillingAmount(status.byokPriceCents, "usd", i18n.locale)
+      : null;
   const annualPrice = status.byokAnnualPriceCents
     ? formatBillingAmount(status.byokAnnualPriceCents, "usd", i18n.locale)
     : null;
   // A live subscription without monthly credits is the own-key plan, at the price it was bought at.
   const ownKeyCents = ownKeySubscriptionCents(status);
-  const ownKeyPlan = ownKeyCents
-    ? {
-        price: formatBillingPrice(
-          {
-            amount: ownKeyCents,
-            currency: "usd",
-            interval: status.byokInterval ?? "month",
-            intervalCount: 1,
-          },
-          i18n.locale,
-        ),
-        date: billingDateLabel(status, i18n.locale || "en"),
-      }
+  const ownKeyDate = billingDateLabel(status, i18n.locale || "en");
+  const ownKeyPrice = ownKeyCents
+    ? formatBillingPrice(
+        {
+          amount: ownKeyCents,
+          currency: "usd",
+          interval: status.byokInterval ?? "month",
+          intervalCount: 1,
+        },
+        i18n.locale,
+      )
     : null;
   const yearlySavings = byokYearlySwitchSavings(status);
   const tiers = status.byokTiers ?? [];
@@ -209,15 +211,15 @@ export function ModelCreditsSettings({
     : null;
   return (
     <div data-testid="model-credits" className="space-y-5">
-      {ownKeyPlan ? (
+      {ownKeyPrice || status.storeManaged ? (
         <SettingsCard data-testid="own-key-plan">
           <SectionHeading variant="label">
-            <Trans>Your subscription or API key</Trans>
+            {status.unifiedPlan ? <Trans>Plan</Trans> : <Trans>Your subscription or API key</Trans>}
           </SectionHeading>
-          <p className="mt-2 text-display font-medium tabular-nums">{ownKeyPlan.price}</p>
-          {ownKeyPlan.date ? (
-            <p className="mt-2 text-body text-muted-foreground">{ownKeyPlan.date}</p>
+          {ownKeyPrice ? (
+            <p className="mt-2 text-display font-medium tabular-nums">{ownKeyPrice}</p>
           ) : null}
+          {ownKeyDate ? <p className="mt-2 text-body text-muted-foreground">{ownKeyDate}</p> : null}
           {currentTier ? (
             <p className="mt-2 text-body text-muted-foreground">
               {tierChange
@@ -264,8 +266,15 @@ export function ModelCreditsSettings({
           </Button>
         </div>
         {status.planUsage ? (
-          <div className="mt-3">
+          <div className="mt-3 space-y-2">
             <IncludedUsageMeter usage={status.planUsage} ending={status.cancelAtPeriodEnd} />
+            {status.unifiedPlan && status.planUsage.usedPercent >= 90 ? (
+              <p className="text-body-sm text-muted-foreground">
+                <Trans>
+                  Upgrade your plan, add extra credits, or connect your own AI for unlimited usage.
+                </Trans>
+              </p>
+            ) : null}
           </div>
         ) : (
           <p className="mt-2 text-display font-medium tabular-nums">{balance}</p>
@@ -324,7 +333,7 @@ export function ModelCreditsSettings({
               disabled={!status.creditPurchasesEnabled}
               onClick={() => setPurchaseOpen(true)}
             >
-              {status.planUsage ? <Trans>Add extra usage</Trans> : <Trans>Add credits</Trans>}
+              {status.planUsage ? <Trans>Add extra credits</Trans> : <Trans>Add credits</Trans>}
             </Button>
           </div>
         ) : null}
@@ -334,7 +343,9 @@ export function ModelCreditsSettings({
           <SectionHeading variant="label">
             <Trans>Computer hours left</Trans>
           </SectionHeading>
-          <p className="mt-2 text-display font-medium tabular-nums">{status.computerHoursLeft}</p>
+          <p className="mt-2 text-display font-medium tabular-nums">
+            {formatComputerHoursLeft(status.computerHoursLeft, i18n.locale || "en")}
+          </p>
           {status.computerHoursResetAt ? (
             <p className="mt-2 text-body text-muted-foreground">
               <Trans>
@@ -345,7 +356,10 @@ export function ModelCreditsSettings({
           {status.canManage ? (
             <ComputerUsage standardHours={status.standardComputerHours === true} />
           ) : null}
-          {status.canManage && status.state === "trialing" && !status.cancelAtPeriodEnd ? (
+          {status.canManage &&
+          !status.storeManaged &&
+          status.state === "trialing" &&
+          !status.cancelAtPeriodEnd ? (
             <>
               <p className="mt-2 text-body text-muted-foreground">
                 <Trans>Trials get fewer hours to prevent abuse.</Trans>
@@ -466,7 +480,7 @@ export function ModelCreditsSettings({
         }
         confirmLabel={<Trans>Switch</Trans>}
       />
-      {status.canManage ? (
+      {status.canManage && !status.unifiedPlan ? (
         <SettingsCard>
           <SectionHeading variant="label">
             <Trans>AI included</Trans>
@@ -475,6 +489,7 @@ export function ModelCreditsSettings({
             <CreditAmountSelect
               monthly
               compact
+              offered={offeredCreditAmounts(status)}
               value={amount}
               held={
                 recurring
@@ -538,6 +553,19 @@ export function ModelCreditsSettings({
             </Button>
           ) : null}
         </SettingsCard>
+      ) : status.canManage && status.unifiedPlan && status.hasCustomer ? (
+        <Button
+          variant="ghost"
+          disabled={pending}
+          onClick={() =>
+            action(async (client) => {
+              const { url } = await client.billing.portal();
+              window.location.assign(url);
+            })
+          }
+        >
+          <Trans>Manage billing</Trans>
+        </Button>
       ) : null}
       {status.canManage && status.funding === "byok" && (status.balanceUsd ?? 0) > 0 ? (
         <Button
@@ -574,17 +602,20 @@ export function ModelCreditsSettings({
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>
-              {status.planUsage ? <Trans>Add extra usage</Trans> : <Trans>Add credits</Trans>}
+              {status.planUsage ? <Trans>Add extra credits</Trans> : <Trans>Add credits</Trans>}
             </DialogTitle>
             <DialogDescription>
               {status.planUsage ? (
-                <Trans>One-time purchase. Used after your monthly usage and does not expire.</Trans>
+                <Trans>
+                  One-time purchase. Used after your monthly allowance and never expires.
+                </Trans>
               ) : (
                 <Trans>One-time purchase. Credits do not expire.</Trans>
               )}
             </DialogDescription>
           </DialogHeader>
           <CreditAmountSelect
+            offered={offeredCreditAmounts(status)}
             value={topupAmount}
             onChange={(next) => setTopupAmount(ModelCreditAmountSchema.parse(next))}
           />

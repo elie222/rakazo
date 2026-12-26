@@ -1,13 +1,15 @@
 import { t } from "@lingui/core/macro";
+import { useScopedSave } from "@rakazo/chat-ui/scoped-save";
 import type { RpcInput, RpcOutput, RpcPath } from "@rakazo/contracts";
 import {
   isServerUnreachable,
   refreshQueriesAfterInFlight,
   refreshQueriesAfterSignal,
 } from "@rakazo/core";
+import type { SaveCacheWriter } from "@rakazo/core/query";
+import { applySaveWrites } from "@rakazo/core/query";
 import type { DataTag, Query, QueryFilters, QueryFunction, QueryKey } from "@tanstack/react-query";
 import { QueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiRequestContext, RpcArgs } from "../api/api";
 import {
   captureApiRequestContext,
@@ -67,6 +69,11 @@ function requestScope(context: ApiRequestContext, account: boolean): string {
   return (account ? session : [...session, space]).join("\n");
 }
 
+/** Attaches TanStack Query's phantom data type to a composite query key. */
+export function taggedQueryKey<T>(key: QueryKey): DataTag<QueryKey, T, Error> {
+  return key as unknown as DataTag<QueryKey, T, Error>;
+}
+
 function scopedRpcQuery<P extends RpcPath>(
   scopeKey: () => string[],
   proc: P,
@@ -77,7 +84,7 @@ function scopedRpcQuery<P extends RpcPath>(
 ) {
   type T = RpcOutput<P>;
   const scope = scopeKey();
-  const queryKey = [...scope, proc, input ?? {}] as unknown as DataTag<QueryKey, T, Error>;
+  const queryKey = taggedQueryKey<T>([...scope, proc, input ?? {}]);
   const read: RpcReadMeta = {
     proc,
     input,
@@ -129,7 +136,7 @@ export function accountRpcQuery<P extends RpcPath>(
  */
 export function accountQuery<T>(name: string, read: () => Promise<T>) {
   const scope = sessionScope();
-  const queryKey = [...scope, name] as unknown as DataTag<QueryKey, T, Error>;
+  const queryKey = taggedQueryKey<T>([...scope, name]);
   const queryFn: QueryFunction<T> = async () => {
     const answer = await read();
     if (sessionScope().join("\n") !== scope.join("\n"))
@@ -163,7 +170,7 @@ export function formRead<T>(read: {
   queryFn: QueryFunction<T>;
 }) {
   return {
-    queryKey: [...read.queryKey, "form"] as unknown as DataTag<QueryKey, T, Error>,
+    queryKey: taggedQueryKey<T>([...read.queryKey, "form"]),
     queryFn: read.queryFn,
     gcTime: 0,
     refetchOnMount: "always" as const,
@@ -209,13 +216,20 @@ export function sendWith(requestContext: ApiRequestContext | undefined): SaveSen
  * shows nothing and skips `onSaved` and `onFailed`.
  */
 export function useSave<Input = void, Saved = unknown>(options: {
+  /** Keep credentials out of the pending and settled state exposed to the screen. */
+  sensitive?: boolean;
   save: (input: Input, send: SaveSend) => Promise<Saved>;
   /**
    * What the screen edits when it is not the selected Space: the Space its `rpcQuery` reads name,
    * or the account, as `accountRpcQuery` and `targetRpcQuery` read it.
    */
   target?: SettingsTarget;
-  stale?: readonly QueryKey[];
+  /**
+   * Writes the saved result into cached reads before any `stale` invalidation runs, canceling
+   * older in-flight reads of each updated key first and running even after unmount or scope switch.
+   */
+  write?: (saved: Saved, input: Input, set: SaveCacheWriter) => unknown;
+  stale?: readonly QueryKey[] | ((input: Input) => readonly QueryKey[]);
   onSaved?: (saved: Saved, input: Input) => unknown;
   /** For an alert or undoing an optimistic change; `error` is for showing the failure inline. */
   onFailed?: (error: Error, input: Input) => unknown;
@@ -226,42 +240,11 @@ export function useSave<Input = void, Saved = unknown>(options: {
   const account = target?.scope === "account";
   const namedSpace = target?.scope === "space" ? target.spaceId : undefined;
   const scopeKey = () => (account ? sessionScope() : spaceScope(namedSpace)).join("\n");
-  const [saves, setSaves] = useState<
-    Record<string, { input: Input; pending: boolean; error: Error | null }>
-  >({});
-  // React state is a render behind; this is what a second call in the same tick is checked against.
-  const inFlight = useRef(new Set<string>());
-  // What the screen shows by the time a save ends, which can differ from what it was started for.
-  const shownScope = useRef(scopeKey);
-  shownScope.current = scopeKey;
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  const current = saves[scopeKey()];
-  /** Forgets a finished save's error for the scope shown; the same function on every render. */
-  const reset = useCallback(() => {
-    const scope = shownScope.current();
-    setSaves((now) => {
-      const { [scope]: shown, ...rest } = now;
-      return shown && !shown.pending ? rest : now;
-    });
-  }, []);
-  return {
-    run(input: Input) {
-      const scope = scopeKey();
-      if (inFlight.current.has(scope)) return;
-      inFlight.current.add(scope);
-      setSaves((now) => ({ ...now, [scope]: { input, pending: true, error: null } }));
-      const { save, stale = [], onSaved, onFailed, closesScreen } = options;
-      const shown = () => mounted.current && shownScope.current() === scope;
-      const finish = (error: Error | null) => {
-        inFlight.current.delete(scope);
-        setSaves((now) => ({ ...now, [scope]: { input, pending: false, error } }));
-      };
+  const { save, write, stale = [] } = options;
+  return useScopedSave<Input, Saved, { key: string }>({
+    ...options,
+    scopeNow: () => ({ key: scopeKey() }),
+    async save(input, { key: scope }) {
       // Pinned in the tick `scope` was read in; an account save is sent with the Space selected now.
       const pinned = captureApiRequestContext(namedSpace).then(
         (requestContext) => ({ requestContext }),
@@ -276,27 +259,15 @@ export function useSave<Input = void, Saved = unknown>(options: {
           throw new Error(t`Something went wrong. Try again.`);
         return sendWith(requestContext)(proc, body, sendOptions);
       };
-      void (async () => {
-        const saved = await save(input, send);
-        await Promise.all(stale.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
-        return saved;
-      })().then(
-        (saved) => {
-          if (!closesScreen || !shown()) finish(null);
-          if (shown()) void onSaved?.(saved, input);
-        },
-        (error: Error) => {
-          finish(error);
-          if (shown()) void onFailed?.(error, input);
-        },
+      const saved = await save(input, send);
+      if (write) await applySaveWrites(queryClient, write, saved, input);
+      const reads = typeof stale === "function" ? stale(input) : stale;
+      await Promise.allSettled(
+        reads.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       );
+      return saved;
     },
-    pending: current?.pending ?? false,
-    /** What the pending or failed save was sent with. */
-    input: current?.input,
-    error: current?.error ?? null,
-    reset,
-  };
+  });
 }
 
 /** Forgets every cached read; the session registers this so sign-out never shows old data. */

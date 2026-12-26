@@ -98,19 +98,21 @@ function resolveSafeRedirect(
 export async function sendWithSafeRedirects(
   input: string,
   init: RequestInit | undefined,
-  redirectPolicy: SafeRedirectOptions | undefined,
+  redirectPolicy: SafeRedirectOptions | "manual" | undefined,
   sendHop: (
     target: string,
     init: RequestInit,
     firstHop: boolean,
   ) => Promise<{ url: URL; response: Response }>,
 ): Promise<Response> {
-  const maxRedirects = redirectPolicy?.maxRedirects ?? MAX_SAFE_REDIRECTS;
+  const maxRedirects =
+    redirectPolicy === "manual" ? 0 : (redirectPolicy?.maxRedirects ?? MAX_SAFE_REDIRECTS);
   let currentTarget = input;
   let currentInit: RequestInit = { ...init, redirect: "manual" as const };
   for (let redirects = 0; ; redirects += 1) {
     const { url, response } = await sendHop(currentTarget, currentInit, redirects === 0);
-    if (response.status < 300 || response.status >= 400) return response;
+    if (redirectPolicy === "manual" || response.status < 300 || response.status >= 400)
+      return response;
     if (!redirectPolicy) {
       cancelResponseBody(response);
       throw new ConnectorRedirectError();

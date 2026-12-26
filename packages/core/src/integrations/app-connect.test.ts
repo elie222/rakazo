@@ -5,9 +5,13 @@ import {
   appConnectCard,
   appConnectedInput,
   appConnectLabel,
+  appOAuthRequest,
   connectedAppBlock,
-  findOAuthSetupServer,
+  MCP_PRESET_CONNECTOR_ID,
   matchAppCatalog,
+  mcpPresetForBlock,
+  mcpPresetFormState,
+  mcpPresetInstallInput,
 } from "./app-connect.js";
 import { mcpEndpointRequiresOAuthClient } from "./mcp-oauth-issuers.js";
 
@@ -71,33 +75,55 @@ describe("appConnectLabel", () => {
   });
 });
 
-describe("findOAuthSetupServer", () => {
-  it("matches the enabled manageable base server by normalized endpoint", () => {
-    const gmail = {
-      id: "srv-gmail",
-      endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
-      enabled: true,
-      accountOfId: null,
-      manageable: true,
-    };
-    const disabled = { ...gmail, id: "srv-disabled", enabled: false };
-    const subAccount = { ...gmail, id: "srv-account", accountOfId: "srv-gmail" };
-    const readOnlyOrg = { ...gmail, id: "srv-org", manageable: false };
-    expect(
-      findOAuthSetupServer(
-        [disabled, subAccount, readOnlyOrg, gmail],
-        "https://gmailmcp.googleapis.com/mcp/v1",
-      ),
-    ).toBe(gmail);
-    expect(
-      findOAuthSetupServer([disabled, subAccount, readOnlyOrg], gmail.endpoint),
-    ).toBeUndefined();
+it("identifies known pre-registered OAuth MCP endpoints", () => {
+  expect(mcpEndpointRequiresOAuthClient("https://gmailmcp.googleapis.com/mcp/v1")).toBe(true);
+  expect(mcpEndpointRequiresOAuthClient("https://mcp.slack.com/mcp")).toBe(true);
+  expect(mcpEndpointRequiresOAuthClient("https://mcp.stripe.com")).toBe(false);
+  expect(mcpEndpointRequiresOAuthClient("http://gmailmcp.googleapis.com/mcp/v1")).toBe(false);
+});
+
+it("routes hosted Postiz cards to OAuth and self-hosted Postiz API cards to API-key install", () => {
+  const hostedBlock = {
+    kind: "app_connect" as const,
+    connectorId: MCP_PRESET_CONNECTOR_ID,
+    provider: "postiz",
+    name: "Postiz",
+    description: "Schedule and publish social media posts",
+    logo: null,
+    status: "pending" as const,
+  };
+  const hostedPreset = mcpPresetForBlock(hostedBlock);
+  expect(mcpPresetFormState(hostedPreset, { endpointUrl: "", token: "" })).toMatchObject({
+    authMode: "oauth",
+    needsToken: false,
+    needsForm: false,
+    endpoint: "https://api.postiz.com/mcp-oauth-dynamic",
+  });
+  expect(appOAuthRequest(hostedBlock, "bot-1", "thread-1", "msg-1")).toMatchObject({
+    name: "Postiz",
+    endpoint: "https://api.postiz.com/mcp-oauth-dynamic",
   });
 
-  it("identifies known pre-registered OAuth MCP endpoints", () => {
-    expect(mcpEndpointRequiresOAuthClient("https://gmailmcp.googleapis.com/mcp/v1")).toBe(true);
-    expect(mcpEndpointRequiresOAuthClient("https://mcp.slack.com/mcp")).toBe(true);
-    expect(mcpEndpointRequiresOAuthClient("https://mcp.stripe.com")).toBe(false);
-    expect(mcpEndpointRequiresOAuthClient("http://gmailmcp.googleapis.com/mcp/v1")).toBe(false);
+  const apiBlock = { ...hostedBlock, provider: "postiz-api" };
+  const apiPreset = mcpPresetForBlock(apiBlock);
+  expect(mcpPresetFormState(apiPreset, { endpointUrl: "", token: "" })).toMatchObject({
+    authMode: "header",
+    needsToken: true,
+    needsForm: true,
+    canSubmit: false,
+    endpoint: "https://api.postiz.com/public/v1",
+  });
+  expect(
+    mcpPresetFormState(apiPreset, { endpointUrl: "", token: "synthetic-postiz-key" }).canSubmit,
+  ).toBe(true);
+  expect(appOAuthRequest(apiBlock, "bot-1", "thread-1", "msg-1")).toBeUndefined();
+  expect(
+    mcpPresetInstallInput({ ...apiPreset!, url: apiPreset!.url! }, "  synthetic-postiz-key  "),
+  ).toEqual({
+    kind: "api",
+    name: "Postiz",
+    source: "https://api.postiz.com/public/v1",
+    credential: "synthetic-postiz-key",
+    config: { preset: "postiz-api" },
   });
 });

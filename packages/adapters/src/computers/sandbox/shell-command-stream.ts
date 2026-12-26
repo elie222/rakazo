@@ -6,6 +6,7 @@ import { BoundedCommandOutput, COMMAND_OUTPUT_OMITTED } from "@rakazo/core/node/
 import { automated } from "../../messaging/automated-messages.prompt.js";
 import { shortenPlainText } from "../../runtime/context/context-selection.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../../runtime/pi/pi-runtime-limits.js";
+import { USE_TOOL } from "../../tools/bridge-tool-names.js";
 import { redactShellStreams } from "./agent-environment.js";
 
 /**
@@ -136,7 +137,9 @@ function turnReturnedRunningShell(turn: {
 }): boolean {
   return turn.toolResults.some(
     (result) =>
-      (result.toolName === "shell" || result.toolName === "user_computer_shell") &&
+      (result.toolName === "shell" ||
+        result.toolName === "user_computer_shell" ||
+        result.toolName === USE_TOOL) &&
       isRunningShellCommand(result.details),
   );
 }
@@ -155,6 +158,7 @@ async function finishOrAbort(
     }),
   );
   if (!signal) return settled;
+  let onAbort: (() => void) | undefined;
   return Promise.race([
     settled,
     new Promise<undefined>((resolve) => {
@@ -162,9 +166,12 @@ async function finishOrAbort(
         resolve(undefined);
         return;
       }
-      signal.addEventListener("abort", () => resolve(undefined), { once: true });
+      onAbort = () => resolve(undefined);
+      signal.addEventListener("abort", onAbort, { once: true });
     }),
-  ]);
+  ]).finally(() => {
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  });
 }
 
 function redactCommandWindows(

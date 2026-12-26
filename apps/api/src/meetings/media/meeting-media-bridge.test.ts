@@ -32,6 +32,8 @@ describe("meeting media bridge", () => {
     const { emulator, app, session, turn } = fixture();
     const page = await app.request(MEETING_MEDIA_PATH);
     expect(page.headers.get("referrer-policy")).toBe("no-referrer");
+    // Recall delivers meeting audio to getUserMedia through a blob: worker.
+    expect(page.headers.get("content-security-policy")).toContain("worker-src 'self' blob:;");
     expect(await page.text()).toContain('alt="Rakazo"');
     expect(await (await session()).json()).toEqual({ botName: "Atlas", voice: true });
 

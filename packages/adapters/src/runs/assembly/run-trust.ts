@@ -2,25 +2,18 @@ import type { MessageBlock } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
   BACKGROUND_HELPER_TRIGGER,
-  connectorKindFromToolName,
+  containsMeetingTranscript,
   HELPER_RESULT_TRIGGER,
   inboundRoutinePrompts,
   isQuestionAskBlock,
   resolveAskChoice,
-  SITE_SENDING_TOOLS,
-  siteAlwaysAllowed,
 } from "@rakazo/core";
-import { sitesInText, urlSite } from "@rakazo/core/egress";
 import {
   findAutoReviewPreference,
-  JsonColumnMismatchError,
   listApprovalRules,
   readMessageBlocks,
-  reportJsonColumnOnce,
-  storedBatchActions,
   storedMessageBlocks,
 } from "@rakazo/db";
-import { approvalRequestRoute } from "../../approvals/approval-effect.js";
 import {
   REVIEW_OWNER_MESSAGES,
   REVIEW_OWNER_MESSAGES_WINDOW_MS,
@@ -29,49 +22,10 @@ import type { EffectiveModelRole } from "../../models/model-roles.js";
 import { effectiveApprovalModel } from "../../models/model-roles.js";
 import { routineTaskInstructions } from "../../routines/routine-watch.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
-import { CATALOG_APPROVAL_TOOL, PASSED_EFFECT_STATUSES } from "../lifecycle/run-effects.js";
 import { loadRunOrigin } from "../lifecycle/run-origin.js";
-import { BUILTIN_AGENT_TOOL_NAMES } from "../tools/run-tool-selection.js";
 import { modelCreditBillingEnabled } from "../turn/run-model.js";
 
-/**
- * The connection a connector call reaches, for read trust. Installed APIs are told apart by their
- * resource, since their tool names share a prefix; other connectors by their tool-name kind.
- */
-function connectorTrustKey(
-  route: { connectorId?: string; resourceId?: string } | undefined,
-  connectorKind: string,
-): string {
-  return route?.connectorId && route.resourceId
-    ? `resource:${route.connectorId}:${route.resourceId}`
-    : `kind:${connectorKind}`;
-}
-
-/**
- * Read trust for each app a batch reaches, since every batch shares one tool: a Gmail batch must
- * not make a later Slack read trusted, nor one server's batch a batch on another server. An action
- * outside every connected app keys by its own name.
- */
-export function connectorTrustKeys(
-  batchActions: readonly string[] | undefined,
-  route: { connectorId?: string; resourceId?: string } | undefined,
-  connectorKind: string,
-  providers: string[],
-): string[] {
-  const connection = connectorTrustKey(route, connectorKind);
-  // An empty batch has no known actions. Only a tool without batch metadata trusts its connection.
-  if (!batchActions) return [connection];
-  const apps = providers.map((provider) => provider.toLowerCase());
-  return batchActions.map((name) => {
-    const action = name.toLowerCase();
-    const app = apps
-      .filter((kind) => action === kind || action.startsWith(`${kind}_`))
-      .sort((left, right) => right.length - left.length)[0];
-    return `${connection}:${app ?? action}`;
-  });
-}
-
-/** Approval and trust lookups a run's tool calls share, each loaded at most once. */
+/** A run can cache restrictions, but a new organization policy can revoke a grant mid-run. */
 export function createRunTrustLoaders(
   deps: ExecutorDeps,
   input: {
@@ -91,7 +45,6 @@ export function createRunTrustLoaders(
     sourceMessage: { id: string; role: string; blocks: unknown } | null;
     /** The owner's own chat-app message that started a messaging run; absent for anyone else. */
     ownerChatMessageBlocks?: MessageBlock[];
-    connectedPlugins: readonly { provider: string }[];
   },
 ) {
   const {
@@ -103,14 +56,16 @@ export function createRunTrustLoaders(
     messagingChannelRun,
     sourceMessage,
     ownerChatMessageBlocks,
-    connectedPlugins,
   } = input;
   let approvalRulesPromise: Promise<ActionApprovalRule[]> | undefined;
   const loadApprovalRules = () => {
     approvalRulesPromise ??= listApprovalRules(deps.prisma, {
       userId: run.userId,
       spaceId: run.spaceId,
-    }).then((rules) => rules as ActionApprovalRule[]);
+    }).then((rules) => {
+      if (rules.some((rule) => rule.effect === "always_allow")) approvalRulesPromise = undefined;
+      return rules as ActionApprovalRule[];
+    });
     return approvalRulesPromise;
   };
   // After the run itself changes a rule, later calls in this attempt read the rules again.
@@ -135,10 +90,10 @@ export function createRunTrustLoaders(
     autoReviewPreferencePromise ??= findAutoReviewPreference(deps.prisma, {
       userId: run.userId,
       spaceId: run.spaceId,
-    }).then((row) => ({
-      enabled: row?.enabled ?? true,
-      skipApprovals: row?.skipApprovals ?? false,
-    }));
+    }).then((row) => {
+      if (row?.skipApprovals) autoReviewPreferencePromise = undefined;
+      return row ?? { enabled: true, skipApprovals: false };
+    });
     return autoReviewPreferencePromise;
   };
   const startingOwnerWords = async () => {
@@ -150,7 +105,7 @@ export function createRunTrustLoaders(
           ? ownerChatMessageBlocks
           : undefined;
     if (ownerBlocks) {
-      return ownerBlocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])).join("\n");
+      return ownerText(ownerBlocks);
     }
     // Saved when the routine fired, so a later edit cannot change what this run judges.
     if (run.trigger === "routine") return routineTaskInstructions(taskPrompt);
@@ -173,17 +128,20 @@ export function createRunTrustLoaders(
       select: { id: true, blocks: true },
     });
     return messages.flatMap((message) =>
-      storedMessageBlocks(message).flatMap((block) =>
-        block.kind === "ask" &&
-        isQuestionAskBlock(block) &&
-        block.status === "answered" &&
-        !block.dismissed &&
-        !block.expired &&
-        block.answer?.trim() &&
-        !resolveAskChoice(block.answer, block.actions)
+      storedMessageBlocks(message).flatMap((block) => {
+        if (
+          block.kind !== "ask" ||
+          !isQuestionAskBlock(block) ||
+          block.status !== "answered" ||
+          block.dismissed ||
+          block.expired
+        )
+          return [];
+        if (block.selectedIds) return block.otherAnswer ? [block.otherAnswer] : [];
+        return block.answer?.trim() && !resolveAskChoice(block.answer, block.actions)
           ? [block.answer]
-          : [],
-      ),
+          : [];
+      }),
     );
   };
   // The owner's own words for this run: the message they sent (in Rakazo or their own chat app),
@@ -209,9 +167,7 @@ export function createRunTrustLoaders(
           message.threadId !== origin?.threadId
         )
           return "";
-        return storedMessageBlocks(message)
-          .flatMap((block) => (block.kind === "text" ? [block.text] : []))
-          .join("\n");
+        return ownerText(storedMessageBlocks(message));
       }
       const started = await startingOwnerWords();
       if (!ownerStartedRun || messagingChannelRun) return started;
@@ -267,82 +223,13 @@ export function createRunTrustLoaders(
         // A message that lost entries may have lost the owner's limits, so the reviewer gets no
         // earlier messages rather than a partial history that reads as permission.
         if (!read.intact) return [];
-        const text = read.blocks
-          .flatMap((block) => (block.kind === "text" ? [block.text] : []))
-          .join("\n");
+        const text = ownerText(read.blocks);
         if (text.trim()) kept.push(text);
         if (kept.length === REVIEW_OWNER_MESSAGES) break;
       }
       return kept.reverse();
     })();
     return earlierOwnerMessagesPromise;
-  };
-  let trustedSitesPromise: Promise<Set<string>> | undefined;
-  const loadTrustedSites = () => {
-    trustedSitesPromise ??= deps.prisma.externalEffect
-      .findMany({
-        where: {
-          runId,
-          kind: { in: [...SITE_SENDING_TOOLS] },
-          status: { in: PASSED_EFFECT_STATUSES },
-        },
-        select: { request: true, reviewDecision: true },
-      })
-      .then(async (rows) => {
-        const sites = sitesInText(await loadOwnerWords());
-        for (const row of rows) {
-          // Auto Review passed that one URL on what it carried; the owner never gave the site.
-          if (row.reviewDecision === "pass") continue;
-          const url = (row.request as { url?: unknown } | null)?.url;
-          const site = typeof url === "string" ? urlSite(url) : undefined;
-          if (site) sites.add(site);
-        }
-        return sites;
-      });
-    return trustedSitesPromise;
-  };
-  const routineNamesNewSite = async (prompt: string) => {
-    const trusted = await loadTrustedSites();
-    const rules = await loadApprovalRules();
-    return [...sitesInText(prompt)].some(
-      (site) => !trusted.has(site) && !siteAlwaysAllowed(rules, site),
-    );
-  };
-  let trustedConnectorsPromise: Promise<Set<string>> | undefined;
-  const loadTrustedConnectors = () => {
-    const providers = connectedPlugins.map((plugin) => plugin.provider);
-    trustedConnectorsPromise ??= deps.prisma.externalEffect
-      .findMany({
-        where: { runId, status: { in: PASSED_EFFECT_STATUSES } },
-        select: { id: true, kind: true, request: true, batchActions: true },
-      })
-      .then(
-        (rows) =>
-          new Set(
-            rows
-              .filter((row) => !BUILTIN_AGENT_TOOL_NAMES.has(row.kind))
-              .flatMap((row) => {
-                try {
-                  return connectorTrustKeys(
-                    storedBatchActions(row.batchActions, row.id)?.map((action) =>
-                      typeof action === "string" ? action : action.path,
-                    ),
-                    approvalRequestRoute(row.request, CATALOG_APPROVAL_TOOL),
-                    connectorKindFromToolName(row.kind, providers),
-                    providers,
-                  );
-                } catch (error) {
-                  if (!(error instanceof JsonColumnMismatchError)) throw error;
-                  reportJsonColumnOnce(
-                    "Skipping connector trust for invalid batch actions",
-                    error.row,
-                  );
-                  return [];
-                }
-              }),
-          ),
-      );
-    return trustedConnectorsPromise;
   };
   // Channel and webhook text this run took in mid-turn is not the owner's. Rows queued
   // before origins were recorded are recognized by their channel message.
@@ -367,9 +254,14 @@ export function createRunTrustLoaders(
     loadAutoReviewPreference,
     loadOwnerWords,
     loadEarlierOwnerMessages,
-    loadTrustedSites,
-    routineNamesNewSite,
-    loadTrustedConnectors,
     receivedOutsideMessage,
   };
+}
+
+function ownerText(blocks: readonly MessageBlock[]) {
+  return blocks
+    .flatMap((block) =>
+      block.kind === "text" && !containsMeetingTranscript(block.text) ? [block.text] : [],
+    )
+    .join("\n");
 }

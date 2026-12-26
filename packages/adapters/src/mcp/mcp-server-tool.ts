@@ -4,6 +4,7 @@ import { deriveMcpSlug } from "@rakazo/core";
 import type { McpServer } from "@rakazo/db";
 import {
   allowConnectedTool,
+  assertPersonalToolAllowed,
   assertToolAllowed,
   availableInSpace,
   isUniqueViolation,
@@ -170,6 +171,7 @@ export async function addMcpServerFromTool(
     };
   }
   try {
+    await assertPersonalToolAllowed(deps.prisma, run.spaceId, "mcp");
     await assertToolAllowed(deps.prisma, run);
   } catch (error) {
     if (error instanceof ToolNotAllowedError) return { error: error.message };
@@ -196,6 +198,7 @@ export async function addMcpServerFromTool(
   let approvalResponseRunId: string | undefined;
   try {
     const created = await deps.prisma.$transaction(async (tx) => {
+      await assertPersonalToolAllowed(tx, run.spaceId, "mcp");
       if (storedCredential) {
         await tx.secret.create({
           data: {

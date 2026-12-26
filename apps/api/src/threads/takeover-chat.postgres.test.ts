@@ -436,6 +436,14 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
       expect.objectContaining({ status: "queued", checkpoint: "takeover" }),
     ]);
 
+    await system.userActionApprovalRule.create({
+      data: {
+        userId: fixture.actor.userId,
+        effect: "always_allow",
+        matchKind: "site",
+        matchValue: "fixture.test",
+      },
+    });
     const requests: AgentRunRequest[] = [];
     const runtime = {
       describe: () => ({
@@ -462,7 +470,7 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
         );
         await request.executeTool!(
           "browser_navigate",
-          { url: "https://fixture.test" },
+          { url: "https://fixture.test/" },
           "reply-browser",
         );
         yield { type: "done" as const, text: "Fixture completed." };
@@ -470,7 +478,7 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
     };
     const act = vi.spyOn(fixture.sandbox, "act");
     const browser = new FakeBrowserProvider({
-      pages: { "https://fixture.test": { html: "<p>Fixture</p>" } },
+      pages: { "https://fixture.test/": { html: "<p>Fixture</p>" } },
     });
     const navigate = vi.spyOn(browser, "navigate");
     const executor = createRunExecutor({
@@ -1101,7 +1109,12 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
     });
     expect(
       await system.message.findFirstOrThrow({
-        where: { threadId: fixture.thread.id, clientNonce: `stuck-expired:${fixture.run.id}` },
+        where: {
+          threadId: fixture.thread.id,
+          runId: null,
+          role: "system",
+        },
+        orderBy: { seq: "desc" },
       }),
     ).toMatchObject({
       role: "system",

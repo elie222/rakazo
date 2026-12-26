@@ -524,6 +524,7 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
             runId: null,
             clientNonce: null,
             createdAt: new Date("2026-08-19T12:00:00.000Z"),
+            newestAt: new Date("2026-08-19T12:00:00.000Z"),
           },
         ]),
     } as unknown as PrismaClient);
@@ -537,6 +538,7 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
         color: "#123456",
         avatarSet: "organic",
         notifyOnFinish: false,
+        muted: true,
         pinned: true,
         sectionId: null,
         unread: true,
@@ -549,6 +551,8 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
         updatedAt: "2026-08-19T12:00:00.000Z",
         conversationMode: "shared",
         access: "space",
+        canEdit: true,
+        canManageAccess: false,
       },
     ]);
     const query = findMany.mock.calls.at(-1)![0];

@@ -1,21 +1,20 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import type { Actor, ModelSettings } from "@rakazo/contracts";
+import type { Actor, ModelSettings, ThinkingLevel } from "@rakazo/contracts";
 import {
   ConnectionSetupError,
   canonicalPiProviderId,
   selectCompatibleModelCredential,
   usableModelId,
 } from "@rakazo/contracts";
-import { MODEL_UNPRICED_FOR_CREDITS_ERROR } from "@rakazo/core";
+import { BACKGROUND_HELPER_TRIGGER, MODEL_UNPRICED_FOR_CREDITS_ERROR } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   chooseModelCredential,
   findModelCredential,
   findModelCredentialById,
-  GUEST_ROLE,
-  modelCredentialProviderFilter,
-  organizationForMember,
+  memberModelCredits,
+  personalModelIn,
 } from "@rakazo/db";
 import {
   assertPersonalCliAvailable,
@@ -294,7 +293,7 @@ export async function modelCredentialAuthKindsForSpace(
   const hosted = hostedProvider && managedProviders.includes(hostedProvider);
   // Start with connections so a concurrent detach can only leave an empty list of preferences.
   const accountRows = await prisma.userModelCredential.findMany({
-    where: { userId: scope.userId },
+    where: personalModelIn(scope),
     select: {
       id: true,
       provider: true,
@@ -749,7 +748,7 @@ export async function findConnectedModelCredential(
   };
   if (preferred.enabledModelIds?.includes(id)) return selected;
   const credentials = await prisma.userModelCredential.findMany({
-    where: { userId: actor.userId, provider },
+    where: { ...personalModelIn(actor), provider },
     orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
   });
   const candidates = [];
@@ -1009,7 +1008,8 @@ export async function prepareAllowedThinkingLevels(
   enabledModelIds?: string[];
   storedEnabledModelIds?: string[];
 }> {
-  if (provider !== OPENAI_COMPATIBLE_PROVIDER_ID) {
+  const isPersonalCli = connectablePersonalCli(provider) !== undefined;
+  if (provider !== OPENAI_COMPATIBLE_PROVIDER_ID && !isPersonalCli) {
     return {
       allowed: listPiCatalog().find(
         (item) => item.provider === canonicalPiProviderId(provider) && item.id === modelId,
@@ -1024,13 +1024,30 @@ export async function prepareAllowedThinkingLevels(
     modelId,
     resolution,
   );
-  if (!credential) return { allowed: ["off"] };
+  if (!credential) return { allowed: isPersonalCli ? undefined : ["off"] };
   const secret = await loadStoredModelSecret(
     deps.prisma,
     deps.secretStore,
     actor.userId,
     credential.secretId,
   );
+  if (isPersonalCli) {
+    let parsed: StoredModelSecret | undefined;
+    if (secret.status === "loaded") {
+      try {
+        parsed = parseModelSecret(secret.plaintext);
+      } catch {
+        // Unreadable connections must not advertise reasoning support.
+      }
+    }
+    return {
+      allowed: cliThinkingLevels(parsed, modelId),
+      secret:
+        secret.status === "missing"
+          ? undefined
+          : { id: credential.secretId, ciphertext: secret.ciphertext },
+    };
+  }
   return {
     ...compatibleThinkingLevels(
       credential,
@@ -1042,6 +1059,22 @@ export async function prepareAllowedThinkingLevels(
         ? undefined
         : { id: credential.secretId, ciphertext: secret.ciphertext },
   };
+}
+
+/**
+ * Thinking levels probed for `modelId` on a personal CLI connection: the model's own levels when
+ * probed, `"off"` when the model was probed and offered none, and undefined when the model was
+ * not probed (or the connection predates probing).
+ */
+export function cliThinkingLevels(
+  secret: StoredModelSecret | undefined,
+  modelId: string,
+): ThinkingLevel[] | undefined {
+  if (secret?.kind !== "cli" || !secret.modelThinkingLevels) return undefined;
+  const key = modelId.trim();
+  if (!Object.hasOwn(secret.modelThinkingLevels, key)) return undefined;
+  const levels = secret.modelThinkingLevels[key] ?? [];
+  return levels.length > 0 ? [...levels] : ["off"];
 }
 
 /**
@@ -1193,12 +1226,11 @@ export type ModelChoice = {
 };
 
 /**
- * The model a queued run will use. `modelPinned` is the choice captured when the
- * run was created. Model columns written later only record the attempt, so a
- * routine that follows its bot still follows the bot after a resume.
+ * The model a queued run will use: the choice `modelPinned` captured at creation, else the bot's,
+ * even once an attempt recorded its model. A helper keeps its own thinking level either way.
  */
 export function runModelChoice(
-  run: ModelChoice & { modelPinned?: boolean },
+  run: ModelChoice & { modelPinned?: boolean; trigger?: string | null },
   bot: ModelChoice,
 ): ModelChoice {
   if (run.modelPinned && run.modelProvider && usableModelId(run.modelId)) {
@@ -1211,7 +1243,8 @@ export function runModelChoice(
   return {
     modelProvider: bot.modelProvider,
     modelId: bot.modelId,
-    thinkingLevel: bot.thinkingLevel,
+    thinkingLevel:
+      (run.trigger === BACKGROUND_HELPER_TRIGGER ? run.thinkingLevel : null) ?? bot.thinkingLevel,
     ...(bot.modelCredentialId ? { modelCredentialId: bot.modelCredentialId } : {}),
   };
 }
@@ -1278,7 +1311,7 @@ export function pinnedModelCredentialError(
 
 /**
  * A server key is available only to a funded organization and only for its configured provider.
- * A personal connection takes precedence over hosted credits in every funding mode.
+ * An allowed personal key takes precedence over hosted credits in every funding mode.
  */
 export async function hasHostedModelCredits(
   prisma: PrismaClient,
@@ -1294,29 +1327,11 @@ export async function hasHostedModelCredits(
       : deployment.provider !== provider)
   )
     return false;
-  const space = await prisma.space.findFirst({
-    where: {
-      id: scope.spaceId,
-      organization: { members: { some: { userId: scope.userId, role: { not: GUEST_ROLE } } } },
-    },
-    select: {
-      organization: { select: { modelCredits: { select: { mode: true, balanceMicros: true } } } },
-    },
-  });
-  // A guest in someone's shared Space is paid for by their own organization.
-  const guestPayer = space ? null : await organizationForMember(prisma, scope);
-  const credits = space
-    ? space.organization.modelCredits
-    : guestPayer
-      ? await prisma.modelCreditAccount.findUnique({
-          where: { organizationId: guestPayer.organizationId },
-          select: { mode: true, balanceMicros: true },
-        })
-      : null;
+  const credits = await memberModelCredits(prisma, scope);
   if (credits?.mode !== "credits" && (!credits || credits.balanceMicros <= 0n)) return false;
   if (allowPersonal) return true;
   return !(await prisma.userModelCredential.findFirst({
-    where: { userId: scope.userId, provider: modelCredentialProviderFilter(provider) },
+    where: personalModelIn(scope, provider),
     select: { id: true },
   }));
 }

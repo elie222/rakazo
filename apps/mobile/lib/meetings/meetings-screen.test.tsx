@@ -4,9 +4,11 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import MeetingsScreen from "../../app/meetings";
+import { queryClient } from "../query/query";
 
 type Meetings = {
   enabled: boolean;
+  setupRequired?: "provider" | "space";
   meetings: {
     id: string;
     platform: string;
@@ -18,6 +20,10 @@ type Meetings = {
 
 const mocks = vi.hoisted(() => ({
   botId: "bot-1",
+  record: undefined as string | undefined,
+  bot: undefined as { id: string; spaceId: string; threadId: string; name: string } | undefined,
+  push: vi.fn(),
+  signal: undefined as (() => unknown) | undefined,
   list: {
     data: undefined as Meetings | undefined,
     error: null as Error | null,
@@ -31,17 +37,36 @@ const mocks = vi.hoisted(() => ({
   actions: new Map<string, () => void>(),
 }));
 
-vi.mock("@rakazo/contracts", () => ({ canLeaveMeeting: () => false }));
-vi.mock("@rakazo/core", () => ({ showCalendarStatusRetry: () => mocks.calendarRetry }));
+vi.mock("./recording-device", () => ({
+  mobileMeetingDevice: vi.fn(),
+  useRecordingAccount: () => 0,
+}));
+vi.mock("../../components/meetings/in-person-meeting", () => ({
+  InPersonMeeting: ({ bot }: { bot?: { name: string } }) => (
+    <div data-testid="in-person-meeting">{bot ? bot.name : "library"}</div>
+  ),
+}));
+vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
+vi.mock("../calls/call-session", () => ({ useCallActive: () => false }));
+vi.mock("@rakazo/core", async (original) => ({
+  ...(await original<typeof import("@rakazo/core")>()),
+  showCalendarStatusRetry: () => mocks.calendarRetry,
+}));
+vi.mock("../platform/open-url", () => ({ openExternalUrl: vi.fn() }));
 vi.mock("@rakazo/i18n/meeting", () => ({
+  meetingSetup: () => ({
+    title: "Join by link",
+    description: "Setup needed",
+    url: "https://example.com/setup",
+  }),
   meetingPlatformLabel: () => "Example meeting",
   meetingStatusLabel: () => "Finished",
   meetingTime: () => "10:00",
 }));
 vi.mock("expo-router", () => ({
   useIsFocused: () => true,
-  useLocalSearchParams: () => ({ botId: mocks.botId }),
-  useRouter: () => ({ push: vi.fn() }),
+  useLocalSearchParams: () => ({ botId: mocks.botId, record: mocks.record }),
+  useRouter: () => ({ push: mocks.push }),
 }));
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
@@ -93,7 +118,11 @@ vi.mock("../../components/settings/settings-group", () => ({
     return <div>{value ? `${title} ${value}` : title}</div>;
   },
 }));
-vi.mock("../api/roster-signals", () => ({ useSpaceChanges: () => undefined }));
+vi.mock("../api/roster-signals", () => ({
+  useSpaceChanges: (_kind: string, read: () => unknown, enabled: boolean) => {
+    mocks.signal = enabled ? read : undefined;
+  },
+}));
 vi.mock("../api/user-error", () => ({ errorText: (error: Error) => error.message }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../i18n/i18n", () => ({ useDateLocale: () => "en-US" }));
@@ -104,7 +133,8 @@ vi.mock("../native/native", () => ({
   useThemedStyles: <T,>(factory: () => T) => factory(),
 }));
 vi.mock("../navigation/screen-header", () => ({ useScreenHeader: () => undefined }));
-vi.mock("../query/query", () => ({
+vi.mock("../query/query", async () => ({
+  queryClient: new (await import("@tanstack/react-query")).QueryClient(),
   rpcQuery: (method: string) => ({ queryKey: [method] }),
   useSave: ({ onSaved }: { onSaved?: () => void }) => ({
     error: onSaved ? mocks.joinError : mocks.leaveError,
@@ -112,7 +142,11 @@ vi.mock("../query/query", () => ({
 }));
 vi.mock("../query/screen-query", () => ({
   useScreenQuery: ({ queryKey: [method] }: { queryKey: string[] }) =>
-    method === "meetings/list" ? mocks.list : mocks.calendar,
+    method === "meetings/list"
+      ? mocks.list
+      : method === "bots/get"
+        ? { data: mocks.bot, isFetching: !mocks.bot }
+        : mocks.calendar,
 }));
 
 function render() {
@@ -122,6 +156,9 @@ function render() {
 
 beforeEach(() => {
   mocks.botId = "bot-1";
+  mocks.record = undefined;
+  mocks.bot = undefined;
+  mocks.push.mockReset();
   mocks.list.data = undefined;
   mocks.list.error = null;
   mocks.list.isFetching = false;
@@ -189,6 +226,15 @@ it("does not offer first-read retry for cached data or a join failure", () => {
   expect(mocks.actions.has("Retry")).toBe(false);
 });
 
+it("offers setup instead of accepting links until joins are enabled", () => {
+  mocks.list.data = { enabled: false, setupRequired: "provider", meetings: [] };
+  expect(render()).toContain("Setup guide");
+  expect(mocks.actions.has("Join meeting")).toBe(false);
+  mocks.list.data.enabled = true;
+  expect(render()).toContain("Join meeting");
+  expect(mocks.actions.has("Setup guide")).toBe(false);
+});
+
 it("keeps unavailable state and calendar retry separate from the meetings retry", () => {
   mocks.botId = "";
   expect(render()).toContain("Meeting joins are unavailable.");
@@ -202,4 +248,58 @@ it("keeps unavailable state and calendar retry separate from the meetings retry"
   mocks.actions.get("Could not load calendar")?.();
   expect(mocks.calendar.refetch).toHaveBeenCalledTimes(1);
   expect(mocks.list.refetch).not.toHaveBeenCalled();
+});
+
+it("reads again when a meeting changes during the opening read", async () => {
+  const opening = deferred<Meetings>();
+  const read = vi
+    .fn<() => Promise<Meetings>>()
+    .mockReturnValueOnce(opening.promise)
+    .mockResolvedValue({
+      enabled: true,
+      meetings: [
+        {
+          id: "meeting-1",
+          platform: "zoom",
+          status: "ready",
+          transcriptAvailable: true,
+          createdAt: "2026-01-01T10:00:00Z",
+        },
+      ],
+    });
+  const observer = new QueryObserver(queryClient, {
+    queryKey: ["meetings/list"],
+    queryFn: read,
+  });
+  const unsubscribe = observer.subscribe(({ data, error, isFetching }) =>
+    Object.assign(mocks.list, { data, error, isFetching }),
+  );
+  mocks.list.refetch.mockImplementation((options) => observer.refetch(options));
+  try {
+    render();
+    const refreshed = mocks.signal?.();
+    opening.resolve({ enabled: true, meetings: [] });
+    await refreshed;
+    expect(render()).toContain("Recent meetings");
+  } finally {
+    unsubscribe();
+    queryClient.clear();
+  }
+});
+
+it("pushes the in-person recorder onto the native stack instead of replacing meetings in place", () => {
+  mocks.bot = { id: "bot-1", spaceId: "space-1", threadId: "thread-1", name: "Notes" };
+  mocks.list.data = { enabled: true, meetings: [] };
+  expect(render()).toContain("Record in-person meeting");
+  mocks.actions.get("Record in-person meeting")?.();
+  expect(mocks.push).toHaveBeenCalledWith({
+    pathname: "/meetings",
+    params: { botId: "bot-1", record: "1" },
+  });
+
+  mocks.bot = undefined;
+  mocks.record = "1";
+  const pending = render();
+  expect(pending).toContain('role="progressbar"');
+  expect(pending).not.toContain("Join meeting");
 });

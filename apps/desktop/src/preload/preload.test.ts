@@ -39,11 +39,11 @@ function runPreload(
 
 describe("desktop preload bridge", () => {
   it.each(["win32", "darwin", "linux"])(
-    "advertises native framing only on Windows (%s)",
+    "advertises native framing on non-macOS platforms (%s)",
     (platform) => {
       const { exposeInMainWorld } = runPreload("preload.cjs", {}, platform);
       const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
-      expect(bridge.nativeWindowFrame).toBe(platform === "win32");
+      expect(bridge.nativeWindowFrame).toBe(platform !== "darwin");
     },
   );
 
@@ -70,9 +70,11 @@ describe("desktop preload bridge", () => {
       "monitoring",
       "nativeWindowFrame",
       "oauth",
+      "openCheckout",
       "passkeys",
       "phoneAccess",
       "platform",
+      "pointAskSettings",
       "server",
       "settings",
       "sso",
@@ -85,7 +87,13 @@ describe("desktop preload bridge", () => {
       "state",
       "toggleMaximize",
     ]);
-    expect(Object.keys(bridge.update).sort()).toEqual(["check", "download", "install", "state"]);
+    expect(Object.keys(bridge.update).sort()).toEqual([
+      "check",
+      "download",
+      "install",
+      "onChange",
+      "state",
+    ]);
 
     await bridge.appIcon!.get();
     await bridge.appIcon!.set("cap");
@@ -240,6 +248,17 @@ describe("desktop preload bridge", () => {
 
     unsubscribe();
     expect(off).toHaveBeenCalledWith("desktop.menu.command", expect.any(Function));
+  });
+
+  it.each([
+    ["darwin", [], false],
+    ["darwin", ["--rakazo-desktop-push"], true],
+    ["win32", ["--rakazo-desktop-push"], false],
+    ["linux", ["--rakazo-desktop-push"], false],
+  ] as const)("offers push only on opted-in macOS builds (%s, %j)", (platform, args, enabled) => {
+    const { exposeInMainWorld } = runPreload("preload.cjs", {}, platform, [...args]);
+    const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
+    expect(Boolean(bridge.push)).toBe(enabled);
   });
 
   it.each(["win32", "linux"])("offers system speech only on macOS (%s)", (platform) => {

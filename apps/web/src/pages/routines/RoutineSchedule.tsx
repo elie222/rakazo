@@ -6,7 +6,7 @@ import {
   cronFromPreset,
   cronIntervalAmounts,
   localizedClock,
-  ROUTINE_SCHEDULE_TIMES,
+  routineScheduleTimes,
   routineScheduleUsesTime,
   russianIntervalUnit,
 } from "@rakazo/core";
@@ -33,8 +33,7 @@ export function RoutineSchedule({
   onRemove: () => void;
 }) {
   const { i18n, t } = useLingui();
-  const standardTimes: readonly string[] = ROUTINE_SCHEDULE_TIMES;
-  const times = standardTimes.includes(value.time) ? standardTimes : [...standardTimes, value.time];
+  const times = routineScheduleTimes(value.time);
   const numbers = cronIntervalAmounts(value.unit, value.n);
 
   function patch(partial: Partial<CronPreset>) {

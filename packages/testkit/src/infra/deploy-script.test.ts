@@ -16,13 +16,21 @@ const RESTART_POLICIES =
 const DRAIN_SIGNAL =
   'docker inspect --format {{index .Config.Labels "org.rakazo.run-drain-signal"}}';
 const health = (name: string) =>
-  `docker inspect --format {{.State.Status}}{{if .State.Health}} {{.State.Health.Status}}{{end}} ${name}`;
+  `docker inspect --format {{.RestartCount}} {{.State.Status}}{{if .State.Health}} {{.State.Health.Status}}{{end}} ${name}`;
 const startOne = (service: string, scale = 2, name = `${service}-new`) => [
   `${PS} ${service}`,
   `${COMPOSE} up -d --no-deps --no-recreate --no-start --scale ${service}=${scale} ${service}`,
   `${PS} ${service}`,
   `docker start ${name}`,
   health(name),
+];
+const liveContainers = [
+  `${PS} api`,
+  `${RESTART_POLICIES} api-old api-new`,
+  `${PS} web`,
+  `${RESTART_POLICIES} web-new`,
+  `${PS} worker`,
+  `${RESTART_POLICIES} worker-old worker-new`,
 ];
 const rolloutSteps = (revision: string) => [
   // The image the running API uses, restored if the deploy fails.
@@ -61,6 +69,7 @@ const rolloutSteps = (revision: string) => [
   "docker update --restart no worker-old",
   "docker kill --signal SIGTERM worker-old",
   `${COMPOSE} up -d --no-deps --remove-orphans web`,
+  ...liveContainers,
 ];
 // After a healthy deploy, the deploy waits for the old worker and API to finish and removes them.
 const finishDraining = [
@@ -144,6 +153,7 @@ function fixture() {
 revision="$(<revision.txt)"
 echo "docker $* @ $revision" >> "$COMMAND_LOG"
 if [[ "$*" == *" build "* && "$revision" == "\${FAIL_BUILD:-}" ]]; then exit 1; fi
+if [[ "$1" == run && -n "\${FAIL_PROBE:-}" ]]; then exit 1; fi
 if [[ "$1" == info ]]; then echo /var/lib/docker; fi
 if [[ "$*" == *" config" ]]; then printf "services:\\n  api:\\n    image: ${APP_IMAGE}\\n"; fi
 if [[ "$1" == inspect && "$*" == *"{{.Image}}"* ]]; then
@@ -166,7 +176,7 @@ elif [[ "$*" == *" config --services" ]]; then
   [[ "$revision" == "\${NO_MIGRATE_REVISION:-}" ]] || echo migrate
 fi
 if [[ "$*" == *" run --rm -T -e RAKAZO_DEPLOYED_MIGRATIONS="* && ( -n "\${FAIL_MIGRATE:-}" || "$revision" == "\${NO_MIGRATE_REVISION:-}" ) ]]; then exit 1; fi
-if [[ "$1" == pull && -n "\${FAIL_PULL:-}" ]]; then exit 1; fi
+if [[ "$1" == pull && ( -n "\${FAIL_PULL:-}" || "$3" == "\${MISSING_IMAGE:-}" ) ]]; then exit 1; fi
 if [[ "$*" == *" images -q" ]]; then echo sha256:running; fi
 if [[ "$1" == tag && -n "\${FAIL_TAG:-}" ]]; then exit 1; fi
 # Containers as "<name> <restart policy> <state>", named after their service. Each rolled service
@@ -186,6 +196,9 @@ fi
 service="\${*: -1}"
 if [[ "$*" == *" ps --all --no-trunc "* ]]; then
   awk -v prefix="$service-" 'index($1, prefix) == 1 { print $1, ($4 == "oneoff" ? "True" : "False") }' "$containers"
+fi
+if [[ "$*" == *" up -d --no-deps --wait "* ]]; then
+  echo "$service-new unless-stopped running" >>"$containers"
 fi
 if [[ "$*" == *" --scale "* ]]; then
   target="$*"
@@ -218,7 +231,11 @@ if [[ "$1" == inspect && "$*" == *RestartPolicy* ]]; then
   done
   exit 0
 fi
-if [[ "$1" == inspect ]]; then echo "\${CONTAINER_HEALTH:-running healthy}"; fi
+if [[ "$1" == inspect ]]; then echo "0 \${CONTAINER_HEALTH:-running healthy}"; fi
+if [[ "$*" == "container inspect "* ]]; then
+  echo "0 running healthy"
+  echo "\${ROLLOUT_RESTARTS:-0} running healthy"
+fi
 if [[ "$*" == "image ls "* ]]; then echo rakazo-rollback:old; fi
 exit 0
 `,
@@ -239,6 +256,7 @@ echo "/dev/fake 104857600 0 \${FREE_KB:-52428800} 0% /"
     0o755,
   );
   write(path.join(bin, "flock"), `#!/bin/bash\n[[ -z "\${LOCK_HELD:-}" ]]\n`, 0o755);
+  write(path.join(bin, "uname"), `#!/bin/bash\necho "\${TEST_ARCH:-x86_64}"\n`, 0o755);
   const env = {
     PATH: [bin, "/usr/bin", "/bin"].join(path.delimiter),
     HOME: root,
@@ -338,9 +356,7 @@ describe("production deploy script", () => {
     expect(rollout(deploy.commands())).toEqual([...rolloutSteps(next), ...finishDraining]);
     expect(deploy.commands().some((line) => line.includes(" caddy"))).toBe(false);
     const commands = deploy.commands().map((line) => line.split(" @ ")[0]!);
-    expect(
-      commands.slice(commands.findIndex((line) => line.includes("--remove-orphans")) + 1),
-    ).toEqual([
+    expect(commands.slice(commands.indexOf("curl https://app.example.test/health"))).toEqual([
       "curl https://app.example.test/health",
       "docker image ls --format {{.Repository}}:{{.Tag}} rakazo-rollback",
       "docker rmi rakazo-rollback:old",
@@ -416,6 +432,16 @@ describe("production deploy script", () => {
     );
   });
 
+  it("restores the tag without migrating or replacing services when the image probe fails", () => {
+    const deploy = fixture();
+    commit(deploy.upstream, "broken");
+    expect(deploy.run({ FAIL_PROBE: "1" }).status).toBe(1);
+    expect(deploy.head()).toBe(deploy.first);
+    const commands = deploy.commands().join("\n");
+    expect(commands).toContain(`docker tag sha256:previous ${APP_IMAGE}`);
+    expect(commands).not.toMatch(/ migrate | up -d |docker (kill|stop|update) /);
+  });
+
   it("rolls back to the image the previous containers ran when the build fails", () => {
     const deploy = fixture();
     const broken = commit(deploy.upstream, "broken");
@@ -461,6 +487,42 @@ describe("production deploy script", () => {
     const commandsOf = (deploy: ReturnType<typeof fixture>) =>
       deploy.commands().map((line) => line.split(" @ ")[0]!);
 
+    it.each([
+      ["x86_64", "cloud-amd64"],
+      ["aarch64", "sha"],
+    ])("pulls the checked image for a CI rollout on %s", (arch, tag) => {
+      const deploy = fixture();
+      const next = commit(deploy.upstream, "next");
+      const result = deploy.run({
+        TEST_ARCH: arch,
+        SSH_ORIGINAL_COMMAND: `deploy-main ${next}`,
+        RAKAZO_DEPLOY_REVISION: next,
+        RAKAZO_DEPLOY_IMAGE: REGISTRY,
+      });
+      expect(result.status).toBe(0);
+      expect(commandsOf(deploy)).toContain(`docker pull --quiet ${REGISTRY}:${tag}-${next}`);
+    });
+
+    it("uses the same commit's multi-arch image when a pinned deploy lacks a cloud tag", () => {
+      const deploy = fixture();
+      const next = commit(deploy.upstream, "next");
+      const cloud = `${REGISTRY}:cloud-amd64-${next}`;
+      const result = deploy.run({
+        SSH_ORIGINAL_COMMAND: `deploy-main ${next}`,
+        RAKAZO_DEPLOY_REVISION: next,
+        RAKAZO_DEPLOY_IMAGE: REGISTRY,
+        MISSING_IMAGE: cloud,
+      });
+      expect(result.status).toBe(0);
+      const commands = commandsOf(deploy);
+      expect(commands.filter((line) => line.startsWith("docker pull"))).toEqual([
+        `docker pull --quiet ${cloud}`,
+        `docker pull --quiet ${published(next)}`,
+      ]);
+      expect(commands).toContain(`docker tag ${published(next)} ${APP_IMAGE}`);
+      expect(commands.some((line) => line.startsWith(`${COMPOSE} build`))).toBe(false);
+    });
+
     it("pulls the image published for the commit instead of building", () => {
       const deploy = fixture();
       const next = commit(deploy.upstream, "next");
@@ -478,7 +540,7 @@ describe("production deploy script", () => {
       ]);
       const up = commands.indexOf(`${COMPOSE} up -d --no-deps --remove-orphans web`);
       expect(up).toBeGreaterThan(pull);
-      expect(commands.slice(up + 1)).toEqual([
+      expect(commands.slice(commands.indexOf("curl https://app.example.test/health", up))).toEqual([
         "curl https://app.example.test/health",
         "docker image ls --format {{.Repository}}:{{.Tag}} rakazo-rollback",
         "docker rmi rakazo-rollback:old",
@@ -529,19 +591,20 @@ describe("production deploy script", () => {
       expect(commands).toContain(`docker tag sha256:previous ${APP_IMAGE}`);
     });
 
-    it("pulls the previous commit image to roll back when the running image is unknown", () => {
+    it("can roll back a cloud-only commit when the running image is unknown", () => {
       const deploy = fixture();
       const next = commit(deploy.upstream, "unhealthy");
       const result = deploy.run({
         RAKAZO_DEPLOY_IMAGE: REGISTRY,
+        RAKAZO_DEPLOY_REVISION: next,
         FAIL_HEALTH: "1",
         PREVIOUS_IMAGE: "",
       });
       expect(result.status).toBe(1);
       const commands = commandsOf(deploy);
       expect(commands.filter((line) => line.startsWith("docker pull"))).toEqual([
-        `docker pull --quiet ${published(next)}`,
-        `docker pull --quiet ${published(deploy.first)}`,
+        `docker pull --quiet ${REGISTRY}:cloud-amd64-${next}`,
+        `docker pull --quiet ${REGISTRY}:cloud-amd64-${deploy.first}`,
       ]);
       expect(commands.some((line) => line.startsWith(`${COMPOSE} build`))).toBe(false);
     });
@@ -820,6 +883,16 @@ describe("production deploy script", () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("must be whole numbers of at least 1");
     expect(deploy.commands().some((line) => line.includes(" up "))).toBe(false);
+  });
+
+  it("rolls back a replacement that restarted even if it is healthy again", () => {
+    const deploy = fixture();
+    commit(deploy.upstream, "crash");
+    const result = deploy.run({ ROLLOUT_RESTARTS: "1" });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Replacement restarted");
+    expect(deploy.head()).toBe(deploy.first);
+    expect(deploy.commands()).toContainEqual(expect.stringContaining("docker tag sha256:previous"));
   });
 
   it("keeps the old container serving when the new one fails its health check", () => {

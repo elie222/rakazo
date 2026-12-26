@@ -264,6 +264,28 @@ it("hides SSO in password recovery", async () => {
   expect(host.textContent).not.toContain("Continue with Example");
 });
 
+it("cancels desktop browser sign-in when switching to email in the same window", async () => {
+  const cancel = vi.fn();
+  const unsubscribe = vi.fn();
+  window.rakazoDesktop = {
+    sso: {
+      prepare: async () => ({ nonce: "attempt", challenge: "challenge" }),
+      onComplete: () => unsubscribe,
+      cancel,
+    },
+  } as unknown as NonNullable<Window["rakazoDesktop"]>;
+  vi.mocked(fetchAuthCapabilities).mockResolvedValue({ ...capabilities, passwordAuth: true });
+  vi.mocked(authClient.signIn.social).mockReturnValue(new Promise(() => undefined));
+  await render("in", "/sign-in");
+  await act(async () => button("Continue with Example").click());
+  await act(async () => button("Continue with Example").click());
+  expect(authClient.signIn.social).toHaveBeenCalledOnce();
+  expect(cancel).not.toHaveBeenCalled();
+  await act(async () => button("Continue with email").click());
+  expect(cancel).toHaveBeenCalledExactlyOnceWith("attempt");
+  expect(unsubscribe).toHaveBeenCalledOnce();
+});
+
 it("selects a non-redirecting SSO request on desktop", async () => {
   vi.spyOn(window, "open").mockReturnValue({ close: vi.fn() } as unknown as Window);
   window.rakazoDesktop = {} as NonNullable<Window["rakazoDesktop"]>;
@@ -377,7 +399,10 @@ it("signs in with an emailed code when the password is blank", async () => {
     data: { success: true },
     error: null,
   } as never);
-  vi.mocked(authClient.signIn.emailOtp).mockResolvedValue({ data: {}, error: null } as never);
+  vi.mocked(authClient.signIn.emailOtp).mockResolvedValue({
+    data: { user: { id: "user-1" } },
+    error: null,
+  } as never);
   await render();
   await enter(host.querySelector('input[name="email"]'), " person@example.com ");
   expect(host.querySelector('button[type="submit"]')!.textContent).toBe("Continue");
@@ -419,7 +444,7 @@ it("names a new account and keeps the email when going back from the code", asyn
       data: null,
       error: { code: "INVALID_OTP", message: "Invalid OTP", status: 400, statusText: "" },
     } as never)
-    .mockResolvedValueOnce({ data: {}, error: null } as never);
+    .mockResolvedValueOnce({ data: { user: { id: "user-1" } }, error: null } as never);
   await render("up");
   await enter(host.querySelector('input[name="name"]'), "Ada");
   await enter(host.querySelector('input[name="email"]'), "ada@example.com");

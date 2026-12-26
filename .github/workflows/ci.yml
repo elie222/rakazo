@@ -7,14 +7,11 @@ on:
 permissions:
   contents: read
 
-# Superseded PR checks cancel together. On main, each job that leads to a deploy holds a per-job
-# lock: one revision runs while only the newest waits, so a burst of merges deploys its last commit
-# without stopping work already in progress. Release jobs queue in order instead and skip a
-# revision that is no longer main's head. Main reruns only what the deploy needs; the pull
-# request already ran the rest against the then-current main, and the nightly run refreshes the
-# E2E screenshot baseline.
+# Keep one complete main push running and replace only the waiting push. Separate queues for
+# each test shard and image build can leave every revision with a cancelled prerequisite.
+# An older manual rerun must not displace a waiting push. Release jobs still serialize writes.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  group: ci-${{ github.event.pull_request.number || (github.run_attempt == '1' && 'main') || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -56,7 +53,7 @@ jobs:
   windows-renderer:
     name: Desktop renderer (Windows)
     needs: changes
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.web != 'false' }}
+    if: needs.changes.outputs.native == 'true'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -136,21 +133,104 @@ jobs:
       e2e: ${{ needs.changes.outputs.e2e }}
       www: ${{ needs.changes.outputs.www }}
 
-  # Publishes sha-<commit> and edge alongside the checks, so the production deploy pulls the
-  # image this run built instead of building on the production host.
-  publish-server-image:
-    name: Publish server images
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    concurrency:
-      group: ci-images-main
-    uses: ./.github/workflows/publish-server-image.yml
+  production-image:
+    name: Build production app (amd64)
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.PRODUCTION_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     permissions:
       contents: read
       packages: write
       id-token: write
       attestations: write
-    secrets:
-      LEGACY_GHCR_TOKEN: ${{ secrets.LEGACY_GHCR_TOKEN }}
+    env:
+      DOCKER_METADATA_SHORT_SHA_LENGTH: 40
+    steps:
+      - id: repo
+        # Image names must be lowercase; a repository's owner or name may not be.
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}/app" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - id: depot-setup
+        if: vars.DEPOT_PROJECT_ID != ''
+        uses: depot/setup-action@91bc8495a33ebfc504ffc89e5674379ccf23c29c # v1.7.2
+        continue-on-error: true
+      - name: Log in to GHCR
+        if: vars.DEPOT_PROJECT_ID != '' && steps.depot-setup.outcome == 'success'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        if: vars.DEPOT_PROJECT_ID != '' && steps.depot-setup.outcome == 'success'
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+        with:
+          # Labels only; the tag is applied after the credential check.
+          images: ${{ steps.repo.outputs.image }}
+          tags: type=sha,prefix=sha-
+      - id: depot-build
+        if: vars.DEPOT_PROJECT_ID != '' && steps.depot-setup.outcome == 'success'
+        uses: depot/build-push-action@98e78adca7817480b8185f474a400b451d74e287 # v1.18.0
+        continue-on-error: true
+        with:
+          project: ${{ vars.DEPOT_PROJECT_ID }}
+          context: .
+          file: infra/compose/Dockerfile
+          platforms: linux/amd64
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ steps.repo.outputs.image }},push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true,compression=zstd
+          build-args: GIT_SHA=${{ github.sha }}
+          provenance: mode=max
+          sbom: true
+      # infra/compose/Dockerfile runs check-image.sh / as its last root step before pushing, so
+      # Depot builds do not need to pull the image back from GHCR to scan it again.
+      - name: Warn when falling back to GitHub runner
+        if: vars.DEPOT_PROJECT_ID != '' && steps.depot-build.outcome != 'success'
+        run: echo "::warning::Depot could not build production app; falling back to GitHub's runner."
+      - id: fallback-build
+        if: vars.DEPOT_PROJECT_ID == '' || steps.depot-build.outcome != 'success'
+        uses: ./.github/actions/build-native-image
+        with:
+          name: app
+          arch: amd64
+          context: .
+          dockerfile: infra/compose/Dockerfile
+      - id: resolved
+        env:
+          DEPOT_OUTCOME: ${{ steps.depot-build.outcome }}
+          DEPOT_IMAGE: ${{ steps.repo.outputs.image }}
+          DEPOT_DIGEST: ${{ steps.depot-build.outputs.digest }}
+          FALLBACK_IMAGE: ${{ steps.fallback-build.outputs.image }}
+          FALLBACK_DIGEST: ${{ steps.fallback-build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if [[ "$DEPOT_OUTCOME" == success ]]; then
+            image="$DEPOT_IMAGE"
+            digest="$DEPOT_DIGEST"
+          else
+            image="$FALLBACK_IMAGE"
+            digest="$FALLBACK_DIGEST"
+          fi
+          [[ "$digest" == sha256:* ]] || { echo "No image digest reported." >&2; exit 1; }
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Tag the checked production image
+        env:
+          IMAGE: ${{ steps.resolved.outputs.image }}
+          DIGEST: ${{ steps.resolved.outputs.digest }}
+        run: |
+          tag="$IMAGE:cloud-amd64-$GITHUB_SHA"
+          docker buildx imagetools create --tag "$tag" "$IMAGE@$DIGEST"
+          test "$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}')" = "$DIGEST"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.resolved.outputs.image }}
+          subject-digest: ${{ steps.resolved.outputs.digest }}
+          push-to-registry: true
 
   publish-mobile-update:
     name: Publish compatible mobile update
@@ -246,17 +326,10 @@ jobs:
             exit 1
           fi
 
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: steps.ota.outputs.publish == 'true'
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: ./.github/actions/setup-workspace
         if: steps.ota.outputs.publish == 'true'
         with:
-          node-version: 24
-          check-latest: true
-          cache: pnpm
-      - name: Install dependencies
-        if: steps.ota.outputs.publish == 'true'
-        run: pnpm install --frozen-lockfile
+          filter: "@rakazo/mobile..."
       - name: Verify mobile project
         if: steps.ota.outputs.publish == 'true'
         run: pnpm --filter @rakazo/mobile check
@@ -311,7 +384,7 @@ jobs:
       vars.PRODUCTION_DEPLOY_ENABLED == 'true'
     # The host pulls the image published for this commit; it builds only if that pull fails.
     # Only checks that catch a broken server gate the deploy; lint, E2E, and Docker drills report on their own.
-    needs: [tests, publish-server-image]
+    needs: [tests, production-image]
     runs-on: ubuntu-latest
     # Matches infra/compose/deploy-main.sh's own limits, including a fallback build, rollback, and
     # waiting twice for a replaced worker to finish its jobs.
@@ -327,23 +400,11 @@ jobs:
       contents: read
       id-token: write
     steps:
-      # A deploy that waited behind a newer merge leaves production to that merge's own deploy, so a
-      # burst of merges skips to its newest commit and a late older revision never rolls back.
-      - name: Check the revision is still main
-        id: head
-        run: |
-          head="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}" refs/heads/main | awk '{print $1}')"
-          test -n "$head"
-          if [[ "$head" == "$GITHUB_SHA" ]]; then
-            echo "current=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Skipped: main is now $head, which has its own deploy." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
+      # Send the tested SHA even if main advanced during the build. The production launcher
+      # verifies main ancestry and skips revisions already included in the deployed commit.
       # Production SSH is reachable only over the tailnet; the runner joins with a short-lived
       # GitHub OIDC identity scoped to this environment, so no Tailscale secret is stored.
       - name: Join the tailnet
-        if: steps.head.outputs.current == 'true'
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
           # 1.106 or newer adds a post-quantum key exchange to the tunnel; the action defaults to an older release.
@@ -355,7 +416,6 @@ jobs:
           ping: ${{ secrets.PRODUCTION_SSH_HOST }}
 
       - name: Configure production SSH identity
-        if: steps.head.outputs.current == 'true'
         env:
           SSH_PRIVATE_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
@@ -369,7 +429,6 @@ jobs:
           ssh-keygen -y -f "$HOME/.ssh/rakazo-production" >/dev/null
 
       - name: Deploy successful main revision
-        if: steps.head.outputs.current == 'true'
         env:
           SSH_HOST: ${{ secrets.PRODUCTION_SSH_HOST }}
           SSH_USER: ${{ secrets.PRODUCTION_SSH_USER }}
@@ -384,3 +443,20 @@ jobs:
             -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
             "$SSH_USER@$SSH_HOST" "deploy-main $GITHUB_SHA"
+
+  deployment-blocked:
+    name: Production deployment blocked
+    needs: [tests, production-image, deploy-production]
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.PRODUCTION_DEPLOY_ENABLED == 'true' && needs.deploy-production.result == 'skipped'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Report the failed prerequisite
+        env:
+          TESTS: ${{ needs.tests.result }}
+          IMAGE: ${{ needs.production-image.result }}
+        run: |
+          echo "::error::Production deployment skipped for $GITHUB_SHA (tests $TESTS, image $IMAGE)."
+          exit 1

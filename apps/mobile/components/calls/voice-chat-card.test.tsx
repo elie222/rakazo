@@ -72,6 +72,8 @@ import type { VoiceChatGroup } from "@rakazo/core";
 import type { MobileMessage } from "../../lib/api/mobile-types";
 import { VoiceChatCard } from "./VoiceChatCard";
 
+const idleClock = { subscribe: () => () => {}, startedAt: () => null };
+
 function styleOf(element: Element | null) {
   return JSON.parse(element?.getAttribute("data-style") ?? "{}") as Record<string, unknown>;
 }
@@ -79,7 +81,10 @@ function styleOf(element: Element | null) {
 describe("VoiceChatCard", () => {
   it("keeps its header 40pt tall and lets it grow with the title at larger text sizes", () => {
     const html = renderToStaticMarkup(
-      <VoiceChatCard group={{ kind: "voiceChat", key: "call:1", callId: "1", messages: [] }} />,
+      <VoiceChatCard
+        callClock={idleClock}
+        group={{ kind: "voiceChat", key: "call:1", callId: "1", messages: [] }}
+      />,
     );
     const document = new DOMParser().parseFromString(html, "text/html");
     const header = styleOf(document.querySelector("button"));
@@ -129,8 +134,8 @@ describe("VoiceChatCard", () => {
       await act(async () => {
         root.render(
           <>
-            <VoiceChatCard group={recorded} />
-            <VoiceChatCard group={inferred} />
+            <VoiceChatCard callClock={idleClock} group={recorded} />
+            <VoiceChatCard callClock={idleClock} group={inferred} />
           </>,
         );
       });
@@ -180,6 +185,7 @@ describe("VoiceChatCard", () => {
     await act(async () => {
       root.render(
         <VoiceChatCard
+          callClock={idleClock}
           group={group}
           selectedIds={new Set(["m2"])}
           onToggleSelection={(message) => toggled.push(message.id)}
@@ -217,7 +223,11 @@ describe("VoiceChatCard", () => {
     const root = createRoot(container);
     await act(async () => {
       root.render(
-        <VoiceChatCard group={group} onStartSelection={(message) => started.push(message.id)} />,
+        <VoiceChatCard
+          callClock={idleClock}
+          group={group}
+          onStartSelection={(message) => started.push(message.id)}
+        />,
       );
     });
     await act(async () => {
@@ -248,7 +258,9 @@ describe("VoiceChatCard", () => {
     document.body.append(container);
     const root = createRoot(container);
     await act(async () => {
-      root.render(<VoiceChatCard group={group} onToggleSelection={() => undefined} />);
+      root.render(
+        <VoiceChatCard callClock={idleClock} group={group} onToggleSelection={() => undefined} />,
+      );
     });
     await act(async () => {
       container.querySelector<HTMLElement>("button")?.click();

@@ -4,9 +4,11 @@ import type { Bot, ComputerReleaseReason, ComputerStatus, TaughtSkill } from "@r
 import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
 import { computerLabel } from "@rakazo/i18n/computer-usage";
 import { BotAvatar, Button } from "@rakazo/ui-web";
-import { X } from "lucide-react";
+import { PanelLeft, X } from "lucide-react";
 import type { ReactNode } from "react";
+import { ComputerRestartButton } from "../../../components/computers/ComputerRestartButton";
 import { SaveScreenshotButton } from "../../../components/computers/SaveScreenshotButton";
+import { IconTooltip } from "../../../components/IconTooltip";
 import { TeachCaptureOverlay } from "../../../components/teach/TeachCaptureOverlay";
 import { TeachComputerOverlayControl } from "../../../components/teach/TeachComputerOverlay";
 import {
@@ -31,7 +33,7 @@ type ComputerOverlayProps = {
   teachBusy: boolean;
   hasControl: boolean;
   composerRunning: boolean;
-  sending: boolean;
+  stopping: boolean;
   booting: boolean;
   sendError: string | null;
   embeddedScreenUrl: string | null;
@@ -47,6 +49,10 @@ type ComputerOverlayProps = {
   onTakeControl: () => void;
   onStart: () => void;
   onRefreshTeaching: () => Promise<void>;
+  onComputerRestarted?: () => Promise<void>;
+  chatShown?: boolean;
+  /** Left out while recording, and where the screen is too narrow for both. */
+  onToggleChat?: () => void;
   onClose: () => void;
 };
 
@@ -58,7 +64,7 @@ export function ComputerOverlay({
   teachBusy,
   hasControl,
   composerRunning,
-  sending,
+  stopping,
   booting,
   sendError,
   embeddedScreenUrl,
@@ -73,16 +79,20 @@ export function ComputerOverlay({
   onTakeControl,
   onStart,
   onRefreshTeaching,
+  onComputerRestarted,
+  chatShown = false,
+  onToggleChat,
   onClose,
 }: ComputerOverlayProps) {
   // The picture is taken on the server from the running computer, so it does not wait for the frame
   // to connect; a user's own machine has no screen here to take.
   const canSaveScreenshot = !runsOnUserMachine(computer) && computer?.state === "running";
+  const chatLabel = chatShown ? t`Hide chat` : t`Show chat`;
   return (
     <div className="fixed inset-0 z-30 bg-background">
       <div
         data-testid="computer-viewport"
-        className="fixed inset-x-0 top-0 flex flex-col bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"
+        className={`fixed ${chatShown ? "start-80 lg:start-96" : "start-0"} end-0 top-0 flex flex-col bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]`}
         style={{
           height: computerViewport ? `${computerViewport.height}px` : "100dvh",
           top: computerViewport ? `${computerViewport.offsetTop}px` : undefined,
@@ -90,14 +100,28 @@ export function ComputerOverlay({
       >
         <div
           data-testid="computer-chrome"
-          className="app-no-drag flex items-center justify-between gap-4 border-b border-sidebar-border px-[18px] py-3.5"
+          className="app-no-drag flex items-center justify-between gap-2 border-b border-sidebar-border px-3 py-3.5 sm:gap-4 sm:px-[18px]"
           style={
-            windowChromeKind(desktopBridge()) === "darwin"
+            !chatShown && windowChromeKind(desktopBridge()) === "darwin"
               ? { paddingLeft: DARWIN_WINDOW_CONTROLS_WIDTH_PX + 18 }
               : undefined
           }
         >
-          <div className="flex min-w-0 flex-1 items-center gap-3">
+          <div className="flex min-w-10 flex-1 items-center gap-3">
+            {onToggleChat ? (
+              <IconTooltip label={chatLabel}>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="text-muted-foreground aria-pressed:bg-secondary aria-pressed:text-foreground"
+                  aria-label={chatLabel}
+                  aria-pressed={chatShown}
+                  onClick={onToggleChat}
+                >
+                  <PanelLeft size={16} strokeWidth={1.8} />
+                </Button>
+              </IconTooltip>
+            ) : null}
             <BotAvatar
               avatarSet={bot.avatarSet}
               color={bot.color}
@@ -114,20 +138,23 @@ export function ComputerOverlay({
                 variant="overlay"
               />
             ) : (
-              <span className="truncate text-body-lg font-medium text-foreground" dir="auto">
+              <span
+                className="truncate text-body-lg font-medium text-foreground max-sm:sr-only"
+                dir="auto"
+              >
                 {computerLabel(computer?.mode, bot.name)}
               </span>
             )}
             {!recordingSkill && hasControl && computer?.shared ? (
               <span
                 data-testid="computer-shared-browser"
-                className="min-w-0 truncate text-body-sm text-muted-foreground"
+                className="min-w-0 truncate text-body-sm text-muted-foreground max-sm:sr-only"
               >
                 <Trans>Sites you sign in to stay signed in for everyone in this space</Trans>
               </span>
             ) : null}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1.5 sm:gap-3">
             {composerRunning ? (
               <Button
                 type="button"
@@ -136,7 +163,7 @@ export function ComputerOverlay({
                 aria-label={t`Stop`}
                 data-testid="computer-overlay-stop"
                 onClick={() => void onStopRun()}
-                disabled={sending}
+                disabled={stopping}
               >
                 <Trans>Stop</Trans>
               </Button>
@@ -171,16 +198,26 @@ export function ComputerOverlay({
             {canSaveScreenshot ? (
               <SaveScreenshotButton key={`screenshot-${bot.id}`} botId={bot.id} />
             ) : null}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="text-muted-foreground"
-              data-computer-close=""
-              aria-label={t`Close computer`}
-              onClick={() => onClose()}
-            >
-              <X size={16} strokeWidth={1.8} />
-            </Button>
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+              {onComputerRestarted && !computerScreenError && computer?.state === "running" ? (
+                <ComputerRestartButton
+                  botId={bot.id}
+                  computer={computer}
+                  onChanged={onComputerRestarted}
+                  variant="menu"
+                />
+              ) : null}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="text-muted-foreground"
+                data-computer-close=""
+                aria-label={t`Close computer`}
+                onClick={() => onClose()}
+              >
+                <X size={16} strokeWidth={1.8} />
+              </Button>
+            </div>
           </div>
         </div>
         {sendError ? (

@@ -45,6 +45,7 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: (styles: unknown) => styles },
   Text: ({ children }: { children?: ReactNode }) => createElement("p", {}, children),
   TextInput: () => null,
+  useWindowDimensions: () => ({ fontScale: 1, width: 390, height: 844 }),
   View: ({ children }: { children?: ReactNode }) => createElement("div", {}, children),
 }));
 vi.mock("@expo/ui/community/menu", () => ({
@@ -209,7 +210,7 @@ it("shows what the server has after a rename, pin or delete whose answer was los
   expect(rows(container)).toEqual(["Could not pin the page.", "Launch | now"]);
   // Pinned on the server, so its menu now offers Unpin.
   const pin = host.menus.get("Launch")!.actions.find((action) => action.id === "pin");
-  expect(pin).toMatchObject({ title: "Unpin" });
+  expect(pin).toMatchObject({ title: "Unpin from chat list" });
 
   await act(async () => host.menus.get("Launch")!.press("delete"));
   await act(async () => host.alert!.find((each) => each.text === "Delete")!.onPress?.());

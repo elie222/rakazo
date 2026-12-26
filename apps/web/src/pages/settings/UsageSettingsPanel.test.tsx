@@ -44,6 +44,20 @@ vi.mock("../../lib/query/query", async (importOriginal) => ({
       },
     },
     models: {
+      credentials: {
+        queryOptions: () => ({
+          queryKey: ["models-credentials"],
+          queryFn: async () => [
+            {
+              provider: "openai-compatible",
+              modelId: "local-1",
+              enabledModelIds: ["local-1", "local-2", "shared"],
+              modelLabels: { "local-1": "Local Chat", shared: "East" },
+            },
+            { provider: "openai-compatible", modelId: "shared", modelLabels: { shared: "West" } },
+          ],
+        }),
+      },
       list: {
         queryOptions: () => ({
           queryKey: ["models-list"],
@@ -335,15 +349,31 @@ it("does not show the previous selection's numbers while the next one loads", as
   }
 });
 
-it("marks a token total that leaves out calls with no count", async () => {
+it("marks every figure that leaves out calls which did not report it", async () => {
   const panel = await renderPanel();
   try {
-    breakdown.fetch.mockImplementation(async (input: Input) => {
+    const caption = "+ means some calls did not report this figure.";
+    expect(panel.container.textContent).not.toContain(caption);
+    breakdown.fetch.mockImplementation(async (input: Input): Promise<UsageBreakdown> => {
       const usage = usageFor(input);
-      return { ...usage, totals: { ...usage.totals, tokensPartial: true } };
+      return {
+        ...usage,
+        totals: { ...usage.totals, partial: ["totalTokens", "costUsd"] },
+        models: usage.models.map((row) => ({ ...row, partial: ["inputTokens", "cachedTokens"] })),
+        overTime: usage.overTime.map((row) => ({ ...row, partial: ["totalTokens"] })),
+      };
     });
     await panel.pick("Today");
-    expect(panel.totals()).toEqual(["3", "467+", "$0.04"]);
+    expect(panel.totals()).toEqual(["3", "467+", "$0.04+"]);
+    expect(
+      [...panel.container.querySelectorAll("tbody td")].slice(1).map((cell) => cell.textContent),
+    ).toEqual(["3", "399+", "250+", "1", "$0.04"]);
+    expect(
+      panel.container
+        .querySelector('[data-testid="usage-bars"] button')
+        ?.getAttribute("aria-label"),
+    ).toBe("Nov 10: 400+ tokens, $0.04");
+    expect(panel.container.textContent).toContain(caption);
   } finally {
     await panel.unmount();
   }
@@ -530,6 +560,31 @@ it("keeps a known provider name when the recorded model is no longer listed", as
   }
 });
 
+it("names custom usage without guessing a server or changing the model filter", async () => {
+  const provider = "openai-compatible";
+  const options = ["local-1", "local-2", "shared"].map((model) => ({ provider, model }));
+  const panel = await renderPanel([], [], (input) => ({
+    ...usageFor(input),
+    modelOptions: options,
+    models: options.map((option) => ({ ...option, ...point(1, 10, 0.001), cachedTokens: 0 })),
+  }));
+  try {
+    await settle();
+    expect(panel.container.textContent).toContain("Custom models use current names");
+    const names = ["Local Chat", "local-2", "shared"];
+    expect(
+      [...panel.container.querySelectorAll("tbody tr td:first-child")].map(
+        (cell) => cell.textContent,
+      ),
+    ).toEqual(names);
+    expect(await panel.options("Model")).toEqual(["All models", ...names]);
+    await panel.choose("Model", "Local Chat");
+    expect(breakdown.fetch).toHaveBeenLastCalledWith({ range: "30d", provider, model: "local-1" });
+  } finally {
+    await panel.unmount();
+  }
+});
+
 it("names an image model from the member's media models", async () => {
   const panel = await renderPanel([], [{ provider: "alpha", modelId: "draw-2", label: "Draw 2" }]);
   try {
@@ -567,6 +622,30 @@ it("keeps cached catalog names and unlisted labels after a failed refresh", asyn
     ).toEqual(["Known modelKnown provider", "Unlisted model"]);
     expect(await panel.options("Model")).toEqual(["All models", "Known model", "Unlisted model"]);
     expect(panel.container.textContent).not.toContain("Model name unavailable");
+  } finally {
+    await panel.unmount();
+  }
+});
+
+it("splits a model's usage rows by billing source", async () => {
+  const panel = await renderPanel([
+    { provider: "openai", id: "gpt-5.4", label: "GPT-5.4", providerName: "OpenAI" },
+  ]);
+  try {
+    breakdown.fetch.mockImplementation(async (input: Input) => ({
+      ...usageFor(input),
+      modelOptions: [{ provider: "openai", model: "gpt-5.4" }],
+      models: [
+        { provider: "openai", model: "gpt-5.4", billing: "subscription", ...point(4, 1200, 0) },
+        { provider: "openai", model: "gpt-5.4", billing: "credits", ...point(2, 600, 0.03) },
+      ],
+    }));
+    await panel.pick("7 days");
+    expect(
+      [...panel.container.querySelectorAll("tbody tr")].map(
+        (row) => row.querySelector("td")?.textContent,
+      ),
+    ).toEqual(["GPT-5.4OpenAISubscription", "GPT-5.4OpenAICredits"]);
   } finally {
     await panel.unmount();
   }

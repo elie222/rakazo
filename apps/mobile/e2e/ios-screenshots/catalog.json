@@ -116,7 +116,6 @@
     "title": "Workspace",
     "flow": "flows/workspace.yaml",
     "screens": [
-      "board",
       "approvals",
       "approval-rule-add",
       "vault",
@@ -166,8 +165,10 @@
       "paywall",
       "index",
       "organization/index",
+      "organization/activity",
       "organization/members",
-      "organization/models"
+      "organization/models",
+      "organization/integrations"
     ]
   }
 ]

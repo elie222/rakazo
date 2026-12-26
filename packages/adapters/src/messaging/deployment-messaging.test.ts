@@ -4,6 +4,10 @@ import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { MessagingSendError } from "./chat-sdk-surface.js";
+import {
+  deploymentMessagingCodecs,
+  deploymentMessagingDescriptor,
+} from "./deployment-messaging-codecs.js";
 import type { DeploymentMessagingProviderCodec } from "./deployment-messaging-settings.js";
 import {
   DeploymentMessagingSettings,
@@ -234,5 +238,43 @@ describe("DeploymentMessagingSettings and DeploymentMessagingSurface", () => {
     expect(await settings.remove("demo", store.jobs)).toBe(true);
     expect(await surface.resolvePlatforms()).toEqual([]);
     await surface.shutdown();
+  });
+
+  it("round-trips Telegram Business mode through the deployment codec and UI descriptor", () => {
+    const codec = deploymentMessagingCodecs.find((entry) => entry.provider === "telegram")!;
+    const parsed = codec.parse({
+      provider: "telegram",
+      enabled: true,
+      botToken: "tg-token",
+      webhookSecret: "tg-secret",
+      businessMode: "on",
+    });
+    const summary = codec.summarize(parsed);
+    expect(summary.details).toEqual({ businessMode: true });
+    expect(
+      deploymentMessagingDescriptor("telegram", summary.details).fields.find(
+        (field) => field.key === "businessMode",
+      )?.defaultValue,
+    ).toBe("on");
+    expect(
+      deploymentMessagingDescriptor("telegram").fields.find((field) => field.key === "businessMode")
+        ?.defaultValue,
+    ).toBe("off");
+  });
+
+  it("keeps saved Linq WhatsApp markets when the edit form is resubmitted", () => {
+    const codec = deploymentMessagingCodecs.find((entry) => entry.provider === "linq-whatsapp")!;
+    const saved = codec.parse({
+      provider: "linq-whatsapp",
+      apiKey: "linq-key",
+      signingSecret: `whsec_${Buffer.alloc(32, 1).toString("base64")}`,
+      phoneNumber: "+33155500001",
+      allowedMarkets: "TR, BR",
+    });
+    const shown = deploymentMessagingDescriptor(
+      "linq-whatsapp",
+      codec.summarize(saved).details,
+    ).fields.find((field) => field.key === "allowedMarkets")?.defaultValue;
+    expect(codec.parse({ ...saved, allowedMarkets: shown })).toEqual(saved);
   });
 });

@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it } from "vitest";
 import { automated } from "../../messaging/automated-messages.prompt.js";
@@ -462,36 +463,39 @@ describe("deliverFinishedShells", () => {
     expect(followUps[0]).toContain("ERROR: build failed\n");
   });
 
-  it("does not wait on the turn that first received the live output", async () => {
-    const { promise: completion, resolve: release } = deferred<{
-      stdout: string;
-      stderr: string;
-      code: number;
-    }>();
-    const pending = [completion];
-    const followUps: string[] = [];
-    await deliverFinishedShells((text) => followUps.push(text), pending, {
-      toolResults: [
-        {
-          toolName: "shell",
-          details: {
-            stdout: "code: ABCD-1234\n",
-            stderr: "",
-            code: null,
-            running: true,
-            notice: SHELL_STILL_RUNNING_NOTICE,
+  it.each(["shell", "user_computer_shell", "use_tool"])(
+    "does not wait on the turn that first received the live output from %s",
+    async (toolName) => {
+      const { promise: completion, resolve: release } = deferred<{
+        stdout: string;
+        stderr: string;
+        code: number;
+      }>();
+      const pending = [completion];
+      const followUps: string[] = [];
+      await deliverFinishedShells((text) => followUps.push(text), pending, {
+        toolResults: [
+          {
+            toolName,
+            details: {
+              stdout: "code: ABCD-1234\n",
+              stderr: "",
+              code: null,
+              running: true,
+              notice: SHELL_STILL_RUNNING_NOTICE,
+            },
           },
-        },
-      ],
-    });
+        ],
+      });
 
-    expect(followUps).toEqual([]);
-    expect(pending).toHaveLength(1);
-    release({ stdout: "ok\n", stderr: "", code: 0 });
-    await deliverFinishedShells((text) => followUps.push(text), pending, { toolResults: [] });
-    expect(followUps).toHaveLength(1);
-    expect(followUps[0]).toContain("exit code: 0");
-  });
+      expect(followUps).toEqual([]);
+      expect(pending).toHaveLength(1);
+      release({ stdout: "ok\n", stderr: "", code: 0 });
+      await deliverFinishedShells((text) => followUps.push(text), pending, { toolResults: [] });
+      expect(followUps).toHaveLength(1);
+      expect(followUps[0]).toContain("exit code: 0");
+    },
+  );
 });
 
 const LONG_OUTPUT = `START\n${"compiling step\n".repeat(3_000)}ERROR: build failed\n`;
@@ -548,5 +552,18 @@ describe("formatFinishedShellCommand", () => {
     expect(body).not.toMatch(LONE_SURROGATE);
     expect(body.startsWith("a😀")).toBe(true);
     expect(body.endsWith("😀b")).toBe(true);
+  });
+
+  it("removes the abort listener when a finished shell completes before abort", async () => {
+    const controller = new AbortController();
+    const delivered: string[] = [];
+    await deliverFinishedShells(
+      (text) => delivered.push(text),
+      [Promise.resolve({ stdout: "hi", stderr: "", code: 0 })],
+      { toolResults: [] },
+      controller.signal,
+    );
+    expect(delivered).toHaveLength(1);
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
   });
 });

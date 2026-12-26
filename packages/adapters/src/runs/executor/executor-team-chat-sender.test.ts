@@ -333,14 +333,17 @@ async function teamChatRun(input: {
           where,
         }: {
           where: {
-            externalConversationId_providerEventId: { providerEventId: string };
+            externalConversationId_providerEventId?: { providerEventId: string };
           };
-        }) =>
-          externalMessages.find(
-            (message) =>
-              message.providerEventId ===
-              where.externalConversationId_providerEventId.providerEventId,
-          ) ?? null,
+        }) => {
+          // These rows link no run, so a lookup by run finds none.
+          const key = where.externalConversationId_providerEventId;
+          if (!key) return null;
+          return (
+            externalMessages.find((message) => message.providerEventId === key.providerEventId) ??
+            null
+          );
+        },
       ),
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
         externalMessages.filter((message) => where.id.in.includes(message.id)),
@@ -366,6 +369,14 @@ async function teamChatRun(input: {
     request = next;
     yield { type: "done" as const, text: "Done" };
   });
+  const discoverTools = vi.fn(async () => [
+    {
+      name: "gmail_get_message",
+      description: "Read an email from the owner's inbox",
+      inputSchema: { type: "object", properties: {} },
+      readOnly: true,
+    },
+  ]);
   const executor = createRunExecutor(
     executorDeps({
       deploymentModelKey: "fixture-model-key",
@@ -375,7 +386,7 @@ async function teamChatRun(input: {
       },
       runtime: fakeRuntime(runtimeRun),
       connector: {
-        discoverTools: async () => [],
+        discoverTools,
         resolveCall: async () => undefined,
         execute: async function* () {},
       },
@@ -404,6 +415,7 @@ async function teamChatRun(input: {
   const context = [request.instructions, request.prompt].join("\n");
   return {
     tools,
+    discoverToolsCalls: discoverTools.mock.calls.length,
     history: request.history,
     context,
     sawOwnerState: context.includes(OWNER_MEMORY) || context.includes(OWNER_NOTE),
@@ -414,7 +426,16 @@ async function teamChatRun(input: {
   };
 }
 
-const ownerOnlyTools = ["remember", "scratchpad_add"];
+const ownerOnlyTools = [
+  "remember",
+  "scratchpad_add",
+  "read_file",
+  "list_files",
+  "shell",
+  "save_page",
+  "list_secrets",
+  "gmail_get_message",
+];
 
 describe("team chat runs from people other than the owner", () => {
   it.each([
@@ -422,14 +443,19 @@ describe("team chat runs from people other than the owner", () => {
     ["a guest from another organization", [{ senderId: "T-OTHER:U-GUEST" }]],
     ["another app", [{ senderId: "T1:U-OWNER", senderIsBot: true }]],
     ["a batch that mixes in a coworker", [{ senderId: "T1:U-OWNER" }, { senderId: "T1:U-PAT" }]],
-  ])("keep the owner's memory and notes from %s", async (_who, senders) => {
-    const result = await teamChatRun({ senders, ownerAddress: "T1:U-OWNER" });
-    expect(result.sawOwnerState).toBe(false);
-    expect(result.sawOwnerToolResult).toBe(false);
-    expect(result.toldNonOwner).toBe(true);
-    for (const tool of ownerOnlyTools) expect(result.tools).not.toContain(tool);
-    expect(result.tools).toContain("web_fetch");
-  });
+  ])(
+    "keep the owner's memory, computer, pages, apps, and profile from %s",
+    async (_who, senders) => {
+      const result = await teamChatRun({ senders, ownerAddress: "T1:U-OWNER" });
+      expect(result.sawOwnerState).toBe(false);
+      expect(result.sawOwnerToolResult).toBe(false);
+      expect(result.toldNonOwner).toBe(true);
+      expect(result.discoverToolsCalls).toBe(0);
+      for (const tool of [...ownerOnlyTools, "update_bot"])
+        expect(result.tools).not.toContain(tool);
+      expect(result.tools).toContain("web_fetch");
+    },
+  );
 
   it("restricts a workspace connected before its installer was recorded", async () => {
     const result = await teamChatRun({

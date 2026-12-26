@@ -1,6 +1,5 @@
 import type { ConnectorApp } from "@rakazo/adapter-kit";
 import { isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
-import { normalizedHttpUrl } from "@rakazo/core/egress";
 import { getLogger } from "@rakazo/logging";
 import { executeCloudAgentTool } from "../../cloud-agents/cloud-agent-service.js";
 import { connectApp } from "../../integrations/connect-app.js";
@@ -27,6 +26,7 @@ import {
 import { modelCreditBillingEnabled } from "../turn/run-model.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { toolAskFor } from "./run-tool-questions.js";
+import { connectorExecutionName } from "./run-tool-selection.js";
 import { connectorFileReader } from "./run-tools-files.js";
 
 export async function cloudAgentTool(ctx: RunContext, call: ToolCall) {
@@ -53,7 +53,13 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
     // An app the Space's owner stopped allowing since the run started is gone for this call.
     const allowedContext = await withAllowedConnections(deps.prisma, context);
     for await (const event of deps.connector.execute(
-      { ...connectorCall, tool: name, args, executionId: effectKey, withApp },
+      {
+        ...connectorCall,
+        tool: connectorExecutionName(name, connectorCall.route),
+        args,
+        executionId: effectKey,
+        withApp,
+      },
       {
         ...allowedContext,
         askPerson: toolAskFor(ctx),
@@ -178,13 +184,7 @@ export const integrationTools: ToolHandlers = {
   async web_search(ctx, call) {
     const { context } = ctx;
     const { args } = call;
-    const found = await webSearchFromTool(ctx.providers.web, context, args);
-    // A result's exact URL was chosen by the search index, not by text in this run.
-    for (const hit of ("results" in found && found.results) || []) {
-      const url = normalizedHttpUrl(hit.url);
-      if (url) ctx.trust.searchResultUrls.add(url);
-    }
-    return call.finish(found);
+    return call.finish(await webSearchFromTool(ctx.providers.web, context, args));
   },
   async web_fetch(ctx, call) {
     const { context } = ctx;

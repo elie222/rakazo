@@ -24,6 +24,10 @@ export function avatarLabel(key: string, group?: string) {
   return translated(avatarMessage(key, group));
 }
 
+export function wardrobeSummaryLabel(set: BotAvatarSet) {
+  return avatarLabel(set === "birds" ? "outfit" : "accessories");
+}
+
 export function avatarRequestText() {
   return translated(avatarSetRequest);
 }

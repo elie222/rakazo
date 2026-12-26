@@ -348,6 +348,7 @@ export async function requestUserCall(
         botId: run.botId,
         botName: result.botName,
         expiresAt: request.expiresAt.toISOString(),
+        spaceId: run.spaceId,
       })
       .catch((error: unknown) => getLogger().warn("call.push_failed", { error }));
   return { ok: true, status: "ringing" };
@@ -360,13 +361,13 @@ export function incomingCallThreadWhere(userId: string): Prisma.ThreadWhereInput
     userId,
     groupId: null,
     externalConversationId: null,
+    // Account-wide calls depend on the ringing Space, not the current landing Space.
+    space: { pausedAt: null, deletingAt: null, memberships: { some: { userId } } },
     OR: [
       { bot: { userId, archivedAt: null, conversationMode: "shared" } },
-      // Only while they are still in the bot's Space: a removed member's call stops reaching them.
       {
         memberUserId: userId,
         memberBot: { archivedAt: null, conversationMode: "private" },
-        space: { memberships: { some: { userId } } },
       },
     ],
   };
@@ -447,7 +448,6 @@ export async function endCallFromTool(
   botId: string,
   args: Record<string, unknown>,
   callClientNonceForRun: string | null | undefined,
-  callEndRun: boolean,
 ) {
   const callId = callIdFromClientNonce(callClientNonceForRun);
   const title = sliceWellFormed(String(args.title ?? "").trim(), 40);
@@ -525,8 +525,6 @@ export async function endCallFromTool(
     });
   }
   return {
-    ok: callEndRun
-      ? "The call is already closed and now carries your title. The user is reading, not listening: finish any remaining work as a normal chat reply with full formatting."
-      : "Call ended and your farewell was spoken. The user is now reading, not listening: finish any remaining work as a normal chat reply with full formatting.",
+    ok: "Call ended and your farewell was spoken. The user is now reading, not listening: finish any remaining work as a normal chat reply with full formatting.",
   };
 }

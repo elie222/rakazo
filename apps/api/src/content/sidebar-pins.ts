@@ -194,18 +194,17 @@ async function pinSidebarCollection(
   events?: ThreadEvents,
 ): Promise<SidebarPin> {
   await requireSpaceMembership(prisma, actor);
-  const collection = await prisma.collection.findFirst({
-    where: {
-      id: collectionId,
-      spaceId: actor.spaceId,
-      archivedAt: null,
-      OR: [{ memberUserId: null }, { memberUserId: actor.userId }],
-    },
-    select: { id: true },
-  });
-  if (!collection) throw new SidebarPinNotFoundError("Collection not found");
 
   const created = await prisma.$transaction(async (tx) => {
+    // The lock makes concurrent pins of one collection wait, so the second finds the first's row.
+    const [collection] = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "collections"
+      WHERE "id" = ${collectionId} AND "spaceId" = ${actor.spaceId} AND "archivedAt" IS NULL
+        AND ("memberUserId" IS NULL OR "memberUserId" = ${actor.userId})
+      FOR UPDATE
+    `;
+    if (!collection) throw new SidebarPinNotFoundError("Collection not found");
+
     const existing = await tx.sidebarPin.findUnique({
       where: { userId_collectionId: { userId: actor.userId, collectionId: collection.id } },
       select: pinSelect,
@@ -221,23 +220,15 @@ async function pinSidebarCollection(
       select: { position: true },
     });
     const position = (last?.position ?? 0) + POSITION_STEP;
-    try {
-      return await tx.sidebarPin.create({
-        data: {
-          spaceId: actor.spaceId,
-          userId: actor.userId,
-          collectionId: collection.id,
-          position,
-        },
-        select: pinSelect,
-      });
-    } catch (error) {
-      if (!isUniqueViolation(error)) throw error;
-      return tx.sidebarPin.findUniqueOrThrow({
-        where: { userId_collectionId: { userId: actor.userId, collectionId: collection.id } },
-        select: pinSelect,
-      });
-    }
+    return tx.sidebarPin.create({
+      data: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        collectionId: collection.id,
+        position,
+      },
+      select: pinSelect,
+    });
   });
 
   await publishPinsChanged(prisma, events, actor);

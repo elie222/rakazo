@@ -46,12 +46,7 @@ jobs:
           path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
           key: mobile-android-apk-v2-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'package.json', 'pnpm-workspace.yaml', 'turbo.json', 'tsconfig*.json', '.github/workflows/mobile-android-screenshots.yml', 'apps/mobile/package.json', 'apps/mobile/app.json', 'apps/mobile/app.config.ts', 'apps/mobile/metro.config.js', 'apps/mobile/metro-resolver.js', 'apps/mobile/assets/**', 'apps/mobile/app/**', 'apps/mobile/components/**', 'apps/mobile/lib/**', 'apps/mobile/modules/**', 'apps/mobile/plugins/**', 'packages/chat-ui/**', 'packages/contracts/**', 'packages/core/**', 'packages/logging/**', 'packages/ui-tokens/**', 'packages/ui-web/**') }}
 
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 24
-          check-latest: true
-          cache: pnpm
+      - uses: ./.github/actions/setup-workspace
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with:
           distribution: temurin
@@ -60,9 +55,6 @@ jobs:
         if: steps.screenshot-apk.outputs.cache-hit != 'true'
         with:
           cache-read-only: false
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
 
       - name: Restore Maestro CLI
         id: maestro-cache
@@ -99,15 +91,12 @@ jobs:
 
       - name: Generate Android project
         if: steps.screenshot-apk.outputs.cache-hit != 'true'
-        run: |
-          pnpm --filter @rakazo/mobile exec expo prebuild --platform android --no-install
-          sed -i 's/MaxMetaspaceSize=512m/MaxMetaspaceSize=1g/' \
-            apps/mobile/android/gradle.properties
+        run: pnpm --filter @rakazo/mobile exec expo prebuild --platform android --no-install
 
-      - name: Run notification native unit tests
+      - name: Run native notification and audio unit tests
         if: steps.screenshot-apk.outputs.cache-hit != 'true'
         working-directory: apps/mobile/android
-        run: ./gradlew :rakazo-notifications:testDebugUnitTest --no-daemon
+        run: ./gradlew :rakazo-notifications:testDebugUnitTest :rakazo-live-audio:testDebugUnitTest --no-daemon
 
       - name: Build screenshot APK
         if: steps.screenshot-apk.outputs.cache-hit != 'true'
