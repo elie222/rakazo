@@ -20,8 +20,14 @@ const UNSEEN_TAGS = new Set(
     " ",
   ),
 );
-/** Inputs that show a picture, a mark or dots; any other shows its value or its placeholder. */
+/** Inputs that show a picture, a mark or dots; any other shows its value. */
 const WORDLESS_INPUTS = new Set("checkbox color file hidden image password radio range".split(" "));
+/** Inputs that never show a placeholder; any other does while it is empty. */
+const NO_PLACEHOLDER_INPUTS = new Set(
+  "button date datetime-local month reset submit time week".split(" "),
+);
+/** A number field stays empty for anything else. */
+const FIELD_NUMBER = /^-?\d*\.?\d+(?:e[-+]?\d+)?$/i;
 /** Elements that continue the line they are in; any other starts a new one. */
 const INLINE_TAGS = new Set(
   "a abbr b bdi bdo cite code data del dfn em font i img ins kbd label mark q s samp small span strong sub sup time tt u var wbr".split(
@@ -117,8 +123,7 @@ export async function pageTextLines(source: string, xhtml = false) {
         if (!("content" in node) || (mode !== "open" && mode !== "closed")) continue;
         nodes = node.content.childNodes;
       } else if (tagName === "input") {
-        const shown = !WORDLESS_INPUTS.has(attribute("type")?.toLowerCase() ?? "text");
-        const value = shown && (attribute("value") || attribute("placeholder"));
+        const value = inputWords(attribute);
         nodes = value ? [{ value }] : [];
       }
       const visibility = visibilityOf(tagName, attribute, parent.visibility);
@@ -139,6 +144,14 @@ export async function pageTextLines(source: string, xhtml = false) {
     }
   }
   return { lines: textLines(text), hasHiddenText };
+}
+
+function inputWords(attribute: (name: string) => string | undefined) {
+  const type = attribute("type")?.toLowerCase() ?? "text";
+  if (WORDLESS_INPUTS.has(type)) return;
+  const value = attribute("value");
+  if (value && (type !== "number" || FIELD_NUMBER.test(value))) return value;
+  return NO_PLACEHOLDER_INPUTS.has(type) ? undefined : attribute("placeholder");
 }
 
 function withoutComments(style: string) {
@@ -207,7 +220,16 @@ export async function checkWebpage(
   // Read as a page, a feed loses its titles.
   if (!xhtml && (!type.startsWith("text/") || type.includes("xml")))
     throw new RoutineWatchError("The address is not a web page.");
-  const decoded = decodeWebText(body, contentType);
+  // XHTML may name its encoding only in its first line. A charset in the header still comes first.
+  const encoding =
+    xhtml &&
+    /^<\?xml\s[^>]*?\bencoding\s*=\s*["'](?!utf-?16)([\w:.-]+)/i.exec(
+      Buffer.from(body.subarray(0, 1024)).toString("latin1"),
+    )?.[1];
+  const decoded = decodeWebText(
+    body,
+    encoding ? `${contentType}; charset=${encoding}` : contentType,
+  );
   const { lines, hasHiddenText } = type.startsWith("text/plain")
     ? { lines: textLines(decoded), hasHiddenText: false }
     : await pageTextLines(decoded, xhtml);

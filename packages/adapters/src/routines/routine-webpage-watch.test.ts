@@ -134,6 +134,11 @@ describe("pageTextLines", () => {
       ["$40 Sold out Clear now", "3 City"],
     ],
     [
+      "a placeholder or number only in a field that shows it",
+      '<input type="submit" placeholder="A"><input type="date" placeholder="B"><input type="number" value="C" placeholder="Guests"><input type="number" value="-1.5e3"><input type="email" placeholder="Email">',
+      ["Guests -1.5e3 Email"],
+    ],
+    [
       "nothing only an old browser or a closed popover would show",
       `${"audio canvas datalist meter progress rp video"
         .split(" ")
@@ -223,6 +228,16 @@ describe("web page checks", () => {
     const { state } = await checkWebpage(http, { url: URL_WITH_TOKEN }, null, now, "routine-1");
     expect(state.pageText).toBe("Sold out [a < b]\nOpen\nlate &lt;");
     expect(new Headers(http.fetch.mock.calls[0]?.[1]?.headers).get("accept")).not.toContain("xml");
+  });
+
+  it.each([
+    ["its first line", "application/xhtml+xml", "Café"],
+    ["its header before its first line", "application/xhtml+xml; charset=windows-1251", "Cafй"],
+  ])("reads XHTML in the encoding named in %s", async (_name, type, expected) => {
+    const page = '<?xml version="1.0" encoding="ISO-8859-1"?><html><body>Caf\xe9</body></html>';
+    const http = serve(Buffer.from(page, "latin1"), { headers: { "content-type": type } });
+    const { state } = await checkWebpage(http, { url: URL_WITH_TOKEN }, null, now, "routine-1");
+    expect(state.pageText).toBe(expected);
   });
 
   it("distinguishes lost history from a first line that did not fit", async () => {
