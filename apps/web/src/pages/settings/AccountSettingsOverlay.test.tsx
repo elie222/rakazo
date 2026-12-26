@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { splitReplyBubblesPreference } from "@rakazo/chat-ui/reply-bubbles";
 import type { AccountSecurity } from "@rakazo/contracts";
 import { APP_LOCALE_LABELS, localTimezone } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -208,7 +209,10 @@ it.each([undefined, null, "device", "different"])(
   },
 );
 
-it("flips the stored tool activity preference from the settings toggle", async () => {
+it.each([
+  ["tool-activity-toggle", TOOL_ACTIVITY_STORAGE_KEY],
+  ["split-reply-bubbles-toggle", splitReplyBubblesPreference.key],
+])("saves %s on the device", async (testId, key) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   document.body.append(container);
@@ -218,24 +222,22 @@ it("flips the stored tool activity preference from the settings toggle", async (
       root.render(<GeneralSettingsPanels name="Jamie" />);
     });
 
-    const toggle = container.querySelector<HTMLButtonElement>(
-      '[data-testid="tool-activity-toggle"]',
-    );
-    if (!toggle) throw new Error("Missing tool activity toggle");
+    const toggle = container.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`);
+    if (!toggle) throw new Error(`Missing ${testId}`);
     expect(toggle.getAttribute("aria-checked")).toBe("false");
 
     await act(async () => {
       toggle.click();
     });
 
-    expect(localStorage.getItem(TOOL_ACTIVITY_STORAGE_KEY)).toBe("on");
+    expect(localStorage.getItem(key)).toBe("on");
     expect(toggle.getAttribute("aria-checked")).toBe("true");
 
     await act(async () => {
       toggle.click();
     });
 
-    expect(localStorage.getItem(TOOL_ACTIVITY_STORAGE_KEY)).toBe("off");
+    expect(localStorage.getItem(key)).toBe("off");
     expect(toggle.getAttribute("aria-checked")).toBe("false");
   } finally {
     await act(async () => root.unmount());

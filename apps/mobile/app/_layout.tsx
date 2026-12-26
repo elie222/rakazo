@@ -8,6 +8,7 @@ import {
   MermaidDiagramContext,
   RemoteImagesContext,
 } from "@rakazo/chat-ui/native";
+import { SplitReplyBubblesContext } from "@rakazo/chat-ui/reply-bubbles";
 import { analyticsScreen } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -140,6 +141,7 @@ import {
   subscribeRemoteImages,
 } from "../lib/preferences/remote-images-preference";
 import { loadResponseStreamingPreference } from "../lib/preferences/response-streaming";
+import { splitReplyBubbles, useSplitReplyBubbles } from "../lib/preferences/split-reply-bubbles";
 import {
   clearQueries,
   queryClient,
@@ -347,6 +349,7 @@ function ChatContentProviders({
 }) {
   const { t } = useLingui();
   const endpoint = useSyncExternalStore(subscribeApiBase, currentApiBase, currentApiBase);
+  const splitReplies = useSplitReplyBubbles();
   const linkFavicons = useMemo<LinkFavicons>(
     () => ({ endpoint, load: (origin) => loadLinkFavicon(origin, endpoint), globe: <LinkGlobe /> }),
     [endpoint],
@@ -379,7 +382,11 @@ function ChatContentProviders({
           <MermaidDiagramContext.Provider value={MermaidDiagram}>
             <CodeCopyButtonContext.Provider value={CodeCopyButton}>
               <ThreadDockHeightContext.Provider value={threadDockHeight}>
-                <OpenPageContext.Provider value={openPage}>{children}</OpenPageContext.Provider>
+                <OpenPageContext.Provider value={openPage}>
+                  <SplitReplyBubblesContext.Provider value={splitReplies}>
+                    {children}
+                  </SplitReplyBubblesContext.Provider>
+                </OpenPageContext.Provider>
               </ThreadDockHeightContext.Provider>
             </CodeCopyButtonContext.Provider>
           </MermaidDiagramContext.Provider>
@@ -533,6 +540,7 @@ function LayoutContent() {
       "load mobile chat startup preferences",
       Promise.all([
         trackMobileStartup("streaming", loadResponseStreamingPreference()),
+        trackMobileStartup("splitReplyBubbles", splitReplyBubbles.load()),
         trackMobileStartup("images", loadRemoteImagesPreference()),
         trackMobileStartup("enterToSend", loadComposerEnterToSendPreference()),
         trackMobileStartup("modelPicker", loadComposerModelPickerPreference()),

@@ -1,6 +1,8 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { SplitReplyBubblesContext, useReplyBubbles } from "@rakazo/chat-ui/reply-bubbles";
 import { useUserMarkdown } from "@rakazo/chat-ui/user-markdown";
+import type { ChatMarkdownProps } from "@rakazo/chat-ui/web";
 import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
 import type {
   BotAvatarSet,
@@ -206,6 +208,7 @@ export const MessageView = memo(function MessageView({
 }) {
   const { t } = useLingui();
   const surface = webTokensForAppearance(useAppTheme());
+  const splitReplies = use(SplitReplyBubblesContext) && message.role === "bot";
   const isNarration =
     message.role === "bot" &&
     message.blocks.length > 0 &&
@@ -269,7 +272,10 @@ export const MessageView = memo(function MessageView({
   const quoteWells = message.replyQuotes?.length ? (
     <QuoteWells quotes={message.replyQuotes} onJump={onJumpToMessage} />
   ) : null;
-  const firstTextIndex = blocks.findIndex((block) => block.kind === "text");
+  const firstTextIndex = blocks.findIndex(
+    (block) =>
+      block.kind === "text" || (splitReplies && block.kind === "progress" && !block.activity),
+  );
   const pointMark = pointPanel ? <pointPanel.Mark blocks={blocks} /> : null;
   const quotesOnly = Boolean(quoteWells) && firstTextIndex === -1;
   const speakerColorDef = useMemo(
@@ -388,6 +394,9 @@ export const MessageView = memo(function MessageView({
         </>
       );
     }
+  }
+  // Split replies use the same standalone tool rows as replies with attachments.
+  if (isNarration && !splitReplies) {
     return (
       <>
         {messageContext}
@@ -538,20 +547,6 @@ export const MessageView = memo(function MessageView({
               >
                 <span className="text-warning">◷</span>
                 <span>{block.text}</span>
-              </div>
-            );
-          }
-          if (block.kind === "progress") {
-            return (
-              <div
-                key={i}
-                className="flex w-fit max-w-full justify-start [@media(hover:none)]:w-full"
-              >
-                <ChatBubble speaker="bot">
-                  <ChatMarkdown streaming renderMention={renderMention} onOpenPage={openPage}>
-                    {block.text}
-                  </ChatMarkdown>
-                </ChatBubble>
               </div>
             );
           }
@@ -803,19 +798,21 @@ export const MessageView = memo(function MessageView({
               </div>
             );
           }
-          if (block.kind === "text") {
+          if (block.kind === "text" || block.kind === "progress") {
             return (
               <div
                 key={i}
                 className="relative flex w-fit max-w-full justify-start [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
               >
-                <ChatBubble speaker="bot">
-                  <div data-quote-message-id={quoteMessageId}>
-                    <ChatMarkdown renderMention={renderMention} onOpenPage={openPage}>
-                      {block.text}
-                    </ChatMarkdown>
-                  </div>
-                </ChatBubble>
+                <ReplyText
+                  split={splitReplies}
+                  quoteMessageId={block.kind === "text" ? quoteMessageId : undefined}
+                  streaming={block.kind === "progress"}
+                  renderMention={renderMention}
+                  onOpenPage={openPage}
+                >
+                  {block.text}
+                </ReplyText>
                 {i === hoverAnchorIndex ? hoverActions : null}
               </div>
             );
@@ -917,6 +914,44 @@ export const MessageView = memo(function MessageView({
     </>
   );
 });
+
+function ReplyText({
+  children,
+  split,
+  quoteMessageId,
+  streaming = false,
+  ...markdown
+}: ChatMarkdownProps & { split: boolean; quoteMessageId?: string }) {
+  const bubbles = useReplyBubbles(children, split, streaming);
+  if (!bubbles) {
+    return (
+      <ChatBubble speaker="bot" quoteMessageId={quoteMessageId}>
+        <ChatMarkdown {...markdown} streaming={streaming}>
+          {children}
+        </ChatMarkdown>
+      </ChatBubble>
+    );
+  }
+  // One selection can span several bubbles in the same reply.
+  return (
+    <div data-quote-message-id={quoteMessageId} className="flex min-w-0 flex-col items-start gap-1">
+      {bubbles.map(({ key, source }, index) => (
+        <ChatBubble
+          key={key}
+          speaker="bot"
+          className={cn(
+            index > 0 && "rounded-tl-md rtl:rounded-tl-2xl rtl:rounded-tr-md",
+            index < bubbles.length - 1 && "rounded-bl-md rtl:rounded-bl-2xl rtl:rounded-br-md",
+          )}
+        >
+          <ChatMarkdown {...markdown} streaming={streaming && index === bubbles.length - 1}>
+            {source}
+          </ChatMarkdown>
+        </ChatBubble>
+      ))}
+    </div>
+  );
+}
 
 function UserMention({
   target,

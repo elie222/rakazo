@@ -6,6 +6,7 @@ type StartupStep =
   | "inboxCache"
   | "appearance"
   | "streaming"
+  | "splitReplyBubbles"
   | "images"
   | "modelPicker"
   | "enterToSend"
