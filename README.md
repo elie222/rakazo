@@ -298,7 +298,15 @@ connect to an existing Rakazo server, or run a server on this computer. If you a
 Rakazo is also available in the [Snap Store](https://snapcraft.io/rakazo) for connecting to Rakazo
 Cloud or an existing server.
 
-The AppImage needs FUSE 2 (`libfuse.so.2`). Distributions
+To install the app without root, with or without FUSE 2, and add it to your applications, run this
+command. Run the script again to update, or with `--uninstall` to remove it:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/elie222/rakazo/main/apps/desktop/scripts/install-linux.sh &&
+bash install-linux.sh
+```
+
+Run directly, the AppImage needs FUSE 2 (`libfuse.so.2`). Distributions
 that only include FUSE 3, such as Fedora Silverblue or Ubuntu 24.04, show
 `dlopen(): error loading libfuse.so.2`. Install the FUSE 2 library (`fuse-libs` on Fedora,
 `libfuse2t64` on Ubuntu 24.04, `libfuse2` on older Ubuntu and Debian), or run the AppImage without
