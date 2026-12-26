@@ -174,7 +174,9 @@ test("shows peer lines in transcript and opens view-only peer chat", async ({ pa
     });
     expect(layout.width).toBeLessThanOrEqual(regularContentWidth + 1);
     expect(Math.abs(layout.left - layout.right)).toBeLessThanOrEqual(1);
-    expect(layout.left).toBeGreaterThan(regularContentWidth / 4);
+    // At 1800px the 80rem cap leaves a 260px side inset, which is still centered and wider than the phone padding.
+    expect(layout.left).toBeGreaterThanOrEqual(28);
+    expect(layout.width).toBeLessThanOrEqual(80 * 16 + 1);
     await assertHeaderLayout();
   };
   await page.evaluate(() => {
