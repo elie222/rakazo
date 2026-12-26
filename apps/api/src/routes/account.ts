@@ -225,8 +225,8 @@ export function accountRoutes(ctx: RouterContext) {
       checkout: authed.billing.checkout.handler(async ({ context, input }) =>
         requireBilling(deps).checkout(context.actor, input?.client, input?.interval, input?.tier),
       ),
-      startStorePurchase: authed.billing.startStorePurchase.handler(({ context }) =>
-        requireBilling(deps).startStorePurchase(context.actor),
+      startStorePurchase: authed.billing.startStorePurchase.handler(({ context, input }) =>
+        requireBilling(deps).startStorePurchase(context.actor, input?.replacePurchaseToken),
       ),
       accountDeletion: authed.billing.accountDeletion.handler(async ({ context }) => ({
         storeCancelRequired:
