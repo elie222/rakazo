@@ -139,6 +139,17 @@ it("keeps edits made while a save is in flight", async () => {
   expect(editor.editorProps!.draft.prompt).toBe("Check in.");
 });
 
+it("saves a routine that only a described Space event starts", async () => {
+  act(() => editor.startRoutine());
+  const spaceEvents = [{ topic: "server.note", description: " an outage " }];
+  act(() => editor.editorProps!.onChange({ ...editor.editorProps!.draft, spaceEvents }));
+  create.mockResolvedValueOnce(routine);
+  await act(async () => editor.editorProps!.onSave());
+  expect(create.mock.calls[0]?.[0].subscriptions).toEqual([
+    { kind: "event", topic: "server.note", description: "an outage" },
+  ]);
+});
+
 it("saves a copy in the zone of the routine it copies", async () => {
   const newYork = { ...routine, timezone: "America/New_York" };
   create.mockResolvedValue({ ...newYork, id: "routine-2", active: false });

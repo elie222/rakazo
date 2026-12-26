@@ -201,6 +201,16 @@ it("keeps a trigger's field conditions with its words, and sends the change when
   });
 });
 
+it("drops a chat app's description with its trigger", () => {
+  const draft = {
+    ...emptyRoutineDraftState(),
+    messageProvider: "slack",
+    savedEventFilters: { chat: { description: "a question about billing" } },
+  };
+  const swapped = { ...withoutMessageTrigger(draft), messageProvider: "teams" };
+  expect(eventFiltersFromDraft(swapped)).toEqual({ filters: {}, edited: true });
+});
+
 it("keeps a trigger's description until it is edited, and clears it when emptied", () => {
   const savedEventFilters = { webhook: { description: "a customer complaint" } };
   const read = (eventDescription: { webhook?: string }) =>

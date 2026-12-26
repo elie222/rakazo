@@ -19,8 +19,6 @@ export type {
   RoutineEventWhere,
 } from "./routine-subscriptions.js";
 export {
-  appEventDescribable,
-  ROUTINE_DESCRIBED_TRIGGERS,
   ROUTINE_EVENT_CONTAINS_MAX,
   ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH,
   ROUTINE_EVENT_FIELD_MAX_LENGTH,
@@ -36,6 +34,7 @@ export {
   RoutineEventFilterSchema,
   RoutineEventFiltersSchema,
   RoutineEventWhereSchema,
+  takesEventDescription,
 } from "./routine-subscriptions.js";
 
 /**

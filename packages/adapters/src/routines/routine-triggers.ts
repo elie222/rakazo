@@ -14,7 +14,6 @@ import {
   AppTriggerRoutineSubscriptionSchema,
   appTriggerConfigHash,
   filtersForActiveTriggers,
-  ROUTINE_DESCRIBED_TRIGGERS,
   ROUTINE_EVENT_CONTAINS_MAX,
   ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH,
   ROUTINE_EVENT_FIELD_VALUES_MAX,
@@ -33,6 +32,7 @@ import {
   routineWatchNarrowable,
   SpaceEventTopicSchema,
   subscriptionsFromLegacyRoutine,
+  takesEventDescription,
 } from "@rakazo/contracts";
 import type { DescribedRoutine, RoutineEvent } from "@rakazo/core";
 import {
@@ -497,7 +497,7 @@ function toolTrigger(
 ): { value: unknown; filter?: RoutineEventFilter } | { error: string } {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { value };
   const fields = value as Record<string, unknown>;
-  const conditions = ROUTINE_DESCRIBED_TRIGGERS.includes(name)
+  const conditions = takesEventDescription(name)
     ? ["contains", "where", "description"]
     : ["contains", "where"];
   const unknown = Object.keys(fields).find((field) => field !== key && !conditions.includes(field));

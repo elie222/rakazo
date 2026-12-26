@@ -1,10 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
-import {
-  appEventDescribable,
-  ROUTINE_DESCRIBED_TRIGGERS,
-  ROUTINE_NAME_MAX_LENGTH,
-} from "@rakazo/contracts";
+import { ROUTINE_NAME_MAX_LENGTH, takesEventDescription } from "@rakazo/contracts";
 import { cronFromPreset, isOneShotRoutineCrons, routineCanEnd, wallClock } from "@rakazo/core";
 import { eventContainsText } from "@rakazo/core/routine-presets";
 import {
@@ -162,7 +158,7 @@ export function RoutineEditor({
             onChange({ ...draft, eventContains: { ...draft.eventContains, [trigger]: text } })
           }
         />
-        {ROUTINE_DESCRIBED_TRIGGERS.includes(trigger) ? (
+        {takesEventDescription(trigger) ? (
           <EventDescriptionField
             id={`${fieldId}-${trigger}-description`}
             value={
@@ -451,7 +447,7 @@ export function RoutineEditor({
                   })
                 }
               >
-                {appEventDescribable(appSub.app) ? (
+                {takesEventDescription(appSub.app) ? (
                   <EventDescriptionField
                     id={`${fieldId}-app-${index}-description`}
                     value={appSub.description ?? ""}

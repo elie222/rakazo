@@ -61,15 +61,11 @@ import { recordVaultItemUse } from "../secrets/vault/vault-activity.js";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
 import { endWatchPastItsEnd } from "./routine-end.js";
 import type { RoutineEventJudge } from "./routine-event-check.js";
-import { startRoutinesForEvent } from "./routine-event-check.js";
-import { severalChangesNote } from "./routine-event-check.prompt.js";
 import { computerWatchProfile, observeHttpReading, readHttp } from "./routine-http-watch.js";
 import type { RoutineMcpEventBatch, RoutineMcpEvents } from "./routine-mcp-watch.js";
 import { checkRoutineMcpWatch, storedRoutineWatchState } from "./routine-mcp-watch.js";
 import { checkRestockPage, compareRestockObservation } from "./routine-restock-watch.js";
-import { storedRoutineFilter } from "./routine-triggers.js";
 import {
-  mcpEventPayloads,
   ROUTINE_WATCH_NOTE_START,
   routineMcpEventNote,
   routineRestockNote,
@@ -86,6 +82,7 @@ import {
   watchBinding,
   watchRouteKey,
 } from "./routine-watch-binding.js";
+import { fittingChange, watchFilter } from "./routine-watch-condition.js";
 import {
   RoutineWatchError,
   RoutineWatchRetry,
@@ -95,7 +92,6 @@ import type { Reading } from "./routine-watch-reading.js";
 import {
   compareReading,
   MAX_TRACKED_ENTRIES,
-  NO_FITTING_CHANGE,
   readItems,
   sha256,
   stableStringify,
@@ -117,10 +113,9 @@ export {
 } from "./routine-watch-reading.js";
 
 /**
- * The checker behind a routine's "when something changes" trigger. It
- * fingerprints the watched thing and compares the result with the last one,
- * so a routine only spends a run when there is news. A quiet check never calls
- * a model; news is checked by one only against the routine's description.
+ * The checker behind a routine's "when something changes" trigger. It compares the
+ * watched thing's fingerprint with the last one, so a routine only spends a run on news. A model
+ * is asked only whether news fits the routine's description, never on a quiet check.
  */
 
 /** Virtual root for validating watch paths; providers resolve the actual workspace. */
@@ -149,7 +144,6 @@ export type RoutineWatchDeps = {
   paymentWallet?: PaymentWalletProvider | null;
   /** HTTP transport and DNS boundary; destination checks and limits always stay enabled. */
   http?: Pick<SafeWebFetchOptions, "fetch" | "resolveHostname">;
-  /** Checks a change against the routine's description. */
   eventJudge?: RoutineEventJudge;
 };
 
@@ -244,12 +238,10 @@ export async function checkRoutineWatch(
   const watch = parseRoutineWatch(routine.watch);
   if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
   const filter = watchFilter(routine);
-  const fitting = (outcome: RoutineWatchOutcome) =>
+  const fits = (outcome: RoutineWatchOutcome) =>
     fittingChange(deps, routine, filter?.description, outcome, scheduledAt);
   if (watch.kind === "mcp")
-    return fitting(
-      await checkRoutineMcpWatch(deps.mcpEvents, routine, watch.mcpEvent, now, filter),
-    );
+    return fits(await checkRoutineMcpWatch(deps.mcpEvents, routine, watch.mcpEvent, now, filter));
   const previous = parseRoutineWatchState(routine.watchState);
   if (watch.kind === "restock")
     return compareRestockObservation(
@@ -263,63 +255,11 @@ export async function checkRoutineWatch(
       : watch.kind === "tool"
         ? await readTool(deps, routine, watch, now, scheduledAt)
         : await readComputer(deps, routine, watch, scheduledAt, attempt);
-  const outcome = await fitting(compareReading(previous, reading, now, filter));
+  const outcome = await fits(compareReading(previous, reading, now, filter));
   if (!outcome.changed) await reading.onQuiet?.();
   if (reading.routeKey) outcome.state.routeKey = reading.routeKey;
   if (reading.installId) outcome.state.installId = reading.installId;
   return outcome;
-}
-
-/**
- * A change as the routine's description lets it through: unchanged when it does not fit. A routine
- * edited or turned off during the check drops out, as its schedule no longer stands.
- */
-async function fittingChange(
-  deps: RoutineWatchDeps,
-  routine: RoutineWatchTarget,
-  description: string | undefined,
-  outcome: RoutineWatchOutcome,
-  scheduledAt: Date | undefined,
-): Promise<RoutineWatchOutcome> {
-  if (!outcome.changed || !description) return outcome;
-  const changes = outcome.batch
-    ? mcpEventPayloads(outcome.batch.events)
-    : (outcome.changes ?? [outcome.state.detail]);
-  const matched = [{ id: routine.id, name: routine.name ?? "", description }];
-  const { started, paused } = await startRoutinesForEvent(
-    deps,
-    { id: routine.botId, spaceId: routine.spaceId, userId: routine.userId },
-    { source: "watch", payload: { changes } },
-    {
-      matched,
-      again: async () => {
-        await requireCurrentWatch(deps.prisma, routine, scheduledAt);
-        return matched;
-      },
-    },
-    async (batch) => batch,
-  );
-  if (paused) throw new StaleWatch();
-  const [batch] = started;
-  if (!batch) {
-    return {
-      ...outcome,
-      changed: false,
-      state: { ...outcome.state, outcome: "unchanged", detail: NO_FITTING_CHANGE },
-    };
-  }
-  const note = batch.note ?? (changes.length > 1 ? severalChangesNote(description) : undefined);
-  return { ...outcome, ...(note ? { note: `\n\n${note}` } : {}) };
-}
-
-/** The watch's condition; one that cannot be read pauses the routine rather than being skipped. */
-function watchFilter(routine: RoutineWatchTarget) {
-  try {
-    return storedRoutineFilter(routine, "watch");
-  } catch (error) {
-    if (!(error instanceof JsonColumnMismatchError)) throw error;
-    throw new RoutineWatchError("The routine's conditions cannot be read.");
-  }
 }
 
 function clip(text: string): string {

@@ -19,7 +19,7 @@ export interface RoutineEventJudge {
   fits(question: RoutineEventQuestion): Promise<boolean | undefined>;
 }
 
-export type RoutineEventCheckDeps = {
+type RoutineEventCheckDeps = {
   prisma: Pick<PrismaClient, "message" | "space">;
   eventJudge?: RoutineEventJudge;
 };

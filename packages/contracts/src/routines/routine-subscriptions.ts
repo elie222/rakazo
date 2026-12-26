@@ -85,14 +85,13 @@ export type RoutineEventWhere = z.infer<typeof RoutineEventWhereSchema>;
 
 export const ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH = 500;
 
-/** The triggers whose events a model can check against the owner's description: all but Git. */
-export const ROUTINE_DESCRIBED_TRIGGERS: readonly RoutineEventTrigger[] =
-  ROUTINE_EVENT_TRIGGERS.filter((trigger) => trigger !== "git");
+/**
+ * Whether a model can check a trigger's events, or a connected app's, against the owner's
+ * description: all but Git's and GitHub's.
+ */
+export const takesEventDescription = (source: string) => source !== "git" && source !== "github";
 
-const GIT_DESCRIPTION_ERROR = "Git and GitHub events can't be narrowed by a description";
-
-/** Whether a connected app's events take a description: GitHub's do not, as a Git event does not. */
-export const appEventDescribable = (app: string) => app !== "github";
+const GIT_DESCRIPTION_ERROR = "Git and GitHub events take no description";
 
 /** Which events count, in the owner's own words. */
 export const RoutineEventDescriptionSchema = z
@@ -116,13 +115,6 @@ export const RoutineEventFiltersSchema = z
   .partialRecord(z.enum(ROUTINE_EVENT_TRIGGERS), RoutineEventFilterSchema)
   .superRefine((filters, ctx) => {
     for (const trigger of ROUTINE_EVENT_TRIGGERS) {
-      if (filters[trigger]?.description && !ROUTINE_DESCRIBED_TRIGGERS.includes(trigger)) {
-        ctx.addIssue({
-          code: "custom",
-          message: GIT_DESCRIPTION_ERROR,
-          path: [trigger, "description"],
-        });
-      }
       const named = ROUTINE_EVENT_FIELDS[trigger];
       for (const field of Object.keys(filters[trigger]?.where ?? {})) {
         if (named && !named.includes(field)) {
@@ -134,6 +126,10 @@ export const RoutineEventFiltersSchema = z
         }
       }
     }
+  })
+  .refine((filters) => !filters.git?.description, {
+    message: GIT_DESCRIPTION_ERROR,
+    path: ["git", "description"],
   });
 export type RoutineEventFilters = z.infer<typeof RoutineEventFiltersSchema>;
 
@@ -255,7 +251,7 @@ export const AppTriggerRoutineSubscriptionSchema = z
     where: SubscriptionWhere,
     description: RoutineEventDescriptionSchema.optional(),
   })
-  .refine((sub) => !sub.description || appEventDescribable(sub.app), {
+  .refine((sub) => !sub.description || takesEventDescription(sub.app), {
     message: GIT_DESCRIPTION_ERROR,
     path: ["description"],
   });

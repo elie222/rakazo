@@ -11,7 +11,6 @@ import type {
 } from "@rakazo/contracts";
 import {
   AppTriggerRoutineSubscriptionSchema,
-  appEventDescribable,
   appTriggerConfigHash,
   McpRoutineEventSchema,
   RESTOCK_VARIANT_MAX,
@@ -22,6 +21,7 @@ import {
   routineEventTriggers,
   SpaceEventTopicSchema,
   subscriptionsFromLegacyRoutine,
+  takesEventDescription,
 } from "@rakazo/contracts";
 import type { RoutineDraft } from "@rakazo/core";
 import {
@@ -91,16 +91,6 @@ export function routineDraftEventTriggered(draft: RoutineDraftState): boolean {
   );
 }
 
-/** What narrows a Space or app event, as it is saved: a part left empty is none. */
-function draftCondition({ contains, where, description }: RoutineEventFilter): RoutineEventFilter {
-  const described = description?.trim();
-  return {
-    ...(contains?.length ? { contains } : {}),
-    ...(where && Object.keys(where).length ? { where } : {}),
-    ...(described ? { description: described } : {}),
-  };
-}
-
 export function subscriptionsFromDraft(
   draft: RoutineDraftState,
   eventFilters: RoutineEventFilters,
@@ -118,11 +108,8 @@ export function subscriptionsFromDraft(
       return { error: t`Each Space event topic can only be added once.` };
     }
     seen.add(parsed.data);
-    spaceEvents.push({
-      kind: "event",
-      topic: parsed.data,
-      ...draftCondition(item),
-    });
+    const description = item.description?.trim() || undefined;
+    spaceEvents.push({ ...item, kind: "event", topic: parsed.data, description });
   }
   const seenApps = new Set<string>();
   const appTriggers: Array<Extract<RoutineSubscription, { kind: "app" }>> = [];
@@ -135,14 +122,11 @@ export function subscriptionsFromDraft(
         )
       : undefined;
     const parsed = AppTriggerRoutineSubscriptionSchema.safeParse({
+      ...item,
       kind: "app",
-      provider: item.provider,
-      app: item.app,
-      event: item.event,
-      accountId: item.accountId,
-      ...(cleanedConfig && Object.keys(cleanedConfig).length > 0 ? { config: cleanedConfig } : {}),
+      config: cleanedConfig && Object.keys(cleanedConfig).length > 0 ? cleanedConfig : undefined,
       // One written before the account was switched to an app that takes none goes with that app.
-      ...draftCondition(appEventDescribable(item.app) ? item : { ...item, description: undefined }),
+      description: (takesEventDescription(item.app) && item.description?.trim()) || undefined,
     });
     if (!parsed.success) {
       return { error: t`Connect an account and choose an app event before saving.` };
@@ -224,6 +208,7 @@ export function withoutMessageTrigger(draft: RoutineDraftState): RoutineDraftSta
     messageProvider: null,
     eventContains: { ...draft.eventContains, chat: "" },
     eventWhere: { ...draft.eventWhere, chat: {} },
+    eventDescription: { ...draft.eventDescription, chat: "" },
   };
 }
 
@@ -381,26 +366,18 @@ export function emptyRoutineDraftState(): RoutineDraftState {
 }
 
 export function draftStateFromRoutine(routine: Routine): RoutineDraftState {
-  const spaceEvents: SpaceEventDraft[] = (routine.subscriptions ?? [])
-    .filter((sub): sub is Extract<RoutineSubscription, { kind: "event" }> => sub.kind === "event")
-    .map(({ topic, ...condition }) => ({ topic, ...draftCondition(condition) }));
-  const appTriggers: AppTriggerDraft[] = (routine.subscriptions ?? [])
-    .filter((sub): sub is Extract<RoutineSubscription, { kind: "app" }> => sub.kind === "app")
-    .map(({ provider, app, event, accountId, config, ...condition }) => ({
-      provider,
-      app,
-      event,
-      accountId,
-      ...(config && Object.keys(config).length > 0 ? { config } : {}),
-      ...draftCondition(condition),
-    }));
+  const subscriptions = routine.subscriptions ?? [];
   return {
     ...draftFromRoutine(routine),
     webhookEnabled: routine.webhookEnabled,
     githubEnabled: routine.githubEnabled,
     messageProvider: routine.messageProvider,
-    spaceEvents,
-    appTriggers,
+    spaceEvents: subscriptions
+      .filter((sub) => sub.kind === "event")
+      .map(({ kind: _kind, ...event }) => event),
+    appTriggers: subscriptions
+      .filter((sub) => sub.kind === "app")
+      .map(({ kind: _kind, ...app }) => app),
     eventContains: {},
     savedEventFilters: routine.eventFilters,
     eventWhere: {},

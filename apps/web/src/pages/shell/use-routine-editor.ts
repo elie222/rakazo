@@ -257,11 +257,8 @@ export function useRoutineEditor({
           if (targetRoutine && targetRoutine.botId !== targetBotId) return;
           if (
             !routineDraft.schedules.length &&
-            !routineDraft.webhookEnabled &&
-            !routineDraft.githubEnabled &&
-            !routineDraft.messageProvider &&
-            !routineDraft.emailSenders &&
-            !routineDraft.watch
+            !routineDraft.watch &&
+            !routineDraftEventTriggered(routineDraft)
           ) {
             setRoutineError(t`Add a trigger to run this routine.`);
             return;

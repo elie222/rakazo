@@ -195,7 +195,7 @@ describe("canonicalToolEvents", () => {
     const refund = { ...app, description: "a refund" };
     expect(canonicalToolEvents({ app: refund })).toMatchObject({ ok: true, on: { app: refund } });
     expect(canonicalToolEvents({ app: { ...refund, provider: "github", app: "github" } })).toEqual({
-      error: expect.stringContaining("can't be narrowed by a description"),
+      error: expect.stringContaining("take no description"),
     });
   });
 
