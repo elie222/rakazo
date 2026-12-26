@@ -49,6 +49,7 @@ import {
   inspectOAuthRequirements,
   oauthFetch,
   startRemoteAuthorization,
+  tokenRequestHeaders,
   withoutRequestCredentials,
 } from "./mcp-oauth-network.js";
 import type { ProviderOptions } from "./mcp-oauth-provider.js";
@@ -547,9 +548,11 @@ export class McpOAuthBroker {
     const networkFetch = oauthFetch(
       pending.endpoint,
       this.network,
-      // Only for redacting errors: the exchange sends the client secret, but none of
-      // the server's static headers.
-      { oauth: { clientInformation: pending.provider.clientInformation() } },
+      // Static headers only reach the server's own origin, so not the one a server moved from.
+      {
+        headers: tokenRequestHeaders(stored.material, current.endpoint === pending.endpoint),
+        oauth: { clientInformation: pending.provider.clientInformation() },
+      },
       this.allowPrivateEndpoint,
       this.defaultClientSecrets(),
     );
@@ -738,15 +741,9 @@ export class McpOAuthBroker {
     held: string,
     onPersisted?: ProviderOptions["onPersisted"],
   ): Promise<TokenGrant> {
-    // Resolve the network and the defaults before taking a connection for the lock.
+    // Resolve the defaults before taking a connection for the lock.
     const defaultClients = await this.defaultClients.load();
-    const network = oauthFetch(
-      target,
-      this.network,
-      {},
-      this.allowPrivateEndpoint,
-      this.defaultClientSecrets(),
-    );
+    let network: ReturnType<typeof oauthFetch> | undefined;
     let stored: { id: string; ciphertext: string } | undefined;
     let rotated: { material: OAuthMaterial; grant: TokenGrant; spent: string | null } | undefined;
     try {
@@ -772,6 +769,14 @@ export class McpOAuthBroker {
                     ? { id: snapshot.secret.id, ref: snapshot.secret.ciphertext, material }
                     : undefined,
                 };
+              // Headers saved since this process loaded its copy are in the locked one.
+              network = oauthFetch(
+                target,
+                this.network,
+                { headers: tokenRequestHeaders(material, Boolean(endpoint)) },
+                this.allowPrivateEndpoint,
+                this.defaultClientSecrets(),
+              );
               let grant: TokenGrant;
               try {
                 grant = {
@@ -831,7 +836,7 @@ export class McpOAuthBroker {
         return observed ?? rotated.grant;
       }
     } finally {
-      await network.close();
+      await network?.close();
     }
   }
 

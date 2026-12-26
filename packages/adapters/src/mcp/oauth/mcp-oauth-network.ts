@@ -256,6 +256,29 @@ export async function startRemoteAuthorization(
   }
 }
 
+/** What a token request sets for itself: the client's own credentials and a form body. */
+const TOKEN_REQUEST_OWN_HEADERS = new Set([
+  "accept",
+  "authorization",
+  "content-length",
+  "content-type",
+]);
+
+/**
+ * A server's static headers for its token endpoint, which an access proxy in front of the server
+ * checks too, without those the token request sets for itself. They belong to the endpoint they are
+ * stored with, so there are none for any other.
+ */
+export function tokenRequestHeaders(
+  { headers }: OAuthMaterial,
+  forStoredEndpoint: boolean,
+): Record<string, string> | undefined {
+  if (!headers || !forStoredEndpoint) return undefined;
+  return Object.fromEntries(
+    Object.entries(headers).filter(([name]) => !TOKEN_REQUEST_OWN_HEADERS.has(name.toLowerCase())),
+  );
+}
+
 /** A stdio server's static env is never sent anywhere; only its secrets matter for redaction. */
 export function withoutRequestCredentials(material: OAuthMaterial): OAuthMaterial {
   const { secret: _secret, headers: _headers, ...rest } = material;
