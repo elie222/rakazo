@@ -44,6 +44,7 @@ export function SandboxedHtmlViewer({
   previewScrollTop,
   onFrameMessage,
   onEscape,
+  screen = false,
 }: {
   html: string;
   title: string;
@@ -59,6 +60,8 @@ export function SandboxedHtmlViewer({
   onFrameMessage?: (data: unknown, answer: (message: object) => void, focused: boolean) => void;
   /** Called when the user presses an unhandled Escape while focus is inside the viewer frame. */
   onEscape?: () => void;
+  /** Lets the document capture the pointer and fill the screen. */
+  screen?: boolean;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   // Every shell load starts empty, so each one gets the document again.
@@ -95,7 +98,9 @@ export function SandboxedHtmlViewer({
       title={title}
       src={HTML_VIEWER_PATH}
       onLoad={() => setLoads((count) => count + 1)}
-      sandbox={allowPrint ? "allow-scripts allow-modals" : "allow-scripts"}
+      sandbox={`allow-scripts${allowPrint ? " allow-modals" : ""}${screen ? " allow-pointer-lock" : ""}`}
+      // Firefox reads a bare "fullscreen" as the app's origin, which the sandboxed frame does not have.
+      allow={screen ? "fullscreen *" : undefined}
       referrerPolicy="no-referrer"
       // The viewer shell declares no colour scheme. Against a dark app the browser would paint
       // the frame opaque white until the document draws; matching schemes keep it see-through.

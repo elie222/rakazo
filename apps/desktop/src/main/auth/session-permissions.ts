@@ -1,3 +1,4 @@
+import { HTML_VIEWER_PATH } from "@rakazo/contracts/content-security-policy";
 import { secureHttpOrigin as httpOrigin } from "@rakazo/contracts/network-host";
 import type { Session, WebContents } from "electron";
 
@@ -28,11 +29,16 @@ export function installSessionPermissions(
 
   targetSession.setPermissionRequestHandler((contents, permission, callback, details) => {
     const app = currentApp(permission, details.requestingUrl, contents);
+    // A computer screen can hold srcdoc frames too, so the focused one must be the Page viewer's.
+    const pageScreen =
+      (permission === "fullscreen" || permission === "pointerLock") &&
+      details.requestingUrl === "about:srcdoc" &&
+      contents.focusedFrame?.url === "about:srcdoc" &&
+      contents.focusedFrame.parent?.url === `${app?.origin}${HTML_VIEWER_PATH}`;
     if (
       !app ||
       contents !== app.webContents ||
-      !details.isMainFrame ||
-      httpOrigin(details.requestingUrl) !== app.origin
+      (!pageScreen && (!details.isMainFrame || httpOrigin(details.requestingUrl) !== app.origin))
     ) {
       callback(false);
       return;
@@ -53,7 +59,8 @@ export function installSessionPermissions(
     callback(
       permission === "notifications" ||
         permission === "clipboard-sanitized-write" ||
-        permission === "fullscreen",
+        permission === "fullscreen" ||
+        pageScreen,
     );
   });
 
