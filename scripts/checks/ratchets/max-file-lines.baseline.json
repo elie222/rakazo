@@ -5,7 +5,7 @@
   "infra/sandboxes/supervisor/src/routes.ts": 142,
   "packages/adapters/src/bots/child-bots.ts": 56,
   "packages/adapters/src/integrations/installed-connectors.ts": 212,
-  "packages/adapters/src/models/model-selection.ts": 354,
+  "packages/adapters/src/models/model-selection.ts": 352,
   "packages/adapters/src/providers/billing/stripe/stripe-billing.ts": 260,
   "packages/adapters/src/providers/computer/desktop/desktop-sandbox.ts": 13,
   "packages/adapters/src/providers/computer/wuying/wuying-sandbox.ts": 294,

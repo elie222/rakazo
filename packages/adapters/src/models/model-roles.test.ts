@@ -306,6 +306,101 @@ describe("model roles", () => {
     ).resolves.toMatchObject({ primary: { provider: "openrouter" }, primarySource: "deployment" });
   });
 
+  it.each(["opencode", "opencode-go"] as const)(
+    "uses %s decision model when %s is the main provider",
+    async (provider) => {
+      const prisma = {
+        ...roleClient([
+          {
+            role: "main",
+            position: 0,
+            provider,
+            modelId: "claude-haiku-5-5",
+            thinkingLevel: null,
+          },
+        ]),
+        spaceMember: { findUnique: vi.fn(async () => null) },
+        userModelPreference: { findMany: vi.fn(async () => []) },
+        userModelCredential: {
+          findMany: vi.fn(async ({ where }: { where: { provider?: string } }) =>
+            !where.provider || where.provider === provider ? [credential(provider, null)] : [],
+          ),
+        },
+      } as unknown as PrismaClient;
+
+      await expect(
+        effectiveApprovalModel({ prisma, secretStore: { load: async () => "" } }, scope, {
+          env: {},
+        }),
+      ).resolves.toEqual({
+        primary: { provider, modelId: "jev-1.16", credentialId: `credential-${provider}` },
+        backups: [],
+        primarySource: "member",
+      });
+    },
+  );
+
+  it("falls back to a connected decision host when no main review model applies and respects the allowlist", async () => {
+    const makeDeps = (rows: RoleRow[], connected: string[]) => ({
+      prisma: {
+        ...roleClient(rows),
+        spaceMember: { findUnique: vi.fn(async () => null) },
+        userModelPreference: { findMany: vi.fn(async () => []) },
+        userModelCredential: {
+          findMany: vi.fn(async ({ where }: { where: { provider?: string } }) =>
+            connected
+              .filter((provider) => !where.provider || where.provider === provider)
+              .map((provider) => credential(provider, null)),
+          ),
+        },
+      } as unknown as PrismaClient,
+      secretStore: { load: async () => "" },
+    });
+
+    // No main model chosen, OpenCode Zen connected.
+    await expect(
+      effectiveApprovalModel(makeDeps([], ["opencode"]), scope, { env: {} }),
+    ).resolves.toEqual({
+      primary: { provider: "opencode", modelId: "jev-1.16", credentialId: "credential-opencode" },
+      backups: [],
+      primarySource: "member",
+    });
+
+    // Main model on a provider without a review model, OpenCode Zen also connected.
+    await expect(
+      effectiveApprovalModel(
+        makeDeps(
+          [
+            {
+              role: "main",
+              position: 0,
+              provider: "google",
+              modelId: "gemini-4-hydrogen",
+              thinkingLevel: null,
+            },
+          ],
+          ["google", "opencode"],
+        ),
+        scope,
+        { env: {} },
+      ),
+    ).resolves.toEqual({
+      primary: { provider: "opencode", modelId: "jev-1.16", credentialId: "credential-opencode" },
+      backups: [],
+      primarySource: "member",
+    });
+
+    // Disallowed decision host is skipped.
+    vi.stubEnv("RAKAZO_MODEL_PROVIDER_ALLOWLIST", "google");
+    try {
+      await expect(
+        effectiveApprovalModel(makeDeps([], ["opencode"]), scope, { env: {} }),
+      ).resolves.toMatchObject({ primarySource: "deployment" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("uses the member's own ordered list, with their effort", async () => {
     const prisma = roleClient([
       { role: "main", position: 0, provider: "a", modelId: "m", thinkingLevel: "high" },

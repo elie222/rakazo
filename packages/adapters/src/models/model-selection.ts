@@ -16,6 +16,7 @@ import {
   memberModelCredits,
   personalModelIn,
 } from "@rakazo/db";
+import { decisionModelSpec } from "../approvals/decision-specs.js";
 import {
   assertPersonalCliAvailable,
   connectablePersonalCli,
@@ -783,13 +784,8 @@ export async function hasReadyModelCredential(
     lookup,
   );
   if (!credential) return false;
-  const secret = await loadModelSecret(
-    prisma,
-    secretStore,
-    actor.userId,
-    credential.secretId,
-    reads,
-  );
+  const { secretId } = credential;
+  const secret = await loadModelSecret(prisma, secretStore, actor.userId, secretId, reads);
   if (!secret || (secret.kind === "oauth" && secret.reconnectRequired)) return false;
   if (secret.kind === "openai_compatible") {
     try {
@@ -806,8 +802,10 @@ export async function hasReadyModelCredential(
       return false;
     }
   }
+  // Decision models live outside the chat catalog; a connected host's readable key runs them.
   if (
-    await validateSelectedModelChoice(
+    !decisionModelSpec(provider, modelId) &&
+    (await validateSelectedModelChoice(
       prisma,
       secretStore,
       actor,
@@ -815,7 +813,7 @@ export async function hasReadyModelCredential(
       modelId,
       credential,
       lookup,
-    )
+    ))
   )
     return false;
   const auth = await readStoredModelAuth(
