@@ -19,6 +19,7 @@ import {
   ModelDisconnectPreviewSchema,
   ModelOAuthBeginSchema,
   ModelSettingsSaveSchema,
+  ModelTestResultSchema,
   modelChoiceListSchema,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   OrganizationModelConnectInputSchema,
@@ -218,6 +219,9 @@ export const modelsRpc = {
       .input(z.object({ credentialId: Id, label: ModelConnectionLabelSchema }))
       .output(z.object({ ok: z.literal(true) })),
     saveModelSettings: oc.input(ModelSettingsSaveSchema).output(z.object({ ok: z.literal(true) })),
+    testCompatibleModel: oc
+      .input(ModelSettingsSaveSchema.pick({ credentialId: true, modelId: true }))
+      .output(ModelTestResultSchema),
     /** What disconnecting this connection takes with it, for the question that asks first. */
     disconnectPreview: oc
       .input(z.object({ provider: z.string().trim().min(1), credentialId: Id }))
