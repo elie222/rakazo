@@ -406,7 +406,7 @@ function LayoutContent() {
   useNavigatorMounted(ready);
   useOpenChatRestore(ready);
   useNotificationResponses(ready);
-  useDeviceRuntime();
+  useDeviceRuntime(ready);
   useEffect(() => {
     if (Platform.OS !== "ios") return;
     let active = true;

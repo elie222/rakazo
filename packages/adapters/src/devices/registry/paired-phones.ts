@@ -1,4 +1,9 @@
-import type { DeviceActionId, DevicePhone, UserPhoneSummary } from "@rakazo/contracts";
+import type {
+  DeviceActionId,
+  DevicePhone,
+  ReportPhoneCapabilityInput,
+  UserPhoneSummary,
+} from "@rakazo/contracts";
 import {
   DeviceActionId as DeviceActionIds,
   DeviceActions,
@@ -53,16 +58,58 @@ export async function pairedPhone(
 
 export async function phoneState(prisma: PrismaClient, phone: PairedPhone | null) {
   if (!phone) return NOT_PAIRED;
-  const grants = await runAsSystem("read a paired phone's grants", () =>
-    prisma.deviceGrant.findMany({ where: { deviceId: phone.id }, select: { action: true } }),
+  const device = await runAsSystem("read a paired phone's state", () =>
+    prisma.userDevice.findFirst({
+      where: { id: phone.id, userId: phone.userId, sessionId: phone.sessionId, revokedAt: null },
+      select: { appUsageObservedAt: true, grants: { select: { action: true } } },
+    }),
   );
+  if (!device) return NOT_PAIRED;
   return {
     paired: true,
-    grants: grants.flatMap(({ action }) => {
+    capabilityObservedAt: device.appUsageObservedAt?.toISOString() ?? null,
+    grants: device.grants.flatMap(({ action }) => {
       const known = DeviceActionIds.safeParse(action);
       return known.success ? [known.data] : [];
     }),
   } satisfies DevicePhone;
+}
+
+/** The observation time doubles as a revision. A losing writer must read and probe again. */
+export async function reportPhoneCapability(
+  prisma: PrismaClient,
+  phone: PairedPhone | null,
+  { deviceToken, previousObservedAt, capability }: ReportPhoneCapabilityInput,
+): Promise<boolean> {
+  if (phone?.platform !== "android") return false;
+  const { actionVersion, observedAt, support } = capability;
+  const version = support === "supported" ? actionVersion : null;
+  // Allow a minute of clock skew without letting a far-future timestamp block later updates.
+  // Recheck the credential at the write and serialize with sign-out, re-pairing and revocation.
+  const count = await runAsSystem(
+    "record a paired phone's capability",
+    () =>
+      prisma.$executeRaw`
+      UPDATE user_devices d SET
+        "appUsageVersion" = ${version}::integer,
+        "appUsageObservedAt" = ${observedAt}::timestamptz AT TIME ZONE 'UTC'
+      WHERE d.id = ${phone.id} AND d."userId" = ${phone.userId} AND d."sessionId" = ${phone.sessionId}
+        AND d."tokenHash" = ${hashUserDeviceToken(deviceToken)} AND d."revokedAt" IS NULL
+        AND d.kind = ${PAIRED_DEVICE_KIND.mobile} AND d.platform = 'android'
+        AND d."appUsageObservedAt" IS NOT DISTINCT FROM (${previousObservedAt}::timestamptz AT TIME ZONE 'UTC')
+        AND (d."appUsageVersion" IS NULL OR d."appUsageVersion" <= ${actionVersion}::integer)
+        AND (${observedAt}::timestamptz AT TIME ZONE 'UTC')
+          > COALESCE(d."appUsageObservedAt", d."createdAt" - interval '1 minute')
+        AND ${observedAt}::timestamptz <= clock_timestamp() + interval '1 minute'
+        AND EXISTS (
+          SELECT 1 FROM "session" s JOIN "user" u ON u.id = s."userId"
+          WHERE s.id = d."sessionId" AND s."userId" = d."userId"
+            AND s."expiresAt" > (clock_timestamp() AT TIME ZONE 'UTC')
+            AND u."deactivatedAt" IS NULL AND NOT u."accountTeardownStarted"
+          FOR SHARE OF s, u
+        )`,
+  );
+  return count === 1;
 }
 
 /** Granting needs the action to run on this phone's platform; the OS permission is the phone's. */

@@ -1,26 +1,87 @@
 import type { DeviceWork } from "@rakazo/contracts";
 import { APP_USAGE_TODAY, DeviceActions } from "@rakazo/contracts";
+import { createRefreshCoalescer } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { usePathname } from "expo-router";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
-import { rpc } from "../api/api";
+import { captureApiRequestContext, rpc } from "../api/api";
 import { useSpaceChanges } from "../api/roster-signals";
+import {
+  currentReadySessionGeneration,
+  currentSessionGeneration,
+  subscribeSessionGeneration,
+} from "../api/session";
 import { useAppActive } from "../platform/app-foreground";
-import { appUsageSupported, readTodayUsage } from "./app-usage";
+import {
+  appUsageSupported,
+  observeUsageSupport,
+  readTodayUsage,
+  readUsageWithAccess,
+} from "./app-usage";
 import {
   loadPhoneCredential,
   phoneCredentialToken,
   subscribePhoneCredential,
 } from "./paired-phone";
 
-const UNAVAILABLE = { status: "unavailable" } as const;
+const UNAVAILABLE = { result: { status: "unavailable" } } as const;
 
-async function perform(work: DeviceWork): Promise<unknown> {
+async function reportPhoneCapability(deviceToken: string, generation: number, signal: AbortSignal) {
+  const current = () =>
+    !signal.aborted &&
+    AppState.currentState === "active" &&
+    currentSessionGeneration() === generation &&
+    phoneCredentialToken() === deviceToken;
+  if (!current()) return;
+  const requestContext = await captureApiRequestContext();
+  const options = { requestContext, signal };
+  // One fresh probe on a revision conflict. An old server returns no revision.
+  let attempted: string | null | undefined;
+  for (let attempt = 0; attempt < 2 && current(); attempt++) {
+    const { paired, capabilityObservedAt } = await rpc("devices/phone", { deviceToken }, options);
+    if (
+      !current() ||
+      !paired ||
+      capabilityObservedAt === undefined ||
+      capabilityObservedAt === attempted
+    )
+      return;
+    const support = observeUsageSupport();
+    if (!support) return;
+    const observedAt = new Date().toISOString();
+    if (capabilityObservedAt && observedAt <= capabilityObservedAt) return;
+    const result = await rpc(
+      "devices/reportCapability",
+      {
+        deviceToken,
+        previousObservedAt: capabilityObservedAt,
+        capability: {
+          actionId: APP_USAGE_TODAY,
+          actionVersion: DeviceActions[APP_USAGE_TODAY].version,
+          support,
+          observedAt,
+        },
+      },
+      options,
+    );
+    if (result.accepted) return true;
+    attempted = capabilityObservedAt;
+  }
+}
+
+async function perform(work: DeviceWork) {
+  const deadline = Date.parse(work.deadline);
+  if (!Number.isFinite(deadline) || Date.now() >= deadline) return null;
   const action = DeviceActions[APP_USAGE_TODAY];
   if (work.action !== APP_USAGE_TODAY || work.actionVersion !== action.version) return UNAVAILABLE;
   const input = action.input.safeParse(work.input);
-  return input.success ? readTodayUsage(input.data.app) : UNAVAILABLE;
+  if (!input.success) return UNAVAILABLE;
+  const { app } = input.data;
+  const reading = await readUsageWithAccess(app);
+  if (reading) return reading;
+  if (Date.now() >= deadline) return null;
+  return { result: await readTodayUsage(app) };
 }
 
 async function drain() {
@@ -34,13 +95,15 @@ async function drain() {
     for (const item of work) {
       // A sign-out or account switch mid-batch leaves the rest to expire unread.
       if ((await loadPhoneCredential())?.token !== paired.token) return;
-      const result = (await bestEffort("perform paired phone work", perform(item))) ?? UNAVAILABLE;
+      const answer = await bestEffort("perform paired phone work", perform(item));
+      // Leave expired work to the server. A failed read still gets an unavailable result.
+      if (answer === null) continue;
       await bestEffort(
         "post paired phone result",
         rpc("devices/result", {
           deviceToken: paired.token,
           invocationId: item.invocationId,
-          result,
+          ...(answer ?? UNAVAILABLE),
         }),
       );
     }
@@ -71,15 +134,52 @@ export function pullDeviceWork(): Promise<void> {
   return running;
 }
 
+const inactive = () => () => undefined;
+
 /** Answers this phone's work while signed in. Mounted once for the whole app. */
-export function useDeviceRuntime(): void {
+export function useDeviceRuntime(ready: boolean): void {
   const signedIn = usePathname() !== "/sign-in";
-  const token = useSyncExternalStore(subscribePhoneCredential, phoneCredentialToken);
-  // Work is claimed only while the app is on screen, so a backgrounded app never holds it.
-  const active = useAppActive();
+  // The first phone read reconciles saved pairings against the restored server and login.
+  const active = useAppActive() && ready;
+  // Subscribing again retries an unconfirmed pairing even if the server stayed reachable.
+  const token = useSyncExternalStore(
+    active ? subscribePhoneCredential : inactive,
+    phoneCredentialToken,
+  );
+  const generation = useSyncExternalStore(
+    subscribeSessionGeneration,
+    currentReadySessionGeneration,
+  );
   const enabled = appUsageSupported && signedIn && token !== null && active;
-  // Each (re)connect signals every kind once, so a reconnect also pulls.
-  useSpaceChanges("deviceWork", pullDeviceWork, enabled);
+  const observation = useRef<ReturnType<typeof createRefreshCoalescer> | null>(null);
+  useSpaceChanges(
+    "deviceWork",
+    () => {
+      void pullDeviceWork();
+      void observation.current?.invalidate();
+    },
+    enabled,
+  );
+  useEffect(() => {
+    if (!enabled || !token) return;
+    const controller = new AbortController();
+    // A reconnect can signal deviceWork before an offline request fails. Keep one
+    // catch-up until a report succeeds, then leave subsequent signals to work alone.
+    const pending = createRefreshCoalescer(async () => {
+      const accepted = await bestEffort(
+        "report paired phone capability",
+        reportPhoneCapability(token, generation, controller.signal),
+      );
+      if (accepted) pending.dispose();
+    });
+    observation.current = pending;
+    void pending.invalidate();
+    return () => {
+      controller.abort();
+      pending.dispose();
+      observation.current = null;
+    };
+  }, [enabled, token, generation]);
   // Pairing, signing in or coming back on screen while the stream is already open.
   useEffect(() => {
     if (enabled) void pullDeviceWork();

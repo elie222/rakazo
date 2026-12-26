@@ -444,6 +444,19 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["meetingCalendar/upcoming", { botId: "missing-bot" }],
       ["devices/phone", { deviceToken: "missing-device" }],
       [
+        "devices/reportCapability",
+        {
+          deviceToken: "missing-device",
+          previousObservedAt: null,
+          capability: {
+            actionId: "app_usage.today",
+            actionVersion: 1,
+            support: "supported",
+            observedAt: "2026-12-01T00:00:00.000Z",
+          },
+        },
+      ],
+      [
         "devices/grant",
         { deviceToken: "missing-device", action: "app_usage.today", granted: true },
       ],

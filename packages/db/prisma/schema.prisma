@@ -309,6 +309,12 @@ model UserDevice {
   kind        String                 @default("computer")
   tokenHash   String                 @unique
   sessionId   String?
+  /// The last app_usage.today observation. An observation without a version means unknown support.
+  appUsageVersion Int?
+  appUsageObservedAt DateTime?
+  /// Last explicit Android usage-access check, independent of support and grants.
+  appUsageAccessAllowed Boolean?
+  appUsageAccessObservedAt DateTime?
   createdAt   DateTime               @default(now())
   lastSeenAt  DateTime?
   revokedAt   DateTime?
