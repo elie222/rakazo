@@ -131,6 +131,20 @@ keys, it stays on the API and worker and is redacted from run output. Use HTTPS 
 is trusted. To make a local model the deployment model, set `PI_DEFAULT_PROVIDER=local`,
 `PI_DEFAULT_MODEL` to one of `RAKAZO_LOCAL_MODELS` and `PI_DEFAULT_CREDENTIALS=host`.
 
+For a gateway that authenticates or routes by other headers, such as Azure OpenAI's `api-key`,
+set `RAKAZO_LOCAL_MODELS_HEADERS` to a JSON object of up to 8 allowed header names and printable
+values:
+
+```env
+RAKAZO_LOCAL_MODELS_HEADERS='{"api-key":"<azure-api-key>","x-tenant":"ops"}'
+```
+
+The headers go only to `RAKAZO_LOCAL_MODELS_URL`, never to a person's own OpenAI-compatible
+connection. `Authorization` and hop-by-hop headers are refused; use `RAKAZO_LOCAL_MODELS_API_KEY`
+for the bearer token. Like the key, header values stay on the API and worker and are redacted from
+run output. A malformed value stops the API and worker instead of being ignored, and the error
+names the variable without echoing the value.
+
 A model in `RAKAZO_LOCAL_REASONING_MODELS` offers thinking levels and sends the chosen level as
 `reasoning_effort` (`medium` by default, `none` when thinking is off). Other local models never
 receive the field.

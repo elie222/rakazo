@@ -1,3 +1,4 @@
+import { ModelHeadersSchema } from "@rakazo/contracts";
 import { z } from "zod";
 
 /**
@@ -49,4 +50,34 @@ export function localModelIds(env: NodeJS.ProcessEnv = process.env): string[] {
 /** Bearer key for a local server that requires one; unset sends the placeholder `local`. */
 export function localModelsApiKey(env: NodeJS.ProcessEnv = process.env): string | undefined {
   return env.RAKAZO_LOCAL_MODELS_API_KEY?.trim() || undefined;
+}
+
+const LOCAL_HEADERS_ENV = "RAKAZO_LOCAL_MODELS_HEADERS";
+
+/**
+ * Extra headers sent with every local model request, for gateways that authenticate or route
+ * by header (for example Azure's `api-key`). Values stay on the server and are redacted from run
+ * output. Errors name the variable and never echo names or values.
+ */
+export function localModelHeaders(
+  env: NodeJS.ProcessEnv = process.env,
+): Record<string, string> | undefined {
+  const raw = env[LOCAL_HEADERS_ENV]?.trim();
+  if (!raw) return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw new Error(`${LOCAL_HEADERS_ENV} expects a JSON object of header names and values`);
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`${LOCAL_HEADERS_ENV} expects a JSON object of header names and values`);
+  }
+  const parsed = ModelHeadersSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new Error(
+      `${LOCAL_HEADERS_ENV} must use allowed header names with printable values (up to 8 headers; Authorization is set by RAKAZO_LOCAL_MODELS_API_KEY)`,
+    );
+  }
+  return parsed.data;
 }

@@ -166,6 +166,17 @@ describe("model connect", () => {
     expect(secretValuesToRedact(parsed)).toEqual(["local-secret"]);
   });
 
+  it("redacts only openai-compatible header values long enough to be credentials", () => {
+    const secret = {
+      kind: "openai_compatible" as const,
+      baseUrl: "http://127.0.0.1:8000/v1",
+      apiKey: "local-secret",
+      headers: { "x-tenant": "ops", "api-key": "azure-secret-key" },
+    };
+    const parsed = parseModelSecret(serializeModelSecret(secret));
+    expect(secretValuesToRedact(parsed)).toEqual(["local-secret", "azure-secret-key"]);
+  });
+
   it("keeps private http openai-compatible connects when an API key is set", () => {
     const plaintext = connectAsOwner({
       provider: OPENAI_COMPATIBLE_PROVIDER_ID,

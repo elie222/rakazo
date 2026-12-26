@@ -389,16 +389,20 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
 
 const MIN_REDACTED_HEADER_VALUE_LENGTH = 8;
 
+/** Header values long enough to be credentials; short routing values stay readable. */
+export function headerValuesToRedact(headers: Record<string, string> | undefined): string[] {
+  return Object.values(headers ?? {}).filter(
+    (value) => value.length >= MIN_REDACTED_HEADER_VALUE_LENGTH,
+  );
+}
+
 export function secretValuesToRedact(secret: StoredModelSecret): string[] {
   if (secret.kind === "cli") return [];
   if (secret.kind === "api_key") return secret.key ? [secret.key] : [];
   if (secret.kind === "openai_compatible")
-    return [
-      secret.apiKey,
-      ...Object.values(secret.headers ?? {}).filter(
-        (value) => value.length >= MIN_REDACTED_HEADER_VALUE_LENGTH,
-      ),
-    ].filter((value): value is string => Boolean(value));
+    return [secret.apiKey, ...headerValuesToRedact(secret.headers)].filter(
+      (value): value is string => Boolean(value),
+    );
   if (secret.reconnectRequired) return [];
   return [secret.credential.access, secret.credential.refresh].filter(Boolean);
 }
