@@ -332,6 +332,25 @@ export function modelCreditsUsd(status: BillingStatus | null | undefined): numbe
   return status.funding === "credits" || balance > 0 ? balance : null;
 }
 
+/**
+ * Whether regular Rakazo credits or the monthly included AI allowance have run out.
+ * Returns null for BYOK accounts with no credit balance, or while balance/allowance remains.
+ */
+export function creditsExhausted(
+  status: BillingStatus | null | undefined,
+): "plan" | "credits" | null {
+  if (!status) return null;
+  if (status.planUsage) {
+    const extraCredits = status.planUsage.extraCredits ?? 0;
+    const extraUsd = status.planUsage.extraUsd ?? 0;
+    return status.planUsage.usedPercent >= 100 && extraCredits <= 0 && extraUsd <= 0
+      ? "plan"
+      : null;
+  }
+  const balance = modelCreditsUsd(status);
+  return balance !== null && balance <= 0 ? "credits" : null;
+}
+
 /** The credit amounts to offer, as the server allows them. */
 export function offeredCreditAmounts(
   status: Pick<BillingStatus, "creditAmounts"> | null | undefined,

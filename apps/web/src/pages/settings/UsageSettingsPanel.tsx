@@ -10,7 +10,7 @@ import {
   usageModelKey,
   usageModelLabels,
 } from "@rakazo/core/usage-model-labels";
-import { customUsageNote } from "@rakazo/i18n/billing";
+import { customUsageNote, usageBillingLabel } from "@rakazo/i18n/billing";
 import {
   Field,
   FieldLabel,
@@ -258,7 +258,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
                     className="flex h-full min-w-0 flex-1 items-end rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
                   >
                     <span
-                      className={`w-full rounded-sm ${point.unknownTokens ? "bg-muted" : "bg-foreground/70"}`}
+                      className={`w-full rounded-sm ${point.unknownTokens ? "bg-muted" : "bg-link"}`}
                       style={{ height: `${point.barHeight}%` }}
                     />
                   </TooltipTrigger>
@@ -322,15 +322,25 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
               {models.map((row) => {
                 const display = modelLabels.byKey.get(usageModelKey(row));
                 const { modelLabel, providerLabel } = modelLabels.labelsFor(row);
+                const providerName = display ? display.providerLabel : providerLabel;
+                const billingLabel = usageBillingLabel(row.billing);
                 return (
-                  <TableRow key={`${row.provider}:${row.model}`} className="hover:bg-transparent">
+                  <TableRow
+                    key={`${row.provider}:${row.model}:${row.billing ?? ""}`}
+                    className="hover:bg-transparent"
+                  >
                     <TableCell>
                       <div className="text-foreground">{display?.label ?? modelLabel}</div>
-                      {(display ? display.providerLabel : providerLabel) && (
-                        <div className="text-label text-muted-foreground">
-                          {display ? display.providerLabel : providerLabel}
+                      {providerName || billingLabel ? (
+                        <div className="flex flex-wrap items-center gap-x-2 text-label text-muted-foreground">
+                          {providerName ? <span>{providerName}</span> : null}
+                          {billingLabel ? (
+                            <span className="rounded bg-muted px-1.5 py-0.5 text-caption text-muted-foreground">
+                              {billingLabel}
+                            </span>
+                          ) : null}
                         </div>
-                      )}
+                      ) : null}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {number(row.modelCalls)}
