@@ -1,7 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useUserMarkdown } from "@rakazo/chat-ui/user-markdown";
-import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
+import { ChatMarkdown, withBlockMentions } from "@rakazo/chat-ui/web";
 import type {
   BotAvatarSet,
   CardAnswer,
@@ -12,7 +12,7 @@ import type {
   ThreadMessage,
 } from "@rakazo/contracts";
 import { consecutiveImageRun } from "@rakazo/contracts";
-import type { ChildBotBlock, PeerExchange, UserMentionTarget } from "@rakazo/core";
+import type { ChildBotBlock, ComposerMention, PeerExchange, UserMentionTarget } from "@rakazo/core";
 import {
   accountDisplay,
   blocksWithoutQuoteComments,
@@ -84,6 +84,7 @@ import {
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
 import { RoutineEventRow } from "./routine-event-row";
+import { SentPromptText } from "./sent-prompt-text";
 
 const ProductMessage = lazyComponent(() =>
   import("./product-message").then((module) => module.ProductMessage),
@@ -112,6 +113,8 @@ export const MessageView = memo(function MessageView({
   canDismiss,
   message,
   meId,
+  composerTargets,
+  agentSkills,
   mentions,
   pages,
   isPageSuperseded,
@@ -152,6 +155,9 @@ export const MessageView = memo(function MessageView({
   message: ThreadMessage;
   /** The signed-in person; anyone else's message is named and set apart. */
   meId?: string;
+  /** What the composer offered besides bots, drawn as chips in your own messages. */
+  composerTargets?: readonly ComposerMention[];
+  agentSkills?: readonly { name: string }[];
   /** Bots this reply announces, named inline in its text. */
   mentions?: readonly ChildBotBlock[];
   /** Pages saved just before this reply, drawn under its text. */
@@ -776,28 +782,17 @@ export const MessageView = memo(function MessageView({
                   className={pointPanel ? "point-bubble" : undefined}
                 >
                   {i === firstTextIndex ? quoteWells : null}
-                  <LinkifiedText
-                    parts={markdown?.parts(block.text)}
+                  <SentPromptText
+                    text={block.text}
+                    parts={markdown?.parts}
+                    botTargets={targets}
+                    renderBot={(target, text, key) => (
+                      <UserMention key={key} target={target} text={text} onOpenBot={onOpenBot} />
+                    )}
+                    composerTargets={composerTargets}
+                    agentSkills={i === firstTextIndex ? agentSkills : undefined}
                     onOpenPage={openPage}
-                    renderText={
-                      targets?.length
-                        ? (run) =>
-                            splitMentionText(run, targets).map(({ text, target }, index) => {
-                              if (!target) return text;
-                              return (
-                                <UserMention
-                                  key={index}
-                                  target={target}
-                                  text={text}
-                                  onOpenBot={onOpenBot}
-                                />
-                              );
-                            })
-                        : undefined
-                    }
-                  >
-                    {block.text}
-                  </LinkifiedText>
+                  />
                 </ChatBubble>
                 {i === hoverAnchorIndex ? hoverActions : null}
               </div>
