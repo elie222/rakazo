@@ -1,4 +1,6 @@
+import type { NativeCalendarRequest } from "@rakazo/contracts";
 import { PhoneAlarmOperation } from "@rakazo/contracts";
+import { serveNativeRequests } from "@rakazo/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { preparePhoneAlarm } from "./phone-alarms";
 
@@ -186,4 +188,71 @@ it("lets a minute about to start go by, so the day it says is the day it rings",
   await vi.advanceTimersByTimeAsync(5_000);
   expect(await answer).toMatchObject({ data: { ringsOn: "2026-12-26" } });
   expect(setAt).toBeGreaterThanOrEqual(new Date(2026, 11, 25, 7).getTime());
+});
+
+it.each([
+  ["left and came back", { back: true }],
+  ["left for good", {}],
+  ["signed out or changed account", { session: true }],
+  ["pressed Stop", { stopped: true, back: true }],
+])("sets nothing once the timer runs late for an owner who %s", async (_, after) => {
+  native.authorize.mockResolvedValue(true);
+  native.setAlarm.mockReset().mockReturnValue(id);
+  for (const android of [false, true]) {
+    vi.setSystemTime(new Date(2026, 11, 25, 6, 59, 57));
+    const expiresAt = { late: Date.now() + 90_000, next: 0 };
+    const phone = { active: true, session: 1 };
+    const claimed: string[] = [];
+    const reports: unknown[] = [];
+    const serveOpen = () => {
+      const session = phone.session;
+      const open = (): NativeCalendarRequest[] =>
+        (["late", "next"] as const)
+          .filter((name) => expiresAt[name] > Date.now() && !claimed.includes(name))
+          .map((name) => ({
+            id: name,
+            runId: "run",
+            threadId: "thread",
+            remainingMs: expiresAt[name] - Date.now(),
+            operation: wake,
+          }));
+      return serveNativeRequests({
+        deviceKey: "device",
+        current: () => phone.active && phone.session === session,
+        pending: async () => open(),
+        prepare: ({ operation }) =>
+          preparePhoneAlarm(operation as PhoneAlarmOperation, android, account),
+        claim: async (ids) => {
+          const request = open().find((row) => row.id === ids.id) ?? null;
+          if (request) claimed.push(request.id);
+          return request;
+        },
+        report: async ({ response }) => reports.push(response),
+        failed: (error) => {
+          throw error;
+        },
+      });
+    };
+
+    const late = serveOpen();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(1);
+    phone.active = false;
+    if ("session" in after) phone.session += 1;
+    if ("stopped" in after) expiresAt.late = 0;
+    // The phone holds the timer while the app sleeps, and the clock goes on without it.
+    vi.setSystemTime(new Date(2026, 11, 27, 19));
+    if ("back" in after || "session" in after) phone.active = true;
+    await vi.advanceTimersByTimeAsync(5_000);
+    await late;
+    expect(claimed).toEqual([]);
+    expect(native.setAlarm).not.toHaveBeenCalled();
+
+    phone.active = true;
+    expiresAt.next = Date.now() + 90_000;
+    await serveOpen();
+    expect(claimed).toEqual(["next"]);
+    expect(reports).toMatchObject([{ status: "ok", data: { ringsOn: "2026-12-28" } }]);
+    native.setAlarm.mockClear();
+  }
 });
