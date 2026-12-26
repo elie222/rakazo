@@ -504,7 +504,7 @@ export function parseConnectorToolArgs(
       "Tool schema is unsupported: patternProperties with additionalProperties false",
     );
   }
-  const schema = z.fromJSONSchema(hoistPointerRefs(inputSchema) as never);
+  const schema = z.fromJSONSchema(hoistPointerRefs(expandRequiredOnlyUnions(inputSchema)) as never);
   const parsed = schema.safeParse(args);
   if (!parsed.success) {
     throw new Error(`Tool arguments are invalid: ${z.prettifyError(parsed.error)}`);
@@ -523,6 +523,63 @@ const SCHEMA_MAP_KEYWORDS = new Set([
   "dependentSchemas",
   "dependencies",
 ]);
+
+const REQUIRED_ONLY_BRANCH_KEYWORDS = new Set(["required", "title", "description", "$comment"]);
+
+/** Zod's fromJSONSchema drops the object type from a oneOf/anyOf branch that only lists
+ * required keys, so every branch becomes an empty object and an exclusive union rejects any
+ * argument. Expand those branches to full object variants of their parent schema. */
+function expandRequiredOnlyUnions(root: JsonObject): JsonObject {
+  const walk = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(walk);
+    if (!isObject(node)) return node;
+    const result = Object.fromEntries(
+      Object.entries(node).map(([key, value]) => [
+        key,
+        LITERAL_KEYWORDS.has(key)
+          ? value
+          : SCHEMA_MAP_KEYWORDS.has(key) && isObject(value)
+            ? Object.fromEntries(
+                Object.entries(value).map(([name, schema]) => [name, walk(schema)]),
+              )
+            : walk(value),
+      ]),
+    );
+    if (result.type !== "object" || !isObject(result.properties)) return result;
+    for (const keyword of ["oneOf", "anyOf"]) {
+      const branches = result[keyword];
+      if (
+        !Array.isArray(branches) ||
+        branches.length === 0 ||
+        !branches.every(
+          (branch) =>
+            isObject(branch) &&
+            Array.isArray(branch.required) &&
+            branch.required.length > 0 &&
+            branch.required.every((name) => typeof name === "string") &&
+            Object.keys(branch).every((key) => REQUIRED_ONLY_BRANCH_KEYWORDS.has(key)),
+        )
+      ) {
+        continue;
+      }
+      const base: JsonObject = { ...result };
+      delete base[keyword];
+      const baseRequired = Array.isArray(base.required)
+        ? base.required.filter((name): name is string => typeof name === "string")
+        : [];
+      result[keyword] = branches.map((branch) => {
+        const required = (branch as JsonObject).required as string[];
+        return {
+          ...base,
+          ...(branch as JsonObject),
+          required: [...new Set([...baseRequired, ...required])],
+        };
+      });
+    }
+    return result;
+  };
+  return walk(root) as JsonObject;
+}
 
 /** Zod resolves only `#` and `#/$defs/<name>` refs, but a valid schema may point anywhere in
  * itself (`#/properties/values/anyOf/0`). Copy each such target into the definitions map and

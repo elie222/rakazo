@@ -937,6 +937,58 @@ describe("lazy tool catalog", () => {
     );
   });
 
+  it("accepts oneOf branches that only require a key on an object schema", () => {
+    const schema = {
+      type: "object",
+      properties: { target: { $ref: "#/$defs/DetailInput" } },
+      required: ["target"],
+      $defs: {
+        DetailInput: {
+          type: "object",
+          properties: { id: { type: "string" }, name: { type: "string" } },
+          oneOf: [{ required: ["id"] }, { required: ["name"] }],
+          additionalProperties: false,
+        },
+      },
+    };
+
+    expect(parseConnectorToolArgs(schema, { target: { id: "abc" } })).toEqual({
+      target: { id: "abc" },
+    });
+    expect(parseConnectorToolArgs(schema, { target: { name: "immich" } })).toEqual({
+      target: { name: "immich" },
+    });
+    expect(() => parseConnectorToolArgs(schema, { target: { id: "abc", name: "immich" } })).toThrow(
+      /invalid/i,
+    );
+    expect(() => parseConnectorToolArgs(schema, { target: {} })).toThrow(/invalid/i);
+    expect(() => parseConnectorToolArgs(schema, { target: { id: "abc", extra: 1 } })).toThrow(
+      /invalid/i,
+    );
+  });
+
+  it("expands anyOf branches that only require a key into object variants", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        target: {
+          type: "object",
+          properties: { id: { type: "string" }, name: { type: "string" } },
+          anyOf: [{ required: ["id"] }, { required: ["name"] }],
+          additionalProperties: false,
+        },
+      },
+      required: ["target"],
+    };
+
+    expect(() => parseConnectorToolArgs(schema, { target: { id: "abc" } })).not.toThrow();
+    expect(() => parseConnectorToolArgs(schema, { target: { name: "immich" } })).not.toThrow();
+    expect(() =>
+      parseConnectorToolArgs(schema, { target: { id: "abc", name: "immich" } }),
+    ).not.toThrow();
+    expect(() => parseConnectorToolArgs(schema, { target: {} })).toThrow(/invalid/i);
+  });
+
   it("uniquifies installed tool names across installs", () => {
     expect(uniquifyInstalledToolName("install-A", "delete_item")).toBe(
       "installed__install-A__delete_item",
