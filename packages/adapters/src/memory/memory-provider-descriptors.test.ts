@@ -74,9 +74,11 @@ describe("memory provider descriptors", () => {
         expect(controller?.visibleWhen, field.key).toBeUndefined();
       }
       if (field.visibleWhen?.equals !== undefined) {
-        expect(controller?.options?.map((option) => option.value)).toContain(
-          field.visibleWhen.equals,
-        );
+        expect(
+          controller?.kind === "toggle"
+            ? ["true", "false"]
+            : controller?.options?.map((option) => option.value),
+        ).toContain(field.visibleWhen.equals);
       }
       if (field.kind === "select") {
         expect(field.options?.map((option) => option.value)).toContain(field.default);
@@ -360,6 +362,7 @@ describe("memory provider descriptors", () => {
         baseUrl: "http://10.0.0.8:8888",
         recallBanks: "notes,journal",
         retainConversations: "true",
+        useSessions: "false",
         autoRecall: "true",
         recallBudget: "mid",
         recallFacts: "false",

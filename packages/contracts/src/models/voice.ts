@@ -9,6 +9,8 @@ export const VoiceCatalogEntrySchema = z.object({
   name: z.string(),
   description: z.string(),
   transcribe: z.boolean(),
+  /** The connection can be used for speech without sending it recordings. */
+  optionalTranscription: z.boolean().optional(),
   /** The connection accepts vocabulary hints for transcription. */
   transcriptionVocabulary: z.boolean().optional(),
   keyless: z.boolean().optional(),

@@ -28,11 +28,13 @@ import { includedVoiceOption } from "@rakazo/i18n/voice";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
+  Checkbox,
   Disclosure,
   Field,
   FieldLabel,
   FormActions,
   Input,
+  Label,
   OptionSelect,
   Spinner,
   toast,
@@ -145,6 +147,7 @@ export function VoiceSettingsOverlay({
     setSpeechModel,
     setBaseUrl,
     setTtsModel,
+    setTranscriptionEnabled,
     setSttModel,
     setSttBaseUrl,
     setSttApiKey,
@@ -733,6 +736,24 @@ export function VoiceSettingsOverlay({
                             placeholder={DEFAULT_COMPATIBLE_TTS_MODEL}
                           />
                         </Field>
+                        {selected.optionalTranscription ? (
+                          <Label className="mt-5 min-h-9 gap-3">
+                            <Checkbox
+                              checked={draft.transcriptionEnabled}
+                              disabled={scope === "space" && pending === "connect"}
+                              onCheckedChange={(enabled) => {
+                                edited.current.add("transcriptionEnabled");
+                                setTranscriptionEnabled(enabled);
+                              }}
+                            />
+                            <Trans>Transcribe audio</Trans>
+                          </Label>
+                        ) : null}
+                      </>
+                    ) : null}
+                    {selfHosted &&
+                    (!selected.optionalTranscription || draft.transcriptionEnabled) ? (
+                      <>
                         <Field className="mt-5">
                           <FieldLabel htmlFor={sttModelId}>
                             <Trans>Transcription model</Trans>
@@ -825,6 +846,10 @@ export function VoiceSettingsOverlay({
                             <Trans>Connecting…</Trans>
                           ) : keyless ? (
                             <Trans>Turn on</Trans>
+                          ) : credential &&
+                            selected.optionalTranscription &&
+                            draft.transcriptionEnabled !== credential.transcribe ? (
+                            <Trans>Reconnect to apply</Trans>
                           ) : credential && selfHosted ? (
                             <Trans>Reconnect</Trans>
                           ) : credential ? (

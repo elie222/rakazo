@@ -161,6 +161,8 @@ export interface SemanticMemoryPurgeHistoryRequest {
 }
 
 export interface SemanticMemoryConversationTurn {
+  /** Stable across retries and overlapping group windows. */
+  messageId?: string;
   role: "user" | "assistant";
   content: string;
   /** ISO 8601. */

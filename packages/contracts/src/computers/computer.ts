@@ -123,6 +123,8 @@ export const ComputerStatusSchema = z.object({
   repairBlocked: z.boolean().optional(),
   /** Set only when force restart is not offered for this computer; absent when it is. */
   forceRestartUnavailable: z.boolean().optional(),
+  /** Whether the viewer may erase it. */
+  canErase: z.boolean().optional(),
   /** The viewer's own control lease, set only for the person holding it; closing hands it back. */
   controlLeaseId: Id.optional(),
 });

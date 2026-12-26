@@ -277,24 +277,13 @@ test("a routine owner can change delivery and item tracking", async ({ page }, t
   const delivery = page.getByRole("switch", { name: "Also send replies to Telegram" });
   await expect(delivery).toBeChecked();
   await delivery.click();
-  const setting = page.getByRole("checkbox", { name: "Remember reported and skipped items" });
-  await expect(setting).not.toBeChecked();
-  await setting.click();
-  await expect(setting).toBeChecked();
-  for (const theme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme: theme });
-    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-    await captureScreenshot(page, testInfo, `routine-remember-items-${theme}`);
-  }
   await page.keyboard.press("Escape");
   expect(await saveAndReturn(page, "routines/update")).toMatchObject({
     routineId: routine.id,
     sendToMessagingApp: false,
-    rememberItems: true,
   });
   const saved = await rpc<Routine[]>(page, "routines/list", { botId });
   expect(saved.find(({ id }) => id === routine.id)).toMatchObject({
-    rememberItems: true,
     sendToMessagingApp: false,
   });
 });

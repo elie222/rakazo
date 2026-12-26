@@ -62,6 +62,20 @@ export function planUsageLabel(cents: number, locale: string): string | null {
   });
 }
 
+/** "3× AI usage" for a tier multiple > 1; null for 1×. */
+export function tierAiUsageLabel(multiple: number | undefined, locale: string): string | null {
+  if (!multiple || multiple <= 1) return null;
+  return t`${ph({ multiple: new Intl.NumberFormat(locale).format(multiple) })}× AI usage`;
+}
+
+/** "2,000 credits" formatted with the locale's grouping separator. */
+export function formatCredits(credits: number, locale: string): string {
+  return plural(Math.round(credits), {
+    one: `${new Intl.NumberFormat(locale).format(Math.round(credits))} credit`,
+    other: `${new Intl.NumberFormat(locale).format(Math.round(credits))} credits`,
+  });
+}
+
 function billingPeriod(interval: Price["interval"], count: number): string {
   if (count === 1) {
     if (interval === "day") return i18n._({ id: "/ITcnz", message: "day" });

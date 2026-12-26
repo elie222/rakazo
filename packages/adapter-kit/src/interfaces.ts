@@ -109,6 +109,8 @@ import type {
   BrowserNavigateResult,
   BrowserPurchaseCheckRequest,
   BrowserPurchaseCheckResult,
+  BrowserRunRequest,
+  BrowserRunResult,
   BrowserSnapshotRequest,
   BrowserSnapshotResult,
   PageBrowserCommand,
@@ -915,6 +917,12 @@ export interface BrowserProvider {
     request: BrowserActRequest,
     context: AdapterContext,
   ): Promise<BrowserActResult>;
+  /** Execute a Playwright script against the live Chrome CDP session (Code Mode). */
+  run?(
+    computer: ComputerRef,
+    request: BrowserRunRequest,
+    context: AdapterContext,
+  ): Promise<BrowserRunResult>;
   /**
    * Whether these clicks, or a click or key on the screen, would complete a purchase, without acting.
    * A browser that cannot tell, such as an older computer image, answers none. A check that started

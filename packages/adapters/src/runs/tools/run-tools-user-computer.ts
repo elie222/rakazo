@@ -1,9 +1,7 @@
 import path from "node:path";
 import type { AgentToolExecutionResult, ProcessEvent } from "@rakazo/adapter-kit";
-import type { ApprovalMode } from "@rakazo/core";
 import { redactSecrets } from "@rakazo/core";
 import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
-import { organizationPolicyForSpace } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { internalAgentToolResult } from "../../approvals/approval-effect.js";
 import type { HostComputerEnvironment } from "../../computers/host/host-computer-protocol.js";
@@ -73,115 +71,6 @@ export function userComputerOwner(input: {
       : (input.trigger === "user" || input.trigger === "follow_up") && input.sourceRole === "user";
   return allowed ? input.runUserId : undefined;
 }
-
-/**
- * The user's own computer asks a person first in Ask and Auto, whatever the rules allow, until they
- * choose "Allow in this space", which counts only while the organization allows permanent
- * approvals; Never ask runs it, since pairing was consent, and a block refuses it. Routine runs
- * are unattended and never reuse an earlier space-level chat approval: in Auto mode with a
- * reviewer configured they go through the AI approval model ("judge") against the owner's prompt,
- * and in Ask mode or when no reviewer is configured they ask the owner.
- */
-export async function userComputerGate(
-  ctx: RunContext,
-  blocked: boolean,
-  name: string,
-  args: Record<string, unknown>,
-  mode: ApprovalMode,
-  checkerConfigured = false,
-): Promise<"deny" | "allow" | "ask" | "judge"> {
-  if (blocked) return "deny";
-  // Pairing the desktop was the owner's consent; Never ask does not ask again.
-  if (mode === "never") return "allow";
-  if (ctx.run.trigger === "routine") {
-    return mode === "auto" && checkerConfigured ? "judge" : "ask";
-  }
-  const { deps, run } = ctx;
-  const pairedSince = await deps.userDevices?.pairedSince(run.userId);
-  if (!pairedSince) return "ask";
-  if (!(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPermanentApprovals)
-    return "ask";
-  if (!USER_COMPUTER_SCREEN_TOOLS.has(name)) {
-    const where = computerApprovalWhere(run, pairedSince);
-    const allowed = await deps.prisma.externalEffect.findFirst({
-      where: { ...where, kind: USER_COMPUTER_SHELL_TOOL },
-      select: { id: true },
-    });
-    return allowed ? "allow" : "ask";
-  }
-  const app = userComputerAppName(args.app).toLowerCase();
-  if (!app) return "ask";
-  return (await screenApprovalId(deps.prisma, run, pairedSince, app)) ? "allow" : "ask";
-}
-
-function computerApprovalWhere(run: { userId: string; spaceId: string }, pairedSince: Date) {
-  return {
-    spaceId: run.spaceId,
-    status: { in: ["approved", "executing", "completed", "uncertain"] },
-    createdAt: { gte: pairedSince },
-    run: { userId: run.userId },
-  };
-}
-
-export async function screenApprovalId(
-  prisma: RunContext["deps"]["prisma"],
-  run: { userId: string; spaceId: string },
-  pairedSince: Date,
-  app: string | { bundleId: string },
-  live?: { deviceId: string; approvalId?: string },
-): Promise<string | undefined> {
-  const where = {
-    ...computerApprovalWhere(run, pairedSince),
-    ...(live && {
-      // Unattended routines can use this device but cannot establish live chat consent.
-      run: {
-        userId: run.userId,
-        trigger: { in: ["user", "follow_up"] },
-        sourceMessage: { role: "user", authorUserId: run.userId },
-        bot: { conversationMode: "private" },
-      },
-      status: "completed" as const,
-      result: { path: ["deviceId"], equals: live.deviceId },
-      ...(live.approvalId && { id: live.approvalId }),
-    }),
-  };
-  // A Mac live grant must match the identity the driver observed, not a requested display name.
-  if (typeof app !== "string") {
-    const match = await prisma.externalEffect.findFirst({
-      where: {
-        ...where,
-        kind: { in: [...USER_COMPUTER_SCREEN_TOOLS] },
-        status: "completed",
-        AND: [{ result: { path: ["bundleId"], equals: app.bundleId } }],
-      },
-      select: { id: true },
-    });
-    return match?.id;
-  }
-  // Every screen action records an effect, so page through them rather than cap the search.
-  let cursor: string | undefined;
-  for (;;) {
-    const page = await prisma.externalEffect.findMany({
-      where: {
-        ...where,
-        kind: { in: [...USER_COMPUTER_SCREEN_TOOLS] },
-      },
-      select: { id: true, request: true },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: SCREEN_APPROVAL_PAGE,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-    });
-    const match = page.find(
-      (effect) =>
-        userComputerAppName((effect.request as { app?: unknown } | null)?.app).toLowerCase() ===
-        app,
-    );
-    if (match || live?.approvalId || page.length < SCREEN_APPROVAL_PAGE) return match?.id;
-    cursor = page.at(-1)!.id;
-  }
-}
-
-const SCREEN_APPROVAL_PAGE = 200;
 
 /** The working directory on the user's computer: their home or a folder inside it. */
 export function userComputerCwd(environment: HostComputerEnvironment, cwd: unknown): string {

@@ -121,6 +121,8 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
    * `broadcastReply`. `threadId` is the adapter's own.
    */
   postBroadcast?: (threadId: string, message: string | PostableMarkdown) => Promise<{ id: string }>;
+  /** Runs `post` so its messages show `botName` as their author. */
+  postAs?: <T>(botName: string, post: () => Promise<T>) => Promise<T>;
   /** A link that opens a message, for platforms with `messageLinks`; null when none is found. */
   getMessageLink?: (threadId: string, handle: string) => Promise<string | null>;
   /**
@@ -394,16 +396,18 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     const text = outbound?.markdown ? { markdown: request.body } : request.body;
     try {
       const threadId = toAdapterThreadId(mounted, request.threadId);
-      const postOnce = mounted.platform.postOnce;
-      const sent = request.broadcastToChannel
-        ? await postBroadcast!(threadId, text)
-        : postOnce && request.idempotencyKey && !attachment
-          ? await postOnce(threadId, text, request.idempotencyKey)
-          : await mounted.chat
-              .thread(threadId)
-              .post(
-                attachment ? attachmentMessage(outbound?.photo, request.body, attachment) : text,
-              );
+      const { postAs, postOnce } = mounted.platform;
+      const post = async () =>
+        request.broadcastToChannel
+          ? await postBroadcast!(threadId, text)
+          : postOnce && request.idempotencyKey && !attachment
+            ? await postOnce(threadId, text, request.idempotencyKey)
+            : await mounted.chat
+                .thread(threadId)
+                .post(
+                  attachment ? attachmentMessage(outbound?.photo, request.body, attachment) : text,
+                );
+      const sent = await (request.botName && postAs ? postAs(request.botName, post) : post());
       const handle = "id" in sent && typeof sent.id === "string" ? sent.id : "";
       const transport =
         "transport" in sent && typeof sent.transport === "string" ? sent.transport : undefined;

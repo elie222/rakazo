@@ -11,6 +11,7 @@ import {
   modelSettingsDefaults,
   modelSettingsEditable,
   modelSettingsFields,
+  modelSettingsForm,
   modelSettingsRequest,
   modelSettingsThinkingLevels,
   modelThinkingLevels,
@@ -154,6 +155,35 @@ describe("modelSettingsFields", () => {
 });
 
 describe("modelSettingsThinkingLevels", () => {
+  it("uses the chosen protocol's efforts while editing and follows the connection again on reset", () => {
+    const connection = credential({
+      provider: COMPATIBLE,
+      apiProtocol: "responses",
+      modelThinkingLevels: { a: ["low", "max"] },
+      modelSettings: { a: { apiProtocol: "anthropic-messages", reasoning: true, maxTokens: 1024 } },
+    });
+    const saved = modelSettingsForm(connection, undefined, "a");
+    expect(saved.fields.apiProtocol).toBe("anthropic-messages");
+    expect(saved.fields.thinkingLevel).toBe("medium");
+    expect(modelThinkingLevels(connection, undefined, "a")).not.toContain("max");
+    const reset = modelSettingsForm(connection, undefined, "a", { apiProtocol: undefined });
+    expect(reset.dirty).toBe(true);
+    expect(reset.thinkingLevels).toEqual(["off", "low", "max"]);
+    expect(reset.fields.thinkingLevel).toBe("max");
+    expect(reset.request).toEqual({
+      status: "ready",
+      settings: { images: false, reasoning: true, maxTokens: 1024 },
+    });
+    const pinned = modelSettingsForm(connection, undefined, "a", { apiProtocol: "responses" });
+    expect(pinned.request).toMatchObject({
+      settings: { apiProtocol: "responses" },
+    });
+    connection.modelSettings!.a!.thinkingLevel = "max";
+    const limited = modelSettingsForm(connection, undefined, "a", { maxTokens: "2048" });
+    expect(limited.fields.thinkingLevel).toBe("high");
+    expect(limited.request).toMatchObject({ settings: { thinkingLevel: "max" } });
+  });
+
   it("offers off and every level the model could think at", () => {
     expect(modelSettingsThinkingLevels({}, undefined)).toEqual([
       "off",

@@ -493,7 +493,7 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge, Ro
           billing,
           apiKey: parsed.apiKey,
           baseUrl: parsed.baseUrl,
-          apiProtocol: parsed.apiProtocol,
+          apiProtocol: modelSettings.apiProtocol,
           thinkingLevels: parsed.listedModels?.[modelId]?.thinkingLevels,
           headers: parsed.headers,
           allowPrivateEndpoint: this.deps.allowPrivateEndpoint === true,

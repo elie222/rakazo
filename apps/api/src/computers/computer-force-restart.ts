@@ -245,19 +245,35 @@ export async function restartComputer(
         stopConfirmed = true;
       }
     }
-    const stopped = await deps.prisma.computer.updateMany({
-      where: ownClaim,
-      // Only a provider-confirmed loss clears the reference: a normal stop keeps the machine
-      // (paused, or archived by the provider), and the boot below resumes it with its latest disk
-      // instead of restoring the older saved home over files the stop just archived.
-      data: {
-        ...stoppedComputer({
-          machine: gone && !needsOriginalDisk(computer) ? "gone" : "kept",
-          control: "release",
-        }),
-        updatedAt: claimStamp,
-      },
-    });
+    const stopped = await (gone
+      ? deps.prisma.$transaction(async (tx) => {
+          // Refusals preserve updatedAt, so lock before reading the recovery decision.
+          await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computer.id} FOR UPDATE`;
+          const latest = await tx.computer.findUnique({ where: { id: computer.id } });
+          return tx.computer.updateMany({
+            where: ownClaim,
+            data: {
+              ...stoppedComputer({
+                machine: needsOriginalDisk(latest ?? computer) ? "kept" : "gone",
+                control: "release",
+              }),
+              updatedAt: claimStamp,
+            },
+          });
+        })
+      : deps.prisma.computer.updateMany({
+          where: ownClaim,
+          // Only a provider-confirmed loss clears the reference: a normal stop keeps the machine
+          // (paused, or archived by the provider), and the boot below resumes it with its latest disk
+          // instead of restoring the older saved home over files the stop just archived.
+          data: {
+            ...stoppedComputer({
+              machine: "kept",
+              control: "release",
+            }),
+            updatedAt: claimStamp,
+          },
+        }));
     if (stopped.count !== 1) {
       // Lost the claim to another owner while stopping: never overwrite it, report success, or boot.
       throw new ClientError("CONFLICT", "Computer is busy");

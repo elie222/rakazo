@@ -183,6 +183,7 @@ export function compatibleConnectionReady(input: {
 }
 
 export type ConnectionFormDraft = Omit<ConnectionFormFields, "enabledModelIds"> & {
+  sessionAffinity?: boolean;
   apiKey: string;
   modelId: string;
   enabledModelIds: readonly string[];
@@ -216,7 +217,10 @@ export function modelConnectRequest(input: {
     | "routingFields"
     | "dataRetentionControl"
   >;
-  credential?: Pick<ModelCredential, "modelId" | "thinkingLevel" | "projectId" | "region">;
+  credential?: Pick<
+    ModelCredential,
+    "modelId" | "thinkingLevel" | "projectId" | "region" | "baseUrl" | "cacheCapabilities"
+  >;
   credentialId: string | null;
   settingsOnly?: boolean;
   makeDefault?: { makeDefault: boolean; scope: SettingsScope };
@@ -260,6 +264,9 @@ export function modelConnectRequest(input: {
     selected.thinkingLevels,
   ) as ThinkingLevel | null;
   if (compatible) {
+    const cache = savedCompatibleEndpointMatches(baseUrl, credential?.baseUrl)
+      ? credential?.cacheCapabilities
+      : undefined;
     return {
       status: "ready",
       savingWithoutKey,
@@ -268,6 +275,16 @@ export function modelConnectRequest(input: {
         provider: selected.provider,
         baseUrl,
         apiProtocol: form.apiProtocol,
+        ...(form.sessionAffinity !== undefined &&
+        form.sessionAffinity !== (cache?.sessionAffinity ?? false)
+          ? {
+              cacheCapabilities: {
+                scope: "connection",
+                ...cache,
+                sessionAffinity: form.sessionAffinity,
+              },
+            }
+          : {}),
         headers: modelHeadersInput(form.headerRows),
         modelId,
         // The server adds the default itself.

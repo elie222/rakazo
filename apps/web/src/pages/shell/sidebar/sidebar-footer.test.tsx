@@ -173,7 +173,6 @@ it("opens integrations and keeps the existing account actions and links", async 
     "Artifacts",
     "Mail",
     "Calendar",
-    "Tasks",
     "Lists",
     "Get the mobile app",
     "Docs",

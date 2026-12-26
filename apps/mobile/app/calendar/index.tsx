@@ -70,7 +70,7 @@ export default function CalendarScreen() {
   }, [windowStart]);
 
   const meQuery = useQuery(rpcQuery("me"), queryClient);
-  const collectionsEnabled = hasLab(meQuery.data?.labs, "collections");
+  const collectionsEnabled = true;
 
   const rangeRead = rpcQuery("calendar/range", { from: range.from, to: range.to });
   const query = useScreenQuery(rangeRead);

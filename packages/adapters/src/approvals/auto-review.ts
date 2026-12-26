@@ -397,7 +397,6 @@ export function ownComputerReviewArgs(
  * actions in a batch call, so these always ask the owner.
  */
 export function reviewArgsTooLong(request: AutoReviewRequest): boolean {
-  if (request.newSite) return false;
   try {
     return (JSON.stringify(request.args)?.length ?? 0) > MAX_ARGS_CHARS;
   } catch {
@@ -522,6 +521,7 @@ export async function runAutoReviewJudge(
           model: {
             provider: input.checker.provider,
             id: input.checker.model,
+            connectionId: input.connectionId,
             apiKey: input.oauth ? undefined : input.apiKey,
             accountId: input.accountId,
             gatewayId: input.gatewayId,
@@ -614,6 +614,7 @@ export type LlmAutoReviewOptions = {
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => Promise<unknown>;
   runtime: AgentRuntime;
   checker: AutoReviewChecker;
+  connectionId?: string;
   apiKey?: string;
   accountId?: string;
   gatewayId?: string;

@@ -301,8 +301,6 @@ export function SidebarFooter({
                         <Mail className="text-muted-foreground" strokeWidth={1.75} />
                       ) : id === "calendar" ? (
                         <Calendar className="text-muted-foreground" strokeWidth={1.75} />
-                      ) : id === "board" ? (
-                        <SquareKanban className="text-muted-foreground" strokeWidth={1.75} />
                       ) : (
                         <Table2 className="text-muted-foreground" strokeWidth={1.75} />
                       )}

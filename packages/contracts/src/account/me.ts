@@ -28,8 +28,8 @@ export const MeSchema = z.object({
   labs: AccountLabsSchema,
   /** Labs features this account can switch; the deployment turns the rest on for everyone. */
   labsAvailable: AccountLabsSchema,
-  /** Deprecated: whether `labs` includes "board", kept for apps that predate Labs. */
-  ticketBoardEnabled: z.boolean(),
+  /** Deprecated: kept optional for older clients that predate Labs. */
+  ticketBoardEnabled: z.boolean().default(false),
   phoneCallsEnabled: z.boolean().default(false),
   /** Operator-configured menu links. Absent from older servers. */
   navLinks: z.array(NavLinkSchema).default([]),

@@ -129,7 +129,7 @@ function visibleModelRole(prisma: RoleClient, target: ModelRoleTarget, role: Sto
   return readModelRole(table, { ...owner, role, ...visibleChoices(target) });
 }
 
-/** Read the three possible media sources together, with the same visibility as appliedModelRole. */
+/** Read the member's saved destinations for media routing. */
 export async function mediaModelPrimaries(
   prisma: RoleClient & Pick<PrismaClient, "spaceSettingOverride">,
   scope: Scope,
@@ -138,7 +138,9 @@ export async function mediaModelPrimaries(
   const { table, owner } = roleRows(prisma, target);
   const where = {
     ...owner,
-    ...visibleChoices(target),
+    // Keep a blocked image choice so routing can refuse a hosted fallback. The adapter
+    // checks which connections are allowed separately before loading any credential.
+    OR: [{ role: "image" }, ...visibleChoices(target).OR],
     position: 0,
     role: { in: ["main", "image", "video"] },
   };

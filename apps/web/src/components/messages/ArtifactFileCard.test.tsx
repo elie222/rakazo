@@ -476,6 +476,33 @@ it("pauses a video when the chat is covered and leaves it paused when uncovered"
   expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
 });
 
+it("enters fullscreen directly from the pre-play overlay and hands off to native controls", async () => {
+  await act(async () =>
+    root?.render(
+      <ArtifactFileCard
+        target={{ botId: "bot-1" }}
+        artifactId="video-1"
+        name="clip.mp4"
+        mimeType="video/mp4"
+        size={3}
+      />,
+    ),
+  );
+  const video = container.querySelector("video")!;
+  const requestFullscreen = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(video, "requestFullscreen", {
+    configurable: true,
+    value: requestFullscreen,
+  });
+  const fullscreen = container.querySelector<HTMLButtonElement>('button[aria-label="Fullscreen"]');
+  expect(fullscreen).not.toBeNull();
+  await act(async () => fullscreen!.click());
+  expect(requestFullscreen).toHaveBeenCalledTimes(1);
+  expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+  expect(video.controls).toBe(true);
+  expect(container.querySelector('button[aria-label="Fullscreen"]')).toBeNull();
+});
+
 it.each(["metaKey", "ctrlKey"])(
   "scopes %s+A from the dialog header to the file body",
   async (modifier) => {
