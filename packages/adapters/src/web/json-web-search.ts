@@ -10,15 +10,20 @@ import { z } from "zod";
 import { combineSignals } from "../integrations/connector-safety.js";
 import { webProviderBusy } from "./web-fetch-fallback.js";
 import { clampMaxResults } from "./web-limits.js";
-import { isBlockedHostname } from "./web-ssrf.js";
+import { isBlockedHostname, WebHttpError } from "./web-ssrf.js";
+
+export type JsonWebSearchHit = {
+  url: string;
+  title?: string | null;
+  snippet?: string | null;
+  published?: unknown;
+};
 
 export type JsonWebSearch = (
   query: string,
   maxResults: number,
   request: (url: string | URL, init?: RequestInit) => Promise<unknown>,
-) => Promise<
-  Array<{ url: string; title?: string | null; snippet?: string | null; published?: unknown }>
->;
+) => Promise<JsonWebSearchHit[]>;
 
 export const searchResultSource = z.object({
   url: z.string().max(8192),
@@ -67,17 +72,22 @@ export function webWithJsonSearch(
       }
       const search = await backend;
       const hits = await search(query, maxResults, async (url, init) => {
-        const response = await (options?.fetch ?? fetch)(url, {
-          ...init,
-          signal,
-          redirect: "error",
-        });
+        let response: Response;
+        try {
+          response = await (options?.fetch ?? fetch)(url, {
+            ...init,
+            signal,
+            redirect: "error",
+          });
+        } catch (error) {
+          signal.throwIfAborted();
+          throw error;
+        }
         if (!response.ok) {
           cancelResponseBody(response);
-          throw (
-            webProviderBusy(response.status, {
-              retryAfterMs: parseRetryAfter(response.headers.get("retry-after")),
-            }) ?? new Error(`Web search returned HTTP ${response.status}`)
+          throw new WebHttpError(
+            response.status,
+            parseRetryAfter(response.headers.get("retry-after")),
           );
         }
         const bytes = await readResponseWithin(response, {
@@ -88,8 +98,14 @@ export function webWithJsonSearch(
         try {
           return JSON.parse(new TextDecoder().decode(bytes));
         } catch {
-          throw new Error("Invalid web search response");
+          throw new SyntaxError("Invalid web search response");
         }
+      }).catch((error: unknown) => {
+        if (!(error instanceof WebHttpError)) throw error;
+        throw (
+          webProviderBusy(error.status, { retryAfterMs: error.retryAfterMs }) ??
+          new Error(`Web search returned HTTP ${error.status}`)
+        );
       });
       return hits
         .flatMap((hit) => {

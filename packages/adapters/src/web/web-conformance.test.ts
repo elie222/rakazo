@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import type { AdapterContext, WebProvider } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeWebProvider } from "../providers/web/fake/fake-web.js";
@@ -54,8 +55,9 @@ describe("web provider conformance", () => {
   });
 
   it("tries configured search providers in order when they return temporary errors", async () => {
-    vi.stubEnv("WEB_PROVIDER", " Parallel, brave, keyless ");
+    vi.stubEnv("WEB_PROVIDER", " Parallel, brave, serpapi, keyless ");
     vi.stubEnv("WEB_SEARCH_API_KEY", "synthetic-key");
+    vi.stubEnv("SERPAPI_API_KEY", "synthetic-serpapi-key");
     const calls: string[] = [];
     const peer = parallelMcpFixture({
       call: async () => {
@@ -71,6 +73,10 @@ describe("web provider conformance", () => {
           calls.push("brave");
           return new Response(null, { status: 408 });
         }
+        if (url.hostname === "serpapi.com") {
+          calls.push("serpapi");
+          return new Response(null, { status: 429 });
+        }
         if (url.hostname === "html.duckduckgo.com") {
           calls.push("keyless");
           return new Response(
@@ -85,7 +91,7 @@ describe("web provider conformance", () => {
       { url: "https://example.test/page", title: "Fallback", snippet: "" },
     ]);
     expect(peer.calls.map((call) => call.name)).toEqual(["web_search"]);
-    expect(calls).toEqual(["parallel", "brave", "keyless"]);
+    expect(calls).toEqual(["parallel", "brave", "serpapi", "keyless"]);
   });
 
   it.each([
@@ -205,6 +211,116 @@ describe("web provider conformance", () => {
       { ...undated, snippet },
     ]);
   });
+
+  it("holds for SerpApi with local page reading (offline)", async () => {
+    vi.stubEnv("WEB_PROVIDER", "serpapi");
+    vi.stubEnv("SERPAPI_API_KEY", "synthetic +/key");
+    vi.stubEnv("SERPAPI_ENGINE", undefined);
+    const provider = createWebProvider(undefined, {
+      resolveHostname: publicResolver,
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        if (request.url === source.url) {
+          expect(request.headers.has("authorization")).toBe(false);
+          return new Response("<html><title>Page</title><body>Useful page text</body></html>", {
+            headers: { "Content-Type": "text/html" },
+          });
+        }
+        expect(`${url.origin}${url.pathname}`).toBe("https://serpapi.com/search");
+        expect(request.method).toBe("GET");
+        expect(request.redirect).toBe("error");
+        expect(Object.fromEntries(url.searchParams)).toEqual({
+          engine: "google",
+          q: "q",
+          num: "3",
+          source: "rakazo",
+          api_key: "synthetic +/key",
+        });
+        return Response.json({
+          organic_results: [
+            { link: source.url, title: source.title, snippet, date: `${published}T12:00:00Z` },
+            { link: undated.url, title: undated.title, snippet, date: "2 days ago" },
+            { link: "http://localhost/private", title: "Unsafe result" },
+          ],
+        });
+      },
+    });
+    expect(provider.describe()).toMatchObject({ id: "serpapi", capabilities: { keyless: false } });
+    await assertWebConformance(provider);
+    expect(await provider.search({ query: "q", maxResults: 3 }, ctx)).toEqual([
+      { ...source, snippet, published },
+      { ...undated, snippet },
+    ]);
+  });
+
+  const secret = "synthetic +/key";
+  const encodedSecret = new URLSearchParams({ api_key: secret })
+    .toString()
+    .slice("api_key=".length);
+  it.each([
+    { status: 401, expected: { message: "Web search returned HTTP 401" } },
+    {
+      status: 429,
+      expected: { code: "WEB_PROVIDER_BUSY", retryAfterMs: 2_000, message: /rate limited/ },
+    },
+  ])(
+    "keeps SerpApi HTTP $status errors usable without exposing the key",
+    async ({ status, expected }) => {
+      vi.stubEnv("SERPAPI_API_KEY", secret);
+      const provider = createWebProvider("serpapi", {
+        fetch: async () =>
+          Response.json(
+            { error: `private values: ${secret} ${encodedSecret}` },
+            { status, headers: { "Retry-After": "2" } },
+          ),
+      });
+      const rejected = provider.search({ query: "q" }, ctx);
+      await expect(rejected).rejects.toMatchObject(expected);
+      await assertNoSerpApiKey(rejected);
+    },
+  );
+
+  it.each(["fetch", "response body", "timeout"] as const)(
+    "redacts credential-bearing SerpApi %s errors without retaining a cause",
+    async (mode) => {
+      vi.stubEnv("SERPAPI_API_KEY", secret);
+      const provider = createWebProvider("serpapi", {
+        searchTimeoutMs: mode === "timeout" ? 30 : 5000,
+        fetch: async (input, init) => {
+          const failure = new Error(`Request failed: ${String(input)}`, {
+            cause: new Error(`private value: ${secret}`),
+          });
+          if (mode === "fetch") throw failure;
+          if (mode === "timeout") {
+            const signal = init!.signal!;
+            if (!signal.aborted) await once(signal, "abort");
+            throw failure;
+          }
+          return new Response(
+            new ReadableStream({ start: (controller) => controller.error(failure) }),
+          );
+        },
+      });
+      const rejected = provider.search({ query: "q" }, ctx);
+      if (mode === "timeout") {
+        await expect(rejected).rejects.toMatchObject({ name: "TimeoutError" });
+      } else {
+        await expect(rejected).rejects.toThrow("Web search transport failed");
+      }
+      await assertNoSerpApiKey(rejected);
+    },
+  );
+
+  async function assertNoSerpApiKey(rejected: Promise<unknown>) {
+    const error = await rejected.catch((failure: unknown) => failure);
+    if (!(error instanceof Error)) throw new Error("Expected a SerpApi search error");
+    expect(error).not.toHaveProperty("cause");
+    for (const text of [error.message, error.stack]) {
+      expect(text).not.toContain(secret);
+      expect(text).not.toContain(encodedSecret);
+    }
+  }
 
   it("holds for fake (offline)", async () => {
     const fake = new FakeWebProvider();
