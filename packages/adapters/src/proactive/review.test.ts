@@ -33,6 +33,7 @@ const estimate = {
 async function review(events: AgentRuntimeEvent[]) {
   const runtime = new ScriptedAgentRuntime();
   runtime.run = async function* (request) {
+    expect(request.privateContent).toBe(true);
     expect(JSON.parse(request.prompt)).toEqual([
       { index: 0, text: "Weekly digest. No reply needed." },
       { index: 1, text: seats.quote },

@@ -127,6 +127,7 @@ export class InboxReview {
         threadId: operationId,
         runId: operationId,
         usageOperationKind: "setup",
+        privateContent: true,
         onUsage: async (event) => {
           await recordUsage(this.db, event, usage);
         },
