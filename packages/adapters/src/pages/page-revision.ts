@@ -26,8 +26,8 @@ import {
   withLease,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { pageCollectionBindings } from "@rakazo/page-kit/compile";
-import { checkPageSource } from "@rakazo/page-kit/validate";
+import { pageCollectionBindings, pageLiveBindings } from "@rakazo/page-kit/compile";
+import { checkPageSource, pageAbilities } from "@rakazo/page-kit/validate";
 import { aiRecipient } from "../models/ai-consent.js";
 import { modelCreditBillingEnabled } from "../runs/turn/run-model.js";
 import { PAGE_REVISION_INSTRUCTIONS, pageRevisionPrompt } from "./page-revision.prompt.js";
@@ -325,12 +325,20 @@ async function generateDraft(
     )
   )
     return;
-  // A reviewer's comment never changes which lists the page reaches or what readers may do there.
-  if (listAccess(draftSource) !== listAccess(source)) return;
+  if (pageReach(draftSource) !== pageReach(source)) return;
   return { draftSource, draftCode: checked.code };
 }
 
-const listAccess = (source: string) => JSON.stringify(pageCollectionBindings(source));
+/**
+ * What a page can touch beyond its own frame: its lists, the live sources the host fetches for it,
+ * and its abilities, such as asking the bot as the owner. A reviewer's comment never changes these.
+ */
+export const pageReach = (source: string) =>
+  JSON.stringify([
+    pageCollectionBindings(source),
+    pageLiveBindings(source),
+    pageAbilities(source).sort(),
+  ]);
 
 async function assertRevisionSpacesRunning(
   db: Pick<PrismaClient, "space">,
