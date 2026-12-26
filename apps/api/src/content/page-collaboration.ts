@@ -34,6 +34,7 @@ import { requireOutsideSharing, signalPageAccess } from "./page-collection-shari
 import { readPageImage } from "./pages.js";
 
 const LIST_SIZE = 40;
+const MAX_LIST_READS = 5;
 const MAX_GRANTS = 50;
 const MAX_REVIEWER_COMMENTS_PER_HOUR = 30;
 
@@ -146,8 +147,8 @@ export function listPageReviews(prisma: PrismaClient, actor: Actor, cursor?: str
     const items: { id: string; title: string }[] = [];
     let after = cursor;
     // Pages whose owner has left the Space or was deactivated are skipped, so read on until a
-    // full list or the end.
-    while (true) {
+    // full list or the end, a bounded number of reads per request.
+    for (let reads = 0; ; reads++) {
       const rows = await prisma.page.findMany({
         where: {
           ...reviewWhere(actor.userId),
@@ -175,6 +176,7 @@ export function listPageReviews(prisma: PrismaClient, actor: Actor, cursor?: str
       }
       if (rows.length <= LIST_SIZE) return { items, nextCursor: null };
       after = rows.at(-1)!.id;
+      if (reads === MAX_LIST_READS - 1) return { items, nextCursor: after };
     }
   });
 }
