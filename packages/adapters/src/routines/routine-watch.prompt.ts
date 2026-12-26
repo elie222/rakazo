@@ -57,6 +57,9 @@ const MAX_LINE = 300;
 /** How much of a long line is shown around its change. */
 const LINE_CONTEXT = 40;
 
+export const MISSING_PAGE_TEXT = "The earlier page text is no longer available.";
+export const OVERSIZED_FIRST_LINE = "The first line of the earlier page was too long to keep.";
+
 /** What a web page check tells the run: the lines that came and went, as far as it can tell. */
 export function webpageDetail(added: string[], removed: string[], partial: boolean): string {
   const list = (label: string, lines: string[], others: string[]) => {

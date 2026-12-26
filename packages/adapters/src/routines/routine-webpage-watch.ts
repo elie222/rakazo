@@ -4,7 +4,7 @@ import { flatProductText } from "@rakazo/core";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
 import { decodeWebText } from "../web/web-ssrf.js";
 import { fetchWatchedPage } from "./routine-page-fetch.js";
-import { webpageDetail } from "./routine-watch.prompt.js";
+import { MISSING_PAGE_TEXT, OVERSIZED_FIRST_LINE, webpageDetail } from "./routine-watch.prompt.js";
 import { RoutineWatchError } from "./routine-watch-errors.js";
 import { compareReading, sha256 } from "./routine-watch-reading.js";
 
@@ -23,12 +23,17 @@ const CELL_TAGS = new Set(["td", "th"]);
  * paragraph, so a small hostile page could otherwise fill the memory.
  */
 const MAX_ELEMENTS = 500_000;
+type Visibility = "visible" | "hidden" | "suppressed";
 
 /** A page's visible text, one block per line with its whitespace collapsed, read as browsers do. */
-export async function pageTextLines(html: string): Promise<string[]> {
-  const { defaultTreeAdapter, parseFragment } = await import("parse5");
+export async function pageTextLines(html: string) {
+  const { defaultTreeAdapter, parse, parseFragment } = await import("parse5");
   let elements = 0;
-  const page = parseFragment(html, {
+  // Document parsing drops standalone table cells and rows that have no enclosing table.
+  const read = /^\s*<(?:tr|td|th|tbody|thead|tfoot|caption)(?=[\s/>])/i.test(html)
+    ? parseFragment
+    : parse;
+  const page = read(html, {
     treeAdapter: {
       ...defaultTreeAdapter,
       createElement(name, namespace, attributes) {
@@ -40,8 +45,17 @@ export async function pageTextLines(html: string): Promise<string[]> {
     },
   });
   let text = "";
+  let hasHiddenText = false;
   // A list of open elements instead of recursion, which a deeply nested page would overflow.
-  const open = [{ nodes: page.childNodes, next: 0, seen: true, preformatted: false, gap: "" }];
+  const open = [
+    {
+      nodes: page.childNodes,
+      next: 0,
+      visibility: "visible" as Visibility,
+      preformatted: false,
+      gap: "",
+    },
+  ];
   while (open.length) {
     const parent = open.at(-1)!;
     const node = parent.nodes[parent.next];
@@ -50,7 +64,9 @@ export async function pageTextLines(html: string): Promise<string[]> {
       text += parent.gap;
       open.pop();
     } else if ("value" in node) {
-      if (parent.seen) text += parent.preformatted ? node.value : node.value.replace(/\s+/g, " ");
+      if (parent.visibility === "visible")
+        text += parent.preformatted ? node.value : node.value.replace(/\s+/g, " ");
+      else if (!hasHiddenText) hasHiddenText = Boolean(flatProductText(node.value));
     } else if ("tagName" in node && !UNSEEN_TAGS.has(node.tagName)) {
       const { tagName, attrs } = node;
       let nodes = node.childNodes;
@@ -59,26 +75,51 @@ export async function pageTextLines(html: string): Promise<string[]> {
         if (mode !== "open" && mode !== "closed") continue;
         nodes = node.content.childNodes;
       }
-      const gap = CELL_TAGS.has(tagName) ? " " : INLINE_TAGS.has(tagName) ? "" : "\n";
+      const visibility = visibilityOf(tagName, attrs, parent.visibility);
+      if (visibility === "suppressed" && hasHiddenText) continue;
+      const gap =
+        visibility !== "visible" || INLINE_TAGS.has(tagName)
+          ? ""
+          : CELL_TAGS.has(tagName)
+            ? " "
+            : "\n";
       text += gap;
-      const { displayed, visibility } = ownVisibility(attrs);
-      if (displayed)
-        open.push({
-          nodes,
-          next: 0,
-          seen: visibility ? visibility === "visible" : parent.seen,
-          preformatted: parent.preformatted || tagName === "pre",
-          gap,
-        });
+      open.push({
+        nodes,
+        next: 0,
+        visibility,
+        preformatted: parent.preformatted || tagName === "pre",
+        gap,
+      });
     }
   }
-  return textLines(text);
+  return { lines: textLines(text), hasHiddenText };
 }
 
-/** What an element's own attributes say about showing it; a stylesheet's rules are not read. */
-function ownVisibility(attributes: { name: string; value: string }[]) {
+function withoutComments(style: string) {
+  let result = "";
+  let start = 0;
+  for (;;) {
+    const comment = style.indexOf("/*", start);
+    if (comment < 0) return result + style.slice(start);
+    result += style.slice(start, comment);
+    const end = style.indexOf("*/", comment + 2);
+    if (end < 0) return result;
+    start = end + 2;
+  }
+}
+
+/** Visibility can be restored by a child; a suppressed subtree cannot. */
+function visibilityOf(
+  tag: string,
+  attributes: { name: string; value: string }[],
+  parent: Visibility,
+): Visibility {
+  if (parent === "suppressed") return parent;
   const attribute = (name: string) => attributes.find((given) => given.name === name)?.value;
-  const style = attribute("style")?.toLowerCase().replace(/\s+/g, "") ?? "";
+  const style = withoutComments(attribute("style") ?? "")
+    .toLowerCase()
+    .replace(/\s+/g, "");
   // The last value of a property counts, unless only an earlier one is !important.
   const values = new Map<string, string>();
   for (const rule of style.split(";")) {
@@ -86,17 +127,16 @@ function ownVisibility(attributes: { name: string; value: string }[]) {
     if (value.endsWith("!important") || !values.get(property)?.endsWith("!important"))
       values.set(property, value);
   }
-  const display = values.get("display");
+  const property = (name: string) => values.get(name)?.replace("!important", "");
+  const display = property("display");
   const hidden = attribute("hidden")?.toLowerCase();
-  const visibility = values.get("visibility")?.replace("!important", "");
-  return {
-    // A display value of its own also overrides the hidden attribute.
-    displayed: display
-      ? !display.startsWith("none")
-      : hidden === undefined || hidden === "until-found",
-    // Any other value leaves the element as visible as the one around it.
-    visibility: visibility === "visible" || visibility === "hidden" ? visibility : undefined,
-  };
+  const concealed =
+    (hidden !== undefined && hidden !== "until-found") ||
+    (tag === "dialog" && attribute("open") === undefined);
+  if ((display ? display === "none" : concealed) || property("content-visibility") === "hidden")
+    return "suppressed";
+  const visibility = property("visibility");
+  return visibility === "visible" || visibility === "hidden" ? visibility : parent;
 }
 
 const textLines = (text: string) => text.split("\n").flatMap((line) => flatProductText(line) ?? []);
@@ -120,8 +160,10 @@ export async function checkWebpage(
   if (!type.startsWith("text/") && !type.startsWith("application/xhtml+xml"))
     throw new RoutineWatchError("The address is not a web page.");
   const decoded = decodeWebText(body, contentType);
-  const lines = type.startsWith("text/plain") ? textLines(decoded) : await pageTextLines(decoded);
-  if (!lines.length)
+  const { lines, hasHiddenText } = type.startsWith("text/plain")
+    ? { lines: textLines(decoded), hasHiddenText: false }
+    : await pageTextLines(decoded);
+  if (!lines.length && !hasHiddenText)
     throw new RoutineWatchError(
       "The web page has no text to compare. It may only load in a browser.",
     );
@@ -142,7 +184,7 @@ export function keptPageReading(
 ): Pick<RoutineWatchState, "restock" | "pageText"> {
   return {
     ...(state?.restock ? { restock: state.restock } : {}),
-    ...(state?.pageText ? { pageText: state.pageText } : {}),
+    ...(state?.pageText !== undefined ? { pageText: state.pageText } : {}),
   };
 }
 
@@ -153,10 +195,12 @@ function keptText(text: string): string {
 }
 
 function describeChange(previous: RoutineWatchState, lines: string[], pageText: string): string {
-  const kept = previous.pageText ?? "";
-  const before = kept.split("\n");
+  const kept = previous.pageText;
+  if (kept === undefined) return MISSING_PAGE_TEXT;
+  const before = kept ? kept.split("\n") : [];
   // The fingerprint covers the whole text, so it matches only when all of it was kept.
   const partial = sha256(kept) !== previous.fingerprint;
+  if (partial && !kept) return OVERSIZED_FIRST_LINE;
   let after = lines;
   if (partial) {
     // Text past the last line both checks kept may be old text that moved up, not new.

@@ -872,7 +872,8 @@ export async function tickRoutineWatch(
   if (outcome.changed) {
     return {
       run: true,
-      state: outcome.state,
+      // Older workers omit pageText from listings but still expose detail.
+      state: watch.kind === "webpage" ? { ...outcome.state, detail: null } : outcome.state,
       nextRunAt,
       note: outcome.batch
         ? routineMcpEventNote(outcome.batch)
