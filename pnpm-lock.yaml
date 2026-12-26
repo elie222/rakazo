@@ -390,6 +390,9 @@ importers:
         specifier: 3.5.0
         version: 3.5.0
     devDependencies:
+      '@electron/fuses':
+        specifier: 1.8.0
+        version: 1.8.0
       '@playwright/test':
         specifier: 1.66.0
         version: 1.66.0
