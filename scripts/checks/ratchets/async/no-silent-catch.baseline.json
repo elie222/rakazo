@@ -59,7 +59,6 @@
   "apps/mobile/lib/artifacts/artifact-cache-session.ts": 1,
   "apps/mobile/lib/auth/api-auth.ts": 1,
   "apps/mobile/lib/auth/passkey.ts": 2,
-  "apps/mobile/lib/billing/billing.ts": 1,
   "apps/mobile/lib/calls/call-background.ts": 2,
   "apps/mobile/lib/calls/call-session.ts": 4,
   "apps/mobile/lib/calls/incoming-calls.ts": 14,

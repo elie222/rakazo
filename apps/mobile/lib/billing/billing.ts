@@ -6,6 +6,7 @@ import {
 } from "@rakazo/contracts";
 import { subscriptionLive } from "@rakazo/core";
 import { Linking } from "react-native";
+import { openEphemeralAuthSession } from "../platform/browser-auth";
 import type { SaveSend } from "../query/query";
 
 export type Plan = "byok" | "credits";
@@ -86,13 +87,6 @@ export async function openBillingPage(
     if (storePage) await Linking.openURL(url);
     return send("billing/refresh", undefined);
   }
-  // Defer the native module so billing still opens (in Safari) on older binaries.
-  const browser = await import("expo-web-browser").catch(() => null);
-  // Ephemeral, so iOS opens checkout without asking to "sign in" with the payment site first.
-  if (browser)
-    await browser.openAuthSessionAsync(url, MOBILE_BILLING_CALLBACK_URL, {
-      preferEphemeralSession: true,
-    });
-  else await Linking.openURL(url);
+  await openEphemeralAuthSession(url, MOBILE_BILLING_CALLBACK_URL, { fallbackToExternal: true });
   return send("billing/refresh", undefined);
 }
