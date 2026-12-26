@@ -83,11 +83,12 @@ func snapshot(_ seq: Int) -> Transcript {
 chat.notify(botId: bots[1].id, threadId: bots[1].threadId, text: "New reply")
 precondition(chat.stage == .preview && chat.focusRequest == 0 && actions.isEmpty)
 chat.measureSummary(158, for: chat.active.key, loaded: false)
+chat.hoverPreview()
 precondition(chat.presentationStage == .hidden && chat.flight.visible == 0)
 chat.measureSummary(158, for: chat.active.key)
 precondition(chat.presentationStage == .preview)
 precondition(chat.flight.height == 158 && chat.flight.composer == 0)
-chat.present(.reply)
+chat.hoverPreview()
 precondition(chat.flight.height == 158 + Stage.reply.height - Stage.preview.height)
 let first = snapshot(1)
 chat.receive(first)
@@ -485,6 +486,25 @@ for cancel in [true, false] {
   precondition(notice.stage == (cancel ? .chat : .hidden))
 }
 notice.availableHeight = 600
+
+// Hovering a tall notification keeps the full layout and arms the composer
+// once. Only an explicit interaction with the chat can acknowledge the row.
+notice.notify(botId: "b0", threadId: "t0", text: "Long reply")
+notice.preload(noticePage)
+notice.measureSummary(limit + 1, for: pages[0].key)
+let beforeHover = actions.count
+notice.hoverPreview()
+notice.hoverPreview()
+let liveNotice = page(0, live: true)
+notice.receive(liveNotice)
+notice.read(liveNotice)
+precondition(notice.stage == .reply && notice.presentationStage == .chat)
+precondition(notice.thread?.canSend == true && notice.focusRequest == 0)
+precondition(actions.dropFirst(beforeHover).map(\.type) == [.select])
+notice.present(.chat)
+notice.read(liveNotice)
+precondition(actions.dropFirst(beforeHover).map(\.type) == [.select, .read])
+notice.dismiss()
 
 // Image-only arrivals replace the old notice even before hover. A new alert
 // for the same thread may replace a completed read-only preview.

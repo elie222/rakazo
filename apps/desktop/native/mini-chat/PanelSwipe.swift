@@ -57,8 +57,8 @@ final class PanelSwipe {
       // A trackpad scroll can arrive before the pointer's hover event.
       if chat.stage != .chat && chat.presentationStage == .chat {
         chat.present(.chat)
-      } else if chat.stage == .preview {
-        chat.present(.reply)
+      } else {
+        chat.hoverPreview()
       }
       let canSwitch = chat.stage.subscribed && chat.bots.count > 1
       if canSwitch {

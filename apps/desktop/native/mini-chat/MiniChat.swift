@@ -253,16 +253,16 @@ final class MiniChat: NSObject, NSApplicationDelegate {
       height: height)
   }
 
-  private func updatePointer() {
+  private func updatePointer(moved: Bool = false) {
     guard let chat, chat.stage != .hidden else { return }
     let inside = bubble.contains(NSEvent.mouseLocation)
     panel.ignoresMouseEvents = !inside && !chat.swipe.tracking
-    if inside && chat.presentationStage == .preview { chat.present(.reply) }
+    if inside && moved { chat.hoverPreview() }
   }
 
   private func handle(_ event: NSEvent) -> Bool {
     switch event.type {
-    case .mouseMoved: updatePointer()
+    case .mouseMoved: updatePointer(moved: true)
     case .keyDown:
       if panel.isKeyWindow, event.keyCode == 53,
         (panel.firstResponder as? NSTextView)?.hasMarkedText() != true

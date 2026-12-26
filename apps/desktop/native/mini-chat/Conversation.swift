@@ -231,6 +231,12 @@ final class Conversation {
     present(.preview, bot: bot)
   }
 
+  func hoverPreview() {
+    // Both sizes can offer a reply without acknowledging the conversation.
+    guard stage == .preview, !awaitingPreview else { return }
+    present(.reply)
+  }
+
   func present(_ next: Stage, bot: Bot? = nil, focus: Bool = false) {
     let key = bot?.key ?? active.key
     guard let slot = bots.firstIndex(where: { $0.key == key }) else { return }
