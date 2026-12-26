@@ -869,14 +869,14 @@ async function renderTakingControl(
     leaseId: "lease-1",
     expiresAt: "",
   }),
-) {
-  const held = {
+  held = {
     botId: "bot-1",
     state: "running",
     controlHolder: "user",
     controlBotId: "bot-1",
     controlLeaseId: "lease-1",
-  } as never;
+  } as never,
+) {
   const release = vi.fn(async () => ({ ok: true }));
   const heartbeat = vi.fn(async () => ({ ok: true }));
   const rpc = {
@@ -928,6 +928,25 @@ async function renderTakingControl(
     handBack: (reason?: "done" | "skipped") => controls.releaseComputer(reason),
   };
 }
+
+it("opens to watch, without a status read first, when the server says this person may not take control", async () => {
+  const takeover = vi.fn(async () => ({ leaseId: "lease-1", expiresAt: "" }));
+  const watching = {
+    botId: "bot-1",
+    state: "running",
+    controlHolder: "none",
+    controlBotId: null,
+    canControl: false,
+  } as never;
+  const { takeControl } = await renderTakingControl(takeover, watching);
+  let opened!: boolean;
+  await act(async () => {
+    opened = await takeControl();
+  });
+  expect(opened).toBe(true);
+  expect(takeover).not.toHaveBeenCalled();
+  expect(state.computerError).toBeNull();
+});
 
 it("takes control when a view-only boot is already in progress", async () => {
   const takeover = vi.fn(async () => ({ leaseId: "lease-1", expiresAt: "" }));
