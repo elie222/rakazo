@@ -2,7 +2,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { isMarkableImageMimeType } from "@rakazo/contracts";
 import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
-import { ChevronLeft, ChevronRight, Download, Pencil, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Maximize2, Minimize2, Pencil, X } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   createContext,
@@ -196,12 +196,16 @@ function LightboxPicture({
   image,
   keeper,
   marking,
+  maximized,
+  onToggleMaximize,
   onMark,
   onMarked,
 }: {
   image: GalleryImage;
   keeper: ArtifactImageKeeper;
   marking: boolean;
+  maximized: boolean;
+  onToggleMaximize: () => void;
   onMark: () => void;
   onMarked: (sent: boolean) => void;
 }) {
@@ -223,7 +227,10 @@ function LightboxPicture({
       <img
         src={src}
         alt={image.name}
-        className="max-h-full max-w-[calc(100%-6rem)] cursor-zoom-out rounded-xl object-contain"
+        className={cn(
+          "cursor-zoom-out rounded-xl object-contain",
+          maximized ? "h-full w-[calc(100%-6rem)]" : "max-h-full max-w-[calc(100%-6rem)]",
+        )}
       />
       <div className="absolute end-12 top-2 flex gap-2">
         <Button
@@ -242,6 +249,14 @@ function LightboxPicture({
             <Pencil strokeWidth={1.8} />
           </Button>
         ) : null}
+        <Button
+          variant="floating"
+          size="icon-sm"
+          aria-label={maximized ? t`Restore` : t`Maximize`}
+          onClick={onToggleMaximize}
+        >
+          {maximized ? <Minimize2 strokeWidth={1.8} /> : <Maximize2 strokeWidth={1.8} />}
+        </Button>
       </div>
     </>
   ) : (
@@ -270,6 +285,7 @@ export function ImageLightbox({
   const close = useRef<HTMLButtonElement>(null);
   const keeper = useArtifactImageKeeper(images);
   const [marking, setMarking] = useState(false);
+  const [maximized, setMaximized] = useState(false);
   const single = images.length < 2;
   const step = (delta: number) => {
     const next = images[(index + delta + images.length) % images.length];
@@ -303,7 +319,13 @@ export function ImageLightbox({
         onClick={(event) => {
           if (!marking && !(event.target as Element).closest("button")) onClose();
         }}
-        className="flex h-[min(88vh,52rem)] w-[min(94vw,60rem)] max-w-none flex-col gap-0 bg-transparent p-0 shadow-none ring-0 sm:max-w-none"
+        className={cn(
+          "flex max-w-none flex-col gap-0 bg-transparent p-0 shadow-none ring-0 sm:max-w-none",
+          // The side margin fits the arrows; the height clears the macOS app's window controls.
+          maximized
+            ? "h-[calc(100%-2rem)] w-[calc(100%-4rem)] pointer-fine:h-[calc(100%-5rem)]"
+            : "h-[min(88vh,52rem)] w-[min(94vw,60rem)]",
+        )}
       >
         <DialogTitle className="sr-only">{current.name}</DialogTitle>
         <div className="relative flex min-h-0 flex-1 items-center justify-center">
@@ -312,6 +334,8 @@ export function ImageLightbox({
             image={current}
             keeper={keeper}
             marking={marking}
+            maximized={maximized}
+            onToggleMaximize={() => setMaximized((value) => !value)}
             onMark={() => setMarking(true)}
             onMarked={(sent) => (sent ? onClose() : setMarking(false))}
           />
