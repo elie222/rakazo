@@ -18,6 +18,7 @@ describe.skipIf(!enabled)("who may delete or clear a group chat (API, PostgreSQL
   const suffix = randomBytes(4).toString("hex");
   const organizationId = `group-rights-org-${suffix}`;
   const spaceId = `group-rights-space-${suffix}`;
+  const otherSpaceId = `group-rights-other-${suffix}`;
   const spaceOwner = `group-rights-owner-${suffix}`;
   const creator = `group-rights-creator-${suffix}`;
   const member = `group-rights-member-${suffix}`;
@@ -26,9 +27,9 @@ describe.skipIf(!enabled)("who may delete or clear a group chat (API, PostgreSQL
   let app: ReturnType<typeof createDb>;
   let system: PrismaClient;
 
-  const as = (userId: string) => {
+  const as = (userId: string, inSpace = spaceId) => {
     const actor: Actor = {
-      spaceId,
+      spaceId: inSpace,
       userId,
       email: `${userId}@rakazo.test`,
       isDeploymentOwner: false,
@@ -46,8 +47,15 @@ describe.skipIf(!enabled)("who may delete or clear a group chat (API, PostgreSQL
       { context: { actor } },
     );
   };
-  const canDelete = async (userId: string, groupId: string) =>
-    (await as(userId).groups.list()).find((group) => group.id === groupId)?.canDelete;
+  const canDelete = async (userId: string, groupId: string) => {
+    const here = (await as(userId).groups.list()).find((group) => group.id === groupId);
+    // The same group as listed while another Space is open.
+    const elsewhere = (await as(userId, otherSpaceId).spaces.list()).spaces
+      .find((space) => space.id === spaceId)
+      ?.groups.find((group) => group.id === groupId);
+    expect(elsewhere?.canDelete).toBe(here?.canDelete);
+    return here?.canDelete;
+  };
 
   beforeAll(async () => {
     owner = createDb(migrationUrl!);
@@ -58,6 +66,7 @@ describe.skipIf(!enabled)("who may delete or clear a group chat (API, PostgreSQL
       data: { id: organizationId, name: "Team", slug: organizationId, createdAt },
     });
     await system.space.create({ data: { id: spaceId, organizationId, name: "Team" } });
+    await system.space.create({ data: { id: otherSpaceId, organizationId, name: "Other" } });
     for (const [userId, role] of [
       [spaceOwner, "owner"],
       [creator, "member"],
@@ -69,22 +78,28 @@ describe.skipIf(!enabled)("who may delete or clear a group chat (API, PostgreSQL
       await system.member.create({
         data: { id: `${userId}-member`, organizationId, userId, role, createdAt },
       });
-      await system.spaceMember.upsert({
-        where: { spaceId_userId: { spaceId, userId } },
-        create: { id: `${userId}-space`, spaceId, organizationId, userId, role, createdAt },
-        update: { role },
-      });
+      for (const [id, space] of [
+        [`${userId}-space`, spaceId],
+        [`${userId}-other`, otherSpaceId],
+      ]) {
+        await system.spaceMember.upsert({
+          where: { spaceId_userId: { spaceId: space!, userId } },
+          create: { id: id!, spaceId: space!, organizationId, userId, role, createdAt },
+          update: { role },
+        });
+      }
     }
     for (const id of botIds) {
       await system.bot.create({
         data: { id, spaceId, userId: spaceOwner, name: id, color: "#000", access: "space" },
       });
+      await system.thread.create({ data: { spaceId, botId: id, userId: spaceOwner } });
     }
   });
 
   afterAll(async () => {
     if (!owner) return;
-    await system.space.deleteMany({ where: { id: spaceId } });
+    await system.space.deleteMany({ where: { id: { in: [spaceId, otherSpaceId] } } });
     await system.user.deleteMany({ where: { id: { in: [spaceOwner, creator, member] } } });
     await system.organization.deleteMany({ where: { id: organizationId } });
     await owner.prisma.$disconnect();
