@@ -26,7 +26,6 @@
   "apps/mobile/lib/computers/computer.ts:screenStreamBase",
   "apps/mobile/lib/devices/paired-phone.ts:PhoneCredential",
   "apps/mobile/lib/i18n/i18n.ts:subscribeI18n",
-  "apps/mobile/lib/inbox/inbox-spaces.ts:InboxSpaceItem",
   "apps/mobile/lib/inbox/saved-chats.ts:SAVED_INBOXES",
   "apps/mobile/lib/inbox/saved-chats.ts:SavedInbox",
   "apps/mobile/lib/inbox/saved-chats.ts:savedThreadSnapshot",

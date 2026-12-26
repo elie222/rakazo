@@ -118,6 +118,53 @@ function retainParked(
   };
 }
 
+function patchPinnedRows<T extends { id: string; pinned: boolean }>(
+  rows: T[],
+  chatId: string,
+  pinned: boolean,
+): T[] {
+  let changed = false;
+  const next = rows.map((row) => {
+    if (row.id !== chatId || row.pinned === pinned) return row;
+    changed = true;
+    return { ...row, pinned };
+  });
+  return changed ? next : rows;
+}
+
+function patchActivePin(
+  active: ActiveInboxSnapshot,
+  kind: "bot" | "group",
+  chatId: string,
+  pinned: boolean,
+): ActiveInboxSnapshot {
+  const bots = kind === "bot" ? patchPinnedRows(active.bots, chatId, pinned) : active.bots;
+  const groups = kind === "group" ? patchPinnedRows(active.groups, chatId, pinned) : active.groups;
+  let spacesChanged = false;
+  const spaces = active.spaces.map((space) => {
+    const nextBots = kind === "bot" ? patchPinnedRows(space.bots, chatId, pinned) : space.bots;
+    const nextGroups =
+      kind === "group" ? patchPinnedRows(space.groups, chatId, pinned) : space.groups;
+    if (nextBots === space.bots && nextGroups === space.groups) return space;
+    spacesChanged = true;
+    return { ...space, bots: nextBots, groups: nextGroups };
+  });
+  if (bots === active.bots && groups === active.groups && !spacesChanged) return active;
+  return { ...active, bots, groups, spaces: spacesChanged ? spaces : active.spaces };
+}
+
+function patchParkedPin(
+  parked: ParkedInboxSnapshot,
+  kind: "bot" | "group",
+  chatId: string,
+  pinned: boolean,
+): ParkedInboxSnapshot {
+  const bots = kind === "bot" ? patchPinnedRows(parked.bots, chatId, pinned) : parked.bots;
+  const groups = kind === "group" ? patchPinnedRows(parked.groups, chatId, pinned) : parked.groups;
+  if (bots === parked.bots && groups === parked.groups) return parked;
+  return { ...parked, bots, groups };
+}
+
 function keyMatchesServer(key: string, apiBase: string): boolean {
   try {
     const parsed: unknown = JSON.parse(key);
@@ -320,6 +367,25 @@ export function createInboxCacheStore() {
     },
     hydrateParkedAccount(account: { apiBase: string; userId: string }): Promise<void> {
       return diskAdapter?.hydrateParked(account) ?? Promise.resolve();
+    },
+    updateChatPin(
+      account: { apiBase: string; userId: string },
+      kind: "bot" | "group",
+      chatId: string,
+      pinned: boolean,
+    ): boolean {
+      const key = accountKey(account);
+      const current = get(key);
+      if (current.source === "empty" || (!current.active && !current.parked)) return false;
+      const active = current.active ? patchActivePin(current.active, kind, chatId, pinned) : null;
+      const parked = current.parked ? patchParkedPin(current.parked, kind, chatId, pinned) : null;
+      if (active === current.active && parked === current.parked) return false;
+      const next = new Map(entries);
+      next.set(key, { ...current, active, parked });
+      entries = next;
+      notify();
+      diskAdapter?.writeAccount(account, current.epoch);
+      return true;
     },
     getActiveForBootstrap,
   };

@@ -30,6 +30,7 @@ import {
   restoreSessionToken,
   subscribeSessionGeneration,
 } from "./session.js";
+import { updateSessionChatPin } from "./session-request.js";
 
 vi.mock("../notifications/live-notifications.js", () => ({
   resumeLiveNotifications: vi.fn(async () => undefined),
@@ -242,6 +243,47 @@ describe("signed-in accounts", () => {
     };
     request.mockResolvedValueOnce(Response.json({ json: { current, spaces: [] } }));
     await expect(readSessionInbox(record, "other-space")).resolves.toEqual(current);
+  });
+
+  it("pins or unpins a parked chat without using cookies or expiring the active account on rejection", async () => {
+    await signInAs("active-token", "a");
+    await selectSpace("active-space");
+    const request = vi.fn<typeof globalThis.fetch>(async () =>
+      Response.json({ json: { message: "Session expired" } }, { status: 401 }),
+    );
+    vi.stubGlobal("fetch", request);
+    const record = { apiBase: ONE, token: "other-token", headers: ACCESS };
+
+    await expect(
+      updateSessionChatPin(record, "other-space", "bot", "bot-1", true),
+    ).resolves.toEqual({ ok: false, error: "Session expired" });
+    expect(request).toHaveBeenCalledWith(
+      `${ONE}/rpc/bots/update`,
+      expect.objectContaining({
+        method: "POST",
+        credentials: "omit",
+        redirect: "error",
+        body: JSON.stringify({ json: { botId: "bot-1", pinned: true } }),
+        headers: expect.objectContaining({
+          ...ACCESS,
+          authorization: "Bearer other-token",
+          "x-rakazo-space-id": "other-space",
+        }),
+      }),
+    );
+    expect(await loadSessionToken()).toBe("active-token");
+    expect(selectedSpaceId()).toBe("active-space");
+
+    request.mockResolvedValueOnce(Response.json({ json: { id: "group-1", pinned: false } }));
+    await expect(
+      updateSessionChatPin(record, "other-space", "group", "group-1", false),
+    ).resolves.toEqual({ ok: true });
+    expect(request).toHaveBeenLastCalledWith(
+      `${ONE}/rpc/groups/update`,
+      expect.objectContaining({
+        body: JSON.stringify({ json: { groupId: "group-1", pinned: false } }),
+      }),
+    );
   });
 
   it("adding an account parks the one in use and signs in to none on the same server", async () => {

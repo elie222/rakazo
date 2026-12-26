@@ -211,4 +211,26 @@ describe("inbox-cache", () => {
     expect(workBootstrap?.spaceId).toBe("space-work");
     expect(workBootstrap?.spaces.find((s) => s.id === "space-work")?.bots).toEqual([workBot]);
   });
+
+  it("patches confirmed pin changes across active and parked snapshots without reviving forgotten accounts", () => {
+    const store = createInboxCacheStore();
+    const key = accountKey({ apiBase: SERVER_A, userId: "user-1" });
+    const bot = makeBot("b1", "Helper", { pinned: false });
+    store.commitLive(key, store.epoch(key), {
+      active: makeActive(SERVER_A, "user-1", "space-1", [bot]),
+    });
+
+    expect(store.updateChatPin({ apiBase: SERVER_A, userId: "user-1" }, "bot", "b1", true)).toBe(
+      true,
+    );
+    expect(store.get(key).parked?.bots[0]?.pinned).toBe(true);
+    expect(store.get(key).active?.bots[0]?.pinned).toBe(true);
+    expect(store.get(key).active?.spaces[0]?.bots[0]?.pinned).toBe(true);
+
+    store.forgetAccount(SERVER_A, "user-1");
+    expect(store.updateChatPin({ apiBase: SERVER_A, userId: "user-1" }, "bot", "b1", false)).toBe(
+      false,
+    );
+    expect(store.get(key).source).toBe("empty");
+  });
 });

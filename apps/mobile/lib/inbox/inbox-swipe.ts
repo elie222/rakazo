@@ -22,6 +22,11 @@ export const SNOOZE_LABELS = {
   nextWeek: msg`Next week`,
 } as const satisfies Record<SnoozePreset, MessageDescriptor>;
 
+export type InboxSwipeActions = {
+  leading?: InboxRowAction;
+  trailing: readonly InboxRowAction[];
+};
+
 /** Swipe right toggles read state; swipe left offers Archive outermost, then Pin, and a full swipe archives. */
 export function inboxRowActions(chat: { unread?: boolean; pinned?: boolean }): {
   leading: InboxRowAction;
@@ -33,8 +38,17 @@ export function inboxRowActions(chat: { unread?: boolean; pinned?: boolean }): {
   };
 }
 
+/** Swipe actions for inactive accounts in the unified inbox: pin or unpin only. */
+export function pinOnlyRowActions(chat: { pinned?: boolean }): InboxSwipeActions {
+  return { trailing: [chat.pinned ? "unpin" : "pin"] };
+}
+
 /** Every row action, as offered to screen readers. */
-export function inboxRowActionList(chat: { unread?: boolean; pinned?: boolean }) {
+export function inboxRowActionList(
+  chat: { unread?: boolean; pinned?: boolean },
+  pinOnly = false,
+): InboxRowAction[] {
+  if (pinOnly) return [chat.pinned ? "unpin" : "pin"];
   const { leading, trailing } = inboxRowActions(chat);
   return [leading, ...trailing];
 }
