@@ -97,11 +97,13 @@ async function loadInbox(account: ParkedAccount) {
       },
     });
     if (unauthorized) {
-      // Immediately clear cached rows for the rejected Space/session (memory + disk) if this
-      // request is still current, before probing whether the token itself is still valid.
-      if (epoch === inboxCache.epoch(key)) {
-        invalidateAccountCache(account.apiBase, account.userId);
+      // Stale request (account was signed out, evicted, switched, or replaced while in flight): abandon cleanly.
+      if (epoch !== inboxCache.epoch(key) || !parkedAccounts().includes(account)) {
+        return null;
       }
+      // Immediately clear cached rows for the rejected Space/session (memory + disk) before
+      // probing whether the token itself is still valid.
+      invalidateAccountCache(account.apiBase, account.userId);
       if (spaceId) {
         // A deleted or inaccessible Space also returns 401; probe without the Space header
         // before evicting the parked session itself.
@@ -112,6 +114,9 @@ async function loadInbox(account: ParkedAccount) {
             unauthorized = true;
           },
         });
+        if (epoch !== inboxCache.epoch(key) || !parkedAccounts().includes(account)) {
+          return null;
+        }
         if (!fresh && !unauthorized) {
           // Keep the parked session on a transient fallback error; its rejected cache is already cleared.
           return null;
@@ -132,6 +137,9 @@ async function loadInbox(account: ParkedAccount) {
     if (!fresh) {
       // Keep any local-first snapshot on transient offline failures instead of regressing to Unavailable.
       return inboxCache.get(key).parked;
+    }
+    if (epoch !== inboxCache.epoch(key) || !parkedAccounts().includes(account)) {
+      return null;
     }
     const parkedSnapshot = {
       id: fresh.id,
