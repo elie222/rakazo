@@ -17,7 +17,9 @@ import {
   accountDisplay,
   blocksWithoutQuoteComments,
   botNameColor,
+  copyableMessageText,
   isPeerReceiptBlocks,
+  isPendingSendMessage,
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
@@ -29,7 +31,8 @@ import { skippedImageLabel } from "@rakazo/i18n/image-skip";
 import { webTokensForAppearance } from "@rakazo/ui-tokens";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { Users } from "lucide-react";
-import { memo, Suspense, use, useCallback, useEffect, useMemo } from "react";
+import type { MouseEvent } from "react";
+import { memo, Suspense, use, useCallback, useEffect, useMemo, useState } from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
@@ -284,10 +287,32 @@ export const MessageView = memo(function MessageView({
   const hoverAnchorIndex =
     firstTextIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : firstTextIndex;
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
+  // All bubbles of a message share one More menu, even when its trigger is on another block.
+  const [menuPoint, setMenuPoint] = useState<DOMRect | null>(null);
+  function openMessageMenu(event: MouseEvent<HTMLDivElement>) {
+    if (
+      event.defaultPrevented ||
+      ("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch") ||
+      window.getSelection()?.isCollapsed === false ||
+      !(event.target instanceof Element) ||
+      !event.currentTarget.contains(event.target) ||
+      event.target.closest(
+        "a, button, input, textarea, select, [contenteditable], img, video, audio",
+      ) ||
+      !copyableMessageText(message)
+    )
+      return;
+    event.preventDefault();
+    setMenuPoint(new DOMRect(event.clientX, event.clientY));
+  }
   const markdown = useUserMarkdown(message.role === "user" && !pointPanel ? blocks : undefined);
+  // Live progress and unconfirmed sends have no stored message to act on.
   const hoverActions =
-    peerReceipt || pointPanel ? null : (
+    peerReceipt || pointPanel || isLive || isPendingSendMessage(message) ? null : (
       <MessageHoverActions
+        contextMenu={
+          menuPoint && { getBoundingClientRect: () => menuPoint, close: () => setMenuPoint(null) }
+        }
         markdown={markdown}
         message={message}
         side={own ? "start" : "end"}
@@ -295,16 +320,17 @@ export const MessageView = memo(function MessageView({
         onReply={onReply}
         onMarkUnread={onMarkUnread}
         markedUnread={markedUnread}
-        pageTarget={isLive ? undefined : artifactTarget}
+        pageTarget={artifactTarget}
         skipImageTarget={meId && message.author?.id === meId ? artifactTarget : undefined}
         onReact={onReact}
         speech={
-          voiceReady && !isLive && canReadAloud && message.role !== "user"
+          voiceReady && canReadAloud && message.role !== "user"
             ? { speaking, disabled: callHoldsSpeaker && !speaking, onSpeak: () => onSpeak(message) }
             : undefined
         }
       />
     );
+  const bubbleActions = hoverActions ? { onContextMenu: openMessageMenu } : undefined;
   const messageContext = (
     <>
       {hideSenderLabel ? null : speakerName ? (
@@ -343,6 +369,7 @@ export const MessageView = memo(function MessageView({
         <div className={cn("flex", own && "justify-end")}>
           <div className="relative flex w-fit max-w-full [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap">
             <div
+              {...bubbleActions}
               data-testid="message-user-bubble"
               className={cn(
                 "max-w-full rounded-2xl px-4 py-2.5 text-body-lg",
@@ -393,7 +420,7 @@ export const MessageView = memo(function MessageView({
         {messageContext}
         <div className="relative w-fit max-w-full [@media(hover:none)]:w-full">
           <div className="flex w-fit max-w-full justify-start [@media(hover:none)]:w-full">
-            <ChatBubble speaker="bot" className="space-y-2.5">
+            <ChatBubble {...bubbleActions} speaker="bot" className="space-y-2.5">
               {visibleNarrationBlocks.map((block, i) => {
                 if (block.kind === "thinking") {
                   return (
@@ -547,7 +574,7 @@ export const MessageView = memo(function MessageView({
                 key={i}
                 className="flex w-fit max-w-full justify-start [@media(hover:none)]:w-full"
               >
-                <ChatBubble speaker="bot">
+                <ChatBubble {...bubbleActions} speaker="bot">
                   <ChatMarkdown streaming renderMention={renderMention} onOpenPage={openPage}>
                     {block.text}
                   </ChatMarkdown>
@@ -770,6 +797,7 @@ export const MessageView = memo(function MessageView({
               >
                 {i === firstTextIndex ? pointMark : null}
                 <ChatBubble
+                  {...bubbleActions}
                   speaker="user"
                   quoteMessageId={quoteMessageId}
                   tint={person?.bubble}
@@ -809,7 +837,7 @@ export const MessageView = memo(function MessageView({
                 key={i}
                 className="relative flex w-fit max-w-full justify-start [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
               >
-                <ChatBubble speaker="bot">
+                <ChatBubble {...bubbleActions} speaker="bot">
                   <div data-quote-message-id={quoteMessageId}>
                     <ChatMarkdown renderMention={renderMention} onOpenPage={openPage}>
                       {block.text}
