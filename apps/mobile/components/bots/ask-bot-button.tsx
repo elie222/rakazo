@@ -1,12 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import { useRouter } from "expo-router";
+import type { StyleProp, ViewStyle } from "react-native";
+import { useWindowDimensions } from "react-native";
 import {
   composerDraftScope,
   readComposerDraft,
   writeComposerDraft,
 } from "../../lib/composer/composer-draft";
 import { offerComposerText } from "../../lib/composer/composer-offer";
+import { emptyStateActionLayout } from "../../lib/layout/empty-state-layout";
 import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
 import { useResolvedAppearance } from "../../lib/native/native";
 import { accountRpcQuery, rpcQuery } from "../../lib/query/query";
@@ -21,14 +24,18 @@ export function AskBotButton({
   prompt,
   label,
   conversationMode,
+  style,
 }: {
   prompt: string;
   label?: string;
   conversationMode?: "shared" | "private";
+  style?: StyleProp<ViewStyle>;
 }) {
   const { t } = useLingui();
   const router = useRouter();
   const colorScheme = useResolvedAppearance();
+  const { fontScale } = useWindowDimensions();
+  const layout = emptyStateActionLayout(fontScale, style);
   const botsQuery = useScreenQuery(rpcQuery("bots/list"), { onForeground: false });
   const meQuery = useScreenQuery(accountRpcQuery("me"), { onForeground: false });
   const userId = meQuery.data?.userId;
@@ -73,8 +80,9 @@ export function AskBotButton({
   return (
     <NativeActionButton
       label={label ?? t`Ask a bot`}
-      fill={false}
+      fill={layout.fill}
       prominence="secondary"
+      style={layout.style}
       onPress={handlePress}
     />
   );
