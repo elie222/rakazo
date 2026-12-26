@@ -352,10 +352,8 @@ it("sends the answers to several questions together", async () => {
   expect(onAnswer).not.toHaveBeenCalled();
   await press("Back");
   expect(
-    [...container.querySelectorAll("[data-row]")]
-      .slice(0, 2)
-      .map((row) => row.getAttribute("data-selected")),
-  ).toEqual(["false", "true"]);
+    [...container.querySelectorAll("[data-row]")].map((row) => row.getAttribute("data-selected")),
+  ).toEqual(["false", "true", "false"]);
   await press("Next");
   // The question stays, so nothing holds Send back.
   await tap("Skip");

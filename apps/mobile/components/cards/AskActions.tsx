@@ -74,6 +74,7 @@ export function AskActions({
   const tap = (act: () => void) => () => {
     if (!step?.justMoved()) act();
   };
+  const choiceState = (chosen: boolean) => (multiple ? { checked: chosen } : { selected: chosen });
   const submitting = pendingAction !== null;
   const optionQuestion = !approval && instructions === undefined && actions.length > 0;
   const choosing =
@@ -201,11 +202,7 @@ export function AskActions({
               disabled={inactive}
               accessibilityState={{
                 disabled: inactive,
-                ...(multiple
-                  ? { checked: chosen }
-                  : selectedAnswer !== undefined || step
-                    ? { selected: chosen }
-                    : {}),
+                ...(multiple || selectedAnswer !== undefined || step ? choiceState(chosen) : {}),
               }}
               accessibilityActions={accessibilityActions}
               onAccessibilityAction={onAccessibilityAction}
@@ -232,9 +229,10 @@ export function AskActions({
               letter={multiple ? undefined : customLetter}
               label={t`Something else`}
               selected={customOpen}
+              muted={!multiple && !customOpen}
               dimmed={Boolean(step && submitting && !customOpen)}
               disabled={submitting}
-              accessibilityState={{ checked: customOpen, disabled: submitting }}
+              accessibilityState={{ disabled: submitting, ...choiceState(customOpen) }}
               onPress={tap(() => (multiple ? change({ customOpen: !customOpen }) : pickOne()))}
             />
             {customOpen ? (

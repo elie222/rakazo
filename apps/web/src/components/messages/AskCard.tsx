@@ -694,7 +694,9 @@ function PromptAskCard({
                   disabled={submitting}
                   onClick={() => pickOne()}
                 >
-                  <Trans>Something else</Trans>
+                  <span className={cn(!customOpen && "text-muted-foreground")}>
+                    <Trans>Something else</Trans>
+                  </span>
                 </OptionRow>
               )}
               {customOpen ? (
