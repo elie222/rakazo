@@ -249,6 +249,30 @@ export function createRunTrustLoaders(
         select: { id: true },
       }),
     );
+  // Routines, webhooks, group/channel messages, or unverified messaging steering claimed
+  // mid-turn switch a direct chat to `awayMode`. Verified owner follow-ups from a linked chat
+  // app (`originTrigger: "messaging"`, `authorUserId === run.userId`, no `channel_message`) stay
+  // direct owner chat.
+  const receivedAwaySteering = async () =>
+    Boolean(
+      await deps.prisma.steeringMessage.findFirst({
+        where: {
+          runId,
+          claimedAt: { not: null },
+          OR: [
+            { originTrigger: { not: null }, NOT: { originTrigger: "messaging" } },
+            { message: { blocks: { array_contains: [{ kind: "channel_message" }] } } },
+            {
+              originTrigger: "messaging",
+              message: {
+                OR: [{ authorUserId: null }, { authorUserId: { not: run.userId } }],
+              },
+            },
+          ],
+        },
+        select: { id: true },
+      }),
+    );
   return {
     directOwnerChatRun,
     loadApprovalRules,
@@ -258,6 +282,7 @@ export function createRunTrustLoaders(
     loadOwnerWords,
     loadEarlierOwnerMessages,
     receivedOutsideMessage,
+    receivedAwaySteering,
   };
 }
 
