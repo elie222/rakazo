@@ -1,5 +1,6 @@
 import type { OAuthCredential } from "@earendil-works/pi-ai";
-import type { ModelBilling } from "@rakazo/adapter-kit";
+import type { ModelBilling, SecretStore } from "@rakazo/adapter-kit";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type {
   ModelApiProtocol,
   ModelContextLimits,
@@ -11,12 +12,15 @@ import {
   MAX_MODEL_MAX_TOKENS,
   ModelApiProtocolSchema,
   ModelContextLimitsSchema,
+  ModelCredentialSchema,
   ModelSettingsSchema,
   parseModelHeaders,
   parseThinkingLevels,
 } from "@rakazo/contracts";
+import { z } from "zod";
 import type { ListedModelDetails } from "./endpoints/listed-model-details.js";
 import { ListedModelDetailsSchema, listedDetails } from "./endpoints/listed-model-details.js";
+import { readModelCredential } from "./model-credential-read.js";
 
 const CORRUPT_MODEL_SECRET_MESSAGE =
   "Stored model credential is corrupt. Connect the provider again.";
@@ -113,8 +117,11 @@ export type StoredModelSecret =
       StoredModelSettings)
   | ({
       kind: "cli";
+      profileId?: string;
+      modelLabels?: Record<string, string>;
       maxTokens?: number;
       enabledModelIds?: string[];
+      unresolvedModelIds?: string[];
       /** Thinking levels each offered model supports, as last probed from the CLI. */
       modelThinkingLevels?: Record<string, ThinkingLevel[]>;
     } & StoredModelLimits &
@@ -164,6 +171,51 @@ function parsedModelIds(value: unknown): string[] | undefined {
         (modelId): modelId is string => typeof modelId === "string" && modelId.trim().length > 0,
       )
     : undefined;
+}
+
+// A pin can outlive the owner's permission to change the bot. This pointer has no secret.
+export function revokedCliSecretId(credentialId: string) {
+  return `revoked-cli-${credentialId}`;
+}
+
+/** A saved login keeps its profile UUID in the credential's secret record ID. */
+export const CLI_PROFILE_PREFIX = "cli-profile-";
+
+// The random profile UUID is a cleanup locator, never a credential. Preserve
+// it on the connection even if its encrypted catalog is lost or unreadable.
+export function profileFromRecordId(id: string) {
+  return id.startsWith(CLI_PROFILE_PREFIX)
+    ? z.uuid().safeParse(id.slice(CLI_PROFILE_PREFIX.length)).data
+    : undefined;
+}
+
+/** A host login has no profile (null). Damaged records (undefined) still need pin checks. */
+export async function savedCliProfileId(
+  secrets: Partial<Pick<SecretStore, "load">> | undefined,
+  ciphertext: string | undefined,
+  secretId: string,
+) {
+  const recorded = profileFromRecordId(secretId);
+  if (recorded || ciphertext === undefined) return recorded;
+  // Older records may have their only cleanup locator in the encrypted catalog.
+  if (!secrets?.load) throw new SecretStoreUnavailableError();
+  try {
+    const secret = parseModelSecret(
+      await readModelCredential(
+        { load: secrets.load.bind(secrets) },
+        ciphertext,
+        secretId,
+        "connection",
+      ),
+    );
+    // The cleanup job accepts only the UUID generated for an owner sign-in.
+    if (secret.kind === "cli")
+      return secret.profileId ? z.uuid().safeParse(secret.profileId).data : null;
+  } catch (error) {
+    // A temporary outage must not discard the only reference to a recoverable login.
+    if (error instanceof SecretStoreUnavailableError) throw error;
+  }
+  return undefined;
 }
 
 function parsedModelThinkingLevels(value: unknown): Record<string, ThinkingLevel[]> | undefined {
@@ -255,11 +307,20 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
     };
   }
   if (parsed.kind === "cli") {
+    if (
+      parsed.profileId !== undefined &&
+      (typeof parsed.profileId !== "string" || !parsed.profileId)
+    ) {
+      throw new Error(CORRUPT_MODEL_SECRET_MESSAGE);
+    }
     const maxTokens = parsedMaxTokens(parsed.maxTokens);
     const enabledModelIds = parsedModelIds(parsed.enabledModelIds);
     const modelThinkingLevels = parsedModelThinkingLevels(parsed.modelThinkingLevels);
     return {
       kind: "cli",
+      unresolvedModelIds: parsedModelIds(parsed.unresolvedModelIds),
+      modelLabels: ModelCredentialSchema.shape.modelLabels.safeParse(parsed.modelLabels).data,
+      ...(parsed.profileId ? { profileId: parsed.profileId } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(enabledModelIds ? { enabledModelIds } : {}),
       ...(modelThinkingLevels ? { modelThinkingLevels } : {}),
@@ -330,6 +391,9 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
     const modelThinkingLevels = parsedModelThinkingLevels(secret.modelThinkingLevels);
     return JSON.stringify({
       kind: "cli",
+      unresolvedModelIds: secret.unresolvedModelIds,
+      modelLabels: secret.modelLabels,
+      ...(secret.profileId ? { profileId: secret.profileId } : {}),
       ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
       ...(secret.enabledModelIds !== undefined ? { enabledModelIds: secret.enabledModelIds } : {}),
       ...(modelThinkingLevels ? { modelThinkingLevels } : {}),
@@ -417,4 +481,20 @@ export function modelBilling(funding: {
 }): ModelBilling {
   if (funding.credits) return "credits";
   return funding.secret ? STORED_MODEL_SECRET_BILLING[funding.secret.kind] : "deployment";
+}
+
+/**
+ * Thinking levels probed for `modelId` on a personal CLI connection: the model's own levels when
+ * probed, `"off"` when the model was probed and offered none, and undefined when the model was
+ * not probed (or the connection predates probing).
+ */
+export function cliThinkingLevels(
+  secret: StoredModelSecret | undefined,
+  modelId: string,
+): ThinkingLevel[] | undefined {
+  if (secret?.kind !== "cli" || !secret.modelThinkingLevels) return undefined;
+  const key = modelId.trim();
+  if (!Object.hasOwn(secret.modelThinkingLevels, key)) return undefined;
+  const levels = secret.modelThinkingLevels[key] ?? [];
+  return levels.length > 0 ? [...levels] : ["off"];
 }

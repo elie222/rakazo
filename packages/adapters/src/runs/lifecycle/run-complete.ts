@@ -500,7 +500,8 @@ async function enqueueHistoryCompaction(ctx: RunContext) {
         COMPACTION_BATCH_SIZE,
       )
     ) {
-      await deps.jobs.enqueue(historyCompactJob(thread.id, run.userId));
+      // Replace pending work so the worker checks this run’s delivery boundary.
+      await deps.jobs.enqueue(historyCompactJob(thread.id, run.userId, run.id));
     }
   } catch (error) {
     getLogger().error("history.compact enqueue failed", error);

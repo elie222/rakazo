@@ -25,10 +25,7 @@ type SubscriptionSignInOptions = {
   modelId: string;
   load: (preferred: { modelId?: string }) => Promise<unknown>;
   finishConnecting: (connectedModelId: string, connectedCredentialId: string) => Promise<boolean>;
-  publishFeedback: (
-    anchor: "connection",
-    next: { error?: string | null; notice?: string | null },
-  ) => void;
+  publishFeedback: (next: { error?: string | null; notice?: string | null }) => void;
   clearFeedback: () => void;
 };
 
@@ -68,9 +65,9 @@ export function useSubscriptionSignIn({
     },
     open: openSignInPage,
     clearError: clearFeedback,
-    onExpired: () => publishFeedback("connection", { error: t`This code expired. Start again.` }),
+    onExpired: () => publishFeedback({ error: t`This code expired. Start again.` }),
     onError: (err, phase) =>
-      publishFeedback("connection", {
+      publishFeedback({
         error: errorText(
           err,
           phase === "start" ? t`Could not start sign-in` : t`Could not finish sign-in`,
@@ -85,7 +82,7 @@ export function useSubscriptionSignIn({
       if (await finishConnecting(savedModelId, saved.id)) return;
       await load({ modelId: savedModelId });
       if (controller.signal.aborted) return;
-      publishFeedback("connection", { notice: t`Subscription connected.` });
+      publishFeedback({ notice: t`Subscription connected.` });
     },
   });
   const leaveSignIn = useCallback(() => cancelOAuth("left"), [cancelOAuth]);
@@ -101,7 +98,7 @@ export function useSubscriptionSignIn({
         const copied = await Clipboard.setStringAsync(login.userCode);
         if (!isCurrent(loginId)) return;
         if (!copied) {
-          publishFeedback("connection", { error });
+          publishFeedback({ error });
           return;
         }
         reportSignInStep("code_copied", loginId);
@@ -110,7 +107,7 @@ export function useSubscriptionSignIn({
       await openProviderPage(login.verificationUri);
       reportSignInStep("page_opened", loginId);
     } catch {
-      if (isCurrent(loginId)) publishFeedback("connection", { error });
+      if (isCurrent(loginId)) publishFeedback({ error });
     } finally {
       if (openingLoginIdRef.current === loginId) openingLoginIdRef.current = null;
     }
@@ -139,11 +136,21 @@ export function useSubscriptionSignIn({
       ),
     );
   }
+  async function openSignInSetup(url: string) {
+    clearFeedback();
+    try {
+      await openProviderPage(url);
+    } catch {
+      publishFeedback({ error: t`Could not open security settings. Try again.` });
+    }
+  }
+
   return {
     ...signIn,
     cancelOAuth,
     leaveSignIn,
     openSignInPage,
+    openSignInSetup,
     startSubscriptionSignIn,
   };
 }

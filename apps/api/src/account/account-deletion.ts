@@ -42,6 +42,7 @@ import type { RouterDeps } from "../router.js";
 import type { SpaceDeletionDeps } from "../spaces/space-deletion.js";
 import { disconnectMeetingCalendarsForDeletion } from "../spaces/space-deletion.js";
 import { afterSpaceDeparture } from "../spaces/space-departure.js";
+import { queueAccountCliCleanup } from "./account-cli-cleanup.js";
 
 /** Bounds one account or organization deletion attempt. Providers may ignore the abort signal, so
  * without it a hung teardown would keep renewing the lease and no later attempt could resume. */
@@ -61,6 +62,7 @@ export async function deleteAccountContent(
   },
   userId: string,
 ): Promise<void> {
+  await queueAccountCliCleanup(deps, userId);
   const deadline = requestDeadline(DELETION_TIMEOUT_MS, "Account deletion timed out");
   let claim: Awaited<ReturnType<typeof claimSpacesLeavingWithAccount>> | undefined;
   let stage = "preflight" as "preflight" | "teardown" | "done";

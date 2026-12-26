@@ -239,6 +239,8 @@ export async function handoffToGroupBot(
         trigger: "follow_up",
         clientNonce,
         sourceMessageId: message.id,
+        // Keep the direct conversation's run off the shared message and event.
+        ...(!inGroup ? { delegatedFromRunId: run.id } : {}),
       },
     });
     const event = await appendEventInTransaction(tx, {

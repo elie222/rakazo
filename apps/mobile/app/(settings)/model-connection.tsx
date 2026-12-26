@@ -31,7 +31,11 @@ import {
   sanitizeModelConnectionError,
   savedCompatibleModelIds,
 } from "@rakazo/core";
-import { localizeModelEntry, modelApiKeyAdvice } from "@rakazo/i18n/model-provider";
+import {
+  localizeModelEntry,
+  modelApiKeyAdvice,
+  modelRefreshNotice,
+} from "@rakazo/i18n/model-provider";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -72,14 +76,8 @@ import { useConfirmModelDisconnect } from "../../lib/models/model-disconnect";
 import { analyticsClient } from "../../lib/native/analytics-surface";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { openProviderPage } from "../../lib/platform/open-url";
+import { useSave } from "../../lib/query/query";
 import { ACCOUNT_SETTINGS, settingsRpc } from "../../lib/query/settings-target";
-
-type ModelSelection = {
-  modelId?: string;
-};
-
-type FeedbackAnchor = "model" | "connection";
 
 /** Connects or manages one provider for the model list that opened it. */
 export default function ModelConnection() {
@@ -162,14 +160,9 @@ export default function ModelConnection() {
 
   const meRef = useRef<MobileMe | null>(null);
   meRef.current = me;
-  const [feedbackAnchor, setFeedbackAnchor] = useState<FeedbackAnchor>("connection");
 
-  function publishFeedback(
-    anchor: FeedbackAnchor,
-    next: { error?: string | null; notice?: string | null },
-  ) {
+  function publishFeedback(next: { error?: string | null; notice?: string | null }) {
     const nextError = next.error ?? null;
-    setFeedbackAnchor(anchor);
     setError(nextError);
     setSavedNotice(next.notice ?? null);
     const message = nextError ?? next.notice ?? null;
@@ -177,16 +170,12 @@ export default function ModelConnection() {
     if (message) AccessibilityInfo.announceForAccessibility(message);
   }
 
-  function clearFeedback() {
-    setFeedbackAnchor("connection");
-    setError(null);
-    setSavedNotice(null);
-  }
+  const clearFeedback = () => publishFeedback({});
 
   const loadGeneration = useRef(0);
 
   const load = useCallback(
-    async (preferred: ModelSelection = {}) => {
+    async (preferred: { modelId?: string } = {}) => {
       if (!request) throw new Error(t`Could not load model settings`);
       const generation = ++loadGeneration.current;
       setError(null);
@@ -230,6 +219,11 @@ export default function ModelConnection() {
     setCredentials((current) => [...current.filter((entry) => entry.id !== saved.id), saved]);
   }
 
+  function selectModel(id: string) {
+    setModelId(id);
+    form.setThinkingLevel(null);
+  }
+
   const modelsForProvider = catalog.filter((entry) => entry.provider === provider);
   const selected = modelsForProvider.find((entry) => entry.id === modelId) ?? modelsForProvider[0];
   const signInSetup = selected?.signInSetup;
@@ -241,6 +235,7 @@ export default function ModelConnection() {
     cancelOAuth,
     leaveSignIn,
     openSignInPage,
+    openSignInSetup,
     startSubscriptionSignIn,
     submitOAuthCode,
   } = useSubscriptionSignIn({
@@ -258,15 +253,6 @@ export default function ModelConnection() {
     publishFeedback,
     clearFeedback,
   });
-
-  async function openSignInSetup(url: string) {
-    clearFeedback();
-    try {
-      await openProviderPage(url);
-    } catch {
-      publishFeedback("connection", { error: t`Could not open security settings. Try again.` });
-    }
-  }
 
   const cancelInFlightWork = useCallback(() => {
     modelProbe.invalidate();
@@ -289,7 +275,7 @@ export default function ModelConnection() {
       void pendingLoad
         .catch((err: unknown) => {
           if (isCurrent()) {
-            publishFeedback("connection", {
+            publishFeedback({
               error: errorText(err, t`Could not load model settings`),
             });
           }
@@ -408,6 +394,39 @@ export default function ModelConnection() {
     );
   }
 
+  const [reloadingModels, setReloadingModels] = useState(false);
+  const refreshModels = useSave({
+    target,
+    save: (id: string, send) =>
+      send(
+        "models/refreshCliModels",
+        { provider, credentialId: id, scope: target.scope },
+        { timeoutMs: MODEL_CONNECT_TIMEOUT_MS },
+      ),
+    onSaved: async (result, id) => {
+      if (credentialIdRef.current !== id) return;
+      setReloadingModels(true);
+      const notice = modelRefreshNotice(result.affectedNames);
+      const reload = load();
+      const generation = loadGeneration.current;
+      const current = () => credentialIdRef.current === id && generation === loadGeneration.current;
+      try {
+        await reload;
+        if (current()) publishFeedback({ notice });
+      } catch (error) {
+        if (current())
+          publishFeedback({
+            error: [notice, errorText(error, t`Could not load model settings`)].join(" "),
+          });
+      } finally {
+        setReloadingModels(false);
+      }
+    },
+    onFailed: (err) => publishFeedback({ error: errorText(err, t`Could not refresh models`) }),
+  });
+
+  const checkingModels = refreshModels.pending || reloadingModels;
+
   async function disconnectCredential() {
     if (!credential) return;
     cancelOAuth();
@@ -418,12 +437,12 @@ export default function ModelConnection() {
         provider: selected?.provider ?? credential.provider,
         credentialId: credential.id,
       });
-      publishFeedback("connection", {
+      publishFeedback({
         notice: t`Disconnected ${ph({ provider: selectedProviderLabel })}.`,
       });
       router.back();
     } catch (err) {
-      publishFeedback("connection", {
+      publishFeedback({
         error: errorText(err, t`Could not disconnect this provider`),
       });
     } finally {
@@ -477,10 +496,10 @@ export default function ModelConnection() {
         refreshGeneration = loadGeneration.current;
         await refresh;
         if (refreshGeneration !== loadGeneration.current) return;
-        publishFeedback("connection", { notice: t`Saved.` });
+        publishFeedback({ notice: t`Saved.` });
       } catch (err) {
         if (refreshGeneration !== loadGeneration.current) return;
-        publishFeedback("connection", {
+        publishFeedback({
           error: errorText(err, t`Could not load model settings`),
         });
       }
@@ -488,7 +507,7 @@ export default function ModelConnection() {
       const message = connectionErrorText(err, t`Could not connect this provider`);
       // The compatible form saves from the header, out of sight of its message.
       if (isOpenAiCompatible) Alert.alert(message);
-      publishFeedback("connection", { error: message });
+      publishFeedback({ error: message });
     } finally {
       setPending(null);
     }
@@ -532,10 +551,6 @@ export default function ModelConnection() {
   ) : savedNotice ? (
     <Text style={styles.secondary}>{savedNotice}</Text>
   ) : null;
-
-  function toggleAdvanced() {
-    setShowAdvanced((visible) => !visible);
-  }
 
   const savedHeaderEndpointMatches = savedCompatibleEndpointMatches(baseUrl, credential?.baseUrl);
   const visibleHeaderRows =
@@ -626,7 +641,7 @@ export default function ModelConnection() {
       probeLabels={menuLabels}
       probeModels={probeModels}
       showAdvanced={showAdvanced}
-      onToggleAdvanced={toggleAdvanced}
+      onToggleAdvanced={() => setShowAdvanced((visible) => !visible)}
       headerRows={visibleHeaderRows}
       onChangeHeaderRows={changeHeaderRows}
       savedHeaderPlaceholder={(row) =>
@@ -812,15 +827,9 @@ export default function ModelConnection() {
               <SettingsGroup>
                 <MenuPicker
                   label={t`Model`}
-                  choices={modelsForProvider.map((entry) => ({
-                    key: entry.id,
-                    label: entry.label,
-                  }))}
+                  choices={modelsForProvider.map(({ id, label }) => ({ key: id, label }))}
                   value={modelId}
-                  onChange={(id) => {
-                    setModelId(id);
-                    form.setThinkingLevel(null);
-                  }}
+                  onChange={selectModel}
                   disabled={busy}
                 />
               </SettingsGroup>
@@ -846,7 +855,7 @@ export default function ModelConnection() {
                 (gatewayOnlySave ? !gatewayDirty : apiKey.trim().length < 8)
               }
               label={
-                pending === "connect" && feedbackAnchor === "connection"
+                pending === "connect"
                   ? t`Saving…`
                   : gatewayOnlySave
                     ? t`Save`
@@ -867,12 +876,9 @@ export default function ModelConnection() {
             modelId={modelId}
             hasCredential={Boolean(credential)}
             busy={busy}
-            saving={pending === "connect" && feedbackAnchor === "connection"}
+            saving={pending === "connect"}
             onModelsLoaded={onCliModelsLoaded}
-            onSelectModel={(id) => {
-              setModelId(id);
-              form.setThinkingLevel(null);
-            }}
+            onSelectModel={selectModel}
             onConnect={() => void connectKey()}
           />
         ) : null}
@@ -940,16 +946,23 @@ export default function ModelConnection() {
             <>
               {compatConfig}
               {feedback}
-              {modelList}
-              {disconnectButton}
             </>
           ) : credential ? (
             <>
               {provider === me?.hostCredentialProvider ? serverCredentialsNote : null}
+              {credential.canRefreshModels ? (
+                <NativeActionButton
+                  label={checkingModels ? t`Checking…` : t`Refresh models`}
+                  disabled={busy || checkingModels}
+                  onPress={() => {
+                    clearFeedback();
+                    refreshModels.run(credential.id);
+                  }}
+                  prominence="secondary"
+                />
+              ) : null}
               {catalogConnectionControls}
-              {feedbackAnchor === "connection" ? feedback : null}
-              {modelList}
-              {disconnectButton}
+              {feedback}
             </>
           ) : provider === me?.hostCredentialProvider ? (
             <>
@@ -974,14 +987,11 @@ export default function ModelConnection() {
               {feedback}
             </>
           )
-        ) : credential ? (
-          <>
-            {feedback}
-            {disconnectButton}
-          </>
         ) : (
           feedback
         )}
+        {selected ? modelList : null}
+        {disconnectButton}
       </ScrollView>
     </SafeAreaView>
   );

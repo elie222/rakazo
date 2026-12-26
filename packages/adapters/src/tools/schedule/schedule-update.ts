@@ -4,6 +4,7 @@ import { isOneShotRoutineCrons, nextCronDateAcross, offsetDateTime } from "@raka
 import { Prisma } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { mcpEventToolError, validateMcpRoutineEvent } from "../../mcp/events/event-client.js";
+import { inboundRoutineModelRefusal, saveInboundTrigger } from "../../models/model-roles.js";
 import {
   routineEndError,
   routineEnded,
@@ -49,6 +50,7 @@ import {
   ensureWebhookKey,
   eventsResult,
   routineEventsFor,
+  triggerSaveError,
   webhookKeyStore,
 } from "./schedule-events.js";
 import { carriedRunAtForTimezone } from "./schedule-timezone.js";
@@ -302,12 +304,26 @@ export async function updateScheduleFromTool(
       botId: input.botId,
       userId: input.userId,
       on: input.on,
+      modelProvider: existing.modelProvider,
       oneShot: isOneShotRoutineCrons(crons),
     });
     if ("error" in resolved) return { error: resolved.error };
     events = withStoredWatchFilter(resolved.events, events);
   } else if (isOneShotRoutineCrons(crons) && hasRoutineEvents(events)) {
     return { error: "A one-time schedule takes no events; remove them with on {} first." };
+  }
+  if (input.on === undefined && input.active === true && hasRoutineEvents(events)) {
+    const bot = await deps.prisma.bot.findFirst({
+      where: { id: input.botId, spaceId: input.spaceId, archivedAt: null },
+      select: { modelProvider: true },
+    });
+    if (!bot) return { error: "Bot not found." };
+    const refusal = await inboundRoutineModelRefusal(
+      deps.prisma,
+      existing,
+      existing.modelProvider ?? bot.modelProvider,
+    );
+    if (refusal) return { error: refusal };
   }
   if (edit.filters) {
     const { watch: _previous, ...otherFilters } = events.eventFilters;
@@ -413,6 +429,9 @@ export async function updateScheduleFromTool(
       userId: existing.userId,
       id: existing.id,
       bot: { archivedAt: null },
+      ...(timingChanged || eventsChanged
+        ? { updatedAt: existing.updatedAt, modelProvider: existing.modelProvider }
+        : {}),
       ...(timingChanged ? { active: existing.active, nextRunAt: existing.nextRunAt } : {}),
       // A watch added since the read keeps its routine alongside the chat; a new interval applies
       // only to the watch it was read with.
@@ -438,18 +457,22 @@ export async function updateScheduleFromTool(
       ...(endChanged ? { endsAt } : {}),
     },
   } satisfies Prisma.RoutineUpdateManyArgs;
-  // A later resume must never lose its wake to a pause still publishing its change.
-  const { count } = timingChanged
-    ? await deps.prisma.$transaction(async (tx) => {
-        const updated = await tx.routine.updateMany(change);
-        if (!updated.count) return updated;
-        if (active && nextRunAt)
-          await deps.jobs.enqueueIn(tx, routineWakeupJob(existing.id, nextRunAt));
-        else if (existing.active) await deps.jobs.cancelIn(tx, routineJobKey(existing.id));
-        return updated;
-      })
-    : await deps.prisma.routine.updateMany(change);
-  if (count === 0) {
+  // Keep the model check, timing change and wakeup in the same transaction.
+  const writeResult = await saveInboundTrigger(
+    deps.prisma,
+    active && hasRoutineEvents(events) ? existing : null,
+    async (tx) => {
+      const updated = await tx.routine.updateMany(change);
+      if (!updated.count || !timingChanged) return updated;
+      if (active && nextRunAt)
+        await deps.jobs.enqueueIn(tx, routineWakeupJob(existing.id, nextRunAt));
+      else if (existing.active) await deps.jobs.cancelIn(tx, routineJobKey(existing.id));
+      return updated;
+    },
+    timingChanged,
+  ).catch(triggerSaveError);
+  if ("error" in writeResult) return writeResult;
+  if (writeResult.count === 0) {
     return {
       error:
         timingChanged || input.expected || editsPrompt

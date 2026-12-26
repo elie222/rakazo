@@ -2,6 +2,7 @@ import type { BackgroundJob, JobPublisher } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import { deferFutureRoutine } from "../runs/assembly/run-routines.js";
 import { createRunExecutor } from "../runs/executor/executor.js";
+import * as watches from "./routine-watch.js";
 
 describe("routine scheduling", () => {
   it("never fires a future occurrence early", async () => {
@@ -97,6 +98,33 @@ function pendingTimerFixture(reuse = true, patch: Record<string, unknown> = {}) 
   } as unknown as Parameters<typeof createRunExecutor>[0]);
   return { executor, prisma, routine, tx, enqueue, append, scheduledAt };
 }
+
+it("keeps a last watch firing distinct from timer catch-up after retirement", async () => {
+  const { executor, prisma, tx, scheduledAt } = pendingTimerFixture(false, {
+    watch: { kind: "files" },
+    crons: [],
+    endsAt: new Date(Date.now() + 60_000),
+  });
+  Object.assign(prisma, { thread: tx.thread });
+  const at = scheduledAt.toISOString();
+  const tick = vi.spyOn(watches, "tickRoutineWatch").mockResolvedValue({
+    run: true,
+    state: { checkedAt: at, outcome: "changed", fingerprint: "new", detail: null },
+    nextRunAt: new Date(Date.now() + 120_000),
+    note: "changed",
+  });
+  try {
+    await executor.wakeRoutine("routine-1", at);
+    expect(tx.run.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        clientNonce: expect.stringMatching(/^routine-watch:routine-1:/),
+      }),
+    });
+    expect(tx.run.findMany).not.toHaveBeenCalled();
+  } finally {
+    tick.mockRestore();
+  }
+});
 
 describe("recurring routine catch-up", () => {
   it("skips a scheduled tick while an earlier run from the same timer is active", async () => {

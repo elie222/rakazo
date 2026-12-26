@@ -194,6 +194,8 @@ export async function executeCloudAgentTool(
           followupDispatchedAt: null,
           status: "running",
           generation: { increment: 1 },
+          replyOriginRunId: run.id,
+          replyOriginGeneration: agent.generation + 1,
           version: { increment: 1 },
           nextPollAt: new Date(),
           errorCount: 0,

@@ -48,6 +48,20 @@ async function hasBotReplyBlock(
   return replies.some((reply) => storedMessageBlocks(reply).some(predicate));
 }
 
+function replyLoader(prisma: PrismaClient, run: Pick<Run, "id" | "threadId">) {
+  let repliesPromise: Promise<Array<{ id: string; blocks: unknown }>> | undefined;
+  const loadReplies = () =>
+    (repliesPromise ??= prisma.message.findMany({
+      where: { runId: run.id, threadId: run.threadId, role: "bot" },
+      select: { id: true, blocks: true },
+    }));
+  return loadReplies;
+}
+
+export function retiredByTypedAnswer(prisma: PrismaClient, run: Pick<Run, "id" | "threadId">) {
+  return hasBotReplyBlock(replyLoader(prisma, run), isTypedAnswerBlock);
+}
+
 /** Resolve the conversation that authorized delegation, including after restart or a result wake. */
 export async function loadRunOrigin(prisma: PrismaClient, run: RunOrigin) {
   if (!isDelegatedRun(run.trigger)) return null;
@@ -70,12 +84,7 @@ export async function loadRunOrigin(prisma: PrismaClient, run: RunOrigin) {
       },
     });
     if (!origin) return null;
-    let repliesPromise: Promise<Array<{ id: string; blocks: unknown }>> | undefined;
-    const loadReplies = () =>
-      (repliesPromise ??= prisma.message.findMany({
-        where: { runId: origin.id, threadId: origin.threadId, role: "bot" },
-        select: { id: true, blocks: true },
-      }));
+    const loadReplies = replyLoader(prisma, origin);
     if (origin.status === "cancelled") {
       // Typing an answer retires a waiting parent, without revoking its delegated work.
       if (!(await hasBotReplyBlock(loadReplies, isTypedAnswerBlock))) return null;

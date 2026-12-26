@@ -406,6 +406,65 @@ it("fans out bot.updated to the bot's shared thread and every member's private t
   ]);
 });
 
+it("checks newly reachable chat routines before committing a private mode switch", async () => {
+  const tx = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    bot: { update: vi.fn().mockResolvedValue({ id: "bot" }) },
+  };
+  const checkInboundModel = vi.fn().mockRejectedValue(new Error("incompatible"));
+  const append = vi.fn().mockResolvedValue({ seq: 1 });
+  await expect(
+    commitBotUpdate(
+      {
+        prisma: {
+          $transaction: async (run: (client: typeof tx) => Promise<unknown>) => run(tx),
+        } as never,
+        notify: vi.fn(),
+        spaceId: "space",
+        threadId: "thread",
+        botId: "bot",
+        data: { conversationMode: "private" },
+        emitBotUpdated: true,
+        checkInboundModel,
+      },
+      append,
+    ),
+  ).rejects.toThrow("incompatible");
+  expect(append).not.toHaveBeenCalled();
+});
+
+it.each([true, false])(
+  "serializes override removal with main model saves (emit %s)",
+  async (emitBotUpdated) => {
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      bot: { findUnique: async () => null, update: vi.fn().mockResolvedValue({ id: "bot" }) },
+    };
+    const transaction = vi.fn(async (run: (client: typeof tx) => Promise<unknown>) => run(tx));
+    const checkInboundModel = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("incompatible"));
+    tx.bot.update.mockRejectedValueOnce({ code: "P2034" });
+    await expect(
+      commitBotUpdate({
+        prisma: { ...tx, $transaction: transaction } as never,
+        notify: vi.fn(),
+        spaceId: "space",
+        threadId: "thread",
+        botId: "bot",
+        data: { modelProvider: null, modelId: null },
+        emitBotUpdated,
+        checkInboundModel,
+      }),
+    ).rejects.toThrow("incompatible");
+    expect(transaction).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.objectContaining({ isolationLevel: "Serializable" }),
+    );
+    expect(tx.bot.update).toHaveBeenCalledOnce();
+  },
+);
 describe("a bot that becomes shared", () => {
   it("moves every member's mute from their private chat to the shared one", async () => {
     const writes: Array<{ threadId: string; userId: string; muted?: boolean }> = [];

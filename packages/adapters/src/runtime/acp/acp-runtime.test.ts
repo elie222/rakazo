@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
+import type { watch } from "node:fs";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,12 +12,15 @@ import type {
   ConnectorTool,
 } from "@rakazo/adapter-kit";
 import { ConnectionSetupError } from "@rakazo/contracts";
-import { STEERING_CONTINUATION_PROMPT } from "@rakazo/core";
+import { ClientError, STEERING_CONTINUATION_PROMPT } from "@rakazo/core";
+import { accountPreferencesChangesScope, publishSpaceChange } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   approvalPausedToolResult,
   internalAgentToolResult,
 } from "../../approvals/approval-effect.js";
+import { ProfileWatchError, watchOwnerProfile } from "../../cli-models/owner-cli-profile.js";
+import { InMemoryRealtimeFanout } from "../../notifications/realtime.js";
 import { antigravityAgent } from "../../providers/agent-cli/antigravity/antigravity-agent.js";
 import { midTaskMessageFromPrompt } from "../../runs/assembly/run-replies.prompt.js";
 import { buildApprovalContinuation } from "../../runs/lifecycle/run-effects.js";
@@ -327,6 +332,19 @@ describe("acpAgentRuntime", () => {
     expect(requests("session/new")).toHaveLength(2);
   });
 
+  it("separates sessions and working folders when a bot switches connections", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const { threadId, model } = request();
+    for (const connectionId of ["first", "second", "first"]) {
+      const turn = await collect(runtime, request({ threadId, model: { ...model, connectionId } }));
+      expect(turn.error).toBeUndefined();
+    }
+    const folders = requests("session/new").map((event) => (event.params as { cwd: string }).cwd);
+    expect(folders).toHaveLength(2);
+    expect(folders[0]).not.toBe(folders[1]);
+    expect(requests("session/resume")).toHaveLength(1);
+  });
+
   it("starts a new session with the chat so far, and continues it with only what is new", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const threadId = `thread-${randomUUID()}`;
@@ -535,6 +553,26 @@ describe("acpAgentRuntime", () => {
     expect(promptText()).toContain("[You]: Reply from the other turn");
   });
 
+  it("keeps successive delivery groups out of each other's resumable session", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+    for (const id of ["fake/large", "fake/default"]) {
+      const result = await collect(
+        runtime,
+        request({
+          threadId,
+          model: { provider: "fake-agent", connectionId: "shared", id },
+          isolateSession: true,
+        }),
+      );
+      expect(result.error).toBeUndefined();
+    }
+    expect(requests("session/new")).toHaveLength(2);
+    expect(requests("session/resume")).toHaveLength(0);
+    expect(requests("session/load")).toHaveLength(0);
+    expect(requests("session/delete")).toHaveLength(2);
+  });
+
   it("runs a routine beside the chat in a session of its own", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const threadId = `thread-${randomUUID()}`;
@@ -692,6 +730,57 @@ describe("acpAgentRuntime", () => {
     expect(resumed.text).toBe('Done: {"sent":true}');
   });
 
+  it("routes Antigravity attachment reads through the offered MCP tools only", async () => {
+    const runtime = acpAgentRuntime(
+      fallback,
+      descriptor({
+        sessionMeta: antigravityAgent.sessionMeta,
+        toolCallName: antigravityAgent.toolCallName,
+        reportedToolName: antigravityAgent.reportedToolName,
+      }),
+      { accessCheck: allowed },
+    );
+    const threadId = `thread-${randomUUID()}`;
+    const tools: ConnectorTool[] = [
+      {
+        name: "read_file",
+        description: "Read a file",
+        readOnly: true,
+        inputSchema: {
+          type: "object",
+          properties: { path: { type: "string" } },
+          required: ["path"],
+        },
+      },
+    ];
+    const executeTool = vi.fn(async (_name: string, _args: unknown) => ({ error: "PDF document" }));
+    const first = await collect(
+      runtime,
+      request({
+        threadId,
+        tools: [...tools, { ...tools[0]!, name: "shell" }],
+        executeTool,
+        prompt: "read attachment",
+      }),
+    );
+    expect(first.error).toBeUndefined();
+    expect(first.text).toContain("PDF document");
+    expect(executeTool.mock.calls[0]?.slice(0, 2)).toEqual([
+      "read_file",
+      { path: "attachments/example.pdf" },
+    ]);
+    const settings = (method: string) => JSON.stringify(requests(method)[0]?.params);
+    expect(settings("session/new")).toContain("rakazo_read_file");
+    expect(settings("session/new")).toContain("rakazo_shell");
+    const second = await collect(
+      runtime,
+      request({ threadId, tools, executeTool, prompt: "native read" }),
+    );
+    expect(second.error?.message).toContain("own tools (read_file)");
+    expect(executeTool).toHaveBeenCalledTimes(1);
+    expect(settings("session/resume")).not.toContain("rakazo_shell");
+  });
+
   it("stops a turn in which the agent uses a tool of its own", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const threadId = `thread-${randomUUID()}`;
@@ -794,6 +883,235 @@ describe("acpAgentRuntime", () => {
     expect(requests("session/delete")).toHaveLength(1);
     expect(requests("session/resume")).toHaveLength(1);
   });
+
+  it("does not spend a backup on an expired personal sign-in", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), {
+      ownerAgent: async () => ({
+        descriptor: descriptor({ sessionMeta: () => ({ fake: { signedOut: true } }) }),
+        start: async (write) => write(),
+      }),
+    });
+    const resolveFallbackModel = vi.fn();
+    const { error } = await collect(
+      runtime,
+      request({
+        model: {
+          ...request().model,
+          cliProfile: { ownerId: "user", profileId: "profile", secretId: "fixture" },
+        },
+        fallbackModels: [{ provider: "other", id: "backup" }],
+        resolveFallbackModel,
+      }),
+    );
+    expect(resolveFallbackModel).not.toHaveBeenCalled();
+    expect(error).toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("does not launch or spend a backup when the sign-in was revoked during setup", async () => {
+    const start = vi.fn(async () => {
+      throw new ClientError("FORBIDDEN", "Revoked");
+    });
+    const close = vi.fn(async () => {});
+    const runtime = acpAgentRuntime(fallback, descriptor(), {
+      ownerAgent: async () => ({
+        descriptor: descriptor(),
+        start,
+        profile: { [Symbol.asyncDispose]: close },
+      }),
+    });
+    const resolveFallbackModel = vi.fn();
+    const { error } = await collect(
+      runtime,
+      request({
+        model: {
+          ...request().model,
+          cliProfile: { ownerId: "user", profileId: "profile", secretId: "fixture" },
+        },
+        fallbackModels: [{ provider: "other", id: "backup" }],
+        resolveFallbackModel,
+      }),
+    );
+    expect(start).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+    expect(error).toMatchObject({ code: "FORBIDDEN" });
+    expect(requests("initialize")).toHaveLength(0);
+    expect(resolveFallbackModel).not.toHaveBeenCalled();
+  });
+
+  it("yields during startup and rename checks but still revokes a missing profile", async () => {
+    const controller = new AbortController();
+    const emitter = new EventEmitter();
+    const subscribe = (_path: string, _options: unknown, onChange: () => void) =>
+      emitter.on("change", onChange);
+    const home = mkdtempSync(join(dir, "watch-"));
+    try {
+      const starting = watchOwnerProfile(home, controller, async () => true, {
+        ownerId: "member",
+        subscribe: subscribe as unknown as typeof watch,
+      });
+      expect(starting).toBeInstanceOf(Promise);
+      await starting;
+      expect(controller.signal.aborted).toBe(false);
+      rmSync(home, { recursive: true });
+      emitter.emit("change", "rename");
+      expect(controller.signal.aborted).toBe(false);
+      await vi.waitFor(() => expect(controller.signal.reason).toBeInstanceOf(ClientError));
+    } finally {
+      controller.abort();
+    }
+  });
+
+  it("checks only the affected member on a committed account change", async () => {
+    const realtime = new InMemoryRealtimeFanout();
+    const controller = new AbortController();
+    const current = vi.fn(async () => false);
+    try {
+      await watchOwnerProfile(dir, controller, current, { ownerId: "member", realtime });
+      await publishSpaceChange(realtime, accountPreferencesChangesScope("other"), "preferences");
+      expect(current).not.toHaveBeenCalled();
+      await publishSpaceChange(realtime, accountPreferencesChangesScope("member"), "preferences");
+      await vi.waitFor(() => expect(controller.signal.reason).toBeInstanceOf(ClientError));
+      expect(current).toHaveBeenCalledTimes(1);
+    } finally {
+      controller.abort();
+      await realtime.close();
+    }
+  });
+
+  it("recovers a missed revocation even when its profile never leaves disk", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const current = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
+    const subscribe = () => new EventEmitter();
+    try {
+      await watchOwnerProfile(dir, controller, current, {
+        ownerId: "member",
+        subscribe: subscribe as unknown as typeof watch,
+      });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(current).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(controller.signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(controller.signal.reason).toBeInstanceOf(ClientError);
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(current).toHaveBeenCalledTimes(2);
+    } finally {
+      controller.abort();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([3, 4])("checks ownership before configuration write at step %i", async (denyAt) => {
+    let starts = 0;
+    const runtime = acpAgentRuntime(fallback, descriptor(), {
+      ownerAgent: async () => ({
+        descriptor: descriptor({ sessionMeta: () => ({ fake: { thinkingLevels: true } }) }),
+        start: async (write) => {
+          if (++starts === denyAt) throw new ClientError("FORBIDDEN", "Revoked");
+          return write();
+        },
+      }),
+    });
+    const { error } = await collect(
+      runtime,
+      request({
+        model: {
+          ...request().model,
+          thinkingLevel: "low",
+          cliProfile: { ownerId: "user", profileId: "profile", secretId: "fixture" },
+        },
+      }),
+    );
+    expect(error).toMatchObject({ code: "FORBIDDEN" });
+    expect(requests("session/set_config_option")).toHaveLength(denyAt - 3);
+    expect(requests("session/prompt")).toHaveLength(0);
+  });
+
+  it("drops unsent context when authorization fails before prompt dispatch", async () => {
+    let starts = 0;
+    const runtime = acpAgentRuntime(fallback, descriptor(), {
+      ownerAgent: async () => ({
+        descriptor: descriptor(),
+        start: async (open) => {
+          if (++starts === 3) throw new Error("authorization timed out");
+          return open();
+        },
+      }),
+    });
+    const threadId = randomUUID();
+    const model = {
+      ...request().model,
+      cliProfile: { ownerId: "user", profileId: "profile", secretId: "fixture" },
+    };
+    const failed = await collect(runtime, request({ threadId, model }));
+    expect(failed.error).toMatchObject({ message: "authorization timed out" });
+    expect(requests("session/new")).toHaveLength(1);
+    expect(requests("session/prompt")).toHaveLength(0);
+    expect((await collect(runtime, request({ threadId, model }))).error).toBeUndefined();
+    expect(requests("session/new")).toHaveLength(2);
+  });
+
+  it("starts the chat over after its profile monitor fails during a prompt", async () => {
+    let monitor: AbortController | undefined;
+    const runtime = acpAgentRuntime(fallback, descriptor(), {
+      ownerAgent: async (_request, controller) => {
+        monitor = controller;
+        return { descriptor: descriptor(), start: async (open) => open() };
+      },
+    });
+    const threadId = randomUUID();
+    const model = {
+      ...request().model,
+      cliProfile: { ownerId: "user", profileId: "profile", secretId: "fixture" },
+    };
+    const executeTool = vi.fn(async () => ({ ok: true }));
+    const pending = collect(runtime, request({ threadId, model, prompt: "note", executeTool }));
+    await vi.waitFor(() => expect(executeTool).toHaveBeenCalled());
+    monitor?.abort(new ProfileWatchError());
+    expect((await pending).error).toBeInstanceOf(ProfileWatchError);
+    const next = await collect(runtime, request({ threadId, model }));
+    expect(next.error).toBeUndefined();
+    expect(requests("session/resume")).toHaveLength(0);
+    expect(requests("session/new")).toHaveLength(2);
+  });
+
+  it.each(["startup", "event", "removed"])(
+    "distinguishes profile monitor failure from removal (%s)",
+    async (mode) => {
+      const runtime = acpAgentRuntime(fallback, descriptor(), {
+        ownerAgent: async (_request, controller) => {
+          const emitter = new EventEmitter();
+          const subscribe = () => {
+            if (mode === "startup") throw new Error("resource limit");
+            return emitter;
+          };
+          await watchOwnerProfile(
+            mode === "removed" ? join(tmpdir(), randomUUID()) : tmpdir(),
+            controller,
+            async () => true,
+            { ownerId: "member", subscribe: subscribe as unknown as typeof watch },
+          );
+          if (mode === "event") emitter.emit("error", new Error("monitor unavailable"));
+          return { descriptor: descriptor(), start: async (open) => open() };
+        },
+      });
+      const { text, error } = await collect(
+        runtime,
+        request({
+          model: {
+            ...request().model,
+            cliProfile: { ownerId: "user", profileId: "profile", secretId: "fixture" },
+          },
+          fallbackModels: [{ provider: "openrouter", id: "some/backup" }],
+          resolveFallbackModel: async (provider, id) => ({ provider, id }),
+        }),
+      );
+      if (mode === "removed") expect(error?.message).toContain("disconnected");
+      else expect(error).toBeInstanceOf(ProfileWatchError);
+      expect(text).toBe("");
+    },
+  );
 
   it("moves a turn the agent failed to the person's backup model", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
@@ -1221,6 +1539,23 @@ describe("probeAcpAgent", () => {
     expect(requests("initialize")).toHaveLength(1);
     expect(requests("session/new")).toHaveLength(1);
     expect(requests("session/prompt")).toHaveLength(0);
+  });
+
+  it("distinguishes an empty model list from missing or malformed options", async () => {
+    const probe = (configOptions: unknown[]) =>
+      probeAcpAgent(
+        descriptor({
+          sessionMeta: () => ({ fake: { configOptions } }),
+        }),
+      );
+    await expect(probe([{ id: "model", options: [] }])).resolves.toEqual({ models: [] });
+    await expect(probe([{ id: "model", options: [], currentValue: "retired" }])).resolves.toEqual({
+      models: [],
+    });
+    await expect(probe([])).rejects.toBeInstanceOf(ConnectionSetupError);
+    await expect(probe([{ id: "model", options: [{}] }])).rejects.toBeInstanceOf(
+      ConnectionSetupError,
+    );
   });
 
   it("reports a missing binary with the descriptor's install message", async () => {

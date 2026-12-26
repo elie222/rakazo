@@ -2,7 +2,13 @@ import type { AgentRunRequest, AgentRuntime, JobPublisher } from "@rakazo/adapte
 import { historyCompactJob } from "@rakazo/adapter-kit";
 import { blocksToAgentHistoryText, botMessageContext, sliceWellFormed } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { recordUsage, runAsTenant, storedMessageBlocks } from "@rakazo/db";
+import {
+  inboundHistorySources,
+  loadRunHistory,
+  recordUsage,
+  runAsTenant,
+  storedMessageBlocks,
+} from "@rakazo/db";
 import { getLogger, unwrapJobPayload } from "@rakazo/logging";
 import type {
   ConfiguredMemoryProvider,
@@ -219,6 +225,7 @@ export interface CompactHistoryDeps {
     userId: string;
     spaceId: string;
     botId?: string;
+    summaryOf?: { runId: string; threadId: string };
   }) => Promise<AgentRunRequest["model"]>;
 }
 
@@ -226,6 +233,7 @@ export async function compactHistory(
   deps: CompactHistoryDeps,
   threadId: string,
   requesterId?: string,
+  sourceRunId?: string,
 ): Promise<void> {
   const thread = await deps.prisma.thread.findUniqueOrThrow({ where: { id: threadId } });
   const anchor = thread.sideChatOfMessageId
@@ -249,6 +257,83 @@ export async function compactHistory(
     }))
   ) {
     return;
+  }
+  const sourceScope = {
+    threadId,
+    botId,
+    spaceId: thread.spaceId,
+    userId: requesterId ?? thread.userId,
+    status: "completed" as const,
+  };
+  let deliveryStart: number | undefined;
+  let completedAt: Date | null = null;
+  async function continueBacklog(nextMessageSeq: number, cursor: number | null) {
+    if (
+      !shouldEnqueueCompaction(nextMessageSeq, cursor, HISTORY_WINDOW_SIZE, COMPACTION_BATCH_SIZE)
+    )
+      return;
+    let nextRunId = sourceRunId;
+    if (deliveryStart != null && (cursor ?? NOTHING_COMPACTED) + 1 >= deliveryStart) {
+      // A newer delivery may have completed during compaction. Recheck its boundary.
+      if (!completedAt) return;
+      const later = await deps.prisma.run.findFirst({
+        where: { ...sourceScope, completedAt: { gt: completedAt } },
+        orderBy: [{ completedAt: "desc" }, { id: "desc" }],
+        select: { id: true },
+      });
+      if (!later) return;
+      nextRunId = later.id;
+    }
+    await deps.jobs.enqueue(historyCompactJob(threadId, requesterId, nextRunId));
+  }
+  if (sourceRunId) {
+    const source = await deps.prisma.run.findFirst({
+      where: { ...sourceScope, id: sourceRunId },
+      select: {
+        id: true,
+        threadId: true,
+        botId: true,
+        userId: true,
+        spaceId: true,
+        trigger: true,
+        completedAt: true,
+        sourceMessageId: true,
+      },
+    });
+    if (!source) return;
+    const inboundSources = await inboundHistorySources(deps.prisma, source);
+    if (!inboundSources) return;
+    if (inboundSources.length) {
+      // Resolve every linked delivery, including groups outside the replay window.
+      const { firstSiblingSeq, inboundDelivery } = await loadRunHistory(
+        deps.prisma,
+        source,
+        0,
+        undefined,
+        undefined,
+        {
+          includeToolHistory: false,
+          inboundSources,
+          finalized: true,
+        },
+      );
+      if (firstSiblingSeq !== undefined) {
+        if (!inboundDelivery?.roots.length) return;
+        // Each root is the first message of its delivery. Never read a summary
+        // or advance its shared cursor across any part of the current deliveries.
+        const roots = await deps.prisma.message.aggregate({
+          where: { threadId, id: { in: inboundDelivery.roots }, authorUserId: null, role: "user" },
+          _count: true,
+          _min: { seq: true },
+        });
+        if (roots._count !== inboundDelivery.roots.length || roots._min.seq == null) return;
+        deliveryStart = roots._min.seq;
+        completedAt = source.completedAt;
+        if ((thread.historyCompactedUpToSeq ?? NOTHING_COMPACTED) + 1 >= deliveryStart) {
+          return continueBacklog(thread.nextMessageSeq, thread.historyCompactedUpToSeq);
+        }
+      }
+    }
   }
   const previousCursor = thread.historyCompactedUpToSeq;
   const previousGeneration = thread.historyCompactionGeneration;
@@ -323,7 +408,10 @@ export async function compactHistory(
     batch = await deps.prisma.message.findMany({
       where: { threadId, seq: { gt: range.fromSeqExclusive } },
       orderBy: { seq: "asc" },
-      take: range.take,
+      take:
+        deliveryStart == null
+          ? range.take
+          : Math.min(range.take, deliveryStart - fromSeqExclusive - 1),
       select: {
         id: true,
         seq: true,
@@ -422,9 +510,16 @@ export async function compactHistory(
   const resolveModel = deps.resolveModel;
   if (modelCreditOfferings() && !resolveModel)
     throw new Error("Approved model summaries require the metered model resolver");
-  const model = resolveModel
+  const model: AgentRunRequest["model"] = resolveModel
     ? // Their credentials are only readable as them.
-      await runAsTenant({ spaceId, userId }, () => resolveModel({ userId, spaceId, botId }))
+      await runAsTenant({ spaceId, userId }, () =>
+        resolveModel({
+          userId,
+          spaceId,
+          botId,
+          ...(sourceRunId ? { summaryOf: { runId: sourceRunId, threadId } } : {}),
+        }),
+      )
     : deps.deploymentModelConfigured
       ? {
           // Provider must come from the same resolver as the key, not a hardcoded one.
@@ -444,6 +539,9 @@ export async function compactHistory(
             billing: modelBilling({}),
           };
         })();
+  // A legacy job cannot authorize a personal login. Leave the cursor intact for
+  // the next completed turn, which enqueues compaction with its own run ID.
+  if (model.cliProfile && !sourceRunId) return;
   if (!deps.runtime.describe().capabilities.compaction || model.provider === "scripted") {
     getLogger().info(`history.compact skipped for thread ${threadId}: no usable summarizer model`);
     return;
@@ -456,6 +554,7 @@ export async function compactHistory(
       botId,
       threadId,
       runId: `compact:${threadId}:${fromSeqExclusive}`,
+      auxiliaryResource: { kind: "compaction", requesterId: userId, spaceId, sourceRunId },
       usageOperationKind: "compaction",
       onUsage: async (event) => {
         await recordUsage(deps.prisma, event, {
@@ -561,7 +660,7 @@ export async function compactHistory(
   // Private member chats never write summaries to Space-owned external semantic memory.
   // Saving only after the compare-and-set also prevents losing workers from creating duplicates.
   let semanticMemory: ConfiguredMemoryProvider | null = null;
-  if (!isPrivateMemberThread) {
+  if (!isPrivateMemberThread && deliveryStart == null) {
     try {
       semanticMemory = await deps.memoryProviders.resolve(thread.spaceId);
     } catch (error) {
@@ -631,14 +730,5 @@ export async function compactHistory(
   // Drain a pre-existing backlog at queue speed rather than one batch per completed run, which
   // for a thread that accumulated thousands of messages before semantic memory was enabled would
   // otherwise leave most of that history in neither the verbatim window nor the external store.
-  if (
-    shouldEnqueueCompaction(
-      latest.nextMessageSeq,
-      latest.historyCompactedUpToSeq,
-      HISTORY_WINDOW_SIZE,
-      COMPACTION_BATCH_SIZE,
-    )
-  ) {
-    await deps.jobs.enqueue(historyCompactJob(threadId, requesterId));
-  }
+  await continueBacklog(latest.nextMessageSeq, latest.historyCompactedUpToSeq);
 }

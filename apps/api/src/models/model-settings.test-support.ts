@@ -154,6 +154,7 @@ export function setupModelSettings(
     $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
   } as unknown as PrismaClient;
   Object.assign(tx, {
+    routine: prisma.routine,
     userModelPreference: prisma.userModelPreference,
     userModelCredential: prisma.userModelCredential,
   });

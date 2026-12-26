@@ -959,6 +959,7 @@ function fixture({
         message: {
           create: vi.fn(async () => inboundMessage),
           update: vi.fn(async () => inboundMessage),
+          updateMany: vi.fn(async () => ({ count: 1 })),
         },
         event: { create: vi.fn(async ({ data }: { data: object }) => ({ ...data, seq: 1 })) },
         task: {
@@ -1000,6 +1001,10 @@ function fixture({
       if (busyTrigger) {
         expect(pending[0]).toMatchObject({ runId: null, originTrigger: "webhook" });
         await createPendingSteeringRun(tx as never, run);
+        expect(tx.message.updateMany).toHaveBeenCalledWith({
+          where: { threadId: run.threadId, id: { in: [inboundMessage.id] } },
+          data: { runId: run.id },
+        });
       }
       expect(run.trigger).toBe("webhook");
       expect(run.sourceMessageId).toBe(inboundMessage.id);

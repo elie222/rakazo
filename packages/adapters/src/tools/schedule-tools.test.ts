@@ -2512,8 +2512,13 @@ describe("schedule tools with events", () => {
       },
       event: { create: vi.fn(async () => ({ seq: 1 })) },
     };
+    const main = { position: 0, role: "main", provider: "regular", modelId: "sample" };
     const prisma = accountZonePrisma(
       {
+        spacePolicy: { findUnique: async () => null },
+        spaceMember: { findUnique: async () => null },
+        spaceSettingOverride: { findUnique: async () => null },
+        userModelRoleChoice: { findMany: async () => [main] },
         routine: { create, findMany: noRoutines },
         user: { findUnique: vi.fn(async () => null) },
         bot: {
@@ -2536,8 +2541,60 @@ describe("schedule tools with events", () => {
       jobs: { enqueue },
       secretStore: { put },
     } as unknown as Parameters<typeof createScheduleFromTool>[0];
-    return { deps, create, enqueue, put, key, notices, tx };
+    return { deps, create, enqueue, put, key, notices, main, tx };
   }
+
+  it.skipIf(process.platform !== "linux")(
+    "refuses a webhook inheriting a personal main model before creating its key",
+    async () => {
+      const { deps, create, put, main } = eventDeps();
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        main.provider = "antigravity-cli";
+        const result = await createScheduleFromTool(deps, {
+          ...owner,
+          ...scheduleCreateFields({ name: "Hook", prompt: "Check", on: { webhook: true } }),
+        });
+        expect(result).toEqual({ error: expect.stringContaining("Choose a different model") });
+        expect(put).not.toHaveBeenCalled();
+        expect(create).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it.skipIf(process.platform !== "linux").each([undefined, "UTC"])(
+    "rechecks the model when a webhook watch is saved with timezone %s",
+    async (timezone) => {
+      const { deps, create, enqueue, put, main } = eventDeps();
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        put.mockImplementationOnce(async () => {
+          main.provider = "antigravity-cli";
+          return { id: "secret-1", ciphertext: "sealed" };
+        });
+        const input = {
+          ...owner,
+          name: "Hook",
+          prompt: "Check",
+          schedule: { watch: { kind: "files", paths: ["inbox"] } },
+          on: { webhook: true },
+          timezone,
+        };
+        const result = await createScheduleFromTool(deps, input);
+        expect(put).toHaveBeenCalledOnce();
+        expect(result).toEqual({ error: expect.stringContaining("Choose a different model") });
+        expect(create).not.toHaveBeenCalled();
+        expect(enqueue).not.toHaveBeenCalled();
+        main.provider = "regular";
+        await expect(createScheduleFromTool(deps, input)).resolves.toMatchObject({ ok: true });
+        expect(enqueue).toHaveBeenCalledOnce();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it("refuses an end on a routine events start, before making its webhook key", async () => {
     const { deps, create, put } = eventDeps();
@@ -2732,18 +2789,86 @@ describe("schedule tools with events", () => {
   const routineUpdateDeps = (row: typeof deployRoutine) => {
     const { deps, tx } = eventDeps();
     const updateMany = vi.fn(async () => ({ count: 1 }));
+    const routine = { findFirst: vi.fn(async () => row), updateMany };
     const updateDeps = {
       ...deps,
       prisma: {
         ...deps.prisma,
-        routine: { findFirst: vi.fn(async () => row), updateMany },
-        $transaction: async (run: (client: unknown) => Promise<unknown>) =>
-          run({ ...tx, routine: { updateMany } }),
+        routine,
+        $transaction: async (run: (client: unknown) => Promise<unknown>) => run({ ...tx, routine }),
       },
       jobs: { enqueueIn: vi.fn(), cancelIn: vi.fn() },
     } as unknown as Parameters<typeof updateScheduleFromTool>[0];
     return { updateDeps, updateMany };
   };
+
+  it.skipIf(process.platform !== "linux")(
+    "can clear the last trigger while keeping a personal model on a timed routine",
+    async () => {
+      const row = {
+        ...deployRoutine,
+        crons: ["0 9 * * *"],
+        nextRunAt: new Date("2035-01-01T09:00:00Z"),
+        modelProvider: "antigravity-cli",
+        modelId: "fixture",
+      };
+      const { updateDeps, updateMany } = routineUpdateDeps(row);
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      try {
+        const result = await updateScheduleFromTool(updateDeps, {
+          ...owner,
+          routineId: row.id,
+          schedule: {},
+          on: {},
+        });
+        expect(result).toMatchObject({ ok: true });
+        expect(updateMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              webhookEnabled: false,
+              githubEnabled: false,
+              messageProvider: null,
+              emailSenders: null,
+            }),
+          }),
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it("cannot resume a webhook after the owner changed its model", async () => {
+    const row = {
+      ...deployRoutine,
+      active: false,
+      modelProvider: "fixture",
+      updatedAt: new Date("2026-01-01T00:00:00Z"),
+    };
+    const { updateDeps } = routineUpdateDeps(row);
+    const current = {
+      ...row,
+      modelProvider: "antigravity-cli",
+      updatedAt: new Date("2026-01-02T00:00:00Z"),
+    };
+    Object.assign(updateDeps.prisma.routine, {
+      updateMany: async ({ where }: { where: Partial<typeof row> }) => {
+        if (where.updatedAt && where.updatedAt !== current.updatedAt) return { count: 0 };
+        if (where.modelProvider && where.modelProvider !== current.modelProvider)
+          return { count: 0 };
+        current.active = true;
+        return { count: 1 };
+      },
+    });
+    const result = await updateScheduleFromTool(updateDeps, {
+      ...owner,
+      routineId: row.id,
+      schedule: {},
+      active: true,
+    });
+    expect(current.active).toBe(false);
+    expect(result).toHaveProperty("error");
+  });
 
   it("replaces a routine's events on update and keeps a routine with a trigger", async () => {
     const { updateDeps, updateMany } = routineUpdateDeps(deployRoutine);

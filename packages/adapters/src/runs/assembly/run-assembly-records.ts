@@ -17,8 +17,9 @@ import {
   businessComputerSharedWithOthers,
   effectiveMemoryScope,
   expireRunToolQuestions,
+  inboundHistorySources,
   isPrivateBot,
-  loadRunHistoryMessages,
+  loadRunHistory,
   loadRunTurnState,
   ModelLockedError,
   measureContentRead,
@@ -205,9 +206,11 @@ export function compactedHistoryCursor(
     historyCompactedUpToSeq?: number | null;
     historyCompactionSummary?: string | null;
   },
-  options: { routine: boolean; groupTurn: boolean },
+  options: { routine: boolean; groupTurn: boolean; inbound?: boolean },
 ): number | undefined {
-  if (options.routine || options.groupTurn || thread.externalConversationId) return undefined;
+  // An inbound delivery may have to discard a summary containing another group’s inputs.
+  if (options.routine || options.groupTurn || options.inbound || thread.externalConversationId)
+    return undefined;
   const cursor = thread.historyCompactedUpToSeq;
   const summary = thread.historyCompactionSummary?.trim();
   if (cursor == null || !summary || summary.length > MAX_COMPACTED_SUMMARY_CHARS) return undefined;
@@ -231,11 +234,14 @@ export async function loadRunRecords(
   if (isDelegatedRun(run.trigger) && run.delegatedFromRunId && !origin)
     throw new RunOriginUnauthorizedError();
   const conversationRun = origin ?? run;
+  const inboundSources = await inboundHistorySources(deps.prisma, conversationRun);
+  if (!inboundSources && conversationRun.trigger === "media")
+    throw new RunOriginUnauthorizedError();
   const messagingSource =
     conversationRun.trigger === "messaging" && conversationRun.sourceMessageId
       ? await deps.prisma.message.findUnique({
           where: { id: conversationRun.sourceMessageId },
-          select: { id: true, blocks: true, clientNonce: true },
+          select: { id: true, blocks: true, clientNonce: true, role: true, authorUserId: true },
         })
       : null;
   const source = messagingSource ? readMessageBlocks(messagingSource) : undefined;
@@ -286,48 +292,44 @@ export async function loadRunRecords(
           earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
         }
       : undefined;
-  const messagesPromise = threadPromise.then((loadedThread) =>
+  const historyPromise = threadPromise.then((loadedThread) =>
     parts.timing.measure("history_load", () =>
       measureContentRead(parts.timing.historyRead, async () => {
         const compactedCursor = compactedHistoryCursor(loadedThread, {
           routine: Boolean(historyRoutine),
           groupTurn: Boolean(historyGroupTurn),
+          inbound: Boolean(inboundSources?.length),
         });
-        const rows = await loadRunHistoryMessages(
-          deps.prisma,
-          run,
-          historyLimit,
-          historyGroupTurn,
-          historyRoutine,
-          {
+        const readHistory = (afterSeq?: number) =>
+          loadRunHistory(deps.prisma, run, historyLimit, historyGroupTurn, historyRoutine, {
             includeToolHistory: mayReplayToolHistory,
-            ...(compactedCursor !== undefined ? { afterSeq: compactedCursor } : {}),
-          },
-        );
-        const resolved =
+            inboundSources,
+            ...(afterSeq !== undefined ? { afterSeq } : {}),
+          });
+        const history = await readHistory(compactedCursor);
+        const rows = history.messages;
+        if (
           compactedCursor === undefined ||
           rows.length === historyLimit ||
           (isContiguousAfterCursor(rows, compactedCursor) &&
             (!run.sourceMessageId || rows.some((row) => row.id === run.sourceMessageId)))
-            ? rows
-            : // Fall back to the full legacy window if the uncompacted range has a gap or predates
-              // the current source message, matching selectCompactedHistory.
-              await loadRunHistoryMessages(
-                deps.prisma,
-                run,
-                historyLimit,
-                historyGroupTurn,
-                historyRoutine,
-                { includeToolHistory: mayReplayToolHistory },
-              );
-        parts.timing.historyRows(resolved.length);
-        return resolved;
+        ) {
+          parts.timing.historyRows(rows.length);
+          return history;
+        }
+        // Fall back to the full legacy window if the uncompacted range has a gap or predates the
+        // current source message, matching selectCompactedHistory.
+        const full = await readHistory();
+        parts.timing.historyRows(full.messages.length);
+        return full;
       }),
     ),
   );
+  const messagesPromise = historyPromise.then((history) => history.messages);
   // Observed early so an error before readThreadHistory never becomes an unhandled rejection.
   void bestEffort("load run history", messagesPromise);
   const [
+    inboundHistory,
     policy,
     _organizationPolicy,
     sourceMessage,
@@ -347,6 +349,8 @@ export async function loadRunRecords(
     runLoginRedactions,
     runCodeRedactions,
   ] = await Promise.all([
+    // Only inbound runs need delivery boundaries before loading shared memory.
+    inboundSources?.length ? historyPromise : undefined,
     readSpacePolicy(deps.prisma, run.spaceId),
     // Warm the read cache alongside spacePolicy so connector discovery avoids a serial hop.
     typeof deps.prisma.space?.findUniqueOrThrow === "function"
@@ -524,6 +528,8 @@ export async function loadRunRecords(
     origin,
     conversationRun,
     conversationThread,
+    messagingAuthorId:
+      !nonOwnerChatRun && messagingSource?.role === "user" ? messagingSource.authorUserId : null,
     sourceBlocks,
     channelId,
     messagingChannelRun,
@@ -531,6 +537,8 @@ export async function loadRunRecords(
     bot: memberComputer ? { ...bot, computerId: memberComputer.id, computer: memberComputer } : bot,
     thread,
     messages: messagesPromise,
+    firstSiblingSeq: inboundHistory?.firstSiblingSeq,
+    inboundDelivery: inboundHistory?.inboundDelivery,
     contextStrategy,
     peerMessage,
     task,
@@ -629,13 +637,12 @@ export async function connectRun(
     signal: AbortSignal.any([runAbortController.signal, toolAbortController.signal]),
     ...connectedContext(connectedPlugins),
   };
-  const memoryScope = configuredMemory
-    ? effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
-    : null;
-  // A member's private chat sends nothing to the Space's outside memory connection.
-  const semanticMemory: SemanticMemoryProvider | null = privateMemberUserId
-    ? null
-    : (configuredMemory?.provider ?? null);
+  // Outside memory cannot exclude sibling instructions, even after compaction.
+  // A member's private chat also stays off the Space's memory connection.
+  const memory =
+    privateMemberUserId || parts.records.firstSiblingSeq != null ? null : configuredMemory;
+  const memoryScope = memory ? effectiveMemoryScope(bot.memoryScope, memory.defaultScope) : null;
+  const semanticMemory: SemanticMemoryProvider | null = memory?.provider ?? null;
 
   await deps.events.append({
     spaceId: run.spaceId,

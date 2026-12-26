@@ -431,6 +431,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
       expect(run.task.prompt).toContain("Review the overnight report.");
       expect(run.threadId).toBe(await chatOf(alice));
       expect(run.threadId).not.toBe(sharedThreadId);
+      expect(run.clientNonce?.startsWith(`routine-run:${alice}:`)).toBe(true);
     } finally {
       await system.run.updateMany({
         where: { routineId: routine.id },

@@ -103,11 +103,22 @@ export function stopProcessTree(child: ChildProcess): void {
 }
 
 /** Checks lstat results. On Windows the user's profile or temp directory provides access control. */
-function isPrivateDirectory(info: Stats): boolean {
+export function isPrivateDirectory(info: Stats): boolean {
   const uid = process.getuid?.();
   return (
     info.isDirectory() && (uid === undefined || (info.uid === uid && (info.mode & 0o077) === 0))
   );
+}
+
+export async function privateDirectory(profile: string, create: boolean) {
+  if (create) {
+    try {
+      await mkdir(profile, { mode: 0o700 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  }
+  return isPrivateDirectory(await lstat(profile));
 }
 
 /**
@@ -116,12 +127,7 @@ function isPrivateDirectory(info: Stats): boolean {
  */
 export async function privateProfile(name: string, label: string): Promise<string> {
   const profile = join(homedir(), name);
-  try {
-    await mkdir(profile, { mode: 0o700 });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-  }
-  if (!isPrivateDirectory(await lstat(profile))) {
+  if (!(await privateDirectory(profile, true))) {
     throw new Error(
       `Make ${name} in the Rakazo worker's home a private directory before using ${label}.`,
     );

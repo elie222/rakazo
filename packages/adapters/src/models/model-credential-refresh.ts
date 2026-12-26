@@ -350,7 +350,11 @@ export async function updateStoredModelSecret(
   secretStore: Pick<SecretStore, "load" | "put">,
   scope: { userId: string; spaceId: string },
   secretId: string,
-  update: (secret: StoredModelSecret) => StoredModelSecret | null,
+  update: (
+    secret: StoredModelSecret,
+    ciphertext: string,
+    tx: Prisma.TransactionClient,
+  ) => StoredModelSecret | null | Promise<StoredModelSecret | null>,
 ): Promise<boolean> {
   return withModelCredentialLock(secretId, () =>
     holdSecretNotifications(() =>
@@ -363,10 +367,12 @@ export async function updateStoredModelSecret(
             select: { ciphertext: true },
           });
           if (!row) return false;
-          const next = update(
+          const next = await update(
             parseModelSecret(
               await readModelCredential(secretStore, row.ciphertext, secretId, "refresh"),
             ),
+            row.ciphertext,
+            tx,
           );
           if (next)
             await persistStoredModelSecret(

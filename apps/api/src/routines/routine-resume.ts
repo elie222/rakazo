@@ -1,9 +1,9 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import { routineWakeupJob } from "@rakazo/adapter-kit";
-import { firstWatchCheck } from "@rakazo/adapters";
+import { firstWatchCheck, hasRoutineEvents, inboundRoutineModelRefusal } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { isOneShotRoutineCrons, nextCronDateAcross } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertCanChangeLockedBot,
   restoreBotUnderComputerQuota,
@@ -65,18 +65,45 @@ export async function resumeRoutinesAfterRestore(
     where: marked,
     select: { id: true, spaceId: true },
   });
-  for (const { id } of routines) {
+  for (const { id, spaceId } of routines) {
     // Under the row lock, so the schedule is computed from the routine as it stands, and with
     // its wakeup in the same transaction, so a routine is never on without one.
-    await deps.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM routines WHERE id = ${id} FOR UPDATE`;
+    const resume = async (tx: Prisma.TransactionClient) => {
+      // Serialize inherited model checks with bot edits even on group restore.
+      await tx.$queryRaw`SELECT r.id FROM routines r JOIN bots b ON b.id = r."botId"
+        WHERE r.id = ${id} FOR UPDATE OF r, b`;
       const routine = await tx.routine.findFirst({
         where: { ...marked, id },
-        select: { botId: true, active: true, crons: true, timezone: true, watch: true },
+        select: {
+          botId: true,
+          active: true,
+          crons: true,
+          timezone: true,
+          watch: true,
+          modelProvider: true,
+          bot: { select: { modelProvider: true } },
+          webhookEnabled: true,
+          githubEnabled: true,
+          messageProvider: true,
+          emailSenders: true,
+          spaceEvents: true,
+          subscriptions: true,
+        },
       });
       if (!routine) return;
       if (actor) await assertCanChangeLockedBot(tx, actor, routine.botId);
-      if (routine.active || isOneShotRoutineCrons(routine.crons)) {
+      // Restoring the bot must not re-enable a trigger that can no longer run.
+      if (
+        routine.active ||
+        isOneShotRoutineCrons(routine.crons) ||
+        ((hasRoutineEvents(routine) ||
+          (Array.isArray(routine.spaceEvents) && routine.spaceEvents.length > 0)) &&
+          (await inboundRoutineModelRefusal(
+            tx,
+            { userId, spaceId },
+            routine.modelProvider ?? routine.bot.modelProvider,
+          )))
+      ) {
         await tx.routine.update({ where: { id }, data: { resumeOnRestore: false } });
         return;
       }
@@ -89,7 +116,10 @@ export async function resumeRoutinesAfterRestore(
         data: { active: true, nextRunAt, resumeOnRestore: false },
       });
       if (nextRunAt) await deps.jobs.enqueueIn(tx, routineWakeupJob(id, nextRunAt));
-    });
+    };
+    await withTransactionRetry(() =>
+      deps.prisma.$transaction(resume, { isolationLevel: "Serializable" }),
+    );
   }
   for (const spaceId of new Set(routines.map((routine) => routine.spaceId)))
     await deps.events?.publishSpaceChange?.(spaceId, "routines");

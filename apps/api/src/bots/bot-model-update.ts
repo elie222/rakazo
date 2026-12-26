@@ -57,6 +57,7 @@ export async function validateBotModelUpdate(
   });
   if (!result.ok) throw new InvalidBotModelSettingsError(result.error);
   return {
+    validatedCli: result.validatedCli,
     modelPatch: sameModel
       ? undefined
       : { modelProvider: provider, modelId: model, modelCredentialId: credentialId },

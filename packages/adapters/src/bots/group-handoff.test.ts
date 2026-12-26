@@ -321,6 +321,7 @@ describe("explicit group destinations", () => {
           threadId: "group-thread",
           botId: "bot-b",
           trigger: "follow_up",
+          delegatedFromRunId: run.id,
           sourceMessageId: "message-1",
         }),
       }),

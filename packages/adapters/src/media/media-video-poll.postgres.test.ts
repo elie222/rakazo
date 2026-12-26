@@ -275,6 +275,13 @@ describePostgres("background video delivery (PostgreSQL)", () => {
   it("posts a video finished after a restart to the chat that asked, once", async () => {
     const h = await setup();
     const other = await owner();
+    const pin = {
+      modelPinned: true,
+      modelProvider: "regular",
+      modelId: "custom",
+      thinkingLevel: "high",
+    };
+    await asSystem(prisma).run.update({ where: { id: h.user.run.id }, data: pin });
     const jobId = await h.submit();
     expect(h.media.submissions).toBe(1);
     // Restart: the scheduled poll is lost, and recovery finds the job from the database alone.
@@ -302,6 +309,7 @@ describePostgres("background video delivery (PostgreSQL)", () => {
     expect(await h.messages(other.thread.id)).toHaveLength(0);
     const wakes = await h.wakes();
     expect(wakes).toHaveLength(1);
+    expect(wakes[0]).toMatchObject({ delegatedFromRunId: h.user.run.id, ...pin });
     expect(wakes[0]!.task.prompt).toContain("finished");
     // Recovery leaves a finished job alone.
     h.enqueued.length = 0;

@@ -12,8 +12,7 @@ import type {
   AgentRuntime,
   AgentRuntimeEvent,
 } from "@rakazo/adapter-kit";
-import { DEFAULT_THINKING_LEVEL } from "@rakazo/contracts";
-import { abortableDelay, clampCatalogThinkingLevel, pollUntil } from "@rakazo/core";
+import { abortableDelay, ClientError, pollUntil } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { isTerminatingReplyResult, terminatingReplyText } from "../../approvals/approval-effect.js";
 import { cliEnv, privateFolder } from "../../cli-models/cli-process.js";
@@ -35,12 +34,8 @@ import {
 import { fallbackSystemPrompt } from "../runtime.prompt.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import type { AcpConnection } from "./acp-connection.js";
-import { AcpRequestError, startAcpAgent } from "./acp-connection.js";
-import {
-  extractAcpThinkingLevels,
-  findAcpConfigOption,
-  flattenAcpOptionValues,
-} from "./acp-probe.js";
+import { AcpRequestError, dispatchAcpRequest, startAcpAgent } from "./acp-connection.js";
+import { selectModel, selectThinkingLevel } from "./acp-model-selection.js";
 import type { AgentSession } from "./acp-sessions.js";
 import {
   claimSession,
@@ -82,12 +77,19 @@ let toolHostModels: Models | undefined;
 
 type Update = Record<string, unknown>;
 
+interface OwnerAgent {
+  profile?: AsyncDisposable;
+  descriptor: AcpAgentDescriptor;
+  start: <T>(open: () => T) => Promise<T>;
+}
+
 type SessionOwner = "chat" | "routine" | "helper" | "parallel";
 type SessionRetention = "temporary" | "cached" | "dropped";
 type TurnProgress = "preparing" | "sent" | "acknowledged" | "completed";
 
 interface AcpAgentRuntimeOptions {
   accessCheck?: PersonalCliAccessCheck;
+  ownerAgent?: (request: AgentRunRequest, controller: AbortController) => Promise<OwnerAgent>;
 }
 
 /**
@@ -120,7 +122,19 @@ export function acpAgentRuntime(
       const signal = context?.signal
         ? AbortSignal.any([context.signal, controller.signal])
         : controller.signal;
-      const turn = runAcpTurn(descriptor, request, context, signal, queue.push, options).then(
+      let authorized = !request.model.cliProfile;
+      const turn = runAcpTurn(
+        descriptor,
+        request,
+        context,
+        signal,
+        queue.push,
+        options,
+        controller,
+        () => {
+          authorized = true;
+        },
+      ).then(
         () => queue.close(),
         (error: unknown) => queue.fail(error instanceof Error ? error : new Error(String(error))),
       );
@@ -149,6 +163,9 @@ export function acpAgentRuntime(
         started ||
         context?.signal?.aborted ||
         failure instanceof OwnToolUseError ||
+        failure instanceof ClientError ||
+        !authorized ||
+        controller.signal.reason instanceof ClientError ||
         !backup ||
         !request.resolveFallbackModel
       ) {
@@ -182,11 +199,22 @@ async function runAcpTurn(
   signal: AbortSignal,
   push: (event: AgentRuntimeEvent) => void,
   options: AcpAgentRuntimeOptions,
+  controller: AbortController,
+  onAuthorized: () => void,
 ): Promise<void> {
-  const refusal = options.accessCheck
-    ? await options.accessCheck()
-    : `${descriptor.label} runs only inside the Rakazo API and worker.`;
-  if (refusal) throw new Error(refusal);
+  let owner: OwnerAgent | undefined;
+  if (request.model.cliProfile) {
+    if (!options.ownerAgent) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+    owner = await options.ownerAgent(request, controller);
+    descriptor = owner.descriptor;
+    onAuthorized();
+  } else {
+    const refusal = options.accessCheck
+      ? await options.accessCheck()
+      : `${descriptor.label} runs only inside the Rakazo API and worker.`;
+    if (refusal) throw new Error(refusal);
+  }
+  await using _profile = owner?.profile;
   signal.throwIfAborted();
 
   // A helper call (a summary, a check, a page revision, a meeting answer) is not a chat turn: it
@@ -195,17 +223,23 @@ async function runAcpTurn(
   const oneShot =
     request.tools.length === 0 ||
     (request.usageOperationKind !== "answer" && request.usageOperationKind !== "subagent");
-  const chatKey = sessionKey(descriptor.id, request.botId, request.threadId);
+  // The same bot and thread can run against different personal connections.
+  const accountScope = JSON.stringify([
+    descriptor.id,
+    request.model.connectionId ?? null,
+    request.model.cliProfile?.profileId ?? null,
+  ]);
+  const chatKey = sessionKey(accountScope, request.botId, request.threadId);
   // A routine beside the chat reads only its recent messages, so it neither needs nor grows the
   // chat's session. It keeps one of its own for its run only while it waits for approval.
-  const besideChat = request.recentRoutineHistory === true;
+  const besideChat = request.recentRoutineHistory === true || request.isolateSession === true;
   let routine: { session: AgentSession; host: ToolHost } | undefined;
   const key = besideChat
-    ? sessionKey(descriptor.id, request.botId, `${request.threadId}:${request.runId}`)
+    ? sessionKey(accountScope, request.botId, `${request.threadId}:${request.runId}`)
     : chatKey;
   const cwd = join(
     agentFolder(),
-    createHash("sha256").update(`${descriptor.id}\0${request.botId}`).digest("hex").slice(0, 24),
+    createHash("sha256").update(`${accountScope}\0${request.botId}`).digest("hex").slice(0, 24),
   );
   await mkdir(cwd, { recursive: true, mode: 0o700 });
   const files = await mkdtemp(join(tmpdir(), "rakazo-agent-cli-turn-"));
@@ -219,6 +253,7 @@ async function runAcpTurn(
     progress: "preparing",
   };
   let replyText = "";
+  let historyAdvanced = false;
   let retention: SessionRetention = "temporary";
   /** The final reply a tool that ends the turn carries. */
   let terminatedReply: string | undefined;
@@ -232,14 +267,14 @@ async function runAcpTurn(
   };
   // Two turns of one chat at once (a group chat can run several) must not share a session: the
   // second gets one of its own from the chat history, removed afterwards like a helper's.
-  const owner: SessionOwner = oneShot
+  const sessionOwner: SessionOwner = oneShot
     ? "helper"
     : !claimSession(key)
       ? "parallel"
       : besideChat
         ? "routine"
         : "chat";
-  const claimed = owner === "chat" || owner === "routine";
+  const claimed = sessionOwner === "chat" || sessionOwner === "routine";
   // Taken as the turn starts: only replies written before then can be in its history.
   const includeOwnReplies = claimed && takeReplyElsewhere(key);
   const known = claimed ? findSession(key) : undefined;
@@ -394,8 +429,8 @@ async function runAcpTurn(
       toolServer: ACP_TOOL_SERVER,
       env: cliEnv(process.env),
     });
-    signal.throwIfAborted();
-    const agent = startAcpAgent(
+    const spawn = startAcpAgent.bind(
+      null,
       descriptor.command,
       launch.args,
       { cwd, env: launch.env },
@@ -455,12 +490,29 @@ async function runAcpTurn(
         },
       },
     );
-    connection = agent;
+    const open = () => {
+      signal.throwIfAborted();
+      // Keep the handle for cleanup even if the authorization transaction cannot commit.
+      connection = spawn();
+      return connection;
+    };
+    connection = owner ? await owner.start(open) : open();
+    const agent = connection;
     const step = <T>(work: Promise<T>) =>
       awaitStep(work, agent, signal, descriptor, () => ({
         quiet: toolsRunning === 0,
         since: Math.max(quietSince, agent.lastHeardAt()),
       }));
+
+    const dispatch = (method: string, params: Update) =>
+      dispatchAcpRequest(owner, () => {
+        signal.throwIfAborted();
+        // Follow-up prompts do not reset acknowledgement of the message.
+        if (method === "session/prompt" && turnState.progress === "preparing") {
+          turnState.progress = "sent";
+        }
+        return agent.request<Update>(method, params);
+      });
 
     const init = await step(
       agent.request<Update>("initialize", {
@@ -487,7 +539,7 @@ async function runAcpTurn(
     const sessionMeta = descriptor.sessionMeta?.({
       instructions: request.instructions || fallbackSystemPrompt(false),
       // Named only when this turn has one, so the CLI never looks for a server it was not given.
-      ...(toolServer ? { toolServer: ACP_TOOL_SERVER } : {}),
+      ...(toolServer ? { toolServer: ACP_TOOL_SERVER, toolNames: [...byName.keys()] } : {}),
     });
     const sessionParams = sessionMeta ? { _meta: sessionMeta } : {};
     // A session continues where the CLI can resume or load it; otherwise the chat starts over.
@@ -498,11 +550,11 @@ async function runAcpTurn(
       const resume = { sessionId: session.id, cwd: session.cwd, mcpServers, ...sessionParams };
       try {
         if (sessionCapabilities.resume) {
-          opened = await step(agent.request<Update>("session/resume", resume));
+          opened = await step(dispatch("session/resume", resume));
         } else {
           // Loading replays the session's history as updates; Rakazo already shows it.
           replaying = true;
-          opened = await step(agent.request<Update>("session/load", resume));
+          opened = await step(dispatch("session/load", resume));
         }
         sessionId = session.id;
         retention = "cached";
@@ -520,9 +572,7 @@ async function runAcpTurn(
     }
     if (known && !session) forgetSession(key);
     if (!session) {
-      opened = await step(
-        agent.request<Update>("session/new", { cwd, mcpServers, ...sessionParams }),
-      );
+      opened = await step(dispatch("session/new", { cwd, mcpServers, ...sessionParams }));
       if (typeof opened.sessionId !== "string") {
         throw new Error(`${descriptor.label} did not start a session.`);
       }
@@ -530,7 +580,7 @@ async function runAcpTurn(
     }
     const activeSessionId = sessionId!;
     const configOptions = await selectModel(
-      agent,
+      dispatch,
       activeSessionId,
       opened,
       request.model.id,
@@ -538,7 +588,7 @@ async function runAcpTurn(
       step,
     );
     await selectThinkingLevel(
-      agent,
+      dispatch,
       activeSessionId,
       configOptions,
       request.model.thinkingLevel,
@@ -559,18 +609,19 @@ async function runAcpTurn(
     const takesImages = Boolean((capabilities.promptCapabilities as Update | undefined)?.image);
     const compact = request.compactSession;
     current.canCompact = compactSupport.get(activeSessionId) ?? current.canCompact;
-    if (compact && (owner !== "chat" || fresh || !current.canCompact)) {
+    if (compact && (sessionOwner !== "chat" || fresh || !current.canCompact)) {
       const text = "This session doesn’t offer compaction.";
       push({ type: "text", text });
       push({ type: "done", text });
       return;
     }
     if (compact && includeOwnReplies) noteReplyElsewhere(key);
+    historyAdvanced = !compact;
     const turn = await prepareTurn(
       request,
       current,
       fresh,
-      includeOwnReplies || besideChat,
+      includeOwnReplies || besideChat || Boolean(request.model.cliProfile),
       seesImages && takesImages,
     );
     if (turn.leftOut) {
@@ -581,19 +632,17 @@ async function runAcpTurn(
     }
     current.usedAt = Date.now();
     if (besideChat) routine = { session: current, host };
-    else if (owner === "chat") {
+    else if (sessionOwner === "chat") {
       keepSession(key, current);
       retention = "cached";
     }
 
     const send = async (prompt: Update[]) => {
-      const prompting = agent.request<Update>("session/prompt", {
+      const prompting = dispatch("session/prompt", {
         sessionId: activeSessionId,
         prompt,
       });
       turnState.inFlight = prompting;
-      // Follow-up prompts for shell results do not reset acknowledgement of the message.
-      if (turnState.progress === "preparing") turnState.progress = "sent";
       try {
         return await step(prompting);
       } catch (error) {
@@ -675,28 +724,32 @@ async function runAcpTurn(
     // Helpers read the answer from here.
     push(replyText.trim() ? { type: "done", text: replyText } : { type: "done" });
   } catch (error) {
-    const aborted = error instanceof TurnAborted || (signal.aborted && !violation);
-    // A failed prompt can leave the CLI short of the chat history. On cancellation an update
-    // confirms it received the message, so that session can still continue.
+    const reason = controller.signal.reason;
+    const profileFailure = reason instanceof ClientError;
+    const stopped =
+      !profileFailure && (error instanceof TurnAborted || (signal.aborted && !violation));
+    // Only a clean stop after the agent heard the prompt can keep the chat's session.
+    // prepareTurn can advance cached history before authorization can fail, even without a write.
     if (
       claimed &&
       !request.compactSession &&
-      turnState.progress !== "preparing" &&
-      (!aborted || turnState.progress === "sent")
+      (turnState.progress !== "preparing" || historyAdvanced) &&
+      (!stopped || turnState.progress === "preparing" || turnState.progress === "sent")
     ) {
       forgetSession(key);
       retention = "dropped";
     }
-    if (aborted) return;
+    if (profileFailure) throw reason;
+    if (stopped) return;
     if (violation) throw violation;
     if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
       throw new Error(descriptor.notInstalled);
     }
     if (error instanceof AcpRequestError && error.code === AUTH_REQUIRED) {
       // Shaped like a provider's 401 so the run's error is shown as a sign-in problem.
-      throw new Error(
-        `${descriptor.label} API error (401): ${descriptor.label} on this server is not signed in.${descriptor.signIn ? ` ${descriptor.signIn}` : ""}`,
-      );
+      const message = `${descriptor.label} API error (401): ${descriptor.label} on this server is not signed in.${descriptor.signIn ? ` ${descriptor.signIn}` : ""}`;
+      if (owner) throw new ClientError("FORBIDDEN", message);
+      throw new Error(message);
     }
     if (error instanceof AcpRequestError) {
       throw new Error(`${descriptor.label} error: ${sanitizeSensitiveText(error.message)}`);
@@ -719,7 +772,7 @@ async function runAcpTurn(
     // A routine may have written to the chat, an approval card say, even when it never replied.
     if (
       (besideChat && turnState.progress !== "preparing") ||
-      (owner === "parallel" && turnState.progress === "completed")
+      (sessionOwner === "parallel" && turnState.progress === "completed")
     ) {
       noteReplyElsewhere(chatKey);
     }
@@ -817,63 +870,6 @@ async function awaitStep<T>(
     done.abort();
     if (onAbort) signal.removeEventListener("abort", onAbort);
   }
-}
-
-/** Chooses the deployment model when the CLI offers a model choice for the session. */
-async function selectModel(
-  agent: AcpConnection,
-  sessionId: string,
-  opened: Update | undefined,
-  modelId: string,
-  descriptor: AcpAgentDescriptor,
-  step: <T>(work: Promise<T>) => Promise<T>,
-): Promise<unknown> {
-  const choice = findAcpConfigOption(opened?.configOptions, "model");
-  // Running on whatever the CLI defaults to would spend the plan on a model nobody chose.
-  if (!choice) throw new Error(`${descriptor.label} offers no model choice for its sessions.`);
-  if (choice.currentValue === modelId) return opened?.configOptions;
-  const values = flattenAcpOptionValues(choice.options);
-  if (values.length && !values.includes(modelId)) {
-    throw new Error(
-      `${descriptor.label} on this server has no model "${modelId}". Set PI_DEFAULT_MODEL to one of: ${values.slice(0, 20).join(", ")}${values.length > 20 ? `, and ${values.length - 20} more the CLI lists` : ""}.`,
-    );
-  }
-  const updated = await step(
-    agent.request<Update>("session/set_config_option", {
-      sessionId,
-      configId: choice.id,
-      value: modelId,
-    }),
-  );
-  // Only trust configOptions returned for the newly selected model; never reuse the prior model's.
-  return Array.isArray(updated?.configOptions) ? updated.configOptions : undefined;
-}
-
-/** Sets the session's thinking effort when the CLI exposes a `thought_level` config option. */
-async function selectThinkingLevel(
-  agent: AcpConnection,
-  sessionId: string,
-  configOptions: unknown,
-  thinkingLevel: AgentRunRequest["model"]["thinkingLevel"],
-  reasoning: AgentRunRequest["model"]["reasoning"],
-  step: <T>(work: Promise<T>) => Promise<T>,
-): Promise<void> {
-  const choice = findAcpConfigOption(configOptions, "thought_level");
-  if (!choice || typeof choice.id !== "string") return;
-  const values = extractAcpThinkingLevels(configOptions);
-  if (values.length === 0) return;
-  const requested = thinkingLevel ?? (reasoning === false ? "off" : DEFAULT_THINKING_LEVEL);
-  const target = values.includes(requested)
-    ? requested
-    : clampCatalogThinkingLevel(requested, values);
-  if (!target || choice.currentValue === target) return;
-  await step(
-    agent.request("session/set_config_option", {
-      sessionId,
-      configId: choice.id,
-      value: target,
-    }),
-  );
 }
 
 /** Usage is reported only when the CLI gives it; the plan pays, so its cost is unknown. */

@@ -44,6 +44,7 @@ import {
 } from "@rakazo/core/model-providers";
 import { isFirstModelConnection } from "@rakazo/core/model-role-settings";
 import { connectionModels } from "@rakazo/core/model-settings-form";
+import { englishModelRefreshNotice } from "@rakazo/i18n/model-refresh";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { ApiError, Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
 import { connectableByKey, connectionNames, modelRef } from "./providers.ts";
@@ -61,6 +62,7 @@ const NO_FORM: Form = {
   title: "",
   providerKey: "",
   credentialId: "",
+  canRefreshModels: false,
   compatible: false,
   presetUrls: [],
   publicModels: false,
@@ -225,6 +227,7 @@ export const connectionSources: Pick<
   | "compatibleModels"
   | "validateModelHeaders"
   | "probeModels"
+  | "refreshConnectionModels"
   | "connectModel"
   | "beginModelSignIn"
   | "finishModelSignIn"
@@ -262,6 +265,7 @@ export const connectionSources: Pick<
         : (preset?.name ?? providerDisplayName(selected ?? { provider })),
       providerKey: key,
       credentialId: credential?.id ?? "",
+      canRefreshModels: credential?.canRefreshModels === true,
       compatible,
       publicModels: preset?.publicModels === true,
       presetUrls: compatible
@@ -319,6 +323,7 @@ export const connectionSources: Pick<
         ? connectionModels(credential, catalog).map((model) => ({
             key: modelRef(model.id),
             title: model.label,
+            readOnly: model.readOnly === true,
           }))
         : [],
     };
@@ -432,6 +437,23 @@ export const connectionSources: Pick<
         ),
       };
     }
+  },
+
+  refreshConnectionModels: async ([credentialId], store) => {
+    let notice = "";
+    const result = await reply(async () => {
+      const credentials = await rpc(store, "models/credentials", undefined);
+      const credential = credentials.find((entry) => entry.id === credentialId);
+      if (!credential?.canRefreshModels) throw new Refusal("This connection is gone.");
+      const { affectedNames } = await rpc(
+        store,
+        "models/refreshCliModels",
+        { provider: credential.provider, credentialId, scope: SCOPE },
+        { timeout: CONNECT_TIMEOUT_MS },
+      );
+      notice = englishModelRefreshNotice(affectedNames);
+    });
+    return { ...result, notice };
   },
 
   connectModel: async (

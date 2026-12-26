@@ -68,11 +68,14 @@ import {
   assertRunCanWriteHistory,
   assertRunIsCancelled,
   createThreadMessageInTransaction,
+  deliveryGroupPrefix,
   loadMessageAuthor,
   partialReplyClientNonce,
   RunHistoryWriteError,
 } from "./messages.js";
 import { captureRunAnalytics } from "./run-analytics.js";
+import type { SendUserMessageInput, SendUserMessageResult } from "./send-user-message.js";
+import { SendClaimLostError } from "./send-user-message.js";
 import type { AnswerRunInput, PauseRunForInput, RunSecretWriter } from "./thread-ask.js";
 import { answerRunInput, pauseRunForInput } from "./thread-ask.js";
 import { clearThreadReads } from "./thread-reads.js";
@@ -217,57 +220,8 @@ export type FinalizeRunInput = FinalizeRunBase &
       }
   );
 
-export interface SendUserMessageInput {
-  spaceId: string;
-  threadId: string;
-  botId: string;
-  userId: string;
-  /** The person who wrote the message; omitted when the sender is not a known user. */
-  authorUserId?: string;
-  blocks: MessageBlock[];
-  prompt: string;
-  trigger: "user" | "follow_up" | "webhook" | "messaging";
-  clientNonce?: string;
-  linkMessageToRun?: boolean;
-  /** Internal bot sender: enforce both bots' cross-space policy in the write transaction. */
-  crossSpaceSenderBotId?: string;
-  /** When false, persist the user message without starting a run (team-chat transcript). */
-  createRun?: boolean;
-  /** When true, start a new run even if the bot is already busy (team-chat delivery). */
-  allowParallelRun?: boolean;
-  /** Model every routine in an inbound delivery agreed on. */
-  modelPin?: {
-    modelProvider: string;
-    modelId: string;
-    thinkingLevel: string | null;
-  };
-  /**
-   * Runs in the send's transaction once its message and run exist. Returning false rolls the
-   * send back with SendClaimLostError, so a row the caller owns decides between two sends that
-   * must not both happen. A replayed send has already passed its claim and skips it.
-   */
-  claim?: (
-    tx: Prisma.TransactionClient,
-    sent: { messageId: string; runId: string | null },
-  ) => Promise<boolean>;
-}
-
-/** A send's claim was lost: another path already owns what it would have started. */
-export class SendClaimLostError extends Error {
-  override readonly name = "SendClaimLostError";
-  constructor() {
-    super("Another delivery already owns this message");
-  }
-}
-
-export interface SendUserMessageResult {
-  messageId: string;
-  seq: number;
-  taskId: string | null;
-  runId: string | null;
-  /** A replay of a message history retention deleted: messageId no longer exists. */
-  pruned?: true;
-}
+export type { SendUserMessageInput, SendUserMessageResult } from "./send-user-message.js";
+export { SendClaimLostError } from "./send-user-message.js";
 
 export function createThreadEvents(
   prisma: PrismaClient,
@@ -494,10 +448,27 @@ export async function sendUserMessage(
     const run =
       created ??
       (message.runId ? await prisma.run.findUnique({ where: { id: message.runId } }) : null);
+    // The API may have stopped after committing all the turns but before waking them.
+    const siblings =
+      input.trigger === "webhook"
+        ? await prisma.run.findMany({
+            where: {
+              threadId: input.threadId,
+              botId: input.botId,
+              userId: input.userId,
+              status: "queued",
+              trigger: "webhook",
+              OR: [{ wakeAt: null }, { wakeAt: { lte: new Date() } }],
+              sourceMessage: { clientNonce: { startsWith: deliveryGroupPrefix(message.id) } },
+            },
+            select: { id: true },
+          })
+        : [];
     return {
       messageId: message.id,
       seq: message.seq,
       taskId: created?.taskId ?? null,
+      ...(siblings.length ? { additionalRunIds: siblings.map(({ id }) => id) } : {}),
       runId: run?.id ?? null,
     };
   };
@@ -505,8 +476,8 @@ export async function sendUserMessage(
   if (existing) return existing;
 
   await loadSpaceContentKeys(prisma, input.spaceId);
-  const commit = () =>
-    prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+  const sendMessageInTransaction =
+    (tx: Prisma.TransactionClient) => async (input: SendUserMessageInput) => {
       // Webhooks, texts and other bots can reach a Space until its teardown finishes; one being
       // deleted takes no new turns. A transcript copy that starts none is still kept.
       if (input.createRun !== false && !(await spaceTakesWork(tx, input.spaceId)))
@@ -677,6 +648,28 @@ export async function sendUserMessage(
         },
       });
       return { message, task, run, busy, event };
+    };
+  const commit = () =>
+    prisma.$transaction(async (tx) => {
+      const send = sendMessageInTransaction(tx);
+      const first = await send(input);
+      const additionalRunIds: string[] = [];
+      let last = first;
+      // Only the first message claims the event. On replay all its groups already committed.
+      for (const [index, delivery] of (input.additionalDeliveries ?? []).entries()) {
+        last = await send({
+          spaceId: input.spaceId,
+          botId: input.botId,
+          threadId: input.threadId,
+          userId: input.userId,
+          trigger: "webhook",
+          allowParallelRun: input.allowParallelRun,
+          clientNonce: `${deliveryGroupPrefix(first.message.id)}${index}`,
+          ...delivery,
+        });
+        if (last.run) additionalRunIds.push(last.run.id);
+      }
+      return { ...first, event: last.event, additionalRunIds };
     }, THREAD_LOCK_TRANSACTION_OPTIONS);
   const committed = await commit().catch(async (error) => {
     const winner = await replay();
@@ -699,6 +692,7 @@ export async function sendUserMessage(
     seq: committed.message.seq,
     taskId: committed.task?.id ?? null,
     runId: committed.run?.id ?? committed.busy?.id ?? null,
+    ...(committed.additionalRunIds.length ? { additionalRunIds: committed.additionalRunIds } : {}),
   };
 }
 

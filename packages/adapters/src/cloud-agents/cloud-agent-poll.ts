@@ -17,6 +17,7 @@ import {
   withLease,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { completionModelPin } from "../models/model-selection.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { cloudAgentWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import { CloudAgentPermissionDenied } from "./cloud-agent-factory.js";
@@ -411,6 +412,14 @@ async function finishPoll(
             status: "queued",
           },
         });
+        // Each reply authorizes only its own generation. A stale origin must
+        // never grant access to a personal connection for a later reply.
+        const originId =
+          saved.generation === 0
+            ? message.runId
+            : saved.replyOriginGeneration === saved.generation
+              ? saved.replyOriginRunId
+              : null;
         const run = await tx.run.create({
           data: {
             spaceId: agent.spaceId,
@@ -420,6 +429,14 @@ async function finishPoll(
             taskId: task.id,
             status: "queued",
             trigger: "cloud_agent",
+            delegatedFromRunId: originId,
+            // A member can reply from another bot or thread in this Space.
+            ...(await completionModelPin(
+              tx,
+              agent,
+              originId,
+              saved.generation === 0 ? "thread" : "cloudReply",
+            )),
             clientNonce: `cloud-agent-wake-run:${agent.id}:${saved.generation}`,
           },
         });

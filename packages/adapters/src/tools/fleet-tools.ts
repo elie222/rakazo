@@ -26,6 +26,7 @@ import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/
 import { argumentGiven } from "../bots/update-bot-patch.js";
 import { asRecord } from "../integrations/connector-http.js";
 import { resolveModelChoice } from "../models/model-choice.js";
+import { assertInboundBotModel } from "../models/model-roles.js";
 import type { BotModelChangeDeps } from "../models/model-selection.js";
 import { validateBotModelChange } from "../models/model-selection.js";
 import { routineEndInZone } from "../routines/routine-end.js";
@@ -503,6 +504,8 @@ export async function setChildBotModel(
   const next = locked ? { provider: null, model: null } : validated;
   try {
     await commitBotUpdate({
+      validatedCli: validated.validatedCli,
+      checkInboundModel: assertInboundBotModel,
       prisma: deps.prisma,
       notify: (threadId, seq) => deps.events.notify(threadId, seq),
       spaceId: run.spaceId,

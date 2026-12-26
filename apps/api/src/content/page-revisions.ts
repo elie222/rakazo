@@ -1,5 +1,6 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import {
+  canStartPageRevision,
   pageRevisionAuthorized,
   pageRevisionJob,
   pageRevisionRequestSelect,
@@ -8,7 +9,6 @@ import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
-  canPageRequestRevision,
   IsolationError,
   pageImagesNamedIn,
   pageRevisionPendingCutoff,
@@ -32,7 +32,8 @@ export async function getPageRevisionRecipient(deps: RouterDeps, actor: Actor, p
   if (!deps.pageRevisions)
     throw new ClientError("SERVICE_UNAVAILABLE", "Page revisions are unavailable");
   const scope = await readPageReview(deps.prisma, actor, pageId, async (tx, { page }) => {
-    if (!page.bot || !(await canPageRequestRevision(tx, page))) throw new IsolationError();
+    if (!page.bot || !(await canStartPageRevision(tx, page, actor.userId)))
+      throw new IsolationError();
     return { spaceId: page.spaceId, userId: page.userId, botId: page.bot.id };
   });
   return deps.pageRevisions.recipient(pageId, scope);

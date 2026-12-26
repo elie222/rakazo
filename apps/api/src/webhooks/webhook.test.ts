@@ -460,6 +460,12 @@ describe("inbound webhook HTTP route", () => {
 
   it("accepts a valid secret and JSON payload", async () => {
     const deps = createDeps({ routines: [WEBHOOK_ROUTINE] });
+    deps.sendUserMessage.mockResolvedValueOnce({
+      messageId: "msg-1",
+      runId: "run-1",
+      additionalRunIds: ["run-2"],
+      seq: 3,
+    });
     const app = mount(deps);
     const res = await app.request("/api/v1/bots/bot-1/webhook", {
       method: "POST",
@@ -488,7 +494,13 @@ describe("inbound webhook HTTP route", () => {
     // Marked as a delivery; the prompt it was given stays in the text block.
     const { blocks, prompt } = deps.sendUserMessage.mock.calls[0]![0];
     expect(blocks).toEqual([{ kind: "delivery" }, { kind: "text", text: prompt }]);
-    expect(deps.enqueue).toHaveBeenCalled();
+    for (const runId of ["run-1", "run-2"])
+      expect(deps.enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          payload: expect.objectContaining({ runId }),
+          keepExisting: true,
+        }),
+      );
   });
 
   it("pins a routine model when every matching routine chose it", async () => {
@@ -529,7 +541,7 @@ describe("inbound webhook HTTP route", () => {
     );
   });
 
-  it("keeps the bot model when matching routines chose different models", async () => {
+  it("keeps each configured model when matching routines chose different models", async () => {
     const deps = createDeps({
       routines: [
         {
@@ -560,7 +572,20 @@ describe("inbound webhook HTTP route", () => {
       body: JSON.stringify({ event: "ping" }),
     });
     expect(res.status).toBe(200);
-    expect(deps.sendUserMessage.mock.calls[0]?.[0]).not.toHaveProperty("modelPin");
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
+    const delivery = deps.sendUserMessage.mock.calls[0]![0];
+    expect(delivery).toMatchObject({
+      prompt: expect.stringContaining("Inspect"),
+      modelPin: { modelProvider: "openai", modelId: "gpt", thinkingLevel: null },
+      additionalDeliveries: [
+        {
+          prompt: expect.stringContaining("Sort"),
+          modelPin: { modelProvider: "anthropic", modelId: "claude", thinkingLevel: null },
+        },
+      ],
+    });
+    expect(delivery.prompt).not.toContain("Sort");
+    expect(delivery.additionalDeliveries[0].prompt).not.toContain("Inspect");
   });
 
   it("ignores a delivery when no active webhook routine matches", async () => {

@@ -67,8 +67,8 @@ export type SpaceDeletionDeps = {
     "disconnectSpace" | "disconnectOwner" | "disconnectUser" | "prepareCalendarCleanup"
   >;
   appTriggers?: Pick<AppTriggerService, "disconnectTriggersForScope">;
-  /** Removes deleted page links' tokens from a remote secret store. */
-  secrets?: Pick<SecretStore, "delete">;
+  /** Retire page tokens and identify personal CLI logins before account deletion. */
+  secrets?: Pick<SecretStore, "delete"> & Partial<Pick<SecretStore, "load">>;
 };
 
 /** Keep provider handles available until the disconnect has been confirmed. */

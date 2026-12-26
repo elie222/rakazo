@@ -25,7 +25,7 @@ const agent = {
 } as unknown as CloudAgent;
 
 /** Polls an agent that already ended, whose card in the chat holds `blocks`. */
-async function pollWithCard(blocks: unknown) {
+async function pollWithCard(blocks: unknown, saved = agent) {
   const found = { id: "found" };
   const tx = {
     thread: {
@@ -40,8 +40,18 @@ async function pollWithCard(blocks: unknown) {
     bot: { findFirst: vi.fn(async () => found) },
     cloudAgent: {
       findUnique: vi.fn(async () => agent),
-      findUniqueOrThrow: vi.fn(async () => agent),
+      findUniqueOrThrow: vi.fn(async () => saved),
       updateMany: vi.fn(async () => ({ count: 1 })),
+      update: vi.fn(),
+    },
+    task: { create: vi.fn(async () => found) },
+    run: {
+      findFirst: vi.fn(async () => ({
+        modelProvider: "fixture",
+        modelId: "chosen",
+        thinkingLevel: null,
+      })),
+      create: vi.fn(async () => found),
     },
     event: { create: vi.fn(async () => ({ seq: 1 })) },
     // Takes, checks and releases the agent's lease.
@@ -67,6 +77,29 @@ describe("the cloud agent card a poll keeps current", () => {
   const stray = [{ text: "no kind" }, null];
   const current = cloudAgentBlock(agent);
   const text = { kind: "text", text: "On it." };
+
+  it("keeps the explicit model of a same-member reply from another bot and thread", async () => {
+    const tx = await pollWithCard([current], {
+      ...agent,
+      wakeGeneration: 0,
+      replyOriginGeneration: 1,
+      replyOriginRunId: "reply",
+    });
+    expect(tx.run.findFirst).toHaveBeenCalledWith({
+      where: { id: "reply", spaceId: agent.spaceId, userId: agent.userId, modelPinned: true },
+      select: expect.anything(),
+    });
+    expect(tx.run.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        botId: agent.botId,
+        threadId: agent.threadId,
+        delegatedFromRunId: "reply",
+        modelPinned: true,
+        modelProvider: "fixture",
+        modelId: "chosen",
+      }),
+    });
+  });
 
   it.each([
     ["beside entries that are not blocks", [text, current, ...stray]],

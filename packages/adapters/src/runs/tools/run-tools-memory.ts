@@ -131,6 +131,7 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
     botId: run.botId,
     channelId: ctx.source.channelId,
     searchBeforeSeq: ctx.source.historySearchBeforeSeq,
+    inboundDelivery: ctx.source.inboundDelivery,
     allowMyChats,
     requesterUserId: run.userId,
     privateMemberUserId: ctx.privateMemberUserId ?? undefined,

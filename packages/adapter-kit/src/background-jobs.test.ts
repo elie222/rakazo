@@ -4,9 +4,6 @@ import {
   connectionCleanupJob,
   connectionCleanupJobKey,
   dispatchBackgroundJob,
-  HISTORY_COMPACT_MAX_ATTEMPTS,
-  historyCompactJob,
-  historyCompactJobKey,
   MACHINE_CLEANUP_MAX_ATTEMPTS,
   MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS,
   MESSAGING_INBOUND_SETTLE_MAX_ATTEMPTS,
@@ -24,6 +21,22 @@ import {
   teamChatAmbientJob,
   teamChatEngageJob,
 } from "./background-jobs.js";
+import {
+  HISTORY_COMPACT_MAX_ATTEMPTS,
+  historyCompactJob,
+  historyCompactJobKey,
+} from "./jobs/history-compaction.js";
+
+it("keeps single-profile cleanup distinct from account deletion", () => {
+  const name = "cli.profile.cleanup";
+  expect(parseBackgroundJob(name, { deletedUserId: "member" }).payload).toEqual({
+    deletedUserId: "member",
+  });
+  expect(() => parseBackgroundJob(name, { userId: "member" })).toThrow();
+  expect(() =>
+    parseBackgroundJob(name, { deletedUserId: "member", profileId: "invalid" }),
+  ).toThrow();
+});
 
 function handlers(): BackgroundJobHandlers {
   return {
@@ -66,6 +79,7 @@ function handlers(): BackgroundJobHandlers {
     "team_chat.ambient": vi.fn(async () => undefined),
     "cloud_agent.poll": vi.fn(async () => undefined),
     "meeting.calendar-sync": vi.fn(async () => undefined),
+    "cli.profile.cleanup": vi.fn(async () => undefined),
     "page.revise": vi.fn(async () => undefined),
     "page.app-unused": vi.fn(async () => undefined),
     "meeting.work": vi.fn(async () => undefined),

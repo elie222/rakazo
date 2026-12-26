@@ -16,6 +16,13 @@ export interface AcpAgentDescriptor {
    * whether the bot can see screenshots and the images people send.
    */
   acceptsImages?: boolean;
+  /** Bind login, discovery and all model turns to one server-controlled private home. */
+  forOwnerHome?(home: string): AcpAgentDescriptor;
+  signInOwner?(
+    home: string,
+    authorize: (url: string) => Promise<string>,
+    signal: AbortSignal,
+  ): Promise<void>;
   /** How the operator signs the CLI in, shown when it says it is not signed in. */
   signIn?: string;
   /**
@@ -34,7 +41,11 @@ export interface AcpAgentDescriptor {
    * The `_meta` every session request carries, for a CLI that takes its settings (its own tools
    * off, Rakazo's instructions as its system prompt) per session instead of at launch.
    */
-  sessionMeta?(input: { instructions: string; toolServer?: string }): Record<string, unknown>;
+  sessionMeta?(input: {
+    instructions: string;
+    toolServer?: string;
+    toolNames?: readonly string[];
+  }): Record<string, unknown>;
   /** The name the CLI reports a call to one of the tool server's tools under. */
   toolCallName(toolServer: string, tool: string): string;
   /**

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { EventFieldValue } from "./inbound-routine.js";
 import {
   eventPassesFilter,
+  groupByRoutineModel,
   inboundRoutineBlock,
   inboundRoutinePrompts,
   jsonEventField,
@@ -12,6 +13,30 @@ import {
 
 const digest = { name: "Digest", prompt: "Summarize https://status.example.com\n" };
 const triage = { name: "Triage", prompt: "Label the issue" };
+
+it("groups only routines that share a pin, including its thinking level", () => {
+  const inherited = { modelProvider: null, modelId: null, thinkingLevel: null };
+  const pin = { modelProvider: "provider", modelId: "model", thinkingLevel: "low" };
+  const high = { ...pin, thinkingLevel: "high" };
+  const other = { ...pin, modelProvider: "other" };
+  expect(groupByRoutineModel([pin, inherited, high, other, { ...pin }])).toEqual([
+    [pin, pin],
+    [inherited],
+    [high],
+    [other],
+  ]);
+});
+
+it("groups a saved provider alias with the same pinned model", () => {
+  const legacy = {
+    modelProvider: "azure-openai-responses",
+    modelId: "deployment",
+    thinkingLevel: null,
+  };
+  const current = { ...legacy, modelProvider: "azure" };
+  const other = { ...current, modelId: "another" };
+  expect(groupByRoutineModel([legacy, other, current])).toEqual([[legacy, current], [other]]);
+});
 
 describe("inboundRoutinePrompts", () => {
   it("reads the routine blocks an inbound task starts with", () => {

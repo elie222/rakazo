@@ -33,6 +33,10 @@ import { enrichLogContext, getLogger } from "@rakazo/logging";
 import { expireApprovalCard } from "../../approvals/approval-expiry.js";
 import { expireTaughtSkillTeaching } from "../../bots/teaching-session.js";
 import { settleCallRequest } from "../../calls/call-request.js";
+import {
+  removeOwnerCliAccounts,
+  removeOwnerCliProfile,
+} from "../../cli-models/personal-cli-connections.js";
 import type {
   CloudAgentConnection,
   UserCloudAgents,
@@ -76,6 +80,7 @@ import type { MemoryProviderResolver } from "../../memory/memory-provider-factor
 import { settleInboundMessage } from "../../messaging/intake/settle-inbound.js";
 import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
 import type { TeamChat } from "../../messaging/team-chat/team-chat.js";
+import { profileFromRecordId, savedCliProfileId } from "../../models/model-secret.js";
 import type { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { pollPurchase } from "../../payments/purchase-poll.js";
 import type { PhoneCallService } from "../../phone-calls/phone-call-service.js";
@@ -229,6 +234,55 @@ export function createBackgroundJobHandlers(deps: {
 
   type Retention = BackgroundJobPayloads["memory.retain-turn"];
   return {
+    "cli.profile.cleanup": async (payload) => {
+      try {
+        if ("deletedUserId" in payload) {
+          const user = await runAsSystem("check that the CLI owner was deleted", () =>
+            deps.prisma.user.findUnique({
+              where: { id: payload.deletedUserId },
+              select: { id: true },
+            }),
+          );
+          // A slow deletion may still be committing. Use the job's bounded retry policy.
+          if (user) throw new RetryJobLaterError(60_000);
+          await removeOwnerCliAccounts(payload.deletedUserId);
+        } else {
+          // A profile can reconnect after the cleanup was claimed.
+          const { userId, provider, profileId } = payload;
+          const saved = await runAsSystem(
+            "check whether the CLI profile is still connected",
+            async () => {
+              const credentials = await deps.prisma.userModelCredential.findMany({
+                where: { userId, provider },
+                select: { secretId: true },
+              });
+              const legacy: string[] = [];
+              for (const { secretId } of credentials) {
+                const recorded = profileFromRecordId(secretId);
+                if (recorded === profileId) return true;
+                if (!recorded) legacy.push(secretId);
+              }
+              if (!legacy.length) return false;
+              // A rolled-back disconnect can leave the only locator in the encrypted catalog.
+              const catalogs = await deps.prisma.secret.findMany({
+                where: { userId, spaceId: null, id: { in: legacy } },
+                select: { id: true, ciphertext: true },
+              });
+              for (const { id, ciphertext } of catalogs) {
+                if ((await savedCliProfileId(deps.secretStore, ciphertext, id)) === profileId)
+                  return true;
+              }
+              return false;
+            },
+          );
+          if (!saved) await removeOwnerCliProfile(provider, userId, profileId);
+        }
+      } catch (cause) {
+        if (cause instanceof RetryJobLaterError) throw cause;
+        // This job may be the only remaining reference to a retired login.
+        throw new RetryJobLaterError(10 * 60_000, { held: true, cause });
+      }
+    },
     "page.revise": async ({ requestId }, _execution, attempt) => {
       // The page's Space and the requester's both have to be running.
       const holdRevision = () =>
@@ -588,6 +642,7 @@ export function createBackgroundJobHandlers(deps: {
         },
         payload.threadId,
         payload.userId,
+        payload.sourceRunId,
       );
     }),
     "memory.purge-history": asOwner(

@@ -135,6 +135,8 @@ export const ModelSettingsSaveSchema = z.object({
 export type ModelSettingsSave = z.infer<typeof ModelSettingsSaveSchema>;
 
 export const ModelCredentialSchema = z.object({
+  canRefreshModels: z.boolean().optional(),
+  modelSettingsReadOnly: z.boolean().optional(),
   preserveModelOrder: z.boolean().optional(),
   /** Computed space preference order; credentials themselves remain newest first. */
   preferenceRank: z.number().int().nonnegative().optional(),
@@ -509,6 +511,8 @@ export const ModelCatalogEntrySchema = z.object({
   label: z.string(),
   billing: z.string(),
   auth: z.enum(["api-key", "oauth", "both", "cli"]).optional(),
+  /** The model executes in a personal CLI, independent of its sign-in method. */
+  cliRuntime: z.boolean().optional(),
   oauthLabel: z.string().optional(),
   authHint: z.string().optional(),
   /** How the provider's keys start, for an empty key field. */

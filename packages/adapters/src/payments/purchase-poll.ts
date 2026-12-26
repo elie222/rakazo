@@ -3,6 +3,7 @@ import { PaymentWalletDisconnected, PaymentWalletRequestRejected } from "@rakazo
 import type { Purchase } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { releaseUnpaidPurchase } from "../billing/spending-gate.js";
+import { completionModelPin } from "../models/model-selection.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { purchaseWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import type { PurchaseDeps } from "./purchase-service.js";
@@ -148,6 +149,10 @@ async function settle(
         status: "queued",
       },
     });
+    const effect = await tx.externalEffect.findUnique({
+      where: { idempotencyKey: purchase.operationKey, spaceId: purchase.spaceId },
+      select: { runId: true },
+    });
     const run = await tx.run.create({
       data: {
         spaceId: purchase.spaceId,
@@ -157,6 +162,8 @@ async function settle(
         taskId: task.id,
         status: "queued",
         trigger: "purchase",
+        delegatedFromRunId: effect?.runId ?? null,
+        ...(await completionModelPin(tx, purchase, effect?.runId ?? null)),
         clientNonce,
       },
     });

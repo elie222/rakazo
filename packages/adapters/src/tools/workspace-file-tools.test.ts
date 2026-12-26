@@ -493,6 +493,16 @@ describe("readFileFromTool images", () => {
     });
   });
 
+  it("keeps an ASCII PDF out of text results even without an extension", async () => {
+    const { sandbox, workspace } = fileWorkspace(
+      new TextEncoder().encode("%PDF-1.7\n1 0 obj\n%%EOF"),
+    );
+    expect(await readFileFromTool(sandbox, workspace, { path: "download" })).toMatchObject({
+      path: "download",
+      error: expect.stringContaining("PDF"),
+    });
+  });
+
   it("recognizes an image by its bytes whatever its name", async () => {
     const { sandbox, workspace } = fileWorkspace(
       await sharp({ create: { width: 8, height: 8, channels: 3, background: "#fff" } })

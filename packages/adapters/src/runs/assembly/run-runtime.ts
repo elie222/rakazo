@@ -439,11 +439,12 @@ export function createRunRuntime(
     messagingDelivery,
     web: executorDeps.web ?? createWebProvider(),
   });
+  const auxiliary = cliModelRuntime(env, pageRevisionRuntime, deps);
   const pageRevisions = createPageRevisions({
     prisma: deps.prisma,
     events: deps.events,
     jobs: deps.jobs,
-    runtime: cliModelRuntime(env, pageRevisionRuntime, deps),
+    runtime: auxiliary,
     resolveModel: executor.resolveModel,
   });
   const jobHandlers = createBackgroundJobHandlers({
@@ -479,7 +480,15 @@ export function createRunRuntime(
       meetingCalendar && (({ connectionId }) => meetingCalendar.sync(connectionId)),
     taskCallbackRootKey: taskCallbackRootKey(env.encryptionKey),
   });
-  return { runtime, executor, jobHandlers, messagingDelivery, teamChat, pageRevisions };
+  return {
+    runtime,
+    auxiliary,
+    executor,
+    jobHandlers,
+    messagingDelivery,
+    teamChat,
+    pageRevisions,
+  };
 }
 
 type JobReconcilerDeps = Parameters<typeof createJobReconciler>[0];
@@ -508,6 +517,7 @@ export function createRunReconciler(
     | "reconcileRoutineRetryNotices"
     | "reconcileHomeCache"
     | "reconcileHomeStorage"
+    | "reconcileCliCleanups"
     | "reconcileDeadJobs"
     | "reconcileAbandonedWorkers"
     | "reconcileAppTriggers"

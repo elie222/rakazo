@@ -10,6 +10,7 @@ import {
   modelCapabilitiesConfigurable,
   modelHasOwnSettings,
   modelSettingsDefaults,
+  modelSettingsEditable,
   modelSettingsForm,
 } from "@rakazo/core/model-settings-form";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
@@ -44,6 +45,7 @@ async function read(store: Store, credentialId: string, modelId: string) {
   const credential = credentials.find((entry) => entry.id === credentialId);
   if (!credential || !modelId || !connectionServesModel(credential, catalog, modelId)) return null;
   const entry = catalogEntryFor(catalog, credential.provider, modelId);
+  if (!modelSettingsEditable(credential, entry, modelId)) return null;
   const { fields: saved, thinkingLevels: levels } = modelSettingsForm(credential, entry, modelId);
   return { credential, entry, levels, saved };
 }

@@ -9,6 +9,7 @@ import {
 } from "@rakazo/core";
 import { memberHasModelAccess } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { inboundModelRefusal } from "../../cli-models/agent-clis.js";
 import { HostedModelCreditsRequiredError } from "../../models/credits/model-credit-observer.js";
 import type { SavedDeploymentModel } from "../../models/deployment-model.js";
 import { withoutDeclinedModels } from "../../models/model-ai-recipient.js";
@@ -31,7 +32,14 @@ import {
 /** The run's backup models, loaded once, and the first of them that starts. */
 export function runModelBackups(
   deps: ExecutorDeps,
-  run: { id: string; userId: string; spaceId: string; modelPinned: boolean },
+  run: {
+    id: string;
+    userId: string;
+    spaceId: string;
+    modelPinned: boolean;
+    trigger: string;
+    messagingAuthorId?: string | null;
+  },
   defaults: DeploymentModelDefaults,
   scripted: boolean,
   registerSecrets: (values: string[]) => void,
@@ -39,16 +47,25 @@ export function runModelBackups(
   mainRole?: ModelRoleSettings,
 ) {
   let backupChoices: Promise<ModelRoleChoice[]> | undefined;
-  // A fixed primary connection must not silently switch to an account backup.
+  // Keep model and connection pins through both startup and mid-turn fallback.
   const load = () =>
     (backupChoices ??=
-      scripted || fixedPrimaryConnection
+      scripted || run.modelPinned || fixedPrimaryConnection
         ? Promise.resolve([])
         : (mainRole
             ? Promise.resolve(withModelDefaults(mainRole, "main", defaults))
             : effectiveModelRole(deps.prisma, run, "main", defaults)
           )
-            .then((role) => withoutDeclinedModels(deps, run, role.backups))
+            .then(({ backups }) => {
+              // Startup and mid-turn fallback must agree before resolving a login.
+              const external =
+                run.trigger === "webhook" ||
+                (run.trigger === "messaging" && run.messagingAuthorId !== run.userId);
+              const eligible = external
+                ? backups.filter((choice) => !inboundModelRefusal(choice.provider))
+                : backups;
+              return withoutDeclinedModels(deps, run, eligible);
+            })
             .catch((error: unknown) => {
               getLogger().warn("Backup models could not be loaded", {
                 runId: run.id,
@@ -66,7 +83,6 @@ export function runModelBackups(
     id?: string | null;
     reason?: string;
   }) => {
-    if (run.modelPinned) return undefined;
     let skippedBackups = 0;
     for (const choice of await load()) {
       try {
@@ -105,6 +121,11 @@ export function runModelBackups(
     return undefined;
   };
   return { load, unavailable, startOnBackup };
+}
+
+export function restoredModelSelection(model: AgentRunModel) {
+  const { provider, id, thinkingLevel, connectionId, fixedPersonalConnection } = model;
+  return { provider, id, thinkingLevel, connectionId, fixedPersonalConnection, credential: null };
 }
 
 /**

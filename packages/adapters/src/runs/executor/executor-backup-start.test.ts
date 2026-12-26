@@ -65,14 +65,20 @@ const plaintexts: Record<string, string> = {
  * `primaryConnected` keeps PRIMARY's connection; `backupConnected` keeps BACKUP's.
  */
 async function runTurn({
+  primary = PRIMARY,
+  primarySecret = plaintexts["secret-primary"],
   primaryConnected,
   backupConnected = true,
   creditPrimary = false,
+  disconnectAfterSelection = false,
   delayVersion = false,
 }: {
+  primary?: typeof PRIMARY & { credentialId?: string };
+  primarySecret?: string;
   primaryConnected: boolean;
   backupConnected?: boolean;
   creditPrimary?: boolean;
+  disconnectAfterSelection?: boolean;
   delayVersion?: boolean;
 }) {
   if (creditPrimary)
@@ -105,7 +111,7 @@ async function runTurn({
   };
   const state = {
     credentials: [
-      ...(primaryConnected ? [connection(PRIMARY.provider, "secret-primary")] : []),
+      ...(primaryConnected ? [connection(primary.provider, "secret-primary")] : []),
       ...(backupConnected ? [connection(BACKUP.provider, "secret-backup")] : []),
     ],
     secrets: ["secret-primary", "secret-backup"].map((id) => ({
@@ -194,8 +200,8 @@ async function runTurn({
           name: "Assistant",
           title: "Assistant",
           description: "Test assistant",
-          modelProvider: null,
-          modelId: null,
+          modelProvider: disconnectAfterSelection ? primary.provider : null,
+          modelId: disconnectAfterSelection ? primary.modelId : null,
           thinkingLevel: null,
           computerId: "computer-1",
           computerSwitching: false,
@@ -294,7 +300,7 @@ async function runTurn({
         role: "main",
         position: 0,
         thinkingLevel: null,
-        ...(creditPrimary ? { ...BACKUP, creditOfferingId: "approved" } : PRIMARY),
+        ...(creditPrimary ? { ...BACKUP, creditOfferingId: "approved" } : primary),
       },
       {
         userId: USER_ID,
@@ -318,7 +324,11 @@ async function runTurn({
       prisma,
       billingEnabled: creditPrimary,
       secretStore: {
-        load: vi.fn(async (_ciphertext: string, secretId: string) => plaintexts[secretId]),
+        load: vi.fn(async (_ciphertext: string, secretId: string) => {
+          if (disconnectAfterSelection && secretId === "secret-primary")
+            state.secrets = state.secrets.filter((row) => row.id !== secretId);
+          return secretId === "secret-primary" ? primarySecret : plaintexts[secretId];
+        }),
         put: vi.fn(async () => ({ ciphertext: "sealed-marker" })),
         delete: vi.fn(async () => undefined),
       },
@@ -429,6 +439,87 @@ describe("a main model that cannot start runs on the member's backup", () => {
       false,
     );
   });
+  it.skipIf(process.platform !== "linux")(
+    "fails the turn before starting another model for a missing personal CLI main",
+    async () => {
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      const { runtimeRun, finalizeRun } = await runTurn({
+        primary: { provider: "antigravity-cli", modelId: "chosen" },
+        primaryConnected: false,
+      });
+      expect(runtimeRun).not.toHaveBeenCalled();
+      expect(finalizeRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          outcome: "failed",
+          error: "Connect your CLI account before running this bot.",
+        }),
+      );
+    },
+  );
+
+  it.skipIf(process.platform !== "linux")(
+    "keeps a withdrawn pinned CLI model from starting a paid backup",
+    async () => {
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      const provider = "antigravity-cli";
+      const { runtimeRun, finalizeRun } = await runTurn({
+        primary: {
+          provider,
+          modelId: "removed",
+          credentialId: connection(provider, "secret-primary").id,
+        },
+        primaryConnected: true,
+        primarySecret: serializeModelSecret({
+          kind: "cli",
+          profileId: "fixture",
+          enabledModelIds: [],
+        }),
+      });
+      expect(runtimeRun).not.toHaveBeenCalled();
+      expect(finalizeRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          outcome: "failed",
+          error: "Choose a model offered by this local CLI connection.",
+        }),
+      );
+    },
+  );
+
+  it.skipIf(process.platform !== "linux").each([
+    {
+      when: "before",
+      pinnedMain: false,
+      error: "Connect your CLI account before running this bot.",
+    },
+    { when: "after", pinnedMain: true, error: "Connect that model provider again." },
+  ])(
+    "stops an unpinned bot when its CLI login disappears $when the bot selects it",
+    async ({ pinnedMain, error }) => {
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      const provider = "antigravity-cli";
+      // The first catalog read disconnects the login. Pinning only the account main
+      // defers that read until the bot selects its own unpinned connection.
+      const { runtimeRun, finalizeRun } = await runTurn({
+        primary: {
+          provider,
+          modelId: "chosen",
+          credentialId: pinnedMain ? connection(provider, "secret-primary").id : undefined,
+        },
+        primaryConnected: true,
+        primarySecret: serializeModelSecret({
+          kind: "cli",
+          profileId: "fixture",
+          enabledModelIds: ["chosen"],
+        }),
+        disconnectAfterSelection: true,
+      });
+      expect(runtimeRun).not.toHaveBeenCalled();
+      expect(finalizeRun).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "failed", error }),
+      );
+    },
+  );
+
   it("starts on the backup when the main model has no connection", async () => {
     const { request, run, finalizeRun } = await runTurn({ primaryConnected: false });
 

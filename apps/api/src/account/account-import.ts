@@ -654,6 +654,7 @@ class AccountImporter implements ArchiveSink {
                 ? { watch: record.eventFilters.watch }
                 : {}),
             },
+            // Run now uses this pin while paused. Enabling the chat trigger rechecks it.
             ...carriedRoutineModelPin(record),
             watch: jsonValue(record.watch),
             endsAt: record.endsAt ? new Date(record.endsAt) : null,

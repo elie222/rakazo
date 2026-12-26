@@ -423,6 +423,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["models/probeOpenAiCompatible"],
       ["models/probeCatalog"],
       ["models/probeCli"],
+      ["models/refreshCliModels", { provider: "test", credentialId: "missing-connection" }],
       ["models/rename"],
       ["models/saveModelSettings"],
       ["models/disconnectPreview"],

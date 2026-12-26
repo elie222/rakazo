@@ -3,7 +3,7 @@ import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ModelSettings, ThinkingLevel } from "@rakazo/contracts";
 import { canonicalPiProviderId, MediaModelRoleSchema } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import { readModelCredential } from "../../../models/model-credential-read.js";
 import { parseModelSecret } from "../../../models/model-secret.js";
 import { piBuiltinModels } from "./pi-builtin-models.js";
@@ -294,7 +294,7 @@ export function readOnce<T>(
 
 /** Validation reads the exact credential chosen for the user/model, through the listing cache. */
 export async function providerLiveListsModel(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   secrets: Pick<SecretStore, "load">,
   userId: string,
   secretId: string,
@@ -328,7 +328,7 @@ export async function providerLiveListsModel(
 
 /** Saved selections, the account's and every Space's, survive retirement filtering. */
 export async function savedCatalogSelections(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   userId: string,
 ): Promise<Set<string>> {
   const [credentials, bots, routines, accountRoles, spaceRoles, settings] = await Promise.all([

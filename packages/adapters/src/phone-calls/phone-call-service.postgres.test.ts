@@ -76,6 +76,8 @@ postgres("phone calls (PostgreSQL)", () => {
 
   it("follows the provider's status to the end and wakes the bot once", async () => {
     const run = await seed();
+    const pin = { modelPinned: true, modelProvider: "fixture", modelId: "regular" };
+    await fixture(() => db.prisma.run.update({ where: { id: run.id }, data: pin }));
     const { calls, jobs } = service();
     const callId = await placed(calls, run);
     const { externalId } = await row(callId);
@@ -94,6 +96,8 @@ postgres("phone calls (PostgreSQL)", () => {
       durationSeconds: 42,
     });
     const wake = await wakes(run);
+    expect(wake[0]).toMatchObject(pin);
+    expect(wake[0]?.delegatedFromRunId).toBe(run.id);
     expect(wake).toHaveLength(1);
     expect(wake[0]?.task?.prompt).toContain("to Corner Bistro ended (completed)");
     expect(jobs.cancelIn).toHaveBeenCalledWith(expect.anything(), phoneCallRecoverJobKey(callId));

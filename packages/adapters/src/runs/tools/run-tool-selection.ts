@@ -204,6 +204,22 @@ export const PRIVATE_CHAT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   ...FLEET_WRITE_TOOL_NAMES,
 ]);
 
+export function disabledToolsForTurn(saved: readonly string[] | undefined, splitDelivery: boolean) {
+  const disabledBuiltinTools = disabledBuiltinToolSet(saved);
+  // Only this turn is isolated. Keep the bot's saved tool settings intact.
+  if (splitDelivery) {
+    disabledBuiltinTools.add("remember");
+    disabledBuiltinTools.add("read_memory_archive");
+    disabledBuiltinTools.add("delete_shared_memory");
+    disabledBuiltinTools.add("task_catalog");
+    disabledBuiltinTools.add("schedule_list");
+    for (const name of BUILTIN_AGENT_TOOL_NAMES) {
+      if (name.startsWith("scratchpad_")) disabledBuiltinTools.add(name);
+    }
+  }
+  return disabledBuiltinTools;
+}
+
 /**
  * Built-in tools a run started by someone other than the bot's owner (a shared channel or team
  * chat) may use. Everything else—the bot's computer, private pages, bot profile and settings,

@@ -15,6 +15,7 @@ import { isOwnerRole } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { cachedRead } from "../database/read-cache.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
+import { withTransactionRetry } from "../database/transaction-retry.js";
 import { mcpServerIn } from "./organization-items.js";
 import { organizationPolicyForSpace } from "./organization-policy.js";
 import { isSpaceOwner, requireSpaceOwner } from "./space-members.js";
@@ -266,13 +267,14 @@ export async function saveSpacePolicy(
   prisma: Pick<PrismaClient, "spacePolicy" | "spaceMember" | "$transaction">,
   ref: SpaceRef,
   policy: SpacePolicy,
+  validateUnlockedModels: (tx: Prisma.TransactionClient, spaceId: string) => Promise<void>,
 ): Promise<SpacePolicy> {
   const next: SpacePolicy = {
     ...policy,
     allowedTools:
       policy.allowedTools && [...new Set(policy.allowedTools.map(canonicalSpaceToolKey))].sort(),
   };
-  await prisma.$transaction(async (tx) => {
+  const save = async (tx: Prisma.TransactionClient) => {
     await requireSpaceOwner(tx, ref);
     await lockSpacePolicy(tx, ref.spaceId, true);
     const before = await readSpacePolicy(tx, ref.spaceId);
@@ -300,6 +302,7 @@ export async function saveSpacePolicy(
         update: data,
       });
     }
+    if (before.model && !next.model) await validateUnlockedModels(tx, ref.spaceId);
     await recordAuditEventInTransaction(tx, {
       action: "space.policy.changed",
       actor: { type: "user", id: ref.userId },
@@ -313,7 +316,8 @@ export async function saveSpacePolicy(
         allowedToolCount: next.allowedTools?.length ?? null,
       },
     });
-  });
+  };
+  await withTransactionRetry(() => prisma.$transaction(save, { isolationLevel: "Serializable" }));
   return next;
 }
 

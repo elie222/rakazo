@@ -4,12 +4,14 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ownerCliHome } from "../../../cli-models/owner-cli-profile.js";
 import { hostCredentialSource, resolveDeploymentModel } from "../../../models/deployment-model.js";
 import { antigravityAgent } from "./antigravity-agent.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "./provider-id.js";
@@ -78,6 +80,46 @@ describe("antigravityAgent", () => {
     expect(readFileSync(agent, "utf8")).toContain("tools: []");
     expect(readdirSync(profile)).toEqual([]);
   });
+
+  it.skipIf(process.platform !== "linux")(
+    "keeps each member's profile and keyring separate",
+    async () => {
+      const root = useTestHome();
+      const id = "00000000-0000-4000-8000-000000000001";
+      vi.stubEnv("RAKAZO_CLI_VOLUME_ID", id);
+      mkdirSync(join(root, ".rakazo-cli-volume", id), { recursive: true, mode: 0o700 });
+      await using first = await ownerCliHome(root, antigravityAgent.id, "a", "test-profile");
+      await using second = await ownerCliHome(root, antigravityAgent.id, "b", "test-profile");
+      expect(realpathSync(first.home)).not.toBe(realpathSync(second.home));
+      for (const { home } of [first, second]) {
+        const agent = antigravityAgent.forOwnerHome!(home);
+        const launch = await agent.launch({
+          cwd: home,
+          files: root,
+          instructions: "",
+          toolServer: "",
+          env: { HOME: root, XDG_RUNTIME_DIR: root, DBUS_SESSION_BUS_ADDRESS: "host-bus" },
+        });
+        expect(launch.env).toMatchObject({
+          HOME: home,
+          PATH: join(root, ".antigravity", "antigravity", "bin"),
+          XDG_RUNTIME_DIR: join(home, "run"),
+          DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(home, "run", "bus")}`,
+        });
+        expect(launch.args).toEqual([
+          "acp",
+          "--gemini-dir",
+          join(home, ".gemini"),
+          "--process-per-session",
+          "--agent",
+          "rakazo",
+        ]);
+        expect(readFileSync(join(home, ".agents", "agents", "rakazo.md"), "utf8")).toContain(
+          "tools: []",
+        );
+      }
+    },
+  );
 
   it.skipIf(process.platform === "win32")(
     "refuses a profile accessible to other users",

@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { routineWakeupJob } from "@rakazo/adapter-kit";
 import type { OwnerComputerRefusal } from "@rakazo/adapters";
 import {
   advisoryLock,
   firstWatchCheck,
+  inboundRoutineModelRefusal,
   ownerComputerRefusal,
   parsePlaybook,
   parseRoutineWatch,
@@ -11,11 +13,13 @@ import {
   routineComputerFingerprint,
   routineGroupThreadId,
   routineRunModelPin,
+  routineTestRunNonce,
 } from "@rakazo/adapters";
 import type { Actor, CreateRoutineInput, Routine } from "@rakazo/contracts";
 import {
   botAllowsUserComputer,
   canonicalPiProviderId,
+  hasNonLegacySubscriptions,
   legacyRoutineFromSubscriptions,
   mergeSubscriptionsWithLegacy,
   RoutineEmailSendersSchema,
@@ -46,6 +50,30 @@ import {
 } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "../routes/context.js";
+
+export async function assertRoutineTriggers(
+  prisma: RouterDeps["prisma"],
+  owner: Pick<Actor, "spaceId" | "userId">,
+  modelProvider: string | null | undefined,
+  triggers: {
+    subscriptions?: CreateRoutineInput["subscriptions"];
+    messageProvider?: string | null;
+    webhookEnabled?: boolean;
+    githubEnabled?: boolean;
+    emailSenders?: string | null;
+  },
+) {
+  if (
+    !triggers.messageProvider &&
+    !triggers.webhookEnabled &&
+    !triggers.githubEnabled &&
+    !triggers.emailSenders &&
+    !hasNonLegacySubscriptions(triggers.subscriptions)
+  )
+    return;
+  const refusal = await inboundRoutineModelRefusal(prisma, owner, modelProvider);
+  if (refusal) throw new ClientError("BAD_REQUEST", refusal);
+}
 
 export function assertRoutineSchedule(input: CreateRoutineInput): void {
   if (hasMixedOneShotSchedule(input.crons)) {
@@ -430,13 +458,7 @@ export async function routineRunNowTarget(
   return groupThreadId ? { ...target, threadId: groupThreadId } : target;
 }
 
-/**
- * The run key of a test run. The caller's id keeps another member from ever taking it, and the
- * previous release wrote `routine-test:<client nonce>` as given, so it can never write this prefix.
- */
-export function routineTestRunNonce(actor: Actor, clientNonce: string): string {
-  return `routine-run:${actor.userId}:${clientNonce}`;
-}
+export { routineTestRunNonce };
 
 /** A test run and the group chat it went to, null when it ran in the bot's own chat. */
 const testRunSelect = { id: true, thread: { select: { groupId: true } } } as const;
@@ -576,7 +598,8 @@ export async function createRoutineTestRun(
       trigger: "routine",
       routineId: routine.id,
       ...routineRunModelPin(currentModel),
-      clientNonce: nonce,
+      // Record who pressed Run now even for clients without an idempotency key.
+      clientNonce: nonce ?? routineTestRunNonce(actor, randomUUID()),
     },
     select: { ...testRunSelect, status: true },
   });

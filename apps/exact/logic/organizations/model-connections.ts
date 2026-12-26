@@ -19,7 +19,8 @@ export const organizationModelSources: Pick<
     const request = organizationRequest(store, scope);
     const data = await rpc(store, "models/organizationConnections/available", undefined, request);
     const catalog = data.canManage ? await rpc(store, "models/list", undefined, request) : [];
-    const providers = connectableProviders(catalog);
+    // A browser sign-in to a member's CLI is never an organization key.
+    const providers = connectableProviders(catalog.filter((entry) => !entry.cliRuntime));
     const customEndpoints = new Set(
       catalog.filter((entry) => entry.endpointPresets !== undefined).map((entry) => entry.provider),
     );

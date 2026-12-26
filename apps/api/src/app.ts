@@ -256,7 +256,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   });
   const { prisma, realtime, secrets, analytics, experiments, events } = foundation;
   const partnerProgram = env.dubApiKey ? createDubPartnerProgram(env.dubApiKey) : undefined;
-  const inMemoryJobs = env.wakeupDriver === "memory" ? new InMemoryJobQueue() : undefined;
+  const inMemoryJobs = env.wakeupDriver === "memory" ? new InMemoryJobQueue(prisma) : undefined;
   // prismaOverride skips createDb, so there is no shared pool; keep a bounded one for jobs.
   let ownedJobPool: Pool | undefined;
   if (!inMemoryJobs && !created.pool) {
@@ -293,7 +293,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
     }));
   const memoryProviders = new SpaceMemoryProviderResolver(prisma, secrets);
-  const oauthLogins = new PiOAuthLogins<ModelCredential>(undefined, { prisma, secrets }, (ended) =>
+  const oauthLogins = new PiOAuthLogins<ModelCredential>(undefined, foundation, (ended) =>
     recordSignInEnded(analytics, ended),
   );
   const artifacts = createArtifactStore(env.dataDir, prisma);
@@ -496,7 +496,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       token: env.sandboxOptions.hostComputerToken,
     });
   const phoneCalls = await apiPhoneCalls({ ...foundation, jobs, notifications, env });
-  const { runtime, executor, jobHandlers, messagingDelivery, teamChat, pageRevisions } =
+  const { runtime, auxiliary, executor, jobHandlers, messagingDelivery, teamChat, pageRevisions } =
     createRunRuntime(runtimeEnv, connectors, {
       billingEnabled: modelCreditsEnabled,
       phoneCalls: phoneCalls.service,
@@ -612,7 +612,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     notifyExpiringModelSignIns({ prisma, secretStore: secrets, events, notifications }),
     (error) => getLogger().error("expiring model sign-in notice sweep failed", error),
   );
-  const meetingRuntime = new PiAgentRuntime();
   const meetingMedia =
     meetingMediaConfig &&
     meetingProvider &&
@@ -620,7 +619,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       prisma,
       secrets,
       env,
-      runtime: meetingRuntime,
+      runtime: auxiliary,
       resolveModel: executor.resolveModel,
       config: meetingMediaConfig,
       billingEnabled: modelCreditsEnabled,
@@ -645,7 +644,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     appTriggers,
     meetingAnswers: createMeetingAnswers({
       prisma,
-      runtime: meetingRuntime,
+      runtime: auxiliary,
       resolveModel: executor.resolveModel,
       offline: meetingProvider?.describe().capabilities.offline === true,
       billingEnabled: modelCreditsEnabled,

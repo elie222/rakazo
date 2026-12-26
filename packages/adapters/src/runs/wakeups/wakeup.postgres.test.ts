@@ -21,6 +21,7 @@ import { asSystem, createDb, createPool, currentDbContext, runAsTenant } from "@
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { Pool } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ownerCliCleanupJob } from "../../cli-models/personal-cli-connections.js";
 import { dropLeftoverAuthorization } from "../../integrations/connection-cleanup.js";
 import {
   ABANDONED_LAST_ATTEMPT_ERROR,
@@ -28,6 +29,8 @@ import {
   createReservedGraphileJobWorkerHost,
   GraphileJobPublisher,
   GraphileJobWorkerHost,
+  InMemoryJobQueue,
+  recoverCliCleanups,
 } from "./wakeup.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -84,6 +87,7 @@ function handlers(overrides: Partial<BackgroundJobHandlers> = {}): BackgroundJob
     "team_chat.ambient": vi.fn(async () => undefined),
     "cloud_agent.poll": vi.fn(async () => undefined),
     "meeting.calendar-sync": vi.fn(async () => undefined),
+    "cli.profile.cleanup": vi.fn(async () => undefined),
     "page.revise": vi.fn(async () => undefined),
     "page.app-unused": vi.fn(async () => undefined),
     "meeting.work": vi.fn(async () => undefined),
@@ -1300,6 +1304,140 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
       await host.stop();
       await publisher.cancel(key).catch(() => undefined);
       await publisher.close();
+    }
+  });
+
+  it.each([false, true])(
+    "transfers pending Prisma cleanups once with their remaining retry budget (exhausted key %s)",
+    async (exhausted) => {
+      const pool = testPool();
+      const job = ownerCliCleanupJob("fixture", "owner", "00000000-0000-4000-8000-000000000007");
+      const key = job.replaceKey;
+      try {
+        if (exhausted) {
+          await pool.query(
+            "SELECT graphile_worker.add_job('cli.profile.cleanup', $1::json, job_key => $2)",
+            [job.payload, key],
+          );
+          await pool.query(
+            "UPDATE graphile_worker._private_jobs SET attempts = max_attempts WHERE key = $1",
+            [key],
+          );
+        }
+        await pool.query("INSERT INTO cli_profile_cleanups (key, job) VALUES ($1, $2)", [
+          key,
+          {
+            payload: job.payload,
+            attempts: 2,
+            maxAttempts: 5,
+            availableAt: job.availableAt,
+          },
+        ]);
+        await Promise.all([recoverCliCleanups(pool), recoverCliCleanups(pool)]);
+        expect(
+          (await pool.query("SELECT key FROM cli_profile_cleanups WHERE key = $1", [key])).rows,
+        ).toEqual([]);
+        expect(
+          (
+            await pool.query(
+              "SELECT payload, run_at, max_attempts FROM graphile_worker._private_jobs WHERE key = $1",
+              [key],
+            )
+          ).rows,
+        ).toEqual([{ payload: job.payload, run_at: job.availableAt, max_attempts: 3 }]);
+      } finally {
+        await pool.query("DELETE FROM cli_profile_cleanups WHERE key = $1", [key]);
+        await pool.query("SELECT graphile_worker.remove_job($1)", [key]);
+      }
+    },
+  );
+
+  it("ignores replica timers after cleanup finishes or moves to a retry", async () => {
+    const db = createDb(databaseUrl!);
+    const system = asSystem(db.prisma);
+    const first = new InMemoryJobQueue(system);
+    const second = new InMemoryJobQueue(system);
+    const done = ownerCliCleanupJob("fixture", "owner", "00000000-0000-4000-8000-000000000005");
+    const retry = ownerCliCleanupJob("fixture", "owner", "00000000-0000-4000-8000-000000000006");
+    const cleanup = vi.fn(async () => undefined);
+    const clock = vi.spyOn(Date, "now");
+    try {
+      await first.start(
+        handlers({
+          "cli.profile.cleanup": async (payload) => {
+            if ("profileId" in payload && payload.profileId === retry.payload.profileId)
+              throw new RetryJobLaterError(60_000);
+          },
+        }),
+      );
+      await first.enqueue(done);
+      await first.enqueue(retry);
+      await second.start(handlers({ "cli.profile.cleanup": cleanup }));
+      clock.mockReturnValue(retry.availableAt.getTime());
+      await first.awaitIdle();
+      await second.awaitIdle();
+      expect(cleanup).not.toHaveBeenCalled();
+      expect(await keyedRow(done.replaceKey)).toBeNull();
+      expect(await keyedRow(retry.replaceKey)).toMatchObject({
+        attempts: 1,
+        runAt: new Date(Date.now() + 60_000),
+      });
+    } finally {
+      clock.mockRestore();
+      await first.close();
+      await second.close();
+      await first.cancel(done.replaceKey);
+      await first.cancel(retry.replaceKey);
+      await db.prisma.$disconnect();
+      await db.pool.end();
+    }
+  });
+
+  it("recovers held profile cleanup after the in-memory queue restarts", async () => {
+    const db = createDb(databaseUrl!);
+    const system = asSystem(db.prisma);
+    const job = {
+      ...ownerCliCleanupJob("fixture", "owner", "00000000-0000-4000-8000-000000000003"),
+      availableAt: new Date(0),
+    };
+    const first = new InMemoryJobQueue(system);
+    const second = new InMemoryJobQueue(system);
+    const cleanup = vi.fn(async () => undefined);
+    const claimed = ownerCliCleanupJob("fixture", "owner", "00000000-0000-4000-8000-000000000004");
+    try {
+      await first.start(
+        handlers({
+          "cli.profile.cleanup": async () => {
+            throw new RetryJobLaterError(60_000, { held: true });
+          },
+        }),
+      );
+      await first.enqueue(claimed);
+      expect(await keyedRow(claimed.replaceKey)).not.toBeNull();
+      await system.$transaction((tx) => first.cancelIn(tx, claimed.replaceKey));
+      expect(await keyedRow(claimed.replaceKey)).toBeNull();
+      await system.$transaction((tx) => first.enqueueIn(tx, job));
+      await first.awaitIdle();
+      await first.close();
+      const held = await keyedRow(job.replaceKey);
+      expect(held?.attempts).toBe(0);
+      expect(held?.runAt.getTime()).toBeGreaterThan(Date.now());
+      await testPool().query(
+        "update graphile_worker._private_jobs set run_at = now() where key = $1",
+        [job.replaceKey],
+      );
+      await second.start(handlers({ "cli.profile.cleanup": cleanup }));
+      await second.awaitIdle();
+      expect(cleanup).toHaveBeenCalledTimes(1);
+      expect(cleanup.mock.calls[0]?.at(0)).toEqual(job.payload);
+      expect(await keyedRow(job.replaceKey)).toBeNull();
+    } finally {
+      await first.close();
+      await second.close();
+      await testPool().query("select graphile_worker.remove_job($1)", [claimed.replaceKey]);
+      await testPool().query("select graphile_worker.remove_job($1)", [job.replaceKey]);
+      await db.prisma.$disconnect();
+      await db.pool.end();
     }
   });
 

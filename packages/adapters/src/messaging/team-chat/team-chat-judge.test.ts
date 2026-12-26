@@ -723,6 +723,57 @@ describe("team chat engagement judge", () => {
     },
   );
 
+  it.each([true, false])(
+    "never converts a member profile to a host judge request (personal %s)",
+    async (personal) => {
+      const run = vi.fn(async function* () {
+        yield { type: "done", text: '{"act":false}' };
+      });
+      const provider = "antigravity-cli";
+      const judge = new ModelTeamChatEngagementJudge({
+        prisma: {
+          deploymentSettings: { findUnique: async () => null },
+          userModelPreference: { findFirst: async () => null },
+          userModelCredential: {
+            findFirst: async () => ({
+              id: "chosen",
+              provider,
+              secretId: "fixture",
+              userPreferences: [],
+            }),
+          },
+          secret: { findFirst: async () => ({ id: "fixture", ciphertext: "fixture" }) },
+        } as never,
+        runtime: { run } as never,
+        secrets: {
+          load: async () =>
+            JSON.stringify({
+              kind: "cli",
+              profileId: personal ? "profile" : undefined,
+              enabledModelIds: ["model"],
+            }),
+        } as never,
+        deploymentProvider: "regular",
+        deploymentModel: "fallback",
+      });
+      await judge.decide({
+        bot: {
+          id: "bot",
+          spaceId: "space",
+          userId: "user",
+          name: "Fixture",
+          modelProvider: provider,
+          modelId: "model",
+          modelCredentialId: "chosen",
+        },
+        channelId: "channel",
+        rules: "",
+        messages: [],
+      });
+      expect(run).toHaveBeenCalledTimes(personal ? 0 : 1);
+    },
+  );
+
   it("judges on the connection the bot's model is set to", async () => {
     const run = vi.fn(async function* (_request: unknown) {
       yield { type: "done", text: '{"act":false}' };

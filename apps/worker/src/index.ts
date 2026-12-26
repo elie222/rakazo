@@ -54,6 +54,7 @@ import {
   RunJobPublisher,
   RunStarter,
   RunWorkerHost,
+  recoverCliCleanups,
   resolvePiSessionRoot,
   resolveSandboxProvider,
   runRuntimeEnvFromProcess,
@@ -343,6 +344,7 @@ async function main() {
           ),
       reconcileHomeCache: homeCacheSweeper(home, { pool, sandbox, signal: shutdown.signal }),
       reconcileHomeStorage: homeStorageSweeper(home, shutdown.signal),
+      reconcileCliCleanups: inMemoryJobs ? undefined : () => recoverCliCleanups(pool),
       reconcileDeadJobs: inMemoryJobs ? undefined : createDeadJobPruner(pool),
       reconcileAbandonedWorkers: inMemoryJobs ? undefined : createAbandonedWorkerSweeper(pool),
       reconcileAppTriggers: appTriggers

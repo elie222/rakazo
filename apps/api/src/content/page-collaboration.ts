@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ArtifactStore } from "@rakazo/adapter-kit";
+import { canStartPageRevision } from "@rakazo/adapters";
 import type {
   Actor,
   PageAccessLevel,
@@ -14,7 +15,6 @@ import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   activePageAccount,
   cancelPageGrantRequests,
-  canPageRequestRevision,
   findPageVersionImage,
   IsolationError,
   lockPage,
@@ -183,7 +183,8 @@ export function getPageReview(
       version: reviewed,
       owner,
       // A revision request is held to a named grant, which someone reading with the Space lacks.
-      canRequestRevision: grant?.id !== null && (await canPageRequestRevision(tx, page)),
+      canRequestRevision:
+        grant?.id !== null && (await canStartPageRevision(tx, page, actor.userId)),
       ...(latest ? { readerState: await readPageState(tx, pageId, actor.userId) } : {}),
     };
   });

@@ -127,6 +127,7 @@ export function createJobReconciler(
     reconcilePurchases?: () => Promise<void>;
     reconcileMediaVideos?: () => Promise<void>;
     reconcileModelCredits?: () => Promise<void>;
+    reconcileCliCleanups?: () => Promise<void>;
     reconcileRoutineRetryNotices?: () => Promise<void>;
     reconcileEndedRoutines?: () => Promise<void>;
     reconcileAppTriggers?: () => Promise<void>;
@@ -190,6 +191,7 @@ export function createJobReconciler(
     deps.reconcileNativeCalendarRetention,
     deps.reconcileHomeStorage,
     deps.reconcileIdleComputers,
+    deps.reconcileCliCleanups,
     deps.reconcilePhoneCallWakes,
     deps.reconcileDeadJobs,
     deps.reconcileAbandonedWorkers,

@@ -88,6 +88,7 @@ describe("pollPurchase", () => {
     expect(env.runs).toEqual([
       expect.objectContaining({
         trigger: "purchase",
+        delegatedFromRunId: "launch",
         status: "queued",
         clientNonce: "purchase-wake:purchase-1:approved",
       }),
@@ -98,6 +99,25 @@ describe("pollPurchase", () => {
     // Settled: a later poll does nothing.
     await env.poll();
     expect(env.runs).toHaveLength(1);
+  });
+
+  it("inherits only an explicit model pin from the same member's purchase", async () => {
+    const pin = { modelProvider: "regular", modelId: "custom", thinkingLevel: "high" };
+    for (const [userId, modelPinned] of [
+      [fixture.userId, true],
+      [fixture.userId, false],
+      ["another", true],
+    ] as const) {
+      const env = await setup();
+      env.runs.push({ ...fixture, id: "launch", ...pin, userId, modelPinned });
+      env.approve();
+      await env.poll();
+      const wake = env.runs[1]!;
+      expect(wake.trigger).toBe("purchase");
+      if (modelPinned && userId === fixture.userId)
+        expect(wake).toMatchObject({ ...pin, modelPinned: true });
+      else expect(wake.modelProvider).toBeUndefined();
+    }
   });
 
   it("does not wake a bot that is gone, and stops polling once the purchase settles", async () => {

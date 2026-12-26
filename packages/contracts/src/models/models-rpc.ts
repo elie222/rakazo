@@ -159,6 +159,9 @@ export const modelsRpc = {
         }),
       )
       .output(z.object({ models: z.array(z.string()) })),
+    refreshCliModels: oc
+      .input(settingsScopeInput.extend({ provider: z.string().min(1), credentialId: Id }))
+      .output(z.object({ affectedNames: z.array(z.string()) })),
     probeCli: oc.input(z.object({ provider: z.string().trim().min(1) })).output(
       z.object({
         models: z.array(

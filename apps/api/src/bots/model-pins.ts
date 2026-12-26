@@ -1,11 +1,19 @@
 import { ORPCError } from "@orpc/server";
-import type { CodexLiveCatalog, parseModelSecret } from "@rakazo/adapters";
+import type {
+  CatalogReads,
+  CodexLiveCatalog,
+  ConnectedModelResolution,
+  parseModelSecret,
+} from "@rakazo/adapters";
 import {
   assertModelProviderAllowed,
   assertPersonalCliAvailable,
+  cliConnectionVersion,
   connectablePersonalCli,
   findConnectedModelCredential,
-  validateConnectedModelChoice,
+  hasOwnerCliProfiles,
+  validateSelectedModelChoice,
+  withoutModelLock,
 } from "@rakazo/adapters";
 import type { Actor, ModelDisconnectPreview } from "@rakazo/contracts";
 import {
@@ -14,8 +22,25 @@ import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
   usableModelId,
 } from "@rakazo/contracts";
-import { modelCredentialProviderFilter, modelRoleTarget, runAsSystem } from "@rakazo/db";
+import type { Prisma } from "@rakazo/db";
+import {
+  modelCredentialProviderFilter,
+  modelRoleTarget,
+  runAsSystem,
+  runAsSystemInTransaction,
+  visibleBotWhere,
+} from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
+
+/** An account spans Spaces. Check ownership in each bot's Space, not the open one. */
+export function modelBotVisibility(userId: string): Prisma.BotWhereInput {
+  return {
+    OR: [
+      visibleBotWhere(userId, false),
+      { space: { memberships: { some: { userId, role: "owner" } } } },
+    ],
+  };
+}
 
 /**
  * The actor's active compatible bot, routine and role pins on `modelId`. Role rows come from the
@@ -26,6 +51,8 @@ async function dynamicModelPins(
   actor: Actor,
   modelId: string | { notIn: string[] },
   provider = OPENAI_COMPATIBLE_PROVIDER_ID,
+  cliCredentialId?: string,
+  tx?: Prisma.TransactionClient,
 ) {
   const where = { userId: actor.userId, modelId };
   // A server's image and video aliases need not be enabled for chat.
@@ -33,31 +60,64 @@ async function dynamicModelPins(
   const pin = { spaceId: true, modelId: true } as const;
   const role = { modelId: true, role: true, position: true, credentialId: true } as const;
   // A connection is the account's, so its pins are checked in every Space it is used in.
-  const [bots, routines, accountRoles, spaceRoles] = await runAsSystem(
-    "model pins across the account's Spaces",
-    () =>
-      Promise.all([
-        deps.prisma.bot.findMany({
-          where: { ...where, archivedAt: null, modelProvider: provider },
-          select: { ...pin, name: true, modelCredentialId: true },
-        }),
-        deps.prisma.routine.findMany({
-          where: { ...where, modelProvider: provider, bot: { archivedAt: null } },
-          select: { ...pin, name: true },
-        }),
-        deps.prisma.userModelRoleChoice.findMany({ where: chatRoles, select: role }),
-        deps.prisma.spaceModelRoleChoice.findMany({
-          where: {
-            ...chatRoles,
-            spaceMember: { settingOverrides: { some: { setting: "models" } } },
-          },
-          select: { ...role, spaceId: true },
-        }),
-      ]),
-  );
+  const prisma = tx ?? deps.prisma;
+  const space = { memberships: { some: { userId: actor.userId } } };
+  const visibility = modelBotVisibility(actor.userId);
+  const read = () =>
+    Promise.all([
+      prisma.bot.findMany({
+        where: {
+          modelId,
+          modelProvider: provider,
+          // A Space lock overrides active bots' preferences. Explicit pins
+          // to this login remain protected even when locked or archived.
+          ...(cliCredentialId
+            ? {
+                AND: [visibility],
+                OR: [
+                  { modelCredentialId: cliCredentialId, space },
+                  {
+                    archivedAt: null,
+                    space: withoutModelLock,
+                    OR: [{ userId: actor.userId }, { space }],
+                  },
+                ],
+              }
+            : { userId: actor.userId, archivedAt: null }),
+        },
+        select: {
+          ...pin,
+          name: true,
+          modelCredentialId: true,
+          ...(cliCredentialId ? { modelCredential: { select: { userId: true } } } : {}),
+        },
+      }),
+      prisma.routine.findMany({
+        where: { ...where, modelProvider: provider, bot: { archivedAt: null, ...visibility } },
+        select: { ...pin, name: true },
+      }),
+      prisma.userModelRoleChoice.findMany({ where: chatRoles, select: role }),
+      prisma.spaceModelRoleChoice.findMany({
+        where: {
+          ...chatRoles,
+          spaceMember: { settingOverrides: { some: { setting: "models" } } },
+        },
+        select: { ...role, spaceId: true },
+      }),
+    ]);
+  const reason = "model pins across the account's Spaces";
+  const [bots, routines, accountRoles, spaceRoles] = tx
+    ? await runAsSystemInTransaction(tx, reason, read)
+    : await runAsSystem(reason, read);
   return {
     named: [
-      ...bots.map(({ modelCredentialId, ...bot }) => ({ ...bot, credentialId: modelCredentialId })),
+      ...bots.map(({ modelCredentialId, modelCredential, ...bot }) => ({
+        ...bot,
+        // A teammate's preferred connection is unavailable to this member.
+        // Resolve the model across the member's own logins, as a turn would.
+        credentialId:
+          modelCredential && modelCredential.userId !== actor.userId ? null : modelCredentialId,
+      })),
       ...routines,
     ],
     backups: [...accountRoles.map((row) => ({ ...row, spaceId: null })), ...spaceRoles],
@@ -87,13 +147,22 @@ export async function assertNoDanglingModelPins(
   secret: ReturnType<typeof parseModelSecret>,
   actorDefault: string,
   replacingMainDefault?: { spaceId: string | null },
+  tx?: Prisma.TransactionClient,
+  readSecret?: ConnectedModelResolution["readSecret"],
 ) {
   const provider = connection.provider ?? OPENAI_COMPATIBLE_PROVIDER_ID;
   const stored =
     secret.kind === "openai_compatible" || secret.kind === "cli"
       ? (secret.enabledModelIds ?? [])
       : [];
-  const rawPins = await dynamicModelPins(deps, actor, { notIn: stored }, provider);
+  const rawPins = await dynamicModelPins(
+    deps,
+    actor,
+    { notIn: stored },
+    provider,
+    secret.kind === "cli" ? connection.id : undefined,
+    tx,
+  );
   const pins = replacingMainDefault
     ? {
         ...rawPins,
@@ -109,6 +178,7 @@ export async function assertNoDanglingModelPins(
     : rawPins;
   // The connection's own model is the account's, so it stays enabled in every Space.
   const defaultModel = usableModelId(actorDefault);
+  const prisma = tx ?? deps.prisma;
   const dangling = new Set<ModelPinRow>();
   for (const row of [...pins.named, ...pins.backups] as ModelPinRow[]) {
     if (!row.modelId || row.modelId === defaultModel) continue;
@@ -119,13 +189,26 @@ export async function assertNoDanglingModelPins(
     }
     // Which connection serves a model is the account's choice, the same in every Space.
     const selected = await findConnectedModelCredential(
-      deps.prisma,
+      prisma,
       deps.secrets,
       actor,
       provider,
       row.modelId,
-      { replacement: { credentialId: connection.id, secret, defaultModel } },
+      { readSecret, replacement: { credentialId: connection.id, secret, defaultModel } },
     );
+    // A stale unbound CLI choice may already be unavailable on every account.
+    // Reconnecting an unrelated login must not require repairing it first.
+    if (!selected && secret.kind === "cli" && secret.profileId) {
+      const current = await findConnectedModelCredential(
+        prisma,
+        deps.secrets,
+        actor,
+        provider,
+        row.modelId,
+        { readSecret },
+      );
+      if (!current) continue;
+    }
     if (selected?.id === connection.id || !selected) dangling.add(row);
   }
   refuseModelPins(pins, (row) => dangling.has(row));
@@ -238,7 +321,6 @@ export async function modelDisconnectPreview(
   };
 }
 
-/** A routine may only name a model the space has connected. */
 export async function assertRoutineModel(
   deps: RouterDeps,
   actor: Actor,
@@ -248,19 +330,32 @@ export async function assertRoutineModel(
   if (!model.modelProvider || !model.modelId) return;
   assertModelProviderAllowed(model.modelProvider);
   if (connectablePersonalCli(model.modelProvider)) {
-    await assertPersonalCliAvailable(model.modelProvider, {
-      prisma: deps.prisma,
-      billingEnabled: deps.billing?.modelCreditsEnabled,
-      ...deps.personalCli,
-    });
+    await assertPersonalCliAvailable(
+      model.modelProvider,
+      {
+        prisma: deps.prisma,
+        billingEnabled: deps.billing?.modelCreditsEnabled,
+        ...deps.personalCli,
+      },
+      "selection",
+    );
   }
-  const message = await validateConnectedModelChoice(
+  const reads: CatalogReads | undefined = hasOwnerCliProfiles(model.modelProvider)
+    ? new Map()
+    : undefined;
+  const resolution = { codexCatalog, reads };
+  const selection = [deps.prisma, deps.secrets, actor, model.modelProvider, model.modelId] as const;
+  const credential = await findConnectedModelCredential(...selection, resolution);
+  const message = await validateSelectedModelChoice(...selection, credential, resolution);
+  if (message) throw new ORPCError("BAD_REQUEST", { message });
+  if (!reads || !credential) return;
+  const checked = await cliConnectionVersion(
     deps.prisma,
     deps.secrets,
-    actor,
-    model.modelProvider,
-    model.modelId,
-    { codexCatalog },
+    actor.userId,
+    credential,
+    reads,
   );
-  if (message) throw new ORPCError("BAD_REQUEST", { message });
+  if (!checked) throw new ORPCError("CONFLICT");
+  return checked;
 }

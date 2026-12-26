@@ -5,6 +5,7 @@ import type {
   ModelCatalogEntry,
   ModelCredential,
   ModelRoleView,
+  RpcOutput,
 } from "@rakazo/contracts";
 
 import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@rakazo/contracts";
@@ -51,6 +52,7 @@ const { push, back, replace, params, rpcCalls, saved, pinnedTo, focus } = vi.hoi
     hasKey: false,
     label: "Fixture",
     held: null as Promise<void> | null,
+    heldCredentials: null as Promise<void> | null,
     failMe: false,
     failConnect: false as boolean | string,
     failProbe: undefined as string | undefined,
@@ -106,6 +108,7 @@ vi.mock("../api/api", () => ({
   ) => {
     rpcCalls.push([procedure, input, options]);
     if (saved.held) await saved.held;
+    if (procedure === "models/credentials" && saved.heldCredentials) await saved.heldCredentials;
     if (saved.failing.includes(procedure)) throw new Error("offline");
     if (saved.failMe && procedure === "me") throw new Error("offline");
     if (procedure === "me")
@@ -182,6 +185,10 @@ vi.mock("../api/api", () => ({
         headerNames: ["x-session"],
       };
     }
+    if (procedure === "models/refreshCliModels")
+      return {
+        affectedNames: ["Fixture assignment"],
+      } satisfies RpcOutput<"models/refreshCliModels">;
     if (procedure === "models/forRole") return saved.roleCatalog;
     if (procedure === "models/list")
       return [
@@ -192,6 +199,20 @@ vi.mock("../api/api", () => ({
           endpointPresets: [{ name: "Ollama Cloud", baseUrl: "https://ollama.com/v1" }],
         },
         { provider: "anthropic", providerName: "Anthropic", id: "claude-fixture", label: "Claude" },
+        ...saved.extraCredentials
+          .filter((item) => item.canRefreshModels)
+          .map(
+            (item): ModelCatalogEntry => ({
+              provider: item.provider,
+              providerName: item.label,
+              id: item.modelId ?? item.provider,
+              label: "Local",
+              billing: "",
+              auth: "oauth",
+              signIn: "auth-url",
+              cliRuntime: true,
+            }),
+          ),
         // Deployment-funded models still leave room for a personal key.
         {
           provider: "openrouter",
@@ -1283,6 +1304,61 @@ it("searches discovered models without losing the selected default", async () =>
   expect(container.textContent).toContain("found-0");
   expect(field("found-0")?.checked).toBe(true);
   expect(field("found-1")?.checked).toBe(true);
+});
+
+it("clears the last model refresh result while the next check runs", async () => {
+  const credential = {
+    id: "refreshable",
+    provider: "fixture-cli",
+    label: "Personal",
+    modelId: "local",
+    hasKey: false,
+    isDefault: false,
+    canRefreshModels: true,
+    modelSettingsReadOnly: true,
+    authKind: "cli" as const,
+  };
+  saved.extraCredentials = [credential];
+  await remount(() =>
+    renderConnection({ provider: credential.provider, credentialId: credential.id }),
+  );
+  const refresh = () =>
+    [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Refresh models",
+    )!;
+  await act(async () => refresh().click());
+  expect(container.textContent).toContain("Fixture assignment");
+  const release = deferred();
+  saved.held = release.promise;
+  try {
+    await act(async () => refresh().click());
+    expect(container.textContent).toContain("Checking…");
+    expect(container.textContent).not.toContain("Fixture assignment");
+  } finally {
+    saved.held = null;
+    await act(async () => release.resolve());
+  }
+  expect(container.textContent).toContain("Fixture assignment");
+
+  const reload = deferred();
+  saved.heldCredentials = reload.promise;
+  try {
+    const before = rpcCalls.filter(([proc]) => proc === "models/refreshCliModels").length;
+    await act(async () => refresh().click());
+    const button = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Checking…" || button.textContent === "Refresh models",
+    )!;
+    expect(button.disabled).toBe(true);
+    await act(async () => button.click());
+    expect(rpcCalls.filter(([proc]) => proc === "models/refreshCliModels")).toHaveLength(
+      before + 1,
+    );
+  } finally {
+    saved.heldCredentials = null;
+    await act(async () => reload.resolve());
+  }
+  expect(container.textContent).toContain("Fixture assignment");
+  expect(refresh().disabled).toBe(false);
 });
 
 describe("connection success with a failed refresh", () => {

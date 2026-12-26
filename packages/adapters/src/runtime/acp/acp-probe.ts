@@ -4,10 +4,12 @@ import { join } from "node:path";
 import type { ThinkingLevel } from "@rakazo/contracts";
 import { ConnectionSetupError, parseThinkingLevels } from "@rakazo/contracts";
 import { abortableDelay, deadlineSignal } from "@rakazo/core";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { bestEffort } from "@rakazo/logging";
 import { cliEnv } from "../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import { AcpRequestError, startAcpAgent } from "./acp-connection.js";
+
+export class AcpSignInRequiredError extends ConnectionSetupError {}
 
 const PROTOCOL_VERSION = 1;
 const AUTH_REQUIRED = -32000;
@@ -36,6 +38,7 @@ export async function probeAcpAgent(
       !options.signal?.aborted
         ? `${descriptor.label} did not respond in time. Try again.`
         : `Could not verify ${descriptor.label}. Try again.`,
+      { cause: signal.reason },
     );
   let stopAgent: (() => void) | undefined;
   try {
@@ -64,25 +67,21 @@ export async function probeAcpAgent(
         },
       },
     );
-    let stopping = false;
-    let loggedStderr = false;
-    stopAgent = () => {
-      stopping = true;
-      agent.stop();
-    };
+    stopAgent = () => agent.stop();
 
     const step = <T>(work: Promise<T>): Promise<T> =>
       raceAbort(
         Promise.race([
           work.catch((error: unknown) => {
             if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
-              throw new ConnectionSetupError(descriptor.notInstalled);
+              throw new ConnectionSetupError(descriptor.notInstalled, { cause: error });
             }
             if (error instanceof AcpRequestError && error.code === AUTH_REQUIRED) {
-              throw new ConnectionSetupError(
+              throw new AcpSignInRequiredError(
                 descriptor.signIn
                   ? `${descriptor.label} is not signed in. ${descriptor.signIn}`
                   : `${descriptor.label} is not signed in.`,
+                { cause: error },
               );
             }
             throw error instanceof ConnectionSetupError
@@ -91,18 +90,9 @@ export async function probeAcpAgent(
           }),
           agent.exited.then((reason): never => {
             if ((reason as NodeJS.ErrnoException).code === "ENOENT") {
-              throw new ConnectionSetupError(descriptor.notInstalled);
+              throw new ConnectionSetupError(descriptor.notInstalled, { cause: reason });
             }
-            if (!stopping && !loggedStderr) {
-              const stderr = agent.stderrTail();
-              if (stderr) {
-                loggedStderr = true;
-                getLogger().warn("Personal CLI probe exited with stderr", {
-                  agent: descriptor.id,
-                  stderr,
-                });
-              }
-            }
+            // Account probes must never forward CLI stderr to the logger.
             throw new ConnectionSetupError(`${descriptor.label} ${reason.message}.`);
           }),
         ]),
@@ -253,6 +243,9 @@ function extractModels(opened: Update, descriptor: AcpAgentDescriptor): ProbedCl
   if (!choice) {
     throw new ConnectionSetupError(`${descriptor.label} offers no model choice for its sessions.`);
   }
+  // An explicit empty list withdraws even a previously selected model. Missing
+  // or malformed options alone are not evidence of an empty catalog.
+  if (Array.isArray(choice.options) && choice.options.length === 0) return { models: [] };
   const models = flattenModelOptions(choice.options);
   const currentValue =
     typeof choice.currentValue === "string" && choice.currentValue.trim()

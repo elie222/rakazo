@@ -12,6 +12,7 @@ import {
   messagingWakeIdempotencyKey,
 } from "@rakazo/adapters";
 import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
+import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import {
   ChatMovedError,
@@ -2041,6 +2042,29 @@ describe("createMessagingInboundHandler DM routing", () => {
     expect(routinePrompt).toContain("<untrusted_delivery_payload>");
     expect(routinePrompt).toContain("&lt;/untrusted_delivery_payload&gt;");
     expect(deps.enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("bounds chat runs by distinct model while keeping later matches for selected models", async () => {
+    const routines = Array.from({ length: INBOUND_ROUTINE_MAX + 2 }, (_, index) => ({
+      id: `routine-${index}`,
+      name: `Task ${index}`,
+      prompt: `Review ${index}`,
+      modelProvider: "test",
+      modelId: `model-${index % (INBOUND_ROUTINE_MAX + 1)}`,
+      thinkingLevel: null,
+    }));
+    const deps = createDeps({ routines });
+    await createMessagingInboundHandler(deps)(dmEvent);
+
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
+    const delivery = deps.sendUserMessage.mock.calls[0]![0];
+    expect(delivery.modelPin.modelId).toBe("model-0");
+    expect(delivery.prompt).toContain(`Review ${INBOUND_ROUTINE_MAX + 1}`);
+    expect(delivery.prompt).not.toContain(`Review ${INBOUND_ROUTINE_MAX}`);
+    expect(delivery.additionalDeliveries).toHaveLength(INBOUND_ROUTINE_MAX - 1);
+    expect(delivery.additionalDeliveries).toMatchObject(
+      routines.slice(1, INBOUND_ROUTINE_MAX).map(({ modelId }) => ({ modelPin: { modelId } })),
+    );
   });
 
   it("does not double-wake a DM when message routines match", async () => {

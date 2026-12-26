@@ -21,6 +21,7 @@ import type { Pool } from "pg";
 import { recordConnectionCleanupAttemptsExhausted } from "../../integrations/connection-cleanup.js";
 import { recordHistoryCompactAttemptsExhausted } from "../../runtime/context/history-compaction.js";
 import { RunExecutionHost } from "../lifecycle/run-execution.js";
+import { cancelGraphileJob, enqueueGraphileJob } from "./graphile-job.js";
 import { dispatchJob } from "./in-memory-job-queue.js";
 import { INTERACTIVE_RUN_TASK, recordJobGaveUp } from "./job-give-up.js";
 import { startJobWorkerLease } from "./job-worker-leases.js";
@@ -128,7 +129,6 @@ export class GraphileJobPublisher implements JobPublisher, JobQueueOrder {
    * writes. Run continuations start in the process that commits them, never from here.
    */
   async enqueueIn(tx: JobTransaction, job: BackgroundJob): Promise<void> {
-    if (job.name === "run.continue") throw new Error("Runs are not started inside a transaction");
     if (job.name === "routine.wakeup" && job.keepExisting) {
       // The reconciler holds the routine lock. Preserve a live attempt or backoff only
       // when the queued payload still names the occurrence being repaired. A pause holds
@@ -150,19 +150,7 @@ export class GraphileJobPublisher implements JobPublisher, JobQueueOrder {
       );
       return;
     }
-    if (job.keepExisting) throw new Error("keepExisting is not supported inside a transaction");
-    await tx.$executeRawUnsafe(
-      `select graphile_worker.add_job($1::text, $2::json, queue_name => $3::text,
-         run_at => $4::timestamptz, max_attempts => $5::int, job_key => $6::text)`,
-      job.name,
-      JSON.stringify(wrapJobPayload(job.payload)),
-      job.queueName ?? null,
-      // As text with its zone: a Date is sent as UTC wall-clock time with none, which a database
-      // session in another time zone reads as local time.
-      job.availableAt?.toISOString() ?? null,
-      job.maxAttempts ?? null,
-      job.replaceKey ?? null,
-    );
+    await enqueueGraphileJob(tx, job);
   }
 
   async enqueueManyIn(tx: JobTransaction, jobs: readonly BackgroundJob[]): Promise<void> {
@@ -190,7 +178,7 @@ export class GraphileJobPublisher implements JobPublisher, JobQueueOrder {
   }
 
   async cancelIn(tx: JobTransaction, key: string): Promise<void> {
-    await tx.$executeRawUnsafe("select graphile_worker.remove_job($1::text)", key);
+    await cancelGraphileJob(tx, key);
   }
 
   async cancel(key: string): Promise<void> {
@@ -271,6 +259,26 @@ export class GraphileJobPublisher implements JobPublisher, JobQueueOrder {
     if (Number(existing.attempts) >= Number(existing.max_attempts)) return undefined;
     return "unsafe_dedupe";
   }
+}
+
+/** A memory worker can commit a retirement even during the switch to Graphile.
+ * Transfer the wrapped payload and remaining attempts atomically. */
+export async function recoverCliCleanups(pool: Pool): Promise<void> {
+  await pool.query(`
+    WITH pending AS (
+      DELETE FROM cli_profile_cleanups
+      WHERE (starts_with(key, 'cli.profile.cleanup:') OR starts_with(key, 'cli.owner.cleanup:'))
+        AND (job->>'attempts')::int < (job->>'maxAttempts')::int
+      RETURNING key, job
+    )
+    SELECT count(graphile_worker.add_job('cli.profile.cleanup', (job->'payload')::json,
+      run_at => coalesce((job->>'availableAt')::timestamptz, now()),
+      max_attempts => (job->>'maxAttempts')::int - (job->>'attempts')::int,
+      job_key => pending.key, job_key_mode => CASE WHEN EXISTS (
+        SELECT 1 FROM graphile_worker._private_jobs j
+        WHERE j.key = pending.key AND j.attempts >= j.max_attempts
+      ) THEN 'replace' ELSE 'unsafe_dedupe' END))
+    FROM pending`);
 }
 
 export { migrateJobQueue } from "./migrate-job-queue.js";

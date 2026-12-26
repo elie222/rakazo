@@ -128,3 +128,75 @@ describe("models preference change signals", () => {
     );
   });
 });
+
+it.skipIf(process.platform !== "linux")(
+  "keeps explicit bot funding when another personal profile could take over",
+  async () => {
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+    try {
+      const provider = "antigravity-cli";
+      const remove = vi.fn(async () => {
+        throw new Error("Deleted an explicitly pinned connection.");
+      });
+      let archivedAt: Date | null = null;
+      const tx = {
+        userModelCredential: {
+          findMany: async () => [
+            { id: "first", secretId: "personal" },
+            { id: "second", secretId: "other" },
+          ],
+          deleteMany: remove,
+        },
+        userModelRoleChoice: { deleteMany: async () => ({ count: 0 }) },
+        spaceModelRoleChoice: { deleteMany: async () => ({ count: 0 }) },
+        secret: { findMany: async () => [{ id: "personal", ciphertext: "fixture" }] },
+        bot: {
+          findMany: vi.fn(async ({ where }: { where: { archivedAt?: null } }) =>
+            where.archivedAt === null && archivedAt
+              ? []
+              : [
+                  {
+                    name: "Research",
+                    archivedAt,
+                    userId: actor.userId,
+                    space: { memberships: [] },
+                    members: [],
+                  },
+                ],
+          ),
+        },
+        $queryRaw: async () => [{ bypass: null, key: null, login: "app" }],
+        $executeRaw: async () => 0,
+      };
+      const client = createRouterClient(
+        createRouter({
+          prisma: {
+            space: unpausedSpace,
+            $transaction: async (work: (db: typeof tx) => Promise<unknown>) => work(tx),
+          },
+          secrets: { load: async () => JSON.stringify({ kind: "cli", profileId: "fixture" }) },
+          oauthLogins: { cancelProvider: async () => {} },
+        } as unknown as RouterDeps),
+        { context: { actor } },
+      );
+      await expect(client.models.disconnect({ provider, credentialId: "first" })).rejects.toThrow(
+        "Choose another model connection for Research",
+      );
+      expect(tx.bot.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            modelCredentialId: { in: ["first"] },
+            space: { memberships: { some: { userId: actor.userId } } },
+          }),
+        }),
+      );
+      archivedAt = new Date(0);
+      await expect(client.models.disconnect({ provider, credentialId: "first" })).rejects.toThrow(
+        "Restore Research",
+      );
+      expect(remove).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);

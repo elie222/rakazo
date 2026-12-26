@@ -3,7 +3,7 @@
 // own settings can be set, and can be disconnected from Models.
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Reply, Choice from "../shapes.contract"
-use ConnectionForm, CompatibleChoices, ModelEndpointPolicy, ModelHeaderInput, ModelHeaderValidation, Probe, Connected, SignInStart from "./shapes.contract"
+use ConnectionForm, ModelRefresh, CompatibleChoices, ModelEndpointPolicy, ModelHeaderInput, ModelHeaderValidation, Probe, Connected, SignInStart from "./shapes.contract"
 use ActionRow, SettingsPage, SettingsSection, SettingsRow, SettingsValue, SettingsButton, SettingsError from "../ui/settings.contract"
 use Switch from "../ui/switch.contract"
 use IconButton from "../ui/buttons.contract"
@@ -81,6 +81,7 @@ component ConnectionBody
   state probeAsked = ""
   state previousSuggestion = ""
   mutation connected as shape Connected refreshes form then afterConnect
+  mutation refreshed as shape ModelRefresh refreshes form then afterRefresh
   mutation probed as shape Probe
   mutation started as shape SignInStart then afterStart
   mutation browser as shape BrowserResult
@@ -115,7 +116,8 @@ component ConnectionBody
   derive selectedModelTitle = modelTitle(modelRows.rows, modelId)
   derive start = match started { case some(r) => r, case none => SignInStart(error="", loginId="", mode="", url="", userCode="", expires=0) }
   derive signingIn = loginId != "" and start.loginId == loginId
-  derive busy = pending(connected) or pending(started) or pending(finished)
+  derive refreshError = match refreshed { case some(r) => r.error, case none => "" }
+  derive busy = pending(refreshed) or pending(connected) or pending(started) or pending(finished)
   derive connectError = match connected { case some(r) => r.error, case none => "" }
   derive signInError = match started { case some(r) => r.error, case none => "" } + (match finished { case some(r) => r.error, case none => "" })
   derive keepsRoute = form.legacyRoute and projectShown.trim() == "" and (regionShown.trim() == "" or regionShown.trim() == "global")
@@ -221,6 +223,15 @@ component ConnectionBody
       notice = ""
       send connected = connectModel(form.providerKey, form.credentialId, apiKey, modelId, baseUrl,
         accountShown, gatewayShown, projectShown, regionShown, retention, protocol, editingHeaders, headerRows, editedEnabledModels, enabledModelIds)
+  action refreshModels
+    if form.canRefreshModels and not busy
+      notice = ""
+      send refreshed = refreshConnectionModels(form.credentialId)
+  action afterRefresh
+    if refreshError == ""
+      notice = match refreshed { case some(r) => r.notice, case none => "" }
+      changed()
+
   action afterConnect
     if connectError == ""
       apiKey = ""
@@ -453,11 +464,21 @@ component ConnectionBody
         if notice != ""
           text notice color="muted-foreground" font="-exact-footnote" margin="-12px 16px 0" role="status"
             testId="connection-notice"
-        if form.ownModels.length > 0
+        if refreshError != "" and not pending(refreshed)
+          SettingsError(message=refreshError, testId="connection-refresh-error")
+        if form.ownModels.length > 0 or form.canRefreshModels
           SettingsSection(title="Models")
             for m, i in form.ownModels key=m.key
-              LinkRow(title=m.title, detail="", first=(i == 0), press=go(path("modelOptions", form.credentialId, m.key)),
-                testId=`connection-model-${i}`)
+              if m.readOnly
+                if i != 0
+                  box height=1 background-color="border"
+                text m.title padding="8px 16px" line-clamp=1 testId=`connection-offered-${i}`
+              else
+                LinkRow(title=m.title, detail="", first=(i == 0), press=go(path("modelOptions", form.credentialId, m.key)),
+                  testId=`connection-model-${i}`)
+            if form.canRefreshModels
+              ActionRow(label="Refresh models", destructive=false, busy=busy, first=(form.ownModels.length == 0),
+                press=refreshModels, testId="connection-refresh")
 
 fn routingValue(key: string, account: string, gateway: string, project: string, region: string): string = key == "accountId" ? account : key == "gatewayId" ? gateway : key == "projectId" ? project : region
 

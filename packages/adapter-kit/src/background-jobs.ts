@@ -1,6 +1,7 @@
 import { LifecycleEmailKind } from "@rakazo/contracts";
 import { z } from "zod";
 import type { DevSandboxTemplateTarget, UnreferencedMachine } from "./computers.js";
+import { cliProfileCleanupPayload } from "./jobs/cli-profile-cleanup.js";
 import type { TransactionalEmail } from "./notifications.js";
 
 // Persisted by the seat_sync_backup migration. Existing jobs and leases must keep these keys.
@@ -11,6 +12,7 @@ export const SEAT_LEASE_PREFIX = "billing-seats:";
 export interface BackgroundJobPayloads {
   [SEAT_SYNC_TASK]: { organizationId: string };
   "run.continue": { runId: string };
+  "cli.profile.cleanup": z.infer<typeof cliProfileCleanupPayload>;
   "page.revise": { requestId: string };
   /** Removes an installed page app whose token was never used: its install never finished. */
   "page.app-unused": { appId: string };
@@ -40,7 +42,7 @@ export interface BackgroundJobPayloads {
   "phone_call.hangup": { callId: string };
   /** Wake the thread once the media holder finishes writing the final transcript. */
   "phone_call.wake": { callId: string; threadId: string };
-  "history.compact": { threadId: string; userId?: string };
+  "history.compact": { threadId: string; userId?: string; sourceRunId?: string };
   /** Retry a failed post-clear purge without relying on deleted thread/run rows. */
   "memory.purge-history": z.infer<typeof memoryPurge>;
   /**
@@ -303,6 +305,7 @@ const memoryPurge = z.object({
 });
 
 const payloadSchemas = {
+  "cli.profile.cleanup": cliProfileCleanupPayload,
   [SEAT_SYNC_TASK]: z.object({ organizationId: z.string().min(1) }),
   "page.revise": z.object({ requestId: z.string().min(1) }),
   "page.app-unused": z.object({ appId: z.string().min(1) }),
@@ -337,6 +340,7 @@ const payloadSchemas = {
   "phone_call.wake": z.object({ callId: z.uuid(), threadId: z.string().min(1) }),
   // The member whose turn asked for it, who pays; older jobs name only the thread.
   "history.compact": z.object({
+    sourceRunId: z.string().min(1).optional(),
     threadId: z.string().min(1),
     userId: z.string().min(1).optional(),
   }),
@@ -697,18 +701,6 @@ export function callExpireJob(
   };
 }
 
-export function historyCompactJobKey(threadId: string): string {
-  return `history.compact:${threadId}`;
-}
-
-/**
- * Each attempt runs a summarizer completion that can take up to the summarizer
- * timeout, so the job queue's default attempt count turns one permanently
- * failing thread into hours of paid retries. A few tries ride out transient
- * provider errors without storming.
- */
-export const HISTORY_COMPACT_MAX_ATTEMPTS = 4;
-
 export function messagingSendJobKey(outboundId: string): string {
   return `messaging.send:${outboundId}`;
 }
@@ -801,15 +793,6 @@ export function teamChatAmbientJob(conversationId: string, availableAt: Date): B
     availableAt,
     replaceKey: `team_chat.ambient:${conversationId}`,
     queueName: `team_chat.ambient:${conversationId}`,
-  };
-}
-
-export function historyCompactJob(threadId: string, userId?: string): BackgroundJob {
-  return {
-    name: "history.compact",
-    payload: userId ? { threadId, userId } : { threadId },
-    replaceKey: historyCompactJobKey(threadId),
-    maxAttempts: HISTORY_COMPACT_MAX_ATTEMPTS,
   };
 }
 

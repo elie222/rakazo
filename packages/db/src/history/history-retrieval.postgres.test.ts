@@ -6,6 +6,7 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Prisma } from "../database/client.js";
 import { PrismaClient } from "../database/client.js";
+import { inboundHistorySources, loadRunHistory } from "../threads/messages.js";
 import { readHistory, searchHistory } from "./history-retrieval.js";
 
 // Temporary synthetic tables shadow product tables. Never inspect existing chat content.
@@ -43,11 +44,13 @@ postgres("history retrieval (PostgreSQL)", () => {
       CREATE TEMP TABLE chat_groups (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamptz);
       CREATE TEMP TABLE chat_group_members ("groupId" text, "botId" text);
       CREATE TEMP TABLE messages (id text PRIMARY KEY, "threadId" text, seq integer, role text, "runId" text,
-        "replyToMessageId" text, "createdAt" timestamptz, blocks jsonb);
+        "replyToMessageId" text, "createdAt" timestamptz, blocks jsonb, "authorUserId" text, "clientNonce" text);
       CREATE TEMP TABLE steering_messages ("messageId" text, "botId" text, "runId" text,
         UNIQUE ("messageId", "botId"));
       CREATE TEMP TABLE runs (id text PRIMARY KEY, "spaceId" text, "userId" text, "threadId" text, "botId" text,
-        "sourceMessageId" text, status text, "createdAt" timestamptz, "completedAt" timestamptz);
+        "sourceMessageId" text, status text, "createdAt" timestamptz, "completedAt" timestamptz, trigger text DEFAULT 'webhook', "delegatedFromRunId" text, "clientNonce" text);
+      CREATE TEMP TABLE cloud_agents (id text PRIMARY KEY, "spaceId" text, "userId" text, "threadId" text, "botId" text, "messageId" text);
+      CREATE TEMP TABLE external_effects (id text PRIMARY KEY, "spaceId" text, "runId" text, kind text, request jsonb);
       CREATE TEMP TABLE artifacts (id text PRIMARY KEY, "spaceId" text, "userId" text, "botId" text, "groupId" text,
         "runId" text, name text, "mimeType" text, size integer, "createdAt" timestamptz);
       INSERT INTO bots VALUES ('synthetic-bot','synthetic-space','synthetic-user',NULL);
@@ -63,12 +66,236 @@ postgres("history retrieval (PostgreSQL)", () => {
       ANALYZE messages;
       ALTER TABLE bots ADD COLUMN name text DEFAULT 'History bot';
       ALTER TABLE chat_groups ADD COLUMN name text DEFAULT 'History group';
+      ALTER TABLE messages ADD COLUMN "botId" text, ADD COLUMN "replyQuote" text,
+        ADD COLUMN "replyQuotes" jsonb, ADD COLUMN "toolHistory" text;
+      ALTER TABLE steering_messages ADD COLUMN id text, ADD COLUMN "userId" text, ADD COLUMN "originTrigger" text;
     `);
   });
   afterAll(async () => {
     await prisma?.$disconnect();
     await pool?.end();
   });
+  it("keeps memory for a delayed single delivery and isolates a split outside the window", async () => {
+    await pool.query(`
+      INSERT INTO threads VALUES ('delayed-chat','synthetic-space','synthetic-user','synthetic-bot');
+      INSERT INTO messages VALUES
+        ('single','delayed-chat',1,'user',NULL,NULL,'2026-01-01','[]',NULL,'webhook:one'),
+        ('split','delayed-chat',2,'user',NULL,NULL,'2026-01-01','[]',NULL,'webhook:two'),
+        ('other','delayed-chat',3,'user',NULL,NULL,'2026-01-01','[]',NULL,'delivery-group:split:0'),
+        ('typed','delayed-chat',4,'user',NULL,NULL,'2026-01-01','[]','synthetic-user','delivery-group:single:0');
+    `);
+    const delayed = (messageId: string) =>
+      loadRunHistory(
+        prisma,
+        { ...scope, threadId: "delayed-chat", id: "delayed-run" },
+        1,
+        undefined,
+        undefined,
+        { includeToolHistory: false, inboundSources: [{ runId: "delayed-run", messageId }] },
+      );
+    expect((await delayed("single")).firstSiblingSeq).toBeUndefined();
+    expect((await delayed("split")).firstSiblingSeq).toBe(3);
+    expect((await delayed("other")).firstSiblingSeq).toBe(2);
+  });
+
+  it("hides sibling deliveries from search, direct reads and adjacent messages after assignment", async () => {
+    await pool.query(`
+      INSERT INTO threads VALUES ('split-chat','synthetic-space','synthetic-user','synthetic-bot');
+      INSERT INTO runs VALUES
+        ('direct','synthetic-space','synthetic-user','split-chat','synthetic-bot','root','done',now(),now()),
+        ('assigned','synthetic-space','synthetic-user','split-chat','synthetic-bot',NULL,'done',now(),now()),
+        ('mine','synthetic-space','synthetic-user','split-chat','synthetic-bot','own','running',now(),NULL);
+      INSERT INTO messages VALUES
+        ('root','split-chat',1,'user',NULL,NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]',NULL,NULL),
+        ('own','split-chat',2,'user',NULL,NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]',NULL,'delivery-group:root:0'),
+        ('sibling','split-chat',3,'user',NULL,NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]',NULL,'delivery-group:root:1'),
+        ('member','split-chat',4,'user',NULL,NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]','synthetic-user','delivery-group:root:2');
+      INSERT INTO messages VALUES
+        ('first-reply','split-chat',5,'bot','direct',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]'),
+        ('queued-reply','split-chat',6,'bot','assigned',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]'),
+        ('my-reply','split-chat',7,'bot','mine',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]');
+      UPDATE messages SET "replyToMessageId" = 'first-reply', "replyQuote" = 'splitprobe' WHERE id = 'member';
+      INSERT INTO steering_messages VALUES ('sibling','synthetic-bot','assigned');
+    `);
+    const target = {
+      ...scope,
+      threadId: "split-chat",
+      inboundDelivery: { roots: ["root"], sources: ["own"] },
+    };
+    const ids = (response: Awaited<ReturnType<typeof searchHistory | typeof readHistory>>) =>
+      response.messages.map((m) => m.messageId).sort();
+    const history = () =>
+      loadRunHistory(
+        prisma,
+        { ...scope, id: "mine", threadId: target.threadId },
+        10,
+        undefined,
+        undefined,
+        { includeToolHistory: false, inboundSources: [{ runId: "mine", messageId: "own" }] },
+      );
+    const { messages } = await history();
+    const visible = ["member", "my-reply", "own"];
+    expect
+      .soft(
+        messages
+          .filter((m) => !m.siblingDelivery)
+          .map((m) => m.id)
+          .sort(),
+      )
+      .toEqual(visible);
+    expect
+      .soft(messages.find((m) => m.id === "member"))
+      .toMatchObject({ replyTo: null, replyQuote: null });
+    expect.soft(ids(await searchHistory(prisma, target, { query: "splitprobe" }))).toEqual(visible);
+    expect.soft(ids(await readHistory(prisma, target, { messageId: "queued-reply" }))).toEqual([]);
+    expect(ids(await readHistory(prisma, target, { messageId: "sibling" }))).toEqual([]);
+    expect(ids(await readHistory(prisma, target, { messageId: "own" }))).toEqual(visible);
+    // The first quote is allowed, but a later passage comes from another delivery.
+    await pool.query(`
+      UPDATE messages SET "replyToMessageId" = 'own', "replyQuote" = 'allowed',
+        "replyQuotes" = '[{"messageId":"own","quote":"allowed"},{"messageId":"queued-reply","quote":"hidden"}]'
+      WHERE id = 'member';
+    `);
+    const mixed = (await history()).messages.find((m) => m.id === "member");
+    expect(mixed?.replyQuotes).toBeNull();
+    expect(mixed?.siblingDelivery).toBeFalsy();
+    // The continuation answered two deliveries. Only the later one is its source
+    // after completion removes the temporary steering rows.
+    await pool.query(`
+      UPDATE messages SET "runId" = 'assigned' WHERE id = 'sibling';
+      INSERT INTO messages VALUES ('new-event','split-chat',8,'user','assigned',NULL,'2026-01-01','[]');
+      UPDATE runs SET "sourceMessageId" = 'new-event' WHERE id = 'assigned';
+      DELETE FROM steering_messages WHERE "runId" = 'assigned';
+      INSERT INTO artifacts VALUES
+        ('sibling-file','synthetic-space','synthetic-user','synthetic-bot',NULL,'assigned','private.md','text/markdown',10,now()),
+        ('own-file','synthetic-space','synthetic-user','synthetic-bot',NULL,'mine','visible.md','text/markdown',10,now());
+    `);
+    await pool.query(`
+      INSERT INTO external_effects VALUES ('video','synthetic-space','assigned','media_generation_job','{"tool":"generate_video"}');
+      INSERT INTO runs VALUES
+        ('legacy','synthetic-space','synthetic-user','split-chat','synthetic-bot',NULL,'done',now(),now(),'media',NULL,'media-wake:video'),
+        ('wake','synthetic-space','synthetic-user','split-chat','synthetic-bot',NULL,'done',now(),now(),'media','assigned',NULL);
+      INSERT INTO messages VALUES
+        ('legacy-reply','split-chat',9,'bot','legacy',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]'),
+        ('video-reply','split-chat',10,'bot','wake',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]');
+    `);
+    await pool.query(`
+      INSERT INTO runs SELECT kind,'synthetic-space','synthetic-user','split-chat','synthetic-bot',NULL,'done',now(),now(),kind,'assigned',NULL
+        FROM unnest(ARRAY['cloud_agent','purchase','phone_call']) kind;
+      INSERT INTO messages VALUES
+        ('job-reply','split-chat',11,'bot','purchase',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]');
+    `);
+    await pool.query(`
+      INSERT INTO runs VALUES
+        ('helper','synthetic-space','synthetic-user','helper-chat','synthetic-bot',NULL,'done',now(),now(),'helper','wake',NULL),
+        ('result','synthetic-space','synthetic-user','split-chat','synthetic-bot',NULL,'done',now(),now(),'helper_result','helper',NULL);
+      INSERT INTO messages VALUES
+        ('helper-reply','split-chat',12,'bot','result',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]');
+    `);
+    expect.soft(ids(await readHistory(prisma, target, { messageId: "helper-reply" }))).toEqual([]);
+    await pool.query(`
+      INSERT INTO cloud_agents VALUES ('agent','synthetic-space','synthetic-user','split-chat','synthetic-bot','queued-reply');
+      INSERT INTO runs VALUES
+        ('other-turn','synthetic-space','synthetic-user','other-chat','other-bot',NULL,'done',now(),now(),'user',NULL,NULL),
+        ('cloud-return','synthetic-space','synthetic-user','split-chat','synthetic-bot',NULL,'done',now(),now(),'cloud_agent','other-turn','cloud-agent-wake-run:agent:1');
+      INSERT INTO messages VALUES
+        ('cloud-reply','split-chat',13,'bot','cloud-return',NULL,'2026-01-01','[{"kind":"text","text":"splitprobe"}]');
+    `);
+    expect.soft(ids(await readHistory(prisma, target, { messageId: "cloud-reply" }))).toEqual([]);
+    await pool.query(`
+      UPDATE runs SET "threadId" = 'split-chat', "botId" = 'synthetic-bot' WHERE id = 'other-turn';
+    `);
+    expect.soft(ids(await readHistory(prisma, target, { messageId: "cloud-reply" }))).toEqual([]);
+    await pool.query(`
+      UPDATE runs SET trigger = 'webhook', "sourceMessageId" = 'own' WHERE id = 'other-turn';
+      UPDATE cloud_agents SET "messageId" = 'ordinary-reply' WHERE id = 'agent';
+      INSERT INTO runs VALUES ('ordinary','synthetic-space','synthetic-user','split-chat','synthetic-bot',NULL,'done',now(),now(),'user',NULL,NULL);
+      INSERT INTO messages VALUES ('ordinary-reply','split-chat',14,'bot','ordinary',NULL,'2026-01-01','[]');
+    `);
+    const cloud = { ...target, id: "cloud-return", trigger: "cloud_agent", sourceMessageId: null };
+    expect
+      .soft(await inboundHistorySources(prisma, cloud))
+      .toEqual([{ runId: "other-turn", messageId: "own" }]);
+    await pool.query(`UPDATE cloud_agents SET "messageId" = 'queued-reply' WHERE id = 'agent'`);
+    // An older worker advanced the generation without recording the reply run.
+    await pool.query(`UPDATE runs SET "delegatedFromRunId" = NULL WHERE id = 'cloud-return'`);
+    expect
+      .soft(await inboundHistorySources(prisma, cloud))
+      .toEqual([{ runId: "assigned", messageId: "new-event" }]);
+    expect.soft(ids(await readHistory(prisma, target, { messageId: "cloud-reply" }))).toEqual([]);
+    await pool.query(
+      `UPDATE runs SET "delegatedFromRunId" = 'other-turn' WHERE id = 'cloud-return'`,
+    );
+    const inboundSources = await inboundHistorySources(prisma, cloud);
+    const both = await loadRunHistory(prisma, cloud, 15, undefined, undefined, {
+      includeToolHistory: false,
+      inboundSources,
+    });
+    expect(both.inboundDelivery?.sources).toEqual(["new-event"]);
+    for (const id of ["root", "own", "sibling"])
+      expect(both.messages.find((m) => m.id === id)?.siblingDelivery).toBe(true);
+    await pool.query(`
+      UPDATE runs SET trigger = 'user', "sourceMessageId" = NULL WHERE id = 'other-turn';
+    `);
+    const afterCompletion = await loadRunHistory(
+      prisma,
+      { ...scope, id: "wake", threadId: target.threadId },
+      15,
+      undefined,
+      undefined,
+      {
+        includeToolHistory: false,
+        inboundSources: [{ runId: "assigned", messageId: "new-event" }],
+      },
+    );
+    expect.soft(afterCompletion.inboundDelivery?.sources.sort()).toEqual(["new-event", "sibling"]);
+    expect.soft(afterCompletion.messages.find((m) => m.id === "own")?.siblingDelivery).toBe(true);
+    for (const id of [
+      "result",
+      "legacy",
+      "wake",
+      "cloud_agent",
+      "cloud-return",
+      "purchase",
+      "phone_call",
+    ]) {
+      expect
+        .soft(await inboundHistorySources(prisma, { ...cloud, id }))
+        .toEqual([{ runId: "assigned", messageId: "new-event" }]);
+      expect(
+        await inboundHistorySources(prisma, { ...cloud, id, userId: "different" }),
+      ).toBeUndefined();
+    }
+    await pool.query(`UPDATE runs SET "userId" = 'different' WHERE id = 'other-turn'`);
+    expect(await inboundHistorySources(prisma, { ...cloud, id: "cloud-return" })).toBeUndefined();
+    await pool.query(`UPDATE runs SET "userId" = 'synthetic-user' WHERE id = 'other-turn'`);
+    expect.soft(ids(await readHistory(prisma, target, { messageId: "video-reply" }))).toEqual([]);
+    const files = async (messageId: string) =>
+      (await readHistory(prisma, target, { messageId, textOffset: 0 })).runs.flatMap((run) =>
+        run.artifacts.map((file) => file.id),
+      );
+    expect(await files("own")).toEqual(["own-file"]);
+    expect(await files("new-event")).toEqual([]);
+    expect.soft(ids(await searchHistory(prisma, target, { query: "splitprobe" }))).toEqual(visible);
+    const replay = await loadRunHistory(
+      prisma,
+      { ...scope, id: "mine", threadId: target.threadId },
+      10,
+      undefined,
+      undefined,
+      { includeToolHistory: false, inboundSources: [{ runId: "mine", messageId: "own" }] },
+    );
+    for (const id of [
+      "queued-reply",
+      "legacy-reply",
+      "video-reply",
+      "job-reply",
+      "helper-reply",
+      "cloud-reply",
+    ])
+      expect(replay.messages.find((m) => m.id === id)?.siblingDelivery).toBe(true);
+  });
+
   it("hides waiting messages per bot in searches, anchors and neighbors until assigned", async () => {
     await pool.query(`
       INSERT INTO bots (id, "spaceId", "userId") VALUES ('waiting-peer','synthetic-space','synthetic-user');

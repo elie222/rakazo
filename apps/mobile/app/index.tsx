@@ -320,7 +320,6 @@ function Home({
     setGroups,
     setSpaces,
   });
-
   const { activity, activityStatus, clearActivity, activityRequestId, loadActivity } =
     useSpaceActivity({
       active: hasSession && activityMode,

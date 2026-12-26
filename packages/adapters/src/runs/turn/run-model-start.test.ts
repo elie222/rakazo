@@ -19,7 +19,7 @@ it("starts on the authorized organization key without hosted model access", asyn
     secretStore: { load },
     billingEnabled: true,
   } as unknown as ExecutorDeps;
-  const run = { id: "run", userId: "user", spaceId: "space", modelPinned: false };
+  const run = { id: "run", userId: "user", spaceId: "space", modelPinned: false, trigger: "user" };
   const backups = runModelBackups(deps, run, {}, false, vi.fn(), true);
   const result = await startRunModel(
     deps,
@@ -54,7 +54,7 @@ it("fails a removed organization selection before reading saved personal backups
     },
     billingEnabled: false,
   } as unknown as ExecutorDeps;
-  const run = { id: "run", userId: "user", spaceId: "space", modelPinned: false };
+  const run = { id: "run", userId: "user", spaceId: "space", modelPinned: false, trigger: "user" };
   const backups = runModelBackups(deps, run, {}, false, vi.fn(), true);
   const result = await startRunModel(
     deps,
@@ -76,6 +76,53 @@ it("fails a removed organization selection before reading saved personal backups
   expect(findPersonalChoices).not.toHaveBeenCalled();
 });
 
+it.skipIf(process.platform !== "linux")(
+  "skips personal CLI backups for external messages while keeping regular backups in order",
+  async () => {
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+    try {
+      const deps = {
+        prisma: {
+          userModelRoleChoice: {
+            findMany: async () => [
+              { provider: "anthropic", modelId: "primary", position: 0 },
+              { provider: "antigravity-cli", modelId: "personal", position: 1 },
+              { provider: "google", modelId: "regular", position: 2 },
+              { provider: "openai", modelId: "last", position: 3 },
+            ],
+          },
+          spaceSettingOverride: { findUnique: async () => null },
+          aiDataDecline: { findMany: async () => [] },
+          userModelPreference: { findMany: async () => [] },
+          userModelCredential: { findMany: async () => [] },
+        },
+        billingEnabled: false,
+      } as unknown as ExecutorDeps;
+      const backups = async (trigger: string, messagingAuthorId?: string, modelPinned = false) => {
+        const run = {
+          id: "run",
+          userId: "user",
+          spaceId: "space",
+          modelPinned,
+          trigger,
+          messagingAuthorId,
+        };
+        return (await runModelBackups(deps, run, {}, false, vi.fn()).load()).map(
+          (choice) => choice.modelId,
+        );
+      };
+      expect(await backups("user")).toEqual(["personal", "regular", "last"]);
+      expect(await backups("webhook")).toEqual(["regular", "last"]);
+      expect(await backups("webhook", undefined, true)).toEqual([]);
+      expect(await backups("messaging")).toEqual(["regular", "last"]);
+      expect(await backups("messaging", "other")).toEqual(["regular", "last"]);
+      expect(await backups("messaging", "user")).toEqual(["personal", "regular", "last"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
 it("leaves out a backup whose provider the member declined in the Space", async () => {
   const declined = aiRecipient({ provider: "openai", use: "model" })!;
   const deps = {
@@ -94,7 +141,7 @@ it("leaves out a backup whose provider the member declined in the Space", async 
     },
     billingEnabled: false,
   } as unknown as ExecutorDeps;
-  const run = { id: "run", userId: "user", spaceId: "space", modelPinned: false };
+  const run = { id: "run", userId: "user", spaceId: "space", modelPinned: false, trigger: "user" };
   const backups = await runModelBackups(deps, run, {}, false, vi.fn()).load();
   expect(backups.map((choice) => choice.modelId)).toEqual(["fixture-kept"]);
 });
@@ -111,7 +158,7 @@ it("uses the turn's backup snapshot and still checks the member's declined provi
     },
     billingEnabled: false,
   } as unknown as ExecutorDeps;
-  const run = { id: "run", userId: "user", spaceId: "space", modelPinned: false };
+  const run = { id: "run", userId: "user", spaceId: "space", modelPinned: false, trigger: "user" };
   const kept = { provider: "google", modelId: "fixture-kept" };
   const choices = runModelBackups(deps, run, {}, false, vi.fn(), false, {
     primary: { provider: "anthropic", modelId: "fixture-primary" },

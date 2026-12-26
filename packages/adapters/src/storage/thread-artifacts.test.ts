@@ -19,8 +19,27 @@ import {
 } from "./thread-artifacts.js";
 import {
   currentTurnFilesInstruction,
+  pdfTextInstruction,
   recentThreadFilesInstruction,
 } from "./thread-artifacts.prompt.js";
+
+it("offers PDF extraction only for the bot shell and the supplied PDF paths", () => {
+  const pdf = {
+    name: "untrusted $(example).pdf",
+    mimeType: "application/pdf",
+    path: "attachments/a.pdf",
+    size: 100,
+  };
+  const text = { ...pdf, mimeType: "text/plain", path: "attachments/b.txt" };
+  const second = { ...pdf, path: "attachments/c.pdf" };
+  const shell = [{ name: "shell" }];
+  expect(pdfTextInstruction([pdf], [{ name: "user_computer_shell" }])).toBe("");
+  expect(pdfTextInstruction([text], shell)).toBe("");
+  const hints = pdfTextInstruction([pdf, text, second], shell);
+  expect(hints).not.toContain(pdf.name);
+  expect(hints).not.toContain(text.path);
+  for (const file of [pdf, second]) expect(hints).toContain(`'${file.path}' -`);
+});
 
 describe("current-turn thread files", () => {
   it("reads only matching originals in this space, bounded by the stored size and the turn limit", async () => {

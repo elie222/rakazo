@@ -35,6 +35,7 @@ import {
   ignoredFieldsNote,
   parseBotSettingsPatch,
 } from "../../bots/update-bot-patch.js";
+import { assertInboundBotModel } from "../../models/model-roles.js";
 import {
   createChildRoutine,
   createFleetGroup,
@@ -454,6 +455,8 @@ export const fleetTools: ToolHandlers = {
     if (settingsChanged || Object.keys(workSettings.patch).length) {
       try {
         await commitBotUpdate({
+          validatedCli: settings.validatedCli,
+          checkInboundModel: assertInboundBotModel,
           prisma: deps.prisma,
           notify: (threadId, seq) => deps.events.notify(threadId, seq),
           spaceId: run.spaceId,

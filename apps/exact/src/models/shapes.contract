@@ -11,6 +11,8 @@ shape RoleRow
   detail: string
   connectionId: string
   modelRef: string
+  canMoveUp: bool
+  canMoveDown: bool
   replacements: Choice[]
 
 // One purpose's list: the first row runs, the rest take over in order. `primaryKey` is the model
@@ -82,6 +84,7 @@ shape ConnectionForm
   title: string
   providerKey: string
   credentialId: string
+  canRefreshModels: bool
   compatible: bool
   presetUrls: string[]
   publicModels: bool
@@ -111,7 +114,16 @@ shape ConnectionForm
   retentionOn: bool
   modelId: string
   models: Choice[]
-  ownModels: Choice[]
+  ownModels: ConnectionModelRow[]
+
+shape ModelRefresh
+  error: string
+  notice: string
+
+shape ConnectionModelRow
+  key: string
+  title: string
+  readOnly: bool
 
 shape CompatibleChoices
   rows: Choice[]

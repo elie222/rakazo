@@ -1,7 +1,8 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { ModelCatalogEntry, ModelOAuthBegin } from "@rakazo/contracts";
-import type { StepperStep } from "@rakazo/ui-web";
-import { Button, buttonVariants, FormActions, Input, Stepper } from "@rakazo/ui-web";
+import { Button, buttonVariants, FormActions, Input } from "@rakazo/ui-web";
+import type { StepperStep } from "@rakazo/ui-web/components/ui/stepper";
+import { Stepper } from "@rakazo/ui-web/components/ui/stepper";
 import { ArrowUpRight, Check } from "lucide-react";
 import type { ReactNode } from "react";
 

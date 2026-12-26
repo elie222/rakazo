@@ -3,6 +3,7 @@ import { phoneCallHangupJob, phoneCallWakeJob } from "@rakazo/adapter-kit";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { completionModelPin } from "../models/model-selection.js";
 import { phoneCallWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import { phoneCallCardNonce } from "./phone-call-cards.js";
 
@@ -14,6 +15,7 @@ export async function createCallWake(
     botId: string;
     threadId: string;
     userId: string;
+    runId: string;
     toLabel: string;
   },
   reason: string,
@@ -46,6 +48,8 @@ export async function createCallWake(
       taskId: task.id,
       status: "queued",
       trigger: "phone_call",
+      delegatedFromRunId: call.runId,
+      ...(await completionModelPin(tx, call, call.runId)),
       clientNonce,
     },
     select: { id: true },

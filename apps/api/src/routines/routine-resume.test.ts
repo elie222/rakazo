@@ -46,12 +46,17 @@ function fixture(rows: Row[], archivedBots: string[] = []) {
     row.resumeOnRestore === where.resumeOnRestore &&
     !archivedBots.includes(row.botId) &&
     (where.id === undefined || row.id === where.id);
-  const lock = vi.fn(async () => []);
+  const lock = vi.fn(async (_query: TemplateStringsArray) => []);
   const tx = {
     $queryRaw: lock,
     routine: {
       findFirst: vi.fn(
-        async ({ where }: { where: Where }) => rows.find((row) => matches(row, where)) ?? null,
+        async ({ where, select }: { where: Where; select: Record<string, unknown> }) => {
+          const row = rows.find((row) => matches(row, where));
+          return row
+            ? Object.fromEntries(Object.entries(row).filter(([key]) => select[key]))
+            : null;
+        },
       ),
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: Partial<Row> }) =>
         Object.assign(rows.find((row) => row.id === where.id)!, data),
@@ -84,6 +89,65 @@ describe("resumeRoutinesAfterRestore", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it.skipIf(process.platform !== "linux")(
+    "leaves inbound routines with an invalid inherited model paused without suppressing a timer on restore",
+    async () => {
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      const inbound = {
+        ...routine("inbound"),
+        webhookEnabled: true,
+        modelProvider: null,
+        bot: { modelProvider: null },
+      };
+      const botEvent = {
+        ...inbound,
+        id: "bot-event",
+        crons: [],
+        webhookEnabled: false,
+        spaceEvents: [{ botId: "bot-2", topic: "server.disk.measured" }],
+      };
+      const appEvent = {
+        ...inbound,
+        id: "app-event",
+        crons: [],
+        webhookEnabled: false,
+        subscriptions: [
+          {
+            kind: "app",
+            provider: "fake",
+            app: "mail",
+            event: "message.received",
+            accountId: "acc-1",
+          },
+        ],
+      };
+      const timer = routine("timer");
+      const { deps, tx, lock, enqueueIn } = fixture([inbound, botEvent, appEvent, timer]);
+      Object.assign(tx, {
+        spacePolicy: { findUnique: async () => null },
+        spaceMember: { findUnique: async () => null },
+        spaceSettingOverride: { findUnique: async () => null },
+        userModelRoleChoice: {
+          findMany: async () => [
+            { role: "main", provider: "antigravity-cli", modelId: "chosen", position: 0 },
+          ],
+        },
+      });
+      try {
+        await resumeRoutinesAfterRestore(deps, "user-1", ["bot-1"]);
+        expect(lock).toHaveBeenCalledBefore(tx.routine.findFirst);
+        expect(lock.mock.calls[0]?.[0].join("")).toMatch(/JOIN bots b .*FOR UPDATE OF r, b/s);
+        expect(inbound).toMatchObject({ active: false, resumeOnRestore: false, nextRunAt: null });
+        expect(botEvent).toMatchObject({ active: false, resumeOnRestore: false, nextRunAt: null });
+        expect(appEvent).toMatchObject({ active: false, resumeOnRestore: false, nextRunAt: null });
+        expect(timer.active).toBe(true);
+        expect(enqueueIn).toHaveBeenCalledOnce();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it("turns a marked timer routine back on at its next occurrence, with its wakeup in the same transaction", async () => {
     const daily = routine("daily");

@@ -93,6 +93,7 @@ const CODE = {
   "meeting-display": "core/src/meetings/meeting-display",
   "avatar-messages": "i18n/src/avatar-messages",
   "meeting-status": "i18n/src/meeting-status",
+  "model-refresh": "i18n/src/model-refresh",
   "plugin-category-messages": "i18n/src/plugin-category-messages",
   "run-status": "i18n/src/run-status",
   "activity-preview": "i18n/src/activity-preview",

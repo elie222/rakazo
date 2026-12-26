@@ -271,8 +271,15 @@ type MemberBillingSummaryRow = {
   billingStatus: string | null;
 };
 
-function supportsRawQueries(prisma: PrismaClient): boolean {
-  return typeof prisma.$queryRaw === "function" && typeof prisma.$connect === "function";
+type MemberLookup = Pick<PrismaClient, "space" | "member">;
+
+function supportsRawQueries(prisma: MemberLookup | PrismaClient): prisma is PrismaClient {
+  return (
+    "$queryRaw" in prisma &&
+    "$connect" in prisma &&
+    typeof prisma.$queryRaw === "function" &&
+    typeof prisma.$connect === "function"
+  );
 }
 
 /**
@@ -281,7 +288,7 @@ function supportsRawQueries(prisma: PrismaClient): boolean {
  * Returns `undefined` when called with a partial unit-test mock that lacks a real Prisma client.
  */
 export async function memberBillingSummary(
-  prisma: PrismaClient,
+  prisma: MemberLookup | PrismaClient,
   scope: { spaceId: string; userId: string },
 ): Promise<MemberBillingSummary | null | undefined> {
   if (!supportsRawQueries(prisma)) return undefined;
@@ -365,7 +372,7 @@ export async function memberBillingSummary(
 
 /** Whether this member's paying organization has a credit account in credits mode or with balance. */
 export async function memberModelCredits(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   scope: { spaceId: string; userId: string },
 ): Promise<{ mode: string | null; balanceMicros: bigint } | null> {
   const summary = await memberBillingSummary(prisma, scope);
@@ -668,7 +675,7 @@ export async function ownedOrganizationId(
  * their own oldest organization, so a shared Space never bills its owner for someone else.
  */
 export async function organizationForMember(
-  prisma: PrismaClient,
+  prisma: MemberLookup,
   input: { spaceId: string; userId: string },
 ): Promise<{ organizationId: string; isOwner: boolean } | null> {
   const summary = await memberBillingSummary(prisma, input);

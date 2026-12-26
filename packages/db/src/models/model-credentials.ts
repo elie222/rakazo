@@ -1,5 +1,6 @@
 import { canonicalPiProviderId, storedPiProviderIds, usableModelId } from "@rakazo/contracts";
-import type { PrismaClient } from "../database/client.js";
+import { ClientError } from "@rakazo/core";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { cachedRead } from "../database/read-cache.js";
 
 export const newestCredentialOrder = [
@@ -179,7 +180,7 @@ function appendCredential<C extends OrderedCredential>(
 
 /**
  * Credentials to try when saving a main model, best first.
- * The preference that already owns the model is the only candidate.
+ * Exact preferences own the model unless the caller can check offers on other connections.
  * Otherwise the latest preference comes first, ahead of a newer unused account.
  */
 export function defaultModelCredentialCandidates<C extends OrderedCredential>(input: {
@@ -187,6 +188,7 @@ export function defaultModelCredentialCandidates<C extends OrderedCredential>(in
   modelId?: string | null;
   preferences: Array<OrderedPreference<C>>;
   credentials: C[];
+  includeAlternatives?: boolean;
 }): C[] {
   const requestedModelId = usableModelId(input.modelId);
   const preferences = input.preferences
@@ -210,7 +212,12 @@ export function defaultModelCredentialCandidates<C extends OrderedCredential>(in
       if (usableModelId(preference.modelId) !== requestedModelId) continue;
       appendCredential(owners, seen, preference.credential);
     }
-    if (owners.length > 0) return owners;
+    if (owners.length > 0) {
+      if (input.includeAlternatives) {
+        for (const credential of credentials) appendCredential(owners, seen, credential);
+      }
+      return owners;
+    }
   }
 
   const latestPreference = preferences[0]?.credential;
@@ -345,4 +352,28 @@ export async function findModelCredentialById(
         : { ...row, defaultModel: null, thinkingLevel: null };
     },
   );
+}
+
+export type ValidatedCliConnection = {
+  userId: string;
+  id: string;
+  secretId: string;
+  catalogHash: string;
+};
+
+export async function lockValidatedCliConnection(
+  tx: Prisma.TransactionClient,
+  checked: ValidatedCliConnection,
+) {
+  // A serializable reconnect may already have read the old pins. Write a row version
+  // so that it retries that read, without changing the connection's preference order.
+  const matched = await tx.$executeRaw`UPDATE user_model_credentials SET "secretId" = "secretId"
+    WHERE id = ${checked.id} AND "userId" = ${checked.userId} AND "secretId" = ${checked.secretId}`;
+  // Refresh replaces the catalog in place. Lock the validated version through the model write.
+  const catalog = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM secrets
+    WHERE id = ${checked.secretId} AND "userId" = ${checked.userId} AND "spaceId" IS NULL
+      AND encode(sha256(convert_to(ciphertext, 'UTF8')), 'hex') = ${checked.catalogHash}
+    FOR SHARE`;
+  if (!matched || !catalog.length)
+    throw new ClientError("CONFLICT", "Model credentials changed; retry.");
 }

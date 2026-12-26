@@ -1925,6 +1925,9 @@ model CloudAgent {
   cancelRequested     Boolean  @default(false)
   generation          Int      @default(0)
   wakeGeneration      Int      @default(-1)
+  /// The local run that requested this reply. Older writers may advance generation without it.
+  replyOriginRunId    String?
+  replyOriginGeneration Int?
   version             Int      @default(0)
   nextPollAt          DateTime? @default(now())
   errorCount          Int      @default(0)
@@ -4224,6 +4227,14 @@ model MeetingCalendarBooking {
   @@id([connectionId, eventId])
   @@index([sessionId])
   @@map("meeting_calendar_bookings")
+}
+
+/// Retained after account deletion until the memory worker removes the on-disk login.
+model CliProfileCleanup {
+  key String @id
+  job Json
+
+  @@map("cli_profile_cleanups")
 }
 
 /// One Chrome browser paired to continuously sync encrypted site sessions into a Space.

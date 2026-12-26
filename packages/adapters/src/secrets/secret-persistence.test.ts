@@ -7,7 +7,10 @@ import { describe, expect, it, vi } from "vitest";
 import { McpConnector } from "../mcp/mcp-connector.js";
 import { McpSession } from "../mcp/mcp-transport.js";
 import { McpOAuthBroker } from "../mcp/oauth/mcp-oauth.js";
-import { retireToReconnectMarker } from "../models/model-credential-refresh.js";
+import {
+  retireToReconnectMarker,
+  updateStoredModelSecret,
+} from "../models/model-credential-refresh.js";
 import { InfisicalSecretStore } from "../providers/secret-store/infisical/infisical-secret-store.js";
 import { InMemoryJobQueue } from "../runs/wakeups/wakeup.js";
 import { findRunLogin } from "./bot-secrets.js";
@@ -31,7 +34,7 @@ type Row = {
   kind?: string;
   ciphertext?: string;
   userId?: string;
-  spaceId?: string;
+  spaceId?: string | null;
   botId?: string;
   endpoint?: string;
   revision?: number;
@@ -709,6 +712,40 @@ describe("secret persistence cleanup with a queue", () => {
       expect(queue.cleanups()).toEqual([
         expect.objectContaining({ kind: "messaging_installation", ref: theirs, due: true }),
       ]);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("retires the previous remote catalog after a personal model refresh", async () => {
+    const { fake, store, db, queue, prisma, worker } = await setup();
+    const catalog = {
+      kind: "cli",
+      profileId: "00000000-0000-4000-8000-000000000001",
+      enabledModelIds: ["old"],
+    };
+    try {
+      const old = await store.put(JSON.stringify(catalog), context, { recordId: "row" });
+      db.tables
+        .get("secret")!
+        .push({ id: "row", userId: "user", spaceId: null, ciphertext: old.ref });
+      vi.spyOn(store, "delete").mockRejectedValueOnce(new Error("store unavailable"));
+      await expect(
+        updateStoredModelSecret(prisma, store, context, "row", (saved, ref) =>
+          saved.kind === "cli" && ref === old.ref ? { ...saved, enabledModelIds: ["next"] } : null,
+        ),
+      ).resolves.toBe(true);
+      const next = db.tables.get("secret")![0]!.ciphertext!;
+      expect(next).not.toBe(old.ref);
+      expect(queue.cleanups()).toEqual([{ ...dropped("row", old.ref), due: true }]);
+      await queue.runQueued(worker);
+      expect(fake.values.size).toBe(1);
+      expect(JSON.parse(await store.load(next, "row"))).toMatchObject({
+        ...catalog,
+        enabledModelIds: ["next"],
+      });
+      await prisma.secret.deleteMany({ where: { id: "row" } });
+      expect(fake.values.size).toBe(0);
     } finally {
       await store.close();
     }
