@@ -103,6 +103,7 @@ function useVerticalRailLabels(
   revision: string,
 ) {
   const [fits, setFits] = useState(true);
+  const [layoutTick, setLayoutTick] = useState(0);
   const lastHeight = useRef<number | null>(null);
 
   useLayoutEffect(() => {
@@ -115,7 +116,7 @@ function useVerticalRailLabels(
     const nav = navRef.current;
     if (!nav) return;
     if (railLabelsOverflow(nav)) setFits(false);
-  }, [enabled, fits, revision, navRef]);
+  }, [enabled, fits, revision, navRef, layoutTick]);
 
   useLayoutEffect(() => {
     const nav = navRef.current;
@@ -125,6 +126,7 @@ function useVerticalRailLabels(
       if (lastHeight.current === height) return;
       lastHeight.current = height;
       setFits(true);
+      setLayoutTick((tick) => tick + 1);
     });
     observer.observe(nav);
     return () => observer.disconnect();

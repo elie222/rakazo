@@ -30,6 +30,7 @@ export function useSettingsSearch(
         if (showServerAdmin) add(t`Server admin`, t`Set up admin`);
         add(t`Appearance`, t`Theme`, t`Dark mode`);
         add(t`Sidebar density`, t`Compact`, t`Comfortable`);
+        add(t`App rail`, t`Icons`, t`Vertical labels`);
         if (desktop?.appIcon) add(t`App icon`);
         add(t`Bot style`, t`Avatar`);
         add(t`Language`);
