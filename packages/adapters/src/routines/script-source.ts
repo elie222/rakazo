@@ -8,6 +8,7 @@ import {
   loadLoginPasswordRedactions,
   MIN_REDACTED_HIDDEN_VALUE_EVERY_RUN,
 } from "../secrets/vault/vault-redaction.js";
+import { isUnreadableVaultValue } from "../secrets/vault/vault-values.js";
 
 type Owner = { spaceId: string; userId: string };
 type Script = { code: string; connectorTools?: Record<string, string> };
@@ -51,12 +52,25 @@ export function secretFinder(secrets: string[]): (script: Script) => boolean {
   };
 }
 
-/** The values every run of this owner hides, read as a run reads them. */
+/**
+ * The values every run of this owner hides, read as a run reads them: a damaged item is logged and
+ * left out. Throws while the vault can't be reached, which a run starts without noticing when an
+ * outside store keeps the values.
+ */
 export async function savedSecrets(prisma: PrismaClient, store: ScriptStore, owner: Owner) {
+  let outage: unknown;
+  const watched: ScriptStore = {
+    load: (ciphertext, context) =>
+      store.load(ciphertext, context).catch((error: unknown) => {
+        if (!isUnreadableVaultValue(error)) outage = error;
+        throw error;
+      }),
+  };
   const [logins, commands] = await Promise.all([
-    loadLoginPasswordRedactions(prisma, store, owner),
-    loadCommandVariables(prisma, store, owner),
+    loadLoginPasswordRedactions(prisma, watched, owner),
+    loadCommandVariables(prisma, watched, owner),
   ]);
+  if (outage) throw outage;
   return [...logins, ...commands.redactions];
 }
 

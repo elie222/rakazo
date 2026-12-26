@@ -1,3 +1,4 @@
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import { encodeExternalLoginReference } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -161,7 +162,7 @@ describe("reading a routine's saved script", () => {
       expect(await activity()).toBeNull();
     },
   );
-  it("skips one damaged item, and shows nothing while the vault's key is unavailable", async () => {
+  it("skips one damaged item, and shows nothing while the vault can't be reached", async () => {
     const code = `return '${password}'`;
     for (const shown of [code, "return 1"]) {
       const { result, activity, credentials, store } = read([{ code: shown }]);
@@ -174,6 +175,11 @@ describe("reading a routine's saved script", () => {
       const expected = shown === code ? null : shown;
       expect((await result())?.code).toBe(expected);
       expect(await activity()).toBe(expected);
+      for (const type of ["login", "command"]) {
+        credentials.mockResolvedValue([{ ...item, auth: { type }, name: "item" }]);
+        store.load.mockRejectedValue(new SecretStoreUnavailableError());
+        expect((await result())?.code).toBeNull();
+      }
       credentials.mockResolvedValue([{ ...item, ciphertext: "rkz1:key:value" }]);
       expect((await result())?.code).toBeNull();
       expect(await activity()).toBeNull();
