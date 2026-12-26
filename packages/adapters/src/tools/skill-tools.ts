@@ -406,13 +406,13 @@ function hasScripts(files: Record<string, string>): boolean {
 
 /**
  * Reads a skill, or one of its files. `install` copies a skill with scripts to the run's
- * computer and returns the folder it is in there; without a computer the skill is only read.
+ * computer and returns the folder it is in there, with a notice about it if any; without a computer the skill is only read.
  */
 export async function skillReadFromTool(
   prisma: PrismaClient,
   owner: SkillOwner,
   input: { name?: string; skillId?: string; file?: string },
-  install?: (skill: SkillOnComputer) => Promise<string>,
+  install?: (skill: SkillOnComputer) => Promise<{ folder: string; notice?: string }>,
 ): Promise<Record<string, unknown>> {
   const [keys, hidden] = await Promise.all([
     prisma.agentSkill.findMany({
@@ -461,8 +461,8 @@ export async function skillReadFromTool(
   };
   if (!install || !hasScripts(files)) return result;
   try {
-    const folder = await install({ id: skill.id, name: skill.name, content: skill.content, files });
-    return { ...result, folder };
+    const copy = await install({ id: skill.id, name: skill.name, content: skill.content, files });
+    return { ...result, ...copy };
   } catch (error) {
     const reason = error instanceof Error ? error.message : "unknown error";
     return { ...result, folderError: `Could not copy the skill to your computer: ${reason}` };

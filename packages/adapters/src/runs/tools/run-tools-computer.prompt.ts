@@ -8,8 +8,8 @@ export function shellCwdMissingError(cwd: string, home: string): string {
   return `cwd ${cwd} is not an existing directory inside your home (${home}), so the command did not run. Leave cwd out to run in your home, set cwd to a directory inside it that exists, or cd to any other directory within the command.`;
 }
 
-/** Added to a command's result when skills copied to the computer could not be brought up to date. */
+/** Added to a tool result when copied skills may be old or hold files of an earlier version. */
 export function skillCopiesOutdatedNotice(names: string[]): string {
   const which = names.length ? `these skills: ${names.join(", ")}` : "the skills in ./.skills";
-  return `Could not update the copies on this computer of ${which}. They may be out of date and still hold scripts that were rolled back or removed. Read a skill again before running its scripts.`;
+  return `Could not fully update the copies on this computer of ${which}. They may be out of date or still hold scripts that were rolled back or removed. Read a skill again and run only the files it lists.`;
 }

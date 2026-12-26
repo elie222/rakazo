@@ -39,7 +39,7 @@ const call = { name: "skill_read" } as ToolCall;
 describe("installSkillOnComputer", () => {
   it("copies the skill into the bot's own folder once, and again when it changes or goes", async () => {
     const { ctx, writeFile, read } = await setup("team");
-    const folder = await installSkillOnComputer(ctx, call, skill);
+    const { folder } = await installSkillOnComputer(ctx, call, skill);
     expect(folder).toBe("./.skills/market-pulse-706ec946");
     expect(await read("bots/bot1/.skills/market-pulse-706ec946/SKILL.md")).toBe(skill.content);
     expect(await read("bots/bot1/.skills/market-pulse-706ec946/scripts/pulse.py")).toContain(
