@@ -7,6 +7,7 @@ import {
   decodeContactSecret,
   decodeLoginSecret,
   ONE_TIME_CODE_MIN_LENGTH,
+  parseExternalLoginReference,
 } from "@rakazo/contracts";
 import { mapConcurrent } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -124,7 +125,7 @@ export async function loadLoginPasswordRedactions(
 ): Promise<string[]> {
   const strict = purpose === "disclosure";
   // Every saved login, card and API key, whether or not this bot may use it: a value an earlier
-  // run wrote down stays hidden. Command variables and contacts are not read here.
+  // run wrote down stays hidden. Disclosure also checks command variables and contacts.
   const rows = await prisma.vaultCredential.findMany({
     where: {
       ...(await vaultFields(prisma, scope)),
@@ -180,8 +181,9 @@ export async function loadLoginPasswordRedactions(
     }
     if (type !== "login") return [];
     try {
-      const { fields, otp } = decodeLoginSecret(await openForRedaction(prisma, secretStore, row));
-      if (strict && !fields.length) throw new Error("External login cannot be checked");
+      const value = await openForRedaction(prisma, secretStore, row);
+      const { fields, otp } = decodeLoginSecret(value);
+      if (strict && !fields.length && !parseExternalLoginReference(value)) throw new Error("Unreadable login");
       const forms = otp ? [...authenticatorKeyRedactionForms(otp)] : [];
       for (const field of fields) {
         // Every run would mangle each occurrence of a short value; the filling run still hides it.

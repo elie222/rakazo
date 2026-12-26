@@ -2,6 +2,7 @@ import { Agent } from "@earendil-works/pi-agent-core";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import {
   approvalPausedToolResult,
   internalAgentToolResult,
@@ -94,6 +95,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       clientNonce: routineTimerNonce("timer", "2026-01-01T08:00:00.000Z"),
     };
     const state: Pick<RunContext["state"], "routineScript"> = {};
+    let fromOldWorker: string | undefined;
     const ctx = {
       run,
       fence: 1,
@@ -109,8 +111,8 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
             findFirst: async () => ({
               status: "completed",
               task: {
-                routineScript: state.routineScript?.source,
-                routineScriptInfo: state.routineScript?.info,
+                routineScript: fromOldWorker ?? state.routineScript?.source,
+                routineScriptInfo: fromOldWorker ? null : state.routineScript?.info,
               },
             }),
           },
@@ -144,7 +146,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     expect((await prepareRoutineScript(ctx, today.request, ctx.task.prompt))?.code).toBeUndefined();
     ctx.thread.historyCompactionGeneration--;
     today.request.routineScript = await prepareRoutineScript(ctx, today.request, ctx.task.prompt);
-    Reflect.deleteProperty(state, "routineScript");
+    delete state.routineScript;
     const tool = script(today)!;
     const turn = await preparePiTurn(today, [tool]);
     const inputs: unknown[] = [];
@@ -178,8 +180,18 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       { role: "toolResult", content: [{ type: "text", text: '"Today"' }] },
     ]);
     expect(state.routineScript).toBeDefined();
-    expect(state.routineScript?.info).toMatchObject({ writtenBy: writer });
+    expect(state).toMatchObject({routineScript:{info:{writtenBy:writer,replay:true}}});
     expect(today.request.routineScript?.code).toBeUndefined();
+    const oldFormat=z.strictObject({key:z.string(),code:z.string().min(1).max(16000),connectorTools:z.record(z.string(),z.string()).optional()});
+    const oldWorker=()=>oldFormat.parse(JSON.parse(ctx.state.routineScript!.source));
+    const old=oldWorker();
+    expect(old.code).toBe(code);
+    fromOldWorker=JSON.stringify(old);
+    const next=await prepareRoutineScript(ctx,today.request,ctx.task.prompt);
+    expect(next?.code).toBe(code);
+    next!.save(code,undefined,"returned");
+    expect(oldWorker()).toEqual(old);
+    expect(ctx.state.routineScript?.info.writtenBy).toBeUndefined();
   });
   it("saves deferred connector bindings after find_tool and replays them on the next tick", async () => {
     const state: Pick<RunContext["state"], "routineScript"> = {};

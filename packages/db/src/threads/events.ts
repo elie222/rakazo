@@ -398,32 +398,21 @@ export async function clearThread(
       where: { threadId: { in: [input.threadId, ...helperThreadIds] } },
     });
     await tx.event.deleteMany({ where: cleared });
-    const scripts = await retireRoutineScripts(tx, [input.threadId, ...helperThreadIds]);
+    const scripts = await retireRoutineScripts(tx, cleared.threadId.in);
     await tx.thread.updateMany({
       where: { id: { in: helperThreadIds }, historyCompactionSummary: { not: null } },
       data: { historyCompactionSummary: null, historyCompactionGeneration: { increment: 1 } },
     });
-    if (thread.nextMessageSeq > 0) {
-      // nextMessageSeq is not reset, so mark every deleted message as already compacted.
-      // Leaving the cursor behind would let compaction re-summarize deleted history (or, reset
-      // to null, immediately re-fire on the fresh conversation).
-      await tx.thread.update({
-        where: { id: input.threadId },
-        data: {
-          historyCompactedUpToSeq: thread.nextMessageSeq - 1,
-          historyCompactionSummary: null,
-          historyCompactionGeneration: { increment: 1 },
-        },
-      });
-    } else {
-      await tx.thread.update({
-        where: { id: input.threadId },
-        data: {
-          historyCompactionSummary: null,
-          historyCompactionGeneration: { increment: 1 },
-        },
-      });
-    }
+    // nextMessageSeq is not reset, so mark every deleted message as already compacted.
+    const next = thread.nextMessageSeq;
+    await tx.thread.update({
+      where: { id: input.threadId },
+      data: {
+        historyCompactedUpToSeq: next > 0 ? next - 1 : undefined,
+        historyCompactionSummary: null,
+        historyCompactionGeneration: { increment: 1 },
+      },
+    });
     if (input.groupId) {
       await tx.chatGroup.update({ where: { id: input.groupId }, data: { updatedAt: now } });
     } else {

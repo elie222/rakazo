@@ -57,7 +57,7 @@ export function routineScriptLabels(
         return { label, value, text: t`${count} tokens` };
       })
     : [];
-  return { last: at ? t`Last replayed ${at} · ${outcome}` : undefined, rows };
+  return { last: at ? t`Last replayed ${at} (${outcome})` : undefined, rows };
 }
 
 export function runStatusLabel(status: RunActivityRow["status"]): string {

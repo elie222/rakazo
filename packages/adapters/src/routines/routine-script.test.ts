@@ -1,7 +1,7 @@
+import { encodeExternalLoginReference } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readRoutineScript } from "./routine-script.js";
-
 import { visibleCodeModeActivity } from "./script-source.js";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -169,6 +169,16 @@ describe("reading a routine's saved script", () => {
     safe.credentials.mockRejectedValue(new Error("unavailable"));
     expect((await safe.result())?.code).toBeNull();
     expect(await safe.activity()).toBeNull();
+  });
+  it("does not need a provider's values to show unrelated scripts",async()=>{
+    const {credentials,store,result,activity}=read([{}]);
+    credentials.mockResolvedValue([{auth:{type:"login"},ciphertext:"item"}]);
+    store.load.mockResolvedValue(encodeExternalLoginReference({v:1,connection:"test",item:"bank",fields:[{label:"Password",hidden:true}]}));
+    expect((await result())?.code).toBe("return 1");
+    expect(await activity()).toBe("return 1");
+    store.load.mockRejectedValue(new Error("cannot open reference"));
+    expect((await result())?.code).toBeNull();
+    expect(await activity()).toBeNull();
   });
   it("shows nothing with Code Mode off", async () => {
     const { findMany, result } = read([{}]);
