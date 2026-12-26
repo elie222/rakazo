@@ -6,7 +6,12 @@ import type {
   ModelRoleSettings,
   SettingsScope,
 } from "@rakazo/contracts";
-import { backupChoiceKey, modelRoleConnectionId, usableModelId } from "@rakazo/contracts";
+import {
+  backupChoiceKey,
+  canonicalPiProviderId,
+  modelRoleConnectionId,
+  usableModelId,
+} from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   appliedModelRole,
@@ -22,6 +27,7 @@ import {
   isAutoReviewCheckerConfigured,
   resolveAutoReviewChecker,
 } from "../approvals/auto-review.js";
+import { DECISION_HOSTS } from "../approvals/model-descriptor.js";
 import {
   approvedModelCreditOffering,
   cheapestModelCreditOffering,
@@ -29,6 +35,7 @@ import {
 } from "../model-credits/offerings.js";
 import type { SavedDeploymentModel } from "./deployment-model.js";
 import { adminDeploymentModel } from "./deployment-model.js";
+import { modelProviderAllowed, modelProviderAllowlist } from "./model-provider-allowlist.js";
 import { modelProviderDefinition } from "./model-provider-registry.js";
 import type { ConnectedModelResolution, ModelChoice, ModelCredential } from "./model-selection.js";
 import { findConnectedModelCredential } from "./model-selection.js";
@@ -127,7 +134,7 @@ export function withModelDefaults(
 /**
  * The model a run's actions are checked with in Auto. When nobody chose one and the deployment's
  * reviewer cannot run (no operator key and no connection of the member's for it), the small model
- * of the member's main provider checks them on the same connection.
+ * of the member's main provider or a connected decision host checks them on that connection.
  */
 export async function effectiveApprovalModel(
   deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> },
@@ -147,7 +154,9 @@ export async function effectiveApprovalModel(
   )
     return role;
   // A store outage leaves the deployment's reviewer, as before there was a fallback.
-  const reviewer = await mainProviderReviewModel(deps, scope).catch((error: unknown) => {
+  const reviewer = await fallbackReviewModel(deps, scope, {
+    excludeProvider: checker?.provider,
+  }).catch((error: unknown) => {
     if (error instanceof SecretStoreUnavailableError) return null;
     throw error;
   });
@@ -166,7 +175,7 @@ export async function effectiveApprovalModel(
  * None for a main model paid with credits or an organization connection, which fund only the
  * models they offer.
  */
-export async function mainProviderReviewModel(
+async function mainProviderReviewModel(
   deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> },
   scope: { userId: string; spaceId: string },
   requested?: SettingsScope,
@@ -175,6 +184,35 @@ export async function mainProviderReviewModel(
   const modelId = main && modelProviderDefinition(main.provider)?.reviewModel;
   if (!main?.credential || !modelId) return null;
   return { provider: main.provider, modelId, credentialId: main.credential.id };
+}
+
+/**
+ * A member's own fallback reviewer when no explicit approval model or deployment reviewer runs:
+ * first the main provider's review model, then any connected decision-model host with one.
+ */
+export async function fallbackReviewModel(
+  deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> },
+  scope: { userId: string; spaceId: string },
+  options: { requested?: SettingsScope; excludeProvider?: string } = {},
+): Promise<ModelRoleChoice | null> {
+  const allowlist = modelProviderAllowlist();
+  const main = await mainProviderReviewModel(deps, scope, options.requested);
+  if (main && modelProviderAllowed(allowlist, main.provider)) return main;
+  const excluded = options.excludeProvider ? canonicalPiProviderId(options.excludeProvider) : null;
+  for (const provider of DECISION_HOSTS) {
+    if (provider === excluded || !modelProviderAllowed(allowlist, provider)) continue;
+    const modelId = modelProviderDefinition(provider)?.reviewModel;
+    if (!modelId) continue;
+    const credential = await findConnectedModelCredential(
+      deps.prisma,
+      deps.secretStore,
+      scope,
+      provider,
+      modelId,
+    );
+    if (credential) return { provider, modelId, credentialId: credential.id };
+  }
+  return null;
 }
 
 /** Whether the member's own-key organization still has some of its one-time credit grant. */

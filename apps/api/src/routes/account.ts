@@ -5,9 +5,9 @@ import {
   createReleaseFreshness,
   deviceWorkScope,
   effectiveModelRole,
+  fallbackReviewModel,
   hasHostedModelCredits,
   isAutoReviewCheckerConfigured,
-  mainProviderReviewModel,
   meetingCalendarScope,
   nativeCalendarScope,
   PushSessionEndedError,
@@ -881,15 +881,14 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
       ? { provider: deploymentChecker.provider, model: deploymentChecker.modelId }
       : undefined,
   });
-  // Without a member's own reviewer, runs check with the small model of their main provider.
-  const mainProviderReviewerAvailable = async () =>
+  // Without a member's own reviewer, runs check with the main provider's small model or a connected decision host.
+  const fallbackReviewerAvailable = async (excludeProvider?: string) =>
     role.primarySource !== "member" &&
     Boolean(
-      await mainProviderReviewModel(
-        { prisma: deps.prisma, secretStore: deps.secrets },
-        actor,
-        scope === "account" ? "account" : undefined,
-      ).catch((error: unknown) => {
+      await fallbackReviewModel({ prisma: deps.prisma, secretStore: deps.secrets }, actor, {
+        requested: scope === "account" ? "account" : undefined,
+        excludeProvider,
+      }).catch((error: unknown) => {
         if (error instanceof SecretStoreUnavailableError) return null;
         throw error;
       }),
@@ -912,7 +911,9 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
     return {
       ...settings,
       checkerAvailable:
-        environmentAvailable || Boolean(credential) || (await mainProviderReviewerAvailable()),
+        environmentAvailable ||
+        Boolean(credential) ||
+        (await fallbackReviewerAvailable(requiredUserProvider ?? undefined)),
     };
   }
   const connections = await Promise.all(
@@ -948,7 +949,7 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
         ),
       )
     ).some(Boolean) ||
-    (await mainProviderReviewerAvailable());
+    (await fallbackReviewerAvailable());
   return { ...settings, checkerAvailable };
 }
 
