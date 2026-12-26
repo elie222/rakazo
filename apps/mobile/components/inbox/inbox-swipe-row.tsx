@@ -8,8 +8,6 @@ export type InboxSwipeRowProps = {
   rowKey: string;
   unread?: boolean;
   pinned?: boolean;
-  /** Pin/unpin only, for chats on inactive accounts in the unified list. */
-  pinOnly?: boolean;
   /** Bots only; groups have no finish notifications. */
   notifyOnFinish?: boolean;
   sectionId?: string | null;

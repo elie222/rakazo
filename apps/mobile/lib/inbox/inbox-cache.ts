@@ -118,33 +118,46 @@ function retainParked(
   };
 }
 
-function patchPinnedRows<T extends { id: string; pinned: boolean }>(
-  rows: T[],
-  chatId: string,
-  pinned: boolean,
-): T[] {
+export type AccountChatFields = Partial<{
+  pinned: boolean;
+  unread: boolean;
+  snoozedUntil: string | null;
+  sectionId: string | null;
+  notifyOnFinish: boolean;
+}>;
+
+export type AccountChatPatch =
+  | { type: "update"; kind: "bot" | "group"; chatId: string; update: AccountChatFields }
+  | { type: "remove"; kind: "bot" | "group"; chatId: string };
+
+function patchChatRows<T extends { id: string }>(rows: T[], patch: AccountChatPatch): T[] {
+  if (patch.type === "remove") {
+    const next = rows.filter((row) => row.id !== patch.chatId);
+    return next.length === rows.length ? rows : next;
+  }
   let changed = false;
   const next = rows.map((row) => {
-    if (row.id !== chatId || row.pinned === pinned) return row;
+    if (row.id !== patch.chatId) return row;
+    const entries = Object.entries(patch.update).filter(
+      ([field, value]) => value !== undefined && (row as Record<string, unknown>)[field] !== value,
+    );
+    if (entries.length === 0) return row;
     changed = true;
-    return { ...row, pinned };
+    return { ...row, ...Object.fromEntries(entries) };
   });
   return changed ? next : rows;
 }
 
-function patchActivePin(
+function patchActiveChat(
   active: ActiveInboxSnapshot,
-  kind: "bot" | "group",
-  chatId: string,
-  pinned: boolean,
+  patch: AccountChatPatch,
 ): ActiveInboxSnapshot {
-  const bots = kind === "bot" ? patchPinnedRows(active.bots, chatId, pinned) : active.bots;
-  const groups = kind === "group" ? patchPinnedRows(active.groups, chatId, pinned) : active.groups;
+  const bots = patch.kind === "bot" ? patchChatRows(active.bots, patch) : active.bots;
+  const groups = patch.kind === "group" ? patchChatRows(active.groups, patch) : active.groups;
   let spacesChanged = false;
   const spaces = active.spaces.map((space) => {
-    const nextBots = kind === "bot" ? patchPinnedRows(space.bots, chatId, pinned) : space.bots;
-    const nextGroups =
-      kind === "group" ? patchPinnedRows(space.groups, chatId, pinned) : space.groups;
+    const nextBots = patch.kind === "bot" ? patchChatRows(space.bots, patch) : space.bots;
+    const nextGroups = patch.kind === "group" ? patchChatRows(space.groups, patch) : space.groups;
     if (nextBots === space.bots && nextGroups === space.groups) return space;
     spacesChanged = true;
     return { ...space, bots: nextBots, groups: nextGroups };
@@ -153,14 +166,12 @@ function patchActivePin(
   return { ...active, bots, groups, spaces: spacesChanged ? spaces : active.spaces };
 }
 
-function patchParkedPin(
+function patchParkedChat(
   parked: ParkedInboxSnapshot,
-  kind: "bot" | "group",
-  chatId: string,
-  pinned: boolean,
+  patch: AccountChatPatch,
 ): ParkedInboxSnapshot {
-  const bots = kind === "bot" ? patchPinnedRows(parked.bots, chatId, pinned) : parked.bots;
-  const groups = kind === "group" ? patchPinnedRows(parked.groups, chatId, pinned) : parked.groups;
+  const bots = patch.kind === "bot" ? patchChatRows(parked.bots, patch) : parked.bots;
+  const groups = patch.kind === "group" ? patchChatRows(parked.groups, patch) : parked.groups;
   if (bots === parked.bots && groups === parked.groups) return parked;
   return { ...parked, bots, groups };
 }
@@ -368,17 +379,15 @@ export function createInboxCacheStore() {
     hydrateParkedAccount(account: { apiBase: string; userId: string }): Promise<void> {
       return diskAdapter?.hydrateParked(account) ?? Promise.resolve();
     },
-    updateChatPin(
+    patchAccountChat(
       account: { apiBase: string; userId: string },
-      kind: "bot" | "group",
-      chatId: string,
-      pinned: boolean,
+      patch: AccountChatPatch,
     ): boolean {
       const key = accountKey(account);
       const current = get(key);
       if (current.source === "empty" || (!current.active && !current.parked)) return false;
-      const active = current.active ? patchActivePin(current.active, kind, chatId, pinned) : null;
-      const parked = current.parked ? patchParkedPin(current.parked, kind, chatId, pinned) : null;
+      const active = current.active ? patchActiveChat(current.active, patch) : null;
+      const parked = current.parked ? patchParkedChat(current.parked, patch) : null;
       if (active === current.active && parked === current.parked) return false;
       const next = new Map(entries);
       next.set(key, { ...current, active, parked });

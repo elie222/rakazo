@@ -38,17 +38,8 @@ export function inboxRowActions(chat: { unread?: boolean; pinned?: boolean }): {
   };
 }
 
-/** Swipe actions for inactive accounts in the unified inbox: pin or unpin only. */
-export function pinOnlyRowActions(chat: { pinned?: boolean }): InboxSwipeActions {
-  return { trailing: [chat.pinned ? "unpin" : "pin"] };
-}
-
 /** Every row action, as offered to screen readers. */
-export function inboxRowActionList(
-  chat: { unread?: boolean; pinned?: boolean },
-  pinOnly = false,
-): InboxRowAction[] {
-  if (pinOnly) return [chat.pinned ? "unpin" : "pin"];
+export function inboxRowActionList(chat: { unread?: boolean; pinned?: boolean }): InboxRowAction[] {
   const { leading, trailing } = inboxRowActions(chat);
   return [leading, ...trailing];
 }
