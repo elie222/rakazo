@@ -646,8 +646,11 @@ describe("Pi connector tool dispatch", () => {
 
   it("preserves an explicit computer id through shell argument preparation", async () => {
     fakeAgentState.invoke = {
-      name: "user_computer_shell",
-      args: { command: "pwd", computerId: "device-2" },
+      name: "use_tool",
+      args: {
+        name: "user_computer_shell",
+        arguments: { command: "pwd", computerId: "device-2" },
+      },
     };
     const executeTool = vi.fn(async () => ({ code: 0 }));
     for await (const _event of new PiAgentRuntime().run(
@@ -1590,7 +1593,8 @@ describe("Pi connector tool dispatch", () => {
     expect(modes.get("computer_act")).toBe("sequential");
     expect(modes.get("browser_act")).toBe("sequential");
     expect(modes.get("destination_write")).toBe("sequential");
-    expect(modes.get("destination_list")).toBe("default");
+    // A read with arguments can also pause for approval.
+    expect(modes.get("destination_list")).toBe("sequential");
   });
 
   it("does not claim a tool-only turn finished work the model never described", async () => {
@@ -1622,7 +1626,7 @@ describe("Pi connector tool dispatch", () => {
 
     expect(events).toContainEqual({
       type: "progress",
-      text: "Using destination_write",
+      text: "Using destination write",
       activity: true,
     });
     expect(events).not.toContainEqual({

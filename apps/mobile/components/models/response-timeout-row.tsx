@@ -5,6 +5,7 @@ import {
   responseTimeoutLabel,
   responseTimeoutMinutesLabel,
 } from "@rakazo/i18n/models/response-timeout";
+import type { Dispatch, SetStateAction } from "react";
 import type { MobileMe, MobileModelCredential } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
 import { useSave } from "../../lib/query/query";
@@ -53,13 +54,13 @@ export function ConnectionTimeout({
   connection,
   me,
   target,
-  onSaved,
+  setConnections,
   onError,
 }: {
   connection: MobileModelCredential;
   me: MobileMe | null;
   target: SettingsTarget;
-  onSaved: (connection: MobileModelCredential) => void;
+  setConnections: Dispatch<SetStateAction<MobileModelCredential[]>>;
   onError: (message: string) => void;
 }) {
   const { t } = useLingui();
@@ -71,7 +72,13 @@ export function ConnectionTimeout({
         responseTimeoutMinutes: minutes,
       }),
     onSaved: (_saved, minutes) =>
-      onSaved({ ...connection, responseTimeoutMinutes: minutes ?? undefined }),
+      setConnections((saved) =>
+        saved.map((entry) =>
+          entry.id === connection.id
+            ? { ...entry, responseTimeoutMinutes: minutes ?? undefined }
+            : entry,
+        ),
+      ),
     onFailed: (error) => onError(errorText(error, t`Could not save response timeout`)),
   });
   if (me?.modelResponseTimeoutMinutes === undefined) return null;

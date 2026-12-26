@@ -8,6 +8,7 @@ const CONNECTION_FIELDS = [
   "speechModel",
   "baseUrl",
   "ttsModel",
+  "transcriptionEnabled",
   "sttModel",
   "sttBaseUrl",
   "transcriptionVocabulary",
@@ -15,9 +16,11 @@ const CONNECTION_FIELDS = [
 
 export type VoiceDraftField = "voiceId" | (typeof CONNECTION_FIELDS)[number];
 type VoiceConnectionDraft = Record<
-  Exclude<(typeof CONNECTION_FIELDS)[number], "transcriptionVocabulary"> | "apiKey" | "sttApiKey",
+  | Exclude<(typeof CONNECTION_FIELDS)[number], "transcriptionVocabulary" | "transcriptionEnabled">
+  | "apiKey"
+  | "sttApiKey",
   string
-> & { transcriptionVocabulary: string | undefined };
+> & { transcriptionVocabulary: string | undefined; transcriptionEnabled: boolean };
 
 /** Older catalogs omit the endpoint flag on the built-in server connection. */
 export function voiceUsesServerEndpoint(entry: VoiceCatalogEntry | undefined) {
@@ -31,6 +34,8 @@ export function voiceConnectionInput(
   voiceId: string,
   modelCredentialId?: string,
 ) {
+  const server = voiceUsesServerEndpoint(entry);
+  const speechOnly = entry.optionalTranscription && !draft.transcriptionEnabled;
   return {
     provider: entry.id,
     apiKey: modelCredentialId ? "" : draft.apiKey.trim(),
@@ -38,10 +43,18 @@ export function voiceConnectionInput(
     // The server drops this voice when the address or speech model really changed.
     voiceId: voiceId || undefined,
     ...(entry.speechModel ? { speechModel: draft.speechModel.trim() } : {}),
-    ...(voiceUsesServerEndpoint(entry)
+    ...(server
       ? {
           baseUrl: draft.baseUrl.trim(),
           ttsModel: draft.ttsModel.trim() || undefined,
+          // A reconnect can recreate a deleted credential. Always carry an opt-out.
+          ...(speechOnly || (entry.optionalTranscription && edited.has("transcriptionEnabled"))
+            ? { transcriptionEnabled: draft.transcriptionEnabled }
+            : {}),
+        }
+      : {}),
+    ...(server && !speechOnly
+      ? {
           sttModel: draft.sttModel.trim() || undefined,
           ...(entry.transcriptionVocabulary && edited.has("transcriptionVocabulary")
             ? { transcriptionVocabulary: draft.transcriptionVocabulary }

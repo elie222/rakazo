@@ -124,6 +124,7 @@ export default function VoiceSettings() {
     setSpeechModel,
     setBaseUrl,
     setTtsModel,
+    setTranscriptionEnabled,
     setSttModel,
     setSttBaseUrl,
     setSttApiKey,
@@ -375,7 +376,8 @@ export default function VoiceSettings() {
       setApiKey("");
       setSttApiKey("");
       setVoiceId(cred?.voiceId ?? "");
-      setSpeechModel(cred?.speechModel ?? "");
+      edited.current.clear();
+      restoreDraft(cred);
       setVoices([]);
       await load(nextProvider);
     } catch (err) {
@@ -453,7 +455,7 @@ export default function VoiceSettings() {
       const savedStatus: VoiceStatus = {
         configured: true,
         ready: Boolean(connected.voiceId),
-        transcribe: Boolean(selected.transcribe),
+        transcribe: connected.transcribe,
         provider: connected.provider,
         voiceId: connected.voiceId ?? "",
       };
@@ -470,6 +472,7 @@ export default function VoiceSettings() {
       ]);
       if (deviceSettings && connected.voiceId) await applyAccountVoice();
       settleDraft(modelCredentialId);
+      restoreDraft(connected);
       await load(selected.id, { keepForm: true }).catch((err: unknown) =>
         setError(errorText(err, t`Could not load voice settings`)),
       );
@@ -768,6 +771,32 @@ export default function VoiceSettings() {
                 placeholderTextColor={native.tertiaryLabel}
                 style={styles.input}
               />
+              {selected.optionalTranscription ? (
+                <SettingsGroup
+                  footer={
+                    credential && draft.transcriptionEnabled !== credential.transcribe
+                      ? t`Reconnect to apply`
+                      : undefined
+                  }
+                >
+                  <SettingsSwitch
+                    label={t`Transcribe audio`}
+                    value={draft.transcriptionEnabled}
+                    disabled={scope === "space" && pending === "connect"}
+                    onChange={(enabled) => {
+                      if (provider !== selectedProvider.current) return;
+                      edited.current.add("transcriptionEnabled");
+                      setTranscriptionEnabled(enabled);
+                    }}
+                  />
+                </SettingsGroup>
+              ) : null}
+            </>
+          ) : null}
+          {managesConnection &&
+          selfHosted &&
+          (!selected.optionalTranscription || draft.transcriptionEnabled) ? (
+            <>
               <Text style={styles.fieldLabel}>{t`Transcription model`}</Text>
               <TextInput
                 accessibilityLabel={t`Transcription model`}

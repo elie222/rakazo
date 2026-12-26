@@ -241,7 +241,7 @@ export async function approvedModelCreditCatalogEntry(
       Boolean(settings.images),
       settings.maxTokens,
       settings.contextWindow,
-      secret.apiProtocol,
+      settings.apiProtocol,
       secret.listedModels?.[modelId]?.thinkingLevels,
     );
     return {
@@ -292,7 +292,7 @@ export async function approvedModelCreditMaterial(
     ...(secret.kind === "openai_compatible"
       ? {
           baseUrl: secret.baseUrl,
-          apiProtocol: secret.apiProtocol,
+          apiProtocol: settings.apiProtocol,
           thinkingLevels: secret.listedModels?.[modelId]?.thinkingLevels,
           headers: secret.headers,
         }

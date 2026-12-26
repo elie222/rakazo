@@ -32,6 +32,7 @@ import { LOCAL_PROVIDER_ID } from "../models/pi-local-provider-id.js";
 import type { Upstream } from "./pi-cache-observation.js";
 import { cacheGateway, reportedUpstream } from "./pi-cache-observation.js";
 import {
+  downgradeTrailingLongCacheTtl,
   markBeforePrompt,
   markStaticSystemPrefix,
   requestedPiCacheWriteRetention,
@@ -427,6 +428,7 @@ export function observedPiStream(
     onProviderError?: (message: AssistantMessage) => void;
     onRejectedRequest?: (rejection: RejectedProviderRequest | undefined, model: Model<Api>) => void;
     staticInstructionsLength?: number;
+    shortTrailingCache?: boolean;
   },
 ) {
   const stream = createAssistantMessageEventStream();
@@ -571,7 +573,10 @@ export function observedPiStream(
                       const base = (await options?.onPayload?.(payload, target)) ?? payload;
                       const marked =
                         model.api === "anthropic-messages" ? markBeforePrompt(base) : base;
-                      return markStaticSystemPrefix(marked, hooks?.staticInstructionsLength);
+                      const split = markStaticSystemPrefix(marked, hooks?.staticInstructionsLength);
+                      return hooks?.shortTrailingCache
+                        ? downgradeTrailingLongCacheTtl(split)
+                        : split;
                     },
                   }
                 : {}),

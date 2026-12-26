@@ -108,7 +108,8 @@ export default function ModelConnection() {
     request?.auth === "key" ? request.provider : null,
   );
   const [modelId, setModelId] = useState("");
-  const form = useModelConnectionFields();
+  const credential = credentials.find((entry) => entry.id === credentialId);
+  const form = useModelConnectionFields(credential);
   const {
     enabledModelIds,
     apiKey,
@@ -131,8 +132,6 @@ export default function ModelConnection() {
   const [pending, setPending] = useState<"connect" | "disconnect" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
-
-  const credential = credentials.find((entry) => entry.id === credentialId);
   const focused = useIsFocused();
   const isOpenAiCompatible = provider === OPENAI_COMPATIBLE_PROVIDER_ID;
   const endpointPresets = isOpenAiCompatible ? compatibleEndpointPresets(catalog) : [];
@@ -373,6 +372,7 @@ export default function ModelConnection() {
     const nextBaseUrl = compatibleServerUrlInput(raw, baseUrl, protocol, credential?.baseUrl);
     form.setBaseUrl(nextBaseUrl);
     if (sameCompatibleModelEndpoint(baseUrl, nextBaseUrl)) return;
+    form.setSessionAffinity(undefined);
     // A typed key belongs to the endpoint it was entered for.
     if (baseUrl.trim()) form.setApiKey("");
     setHeaderRows(null);
@@ -441,6 +441,7 @@ export default function ModelConnection() {
         enabledModelIds,
         baseUrl,
         apiProtocol,
+        sessionAffinity: form.sessionAffinity,
         headerRows,
         thinkingLevel,
         accountId,
@@ -606,6 +607,11 @@ export default function ModelConnection() {
       hasPreset={Boolean(endpointPreset)}
       apiProtocol={apiProtocol}
       onChangeProtocol={updateApiProtocol}
+      sessionAffinity={form.sessionAffinity}
+      onChangeSessionAffinity={(next) => {
+        form.setSessionAffinity(next);
+        clearFeedback();
+      }}
       probeError={probeError}
       onRetryProbe={discoverModels}
       keyField={compatKeySection}
@@ -897,32 +903,30 @@ export default function ModelConnection() {
       />
     </View>
   ) : null;
-  const connectionTimeout = credential ? (
-    <ConnectionTimeout
-      connection={credential}
-      me={me}
-      target={target}
-      // Not a load, which would reset what is being typed above.
-      onSaved={(next) =>
-        setCredentials((saved) => saved.map((entry) => (entry.id === next.id ? next : entry)))
-      }
-      onError={(error) => publishFeedback("connection", { error })}
-    />
-  ) : null;
-  const modelList = credential ? (
-    <ConnectionModelList
-      models={connectionModels(credential, catalog)}
-      onOpen={(id) =>
-        router.push({
-          pathname: "/model-settings",
-          params: {
-            credentialId: credential.id,
-            modelId: id,
-            ...(target.scope === "space" ? { spaceId: target.spaceId } : {}),
-          },
-        })
-      }
-    />
+  const connectionModelSettings = credential ? (
+    <>
+      <ConnectionTimeout
+        connection={credential}
+        me={me}
+        target={target}
+        // Not a load, which would reset what is being typed above.
+        setConnections={setCredentials}
+        onError={(error) => publishFeedback("connection", { error })}
+      />
+      <ConnectionModelList
+        models={connectionModels(credential, catalog)}
+        onOpen={(id) =>
+          router.push({
+            pathname: "/model-settings",
+            params: {
+              credentialId: credential.id,
+              modelId: id,
+              ...(target.scope === "space" ? { spaceId: target.spaceId } : {}),
+            },
+          })
+        }
+      />
+    </>
   ) : null;
 
   if (loading && catalog.length === 0) {
@@ -947,8 +951,7 @@ export default function ModelConnection() {
             <>
               {compatConfig}
               {feedback}
-              {connectionTimeout}
-              {modelList}
+              {connectionModelSettings}
               {disconnectButton}
             </>
           ) : credential ? (
@@ -956,8 +959,7 @@ export default function ModelConnection() {
               {provider === me?.hostCredentialProvider ? serverCredentialsNote : null}
               {catalogConnectionControls}
               {feedbackAnchor === "connection" ? feedback : null}
-              {connectionTimeout}
-              {modelList}
+              {connectionModelSettings}
               {disconnectButton}
             </>
           ) : provider === me?.hostCredentialProvider ? (

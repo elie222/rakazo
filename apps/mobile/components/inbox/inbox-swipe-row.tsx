@@ -11,11 +11,11 @@ export type InboxSwipeRowProps = {
   /** Bots only; groups have no finish notifications. */
   notifyOnFinish?: boolean;
   sectionId?: string | null;
-  sections: readonly MobileBotSection[];
+  sections?: readonly MobileBotSection[];
   preview: InboxChatPreviewProps;
   onAction: (action: InboxRowAction) => void;
-  onOrganize: (update: BotOrganizationUpdate) => void;
-  onEditSection: (mode: "create" | "rename") => void;
+  onOrganize?: (update: BotOrganizationUpdate) => void;
+  onEditSection?: (mode: "create" | "rename") => void;
   /** Snoozed until a time still ahead. */
   snoozed?: boolean;
   /** An ISO wake time, or null to unsnooze. Without it the menu offers no snooze. */

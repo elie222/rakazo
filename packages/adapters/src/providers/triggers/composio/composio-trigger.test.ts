@@ -81,6 +81,7 @@ describe("ComposioTriggerProvider", () => {
       loadAccounts: async () => [],
     });
     expect(missing).toEqual({ kind: "unauthorized" });
+    expect(client.verifyWebhook).not.toHaveBeenCalled();
 
     const invalid = await provider.verifyAndParseWebhook({
       rawBody: "{}",
@@ -162,5 +163,145 @@ describe("ComposioTriggerProvider", () => {
         credentials: { composioUserId: "user-1" },
       },
     ]);
+  });
+
+  it("discovers trigger types with config schemas and forwards triggerConfig on subscribe", async () => {
+    const client = fakeClient({
+      listTypes: vi.fn(async () => ({
+        items: [
+          {
+            slug: "GITHUB_COMMIT_EVENT",
+            name: "New Commit",
+            description: "Fires when a commit is pushed",
+            toolkit: { slug: "github" },
+            config: {
+              type: "object",
+              properties: { owner: { type: "string" }, repo: { type: "string" } },
+              required: ["owner", "repo"],
+            },
+          },
+        ],
+      })),
+      getType: vi.fn(async (slug) => ({
+        slug,
+        name: "New Commit",
+        toolkit: { slug: "github" },
+        config: {
+          type: "object",
+          properties: { owner: { type: "string" }, repo: { type: "string" } },
+        },
+      })),
+    });
+    const provider = new ComposioTriggerProvider(
+      { apiKey: "k", webhookSecret: "whsec_test" },
+      client,
+    );
+
+    const listed = await provider.listTriggerTypes({ app: "github" });
+    expect(client.listTypes).toHaveBeenCalledWith({ toolkits: ["github"] });
+    expect(listed).toEqual([
+      {
+        app: "github",
+        event: "GITHUB_COMMIT_EVENT",
+        label: "New Commit",
+        description: "Fires when a commit is pushed",
+        configSchema: {
+          type: "object",
+          properties: { owner: { type: "string" }, repo: { type: "string" } },
+          required: ["owner", "repo"],
+        },
+      },
+    ]);
+
+    const detail = await provider.getTriggerType("GITHUB_COMMIT_EVENT");
+    expect(detail?.event).toBe("GITHUB_COMMIT_EVENT");
+
+    await provider.subscribe({
+      accountId: "acc-1",
+      externalAccountId: "ca_gh",
+      app: "github",
+      event: "GITHUB_COMMIT_EVENT",
+      config: { owner: "acme", repo: "web" },
+      credentials: { composioUserId: "u_1" },
+      webhookUrl: "https://api.example.test/api/v1/triggers/webhook/composio",
+    });
+    expect(client.create).toHaveBeenCalledWith("u_1", "GITHUB_COMMIT_EVENT", {
+      connectedAccountId: "ca_gh",
+      triggerConfig: { owner: "acme", repo: "web" },
+    });
+  });
+
+  it("scopes webhook delivery to the matching externalTriggerId and configHash", async () => {
+    const client = fakeClient({
+      verifyWebhook: vi.fn(async () => ({
+        payload: {
+          triggerSlug: "GITHUB_COMMIT_EVENT",
+          connectedAccountId: "ca_gh",
+          metadata: { id: "trg_web" },
+          payload: { repository: "acme/web" },
+        },
+      })),
+    });
+    const provider = new ComposioTriggerProvider(
+      { apiKey: "k", webhookSecret: "whsec_test" },
+      client,
+    );
+
+    const outcome = await provider.verifyAndParseWebhook({
+      rawBody: "{}",
+      headers: new Headers({
+        "webhook-signature": "v1,sig",
+        "webhook-id": "msg_99",
+        "webhook-timestamp": "1700000000",
+      }),
+      loadAccounts: async () => [
+        {
+          accountId: "acc-1",
+          spaceId: "space-1",
+          userId: "user-1",
+          externalAccountId: "ca_gh",
+          credentials: {},
+          cursor: null,
+          externalTriggerId: "trg_web",
+          configHash: "hash_web",
+        },
+        {
+          accountId: "acc-1",
+          spaceId: "space-1",
+          userId: "user-1",
+          externalAccountId: "ca_gh",
+          credentials: {},
+          cursor: null,
+          externalTriggerId: "trg_api",
+          configHash: "hash_api",
+        },
+      ],
+    });
+    expect(outcome.kind).toBe("events");
+    if (outcome.kind !== "events") return;
+    expect(outcome.events).toHaveLength(1);
+    expect(outcome.events[0]?.configHash).toBe("hash_web");
+
+    const unknown = await provider.verifyAndParseWebhook({
+      rawBody: "{}",
+      headers: new Headers({
+        "webhook-signature": "v1,sig",
+        "webhook-id": "msg_100",
+        "webhook-timestamp": "1700000000",
+      }),
+      loadAccounts: async () => [
+        {
+          accountId: "acc-1",
+          spaceId: "space-1",
+          userId: "user-1",
+          externalAccountId: "ca_gh",
+          credentials: {},
+          cursor: null,
+          externalTriggerId: "trg_api",
+          configHash: "hash_api",
+        },
+      ],
+    });
+    expect(unknown).toEqual({ kind: "ignored" });
   });
 });

@@ -1,7 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useProviderConnectDraft, useProviderGrant } from "@rakazo/chat-ui/settings";
 import type {
   CredentialProviderConnection,
   CredentialProvidersStatus,
+  ProviderConnectInput,
+  ProviderGrant,
+  ProviderSharing,
   SettingsScope,
 } from "@rakazo/contracts";
 import {
@@ -21,18 +25,21 @@ import {
   OptionSelect,
   SectionHeading,
 } from "@rakazo/ui-web";
-import { Check, Copy, MoreHorizontal, Plus } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Check, Copy, MoreHorizontal, Plus, RefreshCw } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
-import { useSave } from "../../lib/query/query";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { useIdentityConfirmation } from "../account/ConfirmIdentityDialog";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { AgentAccessControl } from "../integrations/agent-access";
+import { passwordManagerIgnore } from "../vault/password-manager-ignore";
 import { useCredentialProviders, useProviderCache } from "./queries";
 
 /**
- * Vault → Credential providers: password managers the person runs themselves, which bots may
+ * Vault → Credential providers: password managers the person connects, which bots may
  * fill saved logins from. Shown only where the deployment names a provider for this person.
  */
 export function CredentialProvidersSection({ scope }: { scope: SettingsScope }) {
@@ -43,28 +50,41 @@ export function CredentialProvidersSection({ scope }: { scope: SettingsScope }) 
 }
 
 type Action =
-  | { kind: "connect"; label: string; origin: string }
+  | { kind: "share"; connection: CredentialProviderConnection; grant: ProviderGrant }
   | { kind: "pair" | "refresh" | "disconnect"; connection: CredentialProviderConnection };
 
 function Providers({ status }: { status: CredentialProvidersStatus }) {
   const { t } = useLingui();
   const cache = useProviderCache();
+  const vaultList = useSpaceQueries().vault.list.key();
   const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
   const [adding, setAdding] = useState(false);
   // Shown once, never cached or stored; it goes when the section does.
   const [pairing, setPairing] = useState<{ connectionId: string; text: string } | null>(null);
   const [disconnecting, setDisconnecting] = useState<CredentialProviderConnection | null>(null);
+  const connect = useSave({
+    sensitive: true,
+    save: (input: ProviderConnectInput, rpc) =>
+      withIdentityConfirmation(() => rpc.credentialProviders.connect(input)),
+    stale: (input) => ("token" in input ? [cache.root, vaultList] : []),
+    onSaved: async (connection) => {
+      if (!connection.tokenAuth) await cache.connection(connection);
+      setAdding(false);
+    },
+  });
   const action = useSave({
     save: async (
       input: Action,
       rpc,
     ): Promise<{ connection?: CredentialProviderConnection; pairing?: string }> => {
       const { credentialProviders } = rpc;
-      if (input.kind === "connect") {
-        const { label, origin } = input;
-        return { connection: await credentialProviders.connect({ label, origin }) };
-      }
       const connectionId = input.connection.id;
+      if (input.kind === "share")
+        return {
+          connection: await withIdentityConfirmation(() =>
+            credentialProviders.sync({ connectionId, grant: input.grant }),
+          ),
+        };
       if (input.kind === "refresh")
         return { connection: await credentialProviders.sync({ connectionId }) };
       if (input.kind === "disconnect") {
@@ -76,10 +96,9 @@ function Providers({ status }: { status: CredentialProvidersStatus }) {
       );
       return { pairing: created.pairing };
     },
-    stale: (input) => (input.kind === "pair" || input.kind === "disconnect" ? [cache.root] : []),
+    stale: (input) => (input.kind === "pair" ? [cache.root] : [cache.root, vaultList]),
     onSaved: async (saved, input) => {
       if (saved.connection) await cache.connection(saved.connection);
-      if (input.kind === "connect") setAdding(false);
       if (input.kind === "pair" && saved.pairing)
         setPairing({ connectionId: input.connection.id, text: saved.pairing });
       if (input.kind === "disconnect") {
@@ -88,8 +107,8 @@ function Providers({ status }: { status: CredentialProvidersStatus }) {
       }
     },
   });
-  const busy = action.pending;
-  const failed = action.error;
+  const busy = action.pending || connect.pending;
+  const failed = action.error ?? (adding && !disconnecting && connect.error);
   // Closing the confirmation is a choice, not a failure.
   const error =
     !failed || isIdentityConfirmationRequired(failed)
@@ -100,35 +119,39 @@ function Providers({ status }: { status: CredentialProvidersStatus }) {
 
   const name = disconnecting?.label ?? "";
   return (
-    <section data-testid="credential-providers" className="space-y-2 pt-2">
-      <div className="flex items-center justify-between gap-2">
-        <SectionHeading variant="label">
+    <section data-testid="credential-providers" className="space-y-3 border-t border-border pt-6">
+      <div className="flex items-center justify-between gap-3">
+        <SectionHeading variant="heading">
           <Trans>Credential providers</Trans>
         </SectionHeading>
-        {status.connections.length < CREDENTIAL_PROVIDER_LIMIT && !adding ? (
+        {(status.origins.length > 0 || status.tokenProviders?.length) &&
+        status.connections.length < CREDENTIAL_PROVIDER_LIMIT &&
+        !adding ? (
           <Button
             type="button"
-            variant="ghost"
-            size="xs"
+            variant="secondary"
             data-testid="credential-provider-add"
-            className="text-muted-foreground"
             disabled={busy}
             onClick={() => {
               action.reset();
+              connect.reset();
               setAdding(true);
             }}
           >
-            <Plus />
+            <Plus data-icon="inline-start" />
             <Trans>Connect</Trans>
           </Button>
         ) : null}
       </div>
       {adding ? (
         <ConnectForm
-          origins={status.origins}
+          status={status}
           busy={busy}
           onCancel={() => setAdding(false)}
-          onConnect={(label, origin) => action.run({ kind: "connect", label, origin })}
+          onConnect={(input) => {
+            action.reset();
+            connect.run(input);
+          }}
         />
       ) : null}
       {status.connections.map((connection) => (
@@ -140,6 +163,7 @@ function Providers({ status }: { status: CredentialProvidersStatus }) {
           onPair={() => action.run({ kind: "pair", connection })}
           onPairingDone={() => setPairing(null)}
           onRefresh={() => action.run({ kind: "refresh", connection })}
+          onShare={(grant) => action.run({ kind: "share", connection, grant })}
           onDisconnect={() => {
             action.reset();
             setDisconnecting(connection);
@@ -158,7 +182,11 @@ function Providers({ status }: { status: CredentialProvidersStatus }) {
             action.reset();
           }}
           title={t`Disconnect ${name}?`}
-          description={t`Its logins stop filling. Also run your provider's unpair command.`}
+          description={
+            disconnecting.tokenAuth
+              ? t`Bots will no longer be able to use logins from this vault. Remember to revoke the token in your password manager.`
+              : t`Its logins stop filling. Also run your provider's unpair command.`
+          }
           busy={busy}
           error={error}
           onConfirm={() => action.run({ kind: "disconnect", connection: disconnecting })}
@@ -171,52 +199,63 @@ function Providers({ status }: { status: CredentialProvidersStatus }) {
 }
 
 function ConnectForm({
-  origins,
+  status,
   busy,
   onCancel,
   onConnect,
 }: {
-  origins: string[];
+  status: CredentialProvidersStatus;
   busy: boolean;
   onCancel: () => void;
-  onConnect: (label: string, origin: string) => void;
+  onConnect: (input: ProviderConnectInput) => void;
 }) {
   const { t } = useLingui();
   const ids = useId();
-  const [label, setLabel] = useState("");
-  const [origin, setOrigin] = useState(origins[0] ?? "");
-  const ready = label.trim().length > 0 && origin.length > 0;
+  const { options, choice, pick, tokenAuth, text, setText, input } =
+    useProviderConnectDraft(status);
+  const label = tokenAuth ? t`Service account token` : t`Name`;
   return (
     <form
       data-testid="credential-provider-connect"
       className="flex flex-col gap-3 rounded-xl bg-muted/50 p-3.5"
       onSubmit={(event) => {
         event.preventDefault();
-        if (ready && !busy) onConnect(label.trim(), origin);
+        if (input && !busy) onConnect(input);
       }}
     >
-      <Input
-        id={`${ids}-label`}
-        aria-label={t`Name`}
-        placeholder={t`Name`}
-        autoFocus
-        maxLength={64}
-        autoComplete="off"
-        disabled={busy}
-        value={label}
-        onChange={(event) => setLabel(event.target.value)}
-      />
-      {origins.length > 1 ? (
+      {options.length > 1 ? (
         <OptionSelect
-          aria-label={t`Address`}
+          aria-label={status.tokenProviders?.length ? t`Provider` : t`Address`}
           disabled={busy}
-          value={origin}
-          options={origins.map((entry) => ({ value: entry, label: entry }))}
-          onValueChange={setOrigin}
+          value={choice?.value ?? ""}
+          options={options}
+          onValueChange={pick}
         />
       ) : (
-        <p className="break-all font-mono text-label text-muted-foreground">{origin}</p>
+        <p className="break-all text-body-sm font-medium">{choice?.label}</p>
       )}
+      <Input
+        key={tokenAuth ? "token" : "label"}
+        id={`${ids}-label`}
+        aria-label={label}
+        placeholder={label}
+        type={tokenAuth ? "password" : "text"}
+        {...passwordManagerIgnore}
+        autoFocus
+        maxLength={tokenAuth ? 8192 : 64}
+        autoComplete="off"
+        disabled={busy}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
+      {tokenAuth ? (
+        <p className="text-body-sm text-muted-foreground">
+          <Trans>
+            Paste a read-only token scoped to a single vault. Bots can sign in with any login in
+            that vault.
+          </Trans>
+        </p>
+      ) : null}
       <FormActions>
         <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
           <Trans>Cancel</Trans>
@@ -225,7 +264,7 @@ function ConnectForm({
           type="submit"
           size="sm"
           data-testid="credential-provider-connect-save"
-          disabled={!ready || busy}
+          disabled={!input || busy}
         >
           <Trans>Connect</Trans>
         </Button>
@@ -241,6 +280,7 @@ function ConnectionCard({
   onPair,
   onPairingDone,
   onRefresh,
+  onShare,
   onDisconnect,
 }: {
   connection: CredentialProviderConnection;
@@ -249,18 +289,21 @@ function ConnectionCard({
   onPair: () => void;
   onPairingDone: () => void;
   onRefresh: () => void;
+  onShare: (grant: ProviderGrant) => void;
   onDisconnect: () => void;
 }) {
   const { t } = useLingui();
   const synced = connection.syncedAt ? formatRelativeTime(connection.syncedAt) : null;
   const state = !connection.allowed
     ? t`Not available here`
-    : connection.paired
-      ? synced
-        ? t`Last synced ${synced}`
-        : // Paired here, but the provider has not answered yet (it may not have the string).
-          t`Waiting for your provider`
-      : t`Not connected`;
+    : connection.initialSyncFailed
+      ? t`Sync failed`
+      : connection.paired
+        ? synced
+          ? t`Last synced ${synced}`
+          : // Paired here, but the provider has not answered yet (it may not have the string).
+            t`Waiting for your provider`
+        : t`Not connected`;
   return (
     <div
       data-testid="credential-provider"
@@ -269,7 +312,10 @@ function ConnectionCard({
     >
       <div className="flex items-center gap-3 px-3.5 py-2.5">
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-body font-medium text-foreground">
+          <span
+            className="line-clamp-2 break-words text-body font-medium text-foreground"
+            title={connection.label}
+          >
             {connection.label}
           </span>
           <span
@@ -294,12 +340,15 @@ function ConnectionCard({
           <Button
             type="button"
             variant="ghost"
-            size="sm"
+            size="icon-sm"
+            className="text-muted-foreground"
+            aria-label={t`Refresh`}
+            title={t`Refresh`}
             data-testid="credential-provider-refresh"
             disabled={busy}
             onClick={onRefresh}
           >
-            <Trans>Refresh items</Trans>
+            <RefreshCw />
           </Button>
         ) : null}
         <DropdownMenu>
@@ -312,7 +361,10 @@ function ConnectionCard({
             <MoreHorizontal />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-auto min-w-44">
-            {connection.allowed && connection.paired ? (
+            {connection.allowed &&
+            connection.paired &&
+            !connection.tokenAuth &&
+            !(connection.sharing && "selected" in connection.sharing) ? (
               <DropdownMenuItem data-testid="credential-provider-pair-again" onClick={onPair}>
                 <Trans>Pair</Trans>
               </DropdownMenuItem>
@@ -327,7 +379,79 @@ function ConnectionCard({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {connection.allowed && connection.paired && connection.sharing && !pairing ? (
+        <SharedCollection sharing={connection.sharing} busy={busy} onShare={onShare} />
+      ) : null}
       {pairing ? <PairingString key={pairing} text={pairing} onDone={onPairingDone} /> : null}
+    </div>
+  );
+}
+
+function SharedCollection({
+  sharing,
+  busy,
+  onShare,
+}: {
+  sharing: ProviderSharing;
+  busy: boolean;
+  onShare: (grant: ProviderGrant) => void;
+}) {
+  const { t } = useLingui();
+  const roster = useQuery(useSpaceQueries().vault.bots.queryOptions());
+  const { collectionId, setPicked, access, setAccess, bots, grant, names } = useProviderGrant(
+    sharing,
+    roster.data,
+  );
+  return (
+    <div className="flex flex-col gap-2 border-t border-border px-3.5 py-2.5 text-body-sm">
+      {"selected" in sharing ? (
+        <p className="break-words">
+          {sharing.selected.name}
+          <span className="block text-muted-foreground">
+            {sharing.bots === "any" ? t`All bots` : names || t`Chosen bots`}
+          </span>
+        </p>
+      ) : !sharing.choices.length ? (
+        <Trans>No collections available</Trans>
+      ) : (
+        <>
+          <OptionSelect
+            aria-label={t`Collection`}
+            placeholder={t`Choose a collection`}
+            value={collectionId ?? null}
+            options={sharing.choices.map(({ id, name }) => ({ value: id, label: name }))}
+            disabled={busy}
+            onValueChange={setPicked}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {bots.length ? (
+              <AgentAccessControl
+                withOneBot
+                bots={bots}
+                access={access}
+                onChange={setAccess}
+                disabled={busy}
+              />
+            ) : (
+              <span className="text-muted-foreground">
+                {roster.isPending
+                  ? t`Loading…`
+                  : roster.error
+                    ? errorText(roster.error)
+                    : t`No bots available`}
+              </span>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              disabled={busy || !grant}
+              onClick={() => grant && onShare(grant)}
+            >
+              <Trans>Share logins</Trans>
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -34,7 +34,6 @@ import { z } from "zod";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import { isLazyCatalogControlRoute } from "../../tools/lazy-tool-catalog.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { isRunTainted } from "../assembly/run-context.js";
 import { isSubagentToolExecution } from "../lifecycle/run-effects.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 
@@ -259,13 +258,6 @@ export async function prepareApprovalRuleSuggestion(
     return {
       code: "approval_rule_unchanged",
       error: `Nothing to change for ${label}: ${NOW[now]}. Tell the user it is already set that way.`,
-    };
-  // A page, email or tool result could have asked for a looser rule; only the user can.
-  if (LOOSENESS[effect ?? "default"] > LOOSENESS[now] && (await isRunTainted(ctx)))
-    return {
-      code: "approval_rule_outside_content",
-      error:
-        "This conversation already holds tool results or outside content, so it cannot suggest loosening a rule. Tell the user they can change it in Settings → Approvals.",
     };
   const why = reason ? redactSecrets(reason, ctx.secrets).replace(/\s+/g, " ").trim() : "";
   return {

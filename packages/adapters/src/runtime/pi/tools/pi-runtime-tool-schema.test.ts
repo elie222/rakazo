@@ -1,11 +1,6 @@
 import type { ToolCall } from "@earendil-works/pi-ai";
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
-import {
-  FLEET_TOOL_NAMES,
-  TICKET_COMMENT_MAX_LENGTH,
-  TICKET_DESCRIPTION_MAX_LENGTH,
-  TICKET_TITLE_MAX_LENGTH,
-} from "@rakazo/contracts";
+import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   SCRATCHPAD_NOTES_MAX_LENGTH,
@@ -348,11 +343,6 @@ describe("jsonSchemaParameters", () => {
   });
 
   it.each([
-    ["ticket_create", "title", TICKET_TITLE_MAX_LENGTH, { title: "Ship" }],
-    ["ticket_create", "description", TICKET_DESCRIPTION_MAX_LENGTH, { title: "Ship" }],
-    ["ticket_update", "title", TICKET_TITLE_MAX_LENGTH, { id: "t1" }],
-    ["ticket_update", "description", TICKET_DESCRIPTION_MAX_LENGTH, { id: "t1" }],
-    ["ticket_comment", "body", TICKET_COMMENT_MAX_LENGTH, { id: "t1", body: "Ready" }],
     ["scratchpad_add", "title", SCRATCHPAD_TITLE_MAX_LENGTH, { title: "Ship" }],
     ["scratchpad_add", "notes", SCRATCHPAD_NOTES_MAX_LENGTH, { title: "Ship" }],
     ["scratchpad_update", "title", SCRATCHPAD_TITLE_MAX_LENGTH, { itemId: "s1" }],

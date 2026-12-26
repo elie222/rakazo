@@ -604,6 +604,7 @@ it.each([
     });
     vi.mocked(resolveModelKey).mockResolvedValueOnce({
       apiKey: "fixture-model-key",
+      connectionId: "checker-connection",
       baseUrl: "https://models.example.com/v1",
       apiProtocol,
     } as Awaited<ReturnType<typeof resolveModelKey>>);
@@ -617,6 +618,7 @@ it.each([
       { provider: "openai-compatible", model: "example/model" },
     );
     await provider.review(reviewRequest, reviewContext);
+    expect(run.mock.calls[0]![0].model.connectionId).toBe("checker-connection");
     expect(resolveRuntimeModel(run.mock.calls[0]![0].model).model?.api).toBe(api);
   },
 );

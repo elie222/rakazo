@@ -16,7 +16,7 @@ export const RoutineEventContainsSchema = z
   .array(z.string().trim().min(1).max(ROUTINE_EVENT_PHRASE_MAX_LENGTH))
   .max(ROUTINE_EVENT_CONTAINS_MAX);
 
-export const ROUTINE_EVENT_WHERE_MAX = 5;
+export const ROUTINE_EVENT_WHERE_MAX = 8;
 export const ROUTINE_EVENT_FIELD_MAX_LENGTH = 100;
 export const ROUTINE_EVENT_FIELD_VALUES_MAX = 50;
 
@@ -27,7 +27,17 @@ export const ROUTINE_EVENT_FIELD_VALUES_MAX = 50;
 export const ROUTINE_EVENT_FIELDS: Partial<Record<RoutineEventTrigger, readonly string[]>> = {
   email: ["from", "subject", "reply", "authenticated", "attachments"],
   chat: ["from", "channel"],
-  git: ["action", "repository", "pull_request", "from", "branch", "result"],
+  git: [
+    "event",
+    "action",
+    "repository",
+    "pull_request",
+    "from",
+    "branch",
+    "workflow",
+    "trigger",
+    "result",
+  ],
 };
 
 /**
@@ -37,7 +47,17 @@ export const ROUTINE_EVENT_FIELDS: Partial<Record<RoutineEventTrigger, readonly 
 export const ROUTINE_EVENT_WHOLE_FIELDS: Partial<Record<RoutineEventTrigger, readonly string[]>> = {
   email: ["from"],
   chat: ["from", "channel"],
-  git: ["action", "repository", "pull_request", "from", "branch", "result"],
+  git: [
+    "event",
+    "action",
+    "repository",
+    "pull_request",
+    "from",
+    "branch",
+    "workflow",
+    "trigger",
+    "result",
+  ],
 };
 
 /**
@@ -150,12 +170,60 @@ function whereFieldsFor(kind: Exclude<RoutineSubscriptionKind, "event" | "app">)
   });
 }
 
+const APP_TRIGGER_CONFIG_MAX_KEYS = 20;
+const APP_TRIGGER_CONFIG_MAX_BYTES = 8 * 1024;
+
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+}
+
+/** Deterministic, runtime-independent 128-bit hex digest of a trigger's config, or "" when empty. */
+export function appTriggerConfigHash(config: Record<string, unknown> | undefined | null): string {
+  if (!config) return "";
+  const canonical = canonicalJson(config);
+  if (canonical === "{}") return "";
+  // Two independent 64-bit FNV-1a lanes (different seeds) -> 32-char hex key, safe for B-tree indexes.
+  let h1 = 0xcbf29ce484222325n;
+  let h2 = 0x84222325cbf29ce4n;
+  const prime = 0x100000001b3n;
+  const mask = 0xffffffffffffffffn;
+  for (let i = 0; i < canonical.length; i++) {
+    const c = BigInt(canonical.charCodeAt(i));
+    h1 = ((h1 ^ c) * prime) & mask;
+    h2 = ((h2 ^ (c + 0x9en)) * prime) & mask;
+  }
+  return `${h1.toString(16).padStart(16, "0")}${h2.toString(16).padStart(16, "0")}`;
+}
+
+export const AppTriggerConfigSchema = z
+  .record(
+    z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .refine((name) => name !== "__proto__", "Not a config key"),
+    z.any(),
+  )
+  .refine((cfg) => Object.keys(cfg).length <= APP_TRIGGER_CONFIG_MAX_KEYS, {
+    message: `Use at most ${APP_TRIGGER_CONFIG_MAX_KEYS} config fields`,
+  })
+  .refine((cfg) => canonicalJson(cfg).length <= APP_TRIGGER_CONFIG_MAX_BYTES, {
+    message: `App trigger config must be at most ${APP_TRIGGER_CONFIG_MAX_BYTES} bytes`,
+  });
+
 export const AppTriggerRoutineSubscriptionSchema = z.object({
   kind: z.literal("app"),
   provider: AppTriggerSlugSchema,
   app: AppTriggerSlugSchema,
   event: AppTriggerEventSchema,
   accountId: AppTriggerAccountIdSchema,
+  config: AppTriggerConfigSchema.optional(),
   contains: SubscriptionContains,
   where: SubscriptionWhere,
 });
@@ -215,7 +283,7 @@ export const RoutineSubscriptionsSchema = z
         continue;
       }
       if (sub.kind === "app") {
-        const key = `${sub.provider}:${sub.app}:${sub.event}:${sub.accountId}`;
+        const key = `${sub.provider}:${sub.app}:${sub.event}:${sub.accountId}:${appTriggerConfigHash(sub.config)}`;
         if (seenAppTriggers.has(key)) {
           ctx.addIssue({
             code: "custom",
@@ -250,7 +318,6 @@ function filterParts(filter: RoutineEventFilter | undefined): {
 
 /**
  * Convert legacy per-source routine columns + `eventFilters` into canonical subscriptions.
- * compat-shim(after v0.41.0)
  */
 export function subscriptionsFromLegacyRoutine(input: {
   webhookEnabled: boolean;
@@ -285,8 +352,8 @@ export function subscriptionsFromLegacyRoutine(input: {
 }
 
 /**
- * Project canonical subscriptions back to legacy columns + `eventFilters` for rollout compatibility.
- * compat-shim(after v0.41.0)
+ * Project canonical subscriptions back to legacy columns + `eventFilters`, which inbound matching
+ * still queries.
  */
 export function legacyRoutineFromSubscriptions(
   subscriptions: readonly RoutineSubscription[],
@@ -352,8 +419,7 @@ export function hasNonLegacySubscriptions(
 
 /**
  * Merge persisted non-legacy subscriptions (Space events, app triggers) with legacy-column-derived
- * subscriptions so rolling deploys stay consistent with older writers.
- * compat-shim(after v0.41.0)
+ * subscriptions.
  */
 export function mergeSubscriptionsWithLegacy(
   storedSubscriptions: readonly RoutineSubscription[],
