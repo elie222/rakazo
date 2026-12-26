@@ -340,6 +340,139 @@ describe("an item whose text looks like it contains a key", () => {
     expect(box("notes").getAttribute("aria-checked")).toBe("true");
   });
 
+  it("names a routine model that cannot be used", async () => {
+    importPreview.mockResolvedValue({
+      ...plan,
+      routines: [
+        {
+          id: "routine:a",
+          title: "Morning",
+          content: "0 9 * * *\n\nHi",
+          warnings: ["dropped_settings"],
+          status: { kind: "needs_setup", needs: [{ kind: "turn_on" }] },
+          model: {
+            id: "model",
+            title: "openrouter/cheap-model",
+            provider: "openrouter",
+            modelId: "cheap-model",
+            status: "needs_key",
+          },
+        },
+      ],
+    } satisfies AgentImportPlan);
+    await open("Another assistant");
+    const reply = field<HTMLTextAreaElement>('[data-testid="agent-import-another"] textarea');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+        reply,
+        "# Instructions\nBe brief.\n",
+      );
+      reply.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Continue");
+    expect(container!.textContent).toContain(
+      "Model openrouter/cheap-model is unavailable; this routine will use the bot model.",
+    );
+  });
+
+  it("does not call a routine model unavailable while its provider key is ticked", async () => {
+    importPreview.mockResolvedValue({
+      ...plan,
+      apiKeys: [{ id: "key:openrouter", title: "OpenRouter", provider: "openrouter" }],
+      routines: [
+        {
+          id: "routine:a",
+          title: "Morning",
+          content: "0 9 * * *\n\nHi",
+          warnings: [],
+          status: { kind: "needs_setup", needs: [{ kind: "turn_on" }] },
+          model: {
+            id: "model",
+            title: "openrouter/anthropic/claude-sonnet-4.6",
+            provider: "openrouter",
+            modelId: "anthropic/claude-sonnet-4.6",
+            status: "needs_key",
+          },
+        },
+      ],
+    } satisfies AgentImportPlan);
+    await open("Another assistant");
+    const reply = field<HTMLTextAreaElement>('[data-testid="agent-import-another"] textarea');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+        reply,
+        "# Instructions\nBe brief.\n",
+      );
+      reply.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Continue");
+    const routines = container!.querySelector('[data-testid="agent-import-routines"]')!;
+    await act(async () => (routines.querySelector("button") as HTMLButtonElement).click());
+    expect(routines.textContent).not.toContain("unavailable");
+  });
+
+  it("opens Routines when a ticked provider key is unticked", async () => {
+    importPreview.mockResolvedValue({
+      ...plan,
+      apiKeys: [{ id: "key:openrouter", title: "OpenRouter", provider: "openrouter" }],
+      routines: [
+        {
+          id: "routine:a",
+          title: "Morning",
+          content: "0 9 * * *\n\nHi",
+          warnings: [],
+          status: { kind: "needs_setup", needs: [{ kind: "turn_on" }] },
+          model: {
+            id: "model",
+            title: "openrouter/cheap-model",
+            provider: "openrouter",
+            modelId: "cheap-model",
+            status: "needs_key",
+          },
+        },
+      ],
+    } satisfies AgentImportPlan);
+    await open("Hermes");
+    const input = field<HTMLInputElement>('[data-testid="agent-import-folder"]');
+    const files = ["hermes/auth.json", "hermes/config.yaml"].map((path, index) => {
+      const content = index === 0 ? '{"credential_pool":{}}' : "model:\n  provider: openrouter\n";
+      const file = new File([content], path.split("/").pop()!, { type: "text/plain" });
+      Object.defineProperty(file, "webkitRelativePath", { value: path });
+      Object.defineProperty(file, "text", { value: async () => content });
+      return file;
+    });
+    await act(async () => {
+      Object.defineProperty(input, "files", { configurable: true, value: files });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const routines = container!.querySelector('[data-testid="agent-import-routines"]')!;
+    const trigger = routines.querySelector("button") as HTMLButtonElement;
+    // The key is ticked, so the routine's model is usable and the section starts closed.
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(routines.textContent).not.toContain("unavailable");
+
+    const keyBox = container!.querySelector<HTMLElement>(
+      '[data-testid="agent-import-keys"] [role="checkbox"][aria-label="OpenRouter"]',
+    )!;
+    await act(async () => keyBox.click());
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(routines.textContent).toContain(
+      "Model openrouter/cheap-model is unavailable; this routine will use the bot model.",
+    );
+
+    // Ticking the key again hides the warning (the suppression side).
+    await act(async () => keyBox.click());
+    expect(routines.textContent).not.toContain("unavailable");
+
+    // Unticking reopens the section, and a manual collapse is left alone while the warning stays.
+    await act(async () => keyBox.click());
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => trigger.click());
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => {});
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("never shows a key as a title: a key-looking heading or skill name gets a plain label", async () => {
     // Synthetic, built from parts so no scanner mistakes it for a leak.
     const key = ["sk", "-proj-", "Ab3dE5gH7jK9mN1pQ2rS4tU6vW8xY0zA12345678"].join("");

@@ -16,6 +16,7 @@ import {
 } from "@rakazo/ui-web/components/ui/collapsible";
 import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { useImportStatusText } from "./import-status";
 import type { AgentImportSource } from "./use-agent-import-source";
 
@@ -59,6 +60,7 @@ export function AgentImportPlanReview({
     secretsAvailable,
     toggleSecrets,
     modelUsable,
+    modelUsableFor,
     tooLong,
   } = source;
 
@@ -172,12 +174,25 @@ export function AgentImportPlanReview({
         (warning) => warning === "dropped_settings" || warning === "changed_schedule",
       ),
     );
+  const routineModelLost = plan.routines.some(
+    (entry) => entry.model && !modelUsableFor(entry.model),
+  );
+  // The Routines Collapsible is controlled because its defaultOpen can change after mount
+  // when the provider key is unticked; an uncontrolled Collapsible would ignore that change.
+  const routinePicked = plan.routines.filter((entry) => !unchecked.has(entry.id)).length;
+  const [routinesOpen, setRoutinesOpen] = useState(
+    routinePicked < plan.routines.length || changed(plan.routines) || routineModelLost,
+  );
+  useEffect(() => {
+    if (routineModelLost) setRoutinesOpen(true);
+  }, [routineModelLost]);
   const section = (
     testId: string,
     title: ReactNode,
     entries: readonly { id: string; off?: boolean }[],
     body: ReactNode,
     needsChange = false,
+    controlled?: { open: boolean; onOpenChange: (open: boolean) => void },
   ) => {
     const picked = entries.filter((entry) => !entry.off && !unchecked.has(entry.id)).length;
     const total = entries.length;
@@ -185,7 +200,9 @@ export function AgentImportPlanReview({
       <Collapsible
         className={sectionClass}
         data-testid={testId}
-        defaultOpen={picked < total || needsChange}
+        {...(controlled
+          ? { open: controlled.open, onOpenChange: controlled.onOpenChange }
+          : { defaultOpen: picked < total || needsChange })}
       >
         <div className="flex items-center gap-3">
           <SectionHeading variant="title" className="min-w-0 flex-1">
@@ -417,12 +434,18 @@ export function AgentImportPlanReview({
                     entry.content,
                     <>
                       {looksLikeCredential(entry.content) ? note(keyNote) : null}
+                      {entry.model && !modelUsableFor(entry.model)
+                        ? note(
+                            t`Model ${entry.model.title} is unavailable; this routine will use the bot model.`,
+                          )
+                        : null}
                       {statusNote(entry.status, entry.warnings)}
                     </>,
                   ),
                 )}
               </ul>,
-              changed(plan.routines),
+              changed(plan.routines) || routineModelLost,
+              { open: routinesOpen, onOpenChange: setRoutinesOpen },
             )
           : null}
         {plan.workspaceFiles?.length
