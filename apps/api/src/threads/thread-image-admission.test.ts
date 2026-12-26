@@ -537,7 +537,7 @@ describe("current image send admission", () => {
         id: "waiting",
         taskId: "task-waiting",
         status: "waiting_input",
-        trigger: "routine",
+        trigger: "user",
         userId: "user-1",
         modelProvider: "openrouter",
         modelId: "deepseek/deepseek-v4-pro",
@@ -546,6 +546,37 @@ describe("current image send admission", () => {
     ] as never);
     await expect(send()).rejects.toMatchObject({ code: "CONFLICT" });
     expect(tx.message.create).not.toHaveBeenCalled();
+  });
+
+  it("ignores a pinned waiting routine on an untargeted image send", async () => {
+    const { tx, send } = fixture();
+    tx.message.findMany = vi
+      .fn()
+      .mockResolvedValue([
+        { id: "ask-1", blocks: [{ kind: "ask", text: "Question", status: "pending" }] },
+      ]);
+    tx.message.findFirst.mockResolvedValue({ id: "ask-1", role: "bot", blocks: [] } as never);
+    tx.bot.findFirst.mockResolvedValue({
+      id: "bot-1",
+      modelProvider: "openrouter",
+      modelId: "openai/gpt-4o",
+    });
+    tx.run.findMany
+      .mockResolvedValueOnce([
+        {
+          id: "waiting",
+          taskId: "task-waiting",
+          status: "waiting_input",
+          trigger: "routine",
+          userId: "user-1",
+          modelProvider: "openrouter",
+          modelId: "deepseek/deepseek-v4-pro",
+          modelPinned: true,
+        },
+      ] as never)
+      .mockResolvedValue([]);
+    await expect(send()).resolves.toMatchObject({ runId: "run-1" });
+    expect(tx.message.create).toHaveBeenCalled();
   });
 
   it("uses a quoted waiting question's pinned run although newer messages follow it", async () => {
@@ -598,7 +629,7 @@ describe("current image send admission", () => {
           taskId: "obsolete-task",
           status: "waiting_input",
           userId: "user-1",
-          trigger: "routine",
+          trigger: "user",
           modelProvider: "openrouter",
           modelId: "deepseek/deepseek-v4-pro",
           modelPinned: true,

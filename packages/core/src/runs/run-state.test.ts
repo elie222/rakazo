@@ -18,6 +18,7 @@ import {
   QUEUE_HOLDING_RUN_STATUSES,
   runStatusSources,
   STOPPED_HELPER_RESULT,
+  takesUntargetedTextAnswer,
   WAITING_ON_USER_RUN_STATUSES,
   WORKING_RUN_STATUSES,
   workingRoutineName,
@@ -115,6 +116,18 @@ describe("run state machine", () => {
     expect(isConversationalRun("created")).toBe(false);
     expect(isConversationalRun("tickets")).toBe(false);
     expect(isConversationalRun("bot_message")).toBe(false);
+  });
+
+  it("lets conversational turns, creation intros, and delegated bot tasks take untargeted text answers, not background runs", () => {
+    expect(takesUntargetedTextAnswer("user")).toBe(true);
+    expect(takesUntargetedTextAnswer("follow_up")).toBe(true);
+    expect(takesUntargetedTextAnswer("messaging")).toBe(true);
+    expect(takesUntargetedTextAnswer("created")).toBe(true);
+    expect(takesUntargetedTextAnswer("bot_message")).toBe(true);
+    expect(takesUntargetedTextAnswer("routine")).toBe(false);
+    expect(takesUntargetedTextAnswer("webhook")).toBe(false);
+    expect(takesUntargetedTextAnswer("tickets")).toBe(false);
+    expect(takesUntargetedTextAnswer("helper")).toBe(false);
   });
 
   it("marks ticket runs as background work that stays out of the chat", () => {

@@ -3332,229 +3332,289 @@ describe("sendThreadMessage", () => {
     });
   });
 
-  it("answers a routine run waiting for input from the composer", async () => {
-    const waitingAsk = {
-      id: "ask-1",
-      blocks: [{ kind: "ask", text: "Which city should I use?", status: "pending" }],
-    };
-    const tx = {
-      space: { findUnique: vi.fn(async () => null) },
-      user: { findMany: vi.fn().mockResolvedValue([]) },
-      spaceMember: { count: vi.fn().mockResolvedValue(1) },
-      $executeRaw: vi.fn(async () => 0),
-      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
-      thread: {
-        update: vi.fn(async ({ data }: { data: { nextMessageSeq?: unknown } }) =>
-          data.nextMessageSeq ? { nextMessageSeq: 2 } : { nextEventSeq: 3 },
-        ),
-      },
-      message: {
-        create: vi.fn().mockResolvedValue({
-          id: "msg-1",
-          threadId: "thread-1",
-          seq: 1,
-          role: "user",
-          blocks: [{ kind: "text", text: "Paris" }],
-          botId: null,
-          replyToMessageId: null,
-          runId: null,
-          createdAt: new Date(),
-        }),
-        findMany: vi.fn().mockResolvedValue([waitingAsk]),
-        findFirst: vi.fn().mockResolvedValue(waitingAsk),
-        update: vi.fn(),
-      },
-      run: {
-        findMany: vi.fn().mockResolvedValue([
-          {
-            id: "run-routine",
-            taskId: "task-routine",
-            status: "waiting_input",
-            userId: "user-1",
-            trigger: "routine",
-          },
-        ]),
-        findFirst: vi
-          .fn()
-          .mockResolvedValue({ botId: "bot-1", userId: "user-1", taskId: "task-1" }),
-        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
-        findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
-        create: vi.fn(),
-      },
-      steeringMessage: { create: vi.fn() },
-      event: { create: vi.fn().mockResolvedValue({ seq: 2, threadId: "thread-1" }) },
-      task: {
-        create: vi.fn(),
-        update: vi.fn().mockResolvedValue({ id: "task-1" }),
-        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
-      },
-    };
-    const prisma = {
-      message: { findUnique: vi.fn().mockResolvedValue(null) },
-      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
-    } as unknown as PrismaClient;
-    const actor = { spaceId: "workspace-1", userId: "user-1" } as Actor;
-    const target = {
-      kind: "bot",
-      botId: "bot-1",
-      threadId: "thread-1",
-      bot: { computer: null },
-    } as ThreadTarget;
-    const enqueue = vi.fn().mockResolvedValue(undefined);
-
-    await expect(
-      sendThreadMessage(
-        {
-          prisma,
-          sandbox: {} as never,
-          events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
-          jobs: { enqueue } as never,
+  it.each([false, true])(
+    "keeps a waiting routine open on an untargeted send and answers an explicit reply (%s)",
+    async (explicitReply) => {
+      const waitingAsk = {
+        id: "ask-1",
+        role: "bot",
+        botId: "bot-1",
+        runId: "run-routine",
+        blocks: [{ kind: "ask", text: "Which city should I use?", status: "pending" }],
+      };
+      const tx = {
+        space: { findUnique: vi.fn(async () => null) },
+        user: { findMany: vi.fn().mockResolvedValue([]) },
+        spaceMember: { count: vi.fn().mockResolvedValue(1) },
+        $executeRaw: vi.fn(async () => 0),
+        $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+        thread: {
+          update: vi.fn(async ({ data }: { data: { nextMessageSeq?: unknown } }) =>
+            data.nextMessageSeq ? { nextMessageSeq: 2 } : { nextEventSeq: 3 },
+          ),
         },
-        actor,
-        target,
-        { text: "Paris", clientNonce: "nonce-routine-waiting" },
-      ),
-    ).resolves.toMatchObject({
-      runId: "run-routine",
-      taskId: "task-routine",
-      runIds: ["run-routine"],
-    });
-    expect(tx.task.update).toHaveBeenCalledWith({
-      where: { id: "task-1" },
-      data: { prompt: "Paris" },
-      select: { id: true },
-    });
-    expect(tx.run.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ id: "run-routine", status: "waiting_input" }),
-        data: { status: "queued" },
-      }),
-    );
-    expect(tx.steeringMessage.create).not.toHaveBeenCalled();
-    expect(tx.task.create).not.toHaveBeenCalled();
-    expect(tx.run.create).not.toHaveBeenCalled();
-    expect(enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "run.continue", payload: { runId: "run-routine" } }),
-    );
-  });
-  it("answers a group webhook run waiting for input from the composer", async () => {
-    const waitingAsk = {
-      id: "ask-1",
-      blocks: [{ kind: "ask", text: "Which city should I use?", status: "pending" }],
-    };
-    const tx = {
-      space: { findUnique: vi.fn(async () => null) },
-      user: { findMany: vi.fn().mockResolvedValue([]) },
-      spaceMember: { count: vi.fn().mockResolvedValue(1) },
-      $executeRaw: vi.fn(async () => 0),
-      $queryRaw: vi.fn().mockResolvedValue([{ id: "group-1" }]),
-      thread: {
-        update: vi.fn(async ({ data }: { data: { nextMessageSeq?: unknown } }) =>
-          data.nextMessageSeq ? { nextMessageSeq: 2 } : { nextEventSeq: 3 },
-        ),
-      },
-      message: {
-        create: vi.fn().mockResolvedValue({
-          id: "msg-1",
-          threadId: "thread-1",
-          seq: 1,
-          role: "user",
-          blocks: [{ kind: "text", text: "Paris" }],
-          botId: null,
-          replyToMessageId: null,
-          runId: null,
-          createdAt: new Date(),
-        }),
-        findMany: vi.fn().mockResolvedValue([waitingAsk]),
-        findFirst: vi.fn().mockResolvedValue(waitingAsk),
-        update: vi.fn(),
-      },
-      run: {
-        findMany: vi.fn().mockResolvedValue([
+        message: {
+          create: vi.fn().mockResolvedValue({
+            id: "msg-1",
+            threadId: "thread-1",
+            seq: 1,
+            role: "user",
+            blocks: [{ kind: "text", text: "Paris" }],
+            botId: null,
+            replyToMessageId: explicitReply ? "ask-1" : null,
+            runId: null,
+            createdAt: new Date(),
+          }),
+          findMany: vi.fn().mockResolvedValue([waitingAsk]),
+          findFirst: vi.fn().mockResolvedValue(waitingAsk),
+          update: vi.fn(),
+        },
+        run: {
+          findMany: vi
+            .fn()
+            .mockResolvedValueOnce([
+              {
+                id: "run-routine",
+                taskId: "task-routine",
+                status: "waiting_input",
+                userId: "user-1",
+                trigger: "routine",
+              },
+            ])
+            .mockResolvedValue([]),
+          findFirst: vi
+            .fn()
+            .mockResolvedValue({ botId: "bot-1", userId: "user-1", taskId: "task-1" }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
+          create: vi.fn().mockResolvedValue({
+            id: "run-new",
+            taskId: "task-new",
+            botId: "bot-1",
+            status: "queued",
+            userId: "user-1",
+            trigger: "user",
+          }),
+        },
+        steeringMessage: { create: vi.fn() },
+        event: { create: vi.fn().mockResolvedValue({ seq: 2, threadId: "thread-1" }) },
+        task: {
+          create: vi.fn().mockResolvedValue({ id: "task-new" }),
+          update: vi.fn().mockResolvedValue({ id: "task-1" }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        },
+      };
+      const prisma = {
+        message: { findUnique: vi.fn().mockResolvedValue(null) },
+        $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+      } as unknown as PrismaClient;
+      const actor = { spaceId: "workspace-1", userId: "user-1" } as Actor;
+      const target = {
+        kind: "bot",
+        botId: "bot-1",
+        threadId: "thread-1",
+        bot: { computer: null },
+      } as ThreadTarget;
+      const enqueue = vi.fn().mockResolvedValue(undefined);
+
+      await expect(
+        sendThreadMessage(
           {
-            id: "run-webhook",
-            taskId: "task-webhook",
+            prisma,
+            sandbox: {} as never,
+            events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
+            jobs: { enqueue } as never,
+          },
+          actor,
+          target,
+          {
+            text: "Paris",
+            clientNonce: "nonce-routine-waiting",
+            ...(explicitReply ? { replyToMessageId: "ask-1" } : {}),
+          },
+        ),
+      ).resolves.toMatchObject(
+        explicitReply
+          ? { runId: "run-routine", taskId: "task-routine", runIds: ["run-routine"] }
+          : { runId: "run-new", taskId: "task-new", runIds: ["run-new"] },
+      );
+      expect(tx.steeringMessage.create).not.toHaveBeenCalled();
+      if (explicitReply) {
+        expect(tx.task.update).toHaveBeenCalledWith({
+          where: { id: "task-1" },
+          data: { prompt: "Paris" },
+          select: { id: true },
+        });
+        expect(tx.run.updateMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({ id: "run-routine", status: "waiting_input" }),
+            data: { status: "queued" },
+          }),
+        );
+        expect(tx.task.create).not.toHaveBeenCalled();
+        expect(tx.run.create).not.toHaveBeenCalled();
+        expect(enqueue).toHaveBeenCalledWith(
+          expect.objectContaining({ name: "run.continue", payload: { runId: "run-routine" } }),
+        );
+      } else {
+        expect(tx.task.update).not.toHaveBeenCalled();
+        expect(tx.run.updateMany).not.toHaveBeenCalled();
+        expect(tx.task.create).toHaveBeenCalled();
+        expect(tx.run.create).toHaveBeenCalled();
+        expect(enqueue).toHaveBeenCalledWith(
+          expect.objectContaining({ name: "run.continue", payload: { runId: "run-new" } }),
+        );
+      }
+    },
+  );
+  it.each([false, true])(
+    "keeps a waiting group webhook open on an untargeted send and answers an explicit reply (%s)",
+    async (explicitReply) => {
+      const waitingAsk = {
+        id: "ask-1",
+        role: "bot",
+        botId: "bot-a",
+        runId: "run-webhook",
+        blocks: [{ kind: "ask", text: "Which city should I use?", status: "pending" }],
+      };
+      const tx = {
+        space: { findUnique: vi.fn(async () => null) },
+        user: { findMany: vi.fn().mockResolvedValue([]) },
+        spaceMember: { count: vi.fn().mockResolvedValue(1) },
+        $executeRaw: vi.fn(async () => 0),
+        $queryRaw: vi.fn().mockResolvedValue([{ id: "group-1" }]),
+        thread: {
+          update: vi.fn(async ({ data }: { data: { nextMessageSeq?: unknown } }) =>
+            data.nextMessageSeq ? { nextMessageSeq: 2 } : { nextEventSeq: 3 },
+          ),
+        },
+        message: {
+          create: vi.fn().mockResolvedValue({
+            id: "msg-1",
+            threadId: "thread-1",
+            seq: 1,
+            role: "user",
+            blocks: [{ kind: "text", text: "Paris" }],
+            botId: null,
+            replyToMessageId: explicitReply ? "ask-1" : null,
+            runId: null,
+            createdAt: new Date(),
+          }),
+          findMany: vi.fn().mockResolvedValue([waitingAsk]),
+          findFirst: vi.fn().mockResolvedValue(waitingAsk),
+          update: vi.fn(),
+        },
+        run: {
+          findMany: vi
+            .fn()
+            .mockResolvedValueOnce([
+              {
+                id: "run-webhook",
+                taskId: "task-webhook",
+                botId: "bot-a",
+                status: "waiting_input",
+                userId: "user-1",
+                trigger: "webhook",
+              },
+            ])
+            .mockResolvedValue([]),
+          findFirst: vi
+            .fn()
+            .mockResolvedValue({ botId: "bot-a", userId: "user-1", taskId: "task-1" }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
+          create: vi.fn().mockResolvedValue({
+            id: "run-new",
+            taskId: "task-new",
             botId: "bot-a",
-            status: "waiting_input",
+            status: "queued",
             userId: "user-1",
-            trigger: "webhook",
-          },
-        ]),
-        findFirst: vi
-          .fn()
-          .mockResolvedValue({ botId: "bot-a", userId: "user-1", taskId: "task-1" }),
-        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
-        findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
-        create: vi.fn(),
-      },
-      steeringMessage: { create: vi.fn() },
-      event: { create: vi.fn().mockResolvedValue({ seq: 2, threadId: "thread-1" }) },
-      task: {
-        create: vi.fn(),
-        update: vi.fn().mockResolvedValue({ id: "task-1" }),
-        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
-      },
-      chatGroup: {
-        findFirst: vi.fn().mockResolvedValue({
-          id: "group-1",
-          members: [
-            { bot: { id: "bot-a", name: "Alpha", color: null } },
-            { bot: { id: "bot-b", name: "Beta", color: null } },
-          ],
-        }),
-        update: vi.fn().mockResolvedValue({ id: "group-1" }),
-      },
-    };
-    const prisma = {
-      message: { findUnique: vi.fn().mockResolvedValue(null) },
-      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
-    } as unknown as PrismaClient;
-    const actor = { spaceId: "workspace-1", userId: "user-1" } as Actor;
-    const target = {
-      kind: "group",
-      groupId: "group-1",
-      groupName: "Group",
-      threadId: "thread-1",
-      members: [],
-      memberBotIds: ["bot-a", "bot-b"],
-    } satisfies ThreadTarget;
-    const enqueue = vi.fn().mockResolvedValue(undefined);
-
-    await expect(
-      sendThreadMessage(
-        {
-          prisma,
-          sandbox: {} as never,
-          events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
-          jobs: { enqueue } as never,
+            trigger: "user",
+          }),
         },
-        actor,
-        target,
-        { text: "Paris", mentions: ["bot-a"], clientNonce: "nonce-group-webhook-waiting" },
-      ),
-    ).resolves.toMatchObject({
-      runId: "run-webhook",
-      taskId: "task-webhook",
-      runIds: ["run-webhook"],
-    });
-    expect(tx.task.update).toHaveBeenCalledWith({
-      where: { id: "task-1" },
-      data: { prompt: "Paris" },
-      select: { id: true },
-    });
-    expect(tx.run.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ id: "run-webhook", status: "waiting_input" }),
-        data: { status: "queued" },
-      }),
-    );
-    expect(tx.steeringMessage.create).not.toHaveBeenCalled();
-    expect(tx.task.create).not.toHaveBeenCalled();
-    expect(tx.run.create).not.toHaveBeenCalled();
-    expect(enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "run.continue", payload: { runId: "run-webhook" } }),
-    );
-  });
+        steeringMessage: { create: vi.fn() },
+        event: { create: vi.fn().mockResolvedValue({ seq: 2, threadId: "thread-1" }) },
+        task: {
+          create: vi.fn().mockResolvedValue({ id: "task-new" }),
+          update: vi.fn().mockResolvedValue({ id: "task-1" }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        },
+        chatGroup: {
+          findFirst: vi.fn().mockResolvedValue({
+            id: "group-1",
+            members: [
+              { bot: { id: "bot-a", name: "Alpha", color: null } },
+              { bot: { id: "bot-b", name: "Beta", color: null } },
+            ],
+          }),
+          update: vi.fn().mockResolvedValue({ id: "group-1" }),
+        },
+      };
+      const prisma = {
+        message: { findUnique: vi.fn().mockResolvedValue(null) },
+        $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+      } as unknown as PrismaClient;
+      const actor = { spaceId: "workspace-1", userId: "user-1" } as Actor;
+      const target = {
+        kind: "group",
+        groupId: "group-1",
+        groupName: "Group",
+        threadId: "thread-1",
+        members: [],
+        memberBotIds: ["bot-a", "bot-b"],
+      } satisfies ThreadTarget;
+      const enqueue = vi.fn().mockResolvedValue(undefined);
+
+      await expect(
+        sendThreadMessage(
+          {
+            prisma,
+            sandbox: {} as never,
+            events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
+            jobs: { enqueue } as never,
+          },
+          actor,
+          target,
+          {
+            text: "Paris",
+            clientNonce: "nonce-group-webhook-waiting",
+            ...(explicitReply ? { replyToMessageId: "ask-1" } : { mentions: ["bot-a"] }),
+          },
+        ),
+      ).resolves.toMatchObject(
+        explicitReply
+          ? { runId: "run-webhook", taskId: "task-webhook", runIds: ["run-webhook"] }
+          : { runId: "run-new", taskId: "task-new", runIds: ["run-new"] },
+      );
+      expect(tx.steeringMessage.create).not.toHaveBeenCalled();
+      if (explicitReply) {
+        expect(tx.task.update).toHaveBeenCalledWith({
+          where: { id: "task-1" },
+          data: { prompt: "Paris" },
+          select: { id: true },
+        });
+        expect(tx.run.updateMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({ id: "run-webhook", status: "waiting_input" }),
+            data: { status: "queued" },
+          }),
+        );
+        expect(tx.task.create).not.toHaveBeenCalled();
+        expect(tx.run.create).not.toHaveBeenCalled();
+        expect(enqueue).toHaveBeenCalledWith(
+          expect.objectContaining({ name: "run.continue", payload: { runId: "run-webhook" } }),
+        );
+      } else {
+        expect(tx.task.update).not.toHaveBeenCalled();
+        expect(tx.run.updateMany).not.toHaveBeenCalled();
+        expect(tx.task.create).toHaveBeenCalled();
+        expect(tx.run.create).toHaveBeenCalled();
+        expect(enqueue).toHaveBeenCalledWith(
+          expect.objectContaining({ name: "run.continue", payload: { runId: "run-new" } }),
+        );
+      }
+    },
+  );
   it("steers a conversational run instead of answering a waiting routine", async () => {
     let messageSeq = 0;
     let eventSeq = 0;

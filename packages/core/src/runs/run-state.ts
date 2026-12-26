@@ -227,6 +227,16 @@ export function isConversationalRun(trigger: string | null | undefined): boolean
 }
 
 /**
+ * Whether an untargeted chat message may answer (or retire) a waiting run's question card.
+ * Background runs such as routines and webhooks keep their cards open unless answered on the
+ * card itself or via an explicit reply to that card; conversational turns, the onboarding
+ * intro (`created`), and delegated bot tasks (`bot_message`) keep taking typed replies directly.
+ */
+export function takesUntargetedTextAnswer(trigger: string | null | undefined): boolean {
+  return isConversationalRun(trigger) || trigger === "created" || trigger === "bot_message";
+}
+
+/**
  * Whether a message joins a busy run as steering. A webhook delivery never does, nothing steers a
  * non-conversational run, and a connected chat's message steers only a run started from a connected
  * chat in the same channel (or both in the bot's direct chat); otherwise it waits for its own run.
