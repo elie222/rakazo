@@ -1,12 +1,7 @@
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { AppTriggerService } from "@rakazo/adapters";
-import {
-  routinesFittingEvent,
-  splitDescribedRoutines,
-  storedRoutinesStartedBy,
-} from "@rakazo/adapters";
+import { startRoutinesForEvent, storedRoutinesStartedBy } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 import { spacePaused } from "@rakazo/db";
 import type { Hono } from "hono";
@@ -20,6 +15,7 @@ import {
   findInboundRoutines,
   loadWebhookTarget,
   parseWebhookPayload,
+  readableWebhookPayload,
   WEBHOOK_MAX_BODY_BYTES,
   webhookDeliveryResponse,
   webhookRoutineEvent,
@@ -102,22 +98,20 @@ export function mountWebhookHttpRoutes(
     }
     const raw = new TextDecoder().decode(bytes);
 
-    const candidates = await findInboundRoutines(deps.prisma, target, { webhookEnabled: true });
-    if (candidates.length === 0) {
-      return c.json({ ok: true, ignored: true });
-    }
-
     const contentType = c.req.header("content-type");
     const payload = parseWebhookPayload(raw, contentType);
+    const event = webhookRoutineEvent(raw, contentType, payload);
     // Narrowed before the cap, so routines this delivery does not start never crowd out one it does.
-    const { plain, described } = splitDescribedRoutines(
+    const matching = async () =>
       storedRoutinesStartedBy(
-        candidates,
+        await findInboundRoutines(deps.prisma, target, { webhookEnabled: true }),
         "webhook",
-        webhookRoutineEvent(raw, contentType, payload),
-      ),
-      "webhook",
-    );
+        event,
+      );
+    const matched = await matching();
+    if (matched.length === 0) {
+      return c.json({ ok: true, ignored: true });
+    }
 
     // A payload id often names the resource, not the delivery, so only byte-identical retries collapse.
     // A signed delivery is deduplicated on the id its signature covers, never on a header a replay could change.
@@ -130,34 +124,28 @@ export function mountWebhookHttpRoutes(
       (typeof payload.id === "string" || typeof payload.event_id === "string" ? raw : "") ||
       undefined;
 
-    const delivery = {
-      prompt: formatWebhookPrompt(payload),
-      source: "webhook" as const,
-      ownerChat: true,
-    };
-    // Routines without a description start before the others' check. The sender hears back after
-    // both, so a failed check or start is an error it can retry.
-    const start = async () => {
-      const started = plain.length
-        ? await deliverWebhookEvent(deps, target, {
-            ...delivery,
-            routines: plain.slice(0, INBOUND_ROUTINE_MAX),
-            idempotencyKey,
-          })
-        : undefined;
-      const fitting = await routinesFittingEvent(
-        deps.eventJudge,
-        target.bot,
-        described,
-        { source: "webhook", key: idempotencyKey, payload },
-        INBOUND_ROUTINE_MAX,
-      );
-      const checked = fitting.routines.length
-        ? await deliverWebhookEvent(deps, target, { ...delivery, ...fitting })
-        : undefined;
-      return started ?? checked ?? { ok: true as const, ignored: true as const };
-    };
-    return webhookDeliveryResponse(c, start());
+    // The sender hears back once every routine has started, so a failed start is an error it retries.
+    const delivery = startRoutinesForEvent(
+      deps,
+      target.bot,
+      {
+        source: "webhook",
+        key: idempotencyKey,
+        payload: readableWebhookPayload(raw, contentType, payload),
+      },
+      { matched, again: matching },
+      (batch) =>
+        deliverWebhookEvent(deps, target, {
+          ...batch,
+          prompt: formatWebhookPrompt(payload),
+          source: "webhook",
+          ownerChat: true,
+        }),
+    );
+    return webhookDeliveryResponse(
+      c,
+      delivery.then(({ started }) => started[0] ?? { ok: true, ignored: true }),
+    );
   });
 
   mountGithubWebhookRoute(app, deps, secretCache);

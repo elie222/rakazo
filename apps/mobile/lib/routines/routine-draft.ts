@@ -1,4 +1,4 @@
-import type { Routine, RoutineEventWhere, RoutineSubscription, RpcInput } from "@rakazo/contracts";
+import type { Routine, RoutineSubscription, RpcInput } from "@rakazo/contracts";
 import {
   filtersForActiveTriggers,
   routineEventTriggers,
@@ -28,11 +28,7 @@ export class WebhookKeyForbiddenError extends Error {
   }
 }
 
-type MobileSpaceEventDraft = {
-  topic: string;
-  contains?: string[];
-  where?: RoutineEventWhere;
-};
+type MobileSpaceEventDraft = Omit<Extract<RoutineSubscription, { kind: "event" }>, "kind">;
 
 /**
  * The editor's draft. A web-only trigger is left out until the person changes it here: a draft
@@ -53,11 +49,7 @@ export function routineSpaceEvents(
 ): MobileSpaceEventDraft[] {
   return (routine?.subscriptions ?? [])
     .filter((sub): sub is Extract<RoutineSubscription, { kind: "event" }> => sub.kind === "event")
-    .map(({ topic, contains, where }) => ({
-      topic,
-      ...(contains ? { contains } : {}),
-      ...(where ? { where } : {}),
-    }));
+    .map(({ kind: _kind, ...event }) => event);
 }
 
 export function routineAppTriggers(
@@ -91,12 +83,7 @@ function validateSpaceEvents(
     const parsed = SpaceEventTopicSchema.safeParse(item.topic);
     if (!parsed.success || seen.has(parsed.data)) return null;
     seen.add(parsed.data);
-    out.push({
-      kind: "event",
-      topic: parsed.data,
-      ...(item.contains?.length ? { contains: item.contains } : {}),
-      ...(item.where && Object.keys(item.where).length ? { where: item.where } : {}),
-    });
+    out.push({ ...item, kind: "event", topic: parsed.data });
   }
   return out;
 }

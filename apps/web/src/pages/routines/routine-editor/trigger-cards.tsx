@@ -6,7 +6,11 @@ import type {
   RoutineEventTrigger,
   RoutineEventWhere,
 } from "@rakazo/contracts";
-import { RESTOCK_VARIANT_MAX, ROUTINE_WATCH_MIN_MINUTES } from "@rakazo/contracts";
+import {
+  RESTOCK_VARIANT_MAX,
+  ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH,
+  ROUTINE_WATCH_MIN_MINUTES,
+} from "@rakazo/contracts";
 import { mcpEventLabel } from "@rakazo/core/routine-presets";
 import { routineEventFieldText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import {
@@ -47,10 +51,13 @@ export function SpaceEventTriggerCard({
   topic,
   onChange,
   onRemove,
+  children,
 }: {
   topic: string;
   onChange: (topic: string) => void;
   onRemove: () => void;
+  /** What narrows its events. */
+  children?: ReactNode;
 }) {
   const { t } = useLingui();
   const id = useId();
@@ -85,6 +92,7 @@ export function SpaceEventTriggerCard({
           spellCheck={false}
         />
       </Field>
+      {children}
     </div>
   );
 }
@@ -556,6 +564,23 @@ export function EventContainsField({
       </FieldLabel>
       <Input id={id} {...input} onChange={(e) => onChange(e.target.value)} />
     </Field>
+  );
+}
+
+/** Which of a trigger's events start the routine, in the owner's own words. */
+export function EventDescriptionField(props: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useLingui();
+  return (
+    <EventContainsField
+      label={t`Only when it fits this description`}
+      placeholder={t`a customer complaint`}
+      maxLength={ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH}
+      {...props}
+    />
   );
 }
 

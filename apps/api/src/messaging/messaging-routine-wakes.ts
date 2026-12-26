@@ -1,6 +1,11 @@
 import type { JobPublisher, MessagingInboundMessage } from "@rakazo/adapter-kit";
 import { teamChatEngageJobKey } from "@rakazo/adapter-kit";
-import { messagingWakeIdempotencyKey, storedRoutinesStartedBy } from "@rakazo/adapters";
+import type { RoutineBatch } from "@rakazo/adapters";
+import {
+  messagingWakeIdempotencyKey,
+  startRoutinesForEvent,
+  storedRoutinesStartedBy,
+} from "@rakazo/adapters";
 import type { EventFieldValue, RoutineEvent } from "@rakazo/core";
 import { messageBlockForArtifact, sanitizeMessagingLabel } from "@rakazo/core";
 import type { Prisma, ProvisionedMessagingIdentity } from "@rakazo/db";
@@ -27,7 +32,7 @@ function messageRoutineEvent(event: MessagingInboundMessage, said: string[]): Ro
 
 /** Wake provider-neutral message routines through the same approval boundary as webhooks. */
 export async function wakeMessageRoutines(
-  deps: Pick<MessagingInboundDeps, "prisma" | "events"> & {
+  deps: Pick<MessagingInboundDeps, "prisma" | "events" | "eventJudge"> & {
     jobs: Pick<JobPublisher, "enqueue" | "enqueueIn" | "cancelIn">;
   },
   target: Pick<ProvisionedMessagingIdentity, "spaceId" | "userId" | "botId" | "threadId">,
@@ -49,16 +54,19 @@ export async function wakeMessageRoutines(
     bot: { id: target.botId, spaceId: target.spaceId, userId: target.userId },
     threadId: target.threadId,
   };
-  const candidates = await findInboundRoutines(deps.prisma, inboundTarget, {
-    messageProvider: event.provider,
-  });
   // A message no routine asks for gets the bot's normal reply, as when it has no routine. What
   // was said in a voice message counts as its text.
   const said = options?.artifacts?.map((artifact) => artifact.transcript ?? "") ?? [];
-  const routines = storedRoutinesStartedBy(candidates, "chat", messageRoutineEvent(event, said));
-  if (routines.length === 0) return false;
+  const matching = async () =>
+    storedRoutinesStartedBy(
+      await findInboundRoutines(deps.prisma, inboundTarget, { messageProvider: event.provider }),
+      "chat",
+      messageRoutineEvent(event, said),
+    );
+  const matched = await matching();
+  if (matched.length === 0) return false;
 
-  const prompt = formatMessagingEventPrompt(event.provider, {
+  const payload = {
     provider: event.provider,
     kind: event.isDirect ? "direct" : "channel",
     handle: event.handle,
@@ -84,9 +92,11 @@ export async function wakeMessageRoutines(
             .map((artifact) => ({ name: artifact.name, transcript: artifact.transcript })),
         }
       : {}),
-  });
-  const externalMessageId = options?.externalMessageId;
-  try {
+  };
+  // Claimed by the first delivery that starts a run; one after it finds the message taken by us.
+  let unclaimed = options?.externalMessageId;
+  const start = async (batch: RoutineBatch<(typeof matched)[number]>) => {
+    const externalMessageId = unclaimed;
     await deliverWebhookEvent(
       { events: deps.events, jobs: deps.jobs, prisma: deps.prisma },
       {
@@ -94,14 +104,10 @@ export async function wakeMessageRoutines(
         memberUserId: target.userId,
       },
       {
-        prompt,
+        ...batch,
+        prompt: formatMessagingEventPrompt(event.provider, payload),
         attachmentBlocks: options?.artifacts?.map(messageBlockForArtifact),
-        routines,
         source: "messaging",
-        idempotencyKey: messagingWakeIdempotencyKey(
-          options?.deliveryProvider ?? event.provider,
-          event.handle,
-        ),
         // TeamChat channel wakes may share a live thread with an active chat run.
         allowParallelRun: true,
         ...(externalMessageId
@@ -119,11 +125,25 @@ export async function wakeMessageRoutines(
           : {}),
       },
     );
+    unclaimed = undefined;
+  };
+  try {
+    const { started } = await startRoutinesForEvent(
+      deps,
+      inboundTarget.bot,
+      {
+        source: "messaging",
+        key: messagingWakeIdempotencyKey(options?.deliveryProvider ?? event.provider, event.handle),
+        payload,
+      },
+      { matched, again: matching, max: Number.POSITIVE_INFINITY },
+      start,
+    );
+    return started.length > 0;
   } catch (error) {
     if (error instanceof SendClaimLostError) return true;
     throw error;
   }
-  return true;
 }
 
 /**

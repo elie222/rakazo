@@ -4,7 +4,7 @@ import type {
   MessagingInboundMessage,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
-import type { MessagingDelivery } from "@rakazo/adapters";
+import type { MessagingDelivery, RoutineEventJudge } from "@rakazo/adapters";
 import { abortableDelay } from "@rakazo/core";
 import type {
   MessagingIdentityRequest,
@@ -39,6 +39,8 @@ export interface MessagingInboundDeps {
   /** Records the replies this line sends, and sends them straight away. */
   delivery: Pick<MessagingDelivery, "recordIn" | "send"> &
     Partial<Pick<MessagingDelivery, "allowsUnsolicitedDirect">>;
+  /** Checks a message against the description of a routine it would start. */
+  eventJudge?: RoutineEventJudge;
   sandbox: SandboxProvider;
   provision: (request: MessagingIdentityRequest) => Promise<ProvisionedMessagingIdentity>;
   /**

@@ -40,6 +40,11 @@ describe("routine subscriptions", () => {
     );
   });
 
+  it("keeps a watch narrowed by a description alone", () => {
+    const watch = { description: "a customer complaint" };
+    expect(legacyRoutineFromSubscriptions([], watch).eventFilters).toEqual({ watch });
+  });
+
   it("rejects duplicate built-in kinds and unknown source-specific fields", () => {
     expect(
       RoutineSubscriptionsSchema.safeParse([{ kind: "webhook" }, { kind: "webhook" }]).success,

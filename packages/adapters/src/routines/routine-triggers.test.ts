@@ -162,7 +162,7 @@ describe("canonicalToolEvents", () => {
     });
   });
 
-  it("takes a description of which emails or webhooks count, and on no other trigger", () => {
+  it("takes a description of which events count on every trigger but Git and GitHub", () => {
     expect(
       canonicalToolEvents({
         webhook: { description: " a failed payment " },
@@ -179,15 +179,23 @@ describe("canonicalToolEvents", () => {
       error: "on.webhook.description is text of at most 500 characters.",
     });
     expect(canonicalToolEvents({ chat: { app: "slack", description: "a question" } })).toEqual({
-      error: "on.chat takes app, contains and where, not description.",
+      ok: true,
+      on: { chat: { app: "slack", description: "a question" } },
     });
+    expect(canonicalToolEvents({ git: { description: "a risky change" } })).toEqual({
+      error: "on.git takes contains and where, not description.",
+    });
+    const event = { topic: "server.note", description: "an outage" };
+    expect(canonicalToolEvents({ event })).toMatchObject({ ok: true, on: { event } });
     const app = { provider: "gmail", app: "gmail", event: "message.received", accountId: "acct-1" };
     expect(canonicalToolEvents({ webhook: { description: "a refund" }, app })).toMatchObject({
       ok: true,
       on: { webhook: { description: "a refund" }, app },
     });
-    expect(canonicalToolEvents({ app: { ...app, description: "a refund" } })).toEqual({
-      error: expect.stringContaining("not description"),
+    const refund = { ...app, description: "a refund" };
+    expect(canonicalToolEvents({ app: refund })).toMatchObject({ ok: true, on: { app: refund } });
+    expect(canonicalToolEvents({ app: { ...refund, provider: "github", app: "github" } })).toEqual({
+      error: expect.stringContaining("can't be narrowed by a description"),
     });
   });
 

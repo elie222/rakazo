@@ -85,8 +85,14 @@ export type RoutineEventWhere = z.infer<typeof RoutineEventWhereSchema>;
 
 export const ROUTINE_EVENT_DESCRIPTION_MAX_LENGTH = 500;
 
-/** The triggers whose events a model can check against the owner's description. */
-export const ROUTINE_DESCRIBED_TRIGGERS: readonly RoutineEventTrigger[] = ["webhook", "email"];
+/** The triggers whose events a model can check against the owner's description: all but Git. */
+export const ROUTINE_DESCRIBED_TRIGGERS: readonly RoutineEventTrigger[] =
+  ROUTINE_EVENT_TRIGGERS.filter((trigger) => trigger !== "git");
+
+const GIT_DESCRIPTION_ERROR = "Git and GitHub events can't be narrowed by a description";
+
+/** Whether a connected app's events take a description: GitHub's do not, as a Git event does not. */
+export const appEventDescribable = (app: string) => app !== "github";
 
 /** Which events count, in the owner's own words. */
 export const RoutineEventDescriptionSchema = z
@@ -113,7 +119,7 @@ export const RoutineEventFiltersSchema = z
       if (filters[trigger]?.description && !ROUTINE_DESCRIBED_TRIGGERS.includes(trigger)) {
         ctx.addIssue({
           code: "custom",
-          message: "Only email and webhook events can be narrowed by a description",
+          message: GIT_DESCRIPTION_ERROR,
           path: [trigger, "description"],
         });
       }
@@ -237,16 +243,22 @@ export const AppTriggerConfigSchema = z
     message: `App trigger config must be at most ${APP_TRIGGER_CONFIG_MAX_BYTES} bytes`,
   });
 
-export const AppTriggerRoutineSubscriptionSchema = z.object({
-  kind: z.literal("app"),
-  provider: AppTriggerSlugSchema,
-  app: AppTriggerSlugSchema,
-  event: AppTriggerEventSchema,
-  accountId: AppTriggerAccountIdSchema,
-  config: AppTriggerConfigSchema.optional(),
-  contains: SubscriptionContains,
-  where: SubscriptionWhere,
-});
+export const AppTriggerRoutineSubscriptionSchema = z
+  .object({
+    kind: z.literal("app"),
+    provider: AppTriggerSlugSchema,
+    app: AppTriggerSlugSchema,
+    event: AppTriggerEventSchema,
+    accountId: AppTriggerAccountIdSchema,
+    config: AppTriggerConfigSchema.optional(),
+    contains: SubscriptionContains,
+    where: SubscriptionWhere,
+    description: RoutineEventDescriptionSchema.optional(),
+  })
+  .refine((sub) => !sub.description || appEventDescribable(sub.app), {
+    message: GIT_DESCRIPTION_ERROR,
+    path: ["description"],
+  });
 
 const RoutineSubscriptionSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -272,12 +284,14 @@ const RoutineSubscriptionSchema = z.discriminatedUnion("kind", [
     provider: MessageProviderSchema,
     contains: SubscriptionContains,
     where: whereFieldsFor("chat"),
+    description: RoutineEventDescriptionSchema.optional(),
   }),
   z.object({
     kind: z.literal("event"),
     topic: SpaceEventTopicSchema,
     contains: SubscriptionContains,
     where: SubscriptionWhere,
+    description: RoutineEventDescriptionSchema.optional(),
   }),
   AppTriggerRoutineSubscriptionSchema,
 ]);
@@ -421,12 +435,8 @@ export function legacyRoutineFromSubscriptions(
         break;
     }
   }
-  if (
-    watchFilter &&
-    (watchFilter.contains?.length || Object.keys(watchFilter.where ?? {}).length)
-  ) {
-    eventFilters.watch = watchFilter;
-  }
+  const watch = filterParts(watchFilter);
+  if (Object.keys(watch).length) eventFilters.watch = watch;
 
   return { webhookEnabled, githubEnabled, messageProvider, emailSenders, eventFilters };
 }

@@ -94,18 +94,22 @@ uses no model: a webhook or Git delivery is answered as received and ignored, ma
 the bot's inbox, and a chat message gets the bot's usual reply. Capitals don't matter. Git filters
 read the signed payload. Removing a trigger removes its words.
 
-When words can't express the choice, fill in **Only when it fits this description** on a webhook or
-email trigger, such as "a customer complaint", or tell the bot. Each event that passes the
-trigger's words and fields is then checked against the description with one small model call before
-anything starts. An event that does not fit starts nothing. An email is judged by its sender,
-recipients, date, subject, text and attachment names. Routines without a description start at once,
-before the check.
+When words can't express the choice, fill in **Only when it fits this description**, such as "a
+customer complaint", or tell the bot. It works on webhooks, email, chat messages, Space events,
+connected-app events and change triggers that can be narrowed (below). Schedules, Git events and
+GitHub as a connected app take no description. Each event that passes the trigger's words and fields
+is then checked against the description with one small model call before anything starts. An event
+that does not fit starts nothing: a chat message gets the bot's usual reply, and a change is recorded
+as checked. An email is judged by its sender, recipients, date, subject, text and the name, type and
+size of its attachments. Routines without a description start at once, before the check. One turned
+off while its event is being checked does not start.
 
 The check uses the bot's model, or the one set with `TEAM_CHAT_JUDGE_PROVIDER` and
-`TEAM_CHAT_JUDGE_MODEL`. It has 20 seconds for an email but only 4 for a webhook, whose sender may
-otherwise give up and send the event again. If it fails, runs out of time or cannot tell, the
-routine runs. After a check with no answer, the run is asked to judge the event itself and to tell
-you that the check failed. If that happens often, set a faster model for the check.
+`TEAM_CHAT_JUDGE_MODEL`. It has 20 seconds for an email, a chat message or a change, but only 4 for a
+webhook, a connected-app event or a Space event, whose sender is waiting and may otherwise give up and
+send it again. If it fails, runs out of time or cannot tell, the routine runs. After a check with no
+answer, the run is asked to judge the event itself and to tell you that the check failed. If that
+happens often, set a faster model for the check.
 
 A trigger can also ask for fields: tell the bot, for example "only Git events for pull request 7
 whose CI failed" or "only webhooks whose `data.object.status` is `past_due`". Every field named
@@ -125,7 +129,7 @@ conditions, and each can be removed there.
 
 A change trigger can be narrowed when it compares items one by one (a tool or command with
 tracked fields) or when it waits for a connected-app event. It then runs only when a new or updated
-item, or a new event, matches; a removed item never does. When nothing matches, no model is used:
+item, or a new event, matches; a removed item never does. When no word or field matches, no model is used:
 the check is recorded with what it saw and moves past that change, so it is not judged again. The
 first check only records what is there. A connected-app event's own arguments, offered when the
 app declares them, still narrow what the app sends; words and fields narrow what arrives. If there are too many items to compare or an app reports missed events, a filtered watch

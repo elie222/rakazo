@@ -640,6 +640,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     browserEgressEnabled,
     mediaGeneration,
     pageRevisions,
+    eventJudge,
     meetings,
     meetingCalendar,
     appTriggers,
@@ -864,6 +865,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           messaging,
           messagingInstallations,
           delivery: messagingDelivery,
+          eventJudge,
           teamChat,
         })
       : undefined;

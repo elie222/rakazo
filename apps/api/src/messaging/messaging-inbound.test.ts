@@ -2100,6 +2100,41 @@ describe("createMessagingInboundHandler DM routing", () => {
     });
   });
 
+  it("gives a message that does not fit its routine's description the usual reply", async () => {
+    const deps = createDeps({
+      identity: {
+        id: "mi-slack",
+        provider: "slack",
+        address: "U123",
+        userId: "user-1",
+        spaceId: "ws-1",
+        botId: "bot-1",
+      },
+      routines: [
+        {
+          id: "routine-1",
+          name: "Complaints",
+          prompt: "File it",
+          eventFilters: { chat: { description: "a customer complaint" } },
+        },
+      ],
+    });
+    const fits = vi.fn(async ({ event }: { event: string }) => event.includes("never came"));
+    const handle = createMessagingInboundHandler({ ...deps, eventJudge: { fits } });
+    const slack = { ...dmEvent, provider: "slack", from: "U123" };
+
+    await handle({ ...slack, handle: "Ev-dm-1", content: "Lunch on Friday?" });
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
+    expect(deps.sendUserMessage.mock.calls[0]?.[0]?.prompt).not.toContain("Run routine");
+
+    await handle({ ...slack, handle: "Ev-dm-2", content: "My order never came" });
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(2);
+    expect(deps.sendUserMessage.mock.calls[1]?.[0]).toMatchObject({
+      trigger: "webhook",
+      prompt: expect.stringContaining('Run routine "Complaints":\nFile it'),
+    });
+  });
+
   it("starts a routine only on a message from the sender its condition names, by id", async () => {
     const deps = createDeps({
       routines: [

@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import type {
   Routine,
+  RoutineEventFilter,
   RoutineEventFilters,
   RoutineEventTrigger,
   RoutineEventWhere,
@@ -10,6 +11,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   AppTriggerRoutineSubscriptionSchema,
+  appEventDescribable,
   appTriggerConfigHash,
   McpRoutineEventSchema,
   RESTOCK_VARIANT_MAX,
@@ -45,9 +47,7 @@ export { routineNeedsOneShotArm };
 
 type SpaceEventDraft = {
   topic: string;
-  contains?: string[];
-  where?: RoutineEventWhere;
-};
+} & RoutineEventFilter;
 
 export type AppTriggerDraft = {
   provider: string;
@@ -55,9 +55,7 @@ export type AppTriggerDraft = {
   event: string;
   accountId: string;
   config?: Record<string, unknown>;
-  contains?: string[];
-  where?: RoutineEventWhere;
-};
+} & RoutineEventFilter;
 
 export type RoutineDraftState = RoutineDraft & {
   webhookEnabled: boolean;
@@ -93,6 +91,16 @@ export function routineDraftEventTriggered(draft: RoutineDraftState): boolean {
   );
 }
 
+/** What narrows a Space or app event, as it is saved: a part left empty is none. */
+function draftCondition({ contains, where, description }: RoutineEventFilter): RoutineEventFilter {
+  const described = description?.trim();
+  return {
+    ...(contains?.length ? { contains } : {}),
+    ...(where && Object.keys(where).length ? { where } : {}),
+    ...(described ? { description: described } : {}),
+  };
+}
+
 export function subscriptionsFromDraft(
   draft: RoutineDraftState,
   eventFilters: RoutineEventFilters,
@@ -113,8 +121,7 @@ export function subscriptionsFromDraft(
     spaceEvents.push({
       kind: "event",
       topic: parsed.data,
-      ...(item.contains?.length ? { contains: item.contains } : {}),
-      ...(item.where && Object.keys(item.where).length ? { where: item.where } : {}),
+      ...draftCondition(item),
     });
   }
   const seenApps = new Set<string>();
@@ -134,8 +141,8 @@ export function subscriptionsFromDraft(
       event: item.event,
       accountId: item.accountId,
       ...(cleanedConfig && Object.keys(cleanedConfig).length > 0 ? { config: cleanedConfig } : {}),
-      ...(item.contains?.length ? { contains: item.contains } : {}),
-      ...(item.where && Object.keys(item.where).length ? { where: item.where } : {}),
+      // One written before the account was switched to an app that takes none goes with that app.
+      ...draftCondition(appEventDescribable(item.app) ? item : { ...item, description: undefined }),
     });
     if (!parsed.success) {
       return { error: t`Connect an account and choose an app event before saving.` };
@@ -376,21 +383,16 @@ export function emptyRoutineDraftState(): RoutineDraftState {
 export function draftStateFromRoutine(routine: Routine): RoutineDraftState {
   const spaceEvents: SpaceEventDraft[] = (routine.subscriptions ?? [])
     .filter((sub): sub is Extract<RoutineSubscription, { kind: "event" }> => sub.kind === "event")
-    .map(({ topic, contains, where }) => ({
-      topic,
-      ...(contains ? { contains } : {}),
-      ...(where ? { where } : {}),
-    }));
+    .map(({ topic, ...condition }) => ({ topic, ...draftCondition(condition) }));
   const appTriggers: AppTriggerDraft[] = (routine.subscriptions ?? [])
     .filter((sub): sub is Extract<RoutineSubscription, { kind: "app" }> => sub.kind === "app")
-    .map(({ provider, app, event, accountId, config, contains, where }) => ({
+    .map(({ provider, app, event, accountId, config, ...condition }) => ({
       provider,
       app,
       event,
       accountId,
       ...(config && Object.keys(config).length > 0 ? { config } : {}),
-      ...(contains ? { contains } : {}),
-      ...(where ? { where } : {}),
+      ...draftCondition(condition),
     }));
   return {
     ...draftFromRoutine(routine),

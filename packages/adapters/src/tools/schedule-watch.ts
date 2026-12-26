@@ -9,7 +9,7 @@ export function scheduleWatch(schedule: Record<string, unknown>):
       success: true;
       data: RoutineWatch;
       filter?: RoutineEventFilter;
-      raw: Partial<RoutineWatch> & { contains?: unknown; where?: unknown };
+      raw: Partial<RoutineWatch>;
     }
   | { success: false; error: string } {
   const others = Object.keys(schedule).filter((key) => key !== "watch");
@@ -67,7 +67,7 @@ export function mcpWatchEdit(
   };
   const eventChanged = stableStringify(next.mcpEvent) !== stableStringify(watch.mcpEvent);
   const filters =
-    (Object.hasOwn(raw, "contains") || Object.hasOwn(raw, "where")) &&
+    ["contains", "where", "description"].some((part) => Object.hasOwn(raw, part)) &&
     stableStringify(parsed.filter) !== stableStringify(currentFilter)
       ? { watch: parsed.filter }
       : undefined;

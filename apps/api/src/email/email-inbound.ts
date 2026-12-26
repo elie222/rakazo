@@ -1,23 +1,18 @@
 import { createHash } from "node:crypto";
 import type { MessagingInboundAttachment } from "@rakazo/adapter-kit";
-import type { InboundEmail } from "@rakazo/adapters";
+import type { InboundEmail, RoutineBatch } from "@rakazo/adapters";
 import {
   INBOUND_EMAIL_MAX_BYTES,
   ownerChatThreadId,
   readInboundEmail,
   resolveInboundThread,
-  routinesFittingEvent,
-  splitDescribedRoutines,
+  startRoutinesForEvent,
   storedRoutinesStartedBy,
 } from "@rakazo/adapters";
 import type { RoutineEmailSenders } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import type { EventFieldValue, RoutineEvent } from "@rakazo/core";
-import {
-  AttachmentValidationError,
-  INBOUND_ROUTINE_MAX,
-  sanitizeMessagingLabel,
-} from "@rakazo/core";
+import { AttachmentValidationError, sanitizeMessagingLabel } from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 import type { EmailAttachment, ThreadEvents } from "@rakazo/db";
 import {
@@ -197,128 +192,78 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
           ? ["domain"]
           : [];
   // Filtered in the query, so routines this sender cannot start never crowd out ones it can.
-  const candidates = allowed.length
-    ? await findInboundRoutines(
-        deps.prisma,
-        { bot, threadId: thread.id },
-        { emailSenders: { in: allowed } },
-      )
-    : [];
-  // A routine that asks for certain words or a description starts only on mail that fits: narrowed
-  // before the cap for the same reason.
-  const { plain, described } = splitDescribedRoutines(
-    storedRoutinesStartedBy(
-      candidates,
-      "email",
-      emailRoutineEvent(email, `${email.from.name} <${sender}>`, sender),
-    ),
-    "email",
-  );
-  const name = email.from.name.slice(0, HEADER_MAX_CHARS);
-  // What both a run and the check of a description read.
-  const message = {
-    from: name ? `${name} <${sender}>` : sender,
-    to: listed(email.to),
-    ...(email.cc.length ? { cc: listed(email.cc) } : {}),
-    subject: email.subject.slice(0, HEADER_MAX_CHARS),
-    ...(email.date ? { date: email.date } : {}),
-    text: email.modelText,
-  };
-  const files = listed(email.attachments.map((file) => file.name.slice(0, HEADER_MAX_CHARS)));
-  const fitting = () =>
-    routinesFittingEvent(
-      deps.eventJudge,
-      bot,
-      described,
-      {
-        source: "email",
-        key: email.key,
-        payload: { ...message, ...(files.length ? { files } : {}) },
-      },
-      INBOUND_ROUTINE_MAX,
-    );
-  // Routines without a description start first and never wait for the others' check.
-  const first =
-    plain.length || !described.length
-      ? { routines: plain.slice(0, INBOUND_ROUTINE_MAX), idempotencyKey: email.key }
-      : await fitting();
-  // Mail a routine was waiting for, but without what it asks for: it starts nothing at all, or a
-  // mailbox rule that forwards everything would still start the bot on every message.
-  const noWords = candidates.length > 0 && first.routines.length === 0;
+  const candidates = async () =>
+    allowed.length
+      ? await findInboundRoutines(
+          deps.prisma,
+          { bot, threadId: thread.id },
+          { emailSenders: { in: allowed } },
+        )
+      : [];
+  // A routine that asks for certain words starts only on mail that has them: narrowed before the
+  // cap for the same reason.
+  const event = emailRoutineEvent(email, `${email.from.name} <${sender}>`, sender);
+  const matching = (rows: Awaited<ReturnType<typeof candidates>>) =>
+    storedRoutinesStartedBy(rows, "email", event);
+  const waiting = await candidates();
   // Without a routine, the owner's own mail to the bot starts it, as a chat message would: only
   // from an address they confirmed, and only sent to the bot, not copied on mail for someone else.
   const ownerMessage =
-    candidates.length === 0 &&
+    waiting.length === 0 &&
     !notOwnerWords &&
     sender === ownerEmail &&
     owner?.emailVerified === true &&
     named(email.to);
-  const starts = first.routines.length > 0 || ownerMessage;
 
   // Every message is saved, whoever sent it: sign-up codes and receipts come from strangers. The
   // daily cap stops only a flood of mail that starts nothing, never mail that starts the bot.
   // A signed message replayed or BCC'd to the bot is real mail, but not mail for this bot: its
   // codes and links could be someone else's, so it is saved as unverified.
-  // Reading the mail takes a while; a pause that landed meanwhile still defers it.
-  if (await spacePaused(deps.prisma, bot.spaceId)) return paused();
-  const saved = await saveToInbox(deps, bot, email, email.from, {
-    recipient,
-    capped: !starts,
-    verified: email.authenticated && addressed,
-    keepFiles: starts || (email.authenticated && addressed),
-    // Only mail that starts the bot and was provably written to it may add versions of the owner's
-    // files: a readdressed copy could be an old one, and a rule's forward carries whatever a
-    // stranger attached.
-    standalone: !starts || !email.authenticated || email.autoGenerated,
-  });
-  if (!saved) return ignored("inbox full");
-  if (saved.created && deps.events.publishSpaceChange) {
-    await bestEffort(
-      "publish mail space change",
-      deps.events.publishSpaceChange(bot.spaceId, "mail"),
-    );
-  }
-  if (!starts) {
-    // BCC'd mail never starts anything whatever its signature, so it never earns a note either.
-    // Neither does mail that only lacked a routine's words: its signature kept nothing from starting.
-    if (!noWords && !email.authenticated && sender === ownerEmail && addressed) {
-      await noteUnverifiedOwnerMail(
-        deps,
-        { id: bot.id, spaceId: bot.spaceId, threadId: thread.id },
-        target,
+  const from = email.from;
+  const save = async (starts: boolean) => {
+    const saved = await saveToInbox(deps, bot, email, from, {
+      recipient,
+      capped: !starts,
+      verified: email.authenticated && addressed,
+      keepFiles: starts || (email.authenticated && addressed),
+      // Only mail that starts the bot and was provably written to it may add versions of the
+      // owner's files: a readdressed copy could be an old one, and a rule's forward carries
+      // whatever a stranger attached.
+      standalone: !starts || !email.authenticated || email.autoGenerated,
+    });
+    if (saved?.created && deps.events.publishSpaceChange) {
+      await bestEffort(
+        "publish mail space change",
+        deps.events.publishSpaceChange(bot.spaceId, "mail"),
       );
     }
-    const reason = noWords
-      ? "no routine words"
-      : ((sender === ownerEmail ? notOwnerWords : ineligible) ?? "sender not allowed");
-    getLogger().info("inbound email saved without a run", {
-      reason,
-      ...(email.unauthenticatedReason
-        ? { unauthenticatedReason: email.unauthenticatedReason }
-        : {}),
-      ...dropped,
-    });
-    return { ok: true as const, saved: true, skipped: reason };
-  }
-
-  const artifacts = saved.files.flatMap((file) =>
-    file.artifactId
-      ? [{ id: file.artifactId, name: file.name, mimeType: file.mimeType, size: file.size }]
-      : [],
-  );
-  const unavailable = saved.files
-    .filter((file) => !file.artifactId)
-    .map((file) => `[file: ${sanitizeMessagingLabel(file.name)} (unavailable)]`);
-  const payload = {
-    id: saved.id,
-    ...message,
-    ...(artifacts.length
-      ? { files: artifacts.map(({ name, mimeType, size }) => ({ name, mimeType, size })) }
-      : {}),
-    ...(unavailable.length ? { unavailable: listed(unavailable) } : {}),
+    return saved;
   };
-  const deliver = (started: typeof first) =>
-    deliverWebhookEvent(
+
+  let saved: Awaited<ReturnType<typeof save>> | undefined;
+  const start = async (batch: Pick<RoutineBatch<(typeof waiting)[number]>, "routines">) => {
+    // Reading the mail takes a while; a pause that landed meanwhile still defers it.
+    if (await spacePaused(deps.prisma, bot.spaceId)) return paused();
+    saved ??= await save(true);
+    if (!saved) return ignored("inbox full");
+    const artifacts = saved.files.flatMap((file) =>
+      file.artifactId
+        ? [{ id: file.artifactId, name: file.name, mimeType: file.mimeType, size: file.size }]
+        : [],
+    );
+    const unavailable = saved.files
+      .filter((file) => !file.artifactId)
+      .map((file) => `[file: ${sanitizeMessagingLabel(file.name)} (unavailable)]`);
+    const payload = {
+      id: saved.id,
+      ...emailPayload(
+        email,
+        from,
+        artifacts.map(({ name, mimeType, size }) => ({ name, mimeType, size })),
+      ),
+      ...(unavailable.length ? { unavailable: listed(unavailable) } : {}),
+    };
+    return deliverWebhookEvent(
       deps,
       {
         bot: { id: bot.id, spaceId: bot.spaceId, userId: bot.userId },
@@ -326,8 +271,9 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
         memberUserId: isPrivateBot(bot) ? bot.userId : null,
       },
       {
-        ...started,
-        prompt: started.routines.length
+        idempotencyKey: email.key,
+        ...batch,
+        prompt: batch.routines.length
           ? formatRoutineEmailPrompt(payload)
           : ownerEmailPrompt(payload),
         attachmentBlocks: artifacts.map(({ id, name, mimeType, size }) => ({
@@ -344,16 +290,77 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
       if (error instanceof SpaceDeletionInProgressError) return ignored("space being deleted");
       throw error;
     });
-  const result = await deliver(first);
-  if (plain.length && described.length) {
-    const checked = await fitting();
-    if (checked.routines.length) {
-      // As above, a pause that landed meanwhile defers what has not started yet.
-      if (await spacePaused(deps.prisma, bot.spaceId)) return paused();
-      await deliver(checked);
-    }
+  };
+  if (ownerMessage) return start({ routines: [] });
+
+  const outcome = await startRoutinesForEvent(
+    deps,
+    bot,
+    {
+      source: "email",
+      key: email.key,
+      payload: emailPayload(
+        email,
+        from,
+        email.attachments.map((file) => ({
+          name: file.name.slice(0, HEADER_MAX_CHARS),
+          mimeType: file.mimeType,
+          size: file.bytes.byteLength,
+          ...(file.inline ? { embedded: true } : {}),
+        })),
+      ),
+    },
+    { matched: matching(waiting), again: async () => matching(await candidates()) },
+    start,
+  );
+  const held = outcome.started.find((result) => "retry" in result);
+  if (held) return held;
+  if (outcome.paused) return paused();
+  const [first] = outcome.started;
+  if (first) return first;
+
+  if (await spacePaused(deps.prisma, bot.spaceId)) return paused();
+  if (!(await save(false))) return ignored("inbox full");
+  // Mail a routine was waiting for, but without what it asks for: it starts nothing at all, or a
+  // mailbox rule that forwards everything would still start the bot on every message.
+  const unfit = waiting.length > 0;
+  // BCC'd mail never starts anything whatever its signature, so it never earns a note either.
+  // Neither does mail that only lacked what a routine asks for: its signature kept nothing from
+  // starting.
+  if (!unfit && !email.authenticated && sender === ownerEmail && addressed) {
+    await noteUnverifiedOwnerMail(
+      deps,
+      { id: bot.id, spaceId: bot.spaceId, threadId: thread.id },
+      target,
+    );
   }
-  return result;
+  const reason = unfit
+    ? "no routine words"
+    : ((sender === ownerEmail ? notOwnerWords : ineligible) ?? "sender not allowed");
+  getLogger().info("inbound email saved without a run", {
+    reason,
+    ...(email.unauthenticatedReason ? { unauthenticatedReason: email.unauthenticatedReason } : {}),
+    ...dropped,
+  });
+  return { ok: true as const, saved: true, skipped: reason };
+}
+
+/** An email as a run reads it, and as the check of a routine's description does. */
+function emailPayload<File>(
+  email: InboundEmail,
+  from: NonNullable<InboundEmail["from"]>,
+  files: File[],
+) {
+  const name = from.name.slice(0, HEADER_MAX_CHARS);
+  return {
+    from: name ? `${name} <${from.address}>` : from.address,
+    to: listed(email.to),
+    ...(email.cc.length ? { cc: listed(email.cc) } : {}),
+    subject: email.subject.slice(0, HEADER_MAX_CHARS),
+    ...(email.date ? { date: email.date } : {}),
+    text: email.modelText,
+    ...(files.length ? { files: listed(files) } : {}),
+  };
 }
 
 /** Messages one bot saves per day; past it, a flood of mail stops being stored. */
@@ -604,7 +611,7 @@ const HEADER_MAX_CHARS = 500;
 const LIST_MAX_ENTRIES = 50;
 
 /** A long recipient or file list, cut so it cannot crowd out the email itself. */
-function listed(items: string[]): string[] {
+function listed<Item>(items: Item[]): (Item | string)[] {
   return items.length > LIST_MAX_ENTRIES
     ? [...items.slice(0, LIST_MAX_ENTRIES), `[${items.length - LIST_MAX_ENTRIES} more]`]
     : items;

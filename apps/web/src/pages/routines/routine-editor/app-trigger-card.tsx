@@ -16,6 +16,7 @@ import {
   Switch,
 } from "@rakazo/ui-web";
 import { Plug, Plus, X } from "lucide-react";
+import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppLogo } from "../../../components/integrations/AppLogo";
 import { Notice } from "../../../components/Notice";
@@ -287,6 +288,7 @@ export function AppTriggerCard({
   onChange,
   onRemove,
   onConnectApps,
+  children,
 }: {
   value: AppTriggerDraft;
   catalog: AppTriggerCatalog;
@@ -295,6 +297,8 @@ export function AppTriggerCard({
   onRemove: () => void;
   /** Opens the shared Connect Apps flow for multi-app trigger providers. */
   onConnectApps?: () => void;
+  /** What narrows its events, once an account is chosen. */
+  children?: ReactNode;
 }) {
   const { t } = useLingui();
   const selectedAccount = catalog.accounts.find((a) => a.id === value.accountId);
@@ -591,6 +595,7 @@ export function AppTriggerCard({
                   </Field>
                 );
               })}
+              {children}
             </>
           ) : null}
         </div>

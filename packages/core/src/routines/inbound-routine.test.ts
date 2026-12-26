@@ -209,6 +209,24 @@ describe("routinesMatchingAppTrigger", () => {
     expect(matched.map((r) => r.id)).toEqual(["r1"]);
   });
 
+  it("asks for a description only when every subscription that matched has one", () => {
+    const sub = {
+      kind: "app" as const,
+      provider: "gmail",
+      app: "gmail",
+      event: "message.received",
+      accountId: "acc-1",
+    };
+    const describe = (...descriptions: (string | undefined)[]) =>
+      routinesMatchingAppTrigger(
+        [{ subscriptions: descriptions.map((description) => ({ ...sub, description })) }],
+        sub,
+        { text: "" },
+      )[0]?.description;
+    expect(describe("a complaint", "a refund")).toBe("a complaint\nor\na refund");
+    expect(describe("a complaint", undefined)).toBeUndefined();
+  });
+
   it("uses whole-value matching for GitHub app trigger fields such as workflow and branch", () => {
     const routines = [
       {

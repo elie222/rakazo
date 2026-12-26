@@ -12,6 +12,7 @@ import type { RoutineDraftState } from "../../lib/routines/routine-draft";
 import {
   draftStateFromRoutine,
   emptyRoutineDraftState,
+  subscriptionsFromDraft,
   watchFromDraft,
 } from "../../lib/routines/routine-draft";
 import { RoutineEditor } from "./RoutineEditor";
@@ -141,6 +142,42 @@ it("asks before closing a draft with typed work and keeps it on Cancel", async (
   await act(async () => button("Cancel").click());
   expect(onClose).not.toHaveBeenCalled();
   expect(latestDraft.name).toBe("Morning digest");
+});
+
+it("describes which Space or app events count, and never GitHub's", async () => {
+  const app = { kind: "app", provider: "composio", event: "created", accountId: "account-1" };
+  await render({
+    ...routine,
+    subscriptions: [
+      { kind: "event", topic: "server.note", description: "an outage" },
+      { ...app, app: "gmail" },
+      { ...app, app: "github" },
+    ],
+  } as Routine);
+  const described = [...host.querySelectorAll<HTMLInputElement>("input[id$='-description']")];
+  // An app's field shows with its account, which this test has none of.
+  expect(described.map(({ value }) => value)).toEqual(["an outage"]);
+
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(described[0], "a full disk");
+    described[0]!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(latestDraft.spaceEvents).toEqual([{ topic: "server.note", description: "a full disk" }]);
+
+  // Written before the account was switched to GitHub.
+  const drafted = subscriptionsFromDraft(
+    {
+      ...latestDraft,
+      appTriggers: latestDraft.appTriggers.map((item) => ({ ...item, description: "a complaint" })),
+    },
+    {},
+  );
+  expect("subscriptions" in drafted && drafted.subscriptions).toEqual([
+    { kind: "event", topic: "server.note", description: "a full disk" },
+    { ...app, app: "gmail", description: "a complaint" },
+    { ...app, app: "github" },
+  ]);
 });
 
 it("goes back after Discard is confirmed", async () => {

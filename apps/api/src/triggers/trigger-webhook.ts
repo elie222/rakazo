@@ -3,10 +3,11 @@ import {
   configuredAppTriggerRegistry,
   formatAppTriggerPrompt,
   linkedChatThread,
+  startRoutinesForEvent,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { RoutineSubscriptionsSchema } from "@rakazo/contracts";
-import { ClientError, routinesMatchingAppTrigger } from "@rakazo/core";
+import { ClientError, routinesByBot, routinesMatchingAppTrigger } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   accountDeactivated,
@@ -21,7 +22,7 @@ import { readBoundedBody } from "../http/http-body.js";
 import type { WebhookDeps } from "../webhooks/webhook-inbound.js";
 import { deliverWebhookEvent, WEBHOOK_MAX_BODY_BYTES } from "../webhooks/webhook-inbound.js";
 
-type AppTriggerWebhookDeps = Pick<WebhookDeps, "prisma" | "events" | "jobs"> & {
+type AppTriggerWebhookDeps = Pick<WebhookDeps, "prisma" | "events" | "jobs" | "eventJudge"> & {
   appTriggers: AppTriggerService;
   authenticate?: (request: Request) => Promise<Actor | null>;
 };
@@ -64,48 +65,34 @@ export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookD
           if (await accountDeactivated(deps.prisma, event.userId)) return;
           if (await spacePaused(deps.prisma, event.spaceId)) return;
 
-          const rows = await deps.prisma.routine.findMany({
-            where: {
-              spaceId: event.spaceId,
-              userId: event.userId,
-              active: true,
-              bot: { userId: event.userId, archivedAt: null },
-              subscriptions: { array_contains: [{ kind: "app" }] },
-            },
-            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-            select: {
-              id: true,
-              botId: true,
-              memberUserId: true,
-              name: true,
-              prompt: true,
-              subscriptions: true,
-              modelProvider: true,
-              modelId: true,
-              thinkingLevel: true,
-            },
-          });
-          if (rows.length === 0) return;
-
-          const byBot = new Map<string, typeof rows>();
-          for (const row of rows) {
-            const list = byBot.get(row.botId) ?? [];
-            list.push(row);
-            byBot.set(row.botId, list);
-          }
-
-          const prompt = formatAppTriggerPrompt(event);
-          const routineEvent = {
-            text: event.summaryText,
-            field: (name: string) => event.fields[name],
-          };
-
-          for (const [botId, botRoutines] of byBot) {
-            const parsed = botRoutines.flatMap((row) => {
+          const matching = async (botId?: string) => {
+            const rows = await deps.prisma.routine.findMany({
+              where: {
+                spaceId: event.spaceId,
+                userId: event.userId,
+                ...(botId ? { botId } : {}),
+                active: true,
+                bot: { userId: event.userId, archivedAt: null },
+                subscriptions: { array_contains: [{ kind: "app" }] },
+              },
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+              select: {
+                id: true,
+                botId: true,
+                memberUserId: true,
+                name: true,
+                prompt: true,
+                subscriptions: true,
+                modelProvider: true,
+                modelId: true,
+                thinkingLevel: true,
+              },
+            });
+            const parsed = rows.flatMap((row) => {
               const subs = RoutineSubscriptionsSchema.safeParse(row.subscriptions);
               return subs.success ? [{ ...row, subscriptions: subs.data }] : [];
             });
-            const matched = routinesMatchingAppTrigger(
+            return routinesMatchingAppTrigger(
               parsed,
               {
                 provider: event.provider,
@@ -114,27 +101,35 @@ export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookD
                 accountId: event.accountId,
                 ...(event.configHash !== undefined ? { configHash: event.configHash } : {}),
               },
-              routineEvent,
+              { text: event.summaryText, field: (name: string) => event.fields[name] },
             );
-            if (matched.length === 0) continue;
+          };
+          const byBot = routinesByBot(await matching());
+          const prompt = formatAppTriggerPrompt(event);
 
-            const owner = { botId, spaceId: event.spaceId, userId: event.userId };
-            const chat = await linkedChatThread(deps.prisma, owner);
-            if (!chat) continue;
-
-            await deliverWebhookEvent(
+          for (const [botId, matched] of byBot) {
+            const bot = { id: botId, spaceId: event.spaceId, userId: event.userId };
+            await startRoutinesForEvent(
               deps,
+              bot,
               {
-                bot: { id: botId, spaceId: event.spaceId, userId: event.userId },
-                threadId: chat.id,
-                memberUserId: chat.memberUserId,
-              },
-              {
-                prompt,
-                routines: matched,
                 source: "app_trigger",
-                idempotencyKey: event.idempotencyKey,
-                ownerChat: true,
+                key: event.idempotencyKey,
+                payload: { app: event.app, event: event.event, data: event.payload },
+              },
+              { matched, again: () => matching(botId) },
+              async (batch) => {
+                const chat = await linkedChatThread(deps.prisma, {
+                  botId,
+                  spaceId: event.spaceId,
+                  userId: event.userId,
+                });
+                if (!chat) return;
+                await deliverWebhookEvent(
+                  deps,
+                  { bot, threadId: chat.id, memberUserId: chat.memberUserId },
+                  { ...batch, prompt, source: "app_trigger", ownerChat: true },
+                );
               },
             );
           }

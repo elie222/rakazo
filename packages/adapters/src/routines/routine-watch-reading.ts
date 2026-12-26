@@ -18,6 +18,9 @@ export type Reading = {
   items?: Record<string, { fields: string; record: unknown }[]>;
 };
 
+/** What a check records when something changed but did not fit the routine's description. */
+export const NO_FITTING_CHANGE = "Nothing that changed fits the description.";
+
 /** What a check records when something changed but nothing the condition asks for. */
 export const NO_MATCHING_ITEM = "No new or updated item matched the condition.";
 
@@ -25,13 +28,14 @@ export const NO_MATCHING_ITEM = "No new or updated item matched the condition.";
  * Pure: decides baseline / unchanged / changed and describes the change. With a condition, a
  * change counts only when a new or updated item passes it; removed items never do. One that none
  * passes is recorded as unchanged with what was seen, so the same change is not judged again.
+ * `changes` are the items that passed, whole.
  */
 export function compareReading(
   previous: RoutineWatchState | null,
   reading: Reading,
   now: Date,
   filter?: RoutineEventFilter,
-): { changed: boolean; state: RoutineWatchState } {
+): { changed: boolean; state: RoutineWatchState; changes?: unknown[] } {
   const base = {
     checkedAt: now.toISOString(),
     fingerprint: reading.fingerprint,
@@ -56,21 +60,20 @@ export function compareReading(
   }
   let before = previous.entries;
   let after = reading.entries;
+  let changes: unknown[] | undefined;
   if (filter && before && after && reading.items) {
     const was = before;
     const items = reading.items;
     const changed = Object.entries(after).filter(
       ([id, signature]) => !Object.hasOwn(was, id) || itemFields(was[id]) !== itemFields(signature),
     );
-    const matched = new Set(
-      changed.flatMap(([id]) =>
-        newRecords(Object.hasOwn(was, id) ? was[id] : undefined, items[id] ?? []).some((record) =>
-          eventPassesFilter(filter, jsonRoutineEvent(record)),
-        )
-          ? [id]
-          : [],
+    const passed = changed.map(([id]) => ({
+      id,
+      records: newRecords(Object.hasOwn(was, id) ? was[id] : undefined, items[id] ?? []).filter(
+        (record) => eventPassesFilter(filter, jsonRoutineEvent(record)),
       ),
-    );
+    }));
+    const matched = new Set(passed.flatMap(({ id, records }) => (records.length ? [id] : [])));
     if (matched.size === 0) {
       return { changed: false, state: { ...base, outcome: "unchanged", detail: NO_MATCHING_ITEM } };
     }
@@ -78,12 +81,17 @@ export function compareReading(
       Object.fromEntries(Object.entries(entries).filter(([id]) => matched.has(id)));
     before = only(before);
     after = only(after);
+    changes = passed.flatMap(({ records }) => records);
   }
   const detail =
     after && before
       ? redactSecrets(describeEntryChanges(before, after), reading.secrets ?? [])
       : reading.detail;
-  return { changed: true, state: { ...base, outcome: "changed", detail } };
+  return {
+    changed: true,
+    state: { ...base, outcome: "changed", detail },
+    ...(changes ? { changes } : {}),
+  };
 }
 
 /**

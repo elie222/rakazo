@@ -192,24 +192,56 @@ export function routinesMatchingSubscription<
   return started;
 }
 
+/** An event's routines by the bot they run as, each bot's in the order given. */
+export function routinesByBot<T extends { botId: string }>(
+  routines: Iterable<T>,
+): Map<string, T[]> {
+  const byBot = new Map<string, T[]>();
+  for (const routine of routines) {
+    const own = byBot.get(routine.botId);
+    if (own) own.push(routine);
+    else byBot.set(routine.botId, [routine]);
+  }
+  return byBot;
+}
+
+/** A routine an event starts, once the event also fits `description` when it has one. */
+export type DescribedRoutine<T> = T & { description?: string | undefined };
+
+/**
+ * The routines with a subscription that `matches` the event. Any one of them starts the routine,
+ * so it takes a description only when every one that matched has one.
+ */
+function describedMatches<T extends { subscriptions: readonly RoutineSubscription[] }>(
+  routines: Iterable<T>,
+  matches: (sub: RoutineSubscription) => boolean,
+): DescribedRoutine<T>[] {
+  return [...routines].flatMap((routine) => {
+    const matched = routine.subscriptions.filter(matches);
+    if (!matched.length) return [];
+    const descriptions = matched.flatMap((sub) =>
+      "description" in sub && sub.description ? [sub.description] : [],
+    );
+    const description =
+      descriptions.length === matched.length ? descriptions.join("\nor\n") : undefined;
+    return [{ ...routine, description }];
+  });
+}
+
 /**
  * The routines whose canonical `subscriptions` match a published Space event topic and payload.
  */
 export function routinesMatchingSpaceEvent<
   T extends { subscriptions: readonly RoutineSubscription[] },
->(routines: Iterable<T>, topic: string, event: RoutineEvent): T[] {
+>(routines: Iterable<T>, topic: string, event: RoutineEvent): DescribedRoutine<T>[] {
   const passes = eventReader(event);
-  const started: T[] = [];
-  for (const routine of routines) {
-    const matched = routine.subscriptions.some(
-      (sub) =>
-        sub.kind === "event" &&
-        sub.topic === topic &&
-        passes({ contains: sub.contains, where: sub.where }),
-    );
-    if (matched) started.push(routine);
-  }
-  return started;
+  return describedMatches(
+    routines,
+    (sub) =>
+      sub.kind === "event" &&
+      sub.topic === topic &&
+      passes({ contains: sub.contains, where: sub.where }),
+  );
 }
 
 /**
@@ -227,27 +259,20 @@ export function routinesMatchingAppTrigger<
     configHash?: string;
   },
   event: RoutineEvent,
-  max = INBOUND_ROUTINE_MAX,
-): T[] {
+): DescribedRoutine<T>[] {
   const passes = eventReader(
     event,
     target.app === "github" ? ROUTINE_EVENT_WHOLE_FIELDS.git : undefined,
   );
-  const started: T[] = [];
-  for (const routine of routines) {
-    const matched = routine.subscriptions.some(
-      (sub) =>
-        sub.kind === "app" &&
-        sub.provider === target.provider &&
-        sub.app === target.app &&
-        sub.event === target.event &&
-        sub.accountId === target.accountId &&
-        (target.configHash === undefined ||
-          appTriggerConfigHash(sub.config) === target.configHash) &&
-        passes({ contains: sub.contains, where: sub.where }),
-    );
-    if (matched) started.push(routine);
-    if (started.length >= max) break;
-  }
-  return started;
+  return describedMatches(
+    routines,
+    (sub) =>
+      sub.kind === "app" &&
+      sub.provider === target.provider &&
+      sub.app === target.app &&
+      sub.event === target.event &&
+      sub.accountId === target.accountId &&
+      (target.configHash === undefined || appTriggerConfigHash(sub.config) === target.configHash) &&
+      passes({ contains: sub.contains, where: sub.where }),
+  );
 }

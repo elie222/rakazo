@@ -37,6 +37,7 @@ import type { MeetingCalendarService } from "../../meetings/calendar/calendar-se
 import type { MemoryProviderResolver } from "../../memory/memory-provider-factory.js";
 import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
 import type { PhoneCallService } from "../../phone-calls/phone-call-service.js";
+import type { RoutineEventJudge } from "../../routines/routine-event-check.js";
 import type { CodexLiveCatalog } from "../../runtime/pi/models/pi-codex-catalog.js";
 export interface ExecutorDeps {
   meetingCalendar?: Pick<MeetingCalendarService, "sync" | "prepareCalendarCleanup">;
@@ -92,6 +93,8 @@ export interface ExecutorDeps {
   phoneCalls?: PhoneCallService;
   /** The domain bot email addresses are on; absent when this server receives no email. */
   inboundEmailDomain?: string;
+  /** Checks an event against the description of a routine it would start. */
+  eventJudge?: RoutineEventJudge;
   /** External app push triggers (direct Gmail, Composio, Pipedream, etc.) for schedule tools. */
   appTriggers?: {
     getProvider(id: string): unknown;

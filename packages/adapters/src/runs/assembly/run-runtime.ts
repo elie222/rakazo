@@ -438,6 +438,7 @@ export function createRunRuntime(
         }
       : undefined,
     messagingDelivery,
+    eventJudge: judge,
     web: executorDeps.web ?? createWebProvider(),
   });
   const pageRevisions = createPageRevisions({

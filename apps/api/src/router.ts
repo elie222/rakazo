@@ -47,6 +47,7 @@ import type {
   ProviderCatalogCache,
   PushTokenStore,
   RemoteConnectorDependencies,
+  RoutineEventJudge,
   UserCloudAgents,
   UserDeviceGateway,
   verifyModelServesAgents,
@@ -126,6 +127,8 @@ export interface RouterDeps {
   realtime?: RealtimeFanout;
   auth: Auth;
   jobs: JobPublisher;
+  /** Checks a Space event against the description of a routine it would start. */
+  eventJudge?: RoutineEventJudge;
   pageRevisions?: Pick<ReturnType<typeof createPageRevisions>, "start" | "recipient">;
   sandbox: SandboxProvider;
   memory: MemoryStore;

@@ -7,6 +7,7 @@ import {
   ROUTINE_EVENT_FILTER_NEEDS_TRIGGER,
   ROUTINE_EVENT_WHERE_MAX,
 } from "./routine.js";
+import { RoutineSubscriptionsSchema } from "./routine-subscriptions.js";
 
 describe("routine name and instruction bounds", () => {
   const update = appContract.routines.update["~orpc"].inputSchema!;
@@ -106,7 +107,7 @@ describe("the conditions that limit which events start a routine", () => {
     expect(where("webhook", { status: [] }).success).toBe(false);
   });
 
-  it("takes a description of which events count on email and webhooks only", () => {
+  it("takes a description of which events count on all but Git and GitHub", () => {
     const described = (trigger: string) =>
       CreateRoutineInput.safeParse({
         ...webhook,
@@ -115,6 +116,19 @@ describe("the conditions that limit which events start a routine", () => {
       });
     expect(described("webhook").success).toBe(true);
     expect(described("git").error?.issues[0]?.path).toEqual(["eventFilters", "git", "description"]);
+    const app = (name: string) =>
+      RoutineSubscriptionsSchema.safeParse([
+        {
+          kind: "app",
+          provider: "composio",
+          app: name,
+          event: "created",
+          accountId: "account-1",
+          description: "a customer complaint",
+        },
+      ]).success;
+    expect(app("gmail")).toBe(true);
+    expect(app("github")).toBe(false);
   });
 
   it("lets a change trigger carry a condition only when it compares items or events", () => {

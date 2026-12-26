@@ -210,7 +210,7 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
     const target = await bot(owner);
     const helper = name("support");
     await claimBotEmailAddress(system, DOMAIN, target.id, helper);
-    await system.routine.create({
+    const routine = await system.routine.create({
       data: {
         spaceId: owner.spaceId,
         botId: target.id,
@@ -278,12 +278,21 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
       date: "2026-12-25T09:00:00.000Z",
       subject: "Lunch on Friday?",
       text: "See attached",
-      files: ["menu.pdf"],
+      files: [{ name: "menu.pdf", mimeType: "application/pdf", size: 3 }],
     });
 
     fits.mockResolvedValue(true);
     await deliver("complaint", "My order never came");
     expect(sendUserMessage).toHaveBeenCalledOnce();
+
+    // Turned off while its mail was being checked.
+    fits.mockImplementation(async () => {
+      await system.routine.update({ where: { id: routine.id }, data: { active: false } });
+      return true;
+    });
+    await deliver("late", "Where is my order?");
+    expect(sendUserMessage).toHaveBeenCalledOnce();
+    await system.routine.update({ where: { id: routine.id }, data: { active: true } });
 
     // A routine without a description starts before another's check, in its own delivery.
     await system.routine.create({

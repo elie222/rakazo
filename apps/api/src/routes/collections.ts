@@ -60,7 +60,7 @@ export function collectionsRoutes(ctx: RouterContext) {
             undefined,
             (change) =>
               emitCollectionRecordChanges(
-                { prisma: deps.prisma, jobs: deps.jobs, events: deps.events },
+                deps,
                 {
                   spaceId: context.actor.spaceId,
                   botId: null,

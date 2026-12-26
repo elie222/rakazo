@@ -804,6 +804,38 @@ describe("tickRoutineWatch", () => {
     expect(tick.nextRunAt.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
   });
 
+  it("runs on a change only when it fits the routine's description", async () => {
+    const items = (extra: unknown[]) => ({
+      data: { items: [{ id: 1, title: "Lunch" }, ...extra] },
+    });
+    const fits = vi.fn(async ({ event }: { event: string }) => event.includes("torn sleeve"));
+    const check = async (added: unknown) => {
+      const { deps, routine } = setup(items([added]), { track: ["id"] });
+      const baseline = await checkRoutineWatch(setup(items([]), { track: ["id"] }).deps, routine);
+      routine.watchState = baseline.state as typeof routine.watchState;
+      const described = {
+        ...routine,
+        eventFilters: { watch: { description: "a customer complaint" } },
+      };
+      const withJudge = {
+        ...deps,
+        prisma: {
+          ...deps.prisma,
+          space: { ...deps.prisma.space, findUnique: async () => ({ pausedAt: null }) },
+        },
+        eventJudge: { fits },
+      } as unknown as RoutineWatchTickDeps;
+      return tickRoutineWatch(withJudge, described, target, scheduledAt);
+    };
+
+    expect((await check({ id: 2, title: "Picnic", body: "On Sunday" })).run).toBe(false);
+    expect((await check({ id: 3, title: "Jacket", body: "It has a torn sleeve" })).run).toBe(true);
+    // Only what changed is judged, whole and not just its tracked fields.
+    expect(JSON.parse(fits.mock.calls[1]![0].event)).toEqual({
+      changes: [{ id: 3, title: "Jacket", body: "It has a torn sleeve" }],
+    });
+  });
+
   it("pins an unbound watch before a failed first call and refuses a replacement on retry", async () => {
     const { deps, routine, updateMany } = setup({ error: "temporary failure" });
     const tool = (resourceId: string) => ({

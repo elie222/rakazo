@@ -11,6 +11,7 @@ import {
   inboundRoutineBlock,
   jsonRoutineEvent,
   nextBotMessageHop,
+  routinesByBot,
   routinesMatchingSpaceEvent,
 } from "@rakazo/core";
 import type { CollectionRecordChange } from "@rakazo/db";
@@ -24,6 +25,8 @@ import {
 } from "@rakazo/db";
 import { currentBotMessageHop } from "../messaging/bot-messages.js";
 import { inboundRoutineModelPin } from "../models/model-selection.js";
+import type { RoutineBatch } from "../routines/routine-event-check.js";
+import { startRoutinesForEvent } from "../routines/routine-event-check.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import {
@@ -51,6 +54,8 @@ export function formatSpaceEventPrompt(
   ].join("\n");
 }
 
+type SpaceEventDeps = Pick<ExecutorDeps, "prisma" | "jobs" | "events" | "eventJudge">;
+
 type EmitSpaceEventResult = { ok: true; topic: string } | { ok: false; error: string };
 
 /**
@@ -58,7 +63,7 @@ type EmitSpaceEventResult = { ok: true; topic: string } | { ok: false; error: st
  * Always succeeds even when zero routines are subscribed.
  */
 export async function emitSpaceEvent(
-  deps: Pick<ExecutorDeps, "prisma" | "jobs" | "events">,
+  deps: SpaceEventDeps,
   sender: {
     spaceId: string;
     botId?: string | null;
@@ -104,59 +109,55 @@ export async function emitSpaceEvent(
     return { ok: true, topic };
   }
 
-  const rows = await deps.prisma.routine.findMany({
-    where: {
-      spaceId: sender.spaceId,
-      userId: sender.userId,
-      ...(sender.botId ? { botId: { not: sender.botId } } : {}),
-      active: true,
-      bot: { userId: sender.userId, archivedAt: null },
-      subscriptions: { array_contains: [{ kind: "event" }] },
-    },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: {
-      id: true,
-      botId: true,
-      memberUserId: true,
-      name: true,
-      prompt: true,
-      subscriptions: true,
-      modelProvider: true,
-      modelId: true,
-      thinkingLevel: true,
-    },
-  });
-
-  const parsedCandidates = rows.flatMap((row) => {
-    const parsed = RoutineSubscriptionsSchema.safeParse(row.subscriptions);
-    return parsed.success ? [{ ...row, subscriptions: parsed.data }] : [];
-  });
-  const matched = routinesMatchingSpaceEvent(
-    parsedCandidates,
-    topic,
-    jsonRoutineEvent({ topic, data }),
-  );
-  if (matched.length === 0) {
+  const matching = async (botId?: string) => {
+    const rows = await deps.prisma.routine.findMany({
+      where: {
+        spaceId: sender.spaceId,
+        userId: sender.userId,
+        ...(sender.botId ? { botId: { not: sender.botId } } : {}),
+        ...(botId ? { botId } : {}),
+        active: true,
+        bot: { userId: sender.userId, archivedAt: null },
+        subscriptions: { array_contains: [{ kind: "event" }] },
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        botId: true,
+        memberUserId: true,
+        name: true,
+        prompt: true,
+        subscriptions: true,
+        modelProvider: true,
+        modelId: true,
+        thinkingLevel: true,
+      },
+    });
+    const parsed = rows.flatMap((row) => {
+      const subscriptions = RoutineSubscriptionsSchema.safeParse(row.subscriptions);
+      return subscriptions.success ? [{ ...row, subscriptions: subscriptions.data }] : [];
+    });
+    return routinesMatchingSpaceEvent(parsed, topic, jsonRoutineEvent({ topic, data }));
+  };
+  const byBot = routinesByBot(await matching());
+  if (byBot.size === 0) {
     return { ok: true, topic };
   }
 
-  const byBot = new Map<string, typeof matched>();
-  for (const routine of matched) {
-    const group = byBot.get(routine.botId);
-    if (group) group.push(routine);
-    else byBot.set(routine.botId, [routine]);
-  }
-
+  const eventKey = `${input.deliveryKey}:${topic}`;
   const eventPayloadPrompt = formatSpaceEventPrompt(topic, sender.botName, data);
-  const idempotencyKey = `${input.deliveryKey}:${topic}`;
 
-  for (const [targetBotId, botRoutines] of byBot) {
+  for (const [targetBotId, matched] of byBot) {
     const owner = { botId: targetBotId, spaceId: sender.spaceId, userId: sender.userId };
     const chat = await linkedChatThread(deps.prisma, owner);
     if (!chat) continue;
 
-    const deliver = async (threadId: string, memberUserId: string | null) => {
-      const eligible = botRoutines.filter(
+    const deliver = async (
+      { routines, idempotencyKey, note }: RoutineBatch<(typeof matched)[number]>,
+      threadId: string,
+      memberUserId: string | null,
+    ) => {
+      const eligible = routines.filter(
         (routine) =>
           routine.memberUserId == null ||
           (routine.memberUserId === memberUserId && memberUserId === owner.userId),
@@ -166,6 +167,7 @@ export async function emitSpaceEvent(
       const promptText = [
         ...eligible.map(inboundRoutineBlock),
         "",
+        ...(note ? [note, ""] : []),
         "Inbound space event:",
         eventPayloadPrompt,
       ].join("\n");
@@ -173,7 +175,11 @@ export async function emitSpaceEvent(
         { kind: "delivery", hop: nextHop },
         { kind: "text", text: promptText },
       ];
-      const clientNonce = inboundDeliveryClientNonce("space_event", targetBotId, idempotencyKey);
+      const clientNonce = inboundDeliveryClientNonce(
+        "space_event",
+        targetBotId,
+        idempotencyKey ?? eventKey,
+      );
       const pin = inboundRoutineModelPin(eligible);
       const privateOnly = eligible.some((routine) => routine.memberUserId != null);
 
@@ -253,15 +259,25 @@ export async function emitSpaceEvent(
       });
     };
 
-    const delivered = await deliver(chat.id, chat.memberUserId).catch(async (error: unknown) => {
-      if (!(error instanceof OwnerChatMovedError)) throw error;
-      const moved = await linkedChatThread(deps.prisma, owner);
-      if (!moved || moved.id === chat.id) return null;
-      return deliver(moved.id, moved.memberUserId);
-    });
-    if (delivered?.runId) {
-      await wakeRun(deps.jobs, delivered.runId);
-    }
+    await startRoutinesForEvent(
+      deps,
+      { id: targetBotId, spaceId: sender.spaceId, userId: sender.userId },
+      { source: "space_event", key: eventKey, payload: { topic, from: sender.botName, data } },
+      { matched, again: () => matching(targetBotId), max: Number.POSITIVE_INFINITY },
+      async (batch) => {
+        const delivered = await deliver(batch, chat.id, chat.memberUserId).catch(
+          async (error: unknown) => {
+            if (!(error instanceof OwnerChatMovedError)) throw error;
+            const moved = await linkedChatThread(deps.prisma, owner);
+            if (!moved || moved.id === chat.id) return null;
+            return deliver(batch, moved.id, moved.memberUserId);
+          },
+        );
+        if (delivered?.runId) {
+          await wakeRun(deps.jobs, delivered.runId);
+        }
+      },
+    );
   }
 
   return { ok: true, topic };
@@ -273,7 +289,7 @@ export async function emitSpaceEvent(
  * Fast-paths with a single indexed read and zero writes when no routine subscribes to events.
  */
 export async function emitCollectionRecordChanges(
-  deps: Pick<ExecutorDeps, "prisma" | "jobs" | "events">,
+  deps: SpaceEventDeps,
   sender: {
     spaceId: string;
     botId?: string | null;
