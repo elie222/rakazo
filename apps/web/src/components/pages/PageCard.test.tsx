@@ -44,7 +44,7 @@ it("runs a page from when its card nears view until newer previews push it out",
   chat.style.overflowY = "auto";
   const root = createRoot(chat.appendChild(document.createElement("div")));
   // One more card than the previews kept running.
-  const titles = Array.from({ length: 25 }, (_, index) => `Board ${index}`);
+  const titles = Array.from({ length: 13 }, (_, index) => `Board ${index}`);
   await act(async () =>
     root.render(
       titles.map((title) => (
@@ -73,20 +73,20 @@ it("runs a page from when its card nears view until newer previews push it out",
   expect(placeholder(0)).toBeNull();
   // Out of view but within the live set: still drawn, so scrolling back shows no placeholder.
   observers[0]!.report(false);
-  for (let index = 1; index < 24; index++) {
+  for (let index = 1; index < 12; index++) {
     observers[index]!.report(true);
     observers[index]!.report(false);
   }
-  expect(live()).toEqual(titles.map((_, index) => index < 24));
+  expect(live()).toEqual(titles.map((_, index) => index < 12));
   expect(placeholder(0)).toBeNull();
   // Card 1 is back in view, so the next preview drops the least recently seen, card 0.
   observers[1]!.report(true);
-  observers[24]!.report(true);
+  observers[12]!.report(true);
   expect(live()[0]).toBe(false);
   expect(placeholder(0)).not.toBeNull();
   expect(live().slice(1)).toEqual(titles.slice(1).map(() => true));
   // Previews still near view stay even past the limit.
-  for (let index = 2; index < 24; index++) observers[index]!.report(true);
+  for (let index = 2; index < 12; index++) observers[index]!.report(true);
   observers[0]!.report(true);
   expect(live()).toEqual(titles.map(() => true));
   // Once a card leaves, reclaim the excess even if no other card enters.
