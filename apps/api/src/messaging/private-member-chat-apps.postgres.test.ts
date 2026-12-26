@@ -117,7 +117,14 @@ describe.skipIf(!enabled)("chat apps on a private bot (API, PostgreSQL)", () => 
     const issued = await as(userId).messaging.link.start({ botId });
     const fresh = !(await identityOf(workspace ? "slack" : "telegram", from));
     await inbound(directMessage(from, issued.code, workspace));
-    if (fresh) await inbound(directMessage(from, "YES", workspace));
+    if (fresh) {
+      // Nothing is sent here: the prompt goes out as a provider would take it.
+      await system.messagingOutbound.updateMany({
+        where: { idempotencyKey: { startsWith: "link-ask:" }, threadId: { endsWith: `:${from}` } },
+        data: { status: "sent", providerHandle: `out-${from}` },
+      });
+      await inbound(directMessage(from, "YES", workspace));
+    }
     return issued;
   };
   /** The chats a message from this address reached. */

@@ -397,6 +397,9 @@ export async function redeemMessagingLinkCode(
     return await prisma.$transaction(async (tx) => {
       // The bot first, as a switch to shared chats takes it before members' codes and links.
       if (!(await lockLinkableBot(tx, row))) return "refused";
+      // Then the address, so its holds and their claim go one at a time: one held code each.
+      const holdLock = JSON.stringify(["messaging-link-hold", request.provider, request.address]);
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${holdLock}, 0))::text AS "lock"`;
       const existing = await tx.messagingIdentity.findUnique({
         where: { provider_address: { provider: request.provider, address: request.address } },
       });
@@ -411,7 +414,7 @@ export async function redeemMessagingLinkCode(
           data: pending,
         });
         if (count === 0) return null;
-        await ask?.(tx, { userId: row.userId, botId: row.botId, promptKey: `link-ask:${row.id}` });
+        await ask?.(tx, { userId: row.userId, botId: row.botId, promptKey: linkPromptKey(row.id) });
         return "held";
       }
       // Single-use: the delete is the claim; a concurrent redemption loses. A confirmation
@@ -472,7 +475,15 @@ export async function redeemMessagingLinkCode(
   }
 }
 
-/** The unexpired code waiting for a YES from this address, if any. */
+function linkPromptKey(codeId: string): string {
+  return `link-ask:${codeId}`;
+}
+
+/**
+ * The unexpired code a YES from this address answers: the one held for it, once its prompt is
+ * out. While a replacement's prompt is still on its way, the person may be answering the one
+ * before it, which named another account.
+ */
 export async function heldMessagingLinkCode(
   prisma: PrismaClient,
   address: { provider: string; address: string },
@@ -483,9 +494,14 @@ export async function heldMessagingLinkCode(
       pendingAddress: address.address,
       expiresAt: { gt: new Date() },
     },
-    select: { code: true },
+    select: { id: true, code: true },
   });
-  return row?.code ?? null;
+  if (!row) return null;
+  const prompt = await prisma.messagingOutbound.findUnique({
+    where: { idempotencyKey: linkPromptKey(row.id) },
+    select: { status: true, providerHandle: true },
+  });
+  return prompt?.status === "sent" && prompt.providerHandle !== null ? row.code : null;
 }
 
 /** Run nonce of a team-chat message: `teamchat:<provider>:<provider event id>`. */
