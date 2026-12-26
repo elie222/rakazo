@@ -39,6 +39,7 @@ import {
   pointSourceNote,
   QUEUE_HOLDING_RUN_STATUSES,
   runReadsThreadHistory,
+  takesUntargetedTextAnswer,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -168,13 +169,18 @@ async function assertImageRecipients(
     imageAdmission: Parameters<typeof assertThreadImageInput>[5];
     /** The quote the send resolved, so image admission picks the run the text itself answers. */
     replyToMessageId?: string;
+    /** The waiting question run directly replied to, if any. */
+    targetedRunId?: string;
   },
 ) {
   if (!attachmentBlocks.some((block) => block.kind === "image")) return;
-  const { botId, runs } = recipient;
+  const { botId, runs, targetedRunId } = recipient;
   const answered = [];
   for (const run of runs.filter(
-    (run) => run.status === "waiting_input" && run.userId === actor.userId,
+    (run) =>
+      run.status === "waiting_input" &&
+      run.userId === actor.userId &&
+      (targetedRunId ? run.id === targetedRunId : takesUntargetedTextAnswer(run.trigger)),
   )) {
     const eligible = await eligibleWaitingTextAnswer(tx, {
       spaceId: actor.spaceId,
@@ -411,12 +417,14 @@ export async function sendThreadMessage(
         }
         routineRuns = (await startRoutines?.(tx)) ?? [];
         const activeRuns = await loadActiveRunsForDispatch(tx, target.threadId, target.botId);
+        const targetedRunId = targetedQuestionRun(activeRuns);
         if (wakeBot && input.imageHandling === "confirm") {
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId: target.botId,
             runs: activeRuns,
             imageAdmission: deps.imageAdmission,
             replyToMessageId,
+            targetedRunId,
           });
         }
         const blocks = [
@@ -476,8 +484,8 @@ export async function sendThreadMessage(
           throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
         }
         const answered: typeof activeRuns = [];
-        const targetedRunId = targetedQuestionRun(activeRuns);
-        // Someone else's question stays on its card; this message starts the sender's own run.
+        // Someone else's question, and any background question not directly replied to, stays on
+        // its card; this message starts the sender's own run.
         for (const run of activeRuns.filter(
           (run) =>
             !input.meetingTranscript &&
@@ -485,7 +493,8 @@ export async function sendThreadMessage(
             run.status === "waiting_input" &&
             run.userId === actor.userId,
         )) {
-          if (targetedRunId && run.id !== targetedRunId) continue;
+          if (targetedRunId ? run.id !== targetedRunId : !takesUntargetedTextAnswer(run.trigger))
+            continue;
           if (
             await answerWaitingRunWithTextInTransaction(tx, {
               ...composerAnswerInput(message),
@@ -655,14 +664,16 @@ export async function sendThreadMessage(
         },
       });
       // A plain message while members wait on the sender answers the sender's latest question
-      // only; questions waiting on someone else stay on their cards, and so does a card that
-      // waits for a click, which typed text cannot answer.
+      // only; questions waiting on someone else, background questions, and cards that wait for
+      // a click stay on their cards.
       const asking = namesNobody
         ? latestWaitingRun(
             await runsWaitingOnText(
               tx,
               target.threadId,
-              activeRuns.filter((run) => run.userId === actor.userId),
+              activeRuns.filter(
+                (run) => run.userId === actor.userId && takesUntargetedTextAnswer(run.trigger),
+              ),
             ),
           )
         : undefined;
@@ -671,6 +682,7 @@ export async function sendThreadMessage(
         namesNobody = false;
         activeRuns = activeRuns.filter((run) => run.botId === asking.botId);
       }
+      const targetedRunId = targetedQuestionRun(activeRuns);
       if (input.imageHandling === "confirm") {
         for (const botId of targetBotIds) {
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
@@ -678,6 +690,7 @@ export async function sendThreadMessage(
             runs: activeRuns.filter((run) => run.botId === botId),
             imageAdmission: deps.imageAdmission,
             replyToMessageId,
+            targetedRunId,
           });
         }
       }
@@ -750,11 +763,15 @@ export async function sendThreadMessage(
       const rank = (candidate: (typeof activeRuns)[number]) =>
         steersMessageFrom(candidate, actor) ? 2 : steersUserMessage(candidate) ? 1 : 0;
       const answeredByBotId = new Map<string, Array<(typeof activeRuns)[number]>>();
-      const targetedRunId = targetedQuestionRun(activeRuns);
       for (const run of activeRuns) {
         if (run.status === "waiting_input") {
-          // Someone else's question stays on its card; this message starts the sender's own run.
-          if (run.userId !== actor.userId || (targetedRunId && run.id !== targetedRunId)) continue;
+          // Someone else's question, and any background question not directly replied to, stays
+          // on its card; this message starts the sender's own run.
+          if (
+            run.userId !== actor.userId ||
+            (targetedRunId ? run.id !== targetedRunId : !takesUntargetedTextAnswer(run.trigger))
+          )
+            continue;
           const answered = await answerWaitingRunWithTextInTransaction(tx, {
             ...composerAnswerInput(message),
             runId: run.id,

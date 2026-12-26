@@ -113,7 +113,12 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       threadId,
       bot: { computer: null, spawnKey: FIRST_BOT_SPAWN_KEY },
     }) as ThreadTarget;
-  function send(target: ThreadTarget, text = "Paris", clientNonce: string = randomUUID()) {
+  function send(
+    target: ThreadTarget,
+    text = "Paris",
+    clientNonce: string = randomUUID(),
+    replyToMessageId?: string,
+  ) {
     return runAsTenant(actor, () =>
       sendThreadMessage(
         {
@@ -125,7 +130,12 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
         },
         actor,
         target,
-        { text, mentions: target.kind === "group" ? [botId] : [], clientNonce },
+        {
+          text,
+          mentions: target.kind === "group" ? [botId] : [],
+          clientNonce,
+          ...(replyToMessageId ? { replyToMessageId } : {}),
+        },
       ),
     );
   }
@@ -902,21 +912,113 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       },
     });
   }
-  function sendConfirmedImage(artifactId: string, text: string) {
+  function sendConfirmedImage(artifactId: string, text: string, replyToMessageId?: string) {
     return runAsTenant(actor, () =>
       sendThreadMessage(
         { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
         actor,
         privateTarget(),
-        { text, artifactIds: [artifactId], imageHandling: "confirm", clientNonce: randomUUID() },
+        {
+          text,
+          artifactIds: [artifactId],
+          imageHandling: "confirm",
+          clientNonce: randomUUID(),
+          ...(replyToMessageId ? { replyToMessageId } : {}),
+        },
       ),
     );
   }
 
+  it.each(["routine", "webhook"] as const)(
+    "keeps a waiting %s question open in a DM until explicitly replied to",
+    async (trigger) => {
+      const waiting = await waitingCard(question, threadId, botId, trigger);
+      const unrelated = await send(privateTarget(), "What's the weather today?");
+      expect(unrelated.runId).not.toBe(waiting.run.id);
+      expect(unrelated.runIds).toEqual([unrelated.runId]);
+      expect(await system.run.findUniqueOrThrow({ where: { id: unrelated.runId! } })).toMatchObject(
+        { status: "queued", trigger: "user" },
+      );
+      await expectPending(waiting);
+      expect(await system.event.count({ where: { runId: waiting.run.id } })).toBe(0);
+
+      const answered = await send(privateTarget(), "Paris", randomUUID(), waiting.message.id);
+      expect(answered).toMatchObject({ runId: waiting.run.id, runIds: [waiting.run.id] });
+      expect(await system.run.findUniqueOrThrow({ where: { id: waiting.run.id } })).toMatchObject({
+        status: "queued",
+        completedAt: null,
+      });
+      expect(
+        await system.message.findUniqueOrThrow({ where: { id: waiting.message.id } }),
+      ).toMatchObject({
+        blocks: [expect.objectContaining({ status: "answered", answer: "choice-2" })],
+      });
+      expect(enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "run.continue", payload: { runId: waiting.run.id } }),
+      );
+    },
+  );
+
+  it.each(["routine", "webhook"] as const)(
+    "keeps a waiting %s question open in a group until explicitly replied to",
+    async (trigger) => {
+      const waiting = await waitingCard(question, groupTarget.threadId, peerBotId, trigger);
+      const plain = await sendPlainToGroup("Status, everyone?");
+      const byBotId = (a: { botId: string }, b: { botId: string }) =>
+        a.botId.localeCompare(b.botId);
+      const started = await system.run.findMany({
+        where: { id: { in: plain.runIds } },
+        select: { botId: true, status: true, trigger: true, groupReplyOptional: true },
+      });
+      expect(started.sort(byBotId)).toEqual(
+        [
+          { botId, status: "queued", trigger: "user", groupReplyOptional: true },
+          { botId: peerBotId, status: "queued", trigger: "user", groupReplyOptional: true },
+        ].sort(byBotId),
+      );
+      await expectPending(waiting);
+
+      const mentioned = await runAsTenant(actor, () =>
+        sendThreadMessage(
+          { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+          actor,
+          groupTarget,
+          { text: "What's the weather today?", mentions: [peerBotId], clientNonce: randomUUID() },
+        ),
+      );
+      expect(mentioned.runIds).not.toContain(waiting.run.id);
+      await expectPending(waiting);
+
+      const replied = await runAsTenant(actor, () =>
+        sendThreadMessage(
+          { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+          actor,
+          groupTarget,
+          {
+            text: "Paris",
+            mentions: [],
+            replyToMessageId: waiting.message.id,
+            clientNonce: randomUUID(),
+          },
+        ),
+      );
+      expect(replied).toMatchObject({ runId: waiting.run.id, runIds: [waiting.run.id] });
+      expect(await system.run.findUniqueOrThrow({ where: { id: waiting.run.id } })).toMatchObject({
+        status: "queued",
+        groupReplyOptional: false,
+      });
+      expect(
+        await system.message.findUniqueOrThrow({ where: { id: waiting.message.id } }),
+      ).toMatchObject({
+        blocks: [expect.objectContaining({ status: "answered", answer: "choice-2" })],
+      });
+    },
+  );
+
   it("associates a confirmed private reply with the waiting routine it answers", async () => {
     const waiting = await waitingCard(question, threadId, botId, "routine");
     const artifact = await privateImage();
-    const result = await sendConfirmedImage(artifact.id, "Paris");
+    const result = await sendConfirmedImage(artifact.id, "Paris", waiting.message.id);
     expect(result.runId).toBe(waiting.run.id);
     const message = await system.message.findFirstOrThrow({
       where: { threadId, seq: result.seq },
@@ -959,6 +1061,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
             artifactIds: [artifact.id],
             imageHandling: "file",
             mentions: kind === "group" ? [botId, peerBotId] : [],
+            replyToMessageId: waiting.message.id,
             clientNonce: randomUUID(),
           },
         ),
@@ -981,7 +1084,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
 
   it("adds no steering row for a text-only answer to a waiting routine", async () => {
     const waiting = await waitingCard(question, threadId, botId, "routine");
-    const result = await send(privateTarget());
+    const result = await send(privateTarget(), "Paris", randomUUID(), waiting.message.id);
     expect(result.runId).toBe(waiting.run.id);
     const message = await system.message.findFirstOrThrow({ where: { threadId, seq: result.seq } });
     expect(await system.steeringMessage.count({ where: { messageId: message.id } })).toBe(0);
