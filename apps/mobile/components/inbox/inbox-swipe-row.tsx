@@ -22,6 +22,8 @@ export type InboxSwipeRowProps = {
   onSnooze?: (until: string | null) => void;
   /** Enters reorder mode for bots in the inbox. */
   onReorder?: () => void;
+  /** False when the server would refuse to delete this chat for the viewer. */
+  canDelete?: boolean;
   children: ReactElement;
 };
 
