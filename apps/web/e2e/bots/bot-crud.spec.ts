@@ -20,7 +20,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await page.waitForURL(/\/app\/[^/]+$/);
 
   const botList = page.locator("aside").first();
-  await expect(botList.getByRole("button", { name: /^Chief/ })).toBeVisible();
+  await expect(botList.getByRole("button", { name: /^Rakazo/ })).toBeVisible();
 
   let createFailed = false;
   let resolveCreateAborted!: () => void;
@@ -37,7 +37,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await dialog.getByPlaceholder("Name your Bot").fill("New Bot");
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await createAborted;
-  await expect(page.getByPlaceholder("Message Chief")).toBeVisible();
+  await expect(page.getByPlaceholder("Message Rakazo")).toBeVisible();
   await expect(dialog).toBeVisible();
   await expect(dialog.getByTestId("create-bot-error")).toBeVisible();
   expect(createFailed).toBe(true);
@@ -325,14 +325,14 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await deleteDialog.getByRole("button", { name: "Delete", exact: true }).click();
 
   await expect(botList.getByText(longUnbrokenName, { exact: true })).toHaveCount(0);
-  await expect(botList.getByRole("button", { name: /^Chief/ })).toBeVisible();
+  await expect(botList.getByRole("button", { name: /^Rakazo/ })).toBeVisible();
   await page.waitForURL((url) => url.pathname !== deletedBotPath);
 
   await page.goto(deletedBotPath);
   await page.waitForURL((url) => url.pathname !== deletedBotPath);
   await expect(botList.getByText(longUnbrokenName, { exact: true })).toHaveCount(0);
-  await expect(botList.getByRole("button", { name: /^Chief/ })).toBeVisible();
-  await expect(page.getByPlaceholder("Message Chief")).toBeVisible();
+  await expect(botList.getByRole("button", { name: /^Rakazo/ })).toBeVisible();
+  await expect(page.getByPlaceholder("Message Rakazo")).toBeVisible();
   await captureScreenshot(page, testInfo, "31-deleted-bot-fallback");
 });
 
@@ -365,8 +365,8 @@ test("the sidebar displays a saved photo from its avatar file", async ({ page },
   );
   await page.reload();
   await failedImage;
-  const chief = page.getByTestId("bots-sidebar").getByRole("button", { name: /^Chief/ });
-  await expect(chief.locator(".rakazo-organic-avatar, .rakazo-logo-avatar")).toBeVisible();
+  const firstBot = page.getByTestId("bots-sidebar").getByRole("button", { name: /^Rakazo/ });
+  await expect(firstBot.locator(".rakazo-organic-avatar, .rakazo-logo-avatar")).toBeVisible();
   await expect(portrait).toHaveCount(0);
   await captureScreenshot(page, testInfo, "sidebar-avatar-file-fallback");
 });

@@ -20,26 +20,26 @@ test("created bots appear as regular bots and reorder across their creator", asy
   await page.keyboard.press("Enter");
 
   const scout = rosterRow(page, /Scout/);
-  const chief = rosterRow(page, /^Chief/);
+  const firstBot = rosterRow(page, /^Rakazo/);
   await expect(scout).toBeVisible({ timeout: 30_000 });
-  await expect(chief).toBeVisible();
+  await expect(firstBot).toBeVisible();
   const sidebar = page.locator("aside").first();
-  await expect(sidebar.getByRole("button", { name: /^(Collapse|Expand) Chief$/ })).toHaveCount(0);
+  await expect(sidebar.getByRole("button", { name: /^(Collapse|Expand) Rakazo$/ })).toHaveCount(0);
   // Both rows use the same inset; creation provenance must not indent a bot.
   const inset = (row: ReturnType<typeof rosterRow>) =>
     row.evaluate((element) => getComputedStyle(element).paddingInlineStart);
-  expect(await inset(scout)).toEqual(await inset(chief));
+  expect(await inset(scout)).toEqual(await inset(firstBot));
   await page.mouse.move(1, 1);
   await captureScreenshot(page, testInfo, "sidebar-created-bots");
 
   await page.reload();
   await expect(scout).toBeVisible();
-  await expect(chief).toBeVisible();
+  await expect(firstBot).toBeVisible();
 
   const rosterOrder = () => sidebar.locator("[data-roster-bot-name]").allTextContents();
   const before = await rosterOrder();
   expect(before).toHaveLength(2);
-  const last = before[1] === "Scout" ? scout : chief;
+  const last = before[1] === "Scout" ? scout : firstBot;
   await last.focus();
   await page.keyboard.press("Alt+ArrowUp");
   await expect.poll(rosterOrder).toEqual([before[1], before[0]]);
