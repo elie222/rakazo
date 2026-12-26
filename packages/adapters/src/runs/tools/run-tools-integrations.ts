@@ -17,6 +17,7 @@ import { webFetchFromTool, webSearchFromTool } from "../../web/web-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { conversationGroupId } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
+import { approvedFileReader, expireCard } from "../files/approved-files.js";
 import { runScopedToolExecutionId } from "../lifecycle/run-effects.js";
 import {
   flushProgress,
@@ -24,7 +25,6 @@ import {
   showNarrationStatus,
 } from "../lifecycle/run-progress.js";
 import { modelCreditBillingEnabled } from "../turn/run-model.js";
-import { approvedFileReader, expireCard } from "./approved-files.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { toolAskFor } from "./run-tool-questions.js";
 import { connectorExecutionName } from "./run-tool-selection.js";

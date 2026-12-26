@@ -1,6 +1,18 @@
 import type { ComputerFile, ComputerFiles } from "@rakazo/adapter-kit";
 
-export type ComputerFileRead = { path: string } & ({ file: ComputerFile } | { error: string });
+/** A file from the bot's computer that a call sends, as its approval card shows it. */
+export interface CallFile {
+  path: string;
+  name: string;
+  size: number;
+  /** SHA-256 of the contents; empty when the file could not be read. */
+  hash: string;
+  error?: string;
+  /** Not the file the last card showed. */
+  changed?: true;
+}
+
+type ComputerFileRead = { path: string } & ({ file: ComputerFile } | { error: string });
 
 /** Reads the files of one call, one at a time, and stops once they pass its limit together. */
 export async function* readComputerFiles(

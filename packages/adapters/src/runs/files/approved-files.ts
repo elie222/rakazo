@@ -9,30 +9,19 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import type { CallFile } from "../../computers/read-computer-files.js";
 import { readComputerFiles } from "../../computers/read-computer-files.js";
 import { withAllowedConnections } from "../../integrations/connection-context.js";
 import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { renewRunLease } from "../lifecycle/run-lifecycle.js";
+import type { ToolCall } from "../tools/run-tool-gate.js";
+import { connectorFileReader } from "../tools/run-tools-files.js";
 import {
   FILE_CHANGED_ON_CARD,
   FILE_CHANGED_RESULT,
   FILE_NOT_COMPARED_ON_CARD,
 } from "./approved-files.prompt.js";
-import type { ToolCall } from "./run-tool-gate.js";
-import { connectorFileReader } from "./run-tools-files.js";
-
-/** A file from the bot's computer that a call sends, as its approval card shows it. */
-export interface CallFile {
-  path: string;
-  name: string;
-  size: number;
-  /** SHA-256 of the contents; empty when the file could not be read. */
-  hash: string;
-  error?: string;
-  /** Not the file the last card showed. */
-  changed?: true;
-}
 
 const hashOf = ({ content }: ComputerFile) => createHash("sha256").update(content).digest("hex");
 

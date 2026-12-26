@@ -63,6 +63,13 @@ import {
   persistTurnCheckpoint,
 } from "../assembly/run-context.js";
 import {
+  checkApprovedFiles,
+  closeUnsent,
+  readCallFiles,
+  recordShownFiles,
+} from "../files/approved-files.js";
+import { FILE_CHANGED_RESULT } from "../files/approved-files.prompt.js";
+import {
   CATALOG_APPROVAL_TOOL,
   claimEffect,
   completeEffect,
@@ -73,13 +80,6 @@ import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lif
 import { notifyRun } from "../lifecycle/run-notifications.js";
 import { publishNarrationBeforeAsk } from "../lifecycle/run-progress.js";
 import { locationInputRefusal, refusal } from "../turn/tool-refusal.js";
-import {
-  checkApprovedFiles,
-  closeUnsent,
-  readCallFiles,
-  recordShownFiles,
-} from "./approved-files.js";
-import { FILE_CHANGED_RESULT } from "./approved-files.prompt.js";
 import { connectorReads } from "./connector-reads.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolRequest } from "./run-tool-request.js";

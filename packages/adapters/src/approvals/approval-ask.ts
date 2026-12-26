@@ -22,8 +22,8 @@ import {
   toolAllowsStandingApproval,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
+import type { CallFile } from "../computers/read-computer-files.js";
 import { unscopedConnectorToolName } from "../integrations/connector-tool-name.js";
-import type { CallFile } from "../runs/tools/approved-files.js";
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
