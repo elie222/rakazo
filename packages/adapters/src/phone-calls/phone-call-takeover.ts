@@ -18,8 +18,12 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { USER_JOINED_NOTE, USER_MISSED_NOTE } from "./call-agent.prompt.js";
 import type { PhoneCallBlock } from "./phone-call-cards.js";
 import { NO_PENDING_HANGUP, transitionPhoneCall, updatePhoneCallCard } from "./phone-call-cards.js";
-import { hashToken, returnToken } from "./phone-call-identity.js";
-import { hangUpProviderCall, phoneCallRecoverAt } from "./phone-call-recovery.js";
+import { callToken, hashToken } from "./phone-call-identity.js";
+import {
+  hangUpProviderCall,
+  PHONE_CALL_RECOVERY_MS,
+  phoneCallRecoverAt,
+} from "./phone-call-recovery.js";
 import type { PhoneCallActor, PhoneCallService } from "./phone-call-service.js";
 import { PHONE_CALL_ROUTES } from "./phone-call-service.js";
 import { takeoverLine } from "./phone-call-takeover-lines.js";
@@ -29,6 +33,8 @@ const NOT_NOW = "This call cannot be taken over right now. Try again in a moment
 const RING_MS = 90_000;
 /** Ringing the phone and, if that fails, bringing the AI back fit in one request of the app. */
 const PROVIDER_MS = 8_000;
+/** By then the request to ring is over, so a ring still unconfirmed lost its process. */
+const REQUEST_MS = 2 * PROVIDER_MS;
 
 /** Where the provider reports each step of a ring. It signs the whole URL, so it can be trusted. */
 export function phoneTakeoverUrl({ deps }: PhoneCallService, callId: string, ring: string): string {
@@ -56,6 +62,7 @@ export async function takeOverPhoneCall(
   // Names this ring and the status to go back to. It fills `streamTokenHash` until the ring ends,
   // so no media stream opens meanwhile and the steps of an earlier ring no longer match.
   const ring = `${status}.${randomUUID()}`;
+  const watch = { callId, ring, externalId };
   const started = await transitionPhoneCall(service.deps, call, {
     // Matching what was just read lets only one of two taps ring the phone. A process moving the
     // AI's audio to a new stream would replace the ring, so that finishes first.
@@ -70,8 +77,7 @@ export async function takeOverPhoneCall(
       // Rings are counted on the card, so none starts once clearing the chat removed it.
       if (!shown) throw new ClientError("CONFLICT", NOT_NOW);
       await jobs.cancelIn(tx, phoneCallRecoverJobKey(callId));
-      const watch = { callId, ring, externalId };
-      await jobs.enqueueIn(tx, phoneCallTakeoverJob(watch, new Date(Date.now() + RING_MS)));
+      await jobs.enqueueIn(tx, phoneCallTakeoverJob(watch, new Date(Date.now() + REQUEST_MS)));
     },
   });
   if (!started) throw new ClientError("CONFLICT", NOT_NOW);
@@ -86,6 +92,7 @@ export async function takeOverPhoneCall(
       },
       AbortSignal.timeout(PROVIDER_MS),
     );
+    await bestEffort("give a ring its time", watchRing(service, watch, RING_MS));
   } catch (error) {
     getLogger().warn("phone_call.takeover_failed", { callId, error });
     if ((errorStatus(error) ?? 500) < 500) {
@@ -99,7 +106,9 @@ export async function takeOverPhoneCall(
         }),
         alongside: (tx) => jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt())),
       });
-      if (!refunded)
+      // The process with the AI may have stopped during the request.
+      if (refunded) await bestEffort("recover a refused takeover", service.recover(callId));
+      else
         await updatePhoneCallCard(
           service.deps,
           call,
@@ -110,7 +119,7 @@ export async function takeOverPhoneCall(
       // Without a clear refusal the phone may ring all the same, so the ring counts.
       const ended = await bestEffort(
         "end a ring that failed to start",
-        endRing(service, { callId, ring, externalId }, "unreachable"),
+        endRing(service, watch, "unreachable"),
       );
       // They joined, stopped it or hung up meanwhile.
       if (ended === false) return;
@@ -167,7 +176,7 @@ export async function phoneTakeoverStep(
     // The user was on the call and hung up, or the call is ending.
     if (!now || now.streamTokenHash === ring) return "hang_up";
     // An old ring must not end the call: the AI is back, or a newer ring redirects the call.
-    return now.streamTokenHash === hashToken(returnToken(callId))
+    return now.streamTokenHash === hashToken(callToken(callId))
       ? returnStream(service, now)
       : "wait";
   }
@@ -198,7 +207,7 @@ function returnStream(service: PhoneCallService, call: TakeoverCall): PhoneStrea
   return {
     say: takeoverLine("back", farLanguage(call)),
     url: service.streamUrl(),
-    parameters: { callId: call.id, token: returnToken(call.id) },
+    parameters: { callId: call.id, token: callToken(call.id) },
   };
 }
 
@@ -215,7 +224,7 @@ async function closeRing(
   // Only a key press joins them. The provider reports voicemail as an answered call too.
   const closed = await transitionPhoneCall(service.deps, call, {
     from: { status: "ringing_user", streamTokenHash: ring },
-    data: { status, streamTokenHash: hashToken(returnToken(callId)) },
+    data: { status, streamTokenHash: hashToken(callToken(callId)) },
     card: () => ({ status, takeover }),
     note: USER_MISSED_NOTE,
     alongside: (tx) =>
@@ -252,14 +261,22 @@ export async function watchPhoneTakeover(
   // Settles a call the provider already ended.
   await service.recover(callId);
   if (await endRing(service, watch, "missed")) return;
-  const { prisma, jobs } = service.deps;
-  await runAsSystem("keep watching a joined call", () =>
+  await watchRing(service, watch, PHONE_CALL_RECOVERY_MS);
+}
+
+/** Looks at the ring again later, unless the call moved on: its job may belong to a newer ring. */
+async function watchRing(
+  { deps: { prisma, jobs } }: PhoneCallService,
+  watch: BackgroundJobPayloads["phone_call.takeover"],
+  delayMs: number,
+): Promise<void> {
+  await runAsSystem("keep watching a takeover", () =>
     prisma.$transaction(async (tx) => {
       const current = await tx.$queryRaw<unknown[]>`
-        SELECT id FROM phone_calls WHERE id = ${callId} AND "streamTokenHash" = ${ring}
-        AND status = 'with_user' FOR UPDATE`;
+        SELECT id FROM phone_calls WHERE id = ${watch.callId} AND "streamTokenHash" = ${watch.ring}
+        AND status <> 'ended' FOR UPDATE`;
       if (current.length)
-        await jobs.enqueueIn(tx, phoneCallTakeoverJob(watch, phoneCallRecoverAt()));
+        await jobs.enqueueIn(tx, phoneCallTakeoverJob(watch, new Date(Date.now() + delayMs)));
     }),
   );
 }

@@ -29,6 +29,6 @@ export function promptText(
     ],
     "plain-text",
     input.value,
-    input.keyboardType,
+    ...(input.keyboardType ? [input.keyboardType] : []),
   );
 }

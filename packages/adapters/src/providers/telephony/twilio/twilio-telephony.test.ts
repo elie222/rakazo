@@ -82,7 +82,7 @@ describe("TwilioTelephonyProvider", () => {
       '<Response><Connect><Stream url="wss://rakazo.example/api/phone-calls/media">' +
         '<Parameter name="callId" value="call-1"/>' +
         '<Parameter name="token" value="a&amp;b&quot;&lt;c&gt;"/>' +
-        "</Stream></Connect></Response>",
+        '</Stream></Connect><Pause length="120"/></Response>',
     );
     expect(form.getAll("StatusCallbackEvent")).toEqual([
       "initiated",
@@ -135,10 +135,12 @@ describe("TwilioTelephonyProvider", () => {
     await twilio.ringUser(CALL, ring, signal);
     await expect(twilio.ringUser(CALL, ring, signal)).rejects.toMatchObject({ status: 400 });
     expect(requests[0]).toMatchObject({ url: `${BASE}Calls/${CALL}.json`, method: "POST" });
+    // One failed answer at the end of a ring would otherwise end the call.
+    const retried = `${stepUrl}#rc=5&amp;rp=all`;
     expect(requests[0]!.form.get("Twiml")).toBe(
       '<Response><Say language="es-MX">Hold &amp; wait</Say>' +
-        `<Dial answerOnBridge="true" callerId="+15550001111" action="${stepUrl}">` +
-        `<Number url="${stepUrl}">+15550002222</Number></Dial></Response>`,
+        `<Dial answerOnBridge="true" callerId="+15550001111" action="${retried}">` +
+        `<Number url="${retried}">+15550002222</Number></Dial></Response>`,
     );
 
     const read = (body: string, url = stepUrl) => {
@@ -164,7 +166,7 @@ describe("TwilioTelephonyProvider", () => {
     await twilio.redirectCall(CALL, back, signal);
     expect(twilio.joinResponse(back).body).toContain(requests.at(-1)!.form.get("Twiml")!);
     expect(requests.at(-1)!.form.get("Twiml")).toMatch(
-      /^<Response><Say language="es-MX">Back &amp; ready<\/Say><Connect><Stream .*<\/Connect><Pause length="60"\/><\/Response>$/,
+      /^<Response><Say language="es-MX">Back &amp; ready<\/Say><Connect><Stream .*<\/Connect><Pause length="120"\/><\/Response>$/,
     );
   });
 

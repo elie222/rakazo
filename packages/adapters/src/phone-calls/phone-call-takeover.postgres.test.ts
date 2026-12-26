@@ -1,9 +1,10 @@
-import type { PhoneJoinStep } from "@rakazo/adapter-kit";
+import type { BackgroundJob, PhoneJoinStep } from "@rakazo/adapter-kit";
 import { clearThread, withLease } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import type { fakeJobs } from "./phone-call.test-support.js";
 import { phoneCallFixture, postgresOnly } from "./phone-call.test-support.js";
-import { hashToken, returnToken } from "./phone-call-identity.js";
+import { callToken, hashToken } from "./phone-call-identity.js";
 import { PHONE_CALL_LEASE_MS, phoneCallLeaseKey } from "./phone-call-recovery.js";
 import {
   phoneTakeoverStep,
@@ -16,11 +17,19 @@ const postgres = postgresOnly ? describe : describe.skip;
 const PHONE = "(415) 555-0123";
 const refusal = () => Object.assign(new Error("refused"), { status: 400 });
 const lostAnswer = () => new Error("timed out");
+const watchedInMs = (jobs: ReturnType<typeof fakeJobs>) => {
+  const [, job] = jobs.enqueueIn.mock.lastCall as unknown as [unknown, BackgroundJob];
+  return job.availableAt!.getTime() - Date.now();
+};
 
 postgres("taking over a phone call (PostgreSQL)", () => {
   const db = phoneCallFixture();
   const { fixture, seed, service, placed, row, card } = db;
   afterAll(() => db.close());
+
+  /** Runs `work` while a process carries the AI's audio, as it does on a live call. */
+  const besideAi = <T>(callId: string, work: () => Promise<T>) =>
+    withLease(db.prisma, phoneCallLeaseKey(callId), { ttlMs: PHONE_CALL_LEASE_MS }, () => work());
 
   async function connected() {
     const run = await seed();
@@ -52,10 +61,13 @@ postgres("taking over a phone call (PostgreSQL)", () => {
   }
 
   it("rings the user once from their own line, then joins them until the call ends", async () => {
-    const { run, calls, callId, externalId, wakes, dialed, takeOver, step } = await connected();
+    const { run, calls, jobs, callId, externalId, wakes, dialed, takeOver, step } =
+      await connected();
     const taps = await Promise.allSettled([takeOver(), takeOver()]);
     expect(taps.map((tap) => tap.status).sort()).toEqual(["fulfilled", "rejected"]);
     expect(dialed.rang).toEqual([{ from: dialed.from, to: "+14155550123" }]);
+    // A confirmed ring gets the time a person needs to answer.
+    expect(watchedInMs(jobs)).toBeGreaterThan(80_000);
     expect(await card(run, callId)).toMatchObject({
       status: "connected",
       takeover: "ringing",
@@ -149,7 +161,7 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     const before = await row(callId);
     const warn = vi.spyOn(getLogger(), "warn");
     vi.spyOn(calls.telephony, "ringUser").mockRejectedValueOnce(refusal());
-    const failed = await takeOver().catch((error: unknown) => error);
+    const failed = await besideAi(callId, () => takeOver().catch((error: unknown) => error));
     expect(failed).toMatchObject({ code: "CONFLICT" });
     // With its old token the AI's stream can still reconnect.
     expect(await row(callId)).toEqual(before);
@@ -166,7 +178,7 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     const warn = vi.spyOn(getLogger(), "warn").mockReturnValue(undefined);
     const ring = vi.spyOn(calls.telephony, "ringUser");
     ring.mockRejectedValueOnce(refusal());
-    await expect(takeOver()).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(besideAi(callId, takeOver)).rejects.toMatchObject({ code: "CONFLICT" });
     ring.mockRejectedValueOnce(lostAnswer());
     await expect(takeOver()).rejects.toMatchObject({ code: "CONFLICT" });
     ring.mockRestore();
@@ -204,6 +216,8 @@ postgres("taking over a phone call (PostgreSQL)", () => {
         payload: { callId, ring: open, externalId },
       }),
     );
+    // Well before the provider gives up on a call nobody carries.
+    expect(watchedInMs(jobs)).toBeLessThan(20_000);
 
     await watch();
     const back = await row(callId);
@@ -225,7 +239,7 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     expect(await card(run, callId)).toMatchObject({ takeover: "unreachable", takeoverRings: 1 });
     expect(await row(callId)).toMatchObject({
       status: "connected",
-      streamTokenHash: hashToken(returnToken(callId)),
+      streamTokenHash: hashToken(callToken(callId)),
     });
     expect(dialed.redirects).toHaveLength(2 - failures);
     expect(jobs.enqueueIn).toHaveBeenLastCalledWith(
@@ -330,11 +344,11 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     await expect(stopRingingUser(calls, run, callId)).rejects.toThrow("timed out");
     expect(await step("accepted", failed)).toBe("hang_up");
     expect(await step("finished", failed)).toMatchObject({
-      parameters: { token: returnToken(callId) },
+      parameters: { token: callToken(callId) },
     });
     expect(await row(callId)).toMatchObject({
       status: "connected",
-      streamTokenHash: hashToken(returnToken(callId)),
+      streamTokenHash: hashToken(callToken(callId)),
     });
   });
 

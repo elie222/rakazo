@@ -32,13 +32,14 @@ import {
 } from "./call-agent.prompt.js";
 import { CALL_AGENT_TOOLS } from "./call-agent.tool-definition.js";
 import { transitionPhoneCall } from "./phone-call-cards.js";
-import { hashToken, phoneCallTokenMatches, returnToken } from "./phone-call-identity.js";
+import { callToken, hashToken, phoneCallTokenMatches } from "./phone-call-identity.js";
 import { readPhoneCallFacts, readPhoneCallLines } from "./phone-call-readers.js";
 import {
   PHONE_CALL_LEASE_MS,
   PHONE_CALL_RECOVERY_MS,
   PHONE_MEDIA_TAIL_MS,
   phoneCallLeaseKey,
+  recoverPhoneMedia,
   renewPhoneCallRecovery,
   TAKEN_OVER,
 } from "./phone-call-recovery.js";
@@ -76,6 +77,7 @@ type MediaInput = {
   bufferMs: number;
   overflowBytes: number;
   stopMedia: () => void;
+  handoverFailed?: boolean;
   stopped: AbortSignal;
   ended: AbortSignal;
 };
@@ -234,8 +236,8 @@ export class PhoneCallBridge {
         this.deps.service.telephony.hangUp(start.callExternalId, AbortSignal.timeout(15_000)),
       );
     if (!call || !phoneCallTokenMatches(token, call.streamTokenHash)) {
-      // Deleted while the far end heard that the AI is back.
-      if (!call && phoneCallTokenMatches(token, hashToken(returnToken(callId)))) await hangUp();
+      // Deleted before its stream opened.
+      if (!call && phoneCallTokenMatches(token, hashToken(callToken(callId)))) await hangUp();
       socket.close(1008, "unknown call");
       return;
     }
@@ -285,6 +287,15 @@ export class PhoneCallBridge {
         },
       );
       if (redirected) return;
+      // A takeover still being requested refuses the handover. If its ring was refused before this
+      // process let go of the call, nothing else brings the AI back at once.
+      if (input.handoverFailed && !stopped.aborted)
+        await bestEffort(
+          "hand over a phone call left behind",
+          recoverPhoneMedia(this.deps, call.id, (lease) =>
+            this.deps.service.redirect(call.id, start.callExternalId, { lease }),
+          ),
+        );
       await wake();
     } catch (error) {
       // The provider hung up mid-call: the status callback settles it.
@@ -401,12 +412,12 @@ export class PhoneCallBridge {
     const { service } = this.deps;
     const redirect = async () => {
       if (finishingMedia || stopped.aborted || lease.signal.aborted) return false;
-      return (
-        (await bestEffort(
-          "hand over a phone call",
-          service.redirect(call.id, externalId, { stopped, lease }),
-        )) === true
+      const moved = await bestEffort(
+        "hand over a phone call",
+        service.redirect(call.id, externalId, { stopped, lease }),
       );
+      input.handoverFailed = !moved;
+      return moved === true;
     };
     // A closed upgrade has no frames to replay. An open stream can still carry opening speech.
     if (this.draining && !stopped.aborted && input.ended.aborted) return redirect();

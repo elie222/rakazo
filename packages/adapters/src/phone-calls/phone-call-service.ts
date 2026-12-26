@@ -53,7 +53,7 @@ import {
   transitionPhoneCall,
   updatePhoneCallCard,
 } from "./phone-call-cards.js";
-import { callIdFor, hashToken } from "./phone-call-identity.js";
+import { callIdFor, callToken, hashToken } from "./phone-call-identity.js";
 import { readPhoneCallLines } from "./phone-call-readers.js";
 import {
   ENDED_BY,
@@ -231,7 +231,7 @@ export class PhoneCallService {
     if (refused) return refused;
     const line = await this.lineFor(run);
     if ("error" in line) return line;
-    const token = randomBytes(32).toString("base64url");
+    const token = callToken(callId);
     const maxSeconds = this.deps.limits.maxCallMinutes * 60;
     const block: PhoneCallBlock = {
       kind: "phone_call",

@@ -20,6 +20,13 @@ const TIMEOUT_MS = 15_000;
 const MAX_RESPONSE_BYTES = 256 * 1024;
 const CALL_SID = /^CA[0-9a-f]{32}$/;
 const NUMBER_SID = /^PN[0-9a-f]{32}$/;
+/**
+ * Keeps a call up until something redirects it: a stream that closes and a ring that is over must
+ * not end it. Longer than any ring and any wait for a backup job.
+ */
+const PAUSE = '<Pause length="120"/>';
+/** Twilio's settings to ask again after any failed answer. It leaves the fragment out of the signature. */
+const RETRY = "#rc=5&rp=all";
 
 const callResource = z.object({
   sid: z.string().regex(CALL_SID),
@@ -121,7 +128,7 @@ export class TwilioTelephonyProvider implements TelephonyProvider {
     request: { from: string; to: string; introduction: PhoneSpokenLine; stepUrl: string },
     signal: AbortSignal,
   ) {
-    const url = escapeXml(request.stepUrl);
+    const url = escapeXml(request.stepUrl + RETRY);
     await this.updateCall(
       externalId,
       `<Response>${sayTwiml(request.introduction)}` +
@@ -181,8 +188,7 @@ export class TwilioTelephonyProvider implements TelephonyProvider {
     // A document that ends without hanging up connects the two sides.
     if (reply === "join") return twimlResponse("<Response/>");
     if (reply === "hang_up") return twimlResponse("<Response><Hangup/></Response>");
-    // Longer than any ring: by then something redirected the call.
-    if (reply === "wait") return twimlResponse('<Response><Pause length="120"/></Response>');
+    if (reply === "wait") return twimlResponse(`<Response>${PAUSE}</Response>`);
     if ("url" in reply) return twimlResponse(streamTwiml(reply));
     // Any key posts back to the same URL, even #, which by default only submits earlier digits.
     // Voicemail presses none and is hung up.
@@ -293,8 +299,7 @@ function streamTwiml({ url, parameters, say }: PhoneStreamTarget) {
     .map(([name, value]) => `<Parameter name="${escapeXml(name)}" value="${escapeXml(value)}"/>`)
     .join("");
   const stream = `<Connect><Stream url="${escapeXml(url)}">${values}</Stream></Connect>`;
-  // The pause outlasts a new ring's request and the wait for the recover job.
-  return `<Response>${say ? `${sayTwiml(say)}${stream}<Pause length="60"/>` : stream}</Response>`;
+  return `<Response>${say ? sayTwiml(say) : ""}${stream}${PAUSE}</Response>`;
 }
 
 function escapeXml(value: string) {

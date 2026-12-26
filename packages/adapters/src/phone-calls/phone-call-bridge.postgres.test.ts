@@ -941,34 +941,43 @@ postgres("phone call bridge (PostgreSQL)", () => {
     await next.drain();
   });
 
-  it.each(["its voice connection drops", "it was deleted", "it was deleted before the AI is back"])(
-    "hangs up itself when %s, as the call can outlive its stream",
-    async (reason) => {
-      const { bridge, calls, telephony, callId, externalId, run, started, socket } =
-        await connect();
-      const session = await started();
-      const remove = () => db.fixture(() => db.prisma.phoneCall.delete({ where: { id: callId } }));
-      if (reason === "its voice connection drops") session.emit({ type: "closed", error: "lost" });
-      else if (reason === "it was deleted") {
-        await remove();
-        session.emit({ type: "tool_call", callId: "end", name: "end_call", arguments: "{}" });
-      } else {
-        await takeOverPhoneCall(calls, run, callId, "415 555 0123");
-        socket.receive({ event: "stop" });
-        await stopRingingUser(calls, run, callId);
-        await remove();
-        const customParameters = telephony.calls.get(externalId)!.stream.parameters;
-        const back = new FakeSocket();
-        bridge.accept(back as unknown as WebSocket);
-        back.receive({
-          event: "start",
-          start: { streamSid: STREAM, callSid: externalId, customParameters },
-        });
-      }
+  it.each([
+    "its voice connection drops",
+    "it was deleted",
+    "it was deleted before anyone answered",
+    "it was deleted before the AI is back",
+  ])("hangs up itself when %s, as the call can outlive its stream", async (reason) => {
+    const { bridge, calls, telephony, callId, externalId, run, start, started, socket } =
+      await connect();
+    const remove = () => db.fixture(() => db.prisma.phoneCall.delete({ where: { id: callId } }));
+    if (reason === "it was deleted before anyone answered") {
+      await remove();
+      start();
       await vi.waitFor(() => expect(telephony.calls.get(externalId)?.status).toBe("completed"));
       await bridge.drain();
-    },
-  );
+      return;
+    }
+    const session = await started();
+    if (reason === "its voice connection drops") session.emit({ type: "closed", error: "lost" });
+    else if (reason === "it was deleted") {
+      await remove();
+      session.emit({ type: "tool_call", callId: "end", name: "end_call", arguments: "{}" });
+    } else {
+      await takeOverPhoneCall(calls, run, callId, "415 555 0123");
+      socket.receive({ event: "stop" });
+      await stopRingingUser(calls, run, callId);
+      await remove();
+      const customParameters = telephony.calls.get(externalId)!.stream.parameters;
+      const back = new FakeSocket();
+      bridge.accept(back as unknown as WebSocket);
+      back.receive({
+        event: "start",
+        start: { streamSid: STREAM, callSid: externalId, customParameters },
+      });
+    }
+    await vi.waitFor(() => expect(telephony.calls.get(externalId)?.status).toBe("completed"));
+    await bridge.drain();
+  });
 
   it.each(["wait_on_hold", "person_answered", "end_call"])(
     "keeps the agent on when it uses %s before a refused takeover",
@@ -997,6 +1006,43 @@ postgres("phone call bridge (PostgreSQL)", () => {
       await vi.waitFor(() => expect(session.toolResults).toHaveLength(2));
       expect(session.toolResults[1]?.output).not.toMatch(/Could not/);
       await bridge.drain();
+    },
+  );
+
+  it.each(["after the AI left", "while the AI leaves"])(
+    "keeps the call when its process stops and the ring is refused %s",
+    async (moment) => {
+      const { bridge, calls, telephony, callId, externalId, run, socket, started } =
+        await connect();
+      const session = await started();
+      const ringing = deferred();
+      const refuse = deferred();
+      vi.spyOn(calls.telephony, "ringUser").mockImplementationOnce(async () => {
+        ringing.resolve();
+        await refuse.promise;
+        throw Object.assign(new Error("refused"), { status: 400 });
+      });
+      const refused = expect(
+        takeOverPhoneCall(calls, run, callId, "415 555 0123"),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      await ringing.promise;
+      const redirects = () => telephony.calls.get(externalId)!.redirects;
+      const settle = async () => {
+        refuse.resolve();
+        await refused;
+      };
+      if (moment === "while the AI leaves")
+        session.close = async () => {
+          await settle();
+          expect(redirects()).toHaveLength(0);
+        };
+      await bridge.drain();
+      await settle();
+      expect(socket.closedWith).toBe(1000);
+      expect(redirects()).toHaveLength(1);
+      expect((await db.row(callId)).streamTokenHash).toBe(
+        hashToken(redirects()[0]!.parameters.token!),
+      );
     },
   );
 

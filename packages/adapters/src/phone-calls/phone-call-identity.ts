@@ -13,12 +13,13 @@ export function phoneCallTokenMatches(token: string, storedHash: string): boolea
 }
 
 /**
- * The media secret the AI comes back with after a takeover. It is the same each time, so every
- * answer that brings the AI back opens the same stream, in whatever order they arrive.
+ * The media secret of a call's first stream and of every return from a takeover. It is the same
+ * each time, so every answer that brings the AI back opens the same stream, in whatever order they
+ * arrive, and a stream still proves itself once its call was deleted.
  */
-export function returnToken(callId: string): string {
+export function callToken(callId: string): string {
   return createHmac("sha256", resolveEncryptionKey())
-    .update(`phone-call-return:${callId}`)
+    .update(`phone-call:${callId}`)
     .digest("base64url");
 }
 
