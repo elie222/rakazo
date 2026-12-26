@@ -248,6 +248,15 @@ export function oidcDiscovery(config: OidcConfig) {
           }
           return info;
         },
+        // The provider's own logout page, from its discovery document. No return address is sent, so
+        // a client's callbackURL never reaches the provider. Null leaves a Rakazo-only sign-out.
+        createEndSessionURL: async (data) => {
+          const idToken = await openIdToken(ctx.secretConfig, data.idToken);
+          if (!idToken || idTokenClaims(idToken)?.iss !== config.issuer) return null;
+          // Only what discovery already loaded: signing out must not wait for the provider.
+          const url = await provider?.createEndSessionURL?.({ idToken });
+          return url?.protocol === "https:" ? url : null;
+        },
         accountSubject: async (data) => {
           const resolved = await getProvider();
           if (!resolved.accountSubject) throw unavailable();
@@ -289,6 +298,14 @@ export function oidcAccountSubject(issuer: string, subject: string) {
     .digest("hex");
 }
 
+function idTokenClaims(idToken: string): Record<string, unknown> | null {
+  try {
+    return JSON.parse(Buffer.from(idToken.split(".")[1] ?? "", "base64url").toString());
+  } catch {
+    return null;
+  }
+}
+
 /** Stored ID tokens were verified during linking; bind their subject to the stored account ID. */
 export async function isCurrentOidcAccount(
   account: { providerId: string; accountId: string; idToken?: string | null },
@@ -297,15 +314,10 @@ export async function isCurrentOidcAccount(
 ) {
   if (!issuer || account.providerId !== "oidc") return false;
   const idToken = await openIdToken(key, account.idToken);
-  if (!idToken) return false;
-  try {
-    const claims = JSON.parse(Buffer.from(idToken.split(".")[1] ?? "", "base64url").toString());
-    return (
-      claims.iss === issuer &&
-      typeof claims.sub === "string" &&
-      account.accountId === oidcAccountSubject(issuer, claims.sub)
-    );
-  } catch {
-    return false;
-  }
+  const claims = idToken ? idTokenClaims(idToken) : null;
+  return (
+    claims?.iss === issuer &&
+    typeof claims.sub === "string" &&
+    account.accountId === oidcAccountSubject(issuer, claims.sub)
+  );
 }

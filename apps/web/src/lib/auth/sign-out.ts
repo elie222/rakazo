@@ -6,9 +6,11 @@ import {
   sessionChangedUnderPage,
 } from "../calls/call-session";
 import { clearComposerDrafts } from "../composer/composer-draft";
+import { desktopBridge } from "../platform/desktop";
 import { clearSpaceSelection } from "../query/rpc";
 import { authClient } from "./auth";
 import { holdSsoAutoStart } from "./sso-auto-start";
+import { openSsoPopup } from "./sso-flow";
 
 /** Kept across the reload after a failed sign-out, so the fresh page can say it failed. */
 export const LOG_OUT_FAILED_KEY = "rakazo.logOutFailed";
@@ -30,12 +32,22 @@ export async function signOut(destination: string): Promise<void> {
   // Held before asking: a lost answer can still mean the session ended. A sign-out that really
   // failed reloads signed in, which releases it.
   holdSsoAutoStart();
-  const result = await authClient.signOut().catch(() => null);
+  const result = await authClient
+    .signOut({ fetchOptions: { body: { disableRedirect: true } } })
+    .catch(() => null);
   if (result && !result.error) {
     forgetSignedInUser();
     clearSpaceSelection();
     clearComposerDrafts();
-    window.location.assign(destination);
+    const provider = providerSignOutUrl(result.data);
+    const desktop = desktopBridge();
+    if (provider && desktop) {
+      // Where sign-in ran, so where the provider's session is: the user's browser, or the app's
+      // own popup when the browser cannot return to the app.
+      if (desktop.sso) window.open(provider, "_blank", "noopener,noreferrer");
+      else openSsoPopup(provider);
+    }
+    window.location.assign(provider && !desktop ? provider : destination);
   } else {
     try {
       sessionStorage.setItem(LOG_OUT_FAILED_KEY, "1");
@@ -43,6 +55,16 @@ export async function signOut(destination: string): Promise<void> {
       // No storage: the page still reloads, without the failure message.
     }
     window.location.reload();
+  }
+}
+
+/** The identity provider's logout page, when the server returned one for this account. */
+function providerSignOutUrl(data: { url?: string } | null): string | null {
+  if (!data?.url) return null;
+  try {
+    return new URL(data.url).protocol === "https:" ? data.url : null;
+  } catch {
+    return null;
   }
 }
 

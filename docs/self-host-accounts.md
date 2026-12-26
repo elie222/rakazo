@@ -449,7 +449,20 @@ test account after setup, and once more through **Sign in again** in account set
 **Removing people.** Signing in through the provider is checked only when a session starts.
 Turning someone off in Entra or Authentik ends their Rakazo access only through
 [SCIM](#directory-provisioning-scim): both providers can send it. Without SCIM, deactivate them
-with `account-status.js` as well. Signing out of Rakazo does not sign out of the provider.
+with `account-status.js` as well.
+
+### Signing out
+
+When the provider's discovery document lists an `end_session_endpoint`, as Entra, Authentik and
+Keycloak do, signing out of Rakazo on web or desktop also opens the provider's logout page.
+Otherwise the next person on a shared computer could use SSO without signing in at the provider.
+There is nothing to configure or register. The page is the provider's own: it decides which
+sessions end, and does not lead back to Rakazo. This applies to anyone whose account is linked
+to SSO, however they signed in this time.
+
+Desktop opens the page where its SSO sign-in runs: the default browser, or a window in the app
+when the browser cannot return to it. Mobile and Exact end only the Rakazo session. So does every
+app when the provider lists no logout page or its discovery document could not be loaded.
 
 ### Sign-in hints
 
