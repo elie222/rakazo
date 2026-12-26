@@ -824,7 +824,7 @@ test("a device-code sign-in shows its setup before issuing the code", async ({
     route.fulfill({ json: { json: { status: "pending" } } }),
   );
   await signup(page, `device-code-${stamp}@rakazo.test`, "password12", "Device Code Preview");
-  await page.getByRole("button", { name: "ChatGPT subscription", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in with ChatGPT", exact: true }).click();
   await expect(
     page.getByText("Turn on device code sign-in in ChatGPT security settings"),
   ).toBeVisible();
@@ -837,7 +837,7 @@ test("a device-code sign-in shows its setup before issuing the code", async ({
   expect(codesIssued).toBe(0);
   await captureScreenshot(page, testInfo, "onboarding-device-code-setup");
   const opened = page.waitForEvent("popup", { timeout: 1000 }).catch(() => null);
-  await page.getByRole("button", { name: "Sign in with ChatGPT" }).click();
+  await page.getByRole("button", { name: "Get code" }).click();
   await expect(page.getByText("TI9B-J5KAM")).toBeVisible();
   // The page opens only when the person asks, so they never land there without the code.
   expect(await opened).toBeNull();
