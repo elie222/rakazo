@@ -75,5 +75,9 @@ export function macAppFailure(
   return app ? errors[app][status] : "Unavailable";
 }
 
+export function alarmDay(ringsOn: string) {
+  return `By the phone's clock this rings on ${ringsOn}. Tell the owner that date, even if you expected another: the phone can be in another time zone, or the time passed before they approved.`;
+}
+
 export const LOCATION_INPUT_UNAVAILABLE =
   "Do not send or save one-time location coordinates. Use a place name or ask the owner which area to use.";

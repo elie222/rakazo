@@ -43,7 +43,7 @@ export type PhoneAlarmOperation = z.infer<typeof PhoneAlarmOperation>;
 /** An iPhone gives the alarm's id. Android's Clock app takes the request but never confirms it. */
 const saved = z.union([z.object({ id: z.uuid() }), z.object({ checkClockApp: z.literal(true) })]);
 /** The day it rings by the phone's clock, which can be in another time zone than the account. */
-const rings = z.object({ date: z.iso.date() });
+const rings = z.object({ ringsOn: z.iso.date() });
 
 export const PhoneAlarmResults = {
   set_alarm: saved.and(rings),

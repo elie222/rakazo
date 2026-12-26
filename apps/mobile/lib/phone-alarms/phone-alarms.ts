@@ -68,9 +68,9 @@ export async function preparePhoneAlarm(
             ? ok({ checkClockApp: true })
             : unsupported;
         const [hour, minute] = clockTime(operation.input.time);
-        const date = await ringDate(hour, minute);
+        const ringsOn = await ringDate(hour, minute);
         return clock.setAlarm(hour, minute, label)
-          ? ok({ checkClockApp: true, date })
+          ? ok({ checkClockApp: true, ringsOn })
           : unsupported;
       },
     };
@@ -84,8 +84,8 @@ export async function preparePhoneAlarm(
       switch (operation.action) {
         case "set_alarm": {
           const [hour, minute] = clockTime(operation.input.time);
-          const date = await ringDate(hour, minute);
-          return ok({ id: await alarms.setAlarm(hour, minute, operation.input.label), date });
+          const ringsOn = await ringDate(hour, minute);
+          return ok({ id: await alarms.setAlarm(hour, minute, operation.input.label), ringsOn });
         }
         case "start_timer": {
           const { label } = operation.input;

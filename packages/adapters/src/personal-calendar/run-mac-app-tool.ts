@@ -1,12 +1,17 @@
 import type { CalendarResponse } from "@rakazo/contracts";
-import { isCalendarOperation, LocationResults, NativeDeviceOperation } from "@rakazo/contracts";
+import {
+  isCalendarOperation,
+  LocationResults,
+  NativeDeviceOperation,
+  PhoneAlarmResults,
+} from "@rakazo/contracts";
 import { locationSecrets } from "@rakazo/core";
 import { uncertainEffectResult } from "../approvals/approval-effect.js";
 import { redactConnectorPayload } from "../integrations/connector-safety.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { addRunSecrets } from "../runs/assembly/run-context.js";
 import type { ToolHandler } from "../runs/tools/run-tool-gate.js";
-import { macAppFailure } from "./mac-app.prompt.js";
+import { alarmDay, macAppFailure } from "./mac-app.prompt.js";
 import { requestNativeCalendar } from "./native-calendar.js";
 
 export const macAppTool: ToolHandler = async (ctx, call) => {
@@ -51,5 +56,8 @@ export function macAppOutcome(
 ) {
   if (result.status !== "ok")
     return { status: result.status, error: macAppFailure(operation, result.status) };
-  return { untrusted: true, status: "ok", data: redactConnectorPayload(result.data, ctx.secrets) };
+  const data = redactConnectorPayload(result.data, ctx.secrets);
+  if (operation.action !== "set_alarm") return { untrusted: true, status: "ok", data };
+  const { ringsOn } = PhoneAlarmResults.set_alarm.parse(result.data);
+  return { note: alarmDay(ringsOn), untrusted: true, status: "ok", data };
 }

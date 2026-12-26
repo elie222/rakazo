@@ -45,7 +45,7 @@ it("sets an iPhone alarm only when performed, once the owner allowed it", async 
   expect(native.setAlarm).not.toHaveBeenCalled();
   expect("perform" in prepared && (await prepared.perform())).toEqual({
     status: "ok",
-    data: { id, date: "2026-12-25" },
+    data: { id, ringsOn: "2026-12-25" },
   });
   expect(native.setAlarm).toHaveBeenCalledExactlyOnceWith(7, 0, "Wake up");
 });
@@ -153,14 +153,17 @@ it.each([
   ["the repeated hour, before it", LONDON, "2026-10-24T23:10:00Z", "01:30", "2026-10-25"],
   ["the repeated hour, passed once", LONDON, "2026-10-25T00:45:00Z", "01:30", "2026-10-25"],
   ["the repeated hour, passed twice", LONDON, "2026-10-25T01:45:00Z", "01:30", "2026-10-26"],
-])("says the day its own clock next shows the time: %s", async (_, zone, now, time, date) => {
+])("says the day its own clock next shows the time: %s", async (_, zone, now, time, ringsOn) => {
   vi.stubEnv("TZ", zone);
   vi.setSystemTime(new Date(now));
   native.authorize.mockResolvedValue(true);
   native.setAlarm.mockReset().mockReturnValue(id);
   const alarm: PhoneAlarmOperation = { action: "set_alarm", input: { time, label: "Wake up" } };
-  expect(await serve(alarm, false)).toEqual({ status: "ok", data: { id, date } });
-  expect(await serve(alarm, true)).toEqual({ status: "ok", data: { checkClockApp: true, date } });
+  expect(await serve(alarm, false)).toEqual({ status: "ok", data: { id, ringsOn } });
+  expect(await serve(alarm, true)).toEqual({
+    status: "ok",
+    data: { checkClockApp: true, ringsOn },
+  });
 });
 
 it("lets a minute about to start go by, so the day it says is the day it rings", async () => {
@@ -173,6 +176,6 @@ it("lets a minute about to start go by, so the day it says is the day it rings",
   });
   const answer = serve(wake, false);
   await vi.advanceTimersByTimeAsync(5_000);
-  expect(await answer).toMatchObject({ data: { date: "2026-12-26" } });
+  expect(await answer).toMatchObject({ data: { ringsOn: "2026-12-26" } });
   expect(setAt).toBeGreaterThanOrEqual(new Date(2026, 11, 25, 7).getTime());
 });
