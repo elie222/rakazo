@@ -290,14 +290,34 @@ describe("icon candidates", () => {
     ]);
   });
 
+  it("does not swallow icons after self-closing elements inside inline svg or math", () => {
+    expect(
+      iconCandidates(
+        `<svg><title/></svg>
+         <math><style /></math>
+         <link rel="icon" href="/real.png">`,
+        "https://example.test/",
+      ),
+    ).toEqual(["https://example.test/real.png"]);
+
+    // Outside foreign content, `<title/>` is not self-closing in HTML5.
+    expect(
+      iconCandidates('<title/><link rel="icon" href="/inside-title.png">', "https://example.test/"),
+    ).toEqual([]);
+  });
+
   it("decodes named and numeric character references safely in attribute values", () => {
     const candidates = iconCandidates(
-      `<link rel="icon" href="/icon.png?a=1&amp;b=2&#38;c=&#x26;q=&quot;&apos;&lt;&gt;&raw=ok">
+      `<link rel="icon" href="/icon.png?a=1&amp;b=2&#38;c=&#x26;q=&quot;&apos;&lt;&gt;&raw=ok&amp=2&ampx=3">
+       <link rel="icon" href="/assets&sol;icon&period;png?a=1&#38b=2&#x26z=3&quest;k&equals;v">
+       <link rel="icon" href="/hex.png?x=&#x26c=3">
        <link rel="icon" href="/bad.png?z=&#0;&s=&#xD800;&hi=&#x110000;&big=&#99999999999999999999;">`,
       "https://example.test/",
     );
     expect(candidates).toEqual([
-      "https://example.test/icon.png?a=1&b=2&c=&q=%22%27%3C%3E&raw=ok",
+      "https://example.test/icon.png?a=1&b=2&c=&q=%22%27%3C%3E&raw=ok&amp=2&ampx=3",
+      "https://example.test/assets/icon.png?a=1&b=2&z=3?k=v",
+      "https://example.test/hex.png?x=%C9%AC=3",
       "https://example.test/bad.png?z=%EF%BF%BD&s=%EF%BF%BD&hi=%EF%BF%BD&big=%EF%BF%BD",
     ]);
   });

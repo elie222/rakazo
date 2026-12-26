@@ -246,9 +246,39 @@ const NAMED_ENTITIES = new Map<string, string>([
   ["quot", '"'],
   ["QUOT", '"'],
   ["apos", "'"],
+  ["nbsp", "\u00A0"],
+  ["sol", "/"],
+  ["period", "."],
+  ["colon", ":"],
+  ["quest", "?"],
+  ["equals", "="],
+  ["num", "#"],
+  ["percnt", "%"],
+  ["plus", "+"],
+  ["tilde", "\u02DC"],
+  ["lowbar", "_"],
+  ["hyphen", "\u2010"],
+  ["dash", "\u2010"],
+  ["comma", ","],
+  ["semi", ";"],
+  ["excl", "!"],
+  ["ast", "*"],
+  ["lpar", "("],
+  ["rpar", ")"],
+  ["lsqb", "["],
+  ["rsqb", "]"],
+  ["lcub", "{"],
+  ["rcub", "}"],
+  ["commat", "@"],
+  ["dollar", "$"],
+  ["bsol", "\\"],
+  ["vert", "|"],
+  ["verbar", "|"],
+  ["Hat", "^"],
+  ["grave", "`"],
 ]);
 
-const ENTITY_PATTERN = /&(?:(amp|AMP|lt|LT|gt|GT|quot|QUOT|apos)|#(\d+)|#[xX]([0-9a-fA-F]+));/g;
+const ENTITY_PATTERN = /&(?:([a-zA-Z]+);|#(\d+);?|#[xX]([0-9a-fA-F]+);?)/g;
 
 function isAsciiWhitespace(code: number): boolean {
   return code === 9 || code === 10 || code === 12 || code === 13 || code === 32;
@@ -271,6 +301,7 @@ function scanHeadTags(html: string): { baseHref: string | undefined; links: TagA
   let baseHref: string | undefined;
   const links: TagAttributes[] = [];
   let templateDepth = 0;
+  let foreignDepth = 0;
   let i = 0;
 
   while (i < len) {
@@ -300,8 +331,12 @@ function scanHeadTags(html: string): { baseHref: string | undefined; links: TagA
         while (nameEnd < len && !isTagNameEnd(html.charCodeAt(nameEnd))) nameEnd += 1;
         const tagName = html.slice(lt + 2, nameEnd).toLowerCase();
         const end = readTagAttributes(html, nameEnd, undefined);
-        if (end.closed && tagName === "template" && templateDepth > 0) {
-          templateDepth -= 1;
+        if (end.closed) {
+          if (tagName === "template" && templateDepth > 0) {
+            templateDepth -= 1;
+          } else if ((tagName === "svg" || tagName === "math") && foreignDepth > 0) {
+            foreignDepth -= 1;
+          }
         }
         i = end.nextIndex;
       } else {
@@ -325,13 +360,18 @@ function scanHeadTags(html: string): { baseHref: string | undefined; links: TagA
     i = end.nextIndex;
     if (!end.closed) break;
 
-    if (tagName === "plaintext") break;
+    const foreignSelfClosing = foreignDepth > 0 && end.selfClosing;
+    if (tagName === "plaintext" && !foreignSelfClosing) break;
     if (RAW_TEXT_ELEMENTS.has(tagName)) {
-      i = skipRawText(html, i, tagName);
+      if (!foreignSelfClosing) i = skipRawText(html, i, tagName);
       continue;
     }
     if (tagName === "template") {
       templateDepth += 1;
+      continue;
+    }
+    if ((tagName === "svg" || tagName === "math") && !end.selfClosing) {
+      foreignDepth += 1;
       continue;
     }
     if (attrs) {
@@ -389,16 +429,28 @@ function readTagAttributes(
   html: string,
   start: number,
   attrs: TagAttributes | undefined,
-): { closed: boolean; nextIndex: number } {
+): { closed: boolean; selfClosing: boolean; nextIndex: number } {
   const len = html.length;
   let i = start;
 
   while (i < len) {
-    while (i < len && (isAsciiWhitespace(html.charCodeAt(i)) || html.charCodeAt(i) === 47)) {
-      i += 1;
+    let slashBeforeGt = false;
+    while (i < len) {
+      const code = html.charCodeAt(i);
+      if (isAsciiWhitespace(code)) {
+        slashBeforeGt = false;
+        i += 1;
+      } else if (code === 47) {
+        slashBeforeGt = true;
+        i += 1;
+      } else {
+        break;
+      }
     }
-    if (i >= len) return { closed: false, nextIndex: len };
-    if (html.charCodeAt(i) === 62) return { closed: true, nextIndex: i + 1 };
+    if (i >= len) return { closed: false, selfClosing: false, nextIndex: len };
+    if (html.charCodeAt(i) === 62) {
+      return { closed: true, selfClosing: slashBeforeGt, nextIndex: i + 1 };
+    }
 
     const nameStart = i;
     if (html.charCodeAt(i) === 61) i += 1;
@@ -415,17 +467,17 @@ function readTagAttributes(
     if (i < len && html.charCodeAt(i) === 61) {
       i += 1;
       while (i < len && isAsciiWhitespace(html.charCodeAt(i))) i += 1;
-      if (i >= len) return { closed: false, nextIndex: len };
+      if (i >= len) return { closed: false, selfClosing: false, nextIndex: len };
       const quote = html.charCodeAt(i);
       if (quote === 34 || quote === 39) {
         const valueStart = i + 1;
         const close = html.indexOf(quote === 34 ? '"' : "'", valueStart);
-        if (close === -1) return { closed: false, nextIndex: len };
+        if (close === -1) return { closed: false, selfClosing: false, nextIndex: len };
         if (attrs) rawValue = html.slice(valueStart, close);
         i = close + 1;
       } else if (quote === 62) {
         recordAttribute(attrs, name, "");
-        return { closed: true, nextIndex: i + 1 };
+        return { closed: true, selfClosing: false, nextIndex: i + 1 };
       } else {
         const valueStart = i;
         while (i < len) {
@@ -440,7 +492,7 @@ function readTagAttributes(
     if (attrs) recordAttribute(attrs, name, rawValue);
   }
 
-  return { closed: false, nextIndex: len };
+  return { closed: false, selfClosing: false, nextIndex: len };
 }
 
 function recordAttribute(attrs: TagAttributes | undefined, name: string, rawValue: string) {
@@ -459,8 +511,8 @@ function decodeHtmlEntities(value: string): string {
   if (!value.includes("&")) return value;
   return value.replace(
     ENTITY_PATTERN,
-    (_match, named: string | undefined, dec: string | undefined, hex: string | undefined) => {
-      if (named !== undefined) return NAMED_ENTITIES.get(named)!;
+    (match, named: string | undefined, dec: string | undefined, hex: string | undefined) => {
+      if (named !== undefined) return NAMED_ENTITIES.get(named) ?? match;
       const codePoint = Number.parseInt(dec ?? hex!, dec !== undefined ? 10 : 16);
       if (
         !Number.isFinite(codePoint) ||
