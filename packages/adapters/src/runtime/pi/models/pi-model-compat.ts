@@ -37,9 +37,7 @@ export function applyPiModelCompatibility(models: MutableModels): MutableModels 
         native ? current.map((model) => (model.id === id ? astra : model)) : [...current, astra],
       getAllModels: () =>
         native
-          ? (endpoint.getAllModels?.() ?? current).map((model) =>
-              model.id === id ? astra : model,
-            )
+          ? (endpoint.getAllModels?.() ?? current).map((model) => (model.id === id ? astra : model))
           : [...(endpoint.getAllModels?.() ?? current), astra],
     });
   }
