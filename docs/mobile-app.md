@@ -73,8 +73,8 @@ On iPhone, Rakazo adds actions to Shortcuts, Siri and the Action button:
   Progress shows in the Dynamic Island and on the Lock Screen.
 - **Open Bot**, **Start Voice Chat** and **Run Routine**.
 
-On Apple Watch, you can speak to a bot from any chat, and the **Talk to Bot** shortcut can be
-assigned to the Action button on Apple Watch Ultra.
+On Apple Watch, you can speak to a bot from any chat. On Apple Watch Ultra with watchOS 26 or
+later, open **Settings → Action Button**, choose **Talk to Bot**, and pick a bot.
 
 ## Apple Watch
 

@@ -3,9 +3,18 @@ import ImageIO
 import SwiftUI
 import WidgetKit
 
+@main
+struct RakazoWatchWidgets: WidgetBundle {
+  var body: some Widget {
+    ChatComplication()
+    if #available(watchOS 26.0, *) {
+      TalkToBotControl()
+    }
+  }
+}
+
 /// A watch face complication for one bot: a tap opens its chat and starts listening. Without a bot
 /// it opens the app.
-@main
 struct ChatComplication: Widget {
   var body: some WidgetConfiguration {
     AppIntentConfiguration(
@@ -27,6 +36,31 @@ struct ChatComplicationIntent: WidgetConfigurationIntent {
 
   init() {}
   init(bot: ChatEntity) { self.bot = bot }
+}
+
+/// Action Button and Control Center run this. Pick a bot once, then a press starts listening.
+@available(watchOS 26.0, *)
+struct TalkToBotControl: ControlWidget {
+  var body: some ControlWidgetConfiguration {
+    AppIntentControlConfiguration(
+      kind: WatchShelf.talkControlKind, intent: TalkToBotControlConfiguration.self
+    ) { configuration in
+      ControlWidgetButton(action: TalkToBotControlIntent(bot: configuration.bot)) {
+        Label(configuration.bot?.chat.name ?? "Talk to Bot", systemImage: "mic.fill")
+      }
+    }
+    .displayName("Talk to Bot")
+    .description("Open a bot and start listening.")
+    .promptsForUserConfiguration()
+  }
+}
+
+@available(watchOS 26.0, *)
+struct TalkToBotControlConfiguration: ControlConfigurationIntent {
+  static let title: LocalizedStringResource = "Talk to Bot"
+  static let isDiscoverable = false
+
+  @Parameter(title: "Bot") var bot: ChatEntity?
 }
 
 struct ChatComplicationEntry: TimelineEntry {
