@@ -107,7 +107,7 @@ async function conversation(
     receipt?: string;
     picture?: "available" | "removed" | "tool";
     secrets?: string[];
-    update?: "progress" | "approval";
+    update?: "progress" | "approval" | "outbound";
   }>,
   resultSize = 1,
   cacheCapabilities?: AgentRunRequest["model"]["cacheCapabilities"],
@@ -236,7 +236,7 @@ async function conversation(
     if (update)
       history.push({
         id: `update-${turn}`,
-        role: "assistant",
+        role: update === "outbound" ? "system" : "assistant",
         content: `Update ${turn}`,
         turn: { kind: update, runId: `run-${turn}` },
       });
@@ -305,7 +305,7 @@ describe("Pi turn transcript", () => {
         ask: `Save note ${i}`,
         speaker,
         steps: i % 3 === 1 ? ["Noted."] : [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
-        update: (["progress", "approval", undefined] as const)[i % 3],
+        update: (["progress", "approval", "outbound", undefined] as const)[i % 4],
       }));
       const sequential = await conversation(turns, 6000);
       // Four requests arrive together. Each model call sees the replies that
