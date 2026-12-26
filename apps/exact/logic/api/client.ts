@@ -143,6 +143,37 @@ async function failure(response: Response): Promise<ApiError> {
   );
 }
 
+/**
+ * The JSON body of a successful response, or a shaped refusal when the server answered with
+ * something that is not JSON (a proxy error page with a 200 status, a deploy bug). Success
+ * bodies are trusted everywhere downstream, so a non-JSON 200 must fail here with a message
+ * the person can act on instead of a raw `SyntaxError` from `response.json()`.
+ */
+function unreadableResponse(response: Response): ApiError {
+  return new ApiError(
+    "The server answered with something this app cannot read. Try again.",
+    response.status,
+    "UNREADABLE_RESPONSE",
+  );
+}
+
+export async function readJsonBody(response: Response): Promise<unknown> {
+  try {
+    return (await response.json()) as unknown;
+  } catch {
+    throw unreadableResponse(response);
+  }
+}
+
+/** The `{json}` envelope of a successful RPC response; a missing envelope is unreadable too. */
+export async function readRpcEnvelope(response: Response): Promise<unknown> {
+  const body = await readJsonBody(response);
+  if (body === null || typeof body !== "object" || !("json" in body)) {
+    throw unreadableResponse(response);
+  }
+  return body.json;
+}
+
 /** One RPC call: `POST {server}/rpc/<path>` with the `{json}` envelope both ways. */
 export function rpc<Path extends RpcPath>(
   store: Store,
@@ -182,7 +213,7 @@ async function rpcRequest<Path extends RpcPath>(
     throw new ApiError("Can’t reach the server.", 0, "UNREACHABLE");
   }
   if (!response.ok) throw await failure(response);
-  return ((await response.json()) as { json: RpcOutput<Path> }).json;
+  return (await readRpcEnvelope(response)) as RpcOutput<Path>;
 }
 
 /** A raw HTTP route scoped to the signed-in account. */
@@ -236,7 +267,7 @@ export async function auth<Body>(
 ): Promise<{ body: Body; headers: Headers }> {
   const response = await accountRequest(store, `/api/auth/${route}`, init, options);
   if (!response.ok) throw await failure(response);
-  return { body: (await response.json()) as Body, headers: response.headers };
+  return { body: (await readJsonBody(response)) as Body, headers: response.headers };
 }
 
 export type LiveEnd = { status: number; message: string };
