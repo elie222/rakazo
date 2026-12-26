@@ -6,6 +6,7 @@ import type { Result, Sources } from "../../app.contract.d.ts";
 import {
   ApiError,
   auth,
+  decodedValue,
   KEPT,
   Refusal,
   reply,
@@ -172,7 +173,10 @@ export const accountSources: Pick<
       });
       // Revoking the other sessions revokes this one too, so the replacement the server issued is kept.
       const header = answer.headers.get("set-auth-token");
-      const next = header ? decodeURIComponent(header) : answer.body.token;
+      const next = (header ? decodedValue(header) : "") || answer.body.token;
+      // A replacement header that cannot be read means the kept token may already be revoked.
+      // Refuse rather than report success on a session the server has ended.
+      if (!next && header) throw new Refusal("The server did not start a session.");
       if (next && store.get(KEPT.token) === token) store.set(KEPT.token, next);
     }),
 

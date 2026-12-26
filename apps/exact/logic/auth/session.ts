@@ -17,6 +17,7 @@ import type { Result, Sources, Storage, Store } from "../../app.contract.d.ts";
 import {
   ApiError,
   auth,
+  decodedValue,
   isUnauthorized,
   KEPT,
   normalizeServer,
@@ -190,7 +191,9 @@ export function issuedToken(answer: {
   headers: Headers;
 }): string | null | undefined {
   const header = answer.headers.get("set-auth-token");
-  return header ? decodeURIComponent(header) : answer.body.token;
+  // A malformed header decodes to "" and falls back to the body token an older server sends.
+  const decoded = header ? decodedValue(header) : "";
+  return decoded || answer.body.token;
 }
 
 async function keepSession(
@@ -374,7 +377,12 @@ async function beginProviderSignIn(
   const state = headers
     .get("set-cookie")
     ?.match(/(?:^|,\s*)(?:__Secure-)?better-auth\.oauth_state=([^;,]*)/)?.[1];
-  if (state) params.set("oauthState", decodeURIComponent(state));
+  // A malformed escape leaves the cookie unusable; refuse instead of throwing a raw URIError.
+  if (state) {
+    const oauthState = decodedValue(state);
+    if (!oauthState) throw new Refusal("Could not continue.");
+    params.set("oauthState", oauthState);
+  }
   store.set(
     KEPT.providerSignIn,
     JSON.stringify({
