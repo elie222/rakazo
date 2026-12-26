@@ -416,7 +416,9 @@ it("adds a tool from the searchable picker, which leaves out tools that have a r
   try {
     await vi.waitFor(() => expect(button(container, "Add rule")!.disabled).toBe(false));
     expect(pickerItems(container)).not.toContain("Write file");
-    const search = container.querySelector<HTMLInputElement>('input[aria-label="Search tools"]')!;
+    const search = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Search tools or commands"]',
+    )!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
         search,
