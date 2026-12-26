@@ -875,7 +875,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
     it("shows a file whose save was already going through when the limit ended", async () => {
       const { h, id, end, message, names } = await launched();
       const limit = copyLimit();
-      h.deps.events.publishSpaceChange.mockImplementationOnce(async () => limit.end());
+      h.deps.events.publishSpaceChange.mockImplementationOnce(async () => void limit.end());
       try {
         await end(["shot.png"]);
       } finally {
