@@ -60,7 +60,11 @@ export const authCapabilitiesSchema = z.object({
   resetUrl: z.string().url().nullable(),
   // Older servers omit this field; clients treat omission as unavailable.
   emailCode: z.boolean().optional(),
-  /** Whether this request may create an account on the app-managed local stack. Omitted by other servers. */
+  /**
+   * Whether this request may create an account. Closed deployments send false; open and older
+   * servers omit it, and clients treat omission as open. The app-managed local stack also sends
+   * true because its answer can vary by request.
+   */
   registrationOpen: z.boolean().optional(),
   firstAccountSetup: z.boolean().optional(),
   billing: z.boolean().optional(),
