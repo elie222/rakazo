@@ -3,6 +3,7 @@ import { elevenlabsVoice } from "../providers/voice/elevenlabs/elevenlabs-voice.
 import { fishAudioVoice } from "../providers/voice/fish-audio/fish-audio-voice.js";
 import { googleVoice } from "../providers/voice/google/google-voice.js";
 import { macOsVoice } from "../providers/voice/macos/macos-voice.js";
+import { minimaxVoice } from "../providers/voice/minimax/minimax-voice.js";
 import { openaiVoice } from "../providers/voice/openai/openai-voice.js";
 import { openAiCompatibleVoice } from "../providers/voice/openai-compatible/openai-compatible-voice.js";
 import { openRouterVoice } from "../providers/voice/openrouter/openrouter-voice.js";
@@ -21,6 +22,8 @@ export const voiceProviders = {
   google: googleVoice,
   cartesia: cartesiaVoice,
   "fish-audio": fishAudioVoice,
+  minimax: minimaxVoice("minimax"),
+  "minimax-cn": minimaxVoice("minimax-cn"),
   xai: xaiVoice,
   openrouter: openRouterVoice,
   "openai-compatible": openAiCompatibleVoice,

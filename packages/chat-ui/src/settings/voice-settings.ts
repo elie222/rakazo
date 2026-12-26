@@ -1,5 +1,10 @@
-import type { VoiceCredential, VoiceDraftField, VoiceInfo } from "@rakazo/contracts";
-import { remainingVoiceDraftEdits } from "@rakazo/contracts";
+import type {
+  VoiceCatalogEntry,
+  VoiceCredential,
+  VoiceDraftField,
+  VoiceInfo,
+} from "@rakazo/contracts";
+import { OPENAI_COMPATIBLE_PROVIDER_ID, remainingVoiceDraftEdits } from "@rakazo/contracts";
 import { useCallback, useMemo, useRef, useState } from "react";
 
 export function useVoiceDraft(credential?: VoiceCredential) {
@@ -139,4 +144,39 @@ export function useVoiceIdLookup({
     lookupVoice,
     confirmVoice,
   };
+}
+
+/** Keep the selected region when connected elsewhere, and prefer a saved region on first entry. */
+export function voicePickers(
+  catalog: VoiceCatalogEntry[],
+  selected: string,
+  credentials: Pick<VoiceCredential, "provider">[],
+) {
+  const connected = new Set(credentials.map((c) => c.provider));
+  const groups = new Map<string, VoiceCatalogEntry[]>();
+  for (const entry of catalog) {
+    const key = entry.region?.group ?? entry.id;
+    const group = groups.get(key);
+    if (group) group.push(entry);
+    else groups.set(key, [entry]);
+  }
+  const regions: { value: string; label: string }[] = [];
+  const providers = [...groups.values()].map((entries) => {
+    const current = entries.find((entry) => entry.id === selected);
+    const saved = entries.find((entry) => connected.has(entry.id));
+    const choice = current ?? saved ?? entries[0]!;
+    if (current && entries.length > 1) {
+      for (const entry of entries)
+        regions.push({ value: entry.id, label: entry.region?.label ?? entry.name });
+    }
+    return {
+      value: choice.id,
+      label: choice.region?.group ?? choice.name,
+      connected: connected.has(choice.id),
+    };
+  });
+  const hiddenSelfHosted =
+    connected.has(OPENAI_COMPATIBLE_PROVIDER_ID) &&
+    !catalog.some((entry) => entry.id === OPENAI_COMPATIBLE_PROVIDER_ID);
+  return { providers, regions, hiddenSelfHosted };
 }

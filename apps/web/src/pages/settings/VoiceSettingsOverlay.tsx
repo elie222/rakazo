@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useVoiceChoices, useVoiceDraft } from "@rakazo/chat-ui/voice-settings";
+import { useVoiceChoices, useVoiceDraft, voicePickers } from "@rakazo/chat-ui/voice-settings";
 import type {
   SettingsScope,
   VoiceCatalogEntry,
@@ -60,6 +60,7 @@ import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
 import { isComposingKey } from "../shell/shell-shortcuts";
 import { VoiceIdLookupRow } from "./VoiceIdLookupRow";
+import { VoiceRegionRow } from "./VoiceRegionRow";
 import { VoiceSpeechModelRow } from "./VoiceSpeechModelRow";
 import { VoiceCallModelRow } from "./voice-call-model-row";
 import { VoiceModelConnectionActions } from "./voice-model-connection-actions";
@@ -326,11 +327,9 @@ export function VoiceSettingsOverlay({
     reloadVoice(true, false);
   });
 
+  const picker = voicePickers(catalog, provider, credentials);
   const selected = catalog.find((entry) => entry.id === provider);
   const credential = credentials.find((entry) => entry.provider === provider);
-  const hiddenSelfHosted =
-    !catalog.some((entry) => entry.id === OPENAI_COMPATIBLE_PROVIDER_ID) &&
-    credentials.some((entry) => entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID);
   const { choices: voiceOptions, rememberVoice } = useVoiceChoices(voices, provider, voiceId);
 
   const selfHosted = voiceUsesServerEndpoint(selected);
@@ -610,11 +609,9 @@ export function VoiceSettingsOverlay({
                     disabled={busy || signingIn}
                     options={[
                       ...includedVoiceOption(status),
-                      ...catalog.map((entry) => ({
-                        value: entry.id,
-                        label: credentials.some((cred) => cred.provider === entry.id)
-                          ? `${entry.name} (${t`Connected`})`
-                          : entry.name,
+                      ...picker.providers.map(({ value, label, connected }) => ({
+                        value,
+                        label: connected ? `${label} (${t`Connected`})` : label,
                       })),
                     ]}
                     onValueChange={(next) => void chooseProvider(next)}
@@ -642,7 +639,13 @@ export function VoiceSettingsOverlay({
               }
             >
               <div className="mt-3 empty:hidden">
-                {hiddenSelfHosted && scope === "account" ? (
+                <VoiceRegionRow
+                  regions={picker.regions}
+                  provider={provider}
+                  disabled={busy || signingIn}
+                  onChange={chooseProvider}
+                />
+                {picker.hiddenSelfHosted && scope === "account" ? (
                   <Button
                     variant="ghost"
                     disabled={busy}
