@@ -141,6 +141,24 @@ export function isUnifiedPlanPrice(
   return expected !== null && amountCents >= expected;
 }
 
+/** Whether a billing snapshot or database record belongs to a unified AI-included plan. */
+export function isUnifiedPlanSubscription(
+  billing:
+    | {
+        creditAmountCents?: number | null;
+        byokTier?: string | null;
+        byokInterval?: string | null;
+        byokPriceCents?: number | null;
+      }
+    | null
+    | undefined,
+): boolean {
+  if (!billing || billing.creditAmountCents) return false;
+  const tier = ByokTierSchema.catch("standard").parse(billing.byokTier ?? "standard");
+  const interval: ByokInterval = billing.byokInterval === "year" ? "year" : "month";
+  return isUnifiedPlanPrice(tier, interval, billing.byokPriceCents);
+}
+
 /** The tier's price for new subscriptions billed every `interval`; null when it is not offered. */
 export function byokTierPriceCents(tier: ByokTier, interval: ByokInterval): number | null {
   if (BYOK_TIERS.standard.monthlyPriceCents === null) return null;

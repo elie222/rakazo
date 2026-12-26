@@ -7,6 +7,7 @@ import {
   isAppConnectionFollowUp,
   isCallClientNonce,
   isConversationalRun,
+  isDirectOwnerChatRun,
   isOwnerStartedRun,
   messagingChannelPrivacyBlock,
   messagingDmSurfaceNote,
@@ -674,6 +675,14 @@ export async function resolveRunCapabilities(
     (origin?.sourceMessage ?? sourceMessage)?.role === "user",
     nonOwnerChatRun,
   );
+  // An SMS or RCS sender may be forged, so its run asks as if the owner were away.
+  const directOwnerChatRun =
+    !parts.records.unverifiedSenderRun &&
+    isDirectOwnerChatRun(
+      conversationRun.trigger,
+      (origin?.sourceMessage ?? sourceMessage)?.role === "user",
+      nonOwnerChatRun,
+    );
   const callClientNonceForRun = sourceClientNonce;
   const voiceCall = isCallClientNonce(sourceClientNonce);
   const acceptsImages =
@@ -707,6 +716,7 @@ export async function resolveRunCapabilities(
     computerModel,
     sourceMessage,
     ownerStartedRun,
+    directOwnerChatRun,
     callClientNonceForRun,
     voiceCall,
     acceptsImages,
@@ -768,6 +778,7 @@ export async function selectRunTools(
     graphicalToolsAllowed,
     hasMessagingIdentity,
     ownerStartedRun,
+    directOwnerChatRun,
     pageBrowserAllowed,
     paymentWalletEnabled,
     phoneAppUsage,
@@ -917,9 +928,11 @@ export async function selectRunTools(
     botId: bot.id,
     taskPrompt: task.prompt,
     ownerStartedRun,
+    directOwnerChatRun,
     messagingChannelRun: nonOwnerChatRun,
     sourceMessage,
-    ownerChatMessageBlocks: nonOwnerChatRun ? undefined : sourceBlocks,
+    ownerChatMessageBlocks:
+      nonOwnerChatRun || parts.records.unverifiedSenderRun ? undefined : sourceBlocks,
   });
   const recordedHistory = history.flatMap((entry) =>
     entry.role === "user" && containsMeetingTranscript(entry.content) ? [entry.content] : [],

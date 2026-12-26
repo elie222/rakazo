@@ -390,6 +390,9 @@ importers:
         specifier: 3.5.0
         version: 3.5.0
     devDependencies:
+      '@electron/fuses':
+        specifier: 1.8.0
+        version: 1.8.0
       '@orpc/client':
         specifier: 1.17.4
         version: 1.17.4(@opentelemetry/api@1.10.0)

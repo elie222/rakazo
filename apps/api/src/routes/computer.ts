@@ -81,6 +81,7 @@ import {
   holdsExpectedComputerControl,
   keepComputerAwake,
   lostMachine,
+  mayReplaceComputerHome,
   otherActiveRunOnComputer,
   recordUnavailableSandbox,
   releaseComputerControl,
@@ -508,8 +509,11 @@ export function computerRoutes(ctx: RouterContext) {
         }));
       }),
       restoreHomeVersion: authed.computer.restoreHomeVersion.handler(async ({ context, input }) => {
-        const computer = (await getComputerBot(deps, context.actor, input.botId)).computer;
+        const bot = await getComputerBot(deps, context.actor, input.botId);
+        const { computer } = bot;
         if (!computer) throw new IsolationError();
+        if (!(await mayReplaceComputerHome(deps.prisma, context.actor, bot)))
+          throw new ClientError("FORBIDDEN", "You can't restore this computer.");
         assertNotAnotherPersonsControl(computer, context.actor);
         const store = versionedHomeStore(deps.home, computer);
         if (!store)

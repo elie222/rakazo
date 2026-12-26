@@ -387,7 +387,6 @@
   "packages/adapters/src/runs/lifecycle/run-lifecycle.ts:writeComputerRunRequeue",
   "packages/adapters/src/runs/lifecycle/work-activity.ts:WorkActivityRow",
   "packages/adapters/src/runs/lifecycle/work-activity.ts:WorkActivityState",
-  "packages/adapters/src/runs/tools/run-tool-review.ts:ToolReview",
   "packages/adapters/src/runs/tools/run-tools-email.ts:READ_EMAIL_MAX_WAIT_SECONDS",
   "packages/adapters/src/runs/tools/run-tools-page-images.ts:StagedPageImage",
   "packages/adapters/src/runs/turn/run-turn-images.prompt.ts:TURN_ATTACHMENT_UNAVAILABLE",

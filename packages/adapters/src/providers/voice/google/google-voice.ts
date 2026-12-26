@@ -290,6 +290,8 @@ export const googleVoice: VoiceProviderDefinition = {
     realtime: true,
     realtimeModels: [
       { id: GOOGLE_REALTIME_MODEL.slice("models/".length), label: "Gemini 2.5 Flash Native Audio" },
+      { id: "gemini-4-live", label: "Gemini 4 Live" },
+      { id: "gemini-3.8-live", label: "Gemini 3.8 Live" },
       { id: "gemini-live-1", label: "Gemini Live 1" },
       { id: DUPLEX_MODEL, label: "Gemini Live Duplex 1" },
     ],
