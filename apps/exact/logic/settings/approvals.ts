@@ -176,7 +176,8 @@ export const approvalSources: Pick<
         (matchKind !== "tool" &&
           matchKind !== "connector" &&
           matchKind !== "site" &&
-          matchKind !== "connection_tool")
+          matchKind !== "connection_tool" &&
+          matchKind !== "command")
       )
         return;
       const { scope, options, expectedTarget } = approvalTarget(spaceId);
