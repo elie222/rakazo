@@ -11,14 +11,16 @@ export function applyPiModelCompatibility(models: MutableModels): MutableModels 
     const current = endpoint.getModels();
     const id = "gpt-6.3-astra";
     const base = current.find((model) => model.id === "gpt-6.2-astra");
-    if (!base || current.some((model) => model.id === id)) continue;
+    const native = current.find((model) => model.id === id);
+    const source = native ?? base;
+    if (!source) continue;
     // https://developers.openai.com/api/docs/models/gpt-6.3-astra
     const astra: Model<Api> = {
-      ...base,
+      ...source,
       id,
       name: "GPT-6.3 Astra",
-      contextWindow: key === "openai" ? 1_050_000 : base.contextWindow,
-      thinkingLevelMap: { ...base.thinkingLevelMap, minimal: null },
+      contextWindow: key === "openai" ? 1_050_000 : source.contextWindow,
+      thinkingLevelMap: { ...source.thinkingLevelMap, minimal: null },
       cost: {
         input: 8,
         output: 40,
@@ -29,10 +31,12 @@ export function applyPiModelCompatibility(models: MutableModels): MutableModels 
         ],
       },
     };
+    const listed = (entries: readonly Model<Api>[]) =>
+      native ? entries.map((model) => (model.id === id ? astra : model)) : [...entries, astra];
     models.setProvider({
       ...endpoint,
-      getModels: () => [...current, astra],
-      getAllModels: () => [...(endpoint.getAllModels?.() ?? current), astra],
+      getModels: () => listed(current),
+      getAllModels: () => listed(endpoint.getAllModels?.() ?? current),
     });
   }
   // Pi's catalog predates Claude Opus 5.6 and Sonnet 5.6, which keep their 5.5 model's limits,
