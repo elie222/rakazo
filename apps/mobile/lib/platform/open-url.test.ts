@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { openExternalUrl, openProviderPage } from "./open-url";
+import { openExternalUrl, openProviderPage, openSignInUrl } from "./open-url";
 
 const mocks = vi.hoisted(() => ({
   openURL: vi.fn(),
@@ -49,6 +49,14 @@ it("settles without a browser fallback when nothing can open the link", async ()
   expect(mocks.openBrowserAsync).not.toHaveBeenCalled();
   mocks.openBrowserAsync.mockRejectedValue(new Error("no browser"));
   await expect(openExternalUrl("https://example.test/")).resolves.toBeUndefined();
+});
+
+it("tells a sign-in when its page could not open", async () => {
+  mocks.openURL.mockRejectedValue(new Error("No Activity found to handle Intent"));
+  await expect(openSignInUrl("https://example.test/")).resolves.toBeUndefined();
+  mocks.openBrowserAsync.mockRejectedValue(new Error("no browser"));
+  await expect(openSignInUrl("https://example.test/")).rejects.toThrow("Could not open");
+  await expect(openSignInUrl("rakazo://auth/callback")).rejects.toThrow("Could not open");
 });
 
 it("opens provider pages in a browser tab on Android, where the provider's app would take them", async () => {

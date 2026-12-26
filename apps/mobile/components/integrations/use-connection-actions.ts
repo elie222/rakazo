@@ -14,12 +14,13 @@ import type { DataTag, QueryKey } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useRef } from "react";
-import { Alert, Linking } from "react-native";
+import { Alert } from "react-native";
 import { rpc } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { captureSessionScope } from "../../lib/api/verified-scope";
 import { loadLastBotId } from "../../lib/inbox/last-bot";
 import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
+import { openSignInUrl } from "../../lib/platform/open-url";
 import { queryClient, useSave } from "../../lib/query/query";
 
 type ConnectInput = { item: ConnectionCatalogItem; target: CatalogConnectionTarget };
@@ -133,7 +134,7 @@ export function useConnectionActions({
             reconnectOrganization: (input) => send("connections/reconnectOrganization", input),
           }),
           complete: (input) => send("connections/complete", input),
-          openUrl: (url) => Linking.openURL(url),
+          openUrl: openSignInUrl,
           signal: controller.signal,
           isCurrent: captureSessionScope(),
         });
