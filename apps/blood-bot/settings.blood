@@ -44,6 +44,7 @@ priv fn settings_failed(mut s: State, key: str) -> bool {
 }
 
 priv fn settings_action(mut s: State, key: str, data: std.json.Value) -> bool {
+    if key=="pref:me" && s.settings.saving {return false}
     if key == "pref:me" || key == "pref:save" {
         if key == "pref:save" { s.settings.saving = false;rpc(mut s,"list","spaces/list","") }
         s.settings.me = data.clone()
@@ -59,7 +60,6 @@ priv fn settings_action(mut s: State, key: str, data: std.json.Value) -> bool {
     if key == "settings" {
         s.settings.styles=false
         s.settings.section = "General"
-        s.settings.saving = false
         s.settings.query = ""
         s.settings.error = ""
         s.settings.editing = false
@@ -111,7 +111,7 @@ priv fn settings_action(mut s: State, key: str, data: std.json.Value) -> bool {
         }
         s.settings.saving = true
         s.settings.error = ""
-        s.out.push(Request { key: "${s.generation}/pref:name", path: "/api/auth/update-user", space: "", body: "{\"name\":${quote(name)}}" })
+        s.out.push(Request { key: "${s.account}/pref:name", path: "/api/auth/update-user", space: "", body: "{\"name\":${quote(name)}}" })
     } else if key == "light" || key == "dark" { s.dark = key == "dark" }
     else if key == "compact" || key == "comfortable" { s.settings.compact = key == "compact" }
     else if key == "enter-send" { s.settings.send_enter = !s.settings.send_enter }

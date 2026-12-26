@@ -2,6 +2,7 @@ namespace bloodbot
 
 // Only dispatch from an explicit takeover. Never take over a different tab's lease.
 priv struct Remote {
+    renew_at: u64 = 0
     lease: str = "", stage: str = "", next: str = ""
     text: str = "", payload: str = ""
     width: u64 = 0, height: u64 = 0
@@ -58,10 +59,24 @@ priv fn remote_done(mut s: State) {
     if !r.next.is_empty() {s.pending.push(Event {action:r.next.clone(),status:0,value:""})}
 }
 
+// A visible, focused computer keeps its lease without claiming user activity.
+priv fn renew_control(mut s: State) {
+    if s.work.panel!="computer" || s.work.remote.lease.is_empty() || s.now<s.work.remote.renew_at || !s.work.remote.stage.is_empty() {return}
+    let lease=s.work.remote.lease.clone()
+    s.work.remote.renew_at=s.now+15000000000
+    rpc(mut s,"remote-renew:$lease","computer/heartbeat","${target(s)},\"controlLeaseId\":${quote(lease)}")
+}
+
 priv fn remote_action(mut s: State, key: str, data: std.json.Value, status: u64) -> bool {
     if s.work.panel!="computer" || s.bot.is_empty() || s.members.len()>0 {return false}
     if !key.starts_with("remote-") && s.work.remote.lease.is_empty() && s.work.remote.stage.is_empty() {return false}
     let r = s.work.remote.clone()
+    if key.starts_with("remote-renew:") {
+        if key!="remote-renew:${r.lease}" || (status!=403 && status!=409) {return false}
+        remote_done(mut s)
+        s.error="Computer control ended. Take control to continue."
+        return true
+    }
     if !r.stage.is_empty() && key==r.stage {
         s.work.remote.stage=""
         if key=="remote-refresh" {
@@ -85,7 +100,10 @@ priv fn remote_action(mut s: State, key: str, data: std.json.Value, status: u64)
             return true
         }
         if key=="remote-released" {remote_done(mut s);return true}
-        if key=="remote-taken" {s.work.remote.lease=field(data,"leaseId")}
+        if key=="remote-taken" {
+            s.work.remote.lease=field(data,"leaseId")
+            s.work.remote.renew_at=s.now+15000000000
+        }
         if !r.next.is_empty() {remote_release(mut s);return true}
         if key=="remote-checked" {
             if r.payload==remote_payload("remote-type",r) {s.work.remote.text=""}

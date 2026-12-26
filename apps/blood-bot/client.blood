@@ -23,8 +23,13 @@ priv fn chat_at(s: State, i: u64) -> std.json.Value {
     if i<s.bots.len() { s.bots.at(i) ?? .Null } else { s.groups.at(i-s.bots.len()) ?? .Null }
 }
 
+priv fn account_action(key: str) -> bool {
+    key.ends_with("/pref:me") || key.ends_with("/pref:save") || key.ends_with("/pref:name")
+}
+
 priv fn rpc(mut s: State, action: str, path: str, args: str) {
-    s.out.push(Request { key: "${s.generation}/$action", path: "/rpc/$path", body: "{\"json\":{$args}}", space: s.space.clone() })
+    let epoch = if action.starts_with("pref:") && account_action("/$action") {s.account} else {s.generation}
+    s.out.push(Request { key: "$epoch/$action", path: "/rpc/$path", body: "{\"json\":{$args}}", space: s.space.clone() })
 }
 
 priv fn target(s: State) -> str { if s.members.len()>0 { return "\"groupId\":${quote(s.bot)}" }; "\"botId\":${quote(s.bot)}" }
@@ -161,7 +166,7 @@ priv fn progress(mut s: State, event: std.json.Value) {
 
 priv fn update(mut s: State, e: Event) -> bool {
     let a = e.action.clone()
-    let prefix = "${s.generation}/"
+    let prefix = if account_action(a) {"${s.account}/"} else {"${s.generation}/"}
     if a.contains("/") && !a.starts_with("choice:") && !a.starts_with(prefix) { return false }
     let action = std.text.strip_prefix(a, prefix) ?? a.clone()
     let data = get(std.json.Value.parse(e.value) ?? .Null, "json")
@@ -181,6 +186,7 @@ priv fn update(mut s: State, e: Event) -> bool {
     if action == "focus" {
         if s.signed {
             activity_read(mut s)
+            rpc(mut s,"pref:me","me","")
             rpc(mut s, "list", "spaces/list", "")
             refresh(mut s)
         }
@@ -224,6 +230,7 @@ priv fn update(mut s: State, e: Event) -> bool {
         if e.status != 200 { s.error = "Sign-in failed. Check your details and server."; return true }
         s.error = ""
         s.signed = true
+        s.account = s.generation
         rpc(mut s,"pref:me","me","")
         rpc(mut s, "list", "spaces/list", "")
         return true
@@ -246,6 +253,7 @@ priv fn update(mut s: State, e: Event) -> bool {
         return false
     }
     if action == "listen" {
+        rpc(mut s,"pref:me","me","")
         rpc(mut s, "notices", "notifications/subscribe", "")
         return false
     }
@@ -297,6 +305,8 @@ priv fn update(mut s: State, e: Event) -> bool {
     if card_action(mut s,action,data) {return true}
     if workspace_action(mut s,action,data) { return true }
     if action == "notices" {
+        // A save publishes before it returns the updated account.
+        if field(data,"type")=="preferences" && !s.settings.saving {rpc(mut s,"pref:me","me","")}
         if field(data, "type") == "roster" { activity_read(mut s);rpc(mut s, "list", "spaces/list", "") }
         return false
     }

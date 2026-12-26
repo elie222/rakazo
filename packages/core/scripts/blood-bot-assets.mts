@@ -19,9 +19,7 @@ import {
 } from "../src/avatars/bot-avatar-shapes.ts";
 import { illustratedAvatar } from "../src/avatars/illustrated-avatar.ts";
 
-const sharp = createRequire(new URL("../../packages/ui-tokens/package.json", import.meta.url))(
-  "sharp",
-);
+const sharp = createRequire(new URL("../../ui-tokens/package.json", import.meta.url))("sharp");
 const palette = BOT_COLOR_LIST.map(({ hex, name, previousHex }) => ({
   hex,
   name,
@@ -63,7 +61,7 @@ for (const [color, { hex }] of palette.entries()) {
 }
 
 // Use the same Lucide paths as the desktop app. No web runtime ships in the app.
-const fromWeb = createRequire(new URL("../../packages/ui-web/package.json", import.meta.url));
+const fromWeb = createRequire(new URL("../../ui-web/package.json", import.meta.url));
 const icons = fromWeb("lucide-react");
 const { createElement } = fromWeb("react");
 const { renderToStaticMarkup } = fromWeb("react-dom/server");

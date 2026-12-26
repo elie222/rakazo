@@ -71,10 +71,9 @@ priv fn cloud_read(mut call:CloudCall,mut events:Vec<Event>) -> str {
 
 priv fn cloud_pump(mut calls:Vec<CloudCall>,mut token:str,mut s:State) needs {std.sys.Process} {
     let old=std.mem.replace(mut calls,Vec.new_linear<CloudCall>())
-    let prefix="${s.generation}/"
     for c in move old {
         let key=c.flight.key.clone()
-        let stale=key!="bye" && !key.starts_with(prefix)
+        let stale=stale_request(s,key)
         for r in s.out {if r.key==key {stale=true}}
         if stale {c.child.abort();continue}
         let state=cloud_read(mut c,mut s.pending)

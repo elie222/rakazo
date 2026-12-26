@@ -39,7 +39,7 @@ priv struct State {
     recent: Vec<RecentChat> = [], chat_space: str = "", previewing: bool = false
     rows: Vec<std.json.Value> = [], older: str = "", scroll: u64 = 0
     busy: bool = false, partial: str = "", error: str = "", failed: str = "", retryable: bool = false
-    cursor: i64 = -1, generation: u64 = 0, connected: bool = false
+    cursor: i64 = -1, generation: u64 = 0, account: u64 = 0, connected: bool = false
     sending: str = "", nonce: str = "", sent_payload: str = ""
     attachment: str = "", filename: str = "", waiting: Set<str> = Set.new()
 }
@@ -176,6 +176,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         s.now = std.sys.Clock.now()
         let focus = sh.panel_has_key_focus()
         if focus && !focused { s.pending.push(Event { action: "focus", value: "", status: 0 }) }
+        if focus { renew_control(mut s) }
         focused = focus
         let i = s.timers.len()
         while i>0 {

@@ -533,6 +533,14 @@ export async function verify(
     });
     assert.equal(file.content, "hello");
     await shot("08-tool");
+    await click("Open computer", () => has("View files"));
+    await click("View files", () => has("notes"));
+    await click("notes", () => has("notes/result.txt"));
+    await shot("08-folder");
+    await click("notes/result.txt", () => shown("hello"));
+    await click("View files", () => has("notes/result.txt"));
+    await click("Parent folder", () => has("notes"));
+    await click("Back to chat", () => has("Attach file"));
     steps.push({ expect() {}, response: { type: "text", text: "I received your packing list." } });
     await click("Attach file", () => has("Remove file"));
     await type("Keep this list with the route.");

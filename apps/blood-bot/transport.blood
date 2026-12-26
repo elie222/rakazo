@@ -58,7 +58,7 @@ priv fn take_batch(mut s: State) -> Vec<Request> {
     if batch.len() > 1 {
         let seen: Set<str> = Set.new()
         batch.retain { r =>
-            if r.path == "/rpc/threads/messages" || r.path == "/rpc/threads/get" || r.path == "/rpc/spaces/list" {
+            if r.path == "/rpc/me" || r.path == "/rpc/threads/messages" || r.path == "/rpc/threads/get" || r.path == "/rpc/spaces/list" {
                 seen.insert(r.key.clone())
             } else { true }
         }
@@ -66,15 +66,20 @@ priv fn take_batch(mut s: State) -> Vec<Request> {
     move batch
 }
 
+// Account requests survive chat switches, but never cross a sign-out.
+priv fn stale_request(s: State, key: str) -> bool {
+    if account_action(key) {return !s.signed || !key.starts_with("${s.account}/")}
+    key!="bye" && !key.starts_with("${s.generation}/")
+}
+
 priv fn pump(mut core: http.ClientReactorCore, mut readers: Vec<Reader>, mut active: Vec<Flight>, mut token: str, base: str, mut web:Vec<CloudCall>, mut s: State) needs { std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
     if s.cloud {cloud_pump(mut web,mut token,mut s);return}
     let now = s.now
-    let prefix = "${s.generation}/"
     let i = active.len()
     while i>0 {
         i -= 1
         let key = active[i].key.clone()
-        let stale = key != "bye" && !key.starts_with(prefix)
+        let stale = stale_request(s,key)
         for r in s.out { if r.key == key { stale = true } }
         if stale {
             let _ = core.submit_cancel(active[i].ticket, now)

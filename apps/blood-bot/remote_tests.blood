@@ -54,3 +54,26 @@ test "a successful desktop action captures a new frame once without polling" {
     assert s.work.remote.stage.is_empty()
     assert s.timers.len()==1
 }
+
+test "renewing a held lease never invents user input or renews after release" {
+    let s=State {signed:true,bot:"alpha",work:Workspace {panel:"computer",state:"running"}}
+    assert remote_action(mut s,"remote-take",.Null,0)
+    assert remote_action(mut s,"remote-taken",std.json.Value.parse(r#"{"leaseId":"mine"}"#)?,200)
+    assert remote_action(mut s,"remote-frame",.Null,200)
+    renew_control(mut s)
+    assert s.out.len()==2
+    s.now=15000000000
+    renew_control(mut s)
+    renew_control(mut s)
+    assert s.out.len()==3
+    assert s.out[2].path=="/rpc/computer/heartbeat"
+    assert s.out[2].body.contains(r#""controlLeaseId":"mine""#)
+    assert !s.out[2].body.contains("userInput")
+    assert !remote_action(mut s,"remote-renew:previous",.Null,409)
+    assert s.work.remote.lease=="mine"
+    assert remote_action(mut s,"remote-renew:mine",.Null,409)
+    s.now=30000000000
+    renew_control(mut s)
+    assert s.out.len()==3
+    assert s.work.remote.lease.is_empty()
+}

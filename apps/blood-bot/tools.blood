@@ -5,6 +5,7 @@ priv struct Workspace {
     panel: str = "", loading: bool = false
     servers: std.json.Value = .Null, grants: std.json.Value = .Null
     catalog: std.json.Value = .Null, query: str = "", detail: str = ""
+    folder: str = "."
     files: std.json.Value = .Null, content: str = "", path: str = ""
     state: str = "", pixels: str = "", screen: ui.ImageId = ui.ImageId.none(), ratio: f32 = 1.0
 }
@@ -43,6 +44,16 @@ priv fn response_panel(key: str) -> str {
     ""
 }
 
+priv fn list_folder(mut s: State, path: str) -> bool {
+    s.work.panel="files"
+    s.work.files=.Null
+    s.work.folder=path.clone()
+    s.work.loading=true
+    s.error=""
+    rpc(mut s,"entries","computer/files","${target(s)},\"path\":${quote(path)}")
+    true
+}
+
 priv fn workspace_action(mut s: State, key: str, data: std.json.Value) -> bool {
     if s.bot.is_empty() { return false }
     if key == "apps" || s.work.panel == "apps" { return integration_action(mut s,key,data) }
@@ -59,14 +70,22 @@ priv fn workspace_action(mut s: State, key: str, data: std.json.Value) -> bool {
         }
     } else if key == "preview" {
         s.work.pixels = field(data, "image")
-    } else if key == "browse" {
-        s.work.panel = "files"
-        s.work.files = .Null
-        rpc(mut s, "entries", "computer/files", "${target(s)},\"path\":\".\"")
+    } else if key=="browse" || key=="parent" {
+        let folder = s.work.folder.clone()
+        if key=="parent" {
+            let parts=folder.split("/")
+            let last=parts[parts.len()-1].len()
+            folder=if last<folder.len() {folder[0..folder.len()-last-1].clone()} else {"."}
+        } else if s.work.panel!="document" {folder="."}
+        return list_folder(mut s,folder)
     } else if key == "entries" { s.work.files = data.clone() }
     else if key.starts_with("read:") {
+        if s.work.panel!="files" || s.work.loading {return false}
         let index = std.num.parse_u64(std.text.strip_prefix(key, "read:") ?? "") ?? { return false }
-        let path = field(s.work.files.at(index) ?? .Null, "path")
+        let entry=s.work.files.at(index) ?? {return false}
+        let path = field(entry,"path")
+        if field(entry,"kind")=="dir" {return list_folder(mut s,path)}
+        if field(entry,"kind")!="file" {return false}
         s.work.path = path.clone()
         s.work.panel = "document"
         s.work.content = ""
@@ -74,7 +93,7 @@ priv fn workspace_action(mut s: State, key: str, data: std.json.Value) -> bool {
     } else if key == "document" { s.work.content = field(data, "content") }
     else if key == "back" { s.work = Workspace {} }
     else { return false }
-    s.work.loading = key == "computer" || key == "boot" || key == "browse" || key.starts_with("read:")
+    s.work.loading = key == "computer" || key == "boot" || key.starts_with("read:")
     s.error = ""
     true
 }
@@ -106,7 +125,7 @@ priv fn upload_screen(mut work:Workspace,mut sh:ui.Window,mut texture:ui.ImageId
 priv fn workspace(mut v: ui.View<Msg>, s: State, t: Theme, width: f32) {
     let w = s.work
     let title = match w.panel {
-        "files" => "Files"
+        "files" => if w.folder=="." {"Files"} else {elide(mut v,w.folder,width-120.0,16.0)}
         "document" => elide(mut v, w.path, width-120.0, 16.0)
         _ => "Computer"
     }
@@ -119,6 +138,7 @@ priv fn workspace(mut v: ui.View<Msg>, s: State, t: Theme, width: f32) {
         icon(mut v,t,"browse","View files","folder",false)
         icon(mut v,t,"computer","Refresh screen","arrow.clockwise",false)
     }
+    if w.panel=="files" && w.folder!="." && !w.loading {icon(mut v,t,"parent","Parent folder","arrow.up",false)}
     if w.panel == "document" { icon(mut v,t,"browse","View files","folder",false) }
     v.end(move top)
     let panel = v.open_scroll("workspace", ui.Box { h: .Fill, gap: 12.0 })
@@ -127,12 +147,13 @@ priv fn workspace(mut v: ui.View<Msg>, s: State, t: Theme, width: f32) {
         if w.files.len()==0 { text(mut v,"empty","No files yet",14.0,0,t.muted) }
         for i in 0..w.files.len() {
             let row = w.files.at(i) ?? .Null
-            if field(row,"kind")!="file" { continue }
+            let folder=field(row,"kind")=="dir"
             let path = field(row,"path")
             let entry = v.open_row_ix(i,ui.Box { align:.Center, gap:10.0, h:.Fixed(44.0), pad:ui.Insets.xy(12.0,0.0), style:fill(mut v,t.raised,12.0) })
             v.on_click(click("read:$i",path))
-            v.system_symbol("file","doc.text",20.0,16.0,1,.Color {color:t.muted})
-            text(mut v,"path",elide(mut v,path,width-70.0,14.0),14.0,1,t.ink)
+            v.system_symbol("file",if folder {"folder"} else {"doc.text"},20.0,16.0,1,.Color {color:t.muted})
+            let parts=path.split("/")
+            text(mut v,"path",elide(mut v,parts[parts.len()-1],width-70.0,14.0),14.0,1,t.ink)
             v.end(move entry)
         }
     } else if w.panel == "document" {
