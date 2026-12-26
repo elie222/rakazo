@@ -87,12 +87,28 @@ async function loadInbox(account: ParkedAccount) {
       return null;
     }
     const { token, spaceId } = kept.value;
+    const session = { ...accountServer(account), token };
     let unauthorized = false;
-    const fresh = await readSessionInbox({ ...accountServer(account), token }, spaceId, {
+    let fresh = await readSessionInbox(session, spaceId, {
       onUnauthorized: () => {
         unauthorized = true;
       },
     });
+    if (unauthorized && spaceId) {
+      // A deleted or inaccessible Space also returns 401; probe without the Space header
+      // before treating the parked session token itself as revoked.
+      unauthorized = false;
+      fresh = await readSessionInbox(session, "", {
+        onUnauthorized: () => {
+          unauthorized = true;
+        },
+      });
+      if (!fresh && !unauthorized) {
+        // Space-scoped read returned 401 and the fallback probe hit a transient error:
+        // keep the parked session, but avoid showing rows from a possibly revoked/inaccessible Space.
+        return null;
+      }
+    }
     if (unauthorized) {
       // Only evict if this parked account still holds the rejected token (not a newer sign-in).
       if (parkedAccounts().includes(account)) {
