@@ -289,6 +289,9 @@ async function runLoop(
     act,
     listFiles,
     writeFile: vi.fn(async () => undefined),
+    execute: vi.fn(async function* () {
+      yield { type: "exit" as const, code: 0 };
+    }),
     releaseScreen: vi.fn(async () => undefined),
     exportWorkspace: vi.fn(async function* () {
       yield* [];

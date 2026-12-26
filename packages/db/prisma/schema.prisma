@@ -3446,8 +3446,12 @@ model MessagingLinkCode {
   botId     String
   expiresAt DateTime
   createdAt DateTime @default(now())
+  /// The chat a fresh address sent the code from, waiting for the person there to reply YES.
+  pendingProvider String?
+  pendingAddress  String?
 
   @@index([userId])
+  @@index([pendingProvider, pendingAddress])
   @@map("messaging_link_codes")
 }
 

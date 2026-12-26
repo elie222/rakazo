@@ -28,22 +28,37 @@ it.skipIf(process.platform !== "linux")(
     vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
     try {
       const cli = "antigravity-cli";
-      const bot = { spaceId: run.spaceId, archivedAt: null, modelProvider: cli, modelId: "chosen" };
+      const bot = {
+        id: run.botId,
+        spaceId: run.spaceId,
+        archivedAt: null,
+        modelProvider: cli,
+        modelId: "chosen",
+      };
       const page = {
         id: "page",
         userId: run.userId,
         spaceId: run.spaceId,
         visibility: "people",
         currentVersion: 1,
-        user: { deactivatedAt: null },
         bot,
       };
-      const row = {
+      const row: Parameters<typeof pageRevisionAuthorized>[1] = {
+        id: "revision",
+        consentSpaceId: run.spaceId,
+        createdAt: new Date(0),
         requesterId: "reviewer",
         grantId: "grant",
         status: "pending",
-        comment: { version: 1, resolvedAt: null, page },
-      } as Parameters<typeof pageRevisionAuthorized>[1];
+        comment: {
+          version: 1,
+          section: "Intro",
+          sectionOccurrence: 1,
+          body: "Edit",
+          resolvedAt: null,
+          page,
+        },
+      };
       let locked: { modelProvider: string; modelId: string } | null = null;
       const db = {
         pageGrant: { findFirst: async () => ({ id: "grant" }) },
