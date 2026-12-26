@@ -264,7 +264,7 @@ function PrivateSources({
             </div>
           ) : source ? (
             <div className="grid gap-4">
-              {source.everyMinutes !== null ? (
+              {!source.revoked && ui.periodic ? (
                 <>
                   {interval}
                   <Button
@@ -277,7 +277,7 @@ function PrivateSources({
                   </Button>
                 </>
               ) : null}
-              {data.alertsAvailable ? (
+              {!source.revoked && data.alertsAvailable ? (
                 <>
                   <div className="flex items-center justify-between">
                     <FieldLabel htmlFor={`${id}-alerts`}>
@@ -321,13 +321,21 @@ function PrivateSources({
                   </Button>
                 </>
               ) : null}
-              <Button
-                variant="secondary"
-                disabled={busy}
-                onClick={() => change.run(ui.change({ kind: source.paused ? "resume" : "pause" }))}
-              >
-                {source.paused ? t`Resume` : t`Pause`}
-              </Button>
+              {source.revoked ? (
+                <p className="text-body-sm">
+                  <Trans>Access changed. Remove this source and add it again.</Trans>
+                </p>
+              ) : (
+                <Button
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    change.run(ui.change({ kind: source.paused ? "resume" : "pause" }))
+                  }
+                >
+                  {source.paused ? t`Resume` : t`Pause`}
+                </Button>
+              )}
               <Button variant="ghost" disabled={busy} onClick={() => setRemoving(source.id)}>
                 <Trans>Remove source and suggestions</Trans>
               </Button>
@@ -453,13 +461,15 @@ function PrivateSources({
                 >
                   <span className="truncate">{s.name}</span>
                   <span className="ml-auto text-muted-foreground">
-                    {s.paused
-                      ? t`Paused`
-                      : s.failed
-                        ? t`Check connection`
-                        : s.everyMinutes
-                          ? t`Every ${s.everyMinutes} min`
-                          : t`On arrival`}
+                    {s.revoked
+                      ? t`Access changed`
+                      : s.paused
+                        ? t`Paused`
+                        : s.failed
+                          ? t`Check connection`
+                          : s.everyMinutes
+                            ? t`Every ${s.everyMinutes} min`
+                            : t`On arrival`}
                   </span>
                   <ChevronRight />
                 </Button>

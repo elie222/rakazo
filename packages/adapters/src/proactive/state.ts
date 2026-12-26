@@ -5,6 +5,10 @@ import { ClientError, upcomingConflicts } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import type { EncryptedSecretStore } from "../secrets/secrets.js";
 
+export function proactiveScope(spaceId: string, userId: string) {
+  return `proactive:${JSON.stringify([spaceId, userId])}`;
+}
+
 export class SourceUnavailable extends ClientError {
   constructor() {
     super("NOT_FOUND", "This personal source is unavailable.");
@@ -30,7 +34,7 @@ export type Pending = PrivateSuggestion & {
 };
 export type Snapshot = {
   seen: string[];
-  forgetAt?: number;
+  reviewedUntil?: Record<string, number>;
   items: Pending[];
   cursor?: string;
   more?: boolean;

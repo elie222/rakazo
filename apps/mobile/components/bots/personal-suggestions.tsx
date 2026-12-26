@@ -241,11 +241,13 @@ function PrivateSources({
         {back}
       </SettingsGroup>
     );
-  if (source)
+  if (source) {
+    const canSetInterval = !source.revoked && ui.periodic;
+    const canSetAlerts = !source.revoked && data.alertsAvailable;
     return (
       <SettingsGroup label={source.name}>
-        {source.everyMinutes !== null ? interval : null}
-        {source.everyMinutes !== null ? (
+        {canSetInterval ? interval : null}
+        {canSetInterval ? (
           <SettingsRow
             title={t`Save interval`}
             tinted
@@ -255,15 +257,15 @@ function PrivateSources({
             }
           />
         ) : null}
-        {data.alertsAvailable ? (
+        {canSetAlerts ? (
           <SettingsSwitch label={t`Private phone alerts`} value={ui.alert} onChange={ui.setAlert} />
         ) : null}
-        {data.alertsAvailable && ui.alert ? number(t`From (hour)`, ui.start, ui.setStart) : null}
-        {data.alertsAvailable && ui.alert ? number(t`Until (hour)`, ui.end, ui.setEnd) : null}
-        {data.alertsAvailable && !ui.validHours ? (
+        {canSetAlerts && ui.alert ? number(t`From (hour)`, ui.start, ui.setStart) : null}
+        {canSetAlerts && ui.alert ? number(t`Until (hour)`, ui.end, ui.setEnd) : null}
+        {canSetAlerts && !ui.validHours ? (
           <SettingsRow title={t`Use whole hours from 0 to 24 and end after the start.`} />
         ) : null}
-        {data.alertsAvailable ? (
+        {canSetAlerts ? (
           <SettingsRow
             title={t`Save alerts`}
             tinted
@@ -271,12 +273,16 @@ function PrivateSources({
             onPress={() => change.run(ui.change({ kind: "alerts", hours: ui.hours }))}
           />
         ) : null}
-        <SettingsRow
-          title={source.paused ? t`Resume` : t`Pause`}
-          tinted
-          disabled={busy}
-          onPress={() => change.run(ui.change({ kind: source.paused ? "resume" : "pause" }))}
-        />
+        {source.revoked ? (
+          <SettingsRow title={t`Access changed. Remove this source and add it again.`} />
+        ) : (
+          <SettingsRow
+            title={source.paused ? t`Resume` : t`Pause`}
+            tinted
+            disabled={busy}
+            onPress={() => change.run(ui.change({ kind: source.paused ? "resume" : "pause" }))}
+          />
+        )}
         <SettingsRow
           title={t`Remove source and suggestions`}
           destructive
@@ -295,6 +301,7 @@ function PrivateSources({
         {back}
       </SettingsGroup>
     );
+  }
   const untitled = t`Untitled event`;
   if (ui.reviewing)
     return (
@@ -376,13 +383,15 @@ function PrivateSources({
           disabled={busy}
           title={s.name}
           value={
-            s.paused
-              ? t`Paused`
-              : s.failed
-                ? t`Check connection`
-                : s.everyMinutes
-                  ? t`Every ${s.everyMinutes} min`
-                  : t`On arrival`
+            s.revoked
+              ? t`Access changed`
+              : s.paused
+                ? t`Paused`
+                : s.failed
+                  ? t`Check connection`
+                  : s.everyMinutes
+                    ? t`Every ${s.everyMinutes} min`
+                    : t`On arrival`
           }
           chevron="right"
           onPress={() => ui.settings(s.id)}

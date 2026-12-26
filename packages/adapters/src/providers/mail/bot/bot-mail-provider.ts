@@ -15,7 +15,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { BotEmailRecipientSchema } from "@rakazo/contracts";
 import { ClientError, matchesSearchQuery, redactSecrets } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   contentEncryptionOf,
   createRowId,
@@ -25,6 +25,7 @@ import {
   storedEmailAttachments,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { proactiveScope } from "../../../proactive/state.js";
 import {
   effectiveThreadId,
   makeOutboundMessageId,
@@ -42,6 +43,7 @@ const MAX_THREAD_SCAN_MESSAGES = 500;
 
 type BotMailProviderDeps = {
   prisma: PrismaClient;
+  events?: Pick<ThreadEvents, "publishSpaceChange">;
   email?: TransactionalEmailProvider;
   inboundEmailDomain?: string;
 };
@@ -390,6 +392,15 @@ export async function sendBotEmailCore(
         return { row: await save(tx), marked };
       })
     : { row: await save(deps.prisma), marked: [] };
+
+  if (marked.length)
+    await bestEffort(
+      "withdraw private reply suggestions",
+      deps.events?.publishSpaceChange?.(
+        proactiveScope(input.bot.spaceId, input.bot.userId),
+        "proactive",
+      ),
+    );
 
   const headers: Record<string, string> = { "Message-ID": outboundMessageId };
   if (parent) {

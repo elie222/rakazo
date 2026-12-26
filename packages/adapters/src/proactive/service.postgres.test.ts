@@ -50,6 +50,7 @@ it.skipIf(!databaseUrl)(
     let received = 0;
     let sent = false;
     let failConfirmation = false;
+    let historyReads = 0;
     const provider = new ComposioConnector();
     const proxyExecute = vi.fn(async ({ connectedAccountId, endpoint, parameters }) => {
       expect(connectedAccountId).toBe("selected");
@@ -80,6 +81,7 @@ it.skipIf(!databaseUrl)(
         return { status: 200, data: data.messages[0] };
       }
       if (endpoint.endsWith("/history")) {
+        historyReads++;
         const cursor = parameters.find((p: { name: string }) => p.name === "startHistoryId").value;
         return {
           status: 200,
@@ -392,8 +394,15 @@ it.skipIf(!databaseUrl)(
         expect(retry.failed).toBe(true);
         expect(retry.sealedState).not.toContain(quote);
         failConfirmation = false;
+        const beforeRecovery = historyReads;
+        await prisma.connection.update({
+          where: { id: linked.id },
+          data: { displayName: "Renamed" },
+        });
         vi.setSystemTime(retry.nextCheckAt!);
         await service.check({ sourceId: retry.id, revision: retry.revision });
+        await finished();
+        expect(historyReads).toBe(beforeRecovery + 1);
         expect((await list()).items).toMatchObject([
           { sourceId: mailbox.id, title: "Quantity confirmation" },
         ]);

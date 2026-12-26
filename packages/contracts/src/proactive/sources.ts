@@ -15,6 +15,7 @@ const source = choice.extend({
   hours: hours.nullable(),
   paused: z.boolean(),
   failed: z.boolean(),
+  revoked: z.boolean().optional(),
   everyMinutes: WatchInterval.nullable(),
 });
 const suggestion = z.object({

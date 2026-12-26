@@ -203,7 +203,7 @@ describe("expandCalendarObject", () => {
     const series = (uid: string) =>
       calendar(
         "BEGIN:VEVENT",
-        `UID:${uid}`,
+        "UID:" + uid,
         "DTSTART:20261119T110000Z",
         "DTEND:20261119T120000Z",
         "RRULE:FREQ=DAILY;COUNT=1",

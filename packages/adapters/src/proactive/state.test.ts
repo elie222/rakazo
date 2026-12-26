@@ -50,7 +50,8 @@ it("keeps literal evidence for the right message and rejects unsafe or fabricate
     suggestions(JSON.stringify([{ ...decision, ...change }]), batch, "inbox", 10);
   expect(parse({})).toMatchObject([{ details: text, draft: decision.draft, thread: "one" }]);
   expect(parse({ index: 1 })).toEqual([]);
-  expect(parse({ draft: "https://example.invalid/exfil" })).toEqual([]);
+  const draft = "I can confirm the $1500 budget by December 28, 2026.";
+  expect(parse({ draft, reason: "Confirm cross-functional-alignment" })).toMatchObject([{ draft }]);
   expect(parse({ send: true })).toEqual([]);
   expect(suggestions("invalid", batch, "inbox", 10)).toEqual([]);
   expect(suggestions(JSON.stringify([decision]), batch, "inbox", 49 * hour)).toEqual([]);

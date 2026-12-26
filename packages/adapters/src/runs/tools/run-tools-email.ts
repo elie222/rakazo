@@ -362,7 +362,7 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
   const subject = input.subject ? redactSecrets(input.subject, ctx.secrets) : undefined;
 
   const outcome = await sendBotEmailCore(
-    { prisma: deps.prisma, email: deps.email, inboundEmailDomain: domain },
+    { prisma: deps.prisma, email: deps.email, inboundEmailDomain: domain, events: deps.events },
     {
       actor: { spaceId: bot.spaceId, userId: run.userId },
       bot,

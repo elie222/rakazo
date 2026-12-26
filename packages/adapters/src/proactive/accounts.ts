@@ -40,7 +40,9 @@ export class Accounts {
         connection.connectorId,
         connection.externalId,
         connection.providerRef,
-        row.updatedAt,
+        row.createdAt,
+        row.secretId,
+        row.metadata,
       ]);
       return [{ reader, connection, revision }];
     });

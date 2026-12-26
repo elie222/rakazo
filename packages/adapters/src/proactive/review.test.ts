@@ -70,7 +70,7 @@ async function review(events: AgentRuntimeEvent[]) {
     consent.key,
     batch,
     new AbortController().signal,
-    async () => {},
+    async () => true,
   );
 }
 
@@ -95,7 +95,7 @@ it("invalidates consent for another endpoint path without disclosing either priv
       original.key,
       batch,
       new AbortController().signal,
-      async () => {},
+      async () => true,
     ),
   ).rejects.toMatchObject({ kind: "NOT_FOUND" });
 });

@@ -57,7 +57,9 @@ export function suggestions(raw: string, batch: InboxRequest[], sourceId: string
       const msg = batch[item.index];
       if (!msg || used.has(item.index) || !msg.text.includes(item.quote)) continue;
       if (
-        [item.reason, item.draft ?? ""].some((s) => excerpt(s) !== s.replace(/\s+/gu, " ").trim())
+        [item.reason, item.draft ?? ""].some(
+          (s) => /https?:\/\/|www\.|<[^>]*>/iu.test(s) || redactKeptToolText(s, []) !== s,
+        )
       )
         continue;
       used.add(item.index);
@@ -129,7 +131,7 @@ export class InboxReview {
     approved: string,
     batch: InboxRequest[],
     signal: AbortSignal,
-    authorize: () => Promise<void>,
+    reserve: () => Promise<boolean>,
   ) {
     const { model, consent } = await this.recipient(scope);
     if (approved !== consent.key) throw new SourceUnavailable();
@@ -142,7 +144,8 @@ export class InboxReview {
     const usage = { spaceId, botId, userId, operationId, operationKind: "setup" as const };
     let raw = "";
     let interactive = false;
-    await authorize();
+    signal.throwIfAborted();
+    if (!(await reserve())) return [];
     signal.throwIfAborted();
     for await (const event of this.runtime.run(
       {

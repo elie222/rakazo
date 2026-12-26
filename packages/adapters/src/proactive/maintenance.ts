@@ -17,8 +17,7 @@ export async function scheduleMaintenance(
 ) {
   const replaceKey = maintenanceKey(row.id);
   const now = Date.now();
-  const dates: number[] = [];
-  if (state?.forgetAt) dates.push(state.forgetAt);
+  const dates = Object.values(state?.reviewedUntil ?? {});
   for (const item of [...(state?.items ?? []), ...(state?.unconfirmed ?? [])]) {
     dates.push(item.expiresAt);
     if (!row.paused && item.laterUntil && item.laterUntil > now) dates.push(item.laterUntil);

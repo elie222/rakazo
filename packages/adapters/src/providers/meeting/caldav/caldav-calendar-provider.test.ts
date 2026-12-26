@@ -4,6 +4,7 @@ import { MeetingCalendarConnectRejected } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import type { ScheduledMeetingBots } from "./caldav-calendar-provider.js";
 import { CalDavCalendarProvider } from "./caldav-calendar-provider.js";
+import { CalDavClient } from "./caldav-client.js";
 
 const signal = new AbortController().signal;
 const now = new Date("2026-11-18T10:00:00Z");
@@ -197,6 +198,48 @@ async function list(provider: CalDavCalendarProvider, calendarId: string) {
 }
 
 describe("CalDavCalendarProvider", () => {
+  it.each([
+    [origin, home],
+    ["https://caldav.icloud.com", "https://p42-caldav.icloud.com/123/calendars/"],
+  ] as const)(
+    "identifies only the principal's own calendar on %s",
+    async (serverUrl, collection) => {
+      const account = { serverUrl, username: "me@example.test", password: "app-password" };
+      const principal = "/123/principal/";
+      const calendar = (name: string, ...owners: string[]) =>
+        response(
+          `${collection}${name}/`,
+          `<d:resourcetype><c:calendar/></d:resourcetype><d:displayname>${name}</d:displayname>` +
+            (owners.length
+              ? `<d:owner>${owners.map((url) => `<d:href>${url}</d:href>`).join("")}</d:owner>`
+              : ""),
+        );
+      const xml = (...rows: string[]) => new Response(multistatus(...rows), { status: 207 });
+      const fetch = async (target: URL) => {
+        if (target.pathname === "/") {
+          const user = `<d:current-user-principal><d:href>${principal}</d:href></d:current-user-principal>`;
+          return xml(response("/", user));
+        }
+        if (target.pathname === principal) {
+          const homes = `<c:calendar-home-set><d:href>${collection}</d:href></c:calendar-home-set>`;
+          return xml(response(principal, homes));
+        }
+        return xml(
+          calendar("mine", principal),
+          calendar("shared", "/other/"),
+          calendar("absent"),
+          calendar("ambiguous", principal, "/other/"),
+          calendar("unrelated", `https://other.example.test${principal}`),
+        );
+      };
+      const info = await new CalDavClient(account, fetch).discoverAccount(signal);
+      const calendars = await new CalDavClient({ ...account, ...info }, fetch).calendars(signal);
+      expect(calendars.filter((c) => c.owner === info.principal).map((c) => c.name)).toEqual([
+        "mine",
+      ]);
+    },
+  );
+
   it("finds the calendar home at sign-in and seals it with the account", async () => {
     const { sealed, calendarId } = await connected();
     expect(JSON.parse(sealed.get(calendarId)!)).toEqual({

@@ -30,18 +30,20 @@ export async function collectMail(
     binding.kind === "inbox" ? await accounts.inbox(row, binding.managed, signal, authorize) : null;
   // Finish a page before discovering another. Rechecking an item never fetches history.
   const resume = state.unconfirmed?.length;
+  const reviewAfter =
+    state.reviewAfter && state.reviewAfter > Date.now() ? state.reviewAfter : undefined;
   const changed =
-    inbox && state.cursor && !resume && !state.pending?.length
+    inbox && state.cursor && !resume && (!state.pending?.length || reviewAfter)
       ? await inbox.changes(state.cursor)
       : undefined;
   const cursor = changed?.cursor ?? state.cursor;
   const pending = [...new Set([...(state.pending ?? []), ...(changed?.threads ?? [])])];
-  const reviewAfter =
-    state.reviewAfter && state.reviewAfter > Date.now() ? state.reviewAfter : undefined;
   const reviewing = reviewAfter || resume ? [] : pending.splice(0, 8);
   // The initial read already checked active items. Avoid checking them again for every batch.
   const active =
-    inbox && !reviewAfter && (state.pending?.length || state.more || resume) ? [] : state.items;
+    inbox && !row.failed && !reviewAfter && !resume && (state.pending?.length || state.more)
+      ? []
+      : state.items;
   const checks = new Set([
     ...reviewing,
     ...[...active, ...(state.unconfirmed ?? [])].flatMap((i) => (i.thread ? [i.thread] : [])),
@@ -67,7 +69,7 @@ export async function collectMail(
   }
   const batch = reviewing.flatMap((thread) => {
     const msg = live.get(thread);
-    return msg && !state.seen.includes(fingerprint(msg.id)) ? [msg] : [];
+    return msg && !state.reviewedUntil?.[fingerprint(msg.id)] ? [msg] : [];
   });
   const valid = (item: Pending) => {
     if (item.thread && !checks.has(item.thread)) return item.expiresAt > Date.now();
@@ -94,11 +96,14 @@ export async function collectMail(
       const arrived = (current.pending ?? []).filter(
         (t) => current.delivery !== state.delivery || !reviewing.includes(t),
       );
-      const items = [...current.items, ...(current.unconfirmed ?? [])].filter(valid);
+      const items = new Map(current.items.filter(valid).map((item) => [item.key, item]));
+      for (const item of current.unconfirmed ?? []) {
+        if (!items.has(item.key) && valid(item)) items.set(item.key, item);
+      }
       const deferred = deferredUntil ? batch.map((msg) => msg.thread) : [];
       return {
         ...current,
-        items,
+        items: [...items.values()],
         cursor,
         more: changed ? changed.more : state.more,
         unconfirmed: undefined,

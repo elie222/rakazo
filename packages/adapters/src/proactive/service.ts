@@ -13,13 +13,25 @@ import { notifyOwner } from "./alerts.js";
 import { collectMail, reserveReview } from "./inbox.js";
 import { jobKey, maintenanceKey, scheduleMaintenance } from "./maintenance.js";
 import type { Binding, Owner, Snapshot, SourceRow } from "./state.js";
-import { conflicts, fingerprint, SourceSecrets, SourceUnavailable, visible } from "./state.js";
+import {
+  conflicts,
+  fingerprint,
+  proactiveScope,
+  SourceSecrets,
+  SourceUnavailable,
+  visible,
+} from "./state.js";
 
 type Tx = Prisma.TransactionClient;
 type Target = { botId: string };
 type Exact = Target & { sourceId: string };
 type Check = BackgroundJobPayloads["proactive.check"];
 const timeout = 60000;
+function respectCooldown({ notBefore }: Pick<SourceRow, "notBefore">) {
+  if (notBefore && notBefore.getTime() > Date.now())
+    throw Object.assign(new Error("Source deferred"), { until: notBefore });
+}
+
 function retryAfter(error: unknown) {
   return error instanceof Error && "until" in error && error.until instanceof Date
     ? error.until
@@ -40,9 +52,8 @@ function nextCheck(
   return regular && regular < resume ? regular : resume;
 }
 
-export function proactiveScope(spaceId: string, userId: string) {
-  return `proactive:${JSON.stringify([spaceId, userId])}`;
-}
+export { proactiveScope };
+
 async function authorize(db: Tx, { spaceId, userId }: Owner, botId: string) {
   const bot = await db.bot.findFirst({
     where: {
@@ -50,10 +61,11 @@ async function authorize(db: Tx, { spaceId, userId }: Owner, botId: string) {
       spaceId,
       userId,
       archivedAt: null,
-      space: { pausedAt: null, deletingAt: null, memberships: { some: { userId } } },
+      space: { deletingAt: null, memberships: { some: { userId } } },
     },
-    select: { id: true },
+    select: { space: { select: { pausedAt: true } } },
   });
+  if (bot?.space.pausedAt) throw new ClientError("CONFLICT", "This space is paused.");
   if (!bot || (await accountDeactivated(db, userId))) throw new SourceUnavailable();
 }
 async function lock(db: Tx, id: string) {
@@ -105,6 +117,7 @@ export class ProactiveService {
         name: binding.name,
         paused,
         failed: failed || !allowed,
+        revoked: failed && !row.sealedState,
         everyMinutes,
         hours: snapshot?.hours ?? null,
       });
@@ -370,21 +383,20 @@ export class ProactiveService {
   }
   private async verify(row: SourceRow, binding: Binding) {
     await authorize(this.db, row, row.botId);
-    if (
-      !(await this.db.proactiveSource.findFirst({
-        where: {
-          id: row.id,
-          spaceId: row.spaceId,
-          userId: row.userId,
-          botId: row.botId,
-          generation: row.generation,
-          paused: false,
-        },
-        select: { id: true },
-      })) ||
-      !(await this.accounts.valid(this.db, row, binding))
-    )
+    const current = await this.db.proactiveSource.findFirst({
+      where: {
+        id: row.id,
+        spaceId: row.spaceId,
+        userId: row.userId,
+        botId: row.botId,
+        generation: row.generation,
+        paused: false,
+      },
+      select: { notBefore: true },
+    });
+    if (!current || !(await this.accounts.valid(this.db, row, binding)))
       throw new SourceUnavailable();
+    respectCooldown(current);
   }
   private async calendar(
     row: SourceRow,
@@ -415,9 +427,9 @@ export class ProactiveService {
       snapshot.notified = snapshot.notified?.filter((id) =>
         snapshot.items.some((item) => item.id === id),
       );
-      if (snapshot.forgetAt && snapshot.forgetAt <= now) {
-        snapshot.seen = [];
-        delete snapshot.forgetAt;
+      if (snapshot.reviewedUntil) {
+        for (const [key, until] of Object.entries(snapshot.reviewedUntil))
+          if (until <= now) delete snapshot.reviewedUntil[key];
       }
       await tx.proactiveSource.update({
         where: { id: sourceId },
@@ -450,13 +462,15 @@ export class ProactiveService {
             current.nextCheckAt.getTime() > Date.now()
           )
             return;
-          if (
-            current.lastCheckAt &&
-            current.everyMinutes &&
-            nextSourceCheck(current.lastCheckAt, current.everyMinutes, null).getTime() > Date.now()
-          ) {
+          // A retry can outlast the interval. Keep the original deadline so discovery
+          // catches up as soon as the saved page or paid decision is confirmed.
+          if (current.lastCheckAt && current.everyMinutes) {
             const state = await this.secrets.snapshot(current);
-            if (state?.pending?.length || state?.unconfirmed?.length || state?.more) return current;
+            if (
+              state?.unconfirmed?.length ||
+              ((state?.pending?.length || state?.more) && (state.reviewAfter ?? 0) <= Date.now())
+            )
+              return current;
           }
           return tx.proactiveSource.update({
             where: { id: sourceId },
@@ -497,7 +511,11 @@ export class ProactiveService {
             let deferredUntil: number | undefined;
             if (mail.batch.length) {
               const checkpoint = (
-                update: (tx: Tx, state: Snapshot) => Promise<number | undefined>,
+                update: (
+                  tx: Tx,
+                  state: Snapshot,
+                  current: SourceRow,
+                ) => Promise<number | undefined>,
               ) =>
                 this.db.$transaction(async (tx) => {
                   const current = await lock(tx, row.id);
@@ -511,7 +529,7 @@ export class ProactiveService {
                   await authorize(tx, row, row.botId);
                   const state = await this.secrets.snapshot(current);
                   if (!state) throw new SourceUnavailable();
-                  const reset = await update(tx, state);
+                  const reset = await update(tx, state, current);
                   if (reset) return reset;
                   await assertLeaseHeld(tx, lease);
                   await tx.proactiveSource.update({
@@ -520,29 +538,31 @@ export class ProactiveService {
                   });
                   await scheduleMaintenance(tx, this.jobs, current, state);
                 });
-              deferredUntil = await checkpoint(async (tx, state) => {
-                const reset = await reserveReview(tx, row);
-                if (reset) return reset;
-                state.forgetAt ??= Date.now() + 30 * 86400000;
-                state.seen.push(...mail.batch.map((msg) => fingerprint(msg.id)));
-              });
-              if (!deferredUntil) {
-                const replies = await this.accounts.review.review(
-                  row,
-                  row.id,
-                  binding.consent,
-                  mail.batch,
-                  lease.signal,
-                  verify,
-                );
-                if (replies.length) {
-                  // If a provider fails after billing, retry only the confirmation.
-                  await checkpoint(async (_tx, state) => {
-                    Object.assign(state, mail.merge(state), { unconfirmed: replies });
-                    return undefined;
+              const replies = await this.accounts.review.review(
+                row,
+                row.id,
+                binding.consent,
+                mail.batch,
+                lease.signal,
+                async () => {
+                  deferredUntil = await checkpoint(async (tx, state, current) => {
+                    respectCooldown(current);
+                    const reset = await reserveReview(tx, row);
+                    if (reset) return reset;
+                    state.reviewedUntil ??= {};
+                    for (const msg of mail.batch)
+                      state.reviewedUntil[fingerprint(msg.id)] = msg.received + 48 * 3600000;
                   });
-                  await mail.confirm(replies);
-                }
+                  return !deferredUntil;
+                },
+              );
+              if (replies.length) {
+                // If a provider fails after billing, retry only the confirmation.
+                await checkpoint(async (_tx, state) => {
+                  Object.assign(state, mail.merge(state), { unconfirmed: replies });
+                  return undefined;
+                });
+                await mail.confirm(replies);
               }
             }
             if (!(await this.consent(row, binding, true))) throw new SourceUnavailable();

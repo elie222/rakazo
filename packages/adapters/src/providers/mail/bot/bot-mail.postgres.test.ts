@@ -9,7 +9,8 @@ import {
   runAsTenant,
   updateBotRecipients,
 } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { proactiveScope } from "../../../proactive/state.js";
 import { BotMailProvider, resolveInboundThread, sendBotEmailCore } from "./index.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -269,11 +270,13 @@ describePostgres("BotMailProvider & mail schema (PostgreSQL)", () => {
           replyState: "candidate",
         },
       });
+    const publishSpaceChange = vi.fn(async () => {});
     const reply = (id: string, send: () => Promise<void>) =>
       runAsTenant(owner, () =>
         sendBotEmailCore(
           {
             prisma,
+            events: { publishSpaceChange },
             inboundEmailDomain: DOMAIN,
             email: {
               describe: () => ({
@@ -300,9 +303,14 @@ describePostgres("BotMailProvider & mail schema (PostgreSQL)", () => {
       throw new Error("transport timeout");
     });
     expect(failed).toMatchObject({ ok: false, code: "send_failed" });
+    expect(publishSpaceChange).toHaveBeenCalledExactlyOnceWith(
+      proactiveScope(owner.spaceId, owner.userId),
+      "proactive",
+    );
     expect(await system.botEmailMessage.count({ where: { botId: bot.id, sent: true } })).toBe(0);
     const second = await incoming("second");
     expect((await reply(second.id, async () => {})).ok).toBe(true);
+    expect(publishSpaceChange).toHaveBeenCalledTimes(2);
     const state = (id: string) => system.botEmailMessage.findUniqueOrThrow({ where: { id } });
     expect((await state(first.id)).replyState).toBe("uncertain");
     expect((await state(second.id)).replyState).toBe("sent");
