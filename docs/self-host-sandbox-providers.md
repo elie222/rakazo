@@ -35,7 +35,7 @@ Set `COMPUTER_SETTINGS_ENABLED=true` on the API to turn this on. Admins can then
 The API supplies the provider's field descriptors and validates values server-side. Credentials are encrypted in the secret store and
 never returned; a blank secret field keeps its saved value for the same provider and destination.
 Changing a URL requires credentials again. **Default** uses `SANDBOX_PROVIDER`.
-Docker, Kubernetes, Incus, exe.dev, desktop, fake, and none remain environment-only. Settings overrides are disabled
+Docker, Kubernetes, Incus, exe.dev, Cloudflare Containers, desktop, fake, and none remain environment-only. Settings overrides are disabled
 for desktop and fake deployments.
 
 The account form under **Settings → Computers → Cloud computer → Provider** offers only providers that declare support for account-owned computers.
@@ -489,6 +489,30 @@ ssh exe.dev ssh-key add --tag=rakazo --cmds=new,ls,ssh,rm < rakazo-exe.pub
 
 Set `EXE_SANDBOX_KEY` to the contents of `rakazo-exe`, as they are, with `\n` escapes, or on one
 line (`tr -d '\n' < rakazo-exe`).
+
+## `cloudflare-containers`
+
+`SANDBOX_PROVIDER=cloudflare-containers` runs each computer as a Cloudflare container. A Worker in
+your own account, in `infra/sandboxes/cloudflare`, starts the containers, runs commands in them and
+proxies their screens. It needs the Workers Paid plan, and Docker on the machine that deploys it.
+
+```bash
+cd infra/sandboxes/cloudflare
+npm ci
+umask 077; printf '{"RAKAZO_TOKEN":"%s"}' "$(openssl rand -hex 32)" > .env.secrets.json
+npx cf deploy --secrets-file .env.secrets.json
+```
+
+| Variable                      | Default      | Purpose                                                                                     |
+| ----------------------------- | ------------ | ------------------------------------------------------------------------------------------- |
+| `CLOUDFLARE_SANDBOX_URL`      | none         | The Worker's address, printed by the deploy                                                 |
+| `CLOUDFLARE_SANDBOX_TOKEN`    | none         | The same value as the Worker's `RAKAZO_TOKEN` secret. API and worker only                   |
+| `CLOUDFLARE_SANDBOX_INSTANCE` | `standard-2` | A Cloudflare instance type with at least 8 GB of disk, such as `standard-1` or `standard-3` |
+
+A container is deleted when its computer stops, and the next start restores the saved workspace.
+One that Rakazo no longer reaches stops an hour after its last request. Computers use the
+`ghcr.io/elie222/rakazo/computer:edge` image as of the last deploy; to pin a release or digest, edit
+`infra/sandboxes/cloudflare/Dockerfile` and deploy again.
 
 ## `local-vm`
 
