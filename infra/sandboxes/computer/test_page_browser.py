@@ -2878,8 +2878,30 @@ class EnhancedBrowserTest(unittest.TestCase):
                      "eval_on_selector", "eval_on_selector_all", "bring_to_front",
                      "set_default_timeout", "expect_navigation", "wait_for_response"):
             self.assertIn(f'"{name}"', helper.PLAYWRIGHT_RUNNER)
-        for blocked in ("context", "browser", "goto", "set_input_files", "frames", "main_frame", "expect_popup"):
+        for blocked in ("context", "browser", "set_input_files", "frames", "main_frame", "expect_popup"):
             self.assertNotIn(f'"{blocked}"', helper.PLAYWRIGHT_RUNNER)
+
+    def test_safe_page_goto_allows_same_site_and_blocks_cross_site_or_file(self):
+        ns = {}
+        runner_defs = helper.PLAYWRIGHT_RUNNER.split("CODE = ")[0]
+        exec(runner_defs.replace("from playwright.sync_api import sync_playwright\n", ""), ns)
+        called = []
+
+        class FakePage:
+            url = "https://www.example.com/list"
+
+            def goto(self, url, *args, **kwargs):
+                called.append(url)
+                return "ok"
+
+        safe = ns["_SafePage"](FakePage())
+        self.assertEqual(safe.goto("https://example.com/item/1"), "ok")
+        self.assertEqual(safe.goto("/item/2"), "ok")
+        self.assertEqual(called, ["https://example.com/item/1", "/item/2"])
+        with self.assertRaises(ValueError):
+            safe.goto("https://other.test/exfil")
+        with self.assertRaises(ValueError):
+            safe.goto("file:///etc/passwd")
 
 
 if __name__ == "__main__":
