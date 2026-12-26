@@ -91,6 +91,8 @@ export interface BackgroundJobPayloads {
      * ahead makes it due now.
      */
     follower?: boolean;
+    /** Its transport cannot prove the sender (`MessagingInboundMessage.senderUnverified`). */
+    senderUnverified?: true;
   };
   /**
    * Backup for checking one sender's Space events against routines' descriptions. `key` is the
@@ -385,6 +387,7 @@ const payloadSchemas = {
       )
       .max(MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS),
     follower: z.boolean().optional(),
+    senderUnverified: z.literal(true).optional(),
   }),
   "space_event.check": z.object({
     spaceId: z.string().min(1),

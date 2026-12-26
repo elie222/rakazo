@@ -2,6 +2,7 @@ import type { ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
 import type { AskReceipt, MessageBlock, RoutineUpdateApproval } from "@rakazo/contracts";
 import {
   ALWAYS_ALLOW_BATCH_LABEL,
+  ALWAYS_ALLOW_COMMANDS_LABEL,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   draftBatchEntry,
   OutgoingDraft,
@@ -70,6 +71,8 @@ export type ApprovalCardOptions = {
   batch?: ToolBatch;
   /** The approval asks every time, so the card never offers Always allow. */
   onceOnly?: boolean;
+  /** Consequential shell command keys eligible for a narrow `matchKind: "command"` rule. */
+  shellCommands?: string[];
   outgoingDraft?: ConnectorTool["outgoingDraft"];
   allowOutgoingDraft?: boolean;
 };
@@ -291,9 +294,13 @@ function approvalAskBlock(
                 id: "always",
                 label: fetchSite
                   ? `Always allow ${fetchSite}`
-                  : scopedActions.length > 1
-                    ? ALWAYS_ALLOW_BATCH_LABEL
-                    : "Always allow this tool",
+                  : options?.shellCommands?.length === 1
+                    ? `Always allow ${options.shellCommands[0]}`
+                    : options?.shellCommands && options.shellCommands.length > 1
+                      ? ALWAYS_ALLOW_COMMANDS_LABEL
+                      : scopedActions.length > 1
+                        ? ALWAYS_ALLOW_BATCH_LABEL
+                        : "Always allow this tool",
               },
               { id: "deny", label: "Deny" },
             ],

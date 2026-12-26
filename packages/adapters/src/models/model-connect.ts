@@ -27,6 +27,7 @@ import {
   isCloudflareModelProvider,
 } from "./endpoints/cloudflare-ai-gateway.js";
 import { dataRetentionForConnect } from "./endpoints/data-retention.js";
+import { daybreakForConnect } from "./endpoints/daybreak.js";
 import { vertexRoutingForConnect } from "./endpoints/google-vertex-routing.js";
 import type { ListedModelDetails } from "./endpoints/listed-model-details.js";
 import {
@@ -99,6 +100,11 @@ export function buildModelConnectPlaintext(
   };
   const retention = dataRetentionForConnect(input, inherited?.zeroDataRetention);
   const zdr = retention ? { zeroDataRetention: retention } : {};
+  const daybreakFlag = daybreakForConnect(
+    input,
+    previous?.kind === "oauth" ? previous.daybreak : undefined,
+  );
+  const daybreak = daybreakFlag ? { daybreak: daybreakFlag } : {};
   if (input.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
     const policy = { allowPrivate: options?.allowPrivateEndpoint };
     const prepared = prepareOpenAiCompatibleConnect(input, policy);
@@ -300,7 +306,7 @@ export function buildModelConnectPlaintext(
     return serializeModelSecret({ kind: "cli", ...limit });
   }
   if (previous?.kind === "oauth") {
-    const limit = { ...(maxTokens !== undefined ? { maxTokens } : {}), ...models };
+    const limit = { ...(maxTokens !== undefined ? { maxTokens } : {}), ...daybreak, ...models };
     return serializeModelSecret(
       previous.reconnectRequired
         ? { kind: "oauth", reconnectRequired: true, ...limit }
@@ -535,6 +541,7 @@ export function modelCredentialDto(
       ...(parsed.kind === "api_key" && parsed.projectId ? { projectId: parsed.projectId } : {}),
       ...(parsed.kind === "api_key" && parsed.region ? { region: parsed.region } : {}),
       ...(parsed.kind === "api_key" && parsed.zeroDataRetention ? { zeroDataRetention: true } : {}),
+      ...(parsed.kind === "oauth" && parsed.daybreak ? { daybreak: true } : {}),
       ...(parsed.kind === "cli" && parsed.enabledModelIds !== undefined
         ? {
             enabledModelIds: [

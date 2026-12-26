@@ -80,7 +80,6 @@ export const activePageAccount = { deactivatedAt: null };
 export const verifiedPageAccount = { ...activePageAccount, emailVerified: true };
 
 export const pageRevisionBotSelect = {
-  user: { select: { deactivatedAt: true } },
   bot: { select: { id: true, spaceId: true, archivedAt: true } },
 } satisfies Prisma.PageSelect;
 
@@ -90,16 +89,18 @@ export async function canPageRequestRevision(
     select: typeof pageRevisionBotSelect & { spaceId: true; userId: true };
   }>,
 ) {
-  if (
-    page.user.deactivatedAt ||
-    !page.bot ||
-    page.bot.archivedAt ||
-    page.bot.spaceId !== page.spaceId
-  )
-    return false;
+  if (!page.bot || page.bot.archivedAt || page.bot.spaceId !== page.spaceId) return false;
+  return pageOwnerIsActive(tx, page);
+}
+
+/** A page reaches anyone but its owner only while the owner is an active member of its Space. */
+export async function pageOwnerIsActive(
+  db: Pick<Prisma.TransactionClient, "spaceMember">,
+  page: { userId: string; spaceId: string },
+) {
   return Boolean(
-    await tx.spaceMember.findFirst({
-      where: { spaceId: page.spaceId, userId: page.userId },
+    await db.spaceMember.findFirst({
+      where: { spaceId: page.spaceId, userId: page.userId, member: { user: activePageAccount } },
       select: { userId: true },
     }),
   );
