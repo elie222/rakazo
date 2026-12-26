@@ -12,14 +12,10 @@ type Runtime = {
 };
 
 /** The sandbox inlines this script. Revalidate it when a document needs a fresh copy. */
-export function viewerRuntime(
-  defaultPath: string,
-  failure: string,
-  { rememberFailure = false } = {},
-) {
+export function viewerRuntime(path: string, failure: string, { rememberFailure = false } = {}) {
   let kept: Runtime | undefined;
   return {
-    read(store: Store, path = defaultPath): Promise<string> {
+    read(store: Store): Promise<string> {
       const url = `${serverBase(store)}${path}`;
       const runtime: Runtime = kept?.url === url ? kept : { url, text: "", etag: null };
       kept = runtime;

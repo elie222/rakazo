@@ -15,14 +15,13 @@ import {
   ensureAiDataConsent,
   followStream,
   newClientId,
-  PAGE_RUNTIME_PATH,
   pageReply,
   pageReplyText,
-  pageRuntimePath,
+  pageScriptPaths,
   pageViewerDocument,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import type { QueryKey } from "@tanstack/react-query";
+import type { QueryKey, UseQueryResult } from "@tanstack/react-query";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
@@ -72,10 +71,22 @@ export function useAppTheme(): "light" | "dark" {
   return useSyncExternalStore(subscribeTheme, readTheme, () => "dark" as const);
 }
 
-async function fetchPageRuntime(path: string): Promise<string> {
+async function fetchPageScript(path: string): Promise<string> {
   const response = await fetch(path);
   if (!response.ok) throw new Error(`Page runtime returned ${response.status}`);
   return response.text();
+}
+
+function joinPageScripts(results: UseQueryResult<string>[]) {
+  return {
+    text: results.every((result) => result.data !== undefined)
+      ? results.map((result) => result.data).join("\n")
+      : undefined,
+    failed: results.some((result) => result.isError && result.data === undefined),
+    retry: () => {
+      for (const result of results) void result.refetch();
+    },
+  };
 }
 
 export type PageContent = {
@@ -170,11 +181,13 @@ export function usePageDocument(
   const surface = useMemo(() => (theme ? readSurface(on) : ""), [theme, on]);
   const touch = useMedia("(pointer: coarse)");
   const code = content?.code;
-  const runtimePath = code === undefined ? PAGE_RUNTIME_PATH : pageRuntimePath(code);
-  // Fetched again on every mount; the browser revalidates the server's no-cache runtime.
-  const runtime = useQuery({
-    queryKey: ["page-runtime", runtimePath],
-    queryFn: () => fetchPageRuntime(runtimePath),
+  // Fetched again on every mount; the browser revalidates the server's no-cache scripts.
+  const runtime = useQueries({
+    queries: pageScriptPaths(code ?? "").map((path) => ({
+      queryKey: ["page-runtime", path],
+      queryFn: () => fetchPageScript(path),
+    })),
+    combine: joinPageScripts,
   });
   const errorTitle = t`This page couldn't be shown.`;
   const commentLabel = review === true ? (reply ? t`Cite` : t`Comment`) : undefined;
@@ -183,10 +196,10 @@ export function usePageDocument(
   const images = usePageImages(content);
   const viewerDocument = useMemo(
     () =>
-      runtime.data === undefined || code === undefined || images === undefined
+      runtime.text === undefined || code === undefined || images === undefined
         ? null
         : pageViewerDocument({
-            runtime: runtime.data,
+            runtime: runtime.text,
             code,
             images,
             theme,
@@ -208,7 +221,7 @@ export function usePageDocument(
             state: savedState.current,
           }),
     [
-      runtime.data,
+      runtime.text,
       code,
       routineVersion,
       images,
@@ -229,9 +242,7 @@ export function usePageDocument(
       i18n.locale,
     ],
   );
-  const { refetch } = runtime;
-  const retry = useCallback(() => void refetch(), [refetch]);
-  return { document: viewerDocument, failed: runtime.isError && runtime.data === undefined, retry };
+  return { document: viewerDocument, failed: runtime.failed, retry: runtime.retry };
 }
 
 /** The chat a page's questions go to; null for a page with none. */

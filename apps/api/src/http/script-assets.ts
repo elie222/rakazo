@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import type { PageLibrary } from "@rakazo/core/page-viewer";
-import { CHART_RUNTIME_PATH, PAGE_LIBRARIES, PAGE_RUNTIME_PATH } from "@rakazo/core/page-viewer";
+import {
+  CHART_RUNTIME_PATH,
+  PAGE_LIBRARIES,
+  PAGE_RUNTIME_PATH,
+  pageLibraryPath,
+} from "@rakazo/core/page-viewer";
 import {
   buildChartRuntime,
   buildPageLibrary,
@@ -59,29 +64,20 @@ function viewerScript(name: string, build: () => Promise<string>) {
   });
 }
 
-const pageRuntimes = new Map<string, () => Promise<Script>>();
-
-function loadPageRuntime(asked = "") {
-  const wanted = asked.split(",");
-  const libraries = PAGE_LIBRARIES.filter((name) => wanted.includes(name));
-  const key = libraries.join();
-  let load = pageRuntimes.get(key);
-  if (!load) {
-    load = viewerScript("page-runtime", async () => {
-      const scripts = await Promise.all([
-        ...libraries.map((name) =>
-          typeof __RAKAZO_PAGE_RUNTIME__ === "string"
-            ? __RAKAZO_PAGE_LIBRARIES__[name]
-            : buildPageLibrary(name),
-        ),
-        typeof __RAKAZO_PAGE_RUNTIME__ === "string" ? __RAKAZO_PAGE_RUNTIME__ : buildPageRuntime(),
-      ]);
-      return scripts.join("\n");
-    });
-    pageRuntimes.set(key, load);
-  }
-  return load();
-}
+const loadPageRuntime = viewerScript("page-runtime", async () =>
+  typeof __RAKAZO_PAGE_RUNTIME__ === "string" ? __RAKAZO_PAGE_RUNTIME__ : buildPageRuntime(),
+);
+const pageLibraryScripts = PAGE_LIBRARIES.map(
+  (name) =>
+    [
+      pageLibraryPath(name),
+      viewerScript(`page-library-${name}`, async () =>
+        typeof __RAKAZO_PAGE_LIBRARIES__ === "object"
+          ? __RAKAZO_PAGE_LIBRARIES__[name]
+          : buildPageLibrary(name),
+      ),
+    ] as const,
+);
 const loadChartRuntime = viewerScript("chart-runtime", async () =>
   typeof __RAKAZO_CHART_RUNTIME__ === "string" ? __RAKAZO_CHART_RUNTIME__ : buildChartRuntime(),
 );
@@ -91,10 +87,11 @@ export function mountScriptAssets(app: Hono) {
   for (const [path, load] of [
     [DIAGRAM_SCRIPT_PATH, loadDiagramScript],
     [PAGE_RUNTIME_PATH, loadPageRuntime],
+    ...pageLibraryScripts,
     [CHART_RUNTIME_PATH, loadChartRuntime],
   ] as const) {
     app.get(path, async (c) => {
-      const { body, etag, cacheControl } = await load(c.req.query("libraries"));
+      const { body, etag, cacheControl } = await load();
       const headers = { "cache-control": cacheControl, etag, "x-content-type-options": "nosniff" };
       if (matchesIfNoneMatch(c.req.header("if-none-match"), etag)) {
         return c.body(null, 304, headers);

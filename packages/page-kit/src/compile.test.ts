@@ -1,5 +1,10 @@
 import { createContext, runInContext } from "node:vm";
-import { PAGE_LIBRARIES, pageRuntimePath } from "@rakazo/core/page-viewer";
+import {
+  PAGE_LIBRARIES,
+  PAGE_RUNTIME_PATH,
+  pageLibraryPath,
+  pageScriptPaths,
+} from "@rakazo/core/page-viewer";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   declaredSources,
@@ -66,12 +71,14 @@ describe("pageViewerCode", () => {
 
 describe("page libraries", () => {
   it("asks for the libraries a page imports, not ones its text mentions", () => {
-    const path = (imports: string) =>
-      pageRuntimePath(pageViewerCode(`${imports}\nexport default () => "import d3 from 'd3'";`));
-    expect(path("import React from 'react';")).toBe(pageRuntimePath(""));
-    expect(path("import * as THREE from 'three';\nimport { scaleLinear } from \"d3\";")).toBe(
-      `${pageRuntimePath("")}?libraries=d3,three`,
-    );
+    const paths = (imports: string) =>
+      pageScriptPaths(pageViewerCode(`${imports}\nexport default () => "import d3 from 'd3'";`));
+    expect(paths("import React from 'react';")).toEqual([PAGE_RUNTIME_PATH]);
+    expect(paths("import * as THREE from 'three';\nimport { scaleLinear } from \"d3\";")).toEqual([
+      pageLibraryPath("d3"),
+      pageLibraryPath("three"),
+      PAGE_RUNTIME_PATH,
+    ]);
   });
 
   it("builds libraries that run in a browser whose policy refuses code made from text", async () => {

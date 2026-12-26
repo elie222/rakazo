@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { PAGE_RUNTIME_PATH, pageLibrariesHeader } from "@rakazo/core/page-viewer";
+import { PAGE_RUNTIME_PATH, pageLibrariesHeader, pageLibraryPath } from "@rakazo/core/page-viewer";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, useState } from "react";
@@ -62,7 +62,7 @@ it("asks the server for the page runtime again each time a page opens", async ()
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
-it("loads the runtime again with the library a new version imports", async () => {
+it("adds to the page the library a new version imports", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
@@ -89,8 +89,9 @@ it("loads the runtime again with the library a new version imports", async () =>
   };
   await show("export default () => null;");
   expect(shown).toContain(`/*from ${PAGE_RUNTIME_PATH}*/`);
+  expect(shown).not.toContain(pageLibraryPath("d3"));
   await show(`${pageLibrariesHeader(["d3"])}export default () => null;`);
-  expect(shown).toContain(`/*from ${PAGE_RUNTIME_PATH}?libraries=d3*/`);
+  expect(shown).toContain(`/*from ${pageLibraryPath("d3")}*/\n/*from ${PAGE_RUNTIME_PATH}*/`);
   await act(async () => root.unmount());
 });
 

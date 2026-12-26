@@ -3,6 +3,7 @@ import {
   PAGE_RUNTIME_PATH,
   pageAskAnswer,
   pageLibrariesHeader,
+  pageLibraryPath,
   pageSourceAnswer,
 } from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -71,7 +72,7 @@ describe("a page app's question", () => {
 });
 
 describe("a page app's runtime", () => {
-  it("is loaded again only when a new version imports another library", async () => {
+  it("adds a library only when a new version imports it", async () => {
     let shown = view;
     const runtime = vi.fn(async (path: string) => `/*from ${path}*/`);
     const api = { view: async () => shown, runtime } as unknown as PageAppApi;
@@ -91,10 +92,7 @@ describe("a page app's runtime", () => {
       await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(index + 1));
       await flush();
     }
-    expect(runtime.mock.calls).toEqual([
-      [PAGE_RUNTIME_PATH],
-      [`${PAGE_RUNTIME_PATH}?libraries=d3`],
-    ]);
+    expect(runtime.mock.calls).toEqual([[PAGE_RUNTIME_PATH], [pageLibraryPath("d3")]]);
   });
 });
 

@@ -8,7 +8,7 @@ export function buildPageRuntime(): Promise<string> {
   return buildViewerRuntime("@rakazo/page-kit/runtime");
 }
 
-/** A library as a script that comes before the runtime, for the pages that import it. */
+/** A library as its own script, for the pages that import it. */
 export function buildPageLibrary(name: PageLibrary): Promise<string> {
   const entry = name === "d3" ? "@rakazo/page-kit/d3" : name;
   return buildViewerRuntime(entry, `RakazoPageLibraries.${name}`);
