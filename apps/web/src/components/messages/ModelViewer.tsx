@@ -30,7 +30,7 @@ import { useEventListener } from "../../lib/use-event-listener";
 import { IconTooltip } from "../IconTooltip";
 import { Notice } from "../Notice";
 import type { ModelCut } from "./model-file";
-import { MODEL_PREVIEW_MAX_BYTES } from "./model-file";
+import { ModelTooLargeError } from "./model-file";
 import type { ModelView } from "./model-view";
 import { openModelView } from "./model-view";
 
@@ -54,20 +54,20 @@ export function ModelViewer({
   const { t } = useLingui();
   const frame = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<ModelView | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<unknown>(null);
 
   useEffect(() => {
     let closed = false;
     let opened: ModelView | undefined;
-    setFailed(false);
+    setFailure(null);
     void openModelView(frame.current!, bytes, mimeType).then(
       (next) => {
         if (closed) return next.dispose();
         opened = next;
         setView(next);
       },
-      () => {
-        if (!closed) setFailed(true);
+      (error: unknown) => {
+        if (!closed) setFailure(error);
       },
     );
     return () => {
@@ -79,9 +79,9 @@ export function ModelViewer({
 
   return (
     <div ref={frame} className="absolute inset-0 overflow-hidden bg-muted">
-      {failed ? (
+      {failure ? (
         <Notice tone="error" className="m-5">
-          {bytes.byteLength > MODEL_PREVIEW_MAX_BYTES
+          {failure instanceof ModelTooLargeError
             ? t`This model is too large to preview. Download it to view it.`
             : t`Could not open this model. Download it to view it.`}
         </Notice>
@@ -149,7 +149,10 @@ function ModelControls({
           onSent={onSent}
         />
       ) : null}
-      <div ref={controls} className="absolute right-3 bottom-3 z-10 flex items-end gap-2">
+      <div
+        ref={controls}
+        className="absolute right-3 bottom-3 z-10 flex items-end gap-2 rtl:flex-row-reverse"
+      >
         {panel ? (
           <div className="flex w-60 flex-col gap-3 rounded-xl border border-border bg-popover p-3 text-body-sm shadow-lg">
             <div className="flex items-center gap-2">
@@ -222,8 +225,10 @@ function ModelControls({
             },
             on,
           )}
-          {button(t`Zoom in`, <Plus />, () => view.zoom(true))}
-          {button(t`Zoom out`, <Minus />, () => view.zoom(false))}
+          <div className="flex flex-col divide-y divide-border rounded-lg shadow-sm *:shadow-none *:first:rounded-b-none *:last:rounded-t-none">
+            {button(t`Zoom in`, <Plus />, () => view.zoom(true))}
+            {button(t`Zoom out`, <Minus />, () => view.zoom(false))}
+          </div>
         </div>
       </div>
     </>
@@ -327,16 +332,19 @@ function ModelPin({
     setPoint(next);
     return true;
   };
+  /** Takes a pin without a note off the model. */
+  const putAway = () => {
+    if (send.pending || !point || note.trim()) return;
+    markup.undo();
+    setPoint(null);
+  };
   useEventListener(view.canvas, "pointerdown", (event) => {
     pressed.current = { x: event.clientX, y: event.clientY };
   });
   useEventListener(view.canvas, "click", (event) => {
     const { x, y } = pressed.current;
     if (Math.hypot(event.clientX - x, event.clientY - y) > CLICK_SLOP) return;
-    if (place(event.offsetX, event.offsetY) || send.pending || !point || note.trim()) return;
-    // A press beside the model puts an unused pin away, but never a written note.
-    markup.undo();
-    setPoint(null);
+    if (!place(event.offsetX, event.offsetY)) putAway();
   });
   useEventListener(view.canvas, "keydown", (event) => {
     if (event.key === "Enter" && !note.trim())
@@ -382,6 +390,13 @@ function ModelPin({
         event.preventDefault();
         if (markup.message && !send.pending) send.run({ id: markup.sendNonce() });
       }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+        // Escape leaves the note for the model; the next one closes the viewer.
+        event.stopPropagation();
+        putAway();
+        view.canvas.focus();
+      }}
     >
       <span
         aria-hidden
@@ -392,11 +407,12 @@ function ModelPin({
       </span>
       <div
         ref={box}
-        className="pointer-events-auto absolute z-20 w-72 rounded-xl bg-popover p-1.5 shadow-lg"
+        className="pointer-events-auto absolute z-20 w-72 rounded-3xl bg-popover p-1.5 shadow-lg"
       >
         <div className="flex items-center gap-1">
           <Input
             ref={field}
+            className="border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
             aria-label={t`Note`}
             placeholder={t`What should change?`}
             maxLength={IMAGE_MARK_NOTE_MAX_LENGTH}
@@ -410,6 +426,7 @@ function ModelPin({
           <Button
             type="submit"
             size="icon"
+            className="rounded-full"
             aria-label={t`Send`}
             disabled={!markup.message || send.pending}
           >
@@ -422,7 +439,7 @@ function ModelPin({
           </Notice>
         ) : null}
         {refused ? (
-          <div className="mt-1.5 flex flex-col items-start gap-1.5">
+          <div className="mt-1.5 flex flex-col items-start gap-1.5 px-2 pb-1.5">
             <Button
               variant="outline"
               size="sm"

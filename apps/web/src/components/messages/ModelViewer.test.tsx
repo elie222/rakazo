@@ -10,7 +10,7 @@ const openModelView = vi.hoisted(() => vi.fn());
 vi.mock("./model-view", () => ({ openModelView }));
 
 import { ModelViewer, placeNote } from "./ModelViewer";
-import { MODEL_PREVIEW_MAX_BYTES } from "./model-file";
+import { ModelTooLargeError } from "./model-file";
 
 let redraw = () => {};
 const view = {
@@ -259,6 +259,32 @@ it("puts an unused pin away with a click beside the model, but never a written n
   expect(note()!.value).toBe("Thicker here");
 });
 
+it("leaves the note for the model with Escape, putting an unused pin away", async () => {
+  const closeViewer = vi.fn();
+  document.addEventListener("keydown", closeViewer);
+  const pressEscape = (init = {}) =>
+    act(async () => {
+      note()!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, ...init }),
+      );
+    });
+  view.canvas.tabIndex = 0;
+  await show({ source });
+  await clickModel();
+  await pressEscape({ isComposing: true });
+  expect(closeViewer).toHaveBeenCalledOnce();
+  await pressEscape();
+  expect(note()).toBeNull();
+  expect(document.activeElement).toBe(view.canvas);
+  await enter();
+  await write("Thicker here");
+  await pressEscape();
+  expect(note()!.value).toBe("Thicker here");
+  expect(document.activeElement).toBe(view.canvas);
+  expect(closeViewer).toHaveBeenCalledOnce();
+  document.removeEventListener("keydown", closeViewer);
+});
+
 it("places no pin where there is no chat to send it to", async () => {
   await show({});
   await clickModel();
@@ -272,12 +298,8 @@ it("says so when a model cannot be opened", async () => {
 });
 
 it("says so when a model is too large to preview", async () => {
-  openModelView.mockRejectedValue(new Error("too large"));
-  await act(async () =>
-    root.render(
-      <ModelViewer bytes={new Uint8Array(MODEL_PREVIEW_MAX_BYTES + 1)} mimeType="model/stl" />,
-    ),
-  );
+  openModelView.mockRejectedValue(new ModelTooLargeError());
+  await show({ source });
   expect(container.textContent).toBe("This model is too large to preview. Download it to view it.");
 });
 

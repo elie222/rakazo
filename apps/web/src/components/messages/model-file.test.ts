@@ -16,6 +16,7 @@ import {
   cutPlane,
   hitModel,
   MODEL_PREVIEW_MAX_BYTES,
+  ModelTooLargeError,
   meshesIn,
   modelParts,
   readModel,
@@ -112,9 +113,60 @@ const sparse = (count: number) => ({
 it.each([
   ["in one place", glb(false, { accessors: [sparse(10_000_000)] })],
   ["a little at a time", glb(false, { accessors: Array(200).fill(sparse(30_000)) })],
+  [
+    "by reading its points again and again",
+    glb(false, {
+      accessors: Array(2_000).fill({
+        bufferView: 0,
+        componentType: 5121,
+        count: 3_000,
+        type: "VEC3",
+      }),
+    }),
+  ],
 ])("refuses a small GLB that asks for much memory %s", async (_, bytes) => {
   watchRequests();
   await expect(readModel(bytes, "model/gltf-binary")).rejects.toThrow("GLB count too large");
+});
+
+const threePoints = { bufferView: 0, componentType: 5126, count: 3, type: "VEC3" };
+const manyNodes = { nodes: Array(200).fill({ mesh: 0 }) };
+it.each([
+  [
+    "GLB that repeats its parts",
+    "model/gltf-binary",
+    glb(false, {
+      ...manyNodes,
+      accessors: [threePoints],
+      meshes: [{ primitives: Array(200).fill({ attributes: { POSITION: 0 } }) }],
+    }),
+  ],
+  [
+    "GLB that bends one shape many times",
+    "model/gltf-binary",
+    glb(false, {
+      ...manyNodes,
+      accessors: [sparse(1_000_000)],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, targets: [{ POSITION: 0 }] }] }],
+    }),
+  ],
+  [
+    "GLB with very many copies",
+    "model/gltf-binary",
+    glb(false, {
+      accessors: [threePoints, sparse(5_000_000)],
+      nodes: [
+        { mesh: 0, extensions: { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: 1 } } } },
+      ],
+      extensionsUsed: ["EXT_mesh_gpu_instancing"],
+    }),
+  ],
+  ["OBJ of very many parts", "model/obj", "o\nf 1 2 3\n".repeat(40_000)],
+  ["OBJ with an endless face", "model/obj", `f${" 1 2 3".repeat(4_000_000)}\n`],
+])("refuses a %s before building it", async (_, mimeType, file) => {
+  watchRequests();
+  const bytes = typeof file === "string" ? new TextEncoder().encode(file) : file;
+  await expect(readModel(bytes, mimeType)).rejects.toThrow(ModelTooLargeError);
 });
 
 it("reads a GLB with a sparse morph target", async () => {
@@ -197,9 +249,20 @@ const facet = "facet normal 0 0 1\nvertex 0 0 0\nvertex 1e0 0 0\nvertex 0 +1. 0\
 it.each([
   ["never closes its solids and facets", `${"solid\nfacet\n".repeat(20_000)}${facet}`],
   ["is cut short", `solid part\n${facet}facet normal 0 0 1\nouter loop\nvertex 1 1`],
+  ["is cut short in a number", `solid part\n${facet}${facet.slice(0, facet.indexOf("+1."))}-`],
   ["is written in capitals", `solid part\n${facet}endsolid part\n`.toUpperCase()],
 ])("opens what there is of a text STL that %s", async (_, text) => {
   const model = await readModel(new TextEncoder().encode(text), "model/stl");
+  expect([...modelParts(model)[0]!.triangles]).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+});
+
+it("reads a binary STL that starts like a text one and ends in bytes of its own", async () => {
+  const packed = new DataView(new ArrayBuffer(134 + 12));
+  new Uint8Array(packed.buffer).set(new TextEncoder().encode("solid part"));
+  packed.setUint32(80, 1, true);
+  packed.setFloat32(84 + 24, 1, true);
+  packed.setFloat32(84 + 40, 1, true);
+  const model = await readModel(new Uint8Array(packed.buffer), "model/stl");
   expect([...modelParts(model)[0]!.triangles]).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
 });
 

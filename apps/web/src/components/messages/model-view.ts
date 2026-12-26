@@ -26,6 +26,15 @@ const FIELD_OF_VIEW = 40;
 /** Room the zoom, cut and reset buttons take below the axes. */
 const AXES_BOTTOM = 160;
 const PIN_RADIUS = 12;
+/** An arrow key turns the model as dragging it that way does, or moves it with Shift. */
+const KEY_TURN = Math.PI / 36;
+const KEY_MOVE = 30;
+const ARROWS: Record<string, [number, number] | undefined> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
 
 export type ModelView = Awaited<ReturnType<typeof openModelView>>;
 
@@ -125,7 +134,14 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
   };
   controls.minDistance = radius / 20;
   controls.maxDistance = radius * 15;
-  controls.listenToKeyEvents(canvas);
+  canvas.addEventListener("keydown", (event) => {
+    const [x, y] = ARROWS[event.key] ?? [];
+    if (x === undefined || y === undefined) return;
+    event.preventDefault();
+    if (event.shiftKey) return controls.pan(x * KEY_MOVE, y * KEY_MOVE);
+    controls.rotateLeft(x * KEY_TURN);
+    controls.rotateUp(y * KEY_TURN);
+  });
   resetView();
   controls.addEventListener("change", draw);
   const resized = new ResizeObserver(resize);

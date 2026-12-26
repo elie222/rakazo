@@ -25,9 +25,33 @@ import { STLLoader } from "three/addons/loaders/STLLoader.js";
 
 /** Parsing blocks the page, so a larger file is only offered as a download. */
 export const MODEL_PREVIEW_MAX_BYTES = 25 * 1024 * 1024;
-/** Memory any GLB may ask for beyond what it holds; a large one may ask for 8 times its size. */
-const GLB_EXTRA_BYTES = 64 * 1024 * 1024;
+/** Memory the numbers of any GLB may take; a large one may take 8 times its size. */
+const GLB_NUMBERS_BYTES = 64 * 1024 * 1024;
 const NUMBERS_IN = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
+/** Corners of triangles a model may draw: a small file can ask for far more by repeating itself. */
+const MAX_CORNERS = 30_000_000;
+/** What a part, and each further copy of one, costs beside its corners in memory and time. */
+const PART_CORNERS = 1000;
+const COPY_CORNERS = 10;
+
+/** The file is whole, but showing it could freeze the page. */
+export class ModelTooLargeError extends Error {}
+
+/** What a GLB says it holds, as far as its size goes. */
+type GltfJson = {
+  accessors?: { count: number; type: keyof typeof NUMBERS_IN }[];
+  meshes?: {
+    primitives: {
+      attributes: Record<string, number>;
+      indices?: number;
+      targets?: Record<string, number>[];
+    }[];
+  }[];
+  nodes?: {
+    mesh?: number;
+    extensions?: { EXT_mesh_gpu_instancing?: { attributes: Record<string, number> } };
+  }[];
+};
 
 /** The model stays on one side of `at` along an axis (0 X, 1 Y, 2 Z): below it, or above it. */
 export type ModelCut = { axis: 0 | 1 | 2; at: number; above: boolean };
@@ -45,27 +69,57 @@ function readStl(buffer: ArrayBuffer): BufferGeometry {
   const start = new TextDecoder().decode(buffer.slice(0, 9)).toLowerCase();
   const size = 84 + new DataView(buffer).getUint32(80, true) * 50;
   let geometry: BufferGeometry;
-  // A binary file may start with "solid" too, but then its size follows from its triangle count.
-  if (start.includes("solid") && buffer.byteLength !== size) {
-    // The loader's own text reader takes minutes over a file that leaves its facets open.
+  // A binary file may start with "solid" too, but only text read as a count asks for this much.
+  if (start.includes("solid") && size > buffer.byteLength) {
+    // The loader's own text reader takes minutes over a file that leaves its facets open. A number
+    // counts once something follows it, and a triangle once it has three corners.
     const corners = new TextDecoder()
       .decode(buffer)
-      .matchAll(/vertex\s+([-+.\d]\S*)\s+([-+.\d]\S*)\s+([-+.\d]\S*)/gi);
+      .matchAll(/vertex\s+([-+.\d]\S*)\s+([-+.\d]\S*)\s+([-+.\d]\S*)\s/gi);
     const points: number[] = [];
     for (const [, x, y, z] of corners) points.push(Number(x), Number(y), Number(z));
+    points.length -= points.length % 9;
     geometry = new BufferGeometry();
     geometry.setAttribute("position", new Float32BufferAttribute(points, 3));
   } else {
     if (size > buffer.byteLength) throw new Error("STL cut short");
-    geometry = new STLLoader().parse(buffer);
+    geometry = new STLLoader().parse(buffer.slice(0, size));
   }
   geometry.computeVertexNormals();
   return geometry;
 }
 
+function checkCorners(corners: number) {
+  if (!(corners <= MAX_CORNERS)) throw new ModelTooLargeError("Model draws too much");
+}
+
+/** Refuses a GLB that asks for much more than it holds, before anything is made of it. */
+function checkGlb({ accessors = [], meshes = [], nodes = [] }: GltfJson, size: number) {
+  const countOf = (accessor?: number) => Math.max(0, accessors[accessor!]?.count ?? 0);
+  let numbers = 0;
+  for (const { count, type } of accessors) numbers += Math.max(0, count) * NUMBERS_IN[type];
+  if (!(numbers * 4 <= Math.max(GLB_NUMBERS_BYTES, size * 8)))
+    throw new ModelTooLargeError("GLB count too large");
+  let corners = 0;
+  for (const { mesh, extensions } of nodes) {
+    const [placed] = Object.values(extensions?.EXT_mesh_gpu_instancing?.attributes ?? {});
+    const copies = placed === undefined ? 1 : countOf(placed);
+    corners += PART_CORNERS;
+    for (const { attributes, indices, targets = [] } of meshes[mesh!]?.primitives ?? []) {
+      const drawn = countOf(indices ?? attributes.POSITION) * (1 + targets.length);
+      corners += PART_CORNERS + copies * (drawn + COPY_CORNERS);
+    }
+  }
+  checkCorners(corners);
+}
+
 /** Reads an OBJ. The loader turns a part with faces and lines into lines, so each is read alone. */
 function readObj(text: string, plain: Material): Object3D {
   const joined = text.replace(/\\\r?\n/g, "");
+  let corners = 0;
+  for (const [line] of joined.matchAll(/^[ \t]*[fog].*$/gm))
+    corners += /^\s*f/.test(line) ? Math.max(0, line.match(/\S+/g)!.length - 3) * 3 : PART_CORNERS;
+  checkCorners(corners);
   const texts = ["f", "l", "p"]
     .filter((kind) => new RegExp(`^[ \\t]*${kind}[ \\t]`, "m").test(joined))
     .map((kind) => joined.replace(new RegExp(`^[ \\t]*(?!${kind}[ \\t])[flp].*$`, "gm"), ""));
@@ -84,7 +138,8 @@ function readObj(text: string, plain: Material): Object3D {
 
 /** Reads a model file. Nothing a file names outside itself is ever fetched. */
 export async function readModel(bytes: Uint8Array, mimeType: string): Promise<Object3D> {
-  if (bytes.byteLength > MODEL_PREVIEW_MAX_BYTES) throw new Error("Model too large to preview");
+  if (bytes.byteLength > MODEL_PREVIEW_MAX_BYTES)
+    throw new ModelTooLargeError("Model too large to preview");
   const buffer = new Uint8Array(bytes).buffer;
   if (mimeType === "model/gltf-binary") {
     const manager = new LoadingManager();
@@ -92,13 +147,7 @@ export async function readModel(bytes: Uint8Array, mimeType: string): Promise<Ob
     const loader = new GLTFLoader(manager);
     // The default reads embedded pictures with fetch, which the app's content policy refuses.
     loader.register((parser) => {
-      // Numbers a file leaves out or changes get memory of their own, as much as it declares.
-      let extra = 0;
-      for (const { bufferView, sparse, count, type } of parser.json.accessors ?? [])
-        if (bufferView === undefined || sparse)
-          extra += Math.max(0, count) * NUMBERS_IN[type as keyof typeof NUMBERS_IN] * 4;
-      if (!(extra <= Math.max(GLB_EXTRA_BYTES, bytes.length * 8)))
-        throw new Error("GLB count too large");
+      checkGlb(parser.json, bytes.length);
       parser.textureLoader = new TextureLoader(manager);
       return { name: "embedded-pictures" };
     });

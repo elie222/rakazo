@@ -114,6 +114,28 @@ it("fits the model again on reset after the window was made narrow", async () =>
   expect(fits()).toBe(true);
 });
 
+it("turns the model with the arrow keys, and moves it with Shift, the way they point", async () => {
+  const view = await open(new BoxGeometry(10, 10, 10));
+  const front = view.hit(400, 300)!;
+  const place = () => {
+    const moved = vi.fn();
+    view.follow(front, moved)();
+    return moved.mock.lastCall as [number, number];
+  };
+  const press = (key: string, shiftKey = false) =>
+    view.canvas.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey }));
+  for (const shift of [false, true]) {
+    press("ArrowRight", shift);
+    expect(place()[0]).toBeGreaterThan(410);
+    press("ArrowLeft", shift);
+    press("ArrowDown", shift);
+    expect(place()[1]).toBeGreaterThan(310);
+    press("ArrowUp", shift);
+    expect(place()[0]).toBeCloseTo(400);
+    expect(place()[1]).toBeCloseTo(300);
+  }
+});
+
 it("never writes a place as minus zero", async () => {
   const view = await open(new BoxGeometry(10, 10, 34));
   expect(view.format(-0.0001)).toBe("0.00");
