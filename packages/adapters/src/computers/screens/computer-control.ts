@@ -219,10 +219,14 @@ async function stopDamagedSandboxForRevoke(
       state: "suspending",
       updatedAt: claimAt,
     },
-    data: stoppedComputer({
-      machine: !stopGone || needsOriginalDisk(claim.current) ? "kept" : "gone",
-      control: "keep",
-    }),
+    data: {
+      ...stoppedComputer({
+        machine: !stopGone || needsOriginalDisk(claim.current) ? "kept" : "gone",
+        control: "keep",
+      }),
+      // Unpark controlHolder once stopped so a retry can finish releaseUserControl if it fails.
+      ...(leaseId != null ? { controlHolder: claim.current.controlHolder } : {}),
+    },
   });
   if (finalized.count === 1) {
     await recordComputerRunEnd(deps.prisma, claim.current, stopGone ? "gone" : "stopped");

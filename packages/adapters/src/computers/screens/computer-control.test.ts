@@ -387,6 +387,7 @@ describe("computer control leases", () => {
         awakeUntil: null,
         lastForegroundAt: null,
         runningSince: null,
+        controlHolder: "user",
       },
     });
     expect(harness.events.releaseUserControl).toHaveBeenCalledWith(
