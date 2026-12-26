@@ -191,6 +191,9 @@ jobs:
       - name: Changed-area classification tests
         if: steps.areas.outputs.all_packages != 'false'
         run: python3 .github/scripts/changed-areas.test.py
+      - name: PR metadata tree tests
+        if: steps.areas.outputs.all_packages != 'false'
+        run: python3 .github/scripts/pr-metadata-tree.test.py
       - name: Mobile OTA base selection tests
         if: steps.areas.outputs.all_packages != 'false'
         run: python3 .github/scripts/ota-base.test.py
