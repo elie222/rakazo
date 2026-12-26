@@ -350,10 +350,19 @@ export interface RedeemedMessagingLink {
   confirmationKey: string;
 }
 
+interface HeldMessagingLink {
+  userId: string;
+  botId: string;
+  /** Stable per-code key for the prompt outbox row. */
+  promptKey: string;
+}
+
 /**
- * Bind the sending address to the code's user and bot. A fresh address gets
- * a new identity; the code owner's own linked address switches bots. Codes
- * are single-use and never apply to an address someone else owns.
+ * Bind the sending address to the code's user and bot. The code owner's own linked address
+ * switches bots, as does a personal installation's line. A fresh address only holds the code
+ * (`ask` writes the prompt) until the person there confirms with `confirmed`: whoever is in the
+ * app may have sent someone else a deep link carrying their code. Codes are single-use and never
+ * apply to an address someone else owns.
  */
 export async function redeemMessagingLinkCode(
   prisma: PrismaClient,
@@ -367,9 +376,12 @@ export async function redeemMessagingLinkCode(
     spaceId?: string;
     installationId?: string;
     userId?: string;
+    /** The person at the address replied YES to the code held for it. */
+    confirmed?: boolean;
   },
   confirm?: (tx: Prisma.TransactionClient, redeemed: RedeemedMessagingLink) => Promise<void>,
-): Promise<RedeemedMessagingLink | "refused" | null> {
+  ask?: (tx: Prisma.TransactionClient, held: HeldMessagingLink) => Promise<void>,
+): Promise<RedeemedMessagingLink | "held" | "refused" | null> {
   const row = await prisma.messagingLinkCode.findUnique({ where: { code: request.code } });
   if (
     !row ||
@@ -380,16 +392,34 @@ export async function redeemMessagingLinkCode(
   )
     return null;
   const inboundAt = request.inboundAt ?? new Date();
+  const pending = { pendingProvider: request.provider, pendingAddress: request.address };
   try {
     return await prisma.$transaction(async (tx) => {
       // The bot first, as a switch to shared chats takes it before members' codes and links.
       if (!(await lockLinkableBot(tx, row))) return "refused";
-      // Single-use: the delete is the claim; a concurrent redemption loses.
-      const { count } = await tx.messagingLinkCode.deleteMany({ where: { id: row.id } });
-      if (count === 0) return null;
       const existing = await tx.messagingIdentity.findUnique({
         where: { provider_address: { provider: request.provider, address: request.address } },
       });
+      if (!existing && !request.userId && !request.confirmed) {
+        // The address's newest code is the one a YES answers.
+        await tx.messagingLinkCode.updateMany({
+          where: { ...pending, id: { not: row.id } },
+          data: { pendingProvider: null, pendingAddress: null },
+        });
+        const { count } = await tx.messagingLinkCode.updateMany({
+          where: { id: row.id },
+          data: pending,
+        });
+        if (count === 0) return null;
+        await ask?.(tx, { userId: row.userId, botId: row.botId, promptKey: `link-ask:${row.id}` });
+        return "held";
+      }
+      // Single-use: the delete is the claim; a concurrent redemption loses. A confirmation
+      // claims only a code still held for its address.
+      const { count } = await tx.messagingLinkCode.deleteMany({
+        where: { id: row.id, ...(request.confirmed && pending) },
+      });
+      if (count === 0) return null;
       let identityId: string;
       if (existing) {
         if (existing.userId !== row.userId) return null;
@@ -440,6 +470,22 @@ export async function redeemMessagingLinkCode(
     if (isUniqueViolation(error)) return "refused";
     throw error;
   }
+}
+
+/** The unexpired code waiting for a YES from this address, if any. */
+export async function heldMessagingLinkCode(
+  prisma: PrismaClient,
+  address: { provider: string; address: string },
+): Promise<string | null> {
+  const row = await prisma.messagingLinkCode.findFirst({
+    where: {
+      pendingProvider: address.provider,
+      pendingAddress: address.address,
+      expiresAt: { gt: new Date() },
+    },
+    select: { code: true },
+  });
+  return row?.code ?? null;
 }
 
 /** Run nonce of a team-chat message: `teamchat:<provider>:<provider event id>`. */

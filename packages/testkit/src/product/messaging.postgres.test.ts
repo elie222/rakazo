@@ -808,6 +808,17 @@ describeMessaging("messaging surface journeys", () => {
       }),
     );
     expect(response.status).toBe(200);
+    // Whoever holds the chat confirms: the code alone asks, and binds nothing.
+    await waitForDatabase(async () =>
+      emulator.sent.find(
+        (message) => message.to === newAddress && message.body.endsWith("Reply YES to connect."),
+      ),
+    );
+    expect(await findIdentity(newAddress)).toBeNull();
+    const yes = await app.request(
+      emulator.buildInboundRequest({ fromNumber: newAddress, content: "YES" }),
+    );
+    expect(yes.status).toBe(200);
     const linked = await waitForDatabase<{ userId: string; botId: string }>(() =>
       findIdentity(newAddress),
     );
