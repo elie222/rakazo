@@ -52,7 +52,7 @@ export default defineConfig(({ command, mode }) => {
               // Group schemas already loaded by the shell so related definitions compress together.
               {
                 name: "chat-contracts",
-                test: /[\\/]packages[\\/]contracts[\\/]src[\\/](?:threads[\\/](?:thread|thread-send|attachments|reactions)|bots[\\/]bot|routines[\\/]routine|bot-access[\\/]bot-access)\.ts$/,
+                test: /[\\/]packages[\\/]contracts[\\/]src[\\/](?:threads[\\/](?:thread|thread-send|attachments|reactions)|bots[\\/]bot|routines[\\/]routine|bot-access[\\/]bot-access|account[\\/]account-export|billing[\\/]billing|models[\\/]model-backups)\.ts$/,
               },
             ],
           },
