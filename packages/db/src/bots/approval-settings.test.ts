@@ -53,13 +53,16 @@ describe("approval rules", () => {
         : client.userActionAutoReviewPreference;
       const block = { ...rule, matchValue: "delete", effect: "deny" };
       const never = { enabled: true, skipApprovals: true };
-      const ask = { enabled: false, skipApprovals: false };
+      const ask = { enabled: false, skipApprovals: false, awayMode: null };
       preferences.findUnique.mockResolvedValue(never);
       rules.findMany.mockResolvedValue([rule, block]);
       await expect(listApprovalRules(client.prisma, scope)).resolves.toEqual([block]);
       await expect(findAutoReviewPreference(client.prisma, scope)).resolves.toEqual(ask);
       await expect(
         saveAutoReviewPreference(client.prisma, scope, never, ask),
+      ).rejects.toMatchObject({ kind: "FORBIDDEN" });
+      await expect(
+        saveAutoReviewPreference(client.prisma, scope, { awayMode: "never" }, ask),
       ).rejects.toMatchObject({ kind: "FORBIDDEN" });
       await expect(saveStandingApproval(client.prisma, scope, rule)).rejects.toMatchObject({
         kind: "FORBIDDEN",
@@ -248,18 +251,19 @@ describe("auto review", () => {
     await expect(findAutoReviewPreference(client.prisma, scope)).resolves.toEqual({
       enabled: true,
       skipApprovals: false,
+      awayMode: null,
     });
     await saveAutoReviewPreference(
       client.prisma,
       scope,
-      { skipApprovals: true },
-      { enabled: false, skipApprovals: false },
+      { skipApprovals: true, awayMode: "ask" },
+      { enabled: false, skipApprovals: false, awayMode: null },
     );
 
     expect(client.userActionAutoReviewPreference.upsert).toHaveBeenCalledWith({
       where: { userId: "user" },
-      create: { userId: "user", enabled: false, skipApprovals: true },
-      update: { skipApprovals: true },
+      create: { userId: "user", enabled: false, skipApprovals: true, awayMode: "ask" },
+      update: { skipApprovals: true, awayMode: "ask" },
     });
     expect(client.actionAutoReviewPreference.findUnique).not.toHaveBeenCalled();
     expect(client.actionAutoReviewPreference.upsert).not.toHaveBeenCalled();

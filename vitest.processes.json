@@ -23,6 +23,7 @@
   "packages/adapters/src/providers/computer/createos/createos-sandbox.test.ts",
   "packages/adapters/src/providers/computer/local-vm/apple-container-sandbox.test.ts",
   "packages/adapters/src/runs/assembly/prompt-version.test.ts",
+  "packages/adapters/src/runs/tools/run-file-links.test.ts",
   "packages/adapters/src/runtime/acp/acp-runtime.test.ts",
   "packages/adapters/src/runtime/pi/tools/code-mode/code-mode.test.ts",
   "packages/adapters/src/storage/workspace-save-policy.test.ts",
