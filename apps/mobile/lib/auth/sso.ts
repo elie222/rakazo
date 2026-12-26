@@ -10,6 +10,7 @@ import {
   tokenFromAuthResponse,
 } from "../api/session";
 import { authErrorText, authResponseErrorText, sessionSaveErrorText } from "../api/user-error";
+import { openInAppAuthSession } from "../platform/browser-auth";
 
 let inFlight = false;
 
@@ -72,11 +73,8 @@ export async function continueWithSso(
         throw new Error(t`Could not continue`);
       }
     }
-    // Defer the new native module so password auth still works in older binaries.
-    const { openAuthSessionAsync } = await import("expo-web-browser").catch(() => {
-      throw new Error(t`Could not continue`);
-    });
-    const result = await openAuthSessionAsync(
+    // Keep SSO session-bound so the bearer cookie in the custom-scheme callback cannot be intercepted.
+    const result = await openInAppAuthSession(
       `${apiBase}/api/auth/expo-authorization-proxy?${params}`,
       callbackURL,
     );
