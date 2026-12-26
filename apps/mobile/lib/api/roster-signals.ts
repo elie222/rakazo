@@ -132,6 +132,7 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("calendar/range");
             void refreshRpcQueries("pins/list");
           }
+          if (kind === "proactive") void refreshRpcQueriesAfterInFlight("proactive/list");
           if (kind === "mail") {
             void refreshRpcQueries("bots/emailAddress");
             void refreshRpcQueries("mail/mailboxes");

@@ -1146,6 +1146,8 @@ model SpaceKey {
 }
 
 model SpaceMember {
+  proactiveSources ProactiveSource[]
+  proactiveUsage ProactiveUsage?
   id               String                 @id
   spaceId          String
   organizationId   String
@@ -1401,6 +1403,7 @@ model SpaceVoicePreference {
 }
 
 model Bot {
+  proactiveSources ProactiveSource[]
   organizationLoginGrants OrganizationLoginGrant[]
   meetingSessions MeetingSession[]
   screenGeneration Int @default(0)
@@ -2194,6 +2197,7 @@ model BotEmailMessage {
   /// Signed by the From address's own domain (DKIM), so the sender is not forged.
   verified    Boolean
   sent        Boolean   @default(false)
+  replyState String?
   to          String[]
   cc          String[]
   subject     String
@@ -4320,4 +4324,39 @@ model ExternalTrigger {
   @@index([status, expiresAt])
   @@index([provider, app, event, externalId])
   @@map("external_triggers")
+}
+
+model ProactiveSource {
+  id              String   @id
+  spaceId         String
+  userId          String
+  botId           String
+  owner           SpaceMember @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade, onUpdate: Restrict)
+  bot             Bot @relation(fields: [botId, spaceId], references: [id, spaceId], onDelete: Cascade, onUpdate: Restrict)
+  sourceKey       String
+  sealedSource    String
+  sealedState     String?
+  generation      Int      @default(1)
+  revision        Int      @default(1)
+  everyMinutes    Int?
+  paused          Boolean  @default(false)
+  lastCheckAt   DateTime?
+  notBefore       DateTime?
+  nextCheckAt     DateTime?
+  failed          Boolean  @default(false)
+  @@unique([spaceId, userId, sourceKey])
+  @@index([botId, spaceId])
+  @@index([nextCheckAt])
+  @@map("proactive_sources")
+}
+
+model ProactiveUsage {
+  spaceId String
+  userId String
+  owner SpaceMember @relation(fields:[spaceId,userId], references:[spaceId,userId],onDelete:Cascade,onUpdate:Restrict)
+  day String
+  reviews Int
+  lastAlertAt DateTime?
+  @@id([spaceId,userId])
+  @@map("proactive_usage")
 }

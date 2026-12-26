@@ -38,6 +38,7 @@ vi.mock("../../../lib/query/rpc", () => {
       list: vi.fn().mockResolvedValue([]),
     },
     me: vi.fn().mockResolvedValue(null),
+    proactive: { list: vi.fn(), change: vi.fn(), options: vi.fn() },
     spacePolicy: {
       get: vi.fn(async () => ({
         model: null,
@@ -77,6 +78,11 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     Textarea: (props: ComponentProps<"textarea">) => <textarea {...props} />,
     toast: { success: vi.fn(), error: vi.fn() },
     OptionSelect,
+    CheckInterval: original.CheckInterval,
+    FieldError: original.FieldError,
+    Dialog: original.Dialog,
+    DialogContent: original.DialogContent,
+    DialogTitle: original.DialogTitle,
     AlertDialog: original.AlertDialog,
     AlertDialogAction: original.AlertDialogAction,
     AlertDialogCancel: original.AlertDialogCancel,
@@ -183,10 +189,11 @@ vi.mock("../../space/KnowledgeSection", () => ({
   KnowledgeSection: () => <h3>Memory and skills</h3>,
 }));
 
-import { spaceQueries } from "../../../lib/query/query";
+import { QueryUserProvider, spaceQueries } from "../../../lib/query/query";
 import { rpc } from "../../../lib/query/rpc";
 import { BotSettings } from "./bot-panel";
 import { InstructionSettings } from "./instruction-settings";
+import { PersonalSuggestions } from "./personal-suggestions";
 
 const longInstructions = "I".repeat(4_000);
 
@@ -1142,5 +1149,94 @@ describe("BotSettings cached data", () => {
     const patch = onSave.mock.lastCall?.[0];
     expect(patch).toMatchObject({ description: "Invoices", computerMode: "dedicated" });
     expect(patch).not.toHaveProperty("name");
+  });
+});
+
+const clickPrivateAction = async (label: string) =>
+  act(async () =>
+    [...document.querySelectorAll("button")]
+      .find((node) => node.textContent?.includes(label))!
+      .click(),
+  );
+
+it("discards calendar credentials on an account switch, even for the same bot", async () => {
+  vi.mocked(rpc.proactive.list).mockResolvedValue({
+    items: [],
+    alertsAvailable: false,
+    replaceRequired: false,
+    sources: [],
+  });
+  vi.mocked(rpc.proactive.options).mockResolvedValue([]);
+  const openIntegrations = vi.fn();
+  async function visit(userId: string) {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <QueryUserProvider value={userId}>
+            <PersonalSuggestions botId="shared-bot" onOpenIntegrations={openIntegrations} />
+          </QueryUserProvider>
+        </QueryClientProvider>,
+      ),
+    );
+    await act(flush);
+  }
+  await visit("first");
+  await clickPrivateAction("Email and calendar");
+  await clickPrivateAction("Add source");
+  await clickPrivateAction("Add a CalDAV calendar");
+  const password = () => document.querySelector<HTMLInputElement>('input[type="password"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+      password(),
+      "fixture",
+    );
+    password()!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(password()?.value).toBe("fixture");
+  await visit("second");
+  expect(password()).toBeNull();
+  await clickPrivateAction("Email and calendar");
+  await clickPrivateAction("Add source");
+  await clickPrivateAction("Open Integrations");
+  expect(openIntegrations).toHaveBeenCalledOnce();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it("saves a non-preset interval only for the chosen private source", async () => {
+  vi.mocked(rpc.proactive.list).mockResolvedValue({
+    items: [],
+    alertsAvailable: false,
+    replaceRequired: false,
+    sources: [
+      {
+        id: "work",
+        name: "Team agenda",
+        paused: false,
+        failed: false,
+        everyMinutes: 15,
+        hours: null,
+      },
+    ],
+  });
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <PersonalSuggestions botId="owner-bot" />
+      </QueryClientProvider>,
+    ),
+  );
+  await act(flush);
+  await clickPrivateAction("Email and calendar");
+  await clickPrivateAction("Team agenda");
+  const field = document.querySelector<HTMLInputElement>('input[type="number"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "77");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await clickPrivateAction("Save interval");
+  expect(rpc.proactive.change).toHaveBeenCalledWith({
+    botId: "owner-bot",
+    sourceId: "work",
+    action: { kind: "interval", everyMinutes: 77 },
   });
 });

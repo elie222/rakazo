@@ -13,6 +13,7 @@ vi.mock("expo-notifications", () => ({
 vi.mock("expo-router/react-navigation", () => ({
   CommonActions: { reset: (payload: unknown) => ({ type: "RESET", payload }) },
 }));
+vi.mock("../api/api", () => ({ selectedSpaceId: () => "active" }));
 vi.mock("../api/session", () => ({
   currentSessionGeneration: vi.fn(() => 1),
   snapshotSessionToken: vi.fn(),
@@ -105,6 +106,20 @@ beforeEach(() => {
 });
 
 describe("opening a notification tap", () => {
+  it("opens a private suggestion only in its signed-in space, never as a conversation", async () => {
+    vi.mocked(snapshotSessionToken).mockResolvedValue(signedIn);
+    expect(
+      await openNotificationResponse(tap("wrong", { personalSpace: "other", personalBot: "bot" })),
+    ).toBe(false);
+    expect(
+      await openNotificationResponse(tap("own", { personalSpace: "active", personalBot: "bot" })),
+    ).toBe(true);
+    expect(router.push).toHaveBeenCalledExactlyOnceWith({
+      pathname: "/bot-profile",
+      params: { botId: "bot", suggestions: "1" },
+    });
+    expect(navigation.dispatch).not.toHaveBeenCalled();
+  });
   it("opens a different chat with the list as its back route", async () => {
     vi.mocked(snapshotSessionToken).mockResolvedValue(signedIn);
     const inbox = { name: "index", key: "inbox" };

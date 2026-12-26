@@ -1,3 +1,5 @@
+import { useTimeout } from "./use-timeout.js";
+
 export {
   mcpApprovalSetup,
   useAppConnectAccount,
@@ -91,19 +93,7 @@ export function useDraft<T>(initial: T | (() => T), resetKey?: unknown) {
   return { value, set, reset, beginSave: edits.begin };
 }
 
-/**
- * Calls `callback` once, `ms` after mount. A new `ms` or `restartKey` starts the wait again and
- * `null` cancels it; the latest callback runs, and nothing runs after unmount.
- */
-export function useTimeout(callback: () => void, ms: number | null, restartKey?: unknown): void {
-  const fire = useEffectEvent(callback);
-  useEffect(() => {
-    if (ms === null) return;
-    const timer = setTimeout(() => fire(), ms);
-    return () => clearTimeout(timer);
-  }, [ms, restartKey]);
-}
-
+export { useTimeout } from "./use-timeout.js";
 /** `Date.now()`, refreshed every `ms` while it is not `null` and at once when it resumes. */
 export function useNow(ms: number | null): number {
   const [now, setNow] = useState(Date.now);
@@ -208,3 +198,4 @@ export function useExpiringModelSignIn<
     },
   };
 }
+export { usePersonalSources } from "./personal-sources.js";

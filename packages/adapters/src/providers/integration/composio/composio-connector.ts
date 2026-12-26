@@ -56,6 +56,7 @@ import {
 } from "./composio-file-inputs.js";
 import { COMPOSIO_CONNECTOR_CAPABILITIES, ComposioReads } from "./composio-reads.js";
 import { asConnectorTools } from "./composio-tool-mapping.js";
+import { personalReader } from "./personal-reader.js";
 
 export type { PluginConnectionRow } from "./composio-connection-state.js";
 export {
@@ -288,7 +289,11 @@ export class ComposioConnector implements ComposioProvider {
     this.directoryCache =
       options.client || options.apiKey ? createToolkitDirectoryCache() : composioToolkitDirectory;
   }
-  readonly calendarProvider = connectedCalendarProvider(async (connection, accountId, context) => {
+  private async exactAccountTools(
+    connection: ConnectedConnector,
+    accountId: string,
+    context: AdapterContext,
+  ) {
     const active = await this.accountIds(
       composioOwner({ ...context, organizationId: connection.organizationId }),
       [connection.externalId],
@@ -298,7 +303,9 @@ export class ComposioConnector implements ComposioProvider {
       },
     );
     return active.includes(accountId) ? (await this.sdk()).tools : undefined;
-  });
+  }
+  readonly calendarProvider = connectedCalendarProvider(this.exactAccountTools.bind(this));
+  readonly personalReader = personalReader(this.exactAccountTools.bind(this));
   private readonly discovery = personalDiscovery(
     () => this.sessionFor("__rakazo_catalog__"),
     (userId, connections) => this.sessionForExecute(userId, connections),

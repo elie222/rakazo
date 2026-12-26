@@ -22,6 +22,7 @@ interface CalDavCalendar {
 interface CalDavObject {
   url: string;
   data: string;
+  etag?: string;
 }
 
 /** The server refused these credentials. */
@@ -236,7 +237,7 @@ export class CalDavClient {
     const url = new URL(calendarUrl);
     const body = `<?xml version="1.0" encoding="utf-8"?>
 <c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
-  <d:prop><c:calendar-data/></d:prop>
+  <d:prop><d:getetag/><c:calendar-data/></d:prop>
   <c:filter>
     <c:comp-filter name="VCALENDAR">
       <c:comp-filter name="VEVENT">
@@ -249,7 +250,7 @@ export class CalDavClient {
     return rows.map(({ href, props }) => {
       const data = text(props["calendar-data"]);
       if (!data) throw new CalDavProtocolError("Incomplete calendar report.");
-      return { url: new URL(href, url).href, data };
+      return { url: new URL(href, url).href, data, etag: text(props.getetag) };
     });
   }
 

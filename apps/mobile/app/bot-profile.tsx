@@ -7,6 +7,7 @@ import { Alert, Platform, ScrollView, StyleSheet, Text, View } from "react-nativ
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { useBotEmail, useBotEmailRows } from "../components/bots/bot-email";
 import { botProfileMenuOptions, useBotProfileActions } from "../components/bots/bot-profile-menu";
+import { PersonalSuggestions } from "../components/bots/personal-suggestions";
 import { glassHeaderOptions } from "../components/native/glass-title";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { NativeSymbol } from "../components/native/native-symbol";
@@ -46,6 +47,7 @@ function BotProfileScreen() {
   // A stale Running or Asleep is worse than no state, so only this visit's answer shows.
   const computer =
     computerRead.isFetchedAfterMount && !computerRead.isError ? computerRead.data : null;
+  const { suggestions } = useLocalSearchParams<{ suggestions?: string }>();
   const name = displayName(bot?.name ?? nameParam, t`Bot`);
   const { routines } = useBotRoutines(botId);
   const me = useScreenQuery(rpcQuery("me")).data;
@@ -95,6 +97,9 @@ function BotProfileScreen() {
           onPress={() => router.push({ pathname: "/bot-settings", params: { botId } })}
         />
       </View>
+      {me && bot?.ownerId === me.userId ? (
+        <PersonalSuggestions botId={botId} initiallyOpen={suggestions === "1"} />
+      ) : null}
       <SettingsGroup>
         <SettingsRow
           key="computer"

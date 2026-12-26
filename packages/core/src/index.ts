@@ -197,6 +197,7 @@ export {
 } from "./primitives/time.js";
 export * from "./primitives/user-error.js";
 export * from "./primitives/utf8.js";
+export * from "./proactive/calendar.js";
 export * from "./routines/inbound-routine.js";
 export * from "./routines/routine-dispatch.js";
 export * from "./routines/routine-draft.js";

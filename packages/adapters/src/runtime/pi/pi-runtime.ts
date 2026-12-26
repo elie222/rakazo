@@ -946,6 +946,11 @@ export class PiAgentRuntime implements AgentRuntime {
         queue.push(streamed.trim() ? { type: "done", text: streamed } : { type: "done" });
       } catch (error) {
         span?.setStatus({ status: "error" });
+        if (request.privateContent) {
+          // A provider can echo the original input in its rejection.
+          queue.fail(new Error("Private model request failed."));
+          return;
+        }
         const message = sanitizeError(error instanceof Error ? error.message : String(error));
         queue.fail(
           error instanceof TransientModelError

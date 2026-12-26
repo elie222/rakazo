@@ -152,6 +152,7 @@ export function createBackgroundJobHandlers(deps: {
   phoneCalls?: PhoneCallService;
   maxUploadSizeBytes?: number;
   /** Sends a lifecycle mail; absent where account mail is not configured, and the job is dropped. */
+  proactiveCheck?: (job: BackgroundJobPayloads["proactive.check"]) => Promise<void>;
   meetingCalendarSync?: (job: BackgroundJobPayloads["meeting.calendar-sync"]) => Promise<void>;
   pageRevisionWork?: (requestId: string, attempt?: BackgroundJobAttempt) => Promise<void>;
   meetingWork?: (job: BackgroundJobPayloads["meeting.work"]) => Promise<unknown>;
@@ -528,6 +529,14 @@ export function createBackgroundJobHandlers(deps: {
         payload,
       );
     }),
+    "proactive.check": spaceWork(
+      ({ sourceId }: BackgroundJobPayloads["proactive.check"]) =>
+        deps.prisma.proactiveSource.findUnique({ where: { id: sourceId }, select: OWNER }),
+      async (payload) => {
+        if (!deps.proactiveCheck) throw new Error("Personal checks unavailable");
+        await deps.proactiveCheck(payload);
+      },
+    ),
     "meeting.calendar-sync": async (payload) => {
       await holdForSpaceOf(() =>
         deps.prisma.meetingCalendarConnection.findUnique({

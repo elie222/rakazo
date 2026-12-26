@@ -243,6 +243,34 @@ export class ExpoPushProvider implements NotificationProvider {
     await this.deliver(message, context);
   }
 
+  /** A private destination must never be treated as a chat by an older app. */
+  async privateSuggestions(
+    { userId, spaceId, botId }: { userId: string; spaceId: string; botId: string },
+    expiresAt: number,
+  ) {
+    const tokens = await this.deliverableTokens(userId);
+    await Promise.allSettled(
+      tokens.map(async ({ token, sessionId }) => {
+        if (!sessionId || expiresAt <= Date.now()) return;
+        const { body } = await this.postWithBackoff(
+          EXPO_PUSH_URL,
+          {
+            to: token,
+            title: "Rakazo",
+            body: "You have private suggestions to review.",
+            expiration: Math.floor(expiresAt / 1000),
+            data: { personalBot: botId, personalSpace: spaceId, deliveryId: randomUUID() },
+          },
+          AbortSignal.timeout(10000),
+        );
+        const [ticket] = expoPushTickets(body);
+        if (ticket?.id) await this.scheduleReceiptCheck(userId, token, ticket.id);
+        if (ticket?.details?.error === "DeviceNotRegistered")
+          await this.tokens.remove(userId, credentialDigest(token));
+      }),
+    );
+  }
+
   async incomingCall(userId: string, call: IncomingCallPush): Promise<void> {
     const devices = (await this.tokens.devices?.(userId)) ?? [];
     await Promise.allSettled(

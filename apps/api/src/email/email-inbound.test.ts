@@ -53,6 +53,7 @@ function setup(
     routines?: Array<Record<string, unknown>>;
     owner?: { email: string; emailVerified?: boolean; deactivatedAt?: Date | null };
     storeAttachment?: EmailInboundDeps["storeAttachment"];
+    proactive?: EmailInboundDeps["proactive"];
     /** Messages the bot saved in the last day. */
     savedToday?: number;
   } = {},
@@ -119,7 +120,12 @@ function setup(
     space: { findUnique: vi.fn(async () => bot?.space ?? null) },
     message: { findFirst: vi.fn(async () => null) },
   };
-  prisma.$transaction = (run: (tx: unknown) => unknown) => run(prisma);
+  const committed = vi.fn();
+  prisma.$transaction = async (run: (tx: unknown) => unknown) => {
+    const result = await run(prisma);
+    committed();
+    return result;
+  };
   const deps: EmailInboundDeps = {
     prisma: prisma as unknown as EmailInboundDeps["prisma"],
     events: { sendUserMessage, notify: vi.fn(async () => undefined) },
@@ -127,6 +133,7 @@ function setup(
     domain: DOMAIN,
     secret: SECRET,
     readEmail,
+    ...(options.proactive ? { proactive: options.proactive } : {}),
     ...(options.storeAttachment ? { storeAttachment: options.storeAttachment } : {}),
   };
   const app = new Hono();
@@ -138,10 +145,53 @@ function setup(
       body: "raw message",
       ...init,
     });
-  return { post, sendUserMessage, enqueue, findAddress, readEmail, claimNotice, saveEmail };
+  return {
+    post,
+    sendUserMessage,
+    enqueue,
+    findAddress,
+    readEmail,
+    claimNotice,
+    saveEmail,
+    committed,
+  };
 }
 
 describe("inbound email route", () => {
+  it("starts a private check only once after saving mail and never for a routine delivery", async () => {
+    const begin = vi.fn();
+    const proactive = { recordIncoming: vi.fn(async () => begin) };
+    const message = email({ from: { address: "colleague@example.test", name: "" } });
+    const inbox = setup({ message, proactive });
+    await inbox.post();
+    await inbox.post();
+    expect(inbox.saveEmail.mock.calls[0]?.[0].data.replyState).toBe("candidate");
+    expect(inbox.committed).toHaveBeenCalledBefore(begin);
+    expect(begin).toHaveBeenCalledTimes(1);
+
+    const routine = setup({ message, proactive, routines: [DOMAIN_ROUTINE] });
+    await routine.post();
+    expect(routine.sendUserMessage).toHaveBeenCalledTimes(1);
+    expect(proactive.recordIncoming).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the original delivery when saving the private check fails", async () => {
+    const recordIncoming = vi.fn(async () => {
+      throw new Error("unavailable");
+    });
+    const { post, saveEmail, sendUserMessage, committed } = setup({
+      message: email({ from: { address: "client@elsewhere.test", name: "" } }),
+      proactive: { recordIncoming },
+    });
+    expect(await (await post()).json()).toMatchObject({ ok: true, saved: true });
+    await post();
+    expect(recordIncoming).toHaveBeenCalledTimes(1);
+    expect(committed).toHaveBeenCalledTimes(1);
+    expect(saveEmail).toHaveBeenCalledTimes(1);
+    expect(saveEmail.mock.calls[0]?.[0].data).not.toHaveProperty("replyState");
+    expect(sendUserMessage).not.toHaveBeenCalled();
+  });
+
   it("refuses a relay without the secret and oversized mail", async () => {
     const { post, findAddress } = setup();
 

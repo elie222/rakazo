@@ -280,6 +280,34 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     const bot = await current.bot.create({
       data: { spaceId: seeded.team, userId: ids.a, name: "Helper", color: "blue" },
     });
+    const owner = { spaceId: seeded.team, userId: ids.a };
+    await current.proactiveSource.create({
+      data: {
+        ...owner,
+        id: randomUUID(),
+        botId: bot.id,
+        sourceKey: "inbox",
+        sealedSource: "source-only-binding",
+        sealedState: "source-only-suggestions",
+      },
+    });
+    await current.proactiveUsage.create({ data: { ...owner, day: "2026-01-01", reviews: 1 } });
+    await current.botEmailMessage.create({
+      data: {
+        spaceId: seeded.team,
+        botId: bot.id,
+        key: "request",
+        fromAddress: "sender@example.test",
+        fromName: "Sender",
+        verified: true,
+        replyState: "candidate",
+        to: ["helper@example.test"],
+        cc: [],
+        references: [],
+        subject: "Delivery",
+        text: "Can you confirm the time?",
+      },
+    });
     const thread = await current.thread.create({
       data: { spaceId: seeded.team, userId: ids.a, botId: bot.id },
     });
@@ -594,6 +622,8 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     expect(text).not.toContain("sealed-by-auth-secret");
     expect(text).not.toContain("the quarterly plan");
     expect(text).not.toContain("private team discussion");
+    expect(text).not.toContain("source-only-binding");
+    expect(text).not.toContain("source-only-suggestions");
   });
 
   it("refuses to export when the destination's storage is the source's", async () => {
@@ -732,6 +762,17 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     expect(
       await asSystem(destination.prisma).space.count({ where: { id: seeded.elsewhere } }),
     ).toBe(0);
+  });
+
+  it("moves inbox mail without carrying over private review consent, state or limits", async () => {
+    const prisma = asSystem(destination.prisma);
+    const where = { spaceId: seeded.team };
+    expect(await prisma.proactiveSource.count({ where })).toBe(0);
+    expect(await prisma.proactiveUsage.count({ where })).toBe(0);
+    const mail = await prisma.botEmailMessage.findFirstOrThrow({
+      where: { ...where, key: "request" },
+    });
+    expect(mail).toMatchObject({ text: "Can you confirm the time?", replyState: null });
   });
 
   it("opens moved content with Space keys wrapped for the destination", async () => {

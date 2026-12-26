@@ -65,6 +65,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   ],
   nativeCalendar: [],
   deviceWork: [],
+  proactive: [["proactive", "list"]],
   meetingCalendar: [
     ["meetingCalendar", "upcoming"],
     ["calendar", "range"],
