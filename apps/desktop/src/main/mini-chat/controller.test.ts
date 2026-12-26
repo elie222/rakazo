@@ -31,7 +31,7 @@ function snapshot(
   });
 }
 
-async function connect(spaceId = "design") {
+async function connect(spaceId = "design", streamReplies = false) {
   let bots = [first, second, { ...first, id: "not-here", spaceId: "other" }];
   let receive!: (value: unknown) => void;
   let crash!: () => void;
@@ -54,6 +54,7 @@ async function connect(spaceId = "design") {
   );
   let previewSource: "page" | "background" | undefined;
   let notifications!: ReadableStreamDefaultController<Uint8Array>;
+  let threadEvents!: ReadableStreamDefaultController<Uint8Array>;
   const send = vi.fn<() => Promise<number>>();
   const chat = createMiniChat({
     origin: "https://chat.example.test",
@@ -87,6 +88,7 @@ async function connect(spaceId = "design") {
           new ReadableStream<Uint8Array>({
             start(c) {
               if (path === "notifications/subscribe") notifications = c;
+              if (path === "threads/subscribe") threadEvents = c;
               request.signal.addEventListener("abort", () => c.error(request.signal.reason), {
                 once: true,
               });
@@ -96,7 +98,8 @@ async function connect(spaceId = "design") {
         );
       }
       const reply = (json: unknown) => Response.json({ json });
-      if (path === "me") return reply({ userId: "viewer", spaceId: "design" });
+      if (path === "me")
+        return reply({ userId: "viewer", spaceId: "design", chatPreferences: { streamReplies } });
       if (path === "bots/list") return reply(bots);
       if (path === "threads/head") return reply({ threadId: await head(input.botId), cursor: 4 });
       if (path === "threads/messages") return history();
@@ -147,9 +150,15 @@ async function connect(spaceId = "design") {
     coverTray,
     crash: () => crash(),
     action: (data: object) => receive({ session: packets[0]?.session, ...data }),
-    frame(data: object) {
-      notifications.enqueue(
+    frame(data: object, stream = notifications) {
+      stream.enqueue(
         new TextEncoder().encode(`event: message\ndata: ${JSON.stringify({ json: data })}\n\n`),
+      );
+    },
+    threadEvent(seq: number, type: string, payload: object = {}) {
+      this.frame(
+        { ...studio, spaceId: first.spaceId, runId: "run", seq, type, payload },
+        threadEvents,
       );
     },
     setBots(next: typeof bots) {
@@ -428,6 +437,39 @@ it("only accepts sequence zero for an actual first live message", async () => {
   }
 });
 
+it("sends only the changing reply until an edit or a new selection invalidates the prefix", async () => {
+  const f = await connect("design", true);
+  f.ready();
+  f.previewSource = "page";
+  expect(f.chat.alert("one:completion", "Review pending", "Done")).toBe(true);
+  await flush();
+  f.action({ type: "select", ...studio });
+  await flush();
+  f.threadEvent(5, "run.started");
+  f.threadEvent(6, "thread.progress", { delta: "Hel" });
+  f.threadEvent(7, "thread.progress", { delta: "lo" });
+  f.threadEvent(8, "thread.progress", { thinkingDelta: "hidden" });
+  f.threadEvent(9, "thread.progress", { reset: true });
+  const edited = textMessage(4, "Edited");
+  f.threadEvent(10, "thread.message.updated", { ...edited, messageId: edited.id });
+  await flush();
+  f.nextPage.set("a", snapshot(studio, { cursor: 10, messages: [edited] }));
+  f.action({ type: "select", ...studio });
+  await flush();
+  const pages = f.updates("thread");
+  expect(pages[1]).toMatchObject({ running: true, separateNotice: true });
+  expect(pages[2]?.separateNotice).toBeUndefined();
+  expect(pages.map(({ retained, messages }) => [retained, messages.map((m) => m.text)])).toEqual([
+    [undefined, ["ready"]],
+    [1, []],
+    [1, ["Hel"]],
+    [1, ["Hello"]],
+    [1, []],
+    [undefined, ["Edited"]],
+    [undefined, ["Edited"]],
+  ]);
+});
+
 it("distinguishes a retryable pagination error from loss of access to the chat", async () => {
   const f = await readyPanel();
   const message = textMessage(5, "latest");
@@ -518,6 +560,9 @@ it("loads only requested pictures from the visible live message using the signed
       { text: "Caption", images: ["other"] },
     ],
   });
+  f.threadEvent(6, "run.started");
+  await flush();
+  expect(f.updates("thread").at(-1)).toMatchObject({ retained: 2, messages: [] });
   for (const override of [
     { session: "expired" },
     { threadId: "old" },
@@ -607,6 +652,14 @@ it("shows inline photos immediately and fetches only the current bot's version o
       { icon, photo: true },
       { icon, photo: true },
     ],
+  });
+  await f.setBots([{ ...bots[0]!, unread: !first.unread }, bots[1]!]);
+  const metadata = f.updates("roster").at(-1)!.bots;
+  expect(metadata).toMatchObject([{ unread: !first.unread, reuseIcon: true }, { reuseIcon: true }]);
+  expect(metadata.every((bot) => !bot.icon)).toBe(true);
+  await f.setBots([bots[0]!, second]);
+  expect(f.updates("roster").at(-1)!.bots[1]).toMatchObject({
+    icon: expect.stringMatching(/^data:image\/svg\+xml;base64,/),
   });
   await f.setBots([{ ...bots[0]!, threadId: "rotated" }]);
   expect(f.packets.at(-1)).toMatchObject({ bots: [{ threadId: "rotated", icon, photo: true }] });

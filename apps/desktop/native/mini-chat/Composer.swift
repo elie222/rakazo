@@ -2,12 +2,20 @@ import Foundation
 
 struct Draft {
   static let limit = 32_000
-  var text = ""
+  let text: String
+  let trimmed: String
+  let length: Int
   var pending = false
   var error: String?
   var input: String { pending ? "" : text }
-  var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-  var canSubmit: Bool { !pending && (1...Self.limit).contains(trimmed.utf16.count) }
+  var canSubmit: Bool { !pending && (1...Self.limit).contains(length) }
+
+  // The editor, buttons and animated overlay read the same draft many times.
+  init(_ text: String = "") {
+    self.text = text
+    trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    length = trimmed.utf16.count
+  }
 }
 
 struct TranscriptRows {
@@ -28,7 +36,7 @@ struct Departure {
 // A conversation can have several accepted messages awaiting the subscription,
 // but only the last one can still be waiting for its send receipt.
 struct Composer {
-  private var text = ""
+  private var input = Draft()
   private var retry: (nonce: String, error: String)?
   private var outgoing: [Message] = []
   private var afterSeq = -1
@@ -39,17 +47,21 @@ struct Composer {
     return last
   }
 
-  var draft: Draft { Draft(text: text, pending: pending != nil, error: retry?.error) }
+  var draft: Draft {
+    var draft = input
+    draft.pending = pending != nil
+    draft.error = retry?.error
+    return draft
+  }
 
   mutating func edit(_ value: String) {
-    guard pending == nil, text != value else { return }
-    text = value
+    guard pending == nil, input.text != value else { return }
+    input = Draft(value)
     retry = nil
   }
 
   mutating func submit(in thread: Transcript, animate: Bool) -> Message? {
-    let input = draft
-    guard input.canSubmit else { return nil }
+    guard draft.canSubmit else { return nil }
     finishSend(through: thread.displayedSeq)
     let message = Message(
       id: retry?.nonce ?? UUID().uuidString, text: input.trimmed, outgoing: true)
@@ -66,7 +78,7 @@ struct Composer {
   mutating func sent(nonce: String, seq: Int, displayedSeq: Int?) -> Bool {
     guard pending?.id == nonce else { return false }
     outgoing[outgoing.count - 1].seq = seq
-    text = ""
+    input = Draft()
     reconcile(through: displayedSeq)
     return true
   }

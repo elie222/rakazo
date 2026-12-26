@@ -92,7 +92,7 @@ export function createMiniChat(options: Options) {
     dispose();
     options.failed();
   }
-  function write(update: MiniChatUpdate) {
+  function write(update: MiniChatUpdate, retained = 0) {
     if (!ready || !pipe) return false;
     // Some completion notices (for example, a suggestion for a reviewer)
     // have no corresponding message. Preserve the notice until a matching
@@ -114,6 +114,9 @@ export function createMiniChat(options: Options) {
         update = { ...update, separateNotice: true };
       }
     }
+    // Keep the full transcript for notices and access checks. Only the pipe omits unchanged rows.
+    if (update.type === "thread" && retained)
+      update = { ...update, retained, messages: update.messages.slice(retained) };
     const parsed = miniChatUpdate.safeParse(update);
     if (parsed.success && pipe.write(parsed.data)) return true;
     if (parsed.success || update.type !== "preview") fail();
@@ -132,8 +135,9 @@ export function createMiniChat(options: Options) {
       if (!ready) return;
       const roster = { labels: miniChatLabels(), bots: [...bots.values()] };
       if (isDeepStrictEqual(roster, lastRoster)) return;
+      const rows = panelBots(roster.bots, lastRoster?.bots);
       lastRoster = roster;
-      write({ type: "roster", session, labels: roster.labels, bots: panelBots(bots) });
+      write({ type: "roster", session, labels: roster.labels, bots: rows });
       return;
     }
     try {

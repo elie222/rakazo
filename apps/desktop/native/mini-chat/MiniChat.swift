@@ -76,7 +76,8 @@ final class MiniChat: NSObject, NSApplicationDelegate {
     DispatchQueue.global(qos: .userInitiated).async {
       let decoder = JSONDecoder()
       while let line = readLine() {
-        guard let update = try? decoder.decode(Update.self, from: Data(line.utf8)) else { continue }
+        // Later updates can reuse earlier rows. Never continue with a missing base.
+        guard let update = try? decoder.decode(Update.self, from: Data(line.utf8)) else { break }
         DispatchQueue.main.sync { self.receive(update) }
       }
       DispatchQueue.main.async { NSApp.terminate(nil) }

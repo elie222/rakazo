@@ -22,7 +22,8 @@ struct ConversationKey: Hashable {
 struct Bot: Decodable, Identifiable {
   let id, name: String
   let unread: Bool
-  let icon: String?
+  var icon: String?
+  var reuseIcon: Bool?
   var photo: Bool?
   var logo: Bool?
   var threadId: String
@@ -31,7 +32,7 @@ struct Bot: Decodable, Identifiable {
   var key: ConversationKey { ConversationKey(bot: id, thread: threadId) }
 }
 
-struct Message: Decodable, Identifiable {
+struct Message: Decodable, Identifiable, Equatable {
   let id, text: String
   let outgoing: Bool
   var images: [String]?
@@ -50,12 +51,13 @@ struct ImageKey: Hashable, Decodable {
   var conversation: ConversationKey { ConversationKey(bot: botId, thread: threadId) }
 }
 
-struct Transcript: Decodable {
+struct Transcript: Decodable, Equatable {
   let botId, threadId: String
-  let messages: [Message]
+  var messages: [Message]
   let displayedSeq: Int?
   let running, canSend, hasMore: Bool
   var separateNotice: Bool?
+  var retained: Int?
 
   var key: ConversationKey { ConversationKey(bot: botId, thread: threadId) }
 

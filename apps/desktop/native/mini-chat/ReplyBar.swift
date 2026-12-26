@@ -37,8 +37,8 @@ struct ReplyBar: View {
           .focused($focused, equals: key)
           .onSubmit { chat.send(key) }
           .disabled(waiting || draft.pending)
-        if draft.trimmed.utf16.count > Draft.limit {
-          Text("\(draft.trimmed.utf16.count) / \(Draft.limit)").font(.caption).foregroundStyle(.red)
+        if draft.length > Draft.limit {
+          Text("\(draft.length) / \(Draft.limit)").font(.caption).foregroundStyle(.red)
         }
         let label = draft.error == nil ? chat.labels.send : chat.labels.retry
         Button {

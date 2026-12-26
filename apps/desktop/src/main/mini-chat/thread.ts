@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { ContractRouterClient } from "@orpc/contract";
 import type { AppContract, ThreadMessagePage, ThreadSnapshot } from "@rakazo/contracts";
 import {
@@ -218,7 +219,7 @@ export function miniChatPages(
 export function followMiniChat(
   threads: MiniRpc,
   target: Target,
-  publish: (update: ThreadUpdate | ImageUpdate) => void,
+  publish: (update: ThreadUpdate | ImageUpdate, retained?: number) => void,
   report: (details?: { older: true }) => void,
   initial: Promise<ThreadSnapshot>,
 ) {
@@ -236,6 +237,17 @@ export function followMiniChat(
     if (signal.aborted || !next) return;
     snapshot = next;
     const page = miniTranscript(next, { ...target, cache });
+    let retained = 0;
+    if (last) {
+      const limit = Math.min(last.messages.length, page.messages.length);
+      while (retained < limit) {
+        const before = last.messages[retained];
+        const row = page.messages[retained];
+        // Cached rows share identity. Overflow links and refreshed snapshots may not.
+        if (before !== row && !isDeepStrictEqual(before, row)) break;
+        retained++;
+      }
+    }
     // A history page containing only hidden prompts still has to finish loading.
     if (
       !history &&
@@ -244,12 +256,12 @@ export function followMiniChat(
       last.canSend === page.canSend &&
       last.running === page.running &&
       last.displayedSeq === page.displayedSeq &&
-      last.messages.length === page.messages.length &&
-      page.messages.every((row, index) => row === last?.messages[index])
+      last.messages.length === retained &&
+      page.messages.length === retained
     )
       return;
     last = { type: "thread", session, botId, threadId, ...page };
-    publish(last);
+    publish(last, retained);
   }
 
   function handleTimeout(error: unknown): never {

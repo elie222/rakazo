@@ -8,7 +8,6 @@ struct TranscriptView: View {
   let movingID: String?
   let excerptHeight: CGFloat?
   let followLatest: Bool
-  @State private var position = ScrollPosition(idType: String.self)
   @State private var arrived = false
   @State private var releasing: Date?
 
@@ -19,6 +18,10 @@ struct TranscriptView: View {
   }
 
   var body: some View {
+    ScrollViewReader { proxy in transcript(proxy) }
+  }
+
+  private func transcript(_ proxy: ScrollViewProxy) -> some View {
     let messages = rows.messages
     let firstID = messages.first?.id
     let bottomInset = MenuFlight.chatFooter + 1
@@ -27,10 +30,8 @@ struct TranscriptView: View {
       thread.running || rows.awaitingEcho || (sending != nil && sending == messages.last?.id)
     let viewportHeight = sending == nil ? 0 : chat.flight.transcriptHeight
     let typingSpace = sending != nil && chat.departure?.wasRunning == false ? send.rise : 1
-    ScrollView {
-      // Pages are bounded. Measuring every row keeps the scroll range and
-      // the read marker stable when one reply is taller than the viewport.
-      VStack(spacing: 0) {
+    return ScrollView {
+      LazyVStack(spacing: 0) {
         if thread.hasMore && chat.thread?.key == thread.key {
           if let failure = chat.olderError {
             Text(verbatim: failure).font(.callout).foregroundStyle(.secondary).padding(.bottom, 10)
@@ -47,19 +48,11 @@ struct TranscriptView: View {
           let start =
             latest && !arrived && !message.outgoing && movingID == nil
               && message.images == nil && !thread.running ? excerptHeight : nil
-          SendSlot(
-            fraction: departing ? send.rise : 1, limit: viewportHeight
-          ) {
-            bubble(message, departing: departing)
-              .visualEffect { content, geometry in
-                let height = min(
-                  geometry.size.height,
-                  (geometry.bounds(of: .scrollView)?.height ?? geometry.size.height)
-                    - MenuFlight.padding)
-                return content.offset(y: max(0, height - (start ?? height)))
-              }
-              .padding(.bottom, 10)
-          }
+          MessageRow(
+            chat: chat, key: thread.key, message: message,
+            moving: movingID == message.id, excerptHeight: start,
+            departure: departing ? send : nil, limit: departing ? viewportHeight : 0
+          )
           .transition(message.outgoing ? .identity : .opacity.combined(with: .offset(y: 12)))
         }
         // Lift the row and make room for a reply in one motion. The dots
@@ -103,8 +96,8 @@ struct TranscriptView: View {
             if visible { chat.read(thread) }
           }
           .id(chat.stage == .chat && chat.thread?.key == thread.key ? thread.displayedSeq : nil)
+          .id(thread.key)
       }
-      .scrollTargetLayout()
       .padding(.top, MenuFlight.chatHeader + 12)
     }
     .contentMargins(.top, MenuFlight.chatHeader, for: .scrollIndicators)
@@ -117,19 +110,18 @@ struct TranscriptView: View {
     .defaultScrollAnchor(
       sending != nil || chat.stage.isNotification ? .bottom : nil, for: .sizeChanges
     )
-    .scrollPosition($position)
     .transformEnvironment(\.verticalScrollIndicatorVisibility) {
       if releasing != nil { $0 = .never }
     }
     .onChange(of: rows.awaitingEcho) { _, sending in
-      if sending { returnToLatest() }
+      if sending { returnToLatest(proxy) }
     }
     .onChange(of: followLatest) { _, follow in
-      if follow { returnToLatest() }
+      if follow { returnToLatest(proxy) }
     }
     // A fast reversal can select the page before its exit animation finishes.
     .onChange(of: chat.stage == .chat && chat.active.key == thread.key) { _, selected in
-      if selected { returnToLatest() }
+      if selected { returnToLatest(proxy) }
     }
     .onDisappear { chat.swipe.setAtBottom(true, for: thread.key) }
     .onScrollGeometryChange(for: Viewport.self) { geometry in
@@ -140,13 +132,13 @@ struct TranscriptView: View {
     } action: { previous, current in
       chat.swipe.setAtBottom(current.atBottom, for: thread.key)
       guard chat.active.key == thread.key else {
-        if followLatest { returnToLatest() }
+        if followLatest { returnToLatest(proxy) }
         return
       }
       // A passive preview has no user scroll position to preserve. Its first
       // snapshot may arrive while the sheet is still scaling into place.
       if chat.stage.isNotification {
-        returnToLatest()
+        returnToLatest(proxy)
         return
       }
       // Anchor to the user's visible message while paging. Follow a growing reply
@@ -154,32 +146,64 @@ struct TranscriptView: View {
       if previous.atBottom && !current.atBottom && current.height > previous.height,
         previous.firstID == current.firstID, !chat.loadingOlder
       {
-        position.scrollTo(edge: .bottom)
+        proxy.scrollTo(thread.key, anchor: .bottom)
       }
     }
   }
 
-  private func returnToLatest() {
+  private func returnToLatest(_ proxy: ScrollViewProxy) {
     guard !chat.swipe.atBottom(thread.key) else { return }
-    withTransaction(Transaction(animation: nil)) { position.scrollTo(edge: .bottom) }
+    withTransaction(Transaction(animation: nil)) { proxy.scrollTo(thread.key, anchor: .bottom) }
   }
 
-  private func bubble(_ message: Message, departing: Bool) -> some View {
+}
+
+private struct MessageRow: View {
+  let chat: Conversation
+  let key: ConversationKey
+  let message: Message
+  let moving: Bool
+  let excerptHeight: CGFloat?
+  let departure: SendFlight?
+  let limit: CGFloat
+
+  @ViewBuilder var body: some View {
+    if let departure {
+      SendSlot(fraction: departure.rise, limit: limit) { bubble.padding(.bottom, 10) }
+    } else if let excerptHeight {
+      bubble
+        .visualEffect { content, geometry in
+          let height = min(
+            geometry.size.height,
+            (geometry.bounds(of: .scrollView)?.height ?? geometry.size.height) - MenuFlight.padding)
+          return content.offset(y: max(0, height - excerptHeight))
+        }
+        .padding(.bottom, 10)
+    } else {
+      bubble.padding(.bottom, 10)
+    }
+  }
+
+  private var bubble: some View {
     let alignment: Alignment = message.outgoing ? .trailing : .leading
     return VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 5) {
-      ForEach(message.attachments(in: thread.key), id: \.self) { key in
+      ForEach(message.attachments(in: key), id: \.self) { key in
         MessageImage(chat: chat, key: key, active: chat.showsTranscript)
       }
       if message.overflow == true {
         Button(chat.labels.open) { chat.open() }.buttonStyle(.glass)
       } else if !message.text.isEmpty {
-        Text(verbatim: message.text)
+        let text = Text(verbatim: message.text)
           .textSelection(.enabled)
           .modifier(MessageBubble(outgoing: message.outgoing))
-          .anchorPreference(key: BubbleBounds.self, value: .bounds) {
-            .init(message: movingID == message.id ? $0 : nil, outgoing: departing ? $0 : nil)
+        if moving || departure != nil {
+          text.anchorPreference(key: BubbleBounds.self, value: .bounds) {
+            .init(message: moving ? $0 : nil, outgoing: departure != nil ? $0 : nil)
           }
-          .opacity(movingID == message.id || departing ? 0 : 1)
+          .hidden()
+        } else {
+          text
+        }
       }
     }
     .frame(maxWidth: MessageBubble.width, alignment: alignment)

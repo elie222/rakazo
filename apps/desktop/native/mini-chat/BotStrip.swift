@@ -55,7 +55,10 @@ struct BotStrip: View {
     ZStack(alignment: .top) {
       MenuBackdrop(flight: flight).offset(x: origin.x, y: origin.y - 11)
       ZStack {
-        ForEach(Array(chat.bots.enumerated()), id: \.element.id) { index, bot in
+        // Include two offscreen slots on either side so their images are
+        // ready before the strip reaches the fade.
+        ForEach(chat.botWindow(around: flight.position, radius: 5), id: \.element.id) {
+          index, bot in
           let distance = CGFloat(index) - position
           item(bot, compact: compact)
             .modifier(StripPosition(distance: compact ? 0 : distance))

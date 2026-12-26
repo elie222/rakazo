@@ -8,7 +8,7 @@ struct TranscriptPager: View {
   var body: some View {
     let position = chat.swipe.position
     // Keep visible tap targets mounted so their pages can animate from outside the clip.
-    let pages = chat.bots.enumerated().filter { abs(CGFloat($0.offset) - position) <= 2.5 }
+    let pages = chat.botWindow(around: position, radius: 2.5)
     ZStack {
       ForEach(pages, id: \.element.key) { index, bot in
         let distance = min(1, max(-1, CGFloat(index) - position))

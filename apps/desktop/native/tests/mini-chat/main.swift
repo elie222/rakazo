@@ -219,10 +219,56 @@ func saved(_ count: Int) -> Transcript {
     botId: bots[0].id, threadId: bots[0].threadId, messages: rows, displayedSeq: rows.last?.seq,
     running: false, canSend: true, hasMore: false)
 }
+// Only the active subscription can supply rows omitted from a streaming update.
+do {
+  let live = Conversation(session: "stream", bots: bots, labels: labels) { _ in }
+  let base = saved(1)
+  var append = saved(2)
+  append.retained = 1
+  append.messages.removeFirst()
+  live.present(.chat)
+  live.receive(append)
+  precondition(live.thread == nil)
+  live.receive(base)
+  live.receive(append)
+  precondition(live.thread == saved(2))
+  append.messages[0] = Message(id: "row-1", text: "Edited", outgoing: false, images: ["photo"])
+  live.receive(append)
+  precondition(live.thread?.messages == base.messages + append.messages)
+
+  let status = Transcript(
+    botId: base.botId, threadId: base.threadId, messages: [], displayedSeq: base.displayedSeq,
+    running: true, canSend: false, hasMore: true, retained: 1)
+  live.receive(status)
+  precondition(live.thread?.messages == base.messages && live.thread?.canSend == false)
+  live.older(live.thread!)
+  precondition(live.loadingOlder)
+  live.receive(status)
+  precondition(!live.loadingOlder)
+  live.failed(botId: base.botId, message: "Offline")
+  live.receive(status)
+  precondition(live.error == nil)
+  append.retained = 2
+  live.receive(append)
+  precondition(live.thread?.messages == base.messages)
+  live.present(.chat, bot: bots[1])
+  live.present(.chat, bot: bots[0])
+  live.receive(status)
+  precondition(live.page(for: bots[0]) != nil && live.thread == nil)
+}
+
 let empty = saved(0)
 sender.present(.chat)
 sender.receive(empty)
 let input = sender.binding(empty.key)
+let edge = String(repeating: "😄", count: Draft.limit / 2)
+input.wrappedValue = edge + "x"
+precondition(
+  !sender.draft(empty.key).canSubmit && sender.draft(empty.key).length == Draft.limit + 1)
+input.wrappedValue = " " + edge + "\n"
+precondition(sender.draft(empty.key).canSubmit && sender.draft(empty.key).trimmed == edge)
+input.wrappedValue = " \n "
+precondition(!sender.draft(empty.key).canSubmit)
 input.wrappedValue = "  Hi  "
 sender.send(empty.key)
 precondition(
@@ -290,6 +336,27 @@ let pages = (0..<5).map { n in
     id: "b\(n)", name: "Chat \(n)", unread: true, icon: nil,
     threadId: "t\(n)", preview: "Latest \(n)")
 }
+// Windowed slots keep their original indices. An unread update may borrow
+// the old artwork but a replacement conversation must not inherit it.
+do {
+  var portraits = pages
+  portraits[2].icon = "portrait"
+  portraits[2].photo = true
+  let strip = Conversation(session: "roster", bots: portraits, labels: labels) { _ in }
+  let middle = strip.botWindow(around: 2.25, radius: 1.5)
+  precondition(middle.map(\.offset) == [1, 2, 3] && middle.first?.element.id == pages[1].id)
+  precondition(strip.botWindow(around: -0.3, radius: 1.5).map(\.offset) == [0, 1])
+  precondition(strip.botWindow(around: 4.3, radius: 1.5).map(\.offset) == [3, 4])
+  var changed = pages
+  changed[2] = Bot(id: "b2", name: "Updated", unread: false, reuseIcon: true, threadId: "t2")
+  strip.roster(changed, labels: labels)
+  let bot = strip.bots[2]
+  precondition(!bot.unread && bot.name == "Updated" && bot.icon == "portrait" && bot.photo == true)
+  changed[2].threadId = "replacement"
+  strip.roster(changed, labels: labels)
+  precondition(strip.bots[2].icon == nil && strip.bots[2].photo == nil)
+}
+
 let deck = Conversation(session: "switch", bots: pages, labels: labels) { actions.append($0) }
 func page(_ i: Int, live: Bool = false) -> Transcript {
   Transcript(

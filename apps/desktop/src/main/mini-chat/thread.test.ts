@@ -39,7 +39,8 @@ function snapshot(overrides: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
 function watch(
   initial: ThreadSnapshot | Promise<ThreadSnapshot>,
   options: {
-    event?: Partial<ProductEvent>;
+    events?: Partial<ProductEvent>[];
+    streamReplies?: boolean;
     refresh?: MiniRpc["get"];
     older?: MiniRpc["messages"];
   } = {},
@@ -52,7 +53,7 @@ function watch(
     return streamToEventIterator(
       new ReadableStream<ProductEvent>({
         start(controller) {
-          if (options.event)
+          for (const event of options.events ?? [])
             controller.enqueue({
               id: "event",
               type: "thread.message.created",
@@ -67,7 +68,7 @@ function watch(
                 role: "user",
                 blocks: [{ kind: "text", text: "live" }],
               },
-              ...options.event,
+              ...event,
             });
         },
       }),
@@ -83,7 +84,8 @@ function watch(
         throw new Error("Unexpected history request");
       }),
   };
-  const chat = followMiniChat(rpc, target, publish, report, Promise.resolve(initial));
+  const scope = { ...target, streamReplies: options.streamReplies ?? target.streamReplies };
+  const chat = followMiniChat(rpc, scope, publish, report, Promise.resolve(initial));
   return {
     chat,
     publish,
@@ -394,7 +396,7 @@ it("accepts new empty chats, but sends waiting cards to the full app", async () 
 
 it("prepends older history without dropping live messages and stops the feed when closed", async () => {
   const run = watch(snapshot(), {
-    event: {},
+    events: [{}],
     older: async () => ({ threadId: target.threadId, messages: [message(4)], olderCursor: null }),
   });
   try {
@@ -412,12 +414,56 @@ it("prepends older history without dropping live messages and stops the feed whe
   expect(run.chat.current).toBeUndefined();
 });
 
+it("drops hidden progress at the row limit, preserving permission changes and full history", async () => {
+  const messages = Array.from({ length: 201 }, (_, i) => message(i));
+  const run = watch(snapshot({ messages, cursor: 201 }), {
+    streamReplies: false,
+    events: [
+      { seq: 202, type: "run.started", runId: "run", payload: {} },
+      { seq: 203, type: "thread.progress", runId: "run", payload: { delta: "hidden" } },
+      { seq: 204, type: "computer.takeover.requested", runId: "run", payload: {} },
+    ],
+  });
+  try {
+    await flush();
+    expect(run.publish.mock.calls).toMatchObject([
+      [{ running: false }, 0],
+      [{ running: true, canSend: true }, 200],
+      [{ running: false, canSend: false }, 200],
+    ]);
+    expect(run.chat.current?.messages).toHaveLength(200);
+    expect(run.chat.current?.displayedSeq).toBe(200);
+  } finally {
+    run.chat.close();
+  }
+});
+
+it("finishes a history request even when all older messages are hidden", async () => {
+  const run = watch(snapshot(), {
+    older: async () => ({
+      threadId: target.threadId,
+      messages: [{ ...message(4), role: "user", blocks: [{ kind: "delivery" }] }],
+      olderCursor: 4,
+    }),
+  });
+  try {
+    await flush();
+    await run.chat.older();
+    expect(run.publish.mock.calls).toMatchObject([
+      [{ hasMore: true }, 0],
+      [{ hasMore: true }, 1],
+    ]);
+  } finally {
+    run.chat.close();
+  }
+});
+
 it("keeps live replies on a temporary refresh failure but closes when the server revokes access", async () => {
   for (const status of [503, 403]) {
     const refresh = vi.fn(async () => {
       throw Object.assign(new Error("Cannot refresh"), { status });
     });
-    const run = watch(snapshot(), { refresh, event: { type: "run.completed", payload: {} } });
+    const run = watch(snapshot(), { refresh, events: [{ type: "run.completed", payload: {} }] });
     try {
       await flush();
       expect(refresh).toHaveBeenCalledOnce();
@@ -448,7 +494,7 @@ it("does not publish a late first page or start its subscription after close", a
 
 it("invalidates a stale send target on any mismatched snapshot, event or older page", async () => {
   const wrongScope = watch(snapshot({ spaceId: "elsewhere" }));
-  const moved = watch(snapshot(), { event: { threadId: "new-thread" } });
+  const moved = watch(snapshot(), { events: [{ threadId: "new-thread" }] });
   const stale = watch(snapshot(), {
     older: async () => ({ threadId: "stale", messages: [], olderCursor: null }),
   });

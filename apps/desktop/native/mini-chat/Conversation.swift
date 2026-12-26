@@ -130,6 +130,14 @@ final class Conversation {
     return alert?.text
   }
 
+  // Keep original indices for hit targets and stable identities as the
+  // window moves. Construct only the visible slots and their neighbors.
+  func botWindow(around position: CGFloat, radius: CGFloat) -> Slice<EnumeratedSequence<[Bot]>> {
+    let first = max(0, Int(ceil(position - radius)))
+    let last = min(bots.count - 1, Int(floor(position + radius)))
+    return bots.enumerated().dropFirst(first).prefix(max(0, last - first + 1))
+  }
+
   func page(for bot: Bot) -> Transcript? {
     if let thread, thread.key == bot.key { return thread }
     return recent.first { $0.key == bot.key }
@@ -142,7 +150,7 @@ final class Conversation {
   }
 
   func preload(_ update: Transcript) {
-    guard stage != .hidden, !update.canSend, update.displayedSeq == nil,
+    guard stage != .hidden, !update.canSend, update.displayedSeq == nil, update.retained == nil,
       thread?.botId != update.botId,
       let slot = bots.firstIndex(where: { $0.key == update.key })
     else { return }
@@ -173,8 +181,18 @@ final class Conversation {
         || prior?.updatedAt != known[page.botId]?.updatedAt
     }
     guard !list.isEmpty else { return }
-    let changed = list.map(\.id) != bots.map(\.id)
-    bots = list
+    let previous = bots
+    let changed = list.map(\.id) != previous.map(\.id)
+    bots = list.enumerated().map { index, bot in
+      guard bot.reuseIcon == true, previous.indices.contains(index), previous[index].key == bot.key
+      else { return bot }
+      var restored = bot
+      restored.reuseIcon = nil
+      restored.icon = previous[index].icon
+      restored.photo = previous[index].photo
+      restored.logo = previous[index].logo
+      return restored
+    }
     if changed {
       index = list.firstIndex { $0.id == selected.bot } ?? 0
       swipe.settle(at: index)
@@ -303,9 +321,21 @@ final class Conversation {
     emit(Action(type: .select, session: session, botId: active.id, threadId: active.threadId))
   }
 
-  func receive(_ update: Transcript) {
-    guard stage.subscribed, active.key == update.key
-    else { return }
+  func receive(_ packet: Transcript) {
+    guard stage.subscribed, active.key == packet.key else { return }
+    var update = packet
+    // The pipe is ordered. A new subscription always starts with a full page.
+    // Only the live page may supply the prefix, never a preview or local draft.
+    if let count = packet.retained {
+      guard let thread, thread.key == packet.key, count > 0, count <= thread.messages.count,
+        count + packet.messages.count <= 200
+      else { return }
+      var messages = thread.messages
+      messages.replaceSubrange(count..., with: packet.messages)
+      update.messages = messages
+      update.retained = nil
+    }
+    if !loadingOlder, !focusAfterLoad, error == nil, thread == update { return }
     if thread == nil { recent.removeAll { $0.key == update.key } }
     thread = update
     composers[update.key]?.reconcile(through: update.displayedSeq)

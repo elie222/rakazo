@@ -28,6 +28,7 @@ const bot = z.object({
   unread: z.boolean(),
   preview: z.string().max(miniSnippetLength).optional(),
   icon: z.string().max(BOT_AVATAR_VALUE_MAX_LENGTH).optional(),
+  reuseIcon: z.literal(true).optional(),
   photo: z.literal(true).optional(),
   logo: z.boolean().optional(),
 });
@@ -80,6 +81,7 @@ export const miniChatUpdate = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("thread"),
     ...transcript,
+    retained: z.number().int().positive().max(miniTranscriptRows).optional(),
     canSend: z.boolean(),
     displayedSeq: seq.nullable(),
     hasMore: z.boolean(),

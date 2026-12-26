@@ -26,7 +26,7 @@ struct PreviewPager: View {
   let flight: MenuFlight
 
   var body: some View {
-    let pages = chat.bots.enumerated().filter { abs(CGFloat($0.offset) - flight.position) < 2 }
+    let pages = chat.botWindow(around: flight.position, radius: 1.5)
     ZStack(alignment: .top) {
       ForEach(pages, id: \.element.key) { index, bot in
         let distance = CGFloat(index) - flight.position

@@ -98,9 +98,24 @@ export function cachePhoto(bots: Map<string, MenuBot>, id: string, version: stri
   if (photo.length <= budget) bots.set(id, { ...row, photo });
 }
 
-export function panelBots(bots: Map<string, MenuBot>) {
+export function panelBots(bots: readonly MenuBot[], previous?: readonly MenuBot[]) {
+  // The icon byte budget depends on every preceding slot. Reuse artwork only
+  // when the entire ordered list of artwork inputs is unchanged.
+  const reuse =
+    previous?.length === bots.length &&
+    bots.every((bot, index) => {
+      const prior = previous[index]!;
+      return (
+        bot.id === prior.id &&
+        bot.threadId === prior.threadId &&
+        bot.avatarSet === prior.avatarSet &&
+        bot.color === prior.color &&
+        bot.version === prior.version &&
+        bot.photo === prior.photo
+      );
+    });
   let budget = iconBudget;
-  return Array.from(bots.values(), (bot) => {
+  return bots.map((bot) => {
     const row = {
       id: bot.id,
       name: bot.name,
@@ -109,6 +124,7 @@ export function panelBots(bots: Map<string, MenuBot>) {
       unread: bot.unread,
       preview: bot.preview,
     };
+    if (reuse) return { ...row, reuseIcon: true as const };
     if (bot.photo && bot.photo.length <= budget) {
       budget -= bot.photo.length;
       return { ...row, icon: bot.photo, photo: true as const };
