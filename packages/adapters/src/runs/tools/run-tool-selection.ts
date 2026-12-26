@@ -321,7 +321,9 @@ export function selectBuiltinToolsForRun(options: {
     options.trigger !== BACKGROUND_HELPER_TRIGGER &&
     !isBackgroundRunTrigger(options.trigger);
   const builtins = builtinAgentTools.map((tool) => {
-    if (options.peerIntent === "request" || options.peerIntent === "question") {
+    if (options.trigger === "bot_message") {
+      // Keep delegated tool surfaces identical across peer intents (request/question/result/status)
+      // so switching intents on the same thread does not invalidate prompt caches.
       if (tool.name === "message_bot" && options.onlyRequester) return { ...tool, deferred: true };
       if (tool.name === "message_user") return messageUserFromDelegatedTurn;
     }
