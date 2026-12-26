@@ -27,6 +27,11 @@ import { unscopedConnectorToolName } from "../integrations/connector-tool-name.j
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
+/** The part of the detail that the lines of a call's files share, and the most one line takes. */
+const MAX_FILE_LINES_LENGTH = 3_200;
+const MAX_FILE_LINE_LENGTH = 320;
+/** Room in a file's line for its type, its size and the "changed" mark. */
+const FILE_FACTS_LENGTH = 40;
 /** Longer fetch URLs are refused, so an approval card always shows the whole URL it sends. */
 export const MAX_FETCH_URL_LENGTH = 2_048;
 
@@ -121,7 +126,9 @@ function approvalAskBlock(
       ],
     };
   }
-  const sent = options?.files?.length ? sentFiles(options.files, options.connectorCall) : undefined;
+  const sent = options?.files?.length
+    ? sentFiles(options.files, options.connectorCall, secrets)
+    : undefined;
   const draft =
     options?.allowOutgoingDraft && !sent
       ? outgoingDraftForApproval(options, args, secrets)
@@ -315,7 +322,14 @@ function approvalAskBlock(
  * What a card says of the files a call sends: where they go, then each with its place, type and
  * size. Several files each carry the field they are for.
  */
-function sentFiles(files: CallFile[], call: ConnectorCall | undefined) {
+function sentFiles(files: CallFile[], call: ConnectorCall | undefined, secrets: string[]) {
+  const room =
+    Math.min(
+      MAX_FILE_LINE_LENGTH,
+      // Never none, or a call with very many files would show its paths whole.
+      Math.max(2 * FILE_FACTS_LENGTH, Math.floor(MAX_FILE_LINES_LENGTH / files.length)),
+    ) - FILE_FACTS_LENGTH;
+  const labelRoom = Math.floor(room / 4);
   const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
   const inTitle = (text: string) =>
     oneLine(text).replace(new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"), "\\$&");
@@ -329,13 +343,25 @@ function sentFiles(files: CallFile[], call: ConnectorCall | undefined) {
       ...files.map(({ field, place, name, size, changed }) => {
         const extension = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1];
         const type = extension ? extension.toUpperCase() : "unknown type";
-        const label = files.length > 1 ? readableArgumentName(field) : "File";
-        return `${oneLine(`${label}: ${place}`)} (${type}, ${formatFileSize(size)}${changed ? ", changed" : ""})`;
+        const label =
+          files.length > 1 ? readableArgumentName(redactSecrets(field, secrets)) : "File";
+        // A secret cut in half would no longer be found, so it is hidden first.
+        const shown = shortenPath(oneLine(redactSecrets(place, secrets)), room - labelRoom);
+        return `${truncate(oneLine(label), labelRoom)}: ${shown} (${type}, ${formatFileSize(size)}${changed ? ", changed" : ""})`;
       }),
       ...(app ? [`Tool: ${tool}`] : []),
     ],
     withoutPaths: Object.fromEntries((call?.fileArguments ?? []).map((name) => [name, undefined])),
   };
+}
+
+/** Cuts a long path in its middle, keeping its start and its file name, or the end of a long name. */
+function shortenPath(path: string, maxLength: number): string {
+  if (path.length <= maxLength) return path;
+  const name = path.length - path.lastIndexOf("/");
+  const end = Math.min(name, Math.floor((maxLength * 2) / 3));
+  const tail = path.slice(-end).replace(/^[\uDC00-\uDFFF]/, "");
+  return `${sliceWellFormed(path, maxLength - end)}…${tail}`;
 }
 
 function webFetchSite(toolName: string, args: Record<string, unknown>): string | undefined {

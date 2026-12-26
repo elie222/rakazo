@@ -181,12 +181,16 @@ export function resolveBotUploadPath(
   throw new WorkspacePathError("Path escapes the bot workspace");
 }
 
-/** Where a file is, for a person: from the bot's own folder, or the full path of any other place. */
+/**
+ * Where a file is, for a person: from the bot's own folder, or the full path of any other place.
+ * Homes differ between computers, so an absolute path elsewhere shows as the bot wrote it.
+ */
 export function shownWorkspacePath(scope: ComputerMode, botId: string, rawPath: string): string {
   const stored = normalizeWorkspacePath(resolveBotWorkspacePath(scope, botId, rawPath));
-  if (scope !== "team") return stored;
   const folder = `${teamBotWorkspaceDirectory(botId)}/`;
-  return stored.startsWith(folder) ? stored.slice(folder.length) : `${VIRTUAL_HOME}/${stored}`;
+  if (scope === "team" && stored.startsWith(folder)) return stored.slice(folder.length);
+  if (outsideWorkspaceHome(rawPath)) return `/${stored}`;
+  return scope === "team" ? `${VIRTUAL_HOME}/${stored}` : stored;
 }
 
 export function displayBotWorkspacePath(

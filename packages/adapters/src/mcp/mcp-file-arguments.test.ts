@@ -118,6 +118,8 @@ it("stops reading once the attached files pass the size limit together", async (
       [...attachable, "title"],
       reader,
     ),
-  ).rejects.toThrow(`exceed ${COMPUTER_FILE_MAX_BYTES} bytes together`);
+  ).rejects.toThrow(
+    `Could not attach b.bin as content: the attached files exceed ${COMPUTER_FILE_MAX_BYTES} bytes together`,
+  );
   expect(reader).toHaveBeenCalledTimes(2);
 });

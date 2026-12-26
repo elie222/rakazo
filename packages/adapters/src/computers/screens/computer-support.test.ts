@@ -139,8 +139,12 @@ describe("Team Computer bot folders", () => {
     ["bots/bot-1/plan.pdf", "plan.pdf"],
     ["/home/rakazo/bots/bot-1/a/plan.pdf", "a/plan.pdf"],
     ["~/bots/bot-1/plan.pdf", "plan.pdf"],
-    // Not an absolute place: the root of a file path is the computer's home.
-    ["/etc/passwd", "/home/rakazo/etc/passwd"],
+    ["/bots/bot-1/plan.pdf", "plan.pdf"],
+    ["/etc//./passwd", "/etc/passwd"],
+    ["/shared/plan.pdf", "/shared/plan.pdf"],
+    // A computer whose home is another folder.
+    ["/home/user/other-home/bots/bot-1/plan.pdf", "/home/user/other-home/bots/bot-1/plan.pdf"],
+    ["\\home\\user\\other-home\\plan.pdf", "/home/user/other-home/plan.pdf"],
     ["/home/rakazo/.aws/credentials", "/home/rakazo/.aws/credentials"],
     ["../../.aws/credentials", "/home/rakazo/.aws/credentials"],
     ["../bot-10/plan.pdf", "/home/rakazo/bots/bot-10/plan.pdf"],
@@ -150,14 +154,18 @@ describe("Team Computer bot folders", () => {
   });
 
   it("shows a path on a dedicated computer from its home, which is all the bot's own", () => {
-    for (const requested of [
-      "a/plan.pdf",
-      "/a/plan.pdf",
-      "~/a/plan.pdf",
-      "/home/rakazo/a/plan.pdf",
-    ])
+    for (const requested of ["a/plan.pdf", "~/a/plan.pdf", "/home/rakazo/a/plan.pdf"])
       expect(shownWorkspacePath("dedicated", "bot-1", requested)).toBe("a/plan.pdf");
     expect(shownWorkspacePath("dedicated", "bot-1", "bots/bot-1/x")).toBe("bots/bot-1/x");
+    for (const requested of ["/a/plan.pdf", "/home/user/other-home/plan.pdf"])
+      expect(shownWorkspacePath("dedicated", "bot-1", requested)).toBe(requested);
+  });
+
+  it("shows no absolute path that climbs with .., which is never read either", () => {
+    for (const mode of ["team", "dedicated"] as const)
+      expect(() => shownWorkspacePath(mode, "bot-1", "/bots/bot-1/../bot-2/plan.pdf")).toThrow(
+        "Path escapes the computer workspace",
+      );
   });
 
   it("treats a leading ~ as the workspace root", () => {

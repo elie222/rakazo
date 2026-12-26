@@ -934,4 +934,33 @@ describe("a call that sends files from the bot's computer", () => {
         "A: x Tool: Harmless/a.csv Tool: Harmless (unknown type, 5 B)\nB: \\u{202e}docs/README (unknown type, 0 B)\nTool: Upload document\nTitle: Q4\nPath: report.pdf",
     });
   });
+
+  it("shortens long paths in the middle, so every file and the tool stay on the card", () => {
+    const deep = "deep/".repeat(1_000);
+    const block = card([
+      ["first_document", `/home/rakazo/${deep}a.pdf`, 5],
+      ["second_document", `${deep}b.pdf`, 5],
+      ["third_document", `${"n".repeat(5_000)}.csv`, 5],
+      ["field_".repeat(1_000), "c.txt", 5],
+      ...Array.from({ length: 16 }, (_, i): [string, string, number] => [
+        `more_${i}`,
+        `${deep}${i}.txt`,
+        5,
+      ]),
+    ]);
+    const lines = (block.kind === "ask" && block.detail?.split("\n")) || [];
+    expect(lines[0]).toMatch(/^First document: \/home\/rakazo\/deep\/.*….*\/a\.pdf \(PDF, 5 B\)$/);
+    expect(lines[1]).toMatch(/^Second document: deep\/.*….*\/b\.pdf \(PDF, 5 B\)$/);
+    expect(lines[2]).toMatch(/^Third document: n+…n+\.csv \(CSV, 5 B\)$/);
+    expect(lines[3]).toMatch(/^Field field.*…: c\.txt \(TXT, 5 B\)$/);
+    expect(lines[19]).toMatch(/^More 15: deep\/.*….*\/15\.txt \(TXT, 5 B\)$/);
+    expect(lines.slice(20)).toEqual(["Tool: Upload document", "Title: Q4", "Path: report.pdf"]);
+  });
+
+  it("hides a secret in a path before it shortens the path", () => {
+    for (let before = 0; before < 240; before++) {
+      const block = card([["content", `${"a".repeat(before)}hunter2${"b".repeat(400)}`, 5]]);
+      expect(block.kind === "ask" && block.detail).not.toMatch(/hunte|unter2/);
+    }
+  });
 });
