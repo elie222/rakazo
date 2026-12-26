@@ -37,10 +37,12 @@ const EVENT_TRIGGER: Partial<Record<RoutineWebTrigger, RoutineEventTrigger>> = {
 /** The triggers that aren't schedules, by name, each with what narrows its events. */
 export function routineTriggerNames(routine: Routine): string[] {
   const locale = getActiveUiLocale();
-  const narrowed = (label: string, trigger: RoutineEventTrigger | undefined) => {
-    const words = trigger
-      ? routineEventFilterText(trigger, routine.eventFilters[trigger], locale)
-      : "";
+  const narrowed = (
+    label: string,
+    trigger: RoutineEventTrigger | undefined,
+    filter = trigger && routine.eventFilters[trigger],
+  ) => {
+    const words = trigger ? routineEventFilterText(trigger, filter, locale) : "";
     return words ? t`${label} with ${words}` : label;
   };
   const web = routineWebTriggers(routine);
@@ -52,6 +54,11 @@ export function routineTriggerNames(routine: Routine): string[] {
     ...named(["webhookEnabled", "githubEnabled", "messageProvider"]),
     ...(routine.emailSenders ? [narrowed(t`When an email arrives`, "email")] : []),
     ...named(["watch"]),
+    ...(routine.subscriptions ?? []).flatMap((sub) => {
+      if (sub.kind === "event") return [narrowed(t`Space event`, "webhook", sub)];
+      if (sub.kind === "app") return [narrowed(t`App event`, "webhook", sub)];
+      return [];
+    }),
   ];
 }
 

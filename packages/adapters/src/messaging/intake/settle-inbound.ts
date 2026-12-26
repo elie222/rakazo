@@ -12,28 +12,17 @@ import {
   promptTextForAttachments,
   sanitizeMessagingLabel,
 } from "@rakazo/core";
-import type { ContentLocation, PrismaClient, ThreadEvents } from "@rakazo/db";
-import {
-  accountDeactivated,
-  ContentDecryptionError,
-  ciphertextKeyId,
-  contentEncryptionOf,
-  decryptText,
-  encryptText,
-  Prisma,
-  SpaceDeletionInProgressError,
-} from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { accountDeactivated, Prisma, SpaceDeletionInProgressError } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { openJobText, sealJobText } from "../../runs/wakeups/job-text.js";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
 import {
   isLinkedChat,
   linkedChatThread,
   OwnerChatMovedError,
 } from "../../threads/linked-chat-thread.js";
-import {
-  inboundDeliveryClientNonce,
-  messagingWakeIdempotencyKey,
-} from "../../webhooks/inbound-delivery.js";
+import { messagingWakeClientNonces } from "../../webhooks/inbound-delivery.js";
 import type { MessagingDelivery } from "../messaging-delivery.js";
 import type { OutboundRow } from "../messaging-outbound-queue.js";
 
@@ -144,16 +133,9 @@ export async function stoppedSince(
   return stop !== null;
 }
 
-/** The settle job's text, bound to its job and sender so a copy anywhere else fails to open. */
-function settleTextLocation(
-  job: Pick<Payload, "provider" | "handle" | "identityId">,
-): ContentLocation {
-  return {
-    table: "graphile_worker.jobs",
-    column: "payload.text",
-    rowId: messagingInboundSettleJobKey(job.provider, job.handle),
-    owner: job.identityId,
-  };
+/** Where a settle job keeps its text: bound to its job and sender. */
+function settleTextPlace(job: Pick<Payload, "provider" | "handle" | "identityId">) {
+  return { key: messagingInboundSettleJobKey(job.provider, job.handle), owner: job.identityId };
 }
 
 /**
@@ -167,26 +149,7 @@ export async function sealSettleText(
   job: Pick<Payload, "provider" | "handle" | "identityId">,
   text: string,
 ): Promise<string> {
-  const encryption = contentEncryptionOf(prisma);
-  if (!encryption?.ring.encryptWrites) return text;
-  return encryptText(await encryption.ring.current(spaceId), settleTextLocation(job), text);
-}
-
-/** The settle job's text as the person wrote it; only a key of their Space opens it. */
-async function openSettleText(
-  prisma: PrismaClient,
-  spaceId: string,
-  payload: Payload,
-): Promise<string> {
-  const keyId = ciphertextKeyId(payload.text);
-  if (!keyId) return payload.text;
-  const encryption = contentEncryptionOf(prisma);
-  if (!encryption) throw new Error("Inbound message encryption is unavailable");
-  const key = await encryption.ring.byId(keyId);
-  if (key.spaceId !== spaceId) {
-    throw new ContentDecryptionError("Inbound message names another Space's key");
-  }
-  return decryptText(key, settleTextLocation(payload), payload.text);
+  return sealJobText(prisma, spaceId, settleTextPlace(job), text);
 }
 
 /**
@@ -232,7 +195,12 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
   }
   const initialThread = await linkedChatThread(deps.prisma, identity);
   if (!initialThread) return;
-  const text = await openSettleText(deps.prisma, identity.spaceId, payload);
+  const text = await openJobText(
+    deps.prisma,
+    identity.spaceId,
+    settleTextPlace(payload),
+    payload.text,
+  );
 
   // Files past the cap were never downloaded, so only those before it can have been stored.
   const nonces = payload.attachments
@@ -285,14 +253,7 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
     const landed = await deps.prisma.message.findFirst({
       where: {
         clientNonce: {
-          in: [
-            messageNonce,
-            inboundDeliveryClientNonce(
-              "messaging",
-              identity.botId,
-              messagingWakeIdempotencyKey(provider, handle),
-            ),
-          ],
+          in: [messageNonce, ...messagingWakeClientNonces(identity.botId, provider, handle)],
         },
         thread: {
           OR: [

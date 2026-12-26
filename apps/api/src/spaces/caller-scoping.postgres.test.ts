@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { RPCHandler } from "@orpc/server/fetch";
-import type { SecretStore } from "@rakazo/adapter-kit";
+import type { BackgroundJob, SecretStore } from "@rakazo/adapter-kit";
+import { emitSpaceEvent, repeatSpaceEvents } from "@rakazo/adapters";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -238,7 +239,8 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     expect(sent[0].prompt).not.toContain("routine-in-other-space");
   });
 
-  it("answers a failed described start with an error, and a retry starts each routine once", async () => {
+  /** A bot with webhook routines of these names; only "described" has a description. */
+  async function webhookBot(...names: string[]) {
     const target = await bot(shared, userA);
     const webhookSecret = await system.secret.create({
       data: { userId: userA, spaceId: shared, kind: WEBHOOK_SECRET_KIND, ciphertext: "sealed" },
@@ -247,11 +249,8 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
       where: { id: target.id },
       data: { webhookSecretId: webhookSecret.id },
     });
-    for (const [name, eventFilters] of [
-      ["plain", {}],
-      ["described", { webhook: { description: "a customer complaint" } }],
-    ] as const)
-      await system.routine.create({
+    const add = (name: string) =>
+      system.routine.create({
         data: {
           botId: target.id,
           spaceId: shared,
@@ -261,14 +260,13 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
           crons: [],
           active: true,
           webhookEnabled: true,
-          eventFilters,
+          eventFilters:
+            name === "described" ? { webhook: { description: "a customer complaint" } } : {},
         },
       });
+    for (const name of names) await add(name);
     const events = createThreadEvents(runtime.prisma);
-    const sendUserMessage = vi
-      .fn(events.sendUserMessage)
-      .mockImplementationOnce(events.sendUserMessage)
-      .mockRejectedValueOnce(new Error("database unavailable"));
+    const sendUserMessage = vi.fn(events.sendUserMessage);
     const app = new Hono();
     app.use("/api/v1/bots/*", (_c, next) => runAsSystem("bot webhook", next));
     mountWebhookHttpRoutes(app, {
@@ -288,6 +286,19 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
       (await system.message.findMany({ where: { thread: { botId: target.id } } }))
         .map(({ blocks }) => JSON.stringify(blocks).match(/Run routine \\"(\w+)/)?.[1])
         .sort();
+    return {
+      add,
+      deliver,
+      sendUserMessage: { mock: sendUserMessage, real: events.sendUserMessage },
+      started,
+    };
+  }
+
+  it("answers a failed described start with an error, and a retry starts each routine once", async () => {
+    const { deliver, sendUserMessage, started } = await webhookBot("plain", "described");
+    sendUserMessage.mock
+      .mockImplementationOnce(sendUserMessage.real)
+      .mockRejectedValueOnce(new Error("database unavailable"));
 
     expect((await deliver()).status).toBe(500);
     expect(await started()).toEqual(["plain"]);
@@ -295,6 +306,69 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     expect(await started()).toEqual(["described", "plain"]);
     expect((await deliver()).status).toBe(200);
     expect(await started()).toEqual(["described", "plain"]);
+  });
+
+  it("starts a described routine once when a plain one is added before the webhook is sent again", async () => {
+    const { add, deliver, started } = await webhookBot("described");
+    expect((await deliver()).status).toBe(200);
+    expect(await started()).toEqual(["described"]);
+    await add("plain");
+    expect((await deliver()).status).toBe(200);
+    expect(await started()).toEqual(["described", "plain"]);
+  });
+
+  it("answers a Space event before its check, and a backup job repeats one a stopped process left", async () => {
+    const target = await bot(shared, userA);
+    await system.routine.create({
+      data: {
+        botId: target.id,
+        spaceId: shared,
+        userId: userA,
+        name: "orders",
+        prompt: "orders",
+        crons: [],
+        active: true,
+        subscriptions: [{ kind: "event", topic: "order.saved", description: "an unusual order" }],
+      },
+    });
+    let answer = (_fits: boolean) => {};
+    const fits = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    const jobs = {
+      enqueue: vi.fn(async (_job: BackgroundJob) => undefined),
+      cancel: vi.fn(async (_key: string) => undefined),
+    };
+    const deps = { prisma: runtime.prisma, events: {}, jobs, eventJudge: { fits } } as never;
+    const started = () => system.message.count({ where: { thread: { botId: target.id } } });
+    await runAsTenant({ spaceId: shared, userId: userA }, async () => {
+      const sender = { spaceId: shared, userId: userA, botName: "User" };
+      const input = {
+        topic: "order.saved",
+        data: { items: 900 },
+        deliveryKey: id("save"),
+        secrets: [],
+      };
+      expect(await emitSpaceEvent(deps, sender, input)).toEqual({ ok: true, topic: "order.saved" });
+      expect(await started()).toBe(0);
+      const job = jobs.enqueue.mock.calls[0]![0];
+      if (job.name !== "space_event.check") throw new Error("no backup job");
+      expect(job.availableAt!.getTime()).toBeGreaterThan(Date.now() + 60_000);
+
+      // As another process would, once the job is due.
+      const repeated = {
+        prisma: runtime.prisma,
+        events: {},
+        jobs,
+        eventJudge: { fits: async () => true },
+      };
+      await repeatSpaceEvents(repeated as never, job.payload);
+      expect(await started()).toBe(1);
+
+      // The first process was only slow: it finds the run and removes the job.
+      await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
+      answer(true);
+      await vi.waitFor(() => expect(jobs.cancel).toHaveBeenCalledWith(job.replaceKey));
+      expect(await started()).toBe(1);
+    });
   });
 
   it("does not continue an MCP approval in an archived group chat", async () => {

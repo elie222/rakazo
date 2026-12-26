@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { describedDeliveryKey } from "../webhooks/inbound-delivery.js";
 import type { RoutineBatch, RoutineEventJudge } from "./routine-event-check.js";
-import { startRoutinesForEvent } from "./routine-event-check.js";
+import { startRoutinesForEvent, startRoutinesForEvents } from "./routine-event-check.js";
 
 type Row = { id: string; name: string; description?: string };
 
@@ -30,10 +31,16 @@ async function send(
       } as never,
       eventJudge: { fits },
     },
-    bot,
-    { source: "webhook", key: "delivery-1", payload: options.payload ?? { text: "hello" } },
-    { matched, again: async () => options.again ?? matched, max: options.max },
-    start,
+    {
+      bot,
+      event: {
+        source: "webhook",
+        key: "delivery-1",
+        payload: options.payload ?? { text: "hello" },
+      },
+      routines: { matched, again: async () => options.again ?? matched, max: options.max },
+      start,
+    },
   );
   return { fits, outcome, batches: start.mock.calls.map(([batch]) => batch) };
 }
@@ -55,7 +62,9 @@ describe("startRoutinesForEvent", () => {
   it("does not check an event again once its run exists", async () => {
     const repeat = await send([complaints], { delivered: true, fits: async () => false });
     expect(repeat.fits).not.toHaveBeenCalled();
-    expect(repeat.batches).toEqual([{ routines: [complaints], idempotencyKey: "delivery-1" }]);
+    expect(repeat.batches).toEqual([
+      { routines: [complaints], idempotencyKey: describedDeliveryKey("delivery-1") },
+    ]);
   });
 
   it("applies its limit after the check, so routines that do not fit crowd out none that does", async () => {
@@ -67,9 +76,41 @@ describe("startRoutinesForEvent", () => {
   });
 
   it("starts a routine unchecked, saying so, when the event is too long to read", async () => {
-    const { fits, batches } = await send([complaints], { payload: { text: "x".repeat(100_001) } });
+    const { fits, batches } = await send([complaints], { payload: { text: "x".repeat(400_001) } });
     expect(fits).not.toHaveBeenCalled();
     expect(batches[0]?.note).toContain('"Complaints": a complaint');
+  });
+
+  it("reads a webhook's 64 KB in full, however much JSON escaping adds", async () => {
+    const { fits } = await send([complaints], { payload: { text: '"'.repeat(64 * 1024) } });
+    expect(fits).toHaveBeenCalledOnce();
+  });
+
+  it("checks events side by side, a few at a time, and starts them in their order", async () => {
+    let checking = 0;
+    let most = 0;
+    const started: string[] = [];
+    const arrivals = Array.from({ length: 20 }, (_, index) => ({
+      bot,
+      event: { source: "space_event" as const, payload: { index } },
+      routines: { matched: [plain, complaints], again: async () => [plain, complaints] },
+      start: async ({ routines }: RoutineBatch<Row>) => {
+        started.push(`${routines[0]?.id} ${index}`);
+      },
+    }));
+    const fits = async ({ event }: { event: string }) => {
+      most = Math.max(most, ++checking);
+      // Later events answer first.
+      await new Promise((resolve) => setTimeout(resolve, 20 - JSON.parse(event).index));
+      checking -= 1;
+      return true;
+    };
+    const prisma = { space: { findUnique: async () => ({ pausedAt: null }) } };
+    await startRoutinesForEvents({ prisma: prisma as never, eventJudge: { fits } }, arrivals);
+    expect(most).toBe(8);
+    expect(started).toEqual(
+      ["plain", "complaints"].flatMap((id) => arrivals.map((_, index) => `${id} ${index}`)),
+    );
   });
 
   it("lets an event's own words decide only whether a routine starts", async () => {
@@ -86,7 +127,9 @@ describe("startRoutinesForEvent", () => {
       "a complaint",
       "a refund request",
     ]);
-    expect(batches).toEqual([{ routines: [complaints], idempotencyKey: "delivery-1" }]);
+    expect(batches).toEqual([
+      { routines: [complaints], idempotencyKey: describedDeliveryKey("delivery-1") },
+    ]);
     expect((await send([complaints], { payload, fits: async () => false })).batches).toEqual([]);
   });
 });

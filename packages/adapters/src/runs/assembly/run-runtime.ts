@@ -450,6 +450,7 @@ export function createRunRuntime(
   });
   const jobHandlers = createBackgroundJobHandlers({
     pageRevisionWork: pageRevisions.work,
+    eventJudge: judge,
     executor,
     prisma: deps.prisma,
     sandbox: deps.sandbox,

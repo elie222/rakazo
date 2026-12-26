@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
+import type { Routine, RoutineEventFilter, RoutineEventTrigger } from "@rakazo/contracts";
 import type { CronLabels } from "@rakazo/core";
 import {
   ENGLISH_CRON_LABELS,
@@ -34,8 +34,12 @@ export function routineTriggerSummary(
   // Schedules first: they say when it runs, so they matter most when the line is cut off.
   const parts: string[] = routine.crons.map((cron) => formatCron(cron, labels));
   // Each event trigger says what narrows it, so two conditions never read as one.
-  const event = (label: string, trigger: RoutineEventTrigger) => {
-    const words = routineEventFilterText(trigger, routine.eventFilters[trigger], locale);
+  const event = (
+    label: string,
+    trigger: RoutineEventTrigger,
+    filter: RoutineEventFilter | undefined = routine.eventFilters[trigger],
+  ) => {
+    const words = routineEventFilterText(trigger, filter, locale);
     parts.push(words ? t`${label} with ${words}` : label);
   };
   if (routine.watch) event(t`When something changes`, "watch");
@@ -47,6 +51,10 @@ export function routineTriggerSummary(
   if (routine.emailSenders) event(t({ message: "Email", context: "routine trigger" }), "email");
   if (routine.webhookEnabled) event(t`When a webhook fires`, "webhook");
   if (routine.githubEnabled) event(t`Git event`, "git");
+  for (const sub of routine.subscriptions ?? []) {
+    if (sub.kind === "event") event(t`Space event`, "webhook", sub);
+    if (sub.kind === "app") event(t`App event`, "webhook", sub);
+  }
   return parts.length > 0 ? parts.join(", ") : t`No trigger`;
 }
 

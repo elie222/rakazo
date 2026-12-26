@@ -105,9 +105,11 @@ size of its attachments. Routines without a description start at once, before th
 off while its event is being checked does not start.
 
 The check uses the bot's model, or the one set with `TEAM_CHAT_JUDGE_PROVIDER` and
-`TEAM_CHAT_JUDGE_MODEL`. It has 20 seconds for an email, a chat message or a change, but only 4 for a
-webhook, a connected-app event or a Space event, whose sender is waiting and may otherwise give up and
-send it again. If it fails, runs out of time or cannot tell, the routine runs. After a check with no
+`TEAM_CHAT_JUDGE_MODEL`. Each event costs one small model call per described routine. The check has 20
+seconds, but only 4 for a webhook or a connected-app event, whose sender is waiting and may otherwise
+give up and send it again. Nobody waits for the check of a Space event, such as a saved record. Only
+an event that clearly does not fit is turned down: if the check fails, runs out of time or cannot
+tell, the routine runs. After a check with no
 answer, the run is asked to judge the event itself and to tell you that the check failed. If that
 happens often, set a faster model for the check.
 

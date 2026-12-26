@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { emitSpaceEvent, formatSpaceEventPrompt } from "./space-events.js";
 
 function fakeDeps(routines: Array<Record<string, unknown>> = [], sourceHop?: number) {
-  const jobs = { enqueue: vi.fn(async () => undefined) };
+  const jobs = { enqueue: vi.fn(async () => undefined), cancel: vi.fn(async () => undefined) };
   const prisma = {
     space: { findUnique: vi.fn(async () => ({ pausedAt: null })) },
     routine: { findMany: vi.fn(async () => routines) },
@@ -123,14 +123,17 @@ describe("emitSpaceEvent", () => {
       deliveryKey: "k1",
       secrets: [],
     });
-    expect(fits).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
     expect(fits.mock.calls[0]![0].description).toBe("an outage");
     expect(JSON.parse(fits.mock.calls[0]![0].event)).toEqual({
       topic: "server.note",
       from: "Monitor",
       data: { note: "all good" },
     });
-    expect(deps.jobs.enqueue).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(deps.jobs.cancel).toHaveBeenCalledOnce());
+    expect(vi.mocked(deps.jobs.enqueue).mock.calls.map(([job]) => job.name)).toEqual([
+      "space_event.check",
+    ]);
   });
 
   it("escapes closing untrusted payload tags in formatted prompts", () => {

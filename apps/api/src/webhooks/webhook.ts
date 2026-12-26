@@ -125,23 +125,22 @@ export function mountWebhookHttpRoutes(
       undefined;
 
     // The sender hears back once every routine has started, so a failed start is an error it retries.
-    const delivery = startRoutinesForEvent(
-      deps,
-      target.bot,
-      {
+    const delivery = startRoutinesForEvent(deps, {
+      bot: target.bot,
+      event: {
         source: "webhook",
         key: idempotencyKey,
         payload: readableWebhookPayload(raw, contentType, payload),
       },
-      { matched, again: matching },
-      (batch) =>
+      routines: { matched, again: matching },
+      start: (batch) =>
         deliverWebhookEvent(deps, target, {
           ...batch,
           prompt: formatWebhookPrompt(payload),
           source: "webhook",
           ownerChat: true,
         }),
-    );
+    });
     return webhookDeliveryResponse(
       c,
       delivery.then(({ started }) => started[0] ?? { ok: true, ignored: true }),

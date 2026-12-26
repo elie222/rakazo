@@ -293,10 +293,9 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   };
   if (ownerMessage) return start({ routines: [] });
 
-  const outcome = await startRoutinesForEvent(
-    deps,
+  const outcome = await startRoutinesForEvent(deps, {
     bot,
-    {
+    event: {
       source: "email",
       key: email.key,
       payload: emailPayload(
@@ -310,9 +309,9 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
         })),
       ),
     },
-    { matched: matching(waiting), again: async () => matching(await candidates()) },
+    routines: { matched: matching(waiting), again: async () => matching(await candidates()) },
     start,
-  );
+  });
   const held = outcome.started.find((result) => "retry" in result);
   if (held) return held;
   if (outcome.paused) return paused();

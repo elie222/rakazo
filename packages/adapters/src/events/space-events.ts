@@ -1,3 +1,5 @@
+import type { BackgroundJobPayloads } from "@rakazo/adapter-kit";
+import { spaceEventCheckJob, spaceEventCheckJobKey } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
   RoutineSubscriptionsSchema,
@@ -23,11 +25,17 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { currentBotMessageHop } from "../messaging/bot-messages.js";
 import { inboundRoutineModelPin } from "../models/model-selection.js";
-import type { RoutineBatch } from "../routines/routine-event-check.js";
-import { startRoutinesForEvent } from "../routines/routine-event-check.js";
+import type { RoutineArrival, RoutineBatch } from "../routines/routine-event-check.js";
+import {
+  eventCheckBudgetMs,
+  needsEventCheck,
+  startRoutinesForEvents,
+} from "../routines/routine-event-check.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
+import { openJobText, sealJobText } from "../runs/wakeups/job-text.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import {
   isOwnerChat,
@@ -58,56 +66,153 @@ type SpaceEventDeps = Pick<ExecutorDeps, "prisma" | "jobs" | "events" | "eventJu
 
 type EmitSpaceEventResult = { ok: true; topic: string } | { ok: false; error: string };
 
+type SpaceEventSender = {
+  spaceId: string;
+  botId?: string | null;
+  botName: string;
+  userId: string;
+  sourceMessageId?: string | null;
+};
+
+type SpaceEventInput = {
+  topic: unknown;
+  data: unknown;
+  deliveryKey: string;
+  secrets: readonly string[];
+};
+
+type SpaceEventRoutine = {
+  id: string;
+  botId: string;
+  memberUserId: string | null;
+  name: string;
+  prompt: string;
+  modelProvider: string | null;
+  modelId: string | null;
+  thinkingLevel: string | null;
+};
+
+type PreparedSpaceEvent = {
+  input: SpaceEventInput;
+  arrivals: RoutineArrival<SpaceEventRoutine, void>[];
+};
+
 /**
  * Publish a structured Space event to all active owner routines subscribed to `topic`.
  * Always succeeds even when zero routines are subscribed.
  */
 export async function emitSpaceEvent(
   deps: SpaceEventDeps,
-  sender: {
-    spaceId: string;
-    botId?: string | null;
-    botName: string;
-    userId: string;
-    sourceMessageId?: string | null;
-  },
-  input: {
-    topic: unknown;
-    data: unknown;
-    deliveryKey: string;
-    secrets: readonly string[];
-  },
+  sender: SpaceEventSender,
+  input: SpaceEventInput,
 ): Promise<EmitSpaceEventResult> {
+  const { result, arrivals } = await prepareSpaceEvent(deps, sender, input);
+  if (result.ok) await startSpaceEvents(deps, sender, [{ input, arrivals }]);
+  return result;
+}
+
+/** Past the checks' own time, so the backup never races a process still at work on them. */
+const CHECK_JOB_MARGIN_MS = 60_000;
+
+/**
+ * Starts the routines of one sender's events. Whoever caused them never waits for a check: a
+ * sealed backup job is recorded, the checks run right here after the return, and the job goes once
+ * they are done. After a stopped process the job repeats the events under their own keys, so no
+ * routine starts twice.
+ */
+async function startSpaceEvents(
+  deps: SpaceEventDeps,
+  sender: SpaceEventSender,
+  events: readonly PreparedSpaceEvent[],
+): Promise<void> {
+  const arrivals = events.flatMap((event) => event.arrivals);
+  await startRoutinesForEvents(deps, arrivals, async (check) => {
+    const { spaceId, userId } = sender;
+    const checked = events.filter((event) => event.arrivals.some(needsEventCheck));
+    const key = checked[0]!.input.deliveryKey;
+    const saved: SavedSpaceEvents = {
+      sender,
+      events: checked.map(({ input: { topic, data, deliveryKey } }) => ({
+        topic,
+        data,
+        deliveryKey,
+      })),
+    };
+    const place = { key: spaceEventCheckJobKey(key), owner: userId };
+    const text = await sealJobText(deps.prisma, spaceId, place, JSON.stringify(saved));
+    const budget = eventCheckBudgetMs("space_event", arrivals.filter(needsEventCheck).length);
+    const job = (dueAt: number) =>
+      spaceEventCheckJob({ spaceId, userId, key, text }, new Date(dueAt));
+    await deps.jobs.enqueue(job(Date.now() + budget + CHECK_JOB_MARGIN_MS));
+    void bestEffort(
+      "check space events",
+      check().then(
+        () => deps.jobs.cancel(place.key),
+        async (error: unknown) => {
+          await deps.jobs.enqueue(job(Date.now()));
+          throw error;
+        },
+      ),
+    );
+  });
+}
+
+type SavedSpaceEvents = { sender: SpaceEventSender; events: Omit<SpaceEventInput, "secrets">[] };
+
+/** The backup for Space events whose checks a stopped process left undone. */
+export async function repeatSpaceEvents(
+  deps: SpaceEventDeps,
+  { spaceId, userId, key, text }: BackgroundJobPayloads["space_event.check"],
+): Promise<void> {
+  const place = { key: spaceEventCheckJobKey(key), owner: userId };
+  const saved = JSON.parse(
+    await openJobText(deps.prisma, spaceId, place, text),
+  ) as SavedSpaceEvents;
+  const arrivals: PreparedSpaceEvent["arrivals"] = [];
+  for (const event of saved.events) {
+    // Secrets were looked for before the event was saved.
+    const prepared = await prepareSpaceEvent(deps, saved.sender, { ...event, secrets: [] });
+    arrivals.push(...prepared.arrivals.filter(needsEventCheck));
+  }
+  await startRoutinesForEvents(deps, arrivals);
+}
+
+/** Checks an event and finds the routines it may start, without starting any. */
+async function prepareSpaceEvent(
+  deps: SpaceEventDeps,
+  sender: SpaceEventSender,
+  input: SpaceEventInput,
+): Promise<{ result: EmitSpaceEventResult; arrivals: PreparedSpaceEvent["arrivals"] }> {
+  const refused = (error: string) => ({ result: { ok: false as const, error }, arrivals: [] });
   const currentHop = await currentBotMessageHop(deps.prisma, sender.sourceMessageId);
   const nextHop = nextBotMessageHop(currentHop);
   if (botMessageHopExhausted(nextHop)) {
-    return { ok: false, error: "Event chain limit reached; nothing was emitted." };
+    return refused("Event chain limit reached; nothing was emitted.");
   }
   const parsedTopic = SpaceEventTopicSchema.safeParse(input.topic);
   if (!parsedTopic.success) {
-    return { ok: false, error: parsedTopic.error.issues[0]?.message ?? "Invalid event topic." };
+    return refused(parsedTopic.error.issues[0]?.message ?? "Invalid event topic.");
   }
   const topic = parsedTopic.data;
   const rawData = input.data === undefined ? {} : input.data;
   if (!rawData || typeof rawData !== "object" || Array.isArray(rawData)) {
-    return { ok: false, error: "Event data must be a JSON object." };
+    return refused("Event data must be a JSON object.");
   }
   const data = rawData as Record<string, unknown>;
   let serialized: string;
   try {
     serialized = JSON.stringify(data);
   } catch {
-    return { ok: false, error: "Event data must be valid JSON." };
+    return refused("Event data must be valid JSON.");
   }
   if (Buffer.byteLength(serialized, "utf8") > SPACE_EVENT_MAX_BYTES) {
-    return { ok: false, error: "Event data exceeds the 64 KB size limit." };
+    return refused("Event data exceeds the 64 KB size limit.");
   }
   if (containsSecret(data, [...input.secrets])) {
-    return { ok: false, error: "Event data cannot contain secrets." };
+    return refused("Event data cannot contain secrets.");
   }
-  if (await spacePaused(deps.prisma, sender.spaceId)) {
-    return { ok: true, topic };
-  }
+  const result = { ok: true as const, topic };
+  if (await spacePaused(deps.prisma, sender.spaceId)) return { result, arrivals: [] };
 
   const matching = async (botId?: string) => {
     const rows = await deps.prisma.routine.findMany({
@@ -140,20 +245,18 @@ export async function emitSpaceEvent(
     return routinesMatchingSpaceEvent(parsed, topic, jsonRoutineEvent({ topic, data }));
   };
   const byBot = routinesByBot(await matching());
-  if (byBot.size === 0) {
-    return { ok: true, topic };
-  }
 
   const eventKey = `${input.deliveryKey}:${topic}`;
   const eventPayloadPrompt = formatSpaceEventPrompt(topic, sender.botName, data);
 
+  const arrivals: PreparedSpaceEvent["arrivals"] = [];
   for (const [targetBotId, matched] of byBot) {
     const owner = { botId: targetBotId, spaceId: sender.spaceId, userId: sender.userId };
     const chat = await linkedChatThread(deps.prisma, owner);
     if (!chat) continue;
 
     const deliver = async (
-      { routines, idempotencyKey, note }: RoutineBatch<(typeof matched)[number]>,
+      { routines, idempotencyKey, note }: RoutineBatch<SpaceEventRoutine>,
       threadId: string,
       memberUserId: string | null,
     ) => {
@@ -259,12 +362,15 @@ export async function emitSpaceEvent(
       });
     };
 
-    await startRoutinesForEvent(
-      deps,
-      { id: targetBotId, spaceId: sender.spaceId, userId: sender.userId },
-      { source: "space_event", key: eventKey, payload: { topic, from: sender.botName, data } },
-      { matched, again: () => matching(targetBotId), max: Number.POSITIVE_INFINITY },
-      async (batch) => {
+    arrivals.push({
+      bot: { id: targetBotId, spaceId: sender.spaceId, userId: sender.userId },
+      event: {
+        source: "space_event",
+        key: eventKey,
+        payload: { topic, from: sender.botName, data },
+      },
+      routines: { matched, again: () => matching(targetBotId), max: Number.POSITIVE_INFINITY },
+      start: async (batch) => {
         const delivered = await deliver(batch, chat.id, chat.memberUserId).catch(
           async (error: unknown) => {
             if (!(error instanceof OwnerChatMovedError)) throw error;
@@ -277,10 +383,10 @@ export async function emitSpaceEvent(
           await wakeRun(deps.jobs, delivered.runId);
         }
       },
-    );
+    });
   }
 
-  return { ok: true, topic };
+  return { result, arrivals };
 }
 
 /**
@@ -290,13 +396,7 @@ export async function emitSpaceEvent(
  */
 export async function emitCollectionRecordChanges(
   deps: SpaceEventDeps,
-  sender: {
-    spaceId: string;
-    botId?: string | null;
-    botName: string;
-    userId: string;
-    sourceMessageId?: string | null;
-  },
+  sender: SpaceEventSender,
   changes: readonly CollectionRecordChange[],
   options: { deliveryKey: string; secrets?: readonly string[] },
 ): Promise<void> {
@@ -317,6 +417,11 @@ export async function emitCollectionRecordChanges(
     });
     if (!subscriber) return;
     const secrets = options.secrets ?? [];
+    const events: PreparedSpaceEvent[] = [];
+    const add = async (topic: string, data: Record<string, unknown>, key: string) => {
+      const input = { topic, data, deliveryKey: `${options.deliveryKey}:${key}`, secrets };
+      events.push({ input, arrivals: (await prepareSpaceEvent(deps, sender, input)).arrivals });
+    };
     for (let i = 0; i < sharedChanges.length; i++) {
       const change = sharedChanges[i]!;
       const primaryField = change.fields.find((f) => f.primary) ?? change.fields[0];
@@ -329,33 +434,22 @@ export async function emitCollectionRecordChanges(
         action: change.action,
         ...(title !== undefined ? { title } : {}),
       };
-      await emitSpaceEvent(deps, sender, {
-        topic: "collection.record.saved",
-        data: base,
-        deliveryKey: `${options.deliveryKey}:${i}:saved`,
-        secrets,
-      });
+      await add("collection.record.saved", base, `${i}:saved`);
       if (change.action === "updated" && change.previousValues) {
         for (const field of change.fields) {
           if (field.type !== "select") continue;
           const from = change.previousValues[field.id] ?? null;
           const to = change.record.values[field.id] ?? null;
           if (from === to) continue;
-          await emitSpaceEvent(deps, sender, {
-            topic: "collection.record.moved",
-            data: {
-              ...base,
-              fieldId: field.id,
-              fieldName: field.name,
-              from,
-              to,
-            },
-            deliveryKey: `${options.deliveryKey}:${i}:moved:${field.id}`,
-            secrets,
-          });
+          await add(
+            "collection.record.moved",
+            { ...base, fieldId: field.id, fieldName: field.name, from, to },
+            `${i}:moved:${field.id}`,
+          );
         }
       }
     }
+    await startSpaceEvents(deps, sender, events);
   } catch {
     // Best-effort: never fail a record save if event delivery hits an error.
   }

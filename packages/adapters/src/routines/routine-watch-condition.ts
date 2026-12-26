@@ -24,19 +24,18 @@ export async function fittingChange(
     ? mcpEventPayloads(outcome.batch.events)
     : (outcome.changes ?? [outcome.state.detail]);
   const matched = [{ id: routine.id, name: routine.name ?? "", description }];
-  const { started, paused } = await startRoutinesForEvent(
-    deps,
-    { id: routine.botId, spaceId: routine.spaceId, userId: routine.userId },
-    { source: "watch", payload: { changes } },
-    {
+  const { started, paused } = await startRoutinesForEvent(deps, {
+    bot: { id: routine.botId, spaceId: routine.spaceId, userId: routine.userId },
+    event: { source: "watch", payload: { changes } },
+    routines: {
       matched,
       again: async () => {
         await requireCurrentWatch(deps.prisma, routine, scheduledAt);
         return matched;
       },
     },
-    async (batch) => batch,
-  );
+    start: async (batch) => batch,
+  });
   if (paused) throw new StaleWatch();
   const [batch] = started;
   if (!batch) {

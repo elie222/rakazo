@@ -563,7 +563,7 @@ export class AppTriggerService {
     providerId: string,
     rawBody: string,
     headers: Headers,
-    deliver: (event: NormalizedAppTriggerEvent) => Promise<void>,
+    deliver: (events: NormalizedAppTriggerEvent[]) => Promise<void>,
   ): Promise<"not_found" | "unauthorized" | "ignored" | "ok"> {
     const provider = this.registry.get(providerId);
     if (!provider) return "not_found";
@@ -626,9 +626,7 @@ export class AppTriggerService {
     if (outcome.kind === "unauthorized") return "unauthorized";
     if (outcome.kind === "ignored") return "ignored";
 
-    for (const event of outcome.events) {
-      await deliver(event);
-    }
+    await deliver(outcome.events);
 
     if (outcome.cursorUpdates?.length) {
       await runAsSystem("app trigger cursor update", async () => {

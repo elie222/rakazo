@@ -1,9 +1,11 @@
+import type { NormalizedAppTriggerEvent } from "@rakazo/adapter-kit";
+import type { RoutineBatch } from "@rakazo/adapters";
 import {
   AppTriggerService,
   configuredAppTriggerRegistry,
   formatAppTriggerPrompt,
   linkedChatThread,
-  startRoutinesForEvent,
+  startRoutinesForEvents,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { RoutineSubscriptionsSchema } from "@rakazo/contracts";
@@ -49,6 +51,80 @@ export function createAppTriggerService(
   });
 }
 
+/** The routines one connected-app event may start, for each bot that has any. */
+async function appEventArrivals(deps: AppTriggerWebhookDeps, event: NormalizedAppTriggerEvent) {
+  if (await accountDeactivated(deps.prisma, event.userId)) return [];
+  if (await spacePaused(deps.prisma, event.spaceId)) return [];
+
+  const matching = async (botId?: string) => {
+    const rows = await deps.prisma.routine.findMany({
+      where: {
+        spaceId: event.spaceId,
+        userId: event.userId,
+        ...(botId ? { botId } : {}),
+        active: true,
+        bot: { userId: event.userId, archivedAt: null },
+        subscriptions: { array_contains: [{ kind: "app" }] },
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        botId: true,
+        memberUserId: true,
+        name: true,
+        prompt: true,
+        subscriptions: true,
+        modelProvider: true,
+        modelId: true,
+        thinkingLevel: true,
+      },
+    });
+    const parsed = rows.flatMap((row) => {
+      const subs = RoutineSubscriptionsSchema.safeParse(row.subscriptions);
+      return subs.success ? [{ ...row, subscriptions: subs.data }] : [];
+    });
+    return routinesMatchingAppTrigger(
+      parsed,
+      {
+        provider: event.provider,
+        app: event.app,
+        event: event.event,
+        accountId: event.accountId,
+        ...(event.configHash !== undefined ? { configHash: event.configHash } : {}),
+      },
+      { text: event.summaryText, field: (name: string) => event.fields[name] },
+    );
+  };
+  const byBot = routinesByBot(await matching());
+  const prompt = formatAppTriggerPrompt(event);
+
+  return [...byBot].map(([botId, matched]) => {
+    const bot = { id: botId, spaceId: event.spaceId, userId: event.userId };
+    return {
+      bot,
+      event: {
+        source: "app_trigger" as const,
+        key: event.idempotencyKey,
+        payload: { app: event.app, event: event.event, data: event.payload },
+      },
+      routines: { matched, again: () => matching(botId) },
+      start: async (batch: RoutineBatch<(typeof matched)[number]>) => {
+        const chat = await linkedChatThread(deps.prisma, {
+          botId,
+          spaceId: event.spaceId,
+          userId: event.userId,
+        });
+        if (!chat) return;
+        await deliverWebhookEvent(
+          deps,
+          { bot, threadId: chat.id, memberUserId: chat.memberUserId },
+          { ...batch, prompt, source: "app_trigger", ownerChat: true },
+        );
+      },
+    };
+  });
+}
+
 export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookDeps) {
   app.post("/api/v1/triggers/webhook/:provider", async (c) => {
     const provider = c.req.param("provider")?.trim();
@@ -61,78 +137,10 @@ export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookD
         provider,
         body,
         c.req.raw.headers,
-        async (event) => {
-          if (await accountDeactivated(deps.prisma, event.userId)) return;
-          if (await spacePaused(deps.prisma, event.spaceId)) return;
-
-          const matching = async (botId?: string) => {
-            const rows = await deps.prisma.routine.findMany({
-              where: {
-                spaceId: event.spaceId,
-                userId: event.userId,
-                ...(botId ? { botId } : {}),
-                active: true,
-                bot: { userId: event.userId, archivedAt: null },
-                subscriptions: { array_contains: [{ kind: "app" }] },
-              },
-              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-              select: {
-                id: true,
-                botId: true,
-                memberUserId: true,
-                name: true,
-                prompt: true,
-                subscriptions: true,
-                modelProvider: true,
-                modelId: true,
-                thinkingLevel: true,
-              },
-            });
-            const parsed = rows.flatMap((row) => {
-              const subs = RoutineSubscriptionsSchema.safeParse(row.subscriptions);
-              return subs.success ? [{ ...row, subscriptions: subs.data }] : [];
-            });
-            return routinesMatchingAppTrigger(
-              parsed,
-              {
-                provider: event.provider,
-                app: event.app,
-                event: event.event,
-                accountId: event.accountId,
-                ...(event.configHash !== undefined ? { configHash: event.configHash } : {}),
-              },
-              { text: event.summaryText, field: (name: string) => event.fields[name] },
-            );
-          };
-          const byBot = routinesByBot(await matching());
-          const prompt = formatAppTriggerPrompt(event);
-
-          for (const [botId, matched] of byBot) {
-            const bot = { id: botId, spaceId: event.spaceId, userId: event.userId };
-            await startRoutinesForEvent(
-              deps,
-              bot,
-              {
-                source: "app_trigger",
-                key: event.idempotencyKey,
-                payload: { app: event.app, event: event.event, data: event.payload },
-              },
-              { matched, again: () => matching(botId) },
-              async (batch) => {
-                const chat = await linkedChatThread(deps.prisma, {
-                  botId,
-                  spaceId: event.spaceId,
-                  userId: event.userId,
-                });
-                if (!chat) return;
-                await deliverWebhookEvent(
-                  deps,
-                  { bot, threadId: chat.id, memberUserId: chat.memberUserId },
-                  { ...batch, prompt, source: "app_trigger", ownerChat: true },
-                );
-              },
-            );
-          }
+        async (events) => {
+          const arrivals = [];
+          for (const event of events) arrivals.push(...(await appEventArrivals(deps, event)));
+          await startRoutinesForEvents(deps, arrivals);
         },
       );
 

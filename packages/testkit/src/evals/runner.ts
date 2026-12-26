@@ -133,6 +133,7 @@ export async function runTrial(
   const notifications = new CapturingNotificationProvider();
   const realtime = new SilenceObserver();
   const routineRuns: RoutineEvidence[] = [];
+  const ignoredDeliveries: number[] = [];
   let webhookSecret: string | undefined;
   const peerExchanges: NonNullable<Evidence["peerExchanges"]> = [];
   let handles: EvalApp | undefined;
@@ -497,6 +498,9 @@ export async function runTrial(
         prompt: scenario.routine.prompt,
         crons: scenario.routine.webhook ? [] : ["0 9 * * *"],
         ...(scenario.routine.webhook ? { webhookEnabled: true } : {}),
+        ...(scenario.routine.description
+          ? { eventFilters: { webhook: { description: scenario.routine.description } } }
+          : {}),
         timezone: "UTC",
         active: true,
         notify: true,
@@ -864,7 +868,11 @@ export async function runTrial(
           },
           body: JSON.stringify(step.webhook),
         });
-        const delivered = (await res.json()) as { runId?: string | null };
+        const delivered = (await res.json()) as { runId?: string | null; ignored?: boolean };
+        if (delivered.ignored && scenario.routine?.description) {
+          ignoredDeliveries.push(stepIndex);
+          continue;
+        }
         if (!res.ok || !delivered.runId)
           throw new EvalFailure("harness", `Webhook delivery did not start a run: ${res.status}`);
         runId = delivered.runId;
@@ -1426,6 +1434,7 @@ export async function runTrial(
           }
         : {}),
       routineRuns,
+      ignoredDeliveries,
       peerExchanges,
       ...(deliveries.length ? { deliveries } : {}),
       ...(peer ? { peerHome: `bots/${peer.id}` } : {}),

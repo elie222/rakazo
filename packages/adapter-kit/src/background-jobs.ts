@@ -92,6 +92,11 @@ export interface BackgroundJobPayloads {
      */
     follower?: boolean;
   };
+  /**
+   * Backup for checking one sender's Space events against routines' descriptions. `key` is the
+   * first event's delivery key; `text` holds the events, sealed under their Space's key.
+   */
+  "space_event.check": { spaceId: string; userId: string; key: string; text: string };
   /** Backup for recording and sending what an ended run said where its turn came from. */
   "messaging.reply": { runId: string };
   /**
@@ -380,6 +385,12 @@ const payloadSchemas = {
       )
       .max(MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS),
     follower: z.boolean().optional(),
+  }),
+  "space_event.check": z.object({
+    spaceId: z.string().min(1),
+    userId: z.string().min(1),
+    key: z.string().min(1),
+    text: z.string().min(1),
   }),
   "messaging.reply": z.object({ runId: z.string().min(1) }),
   "messaging.deliver": z.object({ runId: z.string().min(1).optional() }),
@@ -727,6 +738,23 @@ export function messagingSendJob(outboundId: string, availableAt: Date): Backgro
     availableAt,
     replaceKey: messagingSendJobKey(outboundId),
     maxAttempts: MESSAGING_SEND_MAX_ATTEMPTS,
+  };
+}
+
+export function spaceEventCheckJobKey(key: string): string {
+  return `space_event.check:${key}`;
+}
+
+export function spaceEventCheckJob(
+  payload: BackgroundJobPayloads["space_event.check"],
+  availableAt: Date,
+): BackgroundJob {
+  return {
+    name: "space_event.check",
+    payload,
+    availableAt,
+    replaceKey: spaceEventCheckJobKey(payload.key),
+    maxAttempts: 5,
   };
 }
 

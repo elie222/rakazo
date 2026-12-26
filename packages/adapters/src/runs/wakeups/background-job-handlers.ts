@@ -60,6 +60,7 @@ import {
   deviceInvocationDue,
   expireDeviceInvocation,
 } from "../../devices/execution/device-invocations.js";
+import { repeatSpaceEvents } from "../../events/space-events.js";
 import { retryConnectionCleanup } from "../../integrations/connection-cleanup.js";
 import type { ConnectorRegistry } from "../../integrations/connector-registry.js";
 import { pollMediaVideo } from "../../media/media-video-poll.js";
@@ -79,6 +80,7 @@ import type { TeamChat } from "../../messaging/team-chat/team-chat.js";
 import type { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { pollPurchase } from "../../payments/purchase-poll.js";
 import type { PhoneCallService } from "../../phone-calls/phone-call-service.js";
+import type { RoutineEventJudge } from "../../routines/routine-event-check.js";
 import { compactHistory } from "../../runtime/context/history-compaction.js";
 import { expireRunSecrets } from "../../secrets/run-secrets-expiry.js";
 import { retrySecretCleanup } from "../../secrets/secret-cleanup.js";
@@ -142,6 +144,7 @@ export function createBackgroundJobHandlers(deps: {
   deploymentModelConfigured?: boolean;
   messagingDelivery?: MessagingDelivery;
   teamChat?: TeamChat;
+  eventJudge?: RoutineEventJudge;
   connectors?: Pick<ConnectorRegistry, "managed">;
   cloudAgent?: CloudAgentConnection | null;
   userCloudAgents?: UserCloudAgents;
@@ -312,6 +315,10 @@ export function createBackgroundJobHandlers(deps: {
       if (!delivery) throw new Error("inbound message settling has no messaging delivery");
       await settleInboundMessage({ ...deps, delivery }, payload);
     }),
+    "space_event.check": spaceWork(
+      async (payload: BackgroundJobPayloads["space_event.check"]) => payload,
+      (payload) => repeatSpaceEvents(deps, payload),
+    ),
     "secret.cleanup": async (cleanup) => {
       await retrySecretCleanup(cleanupDeps, cleanup);
     },

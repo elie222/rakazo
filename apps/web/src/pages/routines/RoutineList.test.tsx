@@ -177,3 +177,16 @@ it("says what each event trigger waits for", () => {
     }),
   ).toBe('When a webhook fires, Git event with "invoice" or "past due"; branch is "main"');
 });
+
+it("names Space and connected-app events, with what narrows each", () => {
+  expect(
+    routineTriggerSummary({
+      ...routine(1),
+      crons: [],
+      subscriptions: [
+        { kind: "event", topic: "order.created", description: "an unusual order" },
+        { kind: "app", provider: "p", app: "linear", event: "issue.created", accountId: "a" },
+      ],
+    }),
+  ).toBe('Space event with a match for "an unusual order", App event');
+});

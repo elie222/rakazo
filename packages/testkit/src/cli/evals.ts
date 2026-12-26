@@ -64,6 +64,10 @@ import {
   DELIBERATION_JUDGE_VERSION,
 } from "../evals/suites/deliberation.js";
 import {
+  EVENT_DESCRIPTION_EVAL_CASES,
+  EVENT_DESCRIPTION_FIXTURE_VERSION,
+} from "../evals/suites/event-description.js";
+import {
   GROUP_EVAL_CASES,
   GROUP_FIXTURE_VERSION,
   GROUP_JUDGE_CALIBRATION,
@@ -252,6 +256,10 @@ async function main() {
         version: WEBHOOK_SILENCE_JUDGE_VERSION,
         calibration: WEBHOOK_SILENCE_JUDGE_CALIBRATION,
       },
+    },
+    "event-description": {
+      cases: EVENT_DESCRIPTION_EVAL_CASES,
+      fixtureVersion: EVENT_DESCRIPTION_FIXTURE_VERSION,
     },
     initiative: {
       cases: INITIATIVE_EVAL_CASES,

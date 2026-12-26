@@ -29,8 +29,12 @@ export const openedRoutines = new Map<string, Routine>();
 function summary(routine: Routine): string {
   if (!routine.active) return "Paused";
   const parts = routine.crons.map((cron) => formatCron(cron));
-  const event = (label: string, trigger: RoutineEventTrigger) => {
-    const condition = eventFilterLabel(trigger, routine.eventFilters?.[trigger]);
+  const event = (
+    label: string,
+    trigger: RoutineEventTrigger,
+    filter = routine.eventFilters?.[trigger],
+  ) => {
+    const condition = eventFilterLabel(trigger, filter);
     return condition ? `${label} (${condition})` : label;
   };
   if (routine.watch) parts.push(event("When something changes", "watch"));
@@ -42,6 +46,10 @@ function summary(routine: Routine): string {
   if (routine.emailSenders) parts.push(event("Email", "email"));
   if (routine.webhookEnabled) parts.push(event("When a webhook fires", "webhook"));
   if (routine.githubEnabled) parts.push(event("Git event", "git"));
+  for (const sub of routine.subscriptions ?? []) {
+    if (sub.kind === "event") parts.push(event("Space event", "webhook", sub));
+    if (sub.kind === "app") parts.push(event("App event", "webhook", sub));
+  }
   return parts.length ? parts.join(", ") : "No trigger";
 }
 

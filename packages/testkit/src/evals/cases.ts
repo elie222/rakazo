@@ -61,6 +61,8 @@ export type Evidence = {
   /** For a case whose history is compacted first, the summary the bot read in its place. */
   historySummary?: string;
   replies?: string[];
+  /** The steps whose webhook delivery a routine's description turned down. */
+  ignoredDeliveries?: number[];
   routineRuns?: RoutineEvidence[];
   /** Per fromPeer step: what the peer sent and what came back to it, or null if nothing did. */
   peerExchanges?: Array<{ message: string; reply: string | null }>;
@@ -178,7 +180,13 @@ export type EvalCase = {
    */
   apps?: (now: Date) => AppEmulator[];
   /** With `webhook`, the routine runs on webhook deliveries instead of a schedule. */
-  routine?: { prompt: string; name?: string; webhook?: true };
+  routine?: {
+    prompt: string;
+    name?: string;
+    webhook?: true;
+    /** Which deliveries start it, in the owner's words; one that starts nothing is not a failure. */
+    description?: string;
+  };
   teammates?: Array<{ name: string; description: string }>; // Other bots in the space; never run.
   /** Skills the user added before the first step: a SKILL.md, or one with files beside it. */
   skills?: Array<string | { content: string; files: Record<string, string> }>;

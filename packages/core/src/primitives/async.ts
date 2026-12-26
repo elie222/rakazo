@@ -192,3 +192,19 @@ export function settleWithTimeout(
     if (timer) clearTimeout(timer);
   });
 }
+
+/** `Promise.all` over `items` in their order, with at most `limit` of them under way at once. */
+export async function mapAtMost<T, R>(
+  limit: number,
+  items: readonly T[],
+  run: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  const waiting = items.entries();
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      for (const [index, item] of waiting) results[index] = await run(item);
+    }),
+  );
+  return results;
+}

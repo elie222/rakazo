@@ -128,17 +128,16 @@ export async function wakeMessageRoutines(
     unclaimed = undefined;
   };
   try {
-    const { started } = await startRoutinesForEvent(
-      deps,
-      inboundTarget.bot,
-      {
+    const { started } = await startRoutinesForEvent(deps, {
+      bot: inboundTarget.bot,
+      event: {
         source: "messaging",
         key: messagingWakeIdempotencyKey(options?.deliveryProvider ?? event.provider, event.handle),
         payload,
       },
-      { matched, again: matching, max: Number.POSITIVE_INFINITY },
+      routines: { matched, again: matching, max: Number.POSITIVE_INFINITY },
       start,
-    );
+    });
     return started.length > 0;
   } catch (error) {
     if (error instanceof SendClaimLostError) return true;
