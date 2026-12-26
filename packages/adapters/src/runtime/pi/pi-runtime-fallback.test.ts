@@ -75,7 +75,7 @@ import { internalAgentToolResult } from "../../approvals/approval-effect.js";
 import { sharedTokenPacer } from "../../models/endpoints/token-pacer.js";
 import { estimateModelContextTokens } from "../../models/model-context.js";
 import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
-import { PiAgentRuntime } from "./pi-runtime.js";
+import { MISSING_TOOL_FINAL_RESPONSE_ERROR, PiAgentRuntime } from "./pi-runtime.js";
 import { MODEL_STREAM_IDLE_TIMEOUT_MS, MODEL_STREAM_TIMEOUT_MS } from "./pi-runtime-limits.js";
 import { PiJsonlSessionRecorder } from "./pi-session.js";
 import { MODEL_STREAM_IDLE_TIMEOUT_MESSAGE } from "./stream/pi-runtime-stream.js";
@@ -4059,6 +4059,20 @@ describe("Pi runtime token pacer hook", () => {
     expect(slot.settle).toHaveBeenCalledWith(4);
   });
 
+  it("charges a completed reply before retrying a text tool call", async () => {
+    vi.stubEnv("RAKAZO_LOCAL_TOKENS_PER_MINUTE", "123456");
+    const slot = { settle: vi.fn(), release: vi.fn() };
+    vi.spyOn(sharedTokenPacer, "acquire").mockResolvedValue({ slot, waitedMs: 0 });
+    const first = message(local, [{ type: "text", text: "<|DSML|calls>" }], "stop");
+    first.usage.cacheRead = 7;
+    providerState.stream
+      .mockImplementationOnce(() => stream(local, first))
+      .mockImplementation(reply);
+    await run(localRequest());
+    expect(slot.settle.mock.calls).toEqual([[11], [4]]);
+    expect(slot.release).not.toHaveBeenCalled();
+  });
+
   it("does not pace when the limit is unset or the provider is not local", async () => {
     const acquire = vi.spyOn(sharedTokenPacer, "acquire");
     providerState.stream.mockImplementation(reply);
@@ -4150,6 +4164,104 @@ describe("Pi runtime empty replies", () => {
     result.end(final);
     return result;
   };
+
+  it.each(["Checking.", "Checking.\n", "~~~xml\nexample\n~~~~\nChecking."])(
+    "recovers a streamed DSML call after %j",
+    async (narration) => {
+      const input = request();
+      providerState.stream
+        .mockImplementationOnce(() =>
+          streamedText(primary, [
+            narration,
+            "<",
+            "｜DS",
+            "ML｜",
+            'calls>\n<｜DSML｜invoke name="write_effect">hidden',
+          ]),
+        )
+        .mockImplementationOnce(() =>
+          stream(
+            primary,
+            message(
+              primary,
+              [
+                {
+                  type: "toolCall",
+                  id: "real",
+                  name: "write_effect",
+                  arguments: { value: "once" },
+                },
+              ],
+              "toolUse",
+            ),
+          ),
+        )
+        .mockImplementation(() => streamedText(primary, ["Done."]));
+
+      const events = await run(input);
+      expect(events.at(-1)).toEqual({ type: "done", text: `${narration}Done.` });
+      expect(
+        events
+          .filter((event) => event.type === "text")
+          .map((event) => event.text)
+          .join(""),
+      ).toBe(`${narration}Done.`);
+      expect(JSON.stringify(providerState.stream.mock.calls[1]?.[1].messages)).not.toContain(
+        "hidden",
+      );
+      expect(input.executeTool).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("fails a recovered DSML call whose continuation never answers", async () => {
+    providerState.stream
+      .mockImplementationOnce(() =>
+        streamedText(primary, ["Checking.", "<|DSML|calls>\n<|DSML|invoke>hidden"]),
+      )
+      .mockImplementation(() => stream(primary, message(primary, [], "stop")));
+
+    await expect(run(request())).rejects.toThrow(MISSING_TOOL_FINAL_RESPONSE_ERROR);
+  });
+
+  it("bounds retries for DSML returned only in the final message", async () => {
+    providerState.stream.mockImplementation(() =>
+      stream(
+        primary,
+        message(
+          primary,
+          [{ type: "text", text: "Checking.< | DSML | function_calls>hidden" }],
+          "stop",
+        ),
+      ),
+    );
+    await expect(run(request())).rejects.toThrow("Tool call validation failed");
+    expect(providerState.stream).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["```", "````", "~~~~"])("preserves DSML inside %s fences", async (fence) => {
+    const inner = fence.length > 3 ? `${fence.slice(1)}\n` : "";
+    const example = `${fence}xml\n${inner}<|DSML|calls>\n</|DSML|calls>\n${fence}`;
+    providerState.stream.mockImplementation(() => streamedText(primary, [...example]));
+    expect((await run(request())).at(-1)).toEqual({ type: "done", text: example });
+  });
+
+  it.each([
+    "1. Example\n\n    ~~~xml\n    <|DSML|calls>\n    ~~~\n",
+    "```text\n    ```\n<|DSML|calls>\n```\n",
+    "1. Example\n\n    ~~~xml\n       ~~~\n    <|DSML|calls>\n    ~~~\n",
+  ])("preserves indented fence content and recovers the following call in %j", async (example) => {
+    providerState.stream
+      .mockImplementationOnce(() => streamedText(primary, [...example, "<|DSML|calls>hidden"]))
+      .mockImplementation(() => streamedText(primary, ["Done."]));
+    const events = await run(request());
+    expect(events.at(-1)).toEqual({ type: "done", text: `${example}Done.` });
+    expect(providerState.stream).toHaveBeenCalledTimes(2);
+  });
+
+  it("releases a split tag that turns out to be ordinary text", async () => {
+    providerState.stream.mockImplementation(() => streamedText(primary, ["<", "div>ok</div>"]));
+    expect((await run(request())).at(-1)).toEqual({ type: "done", text: "<div>ok</div>" });
+  });
 
   it("repeats a whitespace-only reply, streamed or only in the final message", async () => {
     providerState.stream
