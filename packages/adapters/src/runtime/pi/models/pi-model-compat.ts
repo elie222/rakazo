@@ -31,12 +31,16 @@ export function applyPiModelCompatibility(models: MutableModels): MutableModels 
         ],
       },
     };
-    const listed = (entries: readonly Model<Api>[]) =>
-      native ? entries.map((model) => (model.id === id ? astra : model)) : [...entries, astra];
     models.setProvider({
       ...endpoint,
-      getModels: () => listed(current),
-      getAllModels: () => listed(endpoint.getAllModels?.() ?? current),
+      getModels: () =>
+        native ? current.map((model) => (model.id === id ? astra : model)) : [...current, astra],
+      getAllModels: () =>
+        native
+          ? (endpoint.getAllModels?.() ?? current).map((model) =>
+              model.id === id ? astra : model,
+            )
+          : [...(endpoint.getAllModels?.() ?? current), astra],
     });
   }
   // Pi's catalog predates Claude Opus 5.6 and Sonnet 5.6, which keep their 5.5 model's limits,
