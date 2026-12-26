@@ -1,0 +1,53 @@
+name: kubernetes-example
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/kubernetes-example.yml"
+      - "docs/examples/kubernetes/**"
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    name: Render the Kubernetes example
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+        working-directory: docs/examples/kubernetes
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Render with the example settings
+        run: |
+          for name in config installation migration; do cp "$name.env.example" "$name.env"; done
+          echo "PLACEHOLDER=unused" > secrets.env
+          kubectl kustomize . > "$RUNNER_TEMP/rendered.yaml"
+      # The guide applies one phase label at a time, so an object with the wrong label is
+      # skipped or starts too early.
+      - name: Check that every object belongs to its phase
+        run: |
+          export PHASE
+          for PHASE in foundation migrate app bootstrap; do
+            kubectl kustomize "base/$PHASE" > "$RUNNER_TEMP/phase.yaml"
+            wrong=$(yq -N 'select(.metadata.labels["rakazo.example/phase"] != strenv(PHASE)) | .kind + " " + .metadata.name' "$RUNNER_TEMP/phase.yaml")
+            [[ -z "$wrong" ]] || { echo "::error::Not labelled $PHASE: $wrong"; exit 1; }
+          done
+          # Settings and secrets are generated outside the phase folders.
+          wrong=$(yq -N 'select(.kind == "ConfigMap" or .kind == "Secret") | select(.metadata.labels["rakazo.example/phase"] != "foundation") | .kind + " " + .metadata.name' "$RUNNER_TEMP/rendered.yaml")
+          [[ -z "$wrong" ]] || { echo "::error::Not labelled foundation: $wrong"; exit 1; }
+      - name: Check that images are pinned and settings are filled in
+        run: |
+          if grep -E '^ *(- )?image: ' "$RUNNER_TEMP/rendered.yaml" | grep -v '@sha256:'; then
+            echo "::error::These images have no digest."; exit 1
+          fi
+          if grep -E 'REPLACED_BY_KUSTOMIZE|PREVIOUS_IMAGE' "$RUNNER_TEMP/rendered.yaml"; then
+            echo "::error::A placeholder was not replaced."; exit 1
+          fi
+          # Kustomize fills in the cluster API address by rule position.
+          ports=$(yq -N 'select(.kind == "NetworkPolicy") | .spec.egress[] | select(.to[].ipBlock.cidr == "192.0.2.10/32") | .ports[].port | select(. != 6443)' "$RUNNER_TEMP/rendered.yaml")
+          [[ -z "$ports" ]] || { echo "::error::The cluster API address replaced the rule for port: $ports"; exit 1; }
