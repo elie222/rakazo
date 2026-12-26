@@ -223,7 +223,7 @@ function cardLines({ card, currency }: MoneyBlock): string[] {
   });
 }
 
-/** A card's stored lines, or the same lines written now for a card posted before they were kept. */
+/** A card's stored lines, or the same lines written now for a card taken from a call. */
 export function moneyTextLines(block: Record<string, unknown>): string[] {
   const stored = MoneyBlock.shape.lines.safeParse(block.lines).data;
   if (stored) return stored;

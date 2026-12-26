@@ -9,7 +9,6 @@ import {
   isPeerReplyBlock,
   peerReceiptHasFiles,
   visibleTranscriptBlock,
-  withMoneyLines,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { PrismaClient } from "@rakazo/db";
@@ -397,7 +396,7 @@ function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): 
     threadId: row.threadId,
     seq: row.seq,
     role: row.role as ThreadMessage["role"],
-    blocks: storedMessageBlocks(row).map(visibleTranscriptBlock).map(withMoneyLines),
+    blocks: storedMessageBlocks(row).map(visibleTranscriptBlock),
     botId: row.botId ?? undefined,
     ...(author ? { author } : {}),
     replyToMessageId: row.replyToMessageId ?? undefined,

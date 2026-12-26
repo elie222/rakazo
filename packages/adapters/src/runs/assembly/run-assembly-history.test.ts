@@ -313,13 +313,19 @@ describe("a money card in later turns", () => {
       cardRunId = "run-1",
       replaysToolHistory = true,
       blocks = undefined as MessageBlock[] | undefined,
+      cards = [5],
     } = {},
   ) {
     const { history } = await conversationHistory(
       [
         chatMessage(1, "user"),
-        chatMessage(2, "bot", cardRunId, [{ kind: "money", ...input(5) }]),
-        { ...chatMessage(3, "bot", "run-1", blocks), toolHistory: JSON.stringify(toolHistory) },
+        ...cards.map((amount, index) =>
+          chatMessage(index + 2, "bot", cardRunId, [{ kind: "money", ...input(amount) }]),
+        ),
+        {
+          ...chatMessage(cards.length + 2, "bot", "run-1", blocks),
+          toolHistory: JSON.stringify(toolHistory),
+        },
       ],
       { externalConversationId: null, replaysToolHistory },
     );
@@ -353,6 +359,15 @@ describe("a money card in later turns", () => {
     const replay = await later(turn(toolCall));
     expect(replay.at(-1)?.content).toEqual([{ type: "text", text: "You have $5." }]);
     expect(JSON.stringify(replay)).toContain('"amount":5');
+  });
+
+  it("keeps only the card its turn does not hold when two were shown", async () => {
+    const replay = await later(turn(useTool(input(5))), { cards: [5, 7] });
+    expect(replay.at(-1)?.content).toEqual([
+      { type: "text", text: expect.stringContaining("Everyday: $7.00") },
+      { type: "text", text: "You have $5." },
+    ]);
+    expect(JSON.stringify(replay)).not.toContain(figures);
   });
 
   it.each([

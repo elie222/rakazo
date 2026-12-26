@@ -86,34 +86,6 @@ describe("thread message pages", () => {
     ]);
   });
 
-  it("writes the lines of a money card posted before cards stored them", async () => {
-    const accounts = [{ name: "Everyday", amount: 5 }];
-    const money = { kind: "money", currency: "USD", card: { type: "balances", accounts } };
-    const prisma = {
-      message: {
-        findMany: vi.fn(async () => [
-          {
-            id: "card",
-            threadId: "thread-1",
-            seq: 1,
-            role: "bot",
-            blocks: [money],
-            botId: "bot-1",
-            runId: null,
-            createdAt: new Date("2026-10-22T00:00:00.000Z"),
-          },
-        ]),
-      },
-      user: { findMany: vi.fn(async () => []) },
-    } as unknown as PrismaClient;
-
-    const page = await loadMessagePage(prisma, "thread-1", undefined, 1);
-
-    expect(page.messages[0]?.blocks).toEqual([
-      { ...money, lines: ["Balances: $5.00", "Everyday: $5.00"] },
-    ]);
-  });
-
   it("forwards peer waiting, ask, and text events on an open thread", () => {
     expect(shouldForwardPeerThreadEvent({ type: "run.waiting_input", payload: {} })).toBe(true);
     expect(shouldForwardPeerThreadEvent({ type: "computer.takeover.requested", payload: {} })).toBe(
