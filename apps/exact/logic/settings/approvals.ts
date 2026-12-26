@@ -152,7 +152,7 @@ export const approvalSources: Pick<
           })),
       })).filter((group) => group.rules.length > 0),
       choices: approvalRuleChoices(rules).map((choice) => ({
-        value: choice.matchValue,
+        value: choice.matchKind === "command" ? `command:${choice.matchValue}` : choice.matchValue,
         label: choice.label,
         search: `${choice.label} ${choice.matchValue}`.toLowerCase(),
       })),
@@ -176,7 +176,8 @@ export const approvalSources: Pick<
         (matchKind !== "tool" &&
           matchKind !== "connector" &&
           matchKind !== "site" &&
-          matchKind !== "connection_tool")
+          matchKind !== "connection_tool" &&
+          matchKind !== "command")
       )
         return;
       const { scope, options, expectedTarget } = approvalTarget(spaceId);
@@ -189,13 +190,16 @@ export const approvalSources: Pick<
     }),
 
   // A new rule starts as Always ask, as on the other clients; its row then moves it.
-  addApprovalRule: ([spaceId, matchValue], store) =>
+  addApprovalRule: ([spaceId, rawValue], store) =>
     reply(async () => {
+      const isCommand = rawValue.startsWith("command:");
+      const matchKind = isCommand ? "command" : "tool";
+      const matchValue = isCommand ? rawValue.slice("command:".length) : rawValue;
       const { scope, options, expectedTarget } = approvalTarget(spaceId);
       await rpc(
         store,
         "approvalRules/set",
-        { scope, expectedTarget, effect: "require_approval", matchKind: "tool", matchValue },
+        { scope, expectedTarget, effect: "require_approval", matchKind, matchValue },
         options,
       );
     }),
