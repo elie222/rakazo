@@ -57,6 +57,7 @@ const MAX_LINE = 300;
 /** How much of a long line is shown around its change. */
 const LINE_CONTEXT = 40;
 
+export const NO_VISIBLE_TEXT = "The web page shows no text now. It may only load in a browser.";
 export const MISSING_PAGE_TEXT = "The earlier page text is no longer available.";
 export const OVERSIZED_FIRST_LINE = "The first line of the earlier page was too long to keep.";
 

@@ -295,6 +295,28 @@ it("lists a trigger's field conditions in its card and removes one", async () =>
   expect(latestDraft.eventWhere).toEqual({ webhook: {} });
 });
 
+it("shows when a web page's first check found no text", async () => {
+  const detail = "The web page shows no text now. It may only load in a browser.";
+  await render({
+    ...routine,
+    watch: {
+      kind: "webpage",
+      url: "https://example.com/news",
+      everyMinutes: 15,
+      loud: false,
+    },
+    watchState: {
+      checkedAt: "2026-03-01T12:00:00.000Z",
+      outcome: "baseline",
+      fingerprint: "f",
+      detail,
+    },
+  });
+  const status = host.querySelector('[data-testid="routine-watch-status"]')?.textContent;
+  expect(status).toMatch(/^Last check /);
+  expect(status?.endsWith(`: ${detail}`)).toBe(true);
+});
+
 it("edits a restock watch's page and variant and shows what its last check saw", async () => {
   await render({
     ...routine,

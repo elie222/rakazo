@@ -79,7 +79,7 @@ export function compareRestockObservation(
 export function modelSafeWatchState(state: RoutineWatchState | null): RoutineWatchState | null {
   if (state?.pageText !== undefined) {
     const { pageText: _pageText, ...rest } = state;
-    return { ...rest, detail: state.outcome === "failed" ? state.detail : null };
+    return { ...rest, detail: state.outcome === "changed" ? null : state.detail };
   }
   if (!state?.restock) return state;
   const { availability, lastKnownAvailability } = state.restock;

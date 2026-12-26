@@ -161,6 +161,8 @@ export type RoutineWatchOutcome = {
   changed: boolean;
   batch?: RoutineMcpEventBatch;
   delayMs?: number;
+  /** What the owner should hear once about what this check could read. */
+  notice?: string;
 };
 
 export function parseRoutineWatch(value: unknown): RoutineWatch | null {
@@ -537,7 +539,14 @@ type TickRoutine = RoutineWatchTarget & {
 
 export type RoutineWatchTick =
   | { run: false }
-  | { run: true; state: StoredRoutineWatchState; nextRunAt: Date; note: string };
+  | {
+      run: true;
+      state: StoredRoutineWatchState;
+      nextRunAt: Date;
+      note: string;
+      /** A line for the chat once the run is claimed. */
+      notice?: string;
+    };
 
 /**
  * The owner's part of a routine run's task prompt, as saved when it fired: the routine's
@@ -687,6 +696,7 @@ export async function tickRoutineWatch(
   const interval = watch.everyMinutes * 60_000;
   const delay = Math.max(interval, outcome.delayMs ?? 0);
   const nextRunAt = new Date(base + delay);
+  const notice = outcome.notice && `${routine.name} routine: ${outcome.notice} I'll keep checking.`;
   if (outcome.changed) {
     return {
       run: true,
@@ -703,6 +713,7 @@ export async function tickRoutineWatch(
               outcome.state.detail,
               watch.kind === "tool" || watch.kind === "webpage",
             ),
+      notice,
     };
   }
   if (await endWatchPastItsEnd(deps, routine, nextRunAt, scheduledAt)) return { run: false };
@@ -711,15 +722,16 @@ export async function tickRoutineWatch(
     data: { nextRunAt, watchState: outcome.state },
   });
   if (claimed.count !== 1) return { run: false };
-  if (watch.loud) {
+  if (notice || watch.loud) {
     await postRoutineWatchMessage(deps, {
       spaceId: routine.spaceId,
       ...target,
       role: "system",
       text:
-        outcome.state.outcome === "baseline"
+        notice ??
+        (outcome.state.outcome === "baseline"
           ? `${routine.name} routine: watching for changes`
-          : `${routine.name} routine: no changes`,
+          : `${routine.name} routine: no changes`),
     });
   }
   await deps.jobs.enqueue(routineWakeupJob(routine.id, nextRunAt));

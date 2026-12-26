@@ -4,7 +4,12 @@ import { flatProductText } from "@rakazo/core";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
 import { decodeWebText } from "../web/web-ssrf.js";
 import { fetchWatchedPage } from "./routine-page-fetch.js";
-import { MISSING_PAGE_TEXT, OVERSIZED_FIRST_LINE, webpageDetail } from "./routine-watch.prompt.js";
+import {
+  MISSING_PAGE_TEXT,
+  NO_VISIBLE_TEXT,
+  OVERSIZED_FIRST_LINE,
+  webpageDetail,
+} from "./routine-watch.prompt.js";
 import { RoutineWatchError } from "./routine-watch-errors.js";
 import { compareReading, sha256 } from "./routine-watch-reading.js";
 
@@ -27,13 +32,9 @@ type Visibility = "visible" | "hidden" | "suppressed";
 
 /** A page's visible text, one block per line with its whitespace collapsed, read as browsers do. */
 export async function pageTextLines(html: string) {
-  const { defaultTreeAdapter, parse, parseFragment } = await import("parse5");
+  const { defaultTreeAdapter, parse } = await import("parse5");
   let elements = 0;
-  // Document parsing drops standalone table cells and rows that have no enclosing table.
-  const read = /^\s*<(?:tr|td|th|tbody|thead|tfoot|caption)(?=[\s/>])/i.test(html)
-    ? parseFragment
-    : parse;
-  const page = read(html, {
+  const page = parse(html, {
     treeAdapter: {
       ...defaultTreeAdapter,
       createElement(name, namespace, attributes) {
@@ -148,7 +149,7 @@ export async function checkWebpage(
   previous: RoutineWatchState | null,
   now: Date,
   routineId: string,
-): Promise<{ changed: boolean; state: RoutineWatchState }> {
+): Promise<{ changed: boolean; state: RoutineWatchState; notice?: string }> {
   const { body, contentType } = await fetchWatchedPage(http, watch.url!, routineId, {
     name: "web page",
     failureEvent: "routine.webpage_check_failed",
@@ -174,8 +175,12 @@ export async function checkWebpage(
     { fingerprint: sha256(text), detail: null },
     now,
   );
-  const detail = changed && previous ? describeChange(previous, lines, pageText) : state.detail;
-  return { changed, state: { ...state, detail, pageText } };
+  // Hidden text may be an alert waiting to show or an app that only loads in a browser. HTML does
+  // not tell them apart, so the check goes on and the owner hears once that it sees nothing.
+  const quiet = lines.length ? null : NO_VISIBLE_TEXT;
+  const detail = changed && previous ? describeChange(previous, lines, pageText) : quiet;
+  const notice = quiet && previous?.fingerprint !== state.fingerprint ? quiet : undefined;
+  return { changed, state: { ...state, detail, pageText }, notice };
 }
 
 /** What a page check last read, which a failed check carries over so the next can compare. */

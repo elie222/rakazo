@@ -135,7 +135,7 @@ export function WatchTriggerCard({
           : t`Last check ${checkedAt}: ${stock}`
         : state.outcome === "changed"
           ? t`Last check ${checkedAt}: changed`
-          : state.outcome === "unchanged" && state.detail
+          : state.detail
             ? t`Last check ${checkedAt}: ${state.detail}`
             : t`Last check ${checkedAt}: no changes`;
   return (
