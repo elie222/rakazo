@@ -2830,5 +2830,83 @@ class DownloadTest(unittest.TestCase):
         self.assertIn(["click", "@e8"], browser.sent)
 
 
+class EnhancedBrowserTest(unittest.TestCase):
+    def test_fill_accepts_auto_formatted_currency_value(self):
+        browser = FakeAgentBrowser()
+        browser.answer = lambda command, original=browser.answer: (
+            {"value": "$1,250.00"} if command[:2] == ["get", "value"] else original(command))
+        current = page(browser)
+        with patch.object(current, "settle", return_value=True), \
+                patch.object(current, "snapshot", return_value={"ok": True, "url": "https://portal.example.test/", "title": "Portal"}):
+            result = current.act([{"kind": "fill", "ref": "e2", "text": "1250"}])
+        self.assertEqual(result["ok"], True)
+        self.assertEqual(result["completed"], 1)
+
+    def test_scroll_press_wait_and_refless_type_run_natively(self):
+        browser = FakeAgentBrowser()
+        current = page(browser)
+        with patch.object(helper.time, "sleep") as sleep, \
+                patch.object(current, "settle", return_value=True), \
+                patch.object(current, "snapshot", return_value={"ok": True, "url": "https://portal.example.test/", "title": "Portal"}):
+            result = current.act([
+                {"kind": "scroll", "direction": "down", "amount": 800},
+                {"kind": "press", "key": "Enter"},
+                {"kind": "wait", "ms": 200},
+                {"kind": "type", "text": "hello"},
+            ])
+        self.assertEqual((result["ok"], result["completed"]), (True, 4))
+        self.assertIn(["scroll", "down", "800"], browser.sent)
+        self.assertIn(["press", "Enter"], browser.sent)
+        self.assertIn(["keyboard", "type", "hello"], browser.sent)
+        sleep.assert_called_once_with(0.2)
+
+    def test_run_playwright_script_validates_empty_code(self):
+        result = helper.run_playwright_script(9222, "   ")
+        self.assertEqual(result["ok"], False)
+        self.assertNotIn("fallback", result)
+        self.assertIn("code is required", result["error"])
+
+    def test_run_playwright_script_rejects_syntax_error_before_running(self):
+        with patch.object(helper.subprocess, "run") as run_proc:
+            result = helper.run_playwright_script(9222, "def broken(:\n  pass")
+        run_proc.assert_not_called()
+        self.assertEqual((result["ok"], result["uncertain"]), (False, False))
+        self.assertTrue(result["error"].startswith("SyntaxError:"))
+
+    def test_safe_page_allows_common_read_and_wait_helpers_while_blocking_escapes(self):
+        for name in ("is_visible", "get_attribute", "inner_html", "input_value",
+                     "eval_on_selector", "eval_on_selector_all", "bring_to_front",
+                     "set_default_timeout", "expect_navigation", "wait_for_response"):
+            self.assertIn(f'"{name}"', helper.PLAYWRIGHT_RUNNER)
+        for blocked in ("context", "browser", "set_input_files", "frames", "main_frame", "expect_popup"):
+            self.assertNotIn(f'"{blocked}"', helper.PLAYWRIGHT_RUNNER)
+
+    def test_safe_page_goto_allows_same_site_and_blocks_cross_site_or_file(self):
+        ns = {}
+        runner_defs = helper.PLAYWRIGHT_RUNNER.split("CODE = ")[0]
+        exec(runner_defs.replace("from playwright.sync_api import sync_playwright\n", ""), ns)
+        called = []
+
+        class FakePage:
+            url = "https://www.example.com/list"
+
+            def goto(self, url, *args, **kwargs):
+                called.append(url)
+                return "ok"
+
+        safe = ns["_SafePage"](FakePage())
+        self.assertEqual(safe.goto("https://example.com/item/1"), "ok")
+        self.assertEqual(safe.goto("/item/2"), "ok")
+        self.assertEqual(called, ["https://example.com/item/1", "https://www.example.com/item/2"])
+        for blocked_url in (
+            "https://other.test/exfil",
+            "https://other.test\\@www.example.com/",
+            "https://user@www.example.com/item",
+            "file:///etc/passwd",
+        ):
+            with self.assertRaises(ValueError):
+                safe.goto(blocked_url)
+
+
 if __name__ == "__main__":
     unittest.main()

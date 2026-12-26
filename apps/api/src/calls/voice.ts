@@ -105,7 +105,12 @@ export function voiceContext(
 }
 
 export function toVoiceStatus(
-  cred: { provider: string; voiceId: string; realtimeModel?: string | null } | null,
+  cred: {
+    provider: string;
+    voiceId: string;
+    realtimeModel?: string | null;
+    transcriptionEnabled?: boolean;
+  } | null,
   included?: Awaited<ReturnType<typeof includedVoice>>,
 ): VoiceStatus {
   const active =
@@ -114,7 +119,7 @@ export function toVoiceStatus(
   const status: VoiceStatus = {
     configured: Boolean(active),
     ready: Boolean(active?.voiceId),
-    transcribe: Boolean(entry?.transcribe),
+    transcribe: Boolean(entry?.transcribe) && cred?.transcriptionEnabled !== false,
     realtime: Boolean(entry?.realtime),
     ...(cred && voiceCallModelProvider(cred.provider, cred.realtimeModel)
       ? { realtimeOnly: true }
@@ -135,6 +140,7 @@ export function toVoiceCredential(row: {
   speechModel?: string | null;
   realtimeModel?: string | null;
   server?: ReturnType<typeof openAiCompatibleVoiceServer>;
+  transcriptionEnabled?: boolean;
   /** False when the connection uses the account's model connection instead of a key. */
   hasKey?: boolean;
   modelCredentialId?: string;
@@ -150,7 +156,7 @@ export function toVoiceCredential(row: {
     voiceId: row.voiceId,
     speechModel: row.speechModel ?? "",
     ...(row.realtimeModel ? { realtimeModel: row.realtimeModel } : {}),
-    transcribe: Boolean(entry?.transcribe),
+    transcribe: Boolean(entry?.transcribe) && row.transcriptionEnabled !== false,
     endpoint: row.server?.endpoint ?? "",
     sttEndpoint: row.server?.sttEndpoint ?? "",
     ttsModel: row.server?.ttsModel ?? "",
@@ -206,6 +212,7 @@ export function voiceCredentialPlaintext(input: {
   sttBaseUrl?: string;
   sttApiKey?: string;
   ttsModel?: string;
+  transcriptionEnabled?: boolean;
   sttModel?: string;
   transcriptionVocabulary?: string;
   /** The stored secret for this provider; blank fields keep its key and models. */
@@ -236,6 +243,7 @@ export function voiceCredentialPlaintext(input: {
         apiKey: input.plaintext,
         sttApiKey: input.sttApiKey,
         ttsModel: input.ttsModel,
+        transcriptionEnabled: input.transcriptionEnabled,
         sttModel: input.sttModel,
         transcriptionVocabulary: input.transcriptionVocabulary,
       },
@@ -385,6 +393,7 @@ export async function loadVoiceCredential(
       deployment: true,
     };
   }
+  if (operation === "transcribe" && cred.transcriptionEnabled === false) return null;
   const secret = await deps.prisma.secret.findFirst({
     where: { id: cred.secretId, userId: actor.userId, spaceId: null },
   });
@@ -436,6 +445,7 @@ export async function persistVoiceCredential(
     sttBaseUrl?: string;
     sttApiKey?: string;
     ttsModel?: string;
+    transcriptionEnabled?: boolean;
     sttModel?: string;
     transcriptionVocabulary?: string;
     /** Which copy the connection becomes the default voice in; omitted is what applies. */
@@ -523,6 +533,9 @@ export async function persistVoiceCredential(
     validVoiceIds = voices.map((voice) => voice.id);
   }
   const stored = await deps.secrets.put(plaintext, voiceContext(actor, input.signal));
+  const transcriptionEnabled = voiceCatalogEntry(input.provider)?.optionalTranscription
+    ? input.transcriptionEnabled
+    : undefined;
   const cred = await withTransactionRetry(() =>
     deps.prisma.$transaction(
       async (tx) => {
@@ -545,11 +558,12 @@ export async function persistVoiceCredential(
                 userId: actor.userId,
                 provider: input.provider,
                 secretId: secret.id,
+                transcriptionEnabled,
               },
             })
           : await tx.userVoiceCredential.update({
               where: { id: existing.id },
-              data: { secretId: secret.id },
+              data: { secretId: secret.id, transcriptionEnabled },
             });
         await lockSpaceSettings(tx, actor);
         const target = await voicePreferenceTarget(tx, actor, input.scope);
@@ -759,7 +773,7 @@ export async function transcribeVoice(
     input.signal,
     "transcribe",
   );
-  if (!loaded) throw new NoVoiceConfigured("key");
+  if (!loaded) throw new NoVoiceConfigured("transcription");
   const provider = await voiceProviderFor(deps, loaded.cred.provider);
   if (!provider.transcribe) {
     throw new ORPCError("BAD_REQUEST", {

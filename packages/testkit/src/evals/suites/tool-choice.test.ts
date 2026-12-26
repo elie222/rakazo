@@ -439,7 +439,7 @@ describe("tool-choice grading", () => {
       purpose: "p",
       group: { name: "Ops", members: { Mira: "Runs infrastructure." } },
       prompt: "Hi",
-      expect: { notCalls: ["post_to_group"] },
+      expect: { notCalls: ["message_group"] },
     });
     expect(scenario.group).toEqual({
       name: "Ops",

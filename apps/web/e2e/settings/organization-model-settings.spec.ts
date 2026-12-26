@@ -42,6 +42,23 @@ test("choose and clear an organization model in settings", async ({ page }, test
   await expect(main.getByTestId("model-role-organization")).toHaveCount(0);
   await openUserSettings(page, "organization");
   await page.getByTestId("organization-settings").getByRole("button", { name: "Models" }).click();
-  await expect(page.getByTestId("organization-models")).toContainText("Team model");
+  const models = page.getByTestId("organization-models");
+  await expect(models).toContainText("Team model");
   await captureScreenshot(page, testInfo, "organization-models");
+
+  await models.getByRole("button", { name: "Add model" }).click();
+  const provider = models.getByRole("combobox", { name: "Provider" });
+  await chooseOption(provider, "OpenAI-compatible");
+  const protocol = models.getByRole("combobox", { name: "Protocol" });
+  await expect(protocol).toContainText("Chat Completions");
+  await chooseOption(protocol, "Responses");
+  await expect(protocol).toContainText("Responses");
+  await captureScreenshot(page, testInfo, "organization-model-protocol");
+  const key = models.getByLabel("API key", { exact: true });
+  await key.fill("fake-compatible-key");
+  await chooseOption(provider, "OpenRouter");
+  await expect(protocol).toHaveCount(0);
+  await expect(key).toHaveValue("");
+  await chooseOption(provider, "OpenAI-compatible");
+  await expect(protocol).toContainText("Chat Completions");
 });

@@ -94,7 +94,7 @@ export async function revokeAccessGrant(prisma: PrismaClient, id: string): Promi
 export async function applyAccessGrants(
   prisma: PrismaClient,
   input: { userId: string; email: string; organizationId: string },
-): Promise<void> {
+): Promise<boolean> {
   const { organizationId } = input;
   const pending = {
     appliedAt: null,
@@ -104,13 +104,13 @@ export async function applyAccessGrants(
   const grants = await prisma.accessGrant.findMany({
     where: { email: input.email.toLowerCase(), ...pending },
   });
-  if (grants.length === 0) return;
+  if (grants.length === 0) return false;
   const user = await prisma.user.findUnique({
     where: { id: input.userId },
     select: { emailVerified: true },
   });
   // Otherwise anyone could sign up as the address and take its grants.
-  if (!user?.emailVerified) return;
+  if (!user?.emailVerified) return false;
   for (const grant of grants) {
     const claimed = await prisma.accessGrant.updateMany({
       where: { id: grant.id, ...pending },
@@ -146,6 +146,7 @@ export async function applyAccessGrants(
       });
     });
   }
+  return true;
 }
 
 /**

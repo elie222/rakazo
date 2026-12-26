@@ -10,8 +10,10 @@ import {
   createPendingSteeringRun,
   createThreadMessage,
   finalizeRun,
+  finishQueryTiming,
   provisionMessagingIdentity,
   runAsSystem,
+  withQueryTiming,
 } from "@rakazo/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { handoffToGroupBot } from "../../bots/group-handoff.js";
@@ -111,6 +113,26 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
       data: { ...identity, name: "Digest", prompt: "Send the digest", crons: [], watch, inChat },
     });
   }
+
+  it("admits a fresh chat with only the run, source timestamp and membership reads", async () => {
+    const queued = await createRun({ trigger: "user", status: "queued" });
+    const source = await createThreadMessage(system, {
+      threadId: identity.threadId,
+      role: "user",
+      authorUserId: identity.userId,
+      blocks: [{ kind: "text", text: "Hello" }],
+    });
+    await system.run.update({ where: { id: queued.id }, data: { sourceMessageId: source.id } });
+    await withQueryTiming(async () => {
+      const run = await findContinuableRun(deps, vi.fn(), queued.id);
+      expect(run).toMatchObject({
+        id: queued.id,
+        sourceMessage: { createdAt: source.createdAt },
+        routine: null,
+      });
+      expect(finishQueryTiming()?.["run.setup_driver_calls"]).toBeLessThanOrEqual(3);
+    });
+  });
 
   it.each(["routine", "bot_message"])(
     "starts a %s run at once in a quiet chat",

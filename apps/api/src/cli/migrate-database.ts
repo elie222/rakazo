@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { migrateJobQueue, unwrapEnvFromKeyManager } from "@rakazo/adapters";
+import { migrateJobQueue } from "@rakazo/adapters/job-queue-migrate";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import {
   databaseUrls,
@@ -16,8 +16,8 @@ import {
 } from "@rakazo/db";
 
 loadRootEnv();
-await unwrapEnvFromKeyManager();
 const urls = databaseUrls(process.env);
+
 // In a checkout, this file (source or built) sits four folders below the root, next to packages/db.
 // Finding the folder directly also works on Windows, where pnpm has no `pwd` to run.
 const sourceDbPackageDir = fileURLToPath(new URL("../../../../packages/db/", import.meta.url));

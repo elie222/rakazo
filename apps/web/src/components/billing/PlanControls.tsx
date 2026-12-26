@@ -9,6 +9,7 @@ import type {
 import {
   ByokIntervalSchema,
   byokYearlySavingsPercent,
+  centsToCredits,
   creditAmountChoices,
   HeldCreditAmountSchema,
 } from "@rakazo/contracts";
@@ -16,10 +17,12 @@ import { tierPriceCents } from "@rakazo/core";
 import {
   formatBillingAmount,
   formatBillingPrice,
+  formatCredits,
   formatMonthlyPrice,
   planUsageLabel,
+  tierAiUsageLabel,
 } from "@rakazo/i18n/billing";
-import { tierComputerSummary } from "@rakazo/i18n/computer-usage";
+import { tierComputerLabel } from "@rakazo/i18n/computer-usage";
 import {
   Select,
   SelectContent,
@@ -62,7 +65,9 @@ export function ByokTierSelect({
           { amount: cents, currency: "usd", interval, intervalCount: 1 },
           i18n.locale,
         );
-    return [{ offer, price }];
+    const aiUsage = tierAiUsageLabel(offer.aiUsageMultiple, i18n.locale);
+    const computer = tierComputerLabel(offer.computerSize);
+    return [{ offer, price, aiUsage, computer }];
   });
   const chosen = offered.find(({ offer }) => offer.tier === value);
   return (
@@ -95,15 +100,16 @@ export function ByokTierSelect({
         className="w-auto min-w-(--anchor-width)"
       >
         <SelectGroup>
-          {offered.map(({ offer, price }) => (
+          {offered.map(({ offer, price, aiUsage, computer }) => (
             <SelectItem key={offer.tier} value={offer.tier} className="py-2">
               <span className="flex flex-1 flex-col gap-0.5">
                 <span className="flex justify-between gap-4">
                   <span>{offer.name}</span>
                   <span className="text-muted-foreground">{price}</span>
                 </span>
-                <span className="text-label text-muted-foreground">
-                  {tierComputerSummary(offer)}
+                <span className="flex flex-wrap gap-x-2 text-label text-muted-foreground">
+                  {aiUsage ? <span>{aiUsage}</span> : null}
+                  <span>{computer}</span>
                 </span>
               </span>
             </SelectItem>
@@ -128,6 +134,7 @@ export function ByokIntervalToggle({
 }) {
   const { t } = useLingui();
   const savings = byokYearlySavingsPercent(monthlyCents, annualCents);
+  const twoMonthsFree = annualCents === monthlyCents * 10;
   return (
     <ToggleGroup
       aria-label={t`Billing period`}
@@ -145,7 +152,13 @@ export function ByokIntervalToggle({
       </ToggleGroupItem>
       <ToggleGroupItem value="year">
         <Trans>Yearly</Trans>
-        {savings > 0 ? <span className="text-success">−{savings}%</span> : null}
+        {twoMonthsFree ? (
+          <span className="text-success">
+            <Trans>2 months free</Trans>
+          </span>
+        ) : savings > 0 ? (
+          <span className="text-success">−{savings}%</span>
+        ) : null}
       </ToggleGroupItem>
     </ToggleGroup>
   );
@@ -175,8 +188,10 @@ export function CreditAmountSelect({
     value: amount,
     label: monthly
       ? formatMonthlyPrice(amount, i18n.locale)
+      : formatCredits(centsToCredits(amount), i18n.locale),
+    usage: monthly
+      ? planUsageLabel(amount, i18n.locale)
       : formatBillingAmount(amount, "usd", i18n.locale),
-    usage: monthly ? planUsageLabel(amount, i18n.locale) : null,
   }));
   const chosen = items.find((item) => item.value === value);
   const row = (item: (typeof items)[number]) => (
@@ -194,11 +209,11 @@ export function CreditAmountSelect({
       items={items}
     >
       <SelectTrigger
-        aria-label={monthly ? t`Monthly plan` : t`Amount`}
+        aria-label={monthly ? t`Monthly plan` : t`Credits`}
         size={compact ? "default" : "xl"}
         className={compact ? "min-w-56" : "w-full"}
       >
-        {monthly && chosen ? row(chosen) : <SelectValue />}
+        {chosen ? row(chosen) : <SelectValue />}
       </SelectTrigger>
       <SelectContent
         alignItemWithTrigger={false}
@@ -208,7 +223,7 @@ export function CreditAmountSelect({
         <SelectGroup>
           {items.map((item) => (
             <SelectItem key={item.value} value={item.value} className="py-2 text-body-lg">
-              {monthly ? row(item) : item.label}
+              {row(item)}
             </SelectItem>
           ))}
         </SelectGroup>

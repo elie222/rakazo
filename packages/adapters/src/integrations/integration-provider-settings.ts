@@ -63,6 +63,10 @@ export class IntegrationProviderSettings {
     string,
     { ciphertext: string; digest: string; adapter: ManagedConnectorProvider }
   >();
+  private pendingRows?: {
+    ids: Set<IntegrationProviderId>;
+    promise: Promise<Map<string, { id: string; ciphertext: string } | null>>;
+  };
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -121,11 +125,45 @@ export class IntegrationProviderSettings {
     return (await this.prepare(id)).provider;
   }
 
+  private async readConfigRow(
+    id: IntegrationProviderId,
+  ): Promise<{ id: string; ciphertext: string } | null> {
+    if (!this.pendingRows) {
+      const ids = new Set<IntegrationProviderId>([id]);
+      const promise = Promise.resolve().then(async () => {
+        this.pendingRows = undefined;
+        const list = [...ids];
+        if (
+          list.length === 1 ||
+          typeof this.prisma.integrationProviderConfig.findMany !== "function"
+        ) {
+          const single = await this.prisma.integrationProviderConfig.findUnique({
+            where: { id: list[0]! },
+          });
+          return new Map([[list[0]!, single]]);
+        }
+        const rows = await this.prisma.integrationProviderConfig.findMany({
+          where: { id: { in: list } },
+        });
+        const byId = new Map<string, { id: string; ciphertext: string } | null>(
+          list.map((key) => [key, null]),
+        );
+        for (const row of rows) byId.set(row.id, row);
+        return byId;
+      });
+      this.pendingRows = { ids, promise };
+    } else {
+      this.pendingRows.ids.add(id);
+    }
+    const map = await this.pendingRows.promise;
+    return map.get(id) ?? null;
+  }
+
   async prepare(
     id: string,
   ): Promise<{ provider: ManagedConnectorProvider | undefined; ref: string | null }> {
     if (!this.has(id)) return { provider: undefined, ref: null };
-    const row = await this.prisma.integrationProviderConfig.findUnique({ where: { id } });
+    const row = await this.readConfigRow(id);
     if (!row) {
       this.cache.delete(id);
       return { provider: this.fallbacks[id], ref: null };

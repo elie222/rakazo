@@ -1,4 +1,5 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import type { IncomingHttpHeaders } from "node:http";
 import { createServer, Agent as HttpAgent } from "node:http";
 import { Agent as HttpsAgent } from "node:https";
 import type { AddressInfo } from "node:net";
@@ -611,6 +612,55 @@ describe("objectStorageConfigFromEnv", () => {
     expect(() =>
       objectStorageConfigFromEnv({ OBJECT_STORAGE_BUCKET: "b", AWS_ACCESS_KEY_ID: "x" }),
     ).toThrow(/OBJECT_STORAGE_ACCESS_KEY_ID/);
+  });
+
+  it("signs with the named role, not credentials found in the environment", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "s3-role-"));
+    const calls: { headers: IncomingHttpHeaders; body: string }[] = [];
+    // Answers the token exchange (POST /) and then the listing.
+    const server = createServer(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      calls.push({ headers: req.headers, body });
+      res.end(
+        req.method === "POST"
+          ? `<AssumeRoleWithWebIdentityResponse><AssumeRoleWithWebIdentityResult><Credentials><AccessKeyId>temporary-id</AccessKeyId><SecretAccessKey>temporary-secret</SecretAccessKey><SessionToken>temporary-session</SessionToken><Expiration>${new Date(Date.now() + 3_600_000).toISOString()}</Expiration></Credentials></AssumeRoleWithWebIdentityResult></AssumeRoleWithWebIdentityResponse>`
+          : "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>",
+      );
+    });
+    try {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const tokenFile = join(directory, "token");
+      await writeFile(tokenFile, "platform-token");
+      vi.stubEnv("AWS_ENDPOINT_URL_STS", address);
+      vi.stubEnv("AWS_ACCESS_KEY_ID", "someone-else");
+      vi.stubEnv("AWS_SECRET_ACCESS_KEY", "someone-else");
+      vi.stubEnv("AWS_ROLE_ARN", "arn:aws:iam::123456789012:role/someone-else");
+      const env = {
+        OBJECT_STORAGE_BUCKET: "homes",
+        OBJECT_STORAGE_ENDPOINT: address,
+        OBJECT_STORAGE_PATH_STYLE: "true",
+        OBJECT_STORAGE_AUTH: "federated-identity",
+        OBJECT_STORAGE_CLIENT_ID: "arn:aws:iam::123456789012:role/storage",
+        OBJECT_STORAGE_FEDERATED_TOKEN_FILE: tokenFile,
+      };
+      const store = new S3ObjectStorage(objectStorageConfigFromEnv(env)!);
+      for await (const _ of store.list("")) void _;
+      for await (const _ of store.list("")) void _;
+
+      // One exchange serves both listings.
+      expect(calls).toHaveLength(3);
+      const exchange = new URLSearchParams(calls[0]!.body);
+      expect(exchange.get("RoleArn")).toBe(env.OBJECT_STORAGE_CLIENT_ID);
+      expect(exchange.get("WebIdentityToken")).toBe("platform-token");
+      expect(calls[1]!.headers.authorization).toContain("Credential=temporary-id/");
+      expect(calls[1]!.headers["x-amz-security-token"]).toBe("temporary-session");
+    } finally {
+      vi.unstubAllEnvs();
+      await new Promise((resolve) => server.close(resolve));
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("reads a generic S3-compatible connection", () => {

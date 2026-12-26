@@ -269,7 +269,7 @@ it("confirms before removing a chat app whose message filter would go with it", 
   );
 });
 
-it("turns Use my computer off when a webhook is added, revoking its approval", async () => {
+it("keeps Use my computer on when a webhook is added", async () => {
   const approved = { ...routine, useComputer: true };
   state.useBotRoutines.mockReturnValue({ routines: [approved] });
   await act(async () => root.render(createElement(RoutineDetail)));
@@ -278,7 +278,7 @@ it("turns Use my computer off when a webhook is added, revoking its approval", a
   await press("Save");
   expect(state.saveBotRoutine).toHaveBeenCalledWith(
     "bot-1",
-    { update: { routineId: "routine-1", webhookEnabled: true, useComputer: false } },
+    { update: { routineId: "routine-1", webhookEnabled: true } },
     { addsWebhook: true },
   );
 });

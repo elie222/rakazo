@@ -2,6 +2,7 @@ import type { SettingsScope, SpaceSetting } from "@rakazo/contracts";
 import { SpaceSettingSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
+import { cachedRead, hasReadCache } from "../database/read-cache.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 
 type Scope = { userId: string; spaceId: string };
@@ -25,12 +26,14 @@ export async function spaceSettingOverrides(
   prisma: OverrideClient,
   scope: Scope,
 ): Promise<SpaceSetting[]> {
-  const rows = await prisma.spaceSettingOverride.findMany({
-    where: { spaceId: scope.spaceId, userId: scope.userId },
-    select: { setting: true },
+  return cachedRead(prisma, `spaceSettingOverrides:${scope.spaceId}:${scope.userId}`, async () => {
+    const rows = await prisma.spaceSettingOverride.findMany({
+      where: { spaceId: scope.spaceId, userId: scope.userId },
+      select: { setting: true },
+    });
+    const saved = new Set(rows.map((row) => row.setting));
+    return SpaceSettingSchema.options.filter((setting) => saved.has(setting));
   });
-  const saved = new Set(rows.map((row) => row.setting));
-  return SpaceSettingSchema.options.filter((setting) => saved.has(setting));
 }
 
 /**
@@ -44,11 +47,27 @@ export async function settingsTarget(
   requested?: SettingsScope,
 ): Promise<SettingsScope> {
   if (requested) return requested;
-  const row = await prisma.spaceSettingOverride.findUnique({
-    where: { spaceId_userId_setting: { spaceId: scope.spaceId, userId: scope.userId, setting } },
-    select: { setting: true },
-  });
-  return row ? "space" : "account";
+  if (
+    hasReadCache() &&
+    typeof prisma.spaceSettingOverride.findMany === "function" &&
+    typeof (prisma as { $connect?: unknown }).$connect === "function"
+  ) {
+    const overrides = await spaceSettingOverrides(prisma, scope);
+    return overrides.includes(setting) ? "space" : "account";
+  }
+  return cachedRead(
+    prisma,
+    `settingsTarget:${scope.spaceId}:${scope.userId}:${setting}`,
+    async () => {
+      const row = await prisma.spaceSettingOverride.findUnique({
+        where: {
+          spaceId_userId_setting: { spaceId: scope.spaceId, userId: scope.userId, setting },
+        },
+        select: { setting: true },
+      });
+      return row ? "space" : "account";
+    },
+  );
 }
 
 /**

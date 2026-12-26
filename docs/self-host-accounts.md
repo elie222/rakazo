@@ -161,10 +161,29 @@ If your hosting panel has a terminal for the `api` container, run
 Open the link in your browser and set your email and password. The link grants permission to create
 the first account. Keep it private and out of shared logs. It expires after 15 minutes. Running the
 command again replaces the previous link. Setup closes permanently after the account is created.
+Check the address before you submit it: setup uses it as typed and sends nothing to confirm it. If it
+is wrong, [create another account](#installations-without-email) from the server, make that one a
+[server admin](#server-admin-setup) and delete the first. Do this before you configure email: the
+bots of an account take mail from its address as their owner's, confirmed or not.
 Public signups remain closed. The first account has its own workspace and is a
 [server admin](#server-admin-setup), so it can open **Admin** without running the admin CLI. Anyone
 who can run the command above already has that access.
+If the server has no [deployment model](./self-host-models.md#deployment-model), onboarding then asks
+you to connect a model, which only your account uses. To give everyone a model, open
+`/admin/defaults` at the server's address first and
+[set the default](./self-host-models.md#default-for-everyone). When you return to the app, onboarding
+continues.
 Open setup in a browser, then use the same account to sign in on desktop or mobile.
+
+Once the server can [send email](#verification-and-password-recovery-email), confirm the first
+account's address. Until then, password reset links and sign-in codes for it are not sent, and the
+API log records each one it withholds. In a browser or the desktop app where you are signed in to
+that account, choose **Add another account**, enter the same address, leave the password empty and
+enter the code you receive. If no code arrives, check the address and the email settings. If you
+forget the password first, [reset it from the server](#reset-a-password-without-email).
+
+Only accounts made with a setup link are held this way. An account created by an older release or
+with the commands below is not, so check its address before you configure email.
 
 ## Installations without email
 
@@ -526,7 +545,9 @@ linking in account settings. Matching provider and account emails do not implici
 historical provider verification does not prove current control of a mailbox hosted elsewhere.
 The exception is a mailbox the provider hosts (Gmail or the signed-in Workspace domain for Google,
 Apple's own mailboxes and relay addresses for Apple): signing in there joins an existing account
-with the same address once that account's email is verified.
+with the same address once that account's email is verified. An account with a server admin grant,
+or a first account whose address is not confirmed yet, is never joined this way: sign in to it and
+link the provider in account settings, before turning password sign-in off.
 
 Linking requires the provider's verified email to match the verified Rakazo email. A different
 provider address, including Apple's Hide My Email relay address, cannot be linked to that account.
@@ -605,6 +626,9 @@ stays on the same domain. They are off when password sign-in is disabled for SSO
 deployments. On web, a browser offers them where it has a platform authenticator. The macOS
 desktop app uses the system passkey sheet, which only serves the domain the release is
 associated with (`app.rakazo.com`), so it hides passkeys for other servers.
+
+Adding a passkey and signing in with one both need a fingerprint, face or PIN check. A security
+key without a PIN is refused until you set one on it.
 
 Native apps can use a domain's passkeys only when the domain vouches for them and the app was
 built for that domain. The iOS app's associated domain comes from `EXPO_PUBLIC_API_URL` at build

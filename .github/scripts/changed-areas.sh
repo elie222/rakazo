@@ -60,6 +60,10 @@ while IFS= read -r file; do
     examples/*) all_packages=true ;;
     # Markdown outside docs/, apps/www/, examples/, and apps/cli/README.md affects no code.
     *.md) continue ;;
+    # E2E specs and helpers are checked by Web E2E and e2e/tsconfig.json, not unit tests;
+    # keep fixtures in unit_packages because testkit reads apps/web/e2e/fixtures/app-marks.
+    apps/web/e2e/fixtures/*) unit_packages=true ;;
+    apps/web/e2e/*) ;;
     apps/*/* | packages/*/* | infra/sandboxes/supervisor/* | infra/updater/*) unit_packages=true ;;
     .agents/skills/pr-watch/* | .agents/skills/translate/*) all_packages=true ;;
     .agents/* | .claude/*) ;;
@@ -130,6 +134,10 @@ while IFS= read -r file; do
     .github/workflows/ci.yml | .github/workflows/test-suites.yml | .github/workflows/playwright.yml) ;;
     .github/workflows/*) continue ;;
     apps/www/* | docs/*) continue ;;
+    apps/web/e2e/*)
+      e2e=true
+      continue
+      ;;
     apps/web/* | packages/ui-web/* | packages/chat-ui/* | packages/i18n/locales/en/*)
       web=true
       e2e=true

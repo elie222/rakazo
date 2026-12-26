@@ -10,6 +10,7 @@
     "./cua-host-screen": "./src/computers/screens/cua-host-screen.ts",
     "./host-computer-server": "./src/computers/host/host-computer-server.ts",
     "./host-screen": "./src/computers/screens/host-screen.ts",
+    "./job-queue-migrate": "./src/runs/wakeups/migrate-job-queue.ts",
     "./key-provider": "./src/secrets/key-provider-factory.ts",
     "./meeting-media": "./src/meetings/meeting-media-grant.ts",
     "./model-json": "./src/models/model-json.ts",
@@ -22,11 +23,13 @@
     "test": "vitest run --root ../.. packages/adapters/src"
   },
   "dependencies": {
+    "@1password/sdk": "0.6.0",
     "@alicloud/appstream-center20210218": "1.2.1",
     "@alicloud/ecd20200930": "5.14.0",
     "@alicloud/openapi-core": "1.0.11",
     "@aws-sdk/client-kms": "3.1191.0",
     "@aws-sdk/client-s3": "3.1191.0",
+    "@aws-sdk/credential-provider-web-identity": "3.973.0",
     "@azure/identity": "4.14.1",
     "@azure/storage-blob": "12.34.0",
     "@boatdev/sdk": "1.17.0",

@@ -437,7 +437,9 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     // A replacement read of the same endpoint must succeed after navigation cancels a lookup.
     if (
       (pathname === "/rpc/messaging/installations/list" ||
-        pathname === "/rpc/models/credentials") &&
+        pathname === "/rpc/models/credentials" ||
+        pathname === "/rpc/routines/list" ||
+        pathname === "/rpc/collections/list") &&
       request.failure()?.errorText === "net::ERR_ABORTED"
     ) {
       abortedLookups.add(pathname);

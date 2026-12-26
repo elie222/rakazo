@@ -140,3 +140,26 @@ it("starts one reveal however many times the key is asked for while it runs", as
   await act(async () => pending.resolve({ secret: "key-123" }));
   expect(container.textContent).toContain("Authorization: Bearer key-123");
 });
+
+it("shows the Git webhook URL and raw signing secret for a Git event routine", async () => {
+  reveal.mockReset().mockResolvedValue({ secret: "git-secret-456" });
+  act(() =>
+    root.render(
+      <RoutineEventRow
+        block={{
+          kind: "routine_event",
+          change: "created",
+          name: "Repair CI",
+          github: true,
+        }}
+        botId="bot-1"
+        rpc={rpc}
+      />,
+    ),
+  );
+  await act(async () => button("Show webhook key")!.click());
+  expect(reveal).toHaveBeenCalledWith({ botId: "bot-1" });
+  expect(container.textContent).toContain("/api/v1/bots/bot-1/github");
+  expect(container.textContent).toContain("git-secret-456");
+  expect(container.textContent).not.toContain("Authorization: Bearer");
+});

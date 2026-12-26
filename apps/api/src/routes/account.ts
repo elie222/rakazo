@@ -3,7 +3,6 @@ import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import {
   changeUserTimezone,
   createReleaseFreshness,
-  credentialProviderOriginsFor,
   deviceWorkScope,
   effectiveModelRole,
   hasHostedModelCredits,
@@ -562,10 +561,8 @@ export function accountRoutes(ctx: RouterContext) {
             "deviceWork",
             context.nativeSessionId && !context.desktopDevice ? deviceWorkScope(userId) : undefined,
           );
-          separate(
-            "vault",
-            credentialProviderOriginsFor(userId).length ? vaultChangesScope(userId) : undefined,
-          );
+          // A person can still disconnect a vault after a deployment disables its provider.
+          separate("vault", vaultChangesScope(userId));
           separate("preferences", accountPreferencesChangesScope(userId));
           scopes.get(accountPreferencesChangesScope(userId))?.add("memory");
           local.delete("deploymentModel");
@@ -584,9 +581,24 @@ export function accountRoutes(ctx: RouterContext) {
             }
           }
           if (input?.cursor !== undefined && deps.realtime?.changesSince) {
-            yield* guarded(resumeChanges(deps.realtime, scopes, userId, input.cursor, signal));
+            yield* guarded(
+              resumeChanges(deps.realtime, scopes, userId, input.cursor, signal, {
+                clientAttempt: input.resume?.attempt,
+                clientReason: input.resume?.reason,
+                spacePaused: Boolean(context.spacePaused),
+                rosterEnabled: Boolean(followRosterChanges),
+              }),
+            );
             return;
           }
+          getLogger().info("notifications.subscribe.opened", {
+            "notifications.mode": "legacy_full",
+            "notifications.reason": input?.cursor === undefined ? "no_cursor" : "no_replay_support",
+            "notifications.client_attempt": input?.resume?.attempt,
+            "notifications.client_reason": input?.resume?.reason,
+            "notifications.space_paused": Boolean(context.spacePaused),
+            "notifications.roster_enabled": Boolean(followRosterChanges),
+          });
           async function* follow(scope: string, kinds: Set<SpaceChangeKind>) {
             if (!followSpaceChanges) return;
             for await (const spaceChange of followSpaceChanges(scope, signal)) {
@@ -735,6 +747,7 @@ export function accountRoutes(ctx: RouterContext) {
           sttBaseUrl: input.sttBaseUrl,
           sttApiKey: input.sttApiKey,
           ttsModel: input.ttsModel,
+          transcriptionEnabled: input.transcriptionEnabled,
           sttModel: input.sttModel,
           transcriptionVocabulary: input.transcriptionVocabulary,
           scope: input.scope,

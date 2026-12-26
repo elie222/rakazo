@@ -14,10 +14,10 @@ Open **Settings → Models**. Under **Add provider**, pick a provider and connec
   `https://gateway.example.com/v1` with the gateway's API key). Paste the address and its models
   are found automatically; choose one. If none are found, choose **Try again**. Under
   **Advanced** you can set the protocol and custom headers. After you connect, open the model
-  under the provider to set its **Context limit**, **Trim context at**, **Supports images** and
-  **Supports thinking**. **Trim context at** sets how full the context should get before older
-  tool results are shortened. **Automatic** lets Rakazo choose based on cost. On a local server, a
-  higher value trims less often, so more of its prompt cache stays usable.
+  under the provider to set its **Protocol**, **Context limit**, **Trim context at**,
+  **Supports images** and **Thinking**. **Trim context at** sets how full the context should get
+  before older tool results are shortened. **Automatic** lets Rakazo choose based on cost. On a
+  local server, a higher value trims less often, so more of its prompt cache stays usable.
 
 For project-scoped connections, enter the **Project ID** and **Region** alongside the API key.
 Use the region where your model is available; the form starts with `global`. These settings
@@ -73,9 +73,10 @@ protocol, the shared `models/connect` RPC accepts `apiProtocol: "responses"` (Op
 or `apiProtocol: "anthropic-messages"` (Anthropic Messages API) alongside `provider:
 "openai-compatible"`, `baseUrl`, and `modelId`. Use `apiProtocol: "chat-completions"` to switch back.
 The settings screens offer the same choice as **Protocol** when a custom server URL is connected.
-This optional API setting applies to one saved connection; it does not change other connections or
-require an environment variable. Changing the base URL through the API without specifying a protocol
-resets it to Chat Completions.
+To use a different protocol for one model, open **Manage model → Protocol** or set
+`settings.apiProtocol` in `models/saveModelSettings`. Choose **Default** or omit the field to
+follow the connection. Changing the server URL clears per-model protocols and defaults the
+connection to Chat Completions unless you specify another protocol.
 Anthropic Messages reads the key with Anthropic's own headers and posts to `/v1/messages`, so the
 base URL stays the server root, with or without `/v1`. The same private-endpoint opt-in, HTTPS,
 redirect and custom-header checks apply to every protocol.

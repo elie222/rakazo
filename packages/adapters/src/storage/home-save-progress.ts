@@ -19,7 +19,6 @@ import type { StoredHome } from "./home-records.js";
 /** The sweep deletes unpublished parts after a day, so a save that builds on them must end sooner. */
 const RESUME_WITHIN_MS = 20 * 60 * 60_000;
 const RECORD_EVERY_MS = 30_000;
-/** Less than this is quicker to copy again than to look after. */
 const MIN_RECORD_BYTES = 8 * 1024 ** 2;
 const RECORD_TIMEOUT_MS = 30_000;
 
@@ -45,7 +44,7 @@ export class SaveProgress {
     private readonly storage: Storage,
     private readonly stored: StoredHome,
     own: string,
-    private readonly earlierKey: string | undefined,
+    private earlierKey: string | undefined,
     /** What unfinished saves stored, the largest group first. */
     readonly earlier: readonly PartGroup[],
   ) {
@@ -117,7 +116,10 @@ export class SaveProgress {
           AbortSignal.timeout(RECORD_TIMEOUT_MS),
         );
         this.unrecordedBytes -= added;
-        if (this.earlierKey) await this.storage.delete([this.earlierKey]);
+        if (this.earlierKey) {
+          await this.storage.delete([this.earlierKey]);
+          this.earlierKey = undefined;
+        }
       })(),
     );
   }

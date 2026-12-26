@@ -145,7 +145,7 @@ describe("sending files to another bot", () => {
 
   it("hands off shared paths to a member of the group", async () => {
     const { ctx, findMany } = context("computer-team");
-    await messagingTools.handoff_to_bot!(ctx, callWith("handoff_to_bot", { files: ["site"] }));
+    await messagingTools.message_group!(ctx, callWith("message_group", { files: ["site"] }));
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ groupMembers: { some: { groupId: "group-1" } } }),
@@ -241,9 +241,9 @@ describe("sending files to another bot", () => {
   it("files a handoff's copies under the group that shows them", async () => {
     const { ctx } = context("computer-servo");
     (ctx.thread as { groupId: string | null }).groupId = null;
-    await messagingTools.handoff_to_bot!(
+    await messagingTools.message_group!(
       ctx,
-      callWith("handoff_to_bot", { group_id: "group-2", files: ["site.zip"] }),
+      callWith("message_group", { group_id: "group-2", files: ["site.zip"] }),
     );
     expect(mocks.saveWorkspaceFile).toHaveBeenCalledWith(
       ctx,
@@ -314,15 +314,19 @@ describe("sending files to another bot", () => {
 
     const separate = context("computer-servo");
     separate.ctx.computer.available = false;
-    for (const tool of ["message_bot", "handoff_to_bot"] as const) {
+    for (const tool of ["message_bot", "message_group"] as const) {
       await expect(
         messagingTools[tool]!(separate.ctx, callWith(tool, { files: ["site.zip"] })),
       ).resolves.toEqual({ error: "no computer is configured for this bot. Nothing was sent." });
     }
     await expect(
-      messagingTools.post_to_group!(
+      messagingTools.message_group!(
         separate.ctx,
-        callWith("post_to_group", { group_name: "Launch", files: ["site.zip"] }),
+        callWith("message_group", {
+          bot_id: undefined,
+          group_name: "Launch",
+          files: ["site.zip"],
+        }),
       ),
     ).resolves.toEqual({ error: "no computer is configured for this bot. Nothing was sent." });
     expect(separate.ctx.computer.get).not.toHaveBeenCalled();
@@ -334,7 +338,7 @@ describe("sending files to another bot", () => {
 
   it("refuses a blank message even when shared paths would fill it", async () => {
     const { ctx, listFiles } = context("computer-team");
-    for (const tool of ["message_bot", "handoff_to_bot"] as const) {
+    for (const tool of ["message_bot", "message_group"] as const) {
       await expect(
         messagingTools[tool]!(ctx, callWith(tool, { message: "  ", files: ["site"] })),
       ).resolves.toEqual({ error: "message is required" });
@@ -346,7 +350,7 @@ describe("sending files to another bot", () => {
 
   it("refuses an oversized message before copying any file", async () => {
     const { ctx } = context("computer-servo");
-    for (const tool of ["message_bot", "handoff_to_bot"] as const) {
+    for (const tool of ["message_bot", "message_group"] as const) {
       await expect(
         messagingTools[tool]!(
           ctx,
@@ -399,9 +403,13 @@ describe("posting into a group from outside it", () => {
   it("posts with copies filed under the group, keyed by the call's effect", async () => {
     const { ctx } = context("computer-team");
     await expect(
-      messagingTools.post_to_group!(
+      messagingTools.message_group!(
         ctx,
-        callWith("post_to_group", { group_name: "Launch", files: ["site.zip"] }),
+        callWith("message_group", {
+          bot_id: undefined,
+          group_name: "Launch",
+          files: ["site.zip"],
+        }),
       ),
     ).resolves.toMatchObject({ ok: true, group: "Launch", messageId: "message-1" });
     expect(mocks.saveWorkspaceFile).toHaveBeenCalledWith(
@@ -427,9 +435,13 @@ describe("posting into a group from outside it", () => {
     const { ctx } = context("computer-team");
     (ctx as { secrets: string[] }).secrets = ["tok-123456"];
     await expect(
-      messagingTools.post_to_group!(
+      messagingTools.message_group!(
         ctx,
-        callWith("post_to_group", { group_name: "Launch", files: ["tok-123456.txt"] }),
+        callWith("message_group", {
+          bot_id: undefined,
+          group_name: "Launch",
+          files: ["tok-123456.txt"],
+        }),
       ),
     ).resolves.toEqual({ error: "one of the paths can't be shared. Nothing was posted." });
     expect(mocks.readWorkspaceFile).not.toHaveBeenCalled();
@@ -440,13 +452,51 @@ describe("posting into a group from outside it", () => {
     const { ctx } = context("computer-team");
     mocks.findPostableGroup.mockResolvedValueOnce({ error: "you are not a member of that group" });
     await expect(
-      messagingTools.post_to_group!(
+      messagingTools.message_group!(
         ctx,
-        callWith("post_to_group", { group_name: "Other", files: ["site.zip"] }),
+        callWith("message_group", {
+          bot_id: undefined,
+          group_name: "Other",
+          files: ["site.zip"],
+        }),
       ),
     ).resolves.toEqual({ error: "you are not a member of that group. Nothing was posted." });
     expect(mocks.readWorkspaceFile).not.toHaveBeenCalled();
     expect(mocks.postToGroup).not.toHaveBeenCalled();
+  });
+
+  it("refuses posting to the current group without a handoff recipient", async () => {
+    const { ctx } = context("computer-team");
+    await expect(
+      messagingTools.message_group!(
+        ctx,
+        callWith("message_group", { bot_id: undefined, message: "already here" }),
+      ),
+    ).resolves.toEqual({
+      error:
+        "you are already in this group; reply here directly, or pass bot_id to hand off to a teammate. Nothing was posted.",
+    });
+    expect(mocks.postToGroup).not.toHaveBeenCalled();
+    expect(mocks.handoffToGroupBot).not.toHaveBeenCalled();
+  });
+
+  it("resolves group_name when handing off from outside a group", async () => {
+    const { ctx } = context("computer-team");
+    (ctx.thread as { groupId: string | null }).groupId = null;
+    (ctx.deps.prisma as unknown as Record<string, unknown>).chatGroup = {
+      findMany: vi.fn(async () => [{ id: "group-launch" }]),
+      findFirst: vi.fn(async () => null),
+    };
+    await messagingTools.message_group!(
+      ctx,
+      callWith("message_group", { group_name: "Launch", message: "Take over" }),
+    );
+    expect(mocks.handoffToGroupBot).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      "group-launch",
+      expect.objectContaining({ bot_id: "bot-servo", message: "Take over" }),
+    );
   });
 });
 
@@ -456,8 +506,12 @@ describe("a member's private chat", () => {
   it("sends nothing to a group, a group's bot or a connected agent", async () => {
     const { ctx } = context("computer-team");
     const privateCtx = { ...ctx, privateMemberUserId: "user-1" } as RunContext;
-    for (const name of ["post_to_group", "handoff_to_bot", "message_agent"] as const) {
-      const result = await messagingTools[name]!(privateCtx, callWith(name, { group_id: "g" }));
+    for (const [name, args] of [
+      ["message_group", { bot_id: undefined, group_id: "g" }],
+      ["message_group", { group_id: "g" }],
+      ["message_agent", { group_id: "g" }],
+    ] as const) {
+      const result = await messagingTools[name]!(privateCtx, callWith(name, { ...args }));
       expect(result).toEqual({ error: expect.stringContaining("Nothing was sent.") });
     }
     expect(mocks.postToGroup).not.toHaveBeenCalled();
