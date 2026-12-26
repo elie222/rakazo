@@ -159,6 +159,8 @@ vi.mock("../../components/vault/vault-tile", () => ({
   VaultTile: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../../components/bots/bot-avatar", () => ({ BotAvatar: () => null }));
+vi.mock("../../components/integrations/connector-icon", () => ({ ConnectorIcon: () => null }));
 
 vi.mock("../../components/vault/vault-item-editor", async () => {
   const { createElement } = await import("react");

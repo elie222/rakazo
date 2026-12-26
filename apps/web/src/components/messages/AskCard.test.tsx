@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { i18n } from "@lingui/core";
+import { AnswerMentionTargets } from "@rakazo/chat-ui/hooks";
 import type { CardAnswer, LoginFieldInput } from "@rakazo/contracts";
 import {
   AGENT_IMPORT_ASK_ACTION_ID,
@@ -1143,6 +1144,78 @@ it("lets the user submit a custom answer via Something else", async () => {
   expect(onAnswer).toHaveBeenCalledWith("Tokyo");
   expect(button("CTokyoYour answer")!.getAttribute("aria-pressed")).toBe("true");
   expect(button("ABerlin")).toBeUndefined();
+});
+
+it("completes a bot in a custom answer before Enter submits the answer", async () => {
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  const onAnswer = vi.fn(async () => undefined);
+  await act(async () =>
+    root.render(
+      <AnswerMentionTargets
+        value={[
+          { kind: "connector", id: "app", name: "Maps" },
+          { kind: "bot", id: "one", name: "Maple" },
+          { kind: "bot", id: "two", name: "Market Research" },
+        ]}
+      >
+        <AskCard
+          block={{
+            kind: "ask",
+            text: "Which city?",
+            status: "pending",
+            actions: [
+              { id: "a", label: "Berlin" },
+              { id: "b", label: "Seoul" },
+            ],
+          }}
+          canAnswer
+          canDismiss
+          onAnswer={onAnswer}
+          onDismiss={async () => undefined}
+        />
+      </AnswerMentionTargets>,
+    ),
+  );
+  await act(async () => button("CSomething else")!.click());
+  const input = container.querySelector<HTMLInputElement>("input")!;
+  const press = async (key: string, keyCode = 0) =>
+    act(async () => {
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key, keyCode, bubbles: true, cancelable: true }),
+      );
+    });
+  const move = (position: number) =>
+    act(async () => {
+      input.setSelectionRange(position, position);
+      input.dispatchEvent(new Event("keyup", { bubbles: true }));
+    });
+  await type("Something else", "ask me@example.test");
+  expect(container.querySelector('[role="listbox"]')).toBeNull();
+  await type("Something else", "Ask @ma");
+  expect(container.querySelectorAll('[role="option"]')).toHaveLength(2);
+  await press("Enter", 229);
+  expect(input.value).toBe("Ask @ma");
+  await press("Escape");
+  await move(7);
+  expect(container.querySelector('[role="listbox"]')).toBeNull();
+  await move(6);
+  expect(container.querySelectorAll('[role="option"]')).toHaveLength(2);
+  await act(async () => input.blur());
+  expect(container.querySelector('[role="listbox"]')).toBeNull();
+  await act(async () => input.focus());
+  await move(7);
+  expect(container.querySelectorAll('[role="option"]')).toHaveLength(2);
+  await type("Something else", "Ask @m");
+  await press("ArrowDown");
+  await press("Enter");
+  expect(input.value).toBe("Ask @Market Research ");
+  expect(onAnswer).not.toHaveBeenCalled();
+  await act(async () => input.form!.requestSubmit());
+  expect(onAnswer).toHaveBeenCalledWith("Ask @Market Research");
 });
 
 it("undoes a settings change from chat while it still holds", async () => {

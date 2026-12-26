@@ -44,7 +44,7 @@ import {
   Spinner,
   Textarea,
 } from "@rakazo/ui-web";
-import { ArrowUp, Check, ChevronRight, MoreHorizontal, X } from "lucide-react";
+import { Check, ChevronRight, MoreHorizontal, X } from "lucide-react";
 import { Suspense, useState } from "react";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import type { RpcClient } from "../../lib/query/rpc";
@@ -54,6 +54,7 @@ import { BuiCard } from "../ai/primitives";
 import { ErrorBoundary, SectionLoadFailed } from "../ErrorBoundary";
 import { ChatCard } from "./ChatCard";
 import { ChatCardStatus } from "./ChatCardStatus";
+import { CustomAnswer } from "./CustomAnswer";
 import { OptionRow } from "./OptionRow";
 import { RoutineApprovalDetail } from "./RoutineApprovalDetail";
 
@@ -707,47 +708,12 @@ function PromptAskCard({
             )
           ) : !optionsClosed ? (
             customOpen ? (
-              <form
-                className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg bg-accent/50 px-2 py-1.5"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void submitAnswer(customDraft);
-                }}
-              >
-                <span
-                  aria-hidden
-                  className="grid size-7 shrink-0 place-items-center rounded-md border border-border bg-muted text-body-sm text-muted-foreground"
-                >
-                  {customLetter}
-                </span>
-                <Input
-                  autoFocus
-                  size="sm"
-                  aria-label={t`Something else`}
-                  placeholder={t`Something else`}
-                  value={customDraft}
-                  disabled={submitting}
-                  onChange={(event) => setCustomDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") {
-                      setCustomOpen(false);
-                      setCustomDraft("");
-                    }
-                  }}
-                  onBlur={() => {
-                    if (!customDraft.trim() && !submitting) setCustomOpen(false);
-                  }}
-                  className="flex-1 border-transparent bg-transparent px-0 text-body-lg shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent md:text-body-lg"
-                />
-                <Button
-                  type="submit"
-                  size="icon-xs"
-                  aria-label={t`Send`}
-                  disabled={submitting || !customDraft.trim()}
-                >
-                  <ArrowUp className="size-3.5" />
-                </Button>
-              </form>
+              <CustomAnswer
+                letter={customLetter}
+                submitting={submitting}
+                onAnswer={submitAnswer}
+                onClose={() => setCustomOpen(false)}
+              />
             ) : (
               <OptionRow
                 letter={customLetter}

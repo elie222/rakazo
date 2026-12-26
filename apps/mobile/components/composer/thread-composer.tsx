@@ -47,6 +47,7 @@ import type { ComposerDraftScope } from "../../lib/composer/composer-draft";
 import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import { useComposerHardwareEnterPreference } from "../../lib/composer/composer-enter-to-send-preference";
 import type { ComposerModel } from "../../lib/composer/composer-model";
+import { nativeEditCaret } from "../../lib/composer/native-edit-caret";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import type { ComposerSnapshot } from "../../lib/thread/send/thread-feedback";
 import { GlassSurface } from "../native/glass-surface";
@@ -362,28 +363,10 @@ export function ThreadComposer({
   }
 
   function updateDraft(nativeValue: string) {
-    // Native text changes can arrive before their selection event. Infer the end
-    // of the changed span so the picker never reads the previous caret position.
     const previous = draftRef.current;
     // The native input can report the text it already shows again, for instance after the
     // composer moved its caret. That is no edit, and the caret it implies would be the end.
     if (nativeValue === previous) return;
-    let prefix = 0;
-    while (
-      prefix < previous.length &&
-      prefix < nativeValue.length &&
-      previous[prefix] === nativeValue[prefix]
-    ) {
-      prefix += 1;
-    }
-    let suffix = 0;
-    while (
-      suffix < previous.length - prefix &&
-      suffix < nativeValue.length - prefix &&
-      previous[previous.length - suffix - 1] === nativeValue[nativeValue.length - suffix - 1]
-    ) {
-      suffix += 1;
-    }
     const edit = {
       beforeText: previous,
       afterText: nativeValue,
@@ -394,7 +377,7 @@ export function ThreadComposer({
     pendingNativeEdit.current = edit;
     selectionHistory.current = [];
     const { text: value, caret: widenedCaret } = applyNativeEdit(edit, nativeSelection.current);
-    const caret = widenedCaret ?? nativeValue.length - suffix;
+    const caret = widenedCaret ?? nativeEditCaret(previous, nativeValue);
     if (widenedCaret !== null) nativeSelection.current = { start: caret, end: caret };
     setSelection(widenedCaret === null ? undefined : nativeSelection.current);
     updatePickerQueries(value, caret);

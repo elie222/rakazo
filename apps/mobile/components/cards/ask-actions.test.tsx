@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { AnswerMentionTargets } from "@rakazo/chat-ui/hooks";
 import type { ReactNode } from "react";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
@@ -30,22 +31,31 @@ vi.mock("react-native", () => ({
       },
       children,
     ),
+  ScrollView: ({ children }: { children: ReactNode }) => children,
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
   TextInput: ({
     accessibilityLabel,
     value,
     onChangeText,
+    onSelectionChange,
     onSubmitEditing,
   }: {
     accessibilityLabel?: string;
     value?: string;
+    onSelectionChange?: (event: {
+      nativeEvent: { selection: { start: number; end: number } };
+    }) => void;
     onChangeText?: (text: string) => void;
     onSubmitEditing?: () => void;
   }) =>
     createElement("input", {
       "aria-label": accessibilityLabel,
       value: value ?? "",
+      onClick: ({ currentTarget }: { currentTarget: HTMLInputElement }) => {
+        const start = currentTarget.selectionStart!;
+        onSelectionChange?.({ nativeEvent: { selection: { start, end: start } } });
+      },
       onChange: (event: { target: { value: string } }) => onChangeText?.(event.target.value),
       onKeyDown: (event: { key: string }) => {
         if (event.key === "Enter") onSubmitEditing?.();
@@ -54,6 +64,8 @@ vi.mock("react-native", () => ({
   View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
 }));
 vi.mock("../../lib/native/native", () => ({ native: {}, useMobileTokens: () => ({}) }));
+vi.mock("../bots/bot-avatar", () => ({ BotAvatar: () => null }));
+vi.mock("../integrations/connector-icon", () => ({ ConnectorIcon: () => null }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../native/native-action-button", () => ({
   NativeActionButton: ({ label }: { label: string }) =>
@@ -147,7 +159,11 @@ it("lets the user type a custom answer via Something else", async () => {
     { id: "draft", label: "Draft emails" },
   ];
   await act(async () =>
-    root.render(<AskActions actions={actions} approval={false} onAnswer={onAnswer} />),
+    root.render(
+      <AnswerMentionTargets value={[{ kind: "bot", id: "weekly", name: "Weekly Reports" }]}>
+        <AskActions actions={actions} approval={false} onAnswer={onAnswer} />
+      </AnswerMentionTargets>,
+    ),
   );
 
   const other = container.querySelector<HTMLButtonElement>('button[aria-label="Something else"]');
@@ -156,14 +172,33 @@ it("lets the user type a custom answer via Something else", async () => {
 
   const input = container.querySelector<HTMLInputElement>('input[aria-label="Something else"]');
   expect(input).not.toBeNull();
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-    setter?.call(input, "Track weekly metrics");
-    input!.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  const edit = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const move = (offset: number) =>
+    act(async () => {
+      input!.setSelectionRange(offset, offset);
+      input!.click();
+    });
+  const bot = () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="@Weekly Reports"]');
+  await edit("Ask  now");
+  // Native selection may arrive before the text containing the edit.
+  await move(7);
+  await edit("Ask @we now");
+  expect(bot()).not.toBeNull();
+  await act(async () => bot()!.click());
+  expect(input!.value).toBe("Ask @Weekly Reports now");
+  expect(onAnswer).not.toHaveBeenCalled();
+  await move("Ask @Weekly Reports ".length);
+  expect(bot()).toBeNull();
+  await move(7);
+  expect(bot()).not.toBeNull();
   const send = container.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
   expect(send).not.toBeNull();
   await act(async () => send!.click());
 
-  expect(onAnswer).toHaveBeenCalledWith("Track weekly metrics");
+  expect(onAnswer).toHaveBeenCalledWith("Ask @Weekly Reports now");
 });

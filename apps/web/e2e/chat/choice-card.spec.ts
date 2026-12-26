@@ -100,6 +100,13 @@ test("renders tappable choice buttons and submits the offered action id", async 
   await captureScreenshot(page, testInfo, "choice-card-narrow");
 
   await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole("button", { name: /Something else/ }).click();
+  const answer = page.getByRole("combobox", { name: "Something else" });
+  await answer.fill("Ask @");
+  await expect(page.getByRole("listbox", { name: "Mentions" })).toBeVisible();
+  await captureScreenshot(page, testInfo, "choice-card-bot-mentions");
+  await answer.press("Enter");
+  await expect(answer).toHaveValue(/^Ask @.+ /);
   const questionColor = await prompt.evaluate((node) => getComputedStyle(node).color);
   await seoul.click();
 
