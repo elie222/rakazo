@@ -4,12 +4,15 @@ import type { ThinkingLevel } from "@rakazo/contracts";
 import { ThinkingLevelSchema } from "@rakazo/contracts";
 import { isTimeoutError, readResponseWithin } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import type { CyberAccessProgram } from "../../../models/endpoints/codex-model-fields.js";
 import {
   CODEX_CLIENT_VERSION,
   INVALID,
+  parseCyberAccessPrograms,
   parseReasoningEfforts,
   parseSupportsImages,
   stringListContains,
+  supportsOptionalDaybreak,
 } from "../../../models/endpoints/codex-model-fields.js";
 import { readModelCredential } from "../../../models/model-credential-read.js";
 import type { StoredModelSecret } from "../../../models/model-secret.js";
@@ -19,7 +22,7 @@ import { LiveCatalogCache, liveModelCatalogEnabled } from "./pi-live-cache.js";
 import type { CatalogSpaceAuth } from "./pi-live-catalog.js";
 import { liveCatalogEntry, overlayLiveCatalog } from "./pi-live-catalog.js";
 import type { PiCatalogEntry } from "./pi-models.js";
-import { listPiCatalog } from "./pi-models.js";
+import { catalogModelLabel, listPiCatalog } from "./pi-models.js";
 import { CHATGPT_OAUTH_PROVIDER, oauthCredentialAccountId } from "./pi-oauth.js";
 
 /**
@@ -46,11 +49,14 @@ const CATALOG_STALE_MAX_AGE_MS = 4 * 60 * 60_000;
 
 export type CodexCatalogModel = {
   slug: string;
+  displayName?: string;
   reasoningEfforts: string[];
   contextWindow?: number;
   /** Absent when the account list omits `input_modalities`. */
   supportsImages?: boolean;
   supportsFastTier: boolean;
+  /** Advertised `available_access_programs.cyber` values for this account and model. */
+  cyberAccessPrograms?: CyberAccessProgram[];
 };
 
 export type CodexCatalogFailureReason = "transport" | "timeout" | "http" | "malformed";
@@ -160,20 +166,25 @@ export function parseCodexCatalog(payload: unknown): CodexCatalogModel[] | undef
     const contextWindow = parseContextWindow(entry.context_window);
     const supportsImages = parseSupportsImages(entry.input_modalities);
     const supportsFastTier = stringListContains(entry.additional_speed_tiers, "fast");
+    const cyberAccessPrograms = parseCyberAccessPrograms(entry.available_access_programs);
+    const displayName = parseDisplayName(entry.display_name);
     if (
       reasoningEfforts === INVALID ||
       contextWindow === INVALID ||
       supportsImages === INVALID ||
-      supportsFastTier === INVALID
+      supportsFastTier === INVALID ||
+      cyberAccessPrograms === INVALID
     ) {
       return undefined;
     }
     catalog.push({
       slug: entry.slug,
+      ...(displayName ? { displayName } : {}),
       reasoningEfforts,
       ...(contextWindow !== undefined ? { contextWindow } : {}),
       ...(supportsImages !== undefined ? { supportsImages } : {}),
       supportsFastTier,
+      ...(cyberAccessPrograms !== undefined ? { cyberAccessPrograms } : {}),
     });
   }
   return catalog;
@@ -182,6 +193,13 @@ export function parseCodexCatalog(payload: unknown): CodexCatalogModel[] | undef
 /** Printable non-space ASCII only, bounded length. */
 function isValidSlug(slug: string): boolean {
   return /^[\x21-\x7e]{1,1024}$/.test(slug);
+}
+
+function parseDisplayName(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 256 || /[\p{Cc}\p{Cf}\p{Cs}]/u.test(trimmed)) return undefined;
+  return trimmed;
 }
 
 function parseContextWindow(value: unknown): number | undefined | typeof INVALID {
@@ -437,24 +455,37 @@ export function applyCodexLiveCatalog(
   const candidateIds = new Set(
     oauthCodexSecretIds(auth).flatMap((secretId) => [...(trusted.get(secretId)?.keys() ?? [])]),
   );
+  const daybreakControlFor = (live: ReadonlyMap<string, CodexCatalogModel> | undefined) =>
+    Boolean(
+      live &&
+        [...live.values()].some((model) => supportsOptionalDaybreak(model.cyberAccessPrograms)),
+    );
   for (const id of candidateIds) {
     if (knownSlugs.has(id)) continue;
     const entry = liveCatalogEntry(CHATGPT_OAUTH_PROVIDER, id);
-    const model = entry && resolve(entry)?.get(id);
-    if (entry && model) additions.push(withLiveFields(entry, model));
+    const live = entry ? resolve(entry) : undefined;
+    const model = live?.get(id);
+    if (entry && model)
+      additions.push(withLiveFields(entry, model, daybreakControlFor(live), true));
   }
   return overlayLiveCatalog(
     retained,
     listPiCatalog(),
     (entry) => {
-      const model = resolve(entry)?.get(entry.id);
-      return model ? withLiveFields(entry, model) : undefined;
+      const live = resolve(entry);
+      const model = live?.get(entry.id);
+      return model ? withLiveFields(entry, model, daybreakControlFor(live), false) : undefined;
     },
     additions,
   );
 }
 
-function withLiveFields(entry: PiCatalogEntry, model: CodexCatalogModel): PiCatalogEntry {
+function withLiveFields(
+  entry: PiCatalogEntry,
+  model: CodexCatalogModel,
+  daybreakControl: boolean,
+  isAddition: boolean,
+): PiCatalogEntry {
   const thinkingLevels = liveThinkingLevels(model);
   // An explicit account answer decides image input. An omitted list keeps the entry's own.
   const withImages =
@@ -463,9 +494,16 @@ function withLiveFields(entry: PiCatalogEntry, model: CodexCatalogModel): PiCata
     model.contextWindow === undefined
       ? withImages
       : { ...withImages, contextWindow: model.contextWindow };
+  const withLabel =
+    isAddition && model.displayName
+      ? { ...withContext, label: catalogModelLabel(entry.id, model.displayName) }
+      : withContext;
+  const withDaybreak = daybreakControl
+    ? { ...withLabel, daybreakControl: true as const }
+    : withLabel;
   return thinkingLevels
-    ? { ...withContext, reasoning: true, thinkingLevels }
-    : { ...withContext, reasoning: entry.reasoning || model.reasoningEfforts.length > 0 };
+    ? { ...withDaybreak, reasoning: true, thinkingLevels }
+    : { ...withDaybreak, reasoning: entry.reasoning || model.reasoningEfforts.length > 0 };
 }
 
 function liveThinkingLevels(model: CodexCatalogModel): ThinkingLevel[] | undefined {

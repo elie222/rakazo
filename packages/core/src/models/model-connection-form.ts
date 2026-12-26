@@ -28,6 +28,7 @@ type CatalogModel = Pick<
   | "thinkingLevels"
   | "routingFields"
   | "dataRetentionControl"
+  | "daybreakControl"
   | "endpointPresets"
 >;
 type DefaultModel = { defaultProvider: string | null; defaultModel: string | null };
@@ -44,6 +45,8 @@ export type ConnectionFormFields = {
   region?: string;
   /** Present only for a provider that can restrict data retention. */
   zeroDataRetention?: boolean;
+  /** Present only when the connected account offers Daybreak (or already has it on). */
+  daybreak?: boolean;
 };
 
 /** Model to keep selected after a personal CLI probe returns the models it offers. */
@@ -108,6 +111,7 @@ export function connectionFormFields(input: {
     | "projectId"
     | "region"
     | "zeroDataRetention"
+    | "daybreak"
   >;
   /** Prefills a new OpenAI-compatible connection, such as a hosted preset. */
   presetBaseUrl?: string;
@@ -142,6 +146,10 @@ export function connectionFormFields(input: {
     ...(catalog.some((entry) => entry.provider === provider && entry.dataRetentionControl)
       ? { zeroDataRetention: credential?.zeroDataRetention === true }
       : {}),
+    ...(catalog.some((entry) => entry.provider === provider && entry.daybreakControl) ||
+    credential?.daybreak === true
+      ? { daybreak: credential?.daybreak === true }
+      : {}),
   };
 }
 
@@ -154,6 +162,19 @@ export function dataRetentionDirty(
   return (
     selected.dataRetentionControl === true &&
     (zeroDataRetention === true) !== (credential?.zeroDataRetention === true)
+  );
+}
+
+/** Whether a ChatGPT connection's Daybreak toggle differs from the saved connection. */
+export function daybreakDirty(
+  selected: Pick<ModelCatalogEntry, "daybreakControl">,
+  daybreak: boolean | undefined,
+  credential?: Pick<ModelCredential, "authKind" | "daybreak">,
+): boolean {
+  return (
+    credential?.authKind === "oauth" &&
+    (selected.daybreakControl === true || credential.daybreak === true) &&
+    (daybreak === true) !== (credential.daybreak === true)
   );
 }
 
@@ -216,10 +237,18 @@ export function modelConnectRequest(input: {
     | "thinkingLevels"
     | "routingFields"
     | "dataRetentionControl"
+    | "daybreakControl"
   >;
   credential?: Pick<
     ModelCredential,
-    "modelId" | "thinkingLevel" | "projectId" | "region" | "baseUrl" | "cacheCapabilities"
+    | "modelId"
+    | "thinkingLevel"
+    | "projectId"
+    | "region"
+    | "baseUrl"
+    | "cacheCapabilities"
+    | "authKind"
+    | "daybreak"
   >;
   credentialId: string | null;
   settingsOnly?: boolean;
@@ -310,6 +339,10 @@ export function modelConnectRequest(input: {
       // Always explicit, so turning it off clears the stored value.
       ...(selected.dataRetentionControl
         ? { zeroDataRetention: form.zeroDataRetention === true }
+        : {}),
+      ...(credential?.authKind === "oauth" &&
+      (selected.daybreakControl || credential.daybreak === true)
+        ? { daybreak: form.daybreak === true }
         : {}),
       modelId: selected.id,
       // A save without a key leaves the stored effort alone while the model and effort stay

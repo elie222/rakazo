@@ -131,7 +131,7 @@ describe("fetchCodexCatalog", () => {
     expect(result.status).toBe("ok");
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const [url, init] = fetchImpl.mock.calls[0]!;
-    expect(String(url)).toBe(`${CODEX_MODELS_ENDPOINT}?client_version=0.177.1`);
+    expect(String(url)).toBe(`${CODEX_MODELS_ENDPOINT}?client_version=0.180.0`);
     const headers = new Headers(init?.headers);
     expect(headers.get("authorization")).toBe(`Bearer ${ACCESS_TOKEN}`);
     expect(headers.get("chatgpt-account-id")).toBe(ACCOUNT_ID);
@@ -1363,6 +1363,77 @@ describe("applyCodexLiveCatalog", () => {
     expect(imagesOf(parsed(undefined), terra)).toBe(false);
     expect(imagesOf(parsed(["text"]), sol)).toBe(false);
     expect(imagesOf(parsed(["text"]), terra)).toBe(false);
+  });
+
+  it("parses available_access_programs, display_name, and sets daybreakControl only for optional Daybreak", () => {
+    const parsed = parseCodexCatalog(
+      catalogPayload([
+        {
+          slug: SOL,
+          visibility: "list",
+          supported_in_api: true,
+          available_access_programs: {
+            cyber: ["standard", "daybreak_blue", "future_program"],
+            daybreak_availability: "available",
+          },
+        },
+        {
+          slug: "gpt-6.2-cyber",
+          display_name: "GPT-6.2 Cyber",
+          visibility: "list",
+          supported_in_api: true,
+          available_access_programs: {
+            cyber: ["daybreak_red"],
+            daybreak_availability: "available",
+          },
+        },
+      ]),
+    );
+    expect(parsed).toBeDefined();
+    expect(parsed![0]?.cyberAccessPrograms).toEqual(["standard", "daybreak_blue"]);
+    expect(parsed![1]?.displayName).toBe("GPT-6.2 Cyber");
+    expect(parsed![1]?.cyberAccessPrograms).toEqual(["daybreak_red"]);
+
+    const merged = applyCodexLiveCatalog(base, oauthAuth, liveFor({ "secret-a": parsed! }));
+    const solEntry = merged.find(
+      (entry) => entry.provider === CHATGPT_OAUTH_PROVIDER && entry.id === SOL,
+    );
+    const cyberEntry = merged.find(
+      (entry) => entry.provider === CHATGPT_OAUTH_PROVIDER && entry.id === "gpt-6.2-cyber",
+    );
+    expect(solEntry?.daybreakControl).toBe(true);
+    expect(cyberEntry?.label).toBe("GPT-6.2 Cyber");
+    expect(cyberEntry?.daybreakControl).toBe(true);
+
+    // An account with only Daybreak-only models (no optional dual-mode model) needs no toggle.
+    const daybreakOnly = applyCodexLiveCatalog(
+      base,
+      oauthAuth,
+      liveFor({
+        "secret-a": [
+          liveModel(SOL, { cyberAccessPrograms: ["standard"] }),
+          liveModel("gpt-6.2-cyber", { cyberAccessPrograms: ["daybreak_red"] }),
+        ],
+      }),
+    );
+    expect(
+      daybreakOnly.find((entry) => entry.provider === CHATGPT_OAUTH_PROVIDER && entry.id === SOL)
+        ?.daybreakControl,
+    ).toBeUndefined();
+
+    // Malformed available_access_programs rejects the catalog rather than silently wiping it.
+    expect(
+      parseCodexCatalog(
+        catalogPayload([
+          {
+            slug: SOL,
+            visibility: "list",
+            supported_in_api: true,
+            available_access_programs: { cyber: "daybreak_blue" },
+          },
+        ]),
+      ),
+    ).toBeUndefined();
   });
 
   it("leaves other providers untouched", () => {

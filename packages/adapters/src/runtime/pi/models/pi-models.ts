@@ -71,6 +71,7 @@ export type PiCatalogEntry = {
   catalogProbe?: boolean;
   routingFields?: ModelRoutingField[];
   dataRetentionControl?: true;
+  daybreakControl?: true;
   endpointPresets?: CompatibleEndpointPreset[];
   live?: true;
 };

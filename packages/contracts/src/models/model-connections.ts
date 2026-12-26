@@ -159,6 +159,8 @@ export const ModelCredentialSchema = z.object({
   region: z.string().optional(),
   /** Requests only reach endpoints that keep no prompts or replies. Absent means off. */
   zeroDataRetention: z.boolean().optional(),
+  /** Send the Daybreak access program on eligible ChatGPT models. Absent means off. */
+  daybreak: z.boolean().optional(),
   modelId: z.string().optional(),
   reasoning: z.boolean().optional(),
   thinkingLevel: ThinkingLevelSchema.nullable().optional(),
@@ -351,6 +353,8 @@ export const ModelConnectInputSchema = z
     region: z.string().optional(),
     /** Omitted keeps the saved choice; false turns it off. */
     zeroDataRetention: z.boolean().optional(),
+    /** Omitted keeps the saved choice; false turns it off. */
+    daybreak: z.boolean().optional(),
     headers: ModelHeadersSchema.optional(),
     baseUrl: z.string().optional(),
     apiProtocol: ModelApiProtocolSchema.optional(),
@@ -544,6 +548,8 @@ export const ModelCatalogEntrySchema = z.object({
   routingFields: z.array(ModelRoutingFieldSchema).optional(),
   /** A connection can limit requests to endpoints that keep no prompts or replies. */
   dataRetentionControl: z.literal(true).optional(),
+  /** The connected account offers optional Daybreak mode on its models. */
+  daybreakControl: z.literal(true).optional(),
   /** Hosted services this connection type offers by name. */
   endpointPresets: z.array(CompatibleEndpointPresetSchema).optional(),
   /** Listed by the provider's live models list but not in the bundled catalog. */
