@@ -77,6 +77,16 @@ describe("resolveVoiceKey", () => {
     );
   });
 
+  it("uses the API key of a Mistral model connection", async () => {
+    const { deps: d } = deps({
+      credentials: [credential("mistral", 1_000, "mistral")],
+      secrets: { "secret-mistral": "mistral-model-key" },
+    });
+    await expect(resolveVoiceKey(d, scope, "mistral", modelConnectionVoiceSecret())).resolves.toBe(
+      "mistral-model-key",
+    );
+  });
+
   it("refuses a linked OpenRouter connection set to zero data retention", async () => {
     const { deps: d } = deps({
       credentials: [credential("zdr", 1_000, "openrouter")],

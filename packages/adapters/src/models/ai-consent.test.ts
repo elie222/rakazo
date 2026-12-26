@@ -18,6 +18,11 @@ describe("mobile AI recipient disclosure", () => {
   it("adds no detail for direct providers", () => {
     expect(aiRecipient({ provider: "openai", use: "model" })?.detail).toBe("");
   });
+  it("links Mistral disclosures directly to its privacy policy", () => {
+    expect(aiRecipient({ provider: "mistral", use: "voice" })?.privacyUrl).toBe(
+      "https://legal.mistral.ai/terms/privacy-policy",
+    );
+  });
   it("supports custom endpoints without exposing secrets or inventing a provider policy", () => {
     const recipient = aiRecipient({
       provider: "openai-compatible",

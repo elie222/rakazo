@@ -294,6 +294,7 @@ export * from "./providers/voice/cartesia/cartesia-voice.js";
 export * from "./providers/voice/elevenlabs/elevenlabs-voice.js";
 export * from "./providers/voice/fish-audio/fish-audio-voice.js";
 export * from "./providers/voice/macos/macos-voice.js";
+export * from "./providers/voice/mistral/mistral-voice.js";
 export * from "./providers/voice/openai/openai-voice.js";
 export * from "./providers/voice/openai-compatible/openai-compatible-voice.js";
 export * from "./providers/voice/scripted/scripted-voice.js";

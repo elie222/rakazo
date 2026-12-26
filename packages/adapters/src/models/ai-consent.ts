@@ -16,6 +16,7 @@ const PRIVACY_URLS: Record<string, string> = {
   cartesia: "https://cartesia.ai/legal/privacy",
   "fish-audio": "https://fish.audio/privacy/",
   xai: "https://x.ai/legal/privacy-policy",
+  mistral: "https://legal.mistral.ai/terms/privacy-policy",
   supermemory: "https://supermemory.ai/privacy",
   honcho: "https://app.honcho.dev/privacy",
   hindsight: "https://vectorize.io/privacy",
