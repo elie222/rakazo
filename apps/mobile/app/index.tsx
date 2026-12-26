@@ -42,6 +42,7 @@ import {
   currentReadySessionGeneration,
   currentSessionAccountGeneration,
   currentSessionGeneration,
+  peekSettledSessionToken,
   settledSessionToken,
   subscribeSessionGeneration,
 } from "../lib/api/session";
@@ -49,13 +50,18 @@ import { errorText } from "../lib/api/user-error";
 import { resolveMobileAppearance } from "../lib/appearance/appearance";
 import { signOut } from "../lib/auth/api-auth";
 import { explicitSignInRoute } from "../lib/auth/auth-routing";
-import { hasSignedInBefore, rememberSignedIn } from "../lib/auth/returning-user";
+import {
+  getCachedSignedInBefore,
+  hasSignedInBefore,
+  rememberSignedIn,
+} from "../lib/auth/returning-user";
 import { useUiLocale } from "../lib/i18n/i18n";
 import { fetchSpaceActivity } from "../lib/inbox/activity";
 import { useArchivedCount } from "../lib/inbox/archived/use-archived-count";
 import { chatRpc } from "../lib/inbox/chat-rpc";
 import type { CreateAction } from "../lib/inbox/create-chooser";
 import { creationSpace } from "../lib/inbox/create-chooser";
+import { getSettledStartupSession } from "../lib/inbox/inbox-cache-disk";
 import { onInboxChanged, onOpenChatFromInbox } from "../lib/inbox/inbox-changes";
 import { retainInboxValue } from "../lib/inbox/inbox-retention";
 import type { InboxSpace } from "../lib/inbox/inbox-spaces";
@@ -90,7 +96,11 @@ import { native, useThemedStyles } from "../lib/native/native";
 import { iosAtLeast } from "../lib/native/native-controls";
 import { forgetAppBadge, syncInboxAppBadge, unreadChatCount } from "../lib/notifications/app-badge";
 import { registerPushToken } from "../lib/notifications/push";
-import { loadActivityMode, saveActivityMode } from "../lib/preferences/activity-mode";
+import {
+  getCachedActivityMode,
+  loadActivityMode,
+  saveActivityMode,
+} from "../lib/preferences/activity-mode";
 import { queryClient, rpcQuery } from "../lib/query/query";
 import {
   openInboxChat,
@@ -193,27 +203,37 @@ function Home({
     creatingFirstBot,
     loadBots,
     refreshBots,
-  } = useInbox(spaceActionRef, paneVisible);
-  const [sessionLoaded, setSessionLoaded] = useState(false);
-  const [hasSession, setHasSession] = useState(false);
-  const [returningUser, setReturningUser] = useState(false);
+  } = useInbox(spaceActionRef);
+  const [initialSession] = useState(() => {
+    const startup = getSettledStartupSession();
+    if (startup) return startup;
+    const peeked = peekSettledSessionToken();
+    const before = getCachedSignedInBefore();
+    return peeked !== undefined && before !== null
+      ? { hasSession: Boolean(peeked), returningUser: before }
+      : null;
+  });
+  const [sessionLoaded, setSessionLoaded] = useState(() => initialSession !== null);
+  const [hasSession, setHasSession] = useState(() => initialSession?.hasSession ?? false);
+  const [returningUser, setReturningUser] = useState(() => initialSession?.returningUser ?? false);
   const [organizeTarget, setOrganizeTarget] = useState<OrganizeTarget | null>(null);
   const organizeRequestId = useRef(0);
-  const [activityMode, setActivityMode] = useState(false);
-  const [activityModeLoaded, setActivityModeLoaded] = useState(false);
+  const [initialActivityMode] = useState(() => getCachedActivityMode());
+  const [activityMode, setActivityMode] = useState(() => initialActivityMode ?? false);
+  const [activityModeLoaded, setActivityModeLoaded] = useState(() => initialActivityMode !== null);
   const [spaceBusy, setSpaceBusy] = useState(false);
   const [spaceRecoveryId, setSpaceRecoveryId] = useState<string | null>(null);
   const userId = me?.userId;
   const { collapsed, toggleCollapsed, loaded: collapsedLoaded } = useCollapsedSections(userId);
-  // Collapsed sections and the view load before the inbox first renders, so neither jumps on launch.
   const ready = sessionLoaded && collapsedLoaded && activityModeLoaded;
 
   useEffect(() => {
+    if (activityModeLoaded) return;
     void loadActivityMode().then((on) => {
       setActivityMode(on);
       setActivityModeLoaded(true);
     });
-  }, []);
+  }, [activityModeLoaded]);
 
   useInboxPrompts(paneVisible, userId);
 
@@ -234,23 +254,22 @@ function Home({
   }, []);
 
   useEffect(() => {
+    if (sessionLoaded) return;
     void Promise.all([settledSessionToken(), hasSignedInBefore()]).then(([token, before]) => {
-      // Sessions saved before this mark existed are recorded on their first open.
       if (token) void rememberSignedIn();
       setHasSession(Boolean(token));
       setReturningUser(before);
       setSessionLoaded(true);
     });
-  }, []);
+  }, [sessionLoaded]);
 
   useEffect(() => {
     if (!hasSession || onShareSelect) return;
     void registerPushToken().catch(() => undefined);
   }, [hasSession, onShareSelect]);
 
-  // Show the inbox saved on this device until the first live load replaces it.
   useEffect(() => {
-    if (!hasSession) return;
+    if (!hasSession || me !== null || inboxLoaded.current) return;
     let cancelled = false;
     void loadSavedInbox().then((saved) => {
       if (cancelled || !saved || inboxLoaded.current) return;
@@ -263,15 +282,21 @@ function Home({
     return () => {
       cancelled = true;
     };
-  }, [hasSession]);
+  }, [hasSession, me]);
 
   const inboxShown = hasSession && paneVisible;
-  useRosterSignals(loadBots, inboxShown);
-  useSpaceChanges("preferences", loadBots, inboxShown, { onForeground: false });
+  // Keep phone inbox live while a chat sits above it so Back paints up-to-date bots with zero reload.
+  const rosterActive = hasSession && (onShareSelect || embedded ? paneVisible : true);
+  useRosterSignals(loadBots, rosterActive);
+  useSpaceChanges("preferences", loadBots, rosterActive, { onForeground: false });
   useEffect(
     () =>
-      paneVisible ? onInboxChanged(() => void refreshBots().catch(() => undefined)) : undefined,
-    [paneVisible, refreshBots],
+      rosterActive
+        ? onInboxChanged(
+            () => void (paneVisible ? refreshBots() : loadBots()).catch(() => undefined),
+          )
+        : undefined,
+    [rosterActive, paneVisible, refreshBots, loadBots],
   );
 
   const hasPinnedPages = usePinnedPages(hasSession && !onShareSelect).length > 0;

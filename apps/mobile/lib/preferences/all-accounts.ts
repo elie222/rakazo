@@ -96,6 +96,11 @@ export async function toggleCollapsedAccount(key: string): Promise<ReadonlySet<s
   return collapsedAccounts.set(next);
 }
 
+/** Preloads all multi-account inbox preferences during startup to avoid a single-to-multi-account layout jump. */
+export async function preloadAccountInboxPreferences(): Promise<void> {
+  await Promise.all([allAccounts.load(), accountOrder.load(), collapsedAccounts.load()]);
+}
+
 export function useAllAccounts() {
   useEffect(() => {
     void allAccounts.load();

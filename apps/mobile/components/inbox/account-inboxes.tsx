@@ -1,18 +1,22 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { useQueries } from "@tanstack/react-query";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { Text } from "react-native";
 import { currentApiBase, readSessionInbox } from "../../lib/api/api";
 import { inboxAccountTitle, otherAccounts } from "../../lib/api/server-menu";
 import type { ParkedAccount } from "../../lib/api/server-sessions";
 import {
   currentSessionAccount,
+  forgetServerSession,
+  invalidateAccountCache,
   loadServerSession,
   parkedAccounts,
   subscribeParkedAccounts,
 } from "../../lib/api/server-sessions";
 import type { ResolvedAppearance } from "../../lib/appearance/appearance";
+import { inboxCache, useInboxCacheSnapshot } from "../../lib/inbox/inbox-cache";
 import type { InboxItem, InboxSpace } from "../../lib/inbox/inbox-spaces";
 import { inboxItemKey, parkedInboxChats } from "../../lib/inbox/inbox-spaces";
 import { useSnoozeClock } from "../../lib/inbox/use-snooze-clock";
@@ -68,11 +72,89 @@ export function listRowKey(row: ListRow) {
     : inboxItemKey(row);
 }
 
+const PARKED_INBOX_STALE_MS = 60_000;
+const PARKED_INBOX_GC_MS = 30 * 60_000;
+
 async function loadInbox(account: ParkedAccount) {
-  const kept = await loadServerSession(account.apiBase, account.userId);
-  if (!kept.ok || !kept.value || !parkedAccounts().includes(account)) return null;
-  const { token, spaceId } = kept.value;
-  return readSessionInbox({ ...accountServer(account), token }, spaceId);
+  const key = accountKey(account);
+  let epoch = inboxCache.syncStart(key);
+  let committed = false;
+  try {
+    const kept = await loadServerSession(account.apiBase, account.userId);
+    if (!kept.ok) return inboxCache.get(key).parked;
+    if (!kept.value || !parkedAccounts().includes(account)) {
+      if (!kept.value && epoch === inboxCache.epoch(key)) {
+        invalidateAccountCache(account.apiBase, account.userId);
+      }
+      return null;
+    }
+    const { token, spaceId } = kept.value;
+    const session = { ...accountServer(account), token };
+    let unauthorized = false;
+    let fresh = await readSessionInbox(session, spaceId, {
+      onUnauthorized: () => {
+        unauthorized = true;
+      },
+    });
+    if (unauthorized) {
+      // Stale request (account was signed out, evicted, switched, or replaced while in flight): abandon cleanly.
+      if (epoch !== inboxCache.epoch(key) || !parkedAccounts().includes(account)) {
+        return null;
+      }
+      // Immediately clear cached rows for the rejected Space/session (memory + disk) before
+      // probing whether the token itself is still valid.
+      invalidateAccountCache(account.apiBase, account.userId);
+      if (spaceId) {
+        // A deleted or inaccessible Space also returns 401; probe without the Space header
+        // before evicting the parked session itself.
+        unauthorized = false;
+        epoch = inboxCache.syncStart(key);
+        fresh = await readSessionInbox(session, "", {
+          onUnauthorized: () => {
+            unauthorized = true;
+          },
+        });
+        if (epoch !== inboxCache.epoch(key) || !parkedAccounts().includes(account)) {
+          return null;
+        }
+        if (!fresh && !unauthorized) {
+          // Keep the parked session on a transient fallback error; its rejected cache is already cleared.
+          return null;
+        }
+      }
+    }
+    if (unauthorized) {
+      // Only evict if this parked account still holds the rejected token (not a newer sign-in).
+      if (parkedAccounts().includes(account)) {
+        const currentKept = await loadServerSession(account.apiBase, account.userId);
+        if (currentKept.ok && (!currentKept.value || currentKept.value.token === token)) {
+          invalidateAccountCache(account.apiBase, account.userId);
+          await forgetServerSession(account.apiBase, account.userId);
+        }
+      }
+      return null;
+    }
+    if (!fresh) {
+      // Keep any local-first snapshot on transient offline failures instead of regressing to Unavailable.
+      return inboxCache.get(key).parked;
+    }
+    if (epoch !== inboxCache.epoch(key) || !parkedAccounts().includes(account)) {
+      return null;
+    }
+    const parkedSnapshot = {
+      id: fresh.id,
+      name: fresh.name,
+      bots: fresh.bots,
+      groups: fresh.groups,
+      botSections: fresh.botSections,
+      savedAt: Date.now(),
+    };
+    committed = inboxCache.commitLive(key, epoch, { parked: parkedSnapshot });
+    if (committed) inboxCache.persistAccount(account, epoch);
+    return inboxCache.get(key).parked ?? parkedSnapshot;
+  } finally {
+    if (!committed) inboxCache.syncFail(key, epoch);
+  }
 }
 
 export function useAccountInboxes(
@@ -91,21 +173,44 @@ export function useAccountInboxes(
   const showAll = useAllAccounts();
   const savedOrder = useAccountOrder();
   const collapsed = useCollapsedAccounts();
+  const cachedInboxes = useInboxCacheSnapshot();
   const others = enabled && showAll ? otherAccounts(current, active, parked) : [];
   const foreground = useAppForeground();
   const switching = useAccountSwitching(current, active);
+  // Hydrate any newly enabled parked account from disk immediately so it paints before network answers.
+  useEffect(() => {
+    for (const account of others) {
+      if (inboxCache.get(accountKey(account)).source === "empty") {
+        void bestEffort("hydrate parked account inbox", inboxCache.hydrateParkedAccount(account));
+      }
+    }
+  }, [others]);
   const results = useQueries({
-    queries: others.map((account) => ({
-      queryKey: ["parked-inbox", account.apiBase, account.userId, account.leftAt],
-      queryFn: () => loadInbox(account),
-      enabled: visible && foreground,
-      staleTime: 0,
-      gcTime: 0,
-    })),
+    queries: others.map((account) => {
+      const entry = cachedInboxes.get(accountKey(account));
+      const cached = entry?.parked;
+      return {
+        queryKey: ["parked-inbox", account.apiBase, account.userId] as const,
+        queryFn: () => loadInbox(account),
+        enabled: visible && foreground,
+        staleTime: PARKED_INBOX_STALE_MS,
+        gcTime: PARKED_INBOX_GC_MS,
+        ...(cached
+          ? {
+              initialData: cached,
+              // Disk-hydrated snapshots always revalidate in the background; live snapshots stay warm for staleTime.
+              initialDataUpdatedAt: entry.source === "live" ? cached.savedAt : 0,
+            }
+          : {}),
+      };
+    }),
   });
   const now = useSnoozeClock([
     ...activeSpaces.flatMap((space) => [...space.bots, ...space.groups]),
-    ...results.flatMap(({ data }) => (data ? [...data.bots, ...data.groups] : [])),
+    ...others.flatMap((account, index) => {
+      const data = results[index]?.data ?? cachedInboxes.get(accountKey(account))?.parked;
+      return data ? [...data.bots, ...data.groups] : [];
+    }),
   ]);
   const accountInUse = { apiBase: current, email: active?.email ?? "" };
   const accounts = [accountInUse, ...others];
@@ -113,7 +218,7 @@ export function useAccountInboxes(
   const parkedEntries = others.map((account, index) => {
     const result = results[index];
     const key = accountKey(account);
-    const space = result?.data;
+    const space = result?.data ?? cachedInboxes.get(key)?.parked ?? null;
     const shown = space ? parkedInboxChats(space, now) : [];
     const title = inboxAccountTitle(account, accounts);
     const status = space
