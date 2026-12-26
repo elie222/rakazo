@@ -2922,7 +2922,7 @@ from playwright.sync_api import sync_playwright
 ALLOWED_PAGE_ATTRS = frozenset({
     "url", "title", "content", "inner_text", "inner_html", "text_content", "get_attribute",
     "input_value", "is_visible", "is_hidden", "is_enabled", "is_disabled", "is_checked",
-    "is_editable", "goto", "go_back", "go_forward", "reload", "bring_to_front",
+    "is_editable", "go_back", "go_forward", "reload", "bring_to_front",
     "locator", "get_by_role", "get_by_text", "get_by_label", "get_by_placeholder", "get_by_test_id",
     "get_by_alt_text", "get_by_title", "frame_locator", "query_selector", "query_selector_all",
     "click", "dblclick", "tap", "fill", "type", "press", "check", "uncheck", "select_option",
