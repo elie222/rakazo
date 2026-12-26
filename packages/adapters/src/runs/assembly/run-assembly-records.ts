@@ -305,6 +305,7 @@ export async function loadRunRecords(
           loadRunHistory(deps.prisma, run, historyLimit, historyGroupTurn, historyRoutine, {
             includeToolHistory: mayReplayToolHistory,
             inboundSources,
+            inboundThreadId: conversationRun.threadId,
             ...(afterSeq !== undefined ? { afterSeq } : {}),
           });
         const history = await readHistory(compactedCursor);

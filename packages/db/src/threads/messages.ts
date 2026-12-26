@@ -260,6 +260,7 @@ export async function loadRunHistory(
     throughSeq?: number;
     includeToolHistory?: boolean;
     inboundSources?: InboundSource[];
+    inboundThreadId?: string;
     finalized?: boolean;
   },
 ) {
@@ -346,6 +347,8 @@ export async function loadRunHistory(
   let firstSiblingSeq: number | undefined;
   let inboundDelivery: InboundDeliveryScope | undefined;
   if (options?.inboundSources?.length) {
+    // A delegated helper replays its private thread but searches the originating chat.
+    const inboundThreadId = options.inboundThreadId ?? run.threadId;
     const allowed = new Map<string, Set<string>>();
     for (const inbound of options.inboundSources) {
       // A continuation can cover multiple deliveries. Each has its own sibling groups.
@@ -364,7 +367,7 @@ export async function loadRunHistory(
       if (options.finalized || inbound.runId !== run.id) {
         const linked = await prisma.$queryRaw<Array<{ id: string; clientNonce: string | null }>>`
         SELECT linked.id, linked."clientNonce" FROM messages linked
-        WHERE linked."threadId" = ${run.threadId} AND linked."authorUserId" IS NULL
+        WHERE linked."threadId" = ${inboundThreadId} AND linked."authorUserId" IS NULL
           AND ${linkedInputSql(Prisma.sql`= ${inbound.runId}`)}`;
         for (const message of linked) sources.set(message.id, message.clientNonce);
       }
@@ -372,7 +375,7 @@ export async function loadRunHistory(
         const source =
           recent.find(({ id }) => id === inbound.messageId) ??
           (await prisma.message.findUnique({
-            where: { id: inbound.messageId, threadId: run.threadId },
+            where: { id: inbound.messageId, threadId: inboundThreadId },
             select: { clientNonce: true },
           }));
         if (!source) firstSiblingSeq = -1;
@@ -419,7 +422,7 @@ export async function loadRunHistory(
       const ownRoot = sources.has(root);
       const sibling = await prisma.message.findFirst({
         where: {
-          threadId: run.threadId,
+          threadId: inboundThreadId,
           role: "user",
           authorUserId: null,
           ...(ownRoot

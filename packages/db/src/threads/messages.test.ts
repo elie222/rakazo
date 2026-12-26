@@ -3,6 +3,7 @@ import type { Prisma, PrismaClient } from "../database/client.js";
 import {
   createThreadMessage,
   createThreadMessageInTransaction,
+  inboundHistorySources,
   loadCurrentRunImageMessages,
   loadRunHistory,
   loadRunHistoryMessages,
@@ -305,6 +306,52 @@ describe("loadRunHistoryMessages", () => {
     expect(inboundDelivery).toEqual({ roots: ["b1", "a1"], sources: ["b2", "a2"] });
     expect(history.map((m) => m.seq)).toEqual([4, 3, 2, 1]);
     expect(history.filter((m) => !m.siblingDelivery).map((m) => m.id)).toEqual(["b2", "a2"]);
+  });
+
+  it("scopes a media helper to the parent delivery while replaying only private messages", async () => {
+    const media = {
+      id: "media",
+      trigger: "media",
+      sourceMessageId: null,
+      threadId: "parent",
+      spaceId: "space",
+      userId: "owner",
+      botId: "bot",
+    };
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce([{ id: "launch", trigger: "webhook", sourceMessageId: "later" }])
+      .mockResolvedValue([]);
+    const prisma = {
+      $queryRaw: query,
+      steeringMessage: { findMany: async () => [] },
+      message: {
+        findMany: async ({ where }: { where: { threadId: string } }) =>
+          where.threadId === "private" ? [{ id: "private-input", seq: 1 }] : [],
+        findUnique: async ({ where }: { where: { threadId: string; id: string } }) =>
+          where.threadId === "parent" && where.id === "later"
+            ? { clientNonce: "delivery-group:first:0" }
+            : null,
+        findFirst: async ({ where }: { where: { threadId: string } }) =>
+          where.threadId === "parent" ? { seq: 7 } : null,
+      },
+    } as unknown as PrismaClient;
+    const history = await loadRunHistory(
+      prisma,
+      { ...media, id: "helper", threadId: "private" },
+      10,
+      undefined,
+      undefined,
+      {
+        includeToolHistory: false,
+        inboundSources: await inboundHistorySources(prisma, media),
+        inboundThreadId: media.threadId,
+      },
+    );
+    expect(history.inboundDelivery).toEqual({ roots: ["first"], sources: ["later"] });
+    expect(query.mock.calls[1]).toContain("parent");
+    expect(history.firstSiblingSeq).toBe(7);
+    expect(history.messages.map((row) => row.id)).toEqual(["private-input"]);
   });
 
   it("uses the older sibling sequence and fails closed if the root is missing", async () => {
