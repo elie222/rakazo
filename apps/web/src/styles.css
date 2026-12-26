@@ -117,6 +117,11 @@ body,
   user-select: none;
 }
 
+/* The native macOS buttons straddle the rail. Start its divider below the drag spacer. */
+.app-rail-mac {
+  border-image: linear-gradient(transparent --spacing(10), var(--sidebar-border) 0) 0 1;
+}
+
 .app-no-drag {
   -webkit-app-region: no-drag;
 }

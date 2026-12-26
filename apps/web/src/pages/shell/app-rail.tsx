@@ -108,17 +108,17 @@ function AppRail({
   };
   const activeAppId =
     apps.find((app) => matchPath({ path: app.webPath, end: false }, pathname) !== null)?.id ?? null;
-  const railSizing = isWideAppRail(desktop)
+  const railClass = isWideAppRail(desktop)
     ? "w-18 pt-5"
     : hasWindowChrome
-      ? "w-13 pt-5"
+      ? "app-rail-mac w-13 pt-5"
       : "w-13 pt-2";
   return (
     <TooltipProvider delay={SIDEBAR_TOOLTIP_DELAY_MS}>
       <nav
         data-testid="app-rail"
         aria-label={t`Sections`}
-        className={`app-drag hidden shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-e border-sidebar-border bg-sidebar pb-3 md:flex ${railSizing}`}
+        className={`app-drag hidden shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-e border-sidebar-border bg-sidebar pb-3 md:flex ${railClass}`}
       >
         {hasWindowChrome ? <WindowChrome className="mb-2" inRail /> : null}
         {organizations.map((organization) => (
