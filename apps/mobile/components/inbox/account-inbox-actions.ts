@@ -24,11 +24,39 @@ import {
   runParkedSectionMutation,
 } from "../../lib/inbox/parked-chat-actions";
 import { promptSectionName } from "../../lib/inbox/sections/section-name-prompt";
+import { accountKey } from "../../lib/preferences/all-accounts";
 import { queryClient } from "../../lib/query/query";
 import { accountServer } from "./account-switching";
 import type { BotOrganizationUpdate } from "./bot-organize-modal";
 
 const BOT_DELETE_TIMEOUT_MS = 120_000;
+
+type ParkedDeleteState = {
+  pending: Map<string, string>;
+  latest: number;
+  bySpace: Map<string, number>;
+  uncertain: Map<string, string>;
+};
+
+const parkedDeleteStates = new Map<string, ParkedDeleteState>();
+
+function getParkedDeleteState(key: string): ParkedDeleteState {
+  let state = parkedDeleteStates.get(key);
+  if (!state) {
+    state = { pending: new Map(), latest: 0, bySpace: new Map(), uncertain: new Map() };
+    parkedDeleteStates.set(key, state);
+  }
+  return state;
+}
+
+function sameOrUnknownSpace(first: string, second: string): boolean {
+  return !first || !second || first === second;
+}
+
+function spaceDeleteRevision(state: ParkedDeleteState, spaceId: string): number {
+  if (!spaceId) return state.latest;
+  return Math.max(state.bySpace.get(spaceId) ?? 0, state.bySpace.get("") ?? 0);
+}
 
 const parkedActionDeps: ParkedChatActionDeps = {
   loadServerSession,
@@ -165,47 +193,107 @@ export function useParkedAccountActions(canAct: () => boolean) {
     const kept = await loadServerSession(account.apiBase, account.userId);
     if (!kept.ok || !kept.value || !parkedAccounts().includes(account)) return;
     const writeSpaceId = spaceId || kept.value.spaceId;
-    const preview = await sessionRpc<readonly { name: string; willBeDeleted: boolean }[]>(
-      { ...accountServer(account), token: kept.value.token },
-      writeSpaceId,
-      "bots/removePreview",
-      { botId: chat.id },
-      { expectJson: true },
-    );
-    const groupWarning = botRemovalWarning(
-      preview.ok && Array.isArray(preview.data) ? preview.data : null,
-    );
-    const remove = (deleteMemories: boolean) =>
-      void runParkedChatMutation(
-        {
-          account,
-          spaceId: writeSpaceId,
-          kind: "bot",
-          chatId: chat.id,
-          patch: { type: "remove", kind: "bot", chatId: chat.id },
-          proc: "bots/remove",
-          body: { botId: chat.id, deleteMemories },
-          timeoutMs: BOT_DELETE_TIMEOUT_MS,
-        },
-        parkedActionDeps,
-      ).then((result) => {
-        if (!result.ok && accountStillRelevant(account)) {
-          Alert.alert(t`Could not delete bot`, result.error ?? t`Try again.`);
+    const state = getParkedDeleteState(accountKey(account));
+    if (state.pending.has(chat.id)) return;
+    const hasOverlap = () =>
+      [...state.pending.values()].some((pendingSpace) =>
+        sameOrUnknownSpace(writeSpaceId, pendingSpace),
+      );
+    const hasUncertain = () =>
+      [...state.uncertain.values()].some((uncertainSpace) =>
+        sameOrUnknownSpace(writeSpaceId, uncertainSpace),
+      );
+    const previewRevision = spaceDeleteRevision(state, writeSpaceId);
+    const overlappingAtStart = hasOverlap();
+    const genericWarning = botRemovalWarning(null);
+    let groupWarning = genericWarning;
+    if (!overlappingAtStart && !hasUncertain()) {
+      const preview = await sessionRpc<readonly { name: string; willBeDeleted: boolean }[]>(
+        { ...accountServer(account), token: kept.value.token },
+        writeSpaceId,
+        "bots/removePreview",
+        { botId: chat.id },
+        { expectJson: true },
+      );
+      if (preview.ok && Array.isArray(preview.data)) {
+        groupWarning = botRemovalWarning(preview.data);
+      }
+    }
+    if (state.pending.has(chat.id) || !parkedAccounts().includes(account)) return;
+
+    const remove = async (deleteMemories: boolean, warnedAboutOtherGroups: boolean) => {
+      if (state.pending.has(chat.id) || !parkedAccounts().includes(account)) return;
+      // Another bot deletion in this Space can change group membership while the alert is open.
+      if (
+        !warnedAboutOtherGroups &&
+        (previewRevision !== spaceDeleteRevision(state, writeSpaceId) ||
+          hasOverlap() ||
+          hasUncertain())
+      ) {
+        showConfirmation(true);
+        return;
+      }
+      state.pending.set(chat.id, writeSpaceId);
+      state.latest += 1;
+      state.bySpace.set(writeSpaceId, state.latest);
+      try {
+        const result = await runParkedChatMutation(
+          {
+            account,
+            spaceId: writeSpaceId,
+            kind: "bot",
+            chatId: chat.id,
+            patch: { type: "remove", kind: "bot", chatId: chat.id },
+            proc: "bots/remove",
+            body: { botId: chat.id, deleteMemories },
+            timeoutMs: BOT_DELETE_TIMEOUT_MS,
+          },
+          parkedActionDeps,
+        );
+        if (result.ok) {
+          state.uncertain.delete(chat.id);
+        } else {
+          // A transport/timeout failure (no server message) may still complete server-side.
+          if (!result.error) state.uncertain.set(chat.id, writeSpaceId);
+          if (accountStillRelevant(account)) {
+            Alert.alert(t`Could not delete bot`, result.error ?? t`Try again.`);
+          }
         }
-      });
-    Alert.alert(
-      t`Delete ${ph({ name: chat.name })}?`,
-      [
-        groupWarning,
-        t`Its conversation, files, and routines will be permanently deleted. What should happen to its memories?`,
-      ]
-        .filter(Boolean)
-        .join("\n\n"),
-      [
-        { text: t`Cancel`, style: "cancel" },
-        { text: t`Keep memories`, style: "destructive", onPress: () => remove(false) },
-        { text: t`Delete memories too`, style: "destructive", onPress: () => remove(true) },
-      ],
+      } finally {
+        state.pending.delete(chat.id);
+      }
+    };
+
+    function showConfirmation(warnAboutOtherGroups: boolean) {
+      Alert.alert(
+        t`Delete ${ph({ name: chat.name })}?`,
+        [
+          warnAboutOtherGroups ? genericWarning : groupWarning,
+          t`Its conversation, files, and routines will be permanently deleted. What should happen to its memories?`,
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
+        [
+          { text: t`Cancel`, style: "cancel" },
+          {
+            text: t`Keep memories`,
+            style: "destructive",
+            onPress: () => void remove(false, warnAboutOtherGroups),
+          },
+          {
+            text: t`Delete memories too`,
+            style: "destructive",
+            onPress: () => void remove(true, warnAboutOtherGroups),
+          },
+        ],
+      );
+    }
+
+    showConfirmation(
+      overlappingAtStart ||
+        hasUncertain() ||
+        groupWarning === genericWarning ||
+        previewRevision !== spaceDeleteRevision(state, writeSpaceId),
     );
   }
 
