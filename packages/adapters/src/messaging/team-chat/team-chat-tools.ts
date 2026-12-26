@@ -10,7 +10,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RunContext } from "../../runs/assembly/run-context.js";
 import type { ToolCall, ToolHandlers } from "../../runs/tools/run-tool-gate.js";
 import { MessagingSendError } from "../chat-sdk-surface.js";
-import { MESSAGING_SEND_TIMEOUT_MS } from "../messaging-platform-descriptor.js";
+import { MESSAGING_PLATFORM_SEND_TIMEOUT_MS } from "../messaging-platform-descriptor.js";
 import { splitOutboundBody } from "../messaging-platforms.js";
 import { resolveMessagingThreadId } from "./team-chat-messaging.js";
 import {
@@ -158,7 +158,7 @@ function adapterContext(ctx: RunContext, operation: string): AdapterContext {
     userId: ctx.run.userId,
     botId: ctx.run.botId,
     runId: ctx.run.id,
-    signal: deadlineSignal(MESSAGING_SEND_TIMEOUT_MS, ctx.context.signal),
+    signal: deadlineSignal(MESSAGING_PLATFORM_SEND_TIMEOUT_MS, ctx.context.signal),
   };
 }
 

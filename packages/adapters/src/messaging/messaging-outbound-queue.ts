@@ -40,7 +40,7 @@ export const MESSAGING_DM_OUTBOUND_CAP = 140;
  * How long one send may take, file upload included. Providers that take the abort signal stop
  * there; the vendor clients Rakazo configures (Slack, Sendblue) already give up well before it.
  */
-export const MESSAGING_SEND_TIMEOUT_MS = 60_000;
+export const MESSAGING_QUEUE_SEND_TIMEOUT_MS = 60_000;
 
 /**
  * When a claimed send counts as dead and its backup job may send the message again: strictly
@@ -49,11 +49,11 @@ export const MESSAGING_SEND_TIMEOUT_MS = 60_000;
  * lands later still against its own claim, so only a crash, or a call that lands after its
  * backup job took over, can lead to a second post.
  */
-export const MESSAGING_SEND_STALE_MS = 2 * MESSAGING_SEND_TIMEOUT_MS;
+export const MESSAGING_QUEUE_STALE_MS = 2 * MESSAGING_QUEUE_SEND_TIMEOUT_MS;
 const STALE_MARGIN_MS = 10_000;
 
 /** When a recorded message's backup job is due: once its send's claim would be stale. */
-export const MESSAGING_SEND_BACKUP_MS = MESSAGING_SEND_STALE_MS + 30_000;
+export const MESSAGING_QUEUE_BACKUP_MS = MESSAGING_QUEUE_STALE_MS + 30_000;
 
 /**
  * A claimed row: marked sent before its handle is known, as the previous release marks its own,
@@ -207,7 +207,7 @@ export class MessagingOutboundQueue {
       skipDuplicates: true,
       select: { id: true },
     });
-    const backupAt = new Date(Date.now() + MESSAGING_SEND_BACKUP_MS);
+    const backupAt = new Date(Date.now() + MESSAGING_QUEUE_BACKUP_MS);
     for (const { id } of created) {
       await this.deps.jobs.enqueueIn(tx, messagingSendJob(id, backupAt));
     }
@@ -371,7 +371,7 @@ export class MessagingOutboundQueue {
       }
       const { row, claimedAt } = claim;
       // The claim's last moment: past it, the backup job may send the row again.
-      const deadline = claimedAt.getTime() + MESSAGING_SEND_STALE_MS - STALE_MARGIN_MS;
+      const deadline = claimedAt.getTime() + MESSAGING_QUEUE_STALE_MS - STALE_MARGIN_MS;
       const own = job?.rowId === row.id;
       const outcome = await this.sendRow(row, deadline, (late) =>
         // A call that lands after the deadline is still recorded against its own claim, and the
@@ -429,7 +429,7 @@ export class MessagingOutboundQueue {
       | { kind: "failed" },
     attachmentName: string | null = null,
   ): Promise<boolean> {
-    const giveUpAt = claimedAt.getTime() + MESSAGING_SEND_STALE_MS + 60_000;
+    const giveUpAt = claimedAt.getTime() + MESSAGING_QUEUE_STALE_MS + 60_000;
     for (let attempt = 0; ; attempt += 1) {
       try {
         return await this.finish(row, claimedAt, outcome, attachmentName);
@@ -469,7 +469,7 @@ export class MessagingOutboundQueue {
     return this.deps.prisma.$transaction(async (tx) => {
       await lockLane(tx, lane);
       const now = Date.now();
-      const staleBefore = new Date(now - MESSAGING_SEND_STALE_MS);
+      const staleBefore = new Date(now - MESSAGING_QUEUE_STALE_MS);
       const inFlight = await tx.messagingOutbound.findFirst({
         where: {
           ...laneWhere(lane),
@@ -483,9 +483,9 @@ export class MessagingOutboundQueue {
         select: { updatedAt: true },
       });
       if (inFlight) {
-        const staleAt = inFlight.updatedAt.getTime() + MESSAGING_SEND_STALE_MS;
+        const staleAt = inFlight.updatedAt.getTime() + MESSAGING_QUEUE_STALE_MS;
         // A stale one's backup job sends the rows behind it once it settles it.
-        const retryAt = staleAt > now ? staleAt + 5_000 : now + MESSAGING_SEND_BACKUP_MS;
+        const retryAt = staleAt > now ? staleAt + 5_000 : now + MESSAGING_QUEUE_BACKUP_MS;
         return { kind: "blocked" as const, retryAt: new Date(retryAt) };
       }
       const head = await tx.messagingOutbound.findFirst({
@@ -499,7 +499,7 @@ export class MessagingOutboundQueue {
       if (!head) return { kind: "empty" as const };
       const mine = head.id === ownRowId;
       if (head.status !== "pending" && !mine)
-        return { kind: "blocked" as const, retryAt: new Date(now + MESSAGING_SEND_BACKUP_MS) };
+        return { kind: "blocked" as const, retryAt: new Date(now + MESSAGING_QUEUE_BACKUP_MS) };
       // Compare-and-set on what was read here, under the lock the previous release takes too, so
       // its drain and this one can never both claim the row. The claim's time identifies it.
       const claimedAt = new Date(now);
@@ -602,7 +602,7 @@ export class MessagingOutboundQueue {
         for (const { id } of notice) {
           await this.deps.jobs.enqueueIn(
             tx,
-            messagingSendJob(id, new Date(Date.now() + MESSAGING_SEND_BACKUP_MS)),
+            messagingSendJob(id, new Date(Date.now() + MESSAGING_QUEUE_BACKUP_MS)),
           );
         }
       }
@@ -660,7 +660,7 @@ export class MessagingOutboundQueue {
       traceId: `messaging.send:${row.id}`,
       spaceId: "",
       userId: "",
-      signal: AbortSignal.timeout(MESSAGING_SEND_TIMEOUT_MS),
+      signal: AbortSignal.timeout(MESSAGING_QUEUE_SEND_TIMEOUT_MS),
     };
     const attach = attachmentLoader(this.deps, context, row.idempotencyKey, (name) => {
       attachmentName = name;

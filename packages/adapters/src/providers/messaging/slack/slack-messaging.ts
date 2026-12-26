@@ -14,7 +14,7 @@ import { splitMarkdown } from "../../../messaging/markdown-split.js";
 import {
   asRecord,
   defineMessagingPlatform,
-  MESSAGING_SEND_TIMEOUT_MS,
+  MESSAGING_PLATFORM_SEND_TIMEOUT_MS,
   stringField,
 } from "../../../messaging/messaging-platform-descriptor.js";
 
@@ -56,7 +56,7 @@ export const slackMessaging = defineMessagingPlatform({
       webClientOptions: {
         retryConfig: { retries: 0 },
         rejectRateLimitedCalls: true,
-        timeout: MESSAGING_SEND_TIMEOUT_MS,
+        timeout: MESSAGING_PLATFORM_SEND_TIMEOUT_MS,
       },
     };
     let loaded: SlackAdapter | undefined;
