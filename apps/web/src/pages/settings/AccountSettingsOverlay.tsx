@@ -57,6 +57,8 @@ import { timezoneOptions } from "../../lib/locale/local-timezone";
 import type { UiLocale } from "../../lib/locale/ui-locale";
 import { UI_LOCALES } from "../../lib/locale/ui-locale";
 import { desktopBridge } from "../../lib/platform/desktop";
+import type { AppRailLabels } from "../../lib/preferences/app-rail-labels-pref";
+import { appRailLabelsPreference } from "../../lib/preferences/app-rail-labels-pref";
 import type { BotsSidebarDensity } from "../../lib/preferences/bots-sidebar-density-pref";
 import { botsSidebarDensityPreference } from "../../lib/preferences/bots-sidebar-density-pref";
 import {
@@ -150,6 +152,8 @@ export function GeneralSettingsPanels({
   const localeRequestRef = useRef(0);
   const sidebarDensity = botsSidebarDensityPreference.use();
   const sidebarDensityLabelId = useId();
+  const appRailLabels = appRailLabelsPreference.use();
+  const appRailLabelsLabelId = useId();
   const collectionsRail = collectionsRailPreference.use();
   const collectionsRailLabelId = useId();
   const showToolActivity = toolActivityPreference.use();
@@ -363,6 +367,33 @@ export function GeneralSettingsPanels({
               </ToggleGroupItem>
               <ToggleGroupItem value="compact" data-testid="bots-sidebar-density-compact">
                 <Trans>Compact</Trans>
+              </ToggleGroupItem>
+            </ToggleGroup>
+          }
+        />
+        <SettingsRow
+          label={
+            <span id={appRailLabelsLabelId}>
+              <Trans>App rail</Trans>
+            </span>
+          }
+          control={
+            <ToggleGroup
+              aria-labelledby={appRailLabelsLabelId}
+              data-testid="app-rail-labels-select"
+              value={[appRailLabels]}
+              onValueChange={([next]) => {
+                if (next) appRailLabelsPreference.set(next as AppRailLabels);
+              }}
+              spacing={1}
+              variant="segmented"
+              className="grid min-w-0 grid-cols-2"
+            >
+              <ToggleGroupItem value="icons" data-testid="app-rail-labels-icons">
+                <Trans>Icons</Trans>
+              </ToggleGroupItem>
+              <ToggleGroupItem value="vertical" data-testid="app-rail-labels-vertical">
+                <Trans>Vertical labels</Trans>
               </ToggleGroupItem>
             </ToggleGroup>
           }
