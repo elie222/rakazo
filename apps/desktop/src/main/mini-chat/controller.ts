@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import type { ListedBot } from "@rakazo/contracts";
 import {
   createRefreshCoalescer,
   deadlineSignal,
+  errorCode,
   followStream,
   isRetryableError,
   nextChatWake,
@@ -38,7 +40,10 @@ export function createMiniChat(options: Options) {
   const session = randomUUID();
   const lifetime = new AbortController();
   const { signal } = lifetime;
-  let account: Awaited<ReturnType<typeof discover>> | undefined;
+  const initial = createMiniRpc(options.origin, options.fetch, options.spaceId);
+  let account: ReturnType<typeof bindAccount> | undefined;
+  let paused = false;
+  const dirty = new Set<"roster" | "preferences">();
   let bots = new Map<string, MenuBot>();
   let selection: ReturnType<typeof followMiniChat> | undefined;
   let wake: NodeJS.Timeout | undefined;
@@ -47,21 +52,31 @@ export function createMiniChat(options: Options) {
   let completion: { threadId: string; text: string; lastId?: string } | undefined;
   let lastRoster: { labels: ReturnType<typeof miniChatLabels>; bots: MenuBot[] } | undefined;
 
-  async function discover(feedSignal: AbortSignal) {
-    const { origin, fetch, spaceId } = options;
-    const me = await createMiniRpc(origin, fetch, spaceId).me(undefined, { signal: feedSignal });
-    feedSignal.throwIfAborted();
-    if (!me.userId || !me.spaceId || (spaceId && me.spaceId !== spaceId)) {
+  function bindAccount(userId: string, spaceId: string, streamReplies: boolean) {
+    const scope = { session, userId, spaceId, streamReplies };
+    const rpc = createMiniRpc(options.origin, options.fetch, spaceId, userId);
+    return { scope, rpc, pages: miniChatPages(rpc.threads, scope, write) };
+  }
+
+  async function readAccount() {
+    const me = await (account?.rpc ?? initial).me(undefined, { signal });
+    signal.throwIfAborted();
+    const expectedSpace = account?.scope.spaceId ?? options.spaceId;
+    if (
+      !me.userId ||
+      !me.spaceId ||
+      (expectedSpace && me.spaceId !== expectedSpace) ||
+      (account && account.scope.userId !== me.userId)
+    ) {
       throw Object.assign(new Error("Invalid menu bar account"), { status: 401 });
     }
-    const scope = {
-      session,
-      userId: me.userId,
-      spaceId: me.spaceId,
-      streamReplies: me.chatPreferences?.streamReplies ?? false,
-    };
-    const rpc = createMiniRpc(origin, fetch, me.spaceId, me.userId);
-    return { scope, rpc, pages: miniChatPages(rpc.threads, scope, write) };
+    const streamReplies = me.chatPreferences?.streamReplies ?? false;
+    if (!account) return bindAccount(me.userId, me.spaceId, streamReplies);
+    if (!dirty.has("preferences") && account.scope.streamReplies !== streamReplies) {
+      account.scope.streamReplies = streamReplies;
+      selection?.preferencesChanged();
+    }
+    return account;
   }
 
   function close() {
@@ -159,10 +174,40 @@ export function createMiniChat(options: Options) {
   }
 
   const refreshes = createRefreshCoalescer(async () => {
-    if (!account || signal.aborted) return;
-    const { scope, rpc, pages } = account;
-    const list = await rpc.bots.list(undefined, { signal });
     if (signal.aborted) return;
+    const preferences = dirty.delete("preferences");
+    const roster = dirty.delete("roster");
+    try {
+      if (!account || paused || preferences) account = await readAccount();
+      if (!roster && !paused) return;
+      const list = await account.rpc.bots.list(undefined, { signal });
+      if (signal.aborted) return;
+      if (paused) {
+        // A feed opened during a pause carries roster changes but no alerts or preferences.
+        paused = false;
+        stopFeed();
+        stopFeed = subscribe();
+      }
+      updateRoster(account, list);
+    } catch (error) {
+      if (signal.aborted) return;
+      if (errorCode(error) === "SPACE_PAUSED") {
+        // Even when me is unavailable at startup, roster signals can announce a resume.
+        paused = true;
+        clearTimeout(wake);
+        bots.clear();
+        showRoster();
+        return;
+      }
+      // A queued refresh of the other topic must not mask an access refusal.
+      if (!isRetryableError(error)) return fail();
+      if (preferences) dirty.add("preferences");
+      if (roster) dirty.add("roster");
+      throw error;
+    }
+  });
+
+  function updateRoster({ scope, pages }: ReturnType<typeof bindAccount>, list: ListedBot[]) {
     const now = Date.now();
     const previous = bots;
     bots = rosterForSpace(list, scope.spaceId, previous, now);
@@ -184,11 +229,11 @@ export function createMiniChat(options: Options) {
       );
     }
     if (pending.length) void Promise.all(pending).then(showRoster);
-  });
-  function refresh() {
-    void refreshes.invalidate().catch((error) => {
-      if (!isRetryableError(error)) fail();
-    });
+  }
+
+  function refresh(topic: "roster" | "preferences" = "roster") {
+    dirty.add(topic);
+    void bestEffort("refresh menu bar chat", refreshes.invalidate(), signal);
   }
 
   function error(botId: string, details: { nonce?: string; older?: true } = {}) {
@@ -196,7 +241,9 @@ export function createMiniChat(options: Options) {
   }
   async function send({ botId, threadId, nonce, text }: Extract<MiniChatAction, { type: "send" }>) {
     if (!account || !selection?.current?.canSend) return error(botId, { nonce });
-    const current = () => !signal.aborted && bots.get(botId)?.threadId === threadId;
+    const panel = pipe;
+    const current = () =>
+      pipe === panel && !signal.aborted && bots.get(botId)?.threadId === threadId;
     try {
       const { seq } = await account.rpc.threads.send(
         { botId, expectedThreadId: threadId, clientNonce: nonce, text },
@@ -227,7 +274,7 @@ export function createMiniChat(options: Options) {
       selection?.close();
       selection = followMiniChat(
         rpc.threads,
-        { ...scope, botId, threadId },
+        { scope, botId, threadId },
         write,
         (details) => error(botId, details),
         pages.select(bot, bots),
@@ -298,37 +345,49 @@ export function createMiniChat(options: Options) {
     return false;
   }
 
-  // Pin every request after discovery, including reconnects, to the same user and Space.
-  const stopFeed = followStream(
-    async (feedSignal) => {
-      account ??= await discover(feedSignal);
-      const events = account.rpc.notifications.subscribe(undefined, { signal: feedSignal });
-      await Promise.all([events, refreshes.invalidate()]);
-      return events;
-    },
-    (frame) => {
-      if (frame.type === "roster" || frame.type === "organizations") refresh();
-      const notice = frame.alert;
-      if (
-        options.previewSource() !== "background" ||
-        notice?.kind !== "completion" ||
-        notice.groupId ||
-        notice.externalConversationId ||
-        notice.spaceId !== account?.scope.spaceId
-      )
-        return;
-      const bot = bots.get(notice.botId);
-      if (bot && bot.threadId === notice.threadId) preview(bot, notice.body, "completion");
-    },
-    fail,
-  );
+  function subscribe() {
+    // Resuming has already refreshed the account and roster. Reconnects need both.
+    let synced = !!account;
+    return followStream(
+      async (feedSignal) => {
+        if (!synced) {
+          dirty.add("preferences");
+          dirty.add("roster");
+          await refreshes.invalidate();
+        }
+        synced = false;
+        feedSignal.throwIfAborted();
+        return (account?.rpc ?? initial).notifications.subscribe(undefined, { signal: feedSignal });
+      },
+      (frame) => {
+        if (frame.type === "preferences") return refresh("preferences");
+        if (frame.type === "roster" || frame.type === "organizations") return refresh();
+        const notice = frame.alert;
+        if (
+          options.previewSource() !== "background" ||
+          notice?.kind !== "completion" ||
+          notice.groupId ||
+          notice.externalConversationId ||
+          notice.spaceId !== account?.scope.spaceId
+        )
+          return;
+        const bot = bots.get(notice.botId);
+        if (bot && bot.threadId === notice.threadId) preview(bot, notice.body, "completion");
+      },
+      fail,
+    );
+  }
+  let stopFeed = subscribe();
   return {
     get ready() {
       return ready;
     },
     alert,
     dispose,
-    refresh,
+    refresh() {
+      dirty.add("preferences");
+      refresh();
+    },
     showRoster,
     toggle() {
       const anchor = options.anchor();

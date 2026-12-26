@@ -85,7 +85,13 @@ function watch(
       }),
   };
   const scope = { ...target, streamReplies: options.streamReplies ?? target.streamReplies };
-  const chat = followMiniChat(rpc, scope, publish, report, Promise.resolve(initial));
+  const chat = followMiniChat(
+    rpc,
+    { scope, botId: target.botId, threadId: target.threadId },
+    publish,
+    report,
+    Promise.resolve(initial),
+  );
   return {
     chat,
     publish,

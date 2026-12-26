@@ -31,8 +31,10 @@ function snapshot(
   });
 }
 
-async function connect(spaceId = "design", streamReplies = false) {
+async function connect({ spaceId = "design", streamReplies = false, paused = false } = {}) {
   let bots = [first, second, { ...first, id: "not-here", spaceId: "other" }];
+  let refusal = paused ? "SPACE_PAUSED" : undefined;
+  let delayedSettings: Promise<Response | undefined> | undefined;
   let receive!: (value: unknown) => void;
   let crash!: () => void;
   const stop = vi.fn();
@@ -98,8 +100,21 @@ async function connect(spaceId = "design", streamReplies = false) {
         );
       }
       const reply = (json: unknown) => Response.json({ json });
-      if (path === "me")
-        return reply({ userId: "viewer", spaceId: "design", chatPreferences: { streamReplies } });
+      if (refusal && (path === "bots/list" || (path === "me" && refusal === "SPACE_PAUSED")))
+        return Response.json(
+          { json: { defined: false, code: refusal, status: 403, message: "Unavailable" } },
+          { status: 403 },
+        );
+      if (path === "me") {
+        const result = reply({
+          userId: "viewer",
+          spaceId: "design",
+          chatPreferences: { streamReplies },
+        });
+        const pending = delayedSettings;
+        delayedSettings = undefined;
+        return (await pending) ?? result;
+      }
       if (path === "bots/list") return reply(bots);
       if (path === "threads/head") return reply({ threadId: await head(input.botId), cursor: 4 });
       if (path === "threads/messages") return history();
@@ -155,14 +170,38 @@ async function connect(spaceId = "design", streamReplies = false) {
         new TextEncoder().encode(`event: message\ndata: ${JSON.stringify({ json: data })}\n\n`),
       );
     },
-    threadEvent(seq: number, type: string, payload: object = {}) {
+    threadEvent(seq: number, type: string, payload: object = {}, target = studio) {
       this.frame(
-        { ...studio, spaceId: first.spaceId, runId: "run", seq, type, payload },
+        { ...target, spaceId: first.spaceId, runId: "run", seq, type, payload },
         threadEvents,
       );
     },
-    setBots(next: typeof bots) {
-      bots = next;
+    async beginReply(target: typeof studio, delta: string) {
+      this.action({ type: "select", ...target });
+      await flush();
+      this.threadEvent(5, "run.started", {}, target);
+      this.threadEvent(6, "thread.progress", { delta }, target);
+      await flush();
+      return this.updates("thread").at(-1);
+    },
+    holdSettings() {
+      const gate = deferred<Response | undefined>();
+      delayedSettings = gate.promise;
+      return (response?: Response) => gate.resolve(response);
+    },
+    disconnectAndChangePreferences(enabled: boolean) {
+      notifications.close();
+      streamReplies = enabled;
+    },
+    setStreamReplies(enabled: boolean) {
+      streamReplies = enabled;
+      // A paused Space receives roster signals but misses account preference changes.
+      if (refusal !== "SPACE_PAUSED") this.frame({ type: "preferences" });
+      return flush();
+    },
+    setBots(next: typeof bots | "SPACE_PAUSED" | "FORBIDDEN") {
+      refusal = typeof next === "string" ? next : undefined;
+      if (Array.isArray(next)) bots = next;
       this.frame({ type: "roster" });
       return flush();
     },
@@ -233,7 +272,9 @@ it("uses the signed-in Space without a web client and pins reads and sends to th
   ]);
   for (const req of f.requests) {
     expect(req.headers.get("x-rakazo-space-id")).toBe("design");
-    expect(req.headers.get("x-rakazo-expected-user-id")).toBe(req.path === "me" ? null : "viewer");
+    expect(req.headers.get("x-rakazo-expected-user-id")).toBe(
+      req === f.requests[0] ? null : "viewer",
+    );
   }
   expect(f.packets.at(-1)).toMatchObject({ type: "sent", nonce: "n", seq: 5 });
   f.action({ type: "open", ...studio });
@@ -284,10 +325,121 @@ it("keeps order stable on roster changes and drops stale replies when the accoun
 });
 
 it("refuses a different Space returned by an older server before requesting any chats", async () => {
-  const f = await connect("other");
+  const f = await connect({ spaceId: "other" });
   expect(f.requests.map((r) => r.path)).toEqual(["me"]);
   expect(f.failed).toHaveBeenCalledOnce();
   expect(f.chat.ready).toBe(false);
+});
+
+it("replaces a paused startup feed with an account-pinned subscription on resume", async () => {
+  const f = await connect({ paused: true });
+  const startup = f.calls("notifications/subscribe")[0]!;
+  expect(startup?.signal.aborted).toBe(false);
+  expect(f.calls("bots/list")).toHaveLength(0);
+  await f.setBots([first]);
+  expect(startup.signal.aborted).toBe(true);
+  const live = f.calls("notifications/subscribe").at(-1)!;
+  expect(live.signal.aborted).toBe(false);
+  expect(live.headers.get("x-rakazo-expected-user-id")).toBe("viewer");
+  expect(live.headers.get("x-rakazo-space-id")).toBe(first.spaceId);
+  f.ready();
+  expect(f.chat.toggle()).toBe(true);
+});
+
+it("stops the current chat while paused and restores the new roster on resume", async () => {
+  const f = await readyPanel();
+  f.action({ type: "select", ...studio });
+  await flush();
+  await f.setBots("SPACE_PAUSED");
+  expect(f.stop).toHaveBeenCalledOnce();
+  expect(f.calls("threads/subscribe")[0]?.signal.aborted).toBe(true);
+  expect(f.failed).not.toHaveBeenCalled();
+  expect(f.calls("notifications/subscribe").at(-1)?.signal.aborted).toBe(false);
+  f.frame({ type: "organizations" });
+  await flush();
+  f.ready();
+  expect(f.chat.ready).toBe(false);
+  await f.setStreamReplies(true);
+  await f.setBots([second]);
+  f.ready();
+  expect(f.chat.toggle()).toBe(true);
+  expect(f.updates("roster").at(-1)?.bots).toMatchObject([{ id: second.id }]);
+  const resumed = await f.beginReply(travel, "Resumed");
+  expect(resumed?.messages.at(-1)?.text).toBe("Resumed");
+});
+
+it("retires the account on a roster refusal unrelated to a Space pause", async () => {
+  const f = await readyPanel();
+  await f.setBots("FORBIDDEN");
+  expect(f.failed).toHaveBeenCalledOnce();
+  expect(f.calls("notifications/subscribe")[0]?.signal.aborted).toBe(true);
+  expect(f.chat.ready).toBe(false);
+});
+
+it("applies a streaming preference change to in-flight replies and later chats", async () => {
+  const f = await readyPanel();
+  const pending = await f.beginReply(studio, "First");
+  expect(pending?.running).toBe(true);
+  await f.setStreamReplies(true);
+  expect(f.updates("thread").at(-1)?.messages.at(-1)?.text).toBe("First");
+  expect(f.calls("me").at(-1)?.headers.get("x-rakazo-expected-user-id")).toBe("viewer");
+  expect(f.calls("threads/subscribe")).toHaveLength(1);
+  expect(f.calls("bots/list")).toHaveLength(1);
+  const switched = await f.beginReply(travel, "Second");
+  expect(switched?.messages.at(-1)?.text).toBe("Second");
+  await f.setStreamReplies(false);
+  expect(f.updates("thread").at(-1)).toMatchObject({ ...travel, running: true, messages: [] });
+});
+
+it("keeps a preference change and a roster change arriving during the same account read", async () => {
+  const f = await readyPanel();
+  const pending = await f.beginReply(studio, "Draft");
+  const release = f.holdSettings();
+  await f.setStreamReplies(true);
+  await f.setStreamReplies(false);
+  await f.setBots([first]);
+  release();
+  await flush();
+  expect(f.updates("thread").at(-1)).toBe(pending);
+  expect(f.updates("roster").at(-1)?.bots).toMatchObject([{ id: first.id }]);
+});
+
+it("does not let a queued roster refresh mask a change of account", async () => {
+  const f = await readyPanel();
+  const release = f.holdSettings();
+  await f.setStreamReplies(true);
+  await f.setBots([first]);
+  release(Response.json({ json: { userId: "another", spaceId: first.spaceId } }));
+  await flush();
+  expect(f.failed).toHaveBeenCalledOnce();
+  expect(f.chat.ready).toBe(false);
+  expect(f.calls("bots/list")).toHaveLength(1);
+});
+
+it("retries a failed preference read on the next signal without losing the roster change", async () => {
+  const f = await readyPanel();
+  await f.beginReply(studio, "In progress");
+  const release = f.holdSettings();
+  await f.setStreamReplies(true);
+  await f.setBots([first]);
+  release(new Response(null, { status: 503 }));
+  await flush();
+  expect(f.updates("thread").at(-1)?.messages.at(-1)?.text).toBe("In progress");
+  expect(f.updates("roster").at(-1)?.bots).toMatchObject([{ id: first.id }]);
+});
+
+it("catches up streaming preferences missed while the account feed was disconnected", async () => {
+  const f = await readyPanel();
+  await f.beginReply(studio, "In progress");
+  vi.useFakeTimers();
+  try {
+    f.disconnectAndChangePreferences(true);
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(f.calls("notifications/subscribe")).toHaveLength(2);
+    expect(f.updates("thread").at(-1)?.messages.at(-1)?.text).toBe("In progress");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("warms only adjacent chats and never treats a finished preview as a live send or read target", async () => {
@@ -438,7 +590,7 @@ it("only accepts sequence zero for an actual first live message", async () => {
 });
 
 it("sends only the changing reply until an edit or a new selection invalidates the prefix", async () => {
-  const f = await connect("design", true);
+  const f = await connect({ streamReplies: true });
   f.ready();
   f.previewSource = "page";
   expect(f.chat.alert("one:completion", "Review pending", "Done")).toBe(true);

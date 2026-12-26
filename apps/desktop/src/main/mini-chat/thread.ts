@@ -27,7 +27,7 @@ type ImageRequest = Extract<MiniChatAction, { type: "image" }>;
 type ImageUpdate = Extract<MiniChatUpdate, { type: "image" }>;
 type Row = ThreadUpdate["messages"][number];
 type Scope = { session: string; userId: string; spaceId: string; streamReplies: boolean };
-type Target = Scope & { botId: string; threadId: string };
+type Target = { scope: Scope; botId: string; threadId: string };
 
 function belongsToThread(page: ThreadMessagePage, threadId: string) {
   return (
@@ -223,7 +223,8 @@ export function followMiniChat(
   report: (details?: { older: true }) => void,
   initial: Promise<ThreadSnapshot>,
 ) {
-  const { session, spaceId, botId, threadId } = target;
+  const { scope, botId, threadId } = target;
+  const { session, spaceId } = scope;
   const lifetime = new AbortController();
   const signal: AbortSignal = lifetime.signal;
   const cache: RowCache = new WeakMap();
@@ -236,7 +237,7 @@ export function followMiniChat(
   function commit(next: ThreadSnapshot | null, history = false) {
     if (signal.aborted || !next) return;
     snapshot = next;
-    const page = miniTranscript(next, { ...target, cache });
+    const page = miniTranscript(next, { ...scope, cache });
     let retained = 0;
     if (last) {
       const limit = Math.min(last.messages.length, page.messages.length);
@@ -338,6 +339,9 @@ export function followMiniChat(
     botId,
     threadId,
     signal,
+    preferencesChanged() {
+      commit(snapshot);
+    },
     get current() {
       return last;
     },
