@@ -66,16 +66,19 @@ function isCrossRepositoryHead(
 }
 
 /**
- * Whether a CI run (`workflow_run`, `check_suite`, `check_run`) came from a fork or deleted fork
- * (`head_repository: null`), so its `head_branch` is not a branch of `payload.repository`.
+ * Whether a CI run (`workflow_run`, `workflow_job`, `check_suite`, `check_run`) came from a fork,
+ * a deleted fork (`head_repository: null`), or a `workflow_job` payload whose head repository
+ * cannot be verified against `payload.repository`.
  */
 export function isForkCiRun(payload: Record<string, unknown>): boolean {
   const repository = asObject(payload.repository);
   const workflowRun = asObject(payload.workflow_run);
+  const workflowJob = asObject(payload.workflow_job);
   const checkSuite = asObject(payload.check_suite);
   const checkRunSuite = asObject(asObject(payload.check_run)?.check_suite);
   if (
     workflowRun?.head_repository === null ||
+    workflowJob?.head_repository === null ||
     checkSuite?.head_repository === null ||
     checkRunSuite?.head_repository === null
   ) {
@@ -83,8 +86,13 @@ export function isForkCiRun(payload: Record<string, unknown>): boolean {
   }
   const headRepository =
     asObject(workflowRun?.head_repository) ??
+    asObject(workflowJob?.head_repository) ??
     asObject(checkSuite?.head_repository) ??
     asObject(checkRunSuite?.head_repository);
+  if (workflowJob && !workflowRun && !checkSuite && !checkRunSuite) {
+    // GitHub's workflow_job schema omits head_repository, so branch provenance cannot be proved.
+    if (!headRepository || !repository) return true;
+  }
   return isCrossRepositoryHead(repository, headRepository);
 }
 

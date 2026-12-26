@@ -1397,6 +1397,68 @@ describe("GitHub event HTTP route", () => {
     expect(nonces[0]).toBe(nonces[1]);
     expect(nonces[2]).not.toBe(nonces[0]);
   });
+
+  it("omits branch on workflow_job without verified head_repository and keeps reused check_suite reruns distinct", async () => {
+    const branchDeps = createDeps({
+      routines: [
+        {
+          id: "routine-job-main",
+          name: "Main jobs",
+          prompt: "Inspect main job failure.",
+          eventFilters: {
+            git: { where: { event: ["workflow_job"], branch: ["main"], result: ["failure"] } },
+          },
+        },
+      ],
+    });
+    const branchApp = mount(branchDeps);
+    await branchApp.request(
+      "/api/v1/bots/bot-1/github",
+      await githubRequest(
+        JSON.stringify({
+          action: "completed",
+          repository: { id: 101, full_name: "acme/app" },
+          workflow_job: {
+            id: 606,
+            workflow_name: "ci",
+            head_branch: "main",
+            conclusion: "failure",
+          },
+        }),
+        SECRET,
+        "d-job-unverified",
+        "workflow_job",
+      ),
+    );
+    expect(branchDeps.sendUserMessage).not.toHaveBeenCalled();
+
+    const suiteDeps = createDeps({
+      routines: [{ id: "routine-suite", name: "Suite failures", prompt: "Inspect suite." }],
+    });
+    const suiteApp = mount(suiteDeps);
+    const makeSuite = (updatedAt: string) =>
+      JSON.stringify({
+        action: "completed",
+        repository: { id: 101, full_name: "acme/app" },
+        check_suite: {
+          id: 505,
+          head_branch: "main",
+          head_sha: "c".repeat(40),
+          conclusion: "failure",
+          updated_at: updatedAt,
+        },
+      });
+    await suiteApp.request(
+      "/api/v1/bots/bot-1/github",
+      await githubRequest(makeSuite("2026-01-01T00:00:00Z"), SECRET, "d-suite-1", "check_suite"),
+    );
+    await suiteApp.request(
+      "/api/v1/bots/bot-1/github",
+      await githubRequest(makeSuite("2026-01-01T00:15:00Z"), SECRET, "d-suite-2", "check_suite"),
+    );
+    const suiteNonces = suiteDeps.sendUserMessage.mock.calls.map((call) => call[0].clientNonce);
+    expect(suiteNonces[0]).not.toBe(suiteNonces[1]);
+  });
 });
 
 describe("deliveries to a Space that is being deleted", () => {

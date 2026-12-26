@@ -208,4 +208,37 @@ describe("routinesMatchingAppTrigger", () => {
     );
     expect(matched.map((r) => r.id)).toEqual(["r1"]);
   });
+
+  it("uses whole-value matching for GitHub app trigger fields such as workflow and branch", () => {
+    const routines = [
+      {
+        id: "ci-main",
+        subscriptions: [
+          {
+            kind: "app" as const,
+            provider: "github",
+            app: "github",
+            event: "workflow_run",
+            accountId: "acc-1",
+            where: { workflow: ["ci"], branch: ["main"] },
+          },
+        ],
+      },
+    ];
+    const target = {
+      provider: "github",
+      app: "github",
+      event: "workflow_run",
+      accountId: "acc-1",
+    };
+    const match = (workflow: string, branch: string) =>
+      routinesMatchingAppTrigger(routines, target, {
+        text: "",
+        field: (name) => (name === "workflow" ? workflow : name === "branch" ? branch : undefined),
+      });
+
+    expect(match("ci-nightly", "main")).toEqual([]);
+    expect(match("ci", "main-staging")).toEqual([]);
+    expect(match("ci", "main").map((r) => r.id)).toEqual(["ci-main"]);
+  });
 });

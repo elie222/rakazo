@@ -241,8 +241,10 @@ function githubDeliveryMetadata(
 }
 
 /**
- * Semantic deduplication key for signed CI run deliveries so redeliveries of the same run attempt
- * and terminal state collapse even when peripheral timestamps or encoding differ.
+ * Semantic deduplication key for signed `workflow_run` and `workflow_job` deliveries (which carry
+ * an explicit `run_attempt`) so redeliveries of the same attempt collapse even when peripheral
+ * timestamps or encoding differ. Payloads without an attempt identifier (`check_suite`,
+ * `check_run`, etc.) keep raw-body deduplication so reruns on reused suite ids are never dropped.
  */
 function githubDeliveryIdempotencyKey(payload: Record<string, unknown>, rawText: string): string {
   const repoId = safeInteger(record(payload.repository)?.id);
@@ -272,26 +274,6 @@ function githubDeliveryIdempotencyKey(payload: Record<string, unknown>, rawText:
         ? workflowJob.conclusion
         : "";
     return `workflow_job:${repoId}:${workflowJobId}:${attempt}:${action}:${conclusion}`;
-  }
-
-  const checkRun = record(payload.check_run);
-  const checkRunId = safeInteger(checkRun?.id);
-  if (checkRunId !== undefined) {
-    const conclusion =
-      typeof checkRun?.conclusion === "string" && GITHUB_CONCLUSIONS.has(checkRun.conclusion)
-        ? checkRun.conclusion
-        : "";
-    return `check_run:${repoId}:${checkRunId}:${action}:${conclusion}`;
-  }
-
-  const checkSuite = record(payload.check_suite);
-  const checkSuiteId = safeInteger(checkSuite?.id);
-  if (checkSuiteId !== undefined) {
-    const conclusion =
-      typeof checkSuite?.conclusion === "string" && GITHUB_CONCLUSIONS.has(checkSuite.conclusion)
-        ? checkSuite.conclusion
-        : "";
-    return `check_suite:${repoId}:${checkSuiteId}:${action}:${conclusion}`;
   }
 
   return rawText;
