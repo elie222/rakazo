@@ -1,0 +1,177 @@
+namespace bloodbot
+
+// Only dispatch from an explicit takeover. Never take over a different tab's lease.
+priv struct Remote {
+    renew_at: u64 = 0
+    lease: str = "", stage: str = "", next: str = ""
+    text: str = "", payload: str = ""
+    width: u64 = 0, height: u64 = 0
+}
+
+priv fn remote_pointer(move e: ui.InputEvent, width: u64, height: u64) -> ui.Reply<Msg> {
+    match move e.kind {
+        .Down { .. } => .Take
+        .Up { button } => {
+            // The event is in image-local logical points, including on a Retina display.
+            if e.x<0.0 || e.y<0.0 || e.x>=e.rect.w || e.y>=e.rect.h || width==0 || height==0 {return .Take}
+            let x = std.num.min(width-1,(e.x/e.rect.w*width.to_f32()).to_u64())
+            let y = std.num.min(height-1,(e.y/e.rect.h*height.to_f32()).to_u64())
+            let side = if button==.Right {"right"} else {"left"}
+            .Send(click("remote-click:$x:$y:$side","Click computer"))
+        }
+        .Wheel { dy, .. } => {
+            if dy==0.0 {return .Pass}
+            .Send(click(if dy>0.0 {"remote-down"} else {"remote-up"},"Scroll computer"))
+        }
+        _ => .Pass
+    }
+}
+
+priv fn remote_payload(key: str, r: Remote) -> str {
+    if key=="remote-type" && !r.text.is_empty() {
+        return "\"kind\":\"clipboard\",\"payload\":{\"sensitive\":true,\"text\":${quote(r.text)}}"
+    }
+    if key=="remote-enter" {return r#""kind":"key","payload":{"key":"Enter"}"#}
+    if key=="remote-down" || key=="remote-up" {
+        let direction = if key=="remote-down" {"down"} else {"up"}
+        return "\"kind\":\"scroll\",\"payload\":{\"direction\":${quote(direction)},\"amount\":3}"
+    }
+    if key.starts_with("remote-click:") {
+        let parts = key.split(":")
+        if parts.len()!=4 {return ""}
+        let x = std.num.parse_u64(parts[1]) ?? {return ""}
+        let y = std.num.parse_u64(parts[2]) ?? {return ""}
+        if x>=r.width || y>=r.height || (parts[3]!="left" && parts[3]!="right") {return ""}
+        return "\"kind\":\"pointer\",\"payload\":{\"x\":$x,\"y\":$y,\"type\":\"click\",\"button\":${quote(parts[3])}}"
+    }
+    ""
+}
+
+priv fn remote_release(mut s: State) {
+    s.work.remote.stage="remote-released"
+    rpc(mut s,"remote-released","computer/release","${target(s)},\"leaseId\":${quote(s.work.remote.lease)}")
+}
+
+priv fn remote_done(mut s: State) {
+    let r = std.mem.replace(mut s.work.remote, Remote {})
+    s.work.remote.width=r.width
+    s.work.remote.height=r.height
+    if !r.next.is_empty() {s.pending.push(Event {action:r.next.clone(),status:0,value:""})}
+}
+
+// A visible, focused computer keeps its lease without claiming user activity.
+priv fn renew_control(mut s: State) {
+    if s.work.panel!="computer" || s.work.remote.lease.is_empty() || s.now<s.work.remote.renew_at || !s.work.remote.stage.is_empty() {return}
+    let lease=s.work.remote.lease.clone()
+    s.work.remote.renew_at=s.now+15000000000
+    rpc(mut s,"remote-renew:$lease","computer/heartbeat","${target(s)},\"controlLeaseId\":${quote(lease)}")
+}
+
+priv fn remote_action(mut s: State, key: str, data: std.json.Value, status: u64) -> bool {
+    if s.work.panel!="computer" || s.bot.is_empty() || s.members.len()>0 {return false}
+    if !key.starts_with("remote-") && s.work.remote.lease.is_empty() && s.work.remote.stage.is_empty() {return false}
+    let r = s.work.remote.clone()
+    if key.starts_with("remote-renew:") {
+        if key!="remote-renew:${r.lease}" || (status!=403 && status!=409) {return false}
+        remote_done(mut s)
+        s.error="Computer control ended. Take control to continue."
+        return true
+    }
+    if !r.stage.is_empty() && key==r.stage {
+        s.work.remote.stage=""
+        if key=="remote-refresh" {
+            s.work.remote.stage="remote-frame"
+            rpc(mut s,"remote-frame","computer/preview",target(s))
+            return true
+        }
+        let acknowledged = get(data,"ok").as_bool() ?? false
+        let expected = match key {
+            "remote-taken" => !field(data,"leaseId").is_empty()
+            "remote-frame" => true
+            _ => acknowledged
+        }
+        if status<200 || status>=300 || !expected {
+            if key=="remote-frame" {s.work.screen=ui.ImageId.none()}
+            s.work.remote.payload=""
+            if key=="remote-taken" || (key=="remote-checked" && (status==403 || status==409)) {remote_done(mut s)}
+            else {s.work.remote.next=""}
+            let message = field(data,"message")
+            s.error=if message.is_empty() {"Computer request failed. Refresh and try again."} else {message}
+            return true
+        }
+        if key=="remote-released" {remote_done(mut s);return true}
+        if key=="remote-taken" {
+            s.work.remote.lease=field(data,"leaseId")
+            s.work.remote.renew_at=s.now+15000000000
+        }
+        if !r.next.is_empty() {remote_release(mut s);return true}
+        if key=="remote-checked" {
+            if r.payload==remote_payload("remote-type",r) {s.work.remote.text=""}
+            s.work.remote.stage="remote-sent"
+            rpc(mut s,"remote-sent","computer/input","${target(s)},${r.payload}")
+            s.work.remote.payload=""
+        } else if key=="remote-sent" {
+            // Give the desktop a paint turn before the one capture for this input.
+            s.work.remote.stage="remote-refresh"
+            s.timers.push(Timer {key:"${s.generation}/remote-refresh",at:s.now+230000000})
+        } else if key=="remote-taken" {
+            s.work.remote.stage="remote-frame"
+            rpc(mut s,"remote-frame","computer/preview",target(s))
+        } else if key=="remote-frame" {
+            s.work.pixels=field(data,"image")
+            // A corrupt replacement must never leave the previous desktop clickable.
+            s.work.screen=ui.ImageId.none()
+        }
+        return true
+    }
+    if key=="remote-take" {
+        if !s.work.can_control || !r.lease.is_empty() || !r.stage.is_empty() || s.work.state!="running" || s.work.loading {return true}
+        s.error=""
+        s.work.remote.stage="remote-taken"
+        rpc(mut s,"remote-taken","computer/takeover","${target(s)},\"existingLease\":\"reject\"")
+        return true
+    }
+    if r.lease.is_empty() && r.stage.is_empty() {return false}
+    if key=="back" || key=="dismiss" || key=="logout" || key=="browse" || key=="apps" || key=="plus" || key=="new" || key.starts_with("bot:") || key.starts_with("space:") || key=="remote-release" {
+        if key!="remote-release" {s.work.remote.next=key.clone()}
+        if r.stage.is_empty() {remote_release(mut s)}
+        return true
+    }
+    if key=="computer" {
+        if r.stage.is_empty() {
+            s.work.remote.stage="remote-frame"
+            rpc(mut s,"remote-frame","computer/preview",target(s))
+        }
+        return true
+    }
+    if !key.starts_with("remote-") {return false}
+    if !r.stage.is_empty() || r.lease.is_empty() {return true}
+    let payload = remote_payload(key,r)
+    if payload.is_empty() {return true}
+    s.error=""
+    s.work.remote.payload=move payload
+    // Check the exact lease even though the input endpoint only checks the user and bot.
+    s.work.remote.stage="remote-checked"
+    rpc(mut s,"remote-checked","computer/heartbeat","${target(s)},\"controlLeaseId\":${quote(r.lease)},\"userInput\":true")
+    true
+}
+
+priv fn remote_header(mut v: ui.View<Msg>, r: Remote, t: Theme) {
+    let held = !r.lease.is_empty()
+    let label = if !r.stage.is_empty() {"Updating…"} else if held {"Hand back"} else {"Take control"}
+    let pill = v.open_row("control",ui.Box {w:.Hug,h:.Fixed(30.0),pad:ui.Insets.xy(12.0,0.0),align:.Center,style:v.style(ui.Style {radius:15.0,bg:.Some(t.ink),hover_bg:.Some(t.muted)})})
+    if r.stage.is_empty() {v.on_click(click(if held {"remote-release"} else {"remote-take"},label))}
+    text(mut v,"label",label,13.0,1,t.bg)
+    v.end(move pill)
+}
+
+priv fn remote_controls(mut v: ui.View<Msg>, r: Remote, t: Theme) {
+    let controls = v.open_row("remote-controls",ui.Box {align:.Center,gap:6.0,h:.Fixed(42.0)})
+    v.field("input","Type on computer",r.text,spec(mut v,t),|move x: str| {Msg {key:"remote-text",label:move x}})
+    v.on_key(.Enter,ui.Mods {},click("remote-type","Type text"))
+    icon(mut v,t,"remote-type","Type text","keyboard",false)
+    icon(mut v,t,"remote-enter","Press Enter","return",false)
+    icon(mut v,t,"remote-up","Scroll up","chevron.up",false)
+    icon(mut v,t,"remote-down","Scroll down","chevron.down",false)
+    v.end(move controls)
+}
