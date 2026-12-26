@@ -456,6 +456,7 @@ describe("groups.remove", () => {
         findUnique: vi.fn().mockResolvedValue({ id: "thread-1", historyCompactionGeneration: 3 }),
       },
       chatGroup: {
+        findFirst: vi.fn().mockResolvedValue({ userId: "user-1" }),
         findUnique: vi.fn().mockResolvedValue({
           artifacts: [],
           members: [{ botId: "bot-1" }],
@@ -593,6 +594,7 @@ describe("groups.remove", () => {
         findUnique: vi.fn().mockResolvedValue({ id: "thread-1", historyCompactionGeneration: 3 }),
       },
       chatGroup: {
+        findFirst: vi.fn().mockResolvedValue({ userId: "user-1" }),
         findUnique: vi.fn().mockResolvedValue({
           artifacts: [{ storageKey: "artifacts/group-1/report.pdf" }],
           members: [{ botId: "bot-1" }],
