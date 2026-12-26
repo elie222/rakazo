@@ -329,5 +329,30 @@ describe("GitHubAppTriggerProvider", () => {
       expect(spoofed.events[0]?.event).toBe("issues");
       expect(spoofed.events[0]?.fields.event).toBe("issues");
     }
+
+    const forkCheckBody = JSON.stringify({
+      action: "completed",
+      installation: { id: 9876543 },
+      repository: { id: 10, full_name: "acme/web" },
+      check_run: {
+        id: 88,
+        conclusion: "failure",
+        pull_requests: [{ number: 9, head: { ref: "main", repo: { id: 99 } } }],
+        check_suite: { head_branch: "main", pull_requests: [] },
+      },
+    });
+    const forkCheck = await provider.verifyAndParseWebhook({
+      rawBody: forkCheckBody,
+      headers: new Headers({
+        "x-hub-signature-256": sign(forkCheckBody),
+        "x-github-event": "check_run",
+        "x-github-delivery": "deliv-fork-check",
+      }),
+      loadAccounts,
+    });
+    expect(forkCheck.kind).toBe("events");
+    if (forkCheck.kind === "events") {
+      expect(forkCheck.events[0]?.fields.branch).toBeUndefined();
+    }
   });
 });

@@ -1458,6 +1458,57 @@ describe("GitHub event HTTP route", () => {
     );
     const suiteNonces = suiteDeps.sendUserMessage.mock.calls.map((call) => call[0].clientNonce);
     expect(suiteNonces[0]).not.toBe(suiteNonces[1]);
+
+    // Fork check_suite and check_run events whose pull_requests[].head.repo differs (or is null)
+    // must not match branch: ["main"].
+    const forkCheckDeps = createDeps({
+      routines: [
+        {
+          id: "routine-check-main",
+          name: "Main checks",
+          prompt: "Inspect main check failure.",
+          eventFilters: { git: { where: { branch: ["main"], result: ["failure"] } } },
+        },
+      ],
+    });
+    const forkCheckApp = mount(forkCheckDeps);
+    await forkCheckApp.request(
+      "/api/v1/bots/bot-1/github",
+      await githubRequest(
+        JSON.stringify({
+          action: "completed",
+          repository: { id: 101, full_name: "acme/app" },
+          check_suite: {
+            id: 506,
+            head_branch: "main",
+            conclusion: "failure",
+            pull_requests: [{ number: 12, head: { ref: "main", repo: { id: 999 } } }],
+          },
+        }),
+        SECRET,
+        "d-fork-suite",
+        "check_suite",
+      ),
+    );
+    await forkCheckApp.request(
+      "/api/v1/bots/bot-1/github",
+      await githubRequest(
+        JSON.stringify({
+          action: "completed",
+          repository: { id: 101, full_name: "acme/app" },
+          check_run: {
+            id: 707,
+            conclusion: "failure",
+            pull_requests: [{ number: 13, head: { ref: "main", repo: null } }],
+            check_suite: { id: 507, head_branch: "main", pull_requests: [] },
+          },
+        }),
+        SECRET,
+        "d-fork-check-run",
+        "check_run",
+      ),
+    );
+    expect(forkCheckDeps.sendUserMessage).not.toHaveBeenCalled();
   });
 });
 

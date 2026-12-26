@@ -65,22 +65,52 @@ function isCrossRepositoryHead(
   return false;
 }
 
+function hasCrossRepoPullRequest(
+  repository: Record<string, unknown> | undefined,
+  lists: readonly unknown[],
+): boolean {
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      const head = asObject(asObject(item)?.head);
+      if (!head) continue;
+      if (head.repo === null) return true;
+      const headRepo = asObject(head.repo);
+      if (repository && (!headRepo || isCrossRepositoryHead(repository, headRepo))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * Whether a CI run (`workflow_run`, `workflow_job`, `check_suite`, `check_run`) came from a fork,
- * a deleted fork (`head_repository: null`), or a `workflow_job` payload whose head repository
- * cannot be verified against `payload.repository`.
+ * a deleted fork (`head_repository: null` or PR `head.repo: null`), a cross-repo associated PR,
+ * or a `workflow_job` payload whose head repository cannot be verified against `payload.repository`.
  */
 export function isForkCiRun(payload: Record<string, unknown>): boolean {
   const repository = asObject(payload.repository);
   const workflowRun = asObject(payload.workflow_run);
   const workflowJob = asObject(payload.workflow_job);
   const checkSuite = asObject(payload.check_suite);
-  const checkRunSuite = asObject(asObject(payload.check_run)?.check_suite);
+  const checkRun = asObject(payload.check_run);
+  const checkRunSuite = asObject(checkRun?.check_suite);
   if (
     workflowRun?.head_repository === null ||
     workflowJob?.head_repository === null ||
     checkSuite?.head_repository === null ||
     checkRunSuite?.head_repository === null
+  ) {
+    return true;
+  }
+  if (
+    hasCrossRepoPullRequest(repository, [
+      workflowRun?.pull_requests,
+      checkSuite?.pull_requests,
+      checkRun?.pull_requests,
+      checkRunSuite?.pull_requests,
+    ])
   ) {
     return true;
   }
