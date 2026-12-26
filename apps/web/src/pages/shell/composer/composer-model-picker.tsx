@@ -13,6 +13,7 @@ import {
   toast,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { useEffect, useRef } from "react";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
@@ -227,9 +228,15 @@ export type ModelFallbackTarget = {
 
 /**
  * Offered when a user chat run fails with the composer model picker on.
- * Switches the bot to the first usable configured backup model and retries in one click.
+ * Switches the bot to the first usable configured backup model and retries in one click,
+ * or renders `fallback` (such as "Try again") when no usable backup is configured.
  */
-export function ModelFallbackButton({ bot, onBotSaved, onRetryRun }: ModelFallbackTarget) {
+export function ModelFallbackButton({
+  bot,
+  onBotSaved,
+  onRetryRun,
+  fallback = null,
+}: ModelFallbackTarget & { fallback?: ReactNode }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const backups = useQuery(queries.models.backups.queryOptions()).data;
@@ -257,7 +264,7 @@ export function ModelFallbackButton({ bot, onBotSaved, onRetryRun }: ModelFallba
         })
       : null;
 
-  if (!offer) return null;
+  if (!offer) return fallback;
   return (
     <Button
       type="button"

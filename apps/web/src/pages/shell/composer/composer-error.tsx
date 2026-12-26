@@ -274,6 +274,22 @@ export function ComposerError({
       : null
     : secondarySwitchAction;
   const fallbackTarget = canSwitchModelOnError ? (modelFallback ?? null) : null;
+  const retryButton =
+    !sendError &&
+    normalizedRunError &&
+    (signIn?.renewed || runErrorOffersRetry(normalizedRunError)) &&
+    onRetryRun ? (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        data-testid="composer-error-retry"
+        onClick={onRetryRun}
+      >
+        <RotateCw data-icon="inline-start" aria-hidden="true" />
+        {t`Try again`}
+      </Button>
+    ) : null;
   const notice = Boolean(expiring) || Boolean(creditsOut);
   const warning = notice || (Boolean(sendError) && imageConfirmation);
   return sendError || runError || notice ? (
@@ -371,24 +387,12 @@ export function ComposerError({
         ) : null}
       </div>
       {fallbackTarget ? (
-        <Suspense fallback={null}>
-          <ModelFallbackButton {...fallbackTarget} />
+        <Suspense fallback={retryButton}>
+          <ModelFallbackButton {...fallbackTarget} fallback={retryButton} />
         </Suspense>
-      ) : !sendError &&
-        normalizedRunError &&
-        (signIn?.renewed || runErrorOffersRetry(normalizedRunError)) &&
-        onRetryRun ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          data-testid="composer-error-retry"
-          onClick={onRetryRun}
-        >
-          <RotateCw data-icon="inline-start" aria-hidden="true" />
-          {t`Try again`}
-        </Button>
-      ) : null}
+      ) : (
+        retryButton
+      )}
       <Button
         type="button"
         variant="ghost"
