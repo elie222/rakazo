@@ -174,7 +174,7 @@ it("opens integrations and keeps the existing account actions and links", async 
     "Mail",
     "Calendar",
     "Lists",
-    "Get the mobile app",
+    "Get the desktop app",
     "Docs",
     "Changelog",
     "Log out",
@@ -224,13 +224,54 @@ it("omits Board when unavailable", async () => {
   );
 });
 
-it("offers Google Play on Android", async () => {
-  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android");
+it.each([
+  ["Windows", "Windows", 0, "Get the desktop app", "https://rakazo.com/download/"],
+  ["Macintosh", "MacIntel", 0, "Get the desktop app", "https://rakazo.com/download/"],
+  ["Linux", "Linux x86_64", 0, "Get the desktop app", "https://rakazo.com/download/"],
+  [
+    "Android",
+    "Linux armv8l",
+    5,
+    "Get the mobile app",
+    "https://play.google.com/store/apps/details?id=com.rakazo.app",
+  ],
+  ["iPhone", "iPhone", 5, "Get the mobile app", "https://apps.apple.com/app/rakazo/id6801531099"],
+  [
+    "Macintosh",
+    "MacIntel",
+    5,
+    "Get the mobile app",
+    "https://apps.apple.com/app/rakazo/id6801531099",
+  ],
+])(
+  "offers the right download for %s (%s, %i touch points)",
+  async (agent, platform, touch, label, href) => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(agent);
+    vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+    // jsdom does not implement maxTouchPoints.
+    Object.defineProperty(navigator, "maxTouchPoints", { configurable: true, value: touch });
+    try {
+      await render();
+      const download = [...document.querySelectorAll("a")].filter((link) =>
+        ["Get the desktop app", "Get the mobile app"].includes(link.textContent ?? ""),
+      );
+      expect(download).toHaveLength(1);
+      expect(download[0]?.textContent).toBe(label);
+      expect(download[0]?.href).toBe(href);
+    } finally {
+      Reflect.deleteProperty(navigator, "maxTouchPoints");
+    }
+  },
+);
+
+it("keeps the mobile app link in the installed desktop app", async () => {
+  bridge("idle");
   await render();
+  expect(document.body.textContent).not.toContain("Get the desktop app");
   const mobile = [...document.querySelectorAll("a")].find(
     (link) => link.textContent === "Get the mobile app",
-  )!;
-  expect(mobile.href).toBe("https://play.google.com/store/apps/details?id=com.rakazo.app");
+  );
+  expect(mobile?.href).toBe("https://apps.apple.com/app/rakazo/id6801531099");
 });
 
 it("falls back when app artwork fails and accepts replacement artwork", async () => {
