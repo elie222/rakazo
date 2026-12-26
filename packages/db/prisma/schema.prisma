@@ -2029,6 +2029,8 @@ model DeviceGrant {
   device    UserDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
   action    String
   createdAt DateTime   @default(now())
+  /// Set after a successful insert. Older grants have no activation boundary.
+  activatedAt DateTime? @db.Timestamptz(6)
 
   @@id([deviceId, action])
   @@map("device_grants")
