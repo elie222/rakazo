@@ -9,12 +9,9 @@ import type {
   VoiceStatus,
 } from "@rakazo/contracts";
 import {
-  DEFAULT_COMPATIBLE_STT_MODEL,
   DEFAULT_COMPATIBLE_TTS_MODEL,
   INCLUDED_VOICE,
-  MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
   OPENAI_COMPATIBLE_PROVIDER_ID,
-  savedVoiceTranscriptionVocabulary,
   selectVoiceProvider,
   voiceConnectionForm,
   voiceConnectionInput,
@@ -38,6 +35,7 @@ import { SettingsScreen } from "../../components/settings/settings-screen";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { MenuPicker } from "../../components/ui/menu-picker";
+import { VoiceTranscriptionFields } from "../../components/voice/voice-transcription-fields";
 import { errorText } from "../../lib/api/user-error";
 import {
   loadCallAutoLanguage,
@@ -124,6 +122,7 @@ export default function VoiceSettings() {
     setApiKey,
     setSpeechModel,
     setBaseUrl,
+    chooseSpeechConnection,
     setTtsModel,
     setTranscriptionEnabled,
     setSttModel,
@@ -424,6 +423,7 @@ export default function VoiceSettings() {
   const managesConnection = deviceSettings || !credential;
   const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
     entry: selected && { ...selected, serverEndpoint: selfHosted },
+    speechConnectionId: draft.speechConnectionId,
     credential,
     apiKey,
     baseUrl,
@@ -705,7 +705,22 @@ export default function VoiceSettings() {
       ) : null}
       {selected && deviceVoiceReady && !showingDevice ? (
         <>
-          {managesConnection && selfHosted ? (
+          {managesConnection ? (
+            <VoiceModelConnectionActions
+              provider={selected.id}
+              target={target}
+              choices={modelConnections}
+              speechServers={selected.speechConnections}
+              speechId={draft.speechConnectionId}
+              onSpeechChange={chooseSpeechConnection}
+              signInLabel={modelSignIn}
+              linked={linked}
+              disabled={pending !== null}
+              onChoose={connect}
+              onSignedIn={connectSignedIn}
+            />
+          ) : null}
+          {managesConnection && selfHosted && !draft.speechConnectionId ? (
             <TextInput
               accessibilityLabel={t`Server URL`}
               autoCapitalize="none"
@@ -721,18 +736,6 @@ export default function VoiceSettings() {
               textContentType="URL"
             />
           ) : null}
-          {managesConnection ? (
-            <VoiceModelConnectionActions
-              provider={selected.id}
-              target={target}
-              choices={modelConnections}
-              signInLabel={modelSignIn}
-              linked={linked}
-              disabled={pending !== null}
-              onChoose={connect}
-              onSignedIn={connectSignedIn}
-            />
-          ) : null}
           {managesConnection &&
           !modelConnectionOnly &&
           offersModelConnection &&
@@ -746,7 +749,7 @@ export default function VoiceSettings() {
               }
             />
           ) : null}
-          {managesConnection && !keyless && !linked && showKeyForm ? (
+          {managesConnection && !keyless && !linked && showKeyForm && !draft.speechConnectionId ? (
             <TextInput
               accessibilityLabel={t`API key`}
               autoCapitalize="none"
@@ -782,7 +785,7 @@ export default function VoiceSettings() {
                 placeholderTextColor={native.tertiaryLabel}
                 style={styles.input}
               />
-              {selected.optionalTranscription ? (
+              {selected.optionalTranscription && !draft.speechConnectionId ? (
                 <SettingsGroup
                   footer={
                     credential && draft.transcriptionEnabled !== credential.transcribe
@@ -806,75 +809,28 @@ export default function VoiceSettings() {
           ) : null}
           {managesConnection &&
           selfHosted &&
+          !draft.speechConnectionId &&
           (!selected.optionalTranscription || draft.transcriptionEnabled) ? (
-            <>
-              <Text style={styles.fieldLabel}>{t`Transcription model`}</Text>
-              <TextInput
-                accessibilityLabel={t`Transcription model`}
-                autoCapitalize="none"
-                autoCorrect={false}
-                value={sttModel}
-                onChangeText={edit("sttModel", setSttModel)}
-                placeholder={DEFAULT_COMPATIBLE_STT_MODEL}
-                placeholderTextColor={native.tertiaryLabel}
-                style={styles.input}
-              />
-              {selected.transcriptionVocabulary ? (
-                <>
-                  <Text style={styles.fieldLabel}>{t`Transcription vocabulary`}</Text>
-                  <TextInput
-                    accessibilityLabel={t`Transcription vocabulary`}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    maxLength={MAX_TRANSCRIPTION_VOCABULARY_LENGTH}
-                    placeholder={t`Names and terms (optional)`}
-                    placeholderTextColor={native.tertiaryLabel}
-                    value={
-                      transcriptionVocabulary ??
-                      savedVoiceTranscriptionVocabulary(credential, baseUrl, sttBaseUrl)
-                    }
-                    onChangeText={edit("transcriptionVocabulary", (value) => {
-                      edited.current.add("baseUrl");
-                      edited.current.add("sttBaseUrl");
-                      setTranscriptionVocabulary(value);
-                    })}
-                    style={styles.input}
-                  />
-                </>
-              ) : null}
-              <Text style={styles.fieldLabel}>{t`Transcription server URL`}</Text>
-              <TextInput
-                accessibilityLabel={t`Transcription server URL`}
-                autoCapitalize="none"
-                autoComplete="off"
-                autoCorrect={false}
-                inputMode="url"
-                keyboardType="url"
-                value={sttBaseUrl}
-                onChangeText={edit("sttBaseUrl", setSttBaseUrl)}
-                placeholder={baseUrl.trim() || "http://192.168.1.10:8880/v1"}
-                placeholderTextColor={native.tertiaryLabel}
-                style={styles.input}
-                textContentType="URL"
-              />
-              {sttBaseUrl.trim() ? (
-                <TextInput
-                  accessibilityLabel={t`Transcription API key`}
-                  autoCapitalize="none"
-                  autoComplete="off"
-                  autoCorrect={false}
-                  importantForAutofill="no"
-                  value={sttApiKey}
-                  // The key belongs to this address, so a refresh must not swap it.
-                  onChangeText={edit("sttBaseUrl", setSttApiKey)}
-                  placeholder={t`Optional`}
-                  placeholderTextColor={native.tertiaryLabel}
-                  secureTextEntry
-                  style={styles.input}
-                  textContentType="none"
-                />
-              ) : null}
-            </>
+            <VoiceTranscriptionFields
+              credential={credential}
+              baseUrl={baseUrl}
+              sttModel={sttModel}
+              sttBaseUrl={sttBaseUrl}
+              sttApiKey={sttApiKey}
+              transcriptionVocabulary={transcriptionVocabulary}
+              showVocabulary={Boolean(selected.transcriptionVocabulary)}
+              placeholderTextColor={native.tertiaryLabel}
+              fieldLabelStyle={styles.fieldLabel}
+              inputStyle={styles.input}
+              edit={edit}
+              onEdit={(field) => {
+                edited.current.add(field);
+              }}
+              onSttModelChange={setSttModel}
+              onTranscriptionVocabularyChange={setTranscriptionVocabulary}
+              onSttBaseUrlChange={setSttBaseUrl}
+              onSttApiKeyChange={setSttApiKey}
+            />
           ) : null}
           {managesConnection && !(keyless && credential) && !linked && showKeyForm ? (
             <NativeActionButton
