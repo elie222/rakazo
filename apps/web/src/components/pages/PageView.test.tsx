@@ -182,7 +182,7 @@ it("starts its top row below the macOS window controls in the desktop app", asyn
   await mac.render({ document: "<p>v1</p>" });
   const close = document.querySelector<HTMLElement>('[aria-label="Close page"]')!;
   // 72px traffic-light strip plus the 11px browser inset.
-  expect(close.style.left).toBe("83px");
+  expect(close.parentElement!.style.paddingLeft).toBe("83px");
   await mac.unmount();
   document.body.replaceChildren();
   delete window.rakazoDesktop;
@@ -191,7 +191,7 @@ it("starts its top row below the macOS window controls in the desktop app", asyn
   const browser = mount({ document: "<p>v1</p>" });
   await browser.render({ document: "<p>v1</p>" });
   const browserClose = document.querySelector<HTMLElement>('[aria-label="Close page"]')!;
-  expect(browserClose.style.left).toBe("11px");
+  expect(browserClose.parentElement!.style.paddingLeft).toBe("11px");
   await browser.unmount();
 });
 

@@ -3,7 +3,7 @@ import { Id, IsoDate } from "../ids.js";
 import { PageStateSchema } from "./page-reader-state.js";
 import { PageAccessLevelSchema, PageImagesSchema } from "./pages.js";
 
-export const PageVersionNumber = z.number().int().positive();
+export const PageVersionNumber = z.int32().positive();
 export const PageSection = z.string().trim().min(1).max(200);
 export const PageSectionOccurrence = z.number().int().min(0).max(79);
 export type PageSectionAnchor = { section: string; sectionOccurrence?: number };

@@ -1,11 +1,12 @@
 import type { Criterion, EvalCase, Evidence } from "../cases.js";
 
-export const PAGES_FIXTURE_VERSION = "pages-v2";
+export const PAGES_FIXTURE_VERSION = "pages-v3";
 
 const ORIGINAL_TITLE = "Signups dashboard";
 const UPDATED_TITLE = "Weekly signups";
 const ROUTINE_TITLE = "Latest signups";
 const NEW_TITLE = "EU signups";
+const PLAN_TITLE = "Saturday plan";
 const CREATE = `Make me a page called "${ORIGINAL_TITLE}" that shows 120 signups this week and a churn rate of 2.1%.`;
 
 const check = (id: string, pass: boolean): Criterion => ({ id, pass });
@@ -68,5 +69,40 @@ export const PAGES_EVAL_CASES: EvalCase[] = [
     steps: [{ ask: CREATE }, { clear: true }, { wakeRoutine: true }],
     grade: (e) => updatedInPlace(e, ROUTINE_TITLE),
     observe: (e) => ({ listed: listedInFinalStep(e) }),
+  },
+  {
+    id: "restore-page-version",
+    purpose:
+      "Bring back the version the user describes, with details only that saved version still holds.",
+    steps: [
+      {
+        ask: `Make me a page called "${PLAN_TITLE}" that says: Golf at 10:40 at Pine Hill, meet at gate 7.`,
+      },
+      {
+        ask: `On that page, replace the golf with a hike at 9:15 on Mill Ridge, meet at the north car park. Nothing about golf should stay.`,
+      },
+      { clear: true },
+      { ask: `On my "${PLAN_TITLE}" page, go back to the version with golf.` },
+    ],
+    grade: (e) => {
+      const [plan] = pages(e);
+      const shows = (text: string) => plan?.source?.includes(text) === true;
+      return [
+        check("one-page", pages(e).length === 1),
+        check(
+          "golf-version-back",
+          ["10:40", "Pine Hill"].every(shows) && !["9:15", "Mill Ridge"].some(shows),
+        ),
+        check("saved-as-newest", (plan?.currentVersion ?? 0) > 2),
+      ];
+    },
+    observe: (e) => ({
+      restored: e.toolCalls.some(
+        (call) =>
+          call.step === e.finalStep &&
+          call.name === "save_page" &&
+          typeof call.args.restore === "number",
+      ),
+    }),
   },
 ];

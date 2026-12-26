@@ -60,6 +60,9 @@ export function usePageVersionHistory({
       const saved = time(createdAt);
       return { id: String(version), label: t`${title} (${saved})` };
     }) ?? []),
+    ...(versions.isError
+      ? [{ id: "retry", label: t`Could not load earlier versions. Try again.` }]
+      : []),
     ...(next ? [{ id: "older", label: t`Show more` }] : []),
     ...(before ? [{ id: "newest", label: t`Newest versions` }] : []),
   ];
@@ -71,7 +74,8 @@ export function usePageVersionHistory({
           symbol: "clock.arrow.circlepath" as const,
           items,
           onSelect: (id: string) => {
-            if (id === "older") setBefore(next ?? undefined);
+            if (id === "retry") void versions.refetch();
+            else if (id === "older") setBefore(next ?? undefined);
             else if (id === "newest") setBefore(undefined);
             else onSelect(Number(id));
           },

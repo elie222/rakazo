@@ -53,6 +53,9 @@ function readSurface(on: "card" | "background"): string {
   return getComputedStyle(document.documentElement).getPropertyValue(`--${on}`).trim();
 }
 
+/** Too narrow for a page's title beside every control in words. */
+export const NARROW = "(max-width: 639px)";
+
 export function useMedia(query: string) {
   const media = useMemo(() => window.matchMedia(query), [query]);
   const [, rerender] = useReducer((count: number) => count + 1, 0);

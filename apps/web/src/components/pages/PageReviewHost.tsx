@@ -6,11 +6,13 @@ import { followStream, pageReviewContent } from "@rakazo/core";
 import { unavailablePageReviewText } from "@rakazo/i18n/page-review";
 import { Button, Dialog, DialogContent, DialogTitle, Spinner } from "@rakazo/ui-web";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { pageHeader } from "../../lib/pages/page-header";
 import { usePageStateSaver } from "../../lib/pages/page-state";
 import {
+  NARROW,
   PAGE_PARAM,
   setRestored,
   useMedia,
@@ -23,6 +25,7 @@ import { spaceChanged } from "../../lib/query/space-changes";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode, errorText } from "../../lib/query/user-error";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { IconTooltip } from "../IconTooltip";
 import { PageNotice } from "./PageNotice";
 import { PageCommentsPopover } from "./PageReviewComments";
 import { PageView } from "./PageView";
@@ -151,17 +154,14 @@ function ReviewPage({
         page ? (
           draftId ? (
             <>
-              <Button
-                variant="floating"
-                size="lg"
+              <BackButton
+                label={t`Back to comments`}
                 onClick={() => {
                   setDraftId(undefined);
                   setCommentsOpen(true);
                 }}
                 disabled={publish.pending}
-              >
-                <Trans>Back to comments</Trans>
-              </Button>
+              />
               <Button
                 size="lg"
                 className="rounded-full"
@@ -243,13 +243,12 @@ function ReviewControls({
   onVersion: (next?: number, anchor?: PageSectionAnchor) => void;
   onDraft: (id: string) => void;
 }) {
+  const { t } = useLingui();
   return (
     <>
       {page.version !== page.currentVersion ? (
         <>
-          <Button variant="floating" size="lg" onClick={() => onVersion()}>
-            <Trans>Back to latest</Trans>
-          </Button>
+          <BackButton label={t`Back to latest`} onClick={() => onVersion()} />
           {page.owner ? <RestoreVersion page={page} /> : null}
         </>
       ) : null}
@@ -269,6 +268,37 @@ function ReviewControls({
         }}
       />
     </>
+  );
+}
+
+/** Leaves an earlier version or a draft; an icon where the words would crowd out the title. */
+function BackButton({
+  label,
+  onClick,
+  disabled,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  if (!useMedia(NARROW))
+    return (
+      <Button variant="floating" size="lg" onClick={onClick} disabled={disabled}>
+        {label}
+      </Button>
+    );
+  return (
+    <IconTooltip label={label}>
+      <Button
+        variant="floating"
+        size="icon-lg"
+        aria-label={label}
+        onClick={onClick}
+        disabled={disabled}
+      >
+        <ArrowLeft className="size-4" strokeWidth={1.75} />
+      </Button>
+    </IconTooltip>
   );
 }
 

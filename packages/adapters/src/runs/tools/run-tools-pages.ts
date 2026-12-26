@@ -17,6 +17,7 @@ import {
   containsSecret,
   escapeSearchWildcards,
   redactSecrets,
+  restoredPageTitle,
   textEditsGiven,
   watchToolRefusal,
 } from "@rakazo/core";
@@ -272,7 +273,7 @@ export async function holdSharedPageSave(
       versions: {
         orderBy: { version: "desc" },
         take: 1,
-        select: { id: true, source: true, images: true },
+        select: { id: true, title: true, source: true, images: true },
       },
     },
   });
@@ -294,7 +295,10 @@ export async function holdSharedPageSave(
     containsSecret([proposed.source, check.code, args.data, ...Object.values(sources)], ctx.secrets)
   )
     return undefined;
-  const newTitle = restored ? restored.title : parsedTitle?.data;
+  const newTitle =
+    restored && page.versions[0]
+      ? restoredPageTitle(page.title, page.versions[0].title, restored.title)
+      : parsedTitle?.data;
   // A restore can add, drop or swap a picture while the source stays the same.
   const shownImages = restored && page.versions[0] ? pageVersionImages(page.versions[0]) : {};
   const restoredImages = restored ? pageVersionImages(restored) : {};
@@ -406,7 +410,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
           versions: {
             orderBy: { version: "desc" },
             take: 1,
-            select: { id: true, source: true, images: true },
+            select: { id: true, title: true, source: true, images: true },
           },
         },
       })
@@ -417,9 +421,12 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const restored =
     page && restore !== undefined ? await savedVersion(ctx, page.id, restore) : undefined;
   if (restored === null) return noSavedVersion;
-  if (restored) {
+  if (page && currentVersion && restored) {
     recordOutsideText(ctx, restored.title);
-    title = redactSecrets(restored.title, ctx.secrets).slice(0, PAGE_TITLE_MAX_LENGTH);
+    title = redactSecrets(
+      restoredPageTitle(page.title, currentVersion.title, restored.title),
+      ctx.secrets,
+    ).slice(0, PAGE_TITLE_MAX_LENGTH);
   }
   // A restore keeps the chosen version's pictures, which later versions may have dropped.
   const imagesFrom = restored ?? currentVersion;

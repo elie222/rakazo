@@ -5,7 +5,7 @@ import {
   pageRevisionRequestSelect,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, restoredPageTitle } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   canPageRequestRevision,
@@ -78,17 +78,22 @@ export async function restorePageVersion(
         },
       });
       if (!chosen) throw new IsolationError();
+      const latest = await tx.pageVersion.findUniqueOrThrow({
+        where: { pageId_version: { pageId, version: page.currentVersion } },
+        select: { title: true },
+      });
       const { createdAt, images, ...copy } = chosen;
+      const title = restoredPageTitle(page.title, latest.title, chosen.title);
       const savedAt = createdAt.toISOString();
       if (page.visibility === "link" && connectsToCollections(copy.source))
         throw new PageListsLinkError();
       const next = page.currentVersion + 1;
       await tx.pageVersion.create({
-        data: { ...copy, images: images ?? undefined, pageId, version: next },
+        data: { ...copy, title, images: images ?? undefined, pageId, version: next },
       });
       await tx.page.update({
         where: { id: pageId },
-        data: { currentVersion: next, title: copy.title, updatedAt: new Date() },
+        data: { currentVersion: next, title, updatedAt: new Date() },
       });
       return { version: next, savedAt };
     },

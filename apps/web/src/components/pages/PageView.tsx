@@ -84,20 +84,8 @@ export function PageView({
   // its top row starts below them, as the main window's rows do.
   const { macChrome, height, topOffsetClass } = pageHeader(compact);
   // The browser close control sits 11px in. On macOS that inset starts after the traffic-light
-  // strip. The sum is a style because Tailwind only emits `left-[…]` from a complete literal.
-  const closeLeadingInsetPx = 11;
-  const closeButtonClass = cn(
-    "app-no-drag absolute z-10 print:hidden",
-    topOffsetClass,
-    compact && "left-[6px]",
-  );
-  const closeButtonStyle = compact
-    ? undefined
-    : {
-        left: macChrome
-          ? DARWIN_WINDOW_CONTROLS_WIDTH_PX + closeLeadingInsetPx
-          : closeLeadingInsetPx,
-      };
+  // strip.
+  const leadingInsetPx = compact ? 6 : 11 + (macChrome ? DARWIN_WINDOW_CONTROLS_WIDTH_PX : 0);
   return (
     <Dialog
       open={open}
@@ -160,52 +148,60 @@ export function PageView({
               )}
               style={{ height: height + 32 }}
             />
-            <IconTooltip label={t`Close page`} openOnFocus={false}>
-              <DialogClose
-                ref={closeButton}
-                aria-label={t`Close page`}
-                render={
-                  <Button
-                    variant="floating"
-                    size="icon-lg"
-                    className={closeButtonClass}
-                    style={closeButtonStyle}
-                  />
-                }
-              >
-                <X className="size-4" strokeWidth={1.75} />
-              </DialogClose>
-            </IconTooltip>
+            {/* One row, so the title gets what the controls leave it in any language. Touch controls
+                sit 6px in from the sheet's 28px corners: 22px round plus 6 is 28. */}
             <div
-              className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center print:hidden ${topOffsetClass} ${compact ? "pl-[50px] pr-[224px]" : macChrome ? "pl-[128px] pr-[264px]" : "pl-[56px] pr-[264px]"}`}
+              className={cn(
+                "pointer-events-none absolute inset-x-0 z-10 grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-2 gap-y-1 print:hidden",
+                topOffsetClass,
+                compact ? "pr-[6px]" : "pr-3",
+              )}
+              style={{ paddingLeft: leadingInsetPx }}
             >
-              <div className="flex min-w-0 flex-col items-center gap-1">
+              <IconTooltip label={t`Close page`} openOnFocus={false}>
+                <DialogClose
+                  ref={closeButton}
+                  aria-label={t`Close page`}
+                  render={
+                    <Button
+                      variant="floating"
+                      size="icon-lg"
+                      className="app-no-drag pointer-events-auto"
+                    />
+                  }
+                >
+                  <X className="size-4" strokeWidth={1.75} />
+                </DialogClose>
+              </IconTooltip>
+              <div className="flex justify-center">
                 {title ? (
                   <TitlePill title={title} onRename={onRename} />
                 ) : (
                   <DialogTitle className="sr-only">{t`Page`}</DialogTitle>
                 )}
-                {titleError ? (
-                  <p role="alert" className="text-label text-destructive">
-                    {titleError}
-                  </p>
-                ) : null}
               </div>
-            </div>
-            {/* Touch controls sit 6px in from the sheet's 28px corners: 22px round plus 6 is 28. */}
-            <div
-              className={`app-no-drag absolute z-10 flex items-center gap-2 print:hidden ${topOffsetClass} ${compact ? "right-[6px]" : "right-3"}`}
-            >
-              {drawing.drawn && !drawing.stalled && notice === null ? (
+              <div className="app-no-drag pointer-events-auto flex items-center gap-2">
+                {/* Keeps its place until the page is drawn, so the title does not move. */}
                 <DownloadPdfButton
                   variant="floating"
                   size="icon-lg"
+                  className={
+                    drawing.drawn && !drawing.stalled && notice === null ? undefined : "invisible"
+                  }
                   iconClassName="size-4"
                   labelClassName="sr-only"
                   tooltip={t`Download PDF`}
                 />
+                {share}
+              </div>
+              {titleError ? (
+                <p
+                  role="alert"
+                  className="col-span-full text-center text-label text-destructive sm:col-span-1 sm:col-start-2"
+                >
+                  {titleError}
+                </p>
               ) : null}
-              {share}
             </div>
             {/* After the controls, so Tab reaches Close, Download PDF and Share before the page's stops. */}
             <section aria-label={title || undefined} className="absolute inset-0 print:static">
@@ -254,7 +250,7 @@ function TitlePill({ title, onRename }: { title: string; onRename?: (title: stri
   if (draft !== null) {
     return (
       <div className={`${pill} ring-1 ring-ring`}>
-        <PageIcon className="h-5 w-4 shrink-0" />
+        <PageIcon className="h-5 w-4 shrink-0 max-sm:hidden" />
         <input
           ref={input}
           // biome-ignore lint/a11y/noAutofocus: the field appears because the title was clicked.
@@ -292,7 +288,7 @@ function TitlePill({ title, onRename }: { title: string; onRename?: (title: stri
         />
       }
     >
-      <PageIcon className="h-5 w-4 shrink-0" />
+      <PageIcon className="h-5 w-4 shrink-0 max-sm:hidden" />
       <span className="truncate">{title}</span>
       {onRename ? (
         <Pencil

@@ -1878,6 +1878,23 @@ describePages("pages", () => {
     expect((await stored(6)).source).toBe(page("Hike"));
     expect(await db().pageVersion.count({ where: { pageId } })).toBe(6);
 
+    // A name typed since the last save is in no version, so a restore by either keeps it.
+    const name = async () =>
+      (await rpc<{ title: string }>(app, cookie, "pages/get", { pageId })).title;
+    await rpc(app, cookie, "pages/rename", { pageId, title: "Our day" });
+    await rpc(app, cookie, "pages/restoreVersion", { pageId, version: 1 });
+    expect(await name()).toBe("Our day");
+    await rpc(app, cookie, "pages/rename", { pageId, title: "Our trip" });
+    await save({ pageId, restore: 2 });
+    expect(await name()).toBe("Our trip");
+    await rpc(app, cookie, "pages/restoreVersion", { pageId, version: 1 });
+    expect(await name()).toBe("Golf day");
+
+    // Past what the database can count, a version is refused like any other that cannot exist.
+    expect(
+      (await raw(app, cookie, "pages/restoreVersion", { pageId, version: 2 ** 31 })).status,
+    ).toBe(400);
+
     // A version that shows lists cannot come back to a page anyone with the link can open.
     await db().pageVersion.update({
       where: { pageId_version: { pageId, version: 1 } },

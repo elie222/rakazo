@@ -13,6 +13,14 @@ export function pageVersionTime(iso: string, locale?: string): string {
   }).format(date);
 }
 
+/**
+ * The name a page has once an earlier version is restored: that version's own, unless the page was
+ * renamed since its last save. Only saves keep names, so the restore would lose that one.
+ */
+export function restoredPageTitle(name: string, savedName: string, restoredName: string): string {
+  return name === savedName ? restoredName : name;
+}
+
 type PageCommentDraft = Pick<PageComment, "version" | "body"> & PageSectionAnchor;
 export type PageCommentSubmission = PageCommentDraft & { submissionId: string };
 export type PageReviewSections = { version: number; sections: PageSectionAnchor[] };

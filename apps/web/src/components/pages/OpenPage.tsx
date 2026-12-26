@@ -8,6 +8,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,6 +20,7 @@ import { usePageStateSaver } from "../../lib/pages/page-state";
 import type { PageSession } from "../../lib/pages/pages";
 import {
   askPageBot,
+  NARROW,
   PAGE_PARAM,
   pageAskChat,
   setRestored,
@@ -31,7 +33,7 @@ import {
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode } from "../../lib/query/user-error";
-import { PageAppButton } from "./PageAppButton";
+import { PageAppButton, usePageApp } from "./PageAppButton";
 import { PageNotice } from "./PageNotice";
 import { PagePeople } from "./PagePeople";
 import { PageCommentsPopover } from "./PageReviewComments";
@@ -57,6 +59,7 @@ export default function OpenPage({
 }) {
   const compact = useMedia(COARSE);
   const sheet = useMedia(SHEET);
+  const narrow = useMedia(NARROW);
   const { t } = useLingui();
   const navigate = useNavigate();
   const [, setSearchParams] = useSearchParams();
@@ -189,6 +192,8 @@ export default function OpenPage({
     [session],
   );
   const data = page.data;
+  // A narrow header has no room for its button, so the Pin menu offers it there.
+  const app = usePageApp(narrow ? data : undefined);
   const open = pageId !== null && (data !== undefined || failed || page.isPending);
   const dockPage = pageId !== null && data ? { id: data.id, title: data.title } : null;
   useEffect(() => {
@@ -277,7 +282,7 @@ export default function OpenPage({
       share={
         data ? (
           <>
-            <PageAppButton page={data} />
+            {narrow ? null : <PageAppButton page={data} />}
             {data.owner && data.version > 1 ? (
               <PageVersionHistory
                 pageId={shownId}
@@ -316,10 +321,12 @@ export default function OpenPage({
                 >
                   {t`In sidebar`}
                 </DropdownMenuCheckboxItem>
+                {app ? <DropdownMenuItem onClick={app.open}>{app.label}</DropdownMenuItem> : null}
               </DropdownMenuContent>
             </DropdownMenu>
+            {app?.dialog}
             <SharePopover
-              compact={compact}
+              compact={compact || narrow}
               title={data.title}
               owner={data.owner}
               visibility={shownVisibility}

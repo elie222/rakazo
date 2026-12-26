@@ -67,4 +67,16 @@ test("the owner opens an earlier version of a page and restores it", async ({ pa
   await card.last().getByRole("button", { name: "Open Saturday plan" }).click();
   await expect(shown().getByText("Golf at ten")).toBeVisible();
   await expect(restored).toBeHidden();
+
+  // Where a phone's width meets longer words, the controls leave Close free.
+  await page.evaluate(() => localStorage.setItem("rakazo.uiLocale", "de"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await view.getByRole("button", { name: "Version history" }).click();
+  await page.getByRole("listitem").getByRole("button").first().click();
+  await expect(view.getByRole("button", { name: "Wiederherstellen" })).toBeVisible();
+  await expect(view.getByRole("button", { name: "PDF herunterladen" })).toBeVisible();
+  await captureScreenshot(page, testInfo, "page-earlier-version-narrow-de");
+  await view.getByRole("button", { name: "Seite schließen" }).click();
+  await expect(view.getByRole("button", { name: "Seite anheften" })).toBeVisible();
 });
