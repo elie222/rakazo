@@ -32,6 +32,7 @@ describe("listSpaceGroupsForSpaces", () => {
     ]);
     const repos = createGroupRepos({
       chatGroup: { findMany },
+      spaceMember: { findMany: vi.fn(async () => []) },
       $queryRaw: vi.fn(async () => [
         {
           id: "message-1",
@@ -70,11 +71,11 @@ describe("listSpaceGroupsForSpaces", () => {
         unread: true,
         snoozedUntil: "2026-08-21T09:00:00.000Z",
         muted: false,
+        canDelete: false,
         updatedAt: "2026-08-20T00:00:00.000Z",
       },
     ]);
     const query = findMany.mock.calls[0]![0];
-    expect(query.select).not.toHaveProperty("userId");
     expect(query.select).not.toHaveProperty("archivedAt");
     expect(query.select).not.toHaveProperty("createdAt");
   });
@@ -501,6 +502,7 @@ describe("listGroups archived", () => {
       findMany,
       repos: createGroupRepos({
         chatGroup: { findMany },
+        spaceMember: { findMany: vi.fn(async () => []) },
         $queryRaw: vi.fn(async () => []),
       } as unknown as PrismaClient),
     };
