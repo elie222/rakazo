@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useVoiceChoices, useVoiceDraft } from "@rakazo/chat-ui/voice-settings";
+import { useVoiceChoices, useVoiceDraft, voicePickers } from "@rakazo/chat-ui/voice-settings";
 import type {
   SettingsScope,
   VoiceCatalogEntry,
@@ -20,7 +20,6 @@ import {
   selectVoiceProvider,
   voiceConnectionForm,
   voiceConnectionInput,
-  voiceProviderChoices,
   voiceProviderSelection,
   voiceUsesServerEndpoint,
 } from "@rakazo/contracts";
@@ -328,7 +327,7 @@ export function VoiceSettingsOverlay({
     reloadVoice(true, false);
   });
 
-  const picker = voiceProviderChoices(catalog, provider, credentials);
+  const picker = voicePickers(catalog, provider, credentials);
   const selected = catalog.find((entry) => entry.id === provider);
   const credential = credentials.find((entry) => entry.provider === provider);
   const { choices: voiceOptions, rememberVoice } = useVoiceChoices(voices, provider, voiceId);

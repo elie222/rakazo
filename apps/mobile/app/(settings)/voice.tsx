@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useVoiceChoices, useVoiceDraft } from "@rakazo/chat-ui/voice-settings";
+import { useVoiceChoices, useVoiceDraft, voicePickers } from "@rakazo/chat-ui/voice-settings";
 import type {
   VoiceCatalogEntry,
   VoiceCredential,
@@ -18,7 +18,6 @@ import {
   selectVoiceProvider,
   voiceConnectionForm,
   voiceConnectionInput,
-  voiceProviderChoices,
   voiceProviderSelection,
   voiceUsesServerEndpoint,
 } from "@rakazo/contracts";
@@ -389,7 +388,7 @@ export default function VoiceSettings() {
     }
   }
 
-  const picker = voiceProviderChoices(catalog, provider, credentials);
+  const picker = voicePickers(catalog, provider, credentials);
   const selected = catalog.find((entry) => entry.id === provider);
   const credential = credentials.find((entry) => entry.provider === provider);
 
