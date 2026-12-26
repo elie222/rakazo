@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { parse } from "yaml";
 
 const workflow = readFileSync(
   path.resolve(import.meta.dirname, "../../../../../.github/workflows/release-desktop.yml"),
@@ -63,8 +62,7 @@ describe("desktop release workflow", () => {
 
   it("always signs Windows with Azure Artifact Signing and has no unsigned fallback", () => {
     expect(workflow).toContain('test -n "$AZURE_CLIENT_ID"');
-    // Check every workflow key and value, excluding YAML comments about other platforms.
-    expect(JSON.stringify(parse(workflow))).not.toMatch(/windows_signed|WINDOWS_SIGNING|unsigned/i);
+    expect(workflow).not.toMatch(/windows_signed|WINDOWS_SIGNING|unsigned/i);
     expect(workflow).not.toContain("AZURE_CLIENT_SECRET");
     expect(workflow).toContain("environment: desktop-release");
     expect(workflow).toContain("id-token: write");

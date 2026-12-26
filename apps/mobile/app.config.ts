@@ -88,6 +88,8 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
   // Push tokens and OTA updates belong to an Expo project. Upstream's project has no APNs key for
   // a self-signed bundle id and serves upstream's JS, so either move them onto the build's own
   // project or detach them when building under a different bundle id without an Expo project.
+  const prevProjectId = asRecord(result.extra?.eas)?.projectId;
+  const movedOffUpstreamProject = Boolean(ownProjectId && ownProjectId !== prevProjectId);
   if (ownProjectId) {
     const { owner: _upstreamOwner, ...withoutOwner } = result;
     result = {
@@ -106,7 +108,12 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
   }
 
   // A build carrying the certificate rejects any update not signed with its private key.
-  if (result.updates?.url && existsSync(path.join(projectRoot, UPDATES_CERTIFICATE))) {
+  // Skip upstream's certificate when the build targets its own Expo project.
+  if (
+    !movedOffUpstreamProject &&
+    result.updates?.url &&
+    existsSync(path.join(projectRoot, UPDATES_CERTIFICATE))
+  ) {
     result = {
       ...result,
       updates: {
