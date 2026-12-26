@@ -3551,7 +3551,7 @@ describe("computer execution leases", () => {
         ),
       },
       attempt: { updateMany: vi.fn() },
-      task: { updateMany: vi.fn() },
+      task: { updateMany: vi.fn(async () => ({ count: 0 })) },
       secret: { deleteMany: vi.fn() },
       computerExecutionLease: {
         updateMany: vi.fn().mockImplementation(async ({ data }) => {
