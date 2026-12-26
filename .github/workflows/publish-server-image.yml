@@ -300,7 +300,9 @@ jobs:
           # A fork can publish only to its own namespace; no credential can redirect this value.
           # The app's zstd layers unpack with far less CPU on the server than gzip ones.
           outputs: type=image,name=${{ steps.repo.outputs.image }}/${{ matrix.name }},push-by-digest=true,name-canonical=true,push=true${{ matrix.name == 'app' && ',oci-mediatypes=true,compression=zstd' || '' }}
-          build-args: ${{ matrix.name == 'app' && format('GIT_SHA={0}', github.sha) || '' }}
+          build-args: |
+            ${{ matrix.name == 'app' && format('GIT_SHA={0}', github.sha) || '' }}
+            ${{ matrix.name == 'app' && github.ref_type == 'tag' && format('VITE_RAKAZO_RELEASE={0}', github.ref_name) || '' }}
           provenance: mode=max
           sbom: true
       - id: depot

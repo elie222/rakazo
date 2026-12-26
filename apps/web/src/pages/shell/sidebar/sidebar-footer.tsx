@@ -139,6 +139,7 @@ export function SidebarFooter({
 }: Props) {
   const { t } = useLingui();
   const update = useSidebarUpdate();
+  const release = import.meta.env.VITE_RAKAZO_RELEASE?.match(/^v\d+\.\d+\.\d+$/)?.[0];
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
   const labelRef = useRef<HTMLSpanElement>(null);
@@ -355,12 +356,15 @@ export function SidebarFooter({
             </a>
             <a
               className={`${buttonVariants({ variant: "ghost", size: "lg" })} w-full justify-start gap-2.5 font-normal`}
-              href={CHANGELOG_URL}
+              href={release ? `${CHANGELOG_URL}#${release}` : CHANGELOG_URL}
               target="_blank"
               rel="noreferrer"
             >
               <History className="text-muted-foreground" strokeWidth={1.75} />
-              <Trans>Changelog</Trans>
+              <span>
+                <Trans>Changelog</Trans>
+                {release && ` (${release})`}
+              </span>
             </a>
             {onFeedback ? (
               <Button

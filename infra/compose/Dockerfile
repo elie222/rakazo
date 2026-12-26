@@ -67,6 +67,7 @@ COPY --chmod=755 apps/api apps/api
 COPY --chmod=755 apps/worker apps/worker
 COPY --chmod=755 apps/web apps/web
 RUN pnpm --filter @rakazo/db generate
+ARG VITE_RAKAZO_RELEASE
 RUN RAKAZO_ALLOW_DEV_SECRETS=1 pnpm --parallel \
   --filter @rakazo/api --filter @rakazo/worker --filter @rakazo/web build
 # Build and test tooling stays here; the runtime takes its dependencies from the deps stage.
