@@ -12,7 +12,11 @@ import {
 import { humanizeToolName } from "../../messages/events.js";
 import { errorCode } from "../../primitives/user-error.js";
 import type { ActionApprovalRule, ApprovalMode } from "../action-approval.js";
-import { connectorToolRequiresApproval, toolAllowsStandingApproval } from "../action-approval.js";
+import {
+  connectorToolRequiresApproval,
+  effectiveAwayMode,
+  toolAllowsStandingApproval,
+} from "../action-approval.js";
 import {
   COMMON_SHELL_COMMAND_RULES,
   commandAllowsStandingApproval,
@@ -21,12 +25,17 @@ import {
 /** The order rule lists group by: what goes through, what asks, what is refused. */
 export const APPROVAL_RULE_EFFECTS = ["always_allow", "require_approval", "deny"] as const;
 
-/** Whether a rule with this effect does anything in this mode: Never ask honours only blocks. */
+/**
+ * Whether a rule with this effect does anything in this mode: Never ask honours only blocks, unless
+ * "When you're away" uses Auto or Ask (where Allow and Ask rules still apply to away runs).
+ */
 export function approvalRuleApplies(
   mode: ApprovalMode | null | undefined,
   effect: ActionApprovalRule["effect"],
+  awayMode?: ApprovalMode | null,
 ): boolean {
-  return mode !== "never" || effect === "deny";
+  if (effect === "deny" || mode !== "never") return true;
+  return effectiveAwayMode(mode, awayMode) !== "never";
 }
 
 /**
@@ -50,12 +59,15 @@ export type AppPermissionTool = RpcOutput<"connections/tools">[number];
 export type AppToolPermission = ActionApprovalRule["effect"] | "default";
 export type AppToolPermissionChange = { key: string; permission: AppToolPermission };
 
-export function appToolPermissionChoices(mode: ApprovalMode | null | undefined) {
+export function appToolPermissionChoices(
+  mode: ApprovalMode | null | undefined,
+  awayMode?: ApprovalMode | null,
+) {
   return [
     { permission: "default", disabled: false },
     ...APPROVAL_RULE_EFFECTS.map((permission) => ({
       permission,
-      disabled: !approvalRuleApplies(mode, permission),
+      disabled: !approvalRuleApplies(mode, permission, awayMode),
     })),
   ] satisfies { permission: AppToolPermission; disabled: boolean }[];
 }

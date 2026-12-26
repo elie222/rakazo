@@ -56,6 +56,7 @@ import {
   SettledApprovalRow,
 } from "../cards/SettledApprovalRow";
 import { ToolQuestionCard } from "../cards/ToolQuestionCard";
+import { TrialUpgradeCard } from "../cards/TrialUpgradeCard";
 import { AttachmentFile } from "../media/attachment-file";
 import { AudioAttachment } from "../media/audio-attachment";
 import { ImageAttachmentDeck } from "../media/image-attachment-deck";
@@ -336,6 +337,10 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     (block): block is Extract<MessageBlock, { kind: "mcp_approval" }> =>
       block.kind === "mcp_approval",
   );
+  const trialUpgradeBlocks = message.blocks.filter(
+    (block): block is Extract<MessageBlock, { kind: "trial_upgrade" }> =>
+      block.kind === "trial_upgrade",
+  );
   const undoBlock = message.blocks.find(isUndoableChange);
   if (undoBlock?.kind === "ask") return <ChangeUndo block={undoBlock} />;
   const ask = message.blocks.find(
@@ -374,6 +379,13 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
             threadId={message.threadId}
             messageId={message.id}
             block={block}
+            accessibilityActions={actionProps.accessibilityActions}
+            onAccessibilityAction={actionProps.onAccessibilityAction}
+          />
+        ))}
+        {trialUpgradeBlocks.map((block, index) => (
+          <TrialUpgradeCard
+            key={`${block.feature}-${index}`}
             accessibilityActions={actionProps.accessibilityActions}
             onAccessibilityAction={actionProps.onAccessibilityAction}
           />
@@ -840,6 +852,13 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
           actionProps={actionProps}
           surfaceGestures={surfaceGestures}
           userBubble={userBubble}
+        />
+      ))}
+      {trialUpgradeBlocks.map((block, index) => (
+        <TrialUpgradeCard
+          key={`${block.feature}-${index}`}
+          accessibilityActions={actionProps.accessibilityActions}
+          onAccessibilityAction={actionProps.onAccessibilityAction}
         />
       ))}
       {choiceBlocks.map((block, index) => (

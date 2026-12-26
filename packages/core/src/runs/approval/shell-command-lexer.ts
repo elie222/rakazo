@@ -65,6 +65,8 @@ export function tokenizeShell(input: string): TokenizedShell {
   let currentSegment: string[] = [];
   let segmentHasExpansion = false;
   let currentToken = "";
+  // Bash starts a word at a quote even when the quotes are empty, so `''#` is not a comment.
+  let wordStarted = false;
   let inSingle = false;
   let inDouble = false;
   let inAnsiSingle = false;
@@ -78,6 +80,7 @@ export function tokenizeShell(input: string): TokenizedShell {
       currentSegment.push(currentToken);
       currentToken = "";
     }
+    wordStarted = false;
   };
   const flushSegment = () => {
     flushToken();
@@ -140,24 +143,28 @@ export function tokenizeShell(input: string): TokenizedShell {
     if (ch === "$" && next === "'") {
       hasAnsiQuote = true;
       inAnsiSingle = true;
+      wordStarted = true;
       i++;
       continue;
     }
     if (ch === "$" && next === '"') {
       hasAnsiQuote = true;
       inDouble = true;
+      wordStarted = true;
       i++;
       continue;
     }
     if (ch === "'") {
       inSingle = true;
+      wordStarted = true;
       continue;
     }
     if (ch === '"') {
       inDouble = true;
+      wordStarted = true;
       continue;
     }
-    if (ch === "#" && currentToken.length === 0) {
+    if (ch === "#" && currentToken.length === 0 && !wordStarted) {
       while (i < input.length && input[i] !== "\n") i++;
       flushSegment();
       continue;
