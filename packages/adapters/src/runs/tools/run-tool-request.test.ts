@@ -176,6 +176,50 @@ describe("private task tools after shared-channel messages", () => {
     }
   });
 
+  it.each([
+    "read_file",
+    "shell",
+    "save_page",
+    "update_bot",
+    "list_secrets",
+    "gmail_get_message",
+    "stop_subagent",
+  ])("refuses %s in a non-owner shared-channel run", async (name) => {
+    const ctx = {
+      deps: { prisma: { steeringMessage: { findFirst: vi.fn(async () => null) } } },
+      run: {},
+      bot: {},
+      state: {},
+      runId: "run-1",
+      source: { messagingChannelRun: true, nonOwnerMessagingRun: true },
+    };
+    const request = { name, args: {}, executionId: "call-1" } as ToolRequest;
+    await expect(prepareToolRequest(ctx as never, request)).resolves.toEqual({
+      error: "This tool is unavailable after a shared-channel message.",
+    });
+  });
+
+  it("keeps allowlisted tools available in shared-channel runs", async () => {
+    const ctx = {
+      deps: { prisma: { steeringMessage: { findFirst: vi.fn(async () => ({ id: "claimed" })) } } },
+      run: {},
+      bot: {},
+      state: {},
+      runId: "run-1",
+      source: { messagingChannelRun: true, nonOwnerMessagingRun: true },
+    };
+    for (const name of [
+      "web_search",
+      "web_fetch",
+      "search_history",
+      "read_history",
+      "run_subagent",
+    ]) {
+      const request = { name, args: {}, executionId: "call-1" } as ToolRequest;
+      await expect(prepareToolRequest(ctx as never, request)).resolves.toBeUndefined();
+    }
+  });
+
   it.each(["user", "bot_message", "webhook"])(
     "keeps %s task tools available without a channel message",
     async (trigger) => {

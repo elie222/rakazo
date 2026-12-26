@@ -229,11 +229,11 @@ export function markStaticSystemPrefix(body: unknown, staticLength: number | und
 }
 
 /**
- * For auto-selected 1h routine caches, keep 1h TTL on reusable prefixes (tools, system, and
- * pre-prompt history) while downgrading the trailing live prompt or tool-result marker to 5m.
- * Ephemeral live prompts and mid-turn tool results are not replayed on the next routine run, so
- * 5m preserves within-turn reuse without paying 1h write pricing. Anthropic allows mixed TTLs
- * when longer-TTL breakpoints precede shorter-TTL breakpoints.
+ * For auto-selected 1h routine caches, keep 1h TTL on opening turns (including per-bot system
+ * instructions and prior routine history when all 4 Anthropic breakpoints are occupied on OAuth)
+ * while downgrading mid-turn tool-result continuations to 5m. Tool results are never replayed on
+ * the next routine run, so 5m preserves within-turn reuse without paying 1h write pricing.
+ * Anthropic allows mixed TTLs when longer-TTL breakpoints precede shorter-TTL breakpoints.
  */
 export function downgradeTrailingLongCacheTtl(body: unknown): unknown {
   if (!isRecord(body) || body.cache_control || !Array.isArray(body.messages)) return body;
@@ -243,6 +243,10 @@ export function downgradeTrailingLongCacheTtl(body: unknown): unknown {
   if (index < 0) return body;
   const last = body.messages[index];
   if (!isRecord(last) || !Array.isArray(last.content)) return body;
+  const isToolResult =
+    last.role === "tool" ||
+    last.content.some((block) => isRecord(block) && block.type === "tool_result");
+  if (!isToolResult) return body;
   let changed = false;
   const content = last.content.map((block) => {
     if (

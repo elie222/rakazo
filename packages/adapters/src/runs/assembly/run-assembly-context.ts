@@ -109,6 +109,7 @@ export async function createRunContext(
   const {
     bot,
     channelId,
+    nonOwnerMessagingRun,
     nonOwnerChatRun,
     peerMessage,
     privateMemberUserId,
@@ -234,6 +235,7 @@ export async function createRunContext(
       ownerStartedRun,
       meetingChat: parts.meetingChat,
       messagingChannelRun: nonOwnerChatRun,
+      nonOwnerMessagingRun,
       channelId,
       historySearchBeforeSeq,
       conversationThreadId: conversationThread.id,

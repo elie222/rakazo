@@ -269,14 +269,21 @@ it.each([
     const own = await replay("run-1");
     expect(own.slice(0, sent.length)).toMatchObject(sent);
     const other = await replay("run-2");
-    if (block.kind !== "mcp_approval" && block.kind !== "child_bot") {
+    if (block.kind === "image" || block.kind === "cloud_agent") {
+      expect(own.at(-1)?.content).toEqual([{ type: "text", text: "Done." }]);
+      for (const messages of [own, other]) {
+        expect(messages.at(-2)).toMatchObject({
+          role: "user",
+          content: expect.stringContaining(picture.name),
+        });
+        expect(JSON.stringify(messages)).not.toContain("[image:");
+      }
+    } else if (block.kind !== "mcp_approval" && block.kind !== "child_bot") {
       const marker = {
         bot_message_sent: "[to Planner] Update?",
         page: "[page: Plan (pageId page, version 3)]",
         ask: "Settings updated",
         file: "notes.txt",
-        image: "plan.png",
-        cloud_agent: "plan.png",
       }[block.kind];
       expect(JSON.stringify(own.at(-1)?.content)).toContain(marker);
       expect(JSON.stringify(other)).toContain(marker);
@@ -290,7 +297,8 @@ it.each([
 it("keeps a coding agent's card in the turn that launched it once files join it", async () => {
   const card = { kind: "cloud_agent", agentId: "agent", title: "Fix", status: "finished", url: "" };
   const file = { kind: "image", artifactId: "shot", name: "shot.png", mimeType: "image/png" };
-  const followUp = [{ ...card, agentId: "agent:1" }, file, { ...file, name: "phone.png" }];
+  const notes = { ...file, kind: "file", name: "notes.txt", mimeType: "text/plain", size: 3 };
+  const followUp = [{ ...card, agentId: "agent:1" }, file, { ...file, name: "phone.png" }, notes];
   const { history } = await conversationHistory(
     [
       chatMessage(1, "user"),
@@ -300,11 +308,14 @@ it("keeps a coding agent's card in the turn that launched it once files join it"
     { externalConversationId: null },
   );
   expect(history[1]).toMatchObject({
-    content: "[image: shot.png]",
+    role: "system",
+    content: 'You sent an image named "shot.png".',
     turn: { runId: "run-1", kind: "outbound" },
   });
   expect(history[2]).toMatchObject({
-    content: "[image: shot.png]\n[image: phone.png]",
+    role: "system",
+    content:
+      'You sent an image named "shot.png".\nYou sent an image named "phone.png".\n[file: notes.txt (text/plain, 3 bytes)]',
     turn: { runId: "run-1", kind: "outbound" },
   });
 });

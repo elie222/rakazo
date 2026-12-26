@@ -11,6 +11,10 @@ export { isSecretAskBlock } from "../asks/ask-kind.js";
 
 import { urlSite } from "../primitives/egress.js";
 import { isRecord } from "../primitives/records.js";
+import {
+  classifyShellCommand,
+  commandAllowsStandingApproval,
+} from "./approval/shell-command-safety.js";
 import { argumentGiven, writesRoutinePrompt } from "./given-arguments.js";
 
 const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set<string>([
@@ -18,6 +22,9 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set<string>([
   "generate_image",
   "generate_video",
   "service_call",
+  // Opening a page sends the full URL, including any private data in its path or query.
+  "web_fetch",
+  "browser_navigate",
   "archive_bot",
   "secret_request",
   "forget_secret",
@@ -150,6 +157,10 @@ export function repeatsDeniedAction(input: {
   denied: unknown[];
 }): boolean {
   return input.denied.some((request) => {
+    if (input.toolName === "browser_navigate") {
+      // Both requests carry the normalized URL used for approval.
+      return isRecord(request) && isRecord(input.args) && request.url === input.args.url;
+    }
     if (input.toolName === "attach_file") {
       const screenshot = (args: unknown) => isRecord(args) && args.screenshot === true;
       return screenshot(request) === screenshot(input.args);
@@ -251,7 +262,9 @@ export function lastingWriteKind(input: {
     return "routine";
   if (
     input.toolName === "schedule_update" &&
-    (writesRoutinePrompt(input.args) || argumentGiven(input.args.on))
+    (writesRoutinePrompt(input.args) ||
+      argumentGiven(input.args.on) ||
+      argumentGiven(input.args.watch))
   )
     return "routine";
   // A blank value leaves the instructions as they are, and a paged read (an offset) only returns
@@ -269,7 +282,11 @@ export function lastingWriteKind(input: {
  * These send data to the site their url names, so explicit site rules apply to them, and
  * "Always allow" on a card naming that site allows the site, never the tool.
  */
-export const SITE_SENDING_TOOLS: ReadonlySet<string> = new Set(["web_fetch", "paid_request"]);
+export const SITE_SENDING_TOOLS: ReadonlySet<string> = new Set([
+  "web_fetch",
+  "browser_navigate",
+  "paid_request",
+]);
 
 /**
  * The site an Always allow answer saves a rule for: the one the request goes to, or every site when
@@ -284,6 +301,23 @@ export function standingApprovalSite(
     return effect.kind === "web_fetch" ? ANY_SITE_RULE_VALUE : undefined;
   const request = effect.request as { url?: unknown } | null;
   return typeof request?.url === "string" ? urlSite(request.url) : undefined;
+}
+
+/**
+ * The shell commands an Always allow answer saves rules for: each consequential command prefix
+ * when every segment allows standing rules (never broad shell/script wrappers).
+ */
+export function standingApprovalCommands(effect: {
+  kind: string;
+  request: unknown;
+}): string[] | undefined {
+  if (canonicalBuiltinToolName(effect.kind) !== "shell") return undefined;
+  const request = effect.request as { command?: unknown } | null;
+  if (typeof request?.command !== "string") return undefined;
+  const verdict = classifyShellCommand(request.command);
+  return verdict.allowsStandingCommandRule && verdict.consequentialCommandKeys.length > 0
+    ? verdict.consequentialCommandKeys
+    : undefined;
 }
 
 /**
@@ -326,6 +360,15 @@ function categoryMatches(
  */
 const COMPOSIO_CODE_TOOLS = new Set(["composio_remote_workbench", "composio_remote_bash_tool"]);
 
+function commandRuleCoversKey(ruleValue: string, commandKey: string): boolean {
+  const rule = ruleValue.trim().toLowerCase();
+  const key = commandKey.trim().toLowerCase();
+  if (!rule || !key) return false;
+  return key === rule || key.startsWith(`${rule} `);
+}
+
+const SHELL_COMMAND_RULE_TOOLS = new Set(["shell", "user_computer_shell"]);
+
 function ruleMatches(
   rule: ActionApprovalRule,
   toolName: string,
@@ -333,10 +376,14 @@ function ruleMatches(
   readOnly: boolean | undefined,
   vettedRead: boolean | undefined,
   site: string | undefined,
+  commands: readonly string[] | undefined,
+  consequentialCommands: readonly string[] | undefined,
+  commandsAllowStanding: boolean | undefined,
 ): boolean {
   if (
     rule.effect === "deny" &&
     rule.matchKind !== "site" &&
+    rule.matchKind !== "command" &&
     COMPOSIO_CODE_TOOLS.has(toolName.toLowerCase())
   ) {
     return true;
@@ -345,6 +392,18 @@ function ruleMatches(
   switch (rule.matchKind) {
     case "site":
       return site !== undefined && siteRuleCovers(rule, site, toolName.toLowerCase());
+    case "command": {
+      const canonical = canonicalBuiltinToolName(toolName.toLowerCase());
+      if (!SHELL_COMMAND_RULE_TOOLS.has(canonical)) return false;
+      if (rule.effect === "always_allow") {
+        if (!commandsAllowStanding || !commandAllowsStandingApproval(value)) return false;
+        const required = consequentialCommands?.length ? consequentialCommands : commands;
+        return (
+          Boolean(required?.length) && required!.every((cmd) => commandRuleCoversKey(value, cmd))
+        );
+      }
+      return Boolean(commands?.some((cmd) => commandRuleCoversKey(value, cmd)));
+    }
     case "tool":
       return rule.effect === "always_allow"
         ? toolName.toLowerCase() === value
@@ -363,6 +422,8 @@ function ruleSpecificity(rule: ActionApprovalRule): number {
     case "site":
       // Every site is as broad as a rule for the tool, so asking about the tool still asks.
       return rule.matchValue === ANY_SITE_RULE_VALUE ? 3 : 4;
+    case "command":
+      return 4;
     case "connection_tool":
       return 4;
     case "tool":
@@ -414,6 +475,9 @@ export function resolveActionApprovalDetail(input: {
   readOnly?: boolean;
   vettedRead?: boolean;
   site?: string;
+  commands?: readonly string[];
+  consequentialCommands?: readonly string[];
+  commandsAllowStanding?: boolean;
   connectionId?: string;
   connectionRevision?: number;
   rules: ActionApprovalRule[];
@@ -438,11 +502,45 @@ export function resolveActionApprovalDetail(input: {
         input.readOnly,
         input.vettedRead,
         input.site,
+        input.commands,
+        input.consequentialCommands,
+        input.commandsAllowStanding,
       ) ||
       (rule.matchKind === "tool" &&
         input.toolAliases?.some((alias) => alias.toLowerCase() === rule.matchValue.toLowerCase()))
     );
   });
+  // Multiple standing `command` rules together can cover a chained shell command (e.g. `pnpm test` + `git commit`).
+  const canonicalTool = canonicalBuiltinToolName(input.toolName.toLowerCase());
+  const requiredCommands = input.consequentialCommands?.length
+    ? input.consequentialCommands
+    : input.commands;
+  if (
+    SHELL_COMMAND_RULE_TOOLS.has(canonicalTool) &&
+    input.commandsAllowStanding &&
+    requiredCommands &&
+    requiredCommands.length > 1
+  ) {
+    const commandAllowRules = input.rules.filter(
+      (rule) =>
+        rule.matchKind === "command" &&
+        rule.effect === "always_allow" &&
+        commandAllowsStandingApproval(rule.matchValue),
+    );
+    const allCovered = requiredCommands.every((cmd) =>
+      commandAllowRules.some((rule) => commandRuleCoversKey(rule.matchValue, cmd)),
+    );
+    if (allCovered) {
+      for (const rule of commandAllowRules) {
+        if (
+          requiredCommands.some((cmd) => commandRuleCoversKey(rule.matchValue, cmd)) &&
+          !matchingRules.includes(rule)
+        ) {
+          matchingRules.push(rule);
+        }
+      }
+    }
+  }
   if (matchingRules.length === 0) {
     return { decision: "allow", source: "default", matchingRules, decisiveRules: [] };
   }
@@ -536,6 +634,9 @@ export function resolveActionApprovalForTools(input: {
     forceAsk?: boolean;
   };
   site?: string;
+  commands?: readonly string[];
+  consequentialCommands?: readonly string[];
+  commandsAllowStanding?: boolean;
   rules: ActionApprovalRule[];
 }): ActionApprovalResolved {
   const resolve = (tool: (typeof input.tools)[number]) =>
@@ -548,6 +649,9 @@ export function resolveActionApprovalForTools(input: {
       connectionId: tool.connectionId,
       connectionRevision: tool.connectionRevision,
       site: input.site,
+      commands: input.commands,
+      consequentialCommands: input.consequentialCommands,
+      commandsAllowStanding: input.commandsAllowStanding,
       rules: input.rules,
     });
   const parts = input.tools.map(resolve);

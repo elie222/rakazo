@@ -202,6 +202,9 @@ for the failed record and rerun the deploy. Never mark an invalid index applied.
 
 ## Docker computers on the production stack
 
+Use this override only for a personal, single-user install. For shared or production instances,
+keep bot computers off the application host and [choose a remote provider](./self-host-sandbox-providers.md#quick-pick).
+
 Layer `infra/compose/docker-compose.prod.docker.yml` after the base file in every Compose
 invocation to run bot computers as local Docker containers instead of a remote provider:
 

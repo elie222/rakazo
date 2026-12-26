@@ -179,6 +179,8 @@ export type McpDeviceFlow = z.infer<typeof McpDeviceFlowSchema>;
 export const McpSourcePresetSchema = z.object({
   id: z.string(),
   name: z.string(),
+  /** Connector kind installed by this preset. Omitted means `"mcp"`. */
+  kind: z.enum(["mcp", "api"]).optional(),
   /** Short plain-language summary shown on the preset row and connect view. */
   description: z.string().optional(),
   /** Bundled icon (e.g. inline SVG data URI) so built-in presets need no external fetch. */

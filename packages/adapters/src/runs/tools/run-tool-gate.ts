@@ -4,10 +4,13 @@ import {
   approvalModeFromPreference,
   approvalRuleLabel,
   batchActions,
+  browserRunRequiresApproval,
+  classifyShellCommand,
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
   decisiveActionApprovalRules,
   displayName,
+  lastingWriteKind,
   planActionGate,
   repeatsDeniedAction,
   resolveActionApprovalForTools,
@@ -189,7 +192,7 @@ export async function gateToolCall(
   // paid_request with only a purchase id sends the request its approval already named.
   const paidRequestToSite = name === "paid_request" && args.url !== undefined;
   const sendsToSite =
-    urlWatch || (SITE_SENDING_TOOLS.has(name) && (name === "web_fetch" || paidRequestToSite));
+    urlWatch || (SITE_SENDING_TOOLS.has(name) && (name !== "paid_request" || paidRequestToSite));
   const fetchUrl = sendsToSite
     ? normalizedHttpUrl(String(urlWatch ? watch.url : (args.url ?? "")))
     : undefined;
@@ -208,9 +211,25 @@ export async function gateToolCall(
     args = urlWatch ? { ...args, watch: { ...watch, url: fetchUrl } } : { ...args, url: fetchUrl };
     effectRequest = name === "paid_request" ? paidRequestEffect(args) : args;
   }
-  // Unattended shell execution or repeated HTTP requests go through the space's approval mode.
-  const unattendedWatch = watch?.kind === "command" || urlWatch;
+
   const mode = approvalModeFromPreference(await ctx.trust.loadAutoReviewPreference());
+  const isShellTool = name === "shell" || name === "user_computer_shell";
+  const shellVerdict =
+    isShellTool && typeof args.command === "string"
+      ? classifyShellCommand(args.command)
+      : undefined;
+  if (shellVerdict?.tier === "blocked") {
+    return {
+      result: refusal(
+        "shell_command_blocked",
+        shellVerdict.blockReason ?? "This command is blocked.",
+      ),
+    };
+  }
+  const browserRunConsequential =
+    name === "browser_run" && typeof args.code === "string"
+      ? browserRunRequiresApproval(args.code)
+      : false;
   const { purchase, cardUse, loginUse } = request;
   // Saved logins that ask first require the owner on every use, like saved cards.
   const paying = Boolean(purchase) || Boolean(cardUse) || Boolean(loginUse);
@@ -218,7 +237,11 @@ export async function gateToolCall(
     request.heldForApproval ||
     paying ||
     paidRequestToSite ||
-    unattendedWatch ||
+    (name === "shell" && shellVerdict?.tier === "consequential") ||
+    browserRunConsequential ||
+    lastingWriteKind({ toolName: name, args }) === "routine" ||
+    // Even a read can send arbitrary data in a query, an ID or a batch payload.
+    (viaConnector && !toolDiscoveryRead && Object.keys(connectorCall.args).length > 0) ||
     explicitApproval ||
     unidentifiedAction ||
     (!toolDiscoveryRead &&
@@ -256,6 +279,9 @@ export async function gateToolCall(
         }
       : undefined,
     site: fetchSite,
+    commands: shellVerdict?.commandKeys,
+    consequentialCommands: shellVerdict?.consequentialCommandKeys,
+    commandsAllowStanding: shellVerdict?.allowsStandingCommandRule,
     rules: await ctx.trust.loadApprovalRules(),
   });
   const approvalResolved =
@@ -563,8 +589,17 @@ export async function gateToolCall(
     reviewReason,
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
-    // A standing rule from this card would allow attachments without changing screen permissions.
-    onceOnly: explicitApproval || attachesScreenshot,
+    // A standing rule from this card would allow attachments without changing screen permissions,
+    // or whitelist a broad shell wrapper/subshell or arbitrary Python execution in browser_run.
+    onceOnly:
+      explicitApproval ||
+      attachesScreenshot ||
+      (name === "shell" && !shellVerdict?.allowsStandingCommandRule) ||
+      browserRunConsequential,
+    shellCommands:
+      name === "shell" && shellVerdict?.allowsStandingCommandRule
+        ? shellVerdict.consequentialCommandKeys
+        : undefined,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&

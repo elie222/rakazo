@@ -1,6 +1,7 @@
 import {
   ROUTINE_EVENT_CONTAINS_MAX,
   ROUTINE_EVENT_PHRASE_MAX_LENGTH,
+  ROUTINE_EVENT_WHERE_MAX,
   RoutineWatchSchema,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
@@ -157,7 +158,7 @@ describe("canonicalToolEvents", () => {
       error: "on.email.where takes from, subject, reply, authenticated, attachments, not to.",
     });
     expect(canonicalToolEvents({ webhook: { where: ["status"] } })).toEqual({
-      error: expect.stringContaining("on.webhook.where is up to 5 fields"),
+      error: expect.stringContaining(`on.webhook.where is up to ${ROUTINE_EVENT_WHERE_MAX} fields`),
     });
   });
 
@@ -167,7 +168,7 @@ describe("canonicalToolEvents", () => {
       on: { webhook: { where: { constructor: ["x"] } } },
     });
     expect(canonicalToolEvents({ webhook: JSON.parse('{"where":{"__proto__":["x"]}}') })).toEqual({
-      error: expect.stringContaining("on.webhook.where is up to 5 fields"),
+      error: expect.stringContaining(`on.webhook.where is up to ${ROUTINE_EVENT_WHERE_MAX} fields`),
     });
   });
 
