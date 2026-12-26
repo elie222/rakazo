@@ -138,6 +138,9 @@ vi.mock("expo-router", () => ({
     }, [effect]),
   useRouter: () => ({ push: vi.fn(), back: state.back }),
 }));
+vi.mock("react-native-keyboard-controller", async () => ({
+  KeyboardAwareScrollView: (await import("react-native")).ScrollView,
+}));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
   Alert: { alert: state.alert },

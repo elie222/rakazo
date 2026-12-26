@@ -20,7 +20,8 @@ import {
 import { routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, BackHandler, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Alert, BackHandler, Text, View } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useBotEmail } from "../components/bots/bot-email";
 import { GlassIconButton } from "../components/native/glass-icon-button";
 import { NativeActionButton } from "../components/native/native-action-button";
@@ -117,11 +118,12 @@ export default function RoutineDetail() {
   const editable = creating || (routine !== null && routine.editable !== false);
 
   return (
-    <ScrollView
+    <KeyboardAwareScrollView
       style={[{ flex: 1, backgroundColor: native.groupedPage }, sideInsets]}
       contentContainerStyle={{ padding: 24, gap: 24 }}
       contentInsetAdjustmentBehavior="automatic"
-      automaticallyAdjustKeyboardInsets={!rootAvoidsKeyboard}
+      enabled={!rootAvoidsKeyboard}
+      bottomOffset={24}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
     >
@@ -162,7 +164,7 @@ export default function RoutineDetail() {
           }
         />
       ) : null}
-    </ScrollView>
+    </KeyboardAwareScrollView>
   );
 }
 
