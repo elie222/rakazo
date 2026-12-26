@@ -35,7 +35,8 @@ was made in.
 
 Bots can also change your skills and their files. Open a skill and choose **Edited by** or **See edit
 history** to read each change and who made it. **Roll back** undoes the bot's latest change, and
-**Redo** brings it back.
+**Redo** brings it back. If a skill changes while you are editing it, your text stays and you choose
+whether to keep it or use the newer version.
 
 ## Teach a task by showing it
 

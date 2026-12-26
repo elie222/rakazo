@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { SkillRecord, SkillSource } from "@rakazo/core";
 import {
   buildSkillMd,
@@ -22,14 +21,13 @@ import {
   lockOwner,
   Prisma,
   personalOrOrganizationItemIn,
-  readJsonColumn,
   runAsSystemInTransaction,
   spaceAvailability,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import * as z from "zod";
 import { MAX_SKILL_FILES, MAX_SKILL_FILES_BYTES } from "../integrations/plugin-connectors.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
+import { addSkillEdit, lockSkillEdits } from "./skill-edits.js";
 
 export const SKILL_TOOL_NAMES = new Set(["skill_read", "skill_manage", "skill_delete"]);
 
@@ -43,9 +41,7 @@ type SkillOwner = {
   userId: string;
 };
 
-type SkillEditor = SkillOwner & { botName: string };
-
-const MAX_SKILL_EDITS = 20;
+type SkillEditor = SkillOwner & { botId: string; botName: string };
 
 type AgentSkillRow = {
   id: string;
@@ -118,46 +114,6 @@ function rejectInvalidSkillFields(name: string, description: string): string | u
     return `Skill description must be at most ${MAX_SKILL_DESCRIPTION_CHARS} characters.`;
   }
   return undefined;
-}
-
-/** One change to one text of a skill, as kept in `agent_skills.edits`, newest first. */
-const StoredSkillEdit = z.object({
-  id: z.string(),
-  /** The file's path; null for SKILL.md. */
-  path: z.string().nullable(),
-  /** Null before a file was added, and after it was removed. */
-  before: z.string().nullable(),
-  after: z.string().nullable(),
-  /** Set when a bot made the edit, else `userId` is. */
-  botName: z.string().optional(),
-  userId: z.string().optional(),
-  undone: z.boolean(),
-  createdAt: z.string(),
-});
-type StoredSkillEdit = z.infer<typeof StoredSkillEdit>;
-
-export function readSkillEdits(skillId: string, value: unknown): StoredSkillEdit[] {
-  const row = { table: "agent_skills", column: "edits", id: skillId };
-  return readJsonColumn(StoredSkillEdit.array(), value, row, "reject");
-}
-
-/** Every writer of a skill's text or files holds this row lock, so no edit drops another's entry. */
-export async function lockSkillEdits(
-  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
-  skillId: string,
-): Promise<StoredSkillEdit[]> {
-  const [row] = await tx.$queryRaw<{ edits: unknown }[]>`
-    SELECT edits FROM agent_skills WHERE id = ${skillId} FOR UPDATE`;
-  return row ? readSkillEdits(skillId, row.edits) : [];
-}
-
-export function addSkillEdit(
-  edits: StoredSkillEdit[],
-  edit: Pick<StoredSkillEdit, "path" | "before" | "after" | "botName" | "userId">,
-): StoredSkillEdit[] {
-  if (edit.before === edit.after) return edits;
-  const added = { ...edit, id: randomUUID(), undone: false, createdAt: new Date().toISOString() };
-  return [added, ...edits].slice(0, MAX_SKILL_EDITS);
 }
 
 /** Repairs references in the same transaction as the skill rename. */
@@ -401,6 +357,48 @@ export type SkillOnComputer = {
   files: Record<string, string>;
 };
 
+const STORED_SKILL = {
+  id: true,
+  name: true,
+  description: true,
+  source: true,
+  organizationId: true,
+  content: true,
+  files: true,
+  install: { select: { source: true } },
+} satisfies Prisma.AgentSkillSelect;
+
+function curatedFiles(row: {
+  name: string;
+  files: unknown;
+  install: { source: string } | null;
+}): Record<string, string> {
+  const { files, missed } = editCuratedSkillFiles(row.install?.source, skillFiles(row.files));
+  if (missed.length)
+    getLogger().warn("skill.curated_edit_missed", { skill: row.name, files: missed });
+  return files;
+}
+
+/** Which skills with files the owner can use, and when each last changed. */
+export function skillVersions(prisma: PrismaClient, owner: SkillOwner) {
+  return prisma.agentSkill.findMany({
+    where: { ...personalOrOrganizationItemIn(owner), files: { not: Prisma.AnyNull } },
+    select: { id: true, updatedAt: true },
+  });
+}
+
+export async function skillForComputer(
+  prisma: PrismaClient,
+  owner: SkillOwner,
+  id: string,
+): Promise<SkillOnComputer | null> {
+  const row = await prisma.agentSkill.findFirst({
+    where: { id, ...personalOrOrganizationItemIn(owner) },
+    select: STORED_SKILL,
+  });
+  return row && { id, name: row.name, content: row.content, files: curatedFiles(row) };
+}
+
 /** Agent Skills keep runnable code under scripts/; a skill with none needs no computer. */
 function hasScripts(files: Record<string, string>): boolean {
   return Object.keys(files).some((file) => file.startsWith("scripts/"));
@@ -440,22 +438,11 @@ export async function skillReadFromTool(
           ...personalOrOrganizationItemIn(owner),
           ...(input.skillId ? {} : { name: key.name }),
         },
-        select: {
-          id: true,
-          name: true,
-          description: true,
-          source: true,
-          organizationId: true,
-          content: true,
-          files: true,
-          install: { select: { source: true } },
-        },
+        select: STORED_SKILL,
       });
   const skill = builtin ?? (row && toRecord(row));
   if (!skill) return { error: "Skill not found." };
-  const { files, missed } = editCuratedSkillFiles(row?.install?.source, skillFiles(row?.files));
-  if (missed.length)
-    getLogger().warn("skill.curated_edit_missed", { skill: skill.name, files: missed });
+  const files = row ? curatedFiles(row) : {};
   const paths = Object.keys(files).sort();
   const wanted = input.file?.trim().replace(/^\.\//, "");
   if (wanted) {
@@ -634,6 +621,7 @@ export async function skillUpdateFromTool(
             path: null,
             before: existing.content,
             after: nextContent,
+            botId: owner.botId,
             botName: owner.botName,
           }),
         },
@@ -733,6 +721,7 @@ async function saveSupportingFiles(
           path,
           before: skillFileAt(row.files, path),
           after: text,
+          botId: owner.botId,
           botName: owner.botName,
         }),
       },

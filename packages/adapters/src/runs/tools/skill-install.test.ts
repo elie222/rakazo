@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { FakeSandboxProvider } from "../../providers/computer/fake/fake-sandbox.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
-import { installSkillOnComputer, skillFolder } from "./skill-install.js";
+import { installSkillOnComputer, refreshSkillCopies, skillFolder } from "./skill-install.js";
 
 const context = {
   operationId: "skill-install",
@@ -85,5 +85,44 @@ describe("installSkillOnComputer", () => {
     expect(skillFolder({ id: "a", name: "Market Pulse" })).not.toBe(
       skillFolder({ id: "b", name: "Market-Pulse" }),
     );
+  });
+
+  it("takes a withdrawn file off the computer before the next command, and leaves the bot's own", async () => {
+    const { ctx, sandbox, computer, read } = await setup("team");
+    let stored = { ...skill, files: skill.files as Record<string, string>, updatedAt: new Date(1) };
+    Object.assign(ctx, { run: { spaceId: "s", userId: "u" } });
+    Object.assign(ctx.deps, {
+      prisma: {
+        agentSkill: {
+          findMany: async () => [{ id: stored.id, updatedAt: stored.updatedAt }],
+          findFirst: async () => ({ ...stored, install: null }),
+        },
+      },
+    });
+    const execute = vi.spyOn(sandbox, "execute");
+    const folder = `bots/bot1/${skillFolder(skill)}`;
+    await installSkillOnComputer(ctx, call, skill);
+    const own = { path: `${folder}/scripts/own.txt`, content: new TextEncoder().encode("own") };
+    await sandbox.writeFile(computer, own, context);
+    await refreshSkillCopies(ctx, computer);
+    expect(execute).not.toHaveBeenCalled();
+
+    stored = { ...stored, files: { "references/a.md": "A" }, updatedAt: new Date(2) };
+    await refreshSkillCopies(ctx, computer);
+    expect(execute.mock.calls.map(([, request]) => request)).toEqual([
+      { argv: ["rm", "-f", "--", `${folder}/scripts/pulse.py`], cwd: "." },
+    ]);
+    expect(await read(own.path)).toBe("own");
+    expect(JSON.parse(await read(`${folder}/.rakazo-skill`)).files).toEqual([
+      "references/a.md",
+      "SKILL.md",
+    ]);
+
+    // A person's own Windows computer has no rm.
+    execute.mockClear();
+    Object.assign(sandbox, { environment: async () => ({ platform: "win32", shell: "pwsh" }) });
+    stored = { ...stored, files: {}, updatedAt: new Date(3) };
+    await refreshSkillCopies(ctx, { ...computer, kind: "desktop" });
+    expect(execute.mock.calls[0]?.[1].argv.at(-1)).toContain("Remove-Item -Force -LiteralPath $f");
   });
 });

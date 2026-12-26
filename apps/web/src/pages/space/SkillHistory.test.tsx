@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   history: vi.fn(),
   lastEdit: vi.fn(),
   setEditUndone: vi.fn(),
+  update: vi.fn(),
 }));
 vi.mock("../../components/integrations/space-availability", () => ({
   AvailabilityControl: ({ onChanged }: { onChanged: () => void }) => (
@@ -154,6 +155,52 @@ it("keeps unsaved text across a roll back", async () => {
   await write("my draft");
   await rollBack();
   expect(editor().value).toBe("my draft");
+});
+
+const save = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Save")!;
+async function botWrites(text: string) {
+  api.get.mockResolvedValue(skill(text));
+  await act(async () => spaceChanged("capabilities", client));
+  await act(flush);
+}
+
+it("follows a bot's edit while untouched, and asks before typed text replaces it", async () => {
+  await botWrites("three");
+  expect(editor().value).toBe("three");
+  await write("my draft");
+  await botWrites("four");
+  expect(editor().value).toBe("my draft");
+  expect(container.textContent).toContain("This skill has a newer version");
+  expect(save().disabled).toBe(true);
+  await press("Keep my text");
+  api.update.mockResolvedValue(skill("my draft"));
+  await press("Save");
+  expect(api.update.mock.calls[0]?.[0]).toEqual({
+    skillId: "skill-1",
+    content: "my draft",
+    expectedContent: "four",
+  });
+});
+
+it("settles a save refused for a newer text, keeping what was typed until then", async () => {
+  await write("my draft");
+  api.get.mockResolvedValue(skill("three"));
+  api.update.mockRejectedValue(new Error("changed"));
+  await press("Save");
+  expect(api.update.mock.calls[0]?.[0]).toMatchObject({ expectedContent: "two" });
+  expect(editor().value).toBe("my draft");
+  await press("Use newer version");
+  expect(editor().value).toBe("three");
+  expect(container.textContent).not.toContain("Could not save skill");
+});
+
+it("offers to retry a history that could not load, and names its skill", async () => {
+  api.history.mockRejectedValueOnce(new Error(""));
+  await press("See edit history");
+  expect(container.textContent).toContain("Could not load changes");
+  expect(container.textContent).toContain("weekly-review");
+  await press("Retry");
+  expect(container.textContent).toContain("2 changed lines not shown");
 });
 
 it("closes untouched text that could not be reloaded after its history, and keeps unsaved text", async () => {

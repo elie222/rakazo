@@ -553,6 +553,7 @@ async function* spaceRecords(
 
   const skills = await prisma.agentSkill.findMany({
     where: { ...tenant, source: "user" },
+    omit: { edits: false },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   for (const skill of skills)
@@ -563,6 +564,7 @@ async function* spaceRecords(
       description: skill.description,
       content: skill.content,
       files: json(skill.files),
+      edits: json(skill.edits),
       createdAt: iso(skill.createdAt),
     };
 }

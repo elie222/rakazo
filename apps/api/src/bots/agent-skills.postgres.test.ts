@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { skillManageFromTool } from "@rakazo/adapters";
+import { signalSkillChange, skillManageFromTool } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { buildSkillMd } from "@rakazo/core";
 import { asSystem, createDb, runAsTenant } from "@rakazo/db";
@@ -169,7 +169,7 @@ describePostgres("skill history under PostgreSQL row-level security", () => {
       expect(
         await skillManageFromTool(
           db.prisma,
-          { ...actor, botName: "Review bot" },
+          { ...actor, botId, botName: "Review bot" },
           { skillId, ...input },
         ),
       ).toMatchObject({ ok: true });
@@ -349,6 +349,77 @@ describePostgres("skill history under PostgreSQL row-level security", () => {
       expect(history[0]!.lines).toContainEqual({ kind: "added", text: "Body 21" });
     }),
   );
+
+  it(
+    "refuses a save that started from an older text, and still takes one that does not say",
+    asActor(async () => {
+      const skill = await setup("stale");
+      const { skillId } = skill;
+      const expectedContent = await skill.content();
+      await skill.bot({ action: "update", body: "Two" });
+      await expect(
+        service.update(actor, { skillId, content: document("stale", "Mine"), expectedContent }),
+      ).rejects.toMatchObject({ kind: "CONFLICT" });
+      expect(await skill.content()).toBe(document("stale", "Two"));
+      await service.update(actor, {
+        skillId,
+        content: document("stale", "Mine"),
+        expectedContent: await skill.content(),
+      });
+      await service.update(actor, { skillId, content: document("stale", "Older app") });
+      expect(await skill.content()).toBe(document("stale", "Older app"));
+    }),
+  );
+
+  it("names the owner's bot that edited from another Space, as it is called now or was called then", async () => {
+    const other = await fixtures.space.create({
+      data: {
+        id: randomUUID(),
+        organizationId,
+        name: "Other",
+        memberships: {
+          create: {
+            id: randomUUID(),
+            role: "owner",
+            createdAt: new Date(),
+            member: {
+              connect: { organizationId_userId: { organizationId, userId: actor.userId } },
+            },
+          },
+        },
+      },
+    });
+    const bot = await fixtures.bot.create({
+      data: { spaceId: other.id, userId: actor.userId, name: "Other bot", color: "gray" },
+    });
+    await runAsTenant(actor, async () => {
+      const skill = await setup("elsewhere");
+      const { skillId } = skill;
+      await fixtures.agentSkill.update({ where: { id: skillId }, data: { allSpaces: true } });
+      await runAsTenant({ ...actor, spaceId: other.id }, async () => {
+        expect(
+          await skillManageFromTool(
+            db.prisma,
+            { spaceId: other.id, userId: actor.userId, botId: bot.id, botName: bot.name },
+            { action: "update", skillId, body: "Two" },
+          ),
+        ).toMatchObject({ ok: true });
+      });
+      const named = async (editorName: string) => {
+        expect(await skill.history()).toMatchObject([{ editorName, canToggle: true }]);
+        expect(await service.lastEdit(actor, skillId)).toEqual({ editorName });
+      };
+      await named("Other bot");
+      await fixtures.bot.update({ where: { id: bot.id }, data: { name: "Renamed bot" } });
+      await named("Renamed bot");
+      await fixtures.bot.delete({ where: { id: bot.id } });
+      await named("Other bot");
+
+      const publishSpaceChange = vi.fn(async () => undefined);
+      await signalSkillChange(db.prisma, { publishSpaceChange }, skillId);
+      expect(publishSpaceChange.mock.calls).toContainEqual([other.id, "capabilities"]);
+    });
+  });
 
   it("shows an organization skill's history to its admins only, naming each editor", async () => {
     const edit = {

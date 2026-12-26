@@ -105,6 +105,8 @@ export const UpdateAgentSkillInput = z
     name: z.string().min(1).max(80).optional(),
     description: z.string().min(1).max(2000).optional(),
     body: z.string().max(100_000).optional(),
+    /** The document the change started from; the update is refused once the skill holds another. */
+    expectedContent: z.string().optional(),
     /** Add or replace one reference file. Keep document edits in a separate request. */
     file: AgentSkillFileInput.optional(),
   })

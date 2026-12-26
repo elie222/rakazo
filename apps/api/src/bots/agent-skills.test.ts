@@ -1,6 +1,7 @@
 import { skillReadFromTool } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { buildSkillMd, parseSkillMd } from "@rakazo/core";
+import { flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { Prisma } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -60,6 +61,10 @@ function setup(rows: SavedSkillRow[] = []) {
       const row = rows.find((row) => matches(row, where));
       return row ? { ...row } : null;
     }),
+    findUnique: vi.fn(async ({ where }: { where: Where }) => {
+      const row = rows.find((row) => row.id === where.id);
+      return row ? { ...row } : null;
+    }),
     updateMany: vi.fn(async ({ where, data }: { where: Where; data: object }) => {
       const row = rows.find((row) => matches(row, where));
       if (!row) return { count: 0 };
@@ -99,6 +104,9 @@ function setup(rows: SavedSkillRow[] = []) {
       organizationId: "org",
       organization: { allowPersonalPlugins: true, members: [] },
     })),
+    findMany: vi.fn(async ({ where }: { where: { id?: { in: string[] } } }) =>
+      (where.id?.in ?? [actor.spaceId, "space-9"]).map((id) => ({ id })),
+    ),
   };
   const tx = {
     space,
@@ -223,6 +231,7 @@ describe("renaming a skill", () => {
   it("points the routines that mention it at the new name", async () => {
     const { service, routines, publishSpaceChange } = setup([savedSkill("Saved review")]);
     await service.update(actor, { skillId: "saved-1", name: "Weekly review" });
+    await flush();
     expect(routines.map((row) => row.prompt)).toEqual([
       "Run @Weekly review.",
       "Run @Saved review.",
@@ -238,6 +247,7 @@ describe("renaming a skill", () => {
       { ...savedSkill("Saved review"), allSpaces: true },
     ]);
     await service.update(actor, { skillId: "saved-1", name: "Weekly review" });
+    await flush();
     expect(routines.map((row) => row.prompt)).toEqual([
       "Run @Weekly review.",
       "Run @Weekly review.",
@@ -246,6 +256,7 @@ describe("renaming a skill", () => {
       [actor.spaceId, "routines"],
       ["space-9", "routines"],
       [actor.spaceId, "capabilities"],
+      ["space-9", "capabilities"],
     ]);
     // The other space's routines are read by owner, outside this request's Space.
     expect(queryRaw).toHaveBeenCalled();
@@ -269,6 +280,7 @@ describe("renaming a skill", () => {
   it("leaves routines alone when the name is unchanged and still signals capabilities", async () => {
     const { service, routines, publishSpaceChange } = setup([savedSkill("Saved review")]);
     await service.update(actor, { skillId: "saved-1", description: "Changed" });
+    await flush();
     expect(routines.map((row) => row.prompt)).toEqual(["Run @Saved review.", "Run @Saved review."]);
     expect(publishSpaceChange.mock.calls).toEqual([[actor.spaceId, "capabilities"]]);
   });

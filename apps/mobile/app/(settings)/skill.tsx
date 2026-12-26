@@ -1,6 +1,8 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useSavedDraft } from "@rakazo/chat-ui/saved-draft";
 import { canShareWithOrganization } from "@rakazo/core";
+import { skillEditorName } from "@rakazo/i18n/skill-editor";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
@@ -30,6 +32,8 @@ description: What this skill does and when the agent should use it.
 Steps the agent should follow.
 `;
 
+type SkillText = { content: string; expectedContent: string };
+
 /** One skill's SKILL.md: your own skills are edited here, built-in and plugin skills only read. */
 export default function SkillScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -54,15 +58,14 @@ function SkillEditor({ id }: { id?: string }) {
     { ...lastEditRead, enabled: Boolean(skill && !skill.readOnly) },
     queryClient,
   ).data;
-  const editor = lastEdit?.editorName || t`Member`;
-  const [edited, setDraft] = useState<string | null>(null);
-  const draft = edited ?? skill?.content ?? (id ? "" : NEW_SKILL_TEMPLATE);
+  const editor = lastEdit && skillEditorName(lastEdit);
+  const draft = useSavedDraft(skill?.content ?? (id ? "" : NEW_SKILL_TEMPLATE));
   const saveFailure = (failure: Error) => errorText(failure, t`Could not save skill`);
   const deleteFailure = (failure: Error) => errorText(failure, t`Could not delete skill`);
 
   const save = useSave({
-    save: async (content: string, send) => {
-      if (skill) return send("agentSkills/update", { skillId: skill.id, content });
+    save: async ({ content, expectedContent }: SkillText, send) => {
+      if (skill) return send("agentSkills/update", { skillId: skill.id, content, expectedContent });
       await send("agentSkills/create", {
         content,
         ...(forOrganization ? { organization: true } : {}),
@@ -74,10 +77,14 @@ function SkillEditor({ id }: { id?: string }) {
     },
     stale: [lastEditRead.queryKey],
     onSaved: (saved) => {
-      if (saved) setDraft(null);
+      if (saved) draft.discard();
       else router.back();
     },
-    onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
+    onFailed: (failure) => {
+      announceToScreenReader(saveFailure(failure));
+      // It may have been refused because the skill changed; the newer text shows what to settle.
+      if (skill) void skillQuery.refetch();
+    },
   });
   const remove = useSave({
     save: (skillId: string, send) => send("agentSkills/remove", { skillId }),
@@ -86,18 +93,21 @@ function SkillEditor({ id }: { id?: string }) {
     closesScreen: true,
   });
   const busy = save.pending || remove.pending;
-  const error = save.error
-    ? saveFailure(save.error)
-    : remove.error
-      ? deleteFailure(remove.error)
-      : skillQuery.error
-        ? errorText(skillQuery.error, t`Could not load skill`)
-        : null;
+  const conflict = draft.conflict && !busy;
+  const error = conflict
+    ? null
+    : save.error
+      ? saveFailure(save.error)
+      : remove.error
+        ? deleteFailure(remove.error)
+        : skillQuery.error
+          ? errorText(skillQuery.error, t`Could not load skill`)
+          : null;
 
   // An existing skill that failed to load must not be saved as a new one.
   const unloaded = Boolean(id) && !skill;
   const readOnly = Boolean(skill?.readOnly);
-  const canSave = !unloaded && Boolean(draft.trim()) && draft !== (skill?.content ?? "");
+  const canSave = !unloaded && !conflict && Boolean(draft.text.trim()) && (draft.touched || !skill);
 
   const canDelete = Boolean(skill && (!readOnly || skill.source === "builtin"));
 
@@ -132,7 +142,7 @@ function SkillEditor({ id }: { id?: string }) {
           busy,
           onPress: () => {
             remove.reset();
-            save.run(draft);
+            save.run({ content: draft.text, expectedContent: draft.startedFrom });
           },
         },
   });
@@ -154,8 +164,8 @@ function SkillEditor({ id }: { id?: string }) {
         <LoadingIndicator accessibilityLabel={t`Loading…`} />
       ) : unloaded ? null : (
         <TextInput
-          value={draft}
-          onChangeText={(text) => setDraft(text === skill?.content ? null : text)}
+          value={draft.text}
+          onChangeText={draft.type}
           accessibilityLabel="SKILL.md"
           editable={!readOnly && !busy}
           multiline
@@ -166,10 +176,28 @@ function SkillEditor({ id }: { id?: string }) {
           style={styles.editor}
         />
       )}
+      {conflict ? (
+        <SettingsGroup footer={t`This skill has a newer version. Saving your text replaces it.`}>
+          <SettingsRow
+            title={t`Keep my text`}
+            onPress={() => {
+              save.reset();
+              draft.keep();
+            }}
+          />
+          <SettingsRow
+            title={t`Use newer version`}
+            onPress={() => {
+              save.reset();
+              draft.discard();
+            }}
+          />
+        </SettingsGroup>
+      ) : null}
       {skill && !readOnly ? (
         <SettingsGroup>
           <SettingsRow
-            title={lastEdit ? t`Edited by ${ph({ editor })}` : t`See edit history`}
+            title={editor ? t`Edited by ${ph({ editor })}` : t`See edit history`}
             chevron="right"
             disabled={busy}
             onPress={() => router.push({ pathname: "/skill/changes", params: { id: skill.id } })}

@@ -12,12 +12,18 @@ const GAP: DiffLine = { kind: "gap", text: "" };
 /** A missing or empty text has no lines, rather than one blank one. */
 const splitLines = (text: string | null) => (text ? text.split(/\r?\n/) : []);
 
+/** A whole text that comes or goes ends at its last line, not at a blank one after it. */
+const wholeText = (text: string | null) => splitLines(text?.replace(/\r?\n$/, "") ?? null);
+
 /** The changed lines and a few around each, with a gap where lines are left out. */
 export function diffSkillLines(
   before: string | null,
   after: string | null,
 ): Pick<AgentSkillEdit, "lines" | "hiddenChanges"> {
-  const lines = diffLines(splitLines(before), splitLines(after));
+  const lines =
+    before && after
+      ? diffLines(splitLines(before), splitLines(after))
+      : diffLines(wholeText(before), wholeText(after));
   const near = new Set<number>();
   lines.forEach((line, index) => {
     if (line.sign === " ") return;

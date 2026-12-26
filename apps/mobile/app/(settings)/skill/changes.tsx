@@ -1,9 +1,10 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillEdit } from "@rakazo/contracts";
+import { skillEditorName } from "@rakazo/i18n/skill-editor";
 import { useQuery } from "@tanstack/react-query";
 import { Redirect, useLocalSearchParams } from "expo-router";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { Alert, Platform, StyleSheet, Text, View } from "react-native";
 import { NativeActionButton } from "../../../components/native/native-action-button";
 import { SettingsGroup } from "../../../components/settings/settings-group";
 import { SettingsScreen } from "../../../components/settings/settings-screen";
@@ -13,7 +14,6 @@ import { errorText } from "../../../lib/api/user-error";
 import { mobileTokens } from "../../../lib/appearance/appearance";
 import { withAlpha } from "../../../lib/appearance/ripple";
 import { formatActivityRelativeTime } from "../../../lib/inbox/activity";
-import { announceToScreenReader } from "../../../lib/native/announce";
 import { native, useThemedStyles } from "../../../lib/native/native";
 import { formRead, queryClient, rpcQuery, useSave } from "../../../lib/query/query";
 
@@ -28,16 +28,16 @@ function SkillChanges({ id }: { id: string }) {
   const styles = useThemedStyles(createStyles);
   const read = formRead(rpcQuery("agentSkills/history", { skillId: id }));
   const history = useQuery(read, queryClient);
-  const failure = (error: Error) => errorText(error, t`Could not save skill`);
+  const skillRead = formRead(rpcQuery("agentSkills/get", { skillId: id }));
+  const name = useQuery(skillRead, queryClient).data?.name;
   const toggle = useSave({
     save: (edit: AgentSkillEdit, send) =>
       send("agentSkills/setEditUndone", { skillId: id, editId: edit.id, undone: !edit.undone }),
     // The skill's screen is still open underneath.
-    write: (skill, _edit, set) =>
-      set(formRead(rpcQuery("agentSkills/get", { skillId: id })).queryKey, () => skill),
+    write: (skill, _edit, set) => set(skillRead.queryKey, () => skill),
     stale: [read.queryKey, formRead(rpcQuery("agentSkills/lastEdit", { skillId: id })).queryKey],
     onFailed: (error) => {
-      announceToScreenReader(failure(error));
+      Alert.alert(errorText(error, t`Could not save skill`));
       void history.refetch();
     },
   });
@@ -47,7 +47,7 @@ function SkillChanges({ id }: { id: string }) {
       <SettingsScreen contentContainerStyle={styles.content}>
         {history.error ? (
           <LoadFailure
-            message={errorText(history.error, t`Could not load skill`)}
+            message={errorText(history.error, t`Could not load changes`)}
             onRetry={() => void history.refetch()}
           />
         ) : (
@@ -58,14 +58,10 @@ function SkillChanges({ id }: { id: string }) {
 
   return (
     <SettingsScreen contentContainerStyle={styles.content}>
-      {toggle.error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {failure(toggle.error)}
-        </Text>
-      ) : null}
+      {name ? <Text style={styles.name}>{name}</Text> : null}
       {history.data.length === 0 ? <Text style={styles.empty}>{t`No changes yet`}</Text> : null}
       {history.data.map((edit) => (
-        <SettingsGroup key={edit.id} label={edit.editorName || t`Member`}>
+        <SettingsGroup key={edit.id} label={skillEditorName(edit)}>
           <View style={styles.facts}>
             <Text style={styles.path}>{edit.path ?? "SKILL.md"}</Text>
             <Text style={styles.fact}>{formatActivityRelativeTime(edit.createdAt)}</Text>
@@ -76,6 +72,15 @@ function SkillChanges({ id }: { id: string }) {
               </Text>
             ) : null}
           </View>
+          {edit.canToggle ? (
+            <View style={styles.action}>
+              <NativeActionButton
+                disabled={toggle.pending}
+                label={edit.undone ? t`Redo` : t`Roll back`}
+                onPress={() => toggle.run(edit)}
+              />
+            </View>
+          ) : null}
           <View style={styles.lines}>
             {edit.lines.map((line, index) => (
               <Text
@@ -91,15 +96,6 @@ function SkillChanges({ id }: { id: string }) {
               </Text>
             ))}
           </View>
-          {edit.canToggle ? (
-            <View style={styles.action}>
-              <NativeActionButton
-                disabled={toggle.pending}
-                label={edit.undone ? t`Redo` : t`Roll back`}
-                onPress={() => toggle.run(edit)}
-              />
-            </View>
-          ) : null}
         </SettingsGroup>
       ))}
     </SettingsScreen>
@@ -129,6 +125,6 @@ function createStyles() {
     gap: { color: native.secondaryLabel, backgroundColor: native.fill },
     action: { padding: 12 },
     empty: { color: native.secondaryLabel, fontSize: 15, textAlign: "center" },
-    error: { color: colors.destructive, fontSize: 13 },
+    name: { color: native.secondaryLabel, fontSize: 15 },
   });
 }

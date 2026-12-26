@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useSavedDraft } from "@rakazo/chat-ui/saved-draft";
 import type {
   AgentSkill,
   AgentSkillCatalogEntry,
@@ -12,6 +13,7 @@ import {
 } from "@rakazo/contracts/bot-memory";
 import { activeOrganizationForSpace, canShareWithOrganization, sortOwnSkills } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
+import { skillEditorName } from "@rakazo/i18n/skill-editor";
 import {
   Badge,
   Button,
@@ -34,6 +36,7 @@ import {
   reachesOtherSpaces,
   useOwnSpaces,
 } from "../../components/integrations/space-availability";
+import { Notice } from "../../components/Notice";
 import { useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { useOrganizations } from "../../lib/spaces/organizations";
@@ -371,19 +374,26 @@ export function AgentSkills({
   const listQuery = useQuery({ ...list, refetchOnMount: "always" });
   const skills = sortOwnSkills(listQuery.data ?? NO_SKILLS);
   const loading = listQuery.isPending;
-  const [open, setOpen] = useState<AgentSkill | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const readSkill = (skillId: string) =>
+    queries.agentSkills.get.queryOptions({ input: { skillId } });
+  const skillQuery = useQuery({ ...readSkill(openId ?? ""), enabled: openId !== null });
+  const open = (openId !== null && skillQuery.data) || null;
   const lastEdit = useQuery({
-    ...queries.agentSkills.lastEdit.queryOptions({ input: { skillId: open?.id ?? "" } }),
+    ...queries.agentSkills.lastEdit.queryOptions({ input: { skillId: openId ?? "" } }),
     enabled: Boolean(open && !open.readOnly),
     staleTime: 0,
   }).data;
-  const editor = lastEdit?.editorName || t`Member`;
-  const [creating, setCreating] = useState(false);
+  const editor = lastEdit && skillEditorName(lastEdit);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [draft, setDraft] = useState("");
+  const draft = useSavedDraft(creating ? NEW_SKILL_TEMPLATE : (open?.content ?? ""));
   const [busy, setBusy] = useState(false);
   const [actionError, setError] = useState<string | null>(null);
-  const error = actionError ?? (listQuery.isError ? t`Could not load` : null);
+  const conflict = draft.conflict && !busy;
+  const error =
+    (conflict ? null : actionError) ??
+    (skillQuery.isError ? t`Could not load skill` : listQuery.isError ? t`Could not load` : null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const selection = useRef(0);
   const spaceCount = useOwnSpaces().length;
@@ -402,6 +412,8 @@ export function AgentSkills({
   const handledCreateRequest = useRef(createRequest);
   const editorStateRef = useRef({ busy, creating, open: Boolean(open) });
   editorStateRef.current = { busy, creating, open: Boolean(open) };
+  const discard = useRef(draft.discard);
+  discard.current = draft.discard;
 
   useEffect(() => {
     if (createRequest <= handledCreateRequest.current) return;
@@ -409,11 +421,11 @@ export function AgentSkills({
     const state = editorStateRef.current;
     if (state.busy || state.creating || state.open) return;
     selection.current += 1;
-    setOpen(null);
+    setOpenId(null);
     setForOrganization(false);
     setCreating(true);
     setConfirmingDelete(false);
-    setDraft(NEW_SKILL_TEMPLATE);
+    discard.current();
     setError(null);
   }, [createRequest]);
 
@@ -424,56 +436,54 @@ export function AgentSkills({
     setConfirmingDelete(false);
     setError(null);
     try {
-      const skill = await rpc.agentSkills.get({ skillId: entry.id });
+      await fetchFresh(queryClient, readSkill(entry.id));
       // A slower response must not clobber a newer selection or a fresh draft.
       if (current !== selection.current) return;
-      setOpen(skill);
+      setOpenId(entry.id);
       setHistoryOpen(false);
-      setDraft(skill.content);
+      draft.discard();
     } catch {
       if (current !== selection.current) return;
       setError(t`Could not load skill`);
     }
   }
 
-  /** Moves the editor to the skill as saved now. Unsaved text stays; untouched text follows it. */
-  function follow(before: AgentSkill, saved: AgentSkill) {
-    setDraft((text) => (text === before.content ? saved.content : text));
-    setOpen(saved);
-  }
-
-  async function closeHistory(skill: AgentSkill) {
-    const current = selection.current;
+  async function closeHistory() {
     setHistoryOpen(false);
     setBusy(true);
     setError(null);
-    try {
-      const saved = await rpc.agentSkills.get({ skillId: skill.id });
-      if (current === selection.current) follow(skill, saved);
-    } catch {
-      if (current !== selection.current) return;
+    const { isError } = await skillQuery.refetch();
+    // Without unsaved text to keep, do not leave text that may be out of date open for editing.
+    if (isError && !draft.touched) {
       setError(t`Could not load skill`);
-      // Without unsaved text to keep, do not leave text that may be out of date open for editing.
-      if (draft === skill.content) setOpen(null);
-    } finally {
-      setBusy(false);
+      setOpenId(null);
     }
+    setBusy(false);
+  }
+
+  function settle(choose: () => void) {
+    setError(null);
+    choose();
   }
 
   async function save() {
-    if (busy || !draft.trim()) return;
+    if (busy || !draft.text.trim()) return;
     setBusy(true);
     setError(null);
     try {
       if (creating) {
         await rpc.agentSkills.create({
-          content: draft,
+          content: draft.text,
           ...(forOrganization ? { organization: true } : {}),
         });
       } else if (open) {
-        await rpc.agentSkills.update({ skillId: open.id, content: draft });
+        await rpc.agentSkills.update({
+          skillId: open.id,
+          content: draft.text,
+          expectedContent: draft.startedFrom,
+        });
       }
-      setOpen(null);
+      setOpenId(null);
       setCreating(false);
       setConfirmingDelete(false);
       try {
@@ -483,6 +493,8 @@ export function AgentSkills({
       }
     } catch {
       setError(t`Could not save skill`);
+      // It may have been refused because the skill changed; the newer text shows what to settle.
+      if (open) await skillQuery.refetch();
     } finally {
       setBusy(false);
     }
@@ -499,8 +511,8 @@ export function AgentSkills({
     setError(null);
     try {
       await rpc.agentSkills.remove({ skillId });
-      if (open?.id === skillId) {
-        setOpen(null);
+      if (openId === skillId) {
+        setOpenId(null);
         setConfirmingDelete(false);
       }
       try {
@@ -517,7 +529,14 @@ export function AgentSkills({
 
   const editorOpen = creating || open;
   if (open && historyOpen)
-    return <SkillHistory key={open.id} skillId={open.id} onBack={() => void closeHistory(open)} />;
+    return (
+      <SkillHistory
+        key={open.id}
+        skillId={open.id}
+        name={open.name}
+        onBack={() => void closeHistory()}
+      />
+    );
   return (
     <div data-testid="bot-knowledge-skills">
       {error ? <div className="px-2.5 pb-2 text-body-sm text-destructive">{error}</div> : null}
@@ -595,11 +614,10 @@ export function AgentSkills({
                       if (selection.current !== opened) return;
                       if (!here) {
                         selection.current += 1;
-                        setOpen(null);
+                        setOpenId(null);
                         return;
                       }
-                      const fresh = await rpc.agentSkills.get({ skillId: open.id });
-                      if (selection.current === opened) follow(open, fresh);
+                      await skillQuery.refetch();
                     }}
                   />
                 </div>
@@ -609,13 +627,40 @@ export function AgentSkills({
           <Textarea
             aria-label="SKILL.md"
             disabled={busy}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            rows={Math.min(20, Math.max(8, draft.split("\n").length + 1))}
+            value={draft.text}
+            onChange={(event) => draft.type(event.target.value)}
+            rows={Math.min(20, Math.max(8, draft.text.split("\n").length + 1))}
             readOnly={Boolean(open?.readOnly)}
             className={fieldClass}
             dir="auto"
           />
+          {conflict ? (
+            <Notice tone="warning" className="mt-2">
+              <div className="space-y-2">
+                <span>
+                  <Trans>This skill has a newer version. Saving your text replaces it.</Trans>
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    type="button"
+                    onClick={() => settle(draft.keep)}
+                  >
+                    <Trans>Keep my text</Trans>
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    type="button"
+                    onClick={() => settle(draft.discard)}
+                  >
+                    <Trans>Use newer version</Trans>
+                  </Button>
+                </div>
+              </div>
+            </Notice>
+          ) : null}
           {open && !open.readOnly ? (
             <Button
               variant="text"
@@ -626,8 +671,9 @@ export function AgentSkills({
               onClick={() => setHistoryOpen(true)}
             >
               <span className="truncate">
-                {lastEdit ? <Trans>Edited by {editor}</Trans> : <Trans>See edit history</Trans>}
+                {editor ? <Trans>Edited by {editor}</Trans> : <Trans>See edit history</Trans>}
               </span>
+              <ChevronRight className="rtl:rotate-180" />
             </Button>
           ) : null}
           <FormActions
@@ -668,7 +714,7 @@ export function AgentSkills({
               disabled={busy}
               onClick={() => {
                 selection.current += 1;
-                setOpen(null);
+                setOpenId(null);
                 setCreating(false);
                 setConfirmingDelete(false);
               }}
@@ -681,7 +727,7 @@ export function AgentSkills({
                 variant="secondary"
                 size="sm"
                 type="button"
-                disabled={busy || !draft.trim() || (!creating && draft === open?.content)}
+                disabled={busy || conflict || !draft.text.trim() || (!creating && !draft.touched)}
                 onClick={() => void save()}
               >
                 <Trans>Save</Trans>
@@ -700,11 +746,11 @@ export function AgentSkills({
               return;
             }
             selection.current += 1;
-            setOpen(null);
+            setOpenId(null);
             setForOrganization(false);
             setCreating(true);
             setConfirmingDelete(false);
-            setDraft(NEW_SKILL_TEMPLATE);
+            draft.discard();
             setError(null);
           }}
           className="-mx-2.5 mt-2 h-auto min-h-11 w-[calc(100%+1.25rem)] justify-between px-2.5 py-2.5 text-body font-normal text-foreground"

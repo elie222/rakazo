@@ -1,4 +1,5 @@
 import { buildSkillMd, formatSkillsCatalogInstruction, parseSkillMd } from "@rakazo/core";
+import { flush } from "@rakazo/core/test-async";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { taskTools } from "../runs/tools/run-tools-tasks.js";
 import { builtinAgentTools } from "./builtin.tool-definition.js";
@@ -53,8 +54,15 @@ function makePrisma(
         organizationId: "org-1",
         organization: { allowPersonalPlugins: true, members: [{ id: "member" }] },
       })),
+      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+        where.id.in.map((id) => ({ id })),
+      ),
     },
     agentSkill: {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+        const row = store.find((item) => item.id === where.id);
+        return row ? { ...row, availableIn: [] } : null;
+      }),
       findMany: vi.fn(async ({ where }: { where?: Scope } = {}) =>
         store.filter((row) => !where || inScope(row, where)).map((row) => ({ ...row })),
       ),
@@ -153,7 +161,7 @@ function makePrisma(
   });
 }
 
-const owner = { spaceId: "ws-1", userId: "user-1", botName: "Bot" };
+const owner = { spaceId: "ws-1", userId: "user-1", botId: "bot-1", botName: "Bot" };
 
 describe("skill tools", () => {
   it.each(["recipe-한글", "recipe-café"])(
@@ -816,12 +824,13 @@ describe("skill tools", () => {
     const ctx = {
       deps: { prisma, events: { publishSpaceChange } },
       run: owner,
-      bot: { name: "Bot" },
+      bot: { id: "bot-1", name: "Bot" },
     };
     const signals = async (args: Record<string, unknown>) => {
       publishSpaceChange.mockClear();
       const call = { args: { name: "triage", ...args }, finish: async (result: unknown) => result };
       const result = await taskTools.skill_manage!(ctx as never, call as never);
+      await flush();
       return { ok: !("error" in (result as object)), published: publishSpaceChange.mock.calls };
     };
     const file = "references/a.md";

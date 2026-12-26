@@ -250,7 +250,11 @@ it("opens a saved skill, saves an edit from the header, and deletes after a nati
   unmount();
   expect(mocks.rpc).toHaveBeenCalledWith(
     "agentSkills/update",
-    { skillId: own.id, content: `${own.content}Note what slipped.\n` },
+    {
+      skillId: own.id,
+      content: `${own.content}Note what slipped.\n`,
+      expectedContent: own.content,
+    },
     pinned,
   );
 
@@ -578,6 +582,7 @@ it("names who made the latest edit, and follows a bot's edit and a roll back", a
   await act(async () => {
     await Promise.all(CAPABILITY_READ_PATHS.map(refreshRpcQueriesAfterInFlight));
   });
+  await settle();
   await act(async () => button("Edited by Review bot").click());
   expect(mocks.push).toHaveBeenCalledWith({ pathname: "/skill/changes", params: { id: own.id } });
   mocks.lastEdit.mockResolvedValue(null);
@@ -594,5 +599,27 @@ it("opens the history with unsaved text and keeps it across a roll back", async 
   await settle();
   expect(button("Redo")).toBeTruthy();
   expect(editor().value).toBe("my draft");
+  expect(headerSave().save?.disabled).toBe(true);
+  await act(async () => button("Keep my text").click());
   expect(headerSave().save?.disabled).toBe(false);
+  const update = hold("agentSkills/update");
+  await pressSave();
+  expect(update.calls()[0]?.[1]).toEqual({
+    skillId: own.id,
+    content: "my draft",
+    expectedContent: "before",
+  });
+  await update.finish();
+});
+
+it("shows a refused roll back in an alert, wherever the edit is scrolled to", async () => {
+  await renderWithHistory();
+  const answer = mocks.rpc.getMockImplementation()!;
+  mocks.rpc.mockImplementation(async (proc: string, ...rest: unknown[]) => {
+    if (proc === "agentSkills/setEditUndone") throw new Error("Changed in the meantime");
+    return answer(proc, ...rest);
+  });
+  await act(async () => button("Roll back").click());
+  await settle();
+  expect(mocks.alert).toHaveBeenCalledWith("Changed in the meantime");
 });

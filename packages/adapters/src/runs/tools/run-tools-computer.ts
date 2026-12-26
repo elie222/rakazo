@@ -88,6 +88,7 @@ import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { screenOpeningTool } from "./run-tool-selection.js";
 import { shellCwdMissingError, shellNoDisplayNotice } from "./run-tools-computer.prompt.js";
+import { refreshSkillCopies } from "./skill-install.js";
 
 function appendComputerCommand(ctx: RunContext, payload: ComputerCommand) {
   const { deps, run, runId, bot, thread } = ctx;
@@ -677,6 +678,7 @@ export const computerTools: ToolHandlers = {
         return `${safe.stdout}${safe.stderr}`;
       };
       const computer = await ctx.computer.get("tool", name);
+      await bestEffort("refresh skill copies", refreshSkillCopies(ctx, computer));
       const shellEnvironment =
         ctx.computer.hostEnvironment ??
         (sandboxKindCapabilities(computer.kind).nativeShell

@@ -39,6 +39,7 @@ import {
   updateScheduleFromTool,
 } from "../../tools/schedule-tools.js";
 import { routineApprovalChanges, routineApprovalLines } from "../../tools/schedule-update-view.js";
+import { signalSkillChange } from "../../tools/skill-edits.js";
 import {
   skillDeleteFromTool,
   skillManageFromTool,
@@ -315,6 +316,7 @@ export const taskTools: ToolHandlers = {
       {
         spaceId: run.spaceId,
         userId: run.userId,
+        botId: ctx.bot.id,
         botName: ctx.bot.name,
       },
       {
@@ -333,10 +335,10 @@ export const taskTools: ToolHandlers = {
       },
       deps.events,
     );
-    if (!("error" in result)) {
+    if (typeof result.id === "string") {
       void bestEffort(
         "publish skill change",
-        deps.events?.publishSpaceChange?.(run.spaceId, "capabilities"),
+        signalSkillChange(deps.prisma, deps.events, result.id),
       );
     }
     return call.finish(result);

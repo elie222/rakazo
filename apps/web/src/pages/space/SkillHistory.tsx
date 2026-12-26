@@ -1,5 +1,6 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { AgentSkillEdit } from "@rakazo/contracts";
+import { skillEditorName } from "@rakazo/i18n/skill-editor";
 import {
   Button,
   CodeBlock,
@@ -26,7 +27,15 @@ const LINE_VARIANTS = {
 } as const;
 
 /** Each edit to a skill, with roll back or redo on the bot's latest one. */
-export function SkillHistory({ skillId, onBack }: { skillId: string; onBack: () => void }) {
+export function SkillHistory({
+  skillId,
+  name,
+  onBack,
+}: {
+  skillId: string;
+  name: string;
+  onBack: () => void;
+}) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const history = useQuery({
@@ -58,10 +67,26 @@ export function SkillHistory({ skillId, onBack }: { skillId: string; onBack: () 
         <SectionHeading as="h3" variant="heading">
           <Trans>Changes</Trans>
         </SectionHeading>
+        <span className="min-w-0 truncate text-body text-muted-foreground" dir="auto">
+          {name}
+        </span>
       </div>
       {history.isPending ? <Skeleton className="h-10 w-full" /> : null}
       {history.isError ? (
-        <Notice tone="error">{errorText(history.error, t`Could not load skill`)}</Notice>
+        <Notice tone="error">
+          <div className="flex items-center justify-between gap-2">
+            <span>{errorText(history.error, t`Could not load changes`)}</span>
+            <Button
+              variant="outline"
+              size="xs"
+              type="button"
+              disabled={history.isFetching}
+              onClick={() => void history.refetch()}
+            >
+              <Trans>Retry</Trans>
+            </Button>
+          </div>
+        </Notice>
       ) : null}
       {history.data?.length === 0 ? (
         <p className="text-body text-muted-foreground">
@@ -72,7 +97,7 @@ export function SkillHistory({ skillId, onBack }: { skillId: string; onBack: () 
         <div key={edit.id} className="space-y-1.5">
           <div className="flex min-h-7 flex-wrap items-center gap-x-2 text-body-sm text-muted-foreground">
             <span className="text-foreground" dir="auto">
-              {edit.editorName || t`Member`}
+              {skillEditorName(edit)}
             </span>
             <time dateTime={edit.createdAt}>{formatRelativeTime(edit.createdAt)}</time>
             {edit.undone ? (
@@ -107,7 +132,7 @@ export function SkillHistory({ skillId, onBack }: { skillId: string; onBack: () 
                 </CodeBlockActions>
               ) : null}
             </CodeBlockHeader>
-            <CodeBlockContent wrap>
+            <CodeBlockContent wrap className="data-wrap:wrap-anywhere">
               {edit.lines.map((line, index) => (
                 <CodeBlockLine key={index} variant={LINE_VARIANTS[line.kind]}>
                   {line.kind === "gap" ? "…" : line.text}

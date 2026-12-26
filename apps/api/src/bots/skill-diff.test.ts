@@ -20,6 +20,8 @@ it("shows an added file as added lines and a removed one as removed lines", () =
   expect(diffSkillLines(null, "a").lines).toEqual([{ kind: "added", text: "a" }]);
   expect(diffSkillLines("a", null).lines).toEqual([{ kind: "removed", text: "a" }]);
   expect(diffSkillLines("a", "").lines).toEqual([{ kind: "removed", text: "a" }]);
+  expect(diffSkillLines(null, "a\n").lines).toEqual([{ kind: "added", text: "a" }]);
+  expect(diffSkillLines("a\n", null).lines).toEqual([{ kind: "removed", text: "a" }]);
 });
 
 it("shows only the changed lines when they are far apart in a long text", () => {

@@ -268,6 +268,8 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     description: z.string(),
     content: z.string(),
     files: json.nullable(),
+    /** Changes to its text and files, newest first. Absent in exports made before they were kept. */
+    edits: json.optional(),
     createdAt: IsoDate,
   }),
   /** Only in spaces the user owns. */
