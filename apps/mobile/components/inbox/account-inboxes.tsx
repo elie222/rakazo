@@ -77,13 +77,15 @@ const PARKED_INBOX_GC_MS = 30 * 60_000;
 
 async function loadInbox(account: ParkedAccount) {
   const key = accountKey(account);
-  const epoch = inboxCache.syncStart(key);
+  let epoch = inboxCache.syncStart(key);
   let committed = false;
   try {
     const kept = await loadServerSession(account.apiBase, account.userId);
     if (!kept.ok) return inboxCache.get(key).parked;
     if (!kept.value || !parkedAccounts().includes(account)) {
-      if (!kept.value) invalidateAccountCache(account.apiBase, account.userId);
+      if (!kept.value && epoch === inboxCache.epoch(key)) {
+        invalidateAccountCache(account.apiBase, account.userId);
+      }
       return null;
     }
     const { token, spaceId } = kept.value;
@@ -94,19 +96,26 @@ async function loadInbox(account: ParkedAccount) {
         unauthorized = true;
       },
     });
-    if (unauthorized && spaceId) {
-      // A deleted or inaccessible Space also returns 401; probe without the Space header
-      // before treating the parked session token itself as revoked.
-      unauthorized = false;
-      fresh = await readSessionInbox(session, "", {
-        onUnauthorized: () => {
-          unauthorized = true;
-        },
-      });
-      if (!fresh && !unauthorized) {
-        // Space-scoped read returned 401 and the fallback probe hit a transient error:
-        // keep the parked session, but avoid showing rows from a possibly revoked/inaccessible Space.
-        return null;
+    if (unauthorized) {
+      // Immediately clear cached rows for the rejected Space/session (memory + disk) if this
+      // request is still current, before probing whether the token itself is still valid.
+      if (epoch === inboxCache.epoch(key)) {
+        invalidateAccountCache(account.apiBase, account.userId);
+      }
+      if (spaceId) {
+        // A deleted or inaccessible Space also returns 401; probe without the Space header
+        // before evicting the parked session itself.
+        unauthorized = false;
+        epoch = inboxCache.syncStart(key);
+        fresh = await readSessionInbox(session, "", {
+          onUnauthorized: () => {
+            unauthorized = true;
+          },
+        });
+        if (!fresh && !unauthorized) {
+          // Keep the parked session on a transient fallback error; its rejected cache is already cleared.
+          return null;
+        }
       }
     }
     if (unauthorized) {
