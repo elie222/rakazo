@@ -9,6 +9,31 @@ import { isIdentifierLabel } from "./login-identifier-label.js";
 
 export { isIdentifierLabel };
 
+/**
+ * A stored secret value that cannot be read back: the decrypted plaintext is not JSON, or is
+ * JSON of the wrong shape (an older release's format, a partial write, tampered storage).
+ * Decoders throw this instead of a raw `SyntaxError`/`ZodError` so callers can word one refusal
+ * for every unreadable credential instead of crashing on the parse.
+ */
+export class UnreadableSecretError extends Error {
+  /** True when validation failed on the authenticator key field specifically. */
+  readonly authenticatorKeyInvalid: boolean;
+  constructor(authenticatorKeyInvalid = false) {
+    super("This saved secret can no longer be read. Save it again.");
+    this.authenticatorKeyInvalid = authenticatorKeyInvalid;
+    this.name = "UnreadableSecretError";
+  }
+}
+
+/** Parses stored secret JSON, or throws {@link UnreadableSecretError} when it is not JSON. */
+function parseStoredSecretJson(plaintext: string): unknown {
+  try {
+    return JSON.parse(plaintext) as unknown;
+  } catch {
+    throw new UnreadableSecretError();
+  }
+}
+
 // An opaque reference handle: matched exactly by secret_request/forget_secret,
 // displayed in list_secrets. Never interpolated into shells, env, or URLs, so
 // hyphens are safe.
@@ -396,10 +421,21 @@ export function encodeLoginSecret(value: z.input<typeof LoginSecretValue>): stri
 }
 
 export function decodeLoginSecret(plaintext: string): LoginSecretValue {
-  const parsed: unknown = JSON.parse(plaintext);
+  const parsed: unknown = parseStoredSecretJson(plaintext);
   if (isExternalLoginValue(parsed)) return { fields: [] };
   const legacy = LegacyLoginSecretValue.safeParse(parsed);
-  if (!legacy.success) return LoginSecretValue.parse(parsed);
+  if (!legacy.success) {
+    const current = LoginSecretValue.safeParse(parsed);
+    if (!current.success) {
+      // The vault boundary words an invalid authenticator key differently from other bad
+      // fields, so carry just that one bit of the validation result — never the issues
+      // themselves, which can quote the submitted key.
+      throw new UnreadableSecretError(
+        current.error.issues.some((issue) => issue.path[0] === "otp"),
+      );
+    }
+    return current.data;
+  }
   const [username, password] = DEFAULT_LOGIN_FIELD_LABELS;
   return {
     fields: [
@@ -680,7 +716,9 @@ export function encodeCardSecret(value: z.input<typeof CardSecretValue>): string
 }
 
 export function decodeCardSecret(plaintext: string): CardSecretValue {
-  return CardSecretValue.parse(JSON.parse(plaintext));
+  const parsed = CardSecretValue.safeParse(parseStoredSecretJson(plaintext));
+  if (!parsed.success) throw new UnreadableSecretError();
+  return parsed.data;
 }
 
 export function encodeContactSecret(value: z.input<typeof ContactSecretValue>): string {
@@ -688,7 +726,9 @@ export function encodeContactSecret(value: z.input<typeof ContactSecretValue>): 
 }
 
 export function decodeContactSecret(plaintext: string): ContactSecretValue {
-  return ContactSecretValue.parse(JSON.parse(plaintext));
+  const parsed = ContactSecretValue.safeParse(parseStoredSecretJson(plaintext));
+  if (!parsed.success) throw new UnreadableSecretError();
+  return parsed.data;
 }
 
 /**

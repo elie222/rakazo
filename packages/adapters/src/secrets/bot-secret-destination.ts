@@ -14,6 +14,7 @@ import {
   LOGIN_FIELD_LIMIT,
   LoginFieldLabels,
   OneTimeCodeTarget,
+  UnreadableSecretError,
 } from "@rakazo/contracts";
 import { isRecord } from "@rakazo/core";
 import { z } from "zod";
@@ -342,8 +343,23 @@ function readGivenValue<T>(read: () => T, refusal: (issues: z.ZodError["issues"]
   try {
     return read();
   } catch (error) {
-    if (!(error instanceof SyntaxError || error instanceof z.ZodError)) throw error;
-    throw new VaultItemRefusedError(refusal(error instanceof z.ZodError ? error.issues : []));
+    if (
+      !(
+        error instanceof UnreadableSecretError ||
+        error instanceof SyntaxError ||
+        error instanceof z.ZodError
+      )
+    )
+      throw error;
+    throw new VaultItemRefusedError(
+      refusal(
+        error instanceof z.ZodError
+          ? error.issues
+          : error instanceof UnreadableSecretError && error.authenticatorKeyInvalid
+            ? [{ path: ["otp"] } as never]
+            : [],
+      ),
+    );
   }
 }
 
