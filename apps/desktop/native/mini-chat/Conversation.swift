@@ -80,8 +80,20 @@ final class Conversation {
   private var images: [(key: ImageKey, source: String)] = []
   @ObservationIgnored private var imageQueue: [ImageKey] = []
   private var summaryHeights: [ConversationKey: CGFloat] = [:]
-  var availableHeight: CGFloat = 600
-  private var openedHeight = Stage.chat.height
+  private var awaitingPreview = false
+  var availableHeight = Stage.chat.height
+  var panelHeight: CGFloat { min(availableHeight, Stage.chat.height) }
+  var skipsPreview: Bool {
+    (summaryHeights[active.key] ?? 0) > MenuFlight.previewLimit(in: panelHeight)
+      && separateNotice(for: active) == nil
+  }
+
+  // A notification can use the full viewport without opening a live thread,
+  // exposing an unsent draft or sending a read receipt.
+  var presentationStage: Stage {
+    if stage == .preview && awaitingPreview { return .hidden }
+    return (stage == .preview || stage == .reply) && skipsPreview ? .chat : stage
+  }
   private(set) var error: String?
   private(set) var loadingOlder = false
   private(set) var olderError: String?
@@ -107,29 +119,37 @@ final class Conversation {
   var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
   var motion: Animation? { reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.11) }
   var flight: MenuFlight {
-    var pose = swipe.flight ?? MenuFlight(stage: stage)
-    pose.availableHeight = availableHeight
+    var pose = swipe.flight ?? MenuFlight(stage: presentationStage)
+    pose.chatHeight = panelHeight
+    let limit = MenuFlight.previewLimit(in: panelHeight)
     let slot = max(0, min(swipe.position, CGFloat(bots.count - 1)))
     let left = Int(slot)
     let right = min(left + 1, bots.count - 1)
-    let a = min(summaryHeights[bots[left].key] ?? Stage.preview.height, pose.previewLimit)
-    let b = min(summaryHeights[bots[right].key] ?? Stage.preview.height, pose.previewLimit)
+    let a = min(summaryHeights[bots[left].key] ?? Stage.preview.height, limit)
+    let b = min(summaryHeights[bots[right].key] ?? Stage.preview.height, limit)
     // Make room for the taller bubble as it enters, and keep that room
     // until most of it has left the page on the reverse swipe.
     let t = slot - CGFloat(left)
     let amount: CGFloat = b > a ? 1 - pow(1 - t, 3) : pow(t, 3)
     pose.extraHeight = max(0, a + (b - a) * amount - Stage.preview.height)
-    // A long preview can open a taller panel. Once open, a new bubble must
-    // scroll the transcript without moving the composer under the pointer.
-    pose.chatHeight =
-      stage == .reply && swipe.flight != nil
-      ? pose.preferredChatHeight : min(availableHeight, openedHeight)
     return pose
   }
-  func measureSummary(_ height: CGFloat, for key: ConversationKey) {
-    guard summaryHeights[key] != height, bots.contains(where: { $0.key == key }) else { return }
-    withAnimation(reduceMotion ? nil : .smooth(duration: 0.18)) { summaryHeights[key] = height }
+
+  func measureSummary(_ height: CGFloat, for key: ConversationKey, loaded: Bool = true) {
+    guard bots.contains(where: { $0.key == key }) else { return }
+    let tall = height > MenuFlight.previewLimit(in: panelHeight)
+    let reveal = awaitingPreview && key == active.key && (loaded || tall)
+    guard summaryHeights[key] != height || reveal else { return }
+    let was = presentationStage
+    let opening = reveal || (key == active.key && tall && was != .chat)
+    let animation = opening ? MenuFlight.openMotion : Animation.smooth(duration: 0.18)
+    withAnimation(reduceMotion ? nil : animation) {
+      summaryHeights[key] = height
+      if reveal { awaitingPreview = false }
+    }
+    if was != presentationStage { onStageChange?(stage) }
   }
+
   func previewMessage(for bot: Bot) -> Message? {
     if bot.key == active.key, let departure { return departure.preview }
     guard let page = page(for: bot) else { return nil }
@@ -206,6 +226,7 @@ final class Conversation {
     guard stage == .hidden || (stage == .preview && botId == active.id),
       let bot = bots.first(where: { $0.id == botId && $0.threadId == threadId })
     else { return }
+    if stage == .hidden { awaitingPreview = true }
     alert = (bot.key, text)
     present(.preview, bot: bot)
   }
@@ -214,10 +235,8 @@ final class Conversation {
     let key = bot?.key ?? active.key
     guard let slot = bots.firstIndex(where: { $0.key == key }) else { return }
     timeout?.cancel()
+    if next != .preview { awaitingPreview = false }
     let changed = slot != index
-    if next == .chat && stage != .chat {
-      openedHeight = stage == .hidden ? Stage.chat.height : flight.preferredChatHeight
-    }
     if changed || next != .chat { finishSend() }
     let select = next.subscribed && (!stage.subscribed || changed)
     if next == .preview {
@@ -277,7 +296,18 @@ final class Conversation {
     if focus && !focusAfterLoad { focusRequest += 1 }
     if next == .preview {
       timeout = Task { [weak self] in
-        try? await Task.sleep(for: .seconds(6))
+        // A notification can contain only an excerpt. Prefer the measured
+        // first snapshot, but still show the alert if that read stalls.
+        let fallback = Duration.milliseconds(420)
+        try? await Task.sleep(for: fallback)
+        guard !Task.isCancelled else { return }
+        if let self, self.awaitingPreview {
+          withAnimation(self.reduceMotion ? nil : MenuFlight.openMotion) {
+            self.awaitingPreview = false
+          }
+          self.onStageChange?(self.stage)
+        }
+        try? await Task.sleep(for: .seconds(6) - fallback)
         if !Task.isCancelled { self?.dismiss() }
       }
     }

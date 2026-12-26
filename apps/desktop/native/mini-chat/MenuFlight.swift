@@ -23,7 +23,6 @@ struct MenuFlight: Equatable {
   var expanded: CGFloat = 0
   var composing: CGFloat = 0
   var extraHeight: CGFloat = 0
-  var availableHeight: CGFloat = 600
   var chatHeight = Stage.chat.height
 
   // The three stops are cumulative. During a direct open or close they
@@ -44,15 +43,14 @@ struct MenuFlight: Equatable {
     Stage.preview.width + (Stage.reply.width - Stage.preview.width) * composer
       + (Stage.chat.width - Stage.reply.width) * expansion
   }
-  // Leave space for the header, composer and a previous turn on expansion.
-  private static let historyRoom: CGFloat = 224
-  var previewLimit: CGFloat { max(Stage.preview.height, availableHeight - Self.historyRoom) }
-  var previewHeight: CGFloat { min(previewLimit, Stage.preview.height + extraHeight) }
-  var preferredChatHeight: CGFloat {
-    min(availableHeight, max(Stage.chat.height, previewHeight + Self.historyRoom))
+  // Even with the reply field visible, a compact notification must fit.
+  static func previewLimit(in height: CGFloat) -> CGFloat {
+    height - (Stage.reply.height - Stage.preview.height)
+  }
+  var previewHeight: CGFloat {
+    min(Self.previewLimit(in: chatHeight), Stage.preview.height + extraHeight)
   }
   var transcriptHeight: CGFloat { chatHeight - Self.chatHeader - Self.chatFooter }
-  var viewportHeight: CGFloat { max(0, height - Self.chatHeader - Self.chatFooter) }
   var composerSpace: CGFloat { Self.composerInset * composer }
   var composerTop: CGFloat { height - 26 * (1 - composer) - composerSpace }
   var height: CGFloat {
@@ -90,7 +88,7 @@ struct MenuFlight: Equatable {
     let lastBottom = chatHeight - Self.chatFooter - Self.padding
     let end =
       row?.offsetBy(
-        dx: (Stage.chat.width - width) / 2, dy: transcriptHeight - viewportHeight
+        dx: (Stage.chat.width - width) / 2, dy: chatHeight - height
       )
       ?? CGRect(
         x: Self.transcriptInset, y: lastBottom - source.height, width: source.width,
@@ -113,12 +111,16 @@ struct MenuFlight: Equatable {
 }
 
 extension MenuFlight {
-  @MainActor init(stage: Stage, lift: CGFloat = 0) {
-    let start: CGFloat = stage == .chat ? PanelSwipe.travel : 0
+  @MainActor init(stage: Stage, lift: CGFloat = 0, skipPreview: Bool = false) {
+    let start: CGFloat = stage == .chat && !skipPreview ? PanelSwipe.travel : 0
     let closing = max(0, lift - start) / 92
     visible = stage == .hidden ? 0 : max(0, 1 - closing)
     composing = stage.subscribed ? visible : 0
-    expanded = stage.subscribed ? min(1, max(0, (start - lift) / PanelSwipe.travel)) : 0
+    if stage == .chat && skipPreview {
+      expanded = visible
+    } else if stage.subscribed {
+      expanded = min(1, max(0, (start - lift) / PanelSwipe.travel))
+    }
   }
 }
 

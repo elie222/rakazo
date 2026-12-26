@@ -82,9 +82,11 @@ private struct TranscriptPage: View {
           }
           .opacity(movingBubble ? 0 : 1)
           .frame(maxWidth: MessageBubble.width, alignment: .leading)
-          .padding(.bottom, MenuFlight.padding)
+          .padding(.top, MenuFlight.chatHeader)
+          .padding(.bottom, MenuFlight.chatFooter + MenuFlight.padding)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
+      .defaultScrollAnchor(.bottom, for: .initialOffset)
       .defaultScrollAnchor(.bottom, for: .alignment)
       .transition(.identity)
     } else {

@@ -138,7 +138,7 @@ final class MiniChat: NSObject, NSApplicationDelegate {
     let center = min(frame.maxX - margin, max(frame.minX + margin, x))
     menuHeight = max(NSStatusBar.system.thickness, frame.maxY - screen.visibleFrame.maxY)
     chat.availableHeight = max(320, screen.visibleFrame.height - 54)
-    let height = chat.availableHeight + menuHeight + 54
+    let height = chat.panelHeight + menuHeight + 54
     let view = MiniView(
       chat: chat, menuHeight: menuHeight, iconOffset: x - center,
       iconCenterY: frame.maxY - anchor.midY)
@@ -244,7 +244,8 @@ final class MiniChat: NSObject, NSApplicationDelegate {
   }
 
   private var bubble: NSRect {
-    let stage = chat?.stage ?? .hidden
+    let stage = chat?.presentationStage ?? .hidden
+    guard stage != .hidden else { return .zero }
     let height = chat?.flight.height ?? stage.height
     return NSRect(
       x: panel.frame.midX - stage.width / 2,
@@ -256,7 +257,7 @@ final class MiniChat: NSObject, NSApplicationDelegate {
     guard let chat, chat.stage != .hidden else { return }
     let inside = bubble.contains(NSEvent.mouseLocation)
     panel.ignoresMouseEvents = !inside && !chat.swipe.tracking
-    if inside && chat.stage == .preview { chat.present(.reply) }
+    if inside && chat.presentationStage == .preview { chat.present(.reply) }
   }
 
   private func handle(_ event: NSEvent) -> Bool {
@@ -274,6 +275,10 @@ final class MiniChat: NSObject, NSApplicationDelegate {
     default:
       if event.window === panel && bubble.contains(NSEvent.mouseLocation) {
         panel.makeKey()
+        if let chat, chat.stage != .chat && chat.presentationStage == .chat {
+          chat.present(
+            .chat, focus: NSEvent.mouseLocation.y < bubble.minY + MenuFlight.composerInset)
+        }
       } else if !anchor.contains(NSEvent.mouseLocation) {
         chat?.dismiss()
       }
@@ -298,10 +303,10 @@ final class MiniChat: NSObject, NSApplicationDelegate {
     // Controls follow the finger. History keeps NSScrollView's configured direction.
     let inHeader = y < MenuFlight.chatHeader
     let history =
-      chat.stage == .chat && !inHeader && y < bounds.height - MenuFlight.chatFooter
+      chat.presentationStage == .chat && !inHeader && y < bounds.height - MenuFlight.chatFooter
       && abs(point.x - bounds.midX) < MenuFlight.transcriptWidth / 2
     let overPreview =
-      chat.stage == .reply && y >= MenuFlight.previewHeader
+      chat.presentationStage == .reply && y >= MenuFlight.previewHeader
       && y < bounds.height - MenuFlight.composerInset
     let scale: CGFloat =
       event.hasPreciseScrollingDeltas ? (event.isDirectionInvertedFromDevice ? 1 : -1) : 20

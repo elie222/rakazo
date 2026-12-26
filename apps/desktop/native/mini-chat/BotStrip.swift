@@ -78,8 +78,8 @@ struct BotStrip: View {
         }
       }
     }
-    .allowsHitTesting(chat.stage == .chat)
-    .accessibilityHidden(chat.stage != .chat)
+    .allowsHitTesting(chat.presentationStage == .chat)
+    .accessibilityHidden(chat.presentationStage != .chat)
   }
 
   private func item(_ bot: Bot, compact: Bool) -> some View {
@@ -123,7 +123,7 @@ struct BotStrip: View {
       }
       .compositingGroup()
       .shadow(color: .black.opacity(0.16 * travel), radius: 3, y: 2)
-      .scaleEffect(hovered == bot.id && chat.stage == .chat ? 1 + 0.07 * flight.row : 1)
+      .scaleEffect(hovered == bot.id && chat.presentationStage == .chat ? 1 + 0.07 * flight.row : 1)
       .animation(chat.motion, value: hovered)
       .overlay(alignment: .topTrailing) {
         if bot.unread {

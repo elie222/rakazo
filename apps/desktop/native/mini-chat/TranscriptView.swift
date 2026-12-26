@@ -21,6 +21,7 @@ struct TranscriptView: View {
   var body: some View {
     let messages = rows.messages
     let firstID = messages.first?.id
+    let bottomInset = MenuFlight.chatFooter + 1
     let sending = rows.sendingID
     let leaveRoom =
       thread.running || rows.awaitingEcho || (sending != nil && sending == messages.last?.id)
@@ -95,22 +96,27 @@ struct TranscriptView: View {
         if let failure = chat.draft(thread.key).error {
           Text(verbatim: failure).font(.callout).foregroundStyle(.red).padding(.bottom, 10)
         }
-        // A fresh end marker must actually enter the visible transcript for each read receipt.
-        Color.clear.frame(height: 1)
-          .onScrollVisibilityChange { visible in
+        // Use the same one-point tolerance as scroll gestures. Text passing
+        // behind the composer alone must not trigger a read receipt.
+        Color.clear.frame(height: bottomInset)
+          .onScrollVisibilityChange(threshold: 1 - 1 / bottomInset) { visible in
             if visible { chat.read(thread) }
           }
           .id(chat.stage == .chat && chat.thread?.key == thread.key ? thread.displayedSeq : nil)
       }
       .scrollTargetLayout()
-      .padding(.top, 12)
+      .padding(.top, MenuFlight.chatHeader + 12)
     }
+    .contentMargins(.top, MenuFlight.chatHeader, for: .scrollIndicators)
+    .contentMargins(.bottom, MenuFlight.chatFooter, for: .scrollIndicators)
     .onAppear {
       withAnimation(chat.reduceMotion ? nil : .easeOut(duration: 0.16)) { arrived = true }
     }
     .defaultScrollAnchor(.bottom, for: .initialOffset)
     .defaultScrollAnchor(.bottom, for: .alignment)
-    .defaultScrollAnchor(sending == nil ? nil : .bottom, for: .sizeChanges)
+    .defaultScrollAnchor(
+      sending != nil || chat.stage == .preview ? .bottom : nil, for: .sizeChanges
+    )
     .scrollPosition($position)
     .transformEnvironment(\.verticalScrollIndicatorVisibility) {
       if releasing != nil { $0 = .never }
@@ -137,6 +143,12 @@ struct TranscriptView: View {
         if followLatest { returnToLatest() }
         return
       }
+      // A passive preview has no user scroll position to preserve. Its first
+      // snapshot may arrive while the sheet is still scaling into place.
+      if chat.stage == .preview {
+        returnToLatest()
+        return
+      }
       // Anchor to the user's visible message while paging. Follow a growing reply
       // even when streaming changes its height without changing its ID.
       if previous.atBottom && !current.atBottom && current.height > previous.height,
@@ -144,13 +156,6 @@ struct TranscriptView: View {
       {
         position.scrollTo(edge: .bottom)
       }
-    }
-    .mask {
-      LinearGradient(
-        stops: [
-          .init(color: .clear, location: 0), .init(color: .black, location: 0.03),
-          .init(color: .black, location: 0.98), .init(color: .clear, location: 1),
-        ], startPoint: .top, endPoint: .bottom)
     }
   }
 
@@ -163,7 +168,7 @@ struct TranscriptView: View {
     let alignment: Alignment = message.outgoing ? .trailing : .leading
     return VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 5) {
       ForEach(message.attachments(in: thread.key), id: \.self) { key in
-        MessageImage(chat: chat, key: key, active: chat.stage == .chat)
+        MessageImage(chat: chat, key: key, active: chat.presentationStage == .chat)
       }
       if message.overflow == true {
         Button(chat.labels.open) { chat.open() }.buttonStyle(.glass)

@@ -57,7 +57,8 @@ for step in 0...100 {
   precondition(up.summary == 0 || (up.row == 0 && up.arrow == 0 && up.travel < 0.12))
 
   // The visible scroll viewport also moves. Its offset must be applied once.
-  let row = destination.offsetBy(dx: (up.width - Stage.chat.width) / 2, dy: up.viewportHeight - 360)
+  let row = destination.offsetBy(
+    dx: (up.width - Stage.chat.width) / 2, dy: up.height - up.chatHeight)
   let frame = up.bubbleFrame(from: source, to: row)
   precondition(abs(frame.minY - down.bubbleFrame(from: source, to: row).minY) < 0.001)
   if step == 0 { precondition(frame == destination) }
@@ -81,7 +82,10 @@ func snapshot(_ seq: Int) -> Transcript {
 // A preview must not start a subscription, move focus or mark messages read.
 chat.notify(botId: bots[1].id, threadId: bots[1].threadId, text: "New reply")
 precondition(chat.stage == .preview && chat.focusRequest == 0 && actions.isEmpty)
+chat.measureSummary(158, for: chat.active.key, loaded: false)
+precondition(chat.presentationStage == .hidden && chat.flight.visible == 0)
 chat.measureSummary(158, for: chat.active.key)
+precondition(chat.presentationStage == .preview)
 precondition(chat.flight.height == 158 && chat.flight.composer == 0)
 chat.present(.reply)
 precondition(chat.flight.height == 158 + Stage.reply.height - Stage.preview.height)
@@ -365,6 +369,7 @@ precondition(deck.source(for: photo) == nil)
 // A neighboring measurement must not resize the resting alert, even after a reversal.
 let compact = Conversation(session: "compact", bots: pages, labels: labels) { actions.append($0) }
 compact.notify(botId: "b1", threadId: "t1", text: "Notice")
+compact.measureSummary(Stage.preview.height, for: pages[1].key)
 compact.measureSummary(178, for: pages[2].key)
 precondition(compact.flight.height == Stage.preview.height)
 precondition(compact.preview(for: pages[1]) == "Notice")
@@ -438,21 +443,48 @@ let noticePage = Transcript(
   displayedSeq: nil, running: false, canSend: false, hasMore: false)
 let beforeAlert = actions.count
 notice.notify(botId: "b0", threadId: "t0", text: "Short")
+notice.measureSummary(98, for: pages[0].key, loaded: false)
+notice.measureSummary(700, for: pages[1].key)
+precondition(notice.presentationStage == .hidden)
 notice.preload(page(1))
 notice.preload(noticePage)
 precondition(notice.page(for: pages[1]) == nil && notice.preview(for: pages[0]) == longText)
+// Fit the entire panel, including a possible reply field. A large notice
+// uses the full presentation without gaining any live conversation rights.
+notice.availableHeight = 900
+let limit = Stage.chat.height - (Stage.reply.height - Stage.preview.height)
+notice.measureSummary(limit, for: pages[0].key)
+precondition(notice.presentationStage == .preview && notice.flight.height == limit)
+notice.measureSummary(limit + 1, for: pages[0].key)
+precondition(notice.presentationStage == .chat && notice.stage == .preview)
+precondition(notice.flight.height == Stage.chat.height && notice.focusRequest == 0)
+notice.availableHeight = 375
 notice.measureSummary(20000, for: pages[0].key)
-precondition(notice.flight.height == notice.flight.previewLimit)
+precondition(notice.flight.height == 375 && notice.flight.expansion == 1)
 notice.read(noticePage)
 notice.older(noticePage)
 precondition(actions.count == beforeAlert && notice.thread == nil)
-notice.present(.chat)
-precondition(actions.last?.type == .select && actions.last?.threadId == "t0")
+precondition(
+  !notice.swipe.move(
+    CGSize(width: 0, height: 28), inHeader: false, overHistory: true, chat: notice))
+precondition(!notice.swipe.finish(notice))
+precondition(
+  notice.stage == .chat && actions.last?.type == .select && actions.last?.threadId == "t0")
 precondition(notice.page(for: pages[0])?.messages.first?.id == "ask")
 precondition(notice.flight.height == notice.availableHeight)
 notice.read(noticePage)
 precondition(actions.count == beforeAlert + 1)
-notice.dismiss()
+// At the bottom an upward swipe skips the impossible compact stop, even
+// after a cancelled gesture. Ordinary messages still use all three stops.
+for cancel in [true, false] {
+  precondition(notice.swipe.move(upward, inHeader: false, overHistory: true, chat: notice))
+  if !notice.reduceMotion {
+    precondition(notice.flight.expansion == 1 && notice.flight.visible < 1)
+  }
+  precondition(notice.swipe.finish(notice, cancelled: cancel))
+  precondition(notice.stage == (cancel ? .chat : .hidden))
+}
+notice.availableHeight = 600
 
 // Image-only arrivals replace the old notice even before hover. A new alert
 // for the same thread may replace a completed read-only preview.
@@ -462,6 +494,8 @@ let photoOnly = Transcript(
   botId: "b0", threadId: "t0", messages: illustrated.messages, displayedSeq: nil, running: false,
   canSend: false, hasMore: false)
 notice.preload(photoOnly)
+notice.measureSummary(180 + MenuFlight.previewInsets, for: pages[0].key)
+precondition(notice.presentationStage == .preview)
 precondition(notice.preview(for: pages[0]).isEmpty)
 notice.displayImage(photo, visible: true)
 precondition(actions.last?.type == .image && actions.last?.artifactId == "first")
@@ -525,6 +559,8 @@ for messages in [[], firstTurn.messages] {
   if messages.isEmpty {
     precondition(notice.preview(for: shared[0]) == noticeText)
   } else {
+    notice.measureSummary(900, for: shared[0].key)
+    precondition(notice.presentationStage == .preview)
     precondition(notice.separateNotice(for: shared[0]) == noticeText)
     precondition(notice.preview(for: shared[0]) == "First")
   }

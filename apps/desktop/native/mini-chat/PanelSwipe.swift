@@ -55,7 +55,11 @@ final class PanelSwipe {
     if axis == nil {
       guard delta != .zero else { return false }
       // A trackpad scroll can arrive before the pointer's hover event.
-      if chat.stage == .preview { chat.present(.reply) }
+      if chat.stage != .chat && chat.presentationStage == .chat {
+        chat.present(.chat)
+      } else if chat.stage == .preview {
+        chat.present(.reply)
+      }
       let canSwitch = chat.stage.subscribed && chat.bots.count > 1
       if canSwitch {
         pending.width += delta.width
@@ -94,10 +98,12 @@ final class PanelSwipe {
       }
     case .panel:
       distance -= delta.height
-      let limit = chat.stage == .chat ? Self.travel : 0
+      let limit = chat.stage == .chat && !chat.skipsPreview ? Self.travel : 0
       let proposed = distance * 1.65
       let lift = min(limit, proposed) + max(0, proposed - limit) * 0.65
-      if !chat.reduceMotion { flight = MenuFlight(stage: chat.stage, lift: lift) }
+      if !chat.reduceMotion {
+        flight = MenuFlight(stage: chat.stage, lift: lift, skipPreview: chat.skipsPreview)
+      }
     case .transcript, .none: return false
     }
     return true
@@ -128,7 +134,7 @@ final class PanelSwipe {
           return true
         }
       } else if chat.stage == .chat {
-        if distance > 277 {
+        if distance > 277 || (chat.skipsPreview && distance > 32) {
           chat.dismiss()
           return true
         }

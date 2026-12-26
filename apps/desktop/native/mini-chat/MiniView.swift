@@ -30,7 +30,6 @@ private struct MiniPanel: View, Animatable {
   var position: CGFloat
   @State private var loading: ConversationKey?
   @FocusState private var focused: ConversationKey?
-  @Environment(\.colorScheme) private var scheme
 
   typealias Pair = AnimatablePair<CGFloat, CGFloat>
   nonisolated var animatableData: AnimatablePair<AnimatablePair<Pair, Pair>, CGFloat> {
@@ -48,7 +47,7 @@ private struct MiniPanel: View, Animatable {
     }
   }
 
-  private var expanded: Bool { chat.stage == .chat }
+  private var expanded: Bool { chat.presentationStage == .chat }
 
   var body: some View {
     Color.clear
@@ -83,12 +82,36 @@ private struct MiniPanel: View, Animatable {
       ZStack(alignment: .top) {
         Color.clear
         TranscriptPager(
-          chat: chat, movingBubble: flight.movingBubble, height: flight.transcriptHeight,
-          presentedPosition: position, send: send
+          chat: chat, movingBubble: flight.movingBubble,
+          height: flight.chatHeight, presentedPosition: position, send: send
         )
-        .frame(height: flight.viewportHeight, alignment: .bottom)
+        .frame(height: flight.height, alignment: .bottom)
         .clipped()
-        .offset(y: MenuFlight.chatHeader)
+        .mask {
+          VStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+              .frame(height: MenuFlight.chatHeader)
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+              .frame(height: 20)
+            Color.clear.frame(height: MenuFlight.padding)
+          }
+        }
+        .overlay(alignment: .top) {
+          // Keep the glass rim outside the fade so it doesn't draw a bar.
+          let height = MenuFlight.chatHeader + 14
+          let margin: CGFloat = 32
+          Color.clear
+            .frame(width: flight.width + 2 * margin, height: height + 2 * margin)
+            .glassEffect(.regular, in: Rectangle())
+            .frame(width: flight.width, height: height)
+            .mask {
+              LinearGradient(
+                stops: [.init(color: .black, location: 0.74), .init(color: .clear, location: 1)],
+                startPoint: .top, endPoint: .bottom)
+            }
+            .allowsHitTesting(false)
+        }
         .opacity(flight.messages)
         .allowsHitTesting(expanded)
         .accessibilityHidden(!expanded)
@@ -97,7 +120,8 @@ private struct MiniPanel: View, Animatable {
           .accessibilityHidden(expanded)
       }
       .scrollIndicators(
-        chat.departure != nil || chat.swipe.switchingBots(at: position, selected: chat.index)
+        chat.stage == .preview || chat.departure != nil
+          || chat.swipe.switchingBots(at: position, selected: chat.index)
           ? .never : .automatic,
         axes: .vertical
       )
@@ -125,7 +149,7 @@ private struct MiniPanel: View, Animatable {
     if chat.thread?.canSend != false, chat.error == nil {
       let key = chat.active.key
       let waiting = chat.thread == nil
-      let draft = chat.draft(key)
+      let draft = chat.stage == .preview ? Draft() : chat.draft(key)
       HStack(spacing: 6) {
         Button {
           chat.open()
@@ -174,8 +198,7 @@ private struct MiniPanel: View, Animatable {
       }
       .padding(.horizontal, 7)
       .frame(height: MenuFlight.composerHeight)
-      .background(.background.opacity(scheme == .dark ? 0.23 : 0.38), in: Capsule())
-      .overlay(Capsule().strokeBorder(.primary.opacity(0.15), lineWidth: 0.7))
+      .glassEffect(.regular, in: Capsule())
     } else {
       Button(chat.labels.open) { chat.open() }.buttonStyle(.glass)
     }

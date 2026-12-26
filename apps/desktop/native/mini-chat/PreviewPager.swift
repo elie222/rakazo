@@ -81,6 +81,11 @@ private struct PreviewPage: View {
   let active: Bool
   @State private var edges = Edges()
 
+  private struct Measurement: Equatable {
+    let height: CGFloat
+    let loaded: Bool
+  }
+
   private struct Edges: Equatable {
     var top = true
     var bottom = true
@@ -88,6 +93,7 @@ private struct PreviewPage: View {
 
   var body: some View {
     let message = chat.previewMessage(for: bot)
+    let loaded = chat.page(for: bot) != nil
     let outgoing = message?.outgoing == true
     let alignment: Alignment = outgoing ? .trailing : .leading
     let text = chat.preview(for: bot)
@@ -110,7 +116,7 @@ private struct PreviewPage: View {
           }
           if let message {
             ForEach(message.attachments(in: bot.key), id: \.self) { key in
-              MessageImage(chat: chat, key: key, active: chat.stage != .chat)
+              MessageImage(chat: chat, key: key, active: chat.presentationStage != .chat)
                 .opacity(flight.summary)
             }
           }
@@ -125,14 +131,16 @@ private struct PreviewPage: View {
         }
         .frame(maxWidth: MessageBubble.width, alignment: alignment)
         .frame(maxWidth: .infinity, alignment: alignment)
-        .onGeometryChange(for: CGFloat.self) {
-          ceil($0.size.height)
-        } action: { height in
+        .onGeometryChange(for: Measurement.self) {
+          Measurement(height: ceil($0.size.height), loaded: loaded)
+        } action: { size in
           // Measure the content rather than the clipped viewport. Publish it
           // after the notification's presentation transaction has finished.
           Task { @MainActor in
+            guard size.loaded == (chat.page(for: bot) != nil) else { return }
             chat.measureSummary(
-              max(Stage.preview.height, height + MenuFlight.previewInsets), for: bot.key)
+              max(Stage.preview.height, size.height + MenuFlight.previewInsets),
+              for: bot.key, loaded: size.loaded)
           }
         }
       }
