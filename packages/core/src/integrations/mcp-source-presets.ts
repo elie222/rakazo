@@ -465,6 +465,13 @@ const SIGN_IN_PRESETS: PresetRow[] = [
     "https://getinboxzero.com",
     "Manage email rules and inbox cleanup",
   ],
+  [
+    "resell-pro",
+    "Resell Pro",
+    "https://resellpro.com/mcp",
+    "https://resellpro.com",
+    "Track sales in your Vinted shop and compare prices with similar items observed as sold",
+  ],
 ];
 
 /** Public services that need no account. */
