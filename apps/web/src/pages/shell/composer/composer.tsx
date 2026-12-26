@@ -58,8 +58,10 @@ import type { ComposerErrorProps } from "./composer-error";
 import { ComposerError } from "./composer-error";
 import { ComposerChip, ComposerMentionHighlights } from "./composer-mentions";
 import {
+  COMPOSER_TEXT,
   ComposerActions,
   ComposerAttach,
+  ComposerPlaceholderMeasure,
   composerGrid,
   handleComposerEscape,
   MentionPicker,
@@ -79,7 +81,6 @@ import { usePageCitations } from "./use-page-citations";
 export const LARGE_PASTE_THRESHOLD = 4_000;
 
 const ATTACHMENT_ACCEPT = attachmentPickerAccept(navigator.userAgent);
-const COMPOSER_TEXT = "rk-scroll whitespace-pre-wrap break-words px-0.5 py-0.5 text-body-lg";
 const ComposerBody = memo(function Composer({
   artifactTarget,
   activeName,
@@ -365,16 +366,23 @@ const ComposerBody = memo(function Composer({
     queuedDictation.current = null;
     if (editRevision.current === dictationSendDue) void send();
   }, [dictationSendDue, sending]);
+  const composerPlaceholder =
+    draft.length === 0 && selectedSkills.length === 0
+      ? activeName
+        ? t`Message ${activeName}`
+        : t`Message…`
+      : undefined;
   const {
     textareaRef,
     onTextareaScroll,
     mirrorRef,
+    placeholderMeasureRef,
     attachButtonRef,
     composerActionsRef,
     composerBarRef,
     composerFieldRef,
     expanded,
-  } = useComposerLayout(draft, selectedSkills.length > 0);
+  } = useComposerLayout(draft, selectedSkills.length > 0, composerPlaceholder);
   const grid = composerGrid(expanded, docked, Boolean(modelPicker));
   // Cmd/Ctrl+D in the message field dictates hands-free, like a keyboard press on the mic button,
   // and sends once pressed again. The field hides while recording, so the key is heard window-wide.
@@ -606,8 +614,6 @@ const ComposerBody = memo(function Composer({
     );
     pendingCaret.current = { start: largePaste.start, end: largePaste.end };
   }
-
-  const showComposerPlaceholder = draft.length === 0 && selectedSkills.length === 0;
 
   const replyName = replyTarget ? (replyTargetName ?? previewMessageText(replyTarget)) : "";
   // A new object restarts the wait; null cancels it.
@@ -932,13 +938,7 @@ const ComposerBody = memo(function Composer({
                 });
               }}
               disabled={disabled}
-              placeholder={
-                showComposerPlaceholder
-                  ? activeName
-                    ? t`Message ${activeName}`
-                    : t`Message…`
-                  : undefined
-              }
+              placeholder={composerPlaceholder}
               aria-label={activeName ? t`Message ${activeName}` : t`Message`}
               role="combobox"
               aria-autocomplete="list"
@@ -960,6 +960,10 @@ const ComposerBody = memo(function Composer({
               bindings={mentionBindings}
               targets={mentionTargets ?? []}
               className={`${COMPOSER_TEXT} pointer-events-none absolute inset-0 overflow-y-hidden text-foreground [unicode-bidi:plaintext] forced-colors:hidden ${disabled ? "opacity-40" : ""} ${imeComposing ? "invisible" : ""}`}
+            />
+            <ComposerPlaceholderMeasure
+              placeholder={composerPlaceholder}
+              measureRef={placeholderMeasureRef}
             />
           </div>
         </div>

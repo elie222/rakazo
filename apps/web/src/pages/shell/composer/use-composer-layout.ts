@@ -8,6 +8,42 @@ const COMPOSER_ONE_LINE_GAP_PX = 14;
 /** Narrower than the expand check so a draft at the edge cannot flip. */
 const COMPOSER_COLLAPSE_SLACK_PX = 16;
 
+/** The field width a one-line layout gives the text between the controls. */
+function oneLineFieldWidth(betweenControls: number) {
+  return betweenControls - 2 * COMPOSER_ONE_LINE_GAP_PX;
+}
+
+/** The one-line field's smallest width from its grid track (`min(8rem, 25%)`). */
+function oneLineMinimumFieldWidth(bar: HTMLElement | null) {
+  if (!bar) return 0;
+  const style = getComputedStyle(bar);
+  const contentWidth =
+    bar.clientWidth -
+    (Number.parseFloat(style.paddingLeft) || 0) -
+    (Number.parseFloat(style.paddingRight) || 0);
+  const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  return Math.min(8 * rootFontSize, contentWidth * 0.25);
+}
+
+/**
+ * The width a one-line field would have. When the field is expanded the controls
+ * sit in the second row, so the gap between them is not that width; never go
+ * below the field track's minimum.
+ */
+function oneLineFieldWidthForLayout(
+  bar: HTMLElement | null,
+  betweenControls: number,
+  expanded: boolean,
+) {
+  const width = oneLineFieldWidth(betweenControls);
+  return expanded ? Math.max(width, oneLineMinimumFieldWidth(bar)) : width;
+}
+
+/** A placeholder needs the full-width row only when it would wrap in the one-line field. */
+export function placeholderNeedsFullWidth(placeholderWidth: number, fieldWidth: number) {
+  return placeholderWidth > 0 && placeholderWidth > fieldWidth;
+}
+
 /** The bar's corner radius: a full end cap on one line, tighter once the text wraps. */
 const radius = (expanded: boolean) => (expanded ? "18px" : "26px");
 
@@ -59,9 +95,10 @@ function syncMirror(textarea: HTMLTextAreaElement, mirror: HTMLElement | null) {
   mirror.scrollTop = textarea.scrollTop;
 }
 
-export function useComposerLayout(draft: string, hasChips: boolean) {
+export function useComposerLayout(draft: string, hasChips: boolean, placeholder?: string) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mirrorRef = useRef<HTMLDivElement>(null);
+  const placeholderMeasureRef = useRef<HTMLSpanElement>(null);
   const [composerExpanded, setComposerExpanded] = useState(false);
   const attachButtonRef = useRef<HTMLElement>(null);
   const composerActionsRef = useRef<HTMLDivElement>(null);
@@ -88,24 +125,40 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
       const contentHeight = measureTextareaHeight(textarea);
       textarea.style.height = `${contentHeight}px`;
       syncMirror(textarea, mirrorRef.current);
-      if (draft.length === 0) {
+      if (draft.length === 0 && !placeholder) {
         setComposerExpanded(false);
         return;
       }
-      if (contentHeight > COMPOSER_SINGLE_LINE_MAX_PX) {
+      if (draft.length > 0 && contentHeight > COMPOSER_SINGLE_LINE_MAX_PX) {
         setComposerExpanded(true);
         return;
       }
       const attach = attachButtonRef.current;
       const actions = composerActionsRef.current;
       if (!attach || !actions) return;
-      const besideControls =
-        spaceBetween(attach.getBoundingClientRect(), actions.getBoundingClientRect()) -
-        2 * COMPOSER_ONE_LINE_GAP_PX;
-      // A long model label can leave no room beside the controls. A negative
-      // width is ignored, so the textarea keeps its full expanded width and
-      // looks like one line; collapsing then wraps it again and the bar flips.
-      const collapseWidth = besideControls - COMPOSER_COLLAPSE_SLACK_PX;
+      const betweenControls = spaceBetween(
+        attach.getBoundingClientRect(),
+        actions.getBoundingClientRect(),
+      );
+      const fieldWidth = oneLineFieldWidthForLayout(
+        bar,
+        betweenControls,
+        bar?.dataset.expanded === "true",
+      );
+      if (draft.length === 0) {
+        setComposerExpanded(
+          placeholderNeedsFullWidth(
+            placeholderMeasureRef.current?.getBoundingClientRect().width ?? 0,
+            fieldWidth,
+          ),
+        );
+        return;
+      }
+      // A long model label can leave no room beside the controls. In the expanded
+      // layout the one-line field is at least its track minimum, so a short draft
+      // can collapse back. A negative width is ignored: collapsing it would wrap
+      // the text again and flip the bar.
+      const collapseWidth = fieldWidth - COMPOSER_COLLAPSE_SLACK_PX;
       if (collapseWidth > 0) {
         const heightBeside = measureTextareaHeight(textarea, collapseWidth);
         textarea.style.height = `${contentHeight}px`;
@@ -115,18 +168,29 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
     }
 
     syncHeight();
-    let lastWidth = el.getBoundingClientRect().width;
+    const targets = [
+      el,
+      attachButtonRef.current,
+      composerActionsRef.current,
+      composerBarRef.current,
+      placeholderMeasureRef.current,
+    ].filter((target): target is HTMLElement => target !== null);
+    const widths = new Map(
+      targets.map((target) => [target, target.getBoundingClientRect().width] as const),
+    );
     const observer = new ResizeObserver(() => {
-      const textarea = textareaRef.current;
-      if (!textarea) return;
-      const width = textarea.getBoundingClientRect().width;
-      if (width === lastWidth) return;
-      lastWidth = width;
-      syncHeight();
+      let resized = false;
+      for (const target of targets) {
+        const width = target.getBoundingClientRect().width;
+        if (width === widths.get(target)) continue;
+        widths.set(target, width);
+        resized = true;
+      }
+      if (resized) syncHeight();
     });
-    observer.observe(el);
+    for (const target of targets) observer.observe(target);
     return () => observer.disconnect();
-  }, [draft]);
+  }, [draft, placeholder]);
 
   useLayoutEffect(() => {
     if (previousExpandedRef.current === expanded) return;
@@ -186,6 +250,7 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
     onTextareaScroll: (event: UIEvent<HTMLTextAreaElement>) =>
       syncMirror(event.currentTarget, mirrorRef.current),
     mirrorRef,
+    placeholderMeasureRef,
     attachButtonRef,
     composerActionsRef,
     composerBarRef,
