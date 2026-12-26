@@ -12,6 +12,7 @@ import {
   nativeCalendarScope,
   PushSessionEndedError,
   validateCreditOfferingChoice,
+  WorkActivityReader,
 } from "@rakazo/adapters";
 import type { ActionApprovalRule, Actor, Me, SettingsScope } from "@rakazo/contracts";
 import { SpaceChangeKind, toggleStoredLab } from "@rakazo/contracts";
@@ -693,6 +694,10 @@ export function accountRoutes(ctx: RouterContext) {
           return { following: following ?? false };
         },
       ),
+      workActivity: authed.notifications.workActivity.handler(async ({ context }) => {
+        if (!context.sessionId) throw new ORPCError("UNAUTHORIZED");
+        return new WorkActivityReader(deps.prisma).state(context.actor.userId);
+      }),
       registerWorkActivityStarts: authed.notifications.registerWorkActivityStarts.handler(
         async ({ context, input }) => {
           // The phone stops getting cards with the session that registered it.

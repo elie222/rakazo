@@ -3,7 +3,9 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 const native = vi.hoisted(() => ({
   startWorkActivity: vi.fn(async () => undefined),
-  refreshWorkActivity: vi.fn(async () => undefined),
+  startLocalWorkActivity: vi.fn(async () => undefined),
+  updateWorkActivity: vi.fn(async () => undefined),
+  refreshWorkActivity: vi.fn(async () => false),
   endWorkActivity: vi.fn(async () => undefined),
   endUnfollowedWorkActivity: vi.fn(async (_request: number) => undefined),
   token: undefined as undefined | ((event: { token: string; request?: number }) => void),
@@ -23,6 +25,10 @@ const app = vi.hoisted(() => ({
   readFails: false,
 }));
 const rpc = vi.hoisted(() => vi.fn());
+const live = vi.hoisted(() => ({
+  roster: vi.fn(async (_signal: AbortSignal, _onSpaceChange?: (kind: string) => void) => undefined),
+  thread: vi.fn(async (_cursor: number, _signal: AbortSignal) => undefined),
+}));
 
 vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => native }));
 vi.mock("react-native", () => ({
@@ -34,7 +40,24 @@ vi.mock("react-native", () => ({
     },
   },
 }));
-vi.mock("../api/api", () => ({ rpc }));
+vi.mock("../api/api", () => ({
+  rpc,
+  selectedSpaceId: () => "space-1",
+  subscribeSpaceSelection: () => () => undefined,
+}));
+vi.mock("../api/api-live", () => ({
+  subscribeRosterSignals: (
+    _onSignal: () => void,
+    signal: AbortSignal,
+    onSpaceChange: (kind: string) => void,
+  ) => live.roster(signal, onSpaceChange),
+  subscribeThread: (
+    _target: unknown,
+    cursor: number,
+    _onEvent: (event: { type: string }) => void,
+    signal: AbortSignal,
+  ) => live.thread(cursor, signal),
+}));
 vi.mock("../api/session", () => ({
   currentSessionGeneration: () => app.generation,
   currentReadySessionGeneration: () => app.ready,
@@ -51,10 +74,27 @@ startWorkActivities();
 beforeEach(() => {
   vi.clearAllMocks();
   rpc.mockReset();
+  live.roster.mockReset().mockImplementation(
+    (signal) =>
+      new Promise((_, reject) => {
+        signal.addEventListener("abort", () =>
+          reject(Object.assign(new Error("aborted"), { name: "AbortError" })),
+        );
+      }),
+  );
+  live.thread.mockReset().mockImplementation(
+    (_cursor, signal) =>
+      new Promise((_, reject) => {
+        signal.addEventListener("abort", () =>
+          reject(Object.assign(new Error("aborted"), { name: "AbortError" })),
+        );
+      }),
+  );
   app.token = "session-token";
   app.generation = 1;
   app.ready = 1;
   app.readFails = false;
+  native.refreshWorkActivity.mockResolvedValue(false);
 });
 
 it("starts the card for the chat just sent to only after the server confirms support", async () => {
@@ -66,14 +106,57 @@ it("starts the card for the chat just sent to only after the server confirms sup
   reply.resolve({ following: true });
   await flush();
   expect(native.startWorkActivity).toHaveBeenCalledWith("Planner", "space-1", null, "group-1");
+  expect(native.startLocalWorkActivity).not.toHaveBeenCalled();
 });
 
-it("skips creating a card when the server cannot follow it", async () => {
-  rpc.mockResolvedValueOnce({ following: false });
+it("starts a local card when the server cannot follow it", async () => {
+  rpc.mockImplementation(async (path: string) => {
+    if (path === "notifications/followWorkActivity") return { following: false };
+    if (path === "notifications/workActivity")
+      return {
+        count: 1,
+        waiting: 0,
+        rows: [
+          {
+            status: "working",
+            title: "Planner",
+            line: "Reading",
+            spaceId: "space-1",
+            botId: "bot-1",
+          },
+        ],
+      };
+    if (path === "threads/get") return { cursor: 12 };
+    throw new Error(path);
+  });
   startWorkActivity({ title: "Planner", spaceId: "space-1", target: { botId: "bot-1" } });
   await flush();
   expect(native.startWorkActivity).not.toHaveBeenCalled();
-  expect(native.endWorkActivity).not.toHaveBeenCalled();
+  expect(native.startLocalWorkActivity).toHaveBeenCalledWith("Planner", "space-1", "bot-1", null);
+  expect(native.updateWorkActivity).toHaveBeenCalledWith(1, 0, [
+    {
+      status: "working",
+      title: "Planner",
+      line: "Reading",
+      spaceId: "space-1",
+      botId: "bot-1",
+    },
+  ]);
+  expect(rpc).toHaveBeenCalledWith("threads/get", { botId: "bot-1" });
+  expect(live.thread).toHaveBeenCalledWith(12, expect.any(AbortSignal));
+});
+
+it("ends a local card once no bot is at work", async () => {
+  rpc.mockImplementation(async (path: string) => {
+    if (path === "notifications/followWorkActivity") return { following: false };
+    if (path === "notifications/workActivity") return { count: 0, waiting: 0, rows: [] };
+    throw new Error(path);
+  });
+  startWorkActivity({ title: "Planner", spaceId: "space-1", target: { botId: "bot-1" } });
+  await flush();
+  expect(native.startLocalWorkActivity).toHaveBeenCalledOnce();
+  expect(native.endWorkActivity).toHaveBeenCalledOnce();
+  expect(native.updateWorkActivity).not.toHaveBeenCalled();
 });
 
 it.each(["unsupported preflight", "offline"])("skips creating a card on %s", async (message) => {
@@ -81,6 +164,7 @@ it.each(["unsupported preflight", "offline"])("skips creating a card on %s", asy
   startWorkActivity({ title: "Planner", spaceId: "space-1", target: { botId: "bot-1" } });
   await flush();
   expect(native.startWorkActivity).not.toHaveBeenCalled();
+  expect(native.startLocalWorkActivity).not.toHaveBeenCalled();
   expect(native.endWorkActivity).not.toHaveBeenCalled();
 });
 

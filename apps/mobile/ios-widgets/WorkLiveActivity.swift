@@ -10,13 +10,14 @@ private typealias Row = WorkActivityAttributes.ContentState.Row
 struct WorkLiveActivity: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: WorkActivityAttributes.self) { context in
-      lockScreen(context.state)
+      lockScreen(context.state, stale: context.isStale)
         .padding(16)
         .activityBackgroundTint(Color(white: 0.12))
         .activitySystemActionForegroundColor(.white)
         .widgetURL(context.state.rows.first?.link)
     } dynamicIsland: { context in
       let state = context.state
+      let stale = context.isStale
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
           HStack(spacing: 10) {
@@ -27,7 +28,7 @@ struct WorkLiveActivity: Widget {
         }
         DynamicIslandExpandedRegion(.trailing) {
           if let row = state.rows.first, state.count == 1 {
-            status(row).frame(height: islandRow).padding(.trailing, 4)
+            status(row, stale: stale).frame(height: islandRow).padding(.trailing, 4)
           }
         }
         DynamicIslandExpandedRegion(.bottom) {
@@ -35,7 +36,7 @@ struct WorkLiveActivity: Widget {
             if state.count == 1, let row = state.rows.first {
               if !row.line.isEmpty { line(row).font(.system(size: 16)) }
             } else {
-              rows(Array(state.rows.prefix(3)))
+              rows(Array(state.rows.prefix(3)), stale: stale)
             }
           }
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -45,23 +46,28 @@ struct WorkLiveActivity: Widget {
         appMark(size: 22).padding(.leading, 2)
       } compactTrailing: {
         // Updates never open the island, so a question is spelled out here.
-        if state.waiting > 0 {
+        if stale {
+          Text(staleLabel).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+            .padding(.trailing, 4)
+        } else if state.waiting > 0 {
           Text("Needs you").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
             .padding(.trailing, 4)
         } else {
           working(size: 15).padding(.trailing, 2)
         }
       } minimal: {
-        state.waiting > 0
-          ? AnyView(Image(systemName: "exclamationmark").font(.system(size: 13, weight: .bold)))
-          : AnyView(working(size: 13))
+        stale
+          ? AnyView(Image(systemName: "clock").font(.system(size: 13, weight: .bold)))
+          : state.waiting > 0
+            ? AnyView(Image(systemName: "exclamationmark").font(.system(size: 13, weight: .bold)))
+            : AnyView(working(size: 13))
       }
       .widgetURL(state.rows.first?.link)
     }
   }
 
   @ViewBuilder
-  private func lockScreen(_ state: State) -> some View {
+  private func lockScreen(_ state: State, stale: Bool) -> some View {
     if state.count == 1, let row = state.rows.first {
       HStack(alignment: row.line.isEmpty ? .center : .top, spacing: 14) {
         appMark(size: 44)
@@ -69,7 +75,7 @@ struct WorkLiveActivity: Widget {
           HStack(alignment: .firstTextBaseline) {
             Text(row.title).font(.system(size: 17, weight: .semibold)).lineLimit(1)
             Spacer(minLength: 8)
-            status(row)
+            status(row, stale: stale)
           }
           .foregroundStyle(.white)
           if !row.line.isEmpty { line(row).font(.system(size: 15)) }
@@ -82,12 +88,12 @@ struct WorkLiveActivity: Widget {
           appMark(size: 24)
           Text(heading(state)).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
         }
-        rows(state.rows)
+        rows(state.rows, stale: stale)
       }
     }
   }
 
-  private func rows(_ rows: [Row]) -> some View {
+  private func rows(_ rows: [Row], stale: Bool) -> some View {
     VStack(alignment: .leading, spacing: 8) {
       ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
         Link(destination: row.link ?? URL(string: "rakazo://")!) {
@@ -97,7 +103,7 @@ struct WorkLiveActivity: Widget {
               .lineLimit(1).layoutPriority(1)
             line(row, limit: 1).font(.system(size: 15))
             Spacer(minLength: 8)
-            status(row)
+            status(row, stale: stale)
           }
         }
       }
@@ -112,8 +118,11 @@ struct WorkLiveActivity: Widget {
   }
 
   @ViewBuilder
-  private func status(_ row: Row) -> some View {
-    if row.status == .waiting {
+  private func status(_ row: Row, stale: Bool) -> some View {
+    if stale {
+      Text(staleLabel).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+        .fixedSize()
+    } else if row.status == .waiting {
       Text("Needs you").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
         .fixedSize()
     } else {
@@ -133,3 +142,5 @@ struct WorkLiveActivity: Widget {
       .privacySensitive()
   }
 }
+
+private let staleLabel = String(localized: "Out of date")

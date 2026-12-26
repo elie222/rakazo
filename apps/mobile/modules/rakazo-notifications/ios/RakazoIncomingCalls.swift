@@ -361,19 +361,26 @@ public class RakazoNotificationsModule: Module {
     AsyncFunction("clearIncomingCalls") { IncomingCalls.shared.clear() }.runOnQueue(.main)
     AsyncFunction("startWorkActivity") { (title: String, spaceId: String, botId: String?, groupId: String?) in
       if #available(iOS 18.0, *) {
-        // A group's bot is known only once the server's first update names it.
-        let name = title.isEmpty
-          ? Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ""
-          : title
-        WorkActivities.shared.start(.init(
-          status: .working, title: name, line: "", spaceId: spaceId, botId: botId, groupId: groupId))
+        WorkActivities.shared.start(workRow(title, spaceId, botId, groupId))
       }
     }.runOnQueue(.main)
-    AsyncFunction("refreshWorkActivity") {
+    AsyncFunction("startLocalWorkActivity") { (title: String, spaceId: String, botId: String?, groupId: String?) in
+      if #available(iOS 18.0, *) {
+        WorkActivities.shared.startLocal(workRow(title, spaceId, botId, groupId))
+      }
+    }.runOnQueue(.main)
+    AsyncFunction("updateWorkActivity") { (count: Int, waiting: Int, rows: [[String: Any]]) in
+      if #available(iOS 18.0, *) {
+        WorkActivities.shared.update(.init(
+          count: count, waiting: waiting, rows: rows.compactMap(workRow(from:))))
+      }
+    }.runOnQueue(.main)
+    AsyncFunction("refreshWorkActivity") { () -> Bool in
       if #available(iOS 18.0, *) {
         WorkActivities.shared.refreshStartToken()
-        WorkActivities.shared.refresh()
+        return WorkActivities.shared.refresh()
       }
+      return false
     }.runOnQueue(.main)
     AsyncFunction("endWorkActivity") {
       if #available(iOS 18.0, *) { WorkActivities.shared.end() }
@@ -382,4 +389,29 @@ public class RakazoNotificationsModule: Module {
       if #available(iOS 18.0, *) { WorkActivities.shared.endUnfollowed(request) }
     }.runOnQueue(.main)
   }
+}
+
+@available(iOS 18.0, *)
+private func workRow(
+  _ title: String, _ spaceId: String, _ botId: String?, _ groupId: String?
+) -> WorkActivityAttributes.ContentState.Row {
+  // A group's bot is known only once the first update names it.
+  let name = title.isEmpty
+    ? Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ""
+    : title
+  return .init(status: .working, title: name, line: "", spaceId: spaceId, botId: botId, groupId: groupId)
+}
+
+@available(iOS 18.0, *)
+private func workRow(from row: [String: Any]) -> WorkActivityAttributes.ContentState.Row? {
+  guard
+    let statusRaw = row["status"] as? String,
+    let status = WorkActivityAttributes.ContentState.Row.Status(rawValue: statusRaw),
+    let title = row["title"] as? String,
+    let line = row["line"] as? String,
+    let spaceId = row["spaceId"] as? String
+  else { return nil }
+  return .init(
+    status: status, title: title, line: line, spaceId: spaceId,
+    botId: row["botId"] as? String, groupId: row["groupId"] as? String)
 }

@@ -80,7 +80,6 @@
   "apps/mobile/lib/notifications/focus-prompt.ts": 2,
   "apps/mobile/lib/notifications/live-notifications.ts": 2,
   "apps/mobile/lib/notifications/use-open-notification-thread.ts": 4,
-  "apps/mobile/lib/notifications/work-activity.ts": 4,
   "apps/mobile/lib/pages/use-paged-pages.ts": 1,
   "apps/mobile/lib/platform/monitoring-bootstrap.ts": 1,
   "apps/mobile/lib/platform/monitoring.ts": 3,

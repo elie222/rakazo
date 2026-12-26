@@ -693,6 +693,48 @@ describe("account preferences", () => {
     else expect(register).not.toHaveBeenCalled();
   });
 
+  it("reads the work card state without APNs", async () => {
+    const { deps, actor } = preferencesDeps("robot");
+    deps.workActivities = undefined;
+    const prisma = deps.prisma as unknown as {
+      run: { findMany: ReturnType<typeof vi.fn> };
+      event: { findMany: ReturnType<typeof vi.fn> };
+    };
+    prisma.run = {
+      findMany: vi.fn().mockResolvedValue([
+        {
+          id: "run-1",
+          status: "running",
+          trigger: "message",
+          createdAt: new Date("2026-01-01T00:00:00Z"),
+          spaceId: "workspace-1",
+          threadId: "thread-1",
+          botId: "bot-1",
+          bot: { name: "Planner" },
+          thread: { groupId: null },
+        },
+      ]),
+    };
+    prisma.event = { findMany: vi.fn().mockResolvedValue([]) };
+    const phone = createRouterClient(createRouter(deps), {
+      context: { actor, sessionId: "session-phone" } as never,
+    });
+
+    await expect(phone.notifications.workActivity()).resolves.toEqual({
+      count: 1,
+      waiting: 0,
+      rows: [
+        {
+          status: "working",
+          title: "Planner",
+          line: "",
+          spaceId: "workspace-1",
+          botId: "bot-1",
+        },
+      ],
+    });
+  });
+
   describe("registering a device from a session that was signed out meanwhile", () => {
     const registrations = [
       ["notifications/registerPush", { token: "ExponentPushToken[fake-token]" }],

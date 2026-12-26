@@ -88,14 +88,132 @@ const MAX_RETRIES = 4;
 const EMPTY_STATE: WorkActivityState = { count: 0, waiting: 0, rows: [] };
 
 /**
+ * Reads the user's bots at work as the live status card shows them. Available without APNs, so a
+ * phone can draw the card itself when the server cannot push.
+ */
+export class WorkActivityReader {
+  /** Each run's newest progress read and the step it showed, so later updates read only what is new. */
+  private readonly steps = new Map<string, { seq: number; line: string }>();
+
+  constructor(private readonly prisma: PrismaClient) {}
+
+  async state(userId: string): Promise<WorkActivityState> {
+    return (await this.work(userId)).state;
+  }
+
+  /** The user's work as the card shows it, and when its oldest and newest shown work began. */
+  async work(userId: string): Promise<{ state: WorkActivityState; since?: Date; newest?: Date }> {
+    const runs = await runAsSystem("read a user's work in progress", () =>
+      this.prisma.run.findMany({
+        where: { userId, status: { in: [...ACTIVE_RUN_STATUSES] } },
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          status: true,
+          trigger: true,
+          createdAt: true,
+          spaceId: true,
+          threadId: true,
+          botId: true,
+          bot: { select: { name: true } },
+          thread: { select: { groupId: true } },
+        },
+      }),
+    );
+    // One row per bot in a chat: a continuation is the same work. A question still open there
+    // outranks newer work beside it, which a pending question does not hold back.
+    const byChat = new Map<string, (typeof runs)[number]>();
+    const started: number[] = [];
+    for (const run of runs) {
+      // Background work, and a bot's helpers working for it in hidden threads, are not more bots.
+      if (isBackgroundRunTrigger(run.trigger) || run.trigger === BACKGROUND_HELPER_TRIGGER)
+        continue;
+      // A continuation is part of the stretch of work its chat began, so the oldest run counts.
+      // A routine starts no card by push: it is no one getting to work from another device, and
+      // one that runs every hour would light up each phone every hour. A card showing still lists it.
+      if (run.trigger !== "routine") started.push(run.createdAt.getTime());
+      const key = `${run.threadId}:${run.botId}`;
+      const newest = byChat.get(key);
+      if (!newest) byChat.set(key, run);
+      else if (isRunWaitingOnUser(run.status) && !isRunWaitingOnUser(newest.status))
+        byChat.set(key, { ...newest, status: run.status });
+    }
+    const shown = [...byChat.values()];
+    const waiting = shown.filter((run) => isRunWaitingOnUser(run.status));
+    const ordered = [...waiting, ...shown.filter((run) => !isRunWaitingOnUser(run.status))];
+    const rows = await Promise.all(
+      ordered.slice(0, WORK_ACTIVITY_ROWS).map(
+        async (run): Promise<WorkActivityRow> => ({
+          status: isRunWaitingOnUser(run.status) ? "waiting" : "working",
+          title: displayName(run.bot.name, "Bot"),
+          line: isRunWaitingOnUser(run.status) ? "" : await this.latestStep(run.id),
+          spaceId: run.spaceId,
+          ...(run.thread.groupId ? { groupId: run.thread.groupId } : { botId: run.botId }),
+        }),
+      ),
+    );
+    return {
+      state: { count: shown.length, waiting: waiting.length, rows },
+      ...(started.length
+        ? { since: new Date(Math.min(...started)), newest: new Date(Math.max(...started)) }
+        : {}),
+    };
+  }
+
+  private async latestStep(runId: string): Promise<string> {
+    // Only progress newer than the step last found is read again: a long stream of text would
+    // otherwise be decrypted on every update.
+    const known = this.steps.get(runId);
+    let line = known?.line ?? "";
+    let newest = known?.seq;
+    let before: number | undefined;
+    for (let page = 0; page < STEP_PAGES; page += 1) {
+      const progress = await runAsSystem("read a run's latest step", () =>
+        this.prisma.event.findMany({
+          where: {
+            runId,
+            type: "thread.progress",
+            seq: {
+              ...(known ? { gt: known.seq } : {}),
+              ...(before === undefined ? {} : { lt: before }),
+            },
+          },
+          orderBy: { seq: "desc" },
+          take: STEP_PAGE_SIZE,
+          select: { seq: true, payload: true },
+        }),
+      );
+      if (newest === known?.seq && progress[0]) newest = progress[0].seq;
+      const [text] = progress.flatMap(({ payload }) => {
+        const event = payload as { activity?: unknown; text?: unknown };
+        return event.activity === true && typeof event.text === "string" ? [event.text] : [];
+      });
+      if (text !== undefined) {
+        // An empty step is the bot clearing its last one.
+        line = truncatePlainText(text.trim().replace(/\s+/g, " "), LINE_MAX_CHARS);
+        break;
+      }
+      if (progress.length < STEP_PAGE_SIZE) break;
+      before = progress.at(-1)!.seq;
+    }
+    if (newest !== undefined) {
+      this.steps.delete(runId);
+      this.steps.set(runId, { seq: newest, line });
+      // Oldest first: the runs least recently shown go once the cache is full.
+      if (this.steps.size > STEP_CACHE_SIZE) this.steps.delete(this.steps.keys().next().value!);
+    }
+    return line;
+  }
+}
+
+/**
  * Keeps each phone's live status card in step with the user's bots: registered when the user
  * sends, updated as any of their runs change, and ended once none is at work.
  */
 export class WorkActivities {
   private readonly encryption: EncryptedSecretStore;
   private readonly pending = new Map<string, { again: boolean }>();
-  /** Each run's newest progress read and the step it showed, so later updates read only what is new. */
-  private readonly steps = new Map<string, { seq: number; line: string }>();
+  private readonly reader: WorkActivityReader;
   /** Retries already scheduled per user since their last push went through. */
   private readonly retries = new Map<string, number>();
   /** Users whose phones are due a card once the grace for new work passes. */
@@ -108,6 +226,7 @@ export class WorkActivities {
     private readonly windowMs = UPDATE_WINDOW_MS,
   ) {
     this.encryption = new EncryptedSecretStore(digestKey);
+    this.reader = new WorkActivityReader(prisma);
   }
 
   /**
@@ -398,7 +517,7 @@ export class WorkActivities {
       }),
     );
     const live = new Set(sessions.map((session) => session.id));
-    const { state, since, newest } = await this.work(userId);
+    const { state, since, newest } = await this.reader.work(userId);
     const started = await this.startCards(userId, state, since, newest, at, cards, phones, live);
     // Keyed, so the stored digest reveals nothing about the chat content it stands for.
     const digest = createHmac("sha256", this.digestKey).update(JSON.stringify(state)).digest("hex");
@@ -533,113 +652,7 @@ export class WorkActivities {
   }
 
   private async state(userId: string): Promise<WorkActivityState> {
-    return (await this.work(userId)).state;
-  }
-
-  /** The user's work as the card shows it, and when its oldest and newest shown work began. */
-  private async work(
-    userId: string,
-  ): Promise<{ state: WorkActivityState; since?: Date; newest?: Date }> {
-    const runs = await runAsSystem("read a user's work in progress", () =>
-      this.prisma.run.findMany({
-        where: { userId, status: { in: [...ACTIVE_RUN_STATUSES] } },
-        orderBy: { createdAt: "desc" },
-        select: {
-          id: true,
-          status: true,
-          trigger: true,
-          createdAt: true,
-          spaceId: true,
-          threadId: true,
-          botId: true,
-          bot: { select: { name: true } },
-          thread: { select: { groupId: true } },
-        },
-      }),
-    );
-    // One row per bot in a chat: a continuation is the same work. A question still open there
-    // outranks newer work beside it, which a pending question does not hold back.
-    const byChat = new Map<string, (typeof runs)[number]>();
-    const started: number[] = [];
-    for (const run of runs) {
-      // Background work, and a bot's helpers working for it in hidden threads, are not more bots.
-      if (isBackgroundRunTrigger(run.trigger) || run.trigger === BACKGROUND_HELPER_TRIGGER)
-        continue;
-      // A continuation is part of the stretch of work its chat began, so the oldest run counts.
-      // A routine starts no card by push: it is no one getting to work from another device, and
-      // one that runs every hour would light up each phone every hour. A card showing still lists it.
-      if (run.trigger !== "routine") started.push(run.createdAt.getTime());
-      const key = `${run.threadId}:${run.botId}`;
-      const newest = byChat.get(key);
-      if (!newest) byChat.set(key, run);
-      else if (isRunWaitingOnUser(run.status) && !isRunWaitingOnUser(newest.status))
-        byChat.set(key, { ...newest, status: run.status });
-    }
-    const shown = [...byChat.values()];
-    const waiting = shown.filter((run) => isRunWaitingOnUser(run.status));
-    const ordered = [...waiting, ...shown.filter((run) => !isRunWaitingOnUser(run.status))];
-    const rows = await Promise.all(
-      ordered.slice(0, WORK_ACTIVITY_ROWS).map(
-        async (run): Promise<WorkActivityRow> => ({
-          status: isRunWaitingOnUser(run.status) ? "waiting" : "working",
-          title: displayName(run.bot.name, "Bot"),
-          line: isRunWaitingOnUser(run.status) ? "" : await this.latestStep(run.id),
-          spaceId: run.spaceId,
-          ...(run.thread.groupId ? { groupId: run.thread.groupId } : { botId: run.botId }),
-        }),
-      ),
-    );
-    return {
-      state: { count: shown.length, waiting: waiting.length, rows },
-      ...(started.length
-        ? { since: new Date(Math.min(...started)), newest: new Date(Math.max(...started)) }
-        : {}),
-    };
-  }
-
-  private async latestStep(runId: string): Promise<string> {
-    // Only progress newer than the step last found is read again: a long stream of text would
-    // otherwise be decrypted on every update.
-    const known = this.steps.get(runId);
-    let line = known?.line ?? "";
-    let newest = known?.seq;
-    let before: number | undefined;
-    for (let page = 0; page < STEP_PAGES; page += 1) {
-      const progress = await runAsSystem("read a run's latest step", () =>
-        this.prisma.event.findMany({
-          where: {
-            runId,
-            type: "thread.progress",
-            seq: {
-              ...(known ? { gt: known.seq } : {}),
-              ...(before === undefined ? {} : { lt: before }),
-            },
-          },
-          orderBy: { seq: "desc" },
-          take: STEP_PAGE_SIZE,
-          select: { seq: true, payload: true },
-        }),
-      );
-      if (newest === known?.seq && progress[0]) newest = progress[0].seq;
-      const [text] = progress.flatMap(({ payload }) => {
-        const event = payload as { activity?: unknown; text?: unknown };
-        return event.activity === true && typeof event.text === "string" ? [event.text] : [];
-      });
-      if (text !== undefined) {
-        // An empty step is the bot clearing its last one.
-        line = truncatePlainText(text.trim().replace(/\s+/g, " "), LINE_MAX_CHARS);
-        break;
-      }
-      if (progress.length < STEP_PAGE_SIZE) break;
-      before = progress.at(-1)!.seq;
-    }
-    if (newest !== undefined) {
-      this.steps.delete(runId);
-      this.steps.set(runId, { seq: newest, line });
-      // Oldest first: the runs least recently shown go once the cache is full.
-      if (this.steps.size > STEP_CACHE_SIZE) this.steps.delete(this.steps.keys().next().value!);
-    }
-    return line;
+    return this.reader.state(userId);
   }
 }
 

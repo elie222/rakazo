@@ -411,8 +411,9 @@ export const threadsRpc = {
     unregisterPush: oc.output(z.object({ ok: z.literal(true) })),
     /**
      * Keeps this phone's live status card of the user's bots at work up to date. `following` is
-     * false when the server cannot update the card or no bot is at work, so the app ends it.
-     * Omit `token` to check server support before creating a card; this does not follow work.
+     * false when the server cannot update the card or no bot is at work, so the app ends a card
+     * the server was following. Omit `token` to check server support before creating a card; this
+     * does not follow work. When support is false, the app may start a local card instead.
      */
     followWorkActivity: oc
       .input(
@@ -424,6 +425,26 @@ export const threadsRpc = {
         }),
       )
       .output(z.object({ following: z.boolean() })),
+    /**
+     * The user's bots at work, as the live status card shows them. The phone reads this when it
+     * draws the card itself because the server cannot push updates.
+     */
+    workActivity: oc.output(
+      z.object({
+        count: z.number().int().min(0),
+        waiting: z.number().int().min(0),
+        rows: z.array(
+          z.object({
+            status: z.enum(["working", "waiting"]),
+            title: z.string(),
+            line: z.string(),
+            spaceId: Id,
+            botId: Id.optional(),
+            groupId: Id.optional(),
+          }),
+        ),
+      }),
+    ),
     /** The desktop app's token for notifications while it is closed. NOT_FOUND when the server
      * cannot send them. */
     registerDesktopPush: oc
