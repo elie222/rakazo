@@ -598,6 +598,19 @@ describe("reaction turns", () => {
     },
   );
 
+  it("leaves a card with several questions open after one 👍", async () => {
+    const { tx, react } = fixture({
+      reaction: "👍",
+      parent: { role: "bot", botId: "bot-1", runId: "run-waiting" },
+      activeRuns: [
+        { id: "run-waiting", taskId: "task-1", status: "waiting_input", userId: "user-1" },
+      ],
+      askBlocks: [{ kind: "ask", text: "1. Where?\n2. When?", status: "pending", questions: [] }],
+    });
+    await expect(react()).resolves.toMatchObject({ runIds: [] });
+    expect(tx.task.update).not.toHaveBeenCalled();
+  });
+
   it("answers a pending ask even inside the reaction cooldown", async () => {
     const { tx, enqueue, react } = fixture({
       reaction: "👍",

@@ -1,4 +1,5 @@
-import type { ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
+import { t } from "@lingui/core/macro";
+import type { MessageBlock, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import {
   answerableAskMessageIds,
   callRunStatus,
@@ -48,6 +49,13 @@ export function replyFinished(thread: ThreadSnapshot | null, message: ThreadMess
   if (!run) return true;
   if (message.runId && message.runId !== run.id) return true;
   return !isRunWorking(run.status);
+}
+
+/** How the caller answers a question the bot just read out. */
+export function sayTheAnswer(ask: MessageBlock): string {
+  return ask.kind === "ask" && ask.questions
+    ? t`Say all your answers together.`
+    : t`Say yes or no, or answer in a sentence.`;
 }
 
 /** One sentence after another, with a full stop only where the first has no ending of its own. */

@@ -15,6 +15,7 @@
     "./mermaid": "./src/mermaid.ts",
     "./model-discovery": "./src/use-compatible-model-discovery.ts",
     "./native": "./src/markdown.native.tsx",
+    "./question-card": "./src/use-question-card.ts",
     "./tool-question": "./src/use-tool-question.ts",
     "./page-comment": "./src/use-page-comment.ts",
     "./page-state": "./src/page-state.ts",

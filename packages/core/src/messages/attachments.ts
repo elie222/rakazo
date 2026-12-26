@@ -15,6 +15,7 @@ import {
   isModelImageBlock,
 } from "@rakazo/contracts";
 import { askOptionLetter, isQuestionAskBlock } from "../asks/ask-kind.js";
+import { askTextWithOptions } from "../asks/question-card.js";
 import { positiveIntFromEnv } from "../deployment/env-flag.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
 import { isApprovalAskBlock, isSecretAskBlock } from "../runs/action-approval.js";
@@ -318,7 +319,7 @@ function blockHistoryText(block: MessageBlock): string {
             (action, index) => `\n${askOptionLetter(index)}. ${action.label.replace(/\s+/g, " ")}`,
           )
       : [];
-    const question = `${block.text}${options.join("")}${detail}`;
+    const question = `${askTextWithOptions(block)}${options.join("")}${detail}`;
     if (block.status !== "answered" || !block.answer) return question;
     const choice = block.actions?.find((action) => action.id === block.answer);
     return `${question}\nAnswer: ${choice?.label ?? block.answer}`;

@@ -94,6 +94,7 @@ export function FixtureTranscript({
         unreadAfterSeq={null}
         loadingOlder={false}
         answerableAskIds={answerableAskIds}
+        openAskIds={answerableAskIds}
         dismissableAskIds={answerableAskIds}
         running={running}
         workingBots={running ? [bots[0]!] : []}

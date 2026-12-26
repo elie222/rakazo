@@ -97,6 +97,7 @@ export const Transcript = memo(function Transcript({
   unreadAfterSeq,
   loadingOlder,
   answerableAskIds,
+  openAskIds,
   dismissableAskIds,
   running,
   workingBots,
@@ -151,6 +152,7 @@ export const Transcript = memo(function Transcript({
   unreadAfterSeq: number | null;
   loadingOlder: boolean;
   answerableAskIds: Set<string>;
+  openAskIds: Set<string>;
   dismissableAskIds: Set<string>;
   running: boolean;
   workingBots: GroupAvatarMember[];
@@ -885,6 +887,7 @@ export const Transcript = memo(function Transcript({
                         pages={pageView.pages.get(message.id)}
                         isPageSuperseded={pageView.isSuperseded}
                         canAnswer={answerableAskIds.has(message.id)}
+                        askClosed={!openAskIds.has(message.id)}
                         canDismiss={dismissableAskIds.has(message.id)}
                         onOpenBot={onOpenBot}
                         onOpenPeerMessages={onOpenPeerMessages}

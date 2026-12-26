@@ -7,6 +7,11 @@ import {
 } from "@rakazo/core";
 
 export const COMPOSER_DRAFT_STORAGE_PREFIX = "rakazo.composerDraft.";
+const ASK_DRAFT_PREFIX = "ask:";
+/** Where a question card's unsent answers wait. */
+export function askDraftKey(chat: Parameters<typeof composerDraftKey>[0], messageId: string) {
+  return `${ASK_DRAFT_PREFIX}${composerDraftKey(chat)}:${messageId}`;
+}
 const COMPOSER_BINDINGS_STORAGE_PREFIX = "rakazo.composerBindings.";
 const COMPOSER_NONCE_STORAGE_PREFIX = "rakazo.composerNonce.";
 const LEGACY_COMPOSER_SEND_STORAGE_PREFIX = "rakazo.composerSend.";
@@ -208,14 +213,18 @@ export function composerBlocksRequiredReload(): boolean {
   );
 }
 
-/** Unsaved composer work, or saved text in any composer that has not been sent. */
+/**
+ * Unsaved composer work, or saved text in any composer that has not been sent. A question card's
+ * saved answers do not count: a reload restores them, and nobody may open that card again.
+ */
 export function hasUnsentComposerDraft(storage: Storage | null = null): boolean {
   if (composerHoldsUnsavedWork()) return true;
   try {
     const drafts = storage ?? localStorage;
     for (let index = 0; index < drafts.length; index++) {
       const key = drafts.key(index);
-      if (key?.startsWith(COMPOSER_DRAFT_STORAGE_PREFIX) && drafts.getItem(key)) return true;
+      if (!key?.startsWith(COMPOSER_DRAFT_STORAGE_PREFIX) || !drafts.getItem(key)) continue;
+      if (!key.startsWith(composerDraftStorageKey(ASK_DRAFT_PREFIX))) return true;
     }
   } catch {
     // Without storage the draft lives only in memory, so treat it as unsent.
@@ -267,6 +276,11 @@ export function forgetUnsavedDrafts(target: Parameters<typeof composerDraftKey>[
   deletions?.postMessage(chat);
 }
 
+/** Clearing a chat removes its question cards, so their unsent answers go too. */
+export function forgetAskDrafts(chat: Parameters<typeof composerDraftKey>[0]): void {
+  removeStoredDrafts((key) => key.startsWith(askDraftKey(chat, "")));
+}
+
 // A send can settle before the roster unmounts a deleted chat's composer.
 const deletedChats = new Set<string>();
 export function chatWasDeleted(threadKey: string) {
@@ -275,7 +289,8 @@ export function chatWasDeleted(threadKey: string) {
 
 function forgetChat(chat: string) {
   deletedChats.add(chat);
-  const belongs = (key: string) => key === chat || key.startsWith(`${chat}:`);
+  const belongs = (key: string) =>
+    key === chat || key.startsWith(`${chat}:`) || key.startsWith(`${ASK_DRAFT_PREFIX}${chat}:`);
   removeStoredDrafts(belongs);
   if (recording && belongs(recording.key)) recording = undefined;
   for (const key of pendingSubmissions.keys()) {

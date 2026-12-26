@@ -998,6 +998,18 @@ describe("call session", () => {
     );
   });
 
+  it("asks for every answer of a card with several questions together", async () => {
+    const text = "1. Which city?\n2. Which day?";
+    const choice = askMessage("choice-1", { text, questions: [] });
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+    getThread.mockResolvedValue(snapshot([callerMessage("plan it"), choice], waitingRun) as never);
+    await heard("plan it");
+    expect(speak).toHaveBeenCalledWith(
+      `${text} Say all your answers together.`,
+      expect.objectContaining({ messageId: "choice-1" }),
+    );
+  });
+
   it("reads a card past its stopped run's progress, then listens without reading it again", async () => {
     const progress = {
       ...streamingMessage(""),

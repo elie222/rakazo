@@ -1,6 +1,7 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { TAKEOVER_COMPUTER_PENDING_STATE } from "../threads/thread-message-updates.js";
 import { isQuestionAskBlock } from "./ask-replies.js";
+import { askTextWithOptions } from "./question-card.js";
 
 /** What a chat app adds to a pending question it cannot show as a card. */
 export const CHAT_APP_ASK_NOTE = "(Answer in the app.)";
@@ -21,7 +22,7 @@ export function chatAppAskText(block: MessageBlock, appUrl?: string): string | u
       ]
     : [];
   const note = appUrl ? `Answer in the app: ${appUrl}` : CHAT_APP_ASK_NOTE;
-  return [block.text.trim(), ...lines, note].filter(Boolean).join("\n");
+  return [askTextWithOptions(block).trim(), ...lines, note].filter(Boolean).join("\n");
 }
 
 /** What a chat app adds to a request to take over the bot's computer screen. */

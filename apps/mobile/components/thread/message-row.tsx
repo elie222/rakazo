@@ -106,6 +106,7 @@ type MessageRowProps = {
   actions: MessageRowActions;
   botId?: string;
   bubbleBotId: string;
+  userId: string;
   groupId?: string;
   botName?: string;
   hideSenderLabel?: boolean;
@@ -116,6 +117,7 @@ type MessageRowProps = {
   canSkipImage?: boolean;
   onCall: boolean;
   canAnswer: boolean;
+  askClosed?: boolean;
   separateAnswers?: ReadonlySet<MessageBlock>;
   canDismiss: boolean;
   highlighted: boolean;
@@ -152,6 +154,7 @@ export const MessageRow = memo(function MessageRow({
   actions,
   botId,
   bubbleBotId,
+  userId,
   groupId,
   botName,
   hideSenderLabel,
@@ -162,6 +165,7 @@ export const MessageRow = memo(function MessageRow({
   canSkipImage,
   onCall,
   canAnswer,
+  askClosed,
   separateAnswers,
   canDismiss,
   highlighted,
@@ -647,6 +651,7 @@ export const MessageRow = memo(function MessageRow({
                   }
                   mentions={mentions}
                   botId={bubbleBotId}
+                  userId={userId}
                   groupId={groupId}
                   message={ownMessage}
                   authorName={authorName}
@@ -656,6 +661,7 @@ export const MessageRow = memo(function MessageRow({
                   bots={bots}
                   members={members}
                   canAnswer={canAnswer}
+                  askClosed={askClosed}
                   separateAnswers={separateAnswers}
                   canDismiss={canDismiss}
                   onAnswer={actions.answer}

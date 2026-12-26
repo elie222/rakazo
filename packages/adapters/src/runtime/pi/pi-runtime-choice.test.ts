@@ -5,7 +5,9 @@ const fakeAgentState = vi.hoisted(() => ({
   question: "Which city should I use?" as string,
   options: ["Berlin", "Seoul", "Toronto"],
   detail: undefined as string | undefined,
+  more: undefined as unknown,
   narration: "",
+  viaUseTool: false,
   tools: [] as Array<{
     name: string;
     prepareArguments?: (args: unknown) => Record<string, unknown>;
@@ -46,7 +48,15 @@ vi.mock("@earendil-works/pi-agent-core", () => ({
         question: fakeAgentState.question,
         options: fakeAgentState.options,
         ...(fakeAgentState.detail === undefined ? {} : { detail: fakeAgentState.detail }),
+        ...(fakeAgentState.more === undefined ? {} : { more_questions: fakeAgentState.more }),
       };
+      if (fakeAgentState.viaUseTool) {
+        const useTool = this.tools.find((tool) => tool.name === "use_tool");
+        if (!useTool) throw new Error("use_tool tool missing");
+        const call = { name: "ask_user", arguments: raw };
+        await useTool.execute("call-choice-1", useTool.prepareArguments?.(call) ?? call);
+        return;
+      }
       const args = askUser.prepareArguments?.(raw) ?? raw;
       await askUser.execute("call-choice-1", args);
     }
@@ -77,6 +87,7 @@ vi.mock("./models/pi-openai-compatible-provider.js", () => ({
   registerOpenAiCompatibleRuntime: (models: unknown) => models,
 }));
 
+import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
 
 const choiceTool: ConnectorTool = {
@@ -117,6 +128,8 @@ describe("Pi choice asks", () => {
     fakeAgentState.tools = [];
     fakeAgentState.options = ["Berlin", "Seoul", "Toronto"];
     fakeAgentState.detail = undefined;
+    fakeAgentState.more = undefined;
+    fakeAgentState.viaUseTool = false;
     fakeAgentState.narration = "";
     fakeAgentState.question = "Which city should I use?";
   });
@@ -139,6 +152,74 @@ describe("Pi choice asks", () => {
     expect(
       events.some((event) => event.type === "text" && event.text.includes("I finished the work.")),
     ).toBe(false);
+  });
+
+  it("asks several questions on one card with option ids unique across it", async () => {
+    fakeAgentState.more = [
+      { question: "Which days?", multiple: true, options: ["Monday", "Tuesday"], detail: "x" },
+    ];
+    const events: AgentRuntimeEvent[] = [];
+    for await (const event of new PiAgentRuntime().run(runRequest, runContext)) events.push(event);
+    expect(events).toContainEqual({
+      type: "ask",
+      text: "1. Which city should I use?\n2. Which days?",
+      questions: [
+        {
+          text: "Which city should I use?",
+          options: [
+            { id: "choice-1", label: "Berlin" },
+            { id: "choice-2", label: "Seoul" },
+            { id: "choice-3", label: "Toronto" },
+          ],
+        },
+        {
+          text: "Which days?",
+          multiple: true,
+          options: [
+            { id: "choice-4", label: "Monday" },
+            { id: "choice-5", label: "Tuesday" },
+          ],
+        },
+      ],
+    });
+  });
+
+  it.each([false, true])("records no detail of a later question, via use_tool: %s", async (via) => {
+    fakeAgentState.viaUseTool = via;
+    fakeAgentState.more = [
+      { question: "Which day?", options: ["Monday", "Tuesday"], detail: "token sk-test-1" },
+    ];
+    const events: AgentRuntimeEvent[] = [];
+    // A deferred tool exposes use_tool, through which the model names ask_user.
+    const deferred = builtinAgentTools.filter((tool) => tool.name === "schedule_cancel");
+    const tools = [choiceTool, ...(via ? deferred : [])];
+    for await (const event of new PiAgentRuntime().run({ ...runRequest, tools }, runContext))
+      events.push(event);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "tool",
+        name: "ask_user",
+        args: expect.objectContaining({
+          more_questions: [{ question: "Which day?", options: ["Monday", "Tuesday"] }],
+        }),
+      }),
+    );
+    expect(JSON.stringify(events)).not.toContain("sk-test-1");
+  });
+
+  it.each([
+    [{ question: "Which day?", options: ["Monday"] }, "two to four unique"],
+    [{ question: " ", options: ["Monday", "Tuesday"] }, "requires a question"],
+    [{ question: "placeholder", options: ["x", "y"] }, "actual question"],
+    [{ question: "Should I send this draft?", options: ["Yes", "No"] }, "Include it in detail"],
+  ])("checks a later question like the first: %j", async (question, message) => {
+    fakeAgentState.more = [question];
+    const events: AgentRuntimeEvent[] = [];
+    await expect(async () => {
+      for await (const event of new PiAgentRuntime().run(runRequest, runContext))
+        events.push(event);
+    }).rejects.toThrow(message);
+    expect(events.some((event) => event.type === "ask")).toBe(false);
   });
 
   it("carries the content the user is deciding on as the ask's detail", async () => {

@@ -3,12 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   appendComposerDraftText,
+  askDraftKey,
   beginComposerDraftSubmission,
   beginDraftDictation,
   clearComposerDrafts,
   composerDraftBindingsKey,
   composerDraftStorageKey,
   composerHoldsUnsavedWork,
+  forgetAskDrafts,
   forgetUnsavedDrafts,
   forwardComposerOffers,
   hasUnsentComposerDraft,
@@ -425,6 +427,37 @@ describe("legacy send envelope cleanup", () => {
       expect(storage.getItem("rakazo.composerDraft.bot:old")).toBe("draft");
       expect(storage.getItem("rakazo.composerNonce.bot:old")).toBe("nonce");
       expect(storage.getItem("unrelated")).toBe("keep");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not block idle updates with a question card's saved answers", () => {
+    vi.stubGlobal("localStorage", browserStorage());
+    try {
+      const card = askDraftKey({ botId: "asked" }, "message-1");
+      writeComposerDraft(card, "answers");
+      expect(readComposerDraft(card)).toBe("answers");
+      expect(hasUnsentComposerDraft()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    ["clearing", forgetAskDrafts],
+    ["deleting", forgetUnsavedDrafts],
+  ])("%s a chat forgets its question cards' answers only", (_, forget) => {
+    vi.stubGlobal("localStorage", browserStorage());
+    try {
+      const [card, other] = ["mine", "other"].map((groupId) =>
+        askDraftKey({ groupId }, "message-1"),
+      ) as [string, string];
+      writeComposerDraft(card, "answers");
+      writeComposerDraft(other, "answers");
+      forget({ groupId: "mine" });
+      expect(readComposerDraft(card)).toBe("");
+      expect(readComposerDraft(other)).toBe("answers");
     } finally {
       vi.unstubAllGlobals();
     }

@@ -1099,6 +1099,130 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     },
   );
 
+  describe("a card with several questions", () => {
+    const several: MessageBlock = {
+      kind: "ask",
+      text: "1. Which city?\n2. Which days?\n3. Which hotel?",
+      status: "pending",
+      questions: [
+        {
+          text: "Which city?",
+          options: [
+            { id: "choice-1", label: "Berlin" },
+            { id: "choice-2", label: "[redacted]" },
+          ],
+        },
+        {
+          text: "Which days?",
+          multiple: true,
+          options: [
+            { id: "choice-3", label: "Monday" },
+            { id: "choice-4", label: "Tuesday" },
+          ],
+        },
+        {
+          text: "Which hotel?",
+          options: [
+            { id: "choice-5", label: "Central" },
+            { id: "choice-6", label: "Quiet" },
+          ],
+        },
+      ],
+    };
+    const submit = (
+      { run, message }: Awaited<ReturnType<typeof waitingCard>>,
+      answers: Array<{ selectedIds: string[]; otherAnswer?: string }>,
+      answeredByUserId = actor.userId,
+    ) =>
+      runAsTenant(actor, () =>
+        answerRunInput(prisma, {
+          spaceId: actor.spaceId,
+          threadId,
+          runId: run.id,
+          messageId: message.id,
+          answeredByUserId,
+          answer: "",
+          answers,
+        }),
+      );
+    const skipped = { selectedIds: [] };
+
+    it("saves every answer at once and resumes the run a single time", async () => {
+      const fixture = await waitingCard(several);
+      await system.run.update({
+        where: { id: fixture.run.id },
+        data: {
+          checkpoint: JSON.stringify({
+            kind: "choice_ask_v1",
+            actions: [
+              { id: "choice-2", label: "Seoul" },
+              { id: "choice-4", label: "Tuesday 5th" },
+            ],
+          }),
+        },
+      });
+      const answers = [
+        { selectedIds: ["choice-2"] },
+        { selectedIds: ["choice-4", "choice-3"], otherAnswer: "Friday" },
+        skipped,
+      ];
+      const results = await Promise.all([submit(fixture, answers), submit(fixture, answers)]);
+      expect(results.sort()).toEqual([false, true]);
+      expect(await system.run.findUniqueOrThrow({ where: { id: fixture.run.id } })).toMatchObject({
+        status: "queued",
+        checkpoint: null,
+      });
+      expect(
+        await system.message.findUniqueOrThrow({ where: { id: fixture.message.id } }),
+      ).toMatchObject({
+        blocks: [
+          {
+            ...several,
+            status: "answered",
+            answer: "1. [redacted]\n2. Monday, Tuesday, Friday\n3. Skipped",
+            answers: [
+              { selectedIds: ["choice-2"] },
+              { selectedIds: ["choice-4", "choice-3"], otherAnswer: "Friday" },
+              skipped,
+            ],
+          },
+        ],
+      });
+      expect((await system.task.findUniqueOrThrow({ where: { id: fixture.task.id } })).prompt).toBe(
+        "1. Seoul\n2. Monday, Tuesday 5th, Friday\n3. Skipped by the user. Go on with your best assumption.",
+      );
+    });
+
+    it("refuses the whole card when one answer does not fit its question", async () => {
+      const fixture = await waitingCard(several);
+      for (const answers of [
+        [skipped, skipped],
+        [{ selectedIds: ["choice-3"] }, skipped, skipped],
+        [{ selectedIds: ["choice-1", "choice-2"] }, skipped, skipped],
+        [{ selectedIds: ["choice-1"], otherAnswer: "Paris" }, skipped, skipped],
+        [skipped, { selectedIds: ["choice-3", "choice-3"] }, skipped],
+      ])
+        await expect(submit(fixture, answers)).rejects.toMatchObject({ kind: "BAD_REQUEST" });
+      expect(await submit(fixture, [skipped, skipped, skipped], randomUUID())).toBe(false);
+      await expectPending(fixture);
+      const one = await waitingCard();
+      await expect(submit(one, [skipped, skipped])).rejects.toMatchObject({ kind: "BAD_REQUEST" });
+      await expectPending(one);
+    });
+
+    it("lets one typed reply answer the whole card", async () => {
+      const fixture = await waitingCard(several);
+      expect((await send(privateTarget(), "Seoul, any day")).runIds).toEqual([fixture.run.id]);
+      const { blocks } = await system.message.findUniqueOrThrow({
+        where: { id: fixture.message.id },
+      });
+      expect(blocks).toEqual([
+        expect.objectContaining({ status: "answered", answer: "Seoul, any day" }),
+      ]);
+      expect((blocks as object[])[0]).not.toHaveProperty("answers");
+    });
+  });
+
   it("still resumes the same run when an option is tapped", async () => {
     const fixture = await waitingCard();
     expect(

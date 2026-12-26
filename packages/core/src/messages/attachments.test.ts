@@ -523,6 +523,20 @@ describe("ask history", () => {
     ).toBe("Which city?\nAnswer: Lisbon");
     expect(
       blocksToAgentHistoryText([
+        {
+          kind: "ask",
+          text: "1. Which city?\n2. Which day?",
+          questions: [
+            { text: "Which city?", options: [{ id: "choice-1", label: "Berlin" }] },
+            { text: "Which day?", options: [{ id: "choice-2", label: "Monday" }] },
+          ],
+          status: "answered",
+          answer: "1. Berlin\n2. Skipped",
+        },
+      ]),
+    ).toBe("1. Which city?\nA. Berlin\n2. Which day?\nA. Monday\nAnswer: 1. Berlin\n2. Skipped");
+    expect(
+      blocksToAgentHistoryText([
         { kind: "ask", text: "API key", input: "secret", status: "answered", answer: "" },
       ]),
     ).toBe("API key");

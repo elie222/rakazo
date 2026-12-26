@@ -22,7 +22,6 @@ import type { FinishedShellCommand } from "../../../computers/sandbox/shell-comm
 import { liftMcpResultImages } from "../../../mcp/mcp-result-images.js";
 import { isVerbatimMcpResult } from "../../../mcp/verbatim-mcp-result.js";
 import { WRAP_UP_SKIPPED_TOOL_RESULT } from "../../../runs/assembly/continuation.prompt.js";
-import { NO_RESPONSE } from "../../../runs/assembly/silent-reply.js";
 import { providerToolCallId } from "../../../runs/turn/tool-call-ids.js";
 import { toolResultError } from "../../../runs/turn/tool-result-error.js";
 import { settleMsArg, textContentArg } from "../../../runs/turn/tool-text.js";
@@ -45,6 +44,7 @@ import {
 import type { PiAgentRuntimeOptions } from "../pi-runtime.js";
 import type { RuntimeModelTarget } from "../pi-runtime-models.js";
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "../usage/pi-telemetry.js";
+import { askUserEvent, moreQuestionsArgument } from "./ask-user.js";
 import { codeModeAgentTool, codeModeRuntime } from "./code-mode/code-mode.js";
 import { codeModeTool } from "./code-mode/code-mode.tool-definition.js";
 import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
@@ -234,13 +234,6 @@ export function prepareRequestSecretArguments(raw: Record<string, unknown>) {
   };
 }
 
-function asksToReviewContent(question: string): boolean {
-  // Match confirmation of specific content without catching questions about how to create it.
-  return /^(?:(?:should|shall|can|may) (?:i|we) |do you want me to |(?:can|would|will) you |please )?(?:send|post|publish|share|submit|approve|review) (?:this (?:draft|email|letter|message|reply|post|proposal|version)(?: now| as is)?|[^?]*\blike this)[?.!]*$/i.test(
-    question.trim(),
-  );
-}
-
 function toAgentTool(
   tool: ConnectorTool,
   host: ToolHost,
@@ -287,6 +280,7 @@ function toAgentTool(
           // Keep a missing/invalid options value as-is so schema minItems can reject it;
           // coercing to [] would look like a valid empty list upstream.
           options,
+          ...moreQuestionsArgument(raw.more_questions),
         };
       }
       if (tool.name === "request_secret") {
@@ -449,56 +443,11 @@ function toAgentTool(
                 };
               }
               if (tool.name === "ask_user") {
-                const options = Array.isArray(args.options)
-                  ? args.options.map((option) => String(option).trim())
-                  : [];
-                if (
-                  options.length < 2 ||
-                  options.length > 4 ||
-                  options.some((option) => option.length === 0 || option.length > 80) ||
-                  new Set(options).size !== options.length
-                ) {
-                  throw new Error("ask_user requires two to four unique, non-empty options");
-                }
-                if (typeof args.question !== "string" || args.question.trim().length === 0) {
-                  // A blank question is a card nobody can answer, not a way to end quietly.
-                  throw new Error(
-                    `ask_user requires a question for the person. To finish without a message where staying silent is allowed, reply exactly ${NO_RESPONSE} instead.`,
-                  );
-                }
-                // Schema filler such as "placeholder" with "x"/"y" pauses the run on a card
-                // that asks nothing; a real question has more than one word or real choices.
-                if (
-                  !/\s/.test(args.question.trim()) &&
-                  options.every((option) => option.length === 1)
-                ) {
-                  throw new Error(
-                    "ask_user needs the actual question and choices for the person. If you do not need to ask, continue without it.",
-                  );
-                }
-                if (
-                  !(typeof args.detail === "string" && args.detail.trim()) &&
-                  !host.hasNarrated?.() &&
-                  asksToReviewContent(args.question)
-                ) {
-                  throw new Error(
-                    "ask_user needs the full content you are asking the person to review. Include it in detail and call ask_user again.",
-                  );
-                }
+                const event = askUserEvent(args, Boolean(host.hasNarrated?.()));
                 host.pausePending = true;
                 host.queue.push({
-                  type: "ask",
+                  ...event,
                   ...(host.request.onCheckpoint ? { executionId } : {}),
-                  text: String(args.question ?? "What should I use?"),
-                  ...(typeof args.detail === "string" && args.detail
-                    ? { detail: args.detail }
-                    : {}),
-                  ...(args.detail_markdown === true ? { detailMarkdown: true as const } : {}),
-                  ...(args.multiple === true ? { multiple: true as const } : {}),
-                  actions: options.map((label, index) => ({
-                    id: `choice-${index + 1}`,
-                    label,
-                  })),
                 });
                 return {
                   content: [{ type: "text", text: "Waiting for the user's choice." }],
@@ -836,6 +785,11 @@ export function redactAskUserDetailInMessage(
       // it); drop it here too, so no kept copy holds the raw value.
       delete args.detail;
     }
+    // Only the card has a detail, so one added to a single question is dropped the same way.
+    // One question sent without its list still becomes a card.
+    for (const question of [args.more_questions].flat()) delete asObject(question)?.detail;
+    // Text never does. Emptied rather than removed, so the call is refused and the bot asks again.
+    if (typeof args.more_questions === "string") args.more_questions = "";
   }
 }
 

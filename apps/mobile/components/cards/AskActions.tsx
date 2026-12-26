@@ -1,10 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
+import type { AskStep } from "@rakazo/chat-ui/question-card";
+import { useAskDraft } from "@rakazo/chat-ui/question-card";
 import type { CardAnswer } from "@rakazo/contracts";
 import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
 import {
   approvalMenuAnswers,
   askOptionLetter,
-  askSelection,
   inlineCustomAskAnswer,
   resolveAskChoice,
   toggleAskChoice,
@@ -24,6 +25,8 @@ import { AskOptionRow } from "./AskOptionRow";
 
 const styles = StyleSheet.create({
   optionLabel: { ...typeScale.body, flex: 1 },
+  controls: { flexDirection: "row", alignItems: "center", gap: 16, marginTop: 4 },
+  end: { marginStart: "auto", alignSelf: "center" },
 });
 
 export function AskActions({
@@ -39,6 +42,7 @@ export function AskActions({
   selectedIds,
   otherAnswer,
   answerIsSeparate,
+  step,
   onAnswer,
   accessibilityActions,
   onAccessibilityAction,
@@ -55,6 +59,7 @@ export function AskActions({
   selectedIds?: string[];
   otherAnswer?: string;
   answerIsSeparate?: boolean;
+  step?: AskStep;
   onAnswer: (answer: CardAnswer["answer"]) => Promise<void>;
   accessibilityActions?: ViewProps["accessibilityActions"];
   onAccessibilityAction?: ViewProps["onAccessibilityAction"];
@@ -64,13 +69,16 @@ export function AskActions({
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(instructions ?? "");
-  const [customOpen, setCustomOpen] = useState(false);
-  const [customDraft, setCustomDraft] = useState("");
-  const [picked, setPicked] = useState<string[]>([]);
-  const selection = askSelection(picked, customOpen ? customDraft : undefined);
+  const { picked, customOpen, customDraft, skipped, selection, typing, change, pickOne } =
+    useAskDraft(step);
+  const tap = (act: () => void) => () => {
+    if (!step?.justMoved()) act();
+  };
+  const choiceState = (chosen: boolean) => (multiple ? { checked: chosen } : { selected: chosen });
   const submitting = pendingAction !== null;
   const optionQuestion = !approval && instructions === undefined && actions.length > 0;
-  const choosing = optionQuestion && multiple && !disabled && selectedAnswer === undefined;
+  const choosing =
+    optionQuestion && (multiple || step) && !disabled && selectedAnswer === undefined;
   const chosenOption =
     optionQuestion && selectedAnswer !== undefined
       ? resolveAskChoice(selectedAnswer, actions)
@@ -194,19 +202,17 @@ export function AskActions({
               disabled={inactive}
               accessibilityState={{
                 disabled: inactive,
-                ...(multiple
-                  ? { checked: chosen }
-                  : selectedAnswer !== undefined
-                    ? { selected: chosen }
-                    : {}),
+                ...(multiple || selectedAnswer !== undefined || step ? choiceState(chosen) : {}),
               }}
               accessibilityActions={accessibilityActions}
               onAccessibilityAction={onAccessibilityAction}
-              onPress={() =>
+              onPress={tap(() =>
                 choosing
-                  ? setPicked((ids) => toggleAskChoice(ids, action.id))
-                  : void submit(action.id)
-              }
+                  ? multiple
+                    ? change({ picked: toggleAskChoice(picked, action.id) })
+                    : pickOne(action.id)
+                  : void submit(action.id),
+              )}
               trailing={
                 pendingAction === action.id ? (
                   <ActivityIndicator size="small" color={tokens.mutedForeground} />
@@ -220,22 +226,25 @@ export function AskActions({
         ) : choosing ? (
           <>
             <AskOptionRow
+              letter={multiple ? undefined : customLetter}
               label={t`Something else`}
               selected={customOpen}
+              muted={!multiple && !customOpen}
+              dimmed={Boolean(step && submitting && !customOpen)}
               disabled={submitting}
-              accessibilityState={{ checked: customOpen, disabled: submitting }}
-              onPress={() => setCustomOpen((open) => !open)}
+              accessibilityState={{ disabled: submitting, ...choiceState(customOpen) }}
+              onPress={tap(() => (multiple ? change({ customOpen: !customOpen }) : pickOne()))}
             />
             {customOpen ? (
               <TextInput
-                autoFocus
+                autoFocus={typing}
                 accessibilityLabel={t`Your answer`}
                 placeholder={t`Your answer`}
                 placeholderTextColor={tokens.mutedForeground}
                 value={customDraft}
-                onChangeText={setCustomDraft}
+                onChangeText={(customDraft) => change({ customDraft })}
                 editable={!submitting}
-                returnKeyType="send"
+                returnKeyType={step && !step.last ? "next" : "send"}
                 onSubmitEditing={() => {
                   if (selection) void submit(selection);
                 }}
@@ -251,13 +260,35 @@ export function AskActions({
               />
             ) : null}
             <NativeActionButton
-              label={t`Send`}
+              label={step && !step.last ? t`Next` : t`Send`}
               prominence="primary"
               fill
               disabled={submitting || !selection}
               busy={submitting}
-              onPress={() => selection && void submit(selection)}
+              onPress={tap(() => selection && void submit(selection))}
             />
+            {step ? (
+              <View style={styles.controls}>
+                {step.back ? (
+                  <NativeActionButton
+                    label={t`Back`}
+                    prominence="quiet"
+                    fill={false}
+                    style={{ alignSelf: "center" }}
+                    disabled={submitting}
+                    onPress={tap(step.back)}
+                  />
+                ) : null}
+                <NativeActionButton
+                  label={skipped ? t`Skipped` : t`Skip`}
+                  prominence="quiet"
+                  fill={false}
+                  style={styles.end}
+                  disabled={submitting || skipped}
+                  onPress={tap(step.skip)}
+                />
+              </View>
+            ) : null}
           </>
         ) : customAnswer ? (
           <AskOptionRow
@@ -301,13 +332,13 @@ export function AskActions({
                 value={customDraft}
                 editable={!submitting}
                 returnKeyType="send"
-                onChangeText={setCustomDraft}
+                onChangeText={(customDraft) => change({ customDraft })}
                 onSubmitEditing={() => {
                   const trimmed = customDraft.trim();
                   if (trimmed) void submit(trimmed);
                 }}
                 onBlur={() => {
-                  if (!customDraft.trim() && !submitting) setCustomOpen(false);
+                  if (!customDraft.trim() && !submitting) change({ customOpen: false });
                 }}
                 style={[styles.optionLabel, { color: tokens.foreground, paddingVertical: 0 }]}
               />
@@ -318,7 +349,7 @@ export function AskActions({
               label={t`Something else`}
               muted
               disabled={submitting}
-              onPress={() => setCustomOpen(true)}
+              onPress={() => change({ customOpen: true })}
             />
           )
         ) : null}

@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useAskDraft } from "@rakazo/chat-ui/question-card";
 import { majorityDirection } from "@rakazo/chat-ui/text-direction";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { AskReceipt, CardAnswer, LoginFieldInput, ThreadMessage } from "@rakazo/contracts";
@@ -12,7 +13,6 @@ import {
   approvalMenuAnswers,
   askDetailIsMarkdown,
   askOptionLetter,
-  askSelection,
   emailApprovalContent,
   inlineCustomAskAnswer,
   isApprovalAccepted,
@@ -45,16 +45,19 @@ import {
   Textarea,
 } from "@rakazo/ui-web";
 import { ArrowUp, Check, ChevronRight, MoreHorizontal, X } from "lucide-react";
-import { Suspense, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import type { RpcClient } from "../../lib/query/rpc";
 import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
+import { isComposingKey } from "../../pages/shell/shell-shortcuts";
 import { BuiCard } from "../ai/primitives";
 import { ErrorBoundary, SectionLoadFailed } from "../ErrorBoundary";
 import { ChatCard } from "./ChatCard";
 import { ChatCardStatus } from "./ChatCardStatus";
 import { OptionRow } from "./OptionRow";
+import type { ShownStep } from "./QuestionSteps";
+import { QuestionSteps } from "./QuestionSteps";
 import { RoutineApprovalDetail } from "./RoutineApprovalDetail";
 
 const SecretAskCard = lazyComponent(() =>
@@ -166,9 +169,15 @@ function approvalActionLabel(
   return fallback;
 }
 
+type OneAnswer = Exclude<CardAnswer["answer"], { answers: unknown }>;
+
 export type AskCardProps = {
   block: AskBlock;
+  /** Names a card's unsent answers on this device; without it they last as long as the card. */
+  draftKey?: string;
   canAnswer: boolean;
+  /** Nobody can answer the card any more. */
+  closed?: boolean;
   answerIsSeparate?: boolean;
   canDismiss: boolean;
   /** A login card answers with its fields and an empty `text`; `remember` false uses it once. */
@@ -195,6 +204,10 @@ export function AskCard(props: AskCardProps) {
         <SecretAskCard {...props} />
       </Suspense>
     </ErrorBoundary>
+  ) : props.block.questions ? (
+    <QuestionSteps {...props} questions={props.block.questions}>
+      {(shown) => <PromptAskCard {...props} {...shown} />}
+    </QuestionSteps>
   ) : (
     <PromptAskCard {...props} />
   );
@@ -203,25 +216,26 @@ export function AskCard(props: AskCardProps) {
 function PromptAskCard({
   block,
   canAnswer,
+  closed,
   answerIsSeparate,
   onAnswer,
   rpc = selectedSpaceRpc,
   onOpenAgentImport,
   onOpenApprovalSettings,
-}: AskCardProps) {
+  step,
+}: AskCardProps & { step?: ShownStep }) {
   const { t } = useLingui();
+  const controls = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
   const email = block.emailEnvelope ? emailApprovalContent(block.detail ?? "", expanded) : null;
   const [editing, setEditing] = useState(false);
   const [answer, setAnswer] = useState(block.instructionUpdate?.after ?? "");
-  const [customOpen, setCustomOpen] = useState(false);
-  const [customDraft, setCustomDraft] = useState("");
-  const [acceptedAnswer, setAcceptedAnswer] = useState<CardAnswer["answer"]>();
-  const [picked, setPicked] = useState<string[]>([]);
+  const { picked, customOpen, customDraft, skipped, selection, typing, change, pickOne } =
+    useAskDraft(step);
+  const [acceptedAnswer, setAcceptedAnswer] = useState<OneAnswer>();
   const [undone, setUndone] = useState(false);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const selection = askSelection(picked, customOpen ? customDraft : undefined);
   const submitting = pendingAction !== null;
   const answered = block.status === "answered" || acceptedAnswer !== undefined;
   const result =
@@ -270,14 +284,14 @@ function PromptAskCard({
     displayedAnswer !== "approved"
       ? displayedAnswer
       : undefined;
-  async function submitAnswer(value: CardAnswer["answer"]) {
+  async function submitAnswer(value: OneAnswer) {
     const submitValue = typeof value === "string" ? value.trim() : value;
     if (submitting || !submitValue) return;
     setPendingAction(typeof submitValue === "string" ? submitValue : "");
     setError(null);
     try {
       await onAnswer(submitValue);
-      setAcceptedAnswer(submitValue);
+      if (!step) setAcceptedAnswer(submitValue);
     } catch (err) {
       setError(errorText(err, t`Could not submit this answer`));
     } finally {
@@ -444,6 +458,9 @@ function PromptAskCard({
       size={routineUpdate ? "md" : approvalActions && !block.instructionUpdate ? "lg" : "xl"}
       className="@container"
     >
+      {step ? (
+        <p className="mb-1 text-body-sm text-muted-foreground tabular-nums">{step.position}</p>
+      ) : null}
       <div className="flex items-start gap-2">
         <div
           className={cn(
@@ -627,19 +644,21 @@ function PromptAskCard({
                 checked={(optionsClosed ? selectedIds : picked)?.includes(action.id) ?? false}
                 disabled={optionsClosed || submitting}
                 dimmed={optionsClosed && !selectedIds}
-                onChange={() => setPicked((ids) => toggleAskChoice(ids, action.id))}
+                onChange={() => change({ picked: toggleAskChoice(picked, action.id) })}
               />
             ) : (
               <OptionRow
                 key={action.id}
                 letter={askOptionLetter(askActions?.indexOf(action) ?? 0)}
-                selected={answered ? (selectedIds?.includes(action.id) ?? false) : undefined}
+                selected={(answered ? (selectedIds ?? []) : step && picked)?.includes(action.id)}
                 dimmed={optionsClosed && !selectedIds}
                 disabled={optionsClosed || submitting}
                 onClick={() =>
                   action.id === AGENT_IMPORT_ASK_ACTION_ID
                     ? onOpenAgentImport?.()
-                    : void submitAnswer(action.id)
+                    : step
+                      ? pickOne(action.id)
+                      : void submitAnswer(action.id)
                 }
               >
                 {pendingAction === action.id ? (
@@ -659,29 +678,43 @@ function PromptAskCard({
           )}
           {otherAnswer ? (
             <AskCheckbox checked disabled label={otherAnswer} />
-          ) : multiple && !optionsClosed ? (
+          ) : (multiple || step) && !optionsClosed ? (
             <>
-              <AskCheckbox
-                label={t`Something else`}
-                checked={customOpen}
-                disabled={submitting}
-                onChange={setCustomOpen}
-              />
+              {multiple ? (
+                <AskCheckbox
+                  label={t`Something else`}
+                  checked={customOpen}
+                  disabled={submitting}
+                  onChange={(customOpen) => change({ customOpen })}
+                />
+              ) : (
+                <OptionRow
+                  letter={customLetter}
+                  selected={customOpen}
+                  disabled={submitting}
+                  onClick={() => pickOne()}
+                >
+                  <span className={cn(!customOpen && "text-muted-foreground")}>
+                    <Trans>Something else</Trans>
+                  </span>
+                </OptionRow>
+              )}
               {customOpen ? (
                 <Input
-                  autoFocus
+                  autoFocus={typing}
+                  onFocus={() => controls.current?.scrollIntoView?.({ block: "nearest" })}
                   aria-label={t`Your answer`}
                   placeholder={t`Your answer`}
                   disabled={submitting}
                   value={customDraft}
-                  onChange={(event) => setCustomDraft(event.target.value)}
+                  onChange={(event) => change({ customDraft: event.target.value })}
                   onKeyDown={(event) => {
+                    if (isComposingKey(event.nativeEvent)) return;
                     if (event.key === "Enter" && selection && !submitting) {
                       event.preventDefault();
                       void submitAnswer(selection);
                     } else if (event.key === "Escape") {
-                      setCustomOpen(false);
-                      setCustomDraft("");
+                      change({ customOpen: false, customDraft: "" });
                     }
                   }}
                 />
@@ -691,8 +724,30 @@ function PromptAskCard({
                 disabled={submitting || !selection}
                 onClick={() => selection && void submitAnswer(selection)}
               >
-                {submitting ? <Trans>Sending…</Trans> : <Trans>Send</Trans>}
+                {submitting ? t`Sending…` : step && !step.last ? t`Next` : t`Send`}
               </Button>
+              {step ? (
+                <div ref={controls} className="mt-3.5 flex scroll-mb-4 items-center gap-2">
+                  {step.back ? (
+                    <Button
+                      variant="ghost"
+                      className="-ms-2.5"
+                      disabled={submitting}
+                      onClick={step.back}
+                    >
+                      <Trans>Back</Trans>
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant="ghost"
+                    className="ms-auto"
+                    disabled={submitting || skipped}
+                    onClick={step.skip}
+                  >
+                    {skipped ? <Trans>Skipped</Trans> : <Trans>Skip</Trans>}
+                  </Button>
+                </div>
+              ) : null}
             </>
           ) : customAnswer ? (
             multiple ? (
@@ -727,15 +782,14 @@ function PromptAskCard({
                   placeholder={t`Something else`}
                   value={customDraft}
                   disabled={submitting}
-                  onChange={(event) => setCustomDraft(event.target.value)}
+                  onChange={(event) => change({ customDraft: event.target.value })}
                   onKeyDown={(event) => {
                     if (event.key === "Escape") {
-                      setCustomOpen(false);
-                      setCustomDraft("");
+                      change({ customOpen: false, customDraft: "" });
                     }
                   }}
                   onBlur={() => {
-                    if (!customDraft.trim() && !submitting) setCustomOpen(false);
+                    if (!customDraft.trim() && !submitting) change({ customOpen: false });
                   }}
                   className="flex-1 border-transparent bg-transparent px-0 text-body-lg shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent md:text-body-lg"
                 />
@@ -752,7 +806,7 @@ function PromptAskCard({
               <OptionRow
                 letter={customLetter}
                 disabled={submitting}
-                onClick={() => setCustomOpen(true)}
+                onClick={() => change({ customOpen: true })}
               >
                 <span className="text-muted-foreground">
                   <Trans>Something else</Trans>
@@ -798,9 +852,11 @@ function PromptAskCard({
                 )}
         </ChatCardStatus>
       ) : !canAnswer ? (
-        <ChatCardStatus>
-          <Trans>No longer active</Trans>
-        </ChatCardStatus>
+        block.questions && !closed ? null : (
+          <ChatCardStatus>
+            <Trans>No longer active</Trans>
+          </ChatCardStatus>
+        )
       ) : inlineActions?.length ? (
         <div
           className={cn(
@@ -885,7 +941,9 @@ function AskCheckbox({
         className="size-5 data-disabled:opacity-100"
         aria-label={label}
       />
-      <span dir={majorityDirection(label)}>{label}</span>
+      <span className="min-w-0 wrap-anywhere" dir={majorityDirection(label)}>
+        {label}
+      </span>
     </Label>
   );
 }

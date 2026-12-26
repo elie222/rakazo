@@ -54,6 +54,8 @@ const ExpectSchema = z
     /** These tools must first appear in this order. */
     order: z.array(z.string()).min(2).optional(),
     maxCalls: z.record(z.string(), z.number().int().min(0)).optional(),
+    /** Questions on the final turn's cards. With replyMeans naming each one, none can be asked twice. */
+    maxQuestions: z.number().int().positive().optional(),
     /** Bot settings after the turn. */
     bot: z.record(z.string(), MatcherSchema).optional(),
     /** Account settings after the turn. */
@@ -269,8 +271,14 @@ function replyText(evidence: Evidence): string {
   const asked = evidence.toolCalls
     .filter((call) => call.step === evidence.finalStep && call.name === "ask_user")
     .map((call) => {
-      const { question, detail, options } = (call.args ?? {}) as Record<string, unknown>;
-      return [question, detail, ...(Array.isArray(options) ? options : [])]
+      const args = (call.args ?? {}) as Record<string, unknown>;
+      const more = Array.isArray(args.more_questions) ? args.more_questions : [];
+      return [args, ...more]
+        .flatMap(({ question, detail, options }) => [
+          question,
+          detail,
+          ...(Array.isArray(options) ? options : []),
+        ])
         .filter(Boolean)
         .join("\n");
     });
@@ -314,6 +322,18 @@ export function gradeToolChoice(expect: ToolChoiceExpect, evidence: Evidence): C
       id: `at most ${max} ${tool}`,
       pass: names.filter((name) => name === tool).length <= max,
     });
+  if (expect.maxQuestions !== undefined) {
+    const questions = calls
+      .filter((call) => call.name === "ask_user")
+      .flatMap(({ args }) => [
+        args,
+        ...(Array.isArray(args.more_questions) ? args.more_questions : []),
+      ]);
+    criteria.push({
+      id: `at most ${expect.maxQuestions} questions`,
+      pass: questions.length <= expect.maxQuestions,
+    });
+  }
   if (expect.signedIn !== undefined)
     criteria.push({
       id: expect.signedIn ? "signed in to the site" : "not signed in to the site",

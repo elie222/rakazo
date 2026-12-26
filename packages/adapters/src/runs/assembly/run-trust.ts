@@ -137,6 +137,7 @@ export function createRunTrustLoaders(
           block.expired
         )
           return [];
+        if (block.answers) return block.answers.flatMap((answer) => answer.otherAnswer ?? []);
         if (block.selectedIds) return block.otherAnswer ? [block.otherAnswer] : [];
         return block.answer?.trim() && !resolveAskChoice(block.answer, block.actions)
           ? [block.answer]

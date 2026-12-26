@@ -57,6 +57,7 @@ import {
   shouldRenderToolCard,
   toolStepCount,
 } from "../../../lib/chat/tool-activity-view";
+import { askDraftKey } from "../../../lib/composer/composer-draft";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { PageBlock } from "../../../lib/pages/page-cards";
@@ -108,6 +109,7 @@ const PhoneCallCard = lazyComponent(() =>
 export const MessageView = memo(function MessageView({
   artifactTarget,
   canAnswer,
+  askClosed,
   separateAnswers,
   canDismiss,
   message,
@@ -147,6 +149,7 @@ export const MessageView = memo(function MessageView({
 }: {
   artifactTarget: ArtifactTarget;
   canAnswer: boolean;
+  askClosed?: boolean;
   separateAnswers?: ReadonlySet<MessageBlock>;
   canDismiss: boolean;
   message: ThreadMessage;
@@ -858,8 +861,10 @@ export const MessageView = memo(function MessageView({
                 ) : (
                   <AskCard
                     block={block}
+                    draftKey={askDraftKey(artifactTarget, message.id)}
                     answerIsSeparate={separateAnswers?.has(block)}
                     canAnswer={canAnswer}
+                    closed={askClosed}
                     canDismiss={canDismiss}
                     onAnswer={(text, fields, remember) =>
                       onAnswer(message, text, fields, undefined, remember)

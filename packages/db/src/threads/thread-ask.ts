@@ -1,5 +1,6 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import type {
+  AskQuestionAnswer,
   BotSecretDestination,
   LoginFieldInput,
   MessageBlock,
@@ -52,7 +53,12 @@ import {
   retireIntroTurnCheckpoint,
 } from "../runs/run-turn-checkpoint.js";
 import { publishSpaceChange } from "../spaces/space-changes.js";
-import { choiceAskCheckpoint, multiSelectAnswer, resumeChoiceLabel } from "./choice-ask.js";
+import {
+  choiceAskCheckpoint,
+  multiSelectAnswer,
+  questionCardAnswer,
+  resumeChoiceLabel,
+} from "./choice-ask.js";
 import { notifyCommittedEvent, notifyRealtime } from "./event-stream.js";
 import type { FinalizeRunResult } from "./events.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
@@ -124,6 +130,7 @@ export interface AnswerRunInput {
   answeredByUserId: string;
   answer: string;
   choiceIds?: string[];
+  answers?: AskQuestionAnswer[];
   /** Identifies a spoken answer as part of a live voice call. */
   clientNonce?: string;
   /** A login card's answer, one per requested field. */
@@ -259,6 +266,7 @@ async function commitAnswerRunInput(
   )
     return null;
   const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
+  const card = questionCardAnswer(pendingAsk, input, run.checkpoint);
   const { selected, otherAnswer } = input.choiceIds
     ? multiSelectAnswer(pendingAsk, input.choiceIds, input.answer, Boolean(input.clientNonce))
     : {};
@@ -404,7 +412,7 @@ async function commitAnswerRunInput(
             ...(input.answerMessageId ? { sourceMessageId: input.answerMessageId } : {}),
           }
         : {}),
-      ...(choiceAsk ? { checkpoint: null } : {}),
+      ...(choiceAsk || pendingAsk.questions ? { checkpoint: null } : {}),
     },
   });
   if (queued.count !== 1) return null;
@@ -555,7 +563,7 @@ async function commitAnswerRunInput(
         prompt: resumePrompt(
           { ...run, trigger: resumedTrigger },
           pendingAsk.text,
-          selection ?? input.answer,
+          card?.prompt ?? selection ?? input.answer,
         ),
       },
       select: { id: true },
@@ -571,6 +579,7 @@ async function commitAnswerRunInput(
           status: "answered" as const,
           answer: recordedAnswer,
           ...(otherAnswer ? { otherAnswer } : {}),
+          ...card?.stored,
           ...(selected ? { selectedIds: selected.map((action) => action.id) } : {}),
           ...(!secretAsk && input.answerMessageId
             ? { answerMessageId: input.answerMessageId }
@@ -805,7 +814,7 @@ export async function eligibleWaitingTextQuestion(
   input: Pick<AnswerRunInput, "spaceId" | "threadId" | "runId" | "answeredByUserId"> & {
     beforeMessageSeq?: number;
     answerMessageId?: string;
-    /** Strict reaction target, which must identify this run's pending question. */
+    /** Strict reaction target: this run's pending question, never several that one emoji cannot answer. */
     messageId?: string;
     /** A composer quote; matching questions bypass recency, other quotes use the usual latest-message check. */
     replyToMessageId?: string;
@@ -814,7 +823,7 @@ export async function eligibleWaitingTextQuestion(
   const found = await findTextAnswerableAsk(tx, input);
   if (!found) return null;
   if (input.messageId !== undefined) {
-    if (input.messageId !== found.messageId) return null;
+    if (input.messageId !== found.messageId || found.pendingAsk.questions) return null;
   } else if (input.replyToMessageId !== found.messageId) {
     let beforeSeq = input.beforeMessageSeq;
     let canSkipWaitNotice = input.replyToMessageId === undefined;

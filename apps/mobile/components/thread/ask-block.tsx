@@ -1,19 +1,30 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { LoginFieldInput } from "@rakazo/contracts";
+import { ChatMarkdown } from "@rakazo/chat-ui/native";
+import { useQuestionCard } from "@rakazo/chat-ui/question-card";
+import type { AskQuestion, CardAnswer, LoginFieldInput } from "@rakazo/contracts";
 import { normalizeOneTimeCode, vaultKind } from "@rakazo/contracts";
-import { isQuestionAskBlock, isSecretAskBlock, siteHost } from "@rakazo/core";
+import {
+  askDetailIsMarkdown,
+  isQuestionAskBlock,
+  isSecretAskBlock,
+  questionAnswerLabels,
+  siteHost,
+} from "@rakazo/core";
 import { secretAnswerErrorText } from "@rakazo/i18n/vault";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
+import { currentApiBase } from "../../lib/api/api";
 import type { MobileMessage } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
 import { plainAskTitle } from "../../lib/cards/ask-title";
-import { useMobileTokens } from "../../lib/native/native";
+import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
+import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { secretDestinationLabel } from "../../lib/vault/secret-destination";
 import { secretFieldTraits } from "../../lib/vault/secret-field-traits";
 import { vaultKindSymbol } from "../../lib/vault/vault";
+import { AskActions } from "../cards/AskActions";
 import { SecretAskSheet } from "../cards/secret-ask-sheet";
 import { ThreadCard } from "../cards/ThreadCard";
 import { NativeActionButton } from "../native/native-action-button";
@@ -22,28 +33,137 @@ import { VaultItemEditor } from "../vault/vault-item-editor";
 import { VaultTile } from "../vault/vault-tile";
 import type { MessageActionProps } from "./message-bubble";
 
-export function AskBlock({
-  ask,
-  canAnswer,
-  answerIsSeparate,
-  canDismiss,
-  onAnswer,
-  onDismiss,
-  actionProps,
-}: {
+type AskBlockProps = {
   ask: Extract<MobileMessage["blocks"][number], { kind: "ask" }>;
+  messageId: string;
+  userId: string;
   canAnswer: boolean;
+  /** Nobody can answer the card any more. */
+  closed?: boolean;
   answerIsSeparate?: boolean;
   canDismiss: boolean;
   onAnswer: (
-    answer: string,
+    answer: CardAnswer["answer"],
     fields?: readonly LoginFieldInput[],
     remember?: false,
   ) => Promise<void>;
   /** Turns down a secret request without a value. */
   onDismiss: () => Promise<void>;
   actionProps: MessageActionProps;
-}) {
+};
+
+export function AskBlock(props: AskBlockProps) {
+  return props.ask.questions ? (
+    <QuestionSteps {...props} questions={props.ask.questions} />
+  ) : (
+    <PlainAskBlock {...props} />
+  );
+}
+
+/** Several questions on one card: one at a time, then all their answers together. */
+function QuestionSteps({ questions, ...props }: AskBlockProps & { questions: AskQuestion[] }) {
+  const { ask, messageId, userId, canAnswer, onAnswer, actionProps } = props;
+  const { t } = useLingui();
+  const tokens = useMobileTokens();
+  const [scope] = useState(() => ({
+    apiBase: currentApiBase(),
+    userId,
+    threadKey: `ask:${messageId}`,
+  }));
+  const card = useQuestionCard(
+    ask,
+    questions,
+    {
+      read: () => readComposerDraft(scope).text,
+      write: (draft) => void writeComposerDraft(scope, draft, []),
+    },
+    onAnswer,
+  );
+  const { answers, question } = card;
+  if (answers)
+    return (
+      <ThreadCard sizing="thread" surface="card" gap={12}>
+        {questions.map((asked, index) => {
+          const labels = questionAnswerLabels(asked, answers[index]!).join(", ");
+          return (
+            <View key={index} style={{ gap: 2 }}>
+              <Text
+                {...actionProps}
+                style={[typeScale.secondary, { color: tokens.mutedForeground }]}
+              >
+                {plainAskTitle(asked.text)}
+              </Text>
+              <Text
+                {...actionProps}
+                style={[
+                  typeScale.body,
+                  { color: labels ? tokens.foreground : tokens.mutedForeground },
+                ]}
+              >
+                {labels || t`Skipped`}
+              </Text>
+            </View>
+          );
+        })}
+        <AskDetail ask={ask} />
+      </ThreadCard>
+    );
+  // Closed or answered by typing, it is the plain card with every question in its text.
+  if (ask.status === "answered" || !canAnswer) return <PlainAskBlock {...props} />;
+  return (
+    <ThreadCard sizing="thread" surface="card" gap={8}>
+      <Text style={[typeScale.caption, { color: tokens.mutedForeground }]}>
+        {t`${ph({ picked: card.step + 1 })} of ${ph({ total: questions.length })}`}
+      </Text>
+      <Text {...actionProps} style={[typeScale.cardTitle, { color: tokens.foreground }]}>
+        {plainAskTitle(question.text)}
+      </Text>
+      <AskDetail ask={ask} />
+      <AskActions
+        key={card.turn}
+        actions={question.actions}
+        multiple={question.multiple}
+        approval={false}
+        accessibilityActions={actionProps.accessibilityActions}
+        onAccessibilityAction={actionProps.onAccessibilityAction}
+        onAnswer={card.answer}
+        step={card}
+      />
+    </ThreadCard>
+  );
+}
+
+function AskDetail({ ask, muted }: { ask: AskBlockProps["ask"]; muted?: boolean }) {
+  const tokens = useMobileTokens();
+  const colorScheme = useResolvedAppearance();
+  if (!ask.detail) return null;
+  return askDetailIsMarkdown(ask) ? (
+    <ChatMarkdown palette={tokens} colorScheme={colorScheme}>
+      {ask.detail}
+    </ChatMarkdown>
+  ) : (
+    <Text
+      style={
+        muted
+          ? [typeScale.secondary, { color: tokens.mutedForeground }]
+          : [typeScale.body, { color: tokens.foreground }]
+      }
+    >
+      {ask.detail}
+    </Text>
+  );
+}
+
+function PlainAskBlock({
+  ask,
+  canAnswer,
+  closed,
+  answerIsSeparate,
+  canDismiss,
+  onAnswer,
+  onDismiss,
+  actionProps,
+}: AskBlockProps) {
   const tokens = useMobileTokens();
   const { t } = useLingui();
   const [answer, setAnswer] = useState("");
@@ -256,9 +376,7 @@ export function AskBlock({
           {t`Replaces the login saved for ${ph({ site: ask.replaces.origin })}`}
         </Text>
       ) : null}
-      {ask.detail && (!secretInput || ask.oneTimeCode) ? (
-        <Text style={{ color: tokens.mutedForeground, ...typeScale.secondary }}>{ask.detail}</Text>
-      ) : null}
+      {!secretInput || ask.oneTimeCode ? <AskDetail ask={ask} muted /> : null}
       {answerIsSeparate ? null : answered ? (
         <Text
           style={{
@@ -273,6 +391,10 @@ export function AskBlock({
           }}
         >
           {secretInput ? answeredLabel : t`Answered: ${ph({ answer: ask.answer ?? t`Done` })}`}
+        </Text>
+      ) : ask.questions && closed ? (
+        <Text style={[typeScale.caption, { color: tokens.mutedForeground }]}>
+          {t`No longer active`}
         </Text>
       ) : !secretInput ? null : canAnswer && ownerOnly ? null : canAnswer ? (
         <>
