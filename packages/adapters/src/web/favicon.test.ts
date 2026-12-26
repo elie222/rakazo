@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -199,8 +200,8 @@ describe("favicon origins", () => {
 });
 
 describe("icon candidates", () => {
-  it("orders duplicate URLs by their plain icon links even when touch links come first", async () => {
-    const candidates = await iconCandidates(
+  it("orders duplicate URLs by their plain icon links even when touch links come first", () => {
+    const candidates = iconCandidates(
       `<base href="../assets/">
        <link rel="apple-touch-icon" href="touch.png">
        <link rel="apple-touch-icon-precomposed" href="https://example.test/assets/icon.png?v=1">
@@ -215,8 +216,8 @@ describe("icon candidates", () => {
     ]);
   });
 
-  it("reads icon links in order, touch icons last, and skips SVG and mask icons", async () => {
-    const candidates = await iconCandidates(
+  it("reads icon links in order, touch icons last, and skips SVG and mask icons", () => {
+    const candidates = iconCandidates(
       `<link rel="apple-touch-icon" href="/touch.png">
        <LINK REL='shortcut icon' HREF='/a.ico?v=1&amp;b=2'>
        <link rel="icon" type="image/svg+xml" href="/vector">
@@ -233,12 +234,90 @@ describe("icon candidates", () => {
       "https://www.example.test/touch.png",
     ]);
   });
+
+  it("ignores tags inside comments, raw-text elements, templates, and other attributes", () => {
+    const candidates = iconCandidates(
+      `<!DOCTYPE html>
+       <?xml version="1.0"?>
+       <!--><!--->
+       <!-- <link rel="icon" href="/in-comment.png"> --!>
+       <script>const html = '<base href="https://bad.test/"><link rel="icon" href="/in-script.png">';</script>
+       <style>/* <link rel="icon" href="/in-style.png"> */</style>
+       <textarea><link rel="icon" href="/in-textarea.png"></textarea>
+       <title><link rel="icon" href="/in-title.png"></title>
+       <xmp><link rel="icon" href="/in-xmp.png"></xmp>
+       <iframe><link rel="icon" href="/in-iframe.png"></iframe>
+       <noembed><link rel="icon" href="/in-noembed.png"></noembed>
+       <noframes><link rel="icon" href="/in-noframes.png"></noframes>
+       <template>
+         <template><link rel="icon" href="/in-nested-template.png"></template>
+         <script>const close = "</template>";</script>
+         <link rel="icon" href="/in-template.png">
+         <base href="https://template.test/">
+       </template>
+       <meta name="snippet" content="<link rel='icon' href='/in-attr.png'>">
+       <link rel="icon" href="/real.png">
+       <!-- unclosed comment <link rel="icon" href="/in-unclosed-comment.png">`,
+      "https://example.test/page",
+    );
+    expect(candidates).toEqual(["https://example.test/real.png"]);
+
+    expect(
+      iconCandidates(
+        `<link rel="icon" href="/before.png">
+         <plaintext><link rel="icon" href="/after-plaintext.png">`,
+        "https://example.test/",
+      ),
+    ).toEqual(["https://example.test/before.png"]);
+  });
+
+  it("handles quoted angle brackets, unquoted attributes, duplicate attributes, and tag prefixes", () => {
+    const candidates = iconCandidates(
+      `<basefont href="https://wrong.test/">
+       <linker rel="icon" href="/wrong.png">
+       <link title="a > b" rel="icon" href="/gt.png">
+       <link title='c > d' rel=icon href=/unquoted/icon.png>
+       <link rel="icon" href="/first.png" href="/second.png">
+       <link rel="stylesheet" rel="icon" href="/not-icon.png">
+       <link rel="icon" type="image/svg+xml" type="image/png" href="/svg-first">
+       <link rel="icon" href="/truncated`,
+      "https://example.test/home",
+    );
+    expect(candidates).toEqual([
+      "https://example.test/gt.png",
+      "https://example.test/unquoted/icon.png",
+      "https://example.test/first.png",
+    ]);
+  });
+
+  it("decodes named and numeric character references safely in attribute values", () => {
+    const candidates = iconCandidates(
+      `<link rel="icon" href="/icon.png?a=1&amp;b=2&#38;c=&#x26;q=&quot;&apos;&lt;&gt;&raw=ok">
+       <link rel="icon" href="/bad.png?z=&#0;&s=&#xD800;&hi=&#x110000;&big=&#99999999999999999999;">`,
+      "https://example.test/",
+    );
+    expect(candidates).toEqual([
+      "https://example.test/icon.png?a=1&b=2&c=&q=%22%27%3C%3E&raw=ok",
+      "https://example.test/bad.png?z=%EF%BF%BD&s=%EF%BF%BD&hi=%EF%BF%BD&big=%EF%BF%BD",
+    ]);
+  });
+
+  it("parses candidates synchronously without importing jsdom", () => {
+    const candidates = iconCandidates(
+      '<link rel="icon" href="/fast.png">',
+      "https://example.test/",
+    );
+    expect(candidates).toEqual(["https://example.test/fast.png"]);
+    expect(readFileSync(new URL("./favicon.ts", import.meta.url), "utf8")).not.toMatch(
+      /(?:from|import\s*\()\s*["']jsdom["']/,
+    );
+  });
 });
 
 describe("document base", () => {
-  it("resolves relative icon links against the first base href", async () => {
+  it("resolves relative icon links against the first base href", () => {
     expect(
-      await iconCandidates(
+      iconCandidates(
         `<base href="https://cdn.example.test/assets/"><base href="https://other.example.test/">
          <link rel="icon" href="fav.png"><link rel="icon" href="/root.png">`,
         "https://site.example.test/home",
@@ -246,15 +325,33 @@ describe("document base", () => {
     ).toEqual(["https://cdn.example.test/assets/fav.png", "https://cdn.example.test/root.png"]);
   });
 
-  it("resolves a relative base against the page and ignores a base that is not http(s)", async () => {
+  it("skips base tags without href, while honoring an empty or valueless base href", () => {
     expect(
-      await iconCandidates(
+      iconCandidates(
+        `<base target="_blank"><base href="https://cdn.example.test/assets/">
+         <link rel="icon" href="fav.png">`,
+        "https://site.example.test/home",
+      ),
+    ).toEqual(["https://cdn.example.test/assets/fav.png"]);
+
+    expect(
+      iconCandidates(
+        `<base href><base href="https://cdn.example.test/assets/">
+         <link rel="icon" href="fav.png">`,
+        "https://site.example.test/docs/page",
+      ),
+    ).toEqual(["https://site.example.test/docs/fav.png"]);
+  });
+
+  it("resolves a relative base against the page and ignores a base that is not http(s)", () => {
+    expect(
+      iconCandidates(
         '<base href="/static/"><link rel="icon" href="i.png">',
         "https://site.example.test/home",
       ),
     ).toEqual(["https://site.example.test/static/i.png"]);
     expect(
-      await iconCandidates(
+      iconCandidates(
         '<base href="javascript:alert(1)"><link rel="icon" href="i.png">',
         "https://site.example.test/home",
       ),
