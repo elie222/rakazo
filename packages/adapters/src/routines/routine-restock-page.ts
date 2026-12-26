@@ -461,6 +461,14 @@ function productGroup(node: Json, resolve: Resolve, budget: Budget): ProductFact
   return facts;
 }
 
+/** An offer's price node, given alone or in a list that may also hold the price before a sale. */
+function currentPrice(value: unknown): Json {
+  const listed = asArray(value).slice(0, MAX_OFFERS).filter(isObject);
+  const isFormer = ({ priceType }: Json) =>
+    ["listprice", "strikethroughprice"].includes(localName(text(priceType) ?? ""));
+  return listed.find((spec) => !isFormer(spec)) ?? listed[0] ?? {};
+}
+
 /** How many more offer nodes the page's JSON-LD may queue, shared by every product on it. */
 type Budget = { steps: number };
 
@@ -498,7 +506,7 @@ function offers(
     }
     const aggregate = item.offers !== undefined || types(item).has("aggregateoffer");
     if (item.offers !== undefined) queue(item.offers, depth + 1);
-    const spec = isObject(item.priceSpecification) ? item.priceSpecification : {};
+    const spec = currentPrice(item.priceSpecification);
     const own = labelsOf(item, OFFER_KEYS);
     found.push({
       labels: [...labels, ...(own.length ? own : fallback)],
