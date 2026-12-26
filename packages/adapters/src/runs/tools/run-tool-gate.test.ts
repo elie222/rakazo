@@ -320,7 +320,17 @@ describe("gateToolCall: write_file to git's config or hooks", () => {
       loginUse: undefined,
     };
     const ctx = {
-      deps: { prisma: {} },
+      deps: {
+        prisma: {},
+        // Each path lands where it says.
+        sandbox: {
+          async *execute(_computer: unknown, request: { argv: string[] }) {
+            yield { type: "stdout" as const, data: `${request.argv.at(-1)}\n` };
+            yield { type: "exit" as const, code: 0 };
+          },
+        },
+      },
+      computer: { mode: "personal", get: async () => ({}) },
       run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: "user" },
       runId: "run-1",
       bot: { id: "bot-1", name: "Helper" },

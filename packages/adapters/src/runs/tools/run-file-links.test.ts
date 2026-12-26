@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { writesGitControlFileThroughLink } from "./run-file-links.js";
+import { writeReachesGitControlFile } from "./run-file-links.js";
 
 let root = "";
 beforeAll(async () => {
@@ -15,6 +15,11 @@ beforeAll(async () => {
   await symlink(".git", join(root, "alias"));
   await symlink(".git/config", join(root, "notes.txt"));
   await symlink("missing/.git/config", join(root, "dangling"));
+  // A checkout whose git directory is kept elsewhere, as --separate-git-dir makes.
+  await mkdir(join(root, "meta/objects"), { recursive: true });
+  await mkdir(join(root, "meta/refs"), { recursive: true });
+  await mkdir(join(root, "meta/hooks"), { recursive: true });
+  await writeFile(join(root, "meta/HEAD"), "ref: refs/heads/main\n");
 });
 afterAll(() => rm(root, { recursive: true, force: true }));
 
@@ -31,15 +36,22 @@ const sandbox = {
     }
   },
 };
-const throughLink = (path: string) =>
-  writesGitControlFileThroughLink(sandbox as never, {} as never, path, {} as never);
+const reaches = (path: string) =>
+  writeReachesGitControlFile(sandbox as never, {} as never, path, {} as never);
 
-it("finds a write that reaches git's config or hooks only through a link", async () => {
-  for (const path of ["alias/config", "alias/hooks/pre-commit", "notes.txt", "./alias/config"]) {
-    expect(await throughLink(path)).toBe(true);
+it("finds a write that lands in git's config or hooks by a link or a git directory kept elsewhere", async () => {
+  for (const path of [
+    ".git/config",
+    "alias/config",
+    "alias/hooks/pre-commit",
+    "notes.txt",
+    "./alias/config",
+    "meta/config",
+    "meta/hooks/post-checkout",
+  ]) {
+    expect(await reaches(path)).toBe(true);
   }
-  // The path as written already asks, and ordinary files, new ones included, pass.
-  for (const path of [".git/config", "src/hooks/use-data.ts", "new/dir/config", "dangling"]) {
-    expect(await throughLink(path)).toBe(false);
+  for (const path of ["src/hooks/use-data.ts", "new/dir/config", "dangling", "meta/description"]) {
+    expect(await reaches(path)).toBe(false);
   }
 });
