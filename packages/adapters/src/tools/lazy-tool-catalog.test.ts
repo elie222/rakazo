@@ -710,6 +710,17 @@ describe("lazy tool catalog", () => {
     ).toThrow(/invalid/i);
   });
 
+  it("reads every plain number form and passes over a long run of digits quickly", () => {
+    const schema = { type: "number" };
+    const forms = { "5": 5, "5.": 5, "5.25": 5.25, ".5": 0.5, "-1.5e3": -1500 };
+    for (const [text, number] of Object.entries(forms)) {
+      expect(coerceToolArgs(schema, text)).toBe(number);
+    }
+    for (const text of [".", "1.2.3", `${"0".repeat(200_000)}x`]) {
+      expect(coerceToolArgs(schema, text)).toBe(text);
+    }
+  });
+
   it("stops coercing a self-referencing union after a bounded number of steps", () => {
     const schema = { anyOf: [{ $ref: "#" }, { $ref: "#" }] };
     expect(coerceToolArgs(schema, { a: 1 })).toEqual({ a: 1 });
