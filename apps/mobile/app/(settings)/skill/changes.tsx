@@ -1,6 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillEdit } from "@rakazo/contracts";
+import { errorCode } from "@rakazo/core";
 import { skillEditorName } from "@rakazo/i18n/skill-editor";
 import { useQuery } from "@tanstack/react-query";
 import { Redirect, useLocalSearchParams } from "expo-router";
@@ -29,7 +30,8 @@ function SkillChanges({ id }: { id: string }) {
   const read = formRead(rpcQuery("agentSkills/history", { skillId: id }));
   const history = useQuery(read, queryClient);
   const skillRead = formRead(rpcQuery("agentSkills/get", { skillId: id }));
-  const name = useQuery(skillRead, queryClient).data?.name;
+  const skill = useQuery(skillRead, queryClient);
+  const name = skill.data?.name;
   const toggle = useSave({
     save: (edit: AgentSkillEdit, send) =>
       send("agentSkills/setEditUndone", { skillId: id, editId: edit.id, undone: !edit.undone }),
@@ -37,11 +39,18 @@ function SkillChanges({ id }: { id: string }) {
     write: (skill, _edit, set) => set(skillRead.queryKey, () => skill),
     stale: [read.queryKey, formRead(rpcQuery("agentSkills/lastEdit", { skillId: id })).queryKey],
     onFailed: (error) => {
-      Alert.alert(errorText(error, t`Could not save skill`));
+      Alert.alert(errorText(error, t`Could not change this skill`));
       void history.refetch();
+      void skill.refetch();
     },
   });
 
+  if (errorCode(skill.error) === "NOT_FOUND")
+    return (
+      <SettingsScreen contentContainerStyle={styles.content}>
+        <Text style={styles.empty}>{t`This skill no longer exists`}</Text>
+      </SettingsScreen>
+    );
   if (!history.data)
     return (
       <SettingsScreen contentContainerStyle={styles.content}>
@@ -82,6 +91,9 @@ function SkillChanges({ id }: { id: string }) {
             </View>
           ) : null}
           <View style={styles.lines}>
+            {edit.lines.length === 0 ? (
+              <Text style={[styles.line, styles.gap]}>{t`Empty file`}</Text>
+            ) : null}
             {edit.lines.map((line, index) => (
               <Text
                 key={index}

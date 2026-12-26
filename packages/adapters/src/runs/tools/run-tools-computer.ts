@@ -88,7 +88,7 @@ import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { screenOpeningTool } from "./run-tool-selection.js";
 import { shellCwdMissingError, shellNoDisplayNotice } from "./run-tools-computer.prompt.js";
-import { refreshSkillCopies } from "./skill-install.js";
+import { refreshRunSkillCopies } from "./skill-install.js";
 
 function appendComputerCommand(ctx: RunContext, payload: ComputerCommand) {
   const { deps, run, runId, bot, thread } = ctx;
@@ -678,7 +678,7 @@ export const computerTools: ToolHandlers = {
         return `${safe.stdout}${safe.stderr}`;
       };
       const computer = await ctx.computer.get("tool", name);
-      await bestEffort("refresh skill copies", refreshSkillCopies(ctx, computer));
+      const skillNotice = await refreshRunSkillCopies(ctx, computer);
       const shellEnvironment =
         ctx.computer.hostEnvironment ??
         (sandboxKindCapabilities(computer.kind).nativeShell
@@ -757,7 +757,9 @@ export const computerTools: ToolHandlers = {
           stderr: observed.result.stderr,
           code: null,
           running: true,
-          notice: [SHELL_STILL_RUNNING_NOTICE, proxied.notice].filter(Boolean).join(" "),
+          notice: [SHELL_STILL_RUNNING_NOTICE, proxied.notice, skillNotice]
+            .filter(Boolean)
+            .join(" "),
         });
         if (isRunningShellCommand(returned)) observer?.onShellStillRunning?.(completion);
         return returned;
@@ -774,7 +776,7 @@ export const computerTools: ToolHandlers = {
         redacted.code && NO_DISPLAY_OUTPUT.test(`${redacted.stderr}\n${redacted.stdout}`)
           ? screenOpeningTool(ctx.tools.offered)
           : undefined;
-      const notice = [screenTool && shellNoDisplayNotice(screenTool), proxied.notice]
+      const notice = [screenTool && shellNoDisplayNotice(screenTool), proxied.notice, skillNotice]
         .filter(Boolean)
         .join(" ");
       return call.finish(notice ? { ...redacted, notice } : redacted);

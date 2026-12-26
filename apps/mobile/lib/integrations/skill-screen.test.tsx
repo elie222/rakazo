@@ -623,3 +623,14 @@ it("shows a refused roll back in an alert, wherever the edit is scrolled to", as
   await settle();
   expect(mocks.alert).toHaveBeenCalledWith("Changed in the meantime");
 });
+
+it("says a skill is gone when it is deleted while its history is open", async () => {
+  await renderWithHistory();
+  mocks.rpc.mockRejectedValue(Object.assign(new Error("Not found"), { code: "NOT_FOUND" }));
+  await act(async () => {
+    await Promise.all(CAPABILITY_READ_PATHS.map(refreshRpcQueriesAfterInFlight));
+  });
+  await settle();
+  expect(container.textContent).toContain("This skill no longer exists");
+  expect(container.textContent).not.toMatch(/Roll back|Retry/);
+});

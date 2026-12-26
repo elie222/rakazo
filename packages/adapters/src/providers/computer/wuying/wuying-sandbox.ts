@@ -29,6 +29,7 @@ import {
 } from "@rakazo/adapter-kit";
 import { abortableDelay, isRetryableError, withAbort } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
+import { psLiteral } from "../../../computers/host/native-shell.js";
 import {
   isSandboxNotFoundError,
   SandboxConnectionRequiredError,
@@ -328,11 +329,6 @@ export function windowsKeyChord(
     code = /[+^%~(){}[\]]/.test(main) ? `{${main}}` : main.toLowerCase();
   else throw new Error(`Unknown key: ${main}`);
   return { sendKeys: `${held.map((modifier) => modifier.sendKeys).join("")}${code}` };
-}
-
-/** A PowerShell single-quoted string literal. PowerShell also closes one on curly single quotes. */
-export function psLiteral(value: string) {
-  return `'${value.replace(/['\u2018\u2019\u201A\u201B]/g, "$&$&")}'`;
 }
 
 /** Runs a UTF-8 script file without the execution policy that gates `-File`. */

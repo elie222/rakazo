@@ -980,6 +980,7 @@ describe("tickRoutineWatch on a computer", () => {
       vault?: ReturnType<typeof fakeDatabase>;
       secretStore?: { load(ciphertext: string, recordId: string): Promise<string> };
       shell?: { platform: string; shell: string; home: string };
+      findSkills?: () => Promise<unknown[]>;
     },
   ) {
     const findUnique = vi.fn(async (): Promise<{ id: string } | null> => ({ id: "routine-1" }));
@@ -1006,6 +1007,7 @@ describe("tickRoutineWatch on a computer", () => {
     const deps = {
       prisma: {
         routine: { updateMany, findUnique },
+        agentSkill: { findMany: options?.findSkills ?? (async () => []) },
         bot: {
           findUnique: vi.fn(async () => ({
             id: "bot-1",
@@ -1128,6 +1130,25 @@ describe("tickRoutineWatch on a computer", () => {
         expect.objectContaining({ name: "computer.sleep" }),
         expect.any(Function),
       );
+  });
+
+  it("brings copied skills up to date before the check, and says so when it cannot", async () => {
+    const findSkills = vi.fn(async (): Promise<unknown[]> => {
+      expect(execute).not.toHaveBeenCalled();
+      throw new Error("database gone");
+    });
+    const { deps, routine, execute } = setupComputer(
+      { kind: "command", command: "report" },
+      { stdout: "new" },
+      undefined,
+      { findSkills },
+    );
+    const tick = await tickRoutineWatch(deps, routine, target, scheduledAt);
+    expect(findSkills).toHaveBeenCalledOnce();
+    expect(tick).toMatchObject({
+      run: true,
+      note: expect.stringMatching(/new[\s\S]*may be out of date/),
+    });
   });
 
   it("does not trigger on a provider's partial output even with a successful exit", async () => {

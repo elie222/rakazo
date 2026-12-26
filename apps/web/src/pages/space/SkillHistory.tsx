@@ -17,7 +17,7 @@ import { ArrowLeft } from "lucide-react";
 import { Notice } from "../../components/Notice";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { errorText } from "../../lib/query/user-error";
+import { errorCode, errorText } from "../../lib/query/user-error";
 
 const LINE_VARIANTS = {
   same: "default",
@@ -27,27 +27,28 @@ const LINE_VARIANTS = {
 } as const;
 
 /** Each edit to a skill, with roll back or redo on the bot's latest one. */
-export function SkillHistory({
-  skillId,
-  name,
-  onBack,
-}: {
-  skillId: string;
-  name: string;
-  onBack: () => void;
-}) {
+export function SkillHistory({ skillId, onBack }: { skillId: string; onBack: () => void }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const history = useQuery({
     ...queries.agentSkills.history.queryOptions({ input: { skillId } }),
     refetchOnMount: "always",
   });
+  const skill = useQuery({
+    ...queries.agentSkills.get.queryOptions({ input: { skillId } }),
+    refetchOnMount: "always",
+  });
+  const deleted = errorCode(skill.error) === "NOT_FOUND";
+  const edits = deleted ? undefined : history.data;
   const toggle = useSave({
     save: (edit: AgentSkillEdit, rpc) =>
       rpc.agentSkills.setEditUndone({ skillId, editId: edit.id, undone: !edit.undone }),
     stale: [queries.agentSkills.key()],
-    failed: t`Could not save skill`,
-    onFailed: () => void history.refetch(),
+    failed: t`Could not change this skill`,
+    onFailed: () => {
+      void history.refetch();
+      void skill.refetch();
+    },
   });
 
   return (
@@ -68,11 +69,16 @@ export function SkillHistory({
           <Trans>Changes</Trans>
         </SectionHeading>
         <span className="min-w-0 truncate text-body text-muted-foreground" dir="auto">
-          {name}
+          {skill.data?.name}
         </span>
       </div>
-      {history.isPending ? <Skeleton className="h-10 w-full" /> : null}
-      {history.isError ? (
+      {deleted ? (
+        <p className="text-body text-muted-foreground">
+          <Trans>This skill no longer exists</Trans>
+        </p>
+      ) : null}
+      {history.isPending && !deleted ? <Skeleton className="h-10 w-full" /> : null}
+      {history.isError && !deleted ? (
         <Notice tone="error">
           <div className="flex items-center justify-between gap-2">
             <span>{errorText(history.error, t`Could not load changes`)}</span>
@@ -88,12 +94,12 @@ export function SkillHistory({
           </div>
         </Notice>
       ) : null}
-      {history.data?.length === 0 ? (
+      {edits?.length === 0 ? (
         <p className="text-body text-muted-foreground">
           <Trans>No changes yet</Trans>
         </p>
       ) : null}
-      {history.data?.map((edit) => (
+      {edits?.map((edit) => (
         <div key={edit.id} className="space-y-1.5">
           <div className="flex min-h-7 flex-wrap items-center gap-x-2 text-body-sm text-muted-foreground">
             <span className="text-foreground" dir="auto">
@@ -133,6 +139,11 @@ export function SkillHistory({
               ) : null}
             </CodeBlockHeader>
             <CodeBlockContent wrap className="data-wrap:wrap-anywhere">
+              {edit.lines.length === 0 ? (
+                <CodeBlockLine className="text-muted-foreground">
+                  <Trans>Empty file</Trans>
+                </CodeBlockLine>
+              ) : null}
               {edit.lines.map((line, index) => (
                 <CodeBlockLine key={index} variant={LINE_VARIANTS[line.kind]}>
                   {line.kind === "gap" ? "…" : line.text}

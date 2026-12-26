@@ -52,6 +52,7 @@ import {
 } from "../computers/screens/computer-support.js";
 import { connectedContextFor } from "../integrations/connection-context.js";
 import { loadPurchaseRedactions } from "../payments/purchase-service.js";
+import { refreshSkillCopies } from "../runs/tools/skill-install.js";
 import {
   loadLoginPasswordRedactions,
   shellCommandEnvironment,
@@ -165,6 +166,8 @@ export type RoutineWatchOutcome = {
   changed: boolean;
   batch?: RoutineMcpEventBatch;
   delayMs?: number;
+  /** What the bot should know about the check itself. */
+  notice?: string;
 };
 
 export function parseRoutineWatch(value: unknown): RoutineWatch | null {
@@ -248,6 +251,7 @@ export async function checkRoutineWatch(
         : await readComputer(deps, routine, watch, scheduledAt, attempt);
   const outcome: RoutineWatchOutcome = compareReading(previous, reading, now, filter);
   if (!outcome.changed) await reading.onQuiet?.();
+  outcome.notice = reading.notice;
   if (reading.routeKey) outcome.state.routeKey = reading.routeKey;
   if (reading.installId) outcome.state.installId = reading.installId;
   return outcome;
@@ -319,7 +323,7 @@ export function watchFolder(mode: ComputerMode, botId: string): string {
   return mode === "team" ? `${WORKSPACE}/${teamBotWorkspaceDirectory(botId)}` : WORKSPACE;
 }
 
-type WatchReading = Reading & { onQuiet?: () => Promise<void> };
+type WatchReading = Reading & { onQuiet?: () => Promise<void>; notice?: string };
 
 async function readComputer(
   deps: RoutineWatchDeps,
@@ -418,6 +422,18 @@ async function readComputer(
     throw new RoutineWatchError(`Could not start the bot's computer: ${errorText(error)}`);
   }
   if (attempt) attempt.started = computer.started === true;
+  const notice =
+    watch.kind === "command"
+      ? await refreshSkillCopies({
+          prisma: deps.prisma,
+          sandbox: deps.sandbox,
+          computer,
+          mode,
+          botId: bot.id,
+          owner: routine,
+          context: { ...ctx, signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) },
+        })
+      : undefined;
   // The check's own time budget starts once the computer is up.
   const cwd = resolveBotWorkspaceCwd(mode, bot.id, undefined);
   ctx.signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
@@ -467,7 +483,12 @@ async function readComputer(
     if (result.code !== 0) {
       const stderr = redactSecrets(result.stderr, revealed);
       throw new RoutineWatchError(
-        `The check command exited with ${result.code}${stderr ? `: ${clip(stderr)}` : "."}`,
+        [
+          `The check command exited with ${result.code}${stderr ? `: ${clip(stderr)}` : "."}`,
+          notice,
+        ]
+          .filter(Boolean)
+          .join(" "),
       );
     }
     // Pass the raw JSON. Parsing it here makes a `content` array look like an MCP envelope
@@ -478,7 +499,7 @@ async function readComputer(
       : { fingerprint: sha256(stdout), detail: clip(stdout) || null };
     if (profile === "literal_https_get")
       observeHttpReading(routine.id, watch, result.stdout, reading);
-    return { ...reading, onQuiet };
+    return { ...reading, onQuiet, notice };
   }
 
   const result = await run(
@@ -881,6 +902,7 @@ export async function tickRoutineWatch(
               describeRoutineWatch(watch),
               outcome.state.detail,
               watch.kind === "tool",
+              outcome.notice,
             ),
     };
   }

@@ -1,21 +1,31 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
-import type { ComputerRef } from "@rakazo/adapter-kit";
+import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
 import { mapConcurrent } from "@rakazo/core";
+import type { ComputerMode, PrismaClient } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import * as z from "zod";
-import { nativeShellCommandArgv } from "../../computers/host/native-shell.js";
+import { nativeShellCommandArgv, psLiteral } from "../../computers/host/native-shell.js";
 import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
-import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
+import {
+  resolveBotWorkspaceCwd,
+  resolveBotWorkspacePath,
+} from "../../computers/screens/computer-support.js";
 import type { SkillOnComputer } from "../../tools/skill-tools.js";
 import { skillForComputer, skillVersions } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
+import { skillCopiesOutdatedNotice } from "./run-tools-computer.prompt.js";
 
 /** Relative to the bot's shell starting folder, which is the bot's own on every kind of computer. */
 const SKILLS_FOLDER = ".skills";
-/** Records which version of the skill the folder holds and the files that version put there. */
+/**
+ * Records which version of the skill the folder holds and the files that version put there. The bot
+ * can change it, so it only ever picks among the real files inside the folder.
+ */
 const STAMP_FILE = ".rakazo-skill";
 const StampSchema = z.object({ version: z.string().optional(), files: z.array(z.string()) });
+const NO_STAMP: z.infer<typeof StampSchema> = { files: [] };
 const MAX_STAMP_BYTES = 64 * 1024;
 const WRITES_AT_ONCE = 8;
 
@@ -40,109 +50,143 @@ function skillFingerprint(skill: SkillOnComputer): string {
   return hash.digest("hex");
 }
 
-type Stamp = z.infer<typeof StampSchema>;
+/** One bot's home on the computer its commands run on. */
+export type SkillCopyHome = {
+  prisma: PrismaClient;
+  sandbox: SandboxProvider;
+  computer: ComputerRef;
+  mode: ComputerMode;
+  botId: string;
+  /** Whose skills the bot uses. */
+  owner: { spaceId: string; userId: string };
+  context: AdapterContext;
+  /** Called before the home changes. */
+  onWrite?: () => void;
+};
 
-async function readStamp(ctx: RunContext, computer: ComputerRef, folder: string): Promise<Stamp> {
-  try {
-    const bytes = await ctx.deps.sandbox.readFile(
-      computer,
-      inWorkspace(ctx, folder, STAMP_FILE),
-      ctx.context,
-      { maxBytes: MAX_STAMP_BYTES },
-    );
-    return StampSchema.parse(JSON.parse(new TextDecoder().decode(bytes)));
-  } catch {
-    // This computer has no copy yet, or one from a release that did not list its files.
-    return { files: [] };
-  }
+function skillCopyHome(ctx: RunContext, computer: ComputerRef): SkillCopyHome {
+  return {
+    prisma: ctx.deps.prisma,
+    sandbox: ctx.deps.sandbox,
+    computer,
+    mode: ctx.computer.mode,
+    botId: ctx.bot.id,
+    owner: ctx.run,
+    context: ctx.context,
+    onWrite: () => ctx.computer.checkpoint.markDirty(),
+  };
 }
 
-function inWorkspace(ctx: RunContext, folder: string, file = "") {
-  return resolveBotWorkspacePath(ctx.computer.mode, ctx.bot.id, path.posix.join(folder, file));
+function inHome(home: SkillCopyHome, file: string) {
+  return resolveBotWorkspacePath(home.mode, home.botId, file);
+}
+
+async function namesIn(home: SkillCopyHome, folder: string): Promise<Set<string>> {
+  const entries = await home.sandbox.listFiles(home.computer, inHome(home, folder), home.context);
+  return new Set(entries.map((entry) => path.posix.basename(entry.path)));
+}
+
+/** The skill folders in the bot's home. A listing that fails throws; it never reads as none. */
+async function copiedFolders(home: SkillCopyHome): Promise<Set<string>> {
+  if (!(await namesIn(home, ".")).has(SKILLS_FOLDER)) return new Set();
+  const names = await namesIn(home, SKILLS_FOLDER);
+  return new Set([...names].map((name) => path.posix.join(SKILLS_FOLDER, name)));
+}
+
+async function readStamp(home: SkillCopyHome, folder: string) {
+  if (!(await namesIn(home, folder)).has(STAMP_FILE)) return NO_STAMP;
+  const bytes = await home.sandbox.readFile(
+    home.computer,
+    inHome(home, path.posix.join(folder, STAMP_FILE)),
+    home.context,
+    { maxBytes: MAX_STAMP_BYTES },
+  );
+  try {
+    return StampSchema.parse(JSON.parse(new TextDecoder().decode(bytes)));
+  } catch {
+    // From a release that did not list its files, or changed by the bot.
+    return NO_STAMP;
+  }
 }
 
 /** Makes a folder hold the skill's files, removing those an earlier copy put there and no others. */
 async function writeCopy(
-  ctx: RunContext,
-  computer: ComputerRef,
+  home: SkillCopyHome,
   folder: string,
   skill: SkillOnComputer,
+  copied: boolean,
 ) {
   const files: Record<string, string> = { ...skill.files, "SKILL.md": skill.content };
   const version = skillFingerprint(skill);
-  const installed = await readStamp(ctx, computer, folder);
+  const installed = copied ? await readStamp(home, folder) : NO_STAMP;
   if (installed.version === version) return;
-  const { sandbox } = ctx.deps;
   const write = (file: string, text: string) =>
-    sandbox.writeFile(
-      computer,
+    home.sandbox.writeFile(
+      home.computer,
       {
-        path: inWorkspace(ctx, folder, file),
+        path: inHome(home, path.posix.join(folder, file)),
         content: new TextEncoder().encode(text),
         executable: text.startsWith("#!"),
       },
-      ctx.context,
+      home.context,
     );
-  const stamp = (value: Stamp) => write(STAMP_FILE, JSON.stringify(value));
   const names = Object.keys(files);
-  ctx.computer.checkpoint.markDirty();
+  home.onWrite?.();
   // Without a version, a copy cut short is redone, and still knows every file it may hold.
-  await stamp({ files: [...new Set([...installed.files, ...names])] });
+  const held = [...new Set([...installed.files, ...names])];
+  await write(STAMP_FILE, JSON.stringify({ files: held }));
   const withdrawn = installed.files.filter((file) => !Object.hasOwn(files, file));
-  if (withdrawn.length)
-    await removeFiles(
-      ctx,
-      computer,
-      withdrawn.map((file) => inWorkspace(ctx, folder, file)),
-    );
+  if (withdrawn.length) await removeFiles(home, folder, withdrawn);
   await mapConcurrent(names, WRITES_AT_ONCE, (file) => write(file, files[file]!));
-  await stamp({ version, files: names });
+  await write(STAMP_FILE, JSON.stringify({ version, files: names }));
 }
 
-async function removeFiles(ctx: RunContext, computer: ComputerRef, files: string[]) {
-  const native = sandboxKindCapabilities(computer.kind).nativeShell
-    ? await ctx.deps.sandbox.environment?.(computer, ctx.context)
+/**
+ * Deletes the named files of a skill folder. Both commands walk the folder without entering links
+ * and compare names, so a name can only ever pick a real file inside it.
+ */
+async function removeFiles(home: SkillCopyHome, folder: string, names: string[]) {
+  const native = sandboxKindCapabilities(home.computer.kind).nativeShell
+    ? await home.sandbox.environment?.(home.computer, home.context)
     : undefined;
-  const quoted = files.map((file) => `'${file.replaceAll("'", "''")}'`).join(",");
   const argv =
     native?.platform === "win32"
-      ? nativeShellCommandArgv(
-          `foreach ($f in ${quoted}) { if (Test-Path -LiteralPath $f) { Remove-Item -Force -LiteralPath $f -ErrorAction Stop } }`,
-          native,
-        )
-      : ["rm", "-f", "--", ...files];
+      ? nativeShellCommandArgv(removeFilesOnWindows(folder, names), native)
+      : removeFilesArgv(folder, names);
+  const cwd = resolveBotWorkspaceCwd(home.mode, home.botId, undefined);
   let stderr = "";
-  for await (const event of ctx.deps.sandbox.execute(computer, { argv, cwd: "." }, ctx.context)) {
+  for await (const event of home.sandbox.execute(home.computer, { argv, cwd }, home.context)) {
     if (event.type === "stderr") stderr += event.data;
     if (event.type === "exit" && event.code !== 0)
       throw new Error(stderr.trim() || "could not remove a skill's withdrawn files");
   }
 }
 
-/** The skill folders this run knows to be on its computer, and the versions already checked. */
-type SkillCopies = { folders: Set<string>; checked: Map<string, number> };
-const copiesByComputer = new WeakMap<ComputerRef, Promise<SkillCopies>>();
+function removeFilesArgv(folder: string, names: string[]) {
+  const matches = names.flatMap((name) => [
+    "-o",
+    "-path",
+    `${folder}/${name}`.replace(/[\\*?[\]]/g, "\\$&"),
+  ]);
+  return ["find", SKILLS_FOLDER, "-type", "f", "(", ...matches.slice(1), ")", "-delete"];
+}
 
-function skillCopies(ctx: RunContext, computer: ComputerRef): Promise<SkillCopies> {
-  let copies = copiesByComputer.get(computer);
-  if (!copies) {
-    copies = ctx.deps.sandbox
-      .listFiles(computer, inWorkspace(ctx, SKILLS_FOLDER), ctx.context)
-      .then(
-        (entries) => ({
-          folders: new Set(
-            entries
-              .filter((entry) => entry.kind === "dir")
-              .map((entry) => path.posix.join(SKILLS_FOLDER, path.posix.basename(entry.path))),
-          ),
-          checked: new Map(),
-        }),
-        // No skill was copied here yet.
-        () => ({ folders: new Set<string>(), checked: new Map() }),
-      );
-    copiesByComputer.set(computer, copies);
+export function removeFilesOnWindows(folder: string, names: string[]) {
+  return `$ErrorActionPreference = 'Stop'
+$names = @(${names.map(psLiteral).join(", ")})
+function Test-Link($item) { $item.LinkType -in 'SymbolicLink', 'Junction' }
+function Remove-Named($folder, $prefix) {
+  foreach ($item in Get-ChildItem -Force -LiteralPath $folder) {
+    $name = $prefix + $item.Name
+    if (Test-Link $item) { continue }
+    if ($item.PSIsContainer) { Remove-Named $item.FullName ($name + '/') }
+    elseif ($names -contains $name) { Remove-Item -Force -LiteralPath $item.FullName }
   }
-  return copies;
+}
+$folder = Get-Item -Force -LiteralPath ${psLiteral(folder)}
+if (-not (Test-Link $folder) -and -not (Test-Link (Get-Item -Force -LiteralPath ${psLiteral(SKILLS_FOLDER)}))) {
+  Remove-Named $folder.FullName ''
+}`;
 }
 
 /**
@@ -156,27 +200,47 @@ export async function installSkillOnComputer(
   skill: SkillOnComputer,
 ): Promise<string> {
   const folder = skillFolder(skill);
-  const computer = await ctx.computer.get("tool", call.name);
-  await writeCopy(ctx, computer, folder, skill);
-  (await skillCopies(ctx, computer)).folders.add(folder);
+  const home = skillCopyHome(ctx, await ctx.computer.get("tool", call.name));
+  await writeCopy(home, folder, skill, (await copiedFolders(home)).has(folder));
   // Spelled from the shell's starting folder, where the bot's commands begin.
   return `./${folder}`;
 }
 
+/** The last change of each skill already brought up to date on a computer. */
+const refreshed = new WeakMap<ComputerRef, Map<string, number>>();
+
+export function refreshRunSkillCopies(ctx: RunContext, computer: ComputerRef) {
+  return refreshSkillCopies(skillCopyHome(ctx, computer));
+}
+
 /**
- * Brings the skills already copied to this computer up to date before a command runs, so one that
- * was rolled back or changed since cannot run from an old copy.
+ * Brings the skills already copied to a bot's home up to date before a command runs there, so one
+ * that was rolled back or changed since does not run from an old copy. Never fails the command:
+ * returns what to tell the bot when a copy may be out of date.
  */
-export async function refreshSkillCopies(ctx: RunContext, computer: ComputerRef): Promise<void> {
-  const versions = await skillVersions(ctx.deps.prisma, ctx.run);
-  if (!versions.length) return;
-  const { folders, checked } = await skillCopies(ctx, computer);
-  for (const { id, updatedAt } of versions) {
-    const copies = [...folders].filter((folder) => folder.endsWith(folderTag(id)));
-    if (!copies.length || checked.get(id) === updatedAt.getTime()) continue;
-    const skill = await skillForComputer(ctx.deps.prisma, ctx.run, id);
-    if (!skill) continue;
-    for (const folder of copies) await writeCopy(ctx, computer, folder, skill);
-    checked.set(id, updatedAt.getTime());
+export async function refreshSkillCopies(home: SkillCopyHome): Promise<string | undefined> {
+  const done = refreshed.get(home.computer) ?? new Map<string, number>();
+  refreshed.set(home.computer, done);
+  const outdated: string[] = [];
+  try {
+    const versions = await skillVersions(home.prisma, home.owner);
+    const changed = versions.filter(({ id, updatedAt }) => done.get(id) !== updatedAt.getTime());
+    if (!changed.length) return;
+    const folders = [...(await copiedFolders(home))];
+    for (const { id, name, updatedAt } of changed) {
+      const copies = folders.filter((folder) => folder.endsWith(folderTag(id)));
+      try {
+        const skill = copies.length ? await skillForComputer(home.prisma, home.owner, id) : null;
+        if (skill) for (const folder of copies) await writeCopy(home, folder, skill, true);
+        done.set(id, updatedAt.getTime());
+      } catch (error) {
+        getLogger().error("refresh skill copy", error);
+        outdated.push(name);
+      }
+    }
+  } catch (error) {
+    getLogger().error("check skill copies", error);
+    return skillCopiesOutdatedNotice([]);
   }
+  return outdated.length ? skillCopiesOutdatedNotice(outdated) : undefined;
 }

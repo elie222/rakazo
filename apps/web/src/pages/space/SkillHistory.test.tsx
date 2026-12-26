@@ -203,6 +203,23 @@ it("offers to retry a history that could not load, and names its skill", async (
   expect(container.textContent).toContain("2 changed lines not shown");
 });
 
+it("says a skill is gone when it is deleted while its history is open", async () => {
+  await press("See edit history");
+  const gone = Object.assign(new Error("Resource not found"), { code: "NOT_FOUND" });
+  api.get.mockRejectedValue(gone);
+  api.history.mockRejectedValue(gone);
+  await act(async () => spaceChanged("capabilities", client));
+  await act(flush);
+  expect(container.textContent).toContain("This skill no longer exists");
+  expect(container.textContent).not.toMatch(/Roll back|Retry|Resource not found/);
+});
+
+it("says that an added file is empty", async () => {
+  api.history.mockResolvedValue([{ ...edit, path: "references/a.md", lines: [] }]);
+  await press("See edit history");
+  expect(container.textContent).toContain("Empty file");
+});
+
 it("closes untouched text that could not be reloaded after its history, and keeps unsaved text", async () => {
   await press("See edit history");
   api.get.mockRejectedValue(new Error("offline"));

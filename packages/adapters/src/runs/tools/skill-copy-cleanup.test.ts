@@ -1,0 +1,141 @@
+import { access, chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DesktopSandboxProvider } from "../../providers/computer/desktop/desktop-sandbox.js";
+import type { SkillCopyHome } from "./skill-install.js";
+import { refreshSkillCopies, removeFilesOnWindows, skillFolder } from "./skill-install.js";
+
+const context = {
+  operationId: "skill-cleanup",
+  traceId: "skill-cleanup",
+  spaceId: "s",
+  userId: "u",
+  signal: new AbortController().signal,
+};
+
+describe.skipIf(process.platform === "win32")("withdrawn skill files on a real computer", () => {
+  const sandbox = new DesktopSandboxProvider();
+  let root = "";
+  let home: SkillCopyHome;
+  let stored: { id: string; name: string; content: string; files: Record<string, string> };
+  let changes = 0;
+
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(tmpdir(), "rakazo-skill-cleanup-"));
+    const homePath = path.join(root, "home");
+    await mkdir(homePath);
+    const computer = await sandbox.provision({ botId: `bot${++changes}`, homePath }, context);
+    stored = { id: "skill1", name: "Pulse", content: "Run it.", files: { "scripts/a.sh": "a" } };
+    home = {
+      sandbox,
+      computer,
+      mode: "dedicated",
+      botId: "bot1",
+      owner: { spaceId: "s", userId: "u" },
+      context,
+      prisma: {
+        agentSkill: {
+          findMany: async () => [{ ...stored, updatedAt: new Date(changes) }],
+          findFirst: async () => ({ ...stored, install: null }),
+        },
+      } as never,
+    };
+    await put(`${folder()}/.keep`, "");
+    await save({});
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await sandbox.destroy(home.computer, context);
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const folder = () => skillFolder(stored);
+  const put = (file: string, text: string) =>
+    sandbox.writeFile(home.computer, { path: file, content: new TextEncoder().encode(text) });
+  const onDisk = (file: string) => path.join(home.computer.providerRef, file);
+  const exists = (file: string) =>
+    access(file).then(
+      () => true,
+      () => false,
+    );
+  /** Changes the stored skill, then does what comes before a command. */
+  async function save(change: Partial<typeof stored>) {
+    changes += 1;
+    stored = { ...stored, ...change };
+    return refreshSkillCopies(home);
+  }
+
+  it("removes files whatever their names, runs none of them, and leaves the bot's own", async () => {
+    const names = [
+      "scripts/it's.sh",
+      "scripts/don’t.sh",
+      "scripts/$(touch hacked).sh",
+      "scripts/; touch hacked;.sh",
+      "-delete",
+      "scripts/*.sh",
+      "scripts/[ab].sh",
+      "scripts/new\nline.sh",
+    ];
+    expect(
+      await save({ files: Object.fromEntries(names.map((name) => [name, "x"])) }),
+    ).toBeUndefined();
+    await put(`${folder()}/scripts/own.sh`, "own");
+    for (const name of names) expect(await exists(onDisk(`${folder()}/${name}`))).toBe(true);
+    expect(await save({ files: {} })).toBeUndefined();
+    for (const name of names) expect(await exists(onDisk(`${folder()}/${name}`))).toBe(false);
+    expect(await readFile(onDisk(`${folder()}/scripts/own.sh`), "utf8")).toBe("own");
+    expect(await exists(onDisk("hacked"))).toBe(false);
+  });
+
+  it("never deletes outside the skill's folder, whatever the list on the computer says", async () => {
+    const outside = path.join(root, "outside");
+    await mkdir(outside);
+    await writeFile(path.join(outside, "linked.txt"), "keep");
+    await put("notes.txt", "keep");
+    await put(`${folder()}/listed.txt`, "x");
+    await symlink(outside, onDisk(`${folder()}/link`));
+    const files = [
+      "../../notes.txt",
+      "../../../outside/linked.txt",
+      path.join(outside, "linked.txt"),
+      "link/linked.txt",
+      "listed.txt",
+    ];
+    await put(`${folder()}/.rakazo-skill`, JSON.stringify({ files }));
+    expect(await save({ content: "Changed." })).toBeUndefined();
+    expect(await exists(path.join(outside, "linked.txt"))).toBe(true);
+    expect(await exists(onDisk("notes.txt"))).toBe(true);
+    expect(await exists(onDisk(`${folder()}/listed.txt`))).toBe(false);
+  });
+
+  it.each(["listFiles", "readFile"] as const)(
+    "reports a failed %s and tries again before the next command",
+    async (read) => {
+      vi.spyOn(sandbox, read).mockRejectedValueOnce(new Error("timeout"));
+      expect(await save({ files: {} })).toContain("may be out of date");
+      expect(await exists(onDisk(`${folder()}/scripts/a.sh`))).toBe(true);
+      expect(await refreshSkillCopies(home)).toBeUndefined();
+      expect(await exists(onDisk(`${folder()}/scripts/a.sh`))).toBe(false);
+    },
+  );
+
+  it.skipIf(process.getuid?.() === 0)("names the skill whose file cannot be removed", async () => {
+    await chmod(onDisk(`${folder()}/scripts`), 0o500);
+    try {
+      expect(await save({ files: {} })).toContain("these skills: Pulse.");
+      expect(await refreshSkillCopies(home)).toContain("these skills: Pulse.");
+    } finally {
+      await chmod(onDisk(`${folder()}/scripts`), 0o700);
+    }
+    expect(await refreshSkillCopies(home)).toBeUndefined();
+    expect(await exists(onDisk(`${folder()}/scripts/a.sh`))).toBe(false);
+  });
+});
+
+it("quotes every name for PowerShell, including curly quotes", () => {
+  expect(removeFilesOnWindows(".skills/a", ["don’t.sh", "it's.sh"])).toContain(
+    "$names = @('don’’t.sh', 'it''s.sh')",
+  );
+});

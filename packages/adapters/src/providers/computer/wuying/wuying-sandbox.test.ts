@@ -2,6 +2,7 @@ import type * as TimersPromises from "node:timers/promises";
 import type { ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
+import { psLiteral } from "../../../computers/host/native-shell.js";
 import {
   isSandboxGoneError,
   sandboxNotFoundError,
@@ -11,7 +12,7 @@ import {
   assertSandboxWorkspaceContract,
   provisionPrepared,
 } from "../../../computers/sandbox/sandbox-test-support.js";
-import { psLiteral, quoteWindowsArgument, windowsKeyChord } from "./wuying-sandbox.js";
+import { quoteWindowsArgument, windowsKeyChord } from "./wuying-sandbox.js";
 import { FAKE_PROFILE, FakeWuyingDesktop } from "./wuying-sandbox.test-support.js";
 
 // Power polling advances a virtual clock, so start and stop tests run instantly.

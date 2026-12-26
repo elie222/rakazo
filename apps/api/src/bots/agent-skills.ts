@@ -501,9 +501,12 @@ export function createAgentSkillsService(
       if (isSkillReadOnly(asSource(existing.source) as SkillSource)) {
         throw new ORPCError("BAD_REQUEST", { message: "Builtin and plugin skills are read-only." });
       }
-      const expected = reapply ? reapply.expected : input.expectedContent;
-      if (expected !== undefined && existing.content !== expected) throw skillChangedSince();
       const resolved = resolveSkillContent({ ...input, prior: existing });
+      const expected = reapply ? reapply.expected : input.expectedContent;
+      // A save whose answer was lost is sent again once its text is already stored.
+      const stored = !reapply && resolved.content === existing.content;
+      if (expected !== undefined && existing.content !== expected && !stored)
+        throw skillChangedSince();
       // Restored exactly as it was, so the edit still matches the text it left.
       if (reapply && input.content !== undefined) resolved.content = input.content;
       const renamed = !findSkillByName([existing], resolved.name);

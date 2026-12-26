@@ -19,11 +19,14 @@ function shell(ctx: RunContext, call: ToolCall) {
 
 type Recorded = { status: string; exitCode: number | null; output: string };
 
-function setup(stream: AsyncIterable<ProcessEvent>) {
+function setup(
+  stream: AsyncIterable<ProcessEvent>,
+  findSkills: () => Promise<unknown[]> = async () => [],
+) {
   const events: Recorded[] = [];
   const ctx = {
     deps: {
-      prisma: {},
+      prisma: { agentSkill: { findMany: findSkills } },
       secretStore: {},
       events: {
         append: async ({ payload }: { payload: Recorded }) => {
@@ -126,6 +129,19 @@ describe("shell Activity events", () => {
     await expect(shell(ctx, call)).resolves.toMatchObject({
       code: 1,
       notice: expect.stringContaining("Call browser_snapshot to open it"),
+    });
+  });
+
+  it("runs the command and says so when copied skills could not be checked", async () => {
+    async function* stream(): AsyncGenerator<ProcessEvent> {
+      yield { type: "stdout", data: "hello\n" };
+      yield { type: "exit", code: 0 };
+    }
+    const { ctx, call } = setup(stream(), () => Promise.reject(new Error("database gone")));
+    await expect(shell(ctx, call)).resolves.toMatchObject({
+      code: 0,
+      stdout: "hello\n",
+      notice: expect.stringContaining("may be out of date"),
     });
   });
 

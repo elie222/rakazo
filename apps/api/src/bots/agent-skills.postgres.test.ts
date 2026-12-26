@@ -366,6 +366,15 @@ describePostgres("skill history under PostgreSQL row-level security", () => {
         content: document("stale", "Mine"),
         expectedContent: await skill.content(),
       });
+      // The answer to the first save was lost, so it is sent again.
+      expect(
+        await service.update(actor, {
+          skillId,
+          content: document("stale", "Mine"),
+          expectedContent,
+        }),
+      ).toMatchObject({ content: document("stale", "Mine") });
+      expect(await skill.history()).toHaveLength(2);
       await service.update(actor, { skillId, content: document("stale", "Older app") });
       expect(await skill.content()).toBe(document("stale", "Older app"));
     }),

@@ -529,14 +529,7 @@ export function AgentSkills({
 
   const editorOpen = creating || open;
   if (open && historyOpen)
-    return (
-      <SkillHistory
-        key={open.id}
-        skillId={open.id}
-        name={open.name}
-        onBack={() => void closeHistory()}
-      />
-    );
+    return <SkillHistory key={open.id} skillId={open.id} onBack={() => void closeHistory()} />;
   return (
     <div data-testid="bot-knowledge-skills">
       {error ? <div className="px-2.5 pb-2 text-body-sm text-destructive">{error}</div> : null}

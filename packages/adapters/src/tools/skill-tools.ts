@@ -383,7 +383,7 @@ function curatedFiles(row: {
 export function skillVersions(prisma: PrismaClient, owner: SkillOwner) {
   return prisma.agentSkill.findMany({
     where: { ...personalOrOrganizationItemIn(owner), files: { not: Prisma.AnyNull } },
-    select: { id: true, updatedAt: true },
+    select: { id: true, name: true, updatedAt: true },
   });
 }
 
