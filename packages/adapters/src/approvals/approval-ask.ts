@@ -1,5 +1,10 @@
 import type { ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
-import type { AskReceipt, MessageBlock, RoutineUpdateApproval } from "@rakazo/contracts";
+import type {
+  AskReceipt,
+  MessageBlock,
+  RoutineUpdateApproval,
+  ScopedBatchAction,
+} from "@rakazo/contracts";
 import {
   ALWAYS_ALLOW_BATCH_LABEL,
   BOT_INSTRUCTIONS_MAX_LENGTH,
@@ -7,9 +12,10 @@ import {
   OutgoingDraft,
   TEAM_CHAT_RULES_MAX_LENGTH,
 } from "@rakazo/contracts";
-import type { ActionApprovalRule } from "@rakazo/core";
+import type { ActionApprovalRule, ApprovalCall } from "@rakazo/core";
 import {
   batchActions,
+  botRulesDecide,
   CARD_TITLE_ESCAPED_CHARACTERS,
   connectionToolActionLabel,
   instructionUpdateDiff,
@@ -19,6 +25,7 @@ import {
   SITE_SENDING_TOOLS,
   sanitizeMessagingLabel,
   sliceWellFormed,
+  standingApprovalRules,
   toolAllowsStandingApproval,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
@@ -73,12 +80,29 @@ export type ApprovalCardOptions = {
   onceOnly?: boolean;
   /** This bot's own rules that made it ask. What Always allow saves may not outrank them. */
   botAsks?: ActionApprovalRule[];
+  /** The call as rules see it, by default one tool under its own name. */
+  call?: ApprovalCall;
   outgoingDraft?: ConnectorTool["outgoingDraft"];
   allowOutgoingDraft?: boolean;
 };
 
 // A typed `\u{` shows its backslash as a marker too, so input cannot pass for a marked character.
 const markCardText = (text: string) => markHiddenCharacters(text.replace(/\\(?=u\{)/g, "\\u{5c}"));
+
+/** The actions a batch runs, as its approval stores them and a rule names them. */
+export function batchTargets(
+  actions: readonly string[],
+  scope: ToolBatch["approvalScope"],
+): Array<string | ScopedBatchAction> {
+  if (!scope) return [...actions];
+  const { connectionId, connectionName, connectionRevision } = scope;
+  return actions.map((path) => ({
+    connectionId,
+    path,
+    connectionName,
+    ...(connectionRevision === undefined ? {} : { connectionRevision }),
+  }));
+}
 
 /** The card a person reads. Only its title and detail are marked, never the arguments that run. */
 export function buildApprovalAskBlock(...input: Parameters<typeof approvalAskBlock>): MessageBlock {
@@ -99,12 +123,19 @@ function approvalAskBlock(
   options?: ApprovalCardOptions,
 ): Extract<MessageBlock, { kind: "ask" }> {
   const fetchSite = webFetchSite(toolName, args);
+  const batch = options?.batch;
+  const scope = batch?.approvalScope;
+  const actions = batch ? batchActions(batch, args).actions : [];
   const onceOnly =
     !toolAllowsStandingApproval(toolName) ||
-    Boolean(
-      options?.onceOnly ||
-        // Allowing one site still outranks a wider Ask.
-        options?.botAsks?.some((rule) => !fetchSite || rule.matchValue.toLowerCase() === fetchSite),
+    Boolean(options?.onceOnly) ||
+    botRulesDecide(
+      options?.botAsks ?? [],
+      standingApprovalRules({
+        site: fetchSite,
+        tools: batch ? batchTargets(actions, scope) : [toolName],
+      }),
+      options?.call ?? { tools: [{ name: toolName }], site: fetchSite },
     );
   if (toolName === "send_email" && options?.emailPreview) {
     const { blocked, to, cc, subject, text } = options.emailPreview;
@@ -247,9 +278,7 @@ function approvalAskBlock(
       ],
     };
   }
-  const batch = options?.batch;
-  const scope = batch?.approvalScope;
-  const scopedActions = batch && scope ? batchActions(batch, args).actions : [];
+  const scopedActions = scope ? actions : [];
   const scopePreview = scope && [scope.connectionName, ...scopedActions].join("\n");
   const summary = describeApprovalAction(toolName, args, batch, secrets);
   const detail = formatApprovalDetail(

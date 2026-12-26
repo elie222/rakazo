@@ -1,4 +1,5 @@
 import type { AgentToolExecutionObserver, ConnectorCall } from "@rakazo/adapter-kit";
+import type { ApprovalCall } from "@rakazo/core";
 import {
   approvalEffectStatusSources,
   approvalModeFromPreference,
@@ -25,6 +26,7 @@ import { z } from "zod";
 import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
 import {
   approvalActionName,
+  batchTargets,
   buildApprovalAskBlock,
   MAX_FETCH_URL_LENGTH,
 } from "../../approvals/approval-ask.js";
@@ -236,7 +238,7 @@ export async function gateToolCall(
   const gated = requiresApprovalByDefault;
   // In Ask and Auto these ask a person every time, whatever started the run.
   const mandatoryInAnyRun = paying || explicitApproval;
-  const resolvedRules = resolveActionApprovalForTools({
+  const approvalCall: ApprovalCall = {
     viaConnector,
     tools: approvalToolNames.map((toolName) => ({
       name: toolName,
@@ -259,8 +261,9 @@ export async function gateToolCall(
         }
       : undefined,
     site: fetchSite,
-    rules: await ctx.trust.loadApprovalRules(),
-  });
+  };
+  const rules = await ctx.trust.loadApprovalRules();
+  const resolvedRules = resolveActionApprovalForTools({ ...approvalCall, rules });
   const approvalResolved =
     unidentifiedAction && resolvedRules.decision === "allow"
       ? { ...resolvedRules, decision: "ask" as const }
@@ -407,23 +410,7 @@ export async function gateToolCall(
         effectRequest,
         executionId,
         ctx.state.effects.consumedIds,
-        batch &&
-          (batch.complete
-            ? batch.actions.map((action) =>
-                approvalScope
-                  ? {
-                      connectionId: approvalScope.connectionId,
-                      path: action,
-                      connectionName: approvalScope.connectionName,
-                      ...(approvalScope.connectionRevision === undefined
-                        ? {}
-                        : {
-                            connectionRevision: approvalScope.connectionRevision,
-                          }),
-                    }
-                  : action,
-              )
-            : []),
+        batch && (batch.complete ? batchTargets(batch.actions, approvalScope) : []),
         ctx.state.effects.freshChat,
       );
 
@@ -568,7 +555,13 @@ export async function gateToolCall(
     batch: connectorTool?.batch,
     // A standing rule from this card would allow attachments without changing screen permissions.
     onceOnly: explicitApproval || attachesScreenshot,
-    botAsks: decisiveActionApprovalRules(approvalResolved).filter((rule) => rule.forBot),
+    // Each action of a batch can ask by a rule of its own.
+    botAsks: approvalCall.tools.flatMap((tool) =>
+      decisiveActionApprovalRules(
+        resolveActionApprovalForTools({ ...approvalCall, tools: [tool], rules }),
+      ).filter((rule) => rule.forBot),
+    ),
+    call: approvalCall,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&

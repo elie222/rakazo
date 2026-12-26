@@ -1,4 +1,5 @@
 import {
+  ANY_SITE_RULE_VALUE,
   APPROVAL_RULES_CHANGED,
   BUILTIN_TOOL_NAMES,
   EffectiveApprovalTargetSchema,
@@ -15,6 +16,7 @@ import {
   ClientError,
   connectorToolApprovalIdentity,
   redactSecrets,
+  SITE_SENDING_TOOLS,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 import {
@@ -126,7 +128,11 @@ function toolNames(
   }
   // As in an app's permissions: a batch or catalog control runs other actions, which rules match.
   if (!connector || connector.batch || isLazyCatalogControlRoute(connector.route)) return undefined;
-  const identity = connectorToolApprovalIdentity(connector.name, connector.route, connector.previousName);
+  const identity = connectorToolApprovalIdentity(
+    connector.name,
+    connector.route,
+    connector.previousName,
+  );
   const names = [identity.name, ...identity.aliases];
   return {
     value: appToolApprovalKey(connector.route) ?? identity.name,
@@ -164,13 +170,31 @@ function currentEffect(rules: ReadonlyArray<{ effect: string }>): Effect | "defa
   return effects.reduce((now, effect) => (LOOSENESS[effect] < LOOSENESS[now] ? effect : now));
 }
 
-/** Whether the user's rules for this bot alone would still decide once the change is saved. */
-function botRulesStand(
+type RuleTarget = Pick<z.infer<typeof ApprovedSchema>, "matchKind" | "matchValue" | "names">;
+
+/** Whether the user's rules for this bot alone decide a call the rule covers, over `rules`. */
+function botRulesDecideTarget(
   botRules: ActionApprovalRule[],
-  target: Pick<z.infer<typeof ApprovedSchema>, "change" | "matchKind" | "matchValue" | "names">,
+  rules: ActionApprovalRule[],
+  { matchKind, matchValue, names: [name = matchValue, ...aliases] }: RuleTarget,
 ) {
+  if (matchKind === "site")
+    return [...SITE_SENDING_TOOLS].some((tool) =>
+      botRulesDecide(botRules, rules, { tools: [{ name: tool }], site: matchValue }),
+    );
+  // A built-in has one name. An app's action also has the key its permissions use.
+  const viaConnector = aliases.length > 0;
+  return botRulesDecide(botRules, rules, {
+    viaConnector,
+    tools: [{ name, aliases }],
+    site: !viaConnector && SITE_SENDING_TOOLS.has(name) ? ANY_SITE_RULE_VALUE : undefined,
+  });
+}
+
+/** Whether they would still decide once the change is saved. */
+function botRulesStand(botRules: ActionApprovalRule[], target: RuleTarget & { change: Change }) {
   const effect = CHANGES[target.change];
-  return effect !== null && botRulesDecide(botRules, [{ ...target, effect }], target);
+  return effect !== null && botRulesDecideTarget(botRules, [{ ...target, effect }], target);
 }
 
 /**
@@ -276,7 +300,7 @@ export async function prepareApprovalRuleSuggestion(
     summary: {
       title: cardTitle(change, label),
       lines: [
-        `Now: ${botRulesDecide(botRules, shown as ActionApprovalRule[], ruleTarget) ? "your rule for this bot alone decides" : NOW[now]}`,
+        `Now: ${botRulesDecideTarget(botRules, shown as ActionApprovalRule[], ruleTarget) ? "your rule for this bot alone decides" : NOW[now]}`,
         target.scope === "account"
           ? "Applies to: your bots in every Space that follows your account approvals"
           : "Applies to: your bots in this Space",

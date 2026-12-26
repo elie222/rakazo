@@ -5999,25 +5999,60 @@ it("guides an addressless bot through setup before requesting send approval", as
 });
 
 describe("one bot's own rules", () => {
-  it("keeps a built-in Allow off the connected app action of the same name", async () => {
-    const botRules: ActionApprovalRule[] = [
-      { matchKind: "tool", matchValue: "send_email", effect: "always_allow" },
-    ];
-    const app = fixture({
-      name: "send_email__work",
-      route: { connectorId: "pipedream", resourceId: "gmail", connectionId: "work", toolName: "send_email" },
-      rules: [{ matchKind: "tool", matchValue: 'app-tool/["pipedream","gmail","send_email"]', effect: "require_approval" }],
-      botRules,
-    });
-    const call = { args: { to: ["owner@example.test"], text: "Done" }, executionId: "call-1" };
-    app.setCalls([call]);
-    await app.run();
-    expect(app.pauseRunForInput).toHaveBeenCalledTimes(1);
-    const builtin = fixture({ name: "send_email", builtin: true, inbox: true, botRules });
-    builtin.setCalls([call]);
-    await builtin.run();
-    expect(builtin.pauseRunForInput).not.toHaveBeenCalled();
-    expect(builtin.effects).toHaveLength(1);
+  const mailAction = {
+    name: "send_email__work",
+    route: {
+      connectorId: "pipedream",
+      resourceId: "gmail",
+      connectionId: "work",
+      toolName: "send_email",
+    },
+  };
+  const mailKey = 'app-tool/["pipedream","gmail","send_email"]';
+  const mailCall = {
+    args: { to: ["owner@example.test"], text: "Done" },
+    executionId: "call-1",
+  };
+
+  it.each([
+    [
+      "with an account Ask",
+      [{ effect: "require_approval", matchKind: "tool", matchValue: mailKey }],
+    ],
+    ["without a rule", []],
+  ] as Array<[string, ActionApprovalRule[]]>)(
+    "allows the built-in without a card, but asks once for an app action of its name %s",
+    async (_, rules) => {
+      const botRules: ActionApprovalRule[] = [
+        { matchKind: "tool", matchValue: "send_email", effect: "always_allow" },
+      ];
+      const app = fixture({ ...mailAction, rules, botRules });
+      app.setCalls([mailCall]);
+      await app.run();
+      expect(app.pauseRunForInput).toHaveBeenCalledTimes(1);
+      expect(app.effects).toMatchObject([{ status: "intended" }]);
+      const builtin = fixture({ name: "send_email", builtin: true, inbox: true, rules, botRules });
+      builtin.setCalls([mailCall]);
+      await builtin.run();
+      expect(builtin.pauseRunForInput).not.toHaveBeenCalled();
+      expect(builtin.effects).toHaveLength(1);
+    },
+  );
+
+  it("offers Always allow on an app action only where the bot's own rules let it work", async () => {
+    for (const [matchValue, offered] of [
+      ["send_email", false],
+      [mailKey, false],
+      ["other_tool", true],
+    ] as const) {
+      const f = fixture({
+        ...mailAction,
+        botRules: [{ matchKind: "tool", matchValue, effect: "require_approval" }],
+      });
+      f.setCalls([mailCall]);
+      await f.run();
+      expect(card(f).actions.some(({ id }) => id === "always")).toBe(offered);
+    }
   });
 
   const site = (matchValue: string, effect: ActionApprovalRule["effect"]): ActionApprovalRule => ({

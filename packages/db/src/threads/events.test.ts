@@ -1,11 +1,14 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import {
   BOT_SECRET_VALUE_MAX_LENGTH,
+  CATALOG_APPROVAL_TOOL,
   connectionToolRuleValue,
   encodeLoginSecret,
   STEP_SCREENSHOT_MIME_TYPES,
 } from "@rakazo/contracts";
 import {
+  appToolApprovalKey,
+  boundDirectApprovalRequest,
   TAKEOVER_COMPUTER_DONE_STATE,
   TAKEOVER_COMPUTER_PENDING_STATE,
   TAKEOVER_COMPUTER_SKIPPED_STATE,
@@ -3406,7 +3409,12 @@ describe("answerRunInput approvals", () => {
     );
   });
 
-  async function answerScopedApproval(answer: string, emailRecipients?: string[], botAsk?: string) {
+  async function answerScopedApproval(
+    answer: string,
+    emailRecipients?: string[],
+    botAsk?: string,
+    app?: { kind: string; request: unknown },
+  ) {
     const queryRaw = vi.fn().mockResolvedValue([{ id: "thread-1" }]);
     const tx = {
       $queryRaw: queryRaw,
@@ -3444,6 +3452,7 @@ describe("answerRunInput approvals", () => {
           status: "intended",
           kind: botAsk ?? (emailRecipients ? "send_email" : "installed__install-1__resume"),
           request: { executionId: "exec-1" },
+          ...app,
           batchActions: null,
         }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -3499,6 +3508,24 @@ describe("answerRunInput approvals", () => {
     expect(tx.actionApprovalRule.upsert).not.toHaveBeenCalled();
     return tx;
   }
+
+  it("records Allow once when the bot's own Ask names the app action the card was for", async () => {
+    const route = {
+      connectorId: "demo",
+      resourceId: "mail",
+      connectionId: "work",
+      toolName: "send_email",
+    };
+    const tx = await answerScopedApproval("always", undefined, appToolApprovalKey(route), {
+      kind: "send_email__work",
+      request: boundDirectApprovalRequest(route, {}, CATALOG_APPROVAL_TOOL),
+    });
+    expect(tx.message.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { blocks: [expect.objectContaining({ status: "answered", answer: "allow" })] },
+      }),
+    );
+  });
 
   it("records Allow once when the bot's own Ask rule was added after the card", async () => {
     const tx = await answerScopedApproval("always", undefined, "shell");

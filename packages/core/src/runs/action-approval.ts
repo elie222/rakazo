@@ -58,7 +58,7 @@ const COMPOUND_CONNECTOR_ACTION_PATTERN = /[_-](and|or|then)[_-]/i;
 const EMAIL_CONNECTOR_SLUGS = new Set(["gmail", "outlook", "microsoft_outlook"]);
 const PURCHASE_CONNECTOR_SLUGS = new Set(["stripe", "shopify", "paypal", "square"]);
 
-/** `forBot` marks a rule saved for this bot alone, which wins between equally specific rules. */
+/** `forBot` marks a rule saved for this bot alone, which replaces the member's other rule for its target. */
 export type ActionApprovalRule = Pick<
   StoredActionApprovalRule,
   "effect" | "matchKind" | "matchValue"
@@ -396,11 +396,35 @@ function ruleSpecificity(rule: ActionApprovalRule): number {
   }
 }
 
-/** The most specific rules, once no block matched; between equals the bot's own win. */
-function decidingRules(matching: ActionApprovalRule[]): ActionApprovalRule[] {
+/** The target within one match kind. Connection paths keep their case and ignore the display name. */
+export function approvalRuleTargetKey(matchKind: string, matchValue: string): string {
+  if (matchKind === "connection_tool") {
+    const target = parseConnectionToolRuleValue(matchValue);
+    if (target) return JSON.stringify([target.connectionId, target.path]);
+  }
+  return matchValue.toLowerCase();
+}
+
+/** Fetching or opening a page always goes to a site, so there Every site and the tool are one target. */
+function ruleTarget(rule: ActionApprovalRule, toolName: string): string {
+  return rule.matchValue === ANY_SITE_RULE_VALUE && SITE_SENDING_TOOLS.has(toolName)
+    ? `tool:${toolName}`
+    : `${rule.matchKind}:${approvalRuleTargetKey(rule.matchKind, rule.matchValue)}`;
+}
+
+/**
+ * The most specific rules, once no block matched. Between equals an Ask wins, except that the bot's
+ * own Allow replaces the member's other rules for the same target.
+ */
+function decidingRules(matching: ActionApprovalRule[], toolName: string): ActionApprovalRule[] {
   const highestSpecificity = Math.max(...matching.map(ruleSpecificity));
   const winners = matching.filter((rule) => ruleSpecificity(rule) === highestSpecificity);
-  return winners.some((rule) => rule.forBot) ? winners.filter((rule) => rule.forBot) : winners;
+  const allowed = new Set(
+    winners
+      .filter((rule) => rule.forBot && rule.effect === "always_allow")
+      .map((rule) => ruleTarget(rule, toolName)),
+  );
+  return winners.filter((rule) => rule.forBot || !allowed.has(ruleTarget(rule, toolName)));
 }
 
 export type ActionApprovalSource =
@@ -432,8 +456,9 @@ export function decisiveActionApprovalRules(
 /**
  * Deterministic rule resolution. A block always wins, so a narrower allow cannot punch through it.
  * Otherwise the most specific rule decides, and `site`, the destination of an outbound fetch,
- * beats a rule for the tool. Between equally specific rules, the bot's own decides, except that it
- * never lets a paid request reach a site the other rules ask about.
+ * beats a rule for the tool. Between equally specific rules an Ask wins, unless the bot's own Allow
+ * is for the same target. That Allow never lets a paid request through that the other rules ask
+ * about, and one for a built-in never covers a connected app's action of the same name.
  */
 export function resolveActionApprovalDetail(input: {
   toolName: string;
@@ -504,7 +529,9 @@ export function resolveActionApprovalDetail(input: {
     };
   }
   const asking = (rules: ActionApprovalRule[]) =>
-    decidingRules(rules).filter((rule) => rule.effect === "require_approval");
+    decidingRules(rules, input.toolName.toLowerCase()).filter(
+      (rule) => rule.effect === "require_approval",
+    );
   let askingRules = asking(matchingRules);
   if (askingRules.length === 0 && input.toolName === "paid_request")
     askingRules = asking(matchingRules.filter((rule) => !rule.forBot));
@@ -610,6 +637,9 @@ export function resolveActionApprovalForTools(input: {
     decisiveRules: [],
   };
 }
+
+/** One call as rules see it: the actions it runs, by the names rules match. */
+export type ApprovalCall = Omit<Parameters<typeof resolveActionApprovalForTools>[0], "rules">;
 
 /**
  * How much a space asks before acting. `never` runs everything without waiting, `auto` lets the approval model pass what

@@ -2,54 +2,52 @@ import type {
   EffectiveApprovalTarget,
   RpcInput,
   RpcOutput,
+  ScopedBatchAction,
   ActionApprovalRule as StoredActionApprovalRule,
 } from "@rakazo/contracts";
 import {
-  ANY_SITE_RULE_VALUE,
   APPROVAL_RULES_CHANGED,
   BUILTIN_TOOL_NAMES,
+  CATALOG_APPROVAL_TOOL,
+  connectionToolRuleValue,
   isBuiltinToolName,
   parseConnectionToolRuleValue,
 } from "@rakazo/contracts";
 import { humanizeToolName } from "../../messages/events.js";
 import { errorCode } from "../../primitives/user-error.js";
-import type { ActionApprovalRule, ApprovalMode } from "../action-approval.js";
+import type { ActionApprovalRule, ApprovalCall, ApprovalMode } from "../action-approval.js";
 import {
+  approvalRuleTargetKey,
   connectorToolRequiresApproval,
-  resolveActionApprovalDetail,
-  SITE_SENDING_TOOLS,
+  resolveActionApprovalForTools,
   toolAllowsStandingApproval,
 } from "../action-approval.js";
+import { approvalRequestRoute, catalogApprovalDetails } from "./approval-request.js";
 
 /** Whether a bot's own rules decide a tool or site differently than `rules` do without them. */
 export function botRulesDecide(
   botRules: readonly ActionApprovalRule[],
   rules: readonly ActionApprovalRule[],
-  target: {
-    matchKind: "tool" | "site";
-    matchValue: string;
-    names?: readonly string[];
-    viaConnector?: boolean;
-    siteTool?: string;
-  },
+  call: ApprovalCall,
 ): boolean {
-  const { matchKind, matchValue, names = [matchValue] } = target;
-  const [name = matchValue, ...toolAliases] = names;
-  const viaConnector = target.viaConnector ?? (matchKind === "tool" && !isBuiltinToolName(matchValue));
-  const tools =
-    matchKind === "tool" ? [name] : target.siteTool ? [target.siteTool] : [...SITE_SENDING_TOOLS];
-  const site =
-    matchKind === "site"
-      ? matchValue
-      : !viaConnector && SITE_SENDING_TOOLS.has(name)
-        ? ANY_SITE_RULE_VALUE
-        : undefined;
   const own = botRules.map((rule) => ({ ...rule, forBot: true }));
-  return tools.some((toolName) => {
-    const source = (candidates: ActionApprovalRule[]) =>
-      resolveActionApprovalDetail({ toolName, toolAliases, viaConnector, site, rules: candidates }).source;
-    return source([...rules, ...own]) !== source([...rules]);
-  });
+  const source = (candidates: ActionApprovalRule[]) =>
+    resolveActionApprovalForTools({ ...call, rules: candidates }).source;
+  return source([...rules, ...own]) !== source([...rules]);
+}
+
+/** What an Always allow answer covers: one site, or the call's tools or batch actions. */
+export type StandingApproval = { site?: string; tools: ReadonlyArray<string | ScopedBatchAction> };
+
+/** The rules that answer saves. */
+export function standingApprovalRules({ site, tools }: StandingApproval): ActionApprovalRule[] {
+  const effect = "always_allow";
+  if (site) return [{ effect, matchKind: "site", matchValue: site }];
+  return tools.map((tool) =>
+    typeof tool === "string"
+      ? { effect, matchKind: "tool", matchValue: tool }
+      : { effect, matchKind: "connection_tool", matchValue: connectionToolRuleValue(tool) },
+  );
 }
 
 /** The order rule lists group by: what goes through, what asks, what is refused. */
@@ -182,6 +180,29 @@ export function connectorToolApprovalIdentity(
   return { name: approvalName, aliases };
 }
 
+/** A stored call awaiting an answer, under the names the gate resolves it by. */
+export function storedApprovalCall(
+  effect: { kind: string; request: unknown },
+  { site, tools }: StandingApproval,
+): ApprovalCall {
+  const catalog = catalogApprovalDetails(effect.request, CATALOG_APPROVAL_TOOL);
+  const { name, aliases } = connectorToolApprovalIdentity(
+    effect.kind,
+    approvalRequestRoute(effect.request, CATALOG_APPROVAL_TOOL),
+    catalog?.toolName,
+  );
+  const viaConnector = !isBuiltinToolName(effect.kind);
+  if (site || tools.every((tool) => tool === effect.kind))
+    return { viaConnector, tools: [{ name, aliases }], site };
+  return {
+    viaConnector,
+    tools: tools.map((tool) =>
+      typeof tool === "string" ? { name: tool } : { ...tool, name: tool.path },
+    ),
+    wrapper: { name, aliases, forceAsk: tools.some((tool) => typeof tool !== "string") },
+  };
+}
+
 /** A site reads as itself; a tool, app or older category by its name. */
 export function approvalRuleLabel(rule: ActionApprovalRule): string {
   if (rule.matchKind === "connection_tool") {
@@ -215,15 +236,6 @@ export function approvalRulePath(rule: ActionApprovalRule): string | undefined {
   return rule.matchKind === "connection_tool"
     ? parseConnectionToolRuleValue(rule.matchValue)?.path
     : undefined;
-}
-
-/** The target within one match kind. Connection paths keep their case and ignore the display name. */
-export function approvalRuleTargetKey(matchKind: string, matchValue: string): string {
-  if (matchKind === "connection_tool") {
-    const target = parseConnectionToolRuleValue(matchValue);
-    if (target) return JSON.stringify([target.connectionId, target.path]);
-  }
-  return matchValue.toLowerCase();
 }
 
 export function withSavedApprovalRule(

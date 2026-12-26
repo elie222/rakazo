@@ -1,15 +1,12 @@
 import type { ApprovalRuleScope, EffectiveApprovalTarget, SettingsScope } from "@rakazo/contracts";
-import {
-  ANY_SITE_RULE_VALUE,
-  APPROVAL_RULES_CHANGED,
-  connectionToolRuleValue,
-  ScopedBatchAction,
-} from "@rakazo/contracts";
-import type { ActionApprovalRule } from "@rakazo/core";
+import { ANY_SITE_RULE_VALUE, APPROVAL_RULES_CHANGED, ScopedBatchAction } from "@rakazo/contracts";
+import type { ActionApprovalRule, StandingApproval } from "@rakazo/core";
 import {
   approvalRuleTargetKey,
   botRulesDecide,
   ClientError,
+  standingApprovalRules,
+  storedApprovalCall,
   toolAllowsStandingApproval,
 } from "@rakazo/core";
 import * as z from "zod";
@@ -412,47 +409,28 @@ export async function saveAutoReviewPreference(
   }
 }
 
-type StandingApproval = {
-  site: string | undefined;
-  tools: NonNullable<ReturnType<typeof storedBatchActions>>;
-};
-
-/** Whether the bot's own rules would still decide something this Always allow covers. */
+/** Whether the bot's own rules would still decide the call this Always allow answers. */
 export async function botRulesOutrank(
   tx: ConfirmationsTx,
   { botId, ...scope }: Scope & { botId: string },
-  { site, tools, siteTool }: StandingApproval & { siteTool: string },
+  effect: { kind: string; request: unknown },
+  approval: StandingApproval,
 ) {
   // Held until the answer commits, so a bot rule cannot be saved between this read and the write.
   await lockSpaceSettings(tx, scope);
   const rules = (await listApprovalRules(tx, scope, { botId })) as ActionApprovalRule[];
-  const matchKind = site ? "site" : "tool";
-  return (site ? [site] : tools).some(
-    (matchValue) =>
-      typeof matchValue === "string" &&
-      botRulesDecide(rules, [{ effect: "always_allow", matchKind, matchValue }], {
-        matchKind,
-        matchValue,
-        siteTool,
-      }),
+  return botRulesDecide(
+    rules,
+    standingApprovalRules(approval),
+    storedApprovalCall(effect, approval),
   );
 }
 
+/** Saved where the member's confirmations apply in this Space: the account or its override. */
 export async function saveStandingApprovals(
   tx: ConfirmationsTx,
   scope: Scope,
-  standingApproval: StandingApproval,
+  approval: StandingApproval,
 ) {
-  const { site, tools } = standingApproval;
-  // Saved where the member's confirmations apply in this Space: the account or its override.
-  for (const tool of site ? [site] : tools) {
-    const target =
-      typeof tool === "string"
-        ? { matchKind: site ? "site" : "tool", matchValue: tool }
-        : {
-            matchKind: "connection_tool",
-            matchValue: connectionToolRuleValue(tool),
-          };
-    await saveStandingApproval(tx, scope, target);
-  }
+  for (const rule of standingApprovalRules(approval)) await saveStandingApproval(tx, scope, rule);
 }

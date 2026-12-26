@@ -1,6 +1,6 @@
-import { connectionToolRuleValue } from "@rakazo/contracts";
+import { BUILTIN_TOOL_NAMES, connectionToolRuleValue } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import type { ActionApprovalRule, ApprovalMode } from "./approval/action-approval.js";
+import type { ActionApprovalRule, ApprovalCall, ApprovalMode } from "./approval/action-approval.js";
 import {
   applyJudgeDecision,
   approvalCardExpires,
@@ -9,8 +9,10 @@ import {
   approvalRuleApplies,
   approvalRuleChoices,
   approvalRuleEffectChoices,
+  appToolApprovalKey,
   batchActions,
   connectorKindFromToolName,
+  connectorToolApprovalIdentity,
   connectorToolRequiresApproval,
   decisiveActionApprovalRules,
   isApprovalAskBlock,
@@ -1035,6 +1037,90 @@ describe("one bot's rules", () => {
         { ...everySite, effect: "always_allow", forBot: true },
       ),
     ).toBe("allow");
+  });
+
+  it("reach a connected action only by a rule for that action, whichever built-in shares its name", () => {
+    const effects = [undefined, "always_allow", "require_approval", "deny"] as const;
+    const looser: string[] = [];
+    for (const name of BUILTIN_TOOL_NAMES) {
+      const route = {
+        connectorId: "demo",
+        resourceId: "mail",
+        connectionId: "work",
+        toolName: name,
+      };
+      const key = appToolApprovalKey(route)!;
+      const app = connectorToolApprovalIdentity(`${name}__work`, route);
+      const mcp = `mcp__files__${name}`;
+      const calls: Array<{ target: string; call: ApprovalCall }> = [
+        { target: name, call: { tools: [{ name }] } },
+        { target: key, call: { viaConnector: true, tools: [app] } },
+        { target: mcp, call: { viaConnector: true, tools: [{ name: mcp }] } },
+      ];
+      const sets = effects.flatMap((short) =>
+        effects.flatMap((full) =>
+          [key, mcp].map((value) =>
+            [
+              { effect: short, matchValue: name },
+              { effect: full, matchValue: value },
+            ].flatMap(({ effect, matchValue }) =>
+              effect ? [{ effect, matchKind: "tool" as const, matchValue }] : [],
+            ),
+          ),
+        ),
+      );
+      for (const { target, call } of calls) {
+        const decide = (rules: ActionApprovalRule[], mode: ApprovalMode) =>
+          planActionGate({
+            resolved: resolveActionApprovalForTools({ ...call, rules }),
+            mode,
+            consequential: true,
+            checkerConfigured: true,
+          });
+        for (const account of sets) {
+          for (const mode of ["ask", "auto"] as const) {
+            const alone = decide(account, mode);
+            for (const own of sets) {
+              const both = decide(
+                [...account, ...own.map((rule) => ({ ...rule, forBot: true }))],
+                mode,
+              );
+              const allowed = own.some(
+                (rule) => rule.effect === "always_allow" && rule.matchValue === target,
+              );
+              const order = ["deny", "ask", "judge", "allow"];
+              if (!allowed && order.indexOf(both) > order.indexOf(alone))
+                looser.push(JSON.stringify({ target, mode, account, own, alone, both }));
+            }
+          }
+        }
+      }
+    }
+    expect(looser).toEqual([]);
+  });
+
+  it("let Every site cover the page tools although it is not a rule for them", () => {
+    // Without that, equally specific rules for two targets would leave the account's Ask standing.
+    const allow = { ...everySite, effect: "always_allow", forBot: true } as const;
+    for (const toolName of ["web_fetch", "browser_navigate"])
+      expect(
+        resolveActionApprovalDetail({
+          toolName,
+          site: oneSite.matchValue,
+          rules: [{ effect: "require_approval", matchKind: "tool", matchValue: toolName }, allow],
+        }).decision,
+      ).toBe("allow");
+    // A watch is no page visit: the bot may create routines, but the member asks about sites.
+    expect(
+      resolveActionApprovalDetail({
+        toolName: "schedule_create",
+        site: oneSite.matchValue,
+        rules: [
+          { ...everySite, effect: "require_approval" },
+          { ...allow, matchKind: "tool", matchValue: "schedule_create" },
+        ],
+      }).decision,
+    ).toBe("ask");
   });
 
   it("never pass a block, or an Ask for a more specific target", () => {

@@ -13,6 +13,7 @@ import {
   loginAnswerValue,
   normalizeOneTimeCode,
 } from "@rakazo/contracts";
+import type { StandingApproval } from "@rakazo/core";
 import {
   ACTIVE_RUN_STATUSES,
   approvalEffectStatusSources,
@@ -319,9 +320,7 @@ async function commitAnswerRunInput(
       return null;
     }
   }
-  let standingApproval:
-    | { site: string | undefined; tools: NonNullable<ReturnType<typeof storedBatchActions>> }
-    | undefined;
+  let standingApproval: StandingApproval | undefined;
 
   if (approvalAsk) {
     if (pendingAsk.outgoingDraft && input.answer !== "deny") approvalAnswer = "allow";
@@ -372,14 +371,15 @@ async function commitAnswerRunInput(
         }
       }
       const scope = { userId: run.userId, spaceId: input.spaceId, botId: run.botId };
+      const approval = { site, tools };
       // A legacy card, or one the bot's own rules changed under, can still acknowledge one call.
       // Show what was actually approved.
       if (
         (!site && tools.length === 0) ||
-        (await botRulesOutrank(tx, scope, { site, tools, siteTool: approvalEffect.kind }))
+        (await botRulesOutrank(tx, scope, approvalEffect, approval))
       )
         approvalAnswer = "allow";
-      else standingApproval = { site, tools };
+      else standingApproval = approval;
     }
   }
 
