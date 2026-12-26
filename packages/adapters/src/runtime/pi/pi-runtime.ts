@@ -186,21 +186,21 @@ export class PiAgentRuntime implements AgentRuntime {
       let trackedBudget: ToolCallBudget | undefined;
       let yielded = false;
       let handBackFailed = false;
-      // Ends the turn only once the run's executor has saved it and handed the run back.
-      const handBack = (checkpoint: string, retryAt?: number) =>
+      // Queue behind the step's reply events and wait for the executor before the next request.
+      const saveStep = (checkpoint: string, action: "continue" | "yield", retryAt?: number) =>
         new Promise<boolean>((resolve) => {
           if (signal.aborted) return resolve(false);
           const stop = () => resolve(false);
           signal.addEventListener("abort", stop, { once: true });
-          queue.push({
-            type: "yielded",
-            retryAt,
-            checkpoint,
-            answer: (handedBack) => {
-              signal.removeEventListener("abort", stop);
-              resolve(handedBack);
-            },
-          });
+          const answer = (handedBack: boolean) => {
+            signal.removeEventListener("abort", stop);
+            resolve(handedBack);
+          };
+          queue.push(
+            action === "yield"
+              ? { type: "yielded", retryAt, checkpoint, answer }
+              : { type: "checkpoint", blob: checkpoint, resume: () => answer(false) },
+          );
         });
       let resumeHost: ToolHost | undefined;
       try {
@@ -676,14 +676,13 @@ export class PiAgentRuntime implements AgentRuntime {
               turn,
               turnSignal,
             );
-            // Between steps a stopping process hands the turn back, so the next process resumes
-            // here instead of repeating a step cut off at the drain limit. A running shell's
-            // output would only reach this process, so the turn keeps going until it is read.
-            // The hand-back is only a shortcut: when it fails, the turn goes on here as before.
+            // A process may die during the next model call without ever seeing a stop signal.
+            // Save only whole batches. A running shell still owes this process its output.
+            const handBack = request.yieldSignal?.aborted && !handBackFailed;
             if (
-              request.yieldSignal?.aborted &&
-              !handBackFailed &&
+              (handBack || (request.checkpointSteps && !host.toolCallBudget.exceeded)) &&
               turn.toolResults.length > 0 &&
+              !signal.aborted &&
               !turnSignal?.aborted &&
               !host.pausePending &&
               !output.terminatedReply &&
@@ -697,11 +696,13 @@ export class PiAgentRuntime implements AgentRuntime {
                   content: finishedShells,
                   timestamp: Date.now(),
                 });
-              if (await handBack(serializeTurnCheckpoint(checkpoint))) {
+              if (
+                await saveStep(serializeTurnCheckpoint(checkpoint), handBack ? "yield" : "continue")
+              ) {
                 yielded = true;
                 return { action: "end" };
               }
-              handBackFailed = true;
+              if (handBack) handBackFailed = true;
             }
             // An external abort still lets the run fail; internal stops end the loop cleanly.
             if (
@@ -894,7 +895,7 @@ export class PiAgentRuntime implements AgentRuntime {
                 { role: "user", content: CUT_REPLY_CONTINUATION_PROMPT, timestamp: Date.now() },
               );
             }
-            yielded = await handBack(serializeTurnCheckpoint(checkpoint), retryAt);
+            yielded = await saveStep(serializeTurnCheckpoint(checkpoint), "yield", retryAt);
             if (yielded) return;
           }
         }
