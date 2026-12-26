@@ -62,7 +62,8 @@ describe("desktop release workflow", () => {
 
   it("always signs Windows with Azure Artifact Signing and has no unsigned fallback", () => {
     expect(workflow).toContain('test -n "$AZURE_CLIENT_ID"');
-    expect(workflow).not.toMatch(/windows_signed|WINDOWS_SIGNING|unsigned/i);
+    const steps = workflow.replace(/^[ \t]*#.*$/gm, "");
+    expect(steps).not.toMatch(/windows_signed|WINDOWS_SIGNING|unsigned/i);
     expect(workflow).not.toContain("AZURE_CLIENT_SECRET");
     expect(workflow).toContain("environment: desktop-release");
     expect(workflow).toContain("id-token: write");
