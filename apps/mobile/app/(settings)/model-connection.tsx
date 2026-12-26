@@ -355,7 +355,7 @@ export default function ModelConnection() {
   });
   const retentionDirty =
     selected !== undefined && dataRetentionDirty(selected, zeroDataRetention, credential);
-  const daybreakChanged = selected !== undefined && daybreakDirty(selected, daybreak, credential);
+  const daybreakChanged = daybreakDirty(daybreak, credential);
   const gatewayDirty =
     modelRoutingDirty({ accountId, gatewayId, projectId, region }, credential) ||
     retentionDirty ||
@@ -746,7 +746,7 @@ export default function ModelConnection() {
             />
           ) : null
         ) : null}
-        {credential?.authKind === "oauth" && (selected.daybreakControl || credential.daybreak) ? (
+        {credential?.authKind === "oauth" && (credential.daybreakControl || credential.daybreak) ? (
           <DaybreakConnectionSection
             value={daybreak}
             dirty={daybreakChanged}

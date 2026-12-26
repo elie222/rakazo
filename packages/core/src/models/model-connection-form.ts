@@ -28,7 +28,6 @@ type CatalogModel = Pick<
   | "thinkingLevels"
   | "routingFields"
   | "dataRetentionControl"
-  | "daybreakControl"
   | "endpointPresets"
 >;
 type DefaultModel = { defaultProvider: string | null; defaultModel: string | null };
@@ -112,6 +111,7 @@ export function connectionFormFields(input: {
     | "region"
     | "zeroDataRetention"
     | "daybreak"
+    | "daybreakControl"
   >;
   /** Prefills a new OpenAI-compatible connection, such as a hosted preset. */
   presetBaseUrl?: string;
@@ -146,9 +146,8 @@ export function connectionFormFields(input: {
     ...(catalog.some((entry) => entry.provider === provider && entry.dataRetentionControl)
       ? { zeroDataRetention: credential?.zeroDataRetention === true }
       : {}),
-    ...(catalog.some((entry) => entry.provider === provider && entry.daybreakControl) ||
-    credential?.daybreak === true
-      ? { daybreak: credential?.daybreak === true }
+    ...(credential?.daybreakControl === true || credential?.daybreak === true
+      ? { daybreak: credential.daybreak === true }
       : {}),
   };
 }
@@ -167,13 +166,12 @@ export function dataRetentionDirty(
 
 /** Whether a ChatGPT connection's Daybreak toggle differs from the saved connection. */
 export function daybreakDirty(
-  selected: Pick<ModelCatalogEntry, "daybreakControl">,
   daybreak: boolean | undefined,
-  credential?: Pick<ModelCredential, "authKind" | "daybreak">,
+  credential?: Pick<ModelCredential, "authKind" | "daybreak" | "daybreakControl">,
 ): boolean {
   return (
     credential?.authKind === "oauth" &&
-    (selected.daybreakControl === true || credential.daybreak === true) &&
+    (credential.daybreakControl === true || credential.daybreak === true) &&
     (daybreak === true) !== (credential.daybreak === true)
   );
 }
@@ -237,7 +235,6 @@ export function modelConnectRequest(input: {
     | "thinkingLevels"
     | "routingFields"
     | "dataRetentionControl"
-    | "daybreakControl"
   >;
   credential?: Pick<
     ModelCredential,
@@ -249,6 +246,7 @@ export function modelConnectRequest(input: {
     | "cacheCapabilities"
     | "authKind"
     | "daybreak"
+    | "daybreakControl"
   >;
   credentialId: string | null;
   settingsOnly?: boolean;
@@ -341,7 +339,7 @@ export function modelConnectRequest(input: {
         ? { zeroDataRetention: form.zeroDataRetention === true }
         : {}),
       ...(credential?.authKind === "oauth" &&
-      (selected.daybreakControl || credential.daybreak === true)
+      (credential.daybreakControl === true || credential.daybreak === true)
         ? { daybreak: form.daybreak === true }
         : {}),
       modelId: selected.id,

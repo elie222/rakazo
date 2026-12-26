@@ -341,7 +341,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     Boolean(credential) &&
     ((needsRouting && modelRoutingDirty({ accountId, gatewayId, projectId, region }, credential)) ||
       (selected !== undefined && dataRetentionDirty(selected, zeroDataRetention, credential)) ||
-      (selected !== undefined && daybreakDirty(selected, daybreak, credential)));
+      daybreakDirty(daybreak, credential));
 
   /** Opens a connection (by id) or a new one (null) for the provider. */
   function chooseProvider(

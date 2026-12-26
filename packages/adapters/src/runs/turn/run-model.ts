@@ -426,6 +426,7 @@ async function resolveModelKeyMaterial(
   projectId?: string;
   region?: string;
   zeroDataRetention?: boolean;
+  cyberAccessProgram?: AgentRunRequest["model"]["cyberAccessProgram"];
   baseUrl?: string;
   apiProtocol?: AgentRunRequest["model"]["apiProtocol"];
   headers?: Record<string, string>;
@@ -537,7 +538,7 @@ async function resolveModelKeyMaterial(
       return {
         ...fields,
         apiKey: resolved.apiKey,
-        ...(cyberAccessProgram ? { cyberAccessProgram } : {}),
+        cyberAccessProgram,
         contextWindow: fields.contextWindow ?? liveCodex?.contextWindow,
         reasoning: liveCodex?.reasoningEfforts.length ? true : fields.reasoning,
         thinkingLevel: savedThinkingLevel(
@@ -622,6 +623,7 @@ export function resolvedModelRunFields(
     ...(resolved.projectId ? { projectId: resolved.projectId } : {}),
     ...(resolved.region ? { region: resolved.region } : {}),
     ...(resolved.zeroDataRetention ? { zeroDataRetention: true } : {}),
+    ...(resolved.cyberAccessProgram ? { cyberAccessProgram: resolved.cyberAccessProgram } : {}),
     baseUrl: resolved.baseUrl,
     apiProtocol: resolved.apiProtocol,
     headers: resolved.headers,

@@ -4,6 +4,7 @@ import type { ThinkingLevel } from "@rakazo/contracts";
 import { ThinkingLevelSchema } from "@rakazo/contracts";
 import { isTimeoutError, readResponseWithin } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import type { CyberAccessProgram } from "../../../models/endpoints/codex-model-fields.js";
 import {
   CODEX_CLIENT_VERSION,
@@ -297,7 +298,10 @@ export async function codexLiveModel(
   if (!catalog || secret.kind !== "oauth" || secret.reconnectRequired) return undefined;
   const account = codexAccountHandle(secret.credential, opts?.onExpiredToken);
   if (!account) return undefined;
-  const models = await catalog.read(userId, account, opts).catch(() => undefined);
+  const models = await bestEffort(
+    "read Codex live catalog for Daybreak capability",
+    catalog.read(userId, account, opts),
+  );
   return models?.find((model) => model.slug === modelId);
 }
 
@@ -310,6 +314,23 @@ export async function codexLiveListsModel(
   opts?: CodexLiveReadOptions,
 ): Promise<boolean> {
   return Boolean(await codexLiveModel(catalog, userId, secret, modelId, opts));
+}
+
+/** Whether this specific ChatGPT OAuth account's live catalog offers optional Daybreak. */
+export async function codexLiveSupportsOptionalDaybreak(
+  catalog: CodexLiveCatalog | undefined,
+  userId: string,
+  secret: StoredModelSecret,
+  opts?: CodexLiveReadOptions,
+): Promise<boolean> {
+  if (!catalog || secret.kind !== "oauth" || secret.reconnectRequired) return false;
+  const account = codexAccountHandle(secret.credential, opts?.onExpiredToken);
+  if (!account) return false;
+  const models = await bestEffort(
+    "read Codex live catalog for Daybreak capability",
+    catalog.read(userId, account, opts),
+  );
+  return Boolean(models?.some((model) => supportsOptionalDaybreak(model.cyberAccessPrograms)));
 }
 
 function knownCodexSlugs(): Set<string> {
@@ -337,7 +358,10 @@ export async function resolveCodexOAuthDefaultModel(
   if (!catalog || secret.kind !== "oauth" || secret.reconnectRequired) return requested;
   const account = codexAccountHandle(secret.credential, opts?.onExpiredToken);
   if (!account) return requested;
-  const models = await catalog.read(userId, account, opts).catch(() => undefined);
+  const models = await bestEffort(
+    "read Codex live catalog for Daybreak capability",
+    catalog.read(userId, account, opts),
+  );
   if (!models?.length || !models.some((model) => knownCodexSlugs().has(model.slug)))
     return requested;
 
@@ -455,26 +479,18 @@ export function applyCodexLiveCatalog(
   const candidateIds = new Set(
     oauthCodexSecretIds(auth).flatMap((secretId) => [...(trusted.get(secretId)?.keys() ?? [])]),
   );
-  const daybreakControlFor = (live: ReadonlyMap<string, CodexCatalogModel> | undefined) =>
-    Boolean(
-      live &&
-        [...live.values()].some((model) => supportsOptionalDaybreak(model.cyberAccessPrograms)),
-    );
   for (const id of candidateIds) {
     if (knownSlugs.has(id)) continue;
     const entry = liveCatalogEntry(CHATGPT_OAUTH_PROVIDER, id);
-    const live = entry ? resolve(entry) : undefined;
-    const model = live?.get(id);
-    if (entry && model)
-      additions.push(withLiveFields(entry, model, daybreakControlFor(live), true));
+    const model = entry && resolve(entry)?.get(id);
+    if (entry && model) additions.push(withLiveFields(entry, model, true));
   }
   return overlayLiveCatalog(
     retained,
     listPiCatalog(),
     (entry) => {
-      const live = resolve(entry);
-      const model = live?.get(entry.id);
-      return model ? withLiveFields(entry, model, daybreakControlFor(live), false) : undefined;
+      const model = resolve(entry)?.get(entry.id);
+      return model ? withLiveFields(entry, model, false) : undefined;
     },
     additions,
   );
@@ -483,7 +499,6 @@ export function applyCodexLiveCatalog(
 function withLiveFields(
   entry: PiCatalogEntry,
   model: CodexCatalogModel,
-  daybreakControl: boolean,
   isAddition: boolean,
 ): PiCatalogEntry {
   const thinkingLevels = liveThinkingLevels(model);
@@ -498,12 +513,9 @@ function withLiveFields(
     isAddition && model.displayName
       ? { ...withContext, label: catalogModelLabel(entry.id, model.displayName) }
       : withContext;
-  const withDaybreak = daybreakControl
-    ? { ...withLabel, daybreakControl: true as const }
-    : withLabel;
   return thinkingLevels
-    ? { ...withDaybreak, reasoning: true, thinkingLevels }
-    : { ...withDaybreak, reasoning: entry.reasoning || model.reasoningEfforts.length > 0 };
+    ? { ...withLabel, reasoning: true, thinkingLevels }
+    : { ...withLabel, reasoning: entry.reasoning || model.reasoningEfforts.length > 0 };
 }
 
 function liveThinkingLevels(model: CodexCatalogModel): ThinkingLevel[] | undefined {

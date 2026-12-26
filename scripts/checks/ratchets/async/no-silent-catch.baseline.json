@@ -217,7 +217,7 @@
   "packages/adapters/src/runs/turn/run-turn.ts": 1,
   "packages/adapters/src/runs/wakeups/job-reconciler.ts": 1,
   "packages/adapters/src/runs/wakeups/wakeup.ts": 5,
-  "packages/adapters/src/runtime/pi/models/pi-codex-catalog.ts": 4,
+  "packages/adapters/src/runtime/pi/models/pi-codex-catalog.ts": 2,
   "packages/adapters/src/runtime/pi/models/pi-credentials.ts": 2,
   "packages/adapters/src/runtime/pi/models/pi-models.ts": 1,
   "packages/adapters/src/runtime/pi/models/pi-openai-compatible-provider.ts": 5,

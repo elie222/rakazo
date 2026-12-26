@@ -11,6 +11,7 @@ import {
   CodexCatalogCache,
   codexLiveCatalogsForSpace,
   codexLiveListsModel,
+  codexLiveSupportsOptionalDaybreak,
   fetchCodexCatalog,
   parseCodexCatalog,
   resolveCodexOAuthDefaultModel,
@@ -1365,7 +1366,7 @@ describe("applyCodexLiveCatalog", () => {
     expect(imagesOf(parsed(["text"]), terra)).toBe(false);
   });
 
-  it("parses available_access_programs, display_name, and sets daybreakControl only for optional Daybreak", () => {
+  it("parses available_access_programs, display_name, and reports per-account optional Daybreak", async () => {
     const parsed = parseCodexCatalog(
       catalogPayload([
         {
@@ -1395,31 +1396,32 @@ describe("applyCodexLiveCatalog", () => {
     expect(parsed![1]?.cyberAccessPrograms).toEqual(["daybreak_red"]);
 
     const merged = applyCodexLiveCatalog(base, oauthAuth, liveFor({ "secret-a": parsed! }));
-    const solEntry = merged.find(
-      (entry) => entry.provider === CHATGPT_OAUTH_PROVIDER && entry.id === SOL,
-    );
     const cyberEntry = merged.find(
       (entry) => entry.provider === CHATGPT_OAUTH_PROVIDER && entry.id === "gpt-6.2-cyber",
     );
-    expect(solEntry?.daybreakControl).toBe(true);
     expect(cyberEntry?.label).toBe("GPT-6.2 Cyber");
-    expect(cyberEntry?.daybreakControl).toBe(true);
 
-    // An account with only Daybreak-only models (no optional dual-mode model) needs no toggle.
-    const daybreakOnly = applyCodexLiveCatalog(
-      base,
-      oauthAuth,
-      liveFor({
-        "secret-a": [
-          liveModel(SOL, { cyberAccessPrograms: ["standard"] }),
-          liveModel("gpt-6.2-cyber", { cyberAccessPrograms: ["daybreak_red"] }),
-        ],
-      }),
-    );
+    const oauthSecret = parseModelSecret(oauthPlaintext());
     expect(
-      daybreakOnly.find((entry) => entry.provider === CHATGPT_OAUTH_PROVIDER && entry.id === SOL)
-        ?.daybreakControl,
-    ).toBeUndefined();
+      await codexLiveSupportsOptionalDaybreak(
+        { read: async () => parsed! },
+        "user-test",
+        oauthSecret,
+      ),
+    ).toBe(true);
+    // An account with only Daybreak-only models (no optional dual-mode model) needs no toggle.
+    expect(
+      await codexLiveSupportsOptionalDaybreak(
+        {
+          read: async () => [
+            liveModel(SOL, { cyberAccessPrograms: ["standard"] }),
+            liveModel("gpt-6.2-cyber", { cyberAccessPrograms: ["daybreak_red"] }),
+          ],
+        },
+        "user-test",
+        oauthSecret,
+      ),
+    ).toBe(false);
 
     // Malformed available_access_programs rejects the catalog rather than silently wiping it.
     expect(

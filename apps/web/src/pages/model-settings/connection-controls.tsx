@@ -181,7 +181,7 @@ export function ConnectionControls({
         </div>
       ) : null}
 
-      {credential?.authKind === "oauth" && (selected?.daybreakControl || credential.daybreak) ? (
+      {credential?.authKind === "oauth" && (credential.daybreakControl || credential.daybreak) ? (
         <div className="mt-5 first:mt-0 flex items-center justify-between gap-3">
           <Label htmlFor="model-daybreak" className="text-body font-normal">
             <Trans>Daybreak</Trans>
