@@ -426,6 +426,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["models/refreshCliModels", { provider: "test", credentialId: "missing-connection" }],
       ["models/rename"],
       ["models/saveModelSettings"],
+      ["models/testCompatibleModel"],
       ["models/disconnectPreview"],
       ["models/disconnect"],
       ["models/deployment/get"],

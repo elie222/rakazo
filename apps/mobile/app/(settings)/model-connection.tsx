@@ -561,13 +561,13 @@ export default function ModelConnection() {
     <Text style={styles.secondary}>{savedNotice}</Text>
   ) : null;
 
-  const savedHeaderEndpointMatches = savedCompatibleEndpointMatches(baseUrl, credential?.baseUrl);
-  const visibleHeaderRows =
-    headerRows ??
-    (savedHeaderEndpointMatches ? (credential?.headerNames ?? []) : []).map((name) => ({
-      name,
-      value: "",
-    }));
+  function toggleAdvanced() {
+    setShowAdvanced((visible) => !visible);
+  }
+
+  const savedHeaderNames = savedCompatibleEndpointMatches(baseUrl, credential?.baseUrl)
+    ? (credential?.headerNames ?? [])
+    : [];
   function changeHeaderRows(rows: ModelHeaderRow[]) {
     setHeaderRows(rows);
     resetOpenAiCompatibleProbe();
@@ -650,12 +650,10 @@ export default function ModelConnection() {
       probeLabels={menuLabels}
       probeModels={probeModels}
       showAdvanced={showAdvanced}
-      onToggleAdvanced={() => setShowAdvanced((visible) => !visible)}
-      headerRows={visibleHeaderRows}
+      onToggleAdvanced={toggleAdvanced}
+      headerRows={headerRows ?? savedHeaderNames.map((name) => ({ name, value: "" }))}
       onChangeHeaderRows={changeHeaderRows}
-      savedHeaderPlaceholder={(row) =>
-        savedHeaderEndpointMatches && (credential?.headerNames?.includes(row.name) ?? false)
-      }
+      savedHeaderPlaceholder={(row) => savedHeaderNames.includes(row.name)}
     />
   ) : null;
 

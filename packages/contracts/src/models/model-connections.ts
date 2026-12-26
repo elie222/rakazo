@@ -134,6 +134,17 @@ export const ModelSettingsSaveSchema = z.object({
 });
 export type ModelSettingsSave = z.infer<typeof ModelSettingsSaveSchema>;
 
+export const ModelTestResultSchema = z.enum([
+  "tool",
+  "reply",
+  "auth",
+  "rejected",
+  "incomplete",
+  "unreachable",
+  "timeout",
+]);
+export type ModelTestResult = z.infer<typeof ModelTestResultSchema>;
+
 export const ModelCredentialSchema = z.object({
   canRefreshModels: z.boolean().optional(),
   modelSettingsReadOnly: z.boolean().optional(),
@@ -142,6 +153,8 @@ export const ModelCredentialSchema = z.object({
   preferenceRank: z.number().int().nonnegative().optional(),
   /** The saved routing preference when modelId shows the Space main model instead. */
   preferenceModelId: z.string().nullable().optional(),
+  /** The connection's own effort when the picker shows the Space main model's effort. */
+  preferenceThinkingLevel: ThinkingLevelSchema.nullable().optional(),
   /** Space pin shown in the picker but absent from the server's enabled list. */
   displayOnlyModelId: z.string().optional(),
   ...ModelContextLimitsSchema.shape,

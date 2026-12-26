@@ -757,6 +757,7 @@ async function memberSpaceNavigation(
           unread: group.unread,
           snoozedUntil: group.snoozedUntil,
           muted: group.muted,
+          canDelete: group.canDelete,
           updatedAt: group.updatedAt,
         })),
         externalConversations: externalConversations.filter(

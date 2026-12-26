@@ -87,7 +87,12 @@ export function voiceConnectionForm(input: {
   entry:
     | Pick<
         VoiceCatalogEntry,
-        "id" | "keyless" | "serverEndpoint" | "modelConnections" | "modelSignIn"
+        | "id"
+        | "keyless"
+        | "serverEndpoint"
+        | "modelConnectionOnly"
+        | "modelConnections"
+        | "modelSignIn"
       >
     | undefined;
   credential:
@@ -109,8 +114,9 @@ export function voiceConnectionForm(input: {
   const serverEndpoint = input.entry?.serverEndpoint ?? Boolean(input.credential?.endpoint);
   const minKeyLength = input.entry?.keyless || serverEndpoint ? 0 : MIN_VOICE_API_KEY_LENGTH;
   const canConnect =
-    Boolean(input.entry?.keyless) ||
-    (serverEndpoint ? Boolean(input.baseUrl.trim()) : typedKey.length >= minKeyLength);
+    !input.entry?.modelConnectionOnly &&
+    (Boolean(input.entry?.keyless) ||
+      (serverEndpoint ? Boolean(input.baseUrl.trim()) : typedKey.length >= minKeyLength));
   const choices = input.entry?.modelConnections ?? [];
   const bound = input.credential?.modelCredentialId;
   const linked =

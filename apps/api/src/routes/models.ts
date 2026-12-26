@@ -6,7 +6,6 @@ import {
   assertInboundMainModel,
   assertModelProviderAllowed,
   assertPersonalCliAvailable,
-  compatibleEndpointPreset,
   connectablePersonalCli,
   finishOwnerCliCleanup,
   hasOwnerCliProfiles,
@@ -19,16 +18,12 @@ import {
   ownerCliCleanupJob,
   prepareStoredModelAuth,
   probeCatalogProviderModels,
-  probeOpenAiCompatibleModels,
   probePersonalCliModels,
   providerCatalogCache,
-  readModelCredential,
   selectDefaultCredentialId,
   serializeModelSecret,
   setMediaModel,
   signInOwnerCli,
-  storedOpenAiCompatibleProbeHeaders,
-  storedOpenAiCompatibleProbeKey,
   subscriptionSignInChoice,
   UNAVAILABLE_MODEL_FOR_AUTH_MESSAGE,
 } from "@rakazo/adapters";
@@ -47,7 +42,6 @@ import {
   defaultModelCredentialCandidates,
   deleteUnreferencedCredentialSecret,
   deploymentModelChangesScope,
-  findModelCredential,
   lockValidatedCliConnection,
   modelCredentialProviderFilter,
   modelRoleTarget,
@@ -65,7 +59,6 @@ import {
   disconnectedModelChoices,
   modelDisconnectPreview,
 } from "../bots/model-pins.js";
-import { mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
 import {
   getDeploymentModelSettings,
   updateDeploymentModelSettings,
@@ -90,6 +83,7 @@ import {
   throwIfAborted,
 } from "../models/model-credentials.js";
 import { cliCatalog, refreshCliModels } from "../models/refresh-cli-models.js";
+import { compatibleModelRoutes } from "./compatible-models.js";
 import type { RouterContext } from "./context.js";
 import { organizationModelConnectionRoutes } from "./organization-model-connections.js";
 
@@ -337,87 +331,7 @@ export function modelsRoutes(ctx: RouterContext) {
           throw error;
         }
       }),
-      probeOpenAiCompatible: authed.models.probeOpenAiCompatible.handler(
-        async ({ context, input }) => {
-          await requirePersonalModels(deps, context.actor);
-          assertModelProviderAllowed(OPENAI_COMPATIBLE_PROVIDER_ID);
-          const preset = compatibleEndpointPreset(input.baseUrl);
-          let apiKey = input.apiKey;
-          let headers = input.headers;
-          if (!preset?.publicModels && (!apiKey?.trim() || headers === undefined)) {
-            try {
-              const preferred = await findModelCredential(
-                deps.prisma,
-                context.actor,
-                OPENAI_COMPATIBLE_PROVIDER_ID,
-              );
-              const credentials = await deps.prisma.userModelCredential.findMany({
-                where: { userId: context.actor.userId, provider: OPENAI_COMPATIBLE_PROVIDER_ID },
-                orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-              });
-              const candidates = input.credentialId
-                ? credentials.filter((credential) => credential.id === input.credentialId)
-                : preferred
-                  ? [
-                      preferred,
-                      ...credentials.filter((credential) => credential.id !== preferred.id),
-                    ]
-                  : credentials;
-              const secrets = await deps.prisma.secret.findMany({
-                where: {
-                  id: { in: candidates.map((credential) => credential.secretId) },
-                  userId: context.actor.userId,
-                  spaceId: null,
-                },
-                select: { id: true, ciphertext: true },
-              });
-              const ciphertexts = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
-              for (const credential of candidates) {
-                const ciphertext = ciphertexts.get(credential.secretId);
-                if (!ciphertext) continue;
-                try {
-                  const plaintext = await readModelCredential(
-                    deps.secrets,
-                    ciphertext,
-                    credential.secretId,
-                    "probe",
-                  );
-                  const savedKey = storedOpenAiCompatibleProbeKey(input.baseUrl, plaintext);
-                  const savedHeaders = storedOpenAiCompatibleProbeHeaders(input.baseUrl, plaintext);
-                  if (!savedKey && savedHeaders === undefined) continue;
-                  // A saved key and its routing headers are one credential. Explicit
-                  // replacements may override either field, but never borrow from another row.
-                  if (!apiKey?.trim()) apiKey = savedKey;
-                  headers ??= savedHeaders;
-                  break;
-                } catch {
-                  // An unreadable secret must not prevent trying the remaining credentials.
-                }
-              }
-            } catch {
-              // An unavailable saved key must not prevent a keyless probe.
-            }
-          }
-          try {
-            const modelLabels: Record<string, string> = Object.create(null);
-            const models = await probeOpenAiCompatibleModels(
-              { ...input, apiKey, headers },
-              preset ? deps.modelConnectionFetch : undefined,
-              context.signal,
-              {
-                allowPrivate: mayUsePrivateEndpoint(deps),
-                catalogProbe: preset !== undefined,
-                onLabel: (id, name) => {
-                  modelLabels[id] = name;
-                },
-              },
-            );
-            return Object.keys(modelLabels).length ? { models, modelLabels } : { models };
-          } catch (error) {
-            throw probeRefusal(error, { apiKey, headers });
-          }
-        },
-      ),
+      ...compatibleModelRoutes(ctx),
       probeCatalog: authed.models.probeCatalog.handler(async ({ context, input }) => {
         await requirePersonalModels(deps, context.actor);
         assertModelProviderAllowed(input.provider);

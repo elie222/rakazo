@@ -37,6 +37,8 @@ export function CallLayout() {
         {...voice}
         bots={calls}
         transcribe={voiceStatus ? Boolean(voiceStatus.transcribe) : undefined}
+        realtime={voiceStatus ? Boolean(voiceStatus.realtime) : undefined}
+        realtimeOnly={voiceStatus?.realtimeOnly}
         onAnswered={(botId, answeredSpaceId) => {
           // Stay on this page if another tab switched Spaces, so opening the shell does not reload and drop the call.
           const current = selectedSpaceId();
