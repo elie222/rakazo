@@ -6,6 +6,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SkillScreen from "../../app/(settings)/skill";
+import SkillChangesScreen from "../../app/(settings)/skill/changes";
 import { announceToScreenReader } from "../native/announce";
 import { queryClient } from "../query/query";
 
@@ -15,6 +16,11 @@ vi.mock("../spaces/organizations", () => ({
 }));
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: ({ children }: { children: ReactNode }) => children,
+  SettingsRow: ({ title, onPress }: { title: string; onPress: () => void }) => (
+    <button type="button" onClick={onPress}>
+      {title}
+    </button>
+  ),
   SettingsSwitch: ({ value, onChange }: { value: boolean; onChange: (value: boolean) => void }) => (
     <button type="button" onClick={() => onChange(!value)}>
       Share with organization
@@ -37,7 +43,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
 vi.mock("../appearance/appearance", () => ({
-  mobileTokens: () => ({ primary: "#000", destructive: "#f00" }),
+  mobileTokens: () => ({ primary: "#000", destructive: "#f00", success: "#0f0" }),
 }));
 vi.mock("../native/native", () => ({
   native: {},
@@ -499,4 +505,49 @@ it("keeps Save disabled when a refresh started before the update returns old tex
   await settle();
   expect(editor().value).toBe("beta");
   expect(headerSave().save?.disabled).toBe(true);
+});
+
+it("shows the rolled back text in the skill screen underneath", async () => {
+  mocks.params = { id: own.id };
+  let undone = false;
+  mocks.rpc.mockImplementation(async (proc: string) => {
+    if (proc === "agentSkills/get") return own;
+    if (proc === "agentSkills/setEditUndone") {
+      undone = true;
+      return { ...own, content: "before" };
+    }
+    if (proc === "agentSkills/history")
+      return [
+        {
+          id: "edit-1",
+          path: null,
+          createdAt: new Date(0).toISOString(),
+          undone,
+          canToggle: true,
+          diff: "+ after",
+        },
+      ];
+    throw new Error(`Unexpected ${proc}`);
+  });
+  await act(async () =>
+    root.render(
+      <>
+        <SkillScreen />
+        <SkillChangesScreen />
+      </>,
+    ),
+  );
+  await settle();
+  await type(`${own.content}x`);
+  await type(own.content);
+  await act(async () => button("Roll back").click());
+  await settle();
+  expect(mocks.rpc).toHaveBeenCalledWith(
+    "agentSkills/setEditUndone",
+    { skillId: own.id, editId: "edit-1", undone: true },
+    pinned,
+  );
+  expect(editor().value).toBe("before");
+  expect(headerSave().save?.disabled).toBe(true);
+  expect(button("Redo")).toBeTruthy();
 });

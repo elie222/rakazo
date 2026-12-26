@@ -1,0 +1,111 @@
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { AgentSkillEdit } from "@rakazo/contracts";
+import {
+  Button,
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockContent,
+  CodeBlockHeader,
+  CodeBlockLine,
+  CodeBlockTitle,
+  SectionHeading,
+  Skeleton,
+} from "@rakazo/ui-web";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowLeft } from "lucide-react";
+import { Notice } from "../../components/Notice";
+import { formatRelativeTime } from "../../lib/locale/relative-time";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { errorText } from "../../lib/query/user-error";
+
+const LINE_VARIANTS: Record<string, "added" | "removed"> = {
+  "+": "added",
+  "-": "removed",
+};
+
+/** Each edit to a skill, with roll back or redo on the bot's latest one. */
+export function SkillHistory({ skillId, onBack }: { skillId: string; onBack: () => void }) {
+  const { t } = useLingui();
+  const queries = useSpaceQueries();
+  const history = useQuery({
+    ...queries.agentSkills.history.queryOptions({ input: { skillId } }),
+    refetchOnMount: "always",
+  });
+  const toggle = useSave({
+    save: (edit: AgentSkillEdit, rpc) =>
+      rpc.agentSkills.setEditUndone({ skillId, editId: edit.id, undone: !edit.undone }),
+    stale: [queries.agentSkills.key()],
+    failed: t`Could not save skill`,
+    onFailed: () => void history.refetch(),
+  });
+
+  return (
+    <div className="space-y-4" data-testid="skill-history">
+      <div className="flex items-center gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="-ms-2 text-muted-foreground"
+          aria-label={t`Back`}
+          disabled={toggle.pending}
+          onClick={onBack}
+        >
+          <ArrowLeft className="rtl:rotate-180" />
+        </Button>
+        <SectionHeading as="h3" variant="heading">
+          <Trans>Changes</Trans>
+        </SectionHeading>
+      </div>
+      {history.isPending ? <Skeleton className="h-10 w-full" /> : null}
+      {history.isError ? (
+        <Notice tone="error">{errorText(history.error, t`Could not load skill`)}</Notice>
+      ) : null}
+      {history.data?.length === 0 ? (
+        <p className="text-body text-muted-foreground">
+          <Trans>No changes yet</Trans>
+        </p>
+      ) : null}
+      {history.data?.map((edit) => (
+        <div key={edit.id} className="space-y-1.5">
+          <div className="flex min-h-7 flex-wrap items-center gap-x-2 text-body-sm text-muted-foreground">
+            <span className="text-foreground" dir="auto">
+              {edit.botName ?? t`You`}
+            </span>
+            <time dateTime={edit.createdAt}>{formatRelativeTime(edit.createdAt)}</time>
+            {edit.undone ? (
+              <span>
+                <Trans>Rolled back</Trans>
+              </span>
+            ) : null}
+          </div>
+          <CodeBlock size="sm">
+            <CodeBlockHeader>
+              <CodeBlockTitle>{edit.path ?? "SKILL.md"}</CodeBlockTitle>
+              {edit.canToggle ? (
+                <CodeBlockActions>
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    type="button"
+                    disabled={toggle.pending}
+                    onClick={() => toggle.run(edit)}
+                  >
+                    {edit.undone ? <Trans>Redo</Trans> : <Trans>Roll back</Trans>}
+                  </Button>
+                </CodeBlockActions>
+              ) : null}
+            </CodeBlockHeader>
+            <CodeBlockContent wrap>
+              {edit.diff.split("\n").map((line, index) => (
+                <CodeBlockLine key={index} variant={LINE_VARIANTS[line.charAt(0)]}>
+                  {line.slice(2)}
+                </CodeBlockLine>
+              ))}
+            </CodeBlockContent>
+          </CodeBlock>
+        </div>
+      ))}
+    </div>
+  );
+}

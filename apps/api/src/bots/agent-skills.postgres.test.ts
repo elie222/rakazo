@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { skillManageFromTool } from "@rakazo/adapters";
+import type { Actor } from "@rakazo/contracts";
+import { buildSkillMd } from "@rakazo/core";
 import { asSystem, createDb, runAsTenant } from "@rakazo/db";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAgentSkillsService } from "./agent-skills.js";
 
 const runtimeUrl = process.env.DATABASE_URL;
@@ -107,5 +110,235 @@ describePostgres("renaming a skill under PostgreSQL row-level security", () => {
         await db.pool.end();
       }
     }
+  });
+});
+
+describePostgres("skill history under PostgreSQL row-level security", () => {
+  const db = createDb(runtimeUrl ?? "postgres://unused");
+  const fixtures = asSystem(db.prisma);
+  const service = createAgentSkillsService(db.prisma);
+  const organizationId = randomUUID();
+  const actorFor = (name: string): Actor => ({
+    spaceId: randomUUID(),
+    userId: randomUUID(),
+    email: `${name}-${organizationId}@rakazo.test`,
+    isDeploymentOwner: false,
+  });
+  const actor = actorFor("owner");
+  const stranger = actorFor("stranger");
+  let botId = "";
+
+  beforeAll(async () => {
+    await fixtures.organization.create({
+      data: { id: organizationId, slug: organizationId, name: "History", createdAt: new Date() },
+    });
+    for (const { userId, spaceId, email } of [actor, stranger]) {
+      await fixtures.user.create({ data: { id: userId, name: "Person", email } });
+      await fixtures.space.create({ data: { id: spaceId, organizationId, name: "Space" } });
+    }
+    const bot = await fixtures.bot.create({
+      data: { spaceId: actor.spaceId, userId: actor.userId, name: "Review bot", color: "gray" },
+    });
+    botId = bot.id;
+  });
+
+  afterAll(async () => {
+    await fixtures.organization.deleteMany({ where: { id: organizationId } });
+    await fixtures.user.deleteMany({ where: { id: { in: [actor.userId, stranger.userId] } } });
+    await db.prisma.$disconnect();
+    await db.pool.end();
+  });
+
+  const document = (name: string, body: string) =>
+    buildSkillMd({ name, description: "Review steps", body });
+
+  async function setup(name: string) {
+    const { id: skillId } = await service.create(actor, { content: document(name, "One") });
+    const bot = async (input: Parameters<typeof skillManageFromTool>[2]) =>
+      expect(
+        await skillManageFromTool(
+          db.prisma,
+          { ...actor, botName: "Review bot" },
+          { skillId, ...input },
+        ),
+      ).toMatchObject({ ok: true });
+    const content = async () => (await service.get(actor, { skillId })).content;
+    const files = async () =>
+      (await db.prisma.agentSkill.findUniqueOrThrow({ where: { id: skillId } })).files;
+    const history = () => service.history(actor, skillId);
+    const undo = async (undone = true) =>
+      service.setEditUndone(actor, { skillId, editId: (await history())[0]!.id, undone });
+    return { skillId, bot, content, files, history, undo };
+  }
+  const asActor = (run: () => Promise<void>) => () => runAsTenant(actor, run);
+
+  it(
+    "rolls back and redoes the bot's text change, and refuses a repeated roll back",
+    asActor(async () => {
+      const skill = await setup("text");
+      await skill.bot({ action: "patch", old_string: "One", new_string: "Two" });
+      const [edit] = await skill.history();
+      expect(edit).toMatchObject({ botName: "Review bot", canToggle: true });
+      expect(
+        await db.prisma.agentSkill.findUniqueOrThrow({
+          where: { id: skill.skillId },
+          include: { availableIn: true },
+        }),
+      ).not.toHaveProperty("edits");
+      expect(edit!.diff).toContain("\n- One\n+ Two");
+      await skill.undo();
+      await expect(skill.undo()).rejects.toMatchObject({ kind: "CONFLICT" });
+      expect(await skill.content()).toBe(document("text", "One"));
+      await skill.undo(false);
+      expect(await skill.content()).toBe(document("text", "Two"));
+      expect(await skill.history()).toHaveLength(1);
+    }),
+  );
+
+  it(
+    "rolls back a file the bot added, patched or removed",
+    asActor(async () => {
+      const skill = await setup("files");
+      const file = "references/a.md";
+      await skill.bot({ action: "write_file", file, file_content: "- a\n- c" });
+      expect((await skill.history())[0]!.diff).toBe("+ - a\n+ - c");
+      await skill.undo();
+      expect(await skill.files()).toEqual({});
+      await skill.undo(false);
+      await skill.bot({ action: "patch", file, old_string: "a", new_string: "b" });
+      await skill.undo();
+      expect(await skill.files()).toEqual({ [file]: "- a\n- c" });
+      await skill.bot({ action: "remove_file", file });
+      expect((await skill.history())[0]).toMatchObject({ path: file, canToggle: true });
+      await skill.undo();
+      expect(await skill.files()).toEqual({ [file]: "- a\n- c" });
+    }),
+  );
+
+  it(
+    "never overwrites a newer edit by a person, even one made by a release without history",
+    asActor(async () => {
+      const skill = await setup("newer");
+      await skill.bot({ action: "update", body: "Two" });
+      const [botEdit] = await skill.history();
+      const refused = () =>
+        expect(
+          service.setEditUndone(actor, {
+            skillId: skill.skillId,
+            editId: botEdit!.id,
+            undone: true,
+          }),
+        ).rejects.toMatchObject({ kind: "CONFLICT" });
+
+      await service.update(actor, { skillId: skill.skillId, body: "Mine" });
+      expect(await skill.history()).toMatchObject([
+        { botName: undefined, canToggle: false },
+        { botName: "Review bot", canToggle: false },
+      ]);
+      await refused();
+      expect(await skill.content()).toBe(document("newer", "Mine"));
+
+      await db.prisma.agentSkill.update({
+        where: { id: skill.skillId },
+        data: { content: document("newer", "Unrecorded") },
+      });
+      await refused();
+      expect(await skill.content()).toBe(document("newer", "Unrecorded"));
+    }),
+  );
+
+  it(
+    "keeps a person's file edit when the bot's text change is rolled back",
+    asActor(async () => {
+      const skill = await setup("beside");
+      await skill.bot({ action: "update", body: "Two" });
+      const [botEdit] = await skill.history();
+      await service.update(actor, {
+        skillId: skill.skillId,
+        file: { path: "references/mine.md", content: "mine" },
+      });
+      await service.setEditUndone(actor, {
+        skillId: skill.skillId,
+        editId: botEdit!.id,
+        undone: true,
+      });
+      expect(await skill.content()).toBe(document("beside", "One"));
+      expect(await skill.files()).toEqual({ "references/mine.md": "mine" });
+    }),
+  );
+
+  it(
+    "undoes a rename together with the routines that name the skill",
+    asActor(async () => {
+      const skill = await setup("old name");
+      const routine = await db.prisma.routine.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          botId,
+          name: "Review",
+          prompt: "Run @old name.",
+          crons: [],
+        },
+      });
+      const prompt = async () =>
+        (await db.prisma.routine.findUniqueOrThrow({ where: { id: routine.id } })).prompt;
+      await skill.bot({ action: "update", newName: "new name" });
+      expect(await prompt()).toBe("Run @new name.");
+      expect(await skill.undo()).toMatchObject({ name: "old name" });
+      expect(await prompt()).toBe("Run @old name.");
+    }),
+  );
+
+  it(
+    "rolls back once when two requests arrive together",
+    asActor(async () => {
+      const skill = await setup("twice");
+      await skill.bot({ action: "update", body: "Two" });
+      await Promise.allSettled([skill.undo(), skill.undo()]);
+      expect(await skill.content()).toBe(document("twice", "One"));
+      expect(await skill.history()).toMatchObject([{ undone: true, canToggle: true }]);
+    }),
+  );
+
+  it(
+    "keeps both entries when a text and a file change arrive together",
+    asActor(async () => {
+      const skill = await setup("together");
+      await Promise.all([
+        service.update(actor, { skillId: skill.skillId, body: "Mine" }),
+        skill.bot({ action: "write_file", file: "references/a.md", file_content: "a" }),
+      ]);
+      const paths = (await skill.history()).map((edit) => edit.path);
+      expect(new Set(paths)).toEqual(new Set([null, "references/a.md"]));
+    }),
+  );
+
+  it(
+    "keeps the latest 20 edits",
+    asActor(async () => {
+      const skill = await setup("many");
+      for (let n = 0; n < 22; n++) await skill.bot({ action: "update", body: `Body ${n}` });
+      const history = await skill.history();
+      expect(history).toHaveLength(20);
+      expect(history[0]!.diff).toContain("+ Body 21");
+    }),
+  );
+
+  it("hides a skill's history from everyone else", async () => {
+    let skillId = "";
+    let editId = "";
+    await runAsTenant(actor, async () => {
+      const skill = await setup("private");
+      await skill.bot({ action: "update", body: "Two" });
+      skillId = skill.skillId;
+      editId = (await skill.history())[0]!.id;
+    });
+    await runAsTenant(stranger, async () => {
+      await expect(service.history(stranger, skillId)).rejects.toThrow();
+      await expect(
+        service.setEditUndone(stranger, { skillId, editId, undone: true }),
+      ).rejects.toThrow();
+    });
   });
 });

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { SkillRecord, SkillSource } from "@rakazo/core";
 import {
   buildSkillMd,
@@ -21,10 +22,12 @@ import {
   lockOwner,
   Prisma,
   personalOrOrganizationItemIn,
+  readJsonColumn,
   runAsSystemInTransaction,
   spaceAvailability,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import * as z from "zod";
 import { MAX_SKILL_FILES, MAX_SKILL_FILES_BYTES } from "../integrations/plugin-connectors.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
 
@@ -39,6 +42,10 @@ type SkillOwner = {
   spaceId: string;
   userId: string;
 };
+
+type SkillEditor = SkillOwner & { botName: string };
+
+const MAX_SKILL_EDITS = 20;
 
 type AgentSkillRow = {
   id: string;
@@ -111,6 +118,45 @@ function rejectInvalidSkillFields(name: string, description: string): string | u
     return `Skill description must be at most ${MAX_SKILL_DESCRIPTION_CHARS} characters.`;
   }
   return undefined;
+}
+
+/** One change to one text of a skill, as kept in `agent_skills.edits`, newest first. */
+const StoredSkillEdit = z.object({
+  id: z.string(),
+  /** The file's path; null for SKILL.md. */
+  path: z.string().nullable(),
+  /** Null before a file was added, and after it was removed. */
+  before: z.string().nullable(),
+  after: z.string().nullable(),
+  /** Set when a bot made the edit. */
+  botName: z.string().optional(),
+  undone: z.boolean(),
+  createdAt: z.string(),
+});
+type StoredSkillEdit = z.infer<typeof StoredSkillEdit>;
+
+export function readSkillEdits(skillId: string, value: unknown): StoredSkillEdit[] {
+  const row = { table: "agent_skills", column: "edits", id: skillId };
+  return readJsonColumn(StoredSkillEdit.array(), value, row, "reject");
+}
+
+/** Every writer of a skill's text or files holds this row lock, so no edit drops another's entry. */
+export async function lockSkillEdits(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  skillId: string,
+): Promise<StoredSkillEdit[]> {
+  const [row] = await tx.$queryRaw<{ edits: unknown }[]>`
+    SELECT edits FROM agent_skills WHERE id = ${skillId} FOR UPDATE`;
+  return row ? readSkillEdits(skillId, row.edits) : [];
+}
+
+export function addSkillEdit(
+  edits: StoredSkillEdit[],
+  edit: Pick<StoredSkillEdit, "path" | "before" | "after" | "botName">,
+): StoredSkillEdit[] {
+  if (edit.before === edit.after) return edits;
+  const added = { ...edit, id: randomUUID(), undone: false, createdAt: new Date().toISOString() };
+  return [added, ...edits].slice(0, MAX_SKILL_EDITS);
 }
 
 /** Repairs references in the same transaction as the skill rename. */
@@ -341,6 +387,11 @@ export function skillFiles(value: unknown): Record<string, string> {
   );
 }
 
+export function skillFileAt(value: unknown, path: string): string | null {
+  const files = skillFiles(value);
+  return Object.hasOwn(files, path) ? files[path]! : null;
+}
+
 /** What a skill with scripts puts on the bot's computer. */
 export type SkillOnComputer = {
   id: string;
@@ -489,7 +540,7 @@ export async function skillCreateFromTool(
 
 export async function skillUpdateFromTool(
   prisma: PrismaClient,
-  owner: SkillOwner,
+  owner: SkillEditor,
   input: {
     name?: string;
     skillId?: string;
@@ -564,6 +615,7 @@ export async function skillUpdateFromTool(
       if (nextName.toLowerCase() !== existing.name.toLowerCase()) {
         await assertNameFreeWhereAvailable(tx, "skill", owner, nextName, availability, existing.id);
       }
+      const edits = await lockSkillEdits(tx, existing.id);
       const updated = await tx.agentSkill.updateMany({
         where: {
           id: existing.id,
@@ -571,11 +623,18 @@ export async function skillUpdateFromTool(
           source: "user",
           // A rename that lost a race must not leave routines pointing at a stale name.
           name: existing.name,
+          content: existing.content,
         },
         data: {
           name: nextName,
           description: nextDescription,
           content: nextContent,
+          edits: addSkillEdit(edits, {
+            path: null,
+            before: existing.content,
+            after: nextContent,
+            botName: owner.botName,
+          }),
         },
       });
       if (updated.count !== 1) return null;
@@ -649,21 +708,34 @@ function validateSupportingFiles(
 
 async function saveSupportingFiles(
   prisma: PrismaClient,
-  owner: SkillOwner,
+  owner: SkillEditor,
   row: { id: string; files: unknown },
-  nextFiles: Record<string, string>,
-  writtenContent?: string,
+  path: string,
+  text: string | null,
 ): Promise<{ error: string } | undefined> {
-  const invalid = validateSupportingFiles(nextFiles, writtenContent);
+  const { [path]: _replaced, ...others } = skillFiles(row.files);
+  const files = text === null ? others : { ...others, [path]: text };
+  const invalid = validateSupportingFiles(files, text ?? undefined);
   if (invalid) return { error: invalid };
-  const updated = await prisma.agentSkill.updateMany({
-    where: {
-      id: row.id,
-      ...availableInSpace(owner),
-      source: "user",
-      files: { equals: (row.files ?? Prisma.AnyNull) as Prisma.InputJsonValue },
-    },
-    data: { files: nextFiles },
+  const updated = await prisma.$transaction(async (tx) => {
+    const edits = await lockSkillEdits(tx, row.id);
+    return tx.agentSkill.updateMany({
+      where: {
+        id: row.id,
+        ...availableInSpace(owner),
+        source: "user",
+        files: { equals: (row.files ?? Prisma.AnyNull) as Prisma.InputJsonValue },
+      },
+      data: {
+        files,
+        edits: addSkillEdit(edits, {
+          path,
+          before: skillFileAt(row.files, path),
+          after: text,
+          botName: owner.botName,
+        }),
+      },
+    });
   });
   if (updated.count !== 1) {
     return { error: "The skill changed while saving its file. Read it and try again." };
@@ -734,7 +806,7 @@ async function findEditableSkillWithFiles(
 
 export async function skillManageFromTool(
   prisma: PrismaClient,
-  owner: SkillOwner,
+  owner: SkillEditor,
   input: {
     action?: string;
     name?: string;
@@ -801,8 +873,7 @@ export async function skillManageFromTool(
           Boolean(input.replace_all),
         );
         if ("error" in patched) return patched;
-        const nextFiles = { ...files, [checked.path]: patched.text };
-        const failed = await saveSupportingFiles(prisma, owner, row, nextFiles, patched.text);
+        const failed = await saveSupportingFiles(prisma, owner, row, checked.path, patched.text);
         if (failed) return failed;
         return {
           ok: true,
@@ -837,9 +908,13 @@ export async function skillManageFromTool(
       const checked = normalizeSupportingFilePath(input.file);
       if ("error" in checked) return checked;
       if (input.file_content === undefined) return { error: "write_file requires file_content." };
-      const files = skillFiles(row.files);
-      const nextFiles = { ...files, [checked.path]: input.file_content };
-      const failed = await saveSupportingFiles(prisma, owner, row, nextFiles, input.file_content);
+      const failed = await saveSupportingFiles(
+        prisma,
+        owner,
+        row,
+        checked.path,
+        input.file_content,
+      );
       if (failed) return failed;
       return { ok: true, id: row.id, name: row.name, file: checked.path };
     }
@@ -859,9 +934,7 @@ export async function skillManageFromTool(
           files: Object.keys(files).sort(),
         };
       }
-      const nextFiles = { ...files };
-      delete nextFiles[checked.path];
-      const failed = await saveSupportingFiles(prisma, owner, row, nextFiles);
+      const failed = await saveSupportingFiles(prisma, owner, row, checked.path, null);
       if (failed) return failed;
       return { ok: true, id: row.id, name: row.name, removed: checked.path };
     }

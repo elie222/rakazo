@@ -2371,6 +2371,8 @@ model AgentSkill {
   install     CapabilityInstall? @relation(fields: [installId], references: [id], onDelete: Cascade)
   allSpaces   Boolean  @default(false)
   availableIn AgentSkillSpace[]
+  /// The latest changes to its text and files, newest first. Reads leave it out unless they select it.
+  edits       Json     @default("[]")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

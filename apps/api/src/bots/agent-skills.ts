@@ -1,19 +1,24 @@
 import { ORPCError } from "@orpc/server";
 import {
+  addSkillEdit,
   builtinAgentSkillRecords,
   hiddenBuiltinSkillNames,
+  lockSkillEdits,
   MAX_SKILL_FILES,
   MAX_SKILL_FILES_BYTES,
+  readSkillEdits,
   renameSkillInRoutines,
   signalRenamedRoutines,
+  skillFileAt,
 } from "@rakazo/adapters";
-import type { Actor, AgentSkill, AgentSkillSource } from "@rakazo/contracts";
+import type { Actor, AgentSkill, AgentSkillEdit, AgentSkillSource } from "@rakazo/contracts";
 import { UpdateAgentSkillInput } from "@rakazo/contracts";
 import type { SkillSource } from "@rakazo/core";
 import {
   buildSkillMd,
   ClientError,
   findSkillByName,
+  instructionUpdateDiff,
   isSkillReadOnly,
   mergeBuiltinSkills,
   parseSkillMd,
@@ -22,6 +27,7 @@ import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
   assertNameFreeWhereAvailable,
+  availableInSpace,
   availableSkillsIn,
   IsolationError,
   isUniqueViolation,
@@ -59,6 +65,21 @@ type AgentSkillRow = {
   createdAt: Date;
   updatedAt: Date;
 };
+
+/** Putting back one side of a recorded edit, which only the edit's other side may be replaced by. */
+type Reapply = { editId: string; undone: boolean; expected: string | null };
+
+function skillChangedSince() {
+  return new ClientError("CONFLICT", "This skill changed since. Reload and try again.");
+}
+
+function markEdit(edits: ReturnType<typeof readSkillEdits>, { editId, undone }: Reapply) {
+  return edits.map((edit) => (edit.id === editId ? { ...edit, undone } : edit));
+}
+
+function textAt(skill: { content: string; files: unknown }, path: string | null) {
+  return path === null ? skill.content : skillFileAt(skill.files, path);
+}
 
 function asSource(value: string): AgentSkillSource {
   if (value === "builtin" || value === "plugin" || value === "user") return value;
@@ -212,10 +233,12 @@ export function createAgentSkillsService(
   async function updateFile(
     actor: Actor,
     skillId: string,
-    file: NonNullable<UpdateAgentSkillInput["file"]>,
+    file: { path: string; content: string | null },
+    reapply?: Reapply,
   ): Promise<AgentSkill> {
     const { skill, organizationId } = await withTransactionRetry(() =>
       prisma.$transaction(async (tx) => {
+        const edits = await lockSkillEdits(tx, skillId);
         const existing = await tx.agentSkill.findFirst({
           where: { id: skillId, ...personalOrOrganizationItemIn(actor) },
           include: { availableIn: AVAILABILITY_SELECT },
@@ -237,14 +260,17 @@ export function createAgentSkillsService(
                 { table: "agent_skills", column: "files", id: skillId },
                 "reject",
               );
-        if (Object.hasOwn(current, file.path) && current[file.path] === file.content) {
+        const before = skillFileAt(current, file.path);
+        if (reapply && before !== reapply.expected) throw skillChangedSince();
+        if (before === file.content) {
           return {
             skill: mapAgentSkill(existing, managedId),
             organizationId: existing.organizationId,
           };
         }
 
-        const files = { ...current, [file.path]: file.content };
+        const { [file.path]: _replaced, ...others } = current;
+        const files = file.content === null ? others : { ...current, [file.path]: file.content };
         const contents = Object.values(files);
         if (contents.length > MAX_SKILL_FILES) {
           throw new ClientError(
@@ -269,7 +295,16 @@ export function createAgentSkillsService(
             source: "user",
             files: { equals: existing.files ?? Prisma.AnyNull },
           },
-          data: { files },
+          data: {
+            files,
+            edits: reapply
+              ? markEdit(edits, reapply)
+              : addSkillEdit(edits, {
+                  path: file.path,
+                  before,
+                  after: file.content,
+                }),
+          },
         });
         if (updated.count !== 1) {
           throw new TransactionConflictError("The skill changed while saving its file. Try again.");
@@ -284,7 +319,17 @@ export function createAgentSkillsService(
     return skill;
   }
 
-  return {
+  /** The actor's own skill, with its edits newest first. */
+  async function skillEdits(actor: Actor, skillId: string) {
+    const skill = await prisma.agentSkill.findFirst({
+      where: { id: skillId, ...availableInSpace(actor) },
+      select: { content: true, files: true, edits: true },
+    });
+    if (!skill) throw new IsolationError();
+    return { skill, edits: readSkillEdits(skillId, skill.edits) };
+  }
+
+  const service = {
     async list(actor: Actor): Promise<Omit<AgentSkill, "content">[]> {
       const [rows, hidden] = await Promise.all([
         listAvailableRowsWithoutContent(actor),
@@ -388,7 +433,11 @@ export function createAgentSkillsService(
       }
     },
 
-    async update(actor: Actor, input: UpdateAgentSkillInput): Promise<AgentSkill> {
+    async update(
+      actor: Actor,
+      input: UpdateAgentSkillInput,
+      reapply?: Reapply,
+    ): Promise<AgentSkill> {
       if (input.file !== undefined) {
         const validated = UpdateAgentSkillInput.safeParse(input);
         if (!validated.success || !validated.data.file) {
@@ -403,7 +452,10 @@ export function createAgentSkillsService(
       if (isSkillReadOnly(asSource(existing.source) as SkillSource)) {
         throw new ORPCError("BAD_REQUEST", { message: "Builtin and plugin skills are read-only." });
       }
+      if (reapply && existing.content !== reapply.expected) throw skillChangedSince();
       const resolved = resolveSkillContent({ ...input, prior: existing });
+      // Restored exactly as it was, so the edit still matches the text it left.
+      if (reapply && input.content !== undefined) resolved.content = input.content;
       const renamed = !findSkillByName([existing], resolved.name);
       const previousName = existing.name;
       if (
@@ -430,6 +482,7 @@ export function createAgentSkillsService(
               spaceAvailability(existing),
               existing.id,
             );
+          const edits = await lockSkillEdits(tx, existing.id);
           const result = await tx.agentSkill.updateMany({
             where: {
               id: existing.id,
@@ -437,11 +490,19 @@ export function createAgentSkillsService(
               source: "user",
               // A rename that lost a race must not leave routines pointing at a stale name.
               name: previousName,
+              content: existing.content,
             },
             data: {
               name: resolved.name,
               description: resolved.description,
               content: resolved.content,
+              edits: reapply
+                ? markEdit(edits, reapply)
+                : addSkillEdit(edits, {
+                    path: null,
+                    before: existing.content,
+                    after: resolved.content,
+                  }),
             },
           });
           if (result.count === 0) {
@@ -522,5 +583,39 @@ export function createAgentSkillsService(
       signalCapabilitiesChange(prisma, events, actor.spaceId, existing.organizationId);
       return { ok: true };
     },
+
+    async history(actor: Actor, skillId: string): Promise<AgentSkillEdit[]> {
+      const { skill, edits } = await skillEdits(actor, skillId);
+      const latestByBot = edits.find((edit) => edit.botName)?.id;
+      return edits.map((edit) => ({
+        id: edit.id,
+        path: edit.path,
+        botName: edit.botName,
+        createdAt: edit.createdAt,
+        undone: edit.undone,
+        canToggle:
+          edit.id === latestByBot &&
+          textAt(skill, edit.path) === (edit.undone ? edit.before : edit.after),
+        // With nothing before it, the diff is the plain new text.
+        diff: edit.before?.trim()
+          ? instructionUpdateDiff(edit.before, edit.after ?? "")
+          : `+ ${(edit.after ?? "").replaceAll("\n", "\n+ ")}`,
+      }));
+    },
+
+    async setEditUndone(
+      actor: Actor,
+      input: { skillId: string; editId: string; undone: boolean },
+    ): Promise<AgentSkill> {
+      const { skillId, editId, undone } = input;
+      const edit = (await skillEdits(actor, skillId)).edits.find((row) => row.botName);
+      if (edit?.id !== editId) throw skillChangedSince();
+      const [content, expected] = undone ? [edit.before, edit.after] : [edit.after, edit.before];
+      const reapply = { editId, undone, expected };
+      return edit.path === null
+        ? service.update(actor, { skillId, content: content ?? undefined }, reapply)
+        : updateFile(actor, skillId, { path: edit.path, content }, reapply);
+    },
   };
+  return service;
 }

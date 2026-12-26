@@ -1,0 +1,1 @@
+ALTER TABLE "agent_skills" ADD COLUMN "edits" JSONB NOT NULL DEFAULT '[]';

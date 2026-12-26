@@ -215,6 +215,7 @@ export default function SettingsLayout() {
       />
       {/* Titled by the screen once the skill loads. */}
       <Stack.Screen name="skill" options={glassHeaderOptions("")} />
+      <Stack.Screen name="skill/changes" options={glassHeaderOptions(t`Changes`)} />
       <Stack.Screen
         name="memory"
         options={{

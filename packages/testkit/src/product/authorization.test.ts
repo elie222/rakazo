@@ -802,6 +802,11 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["agentSkills/create", { name: "Unauthenticated", description: "Nope", body: "Steps" }],
       ["agentSkills/update", { skillId: "missing-skill", description: "Nope" }],
       ["agentSkills/remove", { skillId: "missing-skill" }],
+      ["agentSkills/history", { skillId: "missing-skill" }],
+      [
+        "agentSkills/setEditUndone",
+        { skillId: "missing-skill", editId: "missing-edit", undone: true },
+      ],
       ["capabilities/list"],
       ["capabilities/sourcePresets"],
       ["capabilities/deviceFlow/begin", { presetId: "github" }],
@@ -1449,6 +1454,11 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["agentSkills/get", { skillId: ownerAgentSkill.id }],
       ["agentSkills/update", { skillId: ownerAgentSkill.id, description: "Stolen" }],
       ["agentSkills/remove", { skillId: ownerAgentSkill.id }],
+      ["agentSkills/history", { skillId: ownerAgentSkill.id }],
+      [
+        "agentSkills/setEditUndone",
+        { skillId: ownerAgentSkill.id, editId: "missing-edit", undone: true },
+      ],
       ["memory/update", { documentId: ownerMemory.id, content: "stolen" }],
       ["connections/complete", { connectionId: ownerConnection.connectionId }],
     ] satisfies Array<[string, unknown]>;

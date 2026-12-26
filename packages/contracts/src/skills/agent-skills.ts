@@ -130,3 +130,18 @@ export const UpdateAgentSkillInput = z
     }
   });
 export type UpdateAgentSkillInput = z.infer<typeof UpdateAgentSkillInput>;
+
+export const AgentSkillEditSchema = z.object({
+  id: Id,
+  /** The changed file, or null for the skill's own document. */
+  path: z.string().nullable(),
+  /** Absent when the member made the edit. */
+  botName: z.string().optional(),
+  createdAt: z.string(),
+  undone: z.boolean(),
+  /** The bot's latest change, while nothing has replaced its text since. */
+  canToggle: z.boolean(),
+  /** One line of text per line, each starting with "+", "-", " " or, for lines left out, "…". */
+  diff: z.string(),
+});
+export type AgentSkillEdit = z.infer<typeof AgentSkillEditSchema>;
