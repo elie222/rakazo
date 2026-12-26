@@ -9,6 +9,7 @@ import {
   IsoDate,
   UpdateCollectionInput,
 } from "@rakazo/contracts";
+import type { CollectionRecordChange } from "@rakazo/db";
 import {
   archiveCollectionRecord,
   createCollection,
@@ -24,6 +25,7 @@ import {
   updateWorkspaceCalendarEntry,
 } from "@rakazo/db";
 import * as z from "zod";
+import { emitCollectionRecordChanges } from "../../events/space-events.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolHandlers } from "./run-tool-gate.js";
 
@@ -163,58 +165,80 @@ export const collectionTools: ToolHandlers = {
     }
 
     const savedRecords = [];
-    if (records && targetCollectionId) {
-      for (const item of records) {
-        if (
-          item.archived !== undefined &&
-          item.record_id &&
-          item.values === undefined &&
-          item.starts_at === undefined &&
-          item.ends_at === undefined &&
-          item.all_day === undefined &&
-          item.keys === undefined &&
-          item.relations === undefined
-        ) {
-          const archived = await archiveCollectionRecord(
+    const recordChanges: CollectionRecordChange[] = [];
+    try {
+      if (records && targetCollectionId) {
+        for (const item of records) {
+          if (
+            item.archived !== undefined &&
+            item.record_id &&
+            item.values === undefined &&
+            item.starts_at === undefined &&
+            item.ends_at === undefined &&
+            item.all_day === undefined &&
+            item.keys === undefined &&
+            item.relations === undefined
+          ) {
+            const archived = await archiveCollectionRecord(
+              ctx.deps.prisma,
+              actor,
+              targetCollectionId,
+              item.record_id,
+              item.archived,
+              ctx.deps.events,
+            );
+            savedRecords.push(archived);
+            continue;
+          }
+          const record = await saveCollectionRecord(
             ctx.deps.prisma,
             actor,
-            targetCollectionId,
-            item.record_id,
-            item.archived,
+            {
+              collectionId: targetCollectionId,
+              recordId: item.record_id,
+              values: item.values ?? {},
+              startsAt: item.starts_at,
+              endsAt: item.ends_at,
+              allDay: item.all_day,
+              keys: item.keys,
+              relations: item.relations,
+              unarchive: item.archived === false,
+            },
             ctx.deps.events,
+            undefined,
+            (change) => {
+              recordChanges.push(change);
+            },
           );
-          savedRecords.push(archived);
-          continue;
+          if (item.archived === true) {
+            const archived = await archiveCollectionRecord(
+              ctx.deps.prisma,
+              actor,
+              targetCollectionId,
+              record.id,
+              true,
+              ctx.deps.events,
+            );
+            savedRecords.push(archived);
+          } else {
+            savedRecords.push(record);
+          }
         }
-        const record = await saveCollectionRecord(
-          ctx.deps.prisma,
-          actor,
+      }
+    } finally {
+      if (recordChanges.length > 0) {
+        await emitCollectionRecordChanges(
+          ctx.deps,
           {
-            collectionId: targetCollectionId,
-            recordId: item.record_id,
-            values: item.values ?? {},
-            startsAt: item.starts_at,
-            endsAt: item.ends_at,
-            allDay: item.all_day,
-            keys: item.keys,
-            relations: item.relations,
-            unarchive: item.archived === false,
+            spaceId: ctx.run.spaceId,
+            botId: ctx.bot.id,
+            botName: ctx.bot.name,
+            userId: ctx.run.userId,
+            sourceMessageId: ctx.run.sourceMessageId,
           },
-          ctx.deps.events,
+          recordChanges,
+          { deliveryKey: call.effectKey, secrets: ctx.secrets },
         );
-        if (item.archived === true) {
-          const archived = await archiveCollectionRecord(
-            ctx.deps.prisma,
-            actor,
-            targetCollectionId,
-            record.id,
-            true,
-            ctx.deps.events,
-          );
-          savedRecords.push(archived);
-        } else {
-          savedRecords.push(record);
-        }
       }
     }
 

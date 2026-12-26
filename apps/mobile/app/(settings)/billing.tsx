@@ -30,7 +30,7 @@ import {
 import { computerUsageDetails, tierComputerDescription } from "@rakazo/i18n/computer-usage";
 import { useIsFocused, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Platform, ScrollView, Share, StyleSheet } from "react-native";
+import { Alert, ScrollView, Share, StyleSheet } from "react-native";
 import {
   SettingsGroup,
   SettingsRow,
@@ -39,7 +39,7 @@ import {
 import { selectedSpaceId } from "../../lib/api/api";
 import { currentPlan, openBillingPage, planEndsAt } from "../../lib/billing/billing";
 import { rememberReferral } from "../../lib/billing/referral";
-import { offersStorePlan, useWebCheckout } from "../../lib/billing/store-billing";
+import { useWebCheckout } from "../../lib/billing/store-billing";
 import { useDateLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { analyticsClient } from "../../lib/native/analytics-surface";
@@ -278,7 +278,7 @@ export default function BillingScreen() {
             }
           />
         ) : null}
-        {canBuy || offersStorePlan(status) ? (
+        {status.canManage && !status.storeManaged ? (
           <SettingsRow
             title={plan && !status.byokFreeUntil ? t`Change plan` : t`Choose a plan`}
             chevron="right"
@@ -510,9 +510,7 @@ export default function BillingScreen() {
           ) : null}
         </SettingsGroup>
       ) : null}
-      {status.canManage &&
-      status.hasCustomer &&
-      (status.storeManaged || Platform.OS !== "android") ? (
+      {status.canManage && status.hasCustomer ? (
         <SettingsGroup>
           <SettingsRow
             title={t`Manage billing`}
@@ -521,7 +519,7 @@ export default function BillingScreen() {
             onPress={() =>
               action(async (send) => {
                 const result = await send("billing/portal", { client: "mobile" });
-                return openBillingPage(result.url, send);
+                return openBillingPage(result.url, send, status.storeManaged);
               })
             }
           />

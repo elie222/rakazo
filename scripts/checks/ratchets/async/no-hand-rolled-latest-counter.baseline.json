@@ -52,8 +52,6 @@
   "apps/web/src/pages/shell/use-shell-navigation.ts": 4,
   "apps/web/src/pages/shell/use-space-switch.ts": 4,
   "apps/web/src/pages/space/KnowledgeSection.tsx": 6,
-  "apps/web/src/pages/space/ScratchpadSection.tsx": 1,
   "packages/chat-ui/src/settings/voice-settings.ts": 1,
-  "packages/page-kit/src/kit/controls.tsx": 2,
-  "packages/page-kit/src/kit/records.tsx": 1
+  "packages/page-kit/src/kit/controls.tsx": 2
 }

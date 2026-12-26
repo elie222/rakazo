@@ -31,8 +31,10 @@ import {
   BYOK_TIERS,
   byokTierPriceCents,
   INVITED_TRIAL_WEEKS,
+  isUnifiedPlanPrice,
   SANDBOX_SIZE_HOURLY_COST_MICROS,
   TRIAL_DAYS,
+  usdToCredits,
 } from "@rakazo/contracts";
 import { ClientError, retry } from "@rakazo/core";
 import type { BillingAccount, PrismaClient } from "@rakazo/db";
@@ -42,6 +44,8 @@ import {
   byokFreeUntil,
   createBillingAccount,
   creditAccount,
+  ensureUnifiedPlanAllowance,
+  evictReadCache,
   expireModelCredits,
   extendByokTrialCheckout,
   hasBillingAccess,
@@ -62,6 +66,7 @@ import {
   syncBillingSnapshot,
   syncCreditPurchases,
   unexpiredCreditAccount,
+  unexpiredCreditBalance,
 } from "@rakazo/db";
 import { bestEffort, getLogger, runWithLogContext } from "@rakazo/logging";
 import { applyAccessGrants, grantCreditCode } from "../auth/access-grants.js";
@@ -122,9 +127,10 @@ export function createBillingService(deps: {
   const { prisma, provider } = deps;
   const appUrl = `${deps.webOrigin}/app`;
   const returnUrl = `${deps.webOrigin}${BILLING_RETURN_PATH}`;
-  const nativeReturnUrl = (client: BillingClient) => {
+  const nativeReturnUrl = (client: BillingClient, checkout?: "success" | "cancel") => {
     // Electron opens the system browser. It may be signed out or signed in as someone else.
-    if (client === "desktop") return `${deps.webOrigin}/integrations/callback`;
+    if (client === "desktop")
+      return `${deps.webOrigin}/integrations/callback${checkout ? `?checkout=${checkout}` : ""}`;
     return client ? `${returnUrl}?client=${client}` : null;
   };
   const modelCredits = provider.describe().capabilities.modelCredits === true;
@@ -192,35 +198,6 @@ export function createBillingService(deps: {
     return asSystemClient(() => pullSnapshot(customerId));
   }
 
-  async function syncSnapshot(
-    customerId: string,
-    load: () => Promise<BillingSubscriptionSnapshot | null>,
-    store?: Parameters<typeof syncBillingSnapshot>[3],
-  ) {
-    const experiments = deps.experiments;
-    const result = await syncBillingSnapshot(
-      prisma,
-      customerId,
-      load,
-      store,
-      experiments?.running("trial-model-picker")
-        ? (userId) => experiments.variant("trial-model-picker", userId)
-        : undefined,
-    );
-    if (result?.enrolledOwner && result.snapshot) {
-      try {
-        deps.analytics?.capture(
-          result.enrolledOwner,
-          { name: "trial_model_picker_assigned" },
-          { id: result.snapshot.subscriptionId, at: new Date() },
-        );
-      } catch (error) {
-        getLogger().warn("trial model picker analytics failed", { error });
-      }
-    }
-    return result;
-  }
-
   async function pullSnapshot(customerId: string): Promise<void> {
     const account = modelCredits
       ? await prisma.billingAccount.findUnique({ where: { customerId } })
@@ -250,7 +227,7 @@ export function createBillingService(deps: {
       }
     }
     if (account?.storePurchaseToken) return;
-    const result = await syncSnapshot(customerId, () =>
+    const result = await syncBillingSnapshot(prisma, customerId, () =>
       provider.getCustomerSubscription(customerId),
     );
     if (!result) {
@@ -519,8 +496,8 @@ export function createBillingService(deps: {
             interval,
             tier,
             ...(hold ? { trialDays: days } : {}),
-            successUrl: nativeReturnUrl(client) ?? returnUrl,
-            cancelUrl: nativeReturnUrl(client) ?? appUrl,
+            successUrl: nativeReturnUrl(client, "success") ?? returnUrl,
+            cancelUrl: nativeReturnUrl(client, "cancel") ?? appUrl,
           });
         } catch (error) {
           // No session came out of this attempt, so its hold goes back; a newer payable
@@ -556,7 +533,6 @@ export function createBillingService(deps: {
     billingAccountFor,
     activatePlan,
     reportSync,
-    syncSnapshot,
     sync,
   });
   const changeByokPlan = createByokPlanChanger({
@@ -576,9 +552,17 @@ export function createBillingService(deps: {
       // Choosing credits must see the balance left after any lapsed monthly credits expire.
       if (funding === "credits") await expireModelCredits(prisma, organizationId);
       const account = await creditAccount(prisma, organizationId);
-      // Until checkout funds the account, keep the current plan and any pending checkout.
-      if (funding === "credits" && account.balanceMicros <= 0n) return { ok: true };
       const subscription = await billingAccountForOrganization(prisma, organizationId);
+      const subscribed = subscribedByokPrice(subscription);
+      const unified =
+        hasBillingAccess(subscription?.status ?? null) &&
+        !subscription?.creditAmountCents &&
+        Boolean(
+          subscribed && isUnifiedPlanPrice(subscribed.tier, subscribed.interval, subscribed.cents),
+        );
+      // Until checkout funds the account, keep the current plan and any pending checkout.
+      // Unified plans already include AI usage alongside own keys under `byok` mode.
+      if (funding === "credits" && (account.balanceMicros <= 0n || unified)) return { ok: true };
       if (
         funding === "byok" &&
         subscription?.creditAmountCents &&
@@ -616,8 +600,8 @@ export function createBillingService(deps: {
           provider.createCreditCheckout!({
             customerId,
             ...input,
-            successUrl: nativeReturnUrl(client) ?? returnUrl,
-            cancelUrl: nativeReturnUrl(client) ?? `${appUrl}?billing=canceled`,
+            successUrl: nativeReturnUrl(client, "success") ?? returnUrl,
+            cancelUrl: nativeReturnUrl(client, "cancel") ?? `${appUrl}?billing=canceled`,
           }),
         );
         await prisma.modelCreditAccount.update({
@@ -670,11 +654,21 @@ export function createBillingService(deps: {
         return { creditsAvailable: false, creditPurchasesEnabled: false };
       }
       const { organizationId, isOwner } = await organization(actor);
-      if (isOwner)
-        await applyAccessGrants(prisma, { ...actor, organizationId }).catch((error) =>
-          getLogger().error("access grant failed", error),
-        );
-      const credits = await unexpiredCreditAccount(prisma, organizationId);
+      const [granted, initialCredits] = await Promise.all([
+        isOwner
+          ? applyAccessGrants(prisma, { ...actor, organizationId }).catch((error) => {
+              getLogger().error("access grant failed", error);
+              return false;
+            })
+          : false,
+        unexpiredCreditBalance(prisma, organizationId),
+      ]);
+      if (granted) {
+        evictReadCache(prisma, `memberBillingSummary:${actor.spaceId}:${actor.userId}`);
+      }
+      const credits = granted
+        ? await unexpiredCreditBalance(prisma, organizationId)
+        : initialCredits;
       const funded = credits.balanceMicros > 0n;
       return {
         creditsAvailable: credits.mode === "credits" || funded,
@@ -696,6 +690,9 @@ export function createBillingService(deps: {
         const sized = supportsComputerSizing();
         const media = deps.mediaGeneration;
         const fits = media && mediaWithinAllowance(media);
+        if (deps.managedModelsAvailable !== false) {
+          await ensureUnifiedPlanAllowance(prisma, organizationId);
+        }
         const [credits, account, computerAllowance, mediaLeft, days, hadTrial, usage, amounts] =
           await Promise.all([
             unexpiredCreditAccount(prisma, organizationId),
@@ -736,8 +733,20 @@ export function createBillingService(deps: {
           !access && !account?.subscribedAt && credits.byokFreeUntil !== null && !freeAccessUntil;
         const subscribed = subscribedByokPrice(account);
         const tier = free?.tier ?? subscribed?.tier ?? "standard";
+        const unified =
+          !account?.creditAmountCents &&
+          Boolean(
+            subscribed &&
+              isUnifiedPlanPrice(subscribed.tier, subscribed.interval, subscribed.cents),
+          );
         const hourMicros = deps.sandbox && sandboxDisplayedHourMicros(deps.sandbox);
         const offers = byokTierOffers(Boolean(sized), hourMicros);
+        const extraUsd = usage ? Number(usage.extraMicros) / MICROS_PER_DOLLAR : 0;
+        const showPlanUsage =
+          Boolean(usage) &&
+          hasBillingAccess(subscriptionStatus) &&
+          ((credits.mode === "credits" && Boolean(account?.creditAmountCents)) || unified);
+        const paywallLayout = deps.experiments?.variant("paywall-layout", actor.userId);
         return {
           access,
           ...(account?.storePurchaseToken && {
@@ -747,6 +756,8 @@ export function createBillingService(deps: {
           ...(buyableStores.includes("google-play") && { storeBilling: "google-play" as const }),
           ...(buyableStores.includes("app-store") && { appStoreBilling: true as const }),
           ...(freePeriodEnded && { freePeriodEnded: true as const }),
+          ...(unified && { unifiedPlan: true as const }),
+          ...(paywallLayout && { paywallLayout }),
           funding:
             credits.mode === "byok"
               ? "byok"
@@ -755,15 +766,14 @@ export function createBillingService(deps: {
                 : null,
           balanceUsd: Number(credits.balanceMicros) / MICROS_PER_DOLLAR,
           monthlyAmountCents: account?.creditAmountCents ?? null,
-          ...(credits.mode === "credits" &&
-            account?.creditAmountCents &&
-            hasBillingAccess(subscriptionStatus) &&
+          ...(showPlanUsage &&
             usage && {
               planUsage: {
                 usedPercent: usage.usedPercent,
                 resetsAt: usage.resetsAt.toISOString(),
                 // Top-ups stay outside the meter, so what is left of them is shown beside it.
-                extraUsd: Number(usage.extraMicros) / MICROS_PER_DOLLAR,
+                extraUsd,
+                extraCredits: usdToCredits(extraUsd),
               },
             }),
           ...(canChange &&
@@ -881,8 +891,8 @@ export function createBillingService(deps: {
             customerId,
             seats,
             ...trial,
-            successUrl: nativeReturnUrl(client) ?? returnUrl,
-            cancelUrl: nativeReturnUrl(client) ?? appUrl,
+            successUrl: nativeReturnUrl(client, "success") ?? returnUrl,
+            cancelUrl: nativeReturnUrl(client, "cancel") ?? appUrl,
           }),
         );
       } catch (error) {

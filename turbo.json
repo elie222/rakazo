@@ -9,15 +9,12 @@
     "build": {
       "dependsOn": ["^build", "^generate"],
       "env": [
-        "BETTER_AUTH_SECRET",
-        "DATABASE_URL",
-        "ENCRYPTION_KEY",
-        "GIT_SHA",
         "PUBLIC_CRISP_WEBSITE_ID",
         "PUBLIC_POSTHOG_HOST",
         "PUBLIC_POSTHOG_KEY",
         "RAKAZO_DESKTOP_PUSH"
       ],
+      "passThroughEnv": ["BETTER_AUTH_SECRET", "DATABASE_URL", "ENCRYPTION_KEY", "GIT_SHA"],
       "outputs": ["dist/**", "src/generated/**"]
     },
     "check": {

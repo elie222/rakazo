@@ -71,6 +71,7 @@ async function runRoutine(
     onReply?: () => void;
     setupError?: Error;
     shutdownSignal?: AbortSignal;
+    checkpointShutdownSignal?: AbortSignal;
     /** User stop already flipped the run to cancelled before the turn ends. */
     cancelRun?: boolean;
     replacedAfterTools?: boolean;
@@ -154,8 +155,8 @@ async function runRoutine(
       findUnique: vi.fn(async () => run),
       findUniqueOrThrow: vi.fn(async () => run),
       // No other run of this bot waits for the computer.
-      findFirst: vi.fn(async (args?: { where?: { status?: unknown } }) =>
-        args?.where?.status === "queued"
+      findFirst: vi.fn(async (args?: { where?: { status?: unknown; OR?: unknown } }) =>
+        args?.where?.status === "queued" || Array.isArray(args?.where?.OR)
           ? null
           : { bot: { notifyOnFinish: false }, thread: { groupId: null } },
       ),
@@ -329,8 +330,8 @@ async function runRoutine(
   const cancel = vi.fn(async () => saveSettled.resolve());
   const enqueueIn = vi.fn(async () => undefined);
   const finalizeRun = vi.fn(
-    async (input: { enqueueWorkspaceSave?: (tx: unknown) => Promise<void> }) => {
-      await input.enqueueWorkspaceSave?.(prisma);
+    async (input: { enqueueReplyBackups?: (tx: unknown) => Promise<void> }) => {
+      await input.enqueueReplyBackups?.(prisma);
       options.onReply?.();
       return { continuationRunId: null };
     },
@@ -372,6 +373,7 @@ async function runRoutine(
     shutdownSignal: options.shutdownSignal
       ? AbortSignal.any([options.shutdownSignal, shutdownRelay.signal])
       : undefined,
+    checkpointShutdownSignal: options.checkpointShutdownSignal,
   });
   const executor = createRunExecutor(executorInput);
 
@@ -1190,6 +1192,33 @@ describe("run computer provisioning", () => {
     });
 
     expect(runtimeRun).not.toHaveBeenCalled();
+    expect(finalizeRun).not.toHaveBeenCalled();
+    expect(run).toMatchObject({ status: "queued", leaseOwner: null, leaseExpiresAt: null });
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "run.continue", payload: { runId: "run-1" } }),
+    );
+  });
+
+  it("keeps a workspace restore running past the turn drain until the transfer drain ends", async () => {
+    const turnDrain = new AbortController();
+    const transferDrain = new AbortController();
+    let restoreSignalAbortedDuringRestore: boolean | undefined;
+    provisionComputer.mockImplementationOnce(async (_deps, _id, context, _holder, onProgress) => {
+      await onProgress?.("restoring");
+      turnDrain.abort();
+      restoreSignalAbortedDuringRestore = context.signal.aborted;
+      return { ...COMPUTER, started: true };
+    });
+
+    const { finalizeRun, run, enqueue } = await runRoutine(
+      [{ name: "list_files", args: { path: "" } }],
+      {
+        shutdownSignal: turnDrain.signal,
+        checkpointShutdownSignal: transferDrain.signal,
+      },
+    );
+
+    expect(restoreSignalAbortedDuringRestore).toBe(false);
     expect(finalizeRun).not.toHaveBeenCalled();
     expect(run).toMatchObject({ status: "queued", leaseOwner: null, leaseExpiresAt: null });
     expect(enqueue).toHaveBeenCalledWith(

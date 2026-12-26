@@ -20,6 +20,7 @@ import {
   memberComputerFor,
   needsOriginalDisk,
   RemoteDiskAgentHomeStore,
+  recoverAbandonedBoot,
   releaseComputerControlLease,
   releaseComputerExecutionLease,
   replaceComputer,
@@ -51,6 +52,7 @@ import {
   computerLeaseTopic,
   createRepos,
   IsolationError,
+  isSpaceOwner,
   PrivateChatComputerOffError,
   recordComputerRunEnd,
   runsOnComputer,
@@ -201,6 +203,9 @@ export async function computerStatus(
   if (await expireStaleComputerControl(deps, bot.computer)) {
     bot = await getComputerBot(deps, actor, botId);
   }
+  if (await recoverAbandonedBoot(deps, bot.computer)) {
+    bot = await getComputerBot(deps, actor, botId);
+  }
   // A member's computer that their first use has not made yet starts like the bot's own.
   const computer =
     bot.computer ??
@@ -243,9 +248,32 @@ export async function computerStatus(
     bot.computer?.controlLeaseId &&
     status.controlHolder !== "user" &&
     !revokeOnResume(bot.computer);
-  return repairWork || otherBotControls || revokePending
-    ? { ...status, repairBlocked: true }
-    : status;
+  return {
+    ...status,
+    ...(repairWork || otherBotControls || revokePending ? { repairBlocked: true } : {}),
+    canErase: await canEraseComputer(deps.prisma, actor, bot),
+  };
+}
+
+/** Only a Space owner may erase a Team Computer. */
+async function canEraseComputer(
+  prisma: PrismaClient,
+  actor: Actor,
+  bot: Awaited<ReturnType<typeof getComputerBot>>,
+): Promise<boolean> {
+  const { computer } = bot;
+  // Without a machine to replace, sign-ins and files outside the bot's folder would remain.
+  if (!computer || !sandboxKindCapabilities(computer.kind).inPlaceUpdate) return false;
+  if (computer.scope === "team") return isSpaceOwner(prisma, actor);
+  // A member's computer for a private bot is their own, whoever may edit the bot.
+  if (computer.scope === "member") return true;
+  try {
+    await assertCanChangeBot(prisma, actor, bot);
+    return true;
+  } catch (error) {
+    if (error instanceof ClientError) return false;
+    throw error;
+  }
 }
 
 /** Whether this person holds this bot's user control, so they may drive its screen. */
@@ -417,10 +445,8 @@ export function assertComputerRepairTarget(computerId: string, expectedComputerI
 export async function runComputerReplace(
   deps: RouterDeps,
   context: { actor: Actor },
-  botId: string,
-  mode: "recover" | "reset" | "update",
-  operationId: string,
-  expectedComputerId?: string,
+  mode: "recover" | "reset" | "update" | "erase",
+  { botId, expectedComputerId }: { botId: string; expectedComputerId?: string },
 ): Promise<ComputerStatus> {
   const bot = await getComputerBot(deps, context.actor, botId);
   if (!bot.computer) throw new IsolationError();
@@ -432,6 +458,8 @@ export async function runComputerReplace(
       message: "Computer update is not available on this device",
     });
   }
+  if (mode === "erase" && !(await canEraseComputer(deps.prisma, context.actor, bot)))
+    throw new ClientError("FORBIDDEN", "You can't erase this computer.");
   const manualRunId = `${mode}:${randomUUID()}`;
   const lease = await acquireComputerExecutionLease(deps.prisma, {
     computerId: bot.computer.id,
@@ -444,7 +472,7 @@ export async function runComputerReplace(
       bot.computer.id,
       mode,
       {
-        ...computerContext(context.actor, bot.id, operationId),
+        ...computerContext(context.actor, bot.id, mode),
         screenLeaseId: screenLeaseIdForRun(lease, manualRunId),
       },
       "none",
@@ -525,6 +553,8 @@ export async function recordUnavailableSandbox(
   computer: Parameters<typeof needsOriginalDisk>[0] & {
     id: string;
     homeKey: string;
+    state: string;
+    screenGeneration: number;
     runningSince?: Date | null;
     spaceId: string;
     controlLeaseId: string | null;
@@ -533,6 +563,7 @@ export async function recordUnavailableSandbox(
   error: unknown,
 ): Promise<"recorded" | "stale"> {
   if (isSandboxPausedError(error)) {
+    if (computer.state !== "running") return "stale";
     // A mounted guest must keep its credentials until it can flush.
     const token =
       deps.home instanceof RemoteDiskAgentHomeStore
@@ -542,7 +573,9 @@ export async function recordUnavailableSandbox(
       where: {
         id: computer.id,
         providerRef: computer.providerRef,
+        kind: computer.kind,
         state: "running",
+        screenGeneration: computer.screenGeneration,
         maintenanceId: null,
         // Mount registration preserves the lifecycle stamp.
         homeDiskMountTokenId: token ?? null,
@@ -562,11 +595,21 @@ export async function recordUnavailableSandbox(
     return "recorded";
   }
   if (!isSandboxGoneError(error)) throw error;
+  if (computer.state !== "running") return "stale";
   getLogger().warn(`computer ${computer.id} sandbox ${computer.providerRef} is gone`, { error });
+  // Fence on state and screenGeneration so a stale answer cannot cancel a booting start
+  // or clear a running replacement that reused the same providerRef.
   const cleared = await deps.prisma.computer.updateMany({
-    where: { id: computer.id, providerRef: computer.providerRef },
+    where: {
+      id: computer.id,
+      providerRef: computer.providerRef,
+      kind: computer.kind,
+      state: "running",
+      screenGeneration: computer.screenGeneration,
+      maintenanceId: null,
+    },
     data: stoppedComputer({
-      machine: needsOriginalDisk(computer) ? "kept" : "gone",
+      machine: await lostMachine(deps.prisma, computer),
       control: "keep",
     }),
   });
@@ -584,7 +627,7 @@ export async function keepComputerAwake(deps: RouterDeps, computerId: string) {
 }
 
 /**
- * What a stop records for a machine its provider lost: the reference stays when its disk held the
+ * What to record for a machine its provider lost: the reference stays when its disk held the
  * only current copy. Reads the row again, because a save can be refused after `computer` was read.
  */
 export async function lostMachine(

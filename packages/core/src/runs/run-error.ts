@@ -11,6 +11,7 @@ import {
   isComputerAllowanceUsed,
   isDrainingModelInstance,
   providerQuotaResetAt,
+  providerRateLimitResetAt,
 } from "@rakazo/contracts";
 import { stuckWorkStatusMessages } from "./stuck-work.js";
 
@@ -342,6 +343,25 @@ export function runErrorOffersRetry(error: { recovery?: RunErrorRecovery; retryM
   return !error.recovery || error.retryMayHelp === true;
 }
 
+/** Whether switching to a backup model (or another model in the picker) can recover from this error. */
+export function runErrorOffersModelFallback(error: {
+  kind?: RunErrorKind;
+  recovery?: RunErrorRecovery;
+}): boolean {
+  if (error.recovery === "plan") return false;
+  if (error.recovery === "model" || error.recovery === "connection" || error.recovery === "signIn")
+    return true;
+  return (
+    error.kind === "credit" ||
+    error.kind === "spending" ||
+    error.kind === "rate" ||
+    error.kind === "key" ||
+    error.kind === "model" ||
+    error.kind === "context" ||
+    error.kind === "auth"
+  );
+}
+
 export function isPausedModelEndpoint(status: number | undefined, message: string | undefined) {
   return status === 409 && /\bendpoint is paused\b/i.test(message ?? "");
 }
@@ -555,7 +575,18 @@ export function normalizeRunError(
     );
   // A 429 that resets hours from now is a quota to wait out, not a short rate window.
   const quotaResetAt = status === 429 ? providerQuotaResetAt(trimmed, now) : undefined;
-  if (isPausedModelEndpoint(status, message)) {
+  if (status === 429 && payload.code === "model_cooldown") {
+    kind = "rate";
+    resetAt = providerRateLimitResetAt(trimmed, now);
+    summary = resetAt
+      ? translate("This model is temporarily unavailable. Try again after {time}.", {
+          time: new Intl.DateTimeFormat(locale, {
+            dateStyle: "medium",
+            timeStyle: "long",
+          }).format(resetAt),
+        })
+      : translate("{provider} is rate limiting requests. Try again shortly.", { provider });
+  } else if (isPausedModelEndpoint(status, message)) {
     recovery = "model";
     kind = "model";
     summary = translate(
@@ -765,6 +796,23 @@ export function providerRejection(details: string) {
     requestLimit: providerRequestLimit(parsed),
     pausedEndpoint: isPausedModelEndpoint(parsed.status, parsed.message),
   };
+}
+
+/** A skipped backup never received the request. */
+export function modelBillingFailure(
+  error: string | null | undefined,
+): "primary" | "backup" | undefined {
+  if (error) {
+    const fallback = parseModelFallbackFailure(error);
+    if (providerRejection(fallback?.primaryError ?? error).status === 402) return "primary";
+    if (
+      fallback?.backups.some(
+        (b) => b.status === "failed" && providerRejection(b.reason).status === 402,
+      )
+    )
+      return "backup";
+  }
+  return undefined;
 }
 
 function providerRequestLimit({

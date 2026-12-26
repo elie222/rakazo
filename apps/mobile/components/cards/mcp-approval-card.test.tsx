@@ -10,15 +10,17 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { McpApprovalCard } from "./McpApprovalCard";
 
-const { rpc, alert, openAuthSessionAsync } = vi.hoisted(() => ({
+const { rpc, alert, openURL, urlListeners, appStateListeners } = vi.hoisted(() => ({
   rpc: vi.fn(),
   alert: vi.fn(),
-  openAuthSessionAsync: vi.fn(),
+  openURL: vi.fn(),
+  urlListeners: new Set<(event: { url: string }) => void>(),
+  appStateListeners: new Set<(state: string) => void>(),
 }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }));
-vi.mock("expo-web-browser", () => ({ openAuthSessionAsync }));
+vi.mock("expo-web-browser", () => ({ openAuthSessionAsync: vi.fn() }));
 vi.mock("../../lib/api/api", () => ({
   rpc,
   currentApiBase: () => "http://api.test",
@@ -38,6 +40,19 @@ vi.mock("../../lib/native/native", () => ({
 vi.mock("react-native", () => ({
   StyleSheet: { create: <T,>(styles: T) => styles },
   Alert: { alert },
+  Linking: {
+    openURL,
+    addEventListener: (_event: string, listener: (event: { url: string }) => void) => {
+      urlListeners.add(listener);
+      return { remove: () => urlListeners.delete(listener) };
+    },
+  },
+  AppState: {
+    addEventListener: (_event: string, listener: (state: string) => void) => {
+      appStateListeners.add(listener);
+      return { remove: () => appStateListeners.delete(listener) };
+    },
+  },
   Pressable: "div",
   TextInput: ({ onChangeText }: { onChangeText: (text: string) => void }) => (
     <input onChange={(event) => onChangeText(event.target.value)} />
@@ -88,6 +103,9 @@ let container: HTMLDivElement;
 let answer: Deferred<unknown>;
 beforeEach(() => {
   vi.resetAllMocks();
+  urlListeners.clear();
+  appStateListeners.clear();
+  openURL.mockResolvedValue(undefined);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   root = createRoot(container);
@@ -106,6 +124,10 @@ const render = (props: Partial<ComponentProps<typeof McpApprovalCard>> = {}) =>
 
 it("approves once on a double tap, holds both buttons, then shows it connected", async () => {
   await render();
+  expect([...container.querySelectorAll("button")].map((item) => item.textContent)).toEqual([
+    "Not now",
+    "Connect",
+  ]);
   await act(async () => {
     button("Connect")!.click();
     button("Connect")!.click();
@@ -130,21 +152,18 @@ it("alerts a failed dismissal and offers both buttons again", async () => {
 });
 
 function holdBrowser() {
-  const browser = deferred<{ type: "success"; url: string }>();
   const opened = deferred<void>();
-  openAuthSessionAsync.mockImplementationOnce(() => {
+  openURL.mockImplementationOnce(async () => {
     opened.resolve();
-    return browser.promise;
   });
   return {
     opened: opened.promise,
     finish: () =>
-      act(async () =>
-        browser.resolve({
-          type: "success",
-          url: `${MOBILE_MCP_OAUTH_CALLBACK_URL}?code=example&state=session-1`,
-        }),
-      ),
+      act(async () => {
+        for (const listener of [...urlListeners]) {
+          listener({ url: `${MOBILE_MCP_OAUTH_CALLBACK_URL}?code=example&state=session-1` });
+        }
+      }),
   };
 }
 
@@ -162,7 +181,7 @@ it("opens one sign-in for the tapped card and waits for assignment before showin
     expect.anything(),
   );
   await browser.opened;
-  expect(openAuthSessionAsync).toHaveBeenCalledTimes(1);
+  expect(openURL).toHaveBeenCalledTimes(1);
   expect(button("Not now")!.disabled).toBe(true);
   await browser.finish();
   expect(rpc.mock.calls.map(([path]) => path)).toEqual([
@@ -181,7 +200,7 @@ it("ignores a browser callback after the card was dismissed elsewhere", async ()
   await render({ block: oauthBlock });
   await act(async () => button("Connect")!.click());
   await browser.opened;
-  expect(openAuthSessionAsync).toHaveBeenCalledTimes(1);
+  expect(openURL).toHaveBeenCalledTimes(1);
   await render({ block: { ...oauthBlock, status: "dismissed" } });
   await browser.finish();
   expect(rpc.mock.calls.map(([path]) => path)).toEqual(["mcp/oauth/begin"]);
@@ -190,7 +209,11 @@ it("ignores a browser callback after the card was dismissed elsewhere", async ()
 
 it("keeps a cancelled sign-in retryable and lets the user dismiss without assigning", async () => {
   rpc.mockResolvedValueOnce(signIn);
-  openAuthSessionAsync.mockResolvedValueOnce({ type: "cancel" });
+  openURL.mockImplementationOnce(async () => {
+    for (const listener of [...urlListeners]) {
+      listener({ url: `${MOBILE_MCP_OAUTH_CALLBACK_URL}?error=access_denied&state=session-1` });
+    }
+  });
   await render({ block: oauthBlock });
   await act(async () => button("Connect")!.click());
   expect(button("Connect")!.disabled).toBe(false);
@@ -278,7 +301,7 @@ it.each(["already_connected", "authorization_not_requested"])(
     rpc.mockResolvedValueOnce({ status }).mockResolvedValueOnce({});
     await render({ block: oauthBlock });
     await act(async () => button("Connect")!.click());
-    expect(openAuthSessionAsync).not.toHaveBeenCalled();
+    expect(openURL).not.toHaveBeenCalled();
     expect(rpc.mock.calls.map(([path]) => path)).toEqual([
       "mcp/oauth/begin",
       "mcp/assignments/approve",

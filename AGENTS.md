@@ -26,13 +26,13 @@ Rules a check cannot hold. `pnpm checks`, `pnpm lint`, typecheck and the PR meta
 - A refusal the caller caused is a domain error extending `ClientError` from `@rakazo/core`; let it propagate.
 - Treat auth, secrets, sandbox boundaries, host commands and integrations as security-sensitive.
 - Keep model-facing text in `*.prompt.ts` and `*.tool-definition.ts` (`docs/prompts.md`). State the general rule in the fewest words that preserve behavior. Keep per-run data out of the cached prefix.
+- Keep `threads/send` and `assembleRunTurn` within the DB query budget (`apps/api/src/threads/thread-send-db-budget.postgres.test.ts`) and preserve the hot-path cache and deferred-discovery invariants in `docs/response-timing.md`.
 - Let the model interpret intent across languages, typos and paraphrases. Avoid matching user phrases with regexes in code or prescribing exact trigger words in prompts. Enforce permissions and validate structured actions in code.
 - For prompt or tool description changes, report the evals you ran and their results under `## Tested` (`pnpm test:evals:compare`). If you skipped them, say “Evals not run” and explain why.
 
 ## Code and tests
 
 - Keep code simple: reuse existing primitives and one source of truth, no speculative abstractions or unused flexibility. Comment only when the code cannot explain why. Group files into topic folders.
-- Reach for the shared primitives (`retry`, `pollUntil`, `bestEffort`, `withLease`, `readJsonColumn`, `useSave`, `writeSaved`, `createLatestGate`, `useLatestGate`, `useTimeout`, `deferred`, `flush`...); the checks name the right one when you miss.
 - Add a test only for a behavior no existing test would catch breaking; call functions directly instead of mocking modules. Tests are deterministic and offline. Process-starting tests go in `vitest.processes.json`.
 - Do not write tests that: exercise plain Zod, framework, or runtime primitives with no custom logic; mirror static copy or RN styles; echo arguments through mocks on thin wrappers; or duplicate coverage already in shared package or `.postgres.test.ts` suites.
 - Leave the desktop and web E2E suites to CI; run the tests that cover your change locally.

@@ -25,6 +25,7 @@ and worker and restart both.
 Use a comma-separated list to try backups in order. For example, set
 `WEB_PROVIDER=parallel,brave,keyless-http` and configure a Brave key in `WEB_SEARCH_API_KEY`.
 Search moves to the next provider after rate limits, temporary HTTP errors, or provider timeouts.
+It also moves on when SearXNG finds nothing and reports that some of its engines failed.
 Page reading follows the configured readers in the same order, with local Readability available
 as a final fallback. Brave uses local Readability for page reading. Each list can include only
 one of Brave, Exa, or Octen because those providers use the same key setting.
@@ -61,8 +62,10 @@ For [Hindsight](https://github.com/vectorize-io/hindsight) 1.0 or later, the key
 the server has no authentication. Hindsight needs its own LLM provider to extract facts. Rakazo
 creates a bank per bot and, for the Shared scope, one per Space. Bank names use the reserved
 `rakazo-` prefix and fixed-length hashes of the identifiers so legacy identifiers cannot collide.
-It does not configure banks, so set extraction missions in Hindsight if you want them. Rakazo sends each finished turn (unless **Learn from conversations** is off) and the
-facts bots save; banks under **Recall from banks** are only read. A bank under **Recall from banks**
+Set extraction missions in Hindsight if you want them. To use **Sessions**, enable document text
+storage on Hindsight 1.4 or newer. Leave **Use Sessions** off for banks that only store facts.
+Bots can still save individual facts when **Learn from conversations** is off.
+Banks under **Recall from banks** are only read. A bank under **Recall from banks**
 must be on the same Hindsight server or Cloud account; an app that runs Hindsight embedded on its
 own machine keeps its banks there. All names starting with `rakazo-` are reserved and cannot be
 listed there, including banks created by another app using that prefix.
@@ -198,6 +201,10 @@ loopback addresses desktop apps use, and refuse `<your web origin>/mcp/oauth/cal
 `invalid_redirect_uri`. Connect those from the desktop app: it signs in on a loopback address
 instead and reads the result from its own sign-in window. A browser and the mobile app cannot,
 and show the provider's refusal.
+
+For **Postiz**, hosted Rakazo connects through Postiz's OAuth MCP server, while self-hosted
+deployments on their own domain offer Postiz's Public API with an API key instead and suppress
+default Postiz MCP catalog entries. You can still add a custom Postiz MCP server manually.
 
 Stdio MCP servers can use OAuth too. They do not authorize themselves (the MCP spec has them
 read credentials from the environment), so Rakazo runs the flow for them. They are off unless
@@ -337,7 +344,7 @@ Webhooks arrive at `/api/v1/messaging/webhook/<provider>`.
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | iMessage and SMS (Sendblue) | `SENDBLUE_API_KEY_ID`, `SENDBLUE_API_SECRET`, `SENDBLUE_SIGNING_SECRET`, `SENDBLUE_PHONE_NUMBER`                                                                                                   |
 | WhatsApp Business Cloud     | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`; optional `WHATSAPP_API_URL`, `WHATSAPP_BOT_USERNAME`                                          |
-| Telegram                    | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET_TOKEN`; `TELEGRAM_GROUPS=off` for direct chats only                                                                                                 |
+| Telegram                    | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET_TOKEN`; `TELEGRAM_GROUPS=off` for direct chats only; `TELEGRAM_BUSINESS_MODE=on` for Telegram Business chats                                        |
 | iMessage (Photon)           | `PHOTON_PROJECT_ID`, `PHOTON_PROJECT_SECRET`; `PHOTON_WEBHOOK_SECRET` to receive by webhook instead of the stream; more projects as `PHOTON_PROJECT_ID_<NAME>` plus `PHOTON_PROJECT_SECRET_<NAME>` |
 | Feishu/Lark                 | `LARK_APP_ID`, `LARK_APP_SECRET`, `LARK_VERIFICATION_TOKEN`; `LARK_ENCRYPT_KEY` when event encryption is on; `LARK_DOMAIN` (`feishu`, the default, or `lark`)                                      |
 | Microsoft Teams             | `TEAMS_APP_ID`, `TEAMS_APP_PASSWORD`, `TEAMS_APP_TENANT_ID` (single-tenant, direct messages only)                                                                                                  |
@@ -445,8 +452,10 @@ settings so other workspaces can install it. Enable Slack Events API delivery to
 message/history, channel/user lookup, file read and write, and reaction-write scopes it uses;
 reinstall the Slack app after changing scopes. Socket Mode is not used.
 
-Replies post as the Slack app's bot user, so every Rakazo bot answering in a workspace shows
-that one name and icon. Change the name in the app manifest
+Each Rakazo bot's replies show that bot's name, which needs the `chat:write.customize` scope. A
+workspace connected before Rakazo asked for it shows the Slack app's name until you add the scope
+to the app and connect the workspace again. The icon, files and Rakazo's own notices always show
+as the Slack app. Change the app's name in the app manifest
 (`features.bot_user.display_name`); editing it under App Home does not change what Slack shows.
 The bot's @handle is set when the app is first installed in a workspace and does not follow
 later name changes.
@@ -480,6 +489,7 @@ a single workspace. Its bot token needs the `files:write` scope to post files bo
 to their replies; without it, the reply's text still posts and the thread says the file
 could not be sent. OAuth mode takes precedence when configured; existing static
 Slack identities/conversations must be relinked before using workspace installs.
+Add `chat:write.customize` too for replies to show each bot's name.
 `TEAM_CHAT_BOT_ID` only selects a channel bot for the static configuration. It does
 not override workspace installations or personal DMs. Slack tools authorized from
 the Integrations screen are a separate connection from this messaging surface.

@@ -105,6 +105,25 @@ OBJECT_STORAGE_PREFIX=
 OBJECT_STORAGE_PATH_STYLE=false
 ```
 
+**An AWS IAM role instead of an access key.** Where the platform gives each workload an identity
+token, such as IAM roles for service accounts on EKS, Rakazo can exchange it for temporary
+credentials, so no access key is stored:
+
+```env
+OBJECT_STORAGE_BUCKET=rakazo-homes
+OBJECT_STORAGE_REGION=us-east-1
+OBJECT_STORAGE_AUTH=federated-identity
+# The role to assume.
+OBJECT_STORAGE_CLIENT_ID=arn:aws:iam::123456789012:role/rakazo-storage
+# Where EKS mounts the token in a Pod.
+OBJECT_STORAGE_FEDERATED_TOKEN_FILE=/var/run/secrets/eks.amazonaws.com/serviceaccount/token
+```
+
+The API and worker both need the token and network access to AWS STS in that region, and the role's
+trust policy must accept their service account. Rakazo uses only the role and token named here,
+never other AWS credentials it finds on the host. EKS Pod Identity and EC2 instance roles are not
+supported. Google Cloud Storage's S3-compatible API needs an HMAC key, set as the access key.
+
 **Azure Blob Storage.** Azure Blob is not S3-compatible, so it has its own backend. Set
 `OBJECT_STORAGE_PROTOCOL=azure-blob` and reuse the same settings: the bucket is the container name,
 the access key ID is the storage account name and the secret access key is one of the account's
@@ -257,7 +276,8 @@ the parts a backup already holds. The worker sends digests of the stored parts'
 hashes. The computer hashes each part and names it when it is already stored,
 so changes are found from contents and never from timestamps. A large file that
 changed, or whose copy was interrupted, sends only what is missing. Smaller
-files are always copied. The first save of each UTC day builds its new baseline
+files are grouped into packs of about 4 MiB, at most 8 MiB, handled the same
+way: an edit to one sends its pack. The first save of each UTC day builds its new baseline
 by copying unchanged parts within object storage, checking each against its
 hash. A part that cannot be read makes that save copy everything from the
 computer. This needs `python3` in the guest; without it every save copies

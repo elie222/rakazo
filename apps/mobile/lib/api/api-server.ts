@@ -43,6 +43,7 @@ import type { ServerSession, SignedInAccount } from "./server-sessions";
 import {
   currentSessionAccount,
   forgetServerSession,
+  invalidateAccountCache,
   loadParkedAccounts,
   loadServerSession,
   noteSessionAccount,
@@ -346,7 +347,7 @@ async function snapshotSpace(): Promise<{ ok: true; value: string } | { ok: fals
 /**
  * Hangs up an active call while its session can still authorize the hang-up. Set by the call
  * module; a server switch runs it before it discards the old server's session, which would
- * otherwise leave the old server holding an answered call with no marker or wrap-up.
+ * otherwise leave the old server holding an answered call with no marker.
  */
 let hangUpBeforeCredentialsCleared: (() => Promise<void>) | undefined;
 /** Registers (or clears) the hang-up that runs before an endpoint change clears credentials. */
@@ -565,6 +566,7 @@ export async function revokeServerSession(
   const kept = await loadServerSession(apiBase, userId);
   if (!kept.ok) return false;
   if (kept.value && !(await revokeSession(apiBase, headers, kept.value.token))) return false;
+  if (userId) invalidateAccountCache(apiBase, userId);
   // An account listed without a session is still unlisted.
   return (!kept.value && !userId) || forgetServerSession(apiBase, userId);
 }
@@ -577,6 +579,7 @@ async function revokeServerSessions(
   for (const account of parkedAccounts().filter((entry) => entry.apiBase === apiBase)) {
     revoked = (await revokeServerSession(apiBase, account.headers, account.userId)) && revoked;
   }
+  if (revoked) invalidateAccountCache(apiBase);
   return revoked;
 }
 /**
@@ -609,14 +612,15 @@ async function resumeServerSession(apiBase: string, userId: string): Promise<voi
   const restoring = restoreCredentials(kept.value.token, kept.value.spaceId);
   // The restore starts a new session generation before it first waits; a later save starts another.
   const generation = currentSessionGeneration();
-  const restored = await restoring;
-  // Known from the moment it is back, so a switch away before the server reports it parks it as itself.
+  // Record the target identity before `restoreSessionToken` publishes readiness and remounts Home,
+  // so `useInbox` bootstraps from this account's cached snapshot on frame 1.
   if (listed) {
     noteSessionAccount(generation, apiBase, {
       userId: listed.userId,
       email: listed.email,
     });
   }
+  const restored = await restoring;
   const organizations = JSON.stringify(kept.value.organizationSpaces);
   if ((await writeStoredValue(ORGANIZATION_SPACES_KEY, organizations)) && restored) {
     await forgetServerSession(apiBase, userId);

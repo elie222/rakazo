@@ -27,6 +27,7 @@ vi.mock("react-native", () => ({
   Share: { share: async () => undefined },
   StyleSheet: { create: (styles: unknown) => styles },
   Text: ({ children }: { children?: ReactNode }) => createElement("p", {}, children),
+  useWindowDimensions: () => ({ fontScale: 1, width: 390, height: 844 }),
   View: ({ children }: { children?: ReactNode }) => createElement("div", {}, children),
 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));

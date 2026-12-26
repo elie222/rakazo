@@ -53,8 +53,10 @@ export type PinnedChat =
 export type InboxItem = InboxSpaceItem | { type: "pinned"; chats: PinnedChat[] };
 
 /** A bot waiting on you: a question or an approval only you can answer. */
-export function botNeedsAttention(bot: MobileBot | SpaceBot): boolean {
-  const activity = mobileLogoAvatarActivity.getActivity(bot.id, bot.status);
+export function botNeedsAttention(
+  bot: MobileBot | SpaceBot,
+  activity = mobileLogoAvatarActivity.getActivity(bot.id, bot.status),
+): boolean {
   // Every row asks, so read the avatar only for a bot that is waiting.
   return logoAvatarNeedsAttention(activity) && botAvatarActivity(bot, activity) === activity;
 }
@@ -200,12 +202,14 @@ function rowChat(item: InboxChat) {
   return item.type === "bot" ? item.bot : item.group;
 }
 
-function spaceRows(space: InboxSpace, origin?: string): InboxChat[] {
+function spaceRows(space: Pick<InboxSpace, "bots" | "groups">, origin?: string): InboxChat[] {
   return [
     ...space.bots.map((bot) => ({ type: "bot" as const, bot, origin })),
     ...space.groups.map((group) => ({ type: "group" as const, group, origin })),
   ];
 }
+
+export { parkedInboxChats } from "./parked-chat-actions";
 
 function splitRows(rows: InboxChat[], now: number, key: string, collapsed: ReadonlySet<string>) {
   const chats: InboxChat[] = [];

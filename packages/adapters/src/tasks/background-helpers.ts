@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { canonicalPiProviderId, MCP_APP_MIME_TYPE } from "@rakazo/contracts";
+import { canonicalPiProviderId, MCP_APP_MIME_TYPE, ThinkingLevelSchema } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   HELPER_RESULT_TRIGGER,
@@ -12,6 +12,7 @@ import type { Prisma } from "@rakazo/db";
 import {
   appendEventInTransaction,
   assertRunCanWriteHistory,
+  businessChatMember,
   changeMessageBlocks,
   createThreadMessageInTransaction,
   loadRunSourceAttachmentMessages,
@@ -35,6 +36,7 @@ import { helperResultText, maxParallelSubagents } from "../runtime/pi/tools/pi-r
 import {
   backgroundHelperLimitNote,
   HELPER_MODEL_DECLINED,
+  HELPER_MODEL_OVERRIDE_UNAVAILABLE,
   helperPrompt,
   resultPrompt,
   SUBAGENT_DELEGATION_UNAVAILABLE,
@@ -114,6 +116,7 @@ export async function startBackgroundHelper(
     instructions: string;
     modelProvider: string;
     modelId: string;
+    thinkingLevel?: string;
     executionId: string;
     effectKey: string;
   },
@@ -124,8 +127,18 @@ export async function startBackgroundHelper(
       error: SUBAGENT_DELEGATION_UNAVAILABLE,
     };
   }
+  if (
+    ctx.source?.nonOwnerMessagingRun &&
+    (input.modelProvider || input.modelId || input.thinkingLevel)
+  ) {
+    return { error: HELPER_MODEL_OVERRIDE_UNAVAILABLE };
+  }
   if (Boolean(input.modelProvider) !== Boolean(input.modelId)) {
     return { error: "model_provider and model_id must both be set" };
+  }
+  const { thinkingLevel } = input;
+  if (thinkingLevel && !ThinkingLevelSchema.safeParse(thinkingLevel).success) {
+    return { error: `thinking_level must be one of: ${ThinkingLevelSchema.options.join(", ")}` };
   }
   // An inherited parent pin is already stored and is not checked again.
   let modelProvider = input.modelProvider || (run.modelPinned ? run.modelProvider : "");
@@ -224,6 +237,7 @@ export async function startBackgroundHelper(
         delegatedFromRunId: runId,
         clientNonce,
         ...(modelProvider && modelId ? { modelProvider, modelId, modelPinned: true } : {}),
+        ...(thinkingLevel ? { thinkingLevel } : {}),
       },
       select: { id: true },
     });
@@ -317,6 +331,7 @@ export async function returnHelperOutcome(
           select: {
             groupId: true,
             memberUserId: true,
+            externalConversation: { select: { workspaceId: true, userId: true } },
             group: {
               select: {
                 archivedAt: true,
@@ -455,6 +470,10 @@ export async function returnHelperOutcome(
       {
         groupId: card.thread?.groupId ?? null,
         memberUserId: card.thread?.memberUserId ?? null,
+        appMemberUserId:
+          card.thread?.memberUserId ??
+          businessChatMember(card.thread?.externalConversation) ??
+          null,
       },
       output,
     );
@@ -510,10 +529,10 @@ const SHOWN_KINDS = new Set<MessageBlock["kind"]>([
 async function shownInParentChat(
   tx: Prisma.TransactionClient,
   run: { spaceId: string; botId: string; userId: string },
-  chat: { groupId: string | null; memberUserId: string | null },
+  chat: { groupId: string | null; memberUserId: string | null; appMemberUserId: string | null },
   blocks: MessageBlock[],
 ): Promise<ShownBlock[]> {
-  const { groupId, memberUserId } = chat;
+  const { groupId, memberUserId, appMemberUserId } = chat;
   const kept = blocks.filter((block): block is ShownBlock => SHOWN_KINDS.has(block.kind));
   // Each page keeps only its newest version's card, where that card came.
   const latest = new Map<string, ShownBlock & { kind: "page" }>();
@@ -535,7 +554,7 @@ async function shownInParentChat(
           spaceId: run.spaceId,
           botId: run.botId,
           groupId,
-          memberUserId,
+          memberUserId: appMemberUserId,
           mimeType: MCP_APP_MIME_TYPE,
         },
         select: { id: true },

@@ -3,21 +3,31 @@ import type { AgentSkillCatalogEntry, ReplyQuoteInput, RpcPath } from "@rakazo/c
 import type {
   ComposerMention,
   LiveThreadMessage,
+  OutboxAttempt,
+  OutboxEffect,
+  OutboxEvent,
+  OutboxScope,
+  OutboxState,
   resolveComposerSendPlan,
   SendState,
 } from "@rakazo/core";
 import {
   abortableDelay,
+  createOutboxState,
   errorStatus,
+  isAttemptInScope,
   isImageInputConfirmation,
   isLiveMessage,
   isModelRequiredSendError,
+  isOutboxClearPending,
+  isOutboxDiskReadable,
+  isOutboxRestored,
   isServerUnreachable,
+  reduceOutbox,
   replyTextWithComments,
   retryDelayMs,
-  sendAfterSeq,
-  transitionSend,
   unmatchedSends,
+  waitingOutboxAttempts,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -188,7 +198,7 @@ export async function deliverSend(
   return accepted.seq;
 }
 
-export type OutboxScope = Pick<SendAttempt, "apiBase" | "spaceId" | "userId" | "cacheSession">;
+export type { OutboxScope };
 export type UnsentDisk = {
   admit(attempt: SendAttempt): boolean;
   hydrate(attempt: SendAttempt): Promise<void>;
@@ -215,10 +225,11 @@ type Config = {
   notDelivered(attempt: SendAttempt): void;
 };
 let config: Config | undefined;
+let coordinator: OutboxState<OutboxAttempt> = createOutboxState();
+let nextAttemptId = 1;
+const liveById = new Map<number, SendAttempt>();
+let idByLive = new WeakMap<SendAttempt, number>();
 let unsentSends: SendAttempt[] = [];
-let sessionCount = 0;
-let restored = false;
-let diskReadable = true;
 const memoryOnly = new WeakSet<SendAttempt>();
 /** Memory-only sends whose files were already written; the next save lists them again. */
 const writtenFiles = new WeakSet<SendAttempt>();
@@ -229,31 +240,64 @@ function isListed(attempt: SendAttempt) {
   return !memoryOnly.has(attempt) || writtenFiles.has(attempt);
 }
 let running: Promise<void> | undefined;
-let rateLimitWait: { controller: AbortController; force: boolean } | undefined;
+let activeDrainId = 0;
+let rateLimitController: AbortController | undefined;
 
-function pauseForRateLimit(error: unknown) {
-  const wait = { controller: new AbortController(), force: pendingForce === true };
-  rateLimitWait = wait;
-  pendingForce = null;
-  void bestEffort(
-    "resume rate-limited outbox",
-    abortableDelay(retryDelayMs(error, 1_000), wait.controller.signal).then(() => {
-      if (rateLimitWait !== wait) return;
-      rateLimitWait = undefined;
-      return sendWaitingMessages(wait.force);
-    }),
-  );
-}
-
-/** A retry that arrived while a drain was in progress, run once that drain stops. */
-let pendingForce: boolean | null = null;
 const watchers = new Set<() => void>();
 const deliveredListeners = new Set<(attempt: SendAttempt) => void>();
-const echoes = new Map<string, Set<number>>();
-const screens = new Map<string, number>();
 /** Removed sends whose files wait for a saved index that no longer lists them. */
 const removed = new Set<SendAttempt>();
 export const OUTBOX_MAX_ENTRIES = 20;
+
+function toCoordinatorAttempt(attempt: SendAttempt, id: number): OutboxAttempt {
+  return {
+    id,
+    clientNonce: attempt.clientNonce,
+    payload: {
+      originThreadKey: attempt.payload.originThreadKey,
+      expectedThreadId: attempt.payload.expectedThreadId,
+      reroutedToGroup: attempt.payload.reroutedToGroup,
+    },
+    ...(attempt.state === "accepted"
+      ? { state: "accepted" as const, acceptedSeq: attempt.acceptedSeq }
+      : { state: attempt.state }),
+    afterSeq: attempt.afterSeq,
+    apiBase: attempt.apiBase,
+    spaceId: attempt.spaceId,
+    userId: attempt.userId,
+    cacheSession: attempt.cacheSession,
+    session: attempt.session,
+    error: attempt.error,
+    retry: attempt.retry,
+    imageConfirmation: attempt.imageConfirmation,
+  };
+}
+
+function registerLiveAttempt(attempt: SendAttempt): OutboxAttempt {
+  const existing = idByLive.get(attempt);
+  const id = existing ?? nextAttemptId++;
+  idByLive.set(attempt, id);
+  liveById.set(id, attempt);
+  return toCoordinatorAttempt(attempt, id);
+}
+
+function syncLiveAttempts(state: OutboxState<OutboxAttempt>) {
+  for (const entry of state.attempts) {
+    const live = liveById.get(entry.id);
+    if (!live) continue;
+    if (entry.state === "accepted") {
+      live.state = "accepted";
+      live.acceptedSeq = entry.acceptedSeq;
+    } else {
+      live.state = entry.state;
+      live.acceptedSeq = undefined;
+    }
+    live.afterSeq = entry.afterSeq;
+    live.error = entry.error;
+    live.retry = entry.retry;
+    live.imageConfirmation = entry.imageConfirmation;
+  }
+}
 
 function subscribe(watcher: () => void) {
   watchers.add(watcher);
@@ -265,10 +309,10 @@ function getUnsentSends() {
   return unsentSends;
 }
 function waiting() {
-  return unsentSends.filter((a) => a.acceptedSeq === undefined);
+  return waitingOutboxAttempts(coordinator)
+    .map((entry) => liveById.get(entry.id))
+    .filter((attempt): attempt is SendAttempt => attempt !== undefined);
 }
-/** A clear that failed: discarded messages may still be on disk, so nothing is saved next to them. */
-let clearPending = false;
 function tryDisk<T>(operation: () => T, fallback: T): T {
   try {
     return operation();
@@ -278,13 +322,14 @@ function tryDisk<T>(operation: () => T, fallback: T): T {
   }
 }
 function finishPendingClear() {
-  if (clearPending) {
-    clearPending = !tryDisk(() => {
+  if (isOutboxClearPending(coordinator)) {
+    const cleared = tryDisk(() => {
       config!.disk.clear();
       return true;
     }, false);
+    if (cleared) applyCoordinator({ type: "pending-clear-succeeded" });
   }
-  return !clearPending;
+  return !isOutboxClearPending(coordinator);
 }
 /**
  * Admission clears the attachment bytes on the attempt it writes. Handing it a copy with
@@ -327,7 +372,7 @@ function admitAgain(attempt: SendAttempt, attempts: SendAttempt[]) {
 /** Saves the index, then deletes files only once it no longer lists them. */
 function save(attempts: SendAttempt[]) {
   return tryDisk(() => {
-    if (!finishPendingClear() || !diskReadable) return false;
+    if (!finishPendingClear() || !isOutboxDiskReadable(coordinator)) return false;
     // A write error left these in memory only. Ones whose files were written join this index
     // directly; the others admit again on a detached copy, and a successful admission is
     // recorded at once, so a later save lists it rather than re-admitting over its own
@@ -363,118 +408,127 @@ function save(attempts: SendAttempt[]) {
     return true;
   }, false);
 }
-function changed() {
-  if (restored && config) save(waiting());
-  notifyWatchers();
-}
 function notifyWatchers() {
-  unsentSends = [...unsentSends];
+  unsentSends = coordinator.attempts
+    .map((entry) => liveById.get(entry.id))
+    .filter((attempt): attempt is SendAttempt => attempt !== undefined);
   for (const watcher of watchers) watcher();
 }
 function inScope(attempt: SendAttempt) {
-  const scope = config?.scope();
-  return (
-    !!scope &&
-    attempt.session === sessionCount &&
-    attempt.apiBase === scope.apiBase &&
-    attempt.userId === scope.userId &&
-    attempt.cacheSession === scope.cacheSession
+  return isAttemptInScope(attempt, config?.scope(), coordinator.session);
+}
+
+function scheduleRateLimit(delayMs: number) {
+  rateLimitController?.abort();
+  const controller = new AbortController();
+  rateLimitController = controller;
+  void bestEffort(
+    "resume rate-limited outbox",
+    abortableDelay(delayMs, controller.signal).then(() => {
+      if (rateLimitController !== controller) return;
+      rateLimitController = undefined;
+      const effects = applyCoordinator({ type: "rate-limit-elapsed" });
+      const start = effects.find((effect) => effect.type === "start-drain");
+      if (start) return runDrain(start.force);
+    }),
   );
 }
-/**
- * A send that settled after the session changed. An account change already dropped it; after a
- * password change it waits, saved, for the drain under the new session.
- */
-function requeue(attempt: SendAttempt) {
-  if (!unsentSends.includes(attempt)) return;
-  Object.assign(attempt, transitionSend(attempt, { type: "queue" }));
-  changed();
-}
-function sameChat(a: SendAttempt, b: SendAttempt) {
-  return (
-    a.spaceId === b.spaceId &&
-    a.payload.originThreadKey === b.payload.originThreadKey &&
-    a.payload.expectedThreadId === b.payload.expectedThreadId
-  );
-}
-function remove(attempt: SendAttempt) {
-  // The last screen can close before the echo arrives. A queued send may then
-  // resume against a cached transcript that still predates this receipt.
-  if (attempt.state === "accepted" && !attempt.payload.reroutedToGroup) {
-    for (const other of unsentSends) {
-      if (other.state === "queued" && sameChat(attempt, other))
-        other.afterSeq = Math.max(other.afterSeq ?? -1, attempt.acceptedSeq);
+
+function applyCoordinator(event: OutboxEvent<OutboxAttempt>): OutboxEffect[] {
+  const { state, effects } = reduceOutbox(coordinator, event);
+  coordinator = state;
+  syncLiveAttempts(coordinator);
+  for (const effect of effects) {
+    switch (effect.type) {
+      case "abort-rate-limit":
+        rateLimitController?.abort();
+        rateLimitController = undefined;
+        break;
+      case "schedule-rate-limit":
+        scheduleRateLimit(effect.delayMs);
+        break;
+      case "delivered": {
+        const live = liveById.get(effect.attemptId);
+        if (!live) break;
+        if (effect.seq !== undefined) {
+          live.state = "accepted";
+          live.acceptedSeq = effect.seq;
+        }
+        for (const listener of deliveredListeners) listener(live);
+        break;
+      }
+      case "forget": {
+        const live = liveById.get(effect.attemptId);
+        if (live) {
+          removed.add(live);
+          liveById.delete(effect.attemptId);
+        }
+        break;
+      }
+      case "persist":
+        if (isOutboxRestored(coordinator) && config) save(waiting());
+        break;
+      case "notify":
+        notifyWatchers();
+        break;
+      case "not-delivered": {
+        const live = liveById.get(effect.attemptId);
+        if (live) config?.notDelivered(live);
+        break;
+      }
+      case "start-drain":
+      case "continue-drain":
+      case "stop-drain-pass":
+      case "deliver":
+        break;
     }
   }
-  unsentSends = unsentSends.filter((a) => a !== attempt);
-  // A saved index may still list the message, so its files go only after the index drops it.
-  removed.add(attempt);
-  changed();
+  return effects;
 }
+
 export function configureUnsentSends(next: Config) {
   config = next;
 }
 export function restoreUnsentSends() {
   const scope = config?.scope();
-  if (restored || !scope || !config) return;
+  if (isOutboxRestored(coordinator) || !scope || !config) return;
   // Restore before the first write; repeated preparation cannot duplicate nonces.
   // Leave unread messages intact until a later launch can restore them.
-  diskReadable = false;
-  unsentSends =
-    tryDisk(() => {
-      const loaded = config!.disk.load(sessionCount, scope);
-      diskReadable = true;
-      return loaded;
-    }, undefined) ?? [];
-  for (const attempt of unsentSends) {
-    if (attempt.state === "refused" && isModelRequiredSendError(attempt.error))
-      attempt.state = "failed";
+  const loaded = tryDisk(() => config!.disk.load(coordinator.session, scope), undefined);
+  if (loaded === undefined) {
+    applyCoordinator({ type: "restore-failed" });
+    return;
   }
-  restored = true;
-  changed();
+  const entries = loaded.map((attempt) => registerLiveAttempt(attempt));
+  applyCoordinator({ type: "restore-succeeded", loaded: entries });
 }
 export function clearUnsentSends() {
-  sessionCount += 1;
-  restored = false;
-  unsentSends = [];
+  activeDrainId += 1;
+  running = undefined;
   removed.clear();
-  echoes.clear();
-  pendingForce = null;
-  rateLimitWait?.controller.abort();
-  rateLimitWait = undefined;
-  diskReadable = true;
-  clearPending = !tryDisk(() => {
+  liveById.clear();
+  idByLive = new WeakMap();
+  const diskCleared = tryDisk(() => {
     config?.disk.clear();
     return true;
   }, false);
-  // Never reload discarded messages while their deletion is pending.
-  if (clearPending) restored = true;
-  changed();
+  applyCoordinator({ type: "clear", diskCleared });
 }
 /** Messages still waiting to be delivered; an accepted one only waits for its echo. */
 export function hasUnsentSends() {
-  return waiting().length > 0;
+  return waitingOutboxAttempts(coordinator).length > 0;
 }
 export function isMemoryOnlySend(attempt: SendAttempt) {
   return memoryOnly.has(attempt);
 }
 /** False after a restore could not read the saved queue: an empty list then proves nothing. */
 export function unsentSendsReadable() {
-  return diskReadable;
+  return isOutboxDiskReadable(coordinator);
 }
 // Alias kept for existing sign-out callers.
 export const clearFailedSends = clearUnsentSends;
 export function confirmEchoes(threadKey: string, seqs: Iterable<number>) {
-  const seen = new Set(seqs);
-  echoes.set(threadKey, seen);
-  for (const attempt of unsentSends) {
-    if (
-      attempt.payload.originThreadKey === threadKey &&
-      attempt.acceptedSeq !== undefined &&
-      seen.has(attempt.acceptedSeq)
-    )
-      remove(attempt);
-  }
+  applyCoordinator({ type: "confirm-echoes", threadKey, seqs });
 }
 export function subscribeDelivered(listener: (attempt: SendAttempt) => void) {
   deliveredListeners.add(listener);
@@ -482,40 +536,27 @@ export function subscribeDelivered(listener: (attempt: SendAttempt) => void) {
     deliveredListeners.delete(listener);
   };
 }
-export function sendWaitingMessages(force = false): Promise<void> {
-  if (rateLimitWait) {
-    rateLimitWait.force ||= force;
-    return Promise.resolve();
-  }
-  if (running) {
-    pendingForce = pendingForce === true || force;
-    return running;
-  }
+
+function runDrain(initialForce: boolean): Promise<void> {
+  const drainId = ++activeDrainId;
   const task = (async () => {
-    let nextForce = force;
+    let nextForce = initialForce;
     for (;;) {
       let allowUnreachable = nextForce;
-      while (config && (allowUnreachable || config.serverReachable())) {
+      while (config && activeDrainId === drainId) {
+        const effects = applyCoordinator({
+          type: "dispatch-next",
+          scope: config.scope(),
+          serverReachable: config.serverReachable(),
+          allowUnreachable,
+          hasMemoryOnly: unsentSends.some(isMemoryOnlySend),
+        });
         allowUnreachable = false;
-        const attempt = unsentSends.find((a) => a.state === "queued" && inScope(a));
+        const deliverEffect = effects.find((effect) => effect.type === "deliver");
+        if (!deliverEffect) break;
+        const attempt = liveById.get(deliverEffect.attemptId);
         if (!attempt) break;
-        const seen = echoes.get(attempt.payload.originThreadKey);
-        attempt.afterSeq = seen
-          ? Math.max(
-              attempt.afterSeq ?? -1,
-              sendAfterSeq(
-                seen,
-                unsentSends.filter((other) => sameChat(attempt, other) && inScope(other)),
-              ),
-            )
-          : undefined;
-        Object.assign(attempt, transitionSend(attempt, { type: "dispatch" }));
-        // Pending is stored as queued. Retry storage only for sends still in memory.
-        if (unsentSends.some(isMemoryOnlySend)) changed();
-        else notifyWatchers();
-        // A result from before a session change is stale even once the new scope is ready.
-        const dispatched = config.scope();
-        const stale = () => !inScope(attempt) || config?.scope() !== dispatched;
+        const { dispatchedScope } = deliverEffect;
         try {
           const request = ((proc: RpcPath, body?: unknown, options?: RpcOptions) => {
             if (!inScope(attempt)) throw new Error("Session changed");
@@ -529,37 +570,23 @@ export function sendWaitingMessages(force = false): Promise<void> {
             config.foregroundCalendarDeviceKey,
             config.seedImagePreview,
           );
-          // The retry under the new session gets the same seq back for the same nonce.
-          if (stale()) {
-            requeue(attempt);
-            continue;
-          }
-          if (seq !== undefined)
-            Object.assign(attempt, transitionSend(attempt, { type: "accept", seq }));
-          for (const listener of deliveredListeners) listener(attempt);
-          if (
-            !screens.has(attempt.payload.originThreadKey) ||
-            seq === undefined ||
-            attempt.payload.reroutedToGroup ||
-            echoes.get(attempt.payload.originThreadKey)?.has(seq)
-          )
-            remove(attempt);
-          else changed();
+          applyCoordinator({
+            type: "dispatch-accepted",
+            attemptId: deliverEffect.attemptId,
+            seq,
+            currentScope: config.scope(),
+            dispatchedScope,
+          });
         } catch (error) {
-          if (stale()) {
-            requeue(attempt);
-            continue;
-          }
           const status = errorStatus(error);
           const responseError =
             status === undefined && error && typeof error === "object" && "cause" in error
               ? error.cause
               : error;
           const sendStatus = errorStatus(responseError);
-          if (sendStatus === 429) pauseForRateLimit(responseError);
+          const unreachable = isServerUnreachable(error);
           // A password change revokes the token before its replacement arrives; the send waits
           // for the new session. Any other 401 is refused as usual.
-          const unreachable = isServerUnreachable(error);
           const waitingForRetry =
             sendStatus === 429 || (sendStatus === 401 && config.passwordChanging());
           const refused =
@@ -569,36 +596,41 @@ export function sendWaitingMessages(force = false): Promise<void> {
             status < 500 &&
             // A 409 or 426 clears once teaching stops or the app updates.
             ![408, 409, 425, 426, 429].includes(status);
-          Object.assign(
-            attempt,
-            transitionSend(attempt, {
-              type: waitingForRetry || unreachable ? "queue" : refused ? "refuse" : "fail",
-            }),
-          );
-          attempt.imageConfirmation = isImageInputConfirmation(error);
-          attempt.error = config.errorText(error);
-          changed();
-          if (attempt.state === "queued") break;
-          if (!attempt.retry) config.notDelivered(attempt);
+          const failedEffects = applyCoordinator({
+            type: "dispatch-failed",
+            attemptId: deliverEffect.attemptId,
+            currentScope: config.scope(),
+            dispatchedScope,
+            outcome: waitingForRetry || unreachable ? "queue" : refused ? "refuse" : "fail",
+            rateLimitDelayMs: sendStatus === 429 ? retryDelayMs(responseError, 1_000) : undefined,
+            errorText: config.errorText(error),
+            imageConfirmation: isImageInputConfirmation(error),
+          });
+          if (failedEffects.some((effect) => effect.type === "stop-drain-pass")) break;
         } finally {
           if (!memoryOnly.has(attempt))
             for (const attachment of attempt.payload.attachments) attachment.contentBase64 = "";
         }
       }
-      if (pendingForce === null) return;
-      nextForce = pendingForce;
-      pendingForce = null;
+      if (activeDrainId !== drainId) return;
+      const finishedEffects = applyCoordinator({ type: "drain-pass-finished" });
+      const cont = finishedEffects.find((effect) => effect.type === "continue-drain");
+      if (!cont) return;
+      nextForce = cont.force;
     }
   })().finally(() => {
-    if (running !== task) return;
+    if (activeDrainId !== drainId) return;
     running = undefined;
-    if (pendingForce === null) return;
-    const next = pendingForce;
-    pendingForce = null;
-    void sendWaitingMessages(next);
   });
   running = task;
   return task;
+}
+
+export function sendWaitingMessages(force = false): Promise<void> {
+  const effects = applyCoordinator({ type: "request-drain", force });
+  const start = effects.find((effect) => effect.type === "start-drain");
+  if (start) return runDrain(start.force);
+  return running ?? Promise.resolve();
 }
 export function useThreadFeedback(
   threadKey: string | undefined,
@@ -612,19 +644,9 @@ export function useThreadFeedback(
   useEffect(() => setErrorState(null), [threadKey]);
   useEffect(() => {
     if (!threadKey) return;
-    screens.set(threadKey, (screens.get(threadKey) ?? 0) + 1);
+    applyCoordinator({ type: "screen-mounted", threadKey });
     return () => {
-      const remaining = (screens.get(threadKey) ?? 1) - 1;
-      if (remaining) {
-        screens.set(threadKey, remaining);
-        return;
-      }
-      screens.delete(threadKey);
-      echoes.delete(threadKey);
-      for (const attempt of unsentSends) {
-        if (attempt.payload.originThreadKey === threadKey && attempt.acceptedSeq !== undefined)
-          remove(attempt);
-      }
+      applyCoordinator({ type: "screen-unmounted", threadKey });
     };
   }, [threadKey]);
   useEffect(() => {
@@ -664,7 +686,7 @@ export function useThreadFeedback(
     sendAttempt(payload: SendPayload): SendAttempt {
       const scope = config?.scope();
       // Saving before the restore would replace the queue still on disk.
-      if (!scope || !restored) throw new Error("SESSION_CHANGED");
+      if (!scope || !isOutboxRestored(coordinator)) throw new Error("SESSION_CHANGED");
       if (waiting().length >= OUTBOX_MAX_ENTRIES) throw new Error(t`Too many unsent messages`);
       // Files left by a removal whose save failed still count against the disk budget.
       if (removed.size) save(waiting());
@@ -673,10 +695,10 @@ export function useThreadFeedback(
         clientNonce: newNonce(),
         artifactIds: new Map(),
         state: "queued",
-        session: sessionCount,
+        session: coordinator.session,
         ...scope,
       };
-      const canPersist = finishPendingClear() && diskReadable;
+      const canPersist = finishPendingClear() && isOutboxDiskReadable(coordinator);
       const admitted = canPersist
         ? tryDisk(() => config!.disk.admit(attempt), undefined)
         : undefined;
@@ -700,18 +722,27 @@ export function useThreadFeedback(
     async send(attempt: SendAttempt, force = false) {
       if (!inScope(attempt) || (attempt.state !== "queued" && attempt.state !== "failed"))
         return false;
-      if (!unsentSends.includes(attempt)) unsentSends.push(attempt);
-      else if (force) {
-        attempt.retry = (attempt.retry ?? 0) + 1;
-      }
-      Object.assign(attempt, transitionSend(attempt, { type: "queue" }));
-      changed();
+      const entry = registerLiveAttempt(attempt);
+      applyCoordinator({
+        type: "enqueue",
+        attempt: entry,
+        scope: config?.scope() ?? null,
+        force,
+      });
       await sendWaitingMessages(force);
       return inScope(attempt) && attempt.acceptedSeq !== undefined;
     },
     discard(attempt: SendAttempt) {
-      if (attempt.state === "queued" || attempt.state === "failed" || attempt.state === "refused")
-        remove(attempt);
+      const id = idByLive.get(attempt);
+      if (id !== undefined) {
+        applyCoordinator({ type: "discard", attemptId: id });
+        return;
+      }
+      if (attempt.state === "queued" || attempt.state === "failed" || attempt.state === "refused") {
+        removed.add(attempt);
+        if (isOutboxRestored(coordinator) && config) save(waiting());
+        notifyWatchers();
+      }
     },
   };
 }

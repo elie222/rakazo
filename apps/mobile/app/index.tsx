@@ -4,25 +4,20 @@ import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
 import { enabledWorkspaceApps } from "@rakazo/contracts";
 import { accountDisplay, chatSnoozed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { useQuery } from "@tanstack/react-query";
 import type { Href } from "expo-router";
 import { Redirect, useGlobalSearchParams, useIsFocused, usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { ListViewToken } from "react-native";
-import {
-  ActivityIndicator,
-  Alert,
-  AppState,
-  FlatList,
-  Platform,
-  RefreshControl,
-  View,
-} from "react-native";
+import { ActivityIndicator, Alert, AppState, Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { BotOrganizeModal } from "../components/inbox/bot-organize-modal";
+import type { ListRow, ParkedOrganizeChoice } from "../components/inbox/account-inboxes";
+import { AccountInboxRow, useAccountInboxes } from "../components/inbox/account-inboxes";
+import { BotOrganizeModal, ParkedOrganizeModal } from "../components/inbox/bot-organize-modal";
 import { BotReorderList } from "../components/inbox/bot-reorder-list";
 import { InboxErrorState } from "../components/inbox/inbox-error-state";
 import { InboxFooter, inboxFooterRoom } from "../components/inbox/inbox-footer";
 import { InboxHeader, inboxHeaderHeight } from "../components/inbox/inbox-header";
+import { InboxList } from "../components/inbox/inbox-list";
 import { InboxListHeader } from "../components/inbox/inbox-list-header";
 import {
   InboxListFooter,
@@ -31,13 +26,11 @@ import {
   useInboxRenderItem,
 } from "../components/inbox/inbox-render-item";
 import { CompactRowsContext, SelectedChatContext } from "../components/inbox/inbox-rows";
-import { createInboxStyles, inboxListPadding } from "../components/inbox/inbox-styles";
+import { createInboxStyles } from "../components/inbox/inbox-styles";
 import { INBOX_TOOLBAR_ROOM, InboxToolbar } from "../components/inbox/inbox-toolbar";
-import { NativeInboxList } from "../components/inbox/native-inbox-list";
 import { useOnboardingChecklist } from "../components/inbox/onboarding-checklist";
 import { PickChatPane } from "../components/inbox/pick-chat-pane";
 import { usePinnedPages } from "../components/inbox/pinned-pages-section";
-import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
 import { currentApiBase } from "../lib/api/api";
 import type { MobileBot, MobileGroup } from "../lib/api/mobile-types";
 import { useRosterSignals, useSpaceChanges } from "../lib/api/roster-signals";
@@ -45,33 +38,35 @@ import {
   currentReadySessionGeneration,
   currentSessionAccountGeneration,
   currentSessionGeneration,
+  peekSettledSessionToken,
   settledSessionToken,
   subscribeSessionGeneration,
 } from "../lib/api/session";
 import { errorText } from "../lib/api/user-error";
-import { mobileTokens, resolveMobileAppearance } from "../lib/appearance/appearance";
+import { resolveMobileAppearance } from "../lib/appearance/appearance";
 import { signOut } from "../lib/auth/api-auth";
 import { explicitSignInRoute } from "../lib/auth/auth-routing";
-import { hasSignedInBefore, rememberSignedIn } from "../lib/auth/returning-user";
-import { AvatarViewportScope, createAvatarViewport } from "../lib/bots/avatar-life";
-import { mobileLogoAvatarActivity } from "../lib/bots/logo-avatar-activity";
+import {
+  getCachedSignedInBefore,
+  hasSignedInBefore,
+  rememberSignedIn,
+} from "../lib/auth/returning-user";
 import { useUiLocale } from "../lib/i18n/i18n";
 import { fetchSpaceActivity } from "../lib/inbox/activity";
 import { useArchivedCount } from "../lib/inbox/archived/use-archived-count";
 import { chatRpc } from "../lib/inbox/chat-rpc";
 import type { CreateAction } from "../lib/inbox/create-chooser";
 import { creationSpace } from "../lib/inbox/create-chooser";
+import { getSettledStartupSession } from "../lib/inbox/inbox-cache-disk";
 import { onInboxChanged, onOpenChatFromInbox } from "../lib/inbox/inbox-changes";
 import { retainInboxValue } from "../lib/inbox/inbox-retention";
-import type { InboxItem, InboxSpace } from "../lib/inbox/inbox-spaces";
+import type { InboxSpace } from "../lib/inbox/inbox-spaces";
 import {
   buildInboxListData,
   canDeleteInboxSpace,
   deleteSpaceTitle,
   inboxHasNoChats,
-  inboxItemKey,
   inboxNeedsCreateHint,
-  inboxSignal,
   removeInboxSpace,
   retryInboxSpaceFallback,
   selectInboxSpace,
@@ -88,18 +83,21 @@ import { useInboxChatActions } from "../lib/inbox/use-inbox-chat-actions";
 import { useInboxDay } from "../lib/inbox/use-inbox-day";
 import { useInboxHeader } from "../lib/inbox/use-inbox-header";
 import { useInboxView } from "../lib/inbox/use-inbox-view";
-import { useSnoozeClock } from "../lib/inbox/use-snooze-clock";
 import { useSpaceActivity } from "../lib/inbox/use-space-activity";
 import { readableGutters } from "../lib/layout/adaptive-layout";
 import { useContentBottomInset } from "../lib/layout/content-bottom-inset";
-import { useTopBarInset } from "../lib/layout/floating-header";
 import { useSplitView } from "../lib/layout/split-view";
 import { hapticImpact, hapticSelection } from "../lib/native/haptics";
 import { native, useThemedStyles } from "../lib/native/native";
 import { iosAtLeast } from "../lib/native/native-controls";
 import { forgetAppBadge, syncInboxAppBadge, unreadChatCount } from "../lib/notifications/app-badge";
 import { registerPushToken } from "../lib/notifications/push";
-import { loadActivityMode, saveActivityMode } from "../lib/preferences/activity-mode";
+import {
+  getCachedActivityMode,
+  loadActivityMode,
+  saveActivityMode,
+} from "../lib/preferences/activity-mode";
+import { queryClient, rpcQuery } from "../lib/query/query";
 import {
   openInboxChat,
   organizationSwitchEpoch,
@@ -108,8 +106,6 @@ import {
 } from "../lib/spaces/organizations";
 import { confirmUnsentSendLoss } from "../lib/thread/send/unsent-send-warning";
 
-/** A row counts as on screen as soon as any of it shows. */
-const AVATAR_VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 // A list narrower than this, beside an open chat, uses tighter rows.
 const COMPACT_LIST_WIDTH = 360;
 
@@ -169,7 +165,6 @@ function Home({
   embedded: boolean;
   inboxFilter: [string | null, (id: string | null) => void];
 }) {
-  const tokens = mobileTokens();
   const appearance = resolveMobileAppearance();
   const styles = useThemedStyles(createInboxStyles);
   const { t } = useLingui();
@@ -204,27 +199,40 @@ function Home({
     creatingFirstBot,
     loadBots,
     refreshBots,
-  } = useInbox(spaceActionRef, paneVisible);
-  const [sessionLoaded, setSessionLoaded] = useState(false);
-  const [hasSession, setHasSession] = useState(false);
-  const [returningUser, setReturningUser] = useState(false);
+  } = useInbox(spaceActionRef);
+  const [initialSession] = useState(() => {
+    const startup = getSettledStartupSession();
+    if (startup) return startup;
+    const peeked = peekSettledSessionToken();
+    const before = getCachedSignedInBefore();
+    return peeked !== undefined && before !== null
+      ? { hasSession: Boolean(peeked), returningUser: before }
+      : null;
+  });
+  const [sessionLoaded, setSessionLoaded] = useState(() => initialSession !== null);
+  const [hasSession, setHasSession] = useState(() => initialSession?.hasSession ?? false);
+  const [returningUser, setReturningUser] = useState(() => initialSession?.returningUser ?? false);
   const [organizeTarget, setOrganizeTarget] = useState<OrganizeTarget | null>(null);
+  const [parkedOrganizeTarget, setParkedOrganizeTarget] = useState<ParkedOrganizeChoice | null>(
+    null,
+  );
   const organizeRequestId = useRef(0);
-  const [activityMode, setActivityMode] = useState(false);
-  const [activityModeLoaded, setActivityModeLoaded] = useState(false);
+  const [initialActivityMode] = useState(() => getCachedActivityMode());
+  const [activityMode, setActivityMode] = useState(() => initialActivityMode ?? false);
+  const [activityModeLoaded, setActivityModeLoaded] = useState(() => initialActivityMode !== null);
   const [spaceBusy, setSpaceBusy] = useState(false);
   const [spaceRecoveryId, setSpaceRecoveryId] = useState<string | null>(null);
   const userId = me?.userId;
   const { collapsed, toggleCollapsed, loaded: collapsedLoaded } = useCollapsedSections(userId);
-  // Collapsed sections and the view load before the inbox first renders, so neither jumps on launch.
   const ready = sessionLoaded && collapsedLoaded && activityModeLoaded;
 
   useEffect(() => {
+    if (activityModeLoaded) return;
     void loadActivityMode().then((on) => {
       setActivityMode(on);
       setActivityModeLoaded(true);
     });
-  }, []);
+  }, [activityModeLoaded]);
 
   useInboxPrompts(paneVisible, userId);
 
@@ -245,23 +253,22 @@ function Home({
   }, []);
 
   useEffect(() => {
+    if (sessionLoaded) return;
     void Promise.all([settledSessionToken(), hasSignedInBefore()]).then(([token, before]) => {
-      // Sessions saved before this mark existed are recorded on their first open.
       if (token) void rememberSignedIn();
       setHasSession(Boolean(token));
       setReturningUser(before);
       setSessionLoaded(true);
     });
-  }, []);
+  }, [sessionLoaded]);
 
   useEffect(() => {
     if (!hasSession || onShareSelect) return;
     void registerPushToken().catch(() => undefined);
   }, [hasSession, onShareSelect]);
 
-  // Show the inbox saved on this device until the first live load replaces it.
   useEffect(() => {
-    if (!hasSession) return;
+    if (!hasSession || me !== null || inboxLoaded.current) return;
     let cancelled = false;
     void loadSavedInbox().then((saved) => {
       if (cancelled || !saved || inboxLoaded.current) return;
@@ -274,15 +281,21 @@ function Home({
     return () => {
       cancelled = true;
     };
-  }, [hasSession]);
+  }, [hasSession, me]);
 
   const inboxShown = hasSession && paneVisible;
-  useRosterSignals(loadBots, inboxShown);
-  useSpaceChanges("preferences", loadBots, inboxShown, { onForeground: false });
+  // Keep phone inbox live while a chat sits above it so Back paints up-to-date bots with zero reload.
+  const rosterActive = hasSession && (onShareSelect || embedded ? paneVisible : true);
+  useRosterSignals(loadBots, rosterActive);
+  useSpaceChanges("preferences", loadBots, rosterActive, { onForeground: false });
   useEffect(
     () =>
-      paneVisible ? onInboxChanged(() => void refreshBots().catch(() => undefined)) : undefined,
-    [paneVisible, refreshBots],
+      rosterActive
+        ? onInboxChanged(
+            () => void (paneVisible ? refreshBots() : loadBots()).catch(() => undefined),
+          )
+        : undefined,
+    [rosterActive, paneVisible, refreshBots, loadBots],
   );
 
   const hasPinnedPages = usePinnedPages(hasSession && !onShareSelect).length > 0;
@@ -370,9 +383,13 @@ function Home({
     inbox.spaces,
     inbox.selected?.value,
   );
-  const snoozeNow = useSnoozeClock(
-    inboxSpaces.flatMap((space) => [...space.bots, ...space.groups]),
+  const accounts = useAccountInboxes(
+    hasSession && !onShareSelect && !activityMode,
+    paneVisible,
+    inboxSpaces,
+    me?.userId,
   );
+  const snoozeNow = accounts.now;
   const { reordering, canReorder, reorderSpaces, enterReorder, exitReorder, commitReorder } =
     useBotReorder({
       currentSpaceId: me?.spaceId,
@@ -444,36 +461,6 @@ function Home({
     : embedded && !onShareSelect
       ? inboxFooterRoom(insets.bottom)
       : 0;
-  const topBarInset = useTopBarInset();
-  const listRef = useRef<FlatList<InboxItem>>(null);
-  const jumpSignals = useSyncExternalStore(
-    mobileLogoAvatarActivity.subscribe,
-    useMemo(() => {
-      let previous: ReturnType<typeof inboxSignal>[] = [];
-      return () => {
-        const next = listData.map(inboxSignal);
-        if (
-          next.length !== previous.length ||
-          next.some(
-            (signal, index) =>
-              signal.unread !== previous[index]?.unread ||
-              signal.attention !== previous[index]?.attention,
-          )
-        )
-          previous = next;
-        return previous;
-      };
-    }, [listData]),
-  );
-  const jumpKeys = useMemo(() => listData.map(inboxItemKey), [listData]);
-  const unreadJump = useUnreadJumpPills({
-    signals: jumpSignals,
-    keys: jumpKeys,
-    listRef,
-    topInset: nativeHeader ? topBarInset : topBarRoom,
-    bottomInset: contentBottomInset + bottomBarRoom,
-    restingOffset: nativeHeader ? -topBarInset : 0,
-  });
   const router = useRouter();
   const pathname = usePathname();
   const openParams = useGlobalSearchParams<{ botId?: string; groupId?: string }>();
@@ -649,7 +636,15 @@ function Home({
     [runCreateAction],
   );
 
-  const workspaceApps = useMemo(() => enabledWorkspaceApps(me?.labs), [me?.labs]);
+  const collectionsQuery = useQuery(
+    { ...rpcQuery("collections/list", {}), enabled: hasSession && ready },
+    queryClient,
+  );
+  const hasCollections = (collectionsQuery.data?.length ?? 0) > 0;
+  const workspaceApps = useMemo(
+    () => enabledWorkspaceApps(me?.labs, { showCollections: hasCollections }),
+    [me?.labs, hasCollections],
+  );
   useInboxHeader({
     nativeHeader,
     ready,
@@ -722,11 +717,7 @@ function Home({
     [organize],
   );
 
-  const [avatarViewport] = useState(createAvatarViewport);
-  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ListViewToken[] }) =>
-    avatarViewport.update(viewableItems.map((token) => token.key)),
-  ).current;
-  const renderItem = useInboxRenderItem({
+  const renderActiveItem = useInboxRenderItem({
     appearance,
     botAction,
     chooseInboxSpace,
@@ -777,11 +768,41 @@ function Home({
   const showPins = !onShareSelect && !activityView && !showLoadFailure && hasPinnedPages;
   const showOnboarding =
     !onShareSelect && !activityView && !showLoadFailure && !creatingFirstBot && checklist.visible;
-  const rows = activityView || showLoadFailure ? [] : listData;
+  const activeRows = activityView || showLoadFailure ? [] : listData;
+  const activeChatCount = inbox.spaces.reduce(
+    (total, space) =>
+      total +
+      space.bots.filter((bot) => !chatSnoozed(bot, snoozeNow)).length +
+      space.groups.filter((group) => !chatSnoozed(group, snoozeNow)).length,
+    0,
+  );
   const showFilter = !onShareSelect && !activityView && inbox.options.length > 1;
-  const hasListHeader = Boolean(
+  const hasActiveHeader = Boolean(
     showFilter || inlineError || spaceRecoveryId || showActivity || showPins || showOnboarding,
   );
+  const activeHeaderKey = hasActiveHeader
+    ? showOnboarding
+      ? `accountHeader:${checklist.layoutKey}`
+      : "accountHeader"
+    : undefined;
+  const showNewBotFooter =
+    !onShareSelect && !showLoadFailure && !creatingFirstBot && inboxNeedsCreateHint(listData);
+  const visibleArchivedCount = onShareSelect ? 0 : archivedCount;
+  const hasActiveEnd = Boolean(
+    (!activeRows.length &&
+      (Boolean(showLoadFailure && loadFailure) ||
+        (!activityView && Boolean(me) && !onShareSelect && !creatingFirstBot))) ||
+      (!activityView && (showNewBotFooter || visibleArchivedCount > 0)),
+  );
+  const rows: ListRow[] = accounts.multiAccount
+    ? accounts.buildRows({
+        activeRows,
+        activeChatCount,
+        activeHeaderKey,
+        hasActiveEnd,
+        openSections: collapsed,
+      })
+    : activeRows;
   const openFirstBotRoutines = () => {
     const first = visible[0];
     if (!first) return newBot();
@@ -856,8 +877,37 @@ function Home({
       archivedCount={onShareSelect ? 0 : archivedCount}
     />
   );
+  const renderItem = ({ item }: { item: ListRow }) =>
+    item.type === "accountHeader" ||
+    item.type === "accountEnd" ||
+    item.type === "accountTitle" ||
+    item.type === "accountPinned" ||
+    item.type === "accountChat" ? (
+      <AccountInboxRow
+        item={item}
+        accounts={accounts}
+        appearance={appearance}
+        day={day}
+        now={snoozeNow}
+        canOpen={() => !spaceActionRef.current.busy && !spaceActionRef.current.recoveryId}
+        onOpenBot={openBot}
+        onOpenGroup={openGroup}
+        onSelectParkedOrganize={setParkedOrganizeTarget}
+        activeHeader={listHeader}
+        activeEnd={
+          <>
+            {!activeRows.length ? listEmpty : null}
+            {listFooter}
+          </>
+        }
+      />
+    ) : (
+      renderActiveItem({ item })
+    );
   const refreshInbox = () =>
-    Promise.all([refreshBots(), loadActivity(), checklist.refresh()]).then(() => undefined);
+    Promise.all([refreshBots(), loadActivity(), checklist.refresh(), accounts.refresh()]).then(
+      () => undefined,
+    );
   return (
     <View style={styles.screen}>
       {showToolbar ? <InboxToolbar /> : null}
@@ -875,71 +925,22 @@ function Home({
                 onReorder={commitReorder}
               />
             ) : (
-              <>
-                <AvatarViewportScope viewport={avatarViewport}>
-                  {/* iOS shows the inbox as one native list; other platforms keep the FlatList. */}
-                  {SWIPE_ROWS ? (
-                    <NativeInboxList<InboxItem>
-                      data={rows}
-                      keyExtractor={inboxItemKey}
-                      renderItem={renderItem}
-                      isNativeRow={(item) =>
-                        item.type === "heading" ||
-                        item.type === "pinned" ||
-                        (!onShareSelect && (item.type === "bot" || item.type === "group"))
-                      }
-                      header={hasListHeader ? listHeader : null}
-                      headerKey={showOnboarding ? checklist.layoutKey : undefined}
-                      empty={listEmpty}
-                      footer={listFooter}
-                      sideInsets={inboxInsets}
-                      width={inboxLayoutWidth}
-                      avatarViewport={avatarViewport}
-                      onRefresh={refreshInbox}
-                      signals={jumpSignals}
-                      showJumpPills={!onShareSelect && !refreshing && !inboxHasNoChats(rows)}
-                      topBar={topBarRoom}
-                      bottomBar={bottomBarRoom}
-                    />
-                  ) : (
-                    <FlatList<InboxItem>
-                      ref={listRef}
-                      {...unreadJump.listProps}
-                      style={{ flex: 1 }}
-                      // Rows scrolled out of view freeze their avatars until they come back.
-                      onViewableItemsChanged={onViewableItemsChanged}
-                      viewabilityConfig={AVATAR_VIEWABILITY}
-                      data={rows}
-                      keyExtractor={inboxItemKey}
-                      keyboardDismissMode="interactive"
-                      keyboardShouldPersistTaps="handled"
-                      indicatorStyle={appearance === "dark" ? "white" : "black"}
-                      contentContainerStyle={[
-                        styles.list,
-                        inboxListPadding(columnInsets, topBarRoom, bottomBarRoom),
-                      ]}
-                      contentInsetAdjustmentBehavior="automatic"
-                      refreshControl={
-                        <RefreshControl
-                          refreshing={refreshing}
-                          onRefresh={() => void refreshInbox()}
-                          progressViewOffset={topBarRoom}
-                          tintColor={native.secondaryLabel}
-                          colors={[tokens.mutedForeground]}
-                          progressBackgroundColor={tokens.muted}
-                        />
-                      }
-                      ListHeaderComponent={listHeader}
-                      ListEmptyComponent={listEmpty}
-                      ListFooterComponent={listFooter}
-                      renderItem={renderItem}
-                    />
-                  )}
-                </AvatarViewportScope>
-                {SWIPE_ROWS || onShareSelect || refreshing || inboxHasNoChats(rows)
-                  ? null
-                  : unreadJump.overlay}
-              </>
+              <InboxList
+                rows={rows}
+                renderItem={renderItem}
+                listHeader={!accounts.multiAccount && hasActiveHeader ? listHeader : undefined}
+                headerKey={showOnboarding ? checklist.layoutKey : undefined}
+                listEmpty={listEmpty}
+                listFooter={accounts.multiAccount ? undefined : listFooter}
+                sharing={!!onShareSelect}
+                inboxInsets={inboxInsets}
+                inboxLayoutWidth={inboxLayoutWidth}
+                nativeHeader={nativeHeader}
+                refreshing={refreshing}
+                refreshInbox={refreshInbox}
+                topBarRoom={topBarRoom}
+                bottomBarRoom={bottomBarRoom}
+              />
             )}
           </View>
         </CompactRowsContext.Provider>
@@ -981,6 +982,13 @@ function Home({
             await loadBots();
           }}
           onReorder={organizeTarget.kind === "bot" && canReorder ? enterReorder : undefined}
+        />
+      ) : null}
+      {parkedOrganizeTarget ? (
+        <ParkedOrganizeModal
+          target={parkedOrganizeTarget}
+          accounts={accounts}
+          onClose={() => setParkedOrganizeTarget(null)}
         />
       ) : null}
     </View>

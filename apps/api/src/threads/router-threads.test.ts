@@ -744,7 +744,7 @@ describe("threads.endCall", () => {
     };
   }
 
-  it("closes the card and queues a call_end run", async () => {
+  it("closes the card without starting the bot", async () => {
     const { call, created, events, tx, enqueue } = fixture();
     const response = await call();
     expect(response.status).toBe(200);
@@ -763,13 +763,9 @@ describe("threads.endCall", () => {
       messageId: "message-1",
     });
     expect(events[0]?.payload).toMatchObject({ callId: "call-1", messageId: "message-1" });
-    expect(tx.run.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ trigger: "call_end", taskId: "task-1" }),
-      }),
-    );
-    expect(String(tx.run.create.mock.calls[0]?.[0]?.data?.clientNonce)).toMatch(/^call:call-1:/);
-    expect(enqueue).toHaveBeenCalledOnce();
+    expect(tx.task.create).not.toHaveBeenCalled();
+    expect(tx.run.create).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
   });
 
   it("keeps the connected time the caller reported on the card", async () => {

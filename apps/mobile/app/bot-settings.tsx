@@ -31,6 +31,7 @@ import { AvatarPackPicker } from "../components/bots/avatar-pack-picker";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotContextCards } from "../components/bots/bot-context-cards";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
+import { BotPermissionsGroup } from "../components/bots/bot-permissions-group";
 import { BotSharing } from "../components/bots/bot-sharing";
 import { useMeetingSpeechSettings } from "../components/bots/meeting-speech-settings";
 import { MemorySuggestions } from "../components/bots/memory-suggestions";
@@ -159,6 +160,12 @@ function BotSettings() {
   const fleet = useBotSetting(botId, "fleetManagement", bot?.fleetManagement ?? true, {
     onFailed: saveFailed,
   });
+  const disabledTools = useBotSetting(
+    botId,
+    "disabledBuiltinTools",
+    bot?.disabledBuiltinTools ?? [],
+    { onFailed: saveFailed },
+  );
   const replyMode = useBotSetting(botId, "replyMode", bot?.replyMode ?? "chat", {
     onFailed: saveFailed,
   });
@@ -176,6 +183,7 @@ function BotSettings() {
     dailyCheckIns.pending ||
     crossSpace.pending ||
     fleet.pending ||
+    disabledTools.pending ||
     replyMode.pending ||
     conversationMode.pending;
 
@@ -605,7 +613,8 @@ function BotSettings() {
             <SettingsSwitch
               label={t`When it finishes or needs input`}
               value={notify.value}
-              disabled={saving.pending || !canEdit}
+              // Each member's own mute, so a member who cannot edit the bot still sets it.
+              disabled={saving.pending}
               onChange={notify.set}
             />
           </SettingsGroup>
@@ -777,42 +786,35 @@ function BotSettings() {
             </SettingsGroup>
             {speech.rows}
             {bot ? (
-              <SettingsGroup label={t`Permissions`}>
-                {changed?.dailyCheckIns ? (
-                  <SettingsSwitch
-                    label={t`Daily check-ins on unfinished work`}
-                    value={dailyCheckIns.value}
-                    disabled={saving.pending || !canEdit}
-                    onChange={(value) => {
-                      if (!botId) return;
-                      setError(null);
-                      dailyCheckIns.set(value);
-                    }}
-                  />
-                ) : null}
-                {changed?.crossSpaceCommunication ? (
-                  <SettingsSwitch
-                    label={t`Allow cross-space bot communication`}
-                    value={crossSpace.value}
-                    disabled={saving.pending || !canEdit}
-                    onChange={(value) => {
-                      if (!botId) return;
-                      setError(null);
-                      crossSpace.set(value);
-                    }}
-                  />
-                ) : null}
-                <SettingsSwitch
-                  label={t`Manage other bots`}
-                  onChange={(value) => {
-                    if (!botId) return;
-                    setError(null);
-                    fleet.set(value);
-                  }}
-                  value={fleet.value}
-                  disabled={saving.pending || !canEdit}
-                />
-              </SettingsGroup>
+              <BotPermissionsGroup
+                disabledBuiltinTools={disabledTools.value}
+                onDisabledBuiltinToolsChange={(value) => {
+                  if (!botId) return;
+                  setError(null);
+                  disabledTools.set(value);
+                }}
+                dailyCheckIns={dailyCheckIns.value}
+                showDailyCheckIns={Boolean(changed?.dailyCheckIns)}
+                onDailyCheckInsChange={(value) => {
+                  if (!botId) return;
+                  setError(null);
+                  dailyCheckIns.set(value);
+                }}
+                crossSpaceCommunication={crossSpace.value}
+                showCrossSpaceCommunication={Boolean(changed?.crossSpaceCommunication)}
+                onCrossSpaceCommunicationChange={(value) => {
+                  if (!botId) return;
+                  setError(null);
+                  crossSpace.set(value);
+                }}
+                fleetManagement={fleet.value}
+                onFleetManagementChange={(value) => {
+                  if (!botId) return;
+                  setError(null);
+                  fleet.set(value);
+                }}
+                disabled={saving.pending || !canEdit}
+              />
             ) : null}
             <View style={{ gap: 7 }}>
               <View

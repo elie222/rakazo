@@ -341,6 +341,86 @@ describe("account preferences", () => {
     expect(fetch).toHaveBeenCalled();
   });
 
+  it("offers Postiz MCP OAuth on hosted origins and Postiz Public API without MCP discovery on ordinary self-hosts", async () => {
+    const postizFeed = {
+      results: [
+        {
+          domain: "postiz.com",
+          name: "Postiz",
+          description: "Schedule posts",
+          url: "https://integrations.example/postiz.com/",
+          surfaces: [
+            {
+              kind: "mcp",
+              slug: "postiz-oauth",
+              url: "https://api.postiz.com/mcp-oauth-dynamic",
+              auth: { kind: "oauth" },
+            },
+            {
+              kind: "openapi",
+              slug: "postiz-api",
+              url: "https://docs.postiz.com/public-api/openapi.json",
+              auth: { kind: "token", header: "Authorization: {key}" },
+            },
+          ],
+        },
+      ],
+    };
+
+    const runForOrigin = async (webOrigin: string) => {
+      const { actor, deps } = preferencesDeps("robot");
+      deps.env = { ...deps.env, webOrigin };
+      deps.remoteConnectors = {
+        fetch: vi.fn(
+          async () =>
+            new Response(JSON.stringify(postizFeed), {
+              headers: { "content-type": "application/json" },
+            }),
+        ),
+      } as RouterDeps["remoteConnectors"];
+      const handler = new RPCHandler(createRouter(deps));
+      const presetsRes = await handle(
+        handler,
+        new Request("http://127.0.0.1/rpc/capabilities/sourcePresets", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ json: {} }),
+        }),
+        { prefix: "/rpc", context: { actor } },
+      );
+      const searchRes = await handle(
+        handler,
+        new Request("http://127.0.0.1/rpc/capabilities/catalogSearch", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ json: { query: "postiz", usePublicCatalog: true } }),
+        }),
+        { prefix: "/rpc", context: { actor } },
+      );
+      return {
+        presets: ((await presetsRes.json()) as { json: Array<{ id: string; kind?: string }> }).json,
+        search: (
+          (await searchRes.json()) as {
+            json: { results: Array<{ surfaces: Array<{ kind: string; source: string | null }> }> };
+          }
+        ).json,
+      };
+    };
+
+    const hosted = await runForOrigin("https://app.rakazo.com");
+    expect(hosted.presets.map((p) => p.id)).toContain("postiz");
+    expect(hosted.presets.map((p) => p.id)).not.toContain("postiz-api");
+    expect(hosted.search.results[0]?.surfaces.map((s) => s.kind)).toEqual(["mcp", "openapi"]);
+
+    const selfHosted = await runForOrigin("https://rakazo.self-hosted.example");
+    expect(selfHosted.presets.map((p) => p.id)).not.toContain("postiz");
+    expect(selfHosted.presets.find((p) => p.id === "postiz-api")).toMatchObject({
+      id: "postiz-api",
+      kind: "api",
+    });
+    expect(selfHosted.search.results[0]?.surfaces.map((s) => s.kind)).toEqual(["openapi"]);
+  });
+
   it("accepts an avatar style from an older app without storing it", async () => {
     const { update, actor, handler } = preferencesDeps("organic");
 

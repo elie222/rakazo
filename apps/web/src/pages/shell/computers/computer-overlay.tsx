@@ -4,11 +4,12 @@ import type { Bot, ComputerReleaseReason, ComputerStatus, TaughtSkill } from "@r
 import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
 import { computerLabel } from "@rakazo/i18n/computer-usage";
 import { BotAvatar, Button, toast } from "@rakazo/ui-web";
-import { X } from "lucide-react";
+import { PanelLeft, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useRef } from "react";
 import { ComputerRestartButton } from "../../../components/computers/ComputerRestartButton";
 import { SaveScreenshotButton } from "../../../components/computers/SaveScreenshotButton";
+import { IconTooltip } from "../../../components/IconTooltip";
 import { TeachCaptureOverlay } from "../../../components/teach/TeachCaptureOverlay";
 import { TeachComputerOverlayControl } from "../../../components/teach/TeachComputerOverlay";
 import {
@@ -56,6 +57,9 @@ type ComputerOverlayProps = {
   onStart: () => void;
   onRefreshTeaching: () => Promise<void>;
   onComputerRestarted?: () => Promise<void>;
+  chatShown?: boolean;
+  /** Left out while recording, and where the screen is too narrow for both. */
+  onToggleChat?: () => void;
   onClose: () => void;
 };
 
@@ -83,6 +87,8 @@ export function ComputerOverlay({
   onStart,
   onRefreshTeaching,
   onComputerRestarted,
+  chatShown = false,
+  onToggleChat,
   onClose,
 }: ComputerOverlayProps) {
   // The picture is taken on the server from the running computer, so it does not wait for the frame
@@ -113,11 +119,12 @@ export function ComputerOverlay({
     const shortcut = isApplePlatform() ? "Cmd+V" : "Ctrl+V";
     toast.error(t`Couldn't read your clipboard. Click the screen and press ${shortcut}.`);
   };
+  const chatLabel = chatShown ? t`Hide chat` : t`Show chat`;
   return (
     <div className="fixed inset-0 z-30 bg-background">
       <div
         data-testid="computer-viewport"
-        className="fixed inset-x-0 top-0 flex flex-col bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"
+        className={`fixed ${chatShown ? "start-80 lg:start-96" : "start-0"} end-0 top-0 flex flex-col bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]`}
         style={{
           height: computerViewport ? `${computerViewport.height}px` : "100dvh",
           top: computerViewport ? `${computerViewport.offsetTop}px` : undefined,
@@ -127,12 +134,26 @@ export function ComputerOverlay({
           data-testid="computer-chrome"
           className="app-no-drag flex items-center justify-between gap-2 border-b border-sidebar-border px-3 py-3.5 sm:gap-4 sm:px-[18px]"
           style={
-            windowChromeKind(desktopBridge()) === "darwin"
+            !chatShown && windowChromeKind(desktopBridge()) === "darwin"
               ? { paddingLeft: DARWIN_WINDOW_CONTROLS_WIDTH_PX + 18 }
               : undefined
           }
         >
           <div className="flex min-w-10 flex-1 items-center gap-3">
+            {onToggleChat ? (
+              <IconTooltip label={chatLabel}>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="text-muted-foreground aria-pressed:bg-secondary aria-pressed:text-foreground"
+                  aria-label={chatLabel}
+                  aria-pressed={chatShown}
+                  onClick={onToggleChat}
+                >
+                  <PanelLeft size={16} strokeWidth={1.8} />
+                </Button>
+              </IconTooltip>
+            ) : null}
             <BotAvatar
               avatarSet={bot.avatarSet}
               color={bot.color}

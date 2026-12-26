@@ -1,7 +1,7 @@
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
 import { BillingEmulator, GooglePlayBillingProvider, GooglePlayEmulator } from "@rakazo/adapters";
 import type { Actor, AnalyticsEvent, AnalyticsPersonProperties } from "@rakazo/contracts";
-import { BYOK_TIERS } from "@rakazo/contracts";
+import { BYOK_TIERS, GOOGLE_PLAY_OWN_KEY } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, billingAccountForOrganization, createDb } from "@rakazo/db";
 import { getLogContext, runWithLogContext } from "@rakazo/logging";
@@ -241,7 +241,7 @@ dbTests("plan choice funnel", () => {
       plan: "own_key",
       tier: "standard",
       interval: "month",
-      amountCents: BYOK_TIERS.standard.monthlyPriceCents,
+      amountCents: GOOGLE_PLAY_OWN_KEY.priceCents.month,
       billingCustomerId: account!.customerId,
     };
     const sync = async (change: Parameters<typeof store.update>[1]) => {

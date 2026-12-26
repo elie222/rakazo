@@ -68,3 +68,42 @@ function stableToolNameHash(name: string): string {
   }
   return (hash >>> 0).toString(36);
 }
+
+export function canonicalTools(toolDefs: readonly ConnectorTool[]) {
+  // Registration order is incidental. Canonicalize before allocating collision suffixes
+  // so both provider-visible names and JSON schema serialization stay stable.
+  const canonicalJson = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(canonicalJson);
+    if (value && typeof value === "object") {
+      return Object.fromEntries(
+        Object.entries(value)
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([key, item]) => [key, canonicalJson(item)]),
+      );
+    }
+    return value;
+  };
+  // Only colliding names need the full canonical tie-breaker.
+  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const namesSeen = new Set<string>();
+  const collisions = new Set<string>();
+  for (const tool of toolDefs) {
+    if (namesSeen.has(tool.name)) collisions.add(tool.name);
+    namesSeen.add(tool.name);
+  }
+  return toolDefs
+    .map((tool) => ({
+      tool: {
+        ...tool,
+        inputSchema: canonicalJson(tool.inputSchema) as Record<string, unknown>,
+      },
+      key: collisions.has(tool.name) ? JSON.stringify(canonicalJson(tool)) : "",
+    }))
+    .sort(
+      (a, b) =>
+        Number(Boolean(a.tool.route)) - Number(Boolean(b.tool.route)) ||
+        compare(a.tool.name, b.tool.name) ||
+        compare(a.key, b.key),
+    )
+    .map(({ tool }) => tool);
+}

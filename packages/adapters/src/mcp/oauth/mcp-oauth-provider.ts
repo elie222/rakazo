@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type {
   OAuthClientProvider,
@@ -213,6 +213,9 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
   /** The grant storage held when this provider last read or wrote it. */
   private storedGrantKey: string | null;
   private deferPersist: "none" | "pre-grant" | "all";
+  private readonly verifiersByChallenge = new Map<string, string>();
+  private authorizationPending?: Promise<void>;
+  private completing = false;
 
   constructor(
     readonly serverId: string,
@@ -320,6 +323,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
   }
   /** Allow `saveTokens` to commit newly issued tokens; keep pre-grant writes deferred when requested. */
   prepareForCompletion(deferPreGrant: boolean): void {
+    this.completing = true;
     this.deferPersist = deferPreGrant ? "pre-grant" : "none";
   }
   /**
@@ -333,6 +337,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     this.material.oauthClient = { ...client, authorization_server: bound };
   }
   async saveClientInformation(value: OAuthClientInformationMixed): Promise<void> {
+    if (this.authorizationUrl && !this.completing) return;
     // The SDK echoes the client it was handed back here, stamped with the issuer. The default
     // lives in the deployment's settings: stored, it would freeze a rotated secret in each user's copy.
     if (this.deploymentClient()?.client_id === value.client_id) return;
@@ -454,6 +459,8 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
       await this.invalidateCredentials("tokens");
       throw new McpReauthorizationRequiredError(this.serverId);
     }
+    while (this.authorizationPending) await this.authorizationPending;
+    if (this.authorizationUrl) return;
     let authorizationUrl: URL;
     try {
       authorizationUrl = validateUrl(url, {
@@ -493,9 +500,36 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
         `MCP authorization URL exceeds ${MAX_AUTHORIZATION_URL_LENGTH} characters`,
       );
     this.authorizationUrl = authorizationUrl;
+    const challenge = authorizationUrl.searchParams.get("code_challenge");
+    const matched = challenge ? this.verifiersByChallenge.get(challenge) : undefined;
+    if (matched && this.material.oauth?.codeVerifier !== matched) {
+      this.oauth().codeVerifier = matched;
+      let persistFailed = false;
+      let persistError: unknown;
+      const finish = (async () => {
+        try {
+          await this.persist();
+        } catch (error) {
+          this.authorizationUrl = undefined;
+          persistFailed = true;
+          persistError = error;
+          return;
+        } finally {
+          this.authorizationPending = undefined;
+        }
+        this.options.onAuthorization?.(authorizationUrl);
+      })();
+      this.authorizationPending = finish;
+      await finish;
+      if (persistFailed) throw persistError;
+      return;
+    }
     this.options.onAuthorization(authorizationUrl);
   }
   async saveCodeVerifier(value: string): Promise<void> {
+    if (this.authorizationUrl) return;
+    this.verifiersByChallenge.set(createHash("sha256").update(value).digest("base64url"), value);
+    this.verifiersByChallenge.set(value, value);
     this.oauth().codeVerifier = value;
     await this.persist();
   }
@@ -508,6 +542,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     return canonicalResource(resource, this.options.allowPrivateEndpoint);
   }
   async saveDiscoveryState(value: OAuthDiscoveryState): Promise<void> {
+    if (this.authorizationUrl && !this.completing) return;
     this.oauth().discoveryState = value;
     await this.persist();
   }
@@ -521,6 +556,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
   async invalidateCredentials(
     scope: "all" | "client" | "tokens" | "verifier" | "discovery",
   ): Promise<void> {
+    if (scope === "all" || scope === "verifier") this.verifiersByChallenge.clear();
     if (scope === "all") {
       const redirectUri = this.redirectUrl;
       this.material.oauth = redirectUri ? { redirectUri } : undefined;

@@ -11,7 +11,72 @@ import {
   isLoopbackHost,
   McpRemoteEndpointSchema,
 } from "@rakazo/contracts";
-import { MCP_SOURCE_PRESETS } from "./mcp-source-presets.js";
+import { MCP_SOURCE_PRESETS, publicSourcePreset } from "./mcp-source-presets.js";
+
+function canUseSignInOrigins(webOrigin: string, signInOrigins?: readonly string[]): boolean {
+  if (!signInOrigins) return true;
+  const { origin, hostname } = new URL(webOrigin);
+  return signInOrigins.includes(origin) || isLoopbackHost(hostname);
+}
+
+function normalizedMcpUrl(raw: string): URL | null {
+  try {
+    return new URL(raw);
+  } catch {
+    return null;
+  }
+}
+
+function restrictedMcpRulesFor(webOrigin: string) {
+  const endpoints = new Set<string>();
+  const mcpPrefixes: Array<{ origin: string; path: string }> = [];
+  for (const preset of MCP_SOURCE_PRESETS) {
+    if (!preset.signInOrigins || canUseSignInOrigins(webOrigin, preset.signInOrigins)) continue;
+    for (const candidate of [
+      preset.url,
+      preset.defaultUrl,
+      ...(preset.restrictedMcpEndpoints ?? []),
+    ]) {
+      const parsed = candidate ? normalizedMcpUrl(candidate) : null;
+      if (!parsed) continue;
+      const pathname = parsed.pathname.replace(/\/+$/, "");
+      endpoints.add(`${parsed.origin}${pathname}`);
+      if (pathname === "/mcp" || pathname.startsWith("/mcp-")) {
+        mcpPrefixes.push({ origin: parsed.origin, path: pathname });
+      }
+    }
+  }
+  return { endpoints, mcpPrefixes };
+}
+
+/** Suppresses default catalog MCP surfaces whose sign-in redirect domain is not approved for `webOrigin`. */
+export function filterCatalogResultsForOrigin(
+  results: readonly IntegrationCatalogResult[],
+  webOrigin: string,
+): IntegrationCatalogResult[] {
+  const { endpoints, mcpPrefixes } = restrictedMcpRulesFor(webOrigin);
+  if (endpoints.size === 0) return [...results];
+  const isSuppressed = (surface: IntegrationCatalogSurface): boolean => {
+    if (surface.kind !== "mcp" || !surface.source) return false;
+    const parsed = normalizedMcpUrl(surface.source);
+    if (!parsed) return false;
+    const pathname = parsed.pathname.replace(/\/+$/, "");
+    if (endpoints.has(`${parsed.origin}${pathname}`)) return true;
+    return mcpPrefixes.some(
+      (rule) =>
+        parsed.origin === rule.origin &&
+        (pathname === rule.path || pathname.startsWith(`${rule.path}/`)),
+    );
+  };
+  return results.flatMap((entry) => {
+    const surfaces = entry.surfaces.filter((surface) => !isSuppressed(surface));
+    return surfaces.length === entry.surfaces.length
+      ? [entry]
+      : surfaces.length > 0
+        ? [{ ...entry, surfaces }]
+        : [];
+  });
+}
 
 /** The presets a deployment at `webOrigin` can connect, given the integration providers it has
  * configured. */
@@ -19,13 +84,19 @@ export function mcpSourcePresetsFor(
   webOrigin: string,
   configuredProviders: readonly string[] = [],
 ): McpSourcePreset[] {
-  const { origin, hostname } = new URL(webOrigin);
-  return MCP_SOURCE_PRESETS.flatMap(({ signInOrigins, replacedBy, ...preset }) =>
-    (!signInOrigins || signInOrigins.includes(origin) || isLoopbackHost(hostname)) &&
-    !(replacedBy && configuredProviders.includes(replacedBy))
-      ? [preset]
-      : [],
-  );
+  const byId = new Map(MCP_SOURCE_PRESETS.map((preset) => [preset.id, preset]));
+  return MCP_SOURCE_PRESETS.flatMap((preset) => {
+    if (preset.replacedBy && configuredProviders.includes(preset.replacedBy)) return [];
+    if (preset.fallbackFor) {
+      const primary = byId.get(preset.fallbackFor);
+      if (!primary) return [];
+      if (primary.replacedBy && configuredProviders.includes(primary.replacedBy)) return [];
+      if (canUseSignInOrigins(webOrigin, primary.signInOrigins)) return [];
+    } else if (!canUseSignInOrigins(webOrigin, preset.signInOrigins)) {
+      return [];
+    }
+    return [publicSourcePreset(preset)];
+  });
 }
 
 const catalogKey = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -126,9 +197,10 @@ export function addMenuPresets<T extends { url?: string }>(presets: readonly T[]
 
 /** How a source form signs in to a preset by default. */
 export function presetAuth(
-  preset: Pick<McpSourcePreset, "signIn" | "noAuth"> | null,
-): "oauth" | "bearer" | "none" {
+  preset: Pick<McpSourcePreset, "kind" | "signIn" | "noAuth"> | null,
+): "oauth" | "bearer" | "header" | "none" {
   if (!preset) return "none";
+  if (preset.kind === "api") return "header";
   return preset.signIn ? "oauth" : preset.noAuth ? "none" : "bearer";
 }
 
@@ -145,13 +217,13 @@ export function browseMcpPresets(
   );
 }
 
-/** Addresses already added through either of the remote MCP connection flows. */
+/** Addresses already added through either of the remote MCP or built-in API connection flows. */
 export function addedMcpEndpoints(
   sources: readonly Pick<CapabilityInstall, "kind" | "source">[],
   servers: readonly Pick<McpServer, "endpoint">[],
 ): Set<string> {
   return new Set([
-    ...sources.filter(({ kind }) => kind === "mcp").map(({ source }) => source),
+    ...sources.filter(({ kind }) => kind === "mcp" || kind === "api").map(({ source }) => source),
     ...servers.map(({ endpoint }) => endpoint).filter((endpoint) => endpoint !== null),
   ]);
 }

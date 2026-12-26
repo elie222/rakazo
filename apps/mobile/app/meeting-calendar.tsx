@@ -29,6 +29,7 @@ import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { showIOSActionSheet } from "../lib/native/ios-action-sheet";
 import { useScreenHeader } from "../lib/navigation/screen-header";
+import { openSystemAuthSession } from "../lib/platform/browser-auth";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
@@ -59,8 +60,7 @@ export default function MeetingCalendarScreen() {
       switch (action.kind) {
         case "connect": {
           const started = await send("meetingCalendar/begin", { botId, client: "mobile" });
-          const { openAuthSessionAsync } = await import("expo-web-browser");
-          const result = await openAuthSessionAsync(
+          const result = await openSystemAuthSession(
             started.authorizationUrl,
             MOBILE_MEETING_CALENDAR_CALLBACK_URL,
           );

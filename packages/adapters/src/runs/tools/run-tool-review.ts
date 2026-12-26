@@ -27,12 +27,7 @@ export type ToolReview = {
   args: Record<string, unknown>;
   routinePrompt?: string;
   connectorKind: ReturnType<typeof connectorKindFromToolName>;
-  /** A URL to a site the run was not given, judged on its own against the owner's words. */
-  newSiteUrl: string | undefined;
-  savedContextWrite: boolean;
   ownComputerAction: boolean;
-  /** The page a page action types into, as the gate judged it; none when it may have changed. */
-  pageUrl: string | undefined;
   matchingRules: ReturnType<typeof resolveActionApprovalForTools>["matchingRules"];
   gated: boolean;
   applied: AppliedEffect | undefined;
@@ -42,8 +37,8 @@ export type ToolReview = {
   memberChecker: boolean;
 };
 
-/** Runs whose task is the product's own prompt: a new bot's intro, and the wrap-up after a call. */
-const PRODUCT_PROMPT_TRIGGERS = new Set(["created", "call_end"]);
+/** Runs whose task is the product's own prompt: a new bot's intro. */
+const PRODUCT_PROMPT_TRIGGERS = new Set(["created"]);
 
 /**
  * Run the configured reviewer (and its backups) on a call and store its verdict on the
@@ -54,7 +49,7 @@ export async function reviewToolCall(
   review: ToolReview,
 ): Promise<{ reason: string | undefined; decision: "ask" | "allow" } | undefined> {
   const { deps, run, runId, bot, thread, context } = ctx;
-  const { name, args, connectorKind, newSiteUrl, gated, applied } = review;
+  const { name, args, connectorKind, gated, applied } = review;
   const { injectedReview, checker, reviewSettings, memberChecker } = review;
   if (!injectedReview && !checker && !reviewSettings?.backups.length) return;
   try {
@@ -68,34 +63,25 @@ export async function reviewToolCall(
     // Older helpers and deleted origins cannot establish authorization from their brief.
     if (delegated && !userTask.trim()) return { decision: "ask", reason: undefined };
     const botDescription = redactSecrets(`${bot.name}\n${bot.description}`, ctx.secrets);
-    // A webhook or meeting can carry someone else's instructions. Only the owner's words can authorize a call.
-    const outsideRun = run.trigger === "webhook" || containsMeetingTranscript(ctx.task.prompt);
+    // A run not started by the owner (webhooks, shared-channel speakers, tickets, other bots) or a
+    // meeting transcript can carry someone else's instructions. Only the owner's words can authorize a call.
+    const outsideRun =
+      run.trigger === "webhook" ||
+      containsMeetingTranscript(ctx.task.prompt) ||
+      (!delegated && !ctx.source.ownerStartedRun && !PRODUCT_PROMPT_TRIGGERS.has(run.trigger));
     const ownerWords = outsideRun ? await ctx.trust.loadOwnerWords() : "";
     if (outsideRun && !ownerWords.trim()) return { reason: undefined, decision: "ask" };
-    // A new site, a write that outlives the run (a memory or skill save, a routine, the bot's own
-    // instructions), or an action on the bot's own computer after outside content, is judged on the
-    // owner's own words only: the task prompt of a webhook or bot-started run carries text someone
-    // else wrote, which must not authorize a write that later runs with the owner's trust. A new
-    // bot's intro and a call's wrap-up keep their task, the product's own prompt, which no one else
-    // wrote and which the owner's words do not reach.
+    // A write that outlives the run (a routine, the bot's own instructions), or an action on the
+    // user's own computer in a routine, is judged on the owner's own words only.
     const ownerWordsOnly =
-      Boolean(newSiteUrl) ||
       review.ownComputerAction ||
       (!PRODUCT_PROMPT_TRIGGERS.has(run.trigger) &&
-        Boolean(
-          lastingWriteKind({ toolName: name, args, savedContextWrite: review.savedContextWrite }),
-        ));
+        Boolean(lastingWriteKind({ toolName: name, args })));
     const redacted = redactToolArgsForReview(args, ctx.secrets);
     // Targets come from the whole call: an edit's changes list addresses it removes or keeps too.
-    const targetArgs = newSiteUrl
-      ? { url: redactSecrets(newSiteUrl, ctx.secrets) }
-      : review.ownComputerAction
-        ? ownComputerReviewArgs(
-            name,
-            redacted,
-            review.pageUrl && redactSecrets(review.pageUrl, ctx.secrets),
-          )
-        : redacted;
+    const targetArgs = review.ownComputerAction
+      ? ownComputerReviewArgs(name, redacted, undefined)
+      : redacted;
     const routine =
       targetArgs === redacted
         ? await routinePromptsForReview(ctx, name, args, review.routinePrompt)
@@ -114,10 +100,8 @@ export async function reviewToolCall(
       ),
       botDescription,
       matchingRules: review.matchingRules,
-      ...(newSiteUrl ? { newSite: true } : {}),
-      ...(review.savedContextWrite ? { savedContextWrite: true } : {}),
       ...(review.ownComputerAction ? { ownComputerAction: true } : {}),
-      ...(await reviewOwnerContext(ctx, targetArgs, !newSiteUrl && !review.savedContextWrite)),
+      ...(await reviewOwnerContext(ctx, targetArgs, true)),
     };
     // The usage names the reviewed action, so a run's reviews are counted and priced one by one.
     const operationId = applied

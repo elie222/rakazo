@@ -6,10 +6,15 @@ import { addAbortSignal } from "node:stream";
 import type * as S3Sdk from "@aws-sdk/client-s3";
 import type { ListedObject, ObjectStorage } from "@rakazo/adapter-kit";
 import { warnExpectedFailure } from "@rakazo/logging";
-import type { ObjectStorageConnection } from "../../../storage/object-storage-common.js";
+import type {
+  ObjectStorageConnection,
+  ObjectStorageTarget,
+} from "../../../storage/object-storage-common.js";
 import {
+  assertFederatedTokenReadable,
   ObjectStorageUnavailableError,
   objectStorageConnectionFromEnv,
+  objectStorageTargetFromEnv,
   PART_BYTES,
   parts,
   uploadParts,
@@ -118,16 +123,49 @@ function storageOutage(error: unknown): unknown {
   return unavailable;
 }
 
-export interface S3ObjectStorageConfig extends ObjectStorageConnection {
+/** A bucket reached with temporary credentials for an IAM role, issued for a platform's token. */
+interface S3FederatedConnection extends ObjectStorageTarget {
+  roleArn: string;
+  tokenFile: string;
+}
+
+export type S3ObjectStorageConfig = (ObjectStorageConnection | S3FederatedConnection) & {
   region: string;
   /** Address the bucket in the path instead of the host name. */
   pathStyle: boolean;
+};
+
+/**
+ * `OBJECT_STORAGE_AUTH` unset (or `account-key`) keeps the access key; `federated-identity` names
+ * the role and token file itself, so nothing is taken from the SDK's default chain. Any other kind
+ * is refused, and so is a client id that is not a role ARN: Azure settings without
+ * `OBJECT_STORAGE_PROTOCOL=azure-blob` should fail at startup.
+ */
+function s3ConnectionFromEnv(
+  env: NodeJS.ProcessEnv,
+): ObjectStorageConnection | S3FederatedConnection | undefined {
+  const auth = env.OBJECT_STORAGE_AUTH?.trim().toLowerCase() || "account-key";
+  if (auth === "account-key") return objectStorageConnectionFromEnv(env);
+  const target = objectStorageTargetFromEnv(env);
+  if (!target) return undefined;
+  if (auth !== "federated-identity")
+    throw new Error(
+      'OBJECT_STORAGE_AUTH must be unset or "federated-identity" for S3; other kinds need OBJECT_STORAGE_PROTOCOL=azure-blob',
+    );
+  const roleArn = env.OBJECT_STORAGE_CLIENT_ID?.trim();
+  const tokenFile = env.OBJECT_STORAGE_FEDERATED_TOKEN_FILE?.trim();
+  if (!roleArn?.startsWith("arn:") || !tokenFile)
+    throw new Error(
+      "OBJECT_STORAGE_AUTH=federated-identity for S3 requires OBJECT_STORAGE_CLIENT_ID (the IAM role's ARN) and OBJECT_STORAGE_FEDERATED_TOKEN_FILE",
+    );
+  assertFederatedTokenReadable(tokenFile);
+  return { ...target, roleArn, tokenFile };
 }
 
 export function objectStorageConfigFromEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): S3ObjectStorageConfig | undefined {
-  const connection = objectStorageConnectionFromEnv(env);
+  const connection = s3ConnectionFromEnv(env);
   if (!connection) return undefined;
   const pathStyle = env.OBJECT_STORAGE_PATH_STYLE?.trim().toLowerCase();
   if (pathStyle && pathStyle !== "true" && pathStyle !== "false")
@@ -147,11 +185,20 @@ export class S3ObjectStorage implements ObjectStorage {
     private readonly client?: S3Sdk.S3Client,
   ) {}
 
+  private async credentials() {
+    const config = this.config;
+    if (!("roleArn" in config))
+      return { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey };
+    const { fromTokenFile } = await import("@aws-sdk/credential-provider-web-identity");
+    // The client caches what this returns and calls it again, rereading the token, before expiry.
+    return fromTokenFile({ roleArn: config.roleArn, webIdentityTokenFile: config.tokenFile });
+  }
+
   /** The SDK loads on first use, so deployments without object storage never load it. */
   private connect() {
     if (!this.s3) {
-      const pending = import("@aws-sdk/client-s3")
-        .then((sdk) => ({
+      const pending = Promise.all([import("@aws-sdk/client-s3"), this.credentials()])
+        .then(([sdk, credentials]) => ({
           sdk,
           client:
             this.client ??
@@ -159,10 +206,7 @@ export class S3ObjectStorage implements ObjectStorage {
               region: this.config.region,
               endpoint: this.config.endpoint,
               forcePathStyle: this.config.pathStyle,
-              credentials: {
-                accessKeyId: this.config.accessKeyId,
-                secretAccessKey: this.config.secretAccessKey,
-              },
+              credentials,
               // Checksums only where the protocol requires them; not every S3-compatible service
               // accepts the newer optional ones.
               requestChecksumCalculation: "WHEN_REQUIRED",
@@ -192,7 +236,20 @@ export class S3ObjectStorage implements ObjectStorage {
     return `${this.config.prefix}${key}`;
   }
 
-  async put(key: string, body: AsyncIterable<Uint8Array>, signal?: AbortSignal): Promise<void> {
+  put(key: string, body: AsyncIterable<Uint8Array>, signal?: AbortSignal) {
+    return this.write(key, body, false, signal);
+  }
+
+  putIfAbsent(key: string, body: AsyncIterable<Uint8Array>) {
+    return this.write(key, body, true);
+  }
+
+  private async write(
+    key: string,
+    body: AsyncIterable<Uint8Array>,
+    createOnly: boolean,
+    signal?: AbortSignal,
+  ): Promise<void> {
     signal?.throwIfAborted();
     const { sdk, client } = await this.connect();
     const Bucket = this.config.bucket;
@@ -207,7 +264,13 @@ export class S3ObjectStorage implements ObjectStorage {
         const bytes = first.done ? Buffer.alloc(0) : first.value;
         await this.send(
           client.send(
-            new sdk.PutObjectCommand({ Bucket, Key, Body: bytes, ContentLength: bytes.length }),
+            new sdk.PutObjectCommand({
+              Bucket,
+              Key,
+              IfNoneMatch: createOnly ? "*" : undefined,
+              Body: bytes,
+              ContentLength: bytes.length,
+            }),
             { abortSignal: signal },
           ),
         );
@@ -251,6 +314,7 @@ export class S3ObjectStorage implements ObjectStorage {
               Bucket,
               Key,
               UploadId,
+              IfNoneMatch: createOnly ? "*" : undefined,
               MultipartUpload: { Parts: uploaded },
             }),
           ),

@@ -309,8 +309,8 @@ describe("iOS swipe row", () => {
     const { key = "bot:1", ...props } = row;
     const activeSwipe: { current: OpenSwipe | null } = { current: null };
     const onAction = vi.fn<(action: InboxRowAction) => void>();
-    const onOrganize = vi.fn<InboxSwipeRowProps["onOrganize"]>();
-    const onEditSection = vi.fn<InboxSwipeRowProps["onEditSection"]>();
+    const onOrganize = vi.fn<NonNullable<InboxSwipeRowProps["onOrganize"]>>();
+    const onEditSection = vi.fn<NonNullable<InboxSwipeRowProps["onEditSection"]>>();
     const onSnooze = vi.fn<NonNullable<InboxSwipeRowProps["onSnooze"]>>();
     const container = document.createElement("div");
     const root = createRoot(container);

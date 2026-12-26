@@ -237,6 +237,7 @@ it("reports invalid operator secrets without logging credential values", async (
       "model.record_id": "operator-secret",
       "model.read_purpose": "credits",
       "model.read_success": true,
+      "model.read_ms": expect.any(Number),
     });
     expect(JSON.stringify(sink.events)).not.toContain("fake-sealed");
     expect(sink.events[1]).toMatchObject({

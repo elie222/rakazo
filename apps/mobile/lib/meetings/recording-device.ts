@@ -28,6 +28,10 @@ type MeetingAudio = {
     listener: (block: { uri: string; index: number }) => void,
   ): { remove(): void };
   addListener(
+    event: "onMeetingLevel",
+    listener: (sample: { uri: string; level: number }) => void,
+  ): { remove(): void };
+  addListener(
     event: "onMeetingError",
     listener: (error: { uri: string }) => void,
   ): { remove(): void };
@@ -103,7 +107,10 @@ function files(root: Directory): RecordingStore {
   };
 }
 
-export function mobileMeetingDevice(spaceId?: MeetingBot["spaceId"]): MeetingDevice {
+export function mobileMeetingDevice(
+  spaceId?: MeetingBot["spaceId"],
+  onLevel?: (level: number) => void,
+): MeetingDevice {
   const current = captureSessionScope();
   let root: Directory;
   return {
@@ -144,12 +151,18 @@ export function mobileMeetingDevice(spaceId?: MeetingBot["spaceId"]): MeetingDev
         if (event.uri === uri && !signal.aborted && currentForeground())
           recording.nativeBlock(event.index);
       });
+      const levels = onLevel
+        ? audio.addListener("onMeetingLevel", (event) => {
+            if (event.uri === uri && !signal.aborted && currentForeground()) onLevel(event.level);
+          })
+        : undefined;
       const errors = audio.addListener("onMeetingError", (event) => {
         if (event.uri === uri && !signal.aborted) interrupted();
       });
       const started = audio.startMeeting(uri, VOICE_LIVE_SAMPLE_RATE);
       recording.attachNative(async () => {
         blocks.remove();
+        levels?.remove();
         errors.remove();
         try {
           // Startup failures propagate through capture as microphone errors.

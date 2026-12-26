@@ -114,7 +114,21 @@ dbTests("own-key plan", () => {
         access: true,
         state: "trialing",
         funding: "byok",
+        byokPriceCents: 1500,
       });
+      // Converting from trial to a paid legacy Play subscription must not grant unified AI credits.
+      play.update("purchase", { freeTrial: false });
+      await billing.syncStorePurchase("purchase");
+      const paidStatus = await billing.status(actor);
+      expect(paidStatus).toMatchObject({
+        storeManaged: true,
+        balanceUsd: 2,
+        access: true,
+        state: "active",
+        funding: "byok",
+        byokPriceCents: 1500,
+      });
+      expect(paidStatus.unifiedPlan).toBeUndefined();
       await expect(billing.checkout(actor)).rejects.toThrow(/app store/);
       await expect(billing.portal(actor)).resolves.toMatchObject({
         url: expect.stringContaining("play.google.com"),
@@ -155,12 +169,16 @@ dbTests("own-key plan", () => {
       const { accountId } = await billing.startStorePurchase(actor);
       const token = appStore.buy("1", { accountId });
       await billing.verifyStorePurchase(actor, token);
-      await expect(billing.status(actor)).resolves.toMatchObject({
+      const legacyApple = await billing.status(actor);
+      expect(legacyApple).toMatchObject({
         access: true,
         state: "active",
+        balanceUsd: 0,
+        byokPriceCents: 1500,
         storeManaged: true,
         storeCancelRequired: true,
       });
+      expect(legacyApple.unifiedPlan).toBeUndefined();
       await expect(billing.portal(actor)).resolves.toMatchObject({
         url: expect.stringContaining("apps.apple.com"),
       });
@@ -171,6 +189,50 @@ dbTests("own-key plan", () => {
       await billing.syncStorePurchase(token);
       expect((await billing.status(actor)).storeCancelRequired).toBeUndefined();
       await expect(billing.deletionNeedsStoreCancel(userId)).resolves.toBe(false);
+    } finally {
+      await prisma.billingAccount.deleteMany({ where: { organizationId } });
+      await prisma.modelCreditAccount.deleteMany({ where: { organizationId } });
+    }
+  });
+
+  it("grants monthly included AI credits for unified $20 Play and App Store plans", async () => {
+    const play = new GooglePlayEmulator();
+    const appStore = new AppStoreEmulator();
+    const billing = createBillingService({
+      prisma,
+      provider,
+      stores: [
+        new GooglePlayBillingProvider(play.config()),
+        new AppStoreBillingProvider(appStore.config()),
+      ],
+      webOrigin: "https://example.test",
+    });
+    try {
+      const first = await billing.startStorePurchase(actor);
+      play.buy("unified-play", { accountId: first.accountId, plan: "unified" });
+      await billing.verifyStorePurchase(actor, "unified-play");
+      await expect(billing.status(actor)).resolves.toMatchObject({
+        access: true,
+        state: "active",
+        byokPriceCents: 2000,
+        unifiedPlan: true,
+        balanceUsd: 5,
+      });
+      play.update("unified-play", { subscriptionState: "SUBSCRIPTION_STATE_EXPIRED" });
+      await billing.syncStorePurchase("unified-play");
+      await prisma.billingAccount.deleteMany({ where: { organizationId } });
+      await prisma.modelCreditAccount.deleteMany({ where: { organizationId } });
+
+      const second = await billing.startStorePurchase(actor);
+      const appleToken = appStore.buy("2", { accountId: second.accountId, plan: "unified" });
+      await billing.verifyStorePurchase(actor, appleToken);
+      await expect(billing.status(actor)).resolves.toMatchObject({
+        access: true,
+        state: "active",
+        byokPriceCents: 2000,
+        unifiedPlan: true,
+        balanceUsd: 5,
+      });
     } finally {
       await prisma.billingAccount.deleteMany({ where: { organizationId } });
       await prisma.modelCreditAccount.deleteMany({ where: { organizationId } });
@@ -272,7 +334,7 @@ dbTests("own-key plan", () => {
     provider.completeByokCheckout(customer);
     await service.sync(customer);
     const paid = await service.status(actor);
-    expect(paid).toMatchObject({ access: true, funding: "byok", state: "active", balanceUsd: 0 });
+    expect(paid).toMatchObject({ access: true, funding: "byok", state: "active", balanceUsd: 5 });
     await service.selectFunding(actor, "credits");
     await expect(service.status(actor)).resolves.toMatchObject({ access: true, funding: "byok" });
     expect(paid.freePeriodEnded).toBeUndefined();
@@ -481,16 +543,16 @@ dbTests("own-key plan", () => {
       byokTiers: [
         {
           tier: "standard",
-          monthlyPriceCents: 1500,
+          monthlyPriceCents: 2000,
           computerSize: "standard",
           computerHours: 37.5,
         },
-        { tier: "pro", monthlyPriceCents: 4900, computerSize: "large", computerHours: 100 },
-        { tier: "max", monthlyPriceCents: 9900, computerSize: "xlarge", computerHours: 200 },
+        { tier: "pro", monthlyPriceCents: 5000, computerSize: "large", computerHours: 100 },
+        { tier: "max", monthlyPriceCents: 10000, computerSize: "xlarge", computerHours: 200 },
         {
           tier: "ultra",
-          monthlyPriceCents: 19900,
-          annualPriceCents: 190800,
+          monthlyPriceCents: 20000,
+          annualPriceCents: 192000,
           computerSize: "xlarge",
           computerHours: 600,
         },
@@ -551,7 +613,7 @@ dbTests("own-key plan", () => {
     await service.changeTier(actor, "ultra");
     await expect(service.status(actor)).resolves.toMatchObject({
       byokTier: "ultra",
-      byokPriceCents: 190800,
+      byokPriceCents: 192000,
       byokInterval: "year",
     });
     await service.changeTier(actor, "pro");

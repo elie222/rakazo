@@ -78,9 +78,6 @@ function clean(value: string | undefined) {
 }
 
 /**
- * Group conversations stay sendblue-only until channel semantics are mapped
- * for the other platforms.
- *
  * `pollInboundMessages` must be true only in the one process that registers
  * the inbound sink. Telegram's "auto" mode long-polls as soon as anything,
  * including a lazy outbound send, initializes the chat, and a second poller

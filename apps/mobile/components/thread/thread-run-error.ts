@@ -110,5 +110,14 @@ export function useThreadRunError(
           onPress: () => retrySave.run({ botId, groupId, runId: run.id }),
         }
       : null;
-  return { runError, normalizedRunError, runErrorAction, retry, detailsOpen, setDetailsOpen };
+  const expiringSignIn = !normalizedRunError ? signIn.expiring : null;
+  return {
+    runError,
+    normalizedRunError,
+    runErrorAction,
+    expiringSignIn,
+    retry,
+    detailsOpen,
+    setDetailsOpen,
+  };
 }
