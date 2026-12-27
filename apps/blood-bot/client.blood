@@ -239,57 +239,14 @@ priv fn update(mut s: State, e: Event) -> bool {
         }
         return false
     }
-    if action=="probe" && s.cloud {
-        s.checking=false
-        if e.status!=200 {s.error="Couldn’t reach Rakazo Cloud."}
-        return true
-    }
-    if action=="code-sent" && s.cloud {
-        s.signing=false
-        s.code=e.status==200
-        if !s.code {s.error="Couldn’t send a code. Try again later."}
-        return true
-    }
-    if action=="change-email" && !s.signing {s.code=false;s.password="";s.error="";return true}
-    if action=="email-code" && s.cloud && !s.signing && !s.signed {
-        if !s.email.contains("@") {s.error="Enter your email address.";return true}
-        s.signing=true
-        s.password=""
-        s.error=""
-        s.out.push(Request {key:"${prefix}code-sent",path:"/api/auth/email-otp/send-verification-otp",body:r#"{"email":MAIL,"type":"sign-in"}"#.replace("MAIL",quote(s.email.trim())),space:""})
-        return true
-    }
-    if action == "demo" || action == "signin" {
-        if (action=="demo" && s.cloud) || s.signing || s.signed || s.checking {return false}
-        if s.cloud && s.password.is_empty() {s.error=if s.code {"Enter the six-digit code."} else {"Enter your password or use an email code."};return true}
-        s.signing=true
-        s.error=""
-        let email = if action == "demo" { "demo@example.test" } else { s.email.clone() }
-        let password = if action == "demo" { "demo-password-1234" } else { s.password.clone() }
-        let body = "{\"email\":${quote(email)},\"password\":${quote(password)}}"
-        if s.code {body="{\"email\":${quote(email.trim())},\"otp\":${quote(password.trim())}}"}
-        s.out.push(Request { key: "${prefix}session", path: if s.code {"/api/auth/sign-in/email-otp"} else {"/api/auth/sign-in/email"}, body, space: "" })
-        s.password = ""
-        return true
-    }
-    if action == "session" {
-        s.signing=false
-        if e.status != 200 { s.error = "Sign-in failed. Check your details and server."; return true }
-        s.error = ""
-        s.signed = true
-        s.account = s.generation
-        rpc(mut s,"pref:me","me","")
-        rpc(mut s, "list", "spaces/list", "")
-        return true
-    }
-    if !s.signed { return false }
+    if !s.signed {return access_action(mut s,action,prefix,e)}
     if action == "logout" || e.status == 401 {
         s.out.clear()
 
         s.draft = ""
         s.email = ""
         s.name = ""
-        s = State { cloud:s.cloud, reactions:s.reactions.clone(), workspace_apps:s.workspace_apps.clone(), approval_modes:s.approval_modes.clone(), builtin_tools:s.builtin_tools.clone(), dark: s.dark, generation: s.generation+1, serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone() }
+        s = State { cloud:s.cloud, access:s.access.clone(), reactions:s.reactions.clone(), workspace_apps:s.workspace_apps.clone(), approval_modes:s.approval_modes.clone(), builtin_tools:s.builtin_tools.clone(), dark: s.dark, generation: s.generation+1, serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone() }
         s.out.push(Request { key: "bye", path: "/api/auth/sign-out", body: "{}", space: "" })
         return true
     }

@@ -8,6 +8,12 @@ Press **⌘K** to search chats, actions, Spaces and settings. The account menu o
 
 ![Blood Bot showing account approval settings and a tool rule](../../docs/screenshots/native/blood-approvals.png)
 
+## Account access
+
+Blood reads the server’s sign-in options at launch. Where available, choose **Create account**, **Send a sign-in code** or **Send password reset link**. Complete email verification and password resets in your browser. The local demo discards new accounts when it closes.
+
+![Creating an account on the local server](../../docs/screenshots/native/blood-register.png)
+
 ## Shared behavior
 
 The [asset generator](../../packages/core/scripts/blood-bot-assets.mts) runs on each build. It reads the shared workspace routes, reaction choices, tool names, permission rules and approval mode transitions alongside the avatars and icons. Templates come from the server so creation uses the version you reviewed.

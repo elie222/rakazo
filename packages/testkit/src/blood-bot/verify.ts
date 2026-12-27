@@ -971,6 +971,18 @@ export async function verify(
     await click("Account menu", () => has("Sign out"));
     await click("Sign out", () => has("Sign in with demo account"));
     assert(!frame.streams.some((key) => key.endsWith("/live") || key.endsWith("/notices")));
+    await click("Create account", () => has("Back to sign in"));
+    await shot("create-account");
+    for (const [field, text] of Object.entries({
+      name: "Reader",
+      email: "reader@example.test",
+      password: "local-example-only",
+    })) {
+      send({ field: `account-${field}`, text });
+      await wait("registration form", () => has("Create account"));
+    }
+    await click("Create account", () => shown("Create your first bot") && !has("Scout"));
+    await shot("new-account");
     send({ quit: true });
     const [code] = await exit;
     assert.equal(code, 0);

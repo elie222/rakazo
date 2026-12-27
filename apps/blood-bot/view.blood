@@ -49,31 +49,6 @@ priv fn spec(mut v: ui.View<Msg>, t: Theme) -> ui.FieldSpec {
     ui.FieldSpec { style: v.style(ui.Style { font: ui.Font.sized(15.0, 0), color: .Some(t.ink), bg: .Some(t.raised), radius: 10.0, pad: ui.Insets.xy(10.0, 6.0) }) }
 }
 
-priv fn login(mut v: ui.View<Msg>, s: State, t: Theme) {
-
-    let root = v.open_col("login", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 16.0 })
-    avatar(mut v, s, 1, 66.0)
-    text(mut v, "title", "Blood Bot", 28.0, 2, t.ink)
-    text(mut v, "sub", if s.cloud {"Sign in to Rakazo Cloud · app.rakazo.com"} else {"Sign in to your local Rakazo server"}, 14.0, 0, t.muted)
-    let form = v.open_col("form", ui.Box { w: .Fixed(320.0), gap: 12.0 })
-    if s.code || s.signing {text(mut v,"account",elide(mut v,s.email,310.0,14.0),14.0,0,t.ink)}
-    else {v.field("email", "Email", s.email, spec(mut v, t), |move x: str| { Msg { key: "email", label: move x } })}
-    let mask = ""
-    for i in 0..std.text.char_count(s.password) { mask.push("•") }
-    if s.checking || s.signing {text(mut v,"wait","Connecting…",14.0,0,t.muted)} else {
-    v.field("password", if s.code {"Six-digit email code"} else {"Password"}, mask, spec(mut v, t), |move x: str| { Msg { key: "password", label: move x } })
-    v.on_key(.Enter, ui.Mods {}, click("signin", "Sign in"))
-    button(mut v, t, "signin", "Sign in", true)
-    if !s.cloud {button(mut v, t, "demo", "Sign in with demo account", false)}
-    else if s.code {button(mut v,t,"change-email","Back to sign in",false)}
-    else {button(mut v,t,"email-code","Send a sign-in code",false)}
-    }
-    if !s.error.is_empty() { text(mut v, "error", s.error, 13.0, 0, t.muted) }
-    v.end(move form)
-    icon(mut v, t, "theme", "Switch appearance", if s.dark { "sun.max" } else { "moon" }, false)
-    v.end(move root)
-}
-
 priv fn elide(mut v: ui.View<Msg>, value: str, limit: f32, pt: f32) -> str {
     let font = ui.Font.sized(pt, 0)
     let end = std.num.min(120u64, value.len())
