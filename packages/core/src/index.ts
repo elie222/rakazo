@@ -38,6 +38,7 @@ export * from "./avatars/logo-avatar-art.js";
 export * from "./avatars/logo-avatar-motion.js";
 export * from "./avatars/logo-avatar-traits.js";
 export * from "./avatars/notification-avatar.js";
+export * from "./billing/kind-limit.js";
 export * from "./billing/spending.js";
 export * from "./billing/subscription.js";
 export * from "./bots/bot-chat-route.js";

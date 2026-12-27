@@ -49,15 +49,6 @@ export function computerSizesUpTo(max: ComputerSize): ComputerSize[] {
 export function devSandboxSizesUpTo(max: ComputerSize): DevSandboxSize[] {
   return ["small", ...computerSizesUpTo(max)];
 }
-/** What a trial may spend on computers, in cents; ending the trial early starts the full allowance. */
-export const TRIAL_SANDBOX_ALLOWANCE_CENTS = 100;
-/** The share of a monthly credit plan an organization may also spend on computers. */
-export const CREDITS_SANDBOX_ALLOWANCE_PERCENT = 20;
-/** The share of a plan's monthly price an organization may spend on included speech. */
-export const SPEECH_ALLOWANCE_PERCENT = 20;
-/** What a paid plan may spend each month on hosted image and video generation, in cents. */
-export const MEDIA_ALLOWANCE_CENTS = 100;
-
 /** Computer hours an allowance in cents buys. */
 export function sandboxAllowanceHours(
   allowanceCents: number,
@@ -69,103 +60,6 @@ export function sandboxAllowanceHours(
 export const ByokTierSchema = z.enum(["standard", "pro", "max", "ultra"]);
 export type ByokTier = z.infer<typeof ByokTierSchema>;
 
-export interface ByokTierTerms {
-  name: string;
-  /** Monthly price in cents; `null` on Standard makes the plan free, and hides any other tier. */
-  monthlyPriceCents: number | null;
-  /** Yearly price in cents; `null` offers the tier monthly only. */
-  annualPriceCents: number | null;
-  /** What the organization may spend on computers each month, in cents. */
-  computerAllowanceCents: number;
-  computerSize: ComputerSize;
-  /** Relative included AI usage compared to Standard (e.g. 3×, 7×, 20×). */
-  aiUsageMultiple: number;
-  /** Monthly included AI allowance in cents, granted each monthly window on paid unified plans. */
-  includedCreditCents: number;
-}
-
-/**
- * Paid plans, in order. Every tier includes AI usage out of the box plus unlimited use of
- * connected own keys/subscriptions; higher tiers multiply AI usage and add bigger computers.
- */
-export const BYOK_TIERS: Record<ByokTier, ByokTierTerms> = {
-  standard: {
-    name: "Standard",
-    monthlyPriceCents: 2000,
-    annualPriceCents: 19200,
-    computerAllowanceCents: 750,
-    computerSize: "standard",
-    aiUsageMultiple: 1,
-    includedCreditCents: 500,
-  },
-  pro: {
-    name: "Pro",
-    monthlyPriceCents: 5000,
-    annualPriceCents: 48000,
-    computerAllowanceCents: 2000,
-    computerSize: "large",
-    aiUsageMultiple: 3,
-    includedCreditCents: 1500,
-  },
-  max: {
-    name: "Max",
-    monthlyPriceCents: 10000,
-    annualPriceCents: 96000,
-    computerAllowanceCents: 4000,
-    computerSize: "xlarge",
-    aiUsageMultiple: 7,
-    includedCreditCents: 3500,
-  },
-  ultra: {
-    name: "Ultra",
-    monthlyPriceCents: 20000,
-    annualPriceCents: 192000,
-    computerAllowanceCents: 12000,
-    computerSize: "xlarge",
-    aiUsageMultiple: 20,
-    includedCreditCents: 10000,
-  },
-};
-
-/**
- * Whether a subscribed price is a unified AI-included plan (as opposed to an older BYOK-only
- * subscription at the retired $15/$49/$99/$199 or $144/$468/$948/$1,908 rates).
- */
-export function isUnifiedPlanPrice(
-  tier: ByokTier,
-  interval: ByokInterval,
-  amountCents: number | null | undefined,
-): boolean {
-  if (!amountCents) return false;
-  const expected = byokTierPriceCents(tier, interval);
-  return expected !== null && amountCents >= expected;
-}
-
-/** Whether a billing snapshot or database record belongs to a unified AI-included plan. */
-export function isUnifiedPlanSubscription(
-  billing:
-    | {
-        creditAmountCents?: number | null;
-        byokTier?: string | null;
-        byokInterval?: string | null;
-        byokPriceCents?: number | null;
-      }
-    | null
-    | undefined,
-): boolean {
-  if (!billing || billing.creditAmountCents) return false;
-  const tier = ByokTierSchema.catch("standard").parse(billing.byokTier ?? "standard");
-  const interval: ByokInterval = billing.byokInterval === "year" ? "year" : "month";
-  return isUnifiedPlanPrice(tier, interval, billing.byokPriceCents);
-}
-
-/** The tier's price for new subscriptions billed every `interval`; null when it is not offered. */
-export function byokTierPriceCents(tier: ByokTier, interval: ByokInterval): number | null {
-  if (BYOK_TIERS.standard.monthlyPriceCents === null) return null;
-  const terms = BYOK_TIERS[tier];
-  if (terms.monthlyPriceCents === null) return null;
-  return interval === "year" ? terms.annualPriceCents : terms.monthlyPriceCents;
-}
 /**
  * An invited friend's first trial, in weeks; the invite copy and the trial both read it. The copy
  * is written for a plural number of weeks, so check its wording in every language if this changes.

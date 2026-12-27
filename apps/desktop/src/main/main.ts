@@ -64,6 +64,7 @@ import { createClipboardHandler } from "./system/clipboard.js";
 import "./system/desktop-push-install.js";
 import { liveWindowFrames, macControlHelper } from "./point-ask/point-backend.js";
 import { liveWindowTarget } from "./point-ask/point-controller.js";
+import { installGpuCrashFallback } from "./system/gpu-fallback.js";
 import {
   configureDesktopMonitoring,
   desktopReportsErrors,
@@ -185,6 +186,7 @@ const updaterEnvironment = {
   packaged: app.isPackaged && existsSync(path.join(process.resourcesPath, "app-update.yml")),
   version: app.getVersion(),
   disabled: process.env.RAKAZO_DISABLE_AUTO_UPDATE === "1",
+  installOnQuit: process.platform !== "win32",
   installedVersion: process.platform === "darwin" ? installedBundleVersion : undefined,
 };
 let hostScreen: HostScreen | undefined;
@@ -601,6 +603,7 @@ const deepLinks = hasSingleInstanceLock
     })
   : undefined;
 if (!hasSingleInstanceLock) app.quit();
+else installGpuCrashFallback(app);
 app.whenReady().then(async () => {
   if (!hasSingleInstanceLock) return;
   if (app.isPackaged) app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
@@ -620,7 +623,7 @@ app.whenReady().then(async () => {
     },
     undefined,
     () => {
-      desktop.quitting = false;
+      desktop.quitting = desktop.installingUpdate = false;
     },
     process.platform === "linux"
       ? (update) => verifyDownloadedLinuxUpdate(update, (url, signal) => net.fetch(url, { signal }))
@@ -914,9 +917,7 @@ app.whenReady().then(async () => {
   handleIpc("desktop.update.install", () => installUpdate(), updateState);
   handleIpc("desktop.offline.state", (event) => offlineStateFor(event.sender));
   handleIpc("desktop.offline.retry", (event) => retryOfflineWindow(event.sender));
-  handleIpc("desktop.offline.changeServer", () => {
-    showSetupWindow();
-  });
+  handleIpc("desktop.offline.changeServer", () => void showSetupWindow());
   registerSetupIpc({
     userDataDir,
     appOpener,
@@ -959,11 +960,9 @@ app.whenReady().then(async () => {
       void desktop.localStack.start();
       showSetupWindow();
     }
-  } else if (target.source !== "env") {
+  } else {
     // A stack an earlier session left running is taken back when it answers at the saved address.
     if (target.source === "saved") await desktop.localStack.servesAddress(target.url);
-    await openInitialServer(target.url);
-  } else {
     await openInitialServer(target.url);
   }
   deepLinks?.finishStartup(tray.startTray());

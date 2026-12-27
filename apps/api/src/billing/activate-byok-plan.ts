@@ -45,7 +45,7 @@ export async function activateByokPlan(
   // Avoid locking the wallet again on subsequent webhooks. The grant itself
   // serializes concurrent attempts and checks the current trial under lock.
   if (
-    await prisma.modelCreditEntry.findUnique({
+    await prisma.billingEntry.findUnique({
       where: { source: modelCreditGrantId(organizationId) },
       select: { id: true },
     })

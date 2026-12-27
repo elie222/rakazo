@@ -5,7 +5,7 @@ import type { StorePlanTerms } from "@rakazo/contracts";
 /**
  * Builds the billing snapshot shared by Google Play and App Store subscriptions.
  * Pricing and allowance eligibility come strictly from the cataloged store SKU (`plan`),
- * never from `BYOK_TIERS`, so web price changes cannot silently reclassify existing store SKUs.
+ * never from the billing configuration, so web price changes cannot silently reclassify existing store SKUs.
  */
 export function storeSubscriptionSnapshot(input: {
   prefix: "play" | "apple";

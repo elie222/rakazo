@@ -1,7 +1,6 @@
 import type { MediaGenerationProvider } from "@rakazo/adapter-kit";
-import { MEDIA_ALLOWANCE_CENTS } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { mediaAllowancePlan, mediaChargedMicros } from "@rakazo/db";
+import { allowanceTerms, mediaAllowancePlan, mediaChargedMicros } from "@rakazo/db";
 import type { HeldMedia } from "./media-queued.js";
 import { queuedMediaHolds } from "./media-queued.js";
 import type { MediaSourceDeps, ResolvedMediaSource } from "./media-sources.js";
@@ -87,7 +86,8 @@ export function hostedMediaPrice(
 
 /** Which media the provider offers at a price one monthly balance can pay at least once. */
 export function mediaWithinAllowance(provider: MediaGenerationProvider) {
-  const limit = MEDIA_ALLOWANCE_CENTS * 10_000;
+  const allowances = allowanceTerms();
+  const limit = allowances ? allowances.mediaCents * 10_000 : Number.POSITIVE_INFINITY;
   return {
     images: provider.capabilities.images && provider.prices.imageMicros <= limit,
     video: provider.capabilities.video && provider.prices.videoMicros <= limit,
