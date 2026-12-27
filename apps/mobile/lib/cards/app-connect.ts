@@ -13,13 +13,3 @@ export function appConnectPresentation(block: AppConnectBlock, busy = false) {
     connected,
   };
 }
-
-export function accountChoice(app: string, existingName: string | undefined, draft: string | null) {
-  if (draft !== null) return { kind: "add" } as const;
-  if (existingName === undefined) return { kind: "signIn" } as const;
-  const name = existingName.trim();
-  return {
-    kind: "reuse",
-    label: name && name.toLowerCase() !== app.trim().toLowerCase() ? name : undefined,
-  } as const;
-}
