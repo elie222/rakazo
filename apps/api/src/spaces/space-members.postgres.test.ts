@@ -1006,9 +1006,20 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
       botId: bot.id,
     });
     expect(ownerStatus.json).not.toHaveProperty("controlledByOther");
+    // A member may not drive a Team Computer at all; a Space owner still can't take it while
+    // another person holds it.
     await expect(call(asInvitee, "computer/takeover", { botId: bot.id })).resolves.toMatchObject({
-      status: 409,
+      status: 403,
     });
+    const coOwner = await person("co-owner");
+    await call(coOwner.actor, "spaces/invites/accept", { token: await invite(owner, home) });
+    await system.spaceMember.updateMany({
+      where: { spaceId: home, userId: coOwner.id },
+      data: { role: "owner" },
+    });
+    await expect(
+      call(inSpace(coOwner.actor, home), "computer/takeover", { botId: bot.id }),
+    ).resolves.toMatchObject({ status: 409 });
     // Handing back a screen someone else holds changes nothing.
     await expect(call(asInvitee, "computer/release", { botId: bot.id })).resolves.toMatchObject({
       status: 200,

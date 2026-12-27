@@ -9,6 +9,7 @@ import type {
   DesktopLocalStackState,
   DesktopUpdateState,
 } from "@rakazo/contracts";
+import type { ForkNode } from "@rakazo/core/node/node-process";
 import { STOP_WITH_COMPUTERS_SIGNAL } from "@rakazo/core/node/shutdown-signals";
 import { bestEffort } from "@rakazo/logging";
 import { t } from "../i18n.js";
@@ -49,8 +50,8 @@ import {
   RuntimeTooOldError,
   resolveContainerRuntime,
 } from "./mac-runtime.js";
-import type { ServiceSpec, SpawnProcess } from "./native-stack-processes.js";
-import { Service, spawnProcess } from "./native-stack-processes.js";
+import type { Launch, ServiceSpec, SpawnProcess } from "./native-stack-processes.js";
+import { runNode, Service, spawnProcess } from "./native-stack-processes.js";
 import { nativePhoneAccessMatches, resolveNativePhoneAccessEnv } from "./phone-access.js";
 import { desktopServerEnv } from "./stack-config.js";
 
@@ -132,8 +133,8 @@ export interface NativeStackDeps extends StackAliasDeps {
   localWebUrl: string;
   imageTag: string;
   serverBundle: ServerBundle;
-  /** Runs the server's JavaScript: Electron's own binary as Node, or Node itself. */
-  nodeBinary: string;
+  /** Runs the server's JavaScript: in Electron's utility processes, or in Node itself. */
+  forkNode: ForkNode;
   env: NodeJS.ProcessEnv;
   uid: number;
   hostComputer?: { url: string; token: string };
@@ -501,10 +502,11 @@ export class NativeStackController extends StackLifecycle {
     }
 
     const databaseUrl = at("rakazo_app", appPassword);
-    const migrated = await this.deps.run(
-      this.deps.nodeBinary,
-      [path.join(server.dir, server.manifest.entrypoints.migrate)],
+    const migrated = await runNode(
+      this.deps.forkNode,
       {
+        file: path.join(server.dir, server.manifest.entrypoints.migrate),
+        args: [],
         cwd: server.dir,
         env: {
           ...this.nodeEnv(),
@@ -512,12 +514,14 @@ export class NativeStackController extends StackLifecycle {
           DATABASE_MIGRATION_URL: at(user, password),
           RAKAZO_DB_PACKAGE_DIR: path.join(server.dir, "packages", "db"),
         },
+      },
+      {
         timeoutMs: MIGRATE_TIMEOUT_MS,
         signal,
         onLine: (line) => this.push({ type: "output", line }),
       },
     );
-    if (migrated.code !== 0) throw new StartFailure(servicesFailed());
+    if (migrated !== 0) throw new StartFailure(servicesFailed());
 
     ports.api = await choosePort(ports.api, portFree, allocate, [databasePort]);
     await writePrivateFile(this.dir(NATIVE_PORTS_FILE), JSON.stringify(ports));
@@ -536,16 +540,12 @@ export class NativeStackController extends StackLifecycle {
     });
     const entry = (name: keyof ServerManifest["entrypoints"]) =>
       path.join(server.dir, server.manifest.entrypoints[name]);
-    const node = (name: string, args: string[], env: Record<string, string>) =>
-      this.service({
-        name,
-        command: this.deps.nodeBinary,
-        args,
-        cwd: server.dir,
-        env,
-        stopSignal: "SIGTERM",
-      });
-    const api = node("api", [entry("api")], {
+    const node = (name: string, file: string, env: Record<string, string>, execArgv?: string[]) =>
+      this.service(
+        { name, command: file, args: [], cwd: server.dir, env, stopSignal: "SIGTERM" },
+        () => this.deps.forkNode({ file, args: [], cwd: server.dir, env, execArgv }),
+      );
+    const api = node("api", entry("api"), {
       ...appEnv,
       API_HOST: "127.0.0.1",
       API_PORT: String(ports.api),
@@ -554,8 +554,8 @@ export class NativeStackController extends StackLifecycle {
         stackEnv.get("AUTH_BREACHED_PASSWORD_CHECK_ENABLED") || "false",
     });
     // Busy runs allocate fast; a larger young generation cuts the worker's garbage collection.
-    const worker = node("worker", ["--max-semi-space-size=64", entry("worker")], appEnv);
-    const web = node("web", [entry("web")], {
+    const worker = node("worker", entry("worker"), appEnv, ["--max-semi-space-size=64"]);
+    const web = node("web", entry("web"), {
       ...this.nodeEnv(),
       ...Object.fromEntries(
         WEB_ENV.flatMap((name) => {
@@ -828,9 +828,10 @@ export class NativeStackController extends StackLifecycle {
     }
   }
 
-  private service(spec: ServiceSpec): Service {
+  private service(spec: ServiceSpec, launch?: Launch): Service {
     const service = new Service(spec, {
-      spawn: this.deps.spawn ?? spawnProcess,
+      launch:
+        launch ?? ((each) => (this.deps.spawn ?? spawnProcess)(each.command, each.args, each)),
       logDir: this.dir("logs"),
       runDir: this.dir("run"),
       // Before the stack is ready a crash fails the start instead.
@@ -952,11 +953,10 @@ export class NativeStackController extends StackLifecycle {
     return env;
   }
 
-  /** Electron's binary runs as Node, and the server reads no `.env` of its own. */
+  /** The server reads no `.env` of its own. */
   private nodeEnv(): Record<string, string> {
     return {
       ...this.baseEnv(),
-      ELECTRON_RUN_AS_NODE: "1",
       NODE_COMPILE_CACHE: this.dir("node-compile-cache"),
       RAKAZO_ENV_FILE: "none",
       NODE_ENV: "production",

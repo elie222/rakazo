@@ -50,10 +50,7 @@ export const SAFE_READ_ONLY_COMMANDS = new Set([
   "rev",
   "true",
   "false",
-  "test",
-  "[",
   "echo",
-  "printf",
 ]);
 
 export const PS_EVERY_PROCESS = new Set(["-e", "-ef", "-eF", "-el", "-eo", "-eLf"]);
@@ -73,4 +70,7 @@ export const CHECKED_READ_ONLY_COMMANDS = new Set([
   "ps",
   "yq",
   "jq",
+  "printf",
+  "test",
+  "[",
 ]);
