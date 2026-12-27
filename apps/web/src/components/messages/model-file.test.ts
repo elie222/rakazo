@@ -336,7 +336,10 @@ it("reads a GLB without its notes, names, lights, cameras and unknown extensions
 
 it("opens only the kinds of picture a GLB may hold", async () => {
   const asked = watchRequests();
-  vi.stubGlobal("URL", { createObjectURL: (blob: Blob) => `blob:${blob.type}`, revokeObjectURL: () => {} });
+  vi.stubGlobal("URL", {
+    createObjectURL: (blob: Blob) => `blob:${blob.type}`,
+    revokeObjectURL: () => {},
+  });
   const images = [
     { uri: " data:image/svg+xml,<svg/>" },
     { uri: "DATA:image/svg+xml,<svg/>" },
