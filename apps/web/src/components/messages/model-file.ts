@@ -21,6 +21,7 @@ import {
   Mesh as ThreeMesh,
   Vector3,
 } from "three";
+import type { GLTFParser } from "three/addons/loaders/GLTFLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
@@ -213,7 +214,7 @@ export async function readModel(bytes: Uint8Array, mimeType: string): Promise<Ob
     });
     const { scene, parser } = await loader.parseAsync(buffer, "");
     // A picture tells its size once it is loaded, and takes its memory only when it is drawn.
-    const { textureCache } = parser as unknown as {
+    const { textureCache } = parser as GLTFParser & {
       textureCache: Record<string, Promise<Texture<HTMLImageElement> | null>>;
     };
     for (const texture of await Promise.all(Object.values(textureCache)))
