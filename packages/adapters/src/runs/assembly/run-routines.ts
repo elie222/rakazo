@@ -13,7 +13,6 @@ import {
   isOneShotRoutineCrons,
   nextRoutineRunDateAcross,
 } from "@rakazo/core";
-import type { Prisma } from "@rakazo/db";
 import {
   accountDeactivated,
   assertBotChatOpen,
@@ -21,6 +20,7 @@ import {
   expireStuckRun,
   isPrivateBot,
   isUniqueViolation,
+  Prisma,
   SpaceDeletionInProgressError,
   spaceTakesWork,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -178,6 +178,16 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     await endRoutinePastItsEnd(deps, routine, scheduledAt);
     return;
   }
+  const occurrence = () => ({
+    id: routine.id,
+    userId: routine.userId,
+    active: true,
+    nextRunAt: scheduledAt,
+    endsAt: routine.endsAt,
+    watch: { equals: routine.watch ?? Prisma.DbNull },
+    crons: { equals: routine.crons },
+    timezone: routine.timezone,
+  });
   const skipOccurrence = async () => {
     const nextRunAt =
       routine.watch == null
@@ -187,7 +197,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
             new Date(Math.max(Date.now(), scheduledAt.getTime())),
           );
     const skipped = await deps.prisma.routine.updateMany({
-      where: { id: routine.id, active: true, nextRunAt: scheduledAt },
+      where: occurrence(),
       data: { nextRunAt, ...(nextRunAt ? {} : { active: false }) },
     });
     if (skipped.count && nextRunAt)
@@ -214,7 +224,8 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   const homeThreadId = await routineHomeThreadId(deps.prisma, routine, bot);
   if (!homeThreadId) return skipOccurrence();
   const thread = { id: homeThreadId };
-  const mcpEvent = parseRoutineWatch(routine.watch)?.mcpEvent;
+  const watch = parseRoutineWatch(routine.watch);
+  const mcpEvent = watch?.kind === "mcp" ? watch.mcpEvent : undefined;
   // A change trigger checks first, without a model; only news becomes a run.
   const watchTick =
     routine.watch == null
@@ -251,11 +262,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     // The owner is part of the claim: a routine taken over mid-check runs as no one stale.
     const updated = await tx.routine.updateMany({
       where: {
-        id: routine.id,
-        userId: routine.userId,
-        active: true,
-        nextRunAt: scheduledAt,
-        endsAt: routine.endsAt,
+        ...occurrence(),
         bot: { archivedAt: null },
       },
       data: {

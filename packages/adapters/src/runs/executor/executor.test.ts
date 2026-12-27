@@ -2797,7 +2797,7 @@ describe("createRunExecutor", () => {
       } as unknown as Parameters<typeof createRunExecutor>[0]);
       await executor.wakeRoutine("r", due.toISOString());
       expect(updateMany).toHaveBeenCalledWith({
-        where: { id: "r", active: true, nextRunAt: due },
+        where: expect.objectContaining({ id: "r", userId: "u", active: true, nextRunAt: due }),
         data: { nextRunAt: next },
       });
       expect(enqueue).toHaveBeenCalledWith(
