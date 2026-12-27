@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -12,7 +11,25 @@ const database = vi.hoisted(() => ({
   query: vi.fn<Query>(),
 }));
 
-vi.mock("node:child_process", () => ({ execFileSync: vi.fn() }));
+/** Each call is one `prisma migrate deploy`, which fails when it throws. */
+const prisma = vi.hoisted(() => vi.fn<() => void>());
+vi.mock("node:worker_threads", async () => {
+  const { EventEmitter } = await import("node:events");
+  return {
+    Worker: class extends EventEmitter {
+      constructor() {
+        super();
+        let code = 0;
+        try {
+          prisma();
+        } catch {
+          code = 1;
+        }
+        setImmediate(() => this.emit("exit", code));
+      }
+    },
+  };
+});
 vi.mock("pg", () => ({
   Client: class {
     connect = database.connect;
@@ -26,7 +43,7 @@ const migrationsDir = mkdtempSync(path.join(tmpdir(), "deferred-migrations-unit-
 mkdirSync(path.join(migrationsDir, "20000101000000_add"));
 const migration = path.join(migrationsDir, "20000101000000_add", "migration.sql");
 const addColumn = "ALTER TABLE probe ADD COLUMN extra INT;\n";
-const migrateFailed = new Error("Command failed: prisma migrate deploy");
+const migrateFailed = new Error("prisma migrate deploy exited with code 1");
 const failedMigration = (logs: string) => [
   { id: "migration-1", migration_name: "20000101000000_add", logs },
 ];
@@ -51,7 +68,7 @@ const answering =
 describe("deployMigrations", () => {
   beforeEach(() => {
     writeFileSync(migration, addColumn);
-    vi.mocked(execFileSync).mockReset();
+    prisma.mockReset();
     database.connect.mockReset().mockResolvedValue(undefined);
     database.query.mockReset();
     vi.spyOn(process.stdout, "write").mockImplementation(() => true);
@@ -65,11 +82,11 @@ describe("deployMigrations", () => {
       `-- Quick to commit.\n${addColumn}-- Build the index concurrently later.\n`,
     );
     database.query.mockImplementation(answering(failedMigration("ERROR: 55P03 lock timeout")));
-    vi.mocked(execFileSync).mockImplementationOnce(() => {
+    prisma.mockImplementationOnce(() => {
       throw migrateFailed;
     });
     await expect(deploy()).resolves.toBeUndefined();
-    expect(execFileSync).toHaveBeenCalledTimes(2);
+    expect(prisma).toHaveBeenCalledTimes(2);
   });
 
   it.each([
@@ -80,11 +97,11 @@ describe("deployMigrations", () => {
   ])("does not roll back or retry after a lock conflict in %s", async (sql) => {
     writeFileSync(migration, sql);
     database.query.mockImplementation(answering(failedMigration("ERROR: 55P03 lock timeout")));
-    vi.mocked(execFileSync).mockImplementation(() => {
+    prisma.mockImplementation(() => {
       throw migrateFailed;
     });
-    await expect(deploy()).rejects.toBe(migrateFailed);
-    expect(execFileSync).toHaveBeenCalledTimes(1);
+    await expect(deploy()).rejects.toEqual(migrateFailed);
+    expect(prisma).toHaveBeenCalledTimes(1);
     expect(database.query).not.toHaveBeenCalledWith(
       expect.stringContaining("UPDATE _prisma_migrations"),
       expect.anything(),
@@ -93,17 +110,17 @@ describe("deployMigrations", () => {
 
   it("reports the migration's own failure when it did not lose a lock", async () => {
     database.query.mockImplementation(answering(failedMigration("ERROR: 42703 no such column")));
-    vi.mocked(execFileSync).mockImplementation(() => {
+    prisma.mockImplementation(() => {
       throw migrateFailed;
     });
-    await expect(deploy()).rejects.toBe(migrateFailed);
-    expect(execFileSync).toHaveBeenCalledTimes(1);
+    await expect(deploy()).rejects.toEqual(migrateFailed);
+    expect(prisma).toHaveBeenCalledTimes(1);
   });
 
   it("reports a failed lock check together with the migration's failure", async () => {
     const checkFailed = new Error("connection refused");
     database.query.mockImplementation(answering([]));
-    vi.mocked(execFileSync).mockImplementation(() => {
+    prisma.mockImplementation(() => {
       // The check after the failed run is the next connection.
       database.connect.mockRejectedValueOnce(checkFailed);
       throw migrateFailed;
