@@ -239,6 +239,9 @@ export async function sendThreadMessage(
   /** Runs saved with the message, after the thread lock and before the message is routed. */
   startRoutines?: (tx: Prisma.TransactionClient) => Promise<Array<{ id: string; status: string }>>,
 ) {
+  const imageAdmission = deps.imageAdmission
+    ? { ...deps.imageAdmission, systemPrisma: deps.imageAdmission.systemPrisma ?? deps.prisma }
+    : undefined;
   if (input.meetingTranscript) {
     const text = meetingTranscriptMessage(input.meetingTranscript);
     if (!messageTextFits(text))
@@ -415,7 +418,7 @@ export async function sendThreadMessage(
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId: target.botId,
             runs: activeRuns,
-            imageAdmission: deps.imageAdmission,
+            imageAdmission,
             replyToMessageId,
           });
         }
@@ -676,7 +679,7 @@ export async function sendThreadMessage(
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId,
             runs: activeRuns.filter((run) => run.botId === botId),
-            imageAdmission: deps.imageAdmission,
+            imageAdmission,
             replyToMessageId,
           });
         }

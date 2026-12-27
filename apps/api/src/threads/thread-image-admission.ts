@@ -2,6 +2,8 @@ import { ORPCError } from "@orpc/server";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { CodexLiveCatalog } from "@rakazo/adapters";
 import {
+  approvedModelCreditOffering,
+  approvedModelCreditSeesImages,
   CHATGPT_OAUTH_PROVIDER,
   codexLiveModel,
   connectionModelSettings,
@@ -50,6 +52,8 @@ export async function assertThreadImageInput(
     deployment: { provider: string; model: string } | null;
     hostedProvider?: string;
     codexCatalog?: CodexLiveCatalog;
+    /** Top-level client for system-scoped reads (operator credit connections) outside a tenant transaction. */
+    systemPrisma?: PrismaClient;
   },
 ) {
   if (!blocks.some((block) => block.kind === "image")) return;
@@ -137,6 +141,24 @@ export async function assertThreadImageInput(
         provider === OPENAI_COMPATIBLE_PROVIDER_ID
           ? modelAcceptsImageInput(provider, id, settings.images) || settings.images
           : settings.images;
+    }
+  }
+  if (
+    supportsImages === undefined &&
+    configuration?.hostedProvider &&
+    !credential &&
+    organizationConnection === undefined &&
+    approvedModelCreditOffering(provider, id)
+  ) {
+    try {
+      supportsImages = await approvedModelCreditSeesImages(
+        configuration.systemPrisma ?? prisma,
+        configuration.secrets,
+        provider,
+        id,
+      );
+    } catch {
+      // An unavailable operator connection leaves image input unknown.
     }
   }
   if (provider === CHATGPT_OAUTH_PROVIDER && configuration?.codexCatalog && credential) {

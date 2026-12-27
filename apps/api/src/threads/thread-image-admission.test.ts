@@ -1,5 +1,5 @@
 import type { Actor, MessageBlock } from "@rakazo/contracts";
-import { MODEL_IMAGE_INPUT_UNKNOWN } from "@rakazo/core";
+import { MODEL_IMAGE_INPUT_ERROR, MODEL_IMAGE_INPUT_UNKNOWN } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -114,7 +114,7 @@ function fixture(group = false) {
       } as Parameters<typeof sendThreadMessage>[3],
       releaseTakeover,
     );
-  return { tx, send, notify, enqueue, releaseTakeover };
+  return { prisma, tx, send, notify, enqueue, releaseTakeover };
 }
 
 describe("current image send admission", () => {
@@ -711,5 +711,165 @@ it("reports unknown image capability when the selected organization key cannot b
   ).rejects.toMatchObject({
     code: "CONFLICT",
     message: MODEL_IMAGE_INPUT_UNKNOWN,
+  });
+});
+
+describe("hosted model credit offering image admission", () => {
+  const offering = {
+    id: "hosted-vision-offering",
+    connectionId: "operator-connection-1",
+    provider: "openai-compatible",
+    modelId: "vendor/hosted-vision-model",
+  };
+  const creditEnv = JSON.stringify({ defaultOfferingId: offering.id, offerings: [offering] });
+
+  function creditOfferingFixture(supportsImages: boolean) {
+    const systemPrisma = {
+      userModelCredential: {
+        findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
+          where.id === offering.connectionId
+            ? {
+                id: offering.connectionId,
+                userId: "operator",
+                provider: offering.provider,
+                secretId: "operator-secret-1",
+                supportsImages,
+              }
+            : null,
+        ),
+      },
+      secret: {
+        findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
+          where.id === "operator-secret-1"
+            ? { id: "operator-secret-1", ciphertext: "operator-sealed" }
+            : null,
+        ),
+      },
+    };
+    const tx = {
+      bot: {
+        findFirst: async () => ({ modelProvider: null, modelId: null, thinkingLevel: null }),
+      },
+      spaceMember: { findUnique: async () => null },
+      userModelPreference: { findFirst: async () => null },
+      userModelRoleChoice: { findMany: async () => [] },
+      spaceSettingOverride: { findUnique: async () => null },
+      userModelCredential: {
+        findFirst: async () => null,
+        // A tenant-scoped transaction cannot read the operator connection under RLS.
+        findUnique: vi.fn(async () => null),
+      },
+      deploymentSettings: { findUnique: async () => null },
+    };
+    const secrets = {
+      load: vi.fn(async () =>
+        JSON.stringify({
+          kind: "openai_compatible",
+          baseUrl: "https://models.example.test/v1",
+          apiKey: "fixture-operator-key",
+          models: { [offering.modelId]: { images: supportsImages } },
+        }),
+      ),
+    };
+    return { tx, systemPrisma, secrets };
+  }
+
+  it("admits images when the default hosted credit offering supports images via systemPrisma", async () => {
+    vi.stubEnv("MODEL_CREDIT_OFFERINGS", creditEnv);
+    try {
+      const { tx, systemPrisma, secrets } = creditOfferingFixture(true);
+      await expect(
+        assertThreadImageInput(tx as unknown as PrismaClient, actor, "bot", image, undefined, {
+          secrets,
+          deployment: { provider: "openrouter", model: "openai/gpt-4o" },
+          hostedProvider: "openrouter",
+          systemPrisma: systemPrisma as unknown as PrismaClient,
+        }),
+      ).resolves.toBeUndefined();
+      expect(systemPrisma.userModelCredential.findUnique).toHaveBeenCalledWith({
+        where: { id: offering.connectionId },
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("rejects images with MODEL_IMAGE_INPUT_ERROR when the hosted credit offering is text-only", async () => {
+    vi.stubEnv("MODEL_CREDIT_OFFERINGS", creditEnv);
+    try {
+      const { tx, systemPrisma, secrets } = creditOfferingFixture(false);
+      await expect(
+        assertThreadImageInput(tx as unknown as PrismaClient, actor, "bot", image, undefined, {
+          secrets,
+          deployment: { provider: "openrouter", model: "openai/gpt-4o" },
+          hostedProvider: "openrouter",
+          systemPrisma: systemPrisma as unknown as PrismaClient,
+        }),
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: MODEL_IMAGE_INPUT_ERROR,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("does not admit via hosted credit offering when the caller has no hosted credits", async () => {
+    vi.stubEnv("MODEL_CREDIT_OFFERINGS", creditEnv);
+    try {
+      const { tx, systemPrisma, secrets } = creditOfferingFixture(true);
+      await expect(
+        assertThreadImageInput(tx as unknown as PrismaClient, actor, "bot", image, undefined, {
+          secrets,
+          deployment: { provider: "openrouter", model: "openai/gpt-4o" },
+          hostedProvider: undefined,
+          systemPrisma: systemPrisma as unknown as PrismaClient,
+        }),
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: MODEL_IMAGE_INPUT_UNKNOWN,
+      });
+      expect(systemPrisma.userModelCredential.findUnique).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("passes top-level prisma as systemPrisma from sendThreadMessage for hosted credit offerings", async () => {
+    vi.stubEnv("MODEL_CREDIT_OFFERINGS", creditEnv);
+    try {
+      const { prisma, tx, send } = fixture();
+      const { systemPrisma, secrets } = creditOfferingFixture(true);
+      tx.bot.findFirst.mockResolvedValue({
+        id: "bot-1",
+        modelProvider: null,
+        modelId: null,
+        thinkingLevel: null,
+      });
+      tx.deploymentSettings.findUnique.mockResolvedValue(null);
+      tx.userModelCredential.findFirst.mockResolvedValue(null);
+      // Tenant-scoped tx cannot read the operator connection under RLS; top-level prisma can.
+      const txFindUnique = vi.fn(async () => null);
+      (tx.userModelCredential as Record<string, unknown>).findUnique = txFindUnique;
+      (prisma as unknown as Record<string, unknown>).userModelCredential = {
+        ...tx.userModelCredential,
+        findUnique: systemPrisma.userModelCredential.findUnique,
+      };
+      (prisma as unknown as Record<string, unknown>).secret = systemPrisma.secret;
+      await expect(
+        send({
+          secrets,
+          deployment: { provider: "openrouter", model: "openai/gpt-4o" },
+          hostedProvider: "openrouter",
+        }),
+      ).resolves.toBeDefined();
+      expect(txFindUnique).not.toHaveBeenCalled();
+      expect(systemPrisma.userModelCredential.findUnique).toHaveBeenCalledWith({
+        where: { id: offering.connectionId },
+      });
+      expect(tx.message.create).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
