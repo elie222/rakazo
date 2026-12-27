@@ -28,7 +28,10 @@ import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { personalCalendarTools } from "../../personal-calendar/personal-calendar.tool-definition.js";
 import { calendarTool } from "../../personal-calendar/run-calendar-tool.js";
 import { macAppTool } from "../../personal-calendar/run-mac-app-tool.js";
-import { strategicInitiativeToolAllowed } from "../../routines/strategic-initiative.js";
+import {
+  isPersonalCheckIn,
+  strategicInitiativeToolAllowed,
+} from "../../routines/strategic-initiative.js";
 import { macAppTools } from "../../tools/builtin.tool-definition.js";
 import { EMAIL_ADDRESS_SETUP } from "../../tools/builtin-memory.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -332,7 +335,21 @@ async function dispatchTimedTool(
     return refused;
   };
   const refuse = logRefusal;
-  if (!strategicInitiativeToolAllowed(name, ctx.run)) {
+  if (isPersonalCheckIn(ctx.run)) {
+    if (
+      ctx.privateMemberUserId !== ctx.run.userId ||
+      ctx.bot.userId !== ctx.run.userId ||
+      toolHandler(name) !== connectorTool ||
+      !ctx.tools.connector.has(name)
+    ) {
+      return refuse(
+        refusal(
+          "check_in_unavailable",
+          "Only connected app reads and draft previews are available.",
+        ),
+      );
+    }
+  } else if (!strategicInitiativeToolAllowed(name, ctx.run)) {
     return refuse(
       refusal(
         "daily_check_in_tool_not_allowed",
