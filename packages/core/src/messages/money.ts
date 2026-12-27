@@ -5,7 +5,7 @@ import type {
   MoneyTransaction,
 } from "@rakazo/contracts";
 import { MoneyBlock } from "@rakazo/contracts";
-import { formatMinorAmount } from "../billing/minor-amount.js";
+import { formatMinorAmount } from "../billing/spending.js";
 import { flatProductText } from "./product-text.js";
 
 const TOP_CATEGORIES = 4;
