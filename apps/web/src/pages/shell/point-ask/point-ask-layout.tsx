@@ -160,9 +160,27 @@ export function PointAskLayout({
         >
           {pointAsk.awaitingDestination ? (
             <div className="flex items-center gap-2 py-2 ps-4 pe-2 text-body-sm">
-              <span className="flex-1">
-                {pointAsk.retryDestination ? t`Couldn’t check Space membership.` : t`Loading…`}
-              </span>
+              <div className="min-w-0 flex-1">
+                {!pointAsk.retryDestination
+                  ? t`Loading…`
+                  : pointAsk.destinationError
+                    ? t`Couldn’t check Space membership.`
+                    : t`Point and Ask is unavailable in this chat. Enable it in Members if you’re the only member, or choose a private chat.`}
+                <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
+                  {bots
+                    .filter((bot) => bot.conversationMode === "private")
+                    .map((bot) => (
+                      <Button
+                        key={bot.id}
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => pointAsk.choosePrivate(bot.id)}
+                      >
+                        <span className="truncate">{t`Ask ${bot.name} privately`}</span>
+                      </Button>
+                    ))}
+                </div>
+              </div>
               {pointAsk.retryDestination && (
                 <Button variant="ghost" onClick={pointAsk.retryDestination}>{t`Try again`}</Button>
               )}

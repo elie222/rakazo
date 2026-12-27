@@ -920,9 +920,8 @@ export function createPointController(host: PointHost) {
         sendState();
         return;
       }
-      if (wanted && bots.some((bot) => bot.id === wanted)) botId = wanted;
-      else if (botId && !bots.some((bot) => bot.id === botId)) return invalidate();
-      else botId ??= bots[0]?.id ?? null;
+      if (wanted && !bots.some((bot) => bot.id === wanted)) return invalidate();
+      botId = wanted ?? bots[0]?.id ?? null;
       render();
       sendState();
     },

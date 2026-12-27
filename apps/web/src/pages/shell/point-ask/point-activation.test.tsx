@@ -25,10 +25,19 @@ it.each([
   "opt-in before notification",
   "503 and retry",
   "still ineligible",
+  "mention request finishes first",
+  "mention request finishes last",
+  "rapid reactivation",
+  "no active chat",
   "explicit private",
   "active private",
 ])("preloaded Point and Ask destination: %s", async (scenario) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -64,7 +73,15 @@ it.each([
     const unavailable = Object.assign(new Error("Service unavailable"), { status: 503 });
     list.mockRejectedValueOnce(unavailable).mockRejectedValueOnce(unavailable);
   }
-  const activeBotId = scenario === "active private" ? "private" : "shared";
+  const activeBotId =
+    scenario === "active private"
+      ? "private"
+      : scenario === "no active chat"
+        ? undefined
+        : "shared";
+  const old = deferred<unknown>();
+  const overlap = scenario.startsWith("mention request");
+  if (overlap || scenario === "rapid reactivation") list.mockImplementationOnce(() => old.promise);
   function Probe() {
     const point = usePointAsk({ bots, activeBotId, navigate, me, live: true })!;
     return (
@@ -87,6 +104,14 @@ it.each([
     await settle();
     expect(list).not.toHaveBeenCalled();
     expect(setBots).toHaveBeenLastCalledWith([], null, expect.any(String));
+    if (overlap) {
+      // Same query and client used by composer mentions, started before the shortcut.
+      void root.queryClient.fetchQuery({
+        ...spaceQueries("test", "s").spaces.members.list.queryOptions({ input: { spaceId: "s" } }),
+        staleTime: 0,
+      });
+      expect(list).toHaveBeenCalledTimes(1);
+    }
     await activate(null);
     await settle();
     if (scenario === "active private") {
@@ -109,23 +134,68 @@ it.each([
       await act(async () => retry!.click());
       expect(list).toHaveBeenCalledTimes(3);
     }
-    if (scenario === "explicit private") await activate("private");
+    if (scenario === "rapid reactivation") {
+      await act(async () => push({ session: 4, phase: "composing", botId: null, sources: [] }));
+      old.resolve(prior);
+      await settle();
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(setBots).toHaveBeenLastCalledWith([], null, expect.any(String));
+    }
+    if (overlap) {
+      expect(list).toHaveBeenCalledTimes(2);
+      if (scenario.endsWith("first")) {
+        old.resolve(prior);
+        await settle();
+        expect(setBots).toHaveBeenLastCalledWith([], null, expect.any(String));
+        expect(navigate).not.toHaveBeenCalled();
+      }
+    }
+    const choose = async () => {
+      const button = Array.from(host.querySelectorAll("button")).find(
+        (button) => button.textContent === "Ask Private privately",
+      );
+      expect(button).toBeDefined();
+      await act(async () => button!.click());
+      expect(setBots).toHaveBeenLastCalledWith(expect.any(Array), "private", expect.any(String));
+      await activate("private");
+    };
+    if (scenario === "explicit private") await choose();
     response.resolve({
       ...prior,
-      sharedPointAskGrant: scenario === "still ineligible" ? null : crypto.randomUUID(),
+      sharedPointAskGrant: ["still ineligible", "no active chat"].includes(scenario)
+        ? null
+        : crypto.randomUUID(),
     });
     await settle();
-    const expected =
-      scenario === "explicit private"
-        ? null
-        : scenario === "still ineligible"
-          ? "private"
-          : "shared";
-    expect(setBots).toHaveBeenLastCalledWith(expect.any(Array), expected, expect.any(String));
-    if (expected === "shared") {
+    if (scenario === "still ineligible") {
+      expect(setBots).toHaveBeenLastCalledWith([], null, expect.any(String));
+      expect(host.textContent).toContain("unavailable in this chat");
+      expect(navigate).not.toHaveBeenCalled();
+      await choose();
+      expect(navigate).toHaveBeenCalledWith("/app/private");
+    } else if (scenario === "explicit private") {
+      expect(setBots).toHaveBeenLastCalledWith(expect.any(Array), null, expect.any(String));
+      expect(navigate).toHaveBeenCalledWith("/app/private");
+    } else if (scenario === "no active chat") {
+      expect(setBots).toHaveBeenLastCalledWith(expect.any(Array), "private", expect.any(String));
+    } else {
+      if (scenario.endsWith("last")) {
+        old.resolve(prior);
+        await settle();
+      }
+      expect(setBots).toHaveBeenLastCalledWith(expect.any(Array), "shared", expect.any(String));
+      expect(setBots.mock.calls.some(([, id]) => id === "private")).toBe(false);
+      if (scenario === "rapid reactivation") return;
       await activate("shared");
       expect(navigate).not.toHaveBeenCalled();
       expect(host.querySelector("textarea")).not.toBeNull();
+      await act(async () => push({ session: 4, phase: "panel", botId: "shared", sources: [] }));
+      expect(bridge.close).not.toHaveBeenCalled();
+      expect(setBots).toHaveBeenLastCalledWith(
+        expect.arrayContaining([expect.objectContaining({ id: "shared" })]),
+        null,
+        expect.any(String),
+      );
     }
   } finally {
     await act(async () => root.unmount());

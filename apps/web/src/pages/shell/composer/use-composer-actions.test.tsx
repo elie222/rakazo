@@ -1004,10 +1004,12 @@ describe("in the Point and Ask window", () => {
   ] as const;
 
   function seedMembers() {
-    root.queryClient.setQueryData(
-      spaceQueries("user-1", "space-1").spaces.members.list.queryKey({
-        input: { spaceId: "space-1" },
-      }),
+    root.queryClient.setQueriesData(
+      {
+        queryKey: spaceQueries("user-1", "space-1").spaces.members.list.queryKey({
+          input: { spaceId: "space-1" },
+        }),
+      },
       { spaceName: "Home", members: [], canManage: true, sharedPointAskGrant },
     );
   }

@@ -570,6 +570,15 @@ describe("Point and Ask controller", () => {
     expect(reopened.restore).not.toHaveBeenCalled();
   });
 
+  it("never substitutes the first private bot for an unavailable target", async () => {
+    const { point } = setup();
+    await point.activate();
+    point.setBots([], null, "me");
+    expect(point.state()?.botId).toBeNull();
+    point.setBots(bots(2), "missing", "me");
+    expect(point.state()).toBeNull();
+  });
+
   it("keeps the chosen bot when it sits beyond the roster limit", async () => {
     const { point } = setup();
     await point.activate();

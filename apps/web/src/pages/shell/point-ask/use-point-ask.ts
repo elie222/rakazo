@@ -29,7 +29,7 @@ export function pointDefaultBot(
     if (bot.id === activeBotId) return bot.id;
     if (!latest || bot.updatedAt > latest.updatedAt) latest = bot;
   }
-  return latest?.id ?? null;
+  return activeBotId ? null : (latest?.id ?? null);
 }
 
 export function usePointAsk({
@@ -52,10 +52,28 @@ export function usePointAsk({
   // Spare windows register ownership for Live, but their cached Members
   // result predates the pick. Enable a fresh read on ordinary activation.
   const activated = state.session > 0 && !state.startLive;
+  // Pin the recipient when picking starts. Resuming an open panel increments
+  // the desktop session but retains its selected bot and grant.
+  const intended = useRef<{ session: number; id?: string }>({ session: 0 });
+  if (
+    activated &&
+    intended.current.session !== state.session &&
+    (!state.botId || !intended.current.session)
+  )
+    intended.current = { session: state.session, id: activeBotId };
+  if (activated && !state.botId && !intended.current.id && activeBotId)
+    intended.current.id = activeBotId;
+  const membership = spaceQueries(
+    me?.userId ?? null,
+    spaceId ?? null,
+  ).spaces.members.list.queryOptions({
+    input: { spaceId: spaceId ?? "" },
+  });
   const members = useQuery({
-    ...spaceQueries(me?.userId ?? null, spaceId ?? null).spaces.members.list.queryOptions({
-      input: { spaceId: spaceId ?? "" },
-    }),
+    ...membership,
+    // A mention lookup may already be in flight before activation. Keep the
+    // Members prefix for invalidation, but never reuse that request for a pick.
+    queryKey: [...membership.queryKey, "point-ask", intended.current.session],
     staleTime: 0,
     enabled: Boolean(bridge && spaceId && activated && hasShared),
   });
@@ -104,17 +122,17 @@ export function usePointAsk({
       destination.current = { session: state.session, botId: selected.id, key };
     else if (destination.current.key !== key) validOwner.current = false;
   } else if (destination.current) validOwner.current = false;
+  const [override, setOverride] = useState<{ session: number; id: string } | null>(null);
+  const intendedId = activated ? intended.current.id : activeBotId;
+  const requested = override?.session === state.session ? override.id : intendedId;
   const current = state.botId
     ? null
-    : pointDefaultBot(bots, activeBotId, Boolean(sharedPointAskGrant));
-  const needsEligibility =
-    hasShared &&
-    !state.botId &&
-    !roster.some(
-      (bot) => bot.id === activeBotId && !bot.archivedAt && bot.conversationMode === "private",
-    );
-  const waiting =
-    needsEligibility && (!activated || !members.isSuccess || members.fetchStatus !== "idle");
+    : pointDefaultBot(bots, requested, Boolean(sharedPointAskGrant));
+  const checking = (hasShared && !members.isSuccess) || members.fetchStatus !== "idle";
+  const needsMembership = !bots.some(
+    (bot) => bot.id === requested && bot.conversationMode === "private",
+  );
+  const waiting = !state.botId && ((needsMembership && checking) || Boolean(requested && !current));
   // Even with a null default the desktop chooses the first listed bot.
   const hold = waiting || (!activated && hasShared && !state.botId);
   useEffect(() => {
@@ -137,8 +155,13 @@ export function usePointAsk({
   return {
     ...ui,
     awaitingDestination: waiting && activated,
+    destinationError: members.isError,
+    choosePrivate: (id: string) => {
+      if (bots.some((bot) => bot.id === id && bot.conversationMode === "private"))
+        setOverride({ session: state.session, id });
+    },
     retryDestination:
-      waiting && members.isError && members.fetchStatus === "idle"
+      waiting && !members.isPending && members.fetchStatus === "idle"
         ? () => void members.refetch()
         : undefined,
     live:

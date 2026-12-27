@@ -132,12 +132,15 @@ it.each([false, true])(
       await act(async () => push({ phase: "picking", botId: null, session: 2, sources: [] }));
       await act(async () => {
         await root.queryClient.cancelQueries({ queryKey: key });
-        root.queryClient.setQueryData(key, {
-          spaceName: "Home",
-          members: [],
-          canManage: true,
-          sharedPointAskGrant: grant,
-        });
+        root.queryClient.setQueriesData(
+          { queryKey: key },
+          {
+            spaceName: "Home",
+            members: [],
+            canManage: true,
+            sharedPointAskGrant: grant,
+          },
+        );
         root.render(<Probe />);
       });
       expect(setBots).toHaveBeenLastCalledWith(expect.any(Array), "b", expect.any(String));
