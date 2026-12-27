@@ -911,6 +911,7 @@ export async function runTrial(
               })) ?? undefined,
             deadline,
           );
+          const sentBeforeYes = messaging.sent.length;
           await messaging.emitInbound({
             isDirect: true,
             from: messagingAddress,
@@ -918,8 +919,7 @@ export async function runTrial(
             content: "YES",
           });
           await poll(
-            async () =>
-              messaging.sent.some((post) => post.body.startsWith("Linked")) ? true : undefined,
+            async () => (messaging.sent.length > sentBeforeYes ? true : undefined),
             deadline,
           );
           messaging.resetWitnesses();
