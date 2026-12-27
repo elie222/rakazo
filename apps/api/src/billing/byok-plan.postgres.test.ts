@@ -15,7 +15,6 @@ import {
   asSystem,
   billingAccountForOrganization,
   billingConfiguration,
-  chargeMedia,
   createBillingAccount,
   createDb,
   planComputerSize,
@@ -24,7 +23,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createBillingService } from "./billing.js";
 
-const { plans: PLANS, allowances } = billingConfiguration()!;
+const { plans: PLANS } = billingConfiguration()!;
 const PLAN_CREDIT_USD = PLANS.standard.includedCreditCents / 100;
 const TRIAL_CREDIT_USD = PLANS.trial.includedCreditCents / 100;
 
@@ -761,7 +760,7 @@ dbTests("own-key plan", () => {
     vi.mocked(sandboxAllowance).mockResolvedValue(null);
   });
 
-  it("reports the paid plan's media balance apart from computer hours", async () => {
+  it("reports what is left of the plan's image and video limits", async () => {
     const withMedia = createBillingService({
       prisma,
       provider,
@@ -771,14 +770,7 @@ dbTests("own-key plan", () => {
       } as MediaGenerationProvider,
       webOrigin: "https://example.test",
     });
-    await prisma.$transaction((tx) =>
-      chargeMedia(tx, {
-        organizationId,
-        source: `media:${organizationId}`,
-        kind: "image",
-        amountMicros: 380_000,
-      }),
-    );
+    const configuration = billingConfiguration()!;
     const settings = await prisma.deploymentSettings.findUnique({ where: { id: "default" } });
     await prisma.deploymentSettings.upsert({
       where: { id: "default" },
@@ -786,8 +778,21 @@ dbTests("own-key plan", () => {
       update: { modelCreditsEnabled: true },
     });
     try {
+      // Without a media limit, images and video spend the plan's credits like any other kind.
+      expect(await withMedia.status(actor)).not.toHaveProperty("media");
+      vi.stubEnv(
+        "BILLING_CONFIGURATION",
+        JSON.stringify({
+          ...configuration,
+          plans: {
+            ...configuration.plans,
+            pro: { ...configuration.plans.pro, limits: { image: 70, video: 30 } },
+          },
+        }),
+      );
       await expect(withMedia.status(actor)).resolves.toMatchObject({
-        media: { leftCents: allowances.mediaCents - 38, limitCents: allowances.mediaCents },
+        byokTier: "pro",
+        media: { leftCents: 100, limitCents: 100 },
       });
     } finally {
       if (settings)

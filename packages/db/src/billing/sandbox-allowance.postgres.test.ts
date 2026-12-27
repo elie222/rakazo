@@ -3,10 +3,8 @@ import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsTenant } from "../database/row-security.js";
 import { billingConfiguration } from "./billing-configuration.js";
-import { chargeMedia, mediaChargedMicros } from "./media-charges.js";
 import {
   grantComputerAllowance,
-  mediaAllowancePlan,
   sandboxAllowancePlan,
   sandboxRunHours,
   sandboxRunHoursByComputer,
@@ -152,12 +150,6 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
       expect(await speechAllowancePlan(prisma, organizationId, now)).toEqual({
         limitMicros: BigInt(plans.pro.monthlyPriceCents * allowances.speechPercent) * 100n,
         since: periodStart,
-      });
-      // Media gets its own balance on the same period, apart from computer hours.
-      expect(await mediaAllowancePlan(prisma, organizationId, now)).toEqual({
-        limitMicros: allowances.mediaCents * 10_000,
-        since: periodStart,
-        trial: false,
       });
       await grantComputerAllowance(prisma, organizationId, 2_500);
       const grant = await prisma.computerAllowanceGrant.findFirstOrThrow({
@@ -313,24 +305,5 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
         await prisma.deploymentSettings.update({ where: { id: "default" }, data: settings });
       else await prisma.deploymentSettings.delete({ where: { id: "default" } });
     }
-  });
-
-  it("charges hosted media once per source, kept apart from the Space", async () => {
-    const charge = {
-      organizationId,
-      source: `media:${suffix}`,
-      kind: "image",
-      amountMicros: 40_000,
-    };
-    await prisma.$transaction((tx) => chargeMedia(tx, charge));
-    await prisma.$transaction((tx) => chargeMedia(tx, charge));
-    expect(await mediaChargedMicros(prisma, organizationId, since)).toBe(40_000);
-    expect(await mediaChargedMicros(prisma, otherOrganizationId, since)).toBe(0);
-    // Tenants never read the ledger directly.
-    expect(
-      await runAsTenant({ userId: "nobody", spaceId }, () =>
-        db.mediaCharge.count({ where: { organizationId } }),
-      ),
-    ).toBe(0);
   });
 });

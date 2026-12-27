@@ -220,8 +220,8 @@ export const BillingStatusSchema = z.object({
   /** Next allowance renewal, distinct from a yearly subscription payment. */
   computerHoursResetAt: z.string().nullable().optional(),
   /**
-   * This period's balance for hosted image and video generation, apart from computer hours;
-   * absent where hosted media is not metered or the plan includes none.
+   * What is left this period of the plan's image and video limits on its included credits;
+   * absent where the plan sets no media limit.
    */
   media: z
     .object({ leftCents: z.number().int().nonnegative(), limitCents: z.number().int().positive() })

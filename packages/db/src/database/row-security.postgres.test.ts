@@ -394,6 +394,19 @@ describePostgres("row-level security (PostgreSQL)", () => {
         }),
       );
       keep(
+        "externalEffect",
+        await o.externalEffect.create({
+          data: {
+            spaceId: t.spaceId,
+            runId: ids.run![0]!,
+            kind: "media_generation_job",
+            idempotencyKey: `rls-effect-${tag}`,
+            status: "media_submitting",
+            request: {},
+          },
+        }),
+      );
+      keep(
         "routine",
         await o.routine.create({
           data: {
