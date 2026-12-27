@@ -535,10 +535,12 @@ export function useThreadSync({
           active.threadStatus === undefined ||
           activeThreadRuns(paintedCached).some((run) => isRunWorking(run.status)) ===
             isRunWorking(active.threadStatus);
-        // When the chat is unread or its working status changed, we already know the cursor moved:
-        // skip threads.head and fetch threads.get directly (1 RTT instead of 2).
+        // Disk-hydrated snapshots always revalidate once via threads.get (matching web-thread-cache.tla:
+        // memSource="cached" -> "live") so member statuses, runs, and computer state catch up.
+        // Once live in this session, skip threads.head when unread or working status changed.
         if (
           paintedCached &&
+          !localCache.isDiskHydrated(threadKey) &&
           !active.unread &&
           cachedStatusMatches &&
           typeof rpc.threads.head === "function"
@@ -695,7 +697,12 @@ export function useThreadSync({
       signal: abort.signal,
       loadInitial: async () => {
         if (pendingJump) return rpc.threads.get({ groupId }, { signal: abort.signal });
-        if (paintedCached && !activeGroup.unread && typeof rpc.threads.head === "function") {
+        if (
+          paintedCached &&
+          !localCache.isDiskHydrated(threadKey) &&
+          !activeGroup.unread &&
+          typeof rpc.threads.head === "function"
+        ) {
           const head = await bestEffort(
             "check group thread head",
             rpc.threads.head({ groupId }, { signal: abort.signal }),

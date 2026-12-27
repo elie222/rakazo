@@ -227,6 +227,7 @@ export function createLocalCache(
   let authEpoch = 0;
   let activeUserId: string | null = null;
   const liveKeys = new Set<string>();
+  const diskHydratedKeys = new Set<string>();
   const hydratedSpaces = new Set<string>();
 
   function serializedKey(queryKey: readonly unknown[]): string {
@@ -253,6 +254,7 @@ export function createLocalCache(
     activeUserId = userId;
     authEpoch += 1;
     liveKeys.clear();
+    diskHydratedKeys.clear();
     hydratedSpaces.clear();
     if (previousUserId) {
       return bestEffort(
@@ -264,7 +266,14 @@ export function createLocalCache(
   }
 
   function markLive(queryKey: readonly unknown[]): void {
-    liveKeys.add(serializedKey(queryKey));
+    const keyId = serializedKey(queryKey);
+    liveKeys.add(keyId);
+    diskHydratedKeys.delete(keyId);
+  }
+
+  /** Whether this query key currently holds a disk-hydrated snapshot not yet revalidated live. */
+  function isDiskHydrated(queryKey: readonly unknown[]): boolean {
+    return diskHydratedKeys.has(serializedKey(queryKey));
   }
 
   async function pruneUserThreads(epoch: number, userId: string): Promise<void> {
@@ -327,18 +336,20 @@ export function createLocalCache(
     for (const row of rows) {
       if (row.schemaVersion !== SCHEMA_VERSION) continue;
       if (row.kind === "bootstrap") {
+        const sanitizedBootstrap = sanitizeBootstrapForCache(row.data);
         for (const seedSpaceId of spaceId ? [resolvedSpaceId] : [resolvedSpaceId, null]) {
           const key = spaceSeedKey(userId, seedSpaceId);
           const keyId = serializedKey(key);
           if (liveKeys.has(keyId) || client.getQueryData(key) !== undefined) continue;
-          client.setQueryData(key, row.data);
+          client.setQueryData(key, sanitizedBootstrap);
           hydratedAny = true;
         }
       } else if (row.kind === "thread") {
         const key = queries.threads.get.queryKey({ input: row.target });
         const keyId = serializedKey(key);
         if (liveKeys.has(keyId) || client.getQueryData(key) !== undefined) continue;
-        client.setQueryData(key, row.data);
+        client.setQueryData(key, trimThreadSnapshot(row.data));
+        diskHydratedKeys.add(keyId);
         hydratedAny = true;
       }
     }
@@ -402,6 +413,7 @@ export function createLocalCache(
   return {
     setUser,
     markLive,
+    isDiskHydrated,
     hydrateSpace,
     persistThread,
     persistBootstrap,
