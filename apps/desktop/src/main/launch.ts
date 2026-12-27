@@ -16,8 +16,7 @@ if (process.argv.includes("--native-smoke-test")) {
       process.platform === "win32"
         ? koffi.load("kernel32.dll").func("uint32_t __stdcall GetCurrentProcessId()")
         : koffi.load(null).func("int getpid()");
-    if (getpid() !== process.pid)
-      throw new Error("Packaged native bridge dependency failed");
+    if (getpid() !== process.pid) throw new Error("Packaged native bridge dependency failed");
     const native = path.join(process.resourcesPath, "app.asar.unpacked", "node_modules");
     const abi = { win32: "-msvc", linux: "-gnu" }[process.platform as string] ?? "";
     const target = `${process.platform}-${process.arch}${abi}`;

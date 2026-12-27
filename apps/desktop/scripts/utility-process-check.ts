@@ -10,11 +10,11 @@ import { readFileSync } from "node:fs";
 import { lstat, mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { spawnOwnedCommand } from "@rakazo/adapters/desktop-process-tree";
+import { removeOwnedWorkspaceChildren } from "@rakazo/adapters/desktop-workspace-cleanup";
 import type { NodeProcess } from "@rakazo/core/node/node-process";
 import { forkNode, nodeExit, setForkNode } from "@rakazo/core/node/node-process";
 import { app } from "electron";
-import { spawnOwnedCommand } from "../../../packages/adapters/src/providers/computer/desktop/desktop-process-tree.js";
-import { removeOwnedWorkspaceChildren } from "../../../packages/adapters/src/providers/computer/desktop/desktop-workspace-cleanup.js";
 import { forkUtility } from "../src/main/system/utility-process.js";
 import { runNode } from "../src/main/this-computer/native-stack-processes.js";
 
