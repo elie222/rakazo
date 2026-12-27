@@ -132,3 +132,10 @@ priv fn report(mut d: Driver, mut sh: ui.Window, mut w: ui.Scene<Msg>, s: State,
 }
 
 priv fn driver_close(mut d: Driver) needs { ui.WindowHost } { if d.watch is .Some(wake) { let handle = wake; handle.close() } }
+
+// Exercise the transcript protocol without touching the tester's microphone.
+priv fn driver_speech(mut s:State,mut speech:Vec<SpeechChild>)->bool needs {std.sys.Fs,std.sys.Process} {
+    if !s.dictation.active || (!s.dictation.stopping && !s.dictation.text.is_empty()) {return false}
+    let bytes=std.bytes.of_str(if s.dictation.stopping {"{\"type\":\"end\"}\n"} else {"{\"type\":\"result\",\"text\":\"A dictated draft\"}\n"})
+    dictation_feed(mut s,bytes.view_of())
+}

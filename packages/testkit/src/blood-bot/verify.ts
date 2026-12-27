@@ -16,10 +16,11 @@ import { rpc } from "../screenshots/ios-screenshot-seed.js";
 import { verifyRegistration, verifyServer } from "./access.js";
 import { measureReopens, sampleClient } from "./benchmark.js";
 import { demoSteps, post, requests, seedWorkspace } from "./demo.js";
-import type { Frame } from "./screenshots.js";
-import { saveFrame, writeGallery } from "./screenshots.js";
+import { verifyDictation } from "./dictation.js";
+import { emptyFrame, saveFrame, writeGallery } from "./screenshots.js";
 import { verifySideChat } from "./side-chat.js";
 import { solo } from "./solo.js";
+import { verifyVoice } from "./voice.js";
 import { verifyWorkspace } from "./workspace.js";
 
 const first =
@@ -96,18 +97,7 @@ export async function verify(
   let dimensions = [0, 0];
   const screenshots: string[] = [];
   const samples: Record<string, number> = {};
-  let frame: Frame = {
-    connected: false,
-    rail: 0,
-    name: "",
-    sequence: 0,
-    transcript: [],
-
-    labels: [],
-    buttons: [],
-    draft: "",
-    streams: [],
-  };
+  let frame = emptyFrame();
   const has = (label: string) => frame.buttons.includes(label);
   const shown = (text: string) => frame.labels.some((value) => value.includes(text));
   const inChat = (text: string) => frame.transcript.some((value) => value.includes(text));
@@ -163,10 +153,13 @@ export async function verify(
   try {
     console.log("Evidence", dir);
     const access = { click, has, shown, shot, send, wait };
-    if (chooseServer || process.argv.includes("--side-chat")) {
+    const voice = process.argv.includes("--voice");
+    if (chooseServer || voice || process.argv.includes("--side-chat")) {
       if (chooseServer) {
         const writerReady = () => frame.connected && inChat("three headlines");
         await verifyServer(access, proxy.url, headers, writerReady);
+      } else if (voice) {
+        await verifyVoice(access, apiUrl, headers);
       } else {
         const writer = bots.find((bot) => bot.name === "Writer");
         assert(writer);
@@ -364,6 +357,7 @@ export async function verify(
     await shot("02-empty");
     await click("Writer", () => inChat("three headlines") && frame.connected);
     pointer = true;
+    await verifyDictation(access, type, () => frame);
     const newBot = async (suffix: string) => {
       await click("Create", () => has("New bot"));
       await shot(`02-create${suffix}`);

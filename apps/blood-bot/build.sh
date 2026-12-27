@@ -18,5 +18,12 @@ fi
 mkdir -p "$bundle/MacOS" "$bundle/Resources"
 (cd "$root" && pnpm exec tsx "$assets" "$bundle/Resources")
 cp Info.plist "$bundle/"
+speech="$root/apps/desktop/native/speech"
+helper="$bundle/MacOS/rakazo-speech"
+xcrun swiftc -O -swift-version 5 "$speech"/*.swift \
+  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$speech/Info.plist" \
+  -o "$helper"
+codesign --force --sign - "$helper"
 blood build -o "$bundle/MacOS/BloodBot"
 codesign --force --sign - "${bundle%/Contents}"
+codesign --verify --strict --deep "${bundle%/Contents}"
