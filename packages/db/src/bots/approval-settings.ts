@@ -1,4 +1,4 @@
-import type { EffectiveApprovalTarget, SettingsScope } from "@rakazo/contracts";
+import type { ApprovalMode, EffectiveApprovalTarget, SettingsScope } from "@rakazo/contracts";
 import {
   ANY_SITE_RULE_VALUE,
   APPROVAL_RULES_CHANGED,
@@ -10,6 +10,7 @@ import {
   ClientError,
   commandAllowsStandingApproval,
   normalizeCommandRuleValue,
+  parseStoredApprovalMode,
   toolAllowsStandingApproval,
 } from "@rakazo/core";
 import * as z from "zod";
@@ -78,7 +79,11 @@ export async function currentBatchStandingApproval(
 }
 
 export type ApprovalRuleInput = { effect: string; matchKind: string; matchValue: string };
-export type AutoReviewPreference = { enabled: boolean; skipApprovals: boolean };
+export type AutoReviewPreference = {
+  enabled: boolean;
+  skipApprovals: boolean;
+  awayMode?: ApprovalMode | null;
+};
 
 /**
  * Approval rules and auto review are confirmations: the account's copy, or the Space's
@@ -322,7 +327,7 @@ export async function findAutoReviewPreference(
   scope: Scope,
   requested?: SettingsScope,
 ): Promise<AutoReviewPreference | null> {
-  const select = { enabled: true, skipApprovals: true } as const;
+  const select = { enabled: true, skipApprovals: true, awayMode: true } as const;
   const target = await confirmationsTarget(prisma, scope, requested);
   const stored =
     target === "account"
@@ -334,12 +339,19 @@ export async function findAutoReviewPreference(
           where: { spaceId_userId: { spaceId: scope.spaceId, userId: scope.userId } },
           select,
         });
+  if (!stored) return null;
+  const awayMode = parseStoredApprovalMode(stored.awayMode);
   if (
-    stored?.skipApprovals &&
+    (stored.skipApprovals || awayMode === "never") &&
     !(await organizationPolicyForSpace(prisma, scope.spaceId)).allowNeverAsk
-  )
-    return { enabled: false, skipApprovals: false };
-  return stored;
+  ) {
+    return {
+      enabled: stored.skipApprovals ? false : stored.enabled,
+      skipApprovals: false,
+      awayMode: awayMode === "never" ? "ask" : awayMode,
+    };
+  }
+  return { enabled: stored.enabled, skipApprovals: stored.skipApprovals, awayMode };
 }
 
 /** Updates the given fields; a first save fills the rest from `defaults`. */
@@ -352,13 +364,18 @@ export async function saveAutoReviewPreference(
   expected?: EffectiveApprovalTarget,
 ) {
   if (
-    update.skipApprovals &&
+    (update.skipApprovals || update.awayMode === "never") &&
     !(await organizationPolicyForSpace(prisma, scope.spaceId)).allowNeverAsk
   )
     throw new OrganizationApprovalError("Never ask");
   const create = {
     enabled: update.enabled ?? defaults.enabled,
     skipApprovals: update.skipApprovals ?? defaults.skipApprovals,
+    ...(update.awayMode !== undefined
+      ? { awayMode: update.awayMode }
+      : defaults.awayMode !== undefined
+        ? { awayMode: defaults.awayMode }
+        : {}),
   };
   if ((await approvalWriteTarget(prisma, scope, requested, expected)) === "account") {
     await lockAccountApprovals(prisma, scope);

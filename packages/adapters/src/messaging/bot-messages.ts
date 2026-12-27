@@ -511,11 +511,10 @@ export async function messageBot(
             userId: run.userId,
             status: "queued",
           };
-          const task = await tx.task.create({ data: { ...recipient, prompt } });
           const nextRun = await tx.run.create({
             data: {
               ...recipient,
-              taskId: task.id,
+              prompt,
               trigger: "bot_message",
               sourceMessageId: inbound.id,
             },

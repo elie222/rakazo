@@ -121,9 +121,7 @@ export async function retryThreadRun(
       }
       const failed = await tx.run.findFirst({
         where: { id: runId, spaceId: actor.spaceId, threadId: target.threadId },
-        include: {
-          task: { select: { prompt: true } },
-        },
+        omit: { prompt: false },
       });
       if (!failed) throw new IsolationError();
       const botId = failed.botId;
@@ -135,22 +133,12 @@ export async function retryThreadRun(
       if (target.kind === "bot") {
         await assertTeachingSendAllowed(tx, actor, botId);
       }
-      const task = await tx.task.create({
-        data: {
-          spaceId: actor.spaceId,
-          botId,
-          threadId: target.threadId,
-          userId: actor.userId,
-          prompt: failed.task.prompt,
-          status: "queued",
-        },
-      });
       const run = await tx.run.create({
         data: {
           spaceId: actor.spaceId,
           botId,
           threadId: target.threadId,
-          taskId: task.id,
+          prompt: failed.prompt,
           userId: actor.userId,
           status: "queued",
           trigger: failed.trigger,

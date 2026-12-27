@@ -2,17 +2,8 @@ import type { Actor, SidebarPin, SidebarPinTarget } from "@rakazo/contracts";
 import { PageIconColorSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { isUniqueViolation, signalPage, signalPageUsers } from "@rakazo/db";
+import { orderSidebarPins, setSidebarPin, sidebarPinOrder, signalSidebarChange } from "@rakazo/db";
 import { requireSpaceMembership } from "./space-membership.js";
-
-const POSITION_STEP = 1024;
-export const MAX_SIDEBAR_PINS = 200;
-
-export class SidebarPinLimitError extends ClientError {
-  constructor() {
-    super("BAD_REQUEST", `At most ${MAX_SIDEBAR_PINS} sidebar pins are allowed`);
-  }
-}
 
 const pinSelect = {
   id: true,
@@ -83,28 +74,6 @@ function toSidebarPin(row: PinRow): SidebarPin | null {
   return null;
 }
 
-class SidebarPinNotFoundError extends ClientError {
-  constructor(message = "Item not found") {
-    super("NOT_FOUND", message);
-  }
-}
-
-class SidebarPinOrderError extends ClientError {
-  constructor(message = "Invalid pin order") {
-    super("BAD_REQUEST", message);
-  }
-}
-
-async function publishPinsChanged(
-  prisma: PrismaClient,
-  events: ThreadEvents | undefined,
-  actor: Actor,
-  pageId?: string,
-) {
-  await events?.publishSpaceChange?.(actor.spaceId, "pins");
-  if (events && pageId) await signalPage(prisma, events, pageId);
-}
-
 export async function listSidebarPins(
   prisma: PrismaClient,
   actor: Actor,
@@ -121,120 +90,12 @@ export async function listSidebarPins(
         : { pageId: { not: null } }),
     },
     select: pinSelect,
-    orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+    orderBy: sidebarPinOrder,
   });
   return rows.flatMap((row) => {
     const pin = toSidebarPin(row);
     return pin ? [pin] : [];
   });
-}
-
-export async function pinSidebarPage(
-  prisma: PrismaClient,
-  actor: Actor,
-  pageId: string,
-  events?: ThreadEvents,
-): Promise<SidebarPin> {
-  await requireSpaceMembership(prisma, actor);
-
-  const created = await prisma.$transaction(async (tx) => {
-    const [page] = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT "id" FROM "pages"
-      WHERE "id" = ${pageId} AND "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId}
-      FOR UPDATE
-    `;
-    if (!page) throw new SidebarPinNotFoundError();
-
-    const existing = await tx.sidebarPin.findUnique({
-      where: { userId_pageId: { userId: actor.userId, pageId: page.id } },
-      select: pinSelect,
-    });
-    if (existing) return existing;
-    const count = await tx.sidebarPin.count({
-      where: { spaceId: actor.spaceId, userId: actor.userId },
-    });
-    if (count >= MAX_SIDEBAR_PINS) throw new SidebarPinLimitError();
-    const last = await tx.sidebarPin.findFirst({
-      where: { spaceId: actor.spaceId, userId: actor.userId },
-      orderBy: { position: "desc" },
-      select: { position: true },
-    });
-    const position = (last?.position ?? 0) + POSITION_STEP;
-    let row: PinRow;
-    try {
-      row = await tx.sidebarPin.create({
-        data: {
-          spaceId: actor.spaceId,
-          userId: actor.userId,
-          pageId: page.id,
-          position,
-        },
-        select: pinSelect,
-      });
-    } catch (error) {
-      if (!isUniqueViolation(error)) throw error;
-      row = await tx.sidebarPin.findUniqueOrThrow({
-        where: { userId_pageId: { userId: actor.userId, pageId: page.id } },
-        select: pinSelect,
-      });
-    }
-    return row;
-  });
-
-  await publishPinsChanged(prisma, events, actor, pageId);
-  const pin = toSidebarPin(created);
-  if (!pin) throw new SidebarPinNotFoundError("Page not found");
-  return pin;
-}
-
-async function pinSidebarCollection(
-  prisma: PrismaClient,
-  actor: Actor,
-  collectionId: string,
-  events?: ThreadEvents,
-): Promise<SidebarPin> {
-  await requireSpaceMembership(prisma, actor);
-
-  const created = await prisma.$transaction(async (tx) => {
-    // The lock makes concurrent pins of one collection wait, so the second finds the first's row.
-    const [collection] = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT "id" FROM "collections"
-      WHERE "id" = ${collectionId} AND "spaceId" = ${actor.spaceId} AND "archivedAt" IS NULL
-        AND ("memberUserId" IS NULL OR "memberUserId" = ${actor.userId})
-      FOR UPDATE
-    `;
-    if (!collection) throw new SidebarPinNotFoundError("Collection not found");
-
-    const existing = await tx.sidebarPin.findUnique({
-      where: { userId_collectionId: { userId: actor.userId, collectionId: collection.id } },
-      select: pinSelect,
-    });
-    if (existing) return existing;
-    const count = await tx.sidebarPin.count({
-      where: { spaceId: actor.spaceId, userId: actor.userId },
-    });
-    if (count >= MAX_SIDEBAR_PINS) throw new SidebarPinLimitError();
-    const last = await tx.sidebarPin.findFirst({
-      where: { spaceId: actor.spaceId, userId: actor.userId },
-      orderBy: { position: "desc" },
-      select: { position: true },
-    });
-    const position = (last?.position ?? 0) + POSITION_STEP;
-    return tx.sidebarPin.create({
-      data: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        collectionId: collection.id,
-        position,
-      },
-      select: pinSelect,
-    });
-  });
-
-  await publishPinsChanged(prisma, events, actor);
-  const pin = toSidebarPin(created);
-  if (!pin) throw new SidebarPinNotFoundError("Collection not found");
-  return pin;
 }
 
 export async function pinSidebarTarget(
@@ -243,45 +104,23 @@ export async function pinSidebarTarget(
   target: SidebarPinTarget,
   events?: ThreadEvents,
 ): Promise<SidebarPin> {
-  if (target.pageId) return pinSidebarPage(prisma, actor, target.pageId, events);
-  if (target.collectionId) return pinSidebarCollection(prisma, actor, target.collectionId, events);
-  throw new ClientError("BAD_REQUEST", "Provide either pageId or collectionId");
-}
-
-export async function unpinSidebarPage(
-  prisma: PrismaClient,
-  actor: Actor,
-  pageId: string,
-  events?: ThreadEvents,
-): Promise<{ ok: true }> {
-  await requireSpaceMembership(prisma, actor);
-  const removed = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`
-      SELECT "id" FROM "pages"
-      WHERE "id" = ${pageId} AND "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId}
-      FOR UPDATE
-    `;
-    const deleted = await tx.sidebarPin.deleteMany({
-      where: { spaceId: actor.spaceId, userId: actor.userId, pageId },
+  const { pin, changed } = await prisma.$transaction(async (tx) => {
+    const changed = await setSidebarPin(tx, actor, target, true);
+    const row = await tx.sidebarPin.findFirstOrThrow({
+      where: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        pageId: target.pageId,
+        collectionId: target.collectionId,
+      },
+      select: pinSelect,
     });
-    return deleted.count > 0;
+    const pin = toSidebarPin(row);
+    if (!pin) throw new ClientError("NOT_FOUND", "Item not found");
+    return { pin, changed };
   });
-  if (removed) await publishPinsChanged(prisma, events, actor, pageId);
-  return { ok: true };
-}
-
-async function unpinSidebarCollection(
-  prisma: PrismaClient,
-  actor: Actor,
-  collectionId: string,
-  events?: ThreadEvents,
-): Promise<{ ok: true }> {
-  await requireSpaceMembership(prisma, actor);
-  const deleted = await prisma.sidebarPin.deleteMany({
-    where: { spaceId: actor.spaceId, userId: actor.userId, collectionId },
-  });
-  if (deleted.count > 0) await publishPinsChanged(prisma, events, actor);
-  return { ok: true };
+  if (changed) await signalSidebarChange(events, actor, Boolean(target.pageId));
+  return pin;
 }
 
 export async function unpinSidebarTarget(
@@ -290,10 +129,9 @@ export async function unpinSidebarTarget(
   target: SidebarPinTarget,
   events?: ThreadEvents,
 ): Promise<{ ok: true }> {
-  if (target.pageId) return unpinSidebarPage(prisma, actor, target.pageId, events);
-  if (target.collectionId)
-    return unpinSidebarCollection(prisma, actor, target.collectionId, events);
-  throw new ClientError("BAD_REQUEST", "Provide either pageId or collectionId");
+  const removed = await prisma.$transaction((tx) => setSidebarPin(tx, actor, target, false));
+  if (removed) await signalSidebarChange(events, actor, Boolean(target.pageId));
+  return { ok: true };
 }
 
 export async function reorderSidebarPins(
@@ -302,42 +140,15 @@ export async function reorderSidebarPins(
   pinIds: readonly string[],
   events?: ThreadEvents,
 ): Promise<SidebarPin[]> {
-  await requireSpaceMembership(prisma, actor);
-  const uniqueIds = new Set(pinIds);
-  if (uniqueIds.size !== pinIds.length) {
-    throw new SidebarPinOrderError("Duplicate pin id in order");
-  }
-
-  const reordered = await prisma.$transaction(async (tx) => {
-    const existing = await tx.sidebarPin.findMany({
-      where: { spaceId: actor.spaceId, userId: actor.userId, id: { in: [...uniqueIds] } },
-      select: { id: true },
-    });
-    if (existing.length !== pinIds.length) {
-      throw new SidebarPinOrderError("Pin not found in this Space");
-    }
-    for (const [index, id] of pinIds.entries()) {
-      await tx.sidebarPin.update({
-        where: { id },
-        data: { position: (index + 1) * POSITION_STEP },
-      });
-    }
-    return tx.sidebarPin.findMany({
-      where: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        OR: [{ pageId: { not: null } }, { collectionId: { not: null } }],
-      },
+  const { rows, changed } = await prisma.$transaction(async (tx) => {
+    const changed = await orderSidebarPins(tx, actor, pinIds);
+    const rows = await tx.sidebarPin.findMany({
+      where: { spaceId: actor.spaceId, userId: actor.userId },
       select: pinSelect,
-      orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+      orderBy: sidebarPinOrder,
     });
+    return { rows, changed };
   });
-
-  await publishPinsChanged(prisma, events, actor);
-  // Page lists put pinned pages in sidebar order.
-  if (events) await signalPageUsers(events, [actor.userId]);
-  return reordered.flatMap((row) => {
-    const pin = toSidebarPin(row);
-    return pin ? [pin] : [];
-  });
+  if (changed) await signalSidebarChange(events, actor, true);
+  return rows.flatMap((row) => toSidebarPin(row) ?? []);
 }

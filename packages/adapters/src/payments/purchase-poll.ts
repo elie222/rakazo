@@ -138,23 +138,13 @@ async function settle(
     });
     if (prior) return { nextPollAt };
     // Provider text is untrusted. Wake with local identity and status only.
-    const task = await tx.task.create({
-      data: {
-        spaceId: purchase.spaceId,
-        botId: purchase.botId,
-        threadId: purchase.threadId,
-        userId: purchase.userId,
-        prompt: purchaseWakePrompt(purchase.id, next.status),
-        status: "queued",
-      },
-    });
     const run = await tx.run.create({
       data: {
         spaceId: purchase.spaceId,
         botId: purchase.botId,
         threadId: purchase.threadId,
         userId: purchase.userId,
-        taskId: task.id,
+        prompt: purchaseWakePrompt(purchase.id, next.status),
         status: "queued",
         trigger: "purchase",
         clientNonce,

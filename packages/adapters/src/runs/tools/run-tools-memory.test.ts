@@ -24,7 +24,7 @@ describe("history tool arguments", () => {
       deps: {
         prisma: {
           message: { findFirst: read },
-          run: { findFirst: async () => ({ task: { codeModeActivity: JSON.stringify([entry]) } }) },
+          run: { findFirst: async () => ({ codeModeActivity: JSON.stringify([entry]) }) },
         },
       },
       secrets: [],

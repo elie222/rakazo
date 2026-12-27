@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   aiRecipient,
   cloudAgentsEnabled,
@@ -18,7 +17,6 @@ import type {
   SettingsScope,
 } from "@rakazo/contracts";
 import { AI_DISCLOSURE_VERSION, AI_PRIVACY_URL } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
 import {
   findDefaultVoiceCredential,
   findModelCredential,
@@ -34,6 +32,7 @@ import type { RouterDeps } from "../router.js";
 import { deploymentModelAccess } from "../routes/shared.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
 import { deploymentVoiceRecipients } from "../voice/deployment-consent.js";
+import { consentChanged, readAiDecisions, writeAiDecision } from "./ai-decisions.js";
 
 type SelectedModel = ReturnType<typeof selectConfiguredModel>;
 
@@ -44,19 +43,10 @@ export async function aiConsentStatus(
 ): Promise<AiConsentStatus> {
   if (query.pageId) {
     const recipient = await getPageRevisionRecipient(deps, actor, query.pageId);
-    const allowed =
-      recipient &&
-      (await deps.prisma.aiDataConsent.findFirst({
-        where: {
-          userId: actor.userId,
-          spaceId: actor.spaceId,
-          recipientKey: recipient.key,
-          version: AI_DISCLOSURE_VERSION,
-        },
-        select: { recipientKey: true },
-      }));
+    const { scope, choices } = await readAiDecisions(deps.prisma, actor, query.pageId);
+    const allowed = recipient && choices.get(recipient.key) === "ALLOWED";
     return {
-      scope: consentScope(actor, query.pageId),
+      scope,
       version: AI_DISCLOSURE_VERSION,
       privacyUrl: deps.env.privacyPolicyUrl ?? AI_PRIVACY_URL,
       recipients: recipient ? [{ ...recipient, allowed: Boolean(allowed) }] : [],
@@ -82,8 +72,7 @@ export async function aiConsentStatus(
     voices,
     memory,
     settings,
-    consents,
-    declines,
+    { scope, choices },
   ] = await Promise.all([
     modelsEnabled
       ? deps.prisma.userModelPreference.findMany({
@@ -145,15 +134,8 @@ export async function aiConsentStatus(
       ? findEffectiveMemoryProvider(deps.prisma, deps.secrets, actor.spaceId)
       : null,
     modelsEnabled ? deps.prisma.deploymentSettings.findUnique({ where: { id: "default" } }) : null,
-    deps.prisma.aiDataConsent.findMany({
-      where: { userId: actor.userId, spaceId: actor.spaceId, version: AI_DISCLOSURE_VERSION },
-    }),
-    deps.prisma.aiDataDecline.findMany({
-      where: { userId: actor.userId, spaceId: actor.spaceId, version: AI_DISCLOSURE_VERSION },
-    }),
+    readAiDecisions(deps.prisma, actor),
   ]);
-  const allowed = new Set(consents.map((row) => row.recipientKey));
-  const declined = new Set(declines.map((row) => row.recipientKey));
   const recipients = new Map<string, AiRecipient>();
   const add = (recipient: ReturnType<typeof aiRecipient>, optional = false) => {
     if (!recipient) return;
@@ -162,8 +144,8 @@ export async function aiConsentStatus(
     const required = !optional || (existing !== undefined && !existing.optional);
     recipients.set(recipient.key, {
       ...recipient,
-      allowed: allowed.has(recipient.key),
-      ...(required ? {} : { optional: true, declined: declined.has(recipient.key) }),
+      allowed: choices.get(recipient.key) === "ALLOWED",
+      ...(required ? {} : { optional: true, declined: choices.get(recipient.key) === "DECLINED" }),
     });
   };
   if (modelsEnabled) {
@@ -348,17 +330,11 @@ export async function aiConsentStatus(
     );
   }
   return {
-    scope: consentScope(actor),
+    scope,
     version: AI_DISCLOSURE_VERSION,
     privacyUrl: deps.env.privacyPolicyUrl ?? AI_PRIVACY_URL,
     recipients: [...recipients.values()],
   };
-}
-
-function consentScope(actor: Actor, pageId?: string) {
-  return createHash("sha256")
-    .update(JSON.stringify([actor.userId, actor.spaceId, ...(pageId ? [pageId] : [])]))
-    .digest("hex");
 }
 
 export async function allowAiConsent(
@@ -374,48 +350,16 @@ export async function allowAiConsent(
   },
 ) {
   // Checked against the same settings copy the member reviewed.
-  const current = await aiConsentStatus(deps, actor, {
+  const query = {
     settingsScope: input.settingsScope,
     pageId: input.pageId,
     routineId: input.routineId,
-  });
-  const known = new Set(current.recipients.map((recipient) => recipient.key));
-  if (
-    input.scope !== current.scope ||
-    input.version !== current.version ||
-    input.keys.some((key) => !known.has(key))
-  ) {
-    throw new ClientError("CONFLICT", "AI data sharing changed. Review it again.");
-  }
-  // Interactive rather than a batch: a batch cannot carry the request's database context.
-  await deps.prisma.$transaction(async (tx) => {
-    await tx.aiDataDecline.deleteMany({
-      where: { userId: actor.userId, spaceId: actor.spaceId, recipientKey: { in: input.keys } },
-    });
-    for (const recipientKey of input.keys)
-      await tx.aiDataConsent.upsert({
-        where: {
-          userId_spaceId_recipientKey: {
-            userId: actor.userId,
-            spaceId: actor.spaceId,
-            recipientKey,
-          },
-        },
-        create: {
-          userId: actor.userId,
-          spaceId: actor.spaceId,
-          recipientKey,
-          version: current.version,
-        },
-        update: { version: current.version, grantedAt: new Date() },
-      });
-  });
-  return {
-    ...current,
-    recipients: current.recipients.map((recipient) =>
-      input.keys.includes(recipient.key) ? { ...recipient, allowed: true } : recipient,
-    ),
   };
+  const current = await aiConsentStatus(deps, actor, query);
+  const known = new Set(current.recipients.map((recipient) => recipient.key));
+  if (input.keys.some((key) => !known.has(key))) consentChanged();
+  await writeAiDecision(deps.prisma, actor, { ...input, decision: "ALLOWED" });
+  return aiConsentStatus(deps, actor, query);
 }
 
 /** "Not now" for recipients only helpers and backup models use, so they skip them here. */
@@ -436,31 +380,7 @@ export async function declineAiConsent(
   const optional = new Set(
     current.recipients.filter((recipient) => recipient.optional).map((recipient) => recipient.key),
   );
-  if (
-    input.scope !== current.scope ||
-    input.version !== current.version ||
-    input.keys.some((key) => !optional.has(key))
-  ) {
-    throw new ClientError("CONFLICT", "AI data sharing changed. Review it again.");
-  }
-  await deps.prisma.$transaction(async (tx) => {
-    for (const recipientKey of input.keys)
-      await tx.aiDataDecline.upsert({
-        where: {
-          userId_spaceId_recipientKey: {
-            userId: actor.userId,
-            spaceId: actor.spaceId,
-            recipientKey,
-          },
-        },
-        create: {
-          userId: actor.userId,
-          spaceId: actor.spaceId,
-          recipientKey,
-          version: current.version,
-        },
-        update: { version: current.version, declinedAt: new Date() },
-      });
-  });
+  if (input.keys.some((key) => !optional.has(key))) consentChanged();
+  await writeAiDecision(deps.prisma, actor, { ...input, decision: "DECLINED" });
   return { ok: true as const };
 }

@@ -73,11 +73,13 @@ export function appToolPermissions(
   };
   const { reads, other } = groupAppPermissionTools(tools);
   return {
-    options: appToolPermissionChoices(permissions.data?.mode).map(({ permission, disabled }) => ({
-      value: permission,
-      label: labels[permission],
-      disabled,
-    })),
+    options: appToolPermissionChoices(permissions.data?.mode, permissions.data?.awayMode).map(
+      ({ permission, disabled }) => ({
+        value: permission,
+        label: labels[permission],
+        disabled,
+      }),
+    ),
     groups: [
       { key: "reads" as const, title: t`Reads`, tools: reads },
       { key: "other" as const, title: t`Other actions`, tools: other },

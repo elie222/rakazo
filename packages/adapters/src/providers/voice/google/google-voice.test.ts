@@ -1,6 +1,6 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GoogleVoiceProvider } from "./google-voice.js";
+import { GoogleVoiceProvider, googleVoice } from "./google-voice.js";
 
 const context: AdapterContext = {
   operationId: "test-operation",
@@ -12,6 +12,30 @@ const context: AdapterContext = {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("Google Gemini call models", () => {
+  it("offers Gemini 4 Live and Gemini 3.8 Live without dropping the existing models", () => {
+    expect(googleVoice.catalog.realtimeModels).toEqual([
+      {
+        id: "gemini-2.5-flash-native-audio-preview-12-2025",
+        label: "Gemini 2.5 Flash Native Audio",
+      },
+      { id: "gemini-4-live", label: "Gemini 4 Live" },
+      { id: "gemini-3.8-live", label: "Gemini 3.8 Live" },
+      { id: "gemini-live-1", label: "Gemini Live 1" },
+      { id: "gemini-live-duplex-1", label: "Gemini Live Duplex 1" },
+    ]);
+    expect(() =>
+      googleVoice.validateConnection?.({ plaintext: "test", realtimeModel: "gemini-4-live" }, {}),
+    ).not.toThrow();
+    expect(() =>
+      googleVoice.validateConnection?.({ plaintext: "test", realtimeModel: "gemini-3.8-live" }, {}),
+    ).not.toThrow();
+    expect(() =>
+      googleVoice.validateConnection?.({ plaintext: "test", realtimeModel: "unknown" }, {}),
+    ).toThrow("Unknown Gemini Live model");
+  });
 });
 
 describe("Google Gemini model listing", () => {

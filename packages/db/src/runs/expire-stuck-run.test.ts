@@ -9,7 +9,6 @@ const now = new Date("2026-09-28T13:00:00.000Z");
 
 function tx(options?: {
   cancelled?: number;
-  sibling?: boolean;
   steering?: boolean;
   openCardEffectId?: string;
   takeoverCard?: boolean;
@@ -45,16 +44,10 @@ function tx(options?: {
         taskId: "task-1",
       })),
       findMany: vi.fn(async () => [{ id: "run-1", userId: "user-1", spaceId: "space-1" }]),
-      findFirst: vi.fn(async (args: { where?: { taskId?: string } }) =>
-        args.where?.taskId && options?.sibling ? { id: "run-sibling" } : null,
-      ),
+      findFirst: vi.fn(async () => null),
       create: vi.fn(async () => ({ id: "run-next" })),
     },
     attempt: { updateMany: vi.fn(async () => ({ count: 1 })) },
-    task: {
-      updateMany: vi.fn(async () => ({ count: 1 })),
-      create: vi.fn(async () => ({ id: "task-next" })),
-    },
     thread: { update: vi.fn(async () => ({ nextMessageSeq: 2, nextEventSeq: 9 })) },
     message: {
       findFirst: vi.fn(async () => null),
@@ -227,10 +220,6 @@ describe("expireStuckRun", () => {
       where: { runId: "run-1" },
       data: { expiresAt: new Date(0) },
     });
-    expect(client.task.updateMany).toHaveBeenCalledWith({
-      where: { id: "task-1" },
-      data: { status: "cancelled" },
-    });
     expect(client.secret.deleteMany).toHaveBeenCalledWith({
       where: {
         OR: [
@@ -338,22 +327,5 @@ describe("expireStuckRun", () => {
     expect(result).toBeNull();
     expect(client.message.create).not.toHaveBeenCalled();
     expect(client.secret.deleteMany).not.toHaveBeenCalled();
-  });
-
-  it("leaves the task running when a sibling attempt is still active", async () => {
-    const client = tx({ sibling: true, status: "queued" });
-    await expireStuckRun(client as unknown as Prisma.TransactionClient, {
-      runId: "run-1",
-      threadId: "thread-1",
-      status: "queued",
-      updatedAt,
-      now,
-    });
-    expect(client.task.updateMany).not.toHaveBeenCalled();
-    expect(client.message.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        blocks: [{ kind: "meta", text: stuckWorkStatusMessage("queued") }],
-      }),
-    });
   });
 });

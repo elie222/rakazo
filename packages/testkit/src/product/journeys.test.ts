@@ -725,16 +725,15 @@ describeJourneys("required product journeys", () => {
       active: false,
     });
     const thread = await prisma.thread.findUniqueOrThrow({ where: { botId: bot.id } });
-    const task = await prisma.task.create({
-      data: {
-        spaceId: thread.spaceId,
-        userId: thread.userId,
-        botId: bot.id,
-        threadId: thread.id,
-        prompt: "queued before clear",
-        status: "queued",
-      },
-    });
+    const task = {
+      id: crypto.randomUUID(),
+      spaceId: thread.spaceId,
+      userId: thread.userId,
+      botId: bot.id,
+      threadId: thread.id,
+      prompt: "queued before clear",
+      status: "queued",
+    };
     const run = await prisma.run.create({
       data: {
         spaceId: thread.spaceId,
@@ -742,6 +741,7 @@ describeJourneys("required product journeys", () => {
         botId: bot.id,
         threadId: thread.id,
         taskId: task.id,
+        prompt: task.prompt,
         status: "queued",
         trigger: "user",
       },
@@ -773,7 +773,9 @@ describeJourneys("required product journeys", () => {
     expect(await prisma.run.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({
       status: "cancelled",
     });
-    expect(await prisma.task.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({
+    expect(
+      await prisma.run.findUniqueOrThrow({ where: { taskId: task.id }, omit: { prompt: false } }),
+    ).toMatchObject({
       status: "cancelled",
     });
     expect(
@@ -2244,10 +2246,10 @@ describeJourneys("required product journeys", () => {
       await reconcile();
       return prisma.run.findFirst({
         where: { botId: bot.id, trigger: "helper_result" },
-        select: { task: { select: { prompt: true } } },
+        select: { prompt: true },
       });
     };
-    expect((await resend())?.task.prompt).toContain("helper result");
+    expect((await resend())?.prompt).toContain("helper result");
     // The executor and the reconciler returning at once still answer exactly once.
     await prisma.run.deleteMany({ where: { botId: bot.id, trigger: "helper_result" } });
     await prisma.run.update({ where: { id: helper.id }, data: { botOutcomeReturnedAt: null } });
@@ -2571,9 +2573,9 @@ describeJourneys("required product journeys", () => {
       (
         await prisma.run.findFirstOrThrow({
           where: { botId: bot.id, trigger: "helper_result" },
-          select: { task: { select: { prompt: true } } },
+          select: { prompt: true },
         })
-      ).task.prompt,
+      ).prompt,
     ).toContain("could not finish");
     await prisma.run.deleteMany({ where: { botId: bot.id, trigger: "helper_result" } });
 
@@ -2587,9 +2589,9 @@ describeJourneys("required product journeys", () => {
     await reconcile();
     const wake = await prisma.run.findFirst({
       where: { botId: bot.id, trigger: "helper_result" },
-      select: { task: { select: { prompt: true } } },
+      select: { prompt: true },
     });
-    expect(wake?.task.prompt).toContain("could not finish");
+    expect(wake?.prompt).toContain("could not finish");
     expect(failed.id).not.toBe(stuck.id);
 
     // Nor to someone who has left the space.
@@ -3277,22 +3279,22 @@ describeJourneys("required product journeys", () => {
     expect(activeGroupSnapshot.members?.find((member) => member.botId === botD.id)?.status).toBe(
       "waiting_input",
     );
-    const concurrentTask = await prisma.task.create({
-      data: {
-        spaceId: botA.spaceId,
-        botId: botA.id,
-        threadId: group.threadId,
-        userId: adaMe.userId,
-        prompt: "concurrent work",
-        status: "running",
-      },
-    });
+    const concurrentTask = {
+      id: crypto.randomUUID(),
+      spaceId: botA.spaceId,
+      botId: botA.id,
+      threadId: group.threadId,
+      userId: adaMe.userId,
+      prompt: "concurrent work",
+      status: "running",
+    };
     const concurrentRun = await prisma.run.create({
       data: {
         spaceId: botA.spaceId,
         botId: botA.id,
         threadId: group.threadId,
         taskId: concurrentTask.id,
+        prompt: concurrentTask.prompt,
         userId: adaMe.userId,
         status: "running",
         trigger: "user",
@@ -3334,25 +3336,25 @@ describeJourneys("required product journeys", () => {
         where: { id: concurrentRun.id },
         data: { status: "cancelled", completedAt: new Date() },
       });
-      await tx.task.update({ where: { id: concurrentTask.id }, data: { status: "cancelled" } });
+      await tx.run.update({ where: { taskId: concurrentTask.id }, data: { status: "cancelled" } });
     });
 
-    const staleTask = await prisma.task.create({
-      data: {
-        spaceId: botB.spaceId,
-        botId: botB.id,
-        threadId: group.threadId,
-        userId: adaMe.userId,
-        prompt: "stale handoff",
-        status: "running",
-      },
-    });
+    const staleTask = {
+      id: crypto.randomUUID(),
+      spaceId: botB.spaceId,
+      botId: botB.id,
+      threadId: group.threadId,
+      userId: adaMe.userId,
+      prompt: "stale handoff",
+      status: "running",
+    };
     const staleRun = await prisma.run.create({
       data: {
         spaceId: botB.spaceId,
         botId: botB.id,
         threadId: group.threadId,
         taskId: staleTask.id,
+        prompt: staleTask.prompt,
         userId: adaMe.userId,
         status: "running",
         trigger: "user",
@@ -3544,22 +3546,12 @@ describeJourneys("required product journeys", () => {
       botIds: [archiveMember.id, archivePartner.id, archiveThird.id],
     });
     await rpc(app, ada, "bots/archive", { botId: archiveMember.id });
-    const dissolvingTask = await prisma.task.create({
-      data: {
-        spaceId: archivePartner.spaceId,
-        botId: archivePartner.id,
-        threadId: archiveThread.id,
-        userId: adaMe.userId,
-        prompt: "fake active work while deleting a group member",
-        status: "running",
-      },
-    });
     const dissolvingRun = await prisma.run.create({
       data: {
         spaceId: archivePartner.spaceId,
         botId: archivePartner.id,
         threadId: archiveThread.id,
-        taskId: dissolvingTask.id,
+        prompt: "fake active work while deleting a group member",
         userId: adaMe.userId,
         status: "running",
         trigger: "user",
@@ -3859,8 +3851,9 @@ describeJourneys("required product journeys", () => {
     );
     expect(connector.records.length).toBeGreaterThan(recordsBefore);
 
-    const task = await prisma.task.findFirstOrThrow({
-      where: { runs: { some: { id: sent.runId } } },
+    const task = await prisma.run.findFirstOrThrow({
+      where: { id: sent.runId },
+      select: { prompt: true },
     });
     expect(task.prompt).toBe("write this to the destination crm as a note");
 
@@ -4456,22 +4449,12 @@ describeJourneys("required product journeys", () => {
       userId: string,
       threadId: string,
     ): Promise<{ id: string }> {
-      const task = await prisma.task.create({
-        data: {
-          spaceId: bot.spaceId,
-          botId: bot.id,
-          threadId,
-          userId,
-          prompt: "fake active work",
-          status: "running",
-        },
-      });
       return prisma.run.create({
         data: {
           spaceId: bot.spaceId,
           botId: bot.id,
           threadId,
-          taskId: task.id,
+          prompt: "fake active work",
           userId,
           status: "running",
           trigger: "user",
@@ -4885,22 +4868,12 @@ describeJourneys("required product journeys", () => {
         text: string,
         blocks: MessageBlock[] = [{ kind: "text", text: `Mid-run note ${originTrigger ?? "app"}` }],
       ) {
-        const task = await prisma.task.create({
-          data: {
-            spaceId: chief.spaceId,
-            botId: chief.id,
-            threadId: chiefThread.id,
-            userId: me.userId,
-            prompt: `rewrite the instructions of bot ${scout.id} at version initial to ${text}`,
-            status: "queued",
-          },
-        });
         const run = await prisma.run.create({
           data: {
             spaceId: chief.spaceId,
             botId: chief.id,
             threadId: chiefThread.id,
-            taskId: task.id,
+            prompt: `rewrite the instructions of bot ${scout.id} at version initial to ${text}`,
             userId: me.userId,
             status: "queued",
             trigger: "user",

@@ -65,10 +65,12 @@ export function ConnectionControls({
   setRegion,
   setPasteCode,
   setZeroDataRetention,
+  setDaybreak,
   submitOAuthCode,
   subscriptionSignIn,
   updateApiKey,
   zeroDataRetention,
+  daybreak,
 }: Pick<
   ModelSettingsState,
   | "acceptsKey"
@@ -111,10 +113,12 @@ export function ConnectionControls({
   | "setRegion"
   | "setPasteCode"
   | "setZeroDataRetention"
+  | "setDaybreak"
   | "submitOAuthCode"
   | "subscriptionSignIn"
   | "updateApiKey"
   | "zeroDataRetention"
+  | "daybreak"
 >) {
   const { t } = useLingui();
   const adviceId = useId();
@@ -173,6 +177,20 @@ export function ConnectionControls({
             onSubmitCode={() => void submitOAuthCode()}
             onPageOpened={() => reportSignInStep("page_opened")}
             endAligned
+          />
+        </div>
+      ) : null}
+
+      {credential?.authKind === "oauth" && (credential.daybreakControl || credential.daybreak) ? (
+        <div className="mt-5 first:mt-0 flex items-center justify-between gap-3">
+          <Label htmlFor="model-daybreak" className="text-body font-normal">
+            <Trans>Daybreak</Trans>
+          </Label>
+          <Switch
+            id="model-daybreak"
+            checked={daybreak}
+            disabled={busy}
+            onCheckedChange={setDaybreak}
           />
         </div>
       ) : null}

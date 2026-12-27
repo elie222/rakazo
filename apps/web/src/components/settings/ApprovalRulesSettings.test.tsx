@@ -152,7 +152,20 @@ it("sets the mode, says what it does, and lists Auto only when an approval model
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   rpcMock.approvalRules.list.mockResolvedValue([]);
   rpcMock.autoReview.get.mockResolvedValue({ ...settings, checkerAvailable: false });
-  rpcMock.autoReview.set.mockResolvedValue({ ...settings, mode: "never", skipApprovals: true });
+  rpcMock.autoReview.set.mockResolvedValueOnce({
+    ...settings,
+    checkerAvailable: false,
+    mode: "never",
+    awayMode: "ask",
+    skipApprovals: true,
+  });
+  rpcMock.autoReview.set.mockResolvedValueOnce({
+    ...settings,
+    checkerAvailable: false,
+    mode: "never",
+    awayMode: "never",
+    skipApprovals: true,
+  });
   const { container, root } = await render();
   try {
     await vi.waitFor(() =>
@@ -162,13 +175,40 @@ it("sets the mode, says what it does, and lists Auto only when an approval model
       "Asks before sending, spending or changing anything in your apps.",
     );
     expect(button(container, "Auto")).toBeUndefined();
-    await act(async () => button(container, "Never ask")?.click());
-    expect(rpcMock.autoReview.set).toHaveBeenLastCalledWith({ scope: "account", mode: "never" });
+    // Ask mode hides the second row (progressive disclosure).
+    expect(container.querySelector('[data-testid="approval-away-mode"]')).toBeNull();
+    await act(async () => button(container, "Never ask", '[data-testid="approval-mode"]')?.click());
+    expect(rpcMock.autoReview.set).toHaveBeenLastCalledWith({
+      scope: "account",
+      mode: "never",
+      awayMode: "ask",
+    });
     await vi.waitFor(() =>
-      expect(button(container, "Never ask")?.getAttribute("aria-pressed")).toBe("true"),
+      expect(
+        button(container, "Never ask", '[data-testid="approval-mode"]')?.getAttribute(
+          "aria-pressed",
+        ),
+      ).toBe("true"),
     );
+    expect(container.querySelector('[data-testid="approval-away-mode"]')).not.toBeNull();
+    expect(
+      button(container, "Ask", '[data-testid="approval-away-mode"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
     expect(container.textContent).toContain(
-      "Asks only before purchases and the first use of your computer. Only Block rules apply.",
+      "In your chats, asks only before purchases and the first use of your computer.",
+    );
+    // Flipping When you're away to Never ask saves only awayMode.
+    await act(async () =>
+      button(container, "Never ask", '[data-testid="approval-away-mode"]')?.click(),
+    );
+    expect(rpcMock.autoReview.set).toHaveBeenLastCalledWith({
+      scope: "account",
+      awayMode: "never",
+    });
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain(
+        "Asks only before purchases and the first use of your computer. Only Block rules apply.",
+      ),
     );
     // No rules yet, so no rule groups.
     expect(container.querySelector('[data-testid^="approval-rules-"]')).toBeNull();
@@ -378,7 +418,11 @@ it("reads and writes a Space's own approvals apart from the account's", async ()
     await vi.waitFor(() => expect(button(container, "Remove Send email")).toBeDefined());
     expect(rpcMock.autoReview.get).toHaveBeenCalledWith({ scope: "space" }, expect.anything());
     await act(async () => button(container, "Auto")?.click());
-    expect(rpcMock.autoReview.set).toHaveBeenLastCalledWith({ scope: "space", mode: "auto" });
+    expect(rpcMock.autoReview.set).toHaveBeenLastCalledWith({
+      scope: "space",
+      mode: "auto",
+      awayMode: "auto",
+    });
     await act(async () => button(container, "Remove Send email")?.click());
     expect(rpcMock.approvalRules.remove).toHaveBeenLastCalledWith({
       scope: "space",
@@ -490,7 +534,9 @@ it("saves a change once for two clicks in one tick, in the Space the page is bou
       button(container, "Never ask")?.click();
       button(container, "Never ask")?.click();
     });
-    expect(rpcMock.autoReview.set.mock.calls).toEqual([[{ scope: "space", mode: "never" }]]);
+    expect(rpcMock.autoReview.set.mock.calls).toEqual([
+      [{ scope: "space", mode: "never", awayMode: "ask" }],
+    ]);
     expect(wrote).toEqual(["space-b"]);
     expect(button(container, "Add rule")!.disabled).toBe(true);
     await act(async () => saved?.resolve({ ...settings, mode: "never", skipApprovals: true }));
