@@ -88,6 +88,8 @@ export async function applyThreadMessageJump(
     groupId?: string;
     messageId: string;
     words?: string;
+    /** Runs right before the chat moves, so a jump that is stopped or fails leaves things as they are. */
+    onArrive?: () => void;
   },
   signal: AbortSignal,
 ) {
@@ -183,6 +185,7 @@ export async function applyThreadMessageJump(
     jump.setShowingSaved(false);
     throw pageResult.reason;
   }
+  target.onArrive?.();
   const page = pageResult.value;
   // A relay's dropped marker (e.g. a search hit) lands on its "Messaged X" receipt.
   const transcript = foldPeerReplies(page.messages, { includePeerReceipts: true });

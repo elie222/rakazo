@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { useRef } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useBackPress } from "../../lib/native/use-back-press";
@@ -19,14 +20,19 @@ export function ThreadFindBar({
   botId?: string;
   groupId?: string;
   focused: boolean;
-  onJump: (messageId: string, words: string) => Promise<void>;
+  onJump: (messageId: string, words: string, controller: AbortController) => Promise<void>;
   onClose: () => void;
 }) {
   const { t } = useLingui();
   const tokens = mobileTokens();
+  const lastJump = useRef<AbortController | null>(null);
   const find: ReturnType<typeof useThreadFind> = useThreadFind(
     groupId ? { groupId } : { botId },
-    (messageId) => onJump(messageId, find.query),
+    (messageId) => {
+      lastJump.current = new AbortController();
+      return onJump(messageId, find.query, lastJump.current);
+    },
+    () => lastJump.current?.abort(),
   );
   const { query, setQuery, position, step, error, retry, jumpError } = find;
   // Only the focused chat answers Back, so a screen opened over it still closes first.

@@ -243,21 +243,29 @@ export function useThreadSync({
   };
 
   const pendingJump = useRef<AbortController | null>(null);
-  useEffect(() => () => pendingJump.current?.abort(), [botId, groupId, sessionEpoch]);
-
-  function applyMessageJump(target: {
-    botId?: string;
-    groupId?: string;
-    messageId: string;
-    words?: string;
-  }) {
+  function dropPendingJump() {
     pendingJump.current?.abort();
-    pendingJump.current = new AbortController();
-    return applyThreadMessageJump(
-      threadJump,
-      { ...target, sideThreadId },
-      pendingJump.current.signal,
-    );
+    pendingJump.current = null;
+  }
+  useEffect(() => dropPendingJump, [botId, groupId, sessionEpoch]);
+
+  /** Opens a message in place of any jump still loading. Aborting `controller` stops this one alone. */
+  async function applyMessageJump(
+    target: {
+      botId?: string;
+      groupId?: string;
+      messageId: string;
+      words?: string;
+      onArrive?: () => void;
+    },
+    controller = new AbortController(),
+  ) {
+    dropPendingJump();
+    pendingJump.current = controller;
+    await applyThreadMessageJump(threadJump, { ...target, sideThreadId }, controller.signal);
+    // Nothing else loads a chat opened at a message, so a stopped jump gives way to that one again.
+    const stopped = controller.signal.aborted && pendingJump.current === controller;
+    if (stopped && messageId && !snapRef.current) startMessageJump(messageId);
   }
 
   function startMessageJump(targetMessageId: string) {
@@ -272,7 +280,7 @@ export function useThreadSync({
   }
 
   function showLatest() {
-    pendingJump.current?.abort();
+    dropPendingJump();
     showLatestThread(threadJump);
   }
 
@@ -321,7 +329,7 @@ export function useThreadSync({
       return;
     }
     handledNotificationJump.current = null;
-    pendingJump.current?.abort();
+    dropPendingJump();
     jumpGeneration.current += 1;
     jumpAnchor.current.release();
     if (!jumpScrollTarget.current && !expandedHistoryThread.current) {

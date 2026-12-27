@@ -562,9 +562,9 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
 
   // Event actions read the latest committed screen state without invalidating settled rows.
   const openMessage = useCallback(
-    (messageId: string, words?: string) => {
-      if (chainId) router.setParams({ chainId: undefined });
-      return applyMessageJump({ botId, groupId, messageId, words });
+    (messageId: string, words?: string, controller?: AbortController) => {
+      const onArrive = chainId ? () => router.setParams({ chainId: undefined }) : undefined;
+      return applyMessageJump({ botId, groupId, messageId, words, onArrive }, controller);
     },
     [applyMessageJump, botId, chainId, groupId, router],
   );

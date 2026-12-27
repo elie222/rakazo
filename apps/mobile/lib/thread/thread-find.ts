@@ -40,10 +40,14 @@ export function useFindOpen({
   return { isOpen, open, close };
 }
 
-/** Finds text in one chat and jumps to its newest match; steps go from there to older ones. */
+/**
+ * Finds text in one chat and jumps to its newest match; steps go from there to older ones.
+ * `stopJump` runs when Find closes or its word changes, for a jump that is still loading.
+ */
 export function useThreadFind(
   chat: { botId?: string; groupId?: string },
   jump: (messageId: string) => Promise<void>,
+  stopJump?: () => void,
 ) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
@@ -60,7 +64,10 @@ export function useThreadFind(
       setJumpError(errorText(reason, t`Could not open message`));
     }
   };
-  useEffect(() => void show(0), [hits]);
+  useEffect(() => {
+    void show(0);
+    return () => stopJump?.();
+  }, [hits]);
 
   const total = hits.length === SEARCH_HITS_MAX ? `${hits.length}+` : hits.length;
   const place = hits.length ? `${index + 1}/${total}` : "";
