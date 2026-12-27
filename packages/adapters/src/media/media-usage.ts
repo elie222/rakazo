@@ -9,6 +9,7 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   billingConfiguration,
   customerPriceUsd,
+  ensureUnifiedPlanAllowance,
   reserveMediaHold,
   unexpiredCreditBalance,
 } from "@rakazo/db";
@@ -63,6 +64,8 @@ async function priceMediaGeneration(
   if (!settings?.modelCreditsEnabled) return { hold: null };
   if (!space) return { error: MEDIA_REFUSALS.unavailable };
   const { organizationId } = space;
+  // A new monthly window's included credits are granted on first use; count them as reserving would.
+  await ensureUnifiedPlanAllowance(prisma, organizationId);
   const credits = await unexpiredCreditBalance(prisma, organizationId);
   const priceMicros = BigInt(Math.ceil(customerPriceUsd(kind, micros)));
   if (credits.balanceMicros < priceMicros)

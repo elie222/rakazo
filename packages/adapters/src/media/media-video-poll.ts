@@ -436,7 +436,7 @@ export async function reconcileMediaHold(
   const heldMicros = (job?.request as { heldMicros?: unknown } | undefined)?.heldMicros;
   await prisma.$transaction((tx) =>
     stored && typeof heldMicros === "number"
-      ? settleMediaHold(tx, jobId, heldMicros)
+      ? settleMediaHold(tx, jobId, heldMicros, true)
       : releaseMediaHold(tx, jobId),
   );
   return null;

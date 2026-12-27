@@ -32,6 +32,7 @@ import {
   MEDIA_POLL_DEADLINE_MS,
   mediaDelivery,
   pollMediaVideo,
+  reconcileMediaHold,
   reconcileMediaVideos,
 } from "./media-video-poll.js";
 
@@ -549,6 +550,9 @@ describePostgres("background video delivery (PostgreSQL)", () => {
       botId: h.user.bot.id,
     });
     expect(await h.balance()).toBe(1_000_000n - 60_000n);
+    // Recovery that read the hold before it settled never replaces the actual charge.
+    await runAsSystem("test fixture", () => reconcileMediaHold(prisma, job!.id));
+    expect(await h.hold(job!.id)).toMatchObject({ amountMicros: -60_000n });
   });
 
   it("returns a failed image's hold to the balance", async () => {

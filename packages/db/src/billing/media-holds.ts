@@ -37,12 +37,14 @@ async function closeMediaHold(tx: Prisma.TransactionClient, id: string) {
 
 /**
  * Charges a finished generation its provider cost times the multiple it was reserved at, in the
- * transaction that stores its output. One whose hold was already released is still charged.
+ * transaction that stores its output. One whose hold was already released is still charged;
+ * `pendingOnly` settles only a hold nothing has settled yet, so recovery never replaces a charge.
  */
 export async function settleMediaHold(
   tx: Prisma.TransactionClient,
   jobId: string,
   providerCostMicros: number,
+  pendingOnly = false,
 ) {
   const id = mediaCallId(jobId);
   const entry = await tx.billingEntry.findUnique({
@@ -51,7 +53,7 @@ export async function settleMediaHold(
   });
   if (!entry) return;
   const costUsd = (providerCostMicros * (entry.priceMultiple ?? 1)) / MICROS_PER_DOLLAR;
-  await settleCreditsTx(tx, id, costUsd, true);
+  await settleCreditsTx(tx, id, costUsd, !pendingOnly);
   await closeMediaHold(tx, id);
 }
 
