@@ -239,6 +239,48 @@ dbTests("own-key plan", () => {
     }
   });
 
+  it("replaces a Google Play trial with an immediate unified paid plan", async () => {
+    const play = new GooglePlayEmulator();
+    const billing = createBillingService({
+      prisma,
+      provider,
+      stores: [new GooglePlayBillingProvider(play.config())],
+      webOrigin: "https://example.test",
+    });
+    // Earlier tests used this owner's one trial.
+    await prisma.user.update({
+      where: { id: userId },
+      data: { billingTrialUsedAt: null, byokTrialUsedAt: null },
+    });
+    try {
+      const trialStart = await billing.startStorePurchase(actor);
+      play.buy("trial-play", { accountId: trialStart.accountId, plan: "legacy", trial: true });
+      await billing.verifyStorePurchase(actor, "trial-play");
+      await expect(billing.status(actor)).resolves.toMatchObject({
+        access: true,
+        state: "trialing",
+        storeManaged: true,
+      });
+      await expect(billing.startStorePurchase(actor, "other-token")).rejects.toThrow(
+        /different workspace/,
+      );
+      await expect(billing.startStorePurchase(actor, "trial-play")).resolves.toEqual(trialStart);
+      play.buy("immediate-play", { accountId: trialStart.accountId, plan: "immediate" });
+      play.update("immediate-play", { linkedPurchaseToken: "trial-play" });
+      await billing.verifyStorePurchase(actor, "immediate-play");
+      await expect(billing.status(actor)).resolves.toMatchObject({
+        access: true,
+        state: "active",
+        byokPriceCents: 2000,
+        unifiedPlan: true,
+        storeManaged: true,
+      });
+    } finally {
+      await prisma.billingAccount.deleteMany({ where: { organizationId } });
+      await prisma.modelCreditAccount.deleteMany({ where: { organizationId } });
+    }
+  });
+
   it("reports when free access ends even if the granted tier expires sooner", async () => {
     const tierExpiry = new Date(Date.now() + 86_400_000);
     const accessExpiry = new Date(tierExpiry.getTime() + 86_400_000);

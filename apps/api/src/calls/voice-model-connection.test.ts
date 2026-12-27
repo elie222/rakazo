@@ -27,6 +27,8 @@ const xaiModelCredential = {
   updatedAt: new Date(0),
 };
 
+const speechServer = { ...xaiModelCredential, provider: "openai-compatible", label: "Home" };
+
 /** The account's model connections and stored secrets, keyed by secret id. */
 function modelConnectionDeps(
   plaintexts: Record<string, string>,
@@ -91,7 +93,7 @@ describe("synthesizeVoice through a model connection", () => {
     },
   };
   const voicePrisma = {
-    aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
+    aiDataDecision: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
     spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
     userVoicePreference: { findFirst: vi.fn().mockResolvedValue(linkedPreference) },
   };
@@ -190,7 +192,7 @@ describe("live calls on a ChatGPT sign-in", () => {
     const deps = modelConnectionDeps(
       { "voice-secret": "sk-paid-openai-key", "model-secret": signIn },
       {
-        aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
+        aiDataDecision: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
         spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
         userVoicePreference: {
           findFirst: vi.fn().mockResolvedValue({
@@ -318,7 +320,7 @@ describe("accountVoiceCatalog", () => {
       { space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels } }) } },
       modelCredentials,
     ) as unknown as VoiceDeps;
-    return accountVoiceCatalog(deps, actor);
+    return accountVoiceCatalog({ ...deps, env: { mcpAllowPrivateEndpoint: true } }, actor);
   }
 
   it("keeps voice providers available without offering blocked model sign-in", async () => {
@@ -341,6 +343,19 @@ describe("accountVoiceCatalog", () => {
     expect(catalog.filter((entry) => entry.modelConnections)).toHaveLength(1);
   });
 
+  it("offers compatible servers for speech only when personal models are allowed", async () => {
+    const server = async (allowed: boolean) =>
+      (await catalogFor([speechServer], allowed)).find(
+        (entry) => entry.id === speechServer.provider,
+      );
+    const allowed = await server(true);
+    expect(allowed?.speechConnections).toEqual([
+      { id: speechServer.id, label: expect.stringContaining(speechServer.label) },
+    ]);
+    expect(allowed?.modelConnections).toBeUndefined();
+    expect((await server(false))?.speechConnections).toBeUndefined();
+  });
+
   it("names each connection as Models does", async () => {
     const catalog = await catalogFor([
       { ...xaiModelCredential, id: "unnamed", label: "xai" },
@@ -355,17 +370,21 @@ describe("accountVoiceCatalog", () => {
   });
 
   it("offers the Models sign-in when the account has no connection voice can use", async () => {
-    for (const credentials of [[], [{ ...xaiModelCredential, provider: "openai" }]]) {
-      const xai = (await catalogFor(credentials)).find((entry) => entry.id === "xai");
-      expect(xai).not.toHaveProperty("modelConnections");
-      expect(xai).not.toHaveProperty("modelConnection");
-      expect(xai?.modelSignIn).toBe(
-        adapters.listPiCatalog().find((model) => model.provider === "xai" && model.signIn)
-          ?.oauthLabel,
-      );
-      expect(xai?.modelSignIn).toBeTruthy();
+    for (const provider of ["xai", "openai-codex"] as const) {
+      for (const credentials of [[], [{ ...xaiModelCredential, provider: "openai" }]]) {
+        const entry = (await catalogFor(credentials)).find((item) => item.id === provider);
+        expect(entry).not.toHaveProperty("modelConnections");
+        expect(entry).not.toHaveProperty("modelConnection");
+        expect(entry?.modelSignIn).toBe(
+          adapters.listPiCatalog().find((model) => model.provider === provider && model.signIn)
+            ?.oauthLabel,
+        );
+        expect(entry?.modelSignIn).toBeTruthy();
+      }
     }
-    const others = (await catalogFor([])).filter((entry) => entry.id !== "xai");
+    const others = (await catalogFor([])).filter(
+      (entry) => entry.id !== "xai" && entry.id !== "openai-codex",
+    );
     expect(others.some((entry) => entry.modelSignIn || entry.modelConnections)).toBe(false);
   });
 
@@ -377,6 +396,7 @@ describe("accountVoiceCatalog", () => {
       expect(xai).toBeDefined();
       expect(xai).not.toHaveProperty("modelConnections");
       expect(xai).not.toHaveProperty("modelSignIn");
+      expect(catalog.find((entry) => entry.id === "openai-codex")).toBeUndefined();
       const openai = catalog.find((entry) => entry.id === "openai");
       expect(openai?.realtimeModels?.map((model) => model.id)).toEqual([
         "gpt-realtime",
@@ -395,7 +415,7 @@ describe("persistVoiceCredential through a model connection", () => {
     const tx = {
       userVoiceCredential: {
         findFirst: vi.fn().mockResolvedValue(null),
-        create: vi.fn().mockResolvedValue({ id: "cred-1", provider: "xai" }),
+        create: vi.fn(({ data }) => ({ id: "cred-1", ...data })),
       },
       secret: { create: vi.fn().mockResolvedValue({ id: "voice-secret" }) },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -428,6 +448,61 @@ describe("persistVoiceCredential through a model connection", () => {
     expect(put).toHaveBeenCalledWith(adapters.modelConnectionVoiceSecret(), expect.anything());
     expect(JSON.stringify(put.mock.calls)).not.toContain("xai-model-key");
     expect(saved).toMatchObject({ provider: "xai", hasKey: false, voiceId: "eve" });
+  });
+
+  it("pins the speech server without copying its credentials and follows key rotation", async () => {
+    const { verify } = stubProvider();
+    const provider = speechServer.provider;
+    const baseUrl = "http://127.0.0.1:8000";
+    const model = {
+      kind: "openai_compatible",
+      baseUrl,
+      apiKey: "test-key",
+      headers: { "X-Route": "private-route" },
+    };
+    const stored = { "model-secret": JSON.stringify(model) };
+    const { deps, put } = linkedDeps([speechServer], stored);
+    deps.env = { mcpAllowPrivateEndpoint: true };
+    const saved = await persistVoiceCredential(deps, actor, {
+      provider,
+      plaintext: "",
+      modelCredentialId: speechServer.id,
+      ttsModel: "speech-v1",
+      transcriptionEnabled: false,
+    });
+    expect(saved).toMatchObject({
+      modelCredentialId: speechServer.id,
+      hasKey: false,
+      transcribe: false,
+      endpoint: `${baseUrl}/v1`,
+      ttsModel: "speech-v1",
+    });
+    expect(JSON.parse(verify.mock.calls[0]![0])).toMatchObject({
+      apiKey: model.apiKey,
+      headers: model.headers,
+    });
+    const link = put.mock.calls[0]![0];
+    expect(JSON.stringify([link, saved])).not.toMatch(/test-key|private-route/);
+    const load = () =>
+      adapters.resolveVoiceKey(
+        { prisma: deps.prisma, secretStore: deps.secrets, ...deps.env },
+        actor,
+        provider,
+        link,
+      );
+    stored["model-secret"] = JSON.stringify({
+      ...model,
+      baseUrl: `${baseUrl}/v1`,
+      apiKey: "rotated",
+      headers: { "X-Route": "updated" },
+    });
+    expect(JSON.parse(await load())).toMatchObject({
+      apiKey: "rotated",
+      headers: { "X-Route": "updated" },
+      ttsModel: "speech-v1",
+    });
+    stored["model-secret"] = JSON.stringify({ ...model, baseUrl: "http://127.0.0.1:9000" });
+    await expect(load()).rejects.toBeInstanceOf(VoiceAccountError);
   });
 
   it("lists the voices of the speech model it is connected with", async () => {

@@ -40,6 +40,8 @@ describe("GooglePlayBillingProvider", () => {
     ["legacy", "year", 14400, false],
     ["unified", "month", 2000, true],
     ["unified", "year", 19200, true],
+    ["immediate", "month", 2000, true],
+    ["immediate", "year", 19200, true],
   ] as const)(
     "reports %s %s pricing (%i cents, unified=%s)",
     async (plan, interval, expectedCents, unified) => {
@@ -50,6 +52,7 @@ describe("GooglePlayBillingProvider", () => {
 
       expect(snapshot?.byokPriceCents).toBe(expectedCents);
       expect(isUnifiedPlanPrice("standard", interval, snapshot?.byokPriceCents)).toBe(unified);
+      expect(snapshot?.paidAt).toEqual(new Date(NOW));
     },
   );
 

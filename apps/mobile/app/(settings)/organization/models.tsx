@@ -1,17 +1,18 @@
 import { MenuView } from "@expo/ui/community/menu";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useOrganizationModelDraft } from "@rakazo/chat-ui/organization-model";
 import type { ModelApiProtocol, OrganizationModelConnectInput } from "@rakazo/contracts";
 import {
+  MAX_MODEL_CONNECTION_LABEL,
   MODEL_API_PROTOCOLS,
-  OPENAI_COMPATIBLE_PROVIDER_ID,
-  OrganizationModelConnectInputSchema,
+  ORGANIZATION_MODEL_API_KEY_MIN_LENGTH,
 } from "@rakazo/contracts";
-import { compatibleServerUrlInput } from "@rakazo/core";
 import { modelApiKeyAdvice, organizationProviderChoices } from "@rakazo/i18n/model-provider";
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text } from "react-native";
+import { HeaderRowsEditor } from "../../../components/integrations/header-rows-editor";
 import { NativeSymbol } from "../../../components/native/native-symbol";
 import {
   SettingsGroup,
@@ -33,9 +34,6 @@ import { useScreenHeader } from "../../../lib/navigation/screen-header";
 import { rpcQuery, useSave } from "../../../lib/query/query";
 import { useScreenQuery } from "../../../lib/query/screen-query";
 import { activeOrganization, useOrganizations } from "../../../lib/spaces/organizations";
-
-type Draft = { label: string; modelId: string; apiKey: string; baseUrl: string };
-const emptyDraft: Draft = { label: "", modelId: "", apiKey: "", baseUrl: "" };
 
 type Change =
   | { kind: "remove"; id: string }
@@ -95,10 +93,11 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
   const catalog = useScreenQuery(rpcQuery("models/list", undefined, spaceId));
   const view = query.data;
   const [adding, setAdding] = useState(false);
-  const [provider, setProvider] = useState("");
-  const [apiProtocol, setApiProtocol] = useState<ModelApiProtocol>("chat-completions");
-  const [draft, setDraft] = useState(emptyDraft);
+  const { draft, compatible, input, shortKey, headerError, update, reset } =
+    useOrganizationModelDraft();
+  const { provider, apiProtocol, headerRows } = draft;
   const save = useSave({
+    sensitive: true,
     target: { scope: "space", spaceId },
     save: async (change: Change, send) => {
       if (change.kind === "remove")
@@ -108,28 +107,20 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
     stale: [read.queryKey, rpcQuery("me", undefined, spaceId).queryKey],
     onSaved: (_, change) => {
       if (change.kind !== "create") return;
-      setDraft(emptyDraft);
-      setProvider("");
+      reset();
       setAdding(false);
     },
   });
   const providers = organizationProviderChoices(catalog.data ?? []);
-  const compatible = provider === OPENAI_COMPATIBLE_PROVIDER_ID;
-  const { baseUrl } = draft;
-  const input = {
-    ...draft,
-    provider,
-    baseUrl: compatible ? compatibleServerUrlInput(baseUrl, baseUrl, apiProtocol) : undefined,
-    apiProtocol: compatible ? apiProtocol : undefined,
-  };
-  const valid = Boolean(provider) && OrganizationModelConnectInputSchema.safeParse(input).success;
   useScreenHeader({
     action: adding
       ? {
           label: t`Add`,
-          disabled: !valid,
+          disabled: !input,
           busy: save.pending,
-          onPress: () => save.run({ kind: "create", input }),
+          onPress: () => {
+            if (input) save.run({ kind: "create", input });
+          },
         }
       : null,
   });
@@ -222,12 +213,7 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
             value={provider}
             choices={providers.map((entry) => ({ key: entry.id, label: entry.name }))}
             disabled={save.pending}
-            onChange={(next) => {
-              if (next === provider) return;
-              setProvider(next);
-              setApiProtocol("chat-completions");
-              setDraft({ ...draft, baseUrl: "", apiKey: "" });
-            }}
+            onChange={(provider) => update({ provider })}
           />
           {compatible ? (
             <MenuPicker
@@ -235,7 +221,7 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
               value={apiProtocol}
               choices={MODEL_API_PROTOCOLS.map(({ key, title }) => ({ key, label: title }))}
               disabled={save.pending}
-              onChange={(value) => setApiProtocol(value as ModelApiProtocol)}
+              onChange={(value) => update({ apiProtocol: value as ModelApiProtocol })}
             />
           ) : null}
           {fields.map(({ key, label }) => (
@@ -244,14 +230,34 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
               accessibilityLabel={label}
               placeholder={label}
               value={draft[key]}
+              maxLength={
+                key === "label" ? MAX_MODEL_CONNECTION_LABEL : key === "modelId" ? 512 : undefined
+              }
               secureTextEntry={key === "apiKey"}
               autoCapitalize="none"
               autoCorrect={false}
               editable={!save.pending}
-              onChangeText={(value) => setDraft({ ...draft, [key]: value })}
+              onChangeText={(value) => update({ [key]: value })}
             />
           ))}
         </SettingsGroup>
+      ) : null}
+      {shortKey ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {t`API keys must contain at least ${ORGANIZATION_MODEL_API_KEY_MIN_LENGTH} characters.`}
+        </Text>
+      ) : null}
+      {adding && compatible ? (
+        <HeaderRowsEditor
+          rows={headerRows}
+          onChange={(headerRows) => update({ headerRows })}
+          disabled={save.pending}
+        />
+      ) : null}
+      {headerError ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {t`Check for duplicate or reserved header names and invalid characters.`}
+        </Text>
       ) : null}
       {save.error ? (
         <Text accessibilityRole="alert" style={styles.error}>

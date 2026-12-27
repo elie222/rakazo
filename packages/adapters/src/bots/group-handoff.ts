@@ -218,22 +218,12 @@ export async function handoffToGroupBot(
       clientNonce: deliveryKey,
       lease: inGroup ? runLeaseFor(deps, run.id) : undefined,
     });
-    const task = await tx.task.create({
-      data: {
-        spaceId: run.spaceId,
-        botId: targetId,
-        threadId: targetThreadId,
-        userId: run.userId,
-        prompt: text,
-        status: "queued",
-      },
-    });
     const nextRun = await tx.run.create({
       data: {
         spaceId: run.spaceId,
         botId: targetId,
         threadId: targetThreadId,
-        taskId: task.id,
+        prompt: text,
         userId: run.userId,
         status: "queued",
         trigger: "follow_up",

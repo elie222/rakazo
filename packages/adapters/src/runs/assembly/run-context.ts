@@ -18,15 +18,20 @@ import type {
   ComputerMode,
   MessageBlock,
   ReplyMode,
+  TeamChatAccess,
   ToolStepCall,
 } from "@rakazo/contracts";
-import type { ToolStepOutcome } from "@rakazo/core";
-import { createStreamingRedactor } from "@rakazo/core";
+import type { ApprovalMode, ToolStepOutcome } from "@rakazo/core";
+import {
+  approvalModeFromPreference,
+  createStreamingRedactor,
+  isDirectOwnerChatRun,
+} from "@rakazo/core";
 import {
   isToolEffectIdempotencyKey,
   toolEffectIdempotencyKey,
 } from "@rakazo/core/node/approval-effect-key";
-import type { Bot, Computer, effectiveMemoryScope, Run, Task, Thread } from "@rakazo/db";
+import type { Bot, Computer, effectiveMemoryScope, Run, Thread } from "@rakazo/db";
 import { businessChatOfRun, dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type {
@@ -318,6 +323,10 @@ export interface RunSource {
   messagingChannelRun: boolean;
   /** True when the run came from a shared messaging channel or a non-owner in team chat. */
   nonOwnerMessagingRun?: boolean;
+  /** Room-level access granted to non-owners in a team-chat conversation. */
+  teamChatAccess?: TeamChatAccess;
+  /** Its message came over SMS or RCS, which cannot prove the sender: its words are not the owner's. */
+  senderUnverified?: boolean;
   channelId: string | undefined;
   historySearchBeforeSeq: number;
   /** See historyMyChatsAllowed; claimed outside steering still revokes it per call. */
@@ -374,7 +383,10 @@ export interface RunContext {
   thread: Thread;
   /** The member this chat is private to (a background helper inherits it), or null when shared. */
   privateMemberUserId: string | null;
-  task: Task;
+  task: Pick<
+    Run,
+    "prompt" | "routinePromptLength" | "routinePromptSnapshot" | "routinePromptPluginFree"
+  >;
   /** Provider context for this run's calls; aborting the run aborts its signal. */
   context: AdapterContext;
   abortController: AbortController;
@@ -484,9 +496,27 @@ export function pauseForSecret(ctx: RunContext) {
   return secretPausedToolResult();
 }
 
-/** The owner chose Never ask for this space. */
+/**
+ * Effective approval mode for this run, using `awayMode` for routines, external triggers, and
+ * direct chats that claimed a routine handover, webhook, or non-owner steering message mid-turn.
+ */
+export async function approvalModeForRunContext(ctx: RunContext): Promise<ApprovalMode> {
+  const preference = await ctx.trust.loadAutoReviewPreference();
+  const directMode = approvalModeFromPreference(preference, { direct: true });
+  const awayMode = approvalModeFromPreference(preference, { direct: false });
+  if (directMode === awayMode) return directMode;
+  const startedDirect = ctx.trust.directOwnerChatRun ?? isDirectOwnerChatRun(ctx.run.trigger, true);
+  if (!startedDirect) return awayMode;
+  const receivedAway =
+    typeof ctx.trust.receivedAwaySteering === "function"
+      ? await ctx.trust.receivedAwaySteering()
+      : false;
+  return receivedAway ? awayMode : directMode;
+}
+
+/** The owner chose Never ask for this run (taking `awayMode` into account when away). */
 export async function neverAsks(ctx: RunContext) {
-  return (await ctx.trust.loadAutoReviewPreference()).skipApprovals;
+  return (await approvalModeForRunContext(ctx)) === "never";
 }
 
 /** Record outside text this run read so Auto Review can tell which targets only it named. */

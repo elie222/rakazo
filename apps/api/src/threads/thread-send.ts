@@ -157,9 +157,9 @@ export async function ownSentTask(
     : null;
   if (run) return { taskId: run.taskId, seq: message?.seq };
   if (!sent.taskId) return null;
-  const task = await prisma.task.findFirst({
-    where: { id: sent.taskId, userId: actor.userId },
-    select: { id: true },
+  const task = await prisma.run.findFirst({
+    where: { taskId: sent.taskId, userId: actor.userId },
+    select: { taskId: true },
   });
-  return task ? { taskId: task.id, seq: message?.seq } : null;
+  return task ? { taskId: task.taskId, seq: message?.seq } : null;
 }

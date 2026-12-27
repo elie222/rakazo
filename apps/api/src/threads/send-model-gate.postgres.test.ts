@@ -131,11 +131,9 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
     });
     const runs = await system.run.findMany({
       where: { sourceMessageId: message.id },
-      include: { task: true },
+      omit: { prompt: false },
     });
-    expect(runs).toMatchObject([
-      { id: message.runId, status: "queued", task: { prompt: input.text } },
-    ]);
+    expect(runs).toMatchObject([{ id: message.runId, status: "queued", prompt: input.text }]);
     const events = await system.event.findMany({
       where: { runId: message.runId, type: "thread.message.created" },
     });
@@ -174,9 +172,8 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
     const thread = await system.thread.findFirstOrThrow({ where: { botId } });
     await expectRefused(await send({ botId, text: "stop" }));
     const work = { spaceId: actor.spaceId, botId, threadId: thread.id, userId: actor.userId };
-    const task = await system.task.create({ data: { ...work, prompt: "work", status: "queued" } });
     const run = await system.run.create({
-      data: { ...work, taskId: task.id, status: "running", trigger: "user" },
+      data: { ...work, prompt: "work", status: "running", trigger: "user" },
     });
     await expectRefused(await send({ botId, text: "stop please" }));
     expect((await send({ botId, text: "Stop now" })).status).toBe(200);

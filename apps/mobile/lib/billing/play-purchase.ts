@@ -3,7 +3,8 @@ import { GOOGLE_PLAY_OWN_KEY } from "@rakazo/contracts";
 import type { SubscriptionOffer } from "expo-iap";
 import type { StoreOffer, StoreOffers } from "./store-purchase";
 
-const { productId, basePlans, unifiedBasePlans, trialOfferId } = GOOGLE_PLAY_OWN_KEY;
+const { productId, basePlans, unifiedBasePlans, immediateBasePlans, trialOfferId } =
+  GOOGLE_PLAY_OWN_KEY;
 export const playProductIds: string[] = [productId];
 
 function playOfferForBasePlan(
@@ -76,11 +77,32 @@ export function playOfferPair(
   return null;
 }
 
+/** Picks the no-trial base plan used with CHARGE_FULL_PRICE to end an active Play trial early. */
+export function playImmediateOffer(
+  offers: SubscriptionOffer[],
+  interval: ByokInterval,
+): StoreOffer | null {
+  return playOfferForBasePlan(offers, immediateBasePlans[interval], interval, false);
+}
+
+async function fetchPlaySubscriptionOffers(
+  iap: typeof import("expo-iap"),
+): Promise<SubscriptionOffer[]> {
+  const products = await iap.fetchProducts({ skus: [productId], type: "subs" });
+  const product = products?.find((p) => p.id === productId && p.platform === "android");
+  return product?.subscriptionOffers ?? [];
+}
+
 export async function playOffers(
   iap: typeof import("expo-iap"),
   trialAvailable: boolean,
 ): Promise<StoreOffers | null> {
-  const products = await iap.fetchProducts({ skus: [productId], type: "subs" });
-  const product = products?.find((p) => p.id === productId && p.platform === "android");
-  return playOfferPair(product?.subscriptionOffers ?? [], trialAvailable);
+  return playOfferPair(await fetchPlaySubscriptionOffers(iap), trialAvailable);
+}
+
+export async function playImmediateOfferForBilling(
+  iap: typeof import("expo-iap"),
+  interval: ByokInterval,
+): Promise<StoreOffer | null> {
+  return playImmediateOffer(await fetchPlaySubscriptionOffers(iap), interval);
 }
