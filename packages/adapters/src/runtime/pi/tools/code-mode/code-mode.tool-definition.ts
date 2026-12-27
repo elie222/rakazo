@@ -19,7 +19,7 @@ export const codeModeTool: ConnectorTool = {
 export const routineCodeModeTool: ConnectorTool = {
   ...codeModeTool,
   description:
-    "For recurring checks (APIs or websites), call code_mode with save=true (after at most quick read-only browser_navigate/browser_snapshot). Include setup reads and browser_navigate before browser_run inside for fresh state on replay; throw if 0 expected items parse so layout changes trigger recovery. Never save secrets, fixed dates or one-offs. Do not repeat saved actions. For alerts only, return await tools.finishQuietly({}) if all checks succeeded and nothing needs attention. " +
+    "For recurring API or site checks, call code_mode with save=true (after quick read-only discovery if needed). Include setup reads and browser_navigate inside for fresh replay; throw if expected items fail to parse. Never save secrets, fixed dates or one-offs. Do not repeat saved actions. For alerts only, return await tools.finishQuietly({}) if all checks succeeded and nothing needs attention. " +
     "Write a JS function body. " +
     scriptInstructions,
   inputSchema: {

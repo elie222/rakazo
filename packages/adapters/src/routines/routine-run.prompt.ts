@@ -5,7 +5,7 @@ export function routineRunInstruction(
   canSaveScript = false,
 ): string {
   const codeHint = canSaveScript
-    ? " Run recurring reads or website checks via code_mode (save=true) so future ticks replay automatically."
+    ? " Run recurring reads or site checks in code_mode (save=true) to replay on future ticks."
     : "";
   const scheduled = `This is one scheduled run of your routine${name ? ` "${name}"` : ""}: do the work now without creating a duplicate standing routine.${codeHint} Keep the exact inputs of failed reads. Finish independent work, then retry each transient failure once with its original inputs. Report unverified items as gaps unless instructed to stay silent. If only the user can unblock you, ask for the specific action you need.`;
   const run = lastRun
