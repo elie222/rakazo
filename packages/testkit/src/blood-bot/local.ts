@@ -28,7 +28,8 @@ const sandbox = boat ? "boat" : "fake";
 const verifyMode =
   showcase || live || process.argv.includes("--verify") || process.argv.includes("--perf");
 const demo = process.argv.includes("--demo");
-const runtime = verifyMode || demo ? "pi" : "scripted";
+const voice = process.argv.includes("--voice");
+const runtime = !voice && (verifyMode || demo) ? "pi" : "scripted";
 const listener = createServer().listen(exact ? 3100 : 0, "127.0.0.1");
 await once(listener, "listening");
 const address = listener.address();
@@ -162,7 +163,13 @@ try {
             .lastMessageId;
       }
     }
-    if (verifyMode || demo) {
+    if (voice) {
+      await rpc(apiUrl, headers, "voice/connect", {
+        provider: "scripted",
+        apiKey: "fake-scripted-voice-key",
+        scope: "account",
+      });
+    } else if (verifyMode || demo) {
       for (const { auth, ids } of seeded) {
         await rpc(apiUrl, auth, "models/connect", connection);
         for (const botId of ids)

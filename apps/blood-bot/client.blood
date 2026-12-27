@@ -101,6 +101,7 @@ priv fn open_thread(mut s:State,id:str,side:str) {
     if s.side.id.is_empty() && side.is_empty() {switch_history(mut s,id)}
     else {clear_history(mut s)}
     s.side=SideChat {id:side.clone()}
+    s.dictation=Dictation {}
     s.activity=Activity {}
     s.search = false
     s.query = ""
@@ -228,6 +229,7 @@ priv fn update(mut s: State, e: Event) -> bool {
     if action == "sidebar" { s.sidebar = !s.sidebar; return true }
     if action == "search" {s.sidebar=true; s.activity=Activity {}; s.search = !s.search; s.query = ""; return true }
     if action == "dismiss" {
+        if s.dictation.active {return dictation_action(mut s,"dictation-cancel")}
         if s.creation.saving && s.creating { return false }
         if !s.browser.app.is_null() {s.browser=AppBrowser {};return true}
         if !s.settings.section.is_empty() {s.settings.section="";return true}
@@ -256,10 +258,12 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.draft = ""
         s.email = ""
         s.name = ""
-        s = State { cloud:s.cloud, origin:s.origin.clone(), access:s.access.clone(), reactions:s.reactions.clone(), workspace_apps:s.workspace_apps.clone(), approval_modes:s.approval_modes.clone(), builtin_tools:s.builtin_tools.clone(), dark: s.dark, generation: s.generation+1, serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone() }
+        s = State { voice_policy:s.voice_policy.clone(), cloud:s.cloud, origin:s.origin.clone(), access:s.access.clone(), reactions:s.reactions.clone(), workspace_apps:s.workspace_apps.clone(), approval_modes:s.approval_modes.clone(), builtin_tools:s.builtin_tools.clone(), dark: s.dark, generation: s.generation+1, serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone() }
         s.out.push(Request { key: "bye", path: "/api/auth/sign-out", body: "{}", space: "" })
         return true
     }
+    if action=="dictate" || action.starts_with("dictation-") {return dictation_action(mut s,action)}
+    if action=="send" && s.dictation.active {return false}
     if action.starts_with("side-") {return side_action(mut s,action,data,e.status)}
     if action.starts_with("phones-") {return phone_response(mut s,action,e)}
     if action.starts_with("takeover-") {return takeover_action(mut s,action,data,e.status)}

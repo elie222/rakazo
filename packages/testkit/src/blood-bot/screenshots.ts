@@ -15,6 +15,20 @@ export interface Frame {
   streams: string[];
 }
 
+export function emptyFrame(): Frame {
+  return {
+    connected: false,
+    rail: 0,
+    name: "",
+    sequence: 0,
+    transcript: [],
+    labels: [],
+    buttons: [],
+    draft: "",
+    streams: [],
+  };
+}
+
 export async function saveFrame(dir: string, name: string, dimensions: number[]) {
   const bytes = await readFile(resolve(dir, "frame.bgra"));
   const [width, height] = dimensions;

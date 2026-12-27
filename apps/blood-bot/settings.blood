@@ -3,6 +3,7 @@ namespace bloodbot
 priv struct Settings {
     section: str = "", query: str = "", name: str = "", error: str = ""
     phones:Phones=Phones {}
+    voice:VoiceSettings=VoiceSettings {}
     review: std.json.Value = .Null
     editor: SettingsEditor = SettingsEditor {}
     styles:bool=false
@@ -24,7 +25,7 @@ priv fn settings_pages() -> Vec<SettingsPage> {
         SettingsPage { title: "Spaces", symbol: "square.3.layers.3d", description: "Spaces keep work apart. Bots, chats, memory and computers never cross between them." },
         SettingsPage { title: "Skills", symbol: "book", path: "agentSkills/list", keywords: "instructions" },
         SettingsPage { title: "Memory", symbol: "brain", path: "memory/list", description: "What your bots remember between chats." },
-        SettingsPage { title: "Voice", symbol: "speaker.wave.2", path: "voice/status", description: "Calls, dictation, and replies read aloud." },
+        SettingsPage { title: "Voice", symbol: "speaker.wave.2", description: "Calls, dictation, and replies read aloud." },
         SettingsPage { title: "Messaging", symbol: "message", path: "messaging/status", description: "Chat with your bots from other apps." },
         SettingsPage { title: "Usage", symbol: "gauge.with.dots.needle.33percent", path: "usage/summary", keywords: "tokens" },
         SettingsPage { title: "Labs", symbol: "flask", keywords: "mail calendar" }
@@ -38,6 +39,7 @@ priv fn lab_enabled(me: std.json.Value, name: str) -> bool {
 }
 
 priv fn settings_failed(mut s: State, key: str) -> bool {
+    if key.starts_with("pref:voice:") {return voice_failed(mut s,key)}
     if !s.settings.editor.pending.is_empty() && key == s.settings.editor.pending {
         s.settings.editor.pending = ""
         s.settings.error = if key.starts_with("pref:read:") { "Couldn’t open this item. Try again." } else { "Couldn’t save this change. Try again." }
@@ -94,6 +96,7 @@ priv fn settings_action(mut s: State, key: str, data: std.json.Value) -> bool {
         rpc(mut s,"pref:Memory","memory/list",r#""scope":"user""#)
     }
     if (s.settings.section=="Spaces" || s.settings.section=="Organization") && people_action(mut s,key,data) {return true}
+    if s.settings.section=="Voice" && voice_action(mut s,key,data) {return true}
     if s.settings.section=="Models" && models_action(mut s,key,data) {return true}
     if editor_action(mut s,key,data) { return true }
     if key=="pick-style" {s.settings.styles = !s.settings.styles;return true}
@@ -118,7 +121,9 @@ priv fn settings_action(mut s: State, key: str, data: std.json.Value) -> bool {
             s.settings.error = ""
             s.settings.details = .Null
             s.settings.phones=Phones {}
-            if title=="Computers" {phone_request(mut s,"list","")}
+            s.settings.voice=VoiceSettings {}
+            if title=="Voice" {voice_load(mut s,"account","")}
+            else if title=="Computers" {phone_request(mut s,"list","")}
             else if title=="Approvals" {
                 s.settings.review=.Null
                 rpc(mut s,"pref:review","autoReview/get",r#""scope":"account""#)
@@ -384,6 +389,7 @@ priv fn settings_details(mut v: ui.View<Msg>, s: State, t: Theme) {
         v.end(move group)
         return
     }
+    if section=="Voice" {voice_view(mut v,s,t);return}
     if section == "Computers" {
         phones_view(mut v,s,t)
         let group = settings_group(mut v,t,"Cloud computer")
@@ -416,10 +422,6 @@ priv fn settings_details(mut v: ui.View<Msg>, s: State, t: Theme) {
     } else if section == "Messaging" {
         let n = get(data,"identities").len()
         setting_info(mut v,t,"Linked accounts","$n")
-    } else if section == "Voice" {
-        setting_info(mut v,t,"Voice calls",if get(data,"ready").as_bool() ?? false { "Ready" } else { "Not configured" })
-        settings_line(mut v,t,"line")
-        setting_info(mut v,t,"Dictation",if get(data,"transcribe").as_bool() ?? false { "Ready" } else { "Not configured" })
     } else {
         let list = if section=="Spaces" { s.spaces } else if section=="Organization" { get(data,"organizations") } else { data }
         if list.len()==0 {

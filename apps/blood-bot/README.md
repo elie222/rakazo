@@ -8,6 +8,18 @@ Press **⌘K** to search chats, actions, Spaces and settings. The account menu o
 
 ![Blood Bot showing account approval settings and a tool rule](../../docs/screenshots/native/blood-approvals.png)
 
+## Dictation
+
+In **Settings → Voice**, choose **Account** or **This Space** before saving a provider, voice, or model. Use a saved connection or configure protected credentials in the web app. Mac dictation uses system speech recognition independently of that selection.
+
+![Blood voice settings](../../docs/screenshots/native/blood-voice.png)
+
+Choose **Dictate** beside the message field. Finish to append the transcript to your draft, or cancel to discard it. Switching chats cancels dictation. Review the text before sending.
+
+Blood builds the same macOS speech helper as Electron. Allow microphone and speech recognition access when prompted. macOS uses on-device recognition where available. Apple may process audio for other languages.
+
+![Blood dictation with simulated speech](../../docs/screenshots/native/blood-dictation.png)
+
 ## Side chats
 
 In a one-on-one chat, choose **Start side chat** in the header to ask a separate question about the latest message, or send `/btw` followed by your question. To ask about an earlier message, click it and choose **Start side chat here**. **Back to main chat** returns to the original conversation. Reopen the side chat under its starting message. If you leave before sending, **Continue side chat draft** brings back your question during the same session.
@@ -48,7 +60,8 @@ pnpm blood-bot:dev
 
 Choose **Sign in with demo account**. The launcher starts a temporary database and a local API with scripted replies. Quitting discards the session.
 
-- `pnpm blood-bot:verify` runs the Blood tests and captures screenshots of the native client.
+- `pnpm blood-bot:verify` runs the Blood tests and captures screenshots of the native client. The verification build simulates speech and never opens the microphone.
+- `pnpm blood-bot:verify --voice` checks account and Space defaults and disconnect confirmation against a disposable API.
 - `pnpm blood-bot:verify --side-chat` checks draft recovery and reopens a saved question against a disposable API.
 - After building the verification app, `bash apps/blood-bot/local.sh --verify --choose-server` tests server selection against a disposable local API.
 - `pnpm blood-bot:showcase --never-ask` runs a scripted demo with simulated Gmail and a test computer.

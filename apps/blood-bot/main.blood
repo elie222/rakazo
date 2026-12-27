@@ -10,6 +10,7 @@ priv struct Draft {
     reply: str = "", quote_text: str = ""
 }
 priv struct State {
+    dictation:Dictation=Dictation {}, voice_policy:std.json.Value=.Null
     side:SideChat=SideChat {}, side_drafts:Map<str,str>=Map.new()
     approval_modes:std.json.Value = .Null
     builtin_tools:std.json.Value = .Null, open_path:str=""
@@ -91,6 +92,7 @@ priv fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             c.focus(ui.key("window").child("commands").child("panel").child("query"))
         }
         "connection-name" => s.work.connection.name=m.label.clone()
+        "voice-value" => s.settings.voice.value=m.label.clone()
         "settings-query" => s.settings.query=m.label.clone()
         "settings-name" => s.settings.name=m.label.clone()
         "apps-query" => s.work.query=m.label.clone()
@@ -166,6 +168,8 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     s.workspace_apps=std.json.Value.parse(std.bytes.to_str(apps.view_of()) ?? "") ?? {return 5}
     let modes=std.sys.Fs.read("$resources/approvals.json") ?? {return 5}
     s.approval_modes=std.json.Value.parse(std.bytes.to_str(modes.view_of()) ?? "") ?? {return 5}
+    let voice=std.sys.Fs.read("$resources/voice.json") ?? {return 5}
+    s.voice_policy=std.json.Value.parse(std.bytes.to_str(voice.view_of()) ?? "") ?? {return 5}
     let tools=std.sys.Fs.read("$resources/tools.json") ?? {return 5}
     s.builtin_tools=std.json.Value.parse(std.bytes.to_str(tools.view_of()) ?? "") ?? {return 5}
     let bytes=std.sys.Fs.read("$resources/palette.json") ?? {return 5}
@@ -193,6 +197,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         if pixels.len()==9216 {s.symbols.insert("mark-$name",sh.upload_image(pixels.view_of(),48,48))}
     }
     let core = http.ClientReactorCore.open(cfg) ?? { return 4 }
+    let speech=Vec.new_linear<SpeechChild>()
     let web=Vec.new_linear<CloudCall>()
     let active: Vec<Flight> = []
     let readers = Vec.new_linear<Reader>()
@@ -238,6 +243,11 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
                 if w.rect_of(id) is .Some(rect) {s.chat_menu.top=rect.y}
             }
         }
+        if s.dictation.active && (s.creating || !s.menu.is_empty() || !s.settings.section.is_empty() || !s.browser.app.is_null() || !s.organize.mode.is_empty() || !s.work.panel.is_empty()) {
+            s.dictation=Dictation {}
+            changed=true
+        }
+        if driver_speech(mut s,mut speech) {changed=true}
         if !s.open_path.is_empty() {
             let path=std.mem.take(mut s.open_path)
             if cloud && s.signed && (path.starts_with("/app/") || path.starts_with("/app?")) {
@@ -309,6 +319,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         wait = if !s.out.is_empty() || !s.pending.is_empty() || core.has_events() { 0 } else if !active.is_empty() && (!s.connected || active.len()>2) { 1 } else if w.wants_frame() || s.busy { 6 } else { 32 }
     }
     for reader in move readers { let _ = core.submit_close(move reader.body, true, std.sys.Clock.now()) }
+    for c in move speech {c.child.abort()}
     for call in move web {call.child.abort()}
     core.shutdown()
     0

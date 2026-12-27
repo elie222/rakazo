@@ -260,6 +260,15 @@ priv fn chat(mut v: ui.View<Msg>, s: State, t: Theme) {
         }
         v.end(move people)
     }
+    if s.dictation.active {
+        let listening=v.open_row("dictation",ui.Box {align:.Center,gap:8.0,pad:ui.Insets.xy(12.0,6.0),style:fill(mut v,t.raised,15.0)})
+        v.system_symbol("wave","waveform",18.0,16.0,1,.Color {color:t.ink})
+        let status=if s.dictation.stopping {"Finishing dictation…"} else if s.dictation.text.is_empty() {"Listening…"} else {s.dictation.text.clone()}
+        text(mut v,"status",elide(mut v,status,width-2.0*pad-110.0,14.0),14.0,0,t.ink)
+        v.space()
+        icon(mut v,t,"dictation-cancel","Cancel dictation","xmark",false)
+        v.end(move listening)
+    }
     let composer = v.open_row("composer", ui.Box { h: .Fixed(52.0), align: .Center, pad: ui.Insets.xy(9.0, 6.0), gap: 6.0, style: glass(mut v,s.dark,26.0) })
     let add=v.open_row("pick",ui.Box {w:.Fixed(32.0),h:.Fixed(32.0),align:.Center,justify:.Center,style:v.style(ui.Style {bg:.Some(t.raised),radius:16.0,border_w:1.0,border:.Some(t.ink.with_alpha(0.11)),hover_bg:.Some(t.active)})})
     v.on_click(click("attach","Attach file"))
@@ -269,7 +278,10 @@ priv fn chat(mut v: ui.View<Msg>, s: State, t: Theme) {
     v.field("message",placeholder,s.draft,ui.FieldSpec {style:v.style(ui.Style {font:ui.Font.sized(15.0,0),bg:.Some(ui.Color.srgb(0,0,0,0.0)),color:.Some(if s.draft.is_empty() {t.muted} else {t.ink}),pad:ui.Insets.xy(8.0,6.0)})},|move x:str| {Msg {key:"draft",label:move x}})
     v.on_key(.Enter,ui.Mods {cmd:!s.settings.send_enter},click("send","Send"))
     if s.members.len()>0 && s.mention.is_empty() {icon(mut v,t,"mentions","Mention a bot","at",false)}
-    if s.busy { icon(mut v, t, "stop", "Stop", "stop.fill", true) }
+    if !s.dictation.active {icon(mut v,t,"dictate","Dictate","mic",false)}
+    if s.dictation.active {
+        if !s.dictation.stopping {icon(mut v,t,"dictation-stop","Finish dictation","stop.fill",true)}
+    } else if s.busy { icon(mut v, t, "stop", "Stop", "stop.fill", true) }
     else { icon(mut v, t, "send", "Send", "arrow.up", !s.draft.is_empty() || !s.attachment.is_empty()) }
     v.end(move composer)
     v.end(move bottom)
