@@ -33,12 +33,15 @@ export function threadMediaViewport(viewport: () => MeasurableView | null) {
     };
   }
 
-  function observe(element: MeasurableView, onVisible: () => void) {
+  /** Reports the first time `element` is in view, or with `onHidden` where it is at every check. */
+  function observe(element: MeasurableView, onVisible: () => void, onHidden?: () => void) {
     function check(top: number, bottom: number) {
       const bounds = element.getBoundingClientRect();
       if (bounds.height > 0 && bounds.top < bottom && bounds.bottom > top) {
-        pending.delete(check);
+        if (!onHidden) pending.delete(check);
         onVisible();
+      } else {
+        onHidden?.();
       }
     }
     pending.add(check);

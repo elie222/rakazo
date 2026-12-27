@@ -8,19 +8,26 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import PeerChat from "../../app/peer-chat";
 import { queryClient } from "../query/query";
+import type { threadMediaViewport } from "../thread/scroll/thread-media-viewport";
 
-const { rpc, back, scrollToEnd, scrollProps } = vi.hoisted(() => ({
+const { rpc, back, scrollToEnd, scrollProps, pageViewport } = vi.hoisted(() => ({
+  pageViewport: { current: null as ReturnType<typeof threadMediaViewport> | null },
   rpc: vi.fn(),
   back: vi.fn(),
   scrollToEnd: vi.fn(),
   scrollProps: {
-    current: {} as { onContentSizeChange?: () => void; onScrollBeginDrag?: () => void },
+    current: {} as {
+      onContentSizeChange?: () => void;
+      onScrollBeginDrag?: () => void;
+      onScroll?: () => void;
+    },
   },
 }));
 
 vi.mock("../pages/page-card-detail", () => ({ useChatOnScreen: vi.fn() }));
 vi.mock("../pages/page-card", async () => {
   const { createContext, useContext } = await import("react");
+  const { ThreadMediaViewportContext } = await import("../thread/scroll/thread-media-viewport");
   const NewestPageCards = createContext(new Map<string, string>());
   return {
     NewestPageCards,
@@ -30,8 +37,9 @@ vi.mock("../pages/page-card", async () => {
     }: {
       block: { title: string; pageId: string; version: number };
       messageId: string;
-    }) =>
-      createElement(
+    }) => {
+      pageViewport.current = useContext(ThreadMediaViewportContext);
+      return createElement(
         "div",
         {
           "data-testid": "peer-page",
@@ -39,7 +47,8 @@ vi.mock("../pages/page-card", async () => {
             useContext(NewestPageCards).get(block.pageId) !== `${messageId}:${block.version}`,
         },
         block.title,
-      ),
+      );
+    },
   };
 });
 vi.mock("../../components/native/native-action-button", () => ({
@@ -100,7 +109,8 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ botId: "chief", botName: "Chief", peerBotId: "peer" }),
 }));
 vi.mock("react-native", () => {
-  const view = ({ children }: { children?: ReactNode }) => createElement("div", null, children);
+  const view = ({ children, ref }: { children?: ReactNode; ref?: Ref<HTMLDivElement> }) =>
+    createElement("div", { ref }, children);
   return {
     Platform: { OS: "android" },
     StyleSheet: { create: (styles: unknown) => styles },
@@ -320,4 +330,49 @@ it("keeps the chat on screen when a later re-read fails", async () => {
 
   expect(screen.textContent).toContain("note 39");
   expect(screen.textContent).not.toContain("Could not load this chat");
+});
+
+it("tells its page cards when scrolling takes them out of view", async () => {
+  await open([
+    {
+      id: "wake",
+      role: "bot",
+      runId: "run",
+      createdAt: "1",
+      blocks: [
+        { kind: "bot_message_received", fromBotId: "peer", fromBotName: "Peer", text: "Report" },
+      ],
+    },
+    {
+      id: "page",
+      role: "bot",
+      runId: "run",
+      createdAt: "2",
+      blocks: [{ kind: "page", pageId: "page", title: "Plan", version: 1 }],
+    },
+  ]);
+  const bounds = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(() => new DOMRect(0, 0, 320, 600));
+  const onHidden = vi.fn();
+  vi.useFakeTimers({ toFake: ["performance", "setTimeout", "clearTimeout"] });
+  try {
+    act(() => {
+      pageViewport.current?.observe(
+        { getBoundingClientRect: () => new DOMRect(0, 700, 320, 180) },
+        vi.fn(),
+        onHidden,
+      );
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(80));
+    await act(async () => vi.advanceTimersByTimeAsync(80));
+    onHidden.mockClear();
+    act(() => scrollProps.current.onScroll?.());
+    await act(async () => vi.advanceTimersByTimeAsync(80));
+    await act(async () => vi.advanceTimersByTimeAsync(80));
+    expect(onHidden).toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+    bounds.mockRestore();
+  }
 });
