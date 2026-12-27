@@ -90,6 +90,12 @@ function builtinParameters(tool: ConnectorTool) {
     return Type.Object({
       command: Type.String(),
       cwd: Type.Optional(Type.String()),
+      ...(tool.name === "shell"
+        ? {
+            timeout_seconds: Type.Optional(Type.Integer({ minimum: 5, maximum: 600 })),
+            background: Type.Optional(Type.Boolean()),
+          }
+        : {}),
       ...(tool.name === "user_computer_shell"
         ? { computerId: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })) }
         : {}),

@@ -334,6 +334,12 @@ function toAgentTool(
             : {}),
           // The executor chooses the default: the bot's folder, or the user's home.
           ...(raw.cwd ? { cwd: String(raw.cwd) } : {}),
+          ...(tool.name === "shell" && raw.background !== undefined
+            ? { background: raw.background }
+            : {}),
+          ...(tool.name === "shell" && raw.timeout_seconds !== undefined
+            ? { timeout_seconds: raw.timeout_seconds }
+            : {}),
         };
       }
       if (tool.name === "run_subagent") {

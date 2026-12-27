@@ -48,7 +48,7 @@ export const attachFileWithScreenshot: ConnectorTool = {
 };
 
 const SHELL_DESCRIPTION =
-  "Run a command on this bot's computer. cwd defaults to the bot's folder on a Team Computer and the workspace root on a Private Computer. Tell the user any one-time code or sign-in URL in the output. Commands stop after a few minutes, so on Linux or macOS start longer work, such as a coding agent CLI, as its own statement `nohup <command> < /dev/null > <log> 2>&1 &`, never after `&&`, and read the log.";
+  "Run a command on this bot's computer. cwd defaults to the bot's folder on a Team Computer and the workspace root on a Private Computer. Tell the user any one-time code or sign-in URL in the output. Foreground commands use the default timeout (pass timeout_seconds up to 600 if needed). On POSIX shells, pass background: true for long-running work to launch detached (returns { pid, logPath }), then poll with `kill -0 <pid>` and `tail -n 40 <logPath>`.";
 
 /** The shell description, naming the offered tool that opens this bot's screen, if any. */
 export function shellDescription(screenTool: "computer_observe" | "browser_snapshot" | undefined) {
@@ -322,6 +322,8 @@ export const computerTools: ConnectorTool[] = [
       properties: {
         command: { type: "string" },
         cwd: { type: "string" },
+        timeout_seconds: { type: "integer", minimum: 5, maximum: 600 },
+        background: { type: "boolean" },
       },
       required: ["command"],
     },

@@ -1,5 +1,6 @@
 import type { ProcessEvent } from "@rakazo/adapter-kit";
 import { SandboxCwdMissingError } from "@rakazo/adapter-kit";
+import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../assembly/run-context.js";
@@ -34,7 +35,7 @@ function setup(stream: AsyncIterable<ProcessEvent>) {
           });
         },
       },
-      sandbox: { execute: () => stream },
+      sandbox: { execute: vi.fn(() => stream) },
     },
     run: { spaceId: "space-1" },
     runId: "run-1",
@@ -141,5 +142,47 @@ describe("shell Activity events", () => {
         /cwd \/tmp\/build is not an existing directory inside your home \(\/home\/user\/workspace\)/,
       ),
     });
+  });
+
+  it("uses sandboxCommandTimeoutMs by default and clamps timeout_seconds to 5..600", async () => {
+    const runWith = async (timeout_seconds?: unknown) => {
+      async function* stream(): AsyncGenerator<ProcessEvent> {
+        yield { type: "exit", code: 0 };
+      }
+      const { ctx, call } = setup(stream());
+      if (timeout_seconds !== undefined) {
+        (call.args as Record<string, unknown>).timeout_seconds = timeout_seconds;
+      }
+      await shell(ctx, call);
+      const execute = ctx.deps.sandbox.execute as unknown as ReturnType<typeof vi.fn>;
+      return (execute.mock.calls[0]?.[1] as { timeoutMs?: number } | undefined)?.timeoutMs;
+    };
+    expect(await runWith()).toBe(sandboxCommandTimeoutMs());
+    expect(await runWith(1)).toBe(5_000);
+    expect(await runWith(300)).toBe(300_000);
+    expect(await runWith(9999)).toBe(600_000);
+  });
+
+  it("launches background: true detached with setsid and returns pid and logPath immediately", async () => {
+    async function* stream(): AsyncGenerator<ProcessEvent> {
+      yield { type: "stdout", data: "42424\n" };
+      yield { type: "exit", code: 0 };
+    }
+    const { ctx, call, events, onShellStillRunning } = setup(stream());
+    (call.args as Record<string, unknown>).background = true;
+    const result = await shell(ctx, call);
+    expect(result).toMatchObject({
+      pid: 42424,
+      running: true,
+      logPath: expect.stringMatching(/^\/tmp\/rakazo-bg-\d+-[a-f0-9]{8}\.log$/),
+      notice: expect.stringContaining("kill -0 42424"),
+    });
+    const execute = ctx.deps.sandbox.execute as unknown as ReturnType<typeof vi.fn>;
+    const req = execute.mock.calls[0]?.[1] as { argv: string[]; timeoutMs: number };
+    expect(req.argv[0]).toBe("bash");
+    expect(req.argv[2]).toContain("setsid");
+    expect(req.timeoutMs).toBe(15_000);
+    expect(onShellStillRunning).not.toHaveBeenCalled();
+    expect(events.at(-1)).toMatchObject({ status: "done", exitCode: 0 });
   });
 });
