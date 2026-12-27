@@ -171,7 +171,9 @@ BOAT_SEED=20261227 BOAT_PATH=0:1:2:2 BOAT_RUNS=1 pnpm exec vitest run boat-simul
 
 Add actions and assertions to [runScenario](../packages/adapters/src/providers/computer/boat/boat-simulation.test.ts). Each run recreates providers over the same fake service and cleanup records. Time, deadlines and jitter are controlled. CI samples 100 sequences of up to 12 actions. Separate tests enumerate all 9 two-attempt command plans and 81 four-attempt cleanup plans over three outcomes per attempt. Success can leave an unused suffix.
 
-Cleanup assumes an abandoned start with a known ID and a later successful cleanup pass. The tests use in-memory records and explicitly invoke that pass. If an entire create response disappears, replay in the fake requires retaining the original idempotency key. A fresh provider start currently generates another key and cannot record the first machine without its ID. To reproduce, queue `api.next("create", { after: loseReply })` before provisioning, catch the failure and provision again through `restart()`. Compare `api.creates.length` with `records.due.size`.
+[Boat keeps create keys for 24 hours](https://docs.boat.dev/api/v1). Computer provisioning saves a random nonce and the chosen template under the boot claim before allocating. If both replies disappear, the next boot can request the original machine with the same account and body, even when a fresh snapshot lookup would choose a different template. A changed machine size produces a different key. After a machine returns, the provider records it for cleanup and the boot retires the nonce before setup can fail.
+
+The simulation assumes an abandoned start with a known ID and a later successful cleanup pass. A PostgreSQL regression in `machine-cleanup.postgres.test.ts` also exercises a late response after loss of the boot claim. A create that never returns an ID and is never retried within Boat’s retention window cannot be reconciled by ID. Standalone SDK calls, snapshot builds and dev sandboxes get the immediate keyed retry only.
 
 ### Docker desktop lifecycle regression
 

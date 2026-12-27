@@ -1,5 +1,6 @@
 import { FetchError } from "@boatdev/sdk";
 import { deferred } from "@rakazo/core/test-async";
+import { vi } from "vitest";
 import { FakeBoatApi } from "./boat-sandbox.test-support.js";
 
 type Operation = "create" | "resume" | "recover" | "command" | "deleteSandbox";
@@ -10,6 +11,15 @@ type Effect = () => void | Promise<void>;
 export class BoatSimulation extends FakeBoatApi {
   private readonly scripts = new Map<Operation, Partial<Record<Phase, Effect>>[]>();
   readonly events: { operation: Operation; phase: Phase; at: number }[] = [];
+
+  /** Keep signed uploads and downloads inside this simulation during workspace restore. */
+  routeTransfers() {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (init?.method !== "PUT") return this.serveDownload(String(url));
+      this.completeUpload(String(url), new Uint8Array(init.body as Buffer));
+      return new Response(null, { status: 204 });
+    });
+  }
 
   next(operation: Operation, effects: Partial<Record<Phase, Effect>>) {
     const queue = this.scripts.get(operation) ?? [];

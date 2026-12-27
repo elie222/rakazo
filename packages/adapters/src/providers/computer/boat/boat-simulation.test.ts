@@ -86,17 +86,39 @@ it("does not allocate on a billing refusal and releases the shared start for a l
   expect(api.creates).toHaveLength(1);
 });
 
-it("can retrieve an accepted create after losing the whole reply if the caller kept the key", async () => {
-  const api = new BoatSimulation();
-  const client = () => createBoatClient({ apiKey: "test-key" }, api);
-  const create = { idempotencyKey: "synthetic-start" };
-  api.next("create", { after: loseReply });
-  await expect(client().create(create)).rejects.toBeInstanceOf(SandboxUnresponsiveError);
-  expect(api.creates).toHaveLength(1);
+it.each(["lost", "gateway", "in progress"])(
+  "recovers a keyed create after a %s reply",
+  async (failure) => {
+    const { api, restart, records } = simulation();
+    api.next("create", {
+      after: () => {
+        if (failure === "lost") loseReply();
+        if (failure === "gateway") throw boatError(502, "bad_gateway", "No reply");
+        throw boatError(409, "idempotency_in_progress", "Still creating");
+      },
+    });
+    const pending = restart().provision(request, context);
+    await vi.advanceTimersByTimeAsync(1000);
+    const { id } = await pending;
+    expect(api.events.filter((e) => e.operation === "create" && e.phase === "before")).toHaveLength(
+      2,
+    );
+    expect(api.creates).toHaveLength(1);
+    expect([...records.due.keys()]).toEqual([id]);
+  },
+);
 
-  const { sandbox } = await client().create(create);
-  expect(api.state(sandbox.id)).toBe("ready");
-  expect(api.creates).toHaveLength(1);
+it("does not resubmit a conflicting key or change it to bypass a refusal", async () => {
+  const { api, restart } = simulation();
+  api.next("create", {
+    before: () => {
+      throw boatError(409, "idempotency_key_reused", "Different request");
+    },
+  });
+  await expect(restart().provision(request, context)).rejects.toMatchObject({
+    code: "idempotency_key_reused",
+  });
+  expect(api.creates).toHaveLength(0);
 });
 
 function unsent(): never {

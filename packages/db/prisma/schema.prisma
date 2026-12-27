@@ -2583,6 +2583,10 @@ model Computer {
   homeDiskMountTokenId    String?
   kind                    String
   providerRef             String?
+  /// Random nonce for an allocation whose provider reply may have been lost.
+  pendingCreateKey        String?
+  /// Pin the original template even if its availability changes before the retry.
+  pendingCreateTemplate   String?
   state                   String                   @default("stopped")
   controlHolder           String                   @default("none")
   controlLeaseId          String?
