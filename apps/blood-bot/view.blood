@@ -356,6 +356,15 @@ priv fn stamp(iso: str, today: std.time.Date, long: bool) -> str needs { std.sys
 priv fn update_dates(mut s: State) needs { std.sys.Clock } {
     let now = std.sys.Clock.wall()
     let today = (std.time.local(now) ?? std.time.utc(now)).date
+    if s.browser.form.active {
+        let fields=get(s.browser.selected,"fields")
+        for i in 0..s.browser.form.cells.len() {
+            let cell=s.browser.form.cells[i]
+            if cell.dirty || cell.text.len()<=10 || field(fields.at(i) ?? .Null,"type")!="date" {continue}
+            let ts=std.time.parse_rfc3339(cell.text) ?? {continue}
+            s.browser.form.cells[i].text=std.time.format_date((std.time.local(ts) ?? std.time.utc(ts)).date)
+        }
+    }
     if field(s.browser.app,"id")=="calendar" {
         let start=std.time.Timestamp {ns:s.browser.start}
         let end=std.time.Timestamp {ns:s.browser.start+CALENDAR_SPAN}

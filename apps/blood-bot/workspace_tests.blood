@@ -37,7 +37,7 @@ test "mail changes apply only through the displayed message and refresh the same
     assert s.out[2].body==s.out[0].body
 }
 
-test "new records require a title and leave complex lists to the full editor" {
+test "new records require a title and leave relation-only lists read-only" {
     let s=State {}
     s.browser.app=std.json.Value.parse(r#"{"id":"collections"}"#)?
     s.browser.selected=std.json.Value.parse(r#"{"id":"list","fields":[{"id":"owner","type":"relation"}]}"#)?
@@ -46,7 +46,7 @@ test "new records require a title and leave complex lists to the full editor" {
     assert app_browser_action(mut s,"record-new",.Null)
     assert app_browser_action(mut s,"record-save",.Null)
     assert s.out.len()==0
-    s.browser.form.values[0]="Maps"
+    record_input(mut s.browser,"record-line:0:0","Maps")
     assert app_browser_action(mut s,"record-save",.Null)
     assert s.out[0].body==r#"{"json":{"collectionId":"list","values":{"title":"Maps","done":false}}}"#
     assert !app_browser_action(mut s,"record-save",.Null)
@@ -118,4 +118,53 @@ test "calendar form preserves exact timed starts and retains drafts through fail
         assert calendar_action(mut s,"calendar-cancel")
         assert !s.browser.calendar.active
     }
+}
+
+test "record edits write only changed fields, including stable option IDs and typed clears" {
+    let s=State {space:"demo"}
+    s.browser.app=std.json.Value.parse(r#"{"id":"collections"}"#)?
+    s.browser.selected=std.json.Value.parse(r#"{"id":"list","fields":[{"type":"text","id":"name"},{"type":"relation","id":"related"},{"type":"select","id":"size","options":[{"id":"m","label":"Medium"}]},{"type":"multi_select","id":"features","options":[{"id":"w","label":"Waterproof"},{"id":"l","label":"Light"}]},{"type":"number","id":"cost"},{"type":"date","id":"startsAt"},{"type":"select","id":"old","options":[{"id":"current"}]}]}"#)?
+    s.browser.rows=std.json.Value.parse(r#"[{"id":"row","values":{"name":"Jacket","features":["l"],"cost":15,"related":["secret"],"old":"retired"}}]"#)?
+    assert app_browser_action(mut s,"record-edit:0",.Null)
+    record_input(mut s.browser,"record-line:1:0","ignored")
+    record_input(mut s.browser,"record-line:5:0","ignored")
+    assert app_browser_action(mut s,"record-options:2",.Null)
+    assert !app_browser_action(mut s,"record-pick:5",.Null)
+    assert app_browser_action(mut s,"record-pick:0",.Null)
+    assert app_browser_action(mut s,"record-options:3",.Null)
+    assert app_browser_action(mut s,"record-pick:0",.Null)
+    assert app_browser_action(mut s,"record-pick:1",.Null)
+    assert app_browser_action(mut s,"record-apply",.Null)
+    record_input(mut s.browser,"record-line:4:0","")
+    assert app_browser_action(mut s,"record-save",.Null)
+    assert s.out[0].body==r#"{"json":{"collectionId":"list","recordId":"row","values":{"size":"m","features":["w"],"cost":null}}}"#
+}
+
+test "record drafts validate numbers and dates and preserve commas in free-form list items" {
+    let s=State {}
+    s.browser.app=std.json.Value.parse(r#"{"id":"collections"}"#)?
+    s.browser.selected=std.json.Value.parse(r#"{"id":"list","fields":[{"type":"number","id":"cost","name":"Cost"},{"type":"date","id":"due","name":"Due"},{"type":"multi_select","id":"tags","name":"Tags","required":true},{"type":"email","id":"email"},{"type":"phone","id":"phone"},{"type":"url","id":"url"}]}"#)?
+    assert app_browser_action(mut s,"record-new",.Null)
+    record_input(mut s.browser,"record-line:0:0","NaN")
+    assert app_browser_action(mut s,"record-save",.Null)
+    assert s.out.is_empty() && s.error.contains("Cost")
+    record_input(mut s.browser,"record-line:0:0","12.5")
+    record_input(mut s.browser,"record-line:1:0","2026-02-29")
+    assert app_browser_action(mut s,"record-save",.Null)
+    assert s.out.is_empty() && s.error.contains("Due")
+    record_input(mut s.browser,"record-line:1:0","2028-02-29")
+    assert app_browser_action(mut s,"record-save",.Null)
+    assert s.out.is_empty() && s.error.contains("Tags")
+    record_input(mut s.browser,"record-line:2:0","Map, folded")
+    assert app_browser_action(mut s,"record-add:2",.Null)
+    record_input(mut s.browser,"record-line:2:1","Rain")
+    record_input(mut s.browser,"record-line:3:0","admin@example.test")
+    record_input(mut s.browser,"record-line:4:0","+1 555 0100")
+    record_input(mut s.browser,"record-line:5:0","https://example.test")
+    assert app_browser_action(mut s,"record-save",.Null)
+    let sent=get(get(std.json.Value.parse(s.out[0].body)?,"json"),"values")
+    assert get(sent,"cost").is_number() && field(sent,"due")=="2028-02-29"
+    assert get(sent,"tags").encode()==r#"["Map, folded","Rain"]"#
+    assert field(sent,"email")=="admin@example.test" && field(sent,"phone")=="+1 555 0100"
+    assert field(sent,"url")=="https://example.test"
 }

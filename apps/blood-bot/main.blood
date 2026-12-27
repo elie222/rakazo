@@ -74,11 +74,7 @@ priv fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     }
     if m.key=="remote-text" {s.work.remote.text=m.label.clone();return move c}
     if m.key.starts_with("calendar-field-") {calendar_input(mut s,m.key,m.label);return move c}
-    if m.key.starts_with("record-line:") {
-        let i=std.num.parse_u64(std.text.strip_prefix(m.key,"record-line:") ?? "") ?? {return move c}
-        if i<s.browser.form.values.len() && s.browser.form.saving.is_empty() && field(get(s.browser.selected,"fields").at(i) ?? .Null,"type")=="text" {s.browser.form.values[i]=m.label.clone()}
-        return move c
-    }
+    if m.key.starts_with("record-line:") {record_input(mut s.browser,m.key,m.label);return move c}
     if m.key.starts_with("settings-line:") {settings_input(mut s,m.key,m.label);return move c}
     if m.key.starts_with("organize-edit-") {organize_input(mut s,m.key,m.label);return move c}
     if m.key.starts_with("inspect-edit-") { inspector_input(mut s,m.key,m.label); return move c }

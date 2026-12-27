@@ -185,21 +185,7 @@ priv fn record_value(column:std.json.Value,value:std.json.Value)->str {
     if kind=="boolean" {return if value.as_bool() ?? false {"Yes"} else {"No"}}
     if kind=="number" {return value.encode()}
     if kind=="select" || kind=="multi_select" {
-        let options=get(column,"options")
-        let result=""
-        for i in 0..options.len() {
-            let option=options.at(i) ?? .Null
-            let id=field(option,"id")
-            let chosen=(value.as_str() ?? "")==id
-            if kind=="multi_select" {
-                for j in 0..value.len() {if ((value.at(j) ?? .Null).as_str() ?? "")==id {chosen=true}}
-            }
-            if chosen {
-                if !result.is_empty() {result.push(", ")}
-                result.push(field(option,"label"))
-            }
-        }
-        return result
+        return record_labels(column,record_cell(column,value))
     }
     value.as_str() ?? ""
 }
@@ -253,7 +239,7 @@ priv fn workspace_row(mut v:ui.View<Msg>,t:Theme,b:AppBrowser,i:u64) {
         if field(item,"status")=="done" {title="✓ $title"}
     } else {detail=field(item,"botName")}
     if link {v.on_click(click("workspace-row:$i",title))}
-    if key=="collections" && !link && simple_list(b.selected) {v.on_click(click("record-edit:$i","Edit $title"))}
+    if key=="collections" && !link && editable_list(b.selected) {v.on_click(click("record-edit:$i","Edit $title"))}
     if !title.is_empty() {v.text_box("title",title,.Fill,.Hug,v.style(ui.Style {font:ui.Font.sized(15.0,1),color:.Some(t.ink)}))}
     if !detail.is_empty() {detail_text(mut v,t,"body",detail)}
     if key=="calendar" && (get(item,"editable").as_bool() ?? false) && !field(item,"recordId").is_empty() && b.saving.is_empty() {
@@ -280,7 +266,7 @@ priv fn app_browser_view(mut v:ui.View<Msg>,s:State,t:Theme) {
     text(mut v,"title",elide(mut v,title,395.0,18.0),18.0,1,t.ink)
     v.space()
     if id=="artifacts" && b.selected.is_null() {dialog_button(mut v,t,"artifact-filter",if b.bots_only {"Show all files"} else {"Bots only"},true)}
-    if id=="collections" && !b.form.active && simple_list(b.selected) {dialog_button(mut v,t,"record-new","New record",true)}
+    if id=="collections" && !b.form.active && editable_list(b.selected) {dialog_button(mut v,t,"record-new","New record",true)}
     if id=="calendar" && !b.calendar.active {
         icon(mut v,t,"calendar-new","New event","plus",false)
         dialog_button(mut v,t,"calendar-today","Today",true)
