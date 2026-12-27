@@ -2,6 +2,8 @@ import type { SpendingCurrency, SpendingPeriod } from "@rakazo/contracts";
 import { MAX_SPENDING_LIMIT } from "@rakazo/contracts";
 import { wallClock, zonedDateTime } from "../primitives/time.js";
 
+export { formatMinorAmount } from "./minor-amount.js";
+
 // A symbol another currency shares is read as the one listed. Nearly every other dollar or pound is
 // worth less, so a page in one is over-counted; the Cayman Islands dollar, worth a little more, is the
 // exception, and the page browser's amount drops the "CI" before a bare "$".
@@ -89,32 +91,4 @@ export function spendingPeriodStart(
     period === "week" ? (new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7 : 0;
   const first = new Date(Date.UTC(year, month - 1, period === "month" ? 1 : day - back));
   return zonedDateTime(first.toISOString().slice(0, 10), zone) ?? first;
-}
-
-/**
- * An amount in minor units as money, such as "$12.50". With `wholeWithoutCents`, a whole amount
- * drops its cents, as prices show: "$12".
- */
-export function formatMinorAmount(
-  amount: number,
-  currency: string,
-  locale = "en-US",
-  { wholeWithoutCents = false }: { wholeWithoutCents?: boolean } = {},
-): string {
-  try {
-    const formatter = new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency: currency.toUpperCase(),
-    });
-    const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
-    const value = amount / 10 ** digits;
-    if (!wholeWithoutCents || !Number.isInteger(value)) return formatter.format(value);
-    return new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency: currency.toUpperCase(),
-      minimumFractionDigits: 0,
-    }).format(value);
-  } catch {
-    return `${(amount / 100).toFixed(2)} ${currency.toUpperCase()}`;
-  }
 }
