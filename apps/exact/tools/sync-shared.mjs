@@ -100,6 +100,7 @@ const CODE = {
   "avatar-set-request.prompt": "i18n/src/avatar-set-request.prompt",
   "import-need": "i18n/src/import-need",
   "activity-sections": "core/src/runs/activity-sections",
+  "record-format": "core/src/collections/record-format",
   "activity-filters": "core/src/runs/activity-filters",
   "messaging-requests": "core/src/messaging/messaging-requests",
   "room-settings": "core/src/bots/room-settings",
@@ -185,14 +186,24 @@ const modules = globSync("**/*.d.ts", { cwd: declarations })
       .split("\\")
       .join("/")
       .replace(/\.d\.ts$/, "");
+    // Exact traces each type import. Repeating one per schema node overflows the compiler's
+    // output buffer on large RPC declarations, so resolve each package once per module.
+    const imports = new Map();
     const body = readFileSync(join(declarations, file), "utf8")
+      .replace(/\bimport\("(zod|zod\/v4\/core|@orpc\/contract)"\)\./g, (_, specifier) => {
+        if (!imports.has(specifier)) imports.set(specifier, `__exactType${imports.size}`);
+        return `${imports.get(specifier)}.`;
+      })
       .replace(
         /(\bfrom\s+|\bimport\(\s*|\bimport\s+)(["'])([^"']+)\2/g,
         (_, lead, quote, specifier) => `${lead}${quote}${moduleId(id, specifier)}${quote}`,
       )
       // Everything inside `declare module` is already ambient.
       .replace(/^(\s*)(export\s+)?declare\s+/gm, "$1$2");
-    return `declare module "${SCOPE}/${id}" {\n${body}\n}\n`;
+    const aliases = [...imports]
+      .map(([specifier, name]) => `import type * as ${name} from "${specifier}";\n`)
+      .join("");
+    return `declare module "${SCOPE}/${id}" {\n${aliases}${body}\n}\n`;
   });
 writeFileSync(
   join(out, "types.d.ts"),

@@ -18,6 +18,8 @@ component ArtifactScreen
     move: action
     changed: action
     back: action
+  inject
+    dialogScope: string
   // The version picked here, "" for the newest.
   state versionPick = ""
   resource shown = artifactShown(artifactId, versionPick, revision) as shape ArtifactShown else empty()
@@ -41,7 +43,7 @@ component ArtifactScreen
     else
       saveFile("artifact-save", shown.file, shown.savedName)
   action askDelete
-    showModal("delete-shown-artifact")
+    showModal(`delete-shown-artifact-${dialogScope}`)
   action confirmDelete
     send removed = removeArtifact(artifactId)
   action afterRemove
@@ -128,12 +130,12 @@ component ArtifactScreen
             IconButton(symbol="symbol:forward-chevron", label="Next artifact", fill="transparent", press=move(next), testId="artifact-next")
           else
             box width="control.sm"
-      dialog id="delete-shown-artifact" role="alertdialog" aria-label=`Delete "${shown.name}"?`
+      dialog id=`delete-shown-artifact-${dialogScope}` role="alertdialog" aria-label=`Delete "${shown.name}"?`
         text (shown.versions.length > 1 ? `This deletes all ${shown.versions.length} versions of this artifact. This can't be undone.` : "This can't be undone.")
-        button press=confirmDelete destructive=true commandfor="delete-shown-artifact" command="close"
+        button press=confirmDelete destructive=true commandfor=`delete-shown-artifact-${dialogScope}` command="close"
           testId="artifact-detail-delete-confirm"
           text "Delete"
-        button commandfor="delete-shown-artifact" command="close"
+        button commandfor=`delete-shown-artifact-${dialogScope}` command="close"
           text "Cancel"
 
 component ArtifactMedia

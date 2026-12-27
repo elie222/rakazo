@@ -1,7 +1,7 @@
 size 390x844
 answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null}
 answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token": "fixture-token.signature"}
-answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1"}}
+answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "labs":["dashboard","mail","calendar"]}}
 answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}, {"id": "s2", "name": "Work", "groups": [], "bots": []}]}}
 answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The report is ready."}]}]}}
 answer fetch "https://rakazo.test/rpc/threads/markRead" with 200 {"json": {"ok": true, "unreadAfterSeq": null}}
@@ -53,3 +53,59 @@ test "Activity filters a completed agent-message run when the active run does no
   tap "activity-clear"
   clock data
   expect tree has "activity-run-run-latest"
+
+test "Dashboard opens a request in its chat and filters resolved items"
+  answer fetch "https://rakazo.test/rpc/dashboard/list" with 200 {"json":{"items":[{"id":"request","messageId":"m2","title":"Confirm the meeting","botId":"b1","botName":"Research","groupId":null,"groupName":null}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "dashboard"
+  clock data
+  expect tree has "dashboard-row-request"
+  answer fetch "https://rakazo.test/rpc/dashboard/list" with 200 {"json":{"items":[]}}
+  type "dashboard-status" "resolved"
+  clock data
+  expect tree has "dashboard-empty"
+  answer fetch "https://rakazo.test/rpc/dashboard/list" with 200 {"json":{"items":[{"id":"request","messageId":"m2","title":"Confirm the meeting","botId":"b1","botName":"Research","groupId":null,"groupName":null}]}}
+  type "dashboard-status" "pending"
+  clock data
+  tap "dashboard-row-request"
+  clock data
+  clock settle
+  expect text "thread-title" == "Research"
+
+test "Workspace lists and mail open records from the selected Space"
+  answer fetch "https://rakazo.test/rpc/collections/list" with 200 {"json":[{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Project","type":"text"}]}]}
+  answer fetch "https://rakazo.test/rpc/collections/get" with 200 {"json":{"fields":[{"id":"title","name":"Project","type":"text"},{"id":"status","name":"Stage","type":"select","options":[{"id":"active","label":"In progress"}]}]}}
+  answer fetch "https://rakazo.test/rpc/collections/records/list" with 200 {"json":[{"id":"launch","values":{"title":"Spring launch","status":"active"}}]}
+  answer fetch "https://rakazo.test/rpc/mail/threads" with 200 {"json":{"threads":[{"id":"review","subject":"Launch review","mailboxId":"inbox","fromName":"Research"}]}}
+  answer fetch "https://rakazo.test/rpc/mail/thread" with 200 {"json":{"messages":[{"id":"note","fromName":"Research","text":"The launch is ready for review."}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "collections"
+  clock data
+  tap "workspace-row-projects"
+  clock data
+  expect text "workspace-detail-launch" == "Stage: In progress"
+  type "workspace-app" "mail"
+  clock data
+  expect tree missing "workspace-detail-launch"
+  tap "workspace-row-review"
+  clock data
+  expect text "workspace-detail-note" == "The launch is ready for review."
+
+  answer fetch "https://rakazo.test/rpc/calendar/range" with 200 {"json":[{"id":"planning","title":"Spring planning","startsAt":"2026-01-03T10:00:00.000Z","allDay":false}]}
+  type "workspace-app" "calendar"
+  clock data
+  expect text "workspace-event-planning" == "Spring planning"

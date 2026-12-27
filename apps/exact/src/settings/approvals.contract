@@ -19,6 +19,8 @@ component ApprovalsPane
     inset: number
     spaceId: string
     revision: number
+  inject
+    dialogScope: string
   state query = ""
   resource approvals = approvalSettings(spaceId) with revision as shape Approvals else empty()
   mutation modeSaved as shape Reply refreshes approvals
@@ -42,13 +44,13 @@ component ApprovalsPane
       send ruleSaved = removeApprovalRule(spaceId, id)
   action openAdd
     query = ""
-    showModal("approval-rule-add")
+    showModal(`approval-rule-add-${dialogScope}`)
   action closeAdd
-    close("approval-rule-add")
+    close(`approval-rule-add-${dialogScope}`)
   action search(v: string)
     query = v
   action add(value: string)
-    close("approval-rule-add")
+    close(`approval-rule-add-${dialogScope}`)
     query = ""
     if not busy
       send ruleSaved = addApprovalRule(spaceId, value)
@@ -83,7 +85,7 @@ component ApprovalsPane
             RuleGroup(group=g, enabled=(not busy), pickEffect=pickEffect, remove=remove)
         if ruleError != "" and not pending(ruleSaved)
           SettingsError(message=ruleError, testId="approval-rule-error")
-    dialog id="approval-rule-add" aria-label="Add rule" padding=0 border="1px solid border"
+    dialog id=`approval-rule-add-${dialogScope}` aria-label="Add rule" padding=0 border="1px solid border"
       border-radius="radius.sheet" background-color="popover" color="popover-foreground" width="min(360px, 90vw)"
       max-height="80vh" box-sizing="border-box" testId="approval-rule-picker"
       column gap=12 padding=16 min-width=0

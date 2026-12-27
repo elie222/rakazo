@@ -100,7 +100,8 @@ shape Signals
   pages: number
   messagePins: number
   artifacts: number
-  board: number
+  collections: number
+  mail: number
 
 // The Space's archived bots, then its archived groups.
 shape ArchivedChats

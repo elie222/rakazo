@@ -16,6 +16,8 @@ component PageScreen
     share: action
     back: action
     offerReply: action
+  inject
+    dialogScope: string
   resource shown = pageShown(pageId, theme, space) as shape PageShown else empty()
   derive frameId = `page-frame-${entry.id}`
   mutation heard as shape PageHeard queue then afterHeard
@@ -35,7 +37,7 @@ component PageScreen
     after(1, clearQuestion)
   action closeExpiredAction
     clearRequest()
-    close("page-action")
+    close(`page-action-${dialogScope}`)
   action clearQuestion
     asking = PageQuestionRequest(space="", chatKind="", chatId="", frame="", id="", text="", nonce="")
   action hear(text: string)
@@ -54,7 +56,7 @@ component PageScreen
             confirmed = false
             actionError = ""
             sharingRequired = false
-            showModal("page-action")
+            showModal(`page-action-${dialogScope}`)
       case none
         actionError = ""
   action clearRequest
@@ -128,9 +130,9 @@ component PageScreen
       else
         column flex=1 align-items="center" justify-content="center"
           progress aria-label="Loading"
-      dialog id="page-action" role="alertdialog" aria-label=actionTitle close=cancelAction testId="page-action"
+      dialog id=`page-action-${dialogScope}` role="alertdialog" aria-label=actionTitle close=cancelAction testId="page-action"
         text request.text testId="page-action-content"
-        button press=confirmAction commandfor="page-action" command="close" testId="page-action-confirm"
+        button press=confirmAction commandfor=`page-action-${dialogScope}` command="close" testId="page-action-confirm"
           text confirmLabel
-        button commandfor="page-action" command="close" testId="page-action-cancel"
+        button commandfor=`page-action-${dialogScope}` command="close" testId="page-action-cancel"
           text "Cancel"

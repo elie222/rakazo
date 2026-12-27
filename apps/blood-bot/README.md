@@ -4,6 +4,16 @@
 
 The macOS app uses Blood’s native UI and Metal. It talks to the same Rakazo API as the other clients. You can create bots, chat, connect apps and take control of a bot’s remote computer.
 
+Press **⌘K** to search chats, actions, Spaces and settings. The account menu opens Lists, Artifacts and archived chats, plus Dashboard, Mail and Calendar when enabled in Labs. Hover over a chat for its menu. Click a message to reply, copy, pin or react.
+
+![Blood Bot showing account approval settings and a tool rule](../../docs/screenshots/native/blood-approvals.png)
+
+## Shared behavior
+
+The [asset generator](../../packages/core/scripts/blood-bot-assets.mts) runs on each build. It reads the shared workspace routes, reaction choices, tool names, permission rules and approval mode transitions alongside the avatars and icons. Templates come from the server so creation uses the version you reviewed.
+
+Blood still has gaps. Lists with text and checkbox fields support adding and editing records. Other lists are read-only. Calendar can browse 30-day periods and mark editable events done or planned. Mail supports folders, read status and archiving. Composing still requires the web app. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Electron’s local server, phone pairing, live calls and desktop control shortcuts are unavailable.
+
 Run `blood test` from this directory for offline tests, including generated retry histories using Blood’s `verify` package.
 
 ## Run locally

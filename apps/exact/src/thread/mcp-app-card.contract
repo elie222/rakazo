@@ -77,7 +77,7 @@ members ThreadPane
             appPresentations = appPresentations.filter(v => v.frame != answer.frame and mcpFrames.items.map(f => f.id).includes(v.frame)).concat([next])
           if answer.link != "" and actionableMcpRows.includes(answer.rowId) and pendingAppLink.url == ""
             pendingAppLink = McpAppLink(rowId=answer.rowId, frame=answer.frame, url=answer.link)
-            showModal("mcp-app-link")
+            showModal(`mcp-app-link-${dialogScope}`)
           if answer.text != "" and actionableMcpRows.includes(answer.rowId)
             appOffer = McpComposerOffer(chat=chatKey, rowId=answer.rowId, frame=answer.frame, text=answer.text)
             appOfferRevision = appOfferRevision + 1
@@ -95,7 +95,7 @@ members ThreadPane
   task expireAppLink when pendingAppLink.url != "" and (activeThreadKey != chatKey or not visibleMcpRows.includes(pendingAppLink.rowId) or not mcpFrames.items.map(f => f.id).includes(pendingAppLink.frame)) key=pendingAppLink.frame
     after(1, dismissAppLink)
   action dismissAppLink
-    close("mcp-app-link")
+    close(`mcp-app-link-${dialogScope}`)
   action confirmAppLink
     if pendingAppLink.url != "" and activeThreadKey == chatKey and visibleMcpRows.includes(pendingAppLink.rowId) and mcpFrames.items.map(f => f.id).includes(pendingAppLink.frame)
       openURL(pendingAppLink.url)
@@ -103,7 +103,7 @@ members ThreadPane
     pendingAppLink = McpAppLink(rowId="", frame="", url="")
   action closeMcpApp(rowId: string, frame: string)
     if pendingAppLink.frame == frame
-      close("mcp-app-link")
+      close(`mcp-app-link-${dialogScope}`)
     if frame != "" and mcpFrames.items.map(f => f.id).includes(frame)
       mcpAppVisible(rowId, false)
 
@@ -146,10 +146,12 @@ component McpAppLinkPrompt
     request: McpAppLink
     confirm: action
     cancel: action
+  inject
+    dialogScope: string
   view
-    dialog id="mcp-app-link" role="alertdialog" aria-label="Open this link?" close=cancel testId="mcp-app-link"
+    dialog id=`mcp-app-link-${dialogScope}` role="alertdialog" aria-label="Open this link?" close=cancel testId="mcp-app-link"
       text request.url
-      button press=confirm commandfor="mcp-app-link" command="close" testId="mcp-app-link-open"
+      button press=confirm commandfor=`mcp-app-link-${dialogScope}` command="close" testId="mcp-app-link-open"
         text "Open link"
-      button commandfor="mcp-app-link" command="close"
+      button commandfor=`mcp-app-link-${dialogScope}` command="close"
         text "Cancel"

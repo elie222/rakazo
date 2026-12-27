@@ -1,0 +1,66 @@
+namespace bloodbot
+
+test "workspace navigation ignores stale reads and only offers enabled labs" {
+    let s=State {signed:true,space:"A"}
+    s.workspace_apps=std.json.Value.parse(r#"[{"id":"collections"},{"id":"mail"}]"#)?
+    assert !app_browser_action(mut s,"workspace:1",.Null)
+    assert app_browser_action(mut s,"workspace:0",.Null)
+    let list=s.browser.pending.clone()
+    assert app_browser_action(mut s,list,std.json.Value.parse(r#"[{"id":"books","name":"Books"}]"#)?)
+    assert app_browser_action(mut s,"workspace-row:0",.Null)
+    assert s.out[1].body==r#"{"json":{"collectionId":"books"}}"#
+    let records=s.browser.pending.clone()
+    assert app_browser_action(mut s,"workspace-back",.Null)
+    assert !app_browser_action(mut s,records,std.json.Value.parse(r#"[{"values":{}}]"#)?)
+    assert s.browser.rows.is_null()
+    assert s.out[2].path=="/rpc/collections/list"
+}
+
+test "choice labels in list records exclude retired options and relation ids" {
+    let column=std.json.Value.parse(r#"{"type":"multi_select","options":[{"id":"a","label":"Open"},{"id":"b","label":"New"}]}"#)?
+    assert record_value(column,std.json.Value.parse(r#"["a","dropped","b"]"#)?)=="Open, New"
+    assert record_value(std.json.Value.parse(r#"{"type":"relation"}"#)?,std.json.Value.parse(r#"["id"]"#)?)==""
+}
+
+test "mail changes apply only through the displayed message and refresh the same folder" {
+    let s=State {signed:true}
+    s.browser.app=std.json.Value.parse(r#"{"id":"mail","folders":[{"id":"unread"}]}"#)?
+    assert app_browser_action(mut s,"folder:0",.Null)
+    assert s.out[0].body==r#"{"json":{"folder":"unread"}}"#
+    s.browser.selected=std.json.Value.parse(r#"{"mailboxId":"box","id":"thread","lastMessageId":"seen","unread":true,"archived":false}"#)?
+    assert app_browser_action(mut s,"mail-read",.Null)
+    assert !app_browser_action(mut s,"mail-read",.Null)
+    assert s.out[1].body==r#"{"json":{"mailboxId":"box","threadId":"thread","throughMessageId":"seen","read":true}}"#
+    let saved=s.browser.saving.clone()
+    assert app_browser_action(mut s,saved,.Null)
+    assert s.browser.selected.is_null()
+    assert s.out[2].body==s.out[0].body
+}
+
+test "new records require a title and leave complex lists to the full editor" {
+    let s=State {}
+    s.browser.app=std.json.Value.parse(r#"{"id":"collections"}"#)?
+    s.browser.selected=std.json.Value.parse(r#"{"id":"list","fields":[{"id":"owner","type":"relation"}]}"#)?
+    assert !app_browser_action(mut s,"record-new",.Null)
+    s.browser.selected=std.json.Value.parse(r#"{"id":"list","fields":[{"id":"title","type":"text","required":true},{"id":"done","type":"boolean"}]}"#)?
+    assert app_browser_action(mut s,"record-new",.Null)
+    assert app_browser_action(mut s,"record-save",.Null)
+    assert s.out.len()==0
+    s.browser.form.values[0]="Maps"
+    assert app_browser_action(mut s,"record-save",.Null)
+    assert s.out[0].body==r#"{"json":{"collectionId":"list","values":{"title":"Maps","done":false}}}"#
+    assert !app_browser_action(mut s,"record-save",.Null)
+}
+
+test "calendar pages stay contiguous and only editable records can change status" {
+    let s=State {}
+    s.browser.app=std.json.Value.parse(r#"{"id":"calendar"}"#)?
+    assert app_browser_action(mut s,"calendar-next",.Null)
+    assert s.browser.start==CALENDAR_SPAN
+    assert app_browser_action(mut s,"calendar-prev",.Null)
+    assert s.browser.start==0
+    s.browser.rows=std.json.Value.parse(r#"[{"editable":false,"recordId":"locked"},{"editable":true,"recordId":"task","status":"done"}]"#)?
+    assert !app_browser_action(mut s,"calendar-status:0",.Null)
+    assert app_browser_action(mut s,"calendar-status:1",.Null)
+    assert s.out[2].body==r#"{"json":{"recordId":"task","status":"planned"}}"#
+}

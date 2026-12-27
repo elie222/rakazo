@@ -50,6 +50,8 @@ component MemoryProviderCard
     spaceId: string
     revision: number
     changed: action
+  inject
+    dialogScope: string
   resource page = exactPage() as shape Page
   resource config = memoryProviderSettings(spaceId) with revision as shape MemoryProviderSettings else empty()
   mutation written as shape Reply then finished
@@ -112,7 +114,7 @@ component MemoryProviderCard
     disconnectTarget = spaceId
     disconnectRevision = config.revision
     disconnectProvider = config.provider
-    showModal("disconnect-memory-provider")
+    showModal(`disconnect-memory-provider-${dialogScope}`)
   action disconnect
     if loaded and config.canManage and disconnectTarget == spaceId and not busy
       problem = ""
@@ -191,9 +193,9 @@ component MemoryProviderCard
             press=submit, testId="memory-provider-save")
       if problem != ""
         SettingsError(message=problem, testId="memory-provider-error")
-      dialog id="disconnect-memory-provider" role="alertdialog" aria-label="Disconnect memory provider?"
+      dialog id=`disconnect-memory-provider-${dialogScope}` role="alertdialog" aria-label="Disconnect memory provider?"
         text (spaceId == "" ? "Spaces that use your account settings will stop using this connection." : "This Space will use the account memory provider.")
-        button commandfor="disconnect-memory-provider" command="close"
+        button commandfor=`disconnect-memory-provider-${dialogScope}` command="close"
           text "Cancel"
-        button press=disconnect destructive=true commandfor="disconnect-memory-provider" command="close" testId="memory-provider-confirm-disconnect"
+        button press=disconnect destructive=true commandfor=`disconnect-memory-provider-${dialogScope}` command="close" testId="memory-provider-confirm-disconnect"
           text "Disconnect"

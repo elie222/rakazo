@@ -18,6 +18,8 @@ component ToolSourceView
     revision: number
     removed: action
     availabilityChanged: action
+  inject
+    dialogScope: string
   resource source = toolSource(spaceId, sourceId) with revision as shape ToolSource else empty()
   mutation gone as shape Reply then afterRemove
   derive removeError = replyError(gone)
@@ -25,7 +27,7 @@ component ToolSourceView
   action editAvailability(value: bool)
     editingAvailability = value
   action ask
-    showModal("remove-source")
+    showModal(`remove-source-${dialogScope}`)
   action remove
     send gone = removeInstall(spaceId, sourceId)
   action afterRemove
@@ -52,12 +54,12 @@ component ToolSourceView
           row justify-content="flex-end"
             SettingsButton(label=(pending(gone) ? "Removing…" : "Remove"), kind="destructive", enabled=(not pending(gone)),
               press=ask, testId="tool-source-remove")
-      dialog id="remove-source" role="alertdialog"
+      dialog id=`remove-source-${dialogScope}` role="alertdialog"
         aria-label=(source.everywhere ? "Remove from every space?" : `Remove ${source.name}?`)
         text "Your bots will no longer have access to it."
-        button press=remove destructive=true commandfor="remove-source" command="close" testId="tool-source-confirm"
+        button press=remove destructive=true commandfor=`remove-source-${dialogScope}` command="close" testId="tool-source-confirm"
           text "Remove"
-        button commandfor="remove-source" command="close"
+        button commandfor=`remove-source-${dialogScope}` command="close"
           text "Cancel"
 
 // Adds an OpenAPI or GraphQL source, an MCP server with a key, or a server preset, by address.

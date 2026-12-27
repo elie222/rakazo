@@ -1,0 +1,286 @@
+namespace bloodbot
+
+priv struct People {
+    roster: std.json.Value = .Null, overrides: std.json.Value = .Null
+    prompt: str = "", action: str = "", link: str = "", sent: bool = false, rename: bool = false
+}
+
+priv fn people_manage(org: bool, e: SettingsEditor) -> bool {
+    let role=field(e.item,"role")
+    (get(e.people.roster,"canManage").as_bool() ?? false) && (!org || role=="owner" || role=="admin")
+}
+
+priv fn person_name(person: std.json.Value) -> str {
+    let name=field(person,"name")
+    if name.is_empty() {field(person,"email")} else {name}
+}
+
+priv fn people_target(org: bool, item: std.json.Value) -> str {
+    let prop=if org {"organizationId"} else {"spaceId"}
+    "\"$prop\":${get(item,"id").encode()}"
+}
+
+priv fn people_read(mut s: State, org: bool) {
+    let args=people_target(org,s.settings.editor.item)
+    editor_request(mut s,"read",if org {"organizations/members/list"} else {"spaces/members/list"},args)
+}
+
+priv fn people_override(mut s: State, setting: str, enabled: bool) {
+    let id=field(s.settings.editor.item,"id")
+    let args=if setting.is_empty() {""} else {"\"setting\":${quote(setting)},\"enabled\":$enabled"}
+    editor_request(mut s,"override",if setting.is_empty() {"spaceSettings/overrides"} else {"spaceSettings/setOverride"},args)
+    // These two endpoints use the Space header, even when editing an inactive Space.
+    let index=s.out.len()-1
+    s.out[index].space=id.clone()
+}
+
+priv fn customized(list: std.json.Value, setting: str) -> bool {
+    for i in 0..list.len() {if ((list.at(i) ?? .Null).as_str() ?? "")==setting {return true}}
+    false
+}
+
+priv fn people_reply(mut s: State, org: bool, key: str, data: std.json.Value) {
+    s.settings.editor.pending=""
+    if key.starts_with("pref:read:") {
+        s.settings.editor.people.roster=data.clone()
+        if !org && s.settings.editor.people.overrides.is_null() {people_override(mut s,"",false)}
+    } else if key.starts_with("pref:override:") {
+        s.settings.editor.people.overrides=data.clone()
+    } else if key.starts_with("pref:gone:") {
+        let next=field(data,"activeSpaceId")
+        let showing=field(s.settings.editor.item,"id")==s.space
+        s.settings.editor=SettingsEditor {}
+        if showing && !next.is_empty() {
+            s.settings.section=""
+            s.pending.push(Event {action:"space:$next",status:0,value:""})
+        } else {rpc(mut s,"list","spaces/list","")}
+    } else {
+        s.settings.editor.lines=[""]
+        s.settings.editor.people.rename=false
+        s.settings.editor.people.link=field(data,"url")
+        s.settings.editor.people.sent=get(data,"emailed").as_bool() ?? false
+        if !org {rpc(mut s,"list","spaces/list","")}
+        if key.starts_with("pref:rename:") {s.settings.editor=SettingsEditor {};return}
+        people_read(mut s,org)
+    }
+}
+
+priv fn people_confirm(mut s: State, key: str, question: str) -> bool {
+    if s.settings.editor.confirming && s.settings.editor.people.action==key {
+        s.settings.editor.people.action=""
+        s.settings.editor.people.prompt=""
+        return true
+    }
+    s.settings.editor.people.action=key.clone()
+    s.settings.editor.people.prompt=question.clone()
+    false
+}
+
+priv fn people_action(mut s: State, key: str, data: std.json.Value) -> bool {
+    let org=s.settings.section=="Organization"
+    if key.starts_with("people-open:") && !s.settings.editor.open {
+        let list=if org {get(s.settings.details,"organizations")} else {s.spaces.clone()}
+        let item=list.at(panel_index(key)) ?? {return false}
+        if field(item,"id").is_empty() {return false}
+        s.settings.editor=SettingsEditor {open:true,role:"people",item:item.clone(),lines:[""]}
+        people_read(mut s,org)
+        return true
+    }
+    if s.settings.editor.role!="people" {return false}
+    // The server chooses the landing Space. Keep the target until its reply arrives.
+    if s.settings.editor.pending.starts_with("pref:gone:") && (key=="editor-close" || key=="settings-close" || key.starts_with("tab:")) {return true}
+    if key=="editor-close" {
+        s.settings.editor=SettingsEditor {}
+        s.settings.error=""
+        return true
+    }
+    if !s.settings.editor.pending.is_empty() {
+        if s.settings.editor.pending!=key {return false}
+        people_reply(mut s,org,key,data)
+        return true
+    }
+    if !key.starts_with("people-") || s.settings.editor.people.roster.is_null() {return false}
+    if key=="people-cancel" {
+        s.settings.editor.people.prompt=""
+        s.settings.editor.people.action=""
+        s.settings.editor.people.rename=false
+        s.settings.editor.lines=[""]
+        s.settings.error=""
+        return true
+    }
+    if key=="people-confirm" && !s.settings.editor.people.action.is_empty() {
+        let action=s.settings.editor.people.action.clone()
+        s.settings.editor.confirming=true
+        let done=people_action(mut s,action,.Null)
+        s.settings.editor.confirming=false
+        return done
+    }
+    if !s.settings.editor.people.action.is_empty() && !s.settings.editor.confirming {return false}
+    let e=s.settings.editor
+    let roster=e.people.roster
+    let target=people_target(org,e.item)
+    let manage=people_manage(org,e)
+    let name=field(e.item,"name")
+    let base=if org {"organizations"} else {"spaces"}
+    if !org && key.starts_with("people-custom:") && !e.people.overrides.is_null() {
+        let setting=std.text.strip_prefix(key,"people-custom:") ?? ""
+        if setting!="models" && setting!="voice" && setting!="confirmations" && setting!="credentials" {return false}
+        let enabled=customized(e.people.overrides,setting)
+        if enabled && !people_confirm(mut s,key,"Use your account settings again for $name?") {return true}
+        people_override(mut s,setting,!enabled)
+        return true
+    }
+    if !org && key=="people-leave" && get(roster,"canManage").as_bool() is .Some(false) {
+        if people_confirm(mut s,key,"Leave $name? Your bots and chats stay in the Space.") {editor_request(mut s,"gone","spaces/members/leave",target)}
+        return true
+    }
+    if !manage {return false}
+    if !org && key=="people-delete" && (get(e.item,"canDelete").as_bool() ?? false) {
+        if people_confirm(mut s,key,"Delete $name and all its bots, chats and routines?") {editor_request(mut s,"gone","spaces/remove",target)}
+    } else if !org && key=="people-rename" && (get(e.item,"canRename").as_bool() ?? false) {
+        s.settings.editor.people.rename=true
+        s.settings.editor.lines=[name.clone()]
+    } else if !org && key=="people-save" && e.people.rename && (get(e.item,"canRename").as_bool() ?? false) {
+        let value=e.lines[0].trim()
+        if value.is_empty() || std.text.char_count(value)>60 {s.settings.error="Enter a name up to 60 characters.";return true}
+        editor_request(mut s,"rename","spaces/rename","$target,\"name\":${quote(value)}")
+    } else if key=="people-invite" {
+        let email=e.lines[0].trim().lower()
+        if !email.contains("@") || std.text.char_count(email)>254 {s.settings.error="Enter an email address.";return true}
+        for group in ["members","addable"] {
+            let rows=get(roster,group)
+            for i in 0..rows.len() {
+                let person=rows.at(i) ?? .Null
+                if field(person,"email").lower()!=email {continue}
+                if group=="members" {s.settings.error="Already a member.";return true}
+                if !org {editor_request(mut s,"added","spaces/members/add","$target,\"userId\":${get(person,"userId").encode()}");return true}
+            }
+        }
+        editor_request(mut s,"invited",if org {"organizations/invitations/create"} else {"spaces/invites/create"},"$target,\"email\":${quote(email)}")
+    } else if key=="people-link" && !org {editor_request(mut s,"invited","spaces/invites/create",target)}
+    else if key=="people-copy" && !e.people.link.is_empty() {s.copy=e.people.link.clone()}
+    else if key=="people-revoke" && !org {
+        if people_confirm(mut s,key,"Cancel every unused invitation to $name?") {editor_request(mut s,"revoked","spaces/invites/cancel",target)}
+    } else if org && (key.starts_with("people-copy:") || key.starts_with("people-revoke:")) {
+        let invite=get(roster,"invitations").at(panel_index(key)) ?? {return false}
+        if key.starts_with("people-copy:") {s.copy=field(invite,"url")}
+        else if people_confirm(mut s,key,"Cancel the invitation to ${field(invite,"email")}?") {
+            editor_request(mut s,"revoked","organizations/invitations/cancel","$target,\"invitationId\":${get(invite,"id").encode()}")
+        }
+    } else if key.starts_with("people-remove:") || key.starts_with("people-role:") {
+        let member=get(roster,"members").at(panel_index(key)) ?? {return false}
+        let role=field(member,"role")
+        if role=="owner" || field(member,"userId")==field(s.settings.me,"userId") {return false}
+        let args="$target,\"userId\":${get(member,"userId").encode()}"
+        let person=person_name(member)
+        if key.starts_with("people-remove:") {
+            if org && !(get(member,"manageable").as_bool() ?? false) {return false}
+            if people_confirm(mut s,key,"Remove $person from $name?") {editor_request(mut s,"removed","$base/members/remove",args)}
+        } else {
+            if !org || !(get(member,"roleChangeable").as_bool() ?? false) || (get(member,"guest").as_bool() ?? false) {return false}
+            let next=if role=="admin" {"member"} else {"admin"}
+            if people_confirm(mut s,key,if next=="admin" {"Make $person an admin?"} else {"Make $person a member?"}) {editor_request(mut s,"role","organizations/members/setRole","$args,\"role\":${quote(next)}")}
+        }
+    } else {return false}
+    true
+}
+
+priv fn people_view(mut v: ui.View<Msg>, s: State, t: Theme) {
+    let e=s.settings.editor
+    let org=s.settings.section=="Organization"
+    let manage=people_manage(org,e)
+    let roster=e.people.roster
+    let name=field(e.item,"name")
+    let header=v.open_row("heading",ui.Box {align:.Center,gap:8.0})
+    icon(mut v,t,"editor-close","Back","chevron.left",false)
+    text(mut v,"title",elide(mut v,name,std.num.min(475.0,v.width()-460.0),16.0),16.0,1,t.ink)
+    v.space()
+    if !org && manage && (get(e.item,"canRename").as_bool() ?? false) && !e.people.rename {
+        icon(mut v,t,"people-rename","Rename Space","pencil",false)
+    }
+    v.end(move header)
+    if !e.pending.is_empty() {text(mut v,"progress","Loading…",14.0,0,t.muted);return}
+    if roster.is_null() {return}
+    if !e.people.prompt.is_empty() {
+        inspector_text(mut v,t,"question",e.people.prompt)
+        let actions=v.open_row("confirm",ui.Box {gap:8.0})
+        button(mut v,t,"people-cancel","Cancel",false)
+        let action=e.people.action
+        let label=if action=="people-delete" {"Delete Space"} else if action=="people-leave" {"Leave Space"} else if action.starts_with("people-remove:") {"Remove"} else {"Confirm"}
+        button(mut v,t,"people-confirm",label,true)
+        v.end(move actions)
+        return
+    }
+    if manage {
+        let form=v.open_row("form",ui.Box {align:.Center,gap:8.0})
+        v.field("entry",if e.people.rename {"Space name"} else {"Email address"},e.lines[0],spec(mut v,t),|move x:str| {Msg {key:"settings-line:0",label:move x}})
+        let actions=v.open_row("actions",ui.Box {w:.Fixed(if e.people.rename {170.0} else {86.0}),gap:8.0})
+        if e.people.rename {
+            button(mut v,t,"people-cancel","Cancel",false)
+            button(mut v,t,"people-save","Save",true)
+        } else {button(mut v,t,"people-invite","Invite",true)}
+        v.end(move actions)
+        if !org && !e.people.rename {icon(mut v,t,"people-link","Create an invite link","link",false)}
+        v.end(move form)
+        if e.people.rename {return}
+        if !e.people.link.is_empty() {
+            let link=settings_row(mut v,t,if e.people.sent {"Invitation emailed"} else {"Invite link ready"})
+            icon(mut v,t,"people-copy","Copy invite link","doc.on.doc",false)
+            v.end(move link)
+        }
+    }
+    let members=get(roster,"members")
+    let group=settings_group(mut v,t,"Members")
+    for i in 0..members.len() {
+        let member=members.at(i) ?? .Null
+        let role=field(member,"role")
+        let guest=get(member,"guest").as_bool() ?? false
+        let entry=v.open_col_ix(i,ui.Box {})
+        if i>0 {settings_line(mut v,t,"line")}
+        let row=v.open_row("person",ui.Box {align:.Center,pad:ui.Insets.xy(16.0,12.0),gap:8.0})
+        let labels=v.open_col("labels",ui.Box {gap:3.0})
+        let width=std.num.min(390.0,v.width()-545.0)
+        text(mut v,"name",elide(mut v,person_name(member),width,14.0),14.0,0,t.ink)
+        if !field(member,"name").is_empty() {text(mut v,"email",elide(mut v,field(member,"email"),width,13.0),13.0,0,t.muted)}
+        v.end(move labels)
+        text(mut v,"role",if guest {"Guest"} else if role=="owner" {"Owner"} else if role=="admin" {"Admin"} else {"Member"},13.0,0,t.muted)
+        if manage && role!="owner" && field(member,"userId")!=field(s.settings.me,"userId") {
+            if org && !guest && (get(member,"roleChangeable").as_bool() ?? false) {
+                icon(mut v,t,"people-role:$i",if role=="admin" {"Make member"} else {"Make admin"},"person.badge.shield.checkmark",false)
+            }
+            if !org || (get(member,"manageable").as_bool() ?? false) {
+                icon(mut v,t,"people-remove:$i","Remove ${person_name(member)}","person.badge.minus",false)
+            }
+        }
+        v.end(move row)
+        v.end(move entry)
+    }
+    v.end(move group)
+    let invites=get(roster,"invitations")
+    if org && manage && invites.len()>0 {
+        let pending=settings_group(mut v,t,"Pending invitations")
+        for i in 0..invites.len() {
+            let invite=invites.at(i) ?? .Null
+            let row=settings_row(mut v,t,elide(mut v,field(invite,"email"),std.num.min(480.0,v.width()-490.0),14.0))
+            icon(mut v,t,"people-copy:$i","Copy invite link","doc.on.doc",false)
+            icon(mut v,t,"people-revoke:$i","Cancel invitation","xmark",false)
+            v.end(move row)
+        }
+        v.end(move pending)
+    }
+    if org {return}
+    if manage && (std.num.parse_u64(get(roster,"openInvites").encode()) ?? 0)>0 {
+        button(mut v,t,"people-revoke","Cancel unused invites",false)
+    }
+    if !e.people.overrides.is_null() {
+        let custom=settings_group(mut v,t,"Customize for this Space")
+        for key in ["models","voice","confirmations","credentials"] {
+            let label=match key {"models"=>"Models","voice"=>"Voice","confirmations"=>"Approvals",_=>"Vault"}
+            if key!="models" {settings_line(mut v,t,"line:$key")}
+            setting_switch(mut v,t,"people-custom:$key",label,customized(e.people.overrides,key))
+        }
+        v.end(move custom)
+    }
+    if manage && (get(e.item,"canDelete").as_bool() ?? false) {button(mut v,t,"people-delete","Delete Space",false)}
+    else if get(roster,"canManage").as_bool() is .Some(false) {button(mut v,t,"people-leave","Leave Space",false)}
+}

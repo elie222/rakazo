@@ -63,7 +63,8 @@ const QUIET = {
   pages: 0,
   messagePins: 0,
   artifacts: 0,
-  board: 0,
+  collections: 0,
+  mail: 0,
 };
 let signals = QUIET;
 
@@ -83,7 +84,8 @@ function isSpaceChange(kind: unknown): kind is SpaceChange {
     kind === "pages" ||
     kind === "messagePins" ||
     kind === "artifacts" ||
-    kind === "board"
+    kind === "collections" ||
+    kind === "mail"
   );
 }
 

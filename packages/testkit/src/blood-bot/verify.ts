@@ -8,15 +8,16 @@ import { performance } from "node:perf_hooks";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { deferred } from "@rakazo/core/test-async";
-import { PNG } from "pngjs";
 import type { MailEmulator } from "../apps/mail.js";
 import type { ModelEmulatorStep } from "../model-emulator.js";
 import { startDelayProxy } from "../performance/delay-proxy.js";
 import { STREAM_END, STREAMED_REPLY, streamChunks } from "../performance/web-chat-fixture.js";
 import { rpc } from "../screenshots/ios-screenshot-seed.js";
 import { measureReopens, sampleClient } from "./benchmark.js";
-import { demoSteps, post, requests } from "./demo.js";
+import { demoSteps, post, requests, seedWorkspace } from "./demo.js";
+import { saveFrame, writeGallery } from "./screenshots.js";
 import { solo } from "./solo.js";
+import { verifyWorkspace } from "./workspace.js";
 
 interface Frame {
   rail: number;
@@ -164,22 +165,8 @@ export async function verify(
   const shot = async (name: string) => {
     send({ shot: `${name}.png` });
     await wait("saved", () => false);
-    const bytes = await readFile(resolve(dir, "frame.bgra"));
-    const [width, height] = dimensions;
-    assert(width && height && bytes.length === width * height * 4);
-    for (let i = 0; i < bytes.length; i += 4) {
-      const b = bytes[i]!;
-      bytes[i] = bytes[i + 2]!;
-      bytes[i + 2] = b;
-    }
-    const image = new PNG({ width, height });
-    image.data = bytes;
-    await writeFile(resolve(dir, `${name}.png`), PNG.sync.write(image));
-    assert(image.width >= 820 && image.height >= 540);
-    assert(new Set(image.data).size > 32);
-    assert.equal(image.data[(image.width * 5 + image.width - 4) * 4 + 3], 255);
+    await saveFrame(dir, name, dimensions);
     screenshots.push(name);
-    console.log("Captured", name, image.width, image.height);
   };
   const rss = () => sampleClient(child.pid).rssMiB;
   try {
@@ -362,6 +349,7 @@ export async function verify(
     assert(frame.streams.some((key) => key.endsWith("/notices")));
     assert(frame.streams.some((key) => key.endsWith("/live")));
     if (!has("Dismiss checklist")) await wait("onboarding", () => has("Dismiss checklist"));
+    await seedWorkspace(apiUrl, headers);
     await shot("00-start");
     await click("Dismiss checklist", () => !has("Dismiss checklist"));
     await shot("02-empty");
@@ -386,17 +374,43 @@ export async function verify(
         await click("Switch appearance", () => !has("Sign out"));
       }
       await shot(`01-chat${suffix}`);
+      send({ commands: true });
+      await wait("command menu", () => has("Dismiss command menu"));
+      await shot(`commands${suffix}`);
+      pointer = false;
+      await click("Dismiss command menu", () => !has("Dismiss command menu"));
+      pointer = true;
+      send({ click: "Writer", hover: true });
+      await wait("chat actions", () => has("Actions for Writer"));
+      await click("Actions for Writer", () => has("Snooze"));
+      await shot(`chat-actions${suffix}`);
+      await click("Snooze", () => has("For an hour"));
+      await click("Dismiss menu", () => !has("For an hour"));
+      await click("Create", () => has("Bot templates"));
+      await click("Bot templates", () => has("Morning briefing"));
+      await shot(`templates${suffix}`);
+      await click("Morning briefing", () => has("Back to templates"));
+      await shot(`template-preview${suffix}`);
+      await click("Close templates", () => !has("Close templates"));
       await newBot(suffix);
       await click("Cancel", () => !has("Create bot"));
       await click("Chat details", () => has("Bot settings") && has("New routine") && has("Wake"));
       await shot(`05-right${suffix}`);
+      await click("Shared with you", () => shown("No shared pages"));
+      await shot(`shared-pages${suffix}`);
+      await click("Back", () => has("Bot settings"));
       await click("Bot settings", () => shown("Own computer"));
       await shot(`06-bot-settings${suffix}`);
+      await click("Instructions", () => has("Back") && has("Save"));
+      await shot(`instructions${suffix}`);
+      await click("Back", () => has("More actions"));
       await click("More actions", () => has("Export"));
       await shot(`07-actions${suffix}`);
       await click("Close panel", () => !has("Close panel"));
       await click("Account menu", () => has("Sign out"));
       await shot(`08-account${suffix}`);
+      await verifyWorkspace({ click, has, shown, shot }, suffix);
+      await click("Account menu", () => has("Sign out"));
       await click("Settings", () => has("Close settings") && shown("demo@example.test"));
       await shot(`09-settings${suffix}`);
       if (suffix) {
@@ -410,17 +424,34 @@ export async function verify(
         await shot("10-matte-selected");
         await click("Choose bot style", () => has("Original"));
         await click("Original", () => !has("Original") && shown("Original"));
-        for (const label of ["Models", "Approvals", "Computers", "Memory", "Usage"]) {
+        for (const label of [
+          "Models",
+          "Approvals",
+          "Computers",
+          "Memory",
+          "Skills",
+          "Organization",
+          "Usage",
+        ]) {
           await click(
             label,
             () =>
-              !shown("Loading…") && !frame.streams.some((key) => key.endsWith(`/pref:${label}`)),
+              (label !== "Approvals" || frame.labels.includes("Mode")) &&
+              !shown("Loading…") &&
+              !frame.streams.some((key) => key.endsWith(`/pref:${label}`)),
           );
           await shot(`settings-${label.toLowerCase()}${suffix}`);
+          if (label === "Organization") {
+            await click("Members of Personal", () => frame.labels.includes("Members"));
+            await shot("organization-members");
+            await click("Back", () => has("Members of Personal"));
+          }
         }
       }
       await click("Spaces", () => shown("Spaces") && shown("Personal"));
       await shot(`settings-spaces${suffix}`);
+      await click("Settings for Personal", () => frame.labels.includes("Members"));
+      await shot(`space-members${suffix}`);
       await click("Close settings", () => !has("Close settings"));
       await click("Find a chat", () => shown("Search chats"));
       await shot(`13-search${suffix}`);
@@ -820,6 +851,22 @@ export async function verify(
         { cwd: dir },
       );
     }
+    await click("Account menu", () => has("Artifacts"));
+    await click("Artifacts", () => has("packing-list.txt"));
+    await click("packing-list.txt", () => has("Save version 1"));
+    await shot("artifact-versions");
+    await click("Close workspace", () => !has("Close workspace"));
+    await click("Message options", () => has("Pin message"));
+    await click("React", () => has("Close reactions"));
+    await shot("reactions");
+    await click("Close reactions", () => has("Pin message"));
+    await click("Pin message", () => !has("Pin message"));
+    await click("Pinned messages", () => has("Reply to pinned message"));
+    await shot("pinned-messages");
+    await click("Reply to pinned message", () => has("Cancel reply"));
+    await click("Cancel reply", () => !has("Cancel reply"));
+    await click("Message options", () => has("Unpin message"));
+    await click("Unpin message", () => !has("Unpin message"));
     await click("Message options", () => has("Reply"));
     await click("Reply", () => has("Cancel reply"));
     await shot("26-quote");
@@ -930,18 +977,7 @@ export async function verify(
     assertComplete();
     await writeFile(resolve(dir, "report.json"), JSON.stringify({ screenshots, samples }, null, 2));
     if (process.argv.includes("--compare")) await (await import("./compare.js")).compare(dir);
-    const cards = await Promise.all(
-      screenshots.map(async (name) => {
-        const bytes = await readFile(resolve(dir, `${name}.png`));
-        return `<figure><figcaption>${name.split("-").slice(1).join(" ")}</figcaption><img alt="${name}" src="data:image/png;base64,${bytes.toString("base64")}"></figure>`;
-      }),
-    );
-    await writeFile(
-      resolve(dir, "index.html"),
-      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Blood Bot · Local verification</title>
- <style>body{background:#f5f5f5;color:#161616;margin:5vw auto;max-width:1120px;padding:0 3vw;font:16px system-ui}figure{margin:3em 0}figcaption{font-weight:600;text-transform:capitalize;margin-bottom:12px}img{width:100%;border-radius:14px;box-shadow:0 3px 18px #0001}</style>
- <h1>Blood Bot</h1><p>${screenshots.length} native window captures from a local Rakazo session with the Pi runtime and model emulator.</p>${cards.join("")}</html>`,
-    );
+    await writeGallery(dir, screenshots);
     console.log("Verified", samples);
   } finally {
     child.stdin.end();
