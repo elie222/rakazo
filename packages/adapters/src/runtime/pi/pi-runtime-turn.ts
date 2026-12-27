@@ -1,7 +1,7 @@
 import type { Agent, AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { JsonValue, Message } from "@earendil-works/pi-ai";
 import { validateToolArguments } from "@earendil-works/pi-ai";
-import type { AgentRunRequest, AgentSteeringMessage } from "@rakazo/adapter-kit";
+import type { AgentSteeringMessage } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
 import {
   isTerminatingReplyResult,
@@ -527,21 +527,29 @@ export async function preparePiTurn(
 }
 
 export function appendLiveMemory(
-  live: AgentRunRequest["liveMemory"],
+  host: ToolHost,
   results: Extract<Message, { role: "toolResult" }>[],
 ) {
+  const live = host.request.liveMemory;
   if (live) {
     live.afterTools(
-      results
-        .filter((result) => !isRunningShellCommand(result.details))
-        .map((result) => ({
-          id: result.toolCallId,
-          name: result.toolName,
-          failed: result.isError || toolCompletionOutcome({ result }) === "failed",
-          text: () =>
-            result.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"),
-        })),
+      results.flatMap((result) => {
+        const name = host.liveToolNames?.get(result.toolCallId);
+        if (!name || isRunningShellCommand(result.details)) return [];
+        return [
+          {
+            id: result.toolCallId,
+            name,
+            failed: result.isError || toolCompletionOutcome({ result }) === "failed",
+            text: () =>
+              result.content
+                .flatMap((part) => (part.type === "text" ? [part.text] : []))
+                .join("\n"),
+          },
+        ];
+      }),
     );
+    host.liveToolNames?.clear();
     // Append only to the new result, before it becomes part of signed history.
     const last = results.at(-1);
     const note = live.take();

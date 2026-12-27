@@ -415,6 +415,13 @@ function toAgentTool(
               : toolCallBudgetRefusal(host.toolCallBudget.limit);
             return { content: [{ type: "text", text }], details: { skipped: true } };
           }
+          // Pi reports the outer use_tool name. Record only results attributable to one tool.
+          if (
+            !host.scriptExecution &&
+            tool.name !== READ_TOOL_RESULT &&
+            tool.route?.toolName !== CATALOG_EXECUTE
+          )
+            host.liveToolNames?.set(toolCallId, tool.name);
           host.queue.push({
             type: "tool",
             name: tool.name,
@@ -742,6 +749,8 @@ export interface ToolHost {
   toolCallSeq: { value: number };
   /** Transcript tool call ids renamed for uniqueness, mapped to the id the provider sent. */
   providerToolCallIds: Map<string, string>;
+  /** Executed names for the current batch, keyed by Pi's unique transcript call IDs. */
+  liveToolNames?: Map<string, string>;
   abortTurn(): void;
   signal: AbortSignal;
   agentNamespace?: string;

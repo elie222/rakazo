@@ -230,6 +230,41 @@ describe("Pi runtime transcript sent to a provider that binds thinking to its co
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it("identifies each executed tool behind use_tool for live memory", async () => {
+    const input = request();
+    const names = ["list_secrets", "list_fleet"];
+    input.tools = names.map((name) => ({
+      name,
+      description: name,
+      inputSchema: { type: "object" },
+    }));
+    input.executeTool = async (name) => ({
+      value: name === "list_secrets" ? "vault note" : "bots",
+    });
+    const afterTools = vi.fn();
+    input.liveMemory = { afterTools, take: () => undefined, close: vi.fn() };
+    providerState.stream
+      .mockImplementationOnce(() =>
+        stream(
+          reply(
+            names.map((name, i) => ({
+              type: "toolCall",
+              id: `call-${i}`,
+              name: "use_tool",
+              arguments: { name, arguments: {} },
+            })),
+          ),
+        ),
+      )
+      .mockImplementationOnce(() => stream(reply([{ type: "text", text: "Done." }])));
+
+    await run(input);
+    expect(afterTools).toHaveBeenCalledWith([
+      expect.objectContaining({ id: "call-0", name: "list_secrets", failed: false }),
+      expect.objectContaining({ id: "call-1", name: "list_fleet", failed: false }),
+    ]);
+  });
+
   it.each([
     ["without saved history", []],
     [

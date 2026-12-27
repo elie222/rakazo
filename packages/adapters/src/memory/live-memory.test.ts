@@ -149,11 +149,14 @@ describe("live memory", () => {
     const observer = liveMemory(ctx, prompt)!;
     opening.resolve(Response.json({ thoughts: [] }));
     await flush();
+    const vaultText = vi.fn(() => "vault note");
     observer.afterTools([
       { ...tool, text: () => `${"a".repeat(1195)}protected-value` },
       { ...tool, name: "request_secret" },
+      { ...tool, name: "list_secrets", text: vaultText },
     ]);
     await flush();
+    expect(vaultText).not.toHaveBeenCalled();
     expect(calls[1]?.body.messages).toHaveLength(2);
     expect(calls[1]?.body.messages?.[1]?.content).toHaveLength(1200);
     expect(JSON.stringify(calls)).not.toContain("prote");
