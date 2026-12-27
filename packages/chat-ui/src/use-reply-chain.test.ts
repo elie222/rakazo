@@ -27,14 +27,29 @@ it("shows edits and only this chain's streaming runs without targeting a tempora
   ]);
 });
 
-it("follows a fresh reply before history refreshes and excludes unrelated sends", () => {
+it("keeps a steering reply without admitting answers to another prompt as reply targets", () => {
+  const parent = row("original", "a");
+  const other = row("other", "b", { role: "user" });
+  const reply = row("reply", "b", { role: "user", replyToMessageId: parent.id });
+  const live = row("progress:b", "b");
+  const answer = row("answer", "b");
+  const page = { messages: [parent], runIds: [], nextCursor: null };
+  const expected = { messages: [parent, reply], replyId: reply.id };
+  expect(replyChainView(parent.id, [other, reply, live], [page])).toEqual(expected);
+  expect(
+    replyChainView(parent.id, [other, reply, answer], [{ ...page, messages: [parent, reply] }]),
+  ).toEqual(expected);
+});
+
+it("shows a new reply immediately and its stream once the server confirms the source", () => {
   const parent = row("original", "a");
   const reply = row("reply", "b", { role: "user", replyToMessageId: parent.id });
   const live = row("progress:b", "b");
-  const view = replyChainView(
-    parent.id,
-    [row("other", "a", { role: "user" }), reply, live],
-    [{ messages: [parent], runIds: [], nextCursor: null }],
-  );
-  expect(view).toEqual({ messages: [parent, reply, live], replyId: "reply" });
+  const page = { messages: [parent], runIds: [], nextCursor: null };
+  expect(replyChainView(parent.id, [reply], [page]).messages).toEqual([parent, reply]);
+  const updated = { ...page, messages: [parent, reply], runIds: ["b"] };
+  expect(replyChainView(parent.id, [reply, live], [updated])).toEqual({
+    messages: [parent, reply, live],
+    replyId: reply.id,
+  });
 });

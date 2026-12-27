@@ -15,14 +15,13 @@ export function replyChainView<M extends LiveThreadMessage>(
     for (const row of page.messages) rows.set(row.id, row);
     for (const id of page.runIds) runs.add(id);
   }
-  // Messages arrive in order. A new reply can start streaming before the history read returns.
+  // A user reply can steer a run started elsewhere. Only the server knows its source.
   for (const row of snapshot) {
     const linked = row.replyToMessageId
       ? rows.has(row.replyToMessageId)
       : row.role === "bot" && row.runId && runs.has(row.runId);
     if (!rows.has(row.id) && !(row.id === messageId && !pages) && !linked) continue;
     rows.set(row.id, row);
-    if (row.role === "user" && row.runId) runs.add(row.runId);
   }
   const messages = [...rows.values()];
   const target = projectMessageReactions(messages).visibleMessages.findLast(

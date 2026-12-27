@@ -18,6 +18,7 @@ import {
   copyableMessageText,
   isMidTurnCardMessage,
   isPeerReceiptBlocks,
+  isPendingSendMessage,
   liveMessageComposing,
   replyPageBlocks,
   selectableMessageText,
@@ -607,6 +608,7 @@ export const MessageRow = memo(function MessageRow({
             </View>
           ) : null}
           {actions.viewReplies &&
+          !isPendingSendMessage(message) &&
           message.role === "user" &&
           !message.replyQuotes?.length &&
           !isPeerReceiptBlocks(message.blocks) ? (

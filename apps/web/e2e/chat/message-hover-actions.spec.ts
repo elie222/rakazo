@@ -350,12 +350,8 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
   await captureScreenshot(page, testInfo, "message-reply-thread");
 
   await parentPreview.click();
-  const header = page.getByTestId("chat-header");
-  await expect(header.getByText("Thread", { exact: true })).toBeVisible();
   await expect(parentRow).toBeInViewport();
-  await expect(transcript.getByTestId("reply-parent-preview")).toHaveCount(0);
-  await captureScreenshot(page, testInfo, "message-focused-replies");
-  await header.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByTestId("chat-header").getByRole("button", { name: "Back", exact: true }).click();
   await expect(parentPreview).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });

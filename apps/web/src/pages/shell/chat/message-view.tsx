@@ -18,6 +18,7 @@ import {
   blocksWithoutQuoteComments,
   botNameColor,
   isPeerReceiptBlocks,
+  isPendingSendMessage,
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
@@ -359,7 +360,7 @@ export const MessageView = memo(function MessageView({
           </div>
         </div>
       ) : null}
-      {onViewReplies && message.role === "user" ? (
+      {onViewReplies && message.role === "user" && !isPendingSendMessage(message) ? (
         <ReplyLine
           target={artifactTarget}
           message={message}
