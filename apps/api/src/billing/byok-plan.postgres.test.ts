@@ -9,11 +9,12 @@ import {
   sandboxAllowance,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { BYOK_TIERS } from "@rakazo/contracts";
+import { sandboxAllowanceHours } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
   billingAccountForOrganization,
+  billingConfiguration,
   chargeMedia,
   createBillingAccount,
   createDb,
@@ -22,6 +23,10 @@ import {
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createBillingService } from "./billing.js";
+
+const { plans: PLANS, allowances } = billingConfiguration()!;
+const PLAN_CREDIT_USD = PLANS.standard.includedCreditCents / 100;
+const TRIAL_CREDIT_USD = PLANS.trial.includedCreditCents / 100;
 
 // Computer use is read from runs and deployment settings that other suites share; tests set it.
 vi.mock("@rakazo/adapters", async (importOriginal) => ({
@@ -110,7 +115,7 @@ dbTests("own-key plan", () => {
       await billing.syncStorePurchase("purchase");
       await expect(billing.status(actor)).resolves.toMatchObject({
         storeManaged: true,
-        balanceUsd: 2,
+        balanceUsd: TRIAL_CREDIT_USD,
         access: true,
         state: "trialing",
         funding: "byok",
@@ -122,7 +127,7 @@ dbTests("own-key plan", () => {
       const paidStatus = await billing.status(actor);
       expect(paidStatus).toMatchObject({
         storeManaged: true,
-        balanceUsd: 2,
+        balanceUsd: TRIAL_CREDIT_USD,
         access: true,
         state: "active",
         funding: "byok",
@@ -216,7 +221,7 @@ dbTests("own-key plan", () => {
         state: "active",
         byokPriceCents: 2000,
         unifiedPlan: true,
-        balanceUsd: 5,
+        balanceUsd: PLAN_CREDIT_USD,
       });
       play.update("unified-play", { subscriptionState: "SUBSCRIPTION_STATE_EXPIRED" });
       await billing.syncStorePurchase("unified-play");
@@ -231,12 +236,28 @@ dbTests("own-key plan", () => {
         state: "active",
         byokPriceCents: 2000,
         unifiedPlan: true,
-        balanceUsd: 5,
+        balanceUsd: PLAN_CREDIT_USD,
       });
-
-      // Ending a Google Play trial early replaces the trial token with an immediate paid token.
+    } finally {
       await prisma.billingAccount.deleteMany({ where: { organizationId } });
       await prisma.modelCreditAccount.deleteMany({ where: { organizationId } });
+    }
+  });
+
+  it("replaces a Google Play trial with an immediate unified paid plan", async () => {
+    const play = new GooglePlayEmulator();
+    const billing = createBillingService({
+      prisma,
+      provider,
+      stores: [new GooglePlayBillingProvider(play.config())],
+      webOrigin: "https://example.test",
+    });
+    // Earlier tests used this owner's one trial.
+    await prisma.user.update({
+      where: { id: userId },
+      data: { billingTrialUsedAt: null, byokTrialUsedAt: null },
+    });
+    try {
       const trialStart = await billing.startStorePurchase(actor);
       play.buy("trial-play", { accountId: trialStart.accountId, plan: "legacy", trial: true });
       await billing.verifyStorePurchase(actor, "trial-play");
@@ -307,7 +328,7 @@ dbTests("own-key plan", () => {
           subscribedAt: new Date(),
           byokTier: "pro",
           byokInterval: "year",
-          byokPriceCents: BYOK_TIERS.pro.annualPriceCents,
+          byokPriceCents: PLANS.pro.annualPriceCents,
         },
       });
       await expect(service.status(actor)).resolves.toMatchObject({
@@ -315,7 +336,7 @@ dbTests("own-key plan", () => {
         state: "past_due",
         byokTier: "pro",
         byokInterval: "year",
-        byokPriceCents: BYOK_TIERS.pro.annualPriceCents,
+        byokPriceCents: PLANS.pro.annualPriceCents,
         byokFreeUntil: null,
       });
     } finally {
@@ -360,7 +381,12 @@ dbTests("own-key plan", () => {
     provider.completeByokCheckout(customer);
     await service.sync(customer);
     const paid = await service.status(actor);
-    expect(paid).toMatchObject({ access: true, funding: "byok", state: "active", balanceUsd: 5 });
+    expect(paid).toMatchObject({
+      access: true,
+      funding: "byok",
+      state: "active",
+      balanceUsd: PLAN_CREDIT_USD,
+    });
     await service.selectFunding(actor, "credits");
     await expect(service.status(actor)).resolves.toMatchObject({ access: true, funding: "byok" });
     expect(paid.freePeriodEnded).toBeUndefined();
@@ -375,7 +401,7 @@ dbTests("own-key plan", () => {
         interval: "month",
         state: "active",
         amountCents: 1,
-        nextAmountCents: BYOK_TIERS.pro.monthlyPriceCents!,
+        nextAmountCents: PLANS.pro.monthlyPriceCents,
       }),
     ).rejects.toMatchObject({
       code: "CONFLICT",
@@ -387,12 +413,12 @@ dbTests("own-key plan", () => {
   it("keeps showing the price the plan was bought at after the price changes", async () => {
     const customer = (await billingAccountForOrganization(prisma, organizationId))!.customerId;
     const plan = provider.subscriptions.find((subscription) => subscription.byokPlan)!;
-    expect(plan.byokPriceCents).toBe(BYOK_TIERS.standard.monthlyPriceCents);
+    expect(plan.byokPriceCents).toBe(PLANS.standard.monthlyPriceCents);
     // Bought before the price rose.
-    plan.byokPriceCents = BYOK_TIERS.standard.monthlyPriceCents! - 500;
+    plan.byokPriceCents = PLANS.standard.monthlyPriceCents - 500;
     await service.sync(customer);
     await expect(service.status(actor)).resolves.toMatchObject({
-      byokPriceCents: BYOK_TIERS.standard.monthlyPriceCents! - 500,
+      byokPriceCents: PLANS.standard.monthlyPriceCents - 500,
     });
   });
 
@@ -445,13 +471,13 @@ dbTests("own-key plan", () => {
     for (const subscription of provider.subscriptions) subscription.status = "canceled";
     await service.sync(customer);
     await expect(service.status(actor)).resolves.toMatchObject({
-      byokPriceCents: BYOK_TIERS.standard.monthlyPriceCents,
+      byokPriceCents: PLANS.standard.monthlyPriceCents,
       byokInterval: "month",
-      byokAnnualPriceCents: BYOK_TIERS.standard.annualPriceCents,
+      byokAnnualPriceCents: PLANS.standard.annualPriceCents,
     });
     await service.selectFunding(actor, "byok", undefined, "year");
     expect(provider.byokCheckouts.get(customer)).toMatchObject({
-      amountCents: BYOK_TIERS.standard.annualPriceCents,
+      amountCents: PLANS.standard.annualPriceCents,
       interval: "year",
     });
     provider.completeByokCheckout(customer);
@@ -459,7 +485,7 @@ dbTests("own-key plan", () => {
     await expect(service.status(actor)).resolves.toMatchObject({
       access: true,
       funding: "byok",
-      byokPriceCents: BYOK_TIERS.standard.annualPriceCents,
+      byokPriceCents: PLANS.standard.annualPriceCents,
       byokInterval: "year",
     });
   });
@@ -476,7 +502,7 @@ dbTests("own-key plan", () => {
     const plan = provider.subscriptions.at(-1)!;
     plan.byokPriceCents = 1000;
     await expect(service.switchToYearly(actor)).rejects.toMatchObject({ code: "CONFLICT" });
-    plan.byokPriceCents = BYOK_TIERS.standard.monthlyPriceCents!;
+    plan.byokPriceCents = PLANS.standard.monthlyPriceCents;
     // An overdue month must not be credited against the year.
     plan.status = "past_due";
     await expect(service.switchToYearly(actor)).rejects.toMatchObject({ code: "CONFLICT" });
@@ -484,7 +510,7 @@ dbTests("own-key plan", () => {
     await service.switchToYearly(actor);
     await expect(service.status(actor)).resolves.toMatchObject({
       access: true,
-      byokPriceCents: BYOK_TIERS.standard.annualPriceCents,
+      byokPriceCents: PLANS.standard.annualPriceCents,
       byokInterval: "year",
     });
     await expect(service.switchToYearly(actor)).rejects.toMatchObject({ code: "CONFLICT" });
@@ -496,8 +522,8 @@ dbTests("own-key plan", () => {
         tier: "standard",
         interval: "month",
         state: "active",
-        amountCents: BYOK_TIERS.standard.monthlyPriceCents!,
-        nextAmountCents: BYOK_TIERS.standard.annualPriceCents!,
+        amountCents: PLANS.standard.monthlyPriceCents,
+        nextAmountCents: PLANS.standard.annualPriceCents!,
       }),
     ).rejects.toMatchObject({
       code: "CONFLICT",
@@ -523,7 +549,7 @@ dbTests("own-key plan", () => {
     await expect(service.status(actor)).resolves.toMatchObject({
       state: "trialing",
       cancelAtPeriodEnd: false,
-      byokPriceCents: BYOK_TIERS.standard.monthlyPriceCents,
+      byokPriceCents: PLANS.standard.monthlyPriceCents,
       byokInterval: "month",
     });
     // A paid plan set to cancel has a paid period to credit, so it resumes in the portal.
@@ -545,8 +571,8 @@ dbTests("own-key plan", () => {
           tier: "standard",
           interval: "month",
           state: "trialing",
-          amountCents: BYOK_TIERS.standard.monthlyPriceCents!,
-          nextAmountCents: BYOK_TIERS.standard.annualPriceCents! - 1,
+          amountCents: PLANS.standard.monthlyPriceCents,
+          nextAmountCents: PLANS.standard.annualPriceCents! - 1,
         }),
       ).rejects.toMatchObject({
         code: "CONFLICT",
@@ -566,27 +592,17 @@ dbTests("own-key plan", () => {
     await service.sync(customer);
     await expect(service.status(actor)).resolves.toMatchObject({
       byokTier: "standard",
-      byokTiers: [
-        {
-          tier: "standard",
-          monthlyPriceCents: 2000,
-          computerSize: "standard",
-          computerHours: 37.5,
-        },
-        { tier: "pro", monthlyPriceCents: 5000, computerSize: "large", computerHours: 100 },
-        { tier: "max", monthlyPriceCents: 10000, computerSize: "xlarge", computerHours: 200 },
-        {
-          tier: "ultra",
-          monthlyPriceCents: 20000,
-          annualPriceCents: 192000,
-          computerSize: "xlarge",
-          computerHours: 600,
-        },
-      ],
+      byokTiers: (["standard", "pro", "max", "ultra"] as const).map((tier) => ({
+        tier,
+        monthlyPriceCents: PLANS[tier].monthlyPriceCents,
+        annualPriceCents: PLANS[tier].annualPriceCents,
+        computerSize: PLANS[tier].computerSize,
+        computerHours: sandboxAllowanceHours(PLANS[tier].computerAllowanceCents),
+      })),
     });
     await service.checkout(actor, undefined, "year", "pro");
     expect(provider.byokCheckouts.get(customer)).toMatchObject({
-      amountCents: BYOK_TIERS.pro.annualPriceCents,
+      amountCents: PLANS.pro.annualPriceCents,
       interval: "year",
       tier: "pro",
     });
@@ -594,7 +610,7 @@ dbTests("own-key plan", () => {
     await service.sync(customer);
     await expect(service.status(actor)).resolves.toMatchObject({
       byokTier: "pro",
-      byokPriceCents: BYOK_TIERS.pro.annualPriceCents,
+      byokPriceCents: PLANS.pro.annualPriceCents,
       byokInterval: "year",
     });
     const computer = await prisma.computer.create({
@@ -630,7 +646,7 @@ dbTests("own-key plan", () => {
     await service.changeTier(actor, "max");
     await expect(service.status(actor)).resolves.toMatchObject({
       byokTier: "max",
-      byokPriceCents: BYOK_TIERS.max.annualPriceCents,
+      byokPriceCents: PLANS.max.annualPriceCents,
       byokInterval: "year",
     });
     expect(await planComputerSize(prisma, computer.id)).toBe("large");
@@ -639,13 +655,13 @@ dbTests("own-key plan", () => {
     await service.changeTier(actor, "ultra");
     await expect(service.status(actor)).resolves.toMatchObject({
       byokTier: "ultra",
-      byokPriceCents: 192000,
+      byokPriceCents: PLANS.ultra.annualPriceCents,
       byokInterval: "year",
     });
     await service.changeTier(actor, "pro");
     await expect(service.status(actor)).resolves.toMatchObject({
       byokTier: "pro",
-      byokPriceCents: BYOK_TIERS.pro.annualPriceCents,
+      byokPriceCents: PLANS.pro.annualPriceCents,
     });
     // Above the new plan's limit, the computer runs at the largest size the plan allows.
     expect(await planComputerSize(prisma, computer.id)).toBe("large");
@@ -771,7 +787,7 @@ dbTests("own-key plan", () => {
     });
     try {
       await expect(withMedia.status(actor)).resolves.toMatchObject({
-        media: { leftCents: 62, limitCents: 100 },
+        media: { leftCents: allowances.mediaCents - 38, limitCents: allowances.mediaCents },
       });
     } finally {
       if (settings)

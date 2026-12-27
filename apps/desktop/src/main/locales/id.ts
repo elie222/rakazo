@@ -324,4 +324,28 @@ export const ID_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "Tidak dapat menjangkau {host}",
   "Reconnecting…": "Menyambungkan kembali…",
   "Switch server": "Ganti server",
+  "Let bots on {host} use Calendar?": "Izinkan bot di {host} menggunakan Kalender?",
+  "They can read your events and add new ones.":
+    "Bot dapat membaca acara Anda dan menambahkan acara baru.",
+  "Let bots on {host} use Reminders?": "Izinkan bot di {host} menggunakan Pengingat?",
+  "They can read your reminders, add new ones and mark them done.":
+    "Bot dapat membaca pengingat Anda, menambahkan yang baru, dan menandainya selesai.",
+  "Let bots on {host} use Notes?": "Izinkan bot di {host} menggunakan Catatan?",
+  "They can read your notes and create new ones.":
+    "Bot dapat membaca catatan Anda dan membuat catatan baru.",
+  "Let bots on {host} use Messages?": "Izinkan bot di {host} menggunakan Pesan?",
+  "They can read your texts. You approve each text before it is sent.":
+    "Bot dapat membaca pesan Anda. Anda menyetujui setiap pesan sebelum dikirim.",
+  "Let bots on {host} use Contacts?": "Izinkan bot di {host} menggunakan Kontak?",
+  "They can search your contacts.": "Bot dapat mencari di kontak Anda.",
+  "Let bots on {host} use Mail?": "Izinkan bot di {host} menggunakan Mail?",
+  "They can search and read your email and save drafts.":
+    "Bot dapat mencari dan membaca email Anda serta menyimpan draf.",
+  "Let bots on {host} see this Mac’s location?": "Izinkan bot di {host} melihat lokasi Mac ini?",
+  "They can see where this Mac is.": "Bot dapat melihat di mana Mac ini berada.",
+  "You can revoke access from the app menu.": "Anda dapat mencabut akses dari menu aplikasi.",
+  "Send this text to {recipient}?": "Kirim pesan ini ke {recipient}?",
+  "From a bot on {host}": "Dari bot di {host}",
+  Send: "Kirim",
+  "Revoke Mac App Access": "Cabut Akses App Mac",
 };

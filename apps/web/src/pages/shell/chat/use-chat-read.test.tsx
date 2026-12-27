@@ -340,3 +340,33 @@ it.each(["bot", "group"])("keeps an old message cleared after a %s list toggle",
   await settle(4);
   expect(latest.read.markedUnreadMessageId).toBeUndefined();
 });
+
+it("clears the unread dot optimistically before threads.get or markRead resolves", async () => {
+  await open({ active: botA, seq: null });
+  expect(latest.bots.find((bot) => bot.id === botA.id)?.unread).toBe(false);
+  expect(sent()).toEqual([]);
+
+  await open({ active: botA, seq: 10 });
+  expect(sent()).toEqual([["markRead", "bot-a"]]);
+  expect(latest.bots.find((bot) => bot.id === botA.id)?.unread).toBe(false);
+
+  // If the server says a newer message arrived beyond displayedSeq, reconcile accurately.
+  requests[0]!.resolve(true);
+  await flush();
+  expect(latest.bots.find((bot) => bot.id === botA.id)?.unread).toBe(true);
+});
+
+it("restores unread state when an optimistic read fails or is abandoned before transcript loads", async () => {
+  await open({ active: botA, seq: null });
+  expect(latest.bots.find((bot) => bot.id === botA.id)?.unread).toBe(false);
+  // Leave chat before threads.get returns: unread dot must be restored.
+  await open({ active: botB, seq: 10 });
+  expect(latest.bots.find((bot) => bot.id === botA.id)?.unread).toBe(true);
+
+  // Reopen botA with transcript loaded, then fail markRead: unread dot must be restored.
+  await open({ active: botA, seq: 10 });
+  expect(latest.bots.find((bot) => bot.id === botA.id)?.unread).toBe(false);
+  requests[requests.length - 1]!.reject(new Error("offline"));
+  await flush();
+  expect(latest.bots.find((bot) => bot.id === botA.id)?.unread).toBe(true);
+});

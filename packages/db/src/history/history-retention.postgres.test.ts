@@ -31,7 +31,7 @@ describePostgres("chat history retention (PostgreSQL)", () => {
     await system.message.deleteMany({ where: { threadId } });
     await system.prunedMessageNonce.deleteMany({ where: { threadId } });
     await system.run.deleteMany({ where: { threadId } });
-    await system.task.deleteMany({ where: { threadId } });
+    await system.run.deleteMany({ where: { threadId } });
     await system.message.createMany({
       data: ages.map((age, seq) => ({
         id: `${threadId}-m${seq}`,
@@ -66,11 +66,8 @@ describePostgres("chat history retention (PostgreSQL)", () => {
   }
 
   async function startRun(status: string) {
-    const task = await system.task.create({
-      data: { spaceId, botId, threadId, userId, prompt: "work", status },
-    });
     return system.run.create({
-      data: { spaceId, botId, threadId, taskId: task.id, userId, status, trigger: "user" },
+      data: { spaceId, botId, threadId, prompt: "work", userId, status, trigger: "user" },
     });
   }
 

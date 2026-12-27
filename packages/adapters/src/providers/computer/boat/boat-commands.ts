@@ -11,7 +11,7 @@ import { shellQuote } from "../../../computers/screens/computer-support.js";
 import type { BoatSandboxSdk } from "./boat-client.js";
 import { BOAT_GONE_CHECK_TIMEOUT_MS, nextPoll } from "./boat-client.js";
 import type { BoatCommandResult } from "./boat-command-result.js";
-import { commandFailure, systemDamaged } from "./boat-command-result.js";
+import { commandFailure, diskFailure, systemDamaged } from "./boat-command-result.js";
 import { BoatApiError, boatReadOnlyFilesystem, boatSdk } from "./boat-errors.js";
 import { archiveSpace, USE_MEMORY } from "./boat-export-parts.js";
 import { removeLeftoversCommand } from "./boat-leftovers.js";
@@ -127,10 +127,7 @@ export class BoatCommands {
         : await this.waitForCommand(id, response.processId, timeoutMs + 10_000, signal);
       runningDetached = false;
       if (result.exitCode !== 0 && systemDamaged(result.stderr)) {
-        // The next start checks it again rather than trust an earlier preparation.
-        if (this.preparations.isReady(id)) this.preparations.forget(id);
-        await this.logDamaged(id);
-        throw new SandboxDamagedError({ cause: new Error(commandFailure(result)) });
+        await this.markDamaged(id, new Error(commandFailure(result)));
       }
       if (result.exitCode !== 124 || result.timedOut) return result;
       const completed = await this.rawCommand(id, `test -f ${shellQuote(marker)}`, 10);
@@ -141,14 +138,65 @@ export class BoatCommands {
       return { ...result, timedOut: true };
     } catch (error) {
       if (boatReadOnlyFilesystem(error)) {
-        if (this.preparations.isReady(id)) this.preparations.forget(id);
-        await this.logDamaged(id);
-        throw new SandboxDamagedError({ cause: error });
+        await this.markDamaged(id, error);
       }
       // A detached command outlives a follow that failed, so it is stopped too.
       if (runningDetached || signal?.aborted || isAbortError(error)) {
         await this.terminateCommand(id, marker).catch(() => undefined);
       }
+      throw error;
+    }
+  }
+
+  /** Clears preparation state, logs Boat's view of the sandbox, and throws `SandboxDamagedError`. */
+  async markDamaged(id: string, cause: unknown): Promise<never> {
+    // The next start checks it again rather than trust an earlier preparation.
+    if (this.preparations.isReady(id)) this.preparations.forget(id);
+    await this.logDamaged(id);
+    throw new SandboxDamagedError({ cause });
+  }
+
+  /** Fails a setup command, treating disk or read-only filesystem errors as a damaged sandbox. */
+  async failSetupCommand(id: string, stderr: string, failure: Error): Promise<never> {
+    if (diskFailure(stderr) === "disk_error") await this.markDamaged(id, failure);
+    throw failure;
+  }
+
+  /** Writes a file only `user` can read, into the command environment directory. */
+  async writePrivateFile(
+    sandbox: BoatTarget,
+    file: string,
+    content: string,
+    envDirCommand: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    // Preparation makes the private directory; repeat it for commands that skipped preparation.
+    if (!this.preparations.isReady(sandbox.id)) {
+      const result = await this.runCommand(sandbox, envDirCommand, undefined, 60_000, signal);
+      if (result.exitCode !== 0) {
+        await this.failSetupCommand(
+          sandbox.id,
+          result.stderr,
+          new Error(`could not prepare Boat command environment (${commandFailure(result)})`),
+        );
+      }
+    }
+    try {
+      await this.lifecycle.whenRunnable(sandbox, signal, () =>
+        this.client.writeFile(
+          {
+            sandboxId: sandbox.id,
+            fileWriteRequest: {
+              path: file,
+              content: Buffer.from(content).toString("base64"),
+              encoding: "base64",
+            },
+          },
+          { signal },
+        ),
+      );
+    } catch (error) {
+      if (boatReadOnlyFilesystem(error)) await this.markDamaged(sandbox.id, error);
       throw error;
     }
   }

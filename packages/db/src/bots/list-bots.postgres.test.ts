@@ -126,22 +126,12 @@ describePostgres("listBots sidebar previews (PostgreSQL)", () => {
     const shortBot = await runAsTenant(owner, () => repos.createBot(actor, botInput("Short")));
     const relayBot = await runAsTenant(owner, () => repos.createBot(actor, botInput("Relay")));
     await runAsTenant(owner, async () => {
-      const task = await prisma.task.create({
-        data: {
-          spaceId: owner.spaceId,
-          botId: peerBot.id,
-          threadId: peerBot.threadId,
-          userId: owner.userId,
-          prompt: "peer",
-          status: "completed",
-        },
-      });
       const peerRun = await prisma.run.create({
         data: {
           spaceId: owner.spaceId,
           botId: peerBot.id,
           threadId: peerBot.threadId,
-          taskId: task.id,
+          prompt: "peer",
           userId: owner.userId,
           status: "completed",
           trigger: "bot_message",
@@ -155,7 +145,7 @@ describePostgres("listBots sidebar previews (PostgreSQL)", () => {
           spaceId: owner.spaceId,
           botId: relayBot.id,
           threadId: relayBot.threadId,
-          taskId: task.id,
+          prompt: "peer",
           userId: owner.userId,
           status: "completed",
           trigger: "bot_message",

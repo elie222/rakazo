@@ -64,6 +64,10 @@ describe("computer screen url", () => {
       return true;
     });
     const prisma = {
+      spaceMember: {
+        count: vi.fn(async () => 1),
+        findUnique: vi.fn(async () => ({ role: "owner" })),
+      },
       bot: {
         findFirst: vi.fn().mockImplementation(async () => ({
           id: "bot-1",
@@ -382,7 +386,10 @@ describe("computer terminal and file transfer", () => {
       writeFile: vi.fn().mockResolvedValue(undefined),
     };
     const prisma = {
-      spaceMember: { count: vi.fn(async () => 1) },
+      spaceMember: {
+        count: vi.fn(async () => 1),
+        findUnique: vi.fn(async () => ({ role: "owner" })),
+      },
       bot: {
         findUnique: vi.fn(async () => prisma.bot.findFirst({} as never)),
         findFirst: vi.fn().mockResolvedValue({
@@ -461,7 +468,10 @@ describe("computer terminal and file transfer", () => {
     const { sandbox, call, prisma } = setup({ kind: "e2b", ownConnection: true });
     Object.assign(sandbox, { billsWhileRunning: () => true });
     const viewer = { role: "user" };
-    Object.assign(prisma, { botMember: { findFirst: async () => viewer } });
+    Object.assign(prisma, {
+      botMember: { findFirst: async () => viewer },
+      spaceMember: { count: async () => 1, findUnique: async () => ({ role: "member" }) },
+    });
     Object.assign((await prisma.bot.findFirst())!, {
       userId: "another-user",
       access,
@@ -532,6 +542,21 @@ describe("computer terminal and file transfer", () => {
       status: 409,
       body: { json: { message: "Someone else is using this computer" } },
     });
+    expect(prisma.computer.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("judges Take control on the computer the bot uses when control is granted", async () => {
+    const { prisma, call } = setup();
+    vi.mocked(prisma.spaceMember.findUnique).mockResolvedValue({ role: "member" } as never);
+    const onTeam = (await prisma.bot.findFirst({} as never)) as unknown as {
+      computer: Record<string, unknown>;
+    };
+    // The bot was on this member's own computer when they asked, then moved to the Team Computer.
+    vi.mocked(prisma.bot.findFirst).mockResolvedValueOnce({
+      ...onTeam,
+      computer: { ...onTeam.computer, scope: "member", userId: "user-1" },
+    } as never);
+    await expect(call("takeover", {})).resolves.toMatchObject({ status: 403 });
     expect(prisma.computer.updateMany).not.toHaveBeenCalled();
   });
 
@@ -1081,7 +1106,10 @@ describe("quarantined computer stop", () => {
         return { count: 1 };
       });
       const prisma = {
-        spaceMember: { count: vi.fn(async () => 1) },
+        spaceMember: {
+          count: vi.fn(async () => 1),
+          findUnique: vi.fn(async () => ({ role: "owner" })),
+        },
         bot: {
           findFirst: vi.fn(async () => {
             const snapshot = { ...row };

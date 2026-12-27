@@ -332,23 +332,13 @@ async function queueWake(
     select: { id: true },
   });
   if (prior) return null;
-  const task = await tx.task.create({
-    data: {
-      spaceId: run.spaceId,
-      botId: run.botId,
-      threadId: run.threadId,
-      userId: run.userId,
-      prompt: mediaVideoWakePrompt(jobId, completed),
-      status: "queued",
-    },
-  });
   const wake = await tx.run.create({
     data: {
       spaceId: run.spaceId,
       botId: run.botId,
       threadId: run.threadId,
       userId: run.userId,
-      taskId: task.id,
+      prompt: mediaVideoWakePrompt(jobId, completed),
       status: "queued",
       trigger: "media",
       clientNonce,

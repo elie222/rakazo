@@ -1,10 +1,9 @@
 import type { BillingByokPlan, BillingProvider, SandboxProvider } from "@rakazo/adapter-kit";
 import { sandboxAllowance } from "@rakazo/adapters";
 import type { Actor, ByokPlanQuote } from "@rakazo/contracts";
-import { BYOK_TIERS } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { billingAccountForOrganization, MICROS_PER_DOLLAR } from "@rakazo/db";
+import { billingAccountForOrganization, byokTierTerms, MICROS_PER_DOLLAR } from "@rakazo/db";
 import { subscribedByokPrice } from "./byok-terms.js";
 import { withCheckoutLease } from "./checkout-lease.js";
 
@@ -77,8 +76,8 @@ export function createByokPlanChanger({
         throw conflict();
 
       // This period's computer use must already fit the smaller plan's allowance.
-      const allowanceCents = BYOK_TIERS[to.tier].computerAllowanceCents;
-      if (allowanceCents < BYOK_TIERS[from.tier].computerAllowanceCents && sandbox) {
+      const allowanceCents = byokTierTerms(to.tier)?.computerAllowanceCents ?? 0;
+      if (allowanceCents < (byokTierTerms(from.tier)?.computerAllowanceCents ?? 0) && sandbox) {
         const allowance = await sandboxAllowance({ prisma, sandbox }, organizationId);
         if (allowance && allowance.usedMicros > (allowanceCents * MICROS_PER_DOLLAR) / 100)
           throw new ClientError(
