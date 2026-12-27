@@ -46,6 +46,12 @@ export function customerPriceUsd(kind: BillingKind, costUsd: number): number {
   return price && "multiple" in price ? costUsd * price.multiple : costUsd;
 }
 
+/** The most one hold of this kind may cover, in seconds, or undefined when the deployment sets none. */
+export function longestHoldSeconds(kind: BillingKind): number | undefined {
+  const minutes = billingConfiguration()?.kinds[kind]?.longestHoldMinutes;
+  return minutes && minutes * 60;
+}
+
 /** A paid tier's terms, or null when the deployment sells no plans and the own-key plan is free. */
 export function byokTierTerms(tier: ByokTier) {
   const plans = billingConfiguration()?.plans;

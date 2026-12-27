@@ -36,5 +36,5 @@ export const TEST_BILLING_CONFIGURATION = {
     max: { ...plan("Max", 11000, 9900, 2100, 3000), computerSize: "xlarge" },
     ultra: { ...plan("Ultra", 22000, 19900, 6000, 9000), computerSize: "xlarge" },
   },
-  allowances: { speechPercent: 10, creditPlanComputerPercent: 10 },
+  allowances: { creditPlanComputerPercent: 10 },
 } satisfies BillingConfiguration;

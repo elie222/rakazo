@@ -187,41 +187,6 @@ async function allowanceInputs(
   };
 }
 
-/**
- * What the organization may spend on deployment-funded speech this period, in micros, and when
- * the period began: a share of its plan's monthly price. Without a paid plan, named grant, or trial, credit an
- * operator granted brings its share once, spent since the first grant; otherwise it gets nothing.
- * A deployment without model-credit billing or a billing configuration never limits speech (null).
- */
-export async function speechAllowancePlan(
-  prisma: Pick<PrismaClient, "deploymentSettings" | "organization" | "accessGrant">,
-  organizationId: string,
-  now = new Date(),
-): Promise<{ limitMicros: bigint; since: Date } | null> {
-  const plan = await allowanceInputs(prisma, organizationId, now);
-  if (!plan) return null;
-  const { billing, free, live, since, allowances } = plan;
-  // A paid tier counts only while its subscription is live; a lapsed one pays for nothing.
-  const tier = byokTierOf(null, billing);
-  const ended = billing?.currentPeriodEndsAt != null && billing.currentPeriodEndsAt <= now;
-  const planCents = free
-    ? (byokTierTerms(free.tier)?.monthlyPriceCents ?? 0)
-    : !live || ended || (billing?.status === "trialing" && billing.cancelAtPeriodEnd)
-      ? 0
-      : billing?.status === "trialing"
-        ? (byokTierTerms("standard")?.monthlyPriceCents ?? 0)
-        : tier
-          ? (byokTierTerms(tier)?.monthlyPriceCents ?? 0)
-          : (billing?.creditAmountCents ?? 0);
-  // One cent is 10,000 micros, so a percent of it is 100.
-  const share = (cents: number) => BigInt(cents) * BigInt(allowances.speechPercent) * 100n;
-  if (planCents === 0 && billing?.status !== "trialing") {
-    const granted = await grantedCreditPool(prisma, organizationId);
-    if (granted) return { limitMicros: share(granted.cents), since: granted.since };
-  }
-  return { limitMicros: share(planCents), since };
-}
-
 async function grantedAllowanceCents(
   prisma: Pick<PrismaClient, "computerAllowanceGrant">,
   organizationId: string,

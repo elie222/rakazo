@@ -23,12 +23,18 @@ const UNIT_PRICED_KINDS: Partial<Record<BillingKind, readonly string[]>> = {
 };
 
 const cents = z.number().int().nonnegative().max(100_000_000);
+/**
+ * The most one hold may cover for an action of unknown length, such as a live call; the action
+ * reserves again before it runs out. Unset, the action's own cap applies.
+ */
+const longestHoldMinutes = z.number().int().positive().max(1440).optional();
 const kindPrice = z.union([
   /** The customer price is the provider's cost times this. */
-  z.strictObject({ multiple: z.number().finite().positive().max(100) }),
+  z.strictObject({ multiple: z.number().finite().positive().max(100), longestHoldMinutes }),
   /** USD per unit, for a kind no provider reports a cost for. */
   z.strictObject({
     unitPricesUsd: z.record(z.string(), z.number().finite().nonnegative()),
+    longestHoldMinutes,
   }),
 ]);
 /** Monthly caps, in cents, on how much of a plan's included credits each kind may spend. */
@@ -82,8 +88,11 @@ export const BillingConfigurationSchema = z
        * images and video spend included credits up to the plans' `image` and `video` limits.
        */
       mediaCents: cents.optional(),
-      /** The share of a plan's monthly price an organization may spend on included speech. */
-      speechPercent: z.number().int().min(0).max(100),
+      /**
+       * compat-shim(after v0.46.0): the previous release's separate speech allowance. Ignored;
+       * speech spends included credits up to the plans' `speech` limit.
+       */
+      speechPercent: z.number().int().min(0).max(100).optional(),
       /** The share of a monthly credit plan an organization may also spend on computers. */
       creditPlanComputerPercent: z.number().int().min(0).max(100),
     }),
