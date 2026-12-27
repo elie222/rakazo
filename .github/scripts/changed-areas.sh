@@ -17,6 +17,13 @@
 # tests in other packages read; none otherwise. Renames count both paths.
 set -euo pipefail
 
+# A release pull request (branch release/vX.Y.Z) runs every suite.
+if [[ "${HEAD_REF:-}" == release/v* ]]; then
+  for area in web e2e www native compose computer_lifecycle all_packages; do echo "$area=true"; done
+  echo "unit_shards=[1,2,3,4]"
+  exit 0
+fi
+
 # The workspace packages apps/www depends on, directly or through each other.
 WWW_PACKAGES="contracts core ui-tokens ui-web"
 
