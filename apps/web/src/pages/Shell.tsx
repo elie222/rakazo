@@ -694,7 +694,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     onRefresh: refreshActiveThread,
     onBotChanged: refreshBots,
     onAddRoutine: addSkillRoutine,
-    voiceReady: Boolean(voiceStatus?.ready),
+    voiceReady: Boolean(voiceStatus?.ready && voiceStatus.synthesize !== false),
     speakingMessageId,
     callHoldsSpeaker,
     onSpeak: speakMessage,
