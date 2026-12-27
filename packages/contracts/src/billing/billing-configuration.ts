@@ -49,10 +49,11 @@ const paidPlan = z.strictObject({
   /** Granted each monthly window; the tier's AI usage label is this over Standard's. */
   includedCreditCents: cents.positive(),
   /**
-   * Older own-key-only subscriptions at or below these prices get no included credits. Fixed
-   * rather than read from today's prices, so changing a price never reclassifies a subscriber.
+   * Older own-key-only subscriptions at or below these prices get no included credits; null when
+   * the tier has none. Fixed rather than read from today's prices, so changing a price never
+   * reclassifies a subscriber. Required, so forgetting it cannot grant legacy subscribers credits.
    */
-  legacyPriceCents: z.strictObject({ month: cents, year: cents }).optional(),
+  legacyPriceCents: z.strictObject({ month: cents, year: cents }).nullable(),
   /** The largest computer size the plan runs. */
   computerSize: ComputerSizeSchema,
   /** What the plan may spend on computers each month until computers are charged to the wallet. */

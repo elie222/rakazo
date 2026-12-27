@@ -74,6 +74,7 @@ send it from a client, and keep it out of the repository: the example below uses
       "name": "Pro",
       "monthlyPriceCents": 5500,
       "annualPriceCents": 55000,
+      "legacyPriceCents": null,
       "includedCreditCents": 900,
       "computerSize": "large",
       "computerAllowanceCents": 1500,
@@ -83,6 +84,7 @@ send it from a client, and keep it out of the repository: the example below uses
       "name": "Max",
       "monthlyPriceCents": 11000,
       "annualPriceCents": null,
+      "legacyPriceCents": null,
       "includedCreditCents": 2100,
       "computerSize": "xlarge",
       "computerAllowanceCents": 3000,
@@ -92,6 +94,7 @@ send it from a client, and keep it out of the repository: the example below uses
       "name": "Ultra",
       "monthlyPriceCents": 22000,
       "annualPriceCents": 220000,
+      "legacyPriceCents": { "month": 15000, "year": 150000 },
       "includedCreditCents": 6000,
       "computerSize": "xlarge",
       "computerAllowanceCents": 9000,
@@ -109,8 +112,9 @@ send it from a client, and keep it out of the repository: the example below uses
   services are charged to the credit balance; the other kinds keep their separate allowances.
 - **`plans`** sets each own-key tier and the trial. `includedCreditCents` is granted each monthly
   window on a paid tier, and once when an own-key plan starts on the trial. The "3× AI usage" label
-  each tier shows is its included credits over Standard's. Optional `legacyPriceCents` marks
-  older own-key-only subscriptions: one at or below that price gets no included credits. Changing
+  each tier shows is its included credits over Standard's. `legacyPriceCents` marks older
+  own-key-only subscriptions: one at or below that price gets no included credits. It is
+  required on every paid tier; `null` says the tier has no older subscriptions. Changing
   a plan's sale price never changes which subscribers get included credits.
 - **`limits`** caps, in cents per monthly window, how much of a plan's included credits one kind
   may spend. Beyond the limit that kind is paid from bought credits, or refused when there are none.
