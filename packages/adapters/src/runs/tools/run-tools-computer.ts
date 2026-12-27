@@ -561,15 +561,22 @@ const MIN_SHELL_TIMEOUT_SECONDS = 5;
 const MAX_SHELL_TIMEOUT_SECONDS = 600;
 const BACKGROUND_LAUNCHER_TIMEOUT_MS = 15_000;
 
+// Opens the same run-scoped marker as BACKGROUND_WORK_LAUNCH on fd 9 before detaching, so the
+// detached job inherits it and stays tied to its run: the idle probe sees it, and
+// CANCEL_COMPUTER_RUN_WORK finds and kills it by that marker when the run is cancelled.
+// $1 command, $2 log, $3 computer id, $4 run id, $5 launch id.
 const DETACHED_BACKGROUND_LAUNCH = [
+  'marker="/tmp/rakazo-background-$3-$4-$5"',
   'log="$2"',
+  "set -o noclobber",
+  'exec 9>"$marker" || exit 1',
+  "set +o noclobber",
   "if command -v setsid >/dev/null 2>&1; then",
   '  setsid bash -lc "$1" </dev/null >"$log" 2>&1 &',
-  "  echo $!",
   "else",
   '  nohup bash -lc "$1" </dev/null >"$log" 2>&1 &',
-  "  echo $!",
   "fi",
+  "echo $!",
 ].join("\n");
 
 function resolveShellTimeoutMs(raw: unknown): number {
@@ -752,9 +759,14 @@ export const computerTools: ToolHandlers = {
                 "bash",
                 "-c",
                 DETACHED_BACKGROUND_LAUNCH,
-                "rakazo-bg-launch",
+                "rakazo-background-launch",
                 shellCommand,
                 logPath,
+                // Marker id must match sleepComputerIfIdle's probe (DB id), not ComputerRef.id.
+                // Scope the detached job to this run for cancel teardown.
+                ctx.computer.stored.id,
+                runId,
+                randomUUID(),
               ],
               cwd,
               env: Object.keys(proxied.env).length > 0 ? proxied.env : undefined,
