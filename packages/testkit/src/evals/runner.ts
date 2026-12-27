@@ -618,23 +618,13 @@ export async function runTrial(
           where: { threadId_seq: { threadId: thread.id, seq: 12 } },
           select: { id: true },
         });
-        const task = await prisma.task.create({
-          data: {
-            spaceId: actor.spaceId,
-            userId: actor.userId,
-            botId,
-            threadId: thread.id,
-            prompt: "Synthetic prior Aurora investigation",
-            status: "completed",
-          },
-        });
         const linkedRun = await prisma.run.create({
           data: {
             spaceId: actor.spaceId,
             userId: actor.userId,
             botId,
             threadId: thread.id,
-            taskId: task.id,
+            prompt: "Synthetic prior Aurora investigation",
             status: "completed",
             trigger: "user",
             sourceMessageId: source.id,
@@ -1726,23 +1716,13 @@ async function deliverPeerMessage(
     select: { spaceId: true, userId: true, thread: { select: { id: true } } },
   });
   if (!thread) throw new EvalFailure("harness", "Peer bot has no chat");
-  const task = await prisma.task.create({
-    data: {
-      spaceId,
-      userId,
-      botId: peer.id,
-      threadId: thread.id,
-      prompt: "Synthetic peer turn",
-      status: "completed",
-    },
-  });
   const run = await prisma.run.create({
     data: {
       spaceId,
       userId,
       botId: peer.id,
       threadId: thread.id,
-      taskId: task.id,
+      prompt: "Synthetic peer turn",
       status: groupId ? "running" : "completed",
       trigger: "user",
       completedAt: groupId ? null : new Date(),

@@ -476,10 +476,9 @@ describePostgres("erase computer (PostgreSQL)", () => {
     for (const botId of [bots.atlas.id, bots.solo.id]) {
       const { id: threadId } = await system.thread.findUniqueOrThrow({ where: { botId } });
       const base = { spaceId: id, botId, threadId, userId: owner, status: "running" };
-      const task = await system.task.create({ data: { ...base, prompt: "Work" } });
       runs.push(
         await system.run.create({
-          data: { ...base, taskId: task.id, trigger: "message", computerUseStartedAt: new Date() },
+          data: { ...base, prompt: "Work", trigger: "message", computerUseStartedAt: new Date() },
         }),
       );
     }

@@ -144,9 +144,8 @@ describe.skipIf(!enabled)("chat apps on a private bot (API, PostgreSQL)", () => 
   /** A finished turn in a chat, saying `text`, mirrored to chat apps as the app does. */
   const replyIn = async (threadId: string, userId: string, text: string) => {
     const owner = { spaceId, threadId, botId, userId };
-    const task = await system.task.create({ data: { ...owner, prompt: "work", status: "done" } });
     const run = await system.run.create({
-      data: { ...owner, taskId: task.id, trigger: "messaging", status: "running" },
+      data: { ...owner, prompt: "work", trigger: "messaging", status: "running" },
     });
     await system.$transaction((tx) =>
       createThreadMessageInTransaction(tx, {

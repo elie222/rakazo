@@ -163,9 +163,8 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   messages: { space: `"threadId" IN (${SPACE_THREADS})` },
   pruned_message_nonces: { space: `"threadId" IN (${SPACE_THREADS})` },
   events: bySpace,
-  tasks: bySpace,
-  task_callbacks: bySpace,
   runs: bySpace,
+  task_callbacks: bySpace,
   attempts: { space: `"runId" IN (SELECT r.id FROM runs r WHERE r."spaceId" = ANY($1))` },
   steering_messages: {
     space: `"messageId" IN (SELECT m.id FROM messages m WHERE m."threadId" IN (${SPACE_THREADS}))`,

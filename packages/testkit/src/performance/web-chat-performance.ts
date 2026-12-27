@@ -546,22 +546,12 @@ async function measureStream(
 ) {
   const { prisma, events } = bench;
   const run = await runAsSystem("benchmark stream", async () => {
-    const task = await prisma.task.create({
-      data: {
-        spaceId: thread.spaceId,
-        botId: thread.botId,
-        threadId: thread.threadId,
-        userId: account.userId,
-        prompt: "Benchmark streaming reply",
-        status: "running",
-      },
-    });
     return prisma.run.create({
       data: {
         spaceId: thread.spaceId,
         botId: thread.botId,
         threadId: thread.threadId,
-        taskId: task.id,
+        prompt: "Benchmark streaming reply",
         userId: account.userId,
         status: "running",
         trigger: "user",
