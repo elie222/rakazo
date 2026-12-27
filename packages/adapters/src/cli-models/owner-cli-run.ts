@@ -9,6 +9,7 @@ import {
   teamChatRunFromOwner,
 } from "@rakazo/db";
 import { USER_CLOUD_AGENT_KEY_PREFIX } from "../cloud-agents/cloud-agent-factory.js";
+import { isUnverifiedSenderClientNonce } from "../messaging/intake/message-nonce.js";
 import { routineTestRunNonce, scheduledRunNonce } from "../routines/routine-coalescing.js";
 import {
   isDelegatedRun,
@@ -190,6 +191,7 @@ export async function ownerCliRun(
   const seen = new Set<string>();
   while (origin) {
     if (origin.userId !== ownerId || seen.has(origin.id)) return false;
+    if (isUnverifiedSenderClientNonce(origin.sourceMessage?.clientNonce)) return false;
     seen.add(origin.id);
     if (origin.trigger === "follow_up" && origin.sourceMessage?.role === "bot") {
       // Direct handoffs record their sender on the receiving run, never on the public message.

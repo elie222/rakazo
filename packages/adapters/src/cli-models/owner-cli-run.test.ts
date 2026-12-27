@@ -8,6 +8,7 @@ import {
   teamChatRunClientNonce,
 } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
+import { messagingMessageClientNonce } from "../messaging/intake/message-nonce.js";
 import { pageRevisionAuthorized } from "../pages/page-revision.js";
 import { ownerCliRun } from "./owner-cli-run.js";
 
@@ -88,6 +89,18 @@ it.skipIf(process.platform !== "linux")(
     }
   },
 );
+
+it("requires a verified sender even when direct messaging records the owner as author", async () => {
+  const sourceMessage = {
+    ...run.sourceMessage,
+    clientNonce: messagingMessageClientNonce("chat", "event"),
+  };
+  const origin = { ...run, trigger: "messaging", threadId: request.threadId, sourceMessage };
+  const db = { run: { findFirst: async () => origin } } as unknown as PrismaClient;
+  expect(await ownerCliRun(db, request, run.userId)).toBe(true);
+  sourceMessage.clientNonce = messagingMessageClientNonce("chat", "event", true);
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
+});
 
 it("authorizes only a verified owner team-chat batch linked to this run", async () => {
   const provider = "team";
