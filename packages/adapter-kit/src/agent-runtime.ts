@@ -52,6 +52,8 @@ export interface AgentToolExecutionResult {
 
 /** Hooks for a tool call that can report output before it returns. */
 export interface AgentToolExecutionObserver {
+  /** The connector tool a catalog call actually ran or replayed. */
+  onConnectorToolResolved?: (name: string) => void;
   /**
    * A shell command has already produced output and is still running.
    * Resolves with the final redacted result when the process exits.

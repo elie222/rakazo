@@ -3,6 +3,7 @@ import type { AssistantMessage, Context, Model } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import type { AgentRunRequest, AgentRuntimeEvent } from "@rakazo/adapter-kit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { lazyCatalogTools } from "../../tools/lazy-tool-catalog.js";
 import { providerContextPrefix } from "../context/context-selection.js";
 
 const providerState = vi.hoisted(() => ({
@@ -230,7 +231,7 @@ describe("Pi runtime transcript sent to a provider that binds thinking to its co
     expect(close).toHaveBeenCalledOnce();
   });
 
-  it("identifies each executed tool behind use_tool for live memory", async () => {
+  it("reports only identified tools behind use_tool and catalog calls to live memory", async () => {
     const input = request();
     const names = ["list_secrets", "list_fleet"];
     input.tools = names.map((name) => ({
@@ -238,23 +239,24 @@ describe("Pi runtime transcript sent to a provider that binds thinking to its co
       description: name,
       inputSchema: { type: "object" },
     }));
-    input.executeTool = async (name) => ({
-      value: name === "list_secrets" ? "vault note" : "bots",
-    });
+    input.tools.push(...lazyCatalogTools("remote", "mcp", "MCP"));
+    input.executeTool = async (name, args, _id, _route, observer) => {
+      if (args.id === "known") observer?.onConnectorToolResolved?.("read_ticket");
+      if (args.id === "unknown") return { error: "Unknown tool" };
+      return { value: name === "list_secrets" ? "vault note" : "ok" };
+    };
     const afterTools = vi.fn();
     input.liveMemory = { afterTools, take: () => undefined, close: vi.fn() };
+    const calls = [
+      ...names.map((name) => ({ name: "use_tool", arguments: { name, arguments: {} } })),
+      ...["known", "unknown"].map((id) => ({
+        name: "remote_execute_tool",
+        arguments: { id, arguments: {} },
+      })),
+    ];
     providerState.stream
       .mockImplementationOnce(() =>
-        stream(
-          reply(
-            names.map((name, i) => ({
-              type: "toolCall",
-              id: `call-${i}`,
-              name: "use_tool",
-              arguments: { name, arguments: {} },
-            })),
-          ),
-        ),
+        stream(reply(calls.map((call, i) => ({ type: "toolCall", id: `call-${i}`, ...call })))),
       )
       .mockImplementationOnce(() => stream(reply([{ type: "text", text: "Done." }])));
 
@@ -262,6 +264,7 @@ describe("Pi runtime transcript sent to a provider that binds thinking to its co
     expect(afterTools).toHaveBeenCalledWith([
       expect.objectContaining({ id: "call-0", name: "list_secrets", failed: false }),
       expect.objectContaining({ id: "call-1", name: "list_fleet", failed: false }),
+      expect.objectContaining({ id: "call-2", name: "read_ticket", failed: false }),
     ]);
   });
 
