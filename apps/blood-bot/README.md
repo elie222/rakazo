@@ -4,9 +4,11 @@
 
 The macOS app uses Blood’s native UI and Metal. It talks to the same Rakazo API as the other clients. You can create bots, chat, connect apps and take control of a bot’s remote computer.
 
+Run `blood test` from this directory for offline tests, including generated retry histories using Blood’s `verify` package.
+
 ## Run locally
 
-On a Mac, install Xcode Command Line Tools, [Blood 0.0.23](https://github.com/anomalyco/blood), PostgreSQL 18, Node and pnpm. Put `initdb` and `pg_ctl` on your PATH. From the repository root, run
+On a Mac, install Xcode Command Line Tools, [Blood 0.0.25](https://github.com/anomalyco/blood), PostgreSQL 18, Node and pnpm. Put `initdb` and `pg_ctl` on your PATH. From the repository root, run
 
 ```sh
 pnpm install

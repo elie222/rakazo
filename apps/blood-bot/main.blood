@@ -41,7 +41,8 @@ priv struct State {
     rows: Vec<std.json.Value> = [], older: str = "", scroll: u64 = 0
     busy: bool = false, replies: Vec<LiveReply> = [], error: str = "", failed: str = "", retryable: bool = false
     cursor: i64 = -1, generation: u64 = 0, account: u64 = 0, connected: bool = false
-    sending: str = "", nonce: str = "", sent_payload: str = ""
+    // An attachment-only send has empty text even while its response is pending.
+    sending: Option<str> = .None, nonce: str = "", sent_payload: str = ""
     attachment: str = "", filename: str = "", waiting: Set<str> = Set.new()
 }
 
