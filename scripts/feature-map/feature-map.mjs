@@ -41,9 +41,9 @@ export const areas = [
         name: "Pair a phone with a desktop-hosted server",
         web: ["components/computers/PhonePairingSettings.tsx"],
         mobile: ["pair"],
-        exact: [],
-        status: "missing",
-        gap: "Electron can enable phone access, generate pairing links and revoke paired phones. Expo can sign in with a pairing link. Both sides of pairing remain to be built in Exact.",
+        exact: ["src/auth/sign-in.contract"],
+        status: "partial",
+        gap: "Exact on iOS accepts pasted HTTPS pairing links. Local HTTP access, opening links directly, and managing paired phones from the Mac still require other clients.",
       },
       {
         id: "sign-in-other",
