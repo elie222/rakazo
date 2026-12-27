@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { deferred } from "@rakazo/core/test-async";
-import { clearThread, createDb, createThreadEvents, runAsSystem } from "@rakazo/db";
+import { clearThread, createDb, createThreadEvents, runAsSystem, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { placeholderObservation } from "../../computers/screens/computer-support.js";
 import { LocalArtifactStore } from "../../storage/artifacts.js";
@@ -453,6 +453,71 @@ postgres("attach_file (PostgreSQL)", () => {
       restore();
     }
   });
+
+  // compat-shim(after v0.45.0): drop the protect_attachment_reservations trigger and function
+  // in a follow-up migration once all writers account for pending uploads.
+  it.each([false, true])(
+    "preserves a pending version beside a previous-release writer (existing family: %s)",
+    async (existing) => {
+      const name = existing ? "existing.txt" : "new.txt";
+      const lease = { owner: "worker-1", fence: 1 };
+      const reserved = existing ? 2 : 1;
+      const publish = async (text: string) => {
+        bytes = new TextEncoder().encode(text);
+        expect(await attach({ path: name }, lease)).toMatchObject({ status: "uploading" });
+      };
+      if (existing) {
+        await publish("initial");
+        await delivered();
+      }
+      const { started, release, removed, restore } = holdUpload();
+      try {
+        await publish("pending");
+        await started.promise;
+        const pending = await fixture(() =>
+          prisma.attachmentUpload.findFirstOrThrow({
+            where: { runId: run.id, name },
+            select: { id: true, version: true },
+          }),
+        );
+        expect(pending.version).toBe(reserved);
+        // The previous release picks its number from published rows alone.
+        const previous = await fixture(() =>
+          prisma.artifact.findFirst({
+            where: { runId: run.id, name },
+            orderBy: { version: "desc" },
+          }),
+        );
+        const other = await runAsTenant({ spaceId, userId }, () =>
+          prisma.artifact.create({
+            data: {
+              spaceId,
+              userId,
+              botId: run.botId,
+              name: name.toUpperCase(),
+              mimeType: "text/plain",
+              size: 1,
+              hash: "other",
+              storageKey: randomUUID(),
+              rootArtifactId: previous?.id,
+              version: (previous?.version ?? 0) + 1,
+            },
+          }),
+        );
+        await retryUpload({ runId: run.id, uploadId: pending.id });
+        release.resolve();
+        await removed.promise;
+        const saved = await fixture(() =>
+          prisma.artifact.findFirstOrThrow({ where: { runId: run.id, name, version: reserved } }),
+        );
+        expect(saved.hash).toBe(createHash("sha256").update("pending").digest("hex"));
+        expect(saved.rootArtifactId).toBe(previous?.id ?? other.id);
+        expect(other.version).toBe(reserved + 1);
+      } finally {
+        restore();
+      }
+    },
+  );
 
   it("returns before storage finishes and recovers the sealed snapshot once after the run ends", async () => {
     const before = await state();
