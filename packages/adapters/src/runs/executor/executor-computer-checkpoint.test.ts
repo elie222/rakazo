@@ -276,7 +276,7 @@ function fixture(runId = "run-1") {
     usageRecord: {
       createMany: vi.fn(async (_input: { data: Array<{ model: string }> }) => ({ count: 1 })),
     },
-    aiDataDecline: {
+    aiDataDecision: {
       findMany: vi.fn<() => Promise<{ recipientKey: string }[]>>().mockResolvedValue([]),
     },
     modelCreditEntry: { findUnique: vi.fn(async () => null) },

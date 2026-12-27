@@ -51,6 +51,7 @@ import {
 } from "../routines/routines.js";
 import { exportChat } from "../threads/chat-export.js";
 import { assertShownThread } from "../threads/chat-moved.js";
+import { listDashboardCards } from "../threads/dashboard.js";
 import {
   addThreadCartItem,
   assertCartCheckoutTarget,
@@ -929,6 +930,11 @@ export function threadsRoutes(ctx: RouterContext) {
         );
         return answerCard(context.actor, threadId, input);
       }),
+    },
+    dashboard: {
+      list: authed.dashboard.list.handler(({ context, input }) =>
+        listDashboardCards(deps.prisma, context.actor, input),
+      ),
     },
   };
 }

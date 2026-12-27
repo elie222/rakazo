@@ -93,7 +93,7 @@ describe("synthesizeVoice through a model connection", () => {
     },
   };
   const voicePrisma = {
-    aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
+    aiDataDecision: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
     spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
     userVoicePreference: { findFirst: vi.fn().mockResolvedValue(linkedPreference) },
   };
@@ -192,7 +192,7 @@ describe("live calls on a ChatGPT sign-in", () => {
     const deps = modelConnectionDeps(
       { "voice-secret": "sk-paid-openai-key", "model-secret": signIn },
       {
-        aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
+        aiDataDecision: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
         spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
         userVoicePreference: {
           findFirst: vi.fn().mockResolvedValue({
