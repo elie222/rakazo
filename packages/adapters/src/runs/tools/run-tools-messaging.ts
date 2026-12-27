@@ -509,6 +509,11 @@ export const messagingTools: ToolHandlers = {
     const groupIdArg = args.group_id ? String(args.group_id).trim() : undefined;
     const groupNameArg = args.group_name ? String(args.group_name).trim() : undefined;
 
+    if (run.trigger === "routine" && run.routineDelivery) {
+      return call.finish({
+        error: "The routine sends its final reply to the selected groups automatically.",
+      });
+    }
     if (botId || confirmName) {
       if (groupIdArg && groupNameArg) {
         return call.finish({ error: "pass group_id or group_name, not both" });

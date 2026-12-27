@@ -643,6 +643,7 @@ export async function assertRunCanWriteHistory(
       leaseFence: true,
       trigger: true,
       routineId: true,
+      routineDelivery: true,
       createdAt: true,
       completedAt: true,
     },

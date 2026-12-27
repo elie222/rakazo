@@ -1,5 +1,11 @@
-import type { Routine, RoutineEmailSenders, RoutineSubscription } from "@rakazo/contracts";
-import { subscriptionsFromLegacyRoutine } from "@rakazo/contracts";
+import type {
+  Group,
+  Routine,
+  RoutineDelivery,
+  RoutineEmailSenders,
+  RoutineSubscription,
+} from "@rakazo/contracts";
+import { ROUTINE_DELIVERY_GROUP_MAX, subscriptionsFromLegacyRoutine } from "@rakazo/contracts";
 import {
   DAY_MS,
   isEndOfZonedDay,
@@ -19,6 +25,8 @@ export type RoutineDraft = {
   emailSenders: RoutineEmailSenders | null;
   active: boolean;
   sendToMessagingApp?: boolean;
+  resultDelivery?: RoutineDelivery;
+  sharingConfirmed?: boolean;
   /** The zone its schedules run in, kept by a copy; null for a new routine, which takes its creator's. */
   timezone: string | null;
   endsOn: string;
@@ -49,6 +57,7 @@ export function emptyRoutineDraft(): RoutineDraft {
     schedules: [],
     emailSenders: null,
     active: true,
+    resultDelivery: undefined,
     timezone: null,
     endsOn: "",
   };
@@ -56,10 +65,17 @@ export function emptyRoutineDraft(): RoutineDraft {
 
 export function routinePreferenceUpdate(
   draft: RoutineDraft,
-  routine: Pick<Routine, "sendToMessagingApp">,
+  routine: Pick<Routine, "sendToMessagingApp" | "resultDelivery" | "prompt">,
 ) {
   const { sendToMessagingApp } = draft;
+  const resultDelivery = draft.resultDelivery ?? ORIGINAL_CHAT;
+  const expectedResultDelivery = routine.resultDelivery ?? ORIGINAL_CHAT;
   return {
+    ...(!sameDelivery(resultDelivery, expectedResultDelivery)
+      ? { resultDelivery, expectedResultDelivery }
+      : draft.prompt !== routine.prompt
+        ? { expectedResultDelivery }
+        : {}),
     ...(sendToMessagingApp !== undefined &&
     sendToMessagingApp !== (routine.sendToMessagingApp ?? false)
       ? { sendToMessagingApp }
@@ -82,6 +98,7 @@ export function draftFromRoutine(
     | "endsAt"
     | "timezone"
     | "sendToMessagingApp"
+    | "resultDelivery"
   >,
 ): RoutineDraft {
   return {
@@ -91,6 +108,7 @@ export function draftFromRoutine(
     emailSenders: routine.emailSenders,
     active: routine.active,
     sendToMessagingApp: routine.sendToMessagingApp ?? false,
+    resultDelivery: routine.resultDelivery,
     timezone: routine.timezone,
     endsOn: endsOnDay(routine),
   };
@@ -173,6 +191,8 @@ export function routineCopy<
   const keepCreatorTriggers = routine.canUseInboundTriggers ?? routine.editable !== false;
   return {
     ...routine,
+    resultDelivery: undefined,
+    originalThreadId: undefined,
     name,
     active: false,
     ...(ended ? { endsAt: null } : {}),
@@ -240,4 +260,63 @@ export function routineComputerUpdate(
   return on && (next.prompt !== routine.prompt || next.name !== routine.name)
     ? { useComputer: true, prompt: next.prompt }
     : {};
+}
+
+const ORIGINAL_CHAT: RoutineDelivery = { originalChat: true, groupIds: [] };
+
+function sameDelivery(a: RoutineDelivery, b: RoutineDelivery) {
+  return (
+    a.originalChat === b.originalChat &&
+    a.groupIds.length === b.groupIds.length &&
+    a.groupIds.every((id) => b.groupIds.includes(id))
+  );
+}
+
+/** One selection model for both editors. An unavailable saved group can always be removed. */
+export function routineDestinations(
+  draft: RoutineDraft,
+  saved: Routine | null,
+  groups: Pick<Group, "id" | "name" | "members" | "threadId">[],
+) {
+  const delivery = draft.resultDelivery ?? ORIGINAL_CHAT;
+  const { originalChat, groupIds } = delivery;
+  const available = groups.filter((group) => group.threadId !== saved?.originalThreadId);
+  const options = available.map((group) => ({
+    id: group.id,
+    name: available.some((other) => other.id !== group.id && other.name === group.name)
+      ? `${group.name} (${group.members.map((member) => member.name).join(", ")})`
+      : group.name,
+  }));
+  const missing = groupIds.filter((id) => !options.some((option) => option.id === id));
+  const changed = !sameDelivery(delivery, saved?.resultDelivery ?? ORIGINAL_CHAT);
+  const confirm = groupIds.some((id) => !saved?.resultDelivery?.groupIds.includes(id));
+  const choices = [
+    { id: null, name: null },
+    ...options,
+    ...missing.map((id) => ({ id, name: null })),
+  ].map(({ id, name }) => {
+    const checked = id === null ? originalChat : groupIds.includes(id);
+    const next =
+      id === null
+        ? { originalChat: !originalChat, groupIds }
+        : {
+            originalChat,
+            groupIds: checked ? groupIds.filter((item) => item !== id) : [...groupIds, id],
+          };
+    return {
+      id,
+      name,
+      checked,
+      disabled:
+        (!next.originalChat && !next.groupIds.length) ||
+        next.groupIds.length > ROUTINE_DELIVERY_GROUP_MAX,
+      change: { resultDelivery: next.groupIds.length ? next : undefined, sharingConfirmed: false },
+    };
+  });
+  return {
+    choices: choices.length > 1 ? choices : [],
+    confirm,
+    changed,
+    canSave: (!confirm || draft.sharingConfirmed) && (!changed || !missing.length),
+  };
 }

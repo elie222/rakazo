@@ -1,10 +1,18 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
 import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
-import { cronFromPreset, isOneShotRoutineCrons, routineCanEnd, wallClock } from "@rakazo/core";
+import {
+  cronFromPreset,
+  isOneShotRoutineCrons,
+  routineCanEnd,
+  routineDestinations,
+  wallClock,
+} from "@rakazo/core";
 import { eventContainsText } from "@rakazo/core/routine-presets";
+import { routineDestinationLabel, routineSharingConsent } from "@rakazo/i18n/routine-event";
 import {
   Button,
+  Checkbox,
   Field,
   FieldLabel,
   Input,
@@ -173,7 +181,15 @@ export function RoutineEditor({
       </>
     );
   };
-  const canTest = Boolean(editing) && !saving && !running;
+  const groups =
+    useQuery(queries.routines.deliveryGroups.queryOptions({ input: { botId: bot.id } })).data ?? [];
+  const destinations = routineDestinations(draft, editing, groups);
+  const canTest =
+    Boolean(editing) &&
+    !saving &&
+    !running &&
+    !destinations.changed &&
+    !(editing?.editable === false && editing.resultDelivery);
   // Only the owner changes another member's routine; anyone may still turn it on or off.
   const readOnly = editing?.editable === false;
   const draftCrons = draft.schedules.map(cronFromPreset);
@@ -276,12 +292,50 @@ export function RoutineEditor({
           />
         </Field>
 
+        {destinations.choices.length ? (
+          <fieldset className="mt-5 space-y-2 text-body">
+            <legend className="mb-2 text-muted-foreground">
+              <Trans>Send results to</Trans>
+            </legend>
+            <div className="max-h-48 space-y-2 overflow-y-auto">
+              {destinations.choices.map((choice, index) => (
+                <Field key={choice.id} orientation="horizontal">
+                  <Checkbox
+                    id={`${fieldId}-chat-${index}`}
+                    checked={choice.checked}
+                    disabled={readOnly || choice.disabled}
+                    onCheckedChange={() => onChange({ ...draft, ...choice.change })}
+                  />
+                  <FieldLabel
+                    htmlFor={`${fieldId}-chat-${index}`}
+                    className="break-words font-normal"
+                  >
+                    {routineDestinationLabel(choice)}
+                  </FieldLabel>
+                </Field>
+              ))}
+            </div>
+            {destinations.confirm ? (
+              <Field orientation="horizontal">
+                <Checkbox
+                  id={`${fieldId}-sharing`}
+                  checked={Boolean(draft.sharingConfirmed)}
+                  onCheckedChange={(sharingConfirmed) => onChange({ ...draft, sharingConfirmed })}
+                />
+                <FieldLabel htmlFor={`${fieldId}-sharing`} className="font-normal">
+                  {routineSharingConsent()}
+                </FieldLabel>
+              </Field>
+            ) : null}
+          </fieldset>
+        ) : null}
+
         <div className="mt-5 text-body text-muted-foreground">
           <div className="flex items-center gap-2">
             <Trans>When to run</Trans>
             <span className="text-label text-muted-foreground/70">{timezone}</span>
             <RoutineModelSettings
-              messagingApp={messagingApp}
+              messagingApp={draft.resultDelivery?.originalChat === false ? undefined : messagingApp}
               draft={draft}
               onChange={onChange}
               fieldId={fieldId}
@@ -497,7 +551,10 @@ export function RoutineEditor({
             </Button>
           )
         ) : (
-          <Button disabled={saving || running || !hasTriggers} onClick={onSave}>
+          <Button
+            disabled={saving || running || !hasTriggers || !destinations.canSave}
+            onClick={onSave}
+          >
             {saving ? t`Saving…` : t`Save`}
           </Button>
         )}

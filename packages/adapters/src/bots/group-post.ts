@@ -2,14 +2,12 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { BOT_MESSAGE_MAX_LENGTH, BOT_MESSAGE_TOO_LONG } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
-  appendEventInTransaction,
   assertRunCanWriteHistory,
-  createThreadMessageInTransaction,
   IsolationError,
   isUniqueViolation,
   lockSpaceGroup,
   THREAD_LOCK_TRANSACTION_OPTIONS,
-  touchGroupUpdatedAt,
+  writeGroupPost,
 } from "@rakazo/db";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
@@ -112,22 +110,7 @@ export async function postToGroup(
       // A superseded or ended attempt posts nothing.
       await assertRunCanWriteHistory(tx, run.id, { lease: runLeaseFor(deps, run.id) });
       const blocks: MessageBlock[] = [{ kind: "text", text }, ...(input.files ?? [])];
-      const message = await createThreadMessageInTransaction(tx, {
-        threadId,
-        role: "bot",
-        blocks,
-        botId: run.botId,
-        clientNonce,
-      });
-      const event = await appendEventInTransaction(tx, {
-        spaceId: run.spaceId,
-        threadId,
-        botId: run.botId,
-        type: "thread.message.created",
-        payload: { messageId: message.id, seq: message.seq, role: "bot", blocks },
-      });
-      await touchGroupUpdatedAt(tx, group.id);
-      return { messageId: message.id, threadId, eventSeq: event.seq };
+      return writeGroupPost(tx, { ...run, threadId, groupId: group.id }, blocks, clientNonce);
     }, THREAD_LOCK_TRANSACTION_OPTIONS);
   } catch (error) {
     // Two concurrent retries can both miss the lookup; the loser hits the unique key.

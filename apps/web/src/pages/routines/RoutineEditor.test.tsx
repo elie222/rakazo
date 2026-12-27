@@ -319,3 +319,33 @@ it("edits a restock watch's page and variant and shows what its last check saw",
   expect(host.textContent).not.toContain("Fields to compare");
   expect(watchFromDraft(latestDraft.watch!)).toHaveProperty("watch.variant", "Blue / M");
 });
+
+it("selects only other joined groups and requires consent before sending a routine outside its chat", async () => {
+  const joined = {
+    members: [
+      { botId: routine.botId, name: "Bot", color: "#000" },
+      { botId: "second", name: "Other", color: "#000" },
+    ],
+  };
+  root.queryClient.setDefaultOptions({ queries: { staleTime: Infinity, retry: false } });
+  root.queryClient.setQueryData(
+    spaceQueries(null, null).routines.deliveryGroups.queryKey({ input: { botId: routine.botId } }),
+    [
+      { ...joined, id: "source", threadId: "origin", name: "Source team" },
+      { ...joined, id: "other", threadId: "other-chat", name: "Project" },
+    ],
+  );
+  await render({ ...routine, originalThreadId: "origin" });
+  const checkboxes = () => [...host.querySelectorAll<HTMLElement>("[role=checkbox]")];
+  expect(host.textContent).not.toContain("Source team");
+  expect(checkboxes()).toHaveLength(2);
+  expect(checkboxes()[0]?.getAttribute("aria-checked")).toBe("true");
+  await act(async () => checkboxes()[1]?.click());
+  await act(async () => checkboxes()[0]?.click());
+  expect(button("Save").disabled).toBe(true);
+  expect(button("Run now").disabled).toBe(true);
+  expect(latestDraft.resultDelivery).toEqual({ originalChat: false, groupIds: ["other"] });
+  await act(async () => checkboxes()[2]?.click());
+  expect(button("Save").disabled).toBe(false);
+  expect(latestDraft.prompt).toBe(routine.prompt);
+});

@@ -123,7 +123,12 @@ describe("routineSaveRequest", () => {
     const own = { ...routine, useComputer: true };
     const draft = draftFromRoutine(own);
     expect(routineSaveRequest({ ...draft, prompt: " Twice " }, own, "bot-1", "UTC")).toEqual({
-      update: { routineId: own.id, prompt: "Twice", useComputer: true },
+      update: {
+        routineId: own.id,
+        prompt: "Twice",
+        useComputer: true,
+        expectedResultDelivery: { originalChat: true, groupIds: [] },
+      },
     });
     expect(routineSaveRequest({ ...draft, active: !own.active }, own, "bot-1", "UTC")).toEqual({
       update: { routineId: own.id, active: !own.active },
@@ -417,5 +422,24 @@ describe("chat app swaps", () => {
     expect(kept).toMatchObject({
       create: { subscriptions: [{ kind: "chat", provider: "slack", where: { from: ["U123"] } }] },
     });
+  });
+});
+
+it("saves just the edited audience, and doesn't carry sharing consent into a copy", () => {
+  const delivery = { originalChat: false, groupIds: ["team"] };
+  const shared = { ...routine, resultDelivery: delivery };
+  const draft = draftFromRoutine(shared);
+  expect(
+    routineSaveRequest({ ...draft, resultDelivery: undefined }, shared, routine.botId, "UTC"),
+  ).toEqual({
+    update: {
+      routineId: routine.id,
+      expectedResultDelivery: delivery,
+      resultDelivery: { originalChat: true, groupIds: [] },
+    },
+  });
+  expect(routineCopy(shared, "Copy")?.resultDelivery).toBeUndefined();
+  expect(routineSaveRequest(draft, null, routine.botId, "UTC")).toMatchObject({
+    create: { resultDelivery: delivery },
   });
 });

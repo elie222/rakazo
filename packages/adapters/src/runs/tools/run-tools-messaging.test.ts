@@ -400,6 +400,29 @@ describe("sending files to another bot", () => {
 describe("posting into a group from outside it", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it("keeps legacy routine posts but prevents a second post or handoff during automatic delivery", async () => {
+    const { ctx } = context("computer-team");
+    ctx.run.trigger = "routine";
+    const post = () =>
+      messagingTools.message_group!(
+        ctx,
+        callWith("message_group", { bot_id: undefined, group_name: "Launch" }),
+      );
+    await post();
+    ctx.run.routineDelivery = {
+      originalChat: false,
+      groupIds: ["group-launch"],
+      sourceThreadId: ctx.run.threadId,
+    };
+    await expect(post()).resolves.toMatchObject({ error: expect.any(String) });
+    await messagingTools.message_group!(
+      ctx,
+      callWith("message_group", { group_id: "group-launch" }),
+    );
+    expect(mocks.postToGroup).toHaveBeenCalledTimes(1);
+    expect(mocks.handoffToGroupBot).not.toHaveBeenCalled();
+  });
+
   it("posts with copies filed under the group, keyed by the call's effect", async () => {
     const { ctx } = context("computer-team");
     await expect(

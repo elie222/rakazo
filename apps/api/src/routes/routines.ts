@@ -38,6 +38,7 @@ import type {
 import {
   botAllowsUserComputer,
   canonicalPiProviderId,
+  disabledBuiltinToolSet,
   hasNonLegacySubscriptions,
   isNonLegacySubscription,
   legacyRoutineFromSubscriptions,
@@ -56,12 +57,14 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import {
   assertCanChangeBot,
+  authorizeRoutineDelivery,
   IsolationError,
   isPrivateBot,
   isRecordNotFound,
   memberVisibleWhere,
   Prisma,
   routineActorVisibleWhere,
+  routineDelivery,
   safeIsSpaceOwner,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   visibleBotWhere,
@@ -281,6 +284,19 @@ export function routinesRoutes(ctx: RouterContext) {
 
   return {
     routines: {
+      // An older server cannot honor group-only delivery. Only offer choices from this read.
+      deliveryGroups: authed.routines.deliveryGroups.handler(async ({ context, input }) => {
+        const bot = await repos.getBot(context.actor, input.botId);
+        if (
+          bot.access === "selected" ||
+          disabledBuiltinToolSet(bot.disabledBuiltinTools).has("message_group")
+        )
+          return [];
+        const groups = await ctx.groupRepos.listGroups(context.actor);
+        return groups
+          .filter((group) => group.members.some((member) => member.botId === bot.id))
+          .map(({ id, name, threadId, members }) => ({ id, name, threadId, members }));
+      }),
       mcpEventServers: authed.routines.mcpEventServers.handler(async ({ context, input }) => {
         await repos.getBot(context.actor, input.botId);
         return deps.mcpEvents?.servers({ ...context.actor, botId: input.botId }) ?? [];
@@ -417,7 +433,18 @@ export function routinesRoutes(ctx: RouterContext) {
             ...binding,
             filter: events.eventFilters.watch ?? null,
           } as Prisma.InputJsonValue;
-        const row = await deps.prisma.routine.create({ data });
+        const delivery = input.resultDelivery;
+        const row = delivery?.groupIds.length
+          ? await deps.prisma.$transaction(async (tx) => {
+              if (!bot.thread) throw new IsolationError();
+              const resultDelivery = await authorizeRoutineDelivery(
+                tx,
+                { ...data, threadId: bot.thread.id },
+                delivery,
+              );
+              return tx.routine.create({ data: { ...data, resultDelivery } });
+            })
+          : await deps.prisma.routine.create({ data });
         if (events.subscriptions?.some((sub) => sub.kind === "app") && deps.appTriggers) {
           await bestEffort(
             "reconcile app triggers after routine create",
@@ -459,6 +486,21 @@ export function routinesRoutes(ctx: RouterContext) {
         }
         const bot = await repos.getBot(context.actor, existing.botId);
         await assertCanChangeBot(deps.prisma, context.actor, bot, { ignorePrivateMode: true });
+        const delivery = input.resultDelivery;
+        const previousDelivery = routineDelivery(existing.resultDelivery, existing.id, "routines");
+        if (
+          input.expectedResultDelivery &&
+          stableStringify(input.expectedResultDelivery) !==
+            stableStringify({
+              originalChat: previousDelivery?.originalChat ?? true,
+              groupIds: previousDelivery?.groupIds ?? [],
+            })
+        ) {
+          throw new ClientError(
+            "CONFLICT",
+            "The destinations changed. Reopen the routine to review them.",
+          );
+        }
         const active = input.active ?? existing.active;
         const crons = input.crons ?? existing.crons;
         const timezone = input.timezone ?? existing.timezone;
@@ -706,10 +748,17 @@ export function routinesRoutes(ctx: RouterContext) {
         // Re-check the parent in the write itself so an archive that lands after the read wins.
         // Model and schedule patches must also match the snapshot they were computed from, so a
         // tick that fired after the read is not rewound onto an occurrence that already ran.
-        const writeRoutine = (client: Prisma.TransactionClient) =>
-          client.routine.update({
+        const writeRoutine = async (client: Prisma.TransactionClient) => {
+          const threadId = existing.threadId ?? bot.thread?.id;
+          if (delivery && !threadId) throw new IsolationError();
+          const resultDelivery =
+            delivery && threadId
+              ? await authorizeRoutineDelivery(client, { ...existing, threadId }, delivery)
+              : undefined;
+          return client.routine.update({
             where: {
               id: existing.id,
+              userId: existing.userId,
               bot: { archivedAt: null },
               // Optimistic fence: every write must match the snapshot it was
               // computed from, so concurrent edits never silently overwrite
@@ -739,6 +788,7 @@ export function routinesRoutes(ctx: RouterContext) {
               notify: input.notify,
               inChat,
               sendToMessagingApp: input.sendToMessagingApp,
+              resultDelivery,
               // Changing the prompt without this clears it (see the routines table's trigger).
               ...(computerPromptHash === undefined ? {} : { computerPromptHash }),
               ...(nextSubscriptions === undefined
@@ -767,6 +817,7 @@ export function routinesRoutes(ctx: RouterContext) {
               ...(endChanged ? { endsAt } : {}),
             },
           });
+        };
         const write =
           typeof computerPromptHash === "string"
             ? deps.prisma.$transaction(async (tx) => {
@@ -781,7 +832,9 @@ export function routinesRoutes(ctx: RouterContext) {
                 await tx.$executeRaw`UPDATE "routines" SET "computerPromptHash" = NULL WHERE "id" = ${existing.id}`;
                 return writeRoutine(tx);
               })
-            : writeRoutine(deps.prisma);
+            : delivery
+              ? deps.prisma.$transaction(writeRoutine)
+              : writeRoutine(deps.prisma);
         const row = await write.catch(async (error: unknown) => {
           if (isRecordNotFound(error)) {
             if (

@@ -54,6 +54,7 @@ const EDITABLE_FIELDS = [
   "active",
   "notify",
   "sendToMessagingApp",
+  "resultDelivery",
   "inChat",
   "subscriptions",
   "modelProvider",

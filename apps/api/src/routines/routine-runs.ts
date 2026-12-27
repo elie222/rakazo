@@ -7,6 +7,7 @@ import {
   memberVisibleWhere,
   Prisma,
   routineActorVisibleWhere,
+  routineDelivery,
   safeIsSpaceOwner,
   visibleBotWhere,
 } from "@rakazo/db";
@@ -26,7 +27,7 @@ export async function listRoutineRuns(
       bot: { archivedAt: null, AND: [visibleBotWhere(actor.userId, spaceOwner)] },
       AND: [routineActorVisibleWhere(actor.userId)],
     },
-    select: { botId: true },
+    select: { botId: true, userId: true },
   });
   if (!routine) throw new ORPCError("NOT_FOUND");
 
@@ -52,6 +53,8 @@ export async function listRoutineRuns(
       threadId: true,
       thread: { select: { groupId: true } },
       status: true,
+      routineGroupsPosted: true,
+      routineDelivery: true,
       error: true,
       lateSince: true,
       createdAt: true,
@@ -86,6 +89,14 @@ export async function listRoutineRuns(
       id: run.id,
       botId: run.botId,
       groupId: run.thread.groupId,
+      ...(routine.userId === actor.userId && run.routineGroupsPosted != null
+        ? {
+            groupsPosted: run.routineGroupsPosted,
+            deliveryFailed:
+              run.routineGroupsPosted <
+              (routineDelivery(run.routineDelivery, run.id, "runs")?.groupIds.length ?? 0),
+          }
+        : {}),
       status: run.status as RoutineRun["status"],
       error: runFailureError({ type: `run.${run.status}`, payload: { error: run.error } }),
       createdAt: run.createdAt.toISOString(),

@@ -893,13 +893,3 @@ export async function lockSpaceGroup(
       `;
   if (locked.length !== 1) throw new IsolationError();
 }
-
-export async function touchGroupUpdatedAt(
-  prisma: Pick<Prisma.TransactionClient, "chatGroup">,
-  groupId: string,
-) {
-  await prisma.chatGroup.update({
-    where: { id: groupId },
-    data: { updatedAt: new Date() },
-  });
-}

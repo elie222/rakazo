@@ -7,6 +7,8 @@ import {
   asSystem,
   createDb,
   createPendingSteeringRun,
+  createThreadEvents,
+  finalizeRun,
   provisionMessagingIdentity,
   runAsSystem,
   SpaceDeletionInProgressError,
@@ -105,6 +107,85 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
     await system.chatGroup.delete({ where: { id: group.id } });
     await system.bot.delete({ where: { id: other.id } });
   });
+
+  it.each([true, false])(
+    "commits a one-shot post before cleanup and keeps a missed post visible (available %s)",
+    async (available) => {
+      const { spaceId, userId, botId, threadId } = identity;
+      const other = await system.bot.create({
+        data: { spaceId, userId, name: "Peer", color: "#000000" },
+      });
+      const group = await system.chatGroup.create({
+        data: {
+          spaceId,
+          userId,
+          name: "News",
+          members: { create: [{ botId }, { botId: other.id }] },
+          thread: { create: { spaceId, userId } },
+        },
+        include: { thread: true },
+      });
+      const due = new Date(Date.now() - 60000);
+      const routine = await system.routine.create({
+        data: {
+          ...identity,
+          name: "Once",
+          prompt: "Send news",
+          crons: ["@once"],
+          active: true,
+          nextRunAt: due,
+          resultDelivery: { originalChat: false, sourceThreadId: threadId, groupIds: [group.id] },
+        },
+      });
+      const deps = {
+        prisma: system,
+        events: createThreadEvents(system),
+        jobs: { enqueue: async () => {}, cancel: async () => {} },
+      };
+      const executor = createRunExecutor(
+        deps as unknown as Parameters<typeof createRunExecutor>[0],
+      );
+      const routineId = routine.id;
+      try {
+        await executor.wakeRoutine(routineId, due.toISOString());
+        const run = await system.run.findFirstOrThrow({ where: { routineId } });
+        if (!available)
+          await system.chatGroup.update({
+            where: { id: group.id },
+            data: { archivedAt: new Date() },
+          });
+        const lease = { leaseOwner: "worker", leaseFence: 1 };
+        const runId = run.id;
+        await system.run.update({ where: { id: runId }, data: { ...lease, status: "running" } });
+        const attempt = await system.attempt.create({
+          data: { runId, fence: 1, status: "running" },
+        });
+        const finish = () =>
+          runAsSystem("one-shot result", () =>
+            finalizeRun(db.prisma, {
+              ...identity,
+              ...lease,
+              runId,
+              taskId: run.taskId,
+              attemptId: attempt.id,
+              outcome: "completed",
+              blocks: [{ kind: "text", text: "News" }],
+            }),
+          );
+        expect(await finish()).toBeTruthy();
+        expect(await deleteSpentRoutine(deps, { spaceId, userId, routineId })).toBe(available);
+        expect(await finish()).toBe(false);
+        expect(await system.message.count({ where: { threadId: group.thread!.id } })).toBe(
+          available ? 1 : 0,
+        );
+        expect(await system.routine.count({ where: { id: routineId } })).toBe(available ? 0 : 1);
+      } finally {
+        await system.routine.deleteMany({ where: { id: routineId } });
+        await system.chatGroup.delete({ where: { id: group.id } });
+        await system.bot.delete({ where: { id: other.id } });
+      }
+    },
+  );
 
   it("runs the prompt that was saved with the model it claims", async () => {
     const dueAt = new Date(Date.now() - 60_000);

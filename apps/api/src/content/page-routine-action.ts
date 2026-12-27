@@ -77,6 +77,7 @@ const configuration = {
   active: true,
   notify: true,
   inChat: true,
+  resultDelivery: true,
   computerPromptHash: true,
   subscriptions: true,
   modelProvider: true,

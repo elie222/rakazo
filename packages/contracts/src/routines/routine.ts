@@ -146,6 +146,23 @@ export const RoutineWatchSettingsSchema = RoutineWatchSchema.and(
   path: ["filter"],
 });
 
+/** Bound the number of group locks and writes in one terminal transaction. */
+export const ROUTINE_DELIVERY_GROUP_MAX = 20;
+
+/** Selecting a group explicitly shares the final text with the whole Space. */
+export const RoutineDeliverySchema = z
+  .object({
+    originalChat: z.boolean(),
+    groupIds: z.array(Id).max(ROUTINE_DELIVERY_GROUP_MAX),
+  })
+  .refine(({ originalChat, groupIds }) => originalChat || groupIds.length > 0, {
+    message: "Select at least one chat.",
+  })
+  .refine(({ groupIds }) => new Set(groupIds).size === groupIds.length, {
+    message: "Select each group only once.",
+  });
+export type RoutineDelivery = z.infer<typeof RoutineDeliverySchema>;
+
 export const RoutineSchema = z.object({
   id: Id,
   botId: Id,
@@ -160,6 +177,8 @@ export const RoutineSchema = z.object({
   /** Runs as a turn in its chat instead of alongside it. Absent on older servers. */
   inChat: z.boolean().default(false),
   sendToMessagingApp: z.boolean().optional(),
+  originalThreadId: Id.optional(),
+  resultDelivery: RoutineDeliverySchema.optional(),
   webhookEnabled: z.boolean(),
   githubEnabled: z.boolean(),
   messageProvider: z
@@ -222,6 +241,7 @@ export const CreateRoutineInput = z
     notify: z.boolean().default(true),
     inChat: z.boolean().default(false),
     sendToMessagingApp: z.boolean().optional(),
+    resultDelivery: RoutineDeliverySchema.optional(),
     active: z.boolean().default(false),
     webhookEnabled: z.boolean().default(false),
     githubEnabled: z.boolean().default(false),

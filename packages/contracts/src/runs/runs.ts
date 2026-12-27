@@ -119,6 +119,8 @@ export function providerQuotaResetAt(text: string, now = Date.now()): number | u
 }
 
 export const RoutineRunSchema = z.object({
+  groupsPosted: z.number().int().nonnegative().optional(),
+  deliveryFailed: z.boolean().optional(),
   id: Id,
   botId: Id,
   groupId: Id.nullable(),

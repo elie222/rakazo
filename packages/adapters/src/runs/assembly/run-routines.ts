@@ -293,7 +293,13 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     // run assembly, so a queued task cannot retain a revoked plugin’s instructions.
     const current = await tx.routine.findUnique({
       where: { id: routine.id },
-      select: { prompt: true, modelProvider: true, modelId: true, thinkingLevel: true },
+      select: {
+        resultDelivery: true,
+        prompt: true,
+        modelProvider: true,
+        modelId: true,
+        thinkingLevel: true,
+      },
     });
     if (!current) return null;
     const routinePrompt = current.prompt + (watchTick?.run ? watchTick.note : "");
@@ -306,6 +312,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         userId: routine.userId,
         threadId: thread.id,
         prompt: routinePrompt,
+        routineDelivery: current.resultDelivery,
         ...routineRunModelPin(current),
       });
       if (pending) return { ...pending, coalesced: true };
@@ -353,6 +360,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         botId: bot.id,
         threadId: thread.id,
         prompt: routinePrompt,
+        routineDelivery: current.resultDelivery ?? undefined,
         routinePromptPluginFree: true,
         routinePromptLength: current.prompt.length,
         userId: routine.userId,
@@ -560,6 +568,7 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           status: "queued",
           trigger: "routine",
           routineId: failed.routineId,
+          routineDelivery: failed.routineDelivery ?? undefined,
           retryOfRunId: failed.id,
           ...(failed.modelPinned
             ? {

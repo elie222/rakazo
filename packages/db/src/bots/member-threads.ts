@@ -3,7 +3,7 @@ import { ClientError, WAITING_ON_USER_RUN_STATUSES, WORKING_RUN_STATUSES } from 
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
 import { IsolationError } from "../database/scope.js";
-import { isSpaceOwner } from "../spaces/space-members.js";
+import { isSpaceOwner } from "../spaces/space-owner.js";
 import { ChatMovedError } from "../threads/messages.js";
 
 type ThreadClient = Pick<PrismaClient, "thread">;

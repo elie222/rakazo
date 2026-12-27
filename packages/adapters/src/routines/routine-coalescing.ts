@@ -1,5 +1,5 @@
 import type { Prisma } from "@rakazo/db";
-import { appendEventInTransaction } from "@rakazo/db";
+import { appendEventInTransaction, Prisma as Db } from "@rakazo/db";
 
 /** Reserved provenance for recurring timer ticks; manual/event/retry runs never use it. */
 export function routineTimerNonce(routineId: string, scheduledFor: string): string {
@@ -32,6 +32,7 @@ export async function findPendingRoutineTick(
     userId: string;
     threadId: string;
     prompt: string;
+    routineDelivery?: Prisma.JsonValue;
     modelProvider?: string;
     modelId?: string;
     thinkingLevel?: string | null;
@@ -42,6 +43,7 @@ export async function findPendingRoutineTick(
   await tx.$queryRaw`SELECT id FROM threads WHERE id = ${config.threadId} FOR NO KEY UPDATE`;
   const pristine: Prisma.RunWhereInput = {
     routineId: config.routineId,
+    routineDelivery: { equals: config.routineDelivery ?? Db.DbNull },
     // Older firings did not distinguish recurring ticks from one-shot schedules.
     // Preserve all ambiguous legacy work, even when routine.fired was recorded.
     clientNonce: { startsWith: `routine-timer:${config.routineId}:` },

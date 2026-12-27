@@ -1807,6 +1807,10 @@ model Run {
   completedAt          DateTime?
   botOutcomeReturnedAt DateTime?
   messagingMirroredAt  DateTime?
+  /// The audience authorized when this routine run was queued. Null keeps ordinary chat delivery.
+  routineDelivery Json?
+  /// Null for a silent or ordinary run. A short count means a group could not receive the result.
+  routineGroupsPosted Int?
   routineReplyMessageId String?
   routineReplyIdentityId String?
   createdAt            DateTime          @default(now())
@@ -2099,6 +2103,8 @@ model Routine {
   /// Otherwise it runs on time alongside other work, with its recent results and the chat's last messages.
   inChat         Boolean   @default(false)
   sendToMessagingApp Boolean @default(true)
+  /// Group destinations and the chat whose final text the owner agreed to share.
+  resultDelivery Json?
   /// While set, a run may use the owner's own computer if its prompt hashes to this (see
   /// routineRunUsesOwnerComputer). Only the owner sets it, in the app. A database trigger clears it
   /// when the prompt, owner or bot changes, or it starts running in its chat or watching, and

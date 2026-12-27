@@ -7,6 +7,7 @@ import {
   zonedEndDateTime,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import { routineDelivery } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { postRoutineNotice, routineNoticeTarget } from "./routine-notice.js";
 
@@ -129,6 +130,31 @@ async function deleteIfSpent(
     routine.subscriptions.length === 0;
   const ended = routineEnded(routine);
   if (!oneShot && !ended) return false;
+  // Keep a missed last delivery in the owner's run history, even for a one-time reminder.
+  if (routine.resultDelivery) {
+    const last = await deps.prisma.run.findFirst({
+      where: { routineId: input.routineId, userId: input.userId },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, routineDelivery: true, routineGroupsPosted: true },
+    });
+    if (
+      last?.routineGroupsPosted != null &&
+      last.routineGroupsPosted <
+        (routineDelivery(last.routineDelivery, last.id, "runs")?.groupIds.length ?? 0)
+    ) {
+      if (ended)
+        await deps.prisma.routine.updateMany({
+          where: {
+            id: input.routineId,
+            userId: input.userId,
+            nextRunAt: null,
+            endsAt: routine.endsAt,
+          },
+          data: { active: false },
+        });
+      return false;
+    }
+  }
   const deleted = await deps.prisma.routine.deleteMany({
     where: {
       id: input.routineId,
