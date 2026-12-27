@@ -471,6 +471,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["spaces/remove", { spaceId: "missing-space" }],
       ["spaces/members/list", { spaceId: "missing-space" }],
       [
+        "spaces/members/setSharedPointAsk",
+        { spaceId: "missing-space", spaceName: "Team", decision: { action: "enable" } },
+      ],
+      [
         "spaces/members/setEnrollment",
         { spaceId: "missing-space", spaceName: "Team", enabled: true },
       ],
