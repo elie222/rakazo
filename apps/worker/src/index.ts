@@ -77,6 +77,7 @@ import {
 } from "@rakazo/core/node/sandbox-command";
 import { resolveEncryptionKey, resolveSupervisorToken } from "@rakazo/core/node/secrets-guard";
 import {
+  billingConfiguration,
   createDb,
   databaseCapacityBackoffMs,
   databaseOutage,
@@ -95,6 +96,8 @@ async function main() {
   const stopStallWatch = watchEventLoopStalls("worker.event_loop_stalled");
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) throw new Error("DATABASE_URL is required");
+  // Fails closed: an invalid billing configuration stops the worker before it charges anything.
+  billingConfiguration();
   if (sandboxCommandTimeoutExceedsMax(process.env))
     logger.warn("SANDBOX_COMMAND_TIMEOUT_MS is above the maximum; using the maximum", {
       maximumMs: MAX_SANDBOX_COMMAND_TIMEOUT_MS,

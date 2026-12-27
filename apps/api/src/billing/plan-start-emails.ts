@@ -1,6 +1,6 @@
 import type { BillingSubscriptionSnapshot } from "@rakazo/adapter-kit";
-import { isUnifiedPlanSubscription } from "@rakazo/contracts";
 import { retry } from "@rakazo/core";
+import { isUnifiedPlanSubscription } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { ScheduleLifecycleEmail } from "../email/lifecycle-email.js";
 import {

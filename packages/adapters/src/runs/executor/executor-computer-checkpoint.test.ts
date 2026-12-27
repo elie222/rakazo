@@ -279,7 +279,7 @@ function fixture(runId = "run-1") {
     aiDataDecision: {
       findMany: vi.fn<() => Promise<{ recipientKey: string }[]>>().mockResolvedValue([]),
     },
-    modelCreditEntry: { findUnique: vi.fn(async () => null) },
+    billingEntry: { findUnique: vi.fn(async () => null) },
     user: { findUnique: vi.fn(async () => null) },
     run: {
       findUnique: vi.fn(async () => run),

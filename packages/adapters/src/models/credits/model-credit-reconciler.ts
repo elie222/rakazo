@@ -1,6 +1,7 @@
 import type { AgentUsage, ModelUsageLookup, ProductAnalytics } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  customerPriceUsd,
   expireModelCredits,
   hasFinalModelCost,
   JsonColumnMismatchError,
@@ -8,7 +9,7 @@ import {
   Prisma,
   RECONCILED_ESTIMATE_COST_SOURCE,
   readJsonColumn,
-  recordModelCreditReceipt,
+  recordCreditReceipt,
   recordUsage,
   runAsSystem,
   trackStarterCreditRecovery,
@@ -16,13 +17,13 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import type { ModelCreditOffering } from "../../model-credits/offerings.js";
-import { offeringUsage } from "../../model-credits/offerings.js";
+import { atModelMultiple, offeringUsage } from "../../model-credits/offerings.js";
 import { PAID_SERVICE_USAGE_PROVIDER } from "../../payments/paid-service-tools.js";
 
 const tokens = z.number().nullable();
 const CountedTokens = z.object({ inputTokens: z.number(), outputTokens: z.number() });
 /**
- * A call's receipt as recordModelCreditReceipt stored it. Fields the settlement does not read
+ * A call's receipt as recordCreditReceipt stored it. Fields the settlement does not read
  * pass through, and a missing count reads as unavailable, as it does in AgentUsage.
  */
 const StoredUsage = z
@@ -125,6 +126,7 @@ function fallbackUsage(
   usage: AgentUsage | null,
   heldMicros: bigint,
   stoppedByUser: boolean,
+  multiple: (costUsd: number) => number,
 ): AgentUsage | null {
   const rates = usage?.pricingSnapshot;
   const rate = (key: string) => {
@@ -168,7 +170,7 @@ function fallbackUsage(
   )
     return null;
   const costUsd = Math.min(
-    knownCost ?? tokenCost / 1_000_000,
+    knownCost ?? multiple(tokenCost / 1_000_000),
     Math.max(0, Number(heldMicros)) / MICROS_PER_DOLLAR,
   );
   return {
@@ -204,7 +206,7 @@ export function createModelCreditReconciler(deps: {
       });
       for (const organizationId of new Set(expiring.map((lot) => lot.organizationId)))
         await expireModelCredits(prisma, organizationId, now);
-      const calls = await prisma.modelCreditEntry.findMany({
+      const calls = await prisma.billingEntry.findMany({
         where: {
           reconciliationState: "pending",
           nextReconcileAt: { lte: now },
@@ -215,7 +217,7 @@ export function createModelCreditReconciler(deps: {
       });
       await Promise.all(
         calls.map(async (call) => {
-          const claimed = await prisma.modelCreditEntry.updateMany({
+          const claimed = await prisma.billingEntry.updateMany({
             where: {
               id: call.id,
               auditRevision: call.auditRevision,
@@ -259,7 +261,10 @@ export function createModelCreditReconciler(deps: {
                         costSource: null,
                         usageSource: "provider-reconciled",
                       })
-                    : { ...usage, ...recovered };
+                    : {
+                        ...usage,
+                        ...(call.kind === "model" ? atModelMultiple(recovered) : recovered),
+                      };
                   reconciled = true;
                 } else reason = "provider has no usage for the request";
               } catch (error) {
@@ -306,7 +311,9 @@ export function createModelCreditReconciler(deps: {
               !unfinishedPaidService &&
               (lastAttempt || (usage && !canLookUp))
             ) {
-              const fallback = fallbackUsage(usage, -call.amountMicros, stoppedByUser);
+              const fallback = fallbackUsage(usage, -call.amountMicros, stoppedByUser, (costUsd) =>
+                call.kind === "model" ? customerPriceUsd("model", costUsd) : costUsd,
+              );
               if (fallback) {
                 usage = fallback;
                 reconciled = true;
@@ -325,7 +332,7 @@ export function createModelCreditReconciler(deps: {
               usage.costUsd != null &&
               (call.pending || reconciled || hasFinalModelCost(usage))
             ) {
-              if (tariff && reconciled) await recordModelCreditReceipt(prisma, call.id, usage);
+              if (tariff && reconciled) await recordCreditReceipt(prisma, call.id, usage);
               await recordUsage(
                 prisma,
                 {
@@ -367,7 +374,7 @@ export function createModelCreditReconciler(deps: {
             });
           }
           const needsReview = !complete && !running && lastAttempt;
-          await prisma.modelCreditEntry.updateMany({
+          await prisma.billingEntry.updateMany({
             where: { id: call.id, reconciliationState: "pending" },
             data: {
               reconciliationState: complete ? "complete" : needsReview ? "needs_review" : "pending",

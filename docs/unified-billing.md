@@ -40,7 +40,7 @@ Detail tables stay for detail only: `usage_records` keeps token counts and own-k
 
 ### Prices and plans are deployment configuration
 
-The code ships no commercial numbers. One deployment-owned billing configuration, validated at start and failing closed like `MODEL_CREDIT_OFFERINGS`, sets:
+The code ships no commercial numbers. One deployment-owned billing configuration (`BILLING_CONFIGURATION`, format in [Billing](self-host-billing.md#billing-configuration)), validated at start and failing closed like `MODEL_CREDIT_OFFERINGS`, sets:
 
 - **A multiple per kind:** the customer price is the provider's cost times this multiple, for example 4 for models and 2 for video. A model offering that sets its own token prices in `MODEL_CREDIT_OFFERINGS` uses those instead. A kind with no provider-reported cost gives its unit price (per computer-hour by size, per meeting-minute).
 - **Plans:** each plan, the trial included, sets its monthly included credits and a monthly **limit per kind**. A kind with no limit can spend the whole wallet.
