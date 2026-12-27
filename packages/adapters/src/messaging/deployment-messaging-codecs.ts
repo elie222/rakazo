@@ -119,6 +119,8 @@ const slackDeploymentCodec: DeploymentMessagingProviderCodec<
       {
         slackBotToken: config.botToken,
         slackSigningSecret: config.signingSecret,
+        slackSocketMode: undefined,
+        slackAppToken: undefined,
       },
       context,
     ),
