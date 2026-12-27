@@ -74,16 +74,13 @@ export function phoneCallFixture() {
         include: { thread: true },
       });
       const threadId = bot.thread!.id;
-      const task = await prismaOf().task.create({
-        data: { spaceId, userId, botId: bot.id, threadId, prompt: "Call", status: "running" },
-      });
       const run = await prismaOf().run.create({
         data: {
           spaceId,
           userId,
           botId: bot.id,
           threadId,
-          taskId: task.id,
+          prompt: "Call",
           status: "running",
           trigger: "user_message",
         },

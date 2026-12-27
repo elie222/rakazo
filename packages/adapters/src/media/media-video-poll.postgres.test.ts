@@ -90,23 +90,14 @@ describePostgres("background video delivery (PostgreSQL)", () => {
       const thread = await prisma.thread.create({
         data: { spaceId: id, userId: id, botId: bot.id },
       });
-      const task = await prisma.task.create({
-        data: {
-          spaceId: id,
-          userId: id,
-          botId: bot.id,
-          threadId: thread.id,
-          prompt: "Make a video",
-          status: "running",
-        },
-      });
+
       const run = await prisma.run.create({
         data: {
           spaceId: id,
           userId: id,
           botId: bot.id,
           threadId: thread.id,
-          taskId: task.id,
+          prompt: "Make a video",
           status: "running",
           trigger: "user",
         },
@@ -219,7 +210,7 @@ describePostgres("background video delivery (PostgreSQL)", () => {
     const wakes = () =>
       asSystem(prisma).run.findMany({
         where: { threadId: user.thread.id, trigger: "media" },
-        include: { task: true },
+        omit: { prompt: false },
       });
     const age = (jobId: string, ms: number) =>
       runAsSystem("test fixture", () =>
@@ -310,7 +301,7 @@ describePostgres("background video delivery (PostgreSQL)", () => {
     const wakes = await h.wakes();
     expect(wakes).toHaveLength(1);
     expect(wakes[0]).toMatchObject({ delegatedFromRunId: h.user.run.id, ...pin });
-    expect(wakes[0]!.task.prompt).toContain("finished");
+    expect(wakes[0]!.prompt).toContain("finished");
     // Recovery leaves a finished job alone.
     h.enqueued.length = 0;
     await h.reconcile();
@@ -355,7 +346,7 @@ describePostgres("background video delivery (PostgreSQL)", () => {
     expect(await h.messages()).toHaveLength(0);
     const wakes = await h.wakes();
     expect(wakes).toHaveLength(1);
-    expect(wakes[0]!.task.prompt).toContain("failed");
+    expect(wakes[0]!.prompt).toContain("failed");
     expect(h.media.submissions).toBe(1);
   });
 

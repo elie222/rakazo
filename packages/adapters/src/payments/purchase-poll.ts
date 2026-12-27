@@ -139,16 +139,6 @@ async function settle(
     });
     if (prior) return { nextPollAt };
     // Provider text is untrusted. Wake with local identity and status only.
-    const task = await tx.task.create({
-      data: {
-        spaceId: purchase.spaceId,
-        botId: purchase.botId,
-        threadId: purchase.threadId,
-        userId: purchase.userId,
-        prompt: purchaseWakePrompt(purchase.id, next.status),
-        status: "queued",
-      },
-    });
     const effect = await tx.externalEffect.findUnique({
       where: { idempotencyKey: purchase.operationKey, spaceId: purchase.spaceId },
       select: { runId: true },
@@ -159,7 +149,7 @@ async function settle(
         botId: purchase.botId,
         threadId: purchase.threadId,
         userId: purchase.userId,
-        taskId: task.id,
+        prompt: purchaseWakePrompt(purchase.id, next.status),
         status: "queued",
         trigger: "purchase",
         delegatedFromRunId: effect?.runId ?? null,

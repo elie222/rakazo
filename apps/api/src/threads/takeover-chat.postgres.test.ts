@@ -107,23 +107,14 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
       data: { spaceId: id, userId: id, name: "Fixture", color: "test", computerId: computer.id },
     });
     const thread = await system.thread.create({ data: { spaceId: id, userId: id, botId: bot.id } });
-    const task = await system.task.create({
-      data: {
-        spaceId: id,
-        userId: id,
-        botId: bot.id,
-        threadId: thread.id,
-        prompt: "Enter the provided code on the fixture page.",
-        status: "running",
-      },
-    });
+
     const run = await system.run.create({
       data: {
         spaceId: id,
         userId: id,
         botId: bot.id,
         threadId: thread.id,
-        taskId: task.id,
+        prompt: "Enter the provided code on the fixture page.",
         status: "waiting_takeover",
         trigger,
       },
@@ -1254,24 +1245,16 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
     ).toBe(1);
   });
 
-  /**
-   * A task's prompt is encrypted for its thread, so the run gets a copy of its task there
-   * rather than moving the row.
-   */
+  // Recreate the fixture so its prompt is encrypted for the destination thread.
   async function moveRunToThread(run: { id: string; taskId: string }, threadId: string) {
-    const {
-      id,
-      threadId: _from,
-      createdAt,
-      updatedAt,
-      ...task
-    } = await system.task.findUniqueOrThrow({ where: { id: run.taskId } });
-    const moved = await system.task.create({ data: { ...task, threadId } });
-    const updated = await system.run.update({
+    const current = await system.run.findUniqueOrThrow({
       where: { id: run.id },
-      data: { threadId, taskId: moved.id },
+      omit: { prompt: false },
     });
-    await system.task.delete({ where: { id }, select: { id: true } });
+    const updated = await system.$transaction(async (tx) => {
+      await tx.run.delete({ where: { id: run.id } });
+      return tx.run.create({ data: { ...current, threadId } });
+    });
     return updated;
   }
 
@@ -1297,16 +1280,13 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
     });
     const threadId = group.thread!.id;
     const run = await moveRunToThread(fixture.run, threadId);
-    const benTask = await system.task.create({
-      data: { spaceId, userId, botId: ben.id, threadId, prompt: "Sign in.", status: "running" },
-    });
     const benRun = await system.run.create({
       data: {
         spaceId,
         userId,
         botId: ben.id,
         threadId,
-        taskId: benTask.id,
+        prompt: "Sign in.",
         status: "running",
         trigger: "user",
       },
@@ -1507,7 +1487,7 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
         status: "failed",
         error: "The model provider is unavailable.",
       });
-      expect(await system.task.findUniqueOrThrow({ where: { id: run.taskId } })).toMatchObject({
+      expect(await system.run.findUniqueOrThrow({ where: { taskId: run.taskId } })).toMatchObject({
         status: "failed",
       });
       expect(vi.mocked(fixture.jobs.cancel).mock.calls).not.toContainEqual([runJobKey(run.id)]);

@@ -37,7 +37,6 @@ import type {
   effectiveMemoryScope,
   InboundDeliveryScope,
   Run,
-  Task,
   Thread,
 } from "@rakazo/db";
 import { businessChatOfRun, dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@rakazo/db";
@@ -393,7 +392,10 @@ export interface RunContext {
   thread: Thread;
   /** The member this chat is private to (a background helper inherits it), or null when shared. */
   privateMemberUserId: string | null;
-  task: Task;
+  task: Pick<
+    Run,
+    "prompt" | "routinePromptLength" | "routinePromptSnapshot" | "routinePromptPluginFree"
+  >;
   /** Provider context for this run's calls; aborting the run aborts its signal. */
   context: AdapterContext;
   abortController: AbortController;

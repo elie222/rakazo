@@ -459,8 +459,24 @@ function fixture({
           where?: { trigger?: { in?: string[] } };
         }): Promise<{ id: string } | null> => null,
       ),
-      findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => run),
+      findUnique: vi.fn(async () => ({
+        ...run,
+        prompt: taskPrompt,
+        routinePromptLength,
+        routinePromptPluginFree,
+        routinePromptSnapshot,
+      })),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt
+          ? {
+              id: run.taskId,
+              prompt: taskPrompt,
+              routinePromptLength,
+              routinePromptPluginFree,
+              routinePromptSnapshot,
+            }
+          : run,
+      ),
       updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         Object.assign(run, data);
         return { count: 1 };
@@ -543,22 +559,7 @@ function fixture({
         ...data,
       })),
     },
-    task: {
-      findUniqueOrThrow: vi.fn(async () => ({
-        id: run.taskId,
-        prompt: taskPrompt,
-        routinePromptLength,
-        routinePromptPluginFree,
-        routinePromptSnapshot,
-      })),
-      findUnique: vi.fn(async () => ({
-        id: run.taskId,
-        prompt: taskPrompt,
-        routinePromptLength,
-        routinePromptPluginFree,
-        routinePromptSnapshot,
-      })),
-    },
+
     connection: {
       findMany: vi.fn(async () =>
         connectedApps.map((provider) => ({
@@ -976,21 +977,16 @@ function fixture({
           updateMany: vi.fn(async () => ({ count: 1 })),
         },
         event: { create: vi.fn(async ({ data }: { data: object }) => ({ ...data, seq: 1 })) },
-        task: {
-          create: vi.fn(async ({ data }: { data: { prompt: string } }) => {
-            taskPrompt = data.prompt;
-            return { id: "task-1" };
-          }),
-        },
         run: {
           findMany: vi.fn(async () =>
             busyTrigger ? [{ id: "busy-1", taskId: "busy-task", trigger: busyTrigger }] : [],
           ),
           findUnique: vi.fn(async () => ({ status: "running" })),
           findFirst: vi.fn(async () => null),
-          create: vi.fn(async ({ data }: { data: Partial<typeof run> }) =>
-            Object.assign(run, data),
-          ),
+          create: vi.fn(async ({ data }: { data: Partial<typeof run> & { prompt: string } }) => {
+            taskPrompt = data.prompt;
+            return Object.assign(run, data);
+          }),
         },
         steeringMessage: {
           create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {

@@ -124,11 +124,8 @@ describePostgres("work in a paused Space (PostgreSQL)", () => {
   });
 
   it("stops a run that was queued as the Space paused instead of starting it", async () => {
-    const task = await system.task.create({
-      data: { ...identity, prompt: "Draft the reply", status: "queued" },
-    });
     const run = await system.run.create({
-      data: { ...identity, taskId: task.id, trigger: "chat", status: "queued" },
+      data: { ...identity, prompt: "Draft the reply", trigger: "chat", status: "queued" },
     });
     await setSpacePaused(system, identity.spaceId, true);
 

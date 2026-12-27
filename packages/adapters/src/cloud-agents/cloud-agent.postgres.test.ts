@@ -79,23 +79,13 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       const thread = await prisma.thread.create({
         data: { spaceId: id, userId: id, botId: bot.id },
       });
-      const task = await prisma.task.create({
-        data: {
-          spaceId: id,
-          userId: id,
-          botId: bot.id,
-          threadId: thread.id,
-          prompt: "Test",
-          status: "completed",
-        },
-      });
       const run = await prisma.run.create({
         data: {
           spaceId: id,
           userId: id,
           botId: bot.id,
           threadId: thread.id,
-          taskId: task.id,
+          prompt: "Test",
           status: "completed",
           trigger: "user",
         },

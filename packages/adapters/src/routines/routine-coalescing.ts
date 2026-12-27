@@ -89,7 +89,6 @@ export async function findPendingRoutineTick(
     attempts: { none: {} },
     effects: { none: {} },
     steeringMessages: { none: {} },
-    task: { status: "queued" },
   };
   // Encrypted prompts can only be compared after reading. Older prompts must not
   // consume the transaction budget of one retained run and up to 99 cancellations.
@@ -115,11 +114,11 @@ export async function findPendingRoutineTick(
         leaseFence: true,
         updatedAt: true,
         createdAt: true,
-        task: { select: { prompt: true } },
+        prompt: true,
       },
       take: BATCH_SIZE,
     });
-    const candidates = page.filter(({ task }) => task.prompt === config.prompt);
+    const candidates = page.filter(({ prompt }) => prompt === config.prompt);
     const leases = candidates.length
       ? await tx.computerExecutionLease.findMany({
           where: {
@@ -154,10 +153,6 @@ export async function findPendingRoutineTick(
       }
       // Keep historical rows and terminal events; only redundant, unstarted timer
       // occurrences disappear from the runnable backlog.
-      await tx.task.updateMany({
-        where: { id: candidate.taskId, status: "queued", runs: { every: { status: "cancelled" } } },
-        data: { status: "cancelled" },
-      });
       const event = await appendEventInTransaction(tx, {
         spaceId: config.spaceId,
         threadId: config.threadId,

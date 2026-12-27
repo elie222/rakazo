@@ -62,18 +62,15 @@ function strategicPrisma(options: {
         return found ? { id: found.id } : null;
       },
     ),
-    create: vi.fn(async ({ data }: { data: { clientNonce: string; trigger: string } }) => {
-      if (options.uniqueOnCreate) throw { code: "P2002" };
-      const id = `run-${runs.length + 1}`;
-      runs.push({ id, ...data });
-      return { id };
-    }),
-  };
-  const task = {
-    create: vi.fn(async ({ data }: { data: { prompt: string } }) => {
-      tasks.push({ prompt: data.prompt });
-      return { id: `task-${tasks.length}` };
-    }),
+    create: vi.fn(
+      async ({ data }: { data: { clientNonce: string; trigger: string; prompt: string } }) => {
+        if (options.uniqueOnCreate) throw { code: "P2002" };
+        const id = `run-${runs.length + 1}`;
+        tasks.push({ prompt: data.prompt });
+        runs.push({ id, ...data });
+        return { id };
+      },
+    ),
   };
   const prisma = {
     bot: {
@@ -92,10 +89,8 @@ function strategicPrisma(options: {
     scratchpadItem: { updateMany: vi.fn(async () => ({ count: 2 })) },
     $queryRaw: vi.fn(async () => [{ id: "thread-1" }]),
     run,
-    task,
-    $transaction: vi.fn(
-      async (fn: (tx: { run: typeof run; task: typeof task }) => Promise<unknown>) =>
-        fn(prisma as never),
+    $transaction: vi.fn(async (fn: (tx: { run: typeof run }) => Promise<unknown>) =>
+      fn(prisma as never),
     ),
   } as unknown as PrismaClient;
   return { prisma, tasks, runs };

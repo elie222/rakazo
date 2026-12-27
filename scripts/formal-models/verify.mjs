@@ -220,6 +220,50 @@ const MODELS = [
     ],
   },
   {
+    name: "run-lifecycle",
+    tla: "run-lifecycle.tla",
+    cfg: "run-lifecycle.cfg",
+    minDistinctStates: 1500,
+    mutations: [
+      {
+        name: "count-claims-as-attempts",
+        replace: ["CountClaims = FALSE", "CountClaims = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "AttemptClosed",
+      },
+      {
+        name: "count-neutral-waits",
+        replace: ["CountWaits = FALSE", "CountWaits = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "SetupBudget",
+      },
+      {
+        name: "keep-streak-across-interruption",
+        replace: ["KeepStreak = FALSE", "KeepStreak = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "SetupBudget",
+      },
+      {
+        name: "release-before-recording-failure",
+        replace: ["SplitFailureWrite = FALSE", "SplitFailureWrite = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "AttemptClosed",
+      },
+      {
+        name: "answer-after-cancel",
+        replace: ["SkipResumeGuard = FALSE", "SkipResumeGuard = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "CancellationFinal",
+      },
+      {
+        name: "duplicate-retry",
+        replace: ["SkipRetryUniqueness = FALSE", "SkipRetryUniqueness = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "OneSuccessor",
+      },
+    ],
+  },
+  {
     name: "inbox-cache",
     tla: "inbox-cache.tla",
     cfg: "inbox-cache.cfg",

@@ -402,16 +402,6 @@ async function finishPoll(
       }
       if (terminal && saved.wakeGeneration < saved.generation) {
         // Provider text is untrusted. Wake with local identity and status only.
-        const task = await tx.task.create({
-          data: {
-            spaceId: agent.spaceId,
-            botId: agent.botId,
-            threadId: agent.threadId,
-            userId: agent.userId,
-            prompt: cloudAgentWakePrompt(agent.id, status),
-            status: "queued",
-          },
-        });
         // Each reply authorizes only its own generation. A stale origin must
         // never grant access to a personal connection for a later reply.
         const originId =
@@ -426,7 +416,7 @@ async function finishPoll(
             botId: agent.botId,
             threadId: agent.threadId,
             userId: agent.userId,
-            taskId: task.id,
+            prompt: cloudAgentWakePrompt(agent.id, status),
             status: "queued",
             trigger: "cloud_agent",
             delegatedFromRunId: originId,
