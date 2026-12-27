@@ -53,7 +53,12 @@ import { MenuPicker, MenuPickerMenu } from "../components/ui/menu-picker";
 import { Chevron } from "../components/ui/row-accessories";
 import type { MobileModel, MobileModelCredential } from "../lib/api/mobile-types";
 import { errorText } from "../lib/api/user-error";
-import { botReadsIn, useBotSetting, useNotifyOnFinish } from "../lib/bots/bot-setting";
+import {
+  botReadsIn,
+  useBotSetting,
+  useNotifyOnFinish,
+  usePrimaryBotSettings,
+} from "../lib/bots/bot-setting";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import { loadSpeechRate, speechRate } from "../lib/calls/speech-rate-preference";
 import { COMPUTER_LIFECYCLE_TIMEOUT_MS } from "../lib/computers/computer";
@@ -104,8 +109,7 @@ function BotSettings() {
   const [modelKey, setModelKey] = useState("");
   const [thinkingLevel, setThinkingLevel] = useState("");
   const [autoSpeak, setAutoSpeak] = useState(false);
-  // A setting this screen no longer offers still shows while the bot has it changed from the
-  // default, so it can be put back. Decided once, so the row stays to undo a change.
+  // Keep changed rows visible so the user can undo a reset.
   const [changed, setChanged] = useState<{
     botId: string;
     readAloud: boolean;
@@ -141,13 +145,12 @@ function BotSettings() {
   const [voiceError, setVoiceError] = useState<string | null>(null);
 
   const saveFailed = (failure: Error) => setError(errorText(failure, t`Could not save bot`));
-  const nameSetting = useBotSetting(botId, "name", bot?.name ?? "", {
-    onFailed: (failure) => setError(errorText(failure)),
-  });
+  const nameSetting = useBotSetting(botId, "name", bot?.name ?? "", { onFailed: saveFailed });
   const notify = useNotifyOnFinish(botId, bot?.notifyOnFinish ?? true, (failure) =>
     setError(errorText(failure)),
   );
   const speech = useMeetingSpeechSettings(botId, bot, saveFailed);
+  const assistant = usePrimaryBotSettings(botId, bot, saveFailed);
   const dailyCheckIns = useBotSetting(botId, "dailyCheckIns", bot?.dailyCheckIns ?? true, {
     onFailed: saveFailed,
   });
@@ -180,6 +183,7 @@ function BotSettings() {
     nameSetting.pending ||
     notify.pending ||
     speech.pending ||
+    assistant.pending ||
     dailyCheckIns.pending ||
     crossSpace.pending ||
     fleet.pending ||
@@ -454,6 +458,14 @@ function BotSettings() {
     closesScreen: true,
   });
   const pending = saving.pending || restoring.pending;
+  function savePermission<T>(setting: { set(value: T): void }) {
+    return (value: T) => {
+      if (!botId) return;
+      setError(null);
+      setting.set(value);
+    };
+  }
+
   function save() {
     if (!botId || !bot || pending || settingsSaving) return;
     setError(null);
@@ -788,31 +800,19 @@ function BotSettings() {
             {bot ? (
               <BotPermissionsGroup
                 disabledBuiltinTools={disabledTools.value}
-                onDisabledBuiltinToolsChange={(value) => {
-                  if (!botId) return;
-                  setError(null);
-                  disabledTools.set(value);
-                }}
+                onDisabledBuiltinToolsChange={savePermission(disabledTools)}
                 dailyCheckIns={dailyCheckIns.value}
-                showDailyCheckIns={Boolean(changed?.dailyCheckIns)}
-                onDailyCheckInsChange={(value) => {
-                  if (!botId) return;
-                  setError(null);
-                  dailyCheckIns.set(value);
-                }}
+                canBePrimary={bot.canBePrimary}
+                assistant={assistant}
+                showDailyCheckIns={
+                  bot.conversationMode === "shared" && Boolean(changed?.dailyCheckIns)
+                }
+                onDailyCheckInsChange={savePermission(dailyCheckIns)}
                 crossSpaceCommunication={crossSpace.value}
                 showCrossSpaceCommunication={Boolean(changed?.crossSpaceCommunication)}
-                onCrossSpaceCommunicationChange={(value) => {
-                  if (!botId) return;
-                  setError(null);
-                  crossSpace.set(value);
-                }}
+                onCrossSpaceCommunicationChange={savePermission(crossSpace)}
                 fleetManagement={fleet.value}
-                onFleetManagementChange={(value) => {
-                  if (!botId) return;
-                  setError(null);
-                  fleet.set(value);
-                }}
+                onFleetManagementChange={savePermission(fleet)}
                 disabled={saving.pending || !canEdit}
               />
             ) : null}

@@ -119,6 +119,7 @@ const bot = {
   id: "bot-1",
   spaceId: "space-1",
   name: "Ada",
+  conversationMode: "shared",
   title: "Helper",
   description: "Helps",
   instructions: "Helps",

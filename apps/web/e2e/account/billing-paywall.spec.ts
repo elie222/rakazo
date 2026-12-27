@@ -231,7 +231,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     await route.fulfill({ json: { json: { url: new URL("/app", page.url()).href } } });
   });
   await page.getByRole("button", { name: "Start 7-day free trial", exact: true }).click();
-  await expect(page.getByText("Chief").first()).toBeVisible();
+  await expect(page.getByTestId("bot-settings-trigger")).toBeVisible();
   const settings = await openUserSettings(page, "billing");
   await expect(
     settings.getByText("38% of this month's usage used", { exact: true }).first(),
@@ -271,7 +271,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     page.waitForEvent("load"),
     dialog.getByRole("button", { name: "Continue to checkout" }).click(),
   ]);
-  await expect(page.getByText("Chief").first()).toBeVisible();
+  await expect(page.getByTestId("bot-settings-trigger")).toBeVisible();
   expect(purchase).toEqual({ amountCents: 5000, monthly: false });
   const usage = await openUserSettings(page, "usage");
   await expect(usage.getByTestId("included-usage")).toContainText("38% of this month's usage used");
@@ -296,7 +296,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     await route.fulfill({ json: { json: { ok: true } } });
   });
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect(page.getByText("Chief").first()).toBeVisible();
+  await expect(page.getByTestId("bot-settings-trigger")).toBeVisible();
 
   status = billingStatus({
     access: true,
@@ -309,7 +309,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     monthlyAmountCents: null,
   });
   await page.reload();
-  await expect(page.getByText("Chief").first()).toBeVisible();
+  await expect(page.getByTestId("bot-settings-trigger")).toBeVisible();
   await expect(page.getByText("Free plan ends Jan 15, 2030")).toHaveCount(0);
 
   await page.goto("/app?plans");
@@ -324,7 +324,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   await page.keyboard.press("Escape");
   await expect(plans).toHaveCount(0);
   await expect(page).not.toHaveURL(/[?&]plans/);
-  await expect(page.getByText("Chief").first()).toBeVisible();
+  await expect(page.getByTestId("bot-settings-trigger")).toBeVisible();
 
   await page.goto("/app?plans");
   await expect(page).toHaveURL(/\/app\/[^/?]+\?plans$/);
@@ -343,7 +343,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   ]);
   expect(selectedFunding).toBe(false);
   await page.unroute("**/rpc/billing/selectFunding");
-  await expect(page.getByText("Chief").first()).toBeVisible();
+  await expect(page.getByTestId("bot-settings-trigger")).toBeVisible();
   const freePlan = await openUserSettings(page, "billing");
   await expect(
     freePlan.getByText("Using your API key. Free plan ends Jan 15, 2030.", { exact: true }),
@@ -453,7 +453,7 @@ test("delete an unpaid organization from the plan choice", async ({ page }, test
   await confirm.getByLabel("Type Work to confirm").fill("Work");
   await captureScreenshot(page, testInfo, "billing-delete-organization");
   await confirm.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(page.getByText("Chief").first()).toBeVisible();
+  await expect(page.getByTestId("bot-settings-trigger")).toBeVisible();
   const { organizations } = await rpc<{ organizations: Array<{ name: string }> }>(
     page,
     "organizations/list",

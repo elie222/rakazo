@@ -71,9 +71,8 @@ import {
   outgoingDraftAnswerWantsAlways,
   parseEditedInstructionsAnswer,
 } from "./outgoing-draft.js";
+import { STRATEGIC_INITIATIVE_NONCE_PREFIX } from "./run-analytics.js";
 import { createPendingSteeringRun, releaseUnreadHandovers } from "./thread-steering.js";
-
-export const STRATEGIC_INITIATIVE_NONCE_PREFIX = "strategic-initiative";
 
 /** A one-time answer longer than a saved value may be. Nothing is stored or echoed. */
 export class AnswerTooLongError extends Error {
