@@ -15,6 +15,11 @@ export type DashboardCardKind = z.infer<typeof DashboardCardKindSchema>;
 const DashboardCardStatusSchema = z.enum(["pending", "resolved"]);
 export type DashboardCardStatus = z.infer<typeof DashboardCardStatusSchema>;
 
+/** Validates as MessageBlock at runtime without expanding its full 35-variant Zod AST into AppContract. */
+const DashboardCardBlockSchema = z.custom<MessageBlock>(
+  (value) => MessageBlock.safeParse(value).success,
+);
+
 const DashboardCardItemSchema = z.object({
   id: z.string(),
   messageId: Id,
@@ -33,7 +38,7 @@ const DashboardCardItemSchema = z.object({
   status: DashboardCardStatusSchema,
   kind: DashboardCardKindSchema,
   title: z.string(),
-  block: MessageBlock,
+  block: DashboardCardBlockSchema,
   canAnswer: z.boolean(),
 });
 export type DashboardCardItem = z.infer<typeof DashboardCardItemSchema>;
