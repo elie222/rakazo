@@ -16,9 +16,10 @@ import {
   RoutineEmailSendersSchema,
   RoutineEventFiltersSchema,
   RoutineSchema,
+  RoutineWatchSettingsSchema,
 } from "./routine.js";
 import { RoutineSubscriptionsSchema } from "./routine-subscriptions.js";
-import { McpRoutineEventTypeSchema, RoutineWatchSchema } from "./routine-watch.js";
+import { McpRoutineEventTypeSchema } from "./routine-watch.js";
 
 export const routinesRpc = {
   routines: {
@@ -85,7 +86,7 @@ export const routinesRpc = {
             /** ISO datetime to arm a never-run one-shot. */
             runAt: IsoDate.optional(),
             /** Null removes the change trigger. */
-            watch: RoutineWatchSchema.nullable().optional(),
+            watch: RoutineWatchSettingsSchema.nullable().optional(),
             endsAt: IsoDate.nullable().optional(),
           })
           .superRefine((value, ctx) => {

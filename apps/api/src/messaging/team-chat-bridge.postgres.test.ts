@@ -274,7 +274,7 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
         prompt: "Handle release requests.",
         crons: [],
         active: true,
-        messageProvider: "slack",
+        subscriptions: [{ kind: "chat", provider: "slack" }],
       },
     });
     try {

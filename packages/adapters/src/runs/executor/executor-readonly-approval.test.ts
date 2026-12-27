@@ -19,14 +19,9 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   CATALOG_APPROVAL_TOOL,
   connectionToolRuleValue,
-  meetingSummaryInstruction,
 } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
-import {
-  expandSkillReferencesInPrompt,
-  inboundRoutineBlock,
-  meetingTranscriptMessage,
-} from "@rakazo/core";
+import { expandSkillReferencesInPrompt, inboundRoutineBlock } from "@rakazo/core";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
 import { createPendingSteeringRun, sendUserMessage } from "@rakazo/db";
@@ -44,12 +39,7 @@ import type { UserDeviceGateway } from "../../computers/host/user-device-protoco
 import { executorApprovalFields } from "../../providers/integration/executor/executor-approval.js";
 import { FakeWebProvider } from "../../providers/web/fake/fake-web.js";
 import { routineComputerFingerprint } from "../../routines/routine-owner-computer.js";
-import {
-  ROUTINE_WATCH_NOTE_START,
-  routineMcpEventNote,
-  routineRestockNote,
-  routineWatchNote,
-} from "../../routines/routine-watch.prompt.js";
+import { ROUTINE_WATCH_NOTE_START, routineWatchNote } from "../../routines/routine-watch.prompt.js";
 import { LocalArtifactStore } from "../../storage/artifacts.js";
 import { fleetTools } from "../../tools/builtin-fleet.tool-definition.js";
 import type * as FleetToolsModule from "../../tools/fleet-tools.js";
@@ -658,7 +648,7 @@ function fixture({
         githubEnabled: false,
         messageProvider: null,
         emailSenders: null,
-        eventFilters: {},
+        subscriptions: [],
       })),
       findUnique: vi.fn(async (query?: { where: { userId?: string } }) =>
         routineId &&

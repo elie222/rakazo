@@ -420,7 +420,7 @@ it("sends the words that limit events only when they were edited", async () => {
     await editor.editorProps!.onSave();
   });
   expect(update.mock.calls[1]![0]).toMatchObject({
-    eventFilters: { chat: { contains: ["invoice", "receipt"] } },
+    subscriptions: [{ kind: "chat", provider: "slack", contains: ["invoice", "receipt"] }],
   });
 });
 
@@ -438,7 +438,7 @@ it("saves none of the typed words for a trigger the routine no longer has", asyn
   await act(async () => {
     await editor.editorProps!.onSave();
   });
-  expect(create).toHaveBeenCalledWith(expect.objectContaining({ eventFilters: {} }));
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ subscriptions: [] }));
 });
 
 it("keeps whole the words set in chat when another field is saved or the routine copied", async () => {
@@ -459,7 +459,9 @@ it("keeps whole the words set in chat when another field is saved or the routine
   await act(async () => {
     await editor.editorProps!.onSave();
   });
-  expect(create).toHaveBeenCalledWith(expect.objectContaining({ eventFilters }));
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ subscriptions: [{ kind: "chat", provider: "slack", contains }] }),
+  );
 });
 
 it.each(["success", "failure"])("drops %s after a new link", async (outcome) => {

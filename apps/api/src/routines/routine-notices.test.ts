@@ -26,8 +26,7 @@ const routine = {
   timezone: "UTC",
   active: true,
   notify: false,
-  webhookEnabled: false,
-  githubEnabled: false,
+  subscriptions: [] as { kind: string }[],
   messageProvider: null,
   emailSenders: null,
   watch: null,
@@ -103,7 +102,7 @@ describe("routine rows from the routines API", () => {
   });
 
   it("passes the saved routine's state, which decides whether its row offers the key", async () => {
-    await client({ ...routine, webhookEnabled: true }).routines.update({
+    await client({ ...routine, subscriptions: [{ kind: "webhook" }] }).routines.update({
       routineId: "routine-1",
       name: "Deploy hook",
     });
@@ -111,12 +110,16 @@ describe("routine rows from the routines API", () => {
       change: "updated",
       routine: { webhookEnabled: true, active: true },
     });
-    await client({ ...routine, webhookEnabled: true, active: false }).routines.update({
+    await client({
+      ...routine,
+      subscriptions: [{ kind: "webhook" }],
+      active: false,
+    }).routines.update({
       routineId: "routine-1",
       name: "Deploy hook",
     });
     expect(lastNotice()).toMatchObject({ routine: { webhookEnabled: true, active: false } });
-    await client({ ...routine, githubEnabled: true }).routines.update({
+    await client({ ...routine, subscriptions: [{ kind: "git" }] }).routines.update({
       routineId: "routine-1",
       name: "CI hook",
     });
