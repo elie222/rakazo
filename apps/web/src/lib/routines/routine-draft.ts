@@ -23,9 +23,9 @@ import {
 } from "@rakazo/contracts";
 import type { RoutineDraft } from "@rakazo/core";
 import {
-  botModelKey,
   draftFromRoutine,
   emptyRoutineDraft,
+  modelOptionKey,
   routineEventTriggered,
   routineNeedsOneShotArm,
   wallClock,
@@ -410,7 +410,10 @@ export function draftStateFromRoutine(routine: Routine): RoutineDraftState {
     runAtLocal: routineNeedsOneShotArm(routine, routine.crons)
       ? defaultArmRunAtLocal(routine.timezone)
       : "",
-    modelKey: botModelKey(routine),
+    modelKey:
+      routine.modelProvider && routine.modelId
+        ? modelOptionKey(routine.modelProvider, routine.modelId)
+        : "",
     thinkingLevel: routine.thinkingLevel ?? "",
     inChat: routine.inChat,
     useComputer: routine.useComputer ?? false,

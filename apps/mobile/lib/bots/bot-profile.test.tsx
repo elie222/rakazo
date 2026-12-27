@@ -369,6 +369,20 @@ function profileRpc(
   rpc.mockImplementation((procedure: string, input: never) => {
     if (procedure === "bots/get") return bot();
     if (procedure === "routines/list") return routines();
+    if (procedure === "me" || procedure === "spacePolicy/get") return Promise.resolve({});
+    if (procedure === "models/list") return Promise.resolve([]);
+    if (procedure === "models/credentials")
+      return Promise.resolve([
+        {
+          id: "server",
+          label: "Server",
+          provider: "openai-compatible",
+          hasKey: true,
+          enabledModelIds: ["fast"],
+          modelLabels: { fast: "Brief" },
+          modelThinkingLevels: { fast: ["low", "high"] },
+        },
+      ]);
     if (procedure === "bots/update") return update(input);
     if (procedure === "routines/update") return updateRoutine(input);
     if (procedure === "routines/remove") return removeRoutine(input);
@@ -807,20 +821,25 @@ describe("routines screen", () => {
   const switchFor = (name: string) =>
     container.querySelector<HTMLInputElement>(`input[aria-label="Active: ${name}"]`);
   const rowFor = (label: string) =>
-    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    container.querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`);
   const rowTexts = () =>
     [...container.querySelectorAll("button[aria-label]")].map((node) => node.textContent);
 
-  it("lists routines oldest first with their schedule, state and switch", async () => {
+  it("lists routines oldest first with their schedule, model, thinking and switch", async () => {
     // The server's order and the next run don't decide the order.
-    profileRpc(async () => [report(), digest()]);
+    profileRpc(async () => [
+      report(),
+      { ...digest(), modelProvider: "openai-compatible", modelId: "fast", thinkingLevel: "low" },
+    ]);
     await render(createElement(RoutinesScreen));
 
     expect(rowTexts()).toEqual([
-      "Morning digestEvery day at 7:30 AM",
-      "Weekly reportEvery 2 hours at :43, Paused",
+      "Morning digestEvery day at 7:30 AM\nBrief, Thinking: Low",
+      "Weekly reportEvery 2 hours at :43, Paused\nBot's model",
     ]);
-    expect(rowFor("Morning digest, On")).toBeTruthy();
+    expect(rowFor("Morning digest, On")?.getAttribute("aria-label")).toBe(
+      "Morning digest, On, Brief, Thinking: Low",
+    );
     expect(rowFor("Weekly report, Off")).toBeTruthy();
     expect(switchFor("Morning digest")?.checked).toBe(true);
     expect(switchFor("Weekly report")?.checked).toBe(false);
@@ -919,14 +938,14 @@ describe("routines screen", () => {
     await act(async () => switchFor("Morning digest")!.click());
     expect(switchFor("Morning digest")!.checked).toBe(false);
     expect(rowTexts()).toEqual([
-      "Morning digestEvery day at 7:30 AM, Paused",
-      "Weekly reportEvery 2 hours at :43, Paused",
+      "Morning digestEvery day at 7:30 AM, Paused\nBot's model",
+      "Weekly reportEvery 2 hours at :43, Paused\nBot's model",
     ]);
     expect(updateRoutine).toHaveBeenCalledExactlyOnceWith({ routineId: "r1", active: false });
 
     // Pausing clears the next run; the row still stays first.
     await act(async () => save.resolve({ ...digest(), active: false, nextRunAt: null }));
-    expect(rowTexts()[0]).toBe("Morning digestEvery day at 7:30 AM, Paused");
+    expect(rowTexts()[0]).toBe("Morning digestEvery day at 7:30 AM, Paused\nBot's model");
     expect(alert).not.toHaveBeenCalled();
 
     act(() => root.unmount());
@@ -1011,8 +1030,8 @@ describe("routines screen", () => {
     await act(async () => switchFor("Weekly report")!.click());
     expect(switchFor("Weekly report")!.checked).toBe(false);
     expect(rowTexts()).toEqual([
-      "Morning digestEvery day at 7:30 AM",
-      "Weekly reportEvery 2 hours at :43, Paused",
+      "Morning digestEvery day at 7:30 AM\nBot's model",
+      "Weekly reportEvery 2 hours at :43, Paused\nBot's model",
     ]);
     expect(alert).toHaveBeenCalledExactlyOnceWith(
       "Could not update routine",
