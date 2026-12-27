@@ -1,4 +1,4 @@
-import type { Material, Mesh, Object3D, Raycaster, Texture } from "three";
+import type { Material, Mesh, Object3D, Raycaster } from "three";
 import {
   Box3,
   BufferGeometry,
@@ -17,14 +17,17 @@ import {
   PointsMaterial,
   SkinnedMesh,
   Sphere,
+  Texture,
   TextureLoader,
   Mesh as ThreeMesh,
+  Triangle,
   Vector3,
 } from "three";
 import type { GLTFParser } from "three/addons/loaders/GLTFLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
+import { keepShown, payForGlb } from "./model-glb";
 
 /** Parsing blocks the page, so a larger file is only offered as a download. */
 export const MODEL_PREVIEW_MAX_BYTES = 25 * 1024 * 1024;
@@ -33,18 +36,13 @@ export const MODEL_PREVIEW_MAX_BYTES = 25 * 1024 * 1024;
  * 100 bytes with its share of a cut; everything else a file asks for is weighed against that.
  */
 const MAX_COST = 15_000_000;
-/** A part, and each further copy of one, beside its corners. */
-const PART_COST = 400;
-const COPY_COST = 2;
 /** The OBJ loader keeps its numbers in plain lists before it packs them. */
 const OBJ_CORNER_COST = 3;
 const PIXELS_PER_CORNER = 25;
-const BYTES_PER_CORNER = 4;
-/** Data a GLB may unpack to for each of its own bytes, before the rest counts as made up. */
-const GLB_UNPACKS = 8;
-const NUMBERS_IN = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
-/** From here up a GLB's corners are strips and fans, which make a triangle of each corner. */
-const GLB_STRIP = 5;
+/** A program the graphics card must build before the page goes on. */
+const KIND_COST = 150_000;
+/** Times a model's surface may cover its size squared. Sound files stay below 20. */
+const MOST_LAYERS = 2_000;
 
 /** The file is whole, but showing it could freeze the page. */
 export class ModelTooLargeError extends Error {}
@@ -53,35 +51,10 @@ export class ModelTooLargeError extends Error {}
 function newBudget() {
   let left = MAX_COST;
   return (cost: number) => {
-    left -= cost;
+    left -= Math.max(0, cost);
     if (!(left >= 0)) throw new ModelTooLargeError("Model costs too much to show");
   };
 }
-
-type GltfNode = {
-  mesh?: number;
-  children?: number[];
-  extensions?: { EXT_mesh_gpu_instancing?: { attributes: Record<string, number> } };
-};
-
-/** What a GLB says it holds, as far as its cost goes. */
-type GltfJson = {
-  accessors?: { count: number; type: keyof typeof NUMBERS_IN }[];
-  bufferViews?: { byteLength: number }[];
-  meshes?: {
-    primitives: {
-      attributes: Record<string, number>;
-      indices?: number;
-      mode?: number;
-      targets?: Record<string, number>[];
-    }[];
-  }[];
-  nodes?: GltfNode[];
-  skins?: { joints: number[] }[];
-  scene?: number;
-  scenes?: { nodes?: number[] }[];
-  animations?: unknown;
-};
 
 /** The model stays on one side of `at` along an axis (0 X, 1 Y, 2 Z): below it, or above it. */
 export type ModelCut = { axis: 0 | 1 | 2; at: number; above: boolean };
@@ -122,39 +95,6 @@ function readStl(buffer: ArrayBuffer, plain: Material): Mesh {
   return mesh;
 }
 
-/** Pays for what a GLB asks for, and leaves out what the viewer never shows. */
-function payForGlb(json: GltfJson, size: number, pay: (cost: number) => void) {
-  const { accessors = [], bufferViews = [], meshes = [], nodes = [], skins = [] } = json;
-  const shown = json.scenes?.[json.scene ?? 0];
-  Object.assign(json, { scenes: [shown], scene: 0, animations: undefined });
-
-  let bytes = 0;
-  for (const { byteLength } of bufferViews) bytes += Math.max(0, byteLength);
-  for (const { count, type } of accessors) bytes += Math.max(0, count) * NUMBERS_IN[type] * 4;
-  pay(Math.max(0, bytes - size * GLB_UNPACKS) / BYTES_PER_CORNER);
-
-  const countOf = (accessor?: number) => Math.max(0, accessors[accessor!]?.count ?? 0);
-  const payForNode = ({ mesh, extensions }: GltfNode) => {
-    const [placed] = Object.values(extensions?.EXT_mesh_gpu_instancing?.attributes ?? {});
-    const copies = placed === undefined ? 1 : Math.max(1, countOf(placed));
-    pay(PART_COST);
-    for (const { attributes, indices, mode = 0, targets = [] } of meshes[mesh!]?.primitives ?? []) {
-      // Bones and blend shapes go over all points a part names, drawn or not.
-      const bends = targets.length + ("JOINTS_0" in attributes ? 1 : 0);
-      const drawn = countOf(indices ?? attributes.POSITION) * (mode >= GLB_STRIP ? 3 : 1);
-      pay(PART_COST + bends * countOf(attributes.POSITION));
-      pay(copies * (COPY_COST + drawn * (1 + bends)));
-    }
-  };
-  // Followed from the scene, because a node named twice is built twice.
-  const waiting = [...(shown?.nodes ?? [])];
-  for (const index of waiting) {
-    payForNode(nodes[index]!);
-    for (const child of nodes[index]!.children ?? []) waiting.push(child);
-  }
-  for (const { joints } of skins) for (const joint of joints) payForNode(nodes[joint]!);
-}
-
 /**
  * Reads an OBJ. All of it is drawn plain, so only its points and what they draw are handed to the
  * loader; it turns faces and lines of one part into lines, so each kind is read alone.
@@ -168,16 +108,20 @@ function readObj(text: string, plain: Material, pay: (cost: number) => void): Ob
     const words = line.match(/\S+/g) ?? [];
     const kind = words[0]!;
     if (kind === "v") {
+      // Kept once for each kind.
+      pay(3 * OBJ_CORNER_COST);
       // Far from zero, single precision is too coarse, so the points count from the first of them.
       const point = words.slice(1, 4).map(Number.parseFloat);
       origin ??= point;
       const near = `v ${point.map((value, axis) => value - origin![axis]!).join(" ")}`;
       for (const lines of Object.values(texts)) lines.push(near);
-    } else if (kind === "vn") texts.f!.push(line);
-    else if (Object.hasOwn(texts, kind)) {
+    } else if (kind === "vn") {
+      pay(OBJ_CORNER_COST);
+      texts.f!.push(line);
+    } else if (Object.hasOwn(texts, kind)) {
       const points = words.length - 1;
       const corners = { f: (points - 2) * 3, l: (points - 1) * 2, p: points }[kind]!;
-      pay(Math.max(0, corners) * OBJ_CORNER_COST);
+      pay(corners * OBJ_CORNER_COST);
       texts[kind]!.push(line);
       drawn.add(kind);
     }
@@ -196,6 +140,24 @@ function readObj(text: string, plain: Material, pay: (cost: number) => void): Ob
   return model;
 }
 
+/** How many programs a model needs: one for each mix of effects, pictures and kinds of points. */
+function countKinds(model: Object3D): number {
+  const kinds = new Set<string>();
+  model.traverse((part) => {
+    if (!(part instanceof ThreeMesh || part instanceof Line || part instanceof Points)) return;
+    const { attributes, morphAttributes } = part.geometry;
+    // An effect is on or off, and a picture is there or not; how strong or which one is no matter.
+    const looks = Object.entries<unknown>(part.material).map(([name, value]) => {
+      if (value instanceof Texture) return name + value.channel;
+      return typeof value === "number" ? value > 0 : value === true;
+    });
+    const points = [attributes, morphAttributes].map((lists) => Object.keys(lists).sort());
+    const bends = part.morphTargetInfluences?.length;
+    kinds.add(`${part.type} ${part.material.type} ${points} ${bends} ${looks}`);
+  });
+  return kinds.size;
+}
+
 /** Reads a model file. Nothing a file names outside itself is ever fetched. */
 export async function readModel(bytes: Uint8Array, mimeType: string): Promise<Object3D> {
   if (bytes.byteLength > MODEL_PREVIEW_MAX_BYTES)
@@ -208,7 +170,7 @@ export async function readModel(bytes: Uint8Array, mimeType: string): Promise<Ob
     const loader = new GLTFLoader(manager);
     // The default reads embedded pictures with fetch, which the app's content policy refuses.
     loader.register((parser) => {
-      payForGlb(parser.json, bytes.length, pay);
+      payForGlb(keepShown(parser.json), bytes.length, pay);
       parser.textureLoader = new TextureLoader(manager);
       return { name: "embedded-pictures" };
     });
@@ -219,6 +181,7 @@ export async function readModel(bytes: Uint8Array, mimeType: string): Promise<Ob
     };
     for (const texture of await Promise.all(Object.values(textureCache)))
       if (texture) pay((texture.image.width * texture.image.height) / PIXELS_PER_CORNER);
+    pay(countKinds(scene) * KIND_COST);
     return scene;
   }
   const plain = new MeshStandardMaterial({ color: 0x8794ae, roughness: 0.8 });
@@ -285,13 +248,18 @@ function placeOf(mesh: Object3D, copy: number, place: Matrix4): Matrix4 {
 export function modelBounds(model: Object3D, parts: ModelPart[]): Box3 {
   const bounds = new Box3();
   const place = new Matrix4();
-  const point = new Vector3();
+  const triangle = new Triangle();
+  const three = [triangle.a, triangle.b, triangle.c];
+  let surface = 0;
   const add = (part: Object3D, corners: Float32Array) => {
     const copies = part instanceof InstancedMesh ? part.count : 1;
     for (let copy = 0; copy < copies; copy += 1) {
       placeOf(part, copy, place);
-      for (let start = 0; start < corners.length; start += 3)
+      for (let start = 0; start < corners.length; start += 3) {
+        const point = three[(start / 3) % 3]!;
         bounds.expandByPoint(point.fromArray(corners, start).applyMatrix4(place));
+        if (point === triangle.c && part instanceof ThreeMesh) surface += triangle.getArea();
+      }
     }
   };
   for (const { mesh, triangles } of parts) add(mesh, triangles);
@@ -301,6 +269,9 @@ export function modelBounds(model: Object3D, parts: ModelPart[]): Box3 {
     setBounds(part.geometry, box);
     add(part, numbers);
   });
+  // Every layer of a surface is painted in full, so a small file can still take minutes to draw.
+  if (surface > MOST_LAYERS * bounds.getBoundingSphere(new Sphere()).radius ** 2)
+    throw new ModelTooLargeError("Model covers itself too often");
   return bounds;
 }
 

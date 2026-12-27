@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { MeshStandardMaterial } from "three";
 import {
   BoxGeometry,
   DoubleSide,
@@ -136,6 +137,16 @@ const manyNodes = inScene(Array(200).fill({ mesh: 0 }));
 const drawnBy = (primitive: object) => ({
   meshes: [{ primitives: [{ attributes: { POSITION: 0 }, ...primitive }] }],
 });
+/** Seven things that each make a program of their own, on or off. */
+const EFFECTS = {
+  KHR_materials_anisotropy: { anisotropyStrength: 1 },
+  KHR_materials_clearcoat: { clearcoatFactor: 1 },
+  KHR_materials_dispersion: { dispersion: 1 },
+  KHR_materials_iridescence: { iridescenceFactor: 1 },
+  KHR_materials_sheen: { sheenColorFactor: [1, 0, 0] },
+  KHR_materials_transmission: { transmissionFactor: 1 },
+  KHR_materials_volume: { thicknessFactor: 1 },
+};
 const corners = (count: number) => ({ componentType: 5121, count, type: "SCALAR" });
 it.each([
   [
@@ -202,6 +213,34 @@ it.each([
     }),
   ],
   [
+    "GLB that copies a long list of blend shape weights",
+    "model/gltf-binary",
+    glb(false, {
+      ...manyNodes,
+      accessors: [threePoints],
+      meshes: [{ ...drawnBy({ targets: [{}] }).meshes[0], weights: Array(100_000).fill(0) }],
+    }),
+  ],
+  [
+    "GLB with very many small pictures",
+    "model/gltf-binary",
+    glb(false, { images: Array(4_000).fill({ uri: "data:image/png,", mimeType: "image/png" }) }),
+  ],
+  [
+    "GLB with very many kinds of material",
+    "model/gltf-binary",
+    glb(false, {
+      ...inScene(Array.from({ length: 128 }, (_, mesh) => ({ mesh }))),
+      accessors: [threePoints],
+      materials: Array.from({ length: 128 }, (_, kind) => ({
+        extensions: Object.fromEntries(
+          Object.entries(EFFECTS).filter((_, bit) => (kind >> bit) & 1),
+        ),
+      })),
+      meshes: Array.from({ length: 128 }, (_, material) => drawnBy({ material }).meshes[0]),
+    }),
+  ],
+  [
     "GLB with very many bones",
     "model/gltf-binary",
     glb(false, { accessors: [threePoints], skins: [{ joints: Array(40_000).fill(0) }] }),
@@ -209,6 +248,7 @@ it.each([
   ["OBJ with an endless face", "model/obj", `f${" 1 2 3".repeat(4_000_000)}\n`],
   ["OBJ with an endless line", "model/obj", `l${" 1".repeat(3_000_000)}\n`],
   ["OBJ with endless points", "model/obj", `p${" 1".repeat(6_000_000)}\n`],
+  ["OBJ of points nothing is drawn from", "model/obj", `f 1 1 1\n${"v\n".repeat(2_000_000)}`],
 ])("refuses a %s before building it", async (_, mimeType, file) => {
   watchRequests();
   const bytes = typeof file === "string" ? new TextEncoder().encode(file) : file;
@@ -252,6 +292,71 @@ it("goes only over what is drawn when many parts share one long list of points",
   expect(modelBounds(model, modelParts(model)).getSize(new Vector3()).length()).toBe(0);
   // The first point is off zero and no other is drawn, so a walk over all of them would show.
   for (const { geometry } of meshesIn(model)) expect(geometry.boundingSphere!.radius).toBe(0);
+});
+
+it.each(["model/obj", "model/stl"])(
+  "refuses a surface drawn over itself (%s)",
+  async (mimeType) => {
+    const three = ["0 0 0", "1 0 0", "0 1 0"];
+    const text =
+      mimeType === "model/obj"
+        ? `v ${three.join("\nv ")}\n${"f 1 2 3\n".repeat(10_000)}`
+        : `solid\n${`vertex ${three.join("\nvertex ")}\n`.repeat(10_000)}`;
+    const model = await readModel(new TextEncoder().encode(text), mimeType);
+    expect(() => modelBounds(model, modelParts(model))).toThrow(ModelTooLargeError);
+  },
+);
+
+it("reads a GLB without its notes, names, lights, cameras and unknown extensions", async () => {
+  const asked = watchRequests();
+  const note = "x".repeat(10_000);
+  const extra = { name: note, extras: { note }, extensions: { MADE_UP: { note } } };
+  const light = { ...extra.extensions, KHR_lights_punctual: { light: 0 } };
+  const bytes = glb(false, {
+    ...inScene(Array(2).fill({ ...extra, mesh: 0, camera: 0, extensions: light })),
+    accessors: [threePoints],
+    cameras: [{ type: "perspective", perspective: { yfov: 1, znear: 1 } }],
+    extensions: { KHR_lights_punctual: { lights: [{ type: "point" }] } },
+    extensionsRequired: ["KHR_lights_punctual"],
+    materials: [{ ...extra, pbrMetallicRoughness: { baseColorFactor: [1, 0, 0, 1] } }],
+    meshes: [
+      { ...extra, primitives: [{ ...extra, attributes: { POSITION: 0, _NOTE: 0 }, material: 0 }] },
+    ],
+  });
+  const model = await readModel(bytes, "model/gltf-binary");
+  const kinds = new Set<string>();
+  model.traverse(({ type }) => kinds.add(type));
+  expect([...kinds]).toEqual(["Group", "Mesh"]);
+  expect(JSON.stringify(model.toJSON())).not.toContain(note);
+  const [mesh] = meshesIn(model);
+  expect(Object.keys(mesh!.geometry.attributes)).toEqual(["position"]);
+  expect((mesh!.material as MeshStandardMaterial).color.getHex()).toBe(0xff0000);
+  expect(asked).toEqual([]);
+});
+
+it("opens only the kinds of picture a GLB may hold", async () => {
+  const asked = watchRequests();
+  vi.stubGlobal("URL", { createObjectURL: (blob: Blob) => `blob:${blob.type}`, revokeObjectURL: () => {} });
+  const images = [
+    { uri: " data:image/svg+xml,<svg/>" },
+    { uri: "DATA:image/svg+xml,<svg/>" },
+    { bufferView: 0, mimeType: "image/svg+xml" },
+    { uri: "data:image/webp;base64,", mimeType: "image/webp" },
+    { bufferView: 0, mimeType: "image/jpeg" },
+  ];
+  const bytes = glb(false, {
+    images,
+    textures: images.map((_, source) => ({ source })),
+    materials: images.map((_, index) => ({ emissiveTexture: { index } })),
+    meshes: [
+      { primitives: images.map((_, material) => ({ attributes: { POSITION: 0 }, material })) },
+    ],
+  });
+  await readModel(bytes, "model/gltf-binary");
+  expect(asked.filter((address) => address !== "data:,").sort()).toEqual([
+    "blob:image/jpeg",
+    "data:image/webp;base64,",
+  ]);
 });
 
 it("leaves out animations and scenes that are never shown", async () => {
