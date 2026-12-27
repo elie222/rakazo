@@ -31,7 +31,6 @@ import { McpApprovalCard } from "../../components/cards/McpApprovalCard";
 import { OutgoingDraftCard } from "../../components/cards/OutgoingDraftCard";
 import { ThreadCard } from "../../components/cards/ThreadCard";
 import { ToolQuestionCard } from "../../components/cards/ToolQuestionCard";
-import { NativeActionButton } from "../../components/native/native-action-button";
 import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
@@ -289,10 +288,13 @@ function DashboardDetailView({
             </Pressable>
           ),
           headerRight: () => (
-            <Pressable onPress={onOpenChat} hitSlop={8} accessibilityRole="button">
-              <Text
-                style={[styles.headerAction, { color: tokens.foreground }]}
-              >{t`Open chat`}</Text>
+            <Pressable
+              onPress={onOpenChat}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={t`Open chat`}
+            >
+              <Text style={[styles.headerAction, { color: tokens.foreground }]}>{t`Chat`}</Text>
             </Pressable>
           ),
         }}
@@ -352,8 +354,6 @@ function DashboardDetailView({
           onAnswerAsk={answerAsk}
           onDone={onAnswered}
         />
-
-        <NativeActionButton label={t`Open full chat`} onPress={onOpenChat} />
       </ScrollView>
     </View>
   );

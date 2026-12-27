@@ -137,8 +137,8 @@ export function DashboardPage() {
             mobileDetailOpen ? "hidden md:flex" : "flex",
           )}
         >
-          <header className="flex flex-col gap-2.5 border-b border-border px-4 py-3">
-            <div className="flex items-center justify-between gap-2">
+          <header className="flex flex-col gap-2 border-b border-border px-3 py-3">
+            {!rail || botOptions.length > 2 || botIdFilter !== "all" ? (
               <div className="flex items-center gap-2">
                 {!rail ? (
                   <Link
@@ -149,23 +149,26 @@ export function DashboardPage() {
                     <ChevronLeft className="size-4" />
                   </Link>
                 ) : null}
-                <SectionHeading variant="heading">
-                  <Trans>Dashboard</Trans>
-                </SectionHeading>
+                {botOptions.length > 2 || botIdFilter !== "all" ? (
+                  <div className="min-w-0 flex-1">
+                    <OptionSelect
+                      aria-label={t`Filter by bot`}
+                      size="sm"
+                      value={botIdFilter}
+                      onValueChange={(value) => {
+                        setBotIdFilter(value);
+                        setSelectedId(null);
+                      }}
+                      options={botOptions}
+                    />
+                  </div>
+                ) : (
+                  <SectionHeading variant="heading">
+                    <Trans>Dashboard</Trans>
+                  </SectionHeading>
+                )}
               </div>
-              {botOptions.length > 2 || botIdFilter !== "all" ? (
-                <OptionSelect
-                  aria-label={t`Filter by bot`}
-                  size="sm"
-                  value={botIdFilter}
-                  onValueChange={(value) => {
-                    setBotIdFilter(value);
-                    setSelectedId(null);
-                  }}
-                  options={botOptions}
-                />
-              ) : null}
-            </div>
+            ) : null}
             <ToggleGroup
               value={[status]}
               onValueChange={(next) => {
@@ -415,8 +418,12 @@ function DashboardDetailPane({
             </div>
           </div>
         </div>
-        <Link to={chatHref(item)} className={buttonVariants({ variant: "ghost", size: "sm" })}>
-          <Trans>Open chat</Trans>
+        <Link
+          to={chatHref(item)}
+          aria-label={t`Open chat`}
+          className={buttonVariants({ variant: "ghost", size: "sm" })}
+        >
+          <Trans>Chat</Trans>
           <ArrowUpRight className="size-3.5" />
         </Link>
       </header>
@@ -515,15 +522,7 @@ function DashboardCardRenderer({
           <LazyOutgoingDraftCard
             block={block}
             canAnswer={item.canAnswer && Boolean(item.runId)}
-            onAnswer={async (answer, client) => {
-              await client.threads.answer({
-                ...target,
-                runId: item.runId!,
-                messageId: item.messageId,
-                answer,
-              });
-              await onRefresh();
-            }}
+            onAnswer={(answer) => onAnswerAsk(answer)}
           />
         );
       }

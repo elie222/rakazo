@@ -41,12 +41,24 @@ const cards: DashboardCardItem[] = [
     block: {
       kind: "ask",
       text: "Send weekly renewal summary to finance@example.com?",
-      detail:
-        "To: finance@example.com\nSubject: Weekly Renewal Summary — 14 accounts\nIncludes 3 upcoming renewals and updated totals.",
       status: "pending",
+      outgoingDraft: {
+        source: "Mail",
+        values: {
+          kind: "email",
+          to: "finance@example.com",
+          subject: "Weekly Renewal Summary — 14 accounts",
+          body: "Hi team,\n\nHere is this week's renewal summary across 14 accounts:\n- 3 renewals require sign-off before Friday\n- All policy totals match the billing sheet\n\nLet me know if you want any adjustments before we send reminders.",
+        },
+        keys: {
+          to: "to",
+          subject: "subject",
+          body: "body",
+        },
+      },
       actions: [
-        { id: "approve", label: "Approve" },
-        { id: "decline", label: "Decline" },
+        { id: "allow", label: "Send" },
+        { id: "deny", label: "Cancel" },
       ],
     },
   },
