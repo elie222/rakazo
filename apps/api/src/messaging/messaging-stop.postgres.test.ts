@@ -254,7 +254,7 @@ describe.skipIf(!enabled)("a linked owner's stop command (PostgreSQL)", () => {
         name: "Replies",
         prompt: "Answer the message",
         crons: [],
-        messageProvider: "test",
+        subscriptions: [{ kind: "chat", provider: "test" }],
         active: true,
       },
     });
@@ -266,7 +266,7 @@ describe.skipIf(!enabled)("a linked owner's stop command (PostgreSQL)", () => {
   it.each([true, false])(
     "starts nothing for a message stopped while its routines are checked, whose answer is %s",
     async (answered) => {
-      for (const eventFilters of [{}, { chat: { description: "a complaint" } }])
+      for (const condition of [{}, { description: "a complaint" }])
         await system.routine.create({
           data: {
             spaceId: identity.spaceId,
@@ -275,8 +275,7 @@ describe.skipIf(!enabled)("a linked owner's stop command (PostgreSQL)", () => {
             name: "Replies",
             prompt: "Answer the message",
             crons: [],
-            messageProvider: "test",
-            eventFilters,
+            subscriptions: [{ kind: "chat", provider: "test", ...condition }],
             active: true,
           },
         });

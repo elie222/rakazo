@@ -92,7 +92,10 @@ export async function messageRoutines(
   said: string[] = [],
 ) {
   return storedRoutinesStartedBy(
-    await findInboundRoutines(prisma, inboundTarget(target), { messageProvider: event.provider }),
+    await findInboundRoutines(prisma, inboundTarget(target), {
+      kind: "chat",
+      provider: event.provider,
+    }),
     "chat",
     messageRoutineEvent(event, said),
   );

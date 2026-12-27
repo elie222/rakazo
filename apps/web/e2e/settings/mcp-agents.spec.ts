@@ -64,10 +64,10 @@ test("a server the user adds reaches every bot until they pick some", async ({
   await captureScreenshot(page, testInfo, "mcp-agents");
 
   await access.getByRole("button").click();
-  const chief = page.getByRole("menuitemcheckbox", { name: "Chief", exact: true });
-  await expect(chief).toBeVisible();
+  const firstBot = page.getByRole("menuitemcheckbox", { name: "Rakazo", exact: true });
+  await expect(firstBot).toBeVisible();
   await captureScreenshot(page, testInfo, "mcp-agents-menu");
-  await chief.click();
+  await firstBot.click();
   await page.keyboard.press("Escape");
   await expect(access).toContainText("Writer");
   expect(requests).toEqual([{ id: server.id, allBots: false, botIds: [writer.id] }]);

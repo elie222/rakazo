@@ -227,7 +227,7 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
           prompt,
           crons: [],
           active: true,
-          webhookEnabled: true,
+          subscriptions: [{ kind: "webhook" }],
         },
       });
     await routine(target.id, shared, userA, "routine-of-target");
@@ -277,9 +277,12 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
           prompt: name,
           crons: [],
           active: true,
-          webhookEnabled: true,
-          eventFilters:
-            name === "described" ? { webhook: { description: "a customer complaint" } } : {},
+          subscriptions: [
+            {
+              kind: "webhook",
+              ...(name === "described" ? { description: "a customer complaint" } : {}),
+            },
+          ],
         },
       });
     for (const name of names) await add(name);
@@ -309,7 +312,7 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     const describe = (description: string | null) =>
       system.routine.updateMany({
         where: { botId: target.id, name: "described" },
-        data: { eventFilters: description ? { webhook: { description } } : {} },
+        data: { subscriptions: [{ kind: "webhook", ...(description ? { description } : {}) }] },
       });
     return {
       add,
@@ -351,8 +354,7 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
   const ways = {
     webhook: {
       routine: (description?: string) => ({
-        webhookEnabled: true,
-        eventFilters: description ? { webhook: { description } } : {},
+        subscriptions: [{ kind: "webhook", ...(description ? { description } : {}) }],
       }),
       send: (app: Hono, botId: string) =>
         app.request(`/api/v1/bots/${botId}/webhook`, {
@@ -387,8 +389,9 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     },
     email: {
       routine: (description?: string) => ({
-        emailSenders: "domain",
-        eventFilters: description ? { email: { description } } : {},
+        subscriptions: [
+          { kind: "email", senders: "domain", ...(description ? { description } : {}) },
+        ],
       }),
       send: (app: Hono, botId: string) => app.request(`/email/${botId}`, { method: "POST" }),
     },
@@ -653,7 +656,7 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     async (_change, way, change) => {
       const { id: botId } = await bot(shared, userA);
       const { id: threadId } = await system.thread.findUniqueOrThrow({ where: { botId } });
-      for (const eventFilters of [{}, { chat: { description: "a complaint" } }])
+      for (const condition of [{}, { description: "a complaint" }])
         await system.routine.create({
           data: {
             botId,
@@ -663,8 +666,7 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
             prompt: "desk",
             crons: [],
             active: true,
-            messageProvider: "sendblue",
-            eventFilters,
+            subscriptions: [{ kind: "chat", provider: "sendblue", ...condition }],
           },
         });
       const jobs = {
@@ -722,8 +724,8 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     ],
     [
       "a group chat",
-      { messageProvider: "sendblue" },
-      { messageProvider: "sendblue", eventFilters: { chat: { description: "a complaint" } } },
+      { subscriptions: [{ kind: "chat", provider: "sendblue" }] },
+      { subscriptions: [{ kind: "chat", provider: "sendblue", description: "a complaint" }] },
       (deps: object, target: MessageTarget) => sendToGroup(deps, target),
     ],
   ] as const)(

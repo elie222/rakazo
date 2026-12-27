@@ -815,8 +815,13 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
           prompt: "Handle complaints.",
           crons: [],
           active: true,
-          messageProvider: "test",
-          eventFilters: name === "Described desk" ? { chat: { description: "a complaint" } } : {},
+          subscriptions: [
+            {
+              kind: "chat",
+              provider: "test",
+              ...(name === "Described desk" ? { description: "a complaint" } : {}),
+            },
+          ],
         },
       });
     try {

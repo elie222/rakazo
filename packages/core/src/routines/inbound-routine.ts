@@ -1,7 +1,5 @@
 import type {
   RoutineEventFilter,
-  RoutineEventFilters,
-  RoutineEventTrigger,
   RoutineSubscription,
   RoutineSubscriptionKind,
 } from "@rakazo/contracts";
@@ -146,52 +144,6 @@ export function eventPassesFilter(filter: RoutineEventFilter | undefined, event:
   return eventReader(event)(filter);
 }
 
-/**
- * The routines an event of `trigger` starts: those whose condition for that trigger it passes,
- * whatever its capitals. Narrowed before `max` is applied, so routines the event does not start
- * never crowd out one it does.
- */
-export function routinesStartedBy<T extends { eventFilters: RoutineEventFilters }>(
-  routines: Iterable<T>,
-  trigger: RoutineEventTrigger,
-  event: RoutineEvent,
-  max = Number.POSITIVE_INFINITY,
-): T[] {
-  const passes = eventReader(event, ROUTINE_EVENT_WHOLE_FIELDS[trigger]);
-  const started: T[] = [];
-  if (max <= 0) return started;
-  for (const routine of routines) {
-    if (passes(routine.eventFilters[trigger])) started.push(routine);
-    if (started.length >= max) break;
-  }
-  return started;
-}
-
-/**
- * The routines whose canonical `subscriptions` match an inbound event of `kind`, preserving
- * source-specific whole-value field matching (`ROUTINE_EVENT_WHOLE_FIELDS`).
- */
-export function routinesMatchingSubscription<
-  T extends { subscriptions: readonly RoutineSubscription[] },
->(
-  routines: Iterable<T>,
-  kind: Exclude<RoutineSubscriptionKind, "event" | "app">,
-  event: RoutineEvent,
-  max = Number.POSITIVE_INFINITY,
-): T[] {
-  const passes = eventReader(event, ROUTINE_EVENT_WHOLE_FIELDS[kind]);
-  const started: T[] = [];
-  if (max <= 0) return started;
-  for (const routine of routines) {
-    const matched = routine.subscriptions.some(
-      (sub) => sub.kind === kind && passes({ contains: sub.contains, where: sub.where }),
-    );
-    if (matched) started.push(routine);
-    if (started.length >= max) break;
-  }
-  return started;
-}
-
 /** An event's routines by the bot they run as, each bot's in the order given. */
 export function routinesByBot<T extends { botId: string }>(
   routines: Iterable<T>,
@@ -226,6 +178,25 @@ function describedMatches<T extends { subscriptions: readonly RoutineSubscriptio
       descriptions.length === matched.length ? descriptions.join("\nor\n") : undefined;
     return [{ ...routine, description }];
   });
+}
+
+/**
+ * The routines whose canonical `subscriptions` match an inbound event of `kind`, preserving
+ * source-specific whole-value field matching (`ROUTINE_EVENT_WHOLE_FIELDS`).
+ */
+export function routinesMatchingSubscription<
+  T extends { subscriptions: readonly RoutineSubscription[] },
+>(
+  routines: Iterable<T>,
+  kind: Exclude<RoutineSubscriptionKind, "event" | "app">,
+  event: RoutineEvent,
+  max = Number.POSITIVE_INFINITY,
+): DescribedRoutine<T>[] {
+  const passes = eventReader(event, ROUTINE_EVENT_WHOLE_FIELDS[kind]);
+  return describedMatches(
+    routines,
+    (sub) => sub.kind === kind && passes({ contains: sub.contains, where: sub.where }),
+  ).slice(0, max);
 }
 
 /**

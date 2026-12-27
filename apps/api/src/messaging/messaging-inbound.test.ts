@@ -269,7 +269,16 @@ function createDeps(
     },
     routine: {
       findMany: vi.fn(async () =>
-        (overrides.routines ?? []).map((routine) => ({ eventFilters: {}, ...routine })),
+        (overrides.routines ?? []).map((routine) => ({
+          ...routine,
+          subscriptions: [
+            {
+              kind: "chat",
+              provider: "slack",
+              ...(routine.eventFilters as { chat?: object })?.chat,
+            },
+          ],
+        })),
       ),
     },
     thread: { findFirst: vi.fn(async () => ({ id: "thread-1" })) },
@@ -2070,7 +2079,7 @@ describe("createMessagingInboundHandler DM routing", () => {
           botId: "bot-1",
           userId: "user-1",
           active: true,
-          messageProvider: "slack",
+          subscriptions: { array_contains: [{ kind: "chat", provider: "slack" }] },
         }),
       }),
     );

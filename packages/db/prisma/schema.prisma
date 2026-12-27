@@ -1423,6 +1423,8 @@ model Bot {
   section           BotSection?       @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   archivedAt        DateTime?
   parentBotId       String?
+  primaryForUserId String? @unique
+  proactiveEnabled Boolean @default(false)
   spawnKey          String?
   memoryScope       String?
   parent            Bot?              @relation("BotChildren", fields: [parentBotId], references: [id], onDelete: SetNull)
@@ -2132,15 +2134,8 @@ model Routine {
   /// when the prompt, owner or bot changes, or it starts running in its chat or watching, and
   /// another when the owner pairs or unpairs a computer.
   computerPromptHash String?
-  webhookEnabled Boolean   @default(false)
-  githubEnabled  Boolean   @default(false)
-  messageProvider String?
-  emailSenders   String?
-  /// Conditions by trigger (`RoutineEventFiltersSchema`); a trigger without one starts on every event.
-  eventFilters   Json      @default("{}")
   /// Canonical event subscriptions (`RoutineSubscriptionsSchema`).
   subscriptions  Json      @default("[]")
-  spaceEvents    Json      @default("[]")
   modelProvider  String?
   modelId        String?
   thinkingLevel  String?

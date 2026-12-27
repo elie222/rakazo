@@ -296,7 +296,7 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
         prompt: "Handle release requests.",
         crons: [],
         active: true,
-        messageProvider: "slack",
+        subscriptions: [{ kind: "chat", provider: "slack" }],
       },
     });
     try {
@@ -359,9 +359,13 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
           prompt: "Handle release requests.",
           crons: [],
           active: true,
-          messageProvider: "slack",
-          eventFilters:
-            name === "Described desk" ? { chat: { description: "asks about a release" } } : {},
+          subscriptions: [
+            {
+              kind: "chat",
+              provider: "slack",
+              ...(name === "Described desk" ? { description: "asks about a release" } : {}),
+            },
+          ],
         },
       });
     try {
@@ -435,9 +439,13 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
           prompt: "Handle release requests.",
           crons: [],
           active: true,
-          messageProvider: name === "Slack only" ? "slack" : "linq",
-          eventFilters:
-            name === "Own described" ? { chat: { description: "asks about a release" } } : {},
+          subscriptions: [
+            {
+              kind: "chat",
+              provider: name === "Slack only" ? "slack" : "linq",
+              ...(name === "Own described" ? { description: "asks about a release" } : {}),
+            },
+          ],
         },
       });
     try {

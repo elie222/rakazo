@@ -12,7 +12,7 @@ import {
   SpaceDeletionInProgressError,
   sendUserMessage,
 } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { McpEventClient } from "../../mcp/events/event-client.js";
 import { McpOAuthBroker } from "../../mcp/oauth/mcp-oauth.js";
 import { deleteSpentRoutine } from "../../routines/routine-end.js";
@@ -259,6 +259,79 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
     });
   });
 
+  it.each([true, false])(
+    "drops a check whose description was edited meanwhile, answered %s, and judges the change anew",
+    async (fitsOld) => {
+      const due = new Date();
+      const watch = (description: string) => ({
+        kind: "tool",
+        tool: "list_tickets",
+        args: {},
+        track: ["id"],
+        filter: { description },
+      });
+      const routine = await system.routine.create({
+        data: {
+          ...identity,
+          name: "Tickets",
+          prompt: "Answer the ticket",
+          crons: [],
+          active: true,
+          nextRunAt: due,
+          watch: watch("old words"),
+        },
+      });
+      const items: { id: number; title: string }[] = [];
+      const asked: string[] = [];
+      const enqueue = vi.fn(async () => undefined);
+      const executor = createRunExecutor({
+        prisma: system,
+        connector: {
+          discoverTools: async () => [
+            { name: "list_tickets", readOnly: true, description: "List", inputSchema: {} },
+          ],
+          execute: async function* () {
+            yield { type: "result", data: { items } };
+          },
+        },
+        eventJudge: {
+          fits: async ({ description }: { description: string }) => {
+            asked.push(description);
+            if (description === "new words") return !fitsOld;
+            await system.routine.update({
+              where: { id: routine.id },
+              data: { watch: watch("new words") },
+            });
+            return fitsOld;
+          },
+        },
+        jobs: { enqueue, cancel: async () => undefined },
+        events: {
+          append: (input: Parameters<typeof appendEvent>[1]) => appendEvent(system, input),
+          notify: async () => undefined,
+        },
+      } as unknown as Parameters<typeof createRunExecutor>[0]);
+      const tick = async () => {
+        await system.routine.update({ where: { id: routine.id }, data: { nextRunAt: due } });
+        await executor.wakeRoutine(routine.id, due.toISOString());
+        return system.routine.findUniqueOrThrow({ where: { id: routine.id } });
+      };
+      const runs = () => system.run.count({ where: { routineId: routine.id } });
+      const { watchState: baseline } = await tick();
+      items.push({ id: 1, title: "Torn sleeve" });
+      enqueue.mockClear();
+
+      // The old answer neither starts the routine nor marks the change as seen.
+      expect(await tick()).toMatchObject({ watchState: baseline, nextRunAt: due });
+      expect(await runs()).toBe(0);
+      expect(enqueue).not.toHaveBeenCalled();
+
+      await tick();
+      expect(asked).toEqual(["old words", "new words"]);
+      expect(await runs()).toBe(fitsOld ? 0 : 1);
+    },
+  );
+
   it("holds the MCP assignment until the run transaction ends", async () => {
     const { spaceId, userId, botId } = identity;
     const server = await system.mcpServer.create({
@@ -347,6 +420,56 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
     }
   });
 
+  it.each([false, true])(
+    "discards a stale MCP poll after a filter-only edit (matching event: %s)",
+    async (matched) => {
+      const nextRunAt = new Date(Date.now() - 60_000);
+      const watch = { kind: "mcp", mcpEvent: { serverId: "server-1", name: "build.completed" } };
+      const routine = await system.routine.create({
+        data: {
+          ...identity,
+          name: "Build",
+          prompt: "Check",
+          crons: [],
+          active: true,
+          watch,
+          nextRunAt,
+        },
+      });
+      const where = { id: routine.id };
+      const replacement = { ...watch, filter: { contains: ["urgent"] } };
+      const executor = createRunExecutor({
+        prisma: system,
+        mcpEvents: {
+          poll: async () => {
+            await system.routine.update({ where, data: { watch: replacement } });
+            return {
+              revision: 1,
+              cursor: "next",
+              truncated: false,
+              nextPollMs: 0,
+              events: matched
+                ? [{ eventId: "one", timestamp: nextRunAt.toISOString(), data: "{}" }]
+                : [],
+            };
+          },
+          stillAuthorized: async () => true,
+        },
+      } as unknown as Parameters<typeof createRunExecutor>[0]);
+      try {
+        await executor.wakeRoutine(routine.id, nextRunAt.toISOString());
+        expect(await system.routine.findUniqueOrThrow({ where })).toMatchObject({
+          nextRunAt,
+          watch: replacement,
+          watchState: null,
+        });
+        expect(await system.run.count({ where: { routineId: routine.id } })).toBe(0);
+      } finally {
+        await system.routine.delete({ where });
+      }
+    },
+  );
+
   it("leaves the MCP wakeup retryable when access changes during a poll", async () => {
     const due = new Date(Date.now() - 60_000);
     const routine = await system.routine.create({
@@ -394,7 +517,7 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
         create({}),
         create({ active: true, nextRunAt: new Date(Date.now() + 60 * 60_000) }),
         create({ crons: ["0 9 * * *"] }),
-        create({ webhookEnabled: true }),
+        create({ subscriptions: [{ kind: "webhook" }] }),
         create({}),
         create({ lastRunAt: null }),
         create({ crons: ["0 9 * * *"], active: true, endsAt: new Date(Date.now() - 60_000) }),

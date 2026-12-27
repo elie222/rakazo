@@ -104,7 +104,7 @@ export function mountWebhookHttpRoutes(
     // Narrowed before the cap, so routines this delivery does not start never crowd out one it does.
     const matching = async () =>
       storedRoutinesStartedBy(
-        await findInboundRoutines(deps.prisma, target, { webhookEnabled: true }),
+        await findInboundRoutines(deps.prisma, target, { kind: "webhook" }),
         "webhook",
         event,
       );

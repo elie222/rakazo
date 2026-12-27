@@ -69,6 +69,7 @@ import {
   pinWatchRoute,
   requireCurrentWatch,
   StaleWatch,
+  scheduledWatch,
   TRANSFERRED_WATCH_ERROR,
   transferredToolWatch,
   watchBinding,
@@ -150,8 +151,6 @@ export type RoutineWatchTarget = {
   timezone?: string | null;
   watch: unknown;
   watchState: unknown;
-  /** Its conditions by trigger; the watch's narrows which changes start it. */
-  eventFilters?: unknown;
   /** Set when it was made in a member's private chat, whose checks use that member's computer. */
   memberUserId?: string | null;
 };
@@ -207,13 +206,13 @@ export function nextRoutineWatchAt(watch: Pick<RoutineWatch, "everyMinutes">, fr
 /** What a watch looks at, in a few words, for messages and the routine list. */
 export function describeRoutineWatch(watch: RoutineWatch): string {
   if (watch.kind === "mcp") return "MCP event";
-  if (watch.kind === "files") return (watch.paths ?? []).join(", ");
-  if (watch.kind === "command") return `\`${watch.command ?? ""}\``;
+  if (watch.kind === "files") return watch.paths.join(", ");
+  if (watch.kind === "command") return `\`${watch.command}\``;
   // A status URL can contain an access token, so do not copy it into messages.
   if (watch.kind === "http") return "HTTPS endpoint";
   if (watch.kind === "restock")
     return watch.variant ? `product restock (${watch.variant})` : "product restock";
-  return watch.tool ?? "";
+  return watch.tool;
 }
 
 export type ComputerCheck = {
@@ -233,7 +232,7 @@ export async function checkRoutineWatch(
   if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
   const filter = watchFilter(routine);
   const fits = (outcome: RoutineWatchOutcome) =>
-    fittingChange(deps, routine, filter?.description, outcome, scheduledAt);
+    fittingChange(deps, routine, filter?.description, outcome);
   if (watch.kind === "mcp")
     return fits(await checkRoutineMcpWatch(deps.mcpEvents, routine, watch.mcpEvent, now, filter));
   const previous = parseRoutineWatchState(routine.watchState);
@@ -318,7 +317,7 @@ async function readComputer(
     const guarded =
       !sandboxKindCapabilities(bot.computer.kind).nativeShell &&
       deps.sandbox.describe().capabilities.graphical;
-    const refusal = guarded ? deps.commandRefusal?.(watch.command ?? "") : undefined;
+    const refusal = guarded ? deps.commandRefusal?.(watch.command) : undefined;
     if (refusal) {
       throw new RoutineWatchError(
         `The check command is refused by the desktop-protection guard: ${refusal}.`,
@@ -327,7 +326,7 @@ async function readComputer(
   }
   // The bot may have moved to a team computer since the watch was created.
   const botFolder = watchFolder(mode, bot.id);
-  const paths = (watch.kind === "files" ? (watch.paths ?? []) : []).map((path) => {
+  const paths = (watch.kind === "files" ? watch.paths : []).map((path) => {
     const resolved = resolveWatchPath(mode, bot.id, path);
     const relative = posix.relative(botFolder, resolved);
     // Inside the workspace, pass the path relative to the provider's working
@@ -391,7 +390,7 @@ async function readComputer(
 async function readTool(
   deps: RoutineWatchDeps,
   routine: RoutineWatchTarget,
-  watch: RoutineWatch,
+  watch: Extract<RoutineWatch, { kind: "tool" }>,
   now: Date,
   scheduledAt?: Date,
 ): Promise<Reading & WatchBinding> {
@@ -399,7 +398,7 @@ async function readTool(
   const connector = deps.connector;
   if (!connector) throw new RoutineWatchError("No integrations are available to check.");
   const ctx = await toolContext(deps.prisma, routine);
-  const toolName = watch.tool ?? "";
+  const toolName = watch.tool;
   const { installId: previousId, installName, routeKey } = watchBinding(routine);
   if (routeKey) ctx.pinnedWatch = true;
   const action = installName ?? toolName;
@@ -610,7 +609,7 @@ export async function tickRoutineWatch(
           ? nextRoutineWatchAt(watch, now)
           : new Date(now.getTime() + RETRY_AFTER_MS);
       const deferred = await deps.prisma.routine.updateMany({
-        where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
+        where: scheduledWatch(routine, scheduledAt),
         data: {
           nextRunAt: retryAt,
           ...(recorded
@@ -652,7 +651,7 @@ export async function tickRoutineWatch(
         ? error.message
         : String(error);
     const paused = await deps.prisma.routine.updateMany({
-      where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
+      where: scheduledWatch(routine, scheduledAt),
       data: {
         active: false,
         nextRunAt: null,
@@ -705,7 +704,7 @@ export async function tickRoutineWatch(
   }
   if (await endWatchPastItsEnd(deps, routine, nextRunAt, scheduledAt)) return { run: false };
   const claimed = await deps.prisma.routine.updateMany({
-    where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
+    where: scheduledWatch(routine, scheduledAt),
     data: { nextRunAt, watchState: outcome.state },
   });
   if (claimed.count !== 1) return { run: false };
@@ -781,7 +780,7 @@ export async function validateRoutineWatch(
   if (watch.kind !== "tool" || !deps.connector) return;
   const routine = { ...target, id: "validate", watch, watchState: null };
   const ctx = deps.prisma ? await toolContext(deps.prisma, routine) : context(routine);
-  const name = watch.tool ?? "";
+  const name = watch.tool;
   const args = resolveWatchArgs(watch.args ?? {}, new Date());
   let tool = (await deps.connector.discoverTools(ctx)).find((item) => item.name === name);
   if (!tool && deps.connector.resolveCall) {

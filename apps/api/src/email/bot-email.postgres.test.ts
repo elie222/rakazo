@@ -145,7 +145,7 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
           prompt: `Do ${label}.`,
           crons: emailSenders ? [] : ["0 8 * * *"],
           active,
-          emailSenders,
+          subscriptions: emailSenders ? [{ kind: "email", senders: emailSenders }] : [],
         },
       });
     await routine(target.id, "mine", "owner");
@@ -220,8 +220,7 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
         prompt: "Answer it.",
         crons: [],
         active: true,
-        emailSenders: "domain",
-        eventFilters: { email: { description: "a customer complaint" } },
+        subscriptions: [{ kind: "email", senders: "domain", description: "a customer complaint" }],
       },
     });
     const sendUserMessage = vi.fn(createThreadEvents(prisma).sendUserMessage);
@@ -301,7 +300,7 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
         prompt: "File it.",
         crons: [],
         active: true,
-        emailSenders: "domain",
+        subscriptions: [{ kind: "email", senders: "domain" }],
       },
     });
     fits.mockImplementation(async () => {
@@ -418,7 +417,7 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
         prompt: "Do inbox.",
         crons: [],
         active: true,
-        emailSenders: "owner",
+        subscriptions: [{ kind: "email", senders: "owner" }],
       },
     });
     const unverified = (from: string): InboundEmail => ({
@@ -495,7 +494,7 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
         prompt: "Do inbox.",
         crons: [],
         active: true,
-        emailSenders: "owner",
+        subscriptions: [{ kind: "email", senders: "owner" }],
       },
     });
     const turnPrivate = async () => {

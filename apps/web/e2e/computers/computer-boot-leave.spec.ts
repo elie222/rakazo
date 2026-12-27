@@ -4,6 +4,7 @@ import {
   activeBotId,
   captureScreenshot,
   completeOnboarding,
+  createNamedBot,
   openBotPanel,
   rpc,
   signup,
@@ -31,6 +32,7 @@ test("a retrying computer can be closed and keeps booting without a stale error 
 }, testInfo) => {
   await signup(page, `boot-leave-${Date.now()}@rakazo.test`, "password12", "Boot Leave");
   await completeOnboarding(page);
+  await createNamedBot(page, "Team helper");
   await routeScreen(page);
   let staleError = true;
   await page.route("**/rpc/threads/get", async (route) => {
