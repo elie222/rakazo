@@ -1091,9 +1091,12 @@ describe("in the Point and Ask window", () => {
     sharedPointAskGrant = crypto.randomUUID();
     const bridge = await mountPointAsk(true);
     await flush();
-    expect(bridge.setBots).toHaveBeenCalledWith(
+    expect(bridge.setBots).toHaveBeenNthCalledWith(1, [], null, expect.any(String));
+    // The desktop already selected bot-1. A roster update must preserve it.
+    expect(latest.pointAsk?.state.botId).toBe("bot-1");
+    expect(bridge.setBots).toHaveBeenLastCalledWith(
       [expect.objectContaining({ id: "bot-1" })],
-      "bot-1",
+      null,
       expect.any(String),
     );
     expect(latest.pointAsk?.live).toBeFalsy();

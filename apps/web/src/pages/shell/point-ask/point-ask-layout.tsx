@@ -158,7 +158,19 @@ export function PointAskLayout({
             "point-muted",
           )}
         >
-          {state.startLive || bots.length ? (
+          {pointAsk.awaitingDestination ? (
+            <div className="flex items-center gap-2 py-2 ps-4 pe-2 text-body-sm">
+              <span className="flex-1">
+                {pointAsk.retryDestination ? t`Couldn’t check Space membership.` : t`Loading…`}
+              </span>
+              {pointAsk.retryDestination && (
+                <Button variant="ghost" onClick={pointAsk.retryDestination}>{t`Try again`}</Button>
+              )}
+              <Button variant="ghost" size="icon" aria-label={t`Close`} onClick={close}>
+                <X />
+              </Button>
+            </div>
+          ) : state.startLive || bots.length ? (
             <div className="flex items-center">
               {!state.startLive && <div className="point-composer min-w-0 flex-1">{composer}</div>}
               {pointAsk.live &&

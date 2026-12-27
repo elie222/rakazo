@@ -47,15 +47,19 @@ export function usePointAsk({
 }) {
   const bridge = desktopBridge()?.pointAsk;
   const spaceId = me?.spaceId;
+  const [state, setState] = useState(initial);
+  const hasShared = roster.some((bot) => !bot.archivedAt && bot.conversationMode === "shared");
+  // Spare windows register ownership for Live, but their cached Members
+  // result predates the pick. Enable a fresh read on ordinary activation.
+  const activated = state.session > 0 && !state.startLive;
   const members = useQuery({
     ...spaceQueries(me?.userId ?? null, spaceId ?? null).spaces.members.list.queryOptions({
       input: { spaceId: spaceId ?? "" },
     }),
-    refetchOnMount: "always",
-    enabled: Boolean(bridge && spaceId && roster.some((bot) => bot.conversationMode === "shared")),
+    staleTime: 0,
+    enabled: Boolean(bridge && spaceId && activated && hasShared),
   });
   const sharedPointAskGrant = members.isSuccess ? members.data.sharedPointAskGrant : null;
-  const [state, setState] = useState(initial);
   const [ui, setUi] = useState<PointAskUi | null>(null);
   const [icons, setIcons] = useState<ReadonlyMap<string, string>>(new Map());
   const [since, setSince] = useState<{ botId: string | null; seq: number } | null>(null);
@@ -103,18 +107,24 @@ export function usePointAsk({
   const current = state.botId
     ? null
     : pointDefaultBot(bots, activeBotId, Boolean(sharedPointAskGrant));
-  const waiting =
+  const needsEligibility =
+    hasShared &&
     !state.botId &&
-    (members.isPending || members.fetchStatus !== "idle") &&
-    roster.some((bot) => bot.id === activeBotId && bot.conversationMode === "shared");
+    !roster.some(
+      (bot) => bot.id === activeBotId && !bot.archivedAt && bot.conversationMode === "private",
+    );
+  const waiting =
+    needsEligibility && (!activated || !members.isSuccess || members.fetchStatus !== "idle");
+  // Even with a null default the desktop chooses the first listed bot.
+  const hold = waiting || (!activated && hasShared && !state.botId);
   useEffect(() => {
     if (!bridge) return;
     // Register ownership immediately for Live. No implicit bot until the
     // refresh settles, even if the preloaded panel has cached Members data.
     if (owner && validOwner.current)
-      void bridge.setBots(waiting ? [] : choices, waiting ? null : current, owner);
+      void bridge.setBots(hold ? [] : choices, hold ? null : current, owner);
     else if (firstOwner.current) void bridge.close();
-  }, [bridge, choices, current, owner, waiting]);
+  }, [bridge, choices, current, owner, hold]);
   useEffect(() => {
     if (bridge) void loadPointAskUi().then(setUi);
   }, [bridge]);
@@ -126,6 +136,11 @@ export function usePointAsk({
   const active = bots.find((bot) => bot.id === activeBotId);
   return {
     ...ui,
+    awaitingDestination: waiting && activated,
+    retryDestination:
+      waiting && members.isError && members.fetchStatus === "idle"
+        ? () => void members.refetch()
+        : undefined,
     live:
       live && me?.phoneCallsEnabled && (state.startLive || active?.conversationMode === "private"),
     bridge,
