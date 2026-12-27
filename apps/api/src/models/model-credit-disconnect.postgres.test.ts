@@ -152,7 +152,7 @@ suite("personal connection removal preserves credit models (PostgreSQL)", () => 
             prompt: "fixture",
             crons: [],
             active: true,
-            webhookEnabled: true,
+            subscriptions: [{ kind: "webhook" }],
             modelProvider: "openai",
             modelId: "fixture-model",
           },
@@ -194,7 +194,7 @@ suite("personal connection removal preserves credit models (PostgreSQL)", () => 
             prompt: "fixture",
             crons: [],
             active: true,
-            messageProvider: "chat",
+            subscriptions: [{ kind: "chat", provider: "chat" }],
           },
         });
         const change = () =>
@@ -205,7 +205,10 @@ suite("personal connection removal preserves credit models (PostgreSQL)", () => 
         await system.bot.update({ where: { id: bot.id }, data: { conversationMode: "private" } });
         await expect(change()).rejects.toMatchObject({ code: "BAD_REQUEST" });
         await system.bot.update({ where: { id: bot.id }, data: { conversationMode: "shared" } });
-        await system.routine.update({ where: { id: routine.id }, data: { webhookEnabled: true } });
+        await system.routine.update({
+          where: { id: routine.id },
+          data: { subscriptions: [{ kind: "chat", provider: "chat" }, { kind: "webhook" }] },
+        });
         await expect(change()).rejects.toMatchObject({ code: "BAD_REQUEST" });
       } finally {
         vi.unstubAllEnvs();
@@ -261,7 +264,7 @@ suite("personal connection removal preserves credit models (PostgreSQL)", () => 
               prompt: "fixture",
               crons: [],
               active: true,
-              webhookEnabled: true,
+              subscriptions: [{ kind: "webhook" }],
               ...(source === "bot" && modelId === "first"
                 ? {}
                 : { modelProvider: provider, modelId }),

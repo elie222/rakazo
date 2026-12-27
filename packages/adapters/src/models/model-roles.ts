@@ -357,15 +357,13 @@ function activeInbound(userId?: string) {
   return {
     active: true,
     OR: [
-      { NOT: { spaceEvents: { equals: [] } } },
-      { subscriptions: { array_contains: [{ kind: "app" }] } },
-      { webhookEnabled: true },
-      { githubEnabled: true },
+      ...["event", "app", "webhook", "git", "email"].map((kind) => ({
+        subscriptions: { array_contains: [{ kind }] },
+      })),
       {
-        messageProvider: { not: null },
+        subscriptions: { array_contains: [{ kind: "chat" }] },
         ...(userId ? { bot: { OR: [{ userId }, { conversationMode: "private" }] } } : {}),
       },
-      { emailSenders: { not: null } },
     ],
   } satisfies Prisma.RoutineWhereInput;
 }
@@ -388,24 +386,14 @@ async function spaceInboundChoices(
       userId: true,
       modelProvider: true,
       modelId: true,
-      messageProvider: true,
-      spaceEvents: true,
       subscriptions: true,
-      webhookEnabled: true,
-      githubEnabled: true,
-      emailSenders: true,
       bot: { select: { modelProvider: true, userId: true, conversationMode: true } },
     },
   });
   return choices.filter(
     (row) =>
-      !row.messageProvider ||
-      (Array.isArray(row.spaceEvents) && row.spaceEvents.length > 0) ||
       (Array.isArray(row.subscriptions) &&
-        row.subscriptions.some((sub) => isRecord(sub) && sub.kind === "app")) ||
-      row.webhookEnabled ||
-      row.githubEnabled ||
-      row.emailSenders != null ||
+        row.subscriptions.some((sub) => isRecord(sub) && sub.kind !== "chat")) ||
       row.bot.conversationMode === "private" ||
       row.bot.userId === row.userId,
   );
@@ -532,7 +520,7 @@ export async function assertInboundBotModel(
         // Switching to private makes teammates' chat triggers reachable, even pinned ones.
         const chats = await spaceInboundChoices(tx, spaceId, {
           botId,
-          messageProvider: { not: null },
+          subscriptions: { array_contains: [{ kind: "chat" }] },
         });
         return checkInboundChoices(
           tx,

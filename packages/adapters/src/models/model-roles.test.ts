@@ -77,7 +77,14 @@ it.skipIf(process.platform !== "linux")(
   async () => {
     vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
     let locked = true;
-    const rows = [{ userId: "member", modelProvider: null, bot: { modelProvider: null } }];
+    const rows = [
+      {
+        subscriptions: [{ kind: "webhook" }],
+        userId: "member",
+        modelProvider: null,
+        bot: { modelProvider: null },
+      },
+    ];
     const tx = {
       $queryRaw: async () => [],
       spaceMember: { findUnique: async () => ({ role: "owner" }) },
@@ -136,9 +143,8 @@ it.skipIf(process.platform !== "linux")(
     const target = { botId: "bot", spaceId: scope.spaceId };
     let following = true;
     let privateChat = false;
-    const subscriptions: { kind: string }[] = [];
+    const subscriptions = [{ kind: "chat" }];
     const appFilter = { subscriptions: { array_contains: [{ kind: "app" }] } };
-    const spaceEvents: { botId: string; topic: string }[] = [];
     const connected = new Set([scope.userId]);
     const owner = "member";
     const organization = vi.fn().mockResolvedValue(null);
@@ -150,9 +156,7 @@ it.skipIf(process.platform !== "linux")(
             ? [
                 {
                   userId: owner,
-                  spaceEvents,
                   subscriptions,
-                  messageProvider: "chat",
                   modelProvider: null,
                   bot: {
                     userId: scope.userId,
@@ -196,11 +200,11 @@ it.skipIf(process.platform !== "linux")(
         }),
       );
       subscriptions.pop();
-      spaceEvents.push({ botId: "sender", topic: "update" });
+      subscriptions.push({ kind: "event" });
       await expect(assertInboundBotModel(tx, target, personal)).rejects.toMatchObject({
         code: "BAD_REQUEST",
       });
-      spaceEvents.pop();
+      subscriptions.pop();
       privateChat = true;
       await expect(assertInboundBotModel(tx, target, undefined)).rejects.toMatchObject({
         code: "BAD_REQUEST",
@@ -846,6 +850,7 @@ it.skipIf(process.platform !== "linux")(
     const provider = "scripted";
     const rows = ["member", "other"].map((userId) => ({
       userId,
+      subscriptions: [{ kind: "webhook" }],
       modelProvider: provider,
       modelId: "scripted",
       bot: {},
@@ -891,6 +896,7 @@ it.skipIf(process.platform !== "linux")(
       1,
       ...["listed", "unlisted"].map((modelId) => ({
         userId: "other",
+        subscriptions: [{ kind: "webhook" }],
         modelProvider: hosted,
         modelId,
         bot: {},

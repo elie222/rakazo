@@ -44,6 +44,7 @@ function harness({
     notify: false,
     inChat,
     webhookEnabled,
+    subscriptions: webhookEnabled ? [{ kind: "webhook" }] : [],
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,

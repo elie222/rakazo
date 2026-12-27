@@ -1,6 +1,6 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import { routineWakeupJob } from "@rakazo/adapter-kit";
-import { firstWatchCheck, hasRoutineEvents, inboundRoutineModelRefusal } from "@rakazo/adapters";
+import { firstWatchCheck, inboundRoutineModelRefusal } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { isOneShotRoutineCrons, nextCronDateAcross } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -82,11 +82,6 @@ export async function resumeRoutinesAfterRestore(
           watch: true,
           modelProvider: true,
           bot: { select: { modelProvider: true } },
-          webhookEnabled: true,
-          githubEnabled: true,
-          messageProvider: true,
-          emailSenders: true,
-          spaceEvents: true,
           subscriptions: true,
         },
       });
@@ -96,8 +91,8 @@ export async function resumeRoutinesAfterRestore(
       if (
         routine.active ||
         isOneShotRoutineCrons(routine.crons) ||
-        ((hasRoutineEvents(routine) ||
-          (Array.isArray(routine.spaceEvents) && routine.spaceEvents.length > 0)) &&
+        (Array.isArray(routine.subscriptions) &&
+          routine.subscriptions.length > 0 &&
           (await inboundRoutineModelRefusal(
             tx,
             { userId, spaceId },

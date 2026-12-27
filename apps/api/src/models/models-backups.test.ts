@@ -144,7 +144,11 @@ describe("model backup settings API", () => {
         serializeModelSecret({ kind: "cli", profileId: "fixture", enabledModelIds: [modelId] }),
       );
       vi.mocked(prisma.routine.findMany).mockResolvedValue([
-        { id: "routine-one", spaceId: owner.spaceId, webhookEnabled: true } as never,
+        {
+          id: "routine-one",
+          spaceId: owner.spaceId,
+          subscriptions: [{ kind: "webhook" }],
+        } as never,
       ]);
       vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
       try {

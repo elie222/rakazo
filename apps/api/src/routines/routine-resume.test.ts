@@ -96,7 +96,7 @@ describe("resumeRoutinesAfterRestore", () => {
       vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
       const inbound = {
         ...routine("inbound"),
-        webhookEnabled: true,
+        subscriptions: [{ kind: "webhook" }],
         modelProvider: null,
         bot: { modelProvider: null },
       };
@@ -104,14 +104,12 @@ describe("resumeRoutinesAfterRestore", () => {
         ...inbound,
         id: "bot-event",
         crons: [],
-        webhookEnabled: false,
-        spaceEvents: [{ botId: "bot-2", topic: "server.disk.measured" }],
+        subscriptions: [{ kind: "event", botId: "bot-2", topic: "server.disk.measured" }],
       };
       const appEvent = {
         ...inbound,
         id: "app-event",
         crons: [],
-        webhookEnabled: false,
         subscriptions: [
           {
             kind: "app",

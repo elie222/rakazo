@@ -21,9 +21,8 @@ import {
 import {
   hasRoutineEvents,
   routineEventsView,
-  routineSubscriptionWriteData,
   storedRoutineEvents,
-  withStoredWatchFilter,
+  storedWatchFilter,
 } from "../../routines/routine-triggers.js";
 import {
   firstWatchCheck,
@@ -219,7 +218,8 @@ export async function updateScheduleFromTool(
     watch = retimed.watch;
   }
   const storedEvents = storedRoutineEvents(existing);
-  const edit = mcpWatchEdit(input.watch, watch, storedEvents.eventFilters.watch);
+  const previousFilter = storedWatchFilter(existing);
+  const edit = mcpWatchEdit(input.watch, watch, previousFilter);
   if ("error" in edit) return edit;
   watch = edit.watch;
   const watchChanged = stableStringify(watch) !== stableStringify(existingWatch);
@@ -308,7 +308,7 @@ export async function updateScheduleFromTool(
       oneShot: isOneShotRoutineCrons(crons),
     });
     if ("error" in resolved) return { error: resolved.error };
-    events = withStoredWatchFilter(resolved.events, events);
+    events = resolved.events;
   } else if (isOneShotRoutineCrons(crons) && hasRoutineEvents(events)) {
     return { error: "A one-time schedule takes no events; remove them with on {} first." };
   }
@@ -325,15 +325,7 @@ export async function updateScheduleFromTool(
     );
     if (refusal) return { error: refusal };
   }
-  if (edit.filters) {
-    const { watch: _previous, ...otherFilters } = events.eventFilters;
-    events = {
-      ...events,
-      eventFilters: edit.filters.watch
-        ? { ...otherFilters, watch: edit.filters.watch }
-        : otherFilters,
-    };
-  }
+  const filter = edit.filters ? edit.filters.watch : previousFilter;
   if (crons.length === 0 && existing.watch == null && !hasRoutineEvents(events)) {
     return { error: "A routine needs a schedule or an event. Cancel it instead." };
   }
@@ -346,8 +338,7 @@ export async function updateScheduleFromTool(
   );
   if (endError) return { error: withNow(endError, timezone) };
   const eventsChanged =
-    Boolean(edit.filters) ||
-    JSON.stringify(routineEventsView(events)) !== JSON.stringify(routineEventsView(existing));
+    input.on !== undefined && stableStringify(events) !== stableStringify(storedEvents);
   const timing = describeRoutineTiming({ crons, timezone, nextRunAt, endsAt });
   const result = {
     ok: true as const,
@@ -359,7 +350,7 @@ export async function updateScheduleFromTool(
     oneShot: isOneShotRoutineCrons(crons),
     ...timing,
     ...(watch ? { everyMinutes: watch.everyMinutes } : {}),
-    ...(input.watch !== undefined ? { watch: { ...watch, ...events.eventFilters.watch } } : {}),
+    ...(input.watch !== undefined ? { watch: { ...watch, ...filter } } : {}),
     ...(eventsChanged || input.on !== undefined ? eventsResult(events, { active }) : {}),
     // An unchanged prompt is not echoed; an edited one appears only in `changes`, before and after.
     changes: routineChanges(
@@ -371,7 +362,7 @@ export async function updateScheduleFromTool(
         active: existing.active,
         ...describeRoutineTiming(existing),
         everyMinutes: existingWatch?.everyMinutes,
-        on: routineEventsView(existing),
+        on: routineEventsView(storedEvents),
       },
       {
         name: name ?? existing.name,
@@ -439,9 +430,6 @@ export async function updateScheduleFromTool(
       ...(watchChanged || edit.filters
         ? { watch: { equals: existing.watch as Prisma.InputJsonValue } }
         : {}),
-      ...(edit.filters
-        ? { eventFilters: { equals: existing.eventFilters as Prisma.InputJsonValue } }
-        : {}),
       ...(input.expected?.name !== undefined ? { name: input.expected.name } : {}),
       ...(expectedPrompt !== undefined ? { prompt: expectedPrompt } : {}),
     },
@@ -451,9 +439,11 @@ export async function updateScheduleFromTool(
       ...(sendToMessagingApp === undefined ? {} : { sendToMessagingApp }),
       ...(inChat === undefined ? {} : { inChat }),
       ...(timingChanged ? { crons, timezone, active, nextRunAt } : {}),
-      ...(watchChanged && savedWatch ? { watch: savedWatch as Prisma.InputJsonValue } : {}),
+      ...((watchChanged || edit.filters) && savedWatch
+        ? { watch: { ...savedWatch, filter: filter ?? null } as Prisma.InputJsonValue }
+        : {}),
       ...(edit.eventChanged ? { watchState: Prisma.DbNull } : {}),
-      ...(eventsChanged ? routineSubscriptionWriteData(events) : {}),
+      ...(eventsChanged ? { subscriptions: events as Prisma.InputJsonValue } : {}),
       ...(endChanged ? { endsAt } : {}),
     },
   } satisfies Prisma.RoutineUpdateManyArgs;
@@ -482,7 +472,7 @@ export async function updateScheduleFromTool(
   }
   if (
     deps.appTriggers &&
-    (storedEvents.appSubscriptions?.length || events.appSubscriptions?.length)
+    (storedEvents.some((sub) => sub.kind === "app") || events.some((sub) => sub.kind === "app"))
   ) {
     await bestEffort(
       "reconcile app triggers after schedule_update",
@@ -502,25 +492,15 @@ export async function updateScheduleFromTool(
   } catch {
     // The change is saved even if the thread signal fails.
   }
-  const saved = {
-    ...existing,
-    ...(name === undefined ? {} : { name }),
-    ...(prompt === undefined ? {} : { prompt }),
-    ...(sendToMessagingApp === undefined ? {} : { sendToMessagingApp }),
-    ...(inChat === undefined ? {} : { inChat }),
-    ...(timingChanged ? { crons, timezone, active, nextRunAt } : {}),
-    ...(watchChanged ? { watch } : {}),
-    ...(eventsChanged ? events : {}),
-    endsAt,
-  };
+  const saved = { ...existing, ...change.data };
   if (routineEdited(existing, saved)) {
     await postRoutineNotice(deps, {
       ...routineNoticeTarget(existing),
       change: routineEditChange(existing, saved),
       name: saved.name,
       routine: {
-        webhookEnabled: saved.webhookEnabled,
-        githubEnabled: saved.githubEnabled,
+        webhookEnabled: events.some((sub) => sub.kind === "webhook"),
+        githubEnabled: events.some((sub) => sub.kind === "git"),
         active: saved.active,
       },
     });
@@ -571,9 +551,11 @@ export async function cancelScheduleFromTool(
   }
 
   // The scope is part of the delete, so the routine cannot change hands between the read and it.
+  const reconcile =
+    deps.appTriggers && storedRoutineEvents(existing).some((sub) => sub.kind === "app");
   const { count } = await deps.prisma.routine.deleteMany({ where: { ...scope, id: existing.id } });
   if (count === 0) return { error: "Schedule not found." };
-  if (deps.appTriggers && storedRoutineEvents(existing).appSubscriptions?.length) {
+  if (deps.appTriggers && reconcile) {
     await bestEffort(
       "reconcile app triggers after schedule_cancel",
       deps.appTriggers.reconcileForOwner(input.spaceId, existing.userId),

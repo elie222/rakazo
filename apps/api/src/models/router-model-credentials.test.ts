@@ -345,7 +345,9 @@ describe("model credential persistence", () => {
               active: true,
               userId: actor.userId,
               bot: { archivedAt: null },
-              OR: expect.arrayContaining([{ webhookEnabled: true }]),
+              OR: expect.arrayContaining([
+                { subscriptions: { array_contains: [{ kind: "webhook" }] } },
+              ]),
               AND: {
                 OR: expect.arrayContaining([
                   { modelProvider: null, bot: { modelCredentialId: host.id } },

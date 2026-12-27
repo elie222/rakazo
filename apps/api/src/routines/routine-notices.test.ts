@@ -28,8 +28,7 @@ const routine = {
   timezone: "UTC",
   active: true,
   notify: false,
-  webhookEnabled: false,
-  githubEnabled: false,
+  subscriptions: [] as { kind: string }[],
   messageProvider: null,
   emailSenders: null,
   watch: null,
@@ -173,7 +172,7 @@ describe("routine rows from the routines API", () => {
     async () => {
       vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
       try {
-        const saved = { ...routine, active: false, webhookEnabled: true };
+        const saved = { ...routine, active: false, subscriptions: [{ kind: "webhook" }] };
         await expect(
           client(saved, () => "other", "antigravity-cli").routines.update({
             routineId: saved.id,
@@ -192,7 +191,12 @@ describe("routine rows from the routines API", () => {
     async () => {
       vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
       try {
-        const saved = { ...routine, userId: "owner", active: false, webhookEnabled: true };
+        const saved = {
+          ...routine,
+          userId: "owner",
+          active: false,
+          subscriptions: [{ kind: "webhook" }],
+        };
         const resume = (provider: string) =>
           client(saved, () => {
             expect(currentDbContext()).toEqual({
@@ -216,7 +220,7 @@ describe("routine rows from the routines API", () => {
       vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
       try {
         const model = { modelProvider: "antigravity-cli", modelId: "sample" };
-        const saved = { ...routine, ...model, active: false, webhookEnabled: true };
+        const saved = { ...routine, ...model, active: false, subscriptions: [{ kind: "webhook" }] };
         const api = client(saved, () => "other", null, true);
         const save =
           action === "create"
@@ -239,7 +243,7 @@ describe("routine rows from the routines API", () => {
   );
 
   it("passes the saved routine's state, which decides whether its row offers the key", async () => {
-    await client({ ...routine, webhookEnabled: true }).routines.update({
+    await client({ ...routine, subscriptions: [{ kind: "webhook" }] }).routines.update({
       routineId: "routine-1",
       name: "Deploy hook",
     });
@@ -247,12 +251,16 @@ describe("routine rows from the routines API", () => {
       change: "updated",
       routine: { webhookEnabled: true, active: true },
     });
-    await client({ ...routine, webhookEnabled: true, active: false }).routines.update({
+    await client({
+      ...routine,
+      subscriptions: [{ kind: "webhook" }],
+      active: false,
+    }).routines.update({
       routineId: "routine-1",
       name: "Deploy hook",
     });
     expect(lastNotice()).toMatchObject({ routine: { webhookEnabled: true, active: false } });
-    await client({ ...routine, githubEnabled: true }).routines.update({
+    await client({ ...routine, subscriptions: [{ kind: "git" }] }).routines.update({
       routineId: "routine-1",
       name: "CI hook",
     });

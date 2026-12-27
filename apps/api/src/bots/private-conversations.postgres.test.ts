@@ -622,10 +622,8 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
       const threadId = (await chatOf(alice))!;
       const trigger =
         source === "email"
-          ? { emailSenders: "owner" }
-          : source === "github"
-            ? { githubEnabled: true }
-            : { webhookEnabled: true };
+          ? { kind: "email", senders: "owner" }
+          : { kind: source === "github" ? "git" : "webhook" };
       const routine = await system.routine.create({
         data: {
           spaceId,
@@ -637,7 +635,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
           prompt: "Private notes",
           crons: [],
           active: true,
-          ...trigger,
+          subscriptions: [trigger],
         },
       });
       const lookup = (id: string) =>
@@ -646,7 +644,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
             id: routine.id,
             botId,
             active: true,
-            ...trigger,
+            subscriptions: { array_contains: [trigger] },
             ...inboundRoutineOwnerWhere(alice, id),
           },
         });
@@ -1016,7 +1014,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
         prompt: "p",
         crons: ["0 9 * * *"],
         active: true,
-        webhookEnabled: index === 0,
+        subscriptions: index === 0 ? [{ kind: "webhook" }] : [],
       })),
     });
 
