@@ -147,3 +147,14 @@ it("announces the first stored bot message in an initially empty thread", async 
   await render([message(0, "Welcome.")]);
   expect(live().textContent).toBe("Sample Bot: Welcome.");
 });
+
+it("announces a money card's text", async () => {
+  await render([message(1, "Earlier.")]);
+  const card = { type: "balances" as const, accounts: [{ name: "Everyday", amount: 5 }] };
+  const lines = ["Balances: $5.00", "Everyday: $5.00"];
+  await render([
+    message(1, "Earlier."),
+    { ...message(2, ""), blocks: [{ kind: "money", currency: "USD", card, lines }] },
+  ]);
+  expect(live().textContent).toBe("Sample Bot: Balances: $5.00 Everyday: $5.00");
+});

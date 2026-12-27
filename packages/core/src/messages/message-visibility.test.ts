@@ -233,6 +233,11 @@ describe("user-visible messages", () => {
       kind: "products",
       items: [{ title: "Kettle", images: ["https://images.example.test/photo.png"] }],
     },
+    {
+      kind: "money",
+      currency: "USD",
+      card: { type: "balances", accounts: [{ name: "Everyday", amount: 5 }] },
+    },
   ])("folds $kind-only peer replies under their received marker and expands them", (block) => {
     const chartReply = message("chart_reply", "run-peer", [block]);
     const activity = message("activity", "run-peer", [

@@ -70,6 +70,7 @@ import { AskBlock } from "./ask-block";
 import { EmailApprovalDetail } from "./email-approval-detail";
 import { McpAppCard } from "./mcp-app-card";
 import type { MessageRowActions } from "./message-row";
+import { MoneyCard } from "./money-card";
 import { PeerReceiptLine } from "./peer-receipt-line";
 import { ProductsBlockView } from "./products-block";
 import { RoutineEventRows } from "./routine-event-row";
@@ -142,6 +143,7 @@ function isOwnCardBlock(block: MessageBlock): boolean {
     isSpecialMessageBlock(block) ||
     block.kind === "page" ||
     block.kind === "products" ||
+    block.kind === "money" ||
     block.kind === "app" ||
     block.kind === "feedback_receipt" ||
     block.kind === "tool_question"
@@ -190,6 +192,15 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
             messageId: message.id,
             offset: productOffset(message.blocks, message.blocks.indexOf(first)),
           }}
+        />
+      );
+    if (first.kind === "money")
+      return (
+        <MoneyCard
+          key={`money-${index}`}
+          message={message}
+          block={first}
+          actionProps={props.actionProps}
         />
       );
     if (first.kind === "app")

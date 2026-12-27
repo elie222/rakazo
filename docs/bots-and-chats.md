@@ -72,6 +72,11 @@ loads. By default, your device loads web images directly, so image hosts receive
 and the requested URL. Turn off **Load web images automatically** to see a store icon or letter
 until you tap **Show photos**.
 
+When a bot can read your accounts through a finance service you connected, it can answer with a
+spending, balances or transactions card. The card adds up the figures itself, and **Show more** opens
+everything the bot sent, with arrows to move between months. In a group, everyone in the chat sees
+the card. In a chat app, it arrives as text, and only in your own linked chat.
+
 When something is left open until a known time ("I'll send the contract on Friday"), the bot may
 set itself a follow-up for then. It stays quiet if the item is already done.
 

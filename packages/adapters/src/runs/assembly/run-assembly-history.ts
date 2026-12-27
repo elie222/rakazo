@@ -75,6 +75,7 @@ function historyTurn(
     case "file":
     case "chart":
     case "products":
+    case "money":
     case "app":
       return { turn: outbound };
   }

@@ -67,6 +67,7 @@ vi.mock("../../lib/native/native", () => ({
 }));
 
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../thread/money-card", () => ({ MoneyCard: () => "Money card" }));
 
 import type { VoiceChatGroup } from "@rakazo/core";
 import type { MobileMessage } from "../../lib/api/mobile-types";
@@ -160,6 +161,25 @@ describe("VoiceChatCard", () => {
     } finally {
       await act(async () => root.unmount());
     }
+  });
+
+  it("draws a money card shown during the call", async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const card = { type: "balances", accounts: [{ name: "Everyday", amount: 5 }] };
+    const money = { kind: "money", currency: "USD", card, lines: ["Balances: $5.00"] };
+    const messages = [{ id: "m1", role: "bot", blocks: [money] }];
+    const group = {
+      kind: "voiceChat",
+      key: "call:1",
+      callId: "1",
+      messages,
+    } as unknown as VoiceChatGroup<MobileMessage>;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () => root.render(<VoiceChatCard callClock={idleClock} group={group} />));
+    await act(async () => container.querySelector("button")?.click());
+    expect(container.textContent).toContain("Money card");
+    await act(async () => root.unmount());
   });
 
   it("opens with its chosen turns and lets each turn be chosen while selecting", async () => {

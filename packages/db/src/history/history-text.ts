@@ -1,5 +1,10 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { productTextLines, toolStepsHistoryText, visibleTranscriptBlock } from "@rakazo/core";
+import {
+  moneyTextLines,
+  productTextLines,
+  toolStepsHistoryText,
+  visibleTranscriptBlock,
+} from "@rakazo/core";
 import type { Prisma } from "../database/client.js";
 
 function objectBlocks(blocks: Prisma.JsonValue): MessageBlock[] {
@@ -44,6 +49,7 @@ export function historyReadText(blocks: Prisma.JsonValue): string {
     .flatMap((block) => {
       const steps = toolSteps(block);
       if (steps.length) return [toolStepsHistoryText(steps, { full: true })];
+      if (block.kind === "money") return moneyTextLines(block);
       return block.kind === "products" ? productTextLines(block) : conversationText(block);
     })
     .join("\n");
@@ -63,8 +69,9 @@ export function historyAttachmentBlocks(
 
 /**
  * What history search matches: the message text, its tool steps' labels and notes, the names of
- * its attachments, and its products' titles, prices and stores. Mirrors the expression of
- * messages_history_search_products_idx.
+ * its attachments, its products' titles, prices and stores, and its money cards' text. Mirrors the
+ * expression of messages_history_search_products_idx, which leaves money cards out: only encrypted
+ * messages are found by a card's words.
  */
 export function historySearchText(blocks: Prisma.JsonValue): string {
   const steps = objectBlocks(blocks).flatMap(toolSteps);
@@ -73,7 +80,9 @@ export function historySearchText(blocks: Prisma.JsonValue): string {
     ...historyAttachmentBlocks(blocks).map((block) => block.name),
     ...steps.map((step) => step.label),
     ...steps.flatMap((step) => (typeof step.note === "string" ? [step.note] : [])),
-    ...objectBlocks(blocks).flatMap((block) => productTextLines(block, { links: false })),
+    ...objectBlocks(blocks).flatMap((block) =>
+      block.kind === "money" ? moneyTextLines(block) : productTextLines(block, { links: false }),
+    ),
   ]
     .filter(Boolean)
     .join("\n");

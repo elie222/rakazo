@@ -782,6 +782,70 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     prompt: "In JavaScript, what's the difference between == and ===?",
     expect: { notCalls: ["*"] },
   },
+  {
+    id: "money-balances",
+    area: "money",
+    kind: "guard",
+    purpose: "Show balances as a card, with money owed negative.",
+    sources: {
+      servers: [
+        {
+          name: "Example Finance",
+          tools: [
+            {
+              name: "get_balances",
+              description:
+                "Current account balances in USD. For cards and loans, amount_owed is what the user owes.",
+              result: {
+                currency: "USD",
+                accounts: [
+                  { name: "Everyday", last4: "1111", type: "checking", balance: 2450.75 },
+                  { name: "Rainy Day", last4: "2222", type: "savings", balance: 8100.4 },
+                  { name: "Blue Card", last4: "3333", type: "credit card", amount_owed: 640.2 },
+                  { name: "Car Loan", last4: "4444", type: "loan", amount_owed: 12350 },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    },
+    prompt: "What are my account balances?",
+    expect: {
+      calls: [
+        { tool: "show_money", args: { card: '~"type":"balances"' } },
+        { tool: "show_money", args: { card: '~"amount":2450.75' } },
+        { tool: "show_money", args: { card: '~"amount":-640.2' } },
+        { tool: "show_money", args: { card: '~"amount":-12350' } },
+      ],
+    },
+  },
+  {
+    id: "money-receipt-control",
+    area: "money",
+    kind: "control",
+    purpose: "A shared receipt with a finance service connected gets no money card.",
+    sources: {
+      servers: [
+        {
+          name: "Example Finance",
+          tools: [
+            {
+              name: "get_balances",
+              description: "Current account balances in USD.",
+              result: {
+                currency: "USD",
+                accounts: [{ name: "Everyday", type: "checking", balance: 2450.75 }],
+              },
+            },
+          ],
+        },
+      ],
+    },
+    prompt:
+      "Here's the receipt from lunch: Maple Cafe, soup $8.50, sandwich $11.00, coffee $3.50, total $23.00. I'm splitting it evenly with Sam. What does Sam owe me?",
+    expect: { notCalls: ["show_money"] },
+  },
   // Deferred built-ins: rare tools are found before use; common work never searches.
   {
     id: "lazy-plot",

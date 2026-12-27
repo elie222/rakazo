@@ -49,6 +49,7 @@ const BUILTIN_TOOL_ACTIVITY: Record<BuiltinToolName, ActivityFormatter> = {
   // Media, charts & pages
   render_plot: "Rendering a chart",
   show_products: "Showing products",
+  show_money: "Showing your finances",
   save_page: (r) => {
     if (r.help === true) return "Reading the page kit reference";
     return r.list === true ? "Checking your pages" : "Writing the page code";

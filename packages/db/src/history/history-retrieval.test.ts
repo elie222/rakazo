@@ -59,6 +59,16 @@ describe("local history retrieval", () => {
       "Kettle: $32 (Shop)",
     );
   });
+  it("reads the figures of an earlier money card by ID", async () => {
+    const { mock, prisma } = db();
+    const card = { type: "balances", accounts: [{ name: "Everyday", amount: 5 }] };
+    mock.$queryRaw.mockResolvedValue([
+      { ...row(4), role: "bot", blocks: [{ kind: "money", currency: "USD", card }] },
+    ]);
+    expect(JSON.stringify(await readHistory(prisma, scope, { messageId: "message-4" }))).toContain(
+      "Everyday: $5.00",
+    );
+  });
   it("finds and lists a products-only reply by its products, without their links", async () => {
     const blocks = [
       {

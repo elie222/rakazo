@@ -277,6 +277,7 @@ export function previewMessageText(
         // Bot text is Markdown; user text is already plain.
         return message.role === "bot" ? plainTextFromMarkdown(block.text) : block.text;
       }
+      if (block.kind === "money") return block.lines?.[0];
       return "";
     })
     .filter(Boolean)

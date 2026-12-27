@@ -59,9 +59,18 @@ export function replyRendered(message: Pick<ThreadMessage, "id" | "runId" | "rol
         ? b.text.trim()
         : b.kind === "progress"
           ? !b.activity && !b.modelRetry && !b.quotaRetryAt && b.text.trim()
-          : ["products", "card", "image", "file", "chart", "page", "ask", "choice", "app"].includes(
-              b.kind,
-            ),
+          : [
+              "products",
+              "money",
+              "card",
+              "image",
+              "file",
+              "chart",
+              "page",
+              "ask",
+              "choice",
+              "app",
+            ].includes(b.kind),
     )
   )
     return;

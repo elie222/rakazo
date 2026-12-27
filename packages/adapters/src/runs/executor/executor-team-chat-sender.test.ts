@@ -515,6 +515,16 @@ describe("team chat runs from the owner", () => {
   });
 });
 
+it.each(["T1:U-OWNER", "T1:U-COWORKER"])(
+  "a team chat run from %s knows nothing of money cards, which never reach that chat",
+  async (senderId) => {
+    const result = await teamChatRun({ senders: [{ senderId }], ownerAddress: "T1:U-OWNER" });
+    expect(result.tools).toContain("show_products");
+    expect(result.tools).not.toContain("show_money");
+    expect(result.context).not.toContain("show_money");
+  },
+);
+
 describe("runs whose waking message is stored beside entries that are not blocks", () => {
   const owner = { senders: [{ senderId: "T1:U-OWNER" }], ownerAddress: "T1:U-OWNER" };
   const stray = [{ text: "no kind" }, null];

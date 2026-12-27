@@ -4,8 +4,9 @@ import type { VoiceChatGroup } from "@rakazo/core";
 import { callRequestBlock, speechFromBlocks, voiceChatSummary } from "@rakazo/core";
 import { Button, buttonVariants, Collapsible, CollapsibleContent, cn } from "@rakazo/ui-web";
 import { ChevronDown, Phone, PhoneIncoming, PhoneMissed } from "lucide-react";
-import { useLayoutEffect, useMemo, useState } from "react";
+import { Suspense, useLayoutEffect, useMemo, useState } from "react";
 import { callClock } from "../../lib/calls/call-session";
+import { MoneyCard } from "../../pages/shell/chat/money/lazy-money-card";
 import { BuiCard } from "../ai/primitives";
 
 export function VoiceChatCard({
@@ -69,7 +70,7 @@ export function VoiceChatCard({
   // The opening was spoken, not posted: show it as the call's first bot turn.
   const transcript = [
     ...(request && !missed && !ringing && request.opening
-      ? [{ id: `${group.key}:opening`, role: "bot", text: request.opening }]
+      ? [{ id: `${group.key}:opening`, role: "bot", text: request.opening, money: undefined }]
       : []),
     ...group.messages.map((message) => ({
       id: message.id,
@@ -79,9 +80,10 @@ export function VoiceChatCard({
         message === group.marker || callRequestBlock(message.blocks)
           ? ""
           : speechFromBlocks(message.blocks).trim(),
+      money: message.blocks.find((block) => block.kind === "money"),
     })),
   ];
-  const expandable = transcript.some((line) => line.text);
+  const expandable = transcript.some((line) => line.text || line.money);
   const Icon = !request ? Phone : missed ? PhoneMissed : PhoneIncoming;
   return (
     <BuiCard
@@ -144,6 +146,15 @@ export function VoiceChatCard({
         <CollapsibleContent className="flex flex-col">
           <div className="space-y-1.5 px-3 pb-3 text-body">
             {transcript.map((line) => {
+              if (line.money) {
+                return (
+                  <div key={line.id} data-message-id={line.id}>
+                    <Suspense fallback={null}>
+                      <MoneyCard block={line.money} />
+                    </Suspense>
+                  </div>
+                );
+              }
               if (!line.text) {
                 return <span key={line.id} data-message-id={line.id} className="sr-only" />;
               }

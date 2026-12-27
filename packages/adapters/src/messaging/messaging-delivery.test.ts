@@ -896,7 +896,25 @@ const backupJob = (t: Setup, outboundId: string) =>
 const sendJobs = (t: Setup) =>
   [...t.jobs.scheduled.values()].filter((job) => job.name === "messaging.send");
 
+const moneyCard: Reply = {
+  id: "money-1",
+  blocks: [
+    {
+      kind: "money",
+      currency: "USD",
+      card: { type: "balances", accounts: [{ name: "Everyday", amount: 5 }] },
+    },
+  ],
+};
+
 describe("deliverRun to a 1:1 chat", () => {
+  it("sends a money card as text", async () => {
+    const t = setup();
+    addRun(t.world, { replies: [moneyCard, text("m-1", "You have $5.")] });
+    await t.delivery.deliverRun("run-1");
+    expect(bodies(t)).toEqual(["Balances: $5.00\nEveryday: $5.00", "You have $5."]);
+  });
+
   it("sends products as a plain list with prices and links", async () => {
     const t = setup();
     addRun(t.world, {
@@ -1865,6 +1883,13 @@ describe("deliverRun to a group", () => {
   const wakes = (t: Setup) =>
     [...t.jobs.scheduled.values()].filter((job) => job.name === "run.continue");
 
+  it("keeps a money card out of the group", async () => {
+    const t = setup();
+    groupRun(t.world, [moneyCard, text("m-1", "Done")]);
+    await t.delivery.deliverRun("run-1");
+    expect(bodies(t)).toEqual(["Alice's agent: Done"]);
+  });
+
   it("posts the reply with its owner's name and gives peer bots the post as context", async () => {
     const t = setup();
     groupRun(t.world, [text("m-1", "found it")]);
@@ -2315,6 +2340,13 @@ describe("deliverRun for team chat", () => {
     ]);
     expect(t.world.externalMessages[0]!.status).toBe("delivered");
     expect(sendJobs(t)).toEqual([]);
+  });
+
+  it("keeps a money card out of a team thread", async () => {
+    const t = setup();
+    teamChatRun(t.world, { replies: [moneyCard, text("m-1", "Done")] });
+    await t.delivery.deliverRun("run-1");
+    expect(bodies(t)).toEqual(["Done"]);
   });
 
   it("names the bot on platforms that support it, but not on notices, group posts or other platforms", async () => {

@@ -50,6 +50,7 @@ vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => nu
 vi.mock("../../components/media/inline-image-attachment", () => ({
   InlineImageAttachment: () => null,
 }));
+vi.mock("../../components/thread/money-card", () => ({ MoneyCard: () => null }));
 vi.mock("../artifacts/artifact-open", () => ({ openMobileArtifact: vi.fn() }));
 vi.mock("../layout/floating-header", () => ({ useFloatingHeaderInset: () => 56 }));
 vi.mock("../api/api", () => ({

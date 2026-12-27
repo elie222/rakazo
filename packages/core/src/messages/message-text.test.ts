@@ -46,6 +46,13 @@ describe("copyableMessageText", () => {
     expect(copyableMessageText(message(blocks))).toBe("Here it is");
   });
 
+  it("keeps the text of a money card holding more than this version knows", () => {
+    const card = { type: "loans", rates: [4] };
+    const money = { kind: "money", currency: "USD", card, lines: ["Loans: $9.00", "Car: $9.00"] };
+    const blocks = [money] as unknown as ThreadMessage["blocks"];
+    expect(copyableMessageText(message(blocks))).toBe("Loans: $9.00\nCar: $9.00");
+  });
+
   it("includes channel messages with their chat attribution", () => {
     expect(
       copyableMessageText(

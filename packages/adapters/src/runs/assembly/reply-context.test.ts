@@ -361,4 +361,29 @@ describe("earlier turns' tool work", () => {
       messageReplay({ ...message, blocks: [{ kind: "text", text: "Hi." }] }).segments,
     ).toBeUndefined();
   });
+
+  it("quotes a money card's figures in a reply to it", () => {
+    const card = {
+      id: "card",
+      threadId: "thread",
+      role: "bot",
+      blocks: [
+        {
+          kind: "money",
+          currency: "USD",
+          card: { type: "balances", accounts: [{ name: "Everyday", amount: 5 }] },
+        },
+      ],
+    };
+    expect(
+      messageToAgentHistoryText({
+        id: "question",
+        threadId: "thread",
+        role: "user",
+        replyToMessageId: "card",
+        replyTo: card,
+        blocks: [{ kind: "text", text: "Why so low?" }],
+      }),
+    ).toContain("Everyday: $5.00");
+  });
 });

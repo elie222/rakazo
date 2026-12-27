@@ -19,6 +19,7 @@ import {
   replyMetadata,
   replyTextWithComments,
 } from "./message-replies.js";
+import { withMoneyLines } from "./money.js";
 
 describe("shared reply presentation", () => {
   it("keeps selected quotes on one line and uses preview before local fallback", () => {
@@ -292,6 +293,14 @@ describe("previewMessageText", () => {
     expect(
       previewMessageText({ role: "user", blocks: [{ kind: "text", text: "**hi**" }] }, labels),
     ).toBe("**hi**");
+  });
+
+  it("names a money card by its heading, like the server preview", () => {
+    const card = { type: "balances" as const, accounts: [{ name: "Everyday", amount: 5 }] };
+    const blocks = [withMoneyLines({ kind: "money", currency: "USD", card })];
+    expect(previewMessageText({ role: "bot", blocks }, labels)).toBe(
+      messageReplyPreview(blocks, "bot").text,
+    );
   });
 
   it("shows a channel message's text alone, like the server preview", () => {

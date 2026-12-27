@@ -8,6 +8,7 @@ import {
   chatAppAskText,
   chatAppCardText,
   chatAppTakeoverText,
+  moneyTextLines,
   nextBotMessageHop,
   pageLink,
   pageLinksAsTitles,
@@ -250,7 +251,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
    * per platform-sized part, then one per image or file, so a retry re-sends only the parts that
    * failed. `progress` sends a running run's interim messages up to the first other message that
    * sends anything, such as a card or a file: it waits for the whole reply, and nothing posted
-   * after it goes ahead of it.
+   * after it goes ahead of it. A routine sends only its reply, led by its earlier money cards.
    */
   private async recordDirectRun(
     run: {
@@ -281,22 +282,28 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     if (run.routineReplyIdentityId && identity.id !== run.routineReplyIdentityId) return undefined;
     const platform = await this.resolvePlatform(identity.provider);
     if (unsolicited && platform?.capabilities.replyOnly) return undefined;
-    const messages = await this.deps.prisma.message.findMany({
+    const replyId = run.routineReplyMessageId;
+    const shown = await this.deps.prisma.message.findMany({
       where: {
         runId: run.id,
         role: "bot",
-        ...(run.routineReplyMessageId
-          ? { id: run.routineReplyMessageId, threadId: run.threadId }
-          : {}),
+        ...(replyId && {
+          threadId: run.threadId,
+          OR: [{ id: replyId }, { blocks: { array_contains: [{ kind: "money" }] } }],
+        }),
       },
       orderBy: { seq: "asc" },
     });
+    const messages = shown.filter(({ id }) => id === (replyId ?? id));
+    const cards = shown
+      .flatMap((message) => (messages.includes(message) ? [] : storedMessageBlocks(message)))
+      .flatMap((block) => (block.kind === "money" ? [moneyTextLines(block).join("\n")] : []));
     const linkedPages = linkedPageIds(messages);
     // A run that ended, such as one cancelled or expired while it waited, leaves its question
     // pending with nothing to resume, so the chat app is not asked it.
     const asks = !TERMINAL_RUN.includes(run.status);
     const rowsByMessage = messages.map((message) => {
-      const body = extractText(onlyAsks ? askBlocks(message) : message.blocks, linkedPages, {
+      const text = extractText(onlyAsks ? askBlocks(message) : message.blocks, linkedPages, {
         asks,
         appCards: true,
         pageLink: this.pageLink(run.spaceId, platform),
@@ -304,8 +311,9 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           this.deps.webOrigin &&
           new URL(`/app/${encodeURIComponent(run.botId)}`, this.deps.webOrigin).href,
       });
+      const body = [...cards, text].filter(Boolean).join("\n\n");
       const parts = body ? splitOutboundBody(platform?.outbound, body) : [];
-      const key = run.routineReplyMessageId ? `routine:${message.id}` : `msg:${message.id}`;
+      const key = replyId ? `routine:${message.id}` : `msg:${message.id}`;
       return {
         parts: parts.map((part, index) => ({
           idempotencyKey: index === 0 ? key : `${key}:${index + 1}`,
@@ -314,7 +322,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           body: part,
           sourceMessageId: message.id,
         })),
-        files: (platform?.capabilities.files && !onlyAsks && !run.routineReplyMessageId
+        files: (platform?.capabilities.files && !onlyAsks && !replyId
           ? extractArtifactIds(message.blocks)
           : []
         ).map((artifactId) => ({
@@ -927,7 +935,7 @@ function linkedPageIds(messages: readonly { blocks: unknown }[]): Set<string> {
  * The text other channels get. A page card cannot travel, so a page the reply does not name goes
  * as its title. With `asks`, for a 1:1 chat, a pending question or takeover request goes as text
  * too, so the person learns the bot is waiting on them. With `appCards`, also for a 1:1 chat, a
- * connected app's card goes as a line pointing to it in the app.
+ * connected app's card goes as a line pointing to it in the app, and a money card as its text.
  */
 function extractText(
   blocks: unknown,
@@ -951,6 +959,7 @@ function extractText(
           return ask ? [ask] : [];
         }
         if (options.appCards && block?.kind === "app") return [chatAppCardText(options.appUrl)];
+        if (options.appCards && block?.kind === "money") return moneyTextLines(block);
         if (options.asks && block?.kind === "computer") {
           const takeover = chatAppTakeoverText(block as Parameters<typeof chatAppTakeoverText>[0]);
           return takeover ? [takeover] : [];

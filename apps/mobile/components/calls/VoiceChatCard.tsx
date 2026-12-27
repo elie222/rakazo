@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { CallClock } from "@rakazo/chat-ui/hooks";
 import { useVoiceChatDuration } from "@rakazo/chat-ui/hooks";
 import type { VoiceChatGroup } from "@rakazo/core";
-import { speechFromBlocks, voiceChatSummary } from "@rakazo/core";
+import { selectableMessageText, speechFromBlocks, voiceChatSummary } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import { Fragment, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -10,6 +10,7 @@ import type { MobileMessage } from "../../lib/api/mobile-types";
 import { canSelectMessage } from "../../lib/messages/message-selection";
 import { native, useMobileTokens } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
+import { MoneyCard } from "../thread/money-card";
 
 function clock(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -78,22 +79,30 @@ export function VoiceChatCard({
           {group.messages.map((message) => {
             // The marker is the card's summary line, never a transcript turn.
             if (message === group.marker) return null;
-            const text = speechFromBlocks(message.blocks).trim();
+            const money = message.blocks.find((block) => block.kind === "money");
+            const text = money
+              ? selectableMessageText(message)
+              : speechFromBlocks(message.blocks).trim();
             if (!text) return null;
-            const turn =
-              message.role === "user" ? (
-                <Text style={[styles.user, { color: tokens.mutedForeground }]}>{text}</Text>
-              ) : (
-                <Text
-                  style={[
-                    styles.bot,
-                    { backgroundColor: native.fillPressed, color: tokens.foreground },
-                  ]}
-                >
-                  {text}
-                </Text>
-              );
-            if (!selectedIds && onStartSelection && canSelectMessage(message)) {
+            const choosable = !selectedIds && onStartSelection && canSelectMessage(message);
+            const turn = money ? (
+              <MoneyCard
+                block={money}
+                actionProps={choosable ? { onLongPress: () => onStartSelection(message) } : {}}
+              />
+            ) : message.role === "user" ? (
+              <Text style={[styles.user, { color: tokens.mutedForeground }]}>{text}</Text>
+            ) : (
+              <Text
+                style={[
+                  styles.bot,
+                  { backgroundColor: native.fillPressed, color: tokens.foreground },
+                ]}
+              >
+                {text}
+              </Text>
+            );
+            if (choosable) {
               return (
                 <Pressable
                   key={message.id}

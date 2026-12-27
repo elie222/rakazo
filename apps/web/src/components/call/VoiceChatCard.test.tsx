@@ -143,6 +143,23 @@ describe("VoiceChatCard", () => {
     expect(container.textContent).toContain("On it");
   });
 
+  it("draws a money card shown during the call", async () => {
+    const card = { type: "balances" as const, accounts: [{ name: "Everyday", amount: 5 }] };
+    renderCard({
+      kind: "voiceChat",
+      key: "call:call-5",
+      callId: "call-5",
+      messages: [
+        { id: "money-1", role: "bot", blocks: [{ kind: "money", currency: "USD", card }] },
+      ],
+    });
+    act(() => container?.querySelector<HTMLButtonElement>("button[aria-expanded]")?.click());
+    await act(() => vi.dynamicImportSettled());
+    expect(container?.querySelector('[data-testid="money-card"]')?.textContent).toContain(
+      "Everyday",
+    );
+  });
+
   function ringingGroup(status: "ringing" | "answered"): VoiceChatGroup {
     return {
       kind: "voiceChat",

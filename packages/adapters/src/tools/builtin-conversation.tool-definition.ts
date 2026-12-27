@@ -5,6 +5,7 @@ import {
   GenerateSecretInput,
   LOGIN_FIELD_LIMIT,
   MEMORY_INDEX_PATH,
+  MoneyInputSchema,
   PAGE_ICON_COLORS,
   PAGE_LIST_MAX_LIMIT,
   ProductsInputSchema,
@@ -284,6 +285,15 @@ export const conversationTools: ConnectorTool[] = [
     description:
       "Show product or hotel cards. Only show listings you found. Copy exact links (href), prices and photos (images, best first) from the source. Use [] for missing photos and omit unknown prices. For hotels set isHotel: true, price to the nightly rate and variant to known dates and guests. Set inStock: false for sold-out items. For an item already ordered, add the order's page as orderHref. The cards show only these details, so say why you picked each one in your reply.",
     inputSchema: z.toJSONSchema(ProductsInputSchema, { io: "input" }),
+  },
+  {
+    name: "show_money",
+    description: `Show a card with the user's spending, account balances or transactions. Use only figures you read from a connected finance service, never guesses, in one currency (ISO 4217 code) per card. The card adds up totals and changes itself, and in the chat shows spending past the four largest categories as one row, Other. In your reply give the main figure or finding without repeating the rows.
+Spending: one period per month. If one read can cover several months, read and show the six up to the last one asked for. Otherwise only those asked for and the month before, to compare with. "to" is the last day the figures cover. Read the service's own totals if it has them. "pending" is charges not in the categories. Add "largest" transactions only if you already read them. Set "subtitle" only when the figures cover some categories: just their names, no dates. Then list the same categories in every month, 0 for none. List every category, also what the service itself calls other or leaves uncategorized, but give that one no "name".
+Balances: money owed is negative.
+Transactions: one row each, never added together, newest first. "subtitle" is the filter and dates.
+Money out is positive, refunds and money in negative. Name an account with its last digits, such as "Gold Card ··1009", or without them when the service gives none. Write subtitles in the user's language.`,
+    inputSchema: z.toJSONSchema(MoneyInputSchema, { io: "input" }),
   },
   {
     name: "save_page",

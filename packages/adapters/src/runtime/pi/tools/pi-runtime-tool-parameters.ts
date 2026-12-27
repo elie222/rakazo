@@ -586,3 +586,7 @@ export function jsonField(spec: unknown): ReturnType<typeof Type.String> {
     ...(typeof definition.maxLength === "number" ? { maxLength: definition.maxLength } : {}),
   });
 }
+
+/** Leaves out every null: the validator turns one into the text "null" or a zero amount. */
+export const withoutNulls = (value: unknown) =>
+  JSON.parse(JSON.stringify(value ?? {}, (_key, item) => item ?? undefined));

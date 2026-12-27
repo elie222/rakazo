@@ -81,6 +81,7 @@ import {
   devSandboxAvailability,
   dispatchToolName,
   offersAgentConnectionTools,
+  SHARED_CHAT_HIDDEN_TOOLS,
   selectBuiltinToolsForRun,
   unavailableBuiltinToolReasons,
 } from "../tools/run-tool-selection.js";
@@ -653,7 +654,12 @@ export async function resolveRunCapabilities(
     browser.describe().capabilities.page &&
     ((await deps.sandbox.offersPageBrowser?.(parts.computer.storedComputer.homeKey)) ?? true) &&
     !heldForTakeover;
-  const disabledBuiltinTools = disabledBuiltinToolSet(bot.disabledBuiltinTools);
+  const disabledBuiltinTools = disabledBuiltinToolSet([
+    ...(bot.disabledBuiltinTools ?? []),
+    ...(nonOwnerChatRun || parts.records.channelId || conversationThread.externalConversationId
+      ? SHARED_CHAT_HIDDEN_TOOLS
+      : []),
+  ]);
   const replyMode = runReplyMode(run.trigger, bot.replyMode, disabledBuiltinTools);
   const botEmail = emailName ? `${emailName.name}@${deps.inboundEmailDomain}` : null;
   // The inbox is the owner's mail: read only in their own runs, never in a group or channel, and
@@ -837,7 +843,7 @@ export async function selectRunTools(
       messagingChannelRun: nonOwnerChatRun,
       teamChatAccess: nonOwnerMessagingRun ? teamChatAccess : undefined,
       voiceCall,
-      disabledBuiltinTools: bot.disabledBuiltinTools,
+      disabledBuiltinTools: [...disabledBuiltinTools],
       fleetManagement: bot.fleetManagement,
       createBotsAllowed,
       hasTeammates: teammates.length > 0,

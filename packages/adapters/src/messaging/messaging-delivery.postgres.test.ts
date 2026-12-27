@@ -557,6 +557,29 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
     },
   );
 
+  it("leads a routine's reply with the money cards it showed before", async () => {
+    const run = await dmRun("running", "interim progress");
+    const accounts = [{ name: "Everyday", amount: 5 }];
+    const row = { threadId: identity.threadId, role: "bot", botId: identity.botId, runId: run.id };
+    const money = { kind: "money", currency: "USD", card: { type: "balances", accounts } };
+    await system.message.create({ data: { ...row, seq: 9_000, blocks: [money] } });
+    const reply = await system.message.create({
+      data: { ...row, seq: 9_001, blocks: [{ kind: "text", text: "You have $5." }] },
+    });
+    await system.run.update({
+      where: { id: run.id },
+      data: {
+        trigger: "routine",
+        status: "completed",
+        routineReplyMessageId: reply.id,
+        routineReplyIdentityId: identityId,
+      },
+    });
+    const { messaging, sent } = surface();
+    await delivery(messaging).deliverRun(run.id);
+    expect(sent).toEqual(["Balances: $5.00\nEveryday: $5.00\n\nYou have $5."]);
+  });
+
   it("schedules a backup for every chat run's reply as the run ends, which a direct delivery removes", async () => {
     const run = await dmRun("running", "the answer");
     // However the run ends, its reply job commits with the status change.

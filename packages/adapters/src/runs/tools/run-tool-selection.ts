@@ -197,6 +197,9 @@ export function offersAgentConnectionTools(options: {
   );
 }
 
+/** Cards that never reach a chat app other people read, so its runs do without them. */
+export const SHARED_CHAT_HIDDEN_TOOLS = ["show_money"] as const;
+
 /** Tools that would carry a private chat's words into a place other members read. */
 export const PRIVATE_CHAT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "message_group",

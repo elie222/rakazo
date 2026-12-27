@@ -326,6 +326,22 @@ postgres("history retrieval (PostgreSQL)", () => {
       `DELETE FROM messages WHERE id IN ('steps-only-reply', 'products-only-reply')`,
     );
   });
+  it("lists a reply made only of a money card, with its figures, when browsing bot replies", async () => {
+    const card = { type: "balances", accounts: [{ name: "Everyday", amount: 12.5 }] };
+    await pool.query(
+      `INSERT INTO messages VALUES ('money-only-reply', 'synthetic-thread', 10005, 'bot', NULL, NULL,
+      '2026-03-01T00:00:00Z', $1::jsonb)`,
+      [JSON.stringify([{ kind: "money", currency: "USD", card }])],
+    );
+    const { messages } = await searchHistory(prisma, scope, { kinds: ["bot_replies"], limit: 1 });
+    expect(messages).toEqual([
+      expect.objectContaining({
+        messageId: "money-only-reply",
+        text: "Balances: $12.50\nEveryday: $12.50",
+      }),
+    ]);
+    await pool.query(`DELETE FROM messages WHERE id = 'money-only-reply'`);
+  });
   it("lists only replies that used tools when browsing tool work without a keyword", async () => {
     await pool.query(
       `INSERT INTO messages VALUES ('browsed-steps', 'synthetic-thread', 10003, 'bot', NULL, NULL,
