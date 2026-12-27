@@ -292,6 +292,23 @@ function isTagNameEnd(code: number): boolean {
   return isAsciiWhitespace(code) || code === 47 || code === 62;
 }
 
+const SVG_HTML_INTEGRATION_POINTS = new Set(["foreignobject", "desc", "title"]);
+const MATHML_TEXT_INTEGRATION_POINTS = new Set(["mi", "mo", "mn", "ms", "mtext"]);
+
+function isHtmlIntegrationPoint(
+  foreignTag: "svg" | "math",
+  tagName: string,
+  attrs?: TagAttributes,
+): boolean {
+  if (foreignTag === "svg") return SVG_HTML_INTEGRATION_POINTS.has(tagName);
+  if (MATHML_TEXT_INTEGRATION_POINTS.has(tagName)) return true;
+  if (tagName === "annotation-xml") {
+    const encoding = attrs?.encoding?.trim().toLowerCase();
+    return encoding === "text/html" || encoding === "application/xhtml+xml";
+  }
+  return false;
+}
+
 /**
  * Single-pass HTML scanner for the first `<base href>` and all `<link>` tags outside comments,
  * raw-text elements, and `<template>` blocks, avoiding loading a full DOM parser on the API thread.
@@ -301,7 +318,9 @@ function scanHeadTags(html: string): { baseHref: string | undefined; links: TagA
   let baseHref: string | undefined;
   const links: TagAttributes[] = [];
   let templateDepth = 0;
-  let foreignDepth = 0;
+  // Tracks nested foreign-content containers (`svg`/`math`) and their HTML integration points
+  // so self-closing raw-text tags are honored in foreign content but not inside e.g. `foreignObject`.
+  const namespaceStack: Array<{ tag: string; ns: "html" | "svg" | "math" }> = [];
   let i = 0;
 
   while (i < len) {
@@ -334,8 +353,12 @@ function scanHeadTags(html: string): { baseHref: string | undefined; links: TagA
         if (end.closed) {
           if (tagName === "template" && templateDepth > 0) {
             templateDepth -= 1;
-          } else if ((tagName === "svg" || tagName === "math") && foreignDepth > 0) {
-            foreignDepth -= 1;
+          }
+          for (let depth = namespaceStack.length - 1; depth >= 0; depth -= 1) {
+            if (namespaceStack[depth]!.tag === tagName) {
+              namespaceStack.length = depth;
+              break;
+            }
           }
         }
         i = end.nextIndex;
@@ -354,30 +377,51 @@ function scanHeadTags(html: string): { baseHref: string | undefined; links: TagA
     let nameEnd = lt + 2;
     while (nameEnd < len && !isTagNameEnd(html.charCodeAt(nameEnd))) nameEnd += 1;
     const tagName = html.slice(lt + 1, nameEnd).toLowerCase();
-    const attrs: TagAttributes | undefined =
-      templateDepth === 0 && (tagName === "link" || tagName === "base") ? {} : undefined;
+    const currentNs = namespaceStack.at(-1)?.ns ?? "html";
+    const needAttrs =
+      (templateDepth === 0 && (tagName === "link" || tagName === "base")) ||
+      (currentNs === "math" && tagName === "annotation-xml");
+    const attrs: TagAttributes | undefined = needAttrs ? {} : undefined;
     const end = readTagAttributes(html, nameEnd, attrs);
     i = end.nextIndex;
     if (!end.closed) break;
 
-    const foreignSelfClosing = foreignDepth > 0 && end.selfClosing;
-    if (tagName === "plaintext" && !foreignSelfClosing) break;
-    if (RAW_TEXT_ELEMENTS.has(tagName)) {
-      if (!foreignSelfClosing) i = skipRawText(html, i, tagName);
-      continue;
+    const inForeignContent = currentNs !== "html";
+    if (inForeignContent) {
+      if (!end.selfClosing) {
+        if (isHtmlIntegrationPoint(currentNs, tagName, attrs)) {
+          namespaceStack.push({ tag: tagName, ns: "html" });
+          continue;
+        }
+        if (tagName === "svg" || tagName === "math") {
+          namespaceStack.push({ tag: tagName, ns: tagName });
+          continue;
+        }
+      }
+      if (tagName === "plaintext" && !end.selfClosing) break;
+      if (RAW_TEXT_ELEMENTS.has(tagName)) {
+        if (!end.selfClosing) i = skipRawText(html, i, tagName);
+        continue;
+      }
+    } else {
+      if (tagName === "plaintext") break;
+      if (RAW_TEXT_ELEMENTS.has(tagName)) {
+        i = skipRawText(html, i, tagName);
+        continue;
+      }
+      if (tagName === "template") {
+        templateDepth += 1;
+        continue;
+      }
+      if ((tagName === "svg" || tagName === "math") && !end.selfClosing) {
+        namespaceStack.push({ tag: tagName, ns: tagName });
+        continue;
+      }
     }
-    if (tagName === "template") {
-      templateDepth += 1;
-      continue;
-    }
-    if ((tagName === "svg" || tagName === "math") && !end.selfClosing) {
-      foreignDepth += 1;
-      continue;
-    }
-    if (attrs) {
+    if (templateDepth === 0 && attrs) {
       if (tagName === "base") {
         if (baseHref === undefined && attrs.href !== undefined) baseHref = attrs.href;
-      } else {
+      } else if (tagName === "link") {
         links.push(attrs);
       }
     }
