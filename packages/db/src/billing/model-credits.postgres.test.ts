@@ -262,6 +262,26 @@ dbTests("model credits ledger", () => {
     );
   const reserve = (amount: number, now = beforeRenewal) =>
     reserveCredits(prisma, "model", organizationId, amount, undefined, now);
+  it("accounts for a competing hold when a replayed correction takes back a refund", async () => {
+    await grant("topup", 400);
+    const first = await reserve(3);
+    await settleCredits(prisma, first, 1, beforeRenewal);
+    const [replayed, second] = await Promise.all([
+      reserveCredits(prisma, "model", organizationId, 3, { callId: first }, beforeRenewal),
+      reserve(3),
+    ]);
+    expect(replayed).toBe(first);
+    expect(await balance()).toBe(0n);
+    const correct = () =>
+      prisma.$transaction((tx) => settleCreditsTx(tx, first, 2, true, beforeRenewal));
+    await Promise.all([correct(), correct()]);
+    await settleCredits(prisma, first, 1, beforeRenewal);
+    expect(await balance()).toBe(-1_000_000n);
+    await settleCredits(prisma, second, 1, beforeRenewal);
+    expect(await balance()).toBe(1_000_000n);
+    const lot = await prisma.modelCreditLot.findFirstOrThrow({ where: { organizationId } });
+    expect(lot.availableMicros).toBe(1_000_000n);
+  });
   it("spends subscription credits first and expires only their unused balance", async () => {
     await grant("topup", 2000);
     await grant("monthly", 1000, renewal);
