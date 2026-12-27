@@ -54,6 +54,11 @@ const ARROWS: Record<string, [number, number] | undefined> = {
 
 export type ModelView = Awaited<ReturnType<typeof openModelView>>;
 
+/** Milliseconds the page may be busy with pictures before it answers. */
+const LONGEST_WAIT = 500;
+/** So many programs are built fast enough while the whole model is first drawn. */
+const FEW_KINDS = 8;
+
 /**
  * Hands the graphics card a model bit by bit: each picture, then a shape of each kind, drawn one pixel
  * large, for the card builds a program when it is first used. Without a card this takes a while, so
@@ -79,27 +84,30 @@ async function prepare(
   const kinds = shapesByKind(model);
   // What stands behind glass is drawn once more, with programs of its own.
   const glass = kinds.filter(({ material }) => "transmission" in material && material.transmission);
-  const steps = [
-    ...[...pictures.values()].map((picture) => () => renderer.initTexture(picture)),
-    ...kinds.map((kind) => () => {
-      const shown = [kind, ...glass.slice(0, 1)];
-      for (const shape of shown) shape.layers.enable(0);
-      renderer.render(scene, camera);
-      for (const shape of shown) shape.layers.disable(0);
-    }),
-  ];
   const gl = renderer.getContext();
-  renderer.setSize(1, 1, false);
-  for (const shape of shapes) shape.layers.disable(0);
-  let answered = performance.now();
-  for (const step of steps) {
-    step();
+  const answer = async () => {
     // Asking for a pixel waits until the graphics card is done.
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-    if (performance.now() - answered < 50) continue;
     await new Promise((resolve) => setTimeout(resolve));
-    if (!frame.isConnected) break;
+  };
+  let answered = performance.now();
+  for (const picture of pictures.values()) {
+    if (!frame.isConnected) return;
+    renderer.initTexture(picture);
+    if (performance.now() - answered < LONGEST_WAIT) continue;
+    await answer();
     answered = performance.now();
+  }
+  if (kinds.length <= FEW_KINDS) return;
+  renderer.setSize(1, 1, false);
+  for (const shape of shapes) shape.layers.disable(0);
+  for (const kind of kinds) {
+    if (!frame.isConnected) break;
+    const shown = [kind, ...glass.slice(0, 1)];
+    for (const shape of shown) shape.layers.enable(0);
+    renderer.render(scene, camera);
+    for (const shape of shown) shape.layers.disable(0);
+    await answer();
   }
   for (const shape of shapes) shape.layers.enable(0);
 }

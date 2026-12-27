@@ -173,17 +173,35 @@ it("never writes a place as minus zero", async () => {
   expect(view.format(-0.0001)).toBe("0.00");
 });
 
-it("draws each kind of shape alone before the whole model, and stops once it is closed", async () => {
-  const text = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\nl 1 2\n";
-  const openBoth = () => openModelView(frame, new TextEncoder().encode(text), "model/obj");
+it("draws each kind of shape alone when there are many, and stops once it is closed", async () => {
+  const kinds = Array.from({ length: 9 }, (_, weights) => ({
+    primitives: [{ attributes: { POSITION: 0 }, targets: Array(weights).fill({ POSITION: 0 }) }],
+  }));
+  const text = JSON.stringify({
+    asset: { version: "2.0" },
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3" }],
+    bufferViews: [{ buffer: 0, byteLength: 36 }],
+    buffers: [{ byteLength: 36 }],
+    meshes: kinds,
+    nodes: kinds.map((_, mesh) => ({ mesh })),
+    scenes: [{ nodes: [...kinds.keys()] }],
+  });
+  const json = new TextEncoder().encode(text.padEnd(Math.ceil(text.length / 4) * 4));
+  const chunk = (type: number, data: Uint8Array) => [
+    ...new Uint8Array(new Uint32Array([data.length, type]).buffer),
+    ...data,
+  ];
+  const points = new Uint8Array(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
+  const chunks = [...chunk(0x4e4f534a, json), ...chunk(0x004e4942, points)];
+  const header = new Uint8Array(new Uint32Array([0x46546c67, 2, 12 + chunks.length]).buffer);
+  const openAll = () =>
+    openModelView(frame, new Uint8Array([...header, ...chunks]), "model/gltf-binary");
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   document.body.append(frame);
   rendered.mockReset();
-  await openBoth();
-  expect(rendered.mock.calls.flat()).toEqual([1, 1, 2]);
-  // Each drawing now takes long enough for the page to answer in between.
-  let now = 0;
-  vi.spyOn(performance, "now").mockImplementation(() => (now += 1_000));
+  await openAll();
+  expect(rendered.mock.calls.flat()).toEqual([...Array(9).fill(1), 9]);
   rendered.mockReset().mockImplementation(() => frame.remove());
-  await openBoth();
-  expect(rendered.mock.calls.flat()).toEqual([1, 2]);
+  await openAll();
+  expect(rendered.mock.calls.flat()).toEqual([1, 9]);
 });
