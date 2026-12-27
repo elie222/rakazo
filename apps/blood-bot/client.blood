@@ -41,6 +41,8 @@ priv fn refresh(mut s: State) {
 priv fn clear_history(mut s: State) {
     s.previewing = false
     s.takeover=Takeover {}
+    s.reading=Reading {}
+    s.last_spoken=""
     s.rows.clear()
     s.summary=ReactionSummary {}
     s.older = ""
@@ -102,6 +104,8 @@ priv fn open_thread(mut s:State,id:str,side:str) {
     else {clear_history(mut s)}
     s.side=SideChat {id:side.clone()}
     s.dictation=Dictation {}
+    s.reading=Reading {}
+    s.last_spoken=""
     s.activity=Activity {}
     s.search = false
     s.query = ""
@@ -224,6 +228,7 @@ priv fn update(mut s: State, e: Event) -> bool {
     let prefix = if account_action(a) {"${s.account}/"} else {"${s.generation}/"}
     if a.contains("/") && !a.starts_with("choice:") && !a.starts_with(prefix) { return false }
     let action = std.text.strip_prefix(a, prefix) ?? a.clone()
+    if action.starts_with("speak:") && e.status!=401 {return reading_response(mut s,e)}
     let data = get(std.json.Value.parse(e.value) ?? .Null, "json")
     if s.signed && e.status!=401 && remote_action(mut s,action,data,e.status) {return true}
     if action == "sidebar" { s.sidebar = !s.sidebar; return true }
@@ -262,6 +267,7 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.out.push(Request { key: "bye", path: "/api/auth/sign-out", body: "{}", space: "" })
         return true
     }
+    if action=="read-aloud" || action=="allow-reading" || action=="stop-reading" {return reading_action(mut s,action)}
     if action=="dictate" || action.starts_with("dictation-") {return dictation_action(mut s,action)}
     if action=="send" && s.dictation.active {return false}
     if action.starts_with("side-") {return side_action(mut s,action,data,e.status)}
@@ -469,6 +475,7 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.failed = if status == "failed" { field(run, "id") } else { "" }
         s.retryable = get(run, "retryable").as_bool() ?? false
         if !s.busy { s.replies.clear() }
+        read_reply(mut s)
         if !s.connected {
             s.connected = true
             s.error = ""

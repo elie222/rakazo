@@ -443,6 +443,13 @@ describe("prepareVoice", () => {
     } as unknown as VoiceDeps;
   }
 
+  it("prepares the full reply without contacting a summary model when only a voice is supplied", async () => {
+    const summarize = vi.fn().mockResolvedValue("Summary");
+    const result = await prepareVoice(depsWith(summarize), actor, { text: long, voiceId: "clear" });
+    expect(summarize).not.toHaveBeenCalled();
+    expect(result.utterances.join(" ")).toContain("every check passed");
+  });
+
   it("reads a long bot reply as the bot model's summary", async () => {
     const summarize = vi.fn().mockResolvedValue("Deploy done. Next, the release notes.");
     const result = await prepareVoice(depsWith(summarize), actor, { text: long, botId: "bot-1" });

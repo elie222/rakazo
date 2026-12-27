@@ -139,3 +139,7 @@ priv fn driver_speech(mut s:State,mut speech:Vec<SpeechChild>)->bool needs {std.
     let bytes=std.bytes.of_str(if s.dictation.stopping {"{\"type\":\"end\"}\n"} else {"{\"type\":\"result\",\"text\":\"A dictated draft\"}\n"})
     dictation_feed(mut s,bytes.view_of())
 }
+
+priv fn driver_reading(mut s:State,mut speakers:Vec<Speaker>)->bool needs {std.sys.Fs,std.sys.Process} {
+    false
+}

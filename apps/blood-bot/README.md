@@ -8,11 +8,15 @@ Press **⌘K** to search chats, actions, Spaces and settings. The account menu o
 
 ![Blood Bot showing account approval settings and a tool rule](../../docs/screenshots/native/blood-approvals.png)
 
-## Dictation
+## Voice and dictation
 
 In **Settings → Voice**, choose **Account** or **This Space** before saving a provider, voice, or model. Use a saved connection or configure protected credentials in the web app. Mac dictation uses system speech recognition independently of that selection.
 
 ![Blood voice settings](../../docs/screenshots/native/blood-voice.png)
+
+Click a bot reply and choose **Read aloud**. If the configured provider requires consent, review the sharing request first. **Stop reading**, switching chats and starting dictation all stop playback. With **Read replies aloud** enabled, a focused direct chat reads new replies as they finish.
+
+![Blood playing a scripted reply in the silent verification app](../../docs/screenshots/native/blood-read-aloud.png)
 
 Choose **Dictate** beside the message field. Finish to append the transcript to your draft, or cancel to discard it. Switching chats cancels dictation. Review the text before sending.
 
@@ -61,7 +65,7 @@ pnpm blood-bot:dev
 Choose **Sign in with demo account**. The launcher starts a temporary database and a local API with scripted replies. Quitting discards the session.
 
 - `pnpm blood-bot:verify` runs the Blood tests and captures screenshots of the native client. The verification build simulates speech and never opens the microphone.
-- `pnpm blood-bot:verify --voice` checks account and Space defaults and disconnect confirmation against a disposable API.
+- `pnpm blood-bot:verify --voice` checks account and Space defaults, silent read-aloud controls and disconnect confirmation against a disposable API.
 - `pnpm blood-bot:verify --side-chat` checks draft recovery and reopens a saved question against a disposable API.
 - After building the verification app, `bash apps/blood-bot/local.sh --verify --choose-server` tests server selection against a disposable local API.
 - `pnpm blood-bot:showcase --never-ask` runs a scripted demo with simulated Gmail and a test computer.
