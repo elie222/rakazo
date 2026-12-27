@@ -37,7 +37,8 @@ function stripPythonCommentsAndPlainStrings(code: string): string {
       i += delim.length;
       out += " ";
       while (i < code.length) {
-        if (code[i] === "\\" && !prefix.includes("r")) {
+        // In Python, a backslash escapes the following quote even inside raw strings (`r"\""`).
+        if (code[i] === "\\") {
           i += 2;
           continue;
         }

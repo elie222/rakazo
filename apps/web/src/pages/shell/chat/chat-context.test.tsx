@@ -55,12 +55,14 @@ it("shows a compact composer quote and dismisses it", () => {
   act(() => container.querySelector("button")!.click());
   expect(onDismiss).toHaveBeenCalledOnce();
 });
-it("navigates a one-line authoritative quote without a loaded parent", () => {
-  const onJump = vi.fn();
-  act(() => root.render(<ReplyLine message={message} author="Helper" onJump={onJump} />));
+it("opens the chain from a one-line quote without a loaded parent", () => {
+  const onViewReplies = vi.fn();
+  act(() =>
+    root.render(<ReplyLine message={message} author="Helper" onViewReplies={onViewReplies} />),
+  );
   expect(container.textContent).toBe("Helper: First line");
   act(() => container.querySelector("button")!.click());
-  expect(onJump).toHaveBeenCalledWith("parent");
+  expect(onViewReplies).toHaveBeenCalledWith(message.id);
 });
 it("renders a deleted target as static unavailable text", () => {
   act(() =>

@@ -15,6 +15,7 @@ import { isRecord } from "../primitives/records.js";
 import {
   classifyShellCommand,
   commandAllowsStandingApproval,
+  shellCommandArg,
 } from "./approval/shell-command-safety.js";
 import { argumentGiven, writesRoutinePrompt } from "./given-arguments.js";
 
@@ -393,10 +394,10 @@ const STANDING_COMMAND_RULE_TOOL = "shell";
 
 /** What a shell call's command runs, or undefined for any other call. */
 export function shellCommandVerdict(toolName: string, args: unknown) {
-  const command = (args as { command?: unknown } | null)?.command;
-  return SHELL_COMMAND_RULE_TOOLS.has(toolName) && typeof command === "string"
-    ? classifyShellCommand(command)
+  const command = SHELL_COMMAND_RULE_TOOLS.has(toolName)
+    ? shellCommandArg((args ?? {}) as Record<string, unknown>)
     : undefined;
+  return command === undefined ? undefined : classifyShellCommand(command);
 }
 
 /** The verdict as command rules match it. */

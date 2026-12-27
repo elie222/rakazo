@@ -34,6 +34,8 @@ export async function tryRedeemLinkCode(
   event: MessagingInboundMessage,
   unlinked = false,
 ): Promise<boolean> {
+  // Carrier SMS/RCS senders can be forged, so never bind an address or confirm a held code from one.
+  if (event.senderUnverified) return false;
   const typed = normalizeMessagingLinkCode(event.content);
   const inboundAt = event.sentAt
     ? new Date(Math.min(event.sentAt.getTime(), Date.now()))
@@ -213,6 +215,24 @@ async function answeredRequest(
   return null;
 }
 
+async function replyUnverifiedCommand(
+  deps: MessagingInboundDeps,
+  identity: IdentityRow,
+  idempotencyKey: string,
+): Promise<void> {
+  await deps.prisma.$transaction((tx) =>
+    deps.delivery.recordIn(tx, { identityId: identity.id }, [
+      {
+        idempotencyKey,
+        kind: "dm",
+        identityId: identity.id,
+        body: UNVERIFIED_ANSWER_REPLY,
+      },
+    ]),
+  );
+  await deps.delivery.send([{ identityId: identity.id }]);
+}
+
 /** Returns true when the command matched a pending item and was handled. */
 export async function applyOwnerCommand(
   deps: MessagingInboundDeps,
@@ -227,6 +247,10 @@ export async function applyOwnerCommand(
       orderBy: { updatedAt: "desc" },
     });
     if (!membership) return false;
+    if (senderUnverified) {
+      await replyUnverifiedCommand(deps, identity, `command:unverified:leave:${membership.id}`);
+      return true;
+    }
     // One transaction, so a failed confirmation leaves the membership as it
     // was and a redelivered LEAVE cannot move on to the next group.
     const claimed = await deps.prisma.$transaction(async (tx) => {
@@ -257,17 +281,7 @@ export async function applyOwnerCommand(
   if (senderUnverified) {
     // Once per request as sent: a later invitation to the same group gets its own reply.
     const id = `${target.kind === "channel" ? target.membership.id : target.connection.id}:${prompt?.providerHandle}`;
-    await deps.prisma.$transaction((tx) =>
-      deps.delivery.recordIn(tx, { identityId: identity.id }, [
-        {
-          idempotencyKey: `command:unverified:${id}`,
-          kind: "dm",
-          identityId: identity.id,
-          body: UNVERIFIED_ANSWER_REPLY,
-        },
-      ]),
-    );
-    await deps.delivery.send([{ identityId: identity.id }]);
+    await replyUnverifiedCommand(deps, identity, `command:unverified:${id}`);
     return true;
   }
   const approved = command === "approve";

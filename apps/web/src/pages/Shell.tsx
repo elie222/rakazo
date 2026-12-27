@@ -256,6 +256,16 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   useDesktopMacApps(rpc, shellSpaceId, inGroup ? undefined : active?.id);
   const live = voiceStatus?.realtime && voiceStatus.ready;
   const pointAsk = usePointAsk({ bots, activeBotId: active?.id, navigate, me: bootstrapMe, live });
+  const view = useTranscriptView({
+    snapshot,
+    inGroup,
+    groupId,
+    active,
+    activeGroup,
+    bots,
+    archivedBots,
+    meId: userId,
+  });
   const read = useChatRead({
     snapshot: searchParams.get("m") ? null : snapshot,
     rpc,
@@ -265,7 +275,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     setBots,
     setGroups,
     snoozeNow,
-    hidden: pointAsk !== null && pointAsk.state.phase !== "panel",
+    hidden: !!view.back || (pointAsk !== null && pointAsk.state.phase !== "panel"),
   });
   const {
     refreshThread,
@@ -399,16 +409,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openSpaceChatRef.current = openSpaceChat;
   }, [openSpaceChat]);
   useRailSpaceSwitch(openSpaceChat);
-  const view = useTranscriptView({
-    snapshot,
-    inGroup,
-    groupId,
-    active,
-    activeGroup,
-    bots,
-    archivedBots,
-    meId: userId,
-  });
   const { activeSnapshot, transcript, composerRunning } = view;
   const sideChats = useSideChats(rpc, userId, view, setPanel);
   const { composerMentionTargets, footerLogos, setFooterLogos } = useComposerMentions({
@@ -447,8 +447,8 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     snapshotBotId: snapshot?.botId,
     ready: shellReady,
   });
-
   const { scrollRequest, clearScrollRequest, jumpToReplyMessage } = useMessageJump({
+    exitChain: view.back,
     rpc,
     queries,
     thread,
@@ -487,6 +487,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const chatFits = !isMobileSidebar && !recordingSkill;
   const computerChat = useComputerChat(computerOpen ? computerBot : undefined, active, chatFits);
   const composerOptions = {
+    chainReplyId: view.chainReplyId,
     rpc,
     queries,
     spaceId: openSpaceId,
@@ -567,7 +568,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     activeGroupId,
     setSendError: composer.setSendError,
   });
-
   const openBot = useCallback((id: string) => navigate(`/app/${id}`), [navigate]);
   const { replyToMessage, quoteMessage, markMessageUnread } = useMessageActions({
     activeId: active?.id,
@@ -615,7 +615,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openCreatedBot(bot);
     void bestEffort("refresh bots after opening one", refreshBots());
   }
-
   const createBot = (input: CreateBotDialogInput, client: RpcClient) =>
     createBotInSpace(input, client, {
       navigationRevision,
@@ -625,7 +624,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       startFocusPrompt: composer.startFocusPrompt,
       closeDialog: () => dialogs.setCreateBotOpen(false),
     });
-
   const chatMenu = useChatMenu({
     bots,
     groups,
@@ -683,6 +681,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     showToolActivity,
     unreadAfterSeq: read.unreadAfterSeq,
     ...paging,
+    ...view.chainPaging,
     userBubble,
     onCallBack,
     onOpenBot: openBot,
@@ -834,6 +833,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         pointAsk={composer.pointAsk}
         header={
           <ChatHeader
+            onBack={view.back}
             inGroup={inGroup}
             active={active}
             activeGroup={activeGroup}

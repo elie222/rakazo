@@ -30,7 +30,10 @@ export function chatRouteHeader(
   canInvite = false,
 ): NativeStackNavigationOptions {
   if (route.params && "sideThreadId" in route.params && route.params.sideThreadId)
-    return { title: t`Side chat`, ...threadEdgeOptions() };
+    return {
+      title: "chainId" in route.params && route.params.chainId ? t`Thread` : t`Side chat`,
+      ...threadEdgeOptions(),
+    };
   const params = (route.params ?? {}) as ChatTitleParams;
   const { groupId, botId } = params;
   const readOnly = params.readOnly === "1";
@@ -56,7 +59,7 @@ export function chatRouteHeader(
           : undefined,
       restore: readOnly ? { onPress: () => undefined } : undefined,
     }),
-    ...threadHeaderLeft({ split, inboxHidden, foldActive, color }),
+    ...threadHeaderLeft({ split: split && !params.chainId, inboxHidden, foldActive, color }),
   };
 }
 

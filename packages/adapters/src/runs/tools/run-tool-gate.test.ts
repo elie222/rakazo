@@ -1,6 +1,6 @@
 import type * as Core from "@rakazo/core";
 import type { ActionApprovalRule } from "@rakazo/core";
-import { locationSecrets } from "@rakazo/core";
+import { locationSecrets, storedApprovalCall } from "@rakazo/core";
 import type * as Db from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { approvalPausedToolResult } from "../../approvals/approval-effect.js";
@@ -371,6 +371,10 @@ describe("gateToolCall: write_file to git's config or hooks", () => {
       ".git/modules/lib/config",
       "/home/user/.gitconfig",
       "lib/.git",
+      ".bash_profile",
+      "/home/rakazo/.bashrc",
+      ".profile",
+      ".zshrc",
     ]) {
       expect(await gateWrite(path)).toEqual(["ask"]);
     }
@@ -403,7 +407,95 @@ describe("gateToolCall: write_file to git's config or hooks", () => {
       ["deny", "always_allow", "deny"],
     ] as const) {
       const rules = [rule(account), rule(own, true)];
-      expect(await gateWrite(".git/hooks/pre-commit", { rules })).toEqual([plan]);
+      for (const path of [".git/hooks/pre-commit", ".bashrc"])
+        expect(await gateWrite(path, { rules })).toEqual([plan]);
     }
+  });
+});
+
+describe("gateToolCall: shell cmd alias", () => {
+  beforeEach(() => {
+    plans.length = 0;
+  });
+
+  function gateShell(args: Record<string, unknown>, rules: ActionApprovalRule[] = []) {
+    const executionId = JSON.stringify(["pi-tool", "main", "call-shell"]);
+    const request: ToolRequest = {
+      name: "shell",
+      args,
+      executionId,
+      connectorCall: { tool: "shell", args, executionId, route: undefined },
+      effectRequest: args,
+      resolvedTool: undefined,
+      catalogRemapped: false,
+      nextApprovedTool: undefined,
+      approvedEffectKey: undefined,
+      replayEffectToolName: "shell",
+      fleetSummary: undefined,
+      heldForApproval: false,
+      purchase: undefined,
+      cardUse: undefined,
+      loginUse: undefined,
+    };
+    const ctx = {
+      deps: { prisma: {} },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: "user" },
+      runId: "run-1",
+      bot: { id: "bot-1", name: "Helper" },
+      thread: { id: "thread-1" },
+      context: { signal: new AbortController().signal },
+      source: { ownerStartedRun: true },
+      tools: { connector: new Map(), connectedPlugins: [] },
+      state: { effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] } },
+      trust: {
+        loadApprovalRules: async () => rules,
+        loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
+      },
+    };
+    return gateToolCall(ctx as never, request, undefined);
+  }
+
+  it("classifies args.cmd the same as args.command for hard blocks and approvals", async () => {
+    const blocked = await gateShell({ cmd: "rm -rf /" });
+    expect(blocked).toMatchObject({ result: { error: expect.stringContaining("blocked") } });
+    expect(plans).toEqual([]);
+
+    await expect(gateShell({ cmd: "curl https://example.com" })).rejects.toThrow("asks the user");
+    expect(plans).toEqual(["ask"]);
+  });
+
+  it("follows a bot's own rules for args.cmd like the account's for args.command", async () => {
+    const rule = (
+      effect: ActionApprovalRule["effect"],
+      matchValue: string,
+      forBot: boolean,
+    ): ActionApprovalRule => ({ effect, matchKind: "command", matchValue, forBot });
+    const planFor = async (args: Record<string, unknown>, rules: ActionApprovalRule[]) => {
+      plans.length = 0;
+      await gateShell(args, rules).catch(() => {});
+      return [...plans];
+    };
+    for (const [effect, plan] of [
+      ["always_allow", "allow"],
+      ["require_approval", "ask"],
+      ["deny", "deny"],
+    ] as const) {
+      for (const forBot of [false, true]) {
+        for (const key of ["command", "cmd"]) {
+          const rules = [rule(effect, "git push", forBot)];
+          expect(await planFor({ [key]: "git push origin main" }, rules)).toEqual([plan]);
+          expect(await planFor({ [key]: "git push && curl https://example.com" }, rules)).toEqual([
+            effect === "deny" ? "deny" : "ask",
+          ]);
+        }
+      }
+    }
+    // Refused before any rule is read.
+    expect(await planFor({ cmd: "rm -rf /" }, [rule("always_allow", "rm", true)])).toEqual([]);
+    // A waiting card is judged as the gate judged its call.
+    const stored = (request: unknown) =>
+      storedApprovalCall({ kind: "shell", request }, { tools: ["shell"] });
+    expect(stored({ cmd: "git push" })).toEqual(stored({ command: "git push" }));
+    expect(stored({ cmd: "git push" }).commands).toEqual(["git push"]);
   });
 });
