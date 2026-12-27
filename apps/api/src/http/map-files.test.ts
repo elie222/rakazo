@@ -43,7 +43,8 @@ const PLANET = {
   minzoom: 0,
   maxzoom: 14,
   data: ["https://maps.example/data.json?key=secret"],
-  attribution: '<a href="https://maps.example?key=secret">Fake maps</a> https://x.example/secret',
+  attribution:
+    '<a title="a > b" href="//maps.example?key=secret">Fake maps</a> https://x.example/secret',
 };
 // A "close path" that repeats 268 million times. Reading it takes all of a reader's memory.
 const BROKEN_TILE = Uint8Array.from([0x1a, 0x08, 0x12, 0x06, 0x22, 0x04, 0xff, 0xff, 0xff, 0x7f]);
@@ -82,7 +83,7 @@ describe("map files", () => {
       glyphs: "map://light/font/{fontstack}/{range}",
       sources: { streets: { tiles: ["map://light/tile/streets/{z}/{x}/{y}"], maxzoom: 14 } },
       layers: [{ id: "names", type: "symbol", source: "streets" }],
-      metadata: { attribution: "Fake maps " },
+      metadata: { attribution: "Fake maps" },
     });
     // What is not drawn from tiles is left out with its layers, and the rest of the map stays.
     expect(Object.keys(JSON.parse(text).sources)).toEqual(["streets", "far"]);

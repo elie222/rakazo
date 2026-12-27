@@ -1,4 +1,9 @@
-import { cancelResponseBody, deadlineSignal, readResponseWithin } from "@rakazo/core";
+import {
+  cancelResponseBody,
+  deadlineSignal,
+  readResponseWithin,
+  stripHtmlTags,
+} from "@rakazo/core";
 import { PAGE_MAP_FILES_PATH } from "@rakazo/core/page-viewer";
 import { getLogger } from "@rakazo/logging";
 import type { Context, Hono } from "hono";
@@ -76,9 +81,9 @@ function fontLists(value: unknown): string[] {
 
 /** A map credit as text: its links stay behind. */
 const creditText = (credit: string) =>
-  credit
-    .replace(/<[^>]*>/g, "")
+  stripHtmlTags(credit)
     .replace(/\S*:\/\/\S*/g, "")
+    .trim()
     .slice(0, MAX_CREDIT_LENGTH);
 
 type Layer = {
