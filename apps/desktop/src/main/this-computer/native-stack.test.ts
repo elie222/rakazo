@@ -7,6 +7,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
+import type { ForkNode, NodeProcess } from "@rakazo/core/node/node-process";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunDocker } from "./docker-cli.js";
@@ -131,6 +132,22 @@ function harness(
     }
     return child as unknown as ChildProcess;
   };
+  /** The migration runs to completion; the API, worker and web server keep running. */
+  const forkNode: ForkNode = (script) => {
+    const args = [...(script.execArgv ?? []), script.file!, ...script.args];
+    const env = script.env as Record<string, string>;
+    if (!script.file?.endsWith("migrate-database.js"))
+      return spawn("node", args, { cwd: script.cwd, env }) as unknown as NodeProcess;
+    runs.push({ binary: "node", args, env, listening: runtime.listening });
+    const child = new FakeChild(nextPid++, args, env);
+    setImmediate(() => {
+      child.exitCode = 0;
+      child.stdout.end();
+      child.stderr.end();
+      child.emit("close", 0, null);
+    });
+    return child as unknown as NodeProcess;
+  };
   const run: RunDocker = async (binary, args, options) => {
     runs.push({
       binary,
@@ -173,7 +190,7 @@ function harness(
     localWebUrl: "http://127.0.0.1:5173",
     imageTag: "v1.0.0",
     serverBundle: { version: "1.0.0", file: "/bundle.tar.xz" },
-    nodeBinary: "/Applications/Rakazo.app/Contents/MacOS/Rakazo",
+    forkNode,
     env: { HOME: "/Users/someone", OPENAI_API_KEY: "from-the-shell" },
     uid: 501,
     run,
@@ -365,7 +382,6 @@ describe("NativeStackController", () => {
 
     const [api] = byName("apps/api/dist/index.js");
     expect(api?.env).toMatchObject({
-      ELECTRON_RUN_AS_NODE: "1",
       API_HOST: "127.0.0.1",
       API_PORT: "40001",
       PHONE_CALLS_ENABLED: "true",
@@ -711,13 +727,15 @@ describe("NativeStackController", () => {
     });
     const controller = new NativeStackController({
       ...base.deps,
-      spawn: (command, args, options) => {
-        const child = base.deps.spawn!(command, args, options) as unknown as FakeChild;
-        if (!args.some((arg) => arg.endsWith("apps/api/dist/index.js")))
-          return child as unknown as ChildProcess;
-        const failed = new FakeChild(undefined, args, options.env);
+      forkNode: (script) => {
+        if (!script.file?.endsWith("apps/api/dist/index.js")) return base.deps.forkNode(script);
+        const failed = new FakeChild(
+          undefined,
+          [script.file],
+          script.env as Record<string, string>,
+        );
         failed.failToSpawn();
-        return failed as unknown as ChildProcess;
+        return failed as unknown as NodeProcess;
       },
     });
     const state = await controller.start();
@@ -827,9 +845,9 @@ describe("NativeStackController", () => {
     });
     const controller = new NativeStackController({
       ...deps,
-      run: async (binary, args, options) => {
-        if (args[0]?.endsWith("migrate-database.js")) order.push("migrate");
-        return deps.run(binary, args, options);
+      forkNode: (script) => {
+        if (script.file?.endsWith("migrate-database.js")) order.push("migrate");
+        return deps.forkNode(script);
       },
     });
     expect((await controller.start()).phase).toBe("ready");
@@ -863,8 +881,11 @@ describe("NativeStackController", () => {
       ...deps,
       run: async (binary, args, options) => {
         if (args.includes("psql")) order.push(`psql ${options.input?.trim()}`);
-        if (args[0]?.endsWith("migrate-database.js")) order.push("migrate");
         return deps.run(binary, args, options);
+      },
+      forkNode: (script) => {
+        if (script.file?.endsWith("migrate-database.js")) order.push("migrate");
+        return deps.forkNode(script);
       },
     });
     expect((await controller.start()).phase).toBe("ready");
@@ -1002,7 +1023,7 @@ describe("Service.waitForLine", () => {
         stopSignal: "SIGINT",
       },
       {
-        spawn: () => child as unknown as ChildProcess,
+        launch: () => child as unknown as ChildProcess,
         logDir,
         runDir,
         onCrash: () => false,
