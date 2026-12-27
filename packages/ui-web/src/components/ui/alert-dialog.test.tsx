@@ -9,6 +9,7 @@ import { AlertDialog, AlertDialogContent, AlertDialogTitle } from "./alert-dialo
 // The elements that fill the screen, the last one on top, as the browser keeps them.
 let stack: Element[] = [];
 let steps: string[] = [];
+let clickLeft = true;
 const html = document.documentElement;
 const changed = () => document.dispatchEvent(new Event("fullscreenchange"));
 
@@ -16,6 +17,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   stack = [];
   steps = [];
+  clickLeft = true;
   Object.defineProperties(document, {
     fullscreenElement: { get: () => stack.at(-1) ?? null, configurable: true },
     exitFullscreen: {
@@ -32,6 +34,7 @@ beforeEach(() => {
     value: async () => {
       steps.push("take");
       await Promise.resolve();
+      if (!clickLeft) throw new TypeError("Permissions check failed");
       stack.push(html);
       changed();
     },
@@ -70,6 +73,8 @@ it("opens once nothing fills the screen, and is seen again after something came 
   expect(steps).toEqual(["take", "exit", "exit"]);
   expect(dialog()).toContain("Run it?");
 
+  // Without a click to spend the app is refused the screen, and still leaves.
+  clickLeft = false;
   await act(async () => {
     stack = [page];
     changed();

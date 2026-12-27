@@ -1,5 +1,3 @@
-import { bestEffort } from "@rakazo/logging/best-effort";
-
 let leaving: Promise<void> | undefined;
 
 /**
@@ -16,7 +14,11 @@ export function leaveFullscreen(): Promise<void> {
 
 async function leave() {
   if (!document.fullscreenElement) return;
-  await bestEffort("take the screen", document.documentElement.requestFullscreen());
-  // Each exit ends one element's turn.
+  // A refusal means there is no click left to spend, so either way the exit is next.
+  await document.documentElement.requestFullscreen().then(exitAll, exitAll);
+}
+
+/** Each exit ends one element's turn. */
+async function exitAll() {
   while (document.fullscreenElement) await document.exitFullscreen();
 }
