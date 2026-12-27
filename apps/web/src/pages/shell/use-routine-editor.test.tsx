@@ -394,6 +394,27 @@ it("refreshes the bot's chat when Run now ran there", async () => {
   expect(openGroup).not.toHaveBeenCalled();
 });
 
+it("keeps the trigger snapshot from Edit when toggling returns a newer routine", async () => {
+  const opened = { ...routine, subscriptions: [] };
+  act(() => editor.editRoutine(opened));
+  update.mockResolvedValue({
+    ...opened,
+    active: false,
+    subscriptions: [{ kind: "event", topic: "deploy" }],
+  });
+  await act(async () => {
+    await editor.editorProps!.onSetActive(false);
+  });
+  act(() => editor.editorProps!.onChange({ ...editor.editorProps!.draft, emailSenders: "owner" }));
+  await act(async () => {
+    await editor.editorProps!.onSave();
+  });
+  expect(update.mock.calls[1]![0]).toMatchObject({
+    expectedSubscriptions: [],
+    subscriptions: [{ kind: "email", senders: "owner" }],
+  });
+});
+
 it("sends the words that limit events only when they were edited", async () => {
   // Set in chat, where a phrase may hold the comma this field splits on.
   const chat = {

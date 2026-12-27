@@ -16,6 +16,7 @@ import {
   routineEndUpdate,
   routineEventTriggered,
   routinePreferenceUpdate,
+  routineSubscriptionUpdate,
 } from "@rakazo/core";
 import type { RoutineWebTrigger } from "./routine";
 import { routineWebTriggers } from "./routine";
@@ -201,13 +202,11 @@ function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
     ...(draft.active !== routine.active ? { active: draft.active } : {}),
     ...routinePreferenceUpdate(draft, routine),
     ...(validatedEvents
-      ? {
-          subscriptions: [
-            ...subscriptionsFromLegacyRoutine(effectiveLegacy),
-            ...validatedEvents,
-            ...nextApps,
-          ],
-        }
+      ? routineSubscriptionUpdate(routine, [
+          ...subscriptionsFromLegacyRoutine(effectiveLegacy),
+          ...validatedEvents,
+          ...nextApps,
+        ])
       : {}),
     ...(draft.watch === null && routine.watch ? { watch: null } : {}),
     ...routineEndUpdate(

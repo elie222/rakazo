@@ -475,11 +475,25 @@ describe("routines.update", () => {
     const edit = { active: undefined, runAt: undefined, webhookEnabled: false };
     expect((await legacy.call(edit)).status).toBe(200);
     expect(legacy.update.mock.calls[0]![0].data.subscriptions).toEqual([topic, app]);
+    const stale = fixture(false, false, saved);
+    expect(
+      (
+        await stale.call({
+          ...edit,
+          subscriptions: [],
+          expectedSubscriptions: [{ kind: "webhook" }, topic],
+        })
+      ).status,
+    ).toBe(409);
+    expect(stale.update).not.toHaveBeenCalled();
     const replacement = fixture(false, false, saved);
     expect(
       (await replacement.call({ ...edit, subscriptions: [], webhookEnabled: true })).status,
     ).toBe(200);
     expect(replacement.update.mock.calls[0]![0].data.subscriptions).toEqual([]);
+    expect(replacement.update.mock.calls[0]![0].where.subscriptions).toEqual({
+      equals: saved.subscriptions,
+    });
   });
 
   it("pauses, renames or clears a change trigger whose settings no longer read", async () => {

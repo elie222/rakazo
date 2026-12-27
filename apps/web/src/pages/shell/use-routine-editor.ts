@@ -11,6 +11,7 @@ import {
   routineDraftEndsAt,
   routineEndUpdate,
   routinePreferenceUpdate,
+  routineSubscriptionUpdate,
   zonedDateTime,
 } from "@rakazo/core";
 import type { BotChatConnection } from "@rakazo/core/messaging-providers";
@@ -351,7 +352,7 @@ export function useRoutineEditor({
                 ...(conditions.edited ||
                 JSON.stringify(targetRoutine.subscriptions) !==
                   JSON.stringify(builtSubscriptions.subscriptions)
-                  ? { subscriptions: builtSubscriptions.subscriptions }
+                  ? routineSubscriptionUpdate(targetRoutine, builtSubscriptions.subscriptions)
                   : {}),
                 ...(conditions.edited
                   ? {
@@ -443,7 +444,13 @@ export function useRoutineEditor({
           try {
             const saved = await rpc.routines.update({ routineId: targetRoutine.id, active: on });
             if (routineSaveRequest.current === saveRequest && activeBotId.current === targetBotId) {
-              setEditingRoutine(saved);
+              // Toggling does not refresh the draft, so keep its original subscription snapshot.
+              setEditingRoutine({
+                ...targetRoutine,
+                active: saved.active,
+                nextRunAt: saved.nextRunAt,
+                lastRunAt: saved.lastRunAt,
+              });
               setRoutineDraft((current) => ({ ...current, active: saved.active }));
             }
           } catch (error) {

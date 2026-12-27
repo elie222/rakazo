@@ -37,6 +37,7 @@ describe("routineSaveRequest", () => {
       {
         update: {
           routineId: ending.id,
+          expectedSubscriptions: [],
           subscriptions: [{ kind: "email", senders: "owner" }],
           endsAt: null,
         },
@@ -263,12 +264,22 @@ describe("routineSaveRequest", () => {
     expect(
       routineSaveRequest({ ...opened, messageProvider: "slack" }, routine, "bot-1", "UTC"),
     ).toEqual({
-      update: { routineId: "routine-1", subscriptions: [{ kind: "chat", provider: "slack" }] },
+      update: {
+        routineId: "routine-1",
+        expectedSubscriptions: [],
+        subscriptions: [{ kind: "chat", provider: "slack" }],
+      },
     });
     const chatted = { ...routine, messageProvider: "slack" };
     expect(
       routineSaveRequest({ ...opened, messageProvider: null }, chatted, "bot-1", "UTC"),
-    ).toEqual({ update: { routineId: "routine-1", subscriptions: [] } });
+    ).toEqual({
+      update: {
+        routineId: "routine-1",
+        expectedSubscriptions: [{ kind: "chat", provider: "slack" }],
+        subscriptions: [],
+      },
+    });
   });
 
   it("asks for a name, an instruction and a trigger before saving", () => {
@@ -318,7 +329,11 @@ describe("routineSaveRequest", () => {
     const mailed = { ...routine, crons: [], emailSenders: "owner" as const };
     const widened = { ...draftFromRoutine(mailed), emailSenders: "domain" as const };
     expect(routineSaveRequest(widened, mailed, "bot-1", "UTC")).toEqual({
-      update: { routineId: "routine-1", subscriptions: [{ kind: "email", senders: "domain" }] },
+      update: {
+        routineId: "routine-1",
+        expectedSubscriptions: [{ kind: "email", senders: "owner" }],
+        subscriptions: [{ kind: "email", senders: "domain" }],
+      },
     });
     const removed = { ...draftFromRoutine(mailed), emailSenders: null };
     expect(routineSaveRequest(removed, mailed, "bot-1", "UTC")).toEqual({ error: "trigger" });
@@ -329,7 +344,13 @@ describe("routineSaveRequest", () => {
     const opened = draftFromRoutine(hooked);
     expect(
       routineSaveRequest({ ...opened, webhookEnabled: false }, hooked, "bot-1", "UTC"),
-    ).toEqual({ update: { routineId: "routine-1", subscriptions: [{ kind: "git" }] } });
+    ).toEqual({
+      update: {
+        routineId: "routine-1",
+        expectedSubscriptions: [{ kind: "webhook" }, { kind: "git" }],
+        subscriptions: [{ kind: "git" }],
+      },
+    });
     expect(
       routineSaveRequest(
         { ...opened, webhookEnabled: false, githubEnabled: false },

@@ -466,6 +466,15 @@ export function routinesRoutes(ctx: RouterContext) {
         const previousWatch = parseRoutineWatch(storedWatch);
         const watch = input.watch === undefined ? previousWatch : input.watch;
         const existingSubscriptions = storedRoutineEvents(existing);
+        if (
+          input.expectedSubscriptions !== undefined &&
+          stableStringify(input.expectedSubscriptions) !== stableStringify(existingSubscriptions)
+        ) {
+          throw new ClientError(
+            "CONFLICT",
+            "Routine triggers changed. Reopen the routine to review them.",
+          );
+        }
         const previousFilter = storedWatchFilter(existing);
         const previous = legacyRoutineFromSubscriptions(existingSubscriptions);
         const nextSubscriptions =
@@ -706,6 +715,9 @@ export function routinesRoutes(ctx: RouterContext) {
               // computed from, so concurrent edits never silently overwrite
               // each other's prompt/name/notify/any other field.
               updatedAt: existing.updatedAt,
+              ...(nextSubscriptions !== undefined
+                ? { subscriptions: { equals: existing.subscriptions as Prisma.InputJsonValue } }
+                : {}),
               ...(touchesModel
                 ? {
                     modelProvider: existing.modelProvider,
