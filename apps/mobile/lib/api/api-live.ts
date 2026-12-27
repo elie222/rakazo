@@ -1,5 +1,6 @@
 import type {
   IncomingBotCall,
+  NotificationResumeReason,
   PageAskEvent,
   PageCollectionsTick,
   PageSourceTick,
@@ -39,6 +40,7 @@ type ThreadEvent = {
   botId?: string;
   type: string;
   chatOnly?: boolean;
+  cursor?: string;
   seq?: number;
   runId?: string;
   threadId?: string;
@@ -102,12 +104,19 @@ export async function subscribeRosterSignals(
   signal: AbortSignal,
   onSpaceChange: (kind: SpaceChangeKind) => void = () => {},
   onOrganizationsChange: () => void = () => {},
+  resume?: {
+    cursor: string;
+    telemetry?: { attempt?: number; reason?: NotificationResumeReason };
+  },
 ) {
   const context = await captureApiRequestContext();
   return subscribeRpcEvents(
     "notifications/subscribe",
-    {},
+    resume
+      ? { cursor: resume.cursor, ...(resume.telemetry ? { resume: resume.telemetry } : {}) }
+      : {},
     (event) => {
+      if (resume && event.cursor && !signal.aborted) resume.cursor = event.cursor;
       if (event.type === "roster") onSignal(event.chatOnly === true);
       if (event.type === "organizations") onOrganizationsChange();
       const kind = SpaceChangeKind.safeParse(event.type);
@@ -115,6 +124,8 @@ export async function subscribeRosterSignals(
     },
     signal,
     context,
+    undefined,
+    (frame) => frame,
   );
 }
 /** A page's question to its bot: the text of the bot's reply, or null when there is none. */

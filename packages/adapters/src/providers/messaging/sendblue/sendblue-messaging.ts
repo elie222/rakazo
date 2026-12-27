@@ -1,6 +1,10 @@
 import type { MessagingOutboundStatus } from "@rakazo/adapter-kit";
 import type { SendblueAdapterConfig, SendblueThreadId } from "chat-adapter-sendblue";
 import { isPermanentHttpSendError } from "../../../messaging/http-send-error.js";
+import {
+  IMESSAGE_BASE_CAPABILITIES,
+  imessageTransport,
+} from "../../../messaging/imessage-platform.js";
 import { lazyChatAdapter } from "../../../messaging/lazy-chat-adapter.js";
 import {
   asRecord,
@@ -57,7 +61,7 @@ export const sendblueMessaging = defineMessagingPlatform({
     );
     return {
       provider: "sendblue",
-      capabilities: { direct: true, groups: true, receipt: "typing" },
+      capabilities: IMESSAGE_BASE_CAPABILITIES,
       adapter,
       address: lineNumber,
       directThreadId: (address) =>
@@ -126,6 +130,5 @@ function sendblueGroupName(raw: unknown): string | null {
 
 function sendblueTransport(raw: unknown): string | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const service = (raw as { service?: unknown }).service;
-  return service === "iMessage" || service === "SMS" || service === "RCS" ? service : null;
+  return imessageTransport((raw as { service?: unknown }).service);
 }

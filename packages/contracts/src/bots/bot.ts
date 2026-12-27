@@ -6,7 +6,7 @@ import { BotAvatarSetSchema, BotAvatarValueSchema } from "./bot-avatar.js";
 import { MemoryScopeSchema } from "./bot-memory.js";
 
 /** The spawn key of the bot a new account starts with. */
-export const FIRST_BOT_SPAWN_KEY = "onboarding:first";
+export const FIRST_BOT_SPAWN_KEY = "onboarding:rakazo";
 
 export const AgentSecretSchema = z.object({
   id: Id,
@@ -104,7 +104,10 @@ export const BotSchema = z.object({
   avatarSet: BotAvatarSetSchema.optional(),
   avatarSetPinned: z.boolean().optional(),
   defaultAvatarSet: BotAvatarSetSchema.optional(),
+  /** The viewer's own setting, the inverse of `muted`; installed apps still read it. */
   notifyOnFinish: z.boolean(),
+  /** The viewer muted this bot's chat: no pushes or alerts for its news. */
+  muted: z.boolean().optional(),
   pinned: z.boolean(),
   sectionId: Id.nullable(),
   archivedAt: z.string().nullable(),
@@ -134,6 +137,9 @@ export const BotSchema = z.object({
   teamChatRules: z.string(),
   crossSpaceCommunication: z.boolean().optional(),
   dailyCheckIns: z.boolean().optional(),
+  isPrimary: z.boolean().optional(),
+  proactiveEnabled: z.boolean().optional(),
+  canBePrimary: z.boolean().optional(),
   fleetManagement: z.boolean().default(true),
   replyMode: ReplyModeSchema.default("chat"),
   conversationMode: ConversationModeSchema.default("shared"),
@@ -215,6 +221,7 @@ export const CreateBotInput = z.object({
   name: z.string().trim().min(1).max(BOT_NAME_MAX_LENGTH),
   description: z.string().max(BOT_DESCRIPTION_MAX_LENGTH).default(""),
   instructions: z.string().max(BOT_INSTRUCTIONS_MAX_LENGTH).default(""),
+  /** Whether the Space's members hear from the bot until each mutes or unmutes it. */
   notifyOnFinish: z.boolean().default(true),
   dailyCheckIns: z.boolean().optional(),
   fleetManagement: z.boolean().optional(),
@@ -231,7 +238,7 @@ export const CreateBotInput = z.object({
     .trim()
     .min(1)
     .max(120)
-    .refine((key) => !key.startsWith(AVATAR_DESIGNER_PREFIX))
+    .refine((key) => key !== FIRST_BOT_SPAWN_KEY && !key.startsWith(AVATAR_DESIGNER_PREFIX))
     .optional(),
   conversationMode: ConversationModeSchema.optional(),
 });

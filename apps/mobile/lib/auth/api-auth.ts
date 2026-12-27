@@ -23,7 +23,13 @@ import {
 } from "../api/api";
 import { clearSpace, revokeParkedSessions, revokeServerSession } from "../api/api-server";
 import { serverHeaders } from "../api/server-headers";
-import { currentSessionAccount, forgetServerSession, parkedAccounts } from "../api/server-sessions";
+import {
+  currentSessionAccount,
+  forgetServerSession,
+  invalidateAccountCache,
+  invalidateAllAccountCaches,
+  parkedAccounts,
+} from "../api/server-sessions";
 import {
   clearSessionToken,
   currentSessionGeneration,
@@ -297,6 +303,8 @@ export async function signOut(options: { allAccounts?: boolean } = {}) {
   }
   // The local session clears first: a server that accepts the connection but never answers
   // must not keep this device signed in for the delivery's request timeout.
+  if (options.allAccounts) invalidateAllAccountCaches();
+  else invalidateAccountCache(apiBase, account?.userId);
   const sessionCleared = await clearSessionToken();
   const spaceCleared = await clearSpace();
   if (!sessionCleared || !spaceCleared) throw new Error(t`Could not clear the local session`);
@@ -333,6 +341,7 @@ export async function deleteAccount(password?: string, token?: string) {
       authResponseErrorText(response.status, body, invalidJson, t`Could not delete account`),
     );
   }
+  invalidateAccountCache(apiBase, account?.userId);
   await clearSessionToken();
   await clearSpace();
   await forgetServerSession(apiBase);

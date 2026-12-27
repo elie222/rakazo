@@ -3,8 +3,13 @@ import { MaterialDesignIcons } from "@react-native-vector-icons/material-design-
 import type { SymbolWeight } from "expo-symbols";
 import { SymbolView } from "expo-symbols";
 import type { ComponentProps } from "react";
-import type { ColorValue } from "react-native";
+import type { ColorValue, ViewStyle } from "react-native";
 import { useMobileTokens } from "../../lib/native/native";
+
+/** SF Symbols whose glyph sits off-center in UIImageView's aspect-fit box. */
+const IOS_OPTICAL_OFFSETS: Readonly<Record<string, ViewStyle>> = {
+  "square.and.arrow.up": { transform: [{ translateY: -1.5 }] },
+};
 
 export function NativeSymbol({
   ios,
@@ -31,6 +36,7 @@ export function NativeSymbol({
       tintColor={tint}
       weight={weight}
       resizeMode="scaleAspectFit"
+      style={IOS_OPTICAL_OFFSETS[ios]}
       fallback={
         typeof android === "string" ? (
           <Ionicons name={android} size={size} color={tint} />

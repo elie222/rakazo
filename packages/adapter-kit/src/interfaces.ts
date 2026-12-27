@@ -41,6 +41,7 @@ import type {
   RemoteDiskMount,
   SandboxCapabilities,
   SandboxDestroyOptions,
+  SandboxStopOptions,
   SandboxStopResult,
   ScreenRequest,
   ScreenSession,
@@ -64,16 +65,7 @@ import type {
   MemorySearchRequest,
   MemorySearchResult,
   MemorySnapshot,
-  SemanticMemoryCapabilities,
-  SemanticMemoryConversationRequest,
-  SemanticMemoryForgetRequest,
-  SemanticMemoryPurgeHistoryRequest,
-  SemanticMemoryRecallRequest,
-  SemanticMemoryReflectRequest,
-  SemanticMemoryResponse,
-  SemanticMemoryResult,
-  SemanticMemorySaveRequest,
-} from "./memory.js";
+} from "./memory/memory.js";
 import type {
   MessagingInboundEvent,
   MessagingInboundMessage,
@@ -117,6 +109,8 @@ import type {
   BrowserNavigateResult,
   BrowserPurchaseCheckRequest,
   BrowserPurchaseCheckResult,
+  BrowserRunRequest,
+  BrowserRunResult,
   BrowserSnapshotRequest,
   BrowserSnapshotResult,
   PageBrowserCommand,
@@ -309,7 +303,7 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
   stop(
     computer: ComputerRef,
     context: AdapterContext,
-    options?: { discardUnsaved?: boolean },
+    options?: SandboxStopOptions,
   ): Promise<SandboxStopResult>;
   /** Checks that the original provider connection can be resolved without starting the computer. */
   assertDestroyConnection?(computer: ComputerRef, signal: AbortSignal): Promise<void>;
@@ -400,6 +394,11 @@ export interface ManagedConnectorProvider
 }
 
 export interface MemoryStore {
+  /** Read the two shared prompt scopes together. Private member documents stay separate. */
+  readSharedContext?(
+    botId: string,
+    context: AdapterContext,
+  ): Promise<{ bot: MemorySnapshot; user: MemorySnapshot }>;
   describe(): AdapterDescriptor<MemoryCapabilities>;
   read(request: MemoryReadRequest, context: AdapterContext): Promise<MemorySnapshot>;
   search(request: MemorySearchRequest, context: AdapterContext): Promise<MemorySearchResult[]>;
@@ -414,50 +413,6 @@ export interface MemoryStore {
     files: AsyncIterable<PortableFile>,
     context: AdapterContext,
   ): Promise<MemoryRevision>;
-}
-
-/** Optional semantic memory. Durable Markdown memory remains owned by MemoryStore. */
-export interface SemanticMemoryProvider {
-  /** Required by retainConversation: an opaque version that changes with endpoint or credentials. */
-  readonly connectionIdentity?: string;
-  describe(): AdapterDescriptor<SemanticMemoryCapabilities>;
-  recall(
-    request: SemanticMemoryRecallRequest,
-    context: AdapterContext,
-  ): Promise<SemanticMemoryResponse<SemanticMemoryResult[]>>;
-  save(
-    request: SemanticMemorySaveRequest,
-    context: AdapterContext,
-  ): Promise<SemanticMemoryResponse>;
-  purgeHistory(
-    request: SemanticMemoryPurgeHistoryRequest,
-    context: AdapterContext,
-  ): Promise<SemanticMemoryResponse>;
-  /** Optional durable forget. Providers without a forget verb omit this. */
-  forget?(
-    request: SemanticMemoryForgetRequest,
-    context: AdapterContext,
-  ): Promise<SemanticMemoryResponse<{ id: string; expired: boolean; reason: string | null }>>;
-  /**
-   * Optional: learn from one finished turn of a bot's conversation. Resolves once the turn is
-   * submitted. `pending` is an opaque token while the provider is still storing it: poll
-   * `retainedConversationSettled` with it until settled, so a purgeHistory after that removes the
-   * turn. A provider that can return `pending` must implement `retainedConversationSettled`.
-   */
-  retainConversation?(
-    request: SemanticMemoryConversationRequest,
-    context: AdapterContext,
-  ): Promise<SemanticMemoryResponse<{ pending?: string }>>;
-  /** Optional: whether a turn `retainConversation` answered with `pending` is stored now. */
-  retainedConversationSettled?(
-    pending: string,
-    context: AdapterContext,
-  ): Promise<SemanticMemoryResponse<{ settled: boolean }>>;
-  /** Optional: answer a question by reasoning over the bot's memory. */
-  reflect?(
-    request: SemanticMemoryReflectRequest,
-    context: AdapterContext,
-  ): Promise<SemanticMemoryResponse<string>>;
 }
 
 export interface AgentRuntime {
@@ -701,10 +656,21 @@ export interface SecretStore {
   close(): Promise<void>;
 }
 
+export interface ChangeHistoryStats {
+  connected: boolean;
+  historySize: number;
+  evicted: boolean;
+  listenerUptimeMs: number | null;
+}
+
 export interface RealtimeFanout {
   describe(): AdapterDescriptor<{ distributed: boolean; push: boolean }>;
   publish(topic: string, payload: string): Promise<void>;
   subscribe(topic: string, onMessage: (payload: string) => void): Promise<() => Promise<void>>;
+  /** Ordered, content-free change signals since a known checkpoint. Missing history requires a full refresh. */
+  changeCursor?(): string | undefined;
+  changesSince?(cursor: string): { topic: string; payload: string }[] | undefined;
+  changeHistoryStats?(): ChangeHistoryStats;
   watchConnection?(listener: (connected: boolean) => void): () => void;
   close(): Promise<void>;
 }
@@ -951,6 +917,12 @@ export interface BrowserProvider {
     request: BrowserActRequest,
     context: AdapterContext,
   ): Promise<BrowserActResult>;
+  /** Execute a Playwright script against the live Chrome CDP session (Code Mode). */
+  run?(
+    computer: ComputerRef,
+    request: BrowserRunRequest,
+    context: AdapterContext,
+  ): Promise<BrowserRunResult>;
   /**
    * Whether these clicks, or a click or key on the screen, would complete a purchase, without acting.
    * A browser that cannot tell, such as an older computer image, answers none. A check that started

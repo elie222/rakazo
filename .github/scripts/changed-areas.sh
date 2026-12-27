@@ -17,6 +17,13 @@
 # tests in other packages read; none otherwise. Renames count both paths.
 set -euo pipefail
 
+# A release pull request (branch release/vX.Y.Z) runs every suite.
+if [[ "${HEAD_REF:-}" == release/v* ]]; then
+  for area in web e2e www native compose computer_lifecycle all_packages; do echo "$area=true"; done
+  echo "unit_shards=[1,2,3,4]"
+  exit 0
+fi
+
 # The workspace packages apps/www depends on, directly or through each other.
 WWW_PACKAGES="contracts core ui-tokens ui-web"
 
@@ -60,6 +67,10 @@ while IFS= read -r file; do
     examples/*) all_packages=true ;;
     # Markdown outside docs/, apps/www/, examples/, and apps/cli/README.md affects no code.
     *.md) continue ;;
+    # E2E specs and helpers are checked by Web E2E and e2e/tsconfig.json, not unit tests;
+    # keep fixtures in unit_packages because testkit reads apps/web/e2e/fixtures/app-marks.
+    apps/web/e2e/fixtures/*) unit_packages=true ;;
+    apps/web/e2e/*) ;;
     apps/*/* | packages/*/* | infra/sandboxes/supervisor/* | infra/updater/*) unit_packages=true ;;
     .agents/skills/pr-watch/* | .agents/skills/translate/*) all_packages=true ;;
     .agents/* | .claude/*) ;;
@@ -108,6 +119,11 @@ while IFS= read -r file; do
       packages/adapters/src/storage/workspace-save-*)
       native=true
       ;;
+    # What the desktop app's native stack runs from the server bundle (the Windows package check).
+    packages/db/src/database/deferred-migrations.ts | apps/api/src/cli/migrate-database.ts | \
+      scripts/build-server.mjs | scripts/build-server-bundle.mjs)
+      native=true
+      ;;
     infra/compose/*) compose=true ;;
   esac
   case "$file" in
@@ -130,6 +146,10 @@ while IFS= read -r file; do
     .github/workflows/ci.yml | .github/workflows/test-suites.yml | .github/workflows/playwright.yml) ;;
     .github/workflows/*) continue ;;
     apps/www/* | docs/*) continue ;;
+    apps/web/e2e/*)
+      e2e=true
+      continue
+      ;;
     apps/web/* | packages/ui-web/* | packages/chat-ui/* | packages/i18n/locales/en/*)
       web=true
       e2e=true

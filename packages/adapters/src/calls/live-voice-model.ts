@@ -3,6 +3,7 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
+import { LIVE_VOICE_LONGEST_PAUSE_MS } from "@rakazo/contracts/voice-live";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { LIVE_VOICE_HANDED_OVER, LIVE_VOICE_TOOL_REPLIES } from "./live-voice.prompt.js";
 
@@ -48,6 +49,8 @@ export class LiveVoiceModel {
   private callerSpoke = false;
   /** A renewed session remarks on what it was told, which is not for the caller to hear. */
   private muted = false;
+  /** A remark kept to itself had a marked pause; for the caller it lasts until the next audio. */
+  private mutedPause = false;
   /** What the model was given to say and has not said; `marked` when it marks that line. */
   private unsaid: { text: string; marked: boolean }[] = [];
 
@@ -147,8 +150,14 @@ export class LiveVoiceModel {
     if (
       this.muted &&
       (event.type === "audio" || (event.type === "transcript" && event.speaker === "agent"))
-    )
+    ) {
+      if (event.type === "audio" && event.pauseMs !== undefined) this.mutedPause = true;
       return;
+    }
+    if (event.type === "audio" && this.mutedPause) {
+      event = { ...event, pauseMs: LIVE_VOICE_LONGEST_PAUSE_MS };
+      this.mutedPause = false;
+    }
     if (event.type === "transcript") {
       this.note(`${event.speaker === "party" ? "User" : "You"}: ${event.text}`);
       this.lastSpeaker = event.speaker;

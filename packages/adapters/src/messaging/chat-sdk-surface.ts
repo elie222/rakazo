@@ -24,6 +24,7 @@ import type { Adapter, Attachment, Message, PostableMarkdown, Root, Thread } fro
 import { Chat, isLinkNode, paragraph, parseMarkdown, root, text, toPlainText, walkAst } from "chat";
 import { getLarkTextParts } from "../providers/messaging/lark/text-parts.js";
 import { retryAfterSeconds } from "./http-send-error.js";
+import { transportVerifiesSender } from "./imessage-platform.js";
 
 /** Link destinations, omitting platforms that cannot currently verify one. */
 export function messagingAddresses(
@@ -121,6 +122,8 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
    * `broadcastReply`. `threadId` is the adapter's own.
    */
   postBroadcast?: (threadId: string, message: string | PostableMarkdown) => Promise<{ id: string }>;
+  /** Runs `post` so its messages show `botName` as their author. */
+  postAs?: <T>(botName: string, post: () => Promise<T>) => Promise<T>;
   /** A link that opens a message, for platforms with `messageLinks`; null when none is found. */
   getMessageLink?: (threadId: string, handle: string) => Promise<string | null>;
   /**
@@ -151,6 +154,16 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
    */
   departures?: (raw: unknown) => { addresses: string[]; botLeft: boolean } | undefined;
   channelName?: (raw: unknown) => string | null;
+  /**
+   * Looks up a group conversation's current metadata (display name and/or roster) when its raw
+   * payload carries none, so removed members stop receiving new group messages. `threadId` is the
+   * adapter's own.
+   */
+  fetchGroupInfo?: (threadId: string) => Promise<{
+    channelName?: string | null;
+    participants?: string[];
+    rosterAt?: Date;
+  } | null>;
   /**
    * Looks up a group conversation's name when its raw payload carries none (Slack events name
    * only the channel id). `threadId` is the adapter's own.
@@ -257,10 +270,9 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
         await fillAttachmentSizes(platform, message);
         const inbound = this.toInbound(mounted, thread.id, thread.isDM, message, edited);
         if (!inbound) return;
-        const event =
-          inbound.isDirect || inbound.channelName
-            ? inbound
-            : { ...inbound, channelName: await lookUpChannelName(platform, thread.id) };
+        const event = inbound.isDirect
+          ? inbound
+          : await enrichGroupMetadata(platform, thread.id, inbound);
         try {
           await this.sink?.(event);
         } catch (error) {
@@ -385,16 +397,18 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     const text = outbound?.markdown ? { markdown: request.body } : request.body;
     try {
       const threadId = toAdapterThreadId(mounted, request.threadId);
-      const postOnce = mounted.platform.postOnce;
-      const sent = request.broadcastToChannel
-        ? await postBroadcast!(threadId, text)
-        : postOnce && request.idempotencyKey && !attachment
-          ? await postOnce(threadId, text, request.idempotencyKey)
-          : await mounted.chat
-              .thread(threadId)
-              .post(
-                attachment ? attachmentMessage(outbound?.photo, request.body, attachment) : text,
-              );
+      const { postAs, postOnce } = mounted.platform;
+      const post = async () =>
+        request.broadcastToChannel
+          ? await postBroadcast!(threadId, text)
+          : postOnce && request.idempotencyKey && !attachment
+            ? await postOnce(threadId, text, request.idempotencyKey)
+            : await mounted.chat
+                .thread(threadId)
+                .post(
+                  attachment ? attachmentMessage(outbound?.photo, request.body, attachment) : text,
+                );
+      const sent = await (request.botName && postAs ? postAs(request.botName, post) : post());
       const handle = "id" in sent && typeof sent.id === "string" ? sent.id : "";
       const transport =
         "transport" in sent && typeof sent.transport === "string" ? sent.transport : undefined;
@@ -648,10 +662,12 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     const attachments = inboundAttachments(message);
     const departures = isDirect ? undefined : platform.departures?.(message.raw);
     const rosterAt = isDirect ? undefined : (platform.rosterAt?.(message.raw) ?? undefined);
+    const senderUnverified = Boolean(platform.transport && !transportVerifiesSender(transport));
     const base: MessagingInboundMessage = {
       type: "message",
       provider: platform.provider,
       ...(transport ? { transport } : {}),
+      ...(senderUnverified ? { senderUnverified: true as const } : {}),
       handle: message.id,
       ...(edited ? { editId: message.metadata.editedAt?.toISOString() ?? randomUUID() } : {}),
       ...(sentAt && !Number.isNaN(sentAt.getTime()) ? { sentAt } : {}),
@@ -706,6 +722,38 @@ function attachmentMessage(
 
 /** Time the platform has to name a group conversation, within its webhook. */
 const CHANNEL_NAME_LOOKUP_MS = 1_000;
+
+/** Fills in missing group name and/or roster from the platform, within the webhook budget. */
+async function enrichGroupMetadata(
+  platform: MessagingPlatform,
+  threadId: string,
+  inbound: MessagingInboundMessage,
+): Promise<MessagingInboundMessage> {
+  let next = inbound;
+  if (platform.fetchGroupInfo && (!next.channelName || next.participants.length === 0)) {
+    const signal = deadlineSignal(CHANNEL_NAME_LOOKUP_MS);
+    const info = await bestEffort(
+      "look up a group conversation's metadata",
+      withAbort((async () => platform.fetchGroupInfo!(threadId))(), signal),
+    );
+    if (info) {
+      next = {
+        ...next,
+        ...(!next.channelName && info.channelName ? { channelName: info.channelName } : {}),
+        ...(next.participants.length === 0 && info.participants?.length
+          ? {
+              participants: info.participants,
+              ...(info.rosterAt ? { rosterAt: info.rosterAt } : {}),
+            }
+          : {}),
+      };
+    }
+  }
+  if (!next.channelName && platform.fetchChannelName) {
+    next = { ...next, channelName: await lookUpChannelName(platform, threadId) };
+  }
+  return next;
+}
 
 /** A group conversation's name from the platform, or null when it is slow, fails or has none. */
 async function lookUpChannelName(

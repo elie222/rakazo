@@ -35,6 +35,7 @@ function fixture(
     botId: "fixture-bot",
     threadId: "fixture-thread",
     taskId: "fixture-task",
+    prompt: "Read evidence then complete the fixture.",
     spaceId: "fixture-space",
     userId: "fixture-owner",
     status: "queued",
@@ -44,7 +45,6 @@ function fixture(
     checkpoint: null,
     sourceMessageId: null as string | null,
   };
-  const task = { id: run.taskId, prompt: "Read evidence then complete the fixture." };
   const replyBlocks = [
     {
       kind: "image",
@@ -156,7 +156,6 @@ function fixture(
           return { count: 1 };
         },
       },
-      task: { findUniqueOrThrow: async () => task, updateMany: async () => ({ count: 1 }) },
       bot: {
         ...empty,
         update: async () => ({}),
@@ -218,8 +217,12 @@ function fixture(
         findFirst: async () => ({ id: "fixture-key", ciphertext: "fixture-ciphertext" }),
       },
       $queryRaw: async () => [],
-      $executeRaw: async (sql: TemplateStringsArray, result: string, idempotencyKey: string) => {
-        if (!sql[0]!.includes("UPDATE external_effects SET result")) return 0;
+      $executeRaw: async (
+        sql: TemplateStringsArray | { text: string },
+        result: string,
+        idempotencyKey: string,
+      ) => {
+        if ("text" in sql || !sql[0]?.includes("UPDATE external_effects SET result")) return 0;
         const effect = effects.find((row) => row.idempotencyKey === idempotencyKey);
         return effect ? Object.assign(effect, { result: JSON.parse(result) }) && 1 : 0;
       },
@@ -325,7 +328,9 @@ function fixture(
       discoverTools: async () => [
         {
           name: toolName,
-          description: "Write the fixture",
+          // Discovery can still run in parallel and pause on an explicit Ask rule.
+          toolDiscovery: toolName === "fixture_read",
+          description: toolName === "fixture_read" ? "Look up a tool" : "Write the fixture",
           inputSchema: {
             type: "object",
             properties: { content: { type: "string" } },
@@ -381,7 +386,6 @@ function fixture(
     executor,
     prisma,
     run,
-    task,
     effects,
     finalizeRun,
     pauseRunForInput,
@@ -595,7 +599,7 @@ describe("executor paused transcript", () => {
               (call: { type: string }) => call.type === "toolCall",
             ).arguments = { content: "different-content" };
             checkpoint.result = JSON.stringify(saved);
-            state.task.prompt = "Write different-content instead.";
+            state.run.prompt = "Write different-content instead.";
             state.run.status = "queued";
             await state.executor.continueRun(state.run.id, "fixture-worker");
           }
@@ -706,7 +710,6 @@ describe("executor paused transcript", () => {
       ],
     });
     try {
-      // A rule can make a read ask too; only reads still run together.
       const state = fixture(model.model, false, "fixture_read");
       state.reads.mockImplementation(async (_computer, path) => {
         if (path === "late.txt") await late.promise;
@@ -1081,7 +1084,7 @@ describe("executor paused transcript", () => {
           if (effect.status === "intended") effect.status = "approved";
         state.run.status = "queued";
         if (pause === "request_takeover") state.run.checkpoint = "takeover" as never;
-        state.task.prompt = "Two";
+        state.run.prompt = "Two";
         await state.executor.continueRun(state.run.id, "fixture-worker");
         model.assertComplete();
         expect(model.requests).toHaveLength(3);

@@ -135,14 +135,17 @@ it("keeps to itself what a new session remarks, unless the caller waits for a re
   opened[1]!.emit(said("agent", "Got it."));
   expect(events).toEqual([]);
   opened[1]!.emit({ type: "audio", payload: "another remark" });
+  opened[1]!.emit({ type: "audio", payload: "after a pause", pauseMs: 300 });
   opened[1]!.emit({ type: "party_speaking" });
   vi.advanceTimersByTime(100);
   opened[1]!.emit({ type: "audio", payload: "reply" });
+  opened[1]!.emit({ type: "audio", payload: "more of it" });
   opened[1]!.emit(said("party", "How much is it?"));
   opened[1]!.emit(said("agent", "Ten."));
   expect(events).toEqual([
     { type: "party_speaking" },
-    { type: "audio", payload: "reply" },
+    { type: "audio", payload: "reply", pauseMs: 1_000 },
+    { type: "audio", payload: "more of it" },
     said("party", "How much is it?"),
     said("agent", "Ten."),
   ]);

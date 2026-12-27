@@ -989,6 +989,8 @@ describe("sandbox supervisor input containment", () => {
     expect(oldestIdleScreen(assigned, 3)).toBe("researcher");
     expect(releaseAssignedScreen(assigned, "writer", "run-1:1")).toBeUndefined();
     expect(assigned.get("writer")?.releasing).toBeUndefined();
+    completeReleasedScreen(assigned, "writer", 0);
+    expect(assigned.get("writer")?.leaseId).toBe("run-2:2");
   });
 
   it("keeps a warm slot evictable when a viewer repeats the completed run lease", () => {

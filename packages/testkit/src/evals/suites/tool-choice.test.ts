@@ -264,7 +264,7 @@ describe("tool-choice grading", () => {
     const base = { id: "x", area: "settings", kind: "guard", prompt: "p", purpose: "p" } as const;
     for (const others of [
       { calls: [{ tool: "spawn_bot", args: { instructions: "*" } }] },
-      { anyOf: [{ tool: "skill_create", args: { description: "*" } }] },
+      { anyOf: [{ tool: "skill_manage", args: { description: "*" } }] },
       { calls: [{ tool: "update_bot", args: { bot_id: "*", instructions: "*" } }] },
     ]) {
       const scenario = toolChoiceEvalCase({ ...base, expect: others });
@@ -439,7 +439,7 @@ describe("tool-choice grading", () => {
       purpose: "p",
       group: { name: "Ops", members: { Mira: "Runs infrastructure." } },
       prompt: "Hi",
-      expect: { notCalls: ["post_to_group"] },
+      expect: { notCalls: ["message_group"] },
     });
     expect(scenario.group).toEqual({
       name: "Ops",

@@ -253,12 +253,14 @@ function GroupSettingsForm({ groupId, spaceId }: { groupId: string; spaceId?: st
             style={{ marginTop: 16 }}
           />
         ) : null}
-        <NativeActionButton
-          label={t`Delete group`}
-          onPress={remove}
-          prominence="destructive"
-          style={{ marginTop: 16 }}
-        />
+        {group?.canDelete !== false ? (
+          <NativeActionButton
+            label={t`Delete group`}
+            onPress={remove}
+            prominence="destructive"
+            style={{ marginTop: 16 }}
+          />
+        ) : null}
       </ScrollView>
     </>
   );

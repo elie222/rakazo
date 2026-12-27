@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { i18n } from "@lingui/core";
-import type { LoginFieldInput } from "@rakazo/contracts";
+import type { CardAnswer, LoginFieldInput } from "@rakazo/contracts";
 import {
   AGENT_IMPORT_ASK_ACTION_ID,
   BLOCKED_ITEM_ANSWER,
@@ -79,7 +79,7 @@ async function render(
   block: AskBlock,
   onDismiss: () => Promise<void> = async () => undefined,
   onAnswer: (
-    text: string,
+    text: CardAnswer["answer"],
     fields?: LoginFieldInput[],
     remember?: false,
   ) => Promise<void> = async () => undefined,
@@ -422,6 +422,77 @@ it("opens the agent import from a first bot's opening question instead of answer
   await renderCard(block);
   expect(button("BMove from another assistant")).toBeUndefined();
   expect(button("AParis")).toBeDefined();
+});
+
+it("sends a set of choices only after confirmation and preserves the receipt", async () => {
+  const block: AskBlock = {
+    kind: "ask",
+    text: "Which cities?",
+    status: "pending",
+    multiple: true,
+    actions: [
+      { id: "paris", label: "Paris" },
+      { id: "london", label: "London" },
+      { id: "rome", label: "Rome" },
+    ],
+  };
+  let pending!: ReturnType<typeof deferred<void>>;
+  const onAnswer = vi.fn(() => {
+    pending = deferred<void>();
+    return pending.promise;
+  });
+  await render(block, undefined, onAnswer);
+  expect(button("Send")!.disabled).toBe(true);
+  const boxes = container.querySelectorAll<HTMLElement>('[role="checkbox"]');
+  await act(async () => boxes[0]!.click());
+  expect(boxes[0]!.getAttribute("aria-checked")).toBe("true");
+  for (const index of [1, 0, 2]) await act(async () => boxes[index]!.closest("label")!.click());
+  expect(boxes[0]!.getAttribute("aria-checked")).toBe("false");
+  expect(container.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(2);
+  expect(onAnswer).not.toHaveBeenCalled();
+  await act(async () => boxes[3]!.click());
+  expect(button("Send")!.disabled).toBe(true);
+  await type("Your answer", "Lisbon");
+  // Escape closes and clears the custom field.
+  await act(async () => {
+    container
+      .querySelector<HTMLInputElement>('input[aria-label="Your answer"]')!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(container.querySelector('input[aria-label="Your answer"]')).toBeNull();
+  await act(async () => boxes[3]!.click());
+  await type("Your answer", "Lisbon");
+  // Enter submits and shows Sending… while the request is in flight.
+  await act(async () => {
+    container
+      .querySelector<HTMLInputElement>('input[aria-label="Your answer"]')!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(button("Sending…")).toBeDefined();
+  await act(async () => {
+    pending.resolve();
+    await flush();
+  });
+  expect(onAnswer.mock.calls).toEqual([
+    [{ selectedIds: ["london", "rome"], otherAnswer: "Lisbon" }],
+  ]);
+  expect(container.textContent).not.toContain("Paris");
+  await render({
+    ...block,
+    status: "answered",
+    answer: "London, Rome, Lisbon",
+    otherAnswer: "Lisbon",
+    selectedIds: ["london", "rome"],
+  });
+  expect(container.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(3);
+  expect(container.textContent).toContain("Lisbon");
+  expect(button("Send")).toBeUndefined();
+
+  // A plain-string answer on a multi-select card renders as a checkbox without a letter badge.
+  await render({ ...block, status: "answered", answer: "Tokyo" });
+  expect(container.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(1);
+  expect(container.textContent).toContain("Tokyo");
+  expect(container.querySelector("button")).toBeNull();
 });
 
 it("keeps only the chosen option of an answered question, labelled as the answer", async () => {

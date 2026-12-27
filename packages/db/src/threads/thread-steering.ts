@@ -46,8 +46,26 @@ export async function claimSteering(
   prisma: PrismaClient,
   input: ClaimSteeringInput,
 ): Promise<ClaimedSteeringMessage[]> {
-  // Runs claim before every model turn, so a briefly saturated pool must not fail the run.
-  return withTransactionRetry(() => claimSteeringOnce(prisma, input));
+  // A committed message addressed to this run or waiting for a run is the only
+  // reason to enter the locking transaction. Concurrent sends after this snapshot
+  // stay pending for the next steering check or continuation. Never claim from
+  // this broad probe — the transaction checks the lease, sender and channel.
+  return withTransactionRetry(async () => {
+    if (
+      prisma.steeringMessage &&
+      !(await prisma.steeringMessage.findFirst({
+        where: {
+          botId: input.botId,
+          OR: [{ runId: null }, { runId: input.runId }],
+          id: input.seenIds.length ? { notIn: input.seenIds } : undefined,
+        },
+        select: { id: true },
+      }))
+    )
+      return [];
+    // Runs claim before every model turn, so a briefly saturated pool must not fail the run.
+    return claimSteeringOnce(prisma, input);
+  });
 }
 
 async function claimSteeringOnce(
@@ -407,24 +425,14 @@ export async function createPendingSteeringRun(
   const batch = pending.filter((item) => steeringOrigin(item) === origin && item.userId === userId);
   const source = batch.at(-1)!;
   const modelPin = continuationModelPin(batch);
-  const task = await tx.task.create({
-    data: {
-      spaceId: input.spaceId,
-      botId: input.botId,
-      threadId: input.threadId,
-      userId,
-      prompt: automatic
-        ? blocksToAgentHistoryText(storedMessageBlocks(source.message))
-        : STEERING_CONTINUATION_PROMPT,
-      status: "queued",
-    },
-  });
   const run = await tx.run.create({
     data: {
       spaceId: input.spaceId,
       botId: input.botId,
       threadId: input.threadId,
-      taskId: task.id,
+      prompt: automatic
+        ? blocksToAgentHistoryText(storedMessageBlocks(source.message))
+        : STEERING_CONTINUATION_PROMPT,
       userId,
       status: "queued",
       // A private continuation is a follow-up the owner wrote only when every message in it came
@@ -522,7 +530,6 @@ export async function handQueuedRunToWorkingRun(
           spaceId: true,
           botId: true,
           threadId: true,
-          taskId: true,
           userId: true,
           routine: { select: { watch: true } },
         },
@@ -564,7 +571,7 @@ export async function handQueuedRunToWorkingRun(
         data: { status: "completed", startedAt: now, completedAt: now, wakeAt: null },
       });
       if (ended.count !== 1) return null;
-      await tx.task.update({ where: { id: queued.taskId }, data: { status: "completed" } });
+
       const blocks: MessageBlock[] = [{ kind: "delivery" }, { kind: "text", text: input.text }];
       const message = await createThreadMessageInTransaction(tx, {
         threadId: queued.threadId,

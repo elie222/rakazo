@@ -37,11 +37,16 @@ public class RakazoLiveAudioModule: Module {
   public func definition() -> ModuleDefinition {
     Name("RakazoLiveAudio")
     Constant("supportsTurnTiming") { true }
-    Events("onAudio", "onPlaybackStarted", "onPlaybackDrained", "onFailed", "onMeetingBlock", "onMeetingError")
+    Constant("supportsPauses") { true }
+    Constant("reportsGaps") { true }
+    Events("onAudio", "onPlaybackStarted", "onPlaybackDrained", "onPlaybackGap", "onFailed", "onMeetingBlock", "onMeetingLevel", "onMeetingError")
 
     OnCreate {
       self.meeting.onBlock = { [weak self] uri, index in
         self?.sendEvent("onMeetingBlock", ["uri": uri, "index": index])
+      }
+      self.meeting.onLevel = { [weak self] uri, level in
+        self?.sendEvent("onMeetingLevel", ["uri": uri, "level": level])
       }
       self.meeting.onError = { [weak self] uri in
         self?.sendEvent("onMeetingError", ["uri": uri])
@@ -67,10 +72,10 @@ public class RakazoLiveAudioModule: Module {
       try self.queue.sync { try self.start(sampleRate: sampleRate) }
     }
 
-    Function("play") { (base64: String) in
+    Function("play") { (base64: String, pauseMs: Double?) in
       self.queue.async {
         guard self.running, let data = Data(base64Encoded: base64) else { return }
-        self.player?.enqueue(data)
+        self.player?.enqueue(data, afterPause: pauseMs.map { $0 / 1000 })
       }
     }
 
@@ -110,6 +115,11 @@ public class RakazoLiveAudioModule: Module {
     let player = LiveSpeechPlayer(format: playbackFormat, queue: queue)
     player.onStarted = { [weak self] in self?.sendEvent("onPlaybackStarted", [:]) }
     player.onDrained = { [weak self] in self?.sendEvent("onPlaybackDrained", [:]) }
+    player.onGap = { [weak self] length, late in
+      self?.sendEvent("onPlaybackGap", [
+        "ms": Int((length * 1000).rounded()), "lateMs": Int((late * 1000).rounded()),
+      ])
+    }
     self.player = player
     running = true
     // Voice processing can change the route and stop the engine as soon as it has started.

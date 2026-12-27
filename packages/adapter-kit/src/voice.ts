@@ -74,8 +74,11 @@ export interface RealtimeVoiceTool {
 export type RealtimeAudioFormat = "pcmu_8k" | "pcm16_24k";
 
 export type RealtimeVoiceEvent =
-  /** Base64 audio in the session's `audioFormat` to play. */
-  | { type: "audio"; payload: string; itemId?: string }
+  /**
+   * Base64 audio in the session's `audioFormat` to play. A session that leaves out the silence
+   * between sentences says with `pauseMs` how much of it came before this chunk, up to a second.
+   */
+  | { type: "audio"; payload: string; itemId?: string; pauseMs?: number }
   /** The far end started talking: stop playing what is queued. */
   | { type: "speech_started"; audioStartMs?: number; itemId?: string }
   | { type: "speech_partial"; delta: string }

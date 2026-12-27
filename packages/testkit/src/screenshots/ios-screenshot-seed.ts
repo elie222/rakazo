@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import type { BotSecretDestination, MessageBlock } from "@rakazo/contracts";
 import { encodeCardSecret, encodeContactSecret, encodeLoginSecret } from "@rakazo/contracts";
-import { allocateTicketNumber, createDb, createThreadMessage, ensureBoard } from "@rakazo/db";
+import { createDb, createThreadMessage } from "@rakazo/db";
 import { pageViewerCode } from "@rakazo/page-kit/compile";
 import { PNG } from "pngjs";
 import { sessionCookieHeader } from "../index.js";
@@ -339,7 +339,6 @@ export async function seedIosScreenshotFixture(input: {
       spaceId: me.spaceId,
       userId: me.userId,
     });
-    await ensureTickets(db.prisma, me.spaceId, me.userId, [researcher.id, writer.id]);
     await ensureMemoryNotes(db.prisma, {
       spaceId: me.spaceId,
       userId: me.userId,
@@ -568,23 +567,13 @@ async function ensureActivity(
     where: { threadId: input.threadId, role: "user" },
     select: { id: true },
   });
-  const task = await prisma.task.create({
-    data: {
-      spaceId: input.spaceId,
-      userId: input.userId,
-      botId: input.botId,
-      threadId: input.threadId,
-      prompt: "Prepare the fixture workspace",
-      status: "completed",
-    },
-  });
   await prisma.run.create({
     data: {
       spaceId: input.spaceId,
       userId: input.userId,
       botId: input.botId,
       threadId: input.threadId,
-      taskId: task.id,
+      prompt: "Prepare the fixture workspace",
       status: "completed",
       trigger: "user",
       modelProvider: "scripted",
@@ -723,34 +712,6 @@ async function ensurePayments(
       create: { operationKey, ...data },
       update: data,
     });
-  }
-}
-
-/** Board cards in several columns, with the board turned on in Labs so it shows. */
-async function ensureTickets(
-  prisma: ReturnType<typeof createDb>["prisma"],
-  spaceId: string,
-  userId: string,
-  botIds: string[],
-) {
-  await prisma.user.update({ where: { id: userId }, data: { labs: ["board"] } });
-  const board = await ensureBoard(prisma, spaceId);
-  if (await prisma.ticket.count({ where: { boardId: board.id } })) return;
-  for (const [index, ticket] of TICKETS.entries()) {
-    await prisma.$transaction(async (tx) =>
-      tx.ticket.create({
-        data: {
-          boardId: board.id,
-          spaceId,
-          number: await allocateTicketNumber(tx, board.id),
-          title: ticket.title,
-          status: ticket.status,
-          assigneeBotId: botIds[index % botIds.length],
-          createdByUserId: userId,
-          completedAt: ticket.status === "done" ? new Date() : null,
-        },
-      }),
-    );
   }
 }
 

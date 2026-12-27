@@ -303,11 +303,11 @@ async function updateSkillDraftMessage(
   }
 }
 
-export async function expireTeachingSessionIfNeeded(deps: TaughtSkillsDeps, skillId: string) {
+async function expireTeachingSessionIfNeeded(deps: TaughtSkillsDeps, skillId: string) {
   return expireTaughtSkillTeaching(deps, skillId);
 }
 
-export async function stopTeachingSession(
+async function stopTeachingSession(
   deps: TaughtSkillsDeps,
   actor: Actor,
   skillId: string,
@@ -558,22 +558,12 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
       const playbook = parsePlaybook(skill.playbook);
       const taskPrompt =
         prompt ?? formatSkillRunPrompt(skill.name || skill.goal.slice(0, 80), playbook, true);
-      const task = await deps.prisma.task.create({
-        data: {
-          spaceId: actor.spaceId,
-          botId: bot.id,
-          threadId,
-          userId: actor.userId,
-          prompt: taskPrompt,
-          status: "queued",
-        },
-      });
       const run = await deps.prisma.run.create({
         data: {
           spaceId: actor.spaceId,
           botId: bot.id,
           threadId,
-          taskId: task.id,
+          prompt: taskPrompt,
           userId: actor.userId,
           status: "queued",
           trigger: "skill",

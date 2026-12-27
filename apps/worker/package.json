@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node ../../scripts/dev-watch.mjs src/index.ts",
-    "build": "node ../../scripts/build-server.mjs src/index.ts src/health-check.ts",
+    "build": "node ../../scripts/build-server.mjs --no-viewer-runtimes src/index.ts src/health-check.ts",
     "start": "node --enable-source-maps dist/index.js",
     "check": "tsrs --noEmit -p tsconfig.json",
     "test": "vitest run --root ../.. apps/worker/src"

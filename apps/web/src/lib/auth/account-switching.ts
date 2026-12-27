@@ -100,6 +100,16 @@ export function isAddingAccount(userId: string): boolean {
   return false;
 }
 
+/** Leaves sign-in when the account already in use signed in again, as no other account arrives. */
+export function finishAddingAccount(signedInUserId: string): void {
+  try {
+    if (sessionStorage.getItem(ADDING_ACCOUNT_KEY) !== signedInUserId) return;
+  } catch {
+    return;
+  }
+  cancelAddingAccount();
+}
+
 export function cancelAddingAccount(): void {
   cancelSsoFlow();
   try {

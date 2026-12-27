@@ -1120,3 +1120,181 @@ describe("Telegram redelivery", () => {
     },
   );
 });
+
+describe("Telegram Business mode", () => {
+  function createBusinessSurface(env: Partial<MessagingEnvironmentValues> = {}) {
+    const sends: { token: string; payload: Record<string, unknown> }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init: RequestInit) => {
+        const url = new URL(input);
+        const [, botPath, method] = url.pathname.split("/");
+        const token = botPath!.replace(/^bot/, "");
+        if (method === "getMe") {
+          return Response.json({
+            ok: true,
+            result: {
+              id: token.includes("work") ? 998 : 999,
+              is_bot: true,
+              username: token.includes("work") ? "workbot" : "testbot",
+              can_connect_to_business: true,
+            },
+          });
+        }
+        if (method === "getBusinessConnection") {
+          const payload = JSON.parse(String(init.body)) as { business_connection_id: string };
+          return Response.json({
+            ok: true,
+            result: {
+              id: payload.business_connection_id,
+              user: { id: 111, is_bot: false, first_name: "Alice" },
+              user_chat_id: 111,
+              date: 1_700_000_000,
+              rights: { can_reply: true },
+              is_enabled: true,
+            },
+          });
+        }
+        if (method === "sendChatAction") return Response.json({ ok: true, result: true });
+        if (method === "sendRichMessage") {
+          return Response.json(
+            { ok: false, error_code: 404, description: "Not Found" },
+            { status: 404 },
+          );
+        }
+        if (method !== "sendMessage") throw new Error(`Unexpected Telegram method: ${method}`);
+        const payload = JSON.parse(String(init.body)) as Record<string, unknown>;
+        sends.push({ token, payload });
+        return Response.json({
+          ok: true,
+          result: {
+            message_id: 55,
+            date: 1_700_000_001,
+            chat: { id: Number(payload.chat_id), type: "private" },
+            from: { id: 999, is_bot: true, first_name: "Test Bot" },
+            text: payload.text,
+          },
+        });
+      }),
+    );
+    const surface = new ChatSdkMessagingSurface(
+      messagingPlatformsFromEnv({
+        telegramBotToken: "home-token",
+        telegramWebhookSecret: "home-secret",
+        telegramBots: [{ name: "work", botToken: "work-token", webhookSecret: "work-secret" }],
+        ...env,
+      }),
+    );
+    const inbound: MessagingInboundEvent[] = [];
+    surface.onInbound(async (event) => {
+      inbound.push(event);
+    });
+    return { surface, sends, inbound };
+  }
+
+  const businessWebhook = (secret: string, updateId: number, text = "Are you free tomorrow?") =>
+    new Request("https://rakazo.test/api/v1/messaging/webhook/telegram", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-telegram-bot-api-secret-token": secret,
+      },
+      body: JSON.stringify({
+        update_id: updateId,
+        business_message: {
+          business_connection_id: "conn-1",
+          message_id: 21,
+          date: 1_700_000_000,
+          chat: { id: 222, type: "private", first_name: "Bob" },
+          from: { id: 222, is_bot: false, first_name: "Bob" },
+          text,
+        },
+      }),
+    });
+
+  it("ignores business_message updates when TELEGRAM_BUSINESS_MODE is unset or off", async () => {
+    const { surface, inbound } = createBusinessSurface();
+    expect(
+      (await surface.handleWebhook("telegram", businessWebhook("home-secret", 201)))?.status,
+    ).toBe(200);
+    expect(inbound).toEqual([]);
+    await surface.shutdown();
+  });
+
+  it("refuses a TELEGRAM_BUSINESS_MODE value it cannot read", () => {
+    for (const telegramBusinessMode of ["yes", "enabled", "ture"]) {
+      expect(() => createBusinessSurface({ telegramBusinessMode })).toThrow(
+        "TELEGRAM_BUSINESS_MODE must be on or off",
+      );
+    }
+  });
+
+  it("enriches business messages with the connected owner and sends replies with business_connection_id", async () => {
+    const { surface, sends, inbound } = createBusinessSurface({ telegramBusinessMode: "on" });
+
+    expect(
+      (await surface.handleWebhook("telegram", businessWebhook("home-secret", 202)))?.status,
+    ).toBe(200);
+    expect(
+      (
+        await surface.handleWebhook(
+          "telegram-work",
+          businessWebhook("work-secret", 203, "Work question"),
+        )
+      )?.status,
+    ).toBe(200);
+
+    expect(inbound).toEqual([
+      expect.objectContaining({
+        type: "message",
+        provider: "telegram",
+        threadId: "telegram:biz:conn-1:222",
+        isDirect: true,
+        from: "222",
+        fromLabel: "Bob",
+        businessOwnerAddress: "111",
+        workspaceId: "biz:conn-1",
+        conversationKey: "222",
+        channelName: "Bob",
+        kind: "direct",
+        replyThreadId: null,
+        content: "Are you free tomorrow?",
+      }),
+      expect.objectContaining({
+        type: "message",
+        provider: "telegram-work",
+        threadId: "telegram-work:biz:conn-1:222",
+        businessOwnerAddress: "111",
+        workspaceId: "biz:conn-1",
+        conversationKey: "222",
+        content: "Work question",
+      }),
+    ]);
+
+    await surface.sendToThread(
+      { threadId: "telegram:biz:conn-1:222", body: "Yes, 2pm works." },
+      context,
+    );
+    await surface.sendToThread(
+      { threadId: "telegram-work:biz:conn-1:222", body: "On it." },
+      context,
+    );
+    expect(sends).toEqual([
+      {
+        token: "home-token",
+        payload: expect.objectContaining({
+          chat_id: "222",
+          business_connection_id: "conn-1",
+        }),
+      },
+      {
+        token: "work-token",
+        payload: expect.objectContaining({
+          chat_id: "222",
+          business_connection_id: "conn-1",
+        }),
+      },
+    ]);
+    await surface.shutdown();
+  });
+});

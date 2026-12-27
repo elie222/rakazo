@@ -22,7 +22,6 @@ const SPACE_CHANGE_PROCEDURES: Record<string, readonly SpaceChangeKind[]> = {
   "threads.addCartItem": ["cart"],
   "threads.clearCart": ["cart"],
   "threads.clear": ["messagePins", "cart"],
-  "threads.endCall": ["runs"],
   "threads.followUp": ["runs"],
   "skills.testRun": ["runs"],
   // Activity leaves out archived bots.

@@ -156,6 +156,7 @@ shape Kept
 // `retryRunId` is the failed run a retry would run again, "" when none is offered.
 shape Thread
   loaded: bool
+  refreshRevision: number
   rows: Row[]
   working: bool
   error: string

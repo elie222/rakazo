@@ -24,6 +24,7 @@ import {
   claimRun,
   requeueComputerRun,
   requeueInterruptedRun,
+  retryRunSetup,
   startNextWaitingRun,
 } from "../lifecycle/run-lifecycle.js";
 import { RunJobPublisher, RunStarter, RunWorkerHost } from "./run-wakeup.js";
@@ -66,16 +67,13 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
     } = {},
   ) {
     const { userId, spaceId, botId, threadId } = identity;
-    const task = await system.task.create({
-      data: { userId, spaceId, botId, threadId, prompt: "fixture", status: "queued" },
-    });
     return system.run.create({
       data: {
         userId,
         spaceId,
         botId,
         threadId,
-        taskId: task.id,
+        prompt: "fixture",
         trigger: "user",
         status: "queued",
         ...data,
@@ -639,6 +637,49 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
     } finally {
       await host.stop();
     }
+  });
+
+  it("releases the lease only when the setup failure is recorded", async () => {
+    const run = await createRun();
+    const enqueue = vi.fn(async () => undefined);
+    const deps = { prisma: system, jobs: { enqueue } } as unknown as ExecutorDeps;
+    const workerId = "worker";
+    const { fence } = (await claimRun(deps, run, workerId))!;
+    const attempt = await system.attempt.create({
+      data: { runId: run.id, fence, status: "running" },
+    });
+    const retry = (id: string) =>
+      retryRunSetup(
+        deps,
+        run,
+        { id, workerId, fence },
+        {
+          dispatchHandedOff: true,
+          heldForTakeover: false,
+          leaseValid: true,
+          resumeCheckpoint: null,
+          secrets: [],
+        },
+        new Error("fixture failure"),
+      );
+    const read = () => system.run.findUniqueOrThrow({ where: { id: run.id } });
+    await expect(retry("missing")).rejects.toMatchObject({ code: "P2025" });
+    await expect(read()).resolves.toMatchObject({
+      status: "running",
+      leaseOwner: workerId,
+      leaseFence: fence,
+    });
+    expect(enqueue).not.toHaveBeenCalled();
+    await retry(attempt.id);
+    await expect(read()).resolves.toMatchObject({ status: "queued", leaseOwner: null });
+    await expect(
+      system.attempt.findUniqueOrThrow({ where: { id: attempt.id } }),
+    ).resolves.toMatchObject({
+      status: "setup_failed",
+      finishedAt: expect.any(Date),
+      error: expect.any(String),
+    });
+    expect(enqueue).toHaveBeenCalledOnce();
   });
 
   it("refuses an interrupted attempt's requeue after the same worker has reclaimed the run", async () => {

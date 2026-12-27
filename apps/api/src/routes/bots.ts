@@ -32,7 +32,7 @@ import {
 import type {
   Actor,
   BotSecretMetadata,
-  SettingsScope,
+  UpdateBotInput,
   VaultImportInput,
   VaultImportReason,
   VaultImportResult,
@@ -44,6 +44,7 @@ import {
   botInboundPath,
   botInboundUrl,
   disabledBuiltinToolSet,
+  mergeDisabledBuiltinTools,
   noneSkipped,
   resolveBotAvatarSet,
   VaultPolicy,
@@ -54,6 +55,8 @@ import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   assertCanChangeBot,
+  assertCanRestoreLockedBot,
+  botAsSeenBy,
   botProfileLabelsChanged,
   commitBotUpdate,
   conversationModeOf,
@@ -66,6 +69,7 @@ import {
   recordSecurityEvent,
   runAsSystem,
   setBotAccess,
+  setBotNotifyFor,
   settingsTarget,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -83,25 +87,18 @@ import { enqueueBotIntroRun } from "../bots/bot-intro.js";
 import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval, memberComputersOnModeSwitch } from "../bots/bot-removal.js";
 import { anySharedAsTemplate } from "../bots/bot-template-shares.js";
+import { botUpdateAccess } from "../bots/bot-update-access.js";
+import { botUpdateData, expectedModelFor, ownMuteWrite } from "../bots/bot-update-data.js";
 import { botEmailRoutes } from "../email/bot-email-address.js";
 import type { RouterDeps } from "../router.js";
 import { restoreBotAndRoutines, resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
-import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
+import { changedBotSettings, proactiveSettingsChange } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
 import { botDetailsRoutes } from "./bot-details.js";
 import { botTemplateRoutes } from "./bot-templates.js";
 import type { RouterContext } from "./context.js";
-import { computerContext, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
-
-function vaultScope(actor: Actor, vault?: SettingsScope, everySpace?: boolean) {
-  return {
-    userId: actor.userId,
-    spaceId: actor.spaceId,
-    vault,
-    ...(everySpace ? { everySpace } : {}),
-  };
-}
+import { computerContext, THREAD_MESSAGE_PAGE_SIZE, vaultScope } from "./shared.js";
 
 /**
  * Save a vault item. One without a name is new and gets a free name from its title. One already
@@ -363,11 +360,15 @@ export function botsRoutes(ctx: RouterContext) {
       ...botTemplateRoutes(ctx),
       duplicate: authed.bots.duplicate.handler(async ({ context, input }) => {
         const source = await repos.getBot(context.actor, input.botId);
+        const sourceDefault = await deps.prisma.bot.findUnique({
+          where: { id: source.id },
+          select: { notifyOnFinish: true },
+        });
         const duplicate = await repos.createBot(context.actor, {
           name: duplicateBotName(source.name),
           description: source.description,
           instructions: source.instructions,
-          notifyOnFinish: source.notifyOnFinish,
+          notifyOnFinish: sourceDefault?.notifyOnFinish ?? true,
           dailyCheckIns: source.dailyCheckIns,
           color: source.color,
           avatarSet: resolveBotAvatarSet(source.avatarSet),
@@ -406,17 +407,12 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       update: authed.bots.update.handler(async ({ context, input }) => {
         const existing = await repos.getBot(context.actor, input.botId);
-        const modeChange =
-          input.conversationMode !== undefined &&
-          input.conversationMode !== conversationModeOf(existing);
-        await assertCanChangeBot(deps.prisma, context.actor, existing, { modeChange });
+        const modeChange = await botUpdateAccess(deps.prisma, context.actor, existing, input);
         const expectedTools = input.expectedDisabledBuiltinTools;
         if (expectedTools) {
           const current = disabledBuiltinToolSet(existing.disabledBuiltinTools);
-          if (
-            expectedTools.length !== current.size ||
-            expectedTools.some((tool) => !current.has(tool))
-          ) {
+          const expected = disabledBuiltinToolSet(expectedTools);
+          if (expected.size !== current.size || [...expected].some((tool) => !current.has(tool))) {
             throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
           }
         }
@@ -450,96 +446,115 @@ export function botsRoutes(ctx: RouterContext) {
           : input.avatarSet;
         const compareAvatar =
           input.expectedColor !== undefined || input.expectedAvatarSet !== undefined;
-        const expectedModel =
-          modelPatch || thinkingLevel !== undefined
-            ? {
-                modelProvider: existing.modelProvider,
-                modelId: existing.modelId,
-                modelCredentialId: existing.modelCredentialId ?? null,
-                thinkingLevel: existing.thinkingLevel,
-              }
-            : undefined;
-        const updated = await commitBotUpdate({
-          onModeSwitch: memberComputersOnModeSwitch(deps, context.actor, input),
-          actor: context.actor,
-          prisma: deps.prisma,
-          notify: (threadId, seq) => deps.events.notify(threadId, seq),
-          spaceId: context.actor.spaceId,
-          threadId: existing.thread.id,
-          botId: input.botId,
-          emitBotUpdated:
-            botProfileLabelsChanged({ ...input, avatarSet }) ||
-            input.expectedSettings !== undefined ||
-            input.dailyCheckIns !== undefined ||
-            input.speakInInternalMeetings !== undefined ||
-            input.speakInExternalMeetings !== undefined ||
-            input.replyMode !== undefined ||
-            modeChange,
-          expectedInstructions: input.expectedInstructions,
-          expectedModel,
-          expectedSettings: {
-            ...input.expectedSettings,
-            color: input.expectedColor,
-            avatarSet: input.expectedAvatarSet,
-          },
-          expectedUserAvatarSet: owner
-            ? { userId: existing.userId, botAvatarSet: owner.botAvatarSet }
-            : undefined,
-          expectedDisabledBuiltinTools: expectedTools ? existing.disabledBuiltinTools : undefined,
-          data: {
-            name: input.name,
-            description: input.description,
-            instructions: input.instructions,
-            notifyOnFinish: input.notifyOnFinish,
-            color: input.color,
-            avatarSet,
-            avatarSetPinned: owner && avatarSet !== resolveBotAvatarSet(owner.botAvatarSet),
-            pinned: input.pinned,
-            memoryScope: input.memoryScope,
-            sectionId: input.sectionId,
-            voiceId: input.voiceId,
-            autoSpeak: input.autoSpeak,
-            speakInInternalMeetings: input.speakInInternalMeetings,
-            speakInExternalMeetings: input.speakInExternalMeetings,
-            ...modelPatch,
-            thinkingLevel,
-            ...(input.teamChatAmbientEnabled !== undefined
-              ? { teamChatAmbientEnabled: input.teamChatAmbientEnabled }
-              : {}),
-            ...(input.teamChatRules !== undefined ? { teamChatRules: input.teamChatRules } : {}),
-            ...(input.crossSpaceCommunication !== undefined
-              ? { crossSpaceCommunication: input.crossSpaceCommunication }
-              : {}),
-            ...(input.dailyCheckIns !== undefined ? { dailyCheckIns: input.dailyCheckIns } : {}),
-            ...(input.fleetManagement !== undefined
-              ? { fleetManagement: input.fleetManagement }
-              : {}),
-            ...(input.replyMode !== undefined ? { replyMode: input.replyMode } : {}),
-            ...(modeChange ? { conversationMode: input.conversationMode } : {}),
-            ...(input.disabledBuiltinTools !== undefined
-              ? { disabledBuiltinTools: input.disabledBuiltinTools }
-              : {}),
-          },
-        }).catch((error) => {
-          if (expectedTools && isRecordNotFound(error))
-            throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
-          if (compareAvatar && isRecordNotFound(error))
-            throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
-          if (input.expectedSettings && isRecordNotFound(error))
-            throw new ClientError(
-              "CONFLICT",
-              "Settings changed; review the current settings first.",
-            );
-          if (expectedModel && isRecordNotFound(error))
-            throw new ClientError("CONFLICT", "Model settings changed. Try again.");
-          throw error;
+        // Notifications are each member's own, so compare with the caller's own mute.
+        const before =
+          input.notifyOnFinish === undefined
+            ? existing
+            : await botAsSeenBy(
+                deps.prisma,
+                { botId: input.botId, userId: context.actor.userId },
+                existing,
+              );
+        const data = botUpdateData(input, {
+          avatarSet,
+          avatarSetPinned: owner && avatarSet !== resolveBotAvatarSet(owner.botAvatarSet),
+          modelPatch,
+          // The change was validated above against the allowed levels.
+          thinkingLevel: thinkingLevel as UpdateBotInput["thinkingLevel"],
+          conversationMode: modeChange ? input.conversationMode : undefined,
         });
-        if (!updated) throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
-        if (modelPatch) await resumeQuotaWait(deps, context.actor, input.botId);
-        for (const setting of changedBotSettings(existing, input)) {
+        if (data.disabledBuiltinTools !== undefined) {
+          data.disabledBuiltinTools = mergeDisabledBuiltinTools(
+            data.disabledBuiltinTools,
+            existing.disabledBuiltinTools,
+            expectedTools,
+          );
+        }
+        const expectedModel = expectedModelFor(
+          existing,
+          Boolean(modelPatch) || thinkingLevel !== undefined,
+        );
+        // A mute alone is the member's own: the shared bot and its updatedAt stay as they are.
+        const ownMute = await ownMuteWrite(
+          deps.prisma,
+          { botId: input.botId, userId: context.actor.userId },
+          existing,
+          input.notifyOnFinish,
+        );
+        const writesShared =
+          input.isPrimary !== undefined ||
+          input.proactiveEnabled !== undefined ||
+          Object.values(data).some((value) => value !== undefined) ||
+          input.expectedInstructions !== undefined ||
+          input.expectedSettings !== undefined ||
+          compareAvatar ||
+          expectedTools ||
+          expectedModel !== undefined;
+        if (writesShared) {
+          const updated = await commitBotUpdate({
+            onModeSwitch: memberComputersOnModeSwitch(deps, context.actor, input),
+            actor: context.actor,
+            prisma: deps.prisma,
+            notify: (threadId, seq) => deps.events.notify(threadId, seq),
+            spaceId: context.actor.spaceId,
+            threadId: existing.thread.id,
+            botId: input.botId,
+            isPrimary: input.isPrimary,
+            proactiveEnabled: input.proactiveEnabled,
+            emitBotUpdated:
+              input.isPrimary !== undefined ||
+              input.proactiveEnabled !== undefined ||
+              botProfileLabelsChanged({ ...input, avatarSet }) ||
+              input.expectedSettings !== undefined ||
+              input.dailyCheckIns !== undefined ||
+              input.speakInInternalMeetings !== undefined ||
+              input.speakInExternalMeetings !== undefined ||
+              input.replyMode !== undefined ||
+              modeChange,
+            expectedInstructions: input.expectedInstructions,
+            expectedModel,
+            expectedSettings: {
+              ...input.expectedSettings,
+              color: input.expectedColor,
+              avatarSet: input.expectedAvatarSet,
+            },
+            expectedUserAvatarSet: owner
+              ? { userId: existing.userId, botAvatarSet: owner.botAvatarSet }
+              : undefined,
+            expectedDisabledBuiltinTools: expectedTools ? existing.disabledBuiltinTools : undefined,
+            // The caller's mute lands with the profile, so a failed save changes neither.
+            ownNotify: ownMute,
+            data,
+          }).catch((error) => {
+            if (expectedTools && isRecordNotFound(error))
+              throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
+            if (compareAvatar && isRecordNotFound(error))
+              throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
+            if (input.expectedSettings && isRecordNotFound(error))
+              throw new ClientError(
+                "CONFLICT",
+                "Settings changed; review the current settings first.",
+              );
+            if (expectedModel && isRecordNotFound(error))
+              throw new ClientError("CONFLICT", "Model settings changed. Try again.");
+            throw error;
+          });
+          if (!updated) throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
+          if (modelPatch) await resumeQuotaWait(deps, context.actor, input.botId);
+        }
+        if (ownMute && !writesShared)
+          await setBotNotifyFor(
+            deps.prisma,
+            { botId: input.botId, spaceId: context.actor.spaceId, userId: context.actor.userId },
+            ownMute.notify,
+          );
+        const view = await repos.getBotView(context.actor, input.botId);
+        const change = proactiveSettingsChange(existing, view, context.actor.userId, input);
+        if (change) deps.analytics?.capture(context.actor.userId, change);
+        for (const setting of changedBotSettings(before, input)) {
           deps.analytics?.capture(context.actor.userId, { name: "bot_setting_changed", setting });
         }
-        return repos.getBotView(context.actor, input.botId);
+        return view;
       }),
       getAccess: authed.bots.getAccess.handler(({ context, input }) =>
         getBotAccess(deps.prisma, context.actor, input.botId),
@@ -746,7 +761,9 @@ export function botsRoutes(ctx: RouterContext) {
           metadata: { procedure: "bots.revealWebhookSecret", kind: "webhook", botId: bot.id },
         });
         const origin = deps.env.publishedInboundOrigin;
-        return origin ? { secret, url: botInboundUrl(origin, bot.id, "webhook") } : { secret };
+        if (!origin) return { secret };
+        const inbound = (kind: "webhook" | "github") => botInboundUrl(origin, bot.id, kind);
+        return { secret, url: inbound("webhook"), githubUrl: inbound("github") };
       }),
     },
     groups: {
@@ -802,13 +819,12 @@ export function botsRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       restore: authed.groups.restore.handler(async ({ context, input }) => {
-        await groupRepos.restoreGroup(context.actor, input.groupId);
+        const botIds = await groupRepos.restoreGroup(
+          context.actor,
+          input.groupId,
+          assertCanRestoreLockedBot,
+        );
         // Its archived bots came back with it, and so do the routines archiving them turned off.
-        const members = await deps.prisma.chatGroupMember.findMany({
-          where: { groupId: input.groupId, group: { spaceId: context.actor.spaceId } },
-          select: { botId: true },
-        });
-        const botIds = members.map((member) => member.botId);
         await resumeRoutinesAfterRestore(deps, context.actor.userId, botIds);
         await templateListingChanged(await anySharedAsTemplate(deps.prisma, botIds));
         return { ok: true as const };

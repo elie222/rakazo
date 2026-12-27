@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { ClientError } from "@rakazo/core";
 
 /** Upload part size: large enough that most homes are one request, small enough to hold in memory. */
@@ -54,8 +55,8 @@ export function objectStorageTargetFromEnv(
 /**
  * The shared settings plus key-based credentials. Credentials are required rather than taken from
  * an SDK's default chain, so object storage never borrows credentials configured for something
- * else. Backends that authenticate differently, such as the Azure backend's Entra ID kinds, read
- * their own credentials and take only the target from {@link objectStorageTargetFromEnv}.
+ * else. The kinds `OBJECT_STORAGE_AUTH` names instead of a key read their own credentials and take
+ * only the target from {@link objectStorageTargetFromEnv}.
  */
 export function objectStorageConnectionFromEnv(
   env: NodeJS.ProcessEnv,
@@ -69,6 +70,20 @@ export function objectStorageConnectionFromEnv(
       "OBJECT_STORAGE_ACCESS_KEY_ID and OBJECT_STORAGE_SECRET_ACCESS_KEY are required with OBJECT_STORAGE_BUCKET",
     );
   return { ...target, accessKeyId, secretAccessKey };
+}
+
+/**
+ * The SDKs read the federated token on each exchange; prove the file is readable while the settings
+ * are parsed, so a missing mount fails at startup instead of on the first home save.
+ */
+export function assertFederatedTokenReadable(tokenFile: string): void {
+  try {
+    readFileSync(tokenFile);
+  } catch (error) {
+    throw new Error(
+      `OBJECT_STORAGE_FEDERATED_TOKEN_FILE could not be read: ${(error as Error).message}`,
+    );
+  }
 }
 
 /** Regroups a stream into buffers of exactly `size` bytes, except a shorter last one. */

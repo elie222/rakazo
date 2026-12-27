@@ -51,6 +51,7 @@ export async function selectVoice(
         const saved = await selectVoicePreference(tx, target, found.id, input.voiceId);
         return {
           provider: found.provider,
+          transcriptionEnabled: found.transcriptionEnabled,
           voiceId: input.voiceId,
           realtimeModel: saved.realtimeModel,
         };

@@ -1,5 +1,10 @@
-import type { ModelCatalogEntry, ModelCredential, ThinkingLevel } from "@rakazo/contracts";
-import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
+import type {
+  ModelCatalogEntry,
+  ModelCredential,
+  ModelRoleChoice,
+  ThinkingLevel,
+} from "@rakazo/contracts";
+import { modelRoleConnectionId, OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import { modelMark } from "../models/model-marks.js";
 import type { ChatModelChoice, ConnectedModelChoice } from "../models/model-providers.js";
 import {
@@ -348,4 +353,69 @@ export function botModelPick(key: string) {
     modelCredentialId: model?.credentialId ?? null,
     thinkingLevel: null,
   };
+}
+
+type FallbackModelOffer = {
+  /** Short model label for a one-click recovery button (includes connection when same model). */
+  label: string;
+  /** Picker key to pass to `botModelPick(...)` when switching the bot to this backup. */
+  key: string;
+};
+
+/**
+ * First configured main-role backup model that is currently selectable and differs from the bot's
+ * active model, or null when no usable backup is available.
+ */
+export function fallbackModelOffer({
+  backups,
+  credentials,
+  catalog,
+  me,
+  modelKey,
+}: {
+  backups: readonly ModelRoleChoice[];
+  credentials: readonly ModelCredential[];
+  catalog: readonly ModelCatalogEntry[];
+  me: SpaceDefault | null;
+  modelKey: string;
+}): FallbackModelOffer | null {
+  if (!backups.length) return null;
+  const state = botModelState({ credentials, catalog, me, modelKey });
+  const active = state.choices.find((choice) => choice.key === state.shownKey);
+  const connected = connectedModelChoices(credentials, catalog, { byConnection: true });
+  for (const backup of backups) {
+    const resolvedId = resolveSelectableModelId(catalog, backup.provider, backup.modelId);
+    const connectionId = modelRoleConnectionId(backup);
+    if (backup.creditOfferingId) {
+      const offering = catalog.find(
+        (entry) =>
+          entry.creditOfferingId === backup.creditOfferingId &&
+          entry.provider === backup.provider &&
+          resolveSelectableModelId(catalog, entry.provider, entry.id) === resolvedId,
+      );
+      if (!offering) continue;
+      const creditKey = modelOptionKey(backup.provider, resolvedId, connectionId);
+      if (creditKey === state.selectedModelKey || creditKey === state.shownKey) continue;
+      const sameModel = active?.modelId !== undefined && resolvedId === active.modelId;
+      const baseName = offering.offeringLabel ?? offering.label;
+      const label = sameModel ? baseName : (shortModelName(baseName) ?? resolvedId);
+      return { label, key: state.savedModelKey(creditKey) };
+    }
+    const rowKey = connectionRowKey(
+      connected,
+      credentials,
+      backup.provider,
+      resolvedId,
+      connectionId,
+    );
+    if (rowKey === state.shownKey) continue;
+    const choice = state.choices.find((item) => item.key === rowKey);
+    if (!choice) continue;
+    const sameModel = active?.modelId !== undefined && choice.modelId === active.modelId;
+    const label = sameModel
+      ? choice.label
+      : (shortModelName(choice.modelLabel ?? choice.label) ?? choice.modelId ?? choice.label);
+    return { label, key: state.savedModelKey(choice.key) };
+  }
+  return null;
 }

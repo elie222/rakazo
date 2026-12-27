@@ -8,10 +8,15 @@ export const LAUNCH_CHECK_DELAY_MS = 8_000;
 /** A connected server drives the renderer, so a manual check cannot become a request loop. */
 export const MIN_CHECK_INTERVAL_MS = 60_000;
 
-export interface UpdaterEnvironment {
+interface UpdaterEnvironment {
   packaged: boolean;
   version: string;
   disabled?: boolean;
+  /**
+   * Keeps quit-time installs off when the platform's updater runs silently in the background
+   * after exit (e.g. Windows NSIS killing a relaunch that happens mid-install).
+   */
+  installOnQuit?: boolean;
   /**
    * Reads the version of the app on disk, which another install (another account, a manual
    * download) can replace while this one runs. When set, the app installs updates just before
@@ -45,7 +50,7 @@ export function initialUpdateState(env: UpdaterEnvironment): DesktopUpdateState 
   };
 }
 
-export type UpdaterFailure =
+type UpdaterFailure =
   | { kind: "no-releases"; message: string }
   | { kind: "offline"; message: null }
   | { kind: "read-only"; message: string }
@@ -267,7 +272,7 @@ export function reduceUpdateState(
   }
 }
 
-export interface ShouldCheckOptions {
+interface ShouldCheckOptions {
   /** Manual checks may retry after a prior empty feed; unpackaged installs stay frozen. */
   userInitiated?: boolean;
   environmentSupportsUpdates?: boolean;
@@ -300,13 +305,13 @@ export interface ElectronAutoUpdater {
   quitAndInstall: (isSilent?: boolean, isForceRunAfter?: boolean) => void;
 }
 
-export interface DownloadedUpdate {
+interface DownloadedUpdate {
   version: string;
   downloadedFile: string;
 }
 
 /** Rejects to keep a downloaded update from ever installing. */
-export type DownloadVerifier = (update: DownloadedUpdate) => Promise<void>;
+type DownloadVerifier = (update: DownloadedUpdate) => Promise<void>;
 
 interface UpdateClock {
   now: () => number;
@@ -414,10 +419,12 @@ export class DesktopUpdateController {
     const loading = this.loadUpdater()
       .then((updater) => {
         updater.autoDownload = false;
-        // The updater would install on quit before an async verifier could finish, and
-        // without first checking whether the app on disk was replaced.
+        // The updater would install on quit before an async verifier could finish, without
+        // checking whether the app on disk was replaced, or silently in the background on Windows.
         updater.autoInstallOnAppQuit =
-          this.verifyDownload === undefined && this.environment.installedVersion === undefined;
+          this.environment.installOnQuit !== false &&
+          this.verifyDownload === undefined &&
+          this.environment.installedVersion === undefined;
         updater.allowPrerelease = false;
         updater.allowDowngrade = false;
         updater.disableWebInstaller = true;
@@ -584,6 +591,10 @@ export class DesktopUpdateController {
     });
     if (installFailed) this.onInstallFailure?.();
     this.quitInstallSettled?.();
+  }
+
+  isInstalling() {
+    return this.installStarted || this.current.phase === "installing";
   }
 
   /**

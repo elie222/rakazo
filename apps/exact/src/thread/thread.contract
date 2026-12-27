@@ -127,7 +127,9 @@ component ThreadPane
   resource thread = thread(kind, id, time.utcOffset, chat.name, showToolActivity, revealedToolMessage, pagePreviewSpace, inboxBots) with `${live.seq + pictures.count + revision}:${chat.memberIds.join(":")}` as shape Thread else empty()
   derive setupRows = thread.loaded and (showingThread or lastShownChat.id == id) ? thread.rows.filter(r => r.kind == "setup").map(r => r.id) : []
   resource setup = importSetupRead(kind, id, setupRows) with setupRevision as shape SetupMarks[] else empty()
-  resource callProgress = readVoiceCall(ownCall ? voiceCall.id : "", voiceCall.turnRevision) with live.seq as shape CallProgress else empty()
+  // A sequence-less event makes the thread stale until its snapshot read finishes. Recheck
+  // voice controls after that read, not just on the original stream event.
+  resource callProgress = readVoiceCall(ownCall ? voiceCall.id : "", voiceCall.turnRevision) with `${live.seq}:${thread.refreshRevision}` as shape CallProgress else empty()
   derive callReplyWaiting = callProgress.replyId != "" and callProgress.replyId != voiceCall.replyId
   derive waitingOffer = ownCall and voiceCall.waitingSound and callProgress.turnRevision == voiceCall.turnRevision and callProgress.waiting and not callReplyWaiting and not voiceCall.playing
   task offerWaiting when routeId == callWaitingRoute key=`${voiceCall.id}:${voiceCall.turnRevision}:${waitingOffer}`
