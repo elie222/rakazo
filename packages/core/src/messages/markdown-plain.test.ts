@@ -602,6 +602,15 @@ describe("plainTextFromMarkdown on text made to be slow", () => {
       expectLinearTime(() => plainTextFromMarkdown(source, { maxSource: Infinity, drawAddress }));
   });
 
+  it("reads a whole message with many unclosed tags in one pass", () => {
+    const tail = "x <a y ".repeat(Math.ceil(300_000 / 7));
+    expectLinearTime(() =>
+      expect(plainTextFromMarkdown(`a <b> c ${tail}`, { maxSource: Infinity })).toBe(
+        `a c ${tail.trim()}`,
+      ),
+    );
+  });
+
   it("reads links nested past any call stack", () => {
     const source = `${"[".repeat(20_000)}deep${"](x)".repeat(20_000)}`;
     expect(plainTextFromMarkdown(source, { maxSource: Infinity })).toBe("deep");

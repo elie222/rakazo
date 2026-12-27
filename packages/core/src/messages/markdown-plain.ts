@@ -272,34 +272,24 @@ export function truncatePlainText(text: string, maxChars: number): string {
   return text.slice(0, textBoundary(text, maxChars));
 }
 
-/** Matching `>` for a tag at `<`, ignoring `>` inside quoted attributes. */
-function htmlTagClose(text: string, open: number): number {
-  if (text.startsWith("<!--", open)) {
-    const close = text.indexOf("-->", open + 4);
-    return close === -1 ? text.length - 1 : close + 2;
+/**
+ * For each position, the `>` that closes a tag whose rest starts there, ignoring `>` inside quoted
+ * attributes, or -1. Read once from the end, so many unclosed tags do not each scan the text.
+ */
+function htmlTagCloses(text: string): Int32Array {
+  const closes = new Int32Array(text.length + 1).fill(-1);
+  const next: Record<string, number> = { ">": -1, '"': -1, "'": -1 };
+  for (let i = text.length - 1; i >= 0; i--) {
+    const ch = text[i] ?? "";
+    const seen = next[ch];
+    if (seen === undefined) closes[i] = closes[i + 1] ?? -1;
+    else if (ch === ">") closes[i] = i;
+    else if (seen !== -1) closes[i] = closes[seen + 1] ?? -1;
+    // An unclosed quote ends at the first `>`, or else at the end so attribute text cannot leak.
+    else closes[i] = next[">"] === -1 ? text.length - 1 : (next[">"] ?? -1);
+    if (seen !== undefined) next[ch] = i;
   }
-  let quote: '"' | "'" | undefined;
-  let gtInOpenQuote = -1;
-  for (let i = open + 1; i < text.length; i++) {
-    const ch = text[i];
-    if (quote) {
-      if (ch === quote) {
-        quote = undefined;
-        gtInOpenQuote = -1;
-        continue;
-      }
-      if (ch === ">" && gtInOpenQuote === -1) gtInOpenQuote = i;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      continue;
-    }
-    if (ch === ">") return i;
-  }
-  if (gtInOpenQuote !== -1) return gtInOpenQuote;
-  // Unclosed quote with no `>`: consume the rest so attribute text cannot leak.
-  return quote && text.length > open + 1 ? text.length - 1 : -1;
+  return closes;
 }
 
 // A tag opens with `!`, `?`, or a name of letters, digits and hyphens followed by
@@ -315,9 +305,17 @@ function isHtmlTagStart(text: string, at: number): boolean {
 function stripHtmlTags(text: string): string {
   let out = "";
   let i = 0;
+  let closes: Int32Array | undefined;
   while (i < text.length) {
     if (text[i] === "<" && isHtmlTagStart(text, i)) {
-      const close = htmlTagClose(text, i);
+      let close: number;
+      if (text.startsWith("<!--", i)) {
+        const end = text.indexOf("-->", i + 4);
+        close = end === -1 ? text.length - 1 : end + 2;
+      } else {
+        closes ??= htmlTagCloses(text);
+        close = closes[i + 1] ?? -1;
+      }
       if (close !== -1) {
         out += " ";
         i = close + 1;
@@ -336,7 +334,7 @@ function takeEscapes(text: string, stash: (payload: string) => string): string {
   );
 }
 
-const OPEN_FENCE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})(.*)$/;
+const OPEN_FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 
 /**
  * Source window for a preview. Messages that already fit are returned whole
@@ -360,31 +358,42 @@ function takeFencedCode(
   runsToEnd: boolean,
 ): string {
   const lines = text.split("\n");
-  const fences = lines.map((line) => OPEN_FENCE.exec(line));
-  // The shortest opener of each kind that nothing below closes: a longer one is not closed either.
-  const unclosed: Record<string, number> = {};
+  const fences = lines.map((line) => {
+    const [, marker = "", info = ""] = OPEN_FENCE.exec(line) ?? [];
+    const char = marker.charAt(0);
+    return { char, length: marker.length, info, closes: char !== "" && !info.trim() };
+  });
+  // The longest closing fence below each opener, so one that nothing closes costs no scan.
+  const below = new Map<number, number>();
+  const longest: Record<string, number> = {};
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const { char, length, closes } = fences[i]!;
+    if (!char) continue;
+    below.set(i, longest[char] ?? 0);
+    if (closes) longest[char] = Math.max(longest[char] ?? 0, length);
+  }
   const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const marker = fences[i]?.[1] ?? "";
-    const kind = marker.charAt(0);
-    let close = lines.length;
-    if (marker && marker.length < (unclosed[kind] ?? Infinity)) {
-      close = i + 1;
-      while (close < lines.length) {
-        const [, closer = "", info = ""] = fences[close] ?? [];
-        if (closer.startsWith(marker) && !info.trim()) break;
-        close += 1;
-      }
+    const open = fences[i];
+    if (!open?.char || (open.char === "`" && open.info.includes("`"))) {
+      out.push(lines[i] ?? "");
+      continue;
+    }
+    if ((below.get(i) ?? 0) < open.length) {
       // The cap removed the closing fence, or a chat draws all the rest as code. Keep the
       // body verbatim: the opener stays out, and later passes cannot strip the code.
-      if (close < lines.length || runsToEnd) {
-        out.push(stash(lines.slice(i + 1, close).join("\n")));
-        i = close;
-        continue;
+      if (runsToEnd) {
+        out.push(stash(lines.slice(i + 1).join("\n")));
+        break;
       }
-      unclosed[kind] = marker.length;
+      out.push(lines[i] ?? "");
+      continue;
     }
-    out.push(lines[i] ?? "");
+    let close = i + 1;
+    for (let fence = fences[close]; fence; fence = fences[++close])
+      if (fence.closes && fence.char === open.char && fence.length >= open.length) break;
+    out.push(stash(lines.slice(i + 1, close).join("\n")));
+    i = close;
   }
   return out.join("\n");
 }
