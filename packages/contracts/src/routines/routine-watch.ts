@@ -199,6 +199,8 @@ export const WatchBindingSchema = z.object({
 export type WatchBinding = z.infer<typeof WatchBindingSchema>;
 export const StoredRoutineWatchStateSchema = RoutineWatchStateBase.extend({
   ...WatchBindingSchema.shape,
+  /** Last remote retry delay. Successful observations replace this state. */
+  retryMinutes: z.number().int().positive().optional(),
   mcp: z
     .object({
       revision: z.number().int(),
