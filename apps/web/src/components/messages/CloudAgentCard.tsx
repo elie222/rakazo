@@ -4,13 +4,8 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { cloudAgentHttpsUrl } from "@rakazo/core";
 import { Badge } from "@rakazo/ui-web";
 import type { MouseEvent } from "react";
-import { Suspense } from "react";
-import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { BuiCard } from "../ai/primitives";
-
-const CloudAgentMissingFiles = lazyComponent(() =>
-  import("./CloudAgentMissingFiles").then((module) => module.CloudAgentMissingFiles),
-);
+import { CloudAgentMissingFiles } from "./CloudAgentMissingFiles";
 
 export function CloudAgentCard({
   block,
@@ -86,14 +81,11 @@ export function CloudAgentCard({
           content
         )}
         {block.missingFiles ? (
-          // As tall as one line of names, so its arrival does not move the chat.
-          <Suspense fallback={<div className="h-25 border-t border-border" />}>
-            <CloudAgentMissingFiles
-              missingFiles={block.missingFiles}
-              href={cloudAgentHttpsUrl(block.url)}
-              onOpen={hold}
-            />
-          </Suspense>
+          <CloudAgentMissingFiles
+            missingFiles={block.missingFiles}
+            href={cloudAgentHttpsUrl(block.url)}
+            onOpen={hold}
+          />
         ) : null}
       </BuiCard>
       {dialog}

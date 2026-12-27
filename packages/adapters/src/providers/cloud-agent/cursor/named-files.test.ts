@@ -91,6 +91,8 @@ it("reads a crafted report in linear time, or says it cannot", () => {
   const deep = list("a/".repeat(500_000));
   for (const report of ["xa.png".repeat(170_000), "%a.png\\".repeat(140_000)])
     expectLinearTime(() => expect(namedFiles(report, files)).toEqual(files));
+  const accents = `a${"\u0301\u0316".repeat(200_000)}`;
+  expectLinearTime(() => expect(namedFiles(accents, files)).toEqual([]));
   expectLinearTime(() => expect(namedFiles("a/".repeat(500_000), many)).toBeUndefined());
   expectLinearTime(() => expect(namedFiles("See a.png", deep)).toBeUndefined());
 });

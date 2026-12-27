@@ -5,19 +5,19 @@ const ENTITIES: Record<string, string> = { "&amp;": "&", "&quot;": '"', "&#39;":
 
 /** One spelling for a name, however text, a link, Markdown or HTML writes it. */
 function plain(text: string) {
-  return text
-    .replace(/(?:%[0-9a-f]{2})+/gi, (code) => {
-      try {
-        return decodeURIComponent(code);
-      } catch {
-        return code;
-      }
-    })
-    .replace(/&(?:amp|quot|#39);/g, (entity) => ENTITIES[entity]!)
-    .replaceAll("\\", "")
-    .replace(/[\s+]+/g, " ")
-    .normalize()
-    .toLowerCase();
+  return (
+    text
+      .replace(/(?:%[0-9a-f]{2})+/gi, (code) =>
+        Buffer.from(code.replaceAll("%", ""), "hex").toString(),
+      )
+      .replace(/&(?:amp|quot|#39);/g, (entity) => ENTITIES[entity]!)
+      .replaceAll("\\", "")
+      .replace(/[\s+]+/g, " ")
+      // Unicode's limit for safe text. Sorting a longer run of accents would hold up the server.
+      .replace(/(\p{M}{30})\p{M}+/gu, "$1")
+      .normalize()
+      .toLowerCase()
+  );
 }
 
 /**

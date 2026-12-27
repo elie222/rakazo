@@ -4,8 +4,8 @@ import { useLingui } from "@lingui/react/macro";
 import { artifactPreviewKind, isAttachmentAudioMimeType } from "@rakazo/contracts";
 import { fileSizeParts, playbackTime } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { Button, Spinner } from "@rakazo/ui-web";
-import { Code2, Download, FileText, Maximize, Play } from "lucide-react";
+import { Button, Dialog, DialogClose, DialogContent, DialogTitle, Spinner } from "@rakazo/ui-web";
+import { Code2, Download, FileText, Maximize, Play, X } from "lucide-react";
 import { Suspense, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { speechRate } from "../../lib/calls/speech-rate-preference";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
@@ -15,15 +15,17 @@ import {
   fetchArtifactBytes,
 } from "../../lib/pages/artifact-open";
 import { AttachmentPlaybackPausedContext } from "../../lib/pages/attachment-playback-context";
+import { selectFilePreviewContents } from "../../lib/pages/file-preview-selection";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { useNearViewport } from "../../lib/use-near-viewport";
 import { BuiCard } from "../ai/primitives";
 import { SpeechRateButton } from "../call/SpeechRateButton";
+import { ErrorBoundary, SectionLoadFailed } from "../ErrorBoundary";
 import { IconTooltip } from "../IconTooltip";
 import { DownloadError } from "./DownloadError";
 
-const FilePreviewDialog = lazyComponent(() =>
-  import("./FilePreviewDialog").then((module) => module.FilePreviewDialog),
+const FilePreview = lazyComponent(() =>
+  import("./FilePreview").then((module) => module.FilePreview),
 );
 
 export type ArtifactFileCardProps = {
@@ -47,8 +49,9 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
   const { t } = useLingui();
   const previewable = isPreviewable(props.mimeType);
   const previewButton = useRef<HTMLButtonElement>(null);
-  // Null until first opened. It stays mounted after that, so closing can fade and return the focus.
-  const [previewOpen, setPreviewOpen] = useState<boolean | null>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewActions, setPreviewActions] = useState<HTMLElement | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
   async function startDownload(src?: string) {
@@ -148,16 +151,65 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
         </BuiCard>
         {downloadError ? <DownloadError message={downloadError} /> : null}
       </div>
-      {previewOpen !== null ? (
-        <Suspense>
-          <FilePreviewDialog
-            {...props}
-            open={previewOpen}
-            onOpenChange={setPreviewOpen}
-            openerRef={previewButton}
-          />
-        </Suspense>
-      ) : null}
+      <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
+        <DialogContent
+          onKeyDown={(event) =>
+            selectFilePreviewContents(
+              event,
+              event.currentTarget.querySelector("[data-file-preview-body]"),
+            )
+          }
+          showCloseButton={false}
+          initialFocus={closeButton}
+          finalFocus={previewButton}
+          className="flex h-[min(88vh,900px)] w-[min(960px,94vw)] flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
+        >
+          <header className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-5">
+            <DialogTitle className="min-w-0 flex-1 truncate text-body font-medium text-foreground">
+              {props.name}
+            </DialogTitle>
+            <span ref={setPreviewActions} className="contents" />
+            <DialogClose
+              ref={closeButton}
+              aria-label={t`Close preview`}
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-lg"
+                  className="rounded-full text-muted-foreground"
+                />
+              }
+            >
+              <X />
+            </DialogClose>
+          </header>
+          <ErrorBoundary
+            fallback={
+              <div className="grid flex-1 place-content-center justify-items-center gap-2">
+                <SectionLoadFailed />
+                {/* Browsers keep a failed import until the page is loaded again. */}
+                <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
+                  {t`Refresh`}
+                </Button>
+              </div>
+            }
+          >
+            <Suspense
+              fallback={
+                <div className="grid flex-1 place-items-center text-muted-foreground">
+                  <Spinner aria-label={t`Loading preview…`} />
+                </div>
+              }
+            >
+              <FilePreview
+                {...props}
+                actions={previewActions}
+                onClose={() => setPreviewOpen(false)}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

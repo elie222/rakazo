@@ -1,18 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import { artifactPreviewKind } from "@rakazo/contracts";
-import {
-  Button,
-  CopyTextFallback,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-  Spinner,
-} from "@rakazo/ui-web";
-import { Check, Copy, Download, X } from "lucide-react";
-import type { RefObject } from "react";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Button, CopyTextFallback, Spinner } from "@rakazo/ui-web";
+import { Check, Copy, Download } from "lucide-react";
+import { Suspense, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useCopyText } from "../../lib/copy-text";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
 import {
@@ -20,7 +12,6 @@ import {
   downloadArtifactBytes,
   fetchArtifactBytes,
 } from "../../lib/pages/artifact-open";
-import { selectFilePreviewContents } from "../../lib/pages/file-preview-selection";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { errorText } from "../../lib/query/user-error";
 import { IconTooltip } from "../IconTooltip";
@@ -34,46 +25,16 @@ const TextArtifactPreview = lazyComponent(() =>
   import("./TextArtifactPreview").then((module) => module.TextArtifactPreview),
 );
 
-export function FilePreviewDialog({
-  open,
-  onOpenChange,
-  openerRef,
-  ...props
-}: ArtifactFileCardProps & {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  openerRef: RefObject<HTMLButtonElement | null>;
-}) {
-  const closeButton = useRef<HTMLButtonElement>(null);
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        onKeyDown={(event) =>
-          selectFilePreviewContents(
-            event,
-            event.currentTarget.querySelector("[data-file-preview-body]"),
-          )
-        }
-        showCloseButton={false}
-        initialFocus={closeButton}
-        finalFocus={openerRef}
-        className="flex h-[min(88vh,900px)] w-[min(960px,94vw)] flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
-      >
-        <FilePreview {...props} closeButtonRef={closeButton} onClose={() => onOpenChange(false)} />
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function FilePreview({
+/** What an opened file shows. Its buttons sit in the dialog's header, before Close. */
+export function FilePreview({
   target,
   artifactId,
   name,
   mimeType,
-  closeButtonRef,
+  actions,
   onClose,
 }: ArtifactFileCardProps & {
-  closeButtonRef: RefObject<HTMLButtonElement | null>;
+  actions: HTMLElement | null;
   onClose: () => void;
 }) {
   const { t } = useLingui();
@@ -125,62 +86,56 @@ function FilePreview({
 
   return (
     <>
-      <header className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-5">
-        <DialogTitle className="min-w-0 flex-1 truncate text-body font-medium text-foreground">
-          {name}
-        </DialogTitle>
-        {state.status === "ready" &&
-        state.text !== undefined &&
-        (kind === "markdown" || kind === "text") ? (
-          <IconTooltip label={copied ? t`Copied` : t`Copy ${name}`}>
-            <Button
-              variant="ghost"
-              size="icon-lg"
-              className="rounded-full text-muted-foreground"
-              aria-label={copied ? t`Copied` : t`Copy ${name}`}
-              onClick={() => void copy(state.text!)}
-            >
-              {copied ? <Check /> : <Copy />}
-            </Button>
-          </IconTooltip>
-        ) : null}
-        <CopyTextFallback
-          open={copyFailed}
-          onOpenChange={resetCopy}
-          text={copyFailedText}
-          label={t`Copy ${name}`}
-        />
-        <IconTooltip label={t`Download ${name}`}>
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            className="rounded-full text-muted-foreground"
-            aria-label={t`Download ${name}`}
-            onClick={() =>
-              void (async () => {
-                setDownloadError(null);
-                try {
-                  if (state.status === "ready") downloadArtifactBytes(name, mimeType, state.bytes);
-                  else await downloadArtifact(target, artifactId, name);
-                } catch {
-                  setDownloadError(t`Could not download ${name}. Try again.`);
+      {actions &&
+        createPortal(
+          <>
+            {" "}
+            {state.status === "ready" &&
+            state.text !== undefined &&
+            (kind === "markdown" || kind === "text") ? (
+              <IconTooltip label={copied ? t`Copied` : t`Copy ${name}`}>
+                <Button
+                  variant="ghost"
+                  size="icon-lg"
+                  className="rounded-full text-muted-foreground"
+                  aria-label={copied ? t`Copied` : t`Copy ${name}`}
+                  onClick={() => void copy(state.text!)}
+                >
+                  {copied ? <Check /> : <Copy />}
+                </Button>
+              </IconTooltip>
+            ) : null}
+            <CopyTextFallback
+              open={copyFailed}
+              onOpenChange={resetCopy}
+              text={copyFailedText}
+              label={t`Copy ${name}`}
+            />
+            <IconTooltip label={t`Download ${name}`}>
+              <Button
+                variant="ghost"
+                size="icon-lg"
+                className="rounded-full text-muted-foreground"
+                aria-label={t`Download ${name}`}
+                onClick={() =>
+                  void (async () => {
+                    setDownloadError(null);
+                    try {
+                      if (state.status === "ready")
+                        downloadArtifactBytes(name, mimeType, state.bytes);
+                      else await downloadArtifact(target, artifactId, name);
+                    } catch {
+                      setDownloadError(t`Could not download ${name}. Try again.`);
+                    }
+                  })()
                 }
-              })()
-            }
-          >
-            <Download />
-          </Button>
-        </IconTooltip>
-        <DialogClose
-          ref={closeButtonRef}
-          aria-label={t`Close preview`}
-          render={
-            <Button variant="ghost" size="icon-lg" className="rounded-full text-muted-foreground" />
-          }
-        >
-          <X />
-        </DialogClose>
-      </header>
+              >
+                <Download />
+              </Button>
+            </IconTooltip>
+          </>,
+          actions,
+        )}
       {downloadError ? (
         <div className="shrink-0 px-5 pt-4">
           <DownloadError message={downloadError} />
