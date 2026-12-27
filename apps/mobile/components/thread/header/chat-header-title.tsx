@@ -3,7 +3,7 @@ import type { SpaceBot } from "@rakazo/contracts";
 import { displayName as safeDisplayName } from "@rakazo/core";
 import { useNavigation, useRouter } from "expo-router";
 import { useContext, useSyncExternalStore } from "react";
-import { I18nManager, Pressable, View } from "react-native";
+import { I18nManager, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { MobileBot, MobileGroup } from "../../../lib/api/mobile-types";
 import { AvatarScreenFocus } from "../../../lib/bots/avatar-life";
@@ -34,6 +34,7 @@ export type ChatTitle = {
 
 /** The route params a chat screen opens with. */
 export type ChatTitleParams = {
+  chainId?: string;
   threadId?: string;
   botId?: string;
   groupId?: string;
@@ -112,7 +113,7 @@ export function ChatHeaderTitle({
   const pill = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={params.chainId ? t`${label}, Thread` : label}
       accessibilityHint={opens ? (inGroup ? t`Group settings` : t`Profile`) : undefined}
       disabled={!opens}
       onPress={() => {
@@ -127,6 +128,7 @@ export function ChatHeaderTitle({
         ) : null}
         {inGroup ? <GroupSeats members={members ?? []} size={CHAT_TITLE_AVATAR_SIZE} /> : null}
         <ChatTitleLabel label={label} placeholder={!title.name} style={styles.title} />
+        {params.chainId ? <Text numberOfLines={1} style={styles.replies}>{t`Thread`}</Text> : null}
       </GlassSurface>
     </Pressable>
   );

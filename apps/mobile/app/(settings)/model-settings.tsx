@@ -16,12 +16,12 @@ import {
   modelSettingsDefaults,
   modelSettingsForm,
 } from "@rakazo/core";
-import { modelProtocolOverrides } from "@rakazo/i18n/model-provider";
+import { modelProtocolOverrides, modelTestMessage } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import type { QueryFunction } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { AccessibilityInfo, Keyboard, Text } from "react-native";
+import { AccessibilityInfo, Alert, Keyboard, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { LimitField } from "../../components/models/model-connection-fields";
 import { createModelsStyles } from "../../components/models/model-connection-styles";
@@ -32,6 +32,7 @@ import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import type { MobileModel, MobileModelCredential } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
+import { MODEL_CONNECT_TIMEOUT_MS } from "../../lib/models/model-connection-request";
 import { useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import {
@@ -122,7 +123,7 @@ function ModelSettingsForm(route: ModelRoute) {
     fields: Partial<ModelSettingsFields>;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; on?: ModelRead }>();
 
   const readError = query.isError ? errorText(query.error, t`Could not load model settings`) : null;
   const reading = query.isFetching;
@@ -136,9 +137,10 @@ function ModelSettingsForm(route: ModelRoute) {
     if (removed) router.replace({ pathname: "/models", params: spaceId ? { spaceId } : {} });
   }, [removed, router, spaceId]);
 
-  function announce(next: { error?: string; notice?: string }) {
+  function announce(next: { error?: string; notice?: string }, on?: ModelRead) {
+    if (on && on !== queryClient.getQueryData(read.queryKey)) return;
     setError(next.error ?? null);
-    setNotice(next.notice ?? null);
+    setNotice(next.notice ? { text: next.notice, on } : undefined);
     const message = next.error ?? next.notice;
     if (message) AccessibilityInfo.announceForAccessibility(message);
   }
@@ -158,7 +160,18 @@ function ModelSettingsForm(route: ModelRoute) {
     },
     onFailed: (err) => announce({ error: errorText(err, t`Could not save model settings`) }),
   });
-  const pending = change.pending || reading;
+  const check = useSave({
+    target,
+    save: (_, send) =>
+      send(
+        "models/testCompatibleModel",
+        { credentialId, modelId },
+        { timeoutMs: MODEL_CONNECT_TIMEOUT_MS },
+      ),
+    onSaved: (result) => announce({ notice: modelTestMessage(result) }, loaded),
+    onFailed: (err) => announce({ error: errorText(err, t`Could not test model`) }, loaded),
+  });
+  const pending = change.pending || check.pending || reading;
 
   const entry = loaded?.entry;
   const title = connectedModelLabel(loaded?.credential, modelId, entry);
@@ -196,8 +209,7 @@ function ModelSettingsForm(route: ModelRoute) {
       on: shown,
       fields: { ...(current?.on === shown ? current.fields : undefined), ...patch },
     }));
-    setError(null);
-    setNotice(null);
+    announce({});
   }
 
   function save() {
@@ -280,6 +292,31 @@ function ModelSettingsForm(route: ModelRoute) {
           busy={pending}
         />
       ) : null}
+      {provider === OPENAI_COMPATIBLE_PROVIDER_ID && !form.dirty ? (
+        <NativeActionButton
+          disabled={pending}
+          busy={check.pending}
+          label={t`Test model`}
+          prominence="secondary"
+          onPress={() =>
+            Alert.alert(
+              t`Test model?`,
+              t`Send a sample request to the saved model. Your provider may charge for it. No tools will run.`,
+              [
+                { text: t`Cancel`, style: "cancel" },
+                {
+                  text: t`Test model`,
+                  onPress: () => {
+                    if (queryClient.getQueryData(read.queryKey) !== shown) return;
+                    announce({});
+                    check.run();
+                  },
+                },
+              ],
+            )
+          }
+        />
+      ) : null}
       {modelHasOwnSettings(credential, modelId) ? (
         <NativeActionButton
           disabled={pending}
@@ -292,8 +329,8 @@ function ModelSettingsForm(route: ModelRoute) {
       ) : null}
       {error ? (
         <Text style={styles.error}>{error}</Text>
-      ) : notice ? (
-        <Text style={styles.secondary}>{notice}</Text>
+      ) : notice && (!notice.on || notice.on === loaded) ? (
+        <Text style={styles.secondary}>{notice.text}</Text>
       ) : null}
     </SettingsScreen>
   );
