@@ -61,6 +61,19 @@ END $$;
 CREATE TRIGGER project_ai_decision AFTER INSERT OR UPDATE ON ai_data_decisions
   FOR EACH ROW EXECUTE FUNCTION project_ai_decision();
 
+-- Only legacy withdrawal directly deletes grants. Even a zero-row DELETE must
+-- invalidate open prompts. A statement trigger cannot distinguish one key from
+-- all keys, so either withdrawal conservatively expires the member's prompts.
+CREATE FUNCTION reset_legacy_ai_prompts() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE space_members SET "aiConsentReset" = "aiConsentReset" + 1
+    WHERE "spaceId" = NULLIF(current_setting('app.space_id', true), '')
+      AND "userId" = NULLIF(current_setting('app.user_id', true), '');
+  RETURN NULL;
+END $$;
+CREATE TRIGGER reset_legacy_ai_prompts BEFORE DELETE ON ai_data_consents
+  FOR EACH STATEMENT WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION reset_legacy_ai_prompts();
+
 CREATE FUNCTION import_ai_decision() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   item record;

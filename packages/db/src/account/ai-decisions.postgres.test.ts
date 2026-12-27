@@ -36,6 +36,9 @@ describePostgres("AI decision migration", () => {
         INSERT INTO ai_data_declines VALUES ('u','s','both','2026-11-12'), ('u','s','current','old');
       `);
       await migrate("20270319000000_ai_data_decisions");
+      await client.query("SET app.space_id = 's'; SET app.user_id = 'u'");
+      const reset = async () =>
+        (await client.query('SELECT "aiConsentReset" FROM space_members')).rows[0].aiConsentReset;
       const keys = async (sql: string) =>
         (await client.query(sql)).rows.map((row) => row.recipientKey);
       expect(await keys("SELECT * FROM ai_data_consents")).toEqual(["current"]);
@@ -46,17 +49,27 @@ describePostgres("AI decision migration", () => {
         `UPDATE ai_data_decisions SET decision='ALLOWED', revision=3 WHERE "recipientKey"='both'`,
       );
       expect(await keys("SELECT * FROM ai_data_consents")).toEqual(["both"]);
+      expect(await reset()).toBe(0);
       await client.query("DELETE FROM ai_data_consents");
       await expect(
         client.query("INSERT INTO ai_data_consents VALUES ('u','s','both','2026-11-12')"),
       ).rejects.toThrow("sharing changed");
+      // A legacy bulk withdrawal must also invalidate prompts without any row.
+      await client.query("DELETE FROM ai_data_declines");
+      const before = await reset();
+      await client.query(
+        "BEGIN; DELETE FROM ai_data_consents; DELETE FROM ai_data_declines; COMMIT",
+      );
+      expect(await reset()).toBe(before + 1);
+      await expect(
+        client.query("INSERT INTO ai_data_consents VALUES ('u','s','unanswered','2026-11-12')"),
+      ).rejects.toThrow("sharing changed");
       await migrate("20270319000001_drop_ai_data_legacy");
-      expect(await keys("SELECT * FROM ai_data_decisions WHERE decision='UNANSWERED'")).toEqual([
-        "both",
-      ]);
-      expect(await keys("SELECT * FROM ai_data_decisions WHERE decision='DECLINED'")).toEqual([
-        "current",
-      ]);
+      expect(
+        await keys(
+          `SELECT * FROM ai_data_decisions WHERE decision='UNANSWERED' ORDER BY "recipientKey"`,
+        ),
+      ).toEqual(["both", "current"]);
       await client.query("DELETE FROM space_members");
       expect(await keys("SELECT * FROM ai_data_decisions")).toEqual([]);
     } finally {
