@@ -612,6 +612,23 @@ it("opens the history with unsaved text and keeps it across a roll back", async 
   await update.finish();
 });
 
+it("forgets typed text that someone else saved", async () => {
+  await renderWithHistory();
+  const answer = mocks.rpc.getMockImplementation()!;
+  await type("same words");
+  for (const content of ["same words", "newer"]) {
+    mocks.rpc.mockImplementation(async (proc: string, ...rest: unknown[]) =>
+      proc === "agentSkills/get" ? { ...own, content } : answer(proc, ...rest),
+    );
+    await act(async () => {
+      await Promise.all(CAPABILITY_READ_PATHS.map(refreshRpcQueriesAfterInFlight));
+    });
+    await settle();
+  }
+  expect(editor().value).toBe("newer");
+  expect(container.textContent).not.toContain("newer version");
+});
+
 it("treats a save whose answer was lost as saved, also when the server tidied its text", async () => {
   await renderWithHistory();
   const answer = mocks.rpc.getMockImplementation()!;

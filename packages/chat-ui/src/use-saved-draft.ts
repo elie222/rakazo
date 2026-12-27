@@ -27,6 +27,8 @@ export async function saveDraft<Saved>(
 export function useSavedDraft(saved: string) {
   const [typed, setTyped] = useState<{ text: string; startedFrom: string } | null>(null);
   const draft = typed && typed.text !== saved ? typed : null;
+  // Once saved, by anyone, it is no longer a draft that a newer text could bring back.
+  if (typed && !draft) setTyped(null);
   return {
     text: draft?.text ?? saved,
     touched: draft !== null,

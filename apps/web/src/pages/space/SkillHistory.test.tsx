@@ -182,6 +182,14 @@ it("follows a bot's edit while untouched, and asks before typed text replaces it
   });
 });
 
+it("forgets typed text that someone else saved", async () => {
+  await write("same words");
+  await botWrites("same words");
+  await botWrites("newer");
+  expect(editor().value).toBe("newer");
+  expect(container.textContent).not.toContain("newer version");
+});
+
 it("settles a save refused for a newer text, keeping what was typed until then", async () => {
   await write("my draft");
   api.get.mockResolvedValue(skill("three"));

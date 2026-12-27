@@ -1,12 +1,12 @@
 import {
   access,
   chmod,
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
   readFile,
   rm,
-  stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
@@ -148,17 +148,21 @@ describe.skipIf(process.platform === "win32")("withdrawn skill files on a real c
           .then(() => mkdir(list))
           .then(() => writeFile(`${list}/own`, "")),
     ],
+    ["a link nowhere", (list) => rm(list).then(() => symlink("/nowhere/list", list))],
     ["naming a NUL", (list) => writeFile(list, JSON.stringify({ files: ["a\0b"] }))],
     ["no list", (list) => writeFile(list, '{"files":')],
     ...(process.getuid?.() === 0
       ? []
-      : [["unreadable", (list: string) => chmod(list, 0)] as [string, () => Promise<unknown>]]),
+      : ([
+          ["unreadable", (list) => chmod(list, 0)],
+          ["an unreadable folder", (list) => rm(list).then(() => mkdir(list, 0))],
+        ] as typeof unusable)),
   ];
   it.each(unusable)("replaces a list that is %s, tells once, deletes nothing", async (_, spoil) => {
     await put(`${folder()}/scripts/own.sh`, "own");
     const list = onDisk(`${folder()}/.rakazo-skill`);
     await spoil(list);
-    const inode = (await stat(list)).ino;
+    const inode = (await lstat(list)).ino;
     expect(await save({ files: { "scripts/b.sh": "b" } })).toContain("these skills: Pulse.");
     const texts = ["scripts/own.sh", "scripts/a.sh", "scripts/b.sh"].map((file) =>
       readFile(onDisk(`${folder()}/${file}`), "utf8"),
@@ -168,7 +172,7 @@ describe.skipIf(process.platform === "win32")("withdrawn skill files on a real c
     const names = await readdir(onDisk(folder()));
     const aside = names.filter((name) => name.startsWith(".rakazo-skill-"));
     expect(aside).toHaveLength(1);
-    expect((await stat(onDisk(`${folder()}/${aside[0]}`))).ino).toBe(inode);
+    expect((await lstat(onDisk(`${folder()}/${aside[0]}`))).ino).toBe(inode);
     expect(await refreshSkillCopies(home)).toBeUndefined();
     expect(await save({ files: {} })).toBeUndefined();
     expect(await exists(onDisk(`${folder()}/scripts/b.sh`))).toBe(false);

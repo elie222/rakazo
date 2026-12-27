@@ -127,7 +127,7 @@ async function readStamp(home: SkillCopyHome, folder: string) {
     });
     text = new TextDecoder().decode(bytes);
   } catch (error) {
-    if (await isUnreadable(home, file)) return;
+    if (await isBlocked(home, file)) return;
     throw error;
   }
   if (UNLISTED_STAMP.test(text.trim())) return NO_STAMP;
@@ -165,15 +165,25 @@ async function writeCopy(
   const names = Object.keys(files);
   home.onWrite?.();
   if (!installed) await setStampAside(home, folder);
+  let complete = installed !== undefined;
   const listed = installed?.files ?? [];
   // Without a version, a copy cut short is redone, and still knows every file it may hold.
   const held = [...new Set([...listed, ...names])];
-  await write(STAMP_FILE, JSON.stringify({ files: held }));
+  const writeHeld = () => write(STAMP_FILE, JSON.stringify({ files: held }));
+  try {
+    await writeHeld();
+  } catch (error) {
+    // Some computers leave a link out of the listing, so only the write meets it.
+    if (!(await isBlocked(home, path.posix.join(folder, STAMP_FILE)))) throw error;
+    await setStampAside(home, folder);
+    complete = false;
+    await writeHeld();
+  }
   const withdrawn = listed.filter((file) => !Object.hasOwn(files, file));
   if (withdrawn.length) await removeFiles(home, folder, withdrawn);
   await mapConcurrent(names, WRITES_AT_ONCE, (file) => write(file, files[file]!));
   await write(STAMP_FILE, JSON.stringify({ version, files: names }));
-  return installed !== undefined;
+  return complete;
 }
 
 /** Runs a command in the bot's home and returns its output. A command that fails throws. */
@@ -196,16 +206,23 @@ async function runInHome(home: SkillCopyHome, argv: string[], windowsCommand: st
   return stdout;
 }
 
-/** Whether the computer itself says the file may not be read, unlike a read that failed once. */
-async function isUnreadable(home: SkillCopyHome, file: string) {
+/** Whether a file is a link or may not be used, unlike a read or write that only failed once. */
+async function isBlocked(home: SkillCopyHome, file: string) {
   const answer = await runInHome(
     home,
-    ["sh", "-c", 'if [ -e "$1" ] && ! [ -r "$1" ]; then echo unreadable; fi', "sh", file],
+    [
+      "sh",
+      "-c",
+      'if [ -L "$1" ] || { [ -e "$1" ] && ! { [ -r "$1" ] && [ -w "$1" ]; }; }; then echo blocked; fi',
+      "sh",
+      file,
+    ],
     `$file = Get-Item -Force -LiteralPath ${psLiteral(file)} -ErrorAction Stop
-try { [IO.File]::OpenRead($file.FullName).Dispose() }
-catch { if ($_.Exception.InnerException -is [UnauthorizedAccessException]) { 'unreadable' } }`,
+if ($file.LinkType -eq 'SymbolicLink') { 'blocked'; exit }
+try { [IO.File]::Open($file.FullName, 'Open', 'ReadWrite').Dispose() }
+catch { if ($_.Exception.InnerException -is [UnauthorizedAccessException]) { 'blocked' } }`,
   );
-  return answer.trim() === "unreadable";
+  return answer.trim() === "blocked";
 }
 
 /** Renames what is in the stamp's place, so nothing the bot put there is lost. */
@@ -245,10 +262,31 @@ function removeFilesArgv(folder: string, names: string[]) {
     "-path",
     `${folder}/${name}`.replace(/[\\*?[\]]/g, "\\$&"),
   ]);
-  return ["find", SKILLS_FOLDER, "-type", "f", "(", ...matches.slice(1), ")", "-delete"];
+  return [
+    "sh",
+    "-c",
+    // Only -delete holds each folder open, so no link swapped in leads out, but it cannot skip a
+    // folder. The second walk, which does, tells whether a named file is left.
+    `find ${SKILLS_FOLDER} "$@" -delete
+left=$(find ${SKILLS_FOLDER} -name '${STAMP_FILE}-*' -prune -o "$@" -print) && [ -z "$left" ]`,
+    "sh",
+    "-type",
+    "f",
+    "(",
+    ...matches.slice(1),
+    ")",
+  ];
 }
 
-const TEST_LINK = "function Test-Link($item) { $item.LinkType -in 'SymbolicLink', 'Junction' }";
+/**
+ * Windows PowerShell can leave a junction's LinkType empty, and a cloud placeholder folder has none
+ * either. Neither is entered: the error reaches the bot as a notice that names the skill.
+ */
+const TEST_LINK = `function Test-Link($item) {
+  if (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+  if ($item.LinkType -in 'SymbolicLink', 'Junction') { return $true }
+  throw "$($item.FullName) may be a link"
+}`;
 
 export function removeFilesOnWindows(folder: string, names: string[]) {
   return `$ErrorActionPreference = 'Stop'
@@ -257,9 +295,13 @@ ${TEST_LINK}
 function Remove-Named($folder, $prefix) {
   foreach ($item in Get-ChildItem -Force -LiteralPath $folder) {
     $name = $prefix + $item.Name
-    if (Test-Link $item) { continue }
-    if ($item.PSIsContainer) { Remove-Named $item.FullName ($name + '/') }
-    elseif ($names -contains $name) { Remove-Item -Force -LiteralPath $item.FullName }
+    if ($item.PSIsContainer) {
+      $inside = $names | Where-Object { $_.StartsWith($name + '/', 'OrdinalIgnoreCase') }
+      if ($inside -and -not (Test-Link $item)) { Remove-Named $item.FullName ($name + '/') }
+    }
+    elseif ($names -contains $name -and $item.LinkType -ne 'SymbolicLink') {
+      Remove-Item -Force -LiteralPath $item.FullName
+    }
   }
 }
 $folder = Get-Item -Force -LiteralPath ${psLiteral(folder)}
