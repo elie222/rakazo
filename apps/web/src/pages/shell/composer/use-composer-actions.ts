@@ -63,7 +63,7 @@ import { foregroundMacAppsDeviceKey } from "../../../lib/platform/desktop-mac-ap
 import { trackSend } from "../../../lib/platform/reply-timing";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { useSave } from "../../../lib/query/query";
-import type { createSpaceRpc } from "../../../lib/query/rpc";
+import type { RpcClient } from "../../../lib/query/rpc";
 import { clearActiveThreadRuns, threadRunError } from "../../../lib/query/thread-events";
 import { errorText } from "../../../lib/query/user-error";
 import { takeFocusPrompt } from "../bots/create-bot-in-space";
@@ -116,7 +116,7 @@ export function useComposerActions({
 }: {
   chainReplyId?: string;
   sideThreadId?: string;
-  rpc: ReturnType<typeof createSpaceRpc>;
+  rpc: RpcClient;
   queries: SpaceQueries;
   spaceId: string | null;
   /** The chat's open page, whose card a message sent from it replies to. */
