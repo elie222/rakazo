@@ -912,6 +912,13 @@ async function findComputerHoldingRun(
           status: { in: [...EXECUTING_RUN_STATUSES] },
           leaseExpiresAt: { gt: now },
         },
+        // Non-exclusive computer tools (e.g. shell, file tools) mark computerUseStartedAt
+        // without holding an exclusive screen lease; keep the computer awake while they run.
+        {
+          computerUseStartedAt: { not: null },
+          status: { in: [...EXECUTING_RUN_STATUSES] },
+          leaseExpiresAt: { gt: now },
+        },
         // A paused takeover has no worker lease. The person controlling the computer holds it.
         ...(controlledTakeover ? [{ status: { in: ["waiting_takeover"] } }] : []),
       ],

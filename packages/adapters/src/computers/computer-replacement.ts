@@ -230,19 +230,33 @@ export async function retireComputer(
   // Re-check after the claim in case a run started between the pre-check and CAS. Under this
   // operation's maintenance reservation, runs that arrived later wait for it without touching
   // the computer, so only a live lease means one is still using it.
-  const inUse = await (existing.maintenanceId === context.operationId
-    ? deps.prisma.computerExecutionLease.findFirst({
-        where: { computerId, expiresAt: { gt: new Date() } },
-        select: { id: true },
-      })
-    : deps.prisma.run.findFirst({
-        where: {
-          ...computerReplacementRuns(),
-          AND: [runsOnComputer(existing)],
-        },
-        select: { id: true },
-      })
-  ).catch(async (error) => {
+  const recheckAt = new Date();
+  const inUse = await (async () => {
+    if (existing.maintenanceId === context.operationId) {
+      return (
+        (await deps.prisma.computerExecutionLease.findFirst({
+          where: { computerId, expiresAt: { gt: recheckAt } },
+          select: { id: true },
+        })) ??
+        (await deps.prisma.run.findFirst({
+          where: {
+            status: { in: ["leased", "running"] },
+            computerUseStartedAt: { not: null },
+            leaseExpiresAt: { gt: recheckAt },
+            AND: [runsOnComputer(existing)],
+          },
+          select: { id: true },
+        }))
+      );
+    }
+    return deps.prisma.run.findFirst({
+      where: {
+        ...computerReplacementRuns(),
+        AND: [runsOnComputer(existing)],
+      },
+      select: { id: true },
+    });
+  })().catch(async (error) => {
     await releaseClaim();
     throw error;
   });

@@ -315,7 +315,9 @@ describe("sandbox idle", () => {
   it("does not let an abandoned waiting takeover past its grace prevent idle suspension", async () => {
     const harness = idleHarness();
     harness.prisma.run.findFirst.mockImplementation(async ({ where }) =>
-      where.OR[1]?.status.in.includes("waiting_takeover")
+      where.OR.some((clause: { status?: { in?: string[] } }) =>
+        clause.status?.in?.includes("waiting_takeover"),
+      )
         ? { id: "waiting", status: "waiting_takeover" }
         : null,
     );
@@ -1729,7 +1731,9 @@ describe("maximum active lifetime", () => {
       takeoverRequestedAt: new Date(now - TAKEOVER_IDLE_GRACE_MS - 1),
     });
     harness.prisma.run.findFirst.mockImplementation(async ({ where }) =>
-      where.OR[1]?.status.in.includes("waiting_takeover")
+      where.OR.some((clause: { status?: { in?: string[] } }) =>
+        clause.status?.in?.includes("waiting_takeover"),
+      )
         ? { id: "waiting-for-user", status: "waiting_takeover" }
         : null,
     );
@@ -1768,7 +1772,9 @@ describe("maximum active lifetime", () => {
       controlLeaseExpiresAt: new Date(now + 60_000),
     });
     harness.prisma.run.findFirst.mockImplementation(async ({ where }) =>
-      where.OR[1]?.status.in.includes("waiting_takeover")
+      where.OR.some((clause: { status?: { in?: string[] } }) =>
+        clause.status?.in?.includes("waiting_takeover"),
+      )
         ? { id: "waiting-for-user", status: "waiting_takeover" }
         : null,
     );
@@ -1798,6 +1804,11 @@ describe("maximum active lifetime", () => {
             {
               status: { in: ["leased", "running"] },
               id: { in: ["executing"] },
+              leaseExpiresAt: { gt: new Date(now) },
+            },
+            {
+              computerUseStartedAt: { not: null },
+              status: { in: ["leased", "running"] },
               leaseExpiresAt: { gt: new Date(now) },
             },
           ],
@@ -1898,7 +1909,13 @@ describe("maximum active lifetime", () => {
       expect(harness.prisma.run.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
-            OR: [expect.objectContaining({ status: { in: ["leased", "running"] } })],
+            OR: [
+              expect.objectContaining({ status: { in: ["leased", "running"] } }),
+              expect.objectContaining({
+                computerUseStartedAt: { not: null },
+                status: { in: ["leased", "running"] },
+              }),
+            ],
           }),
         }),
       );

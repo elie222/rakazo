@@ -100,6 +100,7 @@ import type {
 import { isFreshChat } from "./run-assembly-records.js";
 import { runBrowserRouting } from "./run-browser-routing.js";
 import {
+  computerNeedsExclusiveLease,
   lazyRunComputer,
   runningComputerForSave,
   saveSignal,
@@ -291,24 +292,54 @@ export async function prepareRunComputer(
   const earlierFiles = createEarlierFileQueue();
   let requestedAt: number;
   let provisionedAt: number;
+  let screenLeasePromise: Promise<void> | undefined;
+  const ensureScreenLease = async () => {
+    if (hold.computerLease) return;
+    screenLeasePromise ??= (async () => {
+      hold.computerLease = await waitForRunComputerLease(
+        deps.prisma,
+        {
+          computerId: storedComputer.id,
+          botId: bot.id,
+          runId,
+          workerId: hold.workerId,
+          runFence: hold.fence,
+        },
+        context.signal,
+        deps.realtime,
+      );
+      context.screenLeaseId = screenLeaseIdForRun(hold.computerLease, runId, hold.fence);
+    })().catch((error) => {
+      screenLeasePromise = undefined;
+      throw error;
+    });
+    await screenLeasePromise;
+  };
+  let browserRoutingPromise: Promise<void> | undefined;
+  const ensureBrowserRouting = async (computer: Awaited<ReturnType<typeof provisionComputer>>) => {
+    browserRoutingPromise ??= prepareBrowserRouting(computer).catch((error) => {
+      browserRoutingPromise = undefined;
+      throw error;
+    });
+    await browserRoutingPromise;
+  };
   const runComputer = lazyRunComputer(
     async () => {
       if (computerOff) throw new PrivateChatComputerOffError();
       requestedAt = performance.now();
       if (!hold.computerLease) {
-        hold.computerLease = await waitForRunComputerLease(
-          deps.prisma,
-          {
-            computerId: storedComputer.id,
-            botId: bot.id,
-            runId,
-            workerId: hold.workerId,
-            runFence: hold.fence,
+        // Record computer activity on the run row so idle sleep and maintenance still know
+        // this executing run is using the computer even without an exclusive screen lease.
+        await deps.prisma.run.updateMany({
+          where: {
+            id: runId,
+            status: "running",
+            leaseOwner: hold.workerId,
+            leaseFence: hold.fence,
+            computerUseStartedAt: null,
           },
-          context.signal,
-          deps.realtime,
-        );
-        context.screenLeaseId = screenLeaseIdForRun(hold.computerLease, runId, hold.fence);
+          data: { computerUseStartedAt: new Date() },
+        });
       }
       computerUse.leaseWaitMs = Math.round(performance.now() - requestedAt);
       getLogger().info("computer.requested");
@@ -336,12 +367,13 @@ export async function prepareRunComputer(
       })();
       provisionedAt = performance.now();
       earlierFiles.computerStarted();
-      computerUse.screenRelease = { computer, context, keepWarm: false };
+      if (hold.computerLease) {
+        computerUse.screenRelease = { computer, context, keepWarm: false };
+      }
       recordComputerDisk(deps, storedComputer.id, computer, context);
       const sleepAt =
         !isConversationalRun(run.trigger) && computer.started ? routineSleepNotAfter() : undefined;
       scheduleComputerSleep(deps.jobs, storedComputer.id, sleepAt);
-      await prepareBrowserRouting(computer);
       // Every start recopies earlier attachments, so they need no checkpoint.
       if (artifacts) {
         await materializeRecentThreadFiles({ ...deps, artifacts }, history, historyMessages, {
@@ -403,7 +435,16 @@ export async function prepareRunComputer(
         "computer.id": storedComputer.id,
       },
       async () => {
+        const exclusive = computerNeedsExclusiveLease(reason, tool);
+        if (exclusive) {
+          if (computerOff) throw new PrivateChatComputerOffError();
+          await ensureScreenLease();
+        }
         const computer = await runComputer.get();
+        if (exclusive || hold.computerLease) {
+          computerUse.screenRelease ??= { computer, context, keepWarm: false };
+          await ensureBrowserRouting(computer);
+        }
         copyingTurnFiles = copyingTurnFiles
           .catch(() => undefined)
           .then(async () => {
