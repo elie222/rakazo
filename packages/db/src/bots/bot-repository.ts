@@ -18,6 +18,7 @@ import {
   storedDisabledBuiltinTools,
 } from "@rakazo/contracts";
 import { ClientError, displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
+import { personalOrganizationSlug } from "../account/bootstrap-user.js";
 import { isOwnerRole } from "../billing/billing.js";
 import type { ComputerMode } from "../computers/computers.js";
 import {
@@ -127,6 +128,8 @@ function mapBot(
     replyMode?: string;
     disabledBuiltinTools?: string[];
     webhookSecretId?: string | null;
+    primaryForUserId?: string | null;
+    proactiveEnabled?: boolean;
     spawnKey?: string | null;
     conversationMode?: string;
     access?: string;
@@ -248,7 +251,7 @@ export function createRepos(
           name: true,
           color: true,
           avatarSet: true,
-          spawnKey: true,
+          primaryForUserId: true,
           notifyOnFinish: true,
           pinned: true,
           sectionId: true,
@@ -277,7 +280,7 @@ export function createRepos(
         spaceId: bot.spaceId,
         name: bot.name,
         title: "",
-        ...(bot.spawnKey === FIRST_BOT_SPAWN_KEY ? { spawnKey: bot.spawnKey } : {}),
+        isPrimary: bot.primaryForUserId === userId,
         color: bot.color,
         avatarSet: resolveBotAvatarSet(bot.avatarSet),
         notifyOnFinish: !mutedFor(bot.thread, bot),
@@ -319,6 +322,13 @@ export function createRepos(
           instructions: !options.detail,
         },
         include: {
+          space: {
+            select: {
+              isDefault: true,
+              createdByUserId: true,
+              organization: { select: { slug: true } },
+            },
+          },
           thread: { include: { reads: readStateFor(actor.userId) } },
           memberThreads: {
             where: { memberUserId: actor.userId },
@@ -391,6 +401,15 @@ export function createRepos(
       const canEdit = canEditBotRecord(bot, actor.userId, spaceOwner, bot.members?.[0]?.role);
       return {
         ...mapped,
+        isPrimary: bot.primaryForUserId === actor.userId,
+        proactiveEnabled: bot.primaryForUserId === actor.userId && bot.proactiveEnabled,
+        canBePrimary:
+          bot.space?.isDefault &&
+          bot.space.createdByUserId === actor.userId &&
+          bot.space.organization?.slug === personalOrganizationSlug(actor.userId) &&
+          bot.userId === actor.userId &&
+          isPrivateBot(bot) &&
+          !bot.archivedAt,
         threadStatus: threadRunStatus(bot.runs, mapped.threadId),
         canChangeConversationMode: canManageAccess,
         canEdit,
@@ -743,6 +762,7 @@ export function createRepos(
               position: (positions._max.position ?? -1) + 1,
               parentBotId: input.parentBotId ?? null,
               computerId: computer.id,
+              primaryForUserId: spawnKey === FIRST_BOT_SPAWN_KEY ? actor.userId : undefined,
               access: spawnKey === FIRST_BOT_SPAWN_KEY ? "selected" : undefined,
               spawnKey,
               ...(modelLocked

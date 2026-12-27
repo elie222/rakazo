@@ -43,35 +43,6 @@ async function personalSpace(prisma: PrismaClient, actor: Actor) {
   });
 }
 
-/** Existing accounts keep their bots, including legacy Chiefs, without an onboarding greeting. */
-export async function addMissingRakazo(
-  deps: Pick<FirstBotDeps, "prisma" | "createBot">,
-  actor: Actor,
-  visibleSpaceIds: string[] = [],
-) {
-  if (!(await personalSpace(deps.prisma, actor))) return;
-  const id = rakazoId(actor);
-  if (
-    await deps.prisma.bot.findFirst({
-      where: { spaceId: actor.spaceId, OR: [{ id }, { spawnKey: FIRST_BOT_SPAWN_KEY }] },
-      select: { id: true },
-    })
-  )
-    return;
-  // Legacy deletions have no spawn key, and a renamed first bot cannot be identified by name.
-  // Respect any deletion in the personal space rather than recreating a removed assistant.
-  if (
-    await deps.prisma.botDeletion.findFirst({
-      where: { spaceId: actor.spaceId },
-      select: { id: true },
-    })
-  )
-    return;
-  // A populated guest Space also suppresses the client onboarding flow.
-  if (await hasChatHistory(deps.prisma, actor, visibleSpaceIds))
-    await deps.createBot(actor, rakazoInput(actor));
-}
-
 type BotCreate = ReturnType<typeof rakazoInput>;
 
 export type FirstBotDeps = {
@@ -136,15 +107,11 @@ async function createFirstBot(deps: FirstBotDeps, actor: Actor): Promise<string 
 /**
  * Whether the person has chatted before. Rakazo welcomes a new account, not a new Space: a chat in
  * any Space the person made means they have been here before, so a Space or organization they add
- * later starts empty. Navigation can additionally count visible memberships for backfill.
+ * later starts empty.
  * A request sees only its own Space, so this one read looks past it, and only at
  * whether the person's own Spaces hold anything: ids, never content.
  */
-export function hasChatHistory(
-  prisma: PrismaClient,
-  actor: Actor,
-  visibleSpaceIds: string[] = [],
-): Promise<boolean> {
+export function hasChatHistory(prisma: PrismaClient, actor: Actor): Promise<boolean> {
   return runAsSystem("first bot checks the person's own Spaces for chats", async () => {
     const created = await prisma.space.findMany({
       // Still a member: a Space handed over when they left an organization is no longer theirs to
@@ -153,7 +120,7 @@ export function hasChatHistory(
       select: { id: true },
     });
     const where = {
-      spaceId: { in: [actor.spaceId, ...visibleSpaceIds, ...created.map((space) => space.id)] },
+      spaceId: { in: [actor.spaceId, ...created.map((space) => space.id)] },
     };
     const select = { id: true } as const;
     const found = await Promise.all([

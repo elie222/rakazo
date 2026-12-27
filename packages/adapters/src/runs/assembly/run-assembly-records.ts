@@ -1,7 +1,6 @@
 import type { AgentRunModel, SemanticMemoryProvider } from "@rakazo/adapter-kit";
 import {
   commandVariableName,
-  FIRST_BOT_SPAWN_KEY,
   hasLab,
   resolveLabs,
   spaceToolAllowed,
@@ -11,7 +10,6 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   expandSkillReferencesInPrompt,
   isMessagingChannelRun,
-  mailOrCalendarProvider,
   messagingChannelId,
 } from "@rakazo/core";
 import {
@@ -509,6 +507,14 @@ export async function loadRunRecords(
       : Promise.resolve(null),
     privateMemberOfRun(deps.prisma, run, thread),
   ]);
+  const personalCheckAllowed =
+    personalCheck &&
+    bot.proactiveEnabled &&
+    bot.primaryForUserId === run.userId &&
+    !bot.archivedAt &&
+    isPrivateBot(bot) &&
+    bot.userId === run.userId &&
+    privateMemberUserId === run.userId;
   const memberComputer =
     privateMemberUserId && !personalCheck
       ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
@@ -524,6 +530,7 @@ export async function loadRunRecords(
     : false;
   return {
     sourceMessage,
+    personalCheckAllowed,
     privateMemberUserId,
     // A private bot's shared computer is off for every chat (a private chat gets its member's
     // own), and a Business chat stays off any computer another Space member can reach.
@@ -549,14 +556,7 @@ export async function loadRunRecords(
     storedConnections: storedConnections.filter(
       (row) =>
         (!personalCheck ||
-          (bot.dailyCheckIns &&
-            bot.spawnKey === FIRST_BOT_SPAWN_KEY &&
-            isPrivateBot(bot) &&
-            bot.userId === run.userId &&
-            privateMemberUserId === run.userId &&
-            row.status === "connected" &&
-            !row.organizationId &&
-            mailOrCalendarProvider(row.provider))) &&
+          (personalCheckAllowed && row.status === "connected" && !row.organizationId)) &&
         spaceToolAllowed(policy.allowedTools, [spaceToolKey("app", row.provider)]),
     ),
     main,

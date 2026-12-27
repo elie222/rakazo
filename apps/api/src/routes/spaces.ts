@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { sandboxKindCapabilities } from "@rakazo/adapters";
 import { spaceInvitationEmail } from "@rakazo/auth";
 import type { Actor, SpaceNavigation } from "@rakazo/contracts";
-import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
+
 import { ClientError, linuxComputerBrowsers } from "@rakazo/core";
 import type { createGroupRepos, createRepos, PrismaClient } from "@rakazo/db";
 import {
@@ -39,8 +39,8 @@ import {
   spaceSettingOverrides,
   teamComputerUserId,
 } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
-import { addMissingRakazo, hasChatHistory } from "../account/first-bot.js";
+
+import { hasChatHistory } from "../account/first-bot.js";
 import { rosterAvatarFile } from "../bots/bot-avatar-file.js";
 import { otherSpaceOfBot, otherSpaceOfGroup } from "../bots/bot-space.js";
 import { invitationRecipientKey, sendInvitationEmail } from "../email/invitation-email.js";
@@ -598,14 +598,6 @@ async function memberSpaceNavigation(
   const ownsDefault = memberships.some(
     (m) => m.spaceId === actor.spaceId && m.space.isDefault && isOwnerRole(m.role),
   );
-  if (ownsDefault) {
-    await bestEffort(
-      "provision personal Rakazo",
-      runAsTenant(actor, () =>
-        addMissingRakazo({ prisma: deps.prisma, createBot: repos.createBot }, actor, spaceIds),
-      ),
-    );
-  }
   const inactiveSpaceIds = spaceIds.filter((spaceId) => spaceId !== actor.spaceId);
   const [
     currentBots,
@@ -727,7 +719,7 @@ async function memberSpaceNavigation(
           (membership.space.deletingAt === null || membership.space.deletingAt < staleClaimBefore),
         bots: spaceBots.map((bot) => ({
           id: bot.id,
-          ...(bot.spawnKey === FIRST_BOT_SPAWN_KEY ? { spawnKey: bot.spawnKey } : {}),
+          isPrimary: bot.isPrimary,
           parentBotId: bot.parentBotId,
           spaceId: bot.spaceId,
           name: bot.name,

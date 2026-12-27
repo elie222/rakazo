@@ -110,7 +110,7 @@ export function ArchivedChats({
           `bot:${bot.id}`,
           bot.name,
           <BotAvatar
-            spawnKey={bot.spawnKey}
+            isPrimary={bot.isPrimary}
             avatarSet={bot.avatarSet}
             color={bot.color}
             identity={bot.id}

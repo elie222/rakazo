@@ -153,7 +153,7 @@ export function BotCreatePicker({
                 className="gap-2"
               >
                 <BotAvatar
-                  spawnKey={bot.spawnKey}
+                  isPrimary={bot.isPrimary}
                   avatarSet={bot.avatarSet}
                   color={bot.color}
                   identity={bot.id}

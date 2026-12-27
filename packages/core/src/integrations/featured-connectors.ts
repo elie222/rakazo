@@ -68,17 +68,6 @@ export function matchFeaturedConnectorId(value: string): FeaturedConnectorId | n
   return FEATURED_CONNECTOR_KEYS.get(normalizeConnectorKey(value)) ?? null;
 }
 
-export function mailOrCalendarProvider(provider: string): boolean {
-  const featured = matchFeaturedConnectorId(provider);
-  const key = normalizeConnectorKey(provider);
-  return (
-    featured === "gmail" ||
-    featured === "google-calendar" ||
-    key === "outlook" ||
-    key === "outlookcalendar"
-  );
-}
-
 export function featuredConnectorProvidersMatch(left: string, right: string): boolean {
   if (left === right) return true;
   const leftId = matchFeaturedConnectorId(left);

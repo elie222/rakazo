@@ -19,15 +19,9 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   CATALOG_APPROVAL_TOOL,
   connectionToolRuleValue,
-  FIRST_BOT_SPAWN_KEY,
-  meetingSummaryInstruction,
 } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
-import {
-  expandSkillReferencesInPrompt,
-  inboundRoutineBlock,
-  meetingTranscriptMessage,
-} from "@rakazo/core";
+import { expandSkillReferencesInPrompt, inboundRoutineBlock } from "@rakazo/core";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
 import { createPendingSteeringRun, sendUserMessage } from "@rakazo/db";
@@ -45,12 +39,7 @@ import type { UserDeviceGateway } from "../../computers/host/user-device-protoco
 import { executorApprovalFields } from "../../providers/integration/executor/executor-approval.js";
 import { FakeWebProvider } from "../../providers/web/fake/fake-web.js";
 import { routineComputerFingerprint } from "../../routines/routine-owner-computer.js";
-import {
-  ROUTINE_WATCH_NOTE_START,
-  routineMcpEventNote,
-  routineRestockNote,
-  routineWatchNote,
-} from "../../routines/routine-watch.prompt.js";
+import { ROUTINE_WATCH_NOTE_START, routineWatchNote } from "../../routines/routine-watch.prompt.js";
 import { LocalArtifactStore } from "../../storage/artifacts.js";
 import { fleetTools } from "../../tools/builtin-fleet.tool-definition.js";
 import type * as FleetToolsModule from "../../tools/fleet-tools.js";
@@ -1065,8 +1054,8 @@ describe("personal check-in", () => {
     f.prisma.bot.findUniqueOrThrow.mockImplementation(async () => ({
       ...(await original()),
       conversationMode: "private",
-      dailyCheckIns: enabled,
-      spawnKey: FIRST_BOT_SPAWN_KEY,
+      proactiveEnabled: enabled,
+      primaryForUserId: "user-1",
     }));
     Object.assign(f.storedRun, { clientNonce: "strategic-initiative:personal:bot-1:42" });
     f.prisma.thread.findUniqueOrThrow.mockResolvedValue({
@@ -1103,29 +1092,34 @@ describe("personal check-in", () => {
   it("reads a vetted connector only for the owner", async () => {
     for (const user of ["user-1", "other"]) {
       const f = check({ readOnlyVetted: true }, user);
-      await f.run();
+      if (user === "user-1") await f.run();
+      else {
+        await f.executor.continueRun(f.storedRun.id, "worker-1");
+        expect(f.runtimeRun).not.toHaveBeenCalled();
+      }
       expect(f.execute).toHaveBeenCalledTimes(user === "user-1" ? 1 : 0);
     }
   });
 
   it("drops access if checks were disabled while queued", async () => {
     const f = check({ readOnlyVetted: true }, "user-1", false);
-    await f.run();
+    await f.executor.continueRun(f.storedRun.id, "worker-1");
+    expect(f.runtimeRun).not.toHaveBeenCalled();
     expect(f.execute).not.toHaveBeenCalled();
   });
 
-  it("excludes other connected apps from the personal check", async () => {
+  it("allows vetted reads on other personal apps", async () => {
     const f = check({
       route: { connectorId: "composio", connectionId: "conn-files", toolName: "demo_get_item" },
       readOnlyVetted: true,
     });
     await f.run();
-    expect(f.execute).not.toHaveBeenCalled();
+    expect(f.execute).toHaveBeenCalledOnce();
   });
 
   it("restricts a shared connector batch to the selected apps", async () => {
     const name = "COMPOSIO_MULTI_EXECUTE_TOOL";
-    for (const actions of [["GMAIL_FETCH_EMAILS"], ["GMAIL_FETCH_EMAILS", "FILES_LIST"]]) {
+    for (const actions of [["GMAIL_FETCH_EMAILS"], ["GMAIL_FETCH_EMAILS", "SLACK_LIST"]]) {
       const f = check({
         name,
         route: { connectorId: "composio", toolName: name },

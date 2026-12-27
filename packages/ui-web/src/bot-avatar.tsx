@@ -2,7 +2,6 @@ import type { BotAvatarSet, BotColorDef } from "@rakazo/contracts";
 import {
   BOT_COLOR_LIST,
   BOT_COLORS,
-  FIRST_BOT_SPAWN_KEY,
   isIllustratedSet,
   parseBotAvatarValue,
 } from "@rakazo/contracts";
@@ -87,7 +86,7 @@ export function defaultBotAvatarValue(rawColor: string): string {
 }
 
 export interface BotAvatarProps {
-  spawnKey?: string | null;
+  isPrimary?: boolean;
   color: string;
   avatarSet?: BotAvatarSet;
   activity?: LogoAvatarActivity;
@@ -98,7 +97,7 @@ export interface BotAvatarProps {
 }
 
 export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
-  if (props.spawnKey !== FIRST_BOT_SPAWN_KEY) return <AvatarFace {...props} />;
+  if (!props.isPrimary) return <AvatarFace {...props} />;
   const size = proactiveStar.size(props.size ?? 36);
   return (
     <div className="relative shrink-0 w-fit">

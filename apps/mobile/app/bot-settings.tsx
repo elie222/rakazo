@@ -5,7 +5,6 @@ import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
-  FIRST_BOT_SPAWN_KEY,
   memberLimits,
   parseWardrobe,
   resolveBotAvatarSet,
@@ -54,7 +53,12 @@ import { MenuPicker, MenuPickerMenu } from "../components/ui/menu-picker";
 import { Chevron } from "../components/ui/row-accessories";
 import type { MobileModel, MobileModelCredential } from "../lib/api/mobile-types";
 import { errorText } from "../lib/api/user-error";
-import { botReadsIn, useBotSetting, useNotifyOnFinish } from "../lib/bots/bot-setting";
+import {
+  botReadsIn,
+  useBotSetting,
+  useNotifyOnFinish,
+  usePrimaryBotSettings,
+} from "../lib/bots/bot-setting";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import { loadSpeechRate, speechRate } from "../lib/calls/speech-rate-preference";
 import { COMPUTER_LIFECYCLE_TIMEOUT_MS } from "../lib/computers/computer";
@@ -146,7 +150,7 @@ function BotSettings() {
     setError(errorText(failure)),
   );
   const speech = useMeetingSpeechSettings(botId, bot, saveFailed);
-  const personal = bot?.spawnKey === FIRST_BOT_SPAWN_KEY;
+  const assistant = usePrimaryBotSettings(botId, bot, saveFailed);
   const dailyCheckIns = useBotSetting(botId, "dailyCheckIns", bot?.dailyCheckIns ?? true, {
     onFailed: saveFailed,
   });
@@ -179,6 +183,7 @@ function BotSettings() {
     nameSetting.pending ||
     notify.pending ||
     speech.pending ||
+    assistant.pending ||
     dailyCheckIns.pending ||
     crossSpace.pending ||
     fleet.pending ||
@@ -453,6 +458,14 @@ function BotSettings() {
     closesScreen: true,
   });
   const pending = saving.pending || restoring.pending;
+  function savePermission<T>(setting: { set(value: T): void }) {
+    return (value: T) => {
+      if (!botId) return;
+      setError(null);
+      setting.set(value);
+    };
+  }
+
   function save() {
     if (!botId || !bot || pending || settingsSaving) return;
     setError(null);
@@ -787,32 +800,19 @@ function BotSettings() {
             {bot ? (
               <BotPermissionsGroup
                 disabledBuiltinTools={disabledTools.value}
-                onDisabledBuiltinToolsChange={(value) => {
-                  if (!botId) return;
-                  setError(null);
-                  disabledTools.set(value);
-                }}
+                onDisabledBuiltinToolsChange={savePermission(disabledTools)}
                 dailyCheckIns={dailyCheckIns.value}
-                personal={personal}
-                showDailyCheckIns={personal || Boolean(changed?.dailyCheckIns)}
-                onDailyCheckInsChange={(value) => {
-                  if (!botId) return;
-                  setError(null);
-                  dailyCheckIns.set(value);
-                }}
+                canBePrimary={bot.canBePrimary}
+                assistant={assistant}
+                showDailyCheckIns={
+                  bot.conversationMode === "shared" && Boolean(changed?.dailyCheckIns)
+                }
+                onDailyCheckInsChange={savePermission(dailyCheckIns)}
                 crossSpaceCommunication={crossSpace.value}
                 showCrossSpaceCommunication={Boolean(changed?.crossSpaceCommunication)}
-                onCrossSpaceCommunicationChange={(value) => {
-                  if (!botId) return;
-                  setError(null);
-                  crossSpace.set(value);
-                }}
+                onCrossSpaceCommunicationChange={savePermission(crossSpace)}
                 fleetManagement={fleet.value}
-                onFleetManagementChange={(value) => {
-                  if (!botId) return;
-                  setError(null);
-                  fleet.set(value);
-                }}
+                onFleetManagementChange={savePermission(fleet)}
                 disabled={saving.pending || !canEdit}
               />
             ) : null}

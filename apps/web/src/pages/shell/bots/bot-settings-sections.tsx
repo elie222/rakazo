@@ -78,12 +78,14 @@ export function SettingsCard({ children }: { children: ReactNode }) {
 export function SwitchRow({
   id,
   label,
+  detail,
   checked,
   disabled,
   onChange,
 }: {
   id: string;
   label: ReactNode;
+  detail?: ReactNode;
   checked: boolean;
   disabled?: boolean;
   onChange: (checked: boolean) => void;
@@ -91,7 +93,12 @@ export function SwitchRow({
   return (
     <Field orientation="horizontal" className="min-h-12 justify-between gap-3">
       <FieldLabel htmlFor={id} className="cursor-pointer font-normal text-foreground">
-        {label}
+        <span>
+          {label}
+          {detail ? (
+            <span className="block text-xs text-muted-foreground mt-1">{detail}</span>
+          ) : null}
+        </span>
       </FieldLabel>
       <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />
     </Field>
@@ -358,7 +365,11 @@ export function PermissionsGroup({
   allowsUserComputer,
   onAllowsUserComputerChange,
   dailyCheckIns,
-  personal,
+  canBePrimary,
+  isPrimary,
+  proactiveEnabled,
+  onPrimaryChange,
+  onProactiveChange,
   showDailyCheckIns,
   onDailyCheckInsChange,
   crossSpaceCommunication,
@@ -372,7 +383,11 @@ export function PermissionsGroup({
   allowsUserComputer: boolean;
   onAllowsUserComputerChange: (checked: boolean) => void;
   dailyCheckIns: boolean;
-  personal: boolean;
+  canBePrimary?: boolean;
+  isPrimary?: boolean;
+  proactiveEnabled?: boolean;
+  onPrimaryChange: (next: boolean) => void;
+  onProactiveChange: (next: boolean) => void;
   showDailyCheckIns: boolean;
   onDailyCheckInsChange: (checked: boolean) => void;
   crossSpaceCommunication: boolean;
@@ -393,16 +408,34 @@ export function PermissionsGroup({
           disabled={disabled}
           onChange={onAllowsUserComputerChange}
         />
+        {canBePrimary ? (
+          <SwitchRow
+            id={`${ids}-primary`}
+            label={<Trans>Primary bot</Trans>}
+            checked={isPrimary ?? false}
+            disabled={disabled}
+            onChange={onPrimaryChange}
+          />
+        ) : null}
+        {isPrimary ? (
+          <SwitchRow
+            id={`${ids}-proactivity`}
+            label={<Trans>Proactive suggestions</Trans>}
+            detail={
+              <Trans>
+                Reviews this chat and personal apps. Up to 4 checks a day use credits or your
+                provider. Pauses after 7 days without a message.
+              </Trans>
+            }
+            checked={proactiveEnabled ?? false}
+            disabled={disabled}
+            onChange={onProactiveChange}
+          />
+        ) : null}
         {showDailyCheckIns ? (
           <SwitchRow
             id={`${ids}-daily-check-ins`}
-            label={
-              personal ? (
-                <Trans>Check mail and calendar every 4 hours</Trans>
-              ) : (
-                <Trans>Daily check-ins on unfinished work</Trans>
-              )
-            }
+            label={<Trans>Daily check-ins on unfinished work</Trans>}
             checked={dailyCheckIns}
             disabled={disabled}
             onChange={onDailyCheckInsChange}

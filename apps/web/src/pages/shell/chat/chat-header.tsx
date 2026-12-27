@@ -85,7 +85,7 @@ export function ChatHeader({
           ) : active ? (
             <AvatarDownloadMenu name={active.name}>
               <BotAvatar
-                spawnKey={active.spawnKey}
+                isPrimary={active.isPrimary}
                 avatarSet={active.avatarSet}
                 color={active.color}
                 identity={active.id}

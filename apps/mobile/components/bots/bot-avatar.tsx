@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
-import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
+
 import type { AvatarEyes, AvatarMotionMode, LogoAvatarActivity } from "@rakazo/core";
 import {
   AVATAR_LID_CLOSE,
@@ -122,7 +122,7 @@ function eyeState(life: AvatarLife) {
 }
 
 export interface BotAvatarProps {
-  spawnKey?: string | null;
+  isPrimary?: boolean;
   color: string;
   size?: number;
   status?: string;
@@ -141,7 +141,7 @@ export function AvatarArtwork({ xml, size }: { xml: string; size: number }) {
 
 /** Missing set metadata deliberately preserves every existing avatar. */
 export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
-  if (props.spawnKey !== FIRST_BOT_SPAWN_KEY) return <AvatarFace {...props} />;
+  if (!props.isPrimary) return <AvatarFace {...props} />;
   const size = proactiveStar.size(props.size ?? 54);
   return (
     <View>
@@ -178,7 +178,7 @@ function AvatarFace(props: BotAvatarProps) {
           size={size}
           working={isRunWorking(status) && !writing}
           muted={muted}
-          starred={props.spawnKey === FIRST_BOT_SPAWN_KEY}
+          starred={!!props.isPrimary}
         />
       </View>
     );
@@ -197,7 +197,7 @@ function RakazoBotAvatar({
   activity,
   composing = false,
   muted = false,
-  spawnKey,
+  isPrimary,
   motion = "static",
   pokeable = false,
 }: BotAvatarProps) {
@@ -224,12 +224,7 @@ function RakazoBotAvatar({
         motion={motion}
         pokeable={pokeable}
       />
-      <AvatarBadges
-        size={size}
-        working={working}
-        muted={muted}
-        starred={spawnKey === FIRST_BOT_SPAWN_KEY}
-      />
+      <AvatarBadges size={size} working={working} muted={muted} starred={!!isPrimary} />
     </View>
   );
 }
@@ -325,7 +320,7 @@ function LegacyBotAvatar({
   status,
   identity,
   muted = false,
-  spawnKey,
+  isPrimary,
   motion = "static",
   composing = false,
   pokeable = false,
@@ -335,7 +330,7 @@ function LegacyBotAvatar({
   status?: string;
   identity?: string;
   muted?: boolean;
-  spawnKey?: string | null;
+  isPrimary?: boolean;
   /**
    * How the avatar may move: still (the default), lazy (inbox rows, pinned chats and the chat
    * header: still at rest, moving while the bot is busy), live (the call card: also blinks at rest) or
@@ -412,12 +407,7 @@ function LegacyBotAvatar({
       {parsed.kind !== "image" && clock !== "still" ? (
         <ThinkingDots color={fillColor} size={size} life={life} />
       ) : null}
-      <AvatarBadges
-        size={size}
-        working={isWorking}
-        muted={muted}
-        starred={spawnKey === FIRST_BOT_SPAWN_KEY}
-      />
+      <AvatarBadges size={size} working={isWorking} muted={muted} starred={!!isPrimary} />
     </View>
   );
   // A tap is a little toy, not an action, so it stays out of the accessibility tree.

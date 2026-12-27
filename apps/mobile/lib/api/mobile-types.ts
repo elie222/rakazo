@@ -47,7 +47,9 @@ export type MobileBot = Pick<
   Partial<
     Pick<
       Bot,
-      | "spawnKey"
+      | "isPrimary"
+      | "canBePrimary"
+      | "proactiveEnabled"
       | "conversationMode"
       | "parentBotId"
       | "spaceId"

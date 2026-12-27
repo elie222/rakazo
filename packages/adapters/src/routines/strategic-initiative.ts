@@ -1,11 +1,6 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
-import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
-import {
-  ACTIVE_RUN_STATUSES,
-  computerUsingRuns,
-  mailOrCalendarProvider,
-  ONCE_ROUTINE_CRON,
-} from "@rakazo/core";
+
+import { ACTIVE_RUN_STATUSES, computerUsingRuns, ONCE_ROUTINE_CRON } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   isUniqueViolation,
@@ -115,12 +110,12 @@ export async function parkForgottenOpenWork(deps: {
 function strategicBotEligibility(now: Date, personal = false): Prisma.BotWhereInput {
   return {
     archivedAt: null,
-    dailyCheckIns: true,
+    ...(personal ? { proactiveEnabled: true } : { dailyCheckIns: true }),
     space: { deletingAt: null, pausedAt: null },
     thread: { isNot: null },
     ...(personal
       ? {
-          spawnKey: FIRST_BOT_SPAWN_KEY,
+          primaryForUserId: { not: null },
           conversationMode: "private",
         }
       : {
@@ -297,18 +292,41 @@ export async function reconcilePersonalCheckIns(deps: {
       const scope = { spaceId: bot.spaceId, userId: bot.userId };
       const thread = await deps.prisma.thread.findFirst({
         where: { spaceId: bot.spaceId, memberBotId: bot.id, memberUserId: bot.userId },
+        select: {
+          id: true,
+          messages: {
+            where: {
+              role: "user",
+              authorUserId: bot.userId,
+              createdAt: {
+                gt: new Date(deps.now.getTime() - 7 * STRATEGIC_INITIATIVE_INTERVAL_MS),
+              },
+            },
+            select: { createdAt: true },
+            orderBy: { seq: "desc" },
+            take: 1,
+          },
+        },
+      });
+      const lastMessage = thread?.messages[0]?.createdAt;
+      if (!thread || !lastMessage) continue;
+      const source = await deps.prisma.connection.findFirst({
+        where: { ...scope, organizationId: null, status: "connected" },
         select: { id: true },
       });
-      if (!thread) continue;
-      const sources = await deps.prisma.connection.findMany({
-        where: { ...scope, organizationId: null, status: "connected" },
-        select: { provider: true },
-      });
-      if (!sources.some((source) => mailOrCalendarProvider(source.provider))) continue;
+      // Without a connected source, revisit an unresolved conversation once after a day.
+      if (!source && deps.now.getTime() - lastMessage.getTime() < STRATEGIC_INITIATIVE_INTERVAL_MS)
+        continue;
       if (deps.billingEnabled && !(await memberHasModelAccess(deps.prisma, scope))) continue;
       const id = await queueStrategicInitiativeRun(
         deps,
-        { id: bot.id, ...scope, thread, personal: true },
+        {
+          id: bot.id,
+          ...scope,
+          thread,
+          personal: true,
+          chatOnlySince: source ? undefined : lastMessage,
+        },
         deps.now,
       );
       if (id) await wakeRun(deps.jobs, id);
@@ -351,7 +369,10 @@ async function queueStrategicInitiativeRun(
   deps: { prisma: PrismaClient },
   bot:
     | StrategicBot
-    | (Pick<StrategicBot, "id" | "spaceId" | "userId" | "thread"> & { personal: true }),
+    | (Pick<StrategicBot, "id" | "spaceId" | "userId" | "thread"> & {
+        personal: true;
+        chatOnlySince?: Date;
+      }),
   now: Date,
 ): Promise<string | null> {
   const personal = "personal" in bot;
@@ -363,6 +384,10 @@ async function queueStrategicInitiativeRun(
       // Match the thread-before-bot lock order used by message creation. Recheck after
       // the lock so concurrent sweeps and a user starting work cannot race this claim.
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${bot.thread!.id} FOR UPDATE`;
+      if (personal) {
+        // Serialize the allowance with primary-bot changes. Failed and silent runs count too.
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`primary:${bot.userId}`}, 0))::text`;
+      }
       const eligible = await tx.bot.findFirst({
         where: {
           id: bot.id,
@@ -370,6 +395,7 @@ async function queueStrategicInitiativeRun(
           ...(personal
             ? {
                 userId: bot.userId,
+                primaryForUserId: bot.userId,
                 memberThreads: { some: { id: bot.thread!.id, memberUserId: bot.userId } },
               }
             : {}),
@@ -382,6 +408,23 @@ async function queueStrategicInitiativeRun(
         select: { id: true },
       });
       if (!eligible) return null;
+      if (personal) {
+        const checks = await tx.run.findMany({
+          where: {
+            userId: bot.userId,
+            spaceId: bot.spaceId,
+            trigger: "routine",
+            clientNonce: { startsWith: PROACTIVE_PREFIX },
+            createdAt: {
+              gt: bot.chatOnlySince ?? new Date(now.getTime() - STRATEGIC_INITIATIVE_INTERVAL_MS),
+            },
+          },
+          orderBy: { createdAt: "desc" },
+          select: { id: true },
+          take: 4,
+        });
+        if (checks.length >= (bot.chatOnlySince ? 1 : 4)) return null;
+      }
       const existing = await tx.run.findUnique({
         where: { spaceId_clientNonce: { spaceId: bot.spaceId, clientNonce: nonce } },
         select: { id: true },

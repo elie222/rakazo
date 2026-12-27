@@ -2,7 +2,7 @@ import { i18n } from "@lingui/core";
 import { plural, t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, BotSection, Group, Me, Space, ThreadSnapshot } from "@rakazo/contracts";
-import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
+
 import { formatShortHistoryDate, inboxFilterPicker } from "@rakazo/core";
 import type { RosterDropAction, RosterDropTarget } from "@rakazo/core/bot-sections";
 import {
@@ -345,7 +345,7 @@ export function SidebarRoster({
                 const avatar =
                   item.kind === "bot" ? (
                     <BotAvatar
-                      spawnKey={item.chat.spawnKey}
+                      isPrimary={item.chat.isPrimary}
                       avatarSet={item.chat.avatarSet}
                       color={item.chat.color}
                       identity={item.chat.id}
@@ -485,7 +485,7 @@ export function SidebarRoster({
                         {rowError ? (
                           <span
                             aria-hidden="true"
-                            className={`absolute bottom-0 size-2 rounded-full bg-destructive ring-2 ring-sidebar ${item.chat.spawnKey === FIRST_BOT_SPAWN_KEY ? "-left-0.5" : "-end-0.5"}`}
+                            className={`absolute bottom-0 size-2 rounded-full bg-destructive ring-2 ring-sidebar ${item.chat.isPrimary ? "-left-0.5" : "-end-0.5"}`}
                           />
                         ) : null}
                         {accessibleStatusLabel ? (
@@ -645,7 +645,7 @@ export function SidebarRoster({
                             <span className="flex min-w-0 items-center gap-2">
                               {item.kind === "bot" ? (
                                 <BotAvatar
-                                  spawnKey={item.chat.spawnKey}
+                                  isPrimary={item.chat.isPrimary}
                                   avatarSet={item.chat.avatarSet}
                                   color={item.chat.color}
                                   identity={item.chat.id}

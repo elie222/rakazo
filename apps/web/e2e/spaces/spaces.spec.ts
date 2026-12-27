@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { SpaceNavigation } from "@rakazo/contracts";
-import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
+
 import {
   captureScreenshot,
   completeOnboarding,
@@ -57,7 +57,7 @@ test("a new space starts empty, is renamed in its settings, and is deleted with 
   });
   const { json } = (await navigation.json()) as { json: SpaceNavigation };
   expect(json.current.id).toBe(typo.id);
-  expect(json.spaces.find((space) => space.isDefault)?.bots[0]?.spawnKey).toBe(FIRST_BOT_SPAWN_KEY);
+  expect(json.spaces.find((space) => space.isDefault)?.bots[0]?.isPrimary).toBe(true);
   const scout = await page.request.post("/rpc/bots/create", {
     headers: { "x-rakazo-space-id": typo.id },
     data: { json: { name: "Scout", description: "", notifyOnFinish: true, computerMode: "team" } },

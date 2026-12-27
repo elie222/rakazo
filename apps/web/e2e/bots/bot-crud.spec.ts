@@ -370,3 +370,40 @@ test("the sidebar displays a saved photo from its avatar file", async ({ page },
   await expect(portrait).toHaveCount(0);
   await captureScreenshot(page, testInfo, "sidebar-avatar-file-fallback");
 });
+
+test("the primary bot starts quiet and changing it never transfers consent", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `primary-${Date.now()}@rakazo.test`, "password12", "Robin");
+  await completeOnboarding(page);
+  await openBotSettings(page);
+  const primary = page.locator('[id$="-primary"][role="switch"]');
+  const suggestions = page.locator('[id$="-proactivity"][role="switch"]');
+  await expect(primary).toBeChecked();
+  await expect(suggestions).not.toBeChecked();
+  await suggestions.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "primary-bot-settings");
+  await suggestions.click();
+  await expect(suggestions).toBeChecked();
+  const second = await rpc<{ id: string }>(page, "bots/create", {
+    name: "Researcher",
+    conversationMode: "private",
+    description: "",
+    notifyOnFinish: true,
+  });
+  await page.goto(`/app/${second.id}`);
+  await expect(page.getByPlaceholder("Message Researcher")).toBeVisible();
+  await openBotSettings(page);
+  await expect(primary).not.toBeChecked();
+  await expect(suggestions).toHaveCount(0);
+  await primary.click();
+  await expect(primary).toBeChecked();
+  await expect(suggestions).not.toBeChecked();
+  const bots = await rpc<Array<{ id: string; isPrimary: boolean; proactiveEnabled: boolean }>>(
+    page,
+    "bots/list",
+    {},
+  );
+  expect(bots.filter((bot) => bot.isPrimary).map((bot) => bot.id)).toEqual([second.id]);
+  expect(bots.some((bot) => bot.proactiveEnabled)).toBe(false);
+});

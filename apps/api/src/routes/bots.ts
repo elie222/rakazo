@@ -32,7 +32,6 @@ import {
 import type {
   Actor,
   BotSecretMetadata,
-  SettingsScope,
   UpdateBotInput,
   VaultImportInput,
   VaultImportReason,
@@ -99,16 +98,7 @@ import { loadMessagePage } from "../threads/thread-message-pages.js";
 import { botDetailsRoutes } from "./bot-details.js";
 import { botTemplateRoutes } from "./bot-templates.js";
 import type { RouterContext } from "./context.js";
-import { computerContext, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
-
-function vaultScope(actor: Actor, vault?: SettingsScope, everySpace?: boolean) {
-  return {
-    userId: actor.userId,
-    spaceId: actor.spaceId,
-    vault,
-    ...(everySpace ? { everySpace } : {}),
-  };
-}
+import { computerContext, THREAD_MESSAGE_PAGE_SIZE, vaultScope } from "./shared.js";
 
 /**
  * Save a vault item. One without a name is new and gets a free name from its title. One already
@@ -492,6 +482,8 @@ export function botsRoutes(ctx: RouterContext) {
           input.notifyOnFinish,
         );
         const writesShared =
+          input.isPrimary !== undefined ||
+          input.proactiveEnabled !== undefined ||
           Object.values(data).some((value) => value !== undefined) ||
           input.expectedInstructions !== undefined ||
           input.expectedSettings !== undefined ||
@@ -507,7 +499,11 @@ export function botsRoutes(ctx: RouterContext) {
             spaceId: context.actor.spaceId,
             threadId: existing.thread.id,
             botId: input.botId,
+            isPrimary: input.isPrimary,
+            proactiveEnabled: input.proactiveEnabled,
             emitBotUpdated:
+              input.isPrimary !== undefined ||
+              input.proactiveEnabled !== undefined ||
               botProfileLabelsChanged({ ...input, avatarSet }) ||
               input.expectedSettings !== undefined ||
               input.dailyCheckIns !== undefined ||
