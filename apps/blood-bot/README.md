@@ -24,6 +24,12 @@ Blood builds the same macOS speech helper as Electron. Allow microphone and spee
 
 ![Blood dictation with simulated speech](../../docs/screenshots/native/blood-dictation.png)
 
+## Mail
+
+Open **Mail** from the account menu. Choose **Compose** or open a thread to reply. Check the sender, recipients and message in **Review email** before sending. **Keep draft** saves an unfinished message in memory for this Space and thread until sign-out or app exit. If a send cannot be confirmed, check Sent before retrying.
+
+![Reviewing a draft in Blood Mail](../../docs/screenshots/native/blood-mail-review.png)
+
 ## Lists
 
 Choose **Lists** from the account menu. Open a list to add a record or click an existing record to edit it. Blood supports text, numbers, dates, checkboxes, single and multiple selections, email addresses, phone numbers and URLs. Editing a record preserves relationships and calendar fields.
@@ -60,7 +66,7 @@ In **Settings → Computers**, review paired phones or sign one out. **Revoke al
 
 ![Managing a paired phone in Blood Bot](../../docs/screenshots/native/blood-phones.png)
 
-Blood still has gaps. Mail supports folders, read status and archiving. Composing still requires the web app. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Blood cannot yet start or stop Electron’s local server, make live calls or use desktop control shortcuts.
+Blood still has gaps. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Blood cannot yet start or stop Electron’s local server, make live calls or use desktop control shortcuts.
 
 Run `blood test` from this directory for offline tests, including generated retry histories using Blood’s `verify` package.
 
