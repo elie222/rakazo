@@ -126,6 +126,20 @@ describe("classifyShellCommand", () => {
   );
 
   it.each([
+    "printf -v 'a[$(id)]' 1",
+    "printf -v PATH /tmp",
+    "test -v 'a[$(id)]'",
+    "[ -v 'a[$(id)]' ]",
+    "test -R 'a[$(id)]'",
+    "diff --from-file=.env /dev/null",
+    "diff --to-file=.netrc /dev/null",
+  ])("marks unsafe builtin or flag-embedded credential path %s as consequential", (command) => {
+    const verdict = classifyShellCommand(command);
+    expect(verdict.tier).toBe("consequential");
+    expect(verdict.allowsStandingCommandRule).toBe(false);
+  });
+
+  it.each([
     "rm -rf /",
     "rm -rf /*",
     "(rm -rf /)",
@@ -219,6 +233,8 @@ print(json.dumps(items))
     "x = f'#'; json.decoder",
     "print(f\"{\"\" or open('/tmp/example', 'w')}\")",
     "x = f''; json.decoder",
+    'r"\\""; import os; os.system(\'id\') # "',
+    "r'\\''; import os; os.system('id') # '",
     "().__class__.__bases__[0].__subclasses__()",
   ])("gates script with OS/network/escape primitive: %s", (code) => {
     expect(browserRunRequiresApproval(code)).toBe(true);
