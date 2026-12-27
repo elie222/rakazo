@@ -2916,9 +2916,11 @@ RUN_MAX_OUTPUT_CHARS = 12000
 RUN_DEFAULT_TIMEOUT_S = 25.0
 RUN_MAX_TIMEOUT_S = 60.0
 
+RUN_TAB_CLOSED = "The browser tab closed before the script started, so nothing ran. Take a browser_snapshot to see the current tab."
+
 PLAYWRIGHT_RUNNER = r"""import base64, json, sys
 from urllib.parse import urljoin, urlsplit
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error, sync_playwright
 
 ALLOWED_PAGE_ATTRS = frozenset({
     "url", "title", "content", "inner_text", "inner_html", "text_content", "get_attribute",
@@ -2935,6 +2937,11 @@ ALLOWED_PAGE_ATTRS = frozenset({
     "screenshot", "mouse", "keyboard", "viewport_size", "set_viewport_size",
     "set_default_timeout", "set_default_navigation_timeout",
 })
+
+def _effective_port(parsed):
+    if parsed.port is not None:
+        return parsed.port
+    return 443 if parsed.scheme == "https" else 80
 
 def _same_site(current_url, target_url):
     raw = str(target_url).strip()
@@ -2955,6 +2962,13 @@ def _same_site(current_url, target_url):
     nxt_host = nxt.hostname.lower()
     if not cur_host:
         return False, nxt_host, resolved
+    if cur.scheme == "https" and nxt.scheme != "https":
+        return False, nxt_host, resolved
+    if cur.scheme == nxt.scheme:
+        if _effective_port(cur) != _effective_port(nxt):
+            return False, nxt_host, resolved
+    elif cur.port is not None or nxt.port is not None:
+        return False, nxt_host, resolved
     return cur_host.removeprefix("www.") == nxt_host.removeprefix("www."), nxt_host, resolved
 
 class _SafePage:
@@ -2970,11 +2984,23 @@ class _SafePage:
             raise AttributeError(f"page.{name} is not exposed in browser_run")
         return getattr(self._p, name)
 
+def _target_id(page):
+    try:
+        session = page.context.new_cdp_session(page)
+        target_id = session.send("Target.getTargetInfo")["targetInfo"]["targetId"]
+        session.detach()
+        return target_id
+    except Error:
+        return None  # This tab is closing.
+
 CODE = base64.b64decode(sys.argv[1]).decode("utf-8")
 with sync_playwright() as p:
     browser = p.chromium.connect_over_cdp(sys.argv[2])
     context = browser.contexts[0]
-    raw_page = context.pages[0] if context.pages else context.new_page()
+    # context.pages is in no useful order, so find the tab the bot sees by its id.
+    raw_page = next((page for page in context.pages if _target_id(page) == sys.argv[3]), None)
+    if raw_page is None:
+        sys.exit(sys.argv[4])
     raw_page.set_default_timeout(5000)
     raw_page.set_default_navigation_timeout(15000)
     ns = {"page": _SafePage(raw_page), "json": json}
@@ -3021,7 +3047,7 @@ def run_playwright_script(port: int, code: Any, timeout_ms: Any = None, target: 
     cdp_url = f"http://127.0.0.1:{port}"
     try:
         proc = subprocess.run(
-            [*runner, encoded, cdp_url],
+            [*runner, encoded, cdp_url, target or "", RUN_TAB_CLOSED],
             capture_output=True, text=True, timeout=timeout_s,
             cwd=os.environ.get("HOME") or "/home/rakazo",
         )
@@ -3038,7 +3064,7 @@ def run_playwright_script(port: int, code: Any, timeout_ms: Any = None, target: 
     stdout = (proc.stdout or "")[:RUN_MAX_OUTPUT_CHARS]
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout or "Script failed").strip()[-2000:]
-        return {"ok": False, "uncertain": True, "url": url, "title": title, "runner": runner_kind,
+        return {"ok": False, "uncertain": err != RUN_TAB_CLOSED, "url": url, "title": title, "runner": runner_kind,
                 "error": err, **({"output": stdout} if stdout else {})}
     return {"ok": True, "url": url, "title": title, "output": stdout}
 
@@ -3124,10 +3150,7 @@ def run(argv: list[str]) -> int:
             print(json.dumps(outcome))
             return 0
         if command == "run":
-            target_id = None
-            with contextlib.suppress(Exception):
-                target_id = front_tab(port)[0]
-            outcome = run_playwright_script(port, args.get("code"), args.get("timeoutMs"), target=target_id)
+            outcome = run_playwright_script(port, args.get("code"), args.get("timeoutMs"), target=front_tab(port)[0])
             print(json.dumps({**outcome, **diagnostics()}))
             return 0
         browser = AgentBrowser(port)

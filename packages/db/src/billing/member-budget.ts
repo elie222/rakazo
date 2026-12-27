@@ -41,7 +41,7 @@ export async function enforceMemberBudget(
   });
   const cents = member?.monthlyCreditBudgetCents;
   if (cents == null) return;
-  const { _sum } = await tx.modelCreditEntry.aggregate({
+  const { _sum } = await tx.billingEntry.aggregate({
     where: { ...charges(organizationId, now), userId },
     _sum: { amountMicros: true },
   });
@@ -82,7 +82,7 @@ export async function monthlyMemberUsage(
       WHERE s."organizationId"=${organizationId} AND u."fundingSource"='customer'
         AND u."createdAt">=${gte} AND u."createdAt"<${lt}
       GROUP BY u."userId"`,
-    db.modelCreditEntry.groupBy({
+    db.billingEntry.groupBy({
       by: ["userId", "pending"],
       where: charges(organizationId, now),
       _sum: { amountMicros: true },

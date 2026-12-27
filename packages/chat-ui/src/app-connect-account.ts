@@ -181,5 +181,8 @@ export function useOAuthClientSignIn(
     if (controller.signal.aborted) return "cancelled";
     return result;
   }
-  return { saveClient, storedClientId: server.oauthClientId };
+  function cancelSignIn() {
+    attempt.current?.abort();
+  }
+  return { saveClient, cancelSignIn, storedClientId: server.oauthClientId };
 }

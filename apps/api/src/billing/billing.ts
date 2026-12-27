@@ -28,10 +28,7 @@ import type {
   ByokTier,
 } from "@rakazo/contracts";
 import {
-  BYOK_TIERS,
-  byokTierPriceCents,
   INVITED_TRIAL_WEEKS,
-  isUnifiedPlanPrice,
   SANDBOX_SIZE_HOURLY_COST_MICROS,
   TRIAL_DAYS,
   usdToCredits,
@@ -42,6 +39,8 @@ import {
   activeFreeByokTier,
   billingAccountForOrganization,
   byokFreeUntil,
+  byokPlanFree,
+  byokTierPriceCents,
   createBillingAccount,
   creditAccount,
   ensureUnifiedPlanAllowance,
@@ -51,6 +50,7 @@ import {
   hasBillingAccess,
   hasModelAccess,
   holdsUnspentCreditGrant,
+  isUnifiedPlanPrice,
   MICROS_PER_DOLLAR,
   monthlyCreditUsage,
   needsBillingPortal,
@@ -248,10 +248,7 @@ export function createBillingService(deps: {
     if (
       provider.endByokPlans &&
       hasBillingAccess(live.status) &&
-      (live.creditAmountCents ||
-        (BYOK_TIERS.standard.monthlyPriceCents === null &&
-          live.byokPlan &&
-          !live.cancelAtPeriodEnd))
+      (live.creditAmountCents || (byokPlanFree() && live.byokPlan && !live.cancelAtPeriodEnd))
     )
       await provider.endByokPlans(customerId);
   }
@@ -723,7 +720,7 @@ export function createBillingService(deps: {
         const freeAccessUntil = byokFreeUntil(credits, now);
         const freeUntil =
           credits.mode === "byok" &&
-          BYOK_TIERS.standard.monthlyPriceCents !== null &&
+          !byokPlanFree() &&
           !hasBillingAccess(subscriptionStatus) &&
           !needsBillingPortal(subscriptionStatus)
             ? freeAccessUntil
@@ -780,11 +777,11 @@ export function createBillingService(deps: {
             provider.setMonthlyCredits && { canChangeMonthlyCredits: true as const }),
           creditPurchasesEnabled: deps.managedModelsAvailable ?? true,
           creditAmounts: amounts,
-          byokPriceCents:
-            BYOK_TIERS.standard.monthlyPriceCents &&
-            (free
-              ? byokTierPriceCents(free.tier, "month")
-              : (subscribed?.cents ?? BYOK_TIERS.standard.monthlyPriceCents)),
+          byokPriceCents: free
+            ? byokTierPriceCents(free.tier, "month")
+            : byokPlanFree()
+              ? null
+              : (subscribed?.cents ?? byokTierPriceCents("standard", "month")),
           byokInterval: free ? "month" : (subscribed?.interval ?? "month"),
           byokAnnualPriceCents: byokTierPriceCents(tier, "year"),
           byokTier: tier,
@@ -797,9 +794,7 @@ export function createBillingService(deps: {
           byokFreeUntil: freeUntil?.toISOString() ?? null,
           canManage: isOwner,
           ...(canChange && provider.endTrial && { canEndTrial: true as const }),
-          trialAvailable:
-            BYOK_TIERS.standard.monthlyPriceCents !== null &&
-            byokTrialAvailable(account, credits, hadTrial),
+          trialAvailable: !byokPlanFree() && byokTrialAvailable(account, credits, hadTrial),
           trialDays: days,
           state: (account?.status ?? "none") as BillingStatus["state"],
           price: account?.creditAmountCents

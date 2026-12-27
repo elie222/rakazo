@@ -54,16 +54,13 @@ describePostgres("run history writes under a lease (PostgreSQL)", () => {
   });
 
   it("rejects writes from a superseded lease and accepts the current one", async () => {
-    const task = await system.task.create({
-      data: { spaceId, botId, threadId, userId, prompt: "answer", status: "running" },
-    });
     // Another worker reclaimed the run after the first lease expired.
     const run = await system.run.create({
       data: {
         spaceId,
         botId,
         threadId,
-        taskId: task.id,
+        prompt: "answer",
         userId,
         status: "running",
         trigger: "user",
@@ -115,15 +112,12 @@ describePostgres("run history writes under a lease (PostgreSQL)", () => {
   });
 
   it("keeps a superseded attempt from settling the current attempt's takeover card", async () => {
-    const task = await system.task.create({
-      data: { spaceId, botId, threadId, userId, prompt: "sign in", status: "running" },
-    });
     const run = await system.run.create({
       data: {
         spaceId,
         botId,
         threadId,
-        taskId: task.id,
+        prompt: "sign in",
         userId,
         status: "running",
         trigger: "user",

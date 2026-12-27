@@ -143,7 +143,9 @@ async function runAfterFill(
     $queryRaw: vi.fn(async () => []),
     run: {
       findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => run),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt ? { id: run.taskId, prompt: "Check the site" } : run,
+      ),
       findFirst: vi.fn(async () => ({
         bot: { notifyOnFinish: false },
         thread: { groupId: null },
@@ -195,7 +197,7 @@ async function runAfterFill(
       findUnique: vi.fn(async () => null),
       count: vi.fn(async () => 0),
     },
-    task: { findUniqueOrThrow: vi.fn(async () => ({ id: run.taskId, prompt: "Check the site" })) },
+
     computer: {
       updateMany: vi.fn(async () => ({ count: 1 })),
       findUnique: vi.fn(async () => null),

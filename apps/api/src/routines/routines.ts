@@ -11,16 +11,14 @@ import {
   routineComputerFingerprint,
   routineGroupThreadId,
   routineRunModelPin,
+  storedRoutineEvents,
+  storedWatchFilter,
 } from "@rakazo/adapters";
 import type { Actor, CreateRoutineInput, Routine } from "@rakazo/contracts";
 import {
   botAllowsUserComputer,
   canonicalPiProviderId,
   legacyRoutineFromSubscriptions,
-  mergeSubscriptionsWithLegacy,
-  RoutineEmailSendersSchema,
-  RoutineEventFiltersSchema,
-  RoutineSubscriptionsSchema,
   subscriptionsFromLegacyRoutine,
 } from "@rakazo/contracts";
 import type { SkillRecord } from "@rakazo/core";
@@ -41,7 +39,6 @@ import {
   assertBotChatOpen,
   IsolationError,
   isPrivateBot,
-  readJsonColumn,
   routineActorVisibleWhere,
 } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
@@ -73,20 +70,14 @@ export function routineNextRunAt(input: CreateRoutineInput): Date | null {
 }
 
 export function resolveCreateRoutineEvents(input: CreateRoutineInput) {
-  if (input.subscriptions !== undefined) {
-    const legacy = legacyRoutineFromSubscriptions(input.subscriptions, input.eventFilters.watch);
-    return {
-      subscriptions: input.subscriptions,
-      ...legacy,
-    };
-  }
+  const subscriptions = input.subscriptions ?? subscriptionsFromLegacyRoutine(input);
+  const filter =
+    input.watch?.filter === undefined
+      ? input.eventFilters.watch
+      : (input.watch.filter ?? undefined);
   return {
-    subscriptions: subscriptionsFromLegacyRoutine(input),
-    webhookEnabled: input.webhookEnabled,
-    githubEnabled: input.githubEnabled,
-    messageProvider: input.messageProvider,
-    emailSenders: input.emailSenders,
-    eventFilters: input.eventFilters,
+    subscriptions,
+    ...legacyRoutineFromSubscriptions(subscriptions, filter),
   };
 }
 
@@ -111,17 +102,18 @@ export function routineRowData(
     inChat: input.inChat && !input.watch,
     sendToMessagingApp: input.sendToMessagingApp,
     active: input.active,
-    // Dual-write: inbound matching still queries the legacy columns.
     subscriptions: events.subscriptions as Prisma.InputJsonValue,
-    webhookEnabled: events.webhookEnabled,
-    githubEnabled: events.githubEnabled,
-    messageProvider: events.messageProvider,
-    emailSenders: events.emailSenders,
-    eventFilters: events.eventFilters as Prisma.InputJsonValue,
     modelProvider: input.modelProvider,
     modelId: input.modelId,
     thinkingLevel: input.thinkingLevel,
-    ...(input.watch ? { watch: input.watch as Prisma.InputJsonValue } : {}),
+    ...(input.watch
+      ? {
+          watch: {
+            ...input.watch,
+            filter: events.eventFilters.watch ?? null,
+          } as Prisma.InputJsonValue,
+        }
+      : {}),
     nextRunAt,
     endsAt: input.endsAt ? new Date(input.endsAt) : null,
   };
@@ -150,12 +142,7 @@ export function mapRoutine(row: {
   notify: boolean;
   inChat: boolean;
   sendToMessagingApp?: boolean;
-  webhookEnabled: boolean;
-  githubEnabled: boolean;
-  messageProvider: string | null;
-  emailSenders: string | null;
-  eventFilters: unknown;
-  subscriptions?: unknown;
+  subscriptions: unknown;
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
@@ -166,26 +153,9 @@ export function mapRoutine(row: {
   endsAt: Date | null;
   createdAt: Date;
 }): Routine {
-  const emailSenders = RoutineEmailSendersSchema.safeParse(row.emailSenders).data ?? null;
-  const eventFilters = readJsonColumn(
-    RoutineEventFiltersSchema,
-    row.eventFilters,
-    { table: "routines", column: "eventFilters", id: row.id },
-    { fallback: {} },
-  );
-  const storedSubscriptions =
-    row.subscriptions !== undefined
-      ? (RoutineSubscriptionsSchema.safeParse(row.subscriptions).data ?? [])
-      : [];
-  // Legacy kinds come from the legacy columns, which inbound matching still reads; Space event and
-  // app subscriptions come from `row.subscriptions`.
-  const subscriptions = mergeSubscriptionsWithLegacy(storedSubscriptions, {
-    webhookEnabled: row.webhookEnabled,
-    githubEnabled: row.githubEnabled,
-    messageProvider: row.messageProvider,
-    emailSenders,
-    eventFilters,
-  });
+  const subscriptions = storedRoutineEvents(row);
+  const filter = storedWatchFilter(row);
+  const watch = parseRoutineWatch(row.watch);
   return {
     id: row.id,
     botId: row.botId,
@@ -197,16 +167,12 @@ export function mapRoutine(row: {
     notify: row.notify,
     inChat: row.inChat,
     sendToMessagingApp: row.sendToMessagingApp ?? false,
-    webhookEnabled: row.webhookEnabled,
-    githubEnabled: row.githubEnabled,
-    messageProvider: row.messageProvider,
-    emailSenders,
-    eventFilters,
+    ...legacyRoutineFromSubscriptions(subscriptions, filter),
     subscriptions,
     modelProvider: row.modelProvider ? canonicalPiProviderId(row.modelProvider) : null,
     modelId: row.modelId ?? null,
     thinkingLevel: (row.thinkingLevel as Routine["thinkingLevel"]) ?? null,
-    watch: parseRoutineWatch(row.watch),
+    watch: watch && filter ? { ...watch, filter } : watch,
     watchState: parseRoutineWatchState(row.watchState),
     lastRunAt: row.lastRunAt?.toISOString() ?? null,
     nextRunAt: row.nextRunAt?.toISOString() ?? null,
@@ -492,13 +458,13 @@ export async function findWorkingTestRun(
         OR: [{ modelProvider, modelId }, { createdAt: { gte: routine.updatedAt } }],
       }),
       // Only a run started by hand saves this; a scheduled one never stands in for a press.
-      task: { routinePromptSnapshot: true },
+      routinePromptSnapshot: true,
     },
     orderBy: { createdAt: "desc" },
-    select: { ...testRunSelect, task: { select: { prompt: true } } },
+    select: { ...testRunSelect, prompt: true },
   });
   // Prompts are encrypted at rest, so they can only be compared once read.
-  return runs.find((run) => run.task.prompt === prompt);
+  return runs.find((run) => run.prompt === prompt);
 }
 
 /** Resolve both kinds of skills before computing a Page revision or queuing a manual run. */
@@ -547,17 +513,6 @@ export async function createRoutineTestRun(
   nonce: string | undefined,
 ) {
   const { routine, botId, threadId } = target;
-  const task = await tx.task.create({
-    data: {
-      spaceId: actor.spaceId,
-      botId,
-      threadId,
-      userId: actor.userId,
-      ...instructions,
-      routinePromptSnapshot: true,
-      status: "queued",
-    },
-  });
   // The bot may have switched chats since the target was read.
   await assertBotChatOpen(tx, threadId);
   const currentModel = await tx.routine.findUnique({
@@ -570,7 +525,8 @@ export async function createRoutineTestRun(
       spaceId: actor.spaceId,
       botId,
       threadId,
-      taskId: task.id,
+      ...instructions,
+      routinePromptSnapshot: true,
       userId: actor.userId,
       status: "queued",
       trigger: "routine",

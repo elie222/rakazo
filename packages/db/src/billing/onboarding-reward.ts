@@ -44,7 +44,7 @@ export async function grantOnboardingReward(
   try {
     return await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
-      if (await tx.modelCreditEntry.findUnique({ where: { source: id }, select: { id: true } })) {
+      if (await tx.billingEntry.findUnique({ where: { source: id }, select: { id: true } })) {
         return "already-granted";
       }
       await tx.$queryRaw`SELECT "organizationId" FROM billing_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
@@ -59,7 +59,7 @@ export async function grantOnboardingReward(
       }
       const amountMicros = BigInt(rewardCents) * MICROS_PER_CENT;
       const withheldMicros = await prepareCreditLots(tx, organizationId, now);
-      await tx.modelCreditEntry.create({
+      await tx.billingEntry.create({
         data: { id, source: id, organizationId, userId, amountMicros },
       });
       await tx.modelCreditAccount.update({

@@ -14,6 +14,7 @@ const catalogDir = path.join(mobileDir, "e2e", "ios-screenshots");
 const UNCOVERED: Record<string, string> = {
   "calendar/index": "behind the calendar Labs toggle; the catalog fixtures do not enable it",
   "collections/index": "behind the collections Labs toggle; the catalog fixtures do not enable it",
+  "dashboard/index": "behind the dashboard Labs toggle; the catalog fixtures do not enable it",
   "feedback/index": "opens only on billing deployments; the catalog fixtures run without billing",
   "integration-setup": "redirects to Integrations",
   "mail/index": "behind the mail Labs toggle; the catalog fixtures do not enable it",

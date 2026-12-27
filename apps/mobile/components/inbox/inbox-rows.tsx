@@ -303,6 +303,7 @@ export const PinnedTiles = memo(function PinnedTiles({
                   chat.kind === "bot" ? (
                     <BotAvatar
                       color={chat.bot.color || FALLBACK_COLOR}
+                      isPrimary={chat.bot.isPrimary}
                       avatarSet={chat.bot.avatarSet}
                       identity={chat.bot.id}
                       activity={botActivity}
@@ -321,6 +322,7 @@ export const PinnedTiles = memo(function PinnedTiles({
               }
               onSnooze={onSnooze && ((until) => onSnooze(target.kind, target.chat, until))}
               onReorder={chat.kind === "bot" ? onReorder : undefined}
+              canDelete={chat.kind === "group" ? chat.group.canDelete : undefined}
             >
               <Pressable
                 accessibilityRole="button"
@@ -350,6 +352,7 @@ export const PinnedTiles = memo(function PinnedTiles({
                 {chat.kind === "bot" ? (
                   <BotAvatar
                     color={chat.bot.color || FALLBACK_COLOR}
+                    isPrimary={chat.bot.isPrimary}
                     avatarSet={chat.bot.avatarSet}
                     identity={chat.bot.id}
                     activity={botActivity}
@@ -467,6 +470,7 @@ export function ChatSwipe({
           target.kind === "bot" ? (
             <BotAvatar
               color={target.chat.color || FALLBACK_COLOR}
+              isPrimary={target.chat.isPrimary}
               avatarSet={target.chat.avatarSet}
               identity={target.chat.id}
               activity={parked ? logoAvatarStatusActivity(target.chat.status) : undefined}
@@ -484,6 +488,7 @@ export function ChatSwipe({
       snoozed={snoozed}
       onSnooze={onSnooze}
       onReorder={onReorder}
+      canDelete={target.kind === "group" ? target.chat.canDelete : undefined}
     >
       {children}
     </InboxSwipeRow>
@@ -556,6 +561,7 @@ export const BotRow = memo(function BotRow({
         <AvatarRow id={parkedRowKey ?? bot.id}>
           <BotAvatar
             color={bot.color || FALLBACK_COLOR}
+            isPrimary={bot.isPrimary}
             avatarSet={bot.avatarSet}
             identity={bot.id}
             activity={activity}
