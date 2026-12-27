@@ -103,6 +103,28 @@ function shownMessageText(
     .join("\n");
 }
 
+/**
+ * Kinds a chat shows no text of. Files have a filter of their own; the others show the apps' own
+ * labels, or nothing until opened.
+ */
+export const TEXTLESS_BLOCK_KINDS = [
+  "file",
+  "image",
+  "handoff",
+  "bot_message_sent",
+  "bot_message_received",
+  "trial_upgrade",
+  "thinking",
+  "steps",
+  "meta",
+  "delivery",
+  "card",
+  "connect",
+  "voice_call",
+  "call_request",
+  "skill_draft",
+] as const satisfies readonly MessageBlock["kind"][];
+
 function shownBlockTexts(
   block: MessageBlock,
   draw: (markdown: string) => string,
@@ -158,22 +180,8 @@ function shownBlockTexts(
     case "child_bot":
     case "routine_event":
       return [block.name];
-    // Files have a filter of their own. The others show the apps' own labels, or nothing until opened.
-    case "file":
-    case "image":
-    case "handoff":
-    case "bot_message_sent":
-    case "bot_message_received":
-    case "trial_upgrade":
-    case "thinking":
-    case "steps":
-    case "meta":
-    case "delivery":
-    case "card":
-    case "connect":
-    case "voice_call":
-    case "call_request":
-    case "skill_draft":
+    default:
+      block.kind satisfies (typeof TEXTLESS_BLOCK_KINDS)[number];
       return [];
   }
 }

@@ -651,4 +651,119 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
         expect(await find("notebook")).toEqual([bold.id, plain.id]);
       }
     }));
+
+  it("counts only messages people see toward its limits, in bot and group chats", () =>
+    system(async () => {
+      const keyless = await off.prisma.space.create({
+        data: { id: `unhidden-${suffix}`, organizationId, name: "Keyless" },
+      });
+      for (const [db, space, hidden] of [
+        [off, keyless.id, 25],
+        [off, keyless.id, 501],
+        [on, spaceId, 501],
+      ] as const) {
+        const { prisma } = db;
+        const owner = { spaceId: space, userId };
+        const [bot, peer] = await Promise.all(
+          ["Gardener", "Helper"].map((name) =>
+            prisma.bot.create({ data: { ...owner, name, color: "ink" } }),
+          ),
+        );
+        const group = await prisma.chatGroup.create({
+          data: {
+            ...owner,
+            name: "Garden",
+            members: { create: [{ botId: bot!.id }, { botId: peer!.id }] },
+          },
+        });
+        const word = `trellis${hidden}`;
+        for (const chat of [{ botId: bot!.id }, { groupId: group.id }]) {
+          const thread = await prisma.thread.create({ data: { ...owner, ...chat } });
+          const base = { ...owner, botId: bot!.id, threadId: thread.id, status: "completed" };
+          const task = await prisma.task.create({ data: { ...base, prompt: "Ticket" } });
+          const run = await prisma.run.create({
+            data: { ...base, taskId: task.id, trigger: "tickets" },
+          });
+          const write = (block: MessageBlock) =>
+            createThreadMessage(prisma, {
+              threadId: thread.id,
+              role: "bot",
+              botId: bot!.id,
+              blocks: [block],
+              runId: run.id,
+            });
+          const shown = await createThreadMessage(prisma, {
+            threadId: thread.id,
+            role: "bot",
+            botId: bot!.id,
+            blocks: [{ kind: "text", text: `the ${word} is up` }],
+          });
+          const asked = await write({
+            kind: "computer",
+            state: "waiting",
+            text: `log in for the ${word}`,
+          });
+          await prisma.message.createMany({
+            data: Array.from({ length: hidden }, (_, index) => ({
+              threadId: thread.id,
+              seq: 100 + index,
+              role: "bot",
+              botId: bot!.id,
+              runId: run.id,
+              blocks: [{ kind: "text", text: `ticket done: ${word}` }],
+              createdAt: new Date(asked.createdAt.getTime() + index + 1),
+            })),
+          });
+          const find = async (filter: Parameters<typeof querySpaceSearch>[4]) =>
+            (
+              await querySpaceSearch(prisma, { ...actor, spaceId: space }, word, undefined, filter)
+            ).flatMap((hit) =>
+              hit.botId === chat.botId && hit.groupId === chat.groupId ? [hit.messageId] : [],
+            );
+          for (const filter of [undefined, { kind: "message" as const }, chat])
+            expect(await find(filter), JSON.stringify([hidden, chat, filter])).toEqual([
+              asked.id,
+              shown.id,
+            ]);
+        }
+      }
+    }));
+
+  it("finds older messages past ones that match only in their fields or tool steps, or without a link", () =>
+    system(async () => {
+      const { prisma } = off;
+      const space = await prisma.space.create({
+        data: { id: `fields-${suffix}`, organizationId, name: "Fields" },
+      });
+      const owner = { spaceId: space.id, userId };
+      const bot = await prisma.bot.create({ data: { ...owner, name: "Clerk", color: "ink" } });
+      const thread = await prisma.thread.create({ data: { ...owner, botId: bot.id } });
+      const wanted = await createThreadMessage(prisma, {
+        threadId: thread.id,
+        role: "bot",
+        botId: bot.id,
+        blocks: [{ kind: "text", text: "send the turnip text to https://parsnip.example.test" }],
+      });
+      await prisma.message.createMany({
+        data: Array.from({ length: 501 }, (_, index) => ({
+          threadId: thread.id,
+          seq: 100 + index,
+          role: "bot",
+          botId: bot.id,
+          blocks: [
+            { kind: "steps", steps: [{ label: "Watered the turnip", count: 1 }] },
+            { kind: "text", text: index < 100 ? "a parsnip" : "a beet" },
+          ],
+          createdAt: new Date(wanted.createdAt.getTime() + index + 1),
+        })),
+      });
+      const find = async (query: string, filter: Parameters<typeof querySpaceSearch>[4]) =>
+        (
+          await querySpaceSearch(prisma, { ...actor, spaceId: space.id }, query, undefined, filter)
+        ).map((hit) => hit.messageId);
+      for (const query of ["text", "turnip"])
+        for (const filter of [{ botId: bot.id }, { kind: "message" as const }])
+          expect(await find(query, filter), query).toEqual([wanted.id]);
+      expect(await find("parsnip", { kind: "link" })).toEqual([wanted.id]);
+    }));
 });

@@ -11,6 +11,7 @@ import {
   plainTextFromMarkdown,
   quoteForms,
   snippetAroundMatch,
+  TEXTLESS_BLOCK_KINDS,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -21,11 +22,11 @@ import {
   memberVisibleWhere,
   Prisma,
   routineActorVisibleWhere,
+  SHOWN_MESSAGE,
   storedMessageBlocks,
   UNINDEXED_MESSAGE,
   visibleBotSql,
   visibleBotWhere,
-  withoutPeerRunMessages,
 } from "@rakazo/db";
 
 const SEARCH_LIMIT = 25;
@@ -47,6 +48,8 @@ interface MessageMatch {
   sql: Prisma.Sql;
   /** Read in a window of its own, so neither predicate's rows crowd out the other's. */
   also?: Prisma.Sql;
+  /** Of those rows, the ones that count toward the limit, where the database can tell. */
+  counts?: Prisma.Sql;
   limit: number;
   pages: number;
 }
@@ -55,7 +58,7 @@ async function messageMatch(
   prisma: PrismaClient,
   spaceId: string,
   query: string,
-  textOnly: boolean,
+  kind: SearchHit["kind"] | undefined,
 ): Promise<MessageMatch> {
   const literalPatterns = quoteForms(query).map((form) => `%${escapeJsonSearchWildcards(form)}%`);
   const words = shownWords(query);
@@ -74,20 +77,27 @@ async function messageMatch(
   const prefixes = indexed(prefixTokens);
   const pairs = indexed(pairTokens);
   const plaintextRow = Prisma.sql`(${UNINDEXED_MESSAGE} AND ${plaintext})`;
-  if (textOnly) {
+  if (kind === "message") {
     const pattern = words.map((word) => [...word].join(WORD_FORMATTING)).join(".*");
     const shown = Prisma.sql`m.blocks::text ~* ${pattern}`;
+    const counts = Prisma.sql`(${INDEXED_MESSAGE} OR ${BLOCK_VALUES} ~* ${pattern})`;
     // One plain word is found as typed too, so a second read would only repeat it.
-    if (!prefixTokens.length && words[0] === query) return { sql: shown, ...CANDIDATES };
+    if (!prefixTokens.length && words[0] === query) return { sql: shown, counts, ...CANDIDATES };
     return {
       sql: any([...prefixes, ...pairs, plaintextRow]),
       // The newest messages again, for text the index or the stored Markdown splits up.
       also: any([INDEXED_MESSAGE, shown]),
+      counts,
       ...CANDIDATES,
     };
   }
   // No keys: nothing in the space was ever encrypted (encryption off from the start).
-  if (!prefixTokens.length) return { sql: plaintext, limit: SEARCH_LIMIT, pages: 1 };
+  // Each row is a hit then, unless only its links count.
+  if (!prefixTokens.length)
+    return {
+      sql: plaintext,
+      ...(kind === "link" ? CANDIDATES : { limit: SEARCH_LIMIT, pages: 1 }),
+    };
   if (!prefixes.length && !pairs.length)
     return { sql: any([INDEXED_MESSAGE, plaintext]), limit: UNINDEXED_SCAN_LIMIT, pages: 1 };
   return {
@@ -99,6 +109,13 @@ async function messageMatch(
 
 /** Bold, italics, strikethrough and code can start or end inside a word; underscores cannot. */
 const WORD_FORMATTING = "[*~`]*";
+
+/**
+ * What a message says, without the names of its fields and kinds, which match words like "text",
+ * and without blocks whose text the chat never shows, such as a tool's steps.
+ */
+const textless = TEXTLESS_BLOCK_KINDS.map((kind) => `@.kind == "${kind}"`).join(" || ");
+const BLOCK_VALUES = Prisma.sql`jsonb_path_query_array(m.blocks, ${`$[*] ? (@.type() == "object" && !(${textless})).keyvalue() ? (@.key != "kind").value`}::jsonpath)::text`;
 
 /**
  * The query's words, which may have any Markdown or link target between them. Scripts without
@@ -120,7 +137,6 @@ interface SearchMessage {
   threadId: string;
   seq: number;
   role: string;
-  runId: string | null;
   blocks: Prisma.JsonValue;
   botId?: string;
   botName?: string;
@@ -134,17 +150,28 @@ async function* messagePages(
   scope: MessageScope,
   signal?: AbortSignal,
 ) {
-  const select = Prisma.sql`SELECT m.id, m."threadId", m.seq, m.role, m."runId", m.blocks, ${scope.destination}`;
+  const select = Prisma.sql`SELECT m.id, m."threadId", m.seq, m.role, m.blocks, ${scope.destination}`;
   const order = Prisma.sql`ORDER BY m."createdAt" DESC, m.id DESC`;
+  // The limit counts only what people see. That is checked from the newest match until the limit is
+  // full, not on every match: OFFSET 0 keeps Postgres from moving the check into the inner reads.
+  const newest = (predicate: Prisma.Sql, limit: number, offset = 0) => Prisma.sql`
+    SELECT matched.*, m."threadId", m.seq, m.role, m.blocks
+    FROM (
+      SELECT m.id, m."createdAt", ${scope.destination} ${scope.from} AND ${predicate} ${order} OFFSET 0
+    ) matched
+    CROSS JOIN LATERAL (SELECT * FROM messages WHERE id = matched.id OFFSET 0) m
+    WHERE ${SHOWN_MESSAGE} AND ${match.counts ?? Prisma.sql`true`}
+    ORDER BY matched."createdAt" DESC, matched.id DESC
+    LIMIT ${limit} OFFSET ${offset}`;
   const encryption = contentEncryptionOf(prisma);
   const open = async (rows: SearchMessage[]) =>
     (await encryption?.openRows("Message", rows)) ?? rows;
   if (!match.also) {
     for (let page = 0; page < match.pages; page++) {
       signal?.throwIfAborted();
-      const rows = await prisma.$queryRaw<SearchMessage[]>(Prisma.sql`
-        ${select} ${scope.from} AND ${match.sql} ${order}
-        LIMIT ${match.limit} OFFSET ${page * match.limit}`);
+      const rows = await prisma.$queryRaw<SearchMessage[]>(
+        newest(match.sql, match.limit, page * match.limit),
+      );
       signal?.throwIfAborted();
       yield await open(rows);
       if (rows.length < match.limit) break;
@@ -157,7 +184,7 @@ async function* messagePages(
   signal?.throwIfAborted();
   const budget = match.limit * match.pages;
   const window = (predicate: Prisma.Sql) => Prisma.sql`
-    (SELECT m.id, m."createdAt" ${scope.from} AND ${predicate} ${order} LIMIT ${budget})`;
+    (SELECT id, "createdAt" FROM (${newest(predicate, budget)}) newest)`;
   const candidates = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
     SELECT id FROM (${window(match.sql)} UNION ${window(match.also)}) candidates
     ORDER BY "createdAt" DESC, id DESC`);
@@ -445,7 +472,7 @@ export async function querySpaceSearch(
   if (full() || !(wants("message") || wants("link"))) return [...conversationHits, ...contentHits];
 
   signal?.throwIfAborted();
-  const match = await messageMatch(prisma, actor.spaceId, query, textOnly);
+  const match = await messageMatch(prisma, actor.spaceId, query, kind);
   const scopes: MessageScope[] = [
     {
       destination: Prisma.sql`b.id AS "botId", b.name AS "botName"`,
@@ -476,16 +503,12 @@ export async function querySpaceSearch(
     // Under Messages, bot chats and group chats get half each, so neither hides the other.
     const budget = textOnly && !inChat ? contentHits.length + limit / 2 : contentBudget;
     for await (const rows of messagePages(prisma, match, scope, signal)) {
-      const found: Array<SearchMessage & { hits: SearchHit[] }> = [];
       for (const row of rows) {
-        const hits = messageHits(row, query, textOnly);
-        if (hits.length) found.push({ ...row, hits });
+        for (const hit of messageHits(row, query, textOnly)) pushInto(contentHits, hit, budget);
         // Reading a long message takes a while, so other requests get a turn after each one.
         await setImmediate();
         signal?.throwIfAborted();
       }
-      for (const { hits } of await withoutPeerRunMessages(prisma, found))
-        for (const hit of hits) pushInto(contentHits, hit, budget);
       if (full()) return [...conversationHits, ...contentHits];
       if (contentHits.length >= budget) break;
     }
