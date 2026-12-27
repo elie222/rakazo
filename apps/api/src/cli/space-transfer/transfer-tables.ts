@@ -163,6 +163,8 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   messages: { space: `"threadId" IN (${SPACE_THREADS})` },
   pruned_message_nonces: { space: `"threadId" IN (${SPACE_THREADS})` },
   events: bySpace,
+  // compat-shim(after v0.46.0): imports disable the trigger that pairs each run with a task.
+  tasks: { ...bySpace, optional: true },
   runs: bySpace,
   task_callbacks: bySpace,
   attempts: { space: `"runId" IN (SELECT r.id FROM runs r WHERE r."spaceId" = ANY($1))` },

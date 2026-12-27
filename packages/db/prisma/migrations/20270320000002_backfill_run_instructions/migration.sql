@@ -15,6 +15,5 @@ FROM tasks t WHERE t.id = r."taskId" AND r.prompt IS NULL
   AND (r."spaceId", r."threadId", r."botId", r."userId") =
       (t."spaceId", t."threadId", t."botId", t."userId");
 
-ALTER TABLE runs ALTER COLUMN prompt SET NOT NULL;
 ALTER TABLE task_callbacks ADD CONSTRAINT "task_callbacks_run_fkey"
   FOREIGN KEY ("taskId") REFERENCES runs("taskId") ON DELETE CASCADE ON UPDATE CASCADE NOT VALID;

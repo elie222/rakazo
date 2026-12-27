@@ -7,6 +7,7 @@ BEGIN
     RAISE EXCEPTION 'Unpaired tasks require review before retiring tasks';
   END IF;
 END $$;
+ALTER TABLE runs ALTER COLUMN prompt SET NOT NULL;
 DROP TRIGGER bridge_run_delete ON runs;
 DROP FUNCTION remove_run_task();
 DROP TRIGGER bridge_run_insert ON runs;
