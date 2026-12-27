@@ -1,8 +1,8 @@
-let cachedUserId: string | null = null;
+let cachedUserId: string | null | undefined;
 const listeners = new Set<(userId: string | null) => void>();
 
-/** Current signed-in user id tracked by the query cache. */
-export function getQueryUserId(): string | null {
+/** Current signed-in user id tracked by the query cache, or `undefined` before auth settles. */
+export function getQueryUserId(): string | null | undefined {
   return cachedUserId;
 }
 

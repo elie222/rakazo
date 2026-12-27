@@ -410,7 +410,8 @@ export function createLocalCache(
 }
 
 export const localCache = createLocalCache(createIndexedDbBackend());
-void localCache.setUser(getQueryUserId());
+const initialQueryUserId = getQueryUserId();
+if (initialQueryUserId !== undefined) void localCache.setUser(initialQueryUserId);
 onQueryUserChange((userId) => {
   void localCache.setUser(userId);
 });

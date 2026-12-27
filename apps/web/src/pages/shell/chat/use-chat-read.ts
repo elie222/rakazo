@@ -122,8 +122,11 @@ export function useChatRead({
               candidate.id === id
                 ? {
                     ...candidate,
-                    unread: snapshotPrior.unread,
-                    snoozedUntil: snapshotPrior.snoozedUntil,
+                    unread: snapshotPrior.unread ? true : candidate.unread,
+                    snoozedUntil:
+                      candidate.snoozedUntil === null
+                        ? snapshotPrior.snoozedUntil
+                        : candidate.snoozedUntil,
                   }
                 : candidate,
             ),
@@ -181,7 +184,12 @@ export function useChatRead({
       setGroups((current) =>
         current.map((group) =>
           group.id === saved.id
-            ? { ...group, unread: saved.priorUnread, snoozedUntil: saved.priorSnoozedUntil }
+            ? {
+                ...group,
+                unread: saved.priorUnread ? true : group.unread,
+                snoozedUntil:
+                  group.snoozedUntil === null ? saved.priorSnoozedUntil : group.snoozedUntil,
+              }
             : group,
         ),
       );
@@ -189,7 +197,12 @@ export function useChatRead({
       setBots((current) =>
         current.map((bot) =>
           bot.id === saved.id
-            ? { ...bot, unread: saved.priorUnread, snoozedUntil: saved.priorSnoozedUntil }
+            ? {
+                ...bot,
+                unread: saved.priorUnread ? true : bot.unread,
+                snoozedUntil:
+                  bot.snoozedUntil === null ? saved.priorSnoozedUntil : bot.snoozedUntil,
+              }
             : bot,
         ),
       );
@@ -391,8 +404,9 @@ export function useChatRead({
               group.id === groupId
                 ? {
                     ...group,
-                    unread: snapshotPrior.unread,
-                    snoozedUntil: snapshotPrior.snoozedUntil,
+                    unread: snapshotPrior.unread ? true : group.unread,
+                    snoozedUntil:
+                      group.snoozedUntil === null ? snapshotPrior.snoozedUntil : group.snoozedUntil,
                   }
                 : group,
             ),
