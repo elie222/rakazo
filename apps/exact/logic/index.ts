@@ -11,7 +11,6 @@ import { sessionSources } from "./auth/session.ts";
 import { billingSources } from "./billing/billing.ts";
 import { referralSources } from "./billing/referral.ts";
 import { walletSources } from "./billing/wallet.ts";
-import { boardSources } from "./board/board.ts";
 import { agentImportSources } from "./bots/agent-import.ts";
 import { avatarSources } from "./bots/avatar.ts";
 import { avatarPhotoSources, prepareBotPhoto } from "./bots/avatar-photo.ts";
@@ -20,6 +19,7 @@ import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
 import { commandSources } from "./commands/commands.ts";
 import { computersSources } from "./computers/computers.ts";
+import { phoneSources } from "./computers/phones.ts";
 import { computerProviderSources } from "./computers/provider.ts";
 import { artifactSources } from "./files/artifacts.ts";
 import { groupSources } from "./groups/groups.ts";
@@ -28,6 +28,7 @@ import { archivedSources } from "./inbox/archived.ts";
 import { inboxSources } from "./inbox/inbox.ts";
 import { archivedOverlay, inboxOverlay, organizeSources } from "./inbox/organize.ts";
 import { searchSources } from "./inbox/search.ts";
+import { workspaceSources } from "./inbox/workspace.ts";
 import { inviteSources } from "./invites/invites.ts";
 import { memorySources } from "./knowledge/memory.ts";
 import { memoryProviderSources } from "./knowledge/memory-provider.ts";
@@ -168,6 +169,7 @@ const sources: Sources = {
   ...systemCallSources,
   ...panelSources,
   ...computersSources,
+  ...phoneSources,
   ...computerProviderSources,
   ...routineSources,
   ...routineMcpSources,
@@ -219,7 +221,7 @@ const sources: Sources = {
   ...pagePreviewSources,
   ...pageActionSources,
   ...artifactSources,
-  ...boardSources,
+  ...workspaceSources,
   ...vaultSources,
   ...vaultImportSources,
 };

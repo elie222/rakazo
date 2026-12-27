@@ -54,9 +54,11 @@ function deps(...found: Array<{ id: string } | null>) {
 describe("starting the next run waiting for a bot's computer", () => {
   const due = (now: Date) => ({
     botId: "bot",
-    status: "queued",
     id: { not: "finished" },
-    OR: [{ wakeAt: null }, { wakeAt: { lte: now } }],
+    OR: [
+      { status: "queued", OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },
+      { status: "waiting_takeover", wakeAt: { lte: now } },
+    ],
   });
   const oldestFirst = [{ createdAt: "asc" }, { id: "asc" }];
 
@@ -107,13 +109,19 @@ describe("parking a run until its bot's computer is released", () => {
     const updateMany = vi.fn(async () => ({ count: 1 })).mockResolvedValueOnce({ count: 0 });
     const enqueue = vi.fn(async () => undefined);
     return {
-      deps: { prisma: { run: { updateMany } }, jobs: { enqueue } } as unknown as ExecutorDeps,
+      deps: {
+        prisma: {
+          $transaction: async (fn: (tx: unknown) => unknown) =>
+            fn({ run: { updateMany }, attempt: { updateMany: vi.fn() } }),
+        },
+        jobs: { enqueue },
+      } as unknown as ExecutorDeps,
       updateMany,
       enqueue,
     };
   }
 
-  it("leaves the run due for the release, and a takeover wait for its person", async () => {
+  it("leaves both queued runs and due takeover steering runs wakeable on release", async () => {
     const now = new Date("2026-11-01T12:00:00Z");
     vi.useFakeTimers({ now });
     try {
@@ -130,7 +138,7 @@ describe("parking a run until its bot's computer is released", () => {
       await requeueComputerRun(held.deps, "run", "worker", 3, null, true, true);
       expect(held.updateMany).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ status: "waiting_takeover", wakeAt: null }),
+          data: expect.objectContaining({ status: "waiting_takeover", wakeAt: now }),
         }),
       );
       expect(held.enqueue).not.toHaveBeenCalled();
@@ -196,6 +204,7 @@ describe("requeueing an interrupted run", () => {
       $queryRaw: vi.fn(async (strings: TemplateStringsArray) =>
         strings.join("").includes("FROM bots") ? [bot] : [{ id: "thread-1" }],
       ),
+      attempt: { updateMany: vi.fn() },
       run: { updateMany, findUnique: vi.fn(async () => row) },
       thread: { update: vi.fn(async () => ({ nextEventSeq: 1 })) },
       event: { create: vi.fn(async () => ({ seq: 1 })) },
@@ -440,6 +449,7 @@ describe("retrying a run whose setup failed", () => {
     }));
     const deps = {
       prisma: {
+        $transaction: async (fn: (tx: unknown) => unknown) => fn(deps.prisma),
         run: { updateMany: requeueRun },
         attempt: { update: recordAttempt, findMany: priorAttempts },
         bot: { findUnique: vi.fn(options.findBot ?? (async () => ({ name: "Chief" }))) },

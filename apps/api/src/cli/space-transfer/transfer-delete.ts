@@ -100,15 +100,10 @@ export async function deleteSource(input: {
         "These Spaces changed since they were exported, or the receipt is for another export: nothing was deleted",
       );
     const params: SelectorParams = [scope.spaceIds, scope.userIds, leaving, []];
-    for (const [name, plan] of Object.entries(TABLE_PLANS)) {
-      if (!plan.leaves) continue;
-      for await (const texts of tableRows(
-        client,
-        catalog.tables.get(name)!,
-        plan.leaves,
-        params,
-        true,
-      ))
+    for (const [name, table] of catalog.tables) {
+      const { leaves } = TABLE_PLANS[name]!;
+      if (!leaves) continue;
+      for await (const texts of tableRows(client, table, leaves, params, true))
         await hold(name, texts);
     }
     const outside = await referencesFromOutside(client, catalog, tables);

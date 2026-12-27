@@ -9,7 +9,12 @@ import { toAgentTools } from "../runtime/pi/tools/pi-runtime-tools.js";
 import { describeToolActivity } from "../runtime/pi/tools/tool-activity.js";
 import { hostFor } from "../runtime/pi/tools/tool-host.fixture.js";
 import { agentConnectionTools, FIND_TOOL, USE_TOOL } from "./builtin.tool-definition.js";
-import { CORE_BUILTIN_TOOL_NAMES, findTools, partitionTools } from "./builtin-tool-bridge.js";
+import {
+  CORE_BUILTIN_TOOL_NAMES,
+  deferredToolsNameIndex,
+  findTools,
+  partitionTools,
+} from "./builtin-tool-bridge.js";
 
 const find = async (
   deferred: ConnectorTool[],
@@ -116,8 +121,11 @@ describe("built-in tool bridge", () => {
     expect(created.deferred).toEqual([]);
   });
 
-  it("keeps messaging discoverable when the only teammate gets the answer automatically", async () => {
-    const tools = (onlyRequester: boolean, peerIntent: "request" | "status") =>
+  it("keeps messaging discoverable and tool surfaces identical across bot_message peer intents", async () => {
+    const tools = (
+      onlyRequester: boolean,
+      peerIntent: "request" | "question" | "status" | "result",
+    ) =>
       partitionTools(
         selectBuiltinToolsForRun({
           graphicalToolsAllowed: false,
@@ -135,9 +143,17 @@ describe("built-in tool bridge", () => {
       (await find(deferred, { names: ["message_bot"] })).tools.map((tool) => tool.name),
     ).toEqual(["message_bot"]);
     expect(listed.some((tool) => tool.name === "message_user")).toBe(true);
-    for (const other of [tools(false, "request"), tools(true, "status")]) {
-      expect(other.listed.some((tool) => tool.name === "message_bot")).toBe(true);
-      expect(other.listed.some((tool) => tool.name === "message_user")).toBe(true);
+    for (const onlyRequester of [true, false]) {
+      const baseline = tools(onlyRequester, "request");
+      expect(baseline.listed.some((tool) => tool.name === "message_bot")).toBe(!onlyRequester);
+      expect(baseline.listed.some((tool) => tool.name === "message_user")).toBe(true);
+      for (const intent of ["question", "status", "result"] as const) {
+        const next = tools(onlyRequester, intent);
+        expect(next.listed).toEqual(baseline.listed);
+        expect(deferredToolsNameIndex(next.deferred)).toBe(
+          deferredToolsNameIndex(baseline.deferred),
+        );
+      }
     }
   });
 
@@ -152,6 +168,25 @@ describe("built-in tool bridge", () => {
       }),
     );
     expect(listed.map((tool) => tool.name)).toContain("message_group");
+  });
+
+  it("reaches the user's computer tools through find_tool instead of listing user_-prefixed names", async () => {
+    const { listed, deferred } = partitionTools(
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: false,
+        groupId: null,
+        trigger: "user",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+        userComputer: true,
+      }),
+    );
+    for (const name of ["user_computer_list", "user_computer_shell"]) {
+      expect(listed.some((tool) => tool.name === name)).toBe(false);
+      expect((await find(deferred, { names: [name] })).tools.map((tool) => tool.name)).toEqual([
+        name,
+      ]);
+    }
   });
 
   it("names only real built-ins as core", () => {
@@ -178,13 +213,17 @@ describe("built-in tool bridge", () => {
     ]);
   });
 
-  it("names deferred tools by area in find_tool, without schemas", () => {
+  it("keeps find_tool static and exposes deferred tool names by area in deferredToolsNameIndex", () => {
     const { listed, deferred } = partitionTools(ownerChat);
     const description = listed.find((tool) => tool.name === FIND_TOOL)!.description;
-    for (const tool of deferred) expect(description).toContain(tool.name);
-    expect(description).toContain("secrets:\n");
-    expect(description).toMatch(/media:\n {2}[^\n]*\bshow_products\b/);
-    expect(description).not.toContain("inputSchema");
+    expect(description).toBe(
+      "Find tools, connectable apps, MCP servers, and paid services by name or capability query. Each result's next is the tool to call.",
+    );
+    const nameIndex = deferredToolsNameIndex(deferred);
+    for (const tool of deferred) expect(nameIndex).toContain(tool.name);
+    expect(nameIndex).toContain("secrets:\n");
+    expect(nameIndex).toMatch(/media:\n {2}[^\n]*\bshow_products\b/);
+    expect(nameIndex).not.toContain("inputSchema");
     expect(listed.some((tool) => tool.name === USE_TOOL)).toBe(true);
   });
 
@@ -229,6 +268,7 @@ describe("built-in tool bridge", () => {
     expect(listed.find((tool) => tool.name === FIND_TOOL)!.description).not.toContain(
       "render_plot",
     );
+    expect(deferredToolsNameIndex(deferred)).not.toContain("render_plot");
   });
 
   it("reports unavailable built-in reasons in find_tool without leaking prototype keys", async () => {
@@ -239,9 +279,10 @@ describe("built-in tool bridge", () => {
         trigger: "routine",
         semanticMemoryEnabled: false,
         messagingChannelRun: false,
+        disabledBuiltinTools: ["schedule_update"],
       }),
     );
-    const reason = "schedule_update is not available in routine runs.";
+    const reason = "schedule_update is turned off for this bot.";
     const reasons = { schedule_update: reason, render_plot: "stale reason" };
 
     const onlyUnavailable = await find(deferred, { names: ["schedule_update"] }, reasons);
@@ -272,14 +313,21 @@ describe("built-in tool bridge", () => {
 });
 
 describe("bridge tool definitions", () => {
-  it("renders find_tool with the deferred names by area, and use_tool", () => {
+  it("keeps find_tool static and renders deferred names by area in deferredToolsNameIndex", () => {
     const tool = (name: string) => ({ name, description: name, inputSchema: { type: "object" } });
-    const { listed } = partitionTools([tool("shell"), tool("list_secrets"), tool("render_plot")]);
+    const { listed, deferred } = partitionTools([
+      tool("shell"),
+      tool("list_secrets"),
+      tool("render_plot"),
+    ]);
+    expect(deferredToolsNameIndex(deferred)).toBe(
+      "media:\n  render_plot\nsecrets:\n  list_secrets",
+    );
     expect(listed.slice(1)).toEqual([
       {
         name: "find_tool",
         description:
-          "Find tools, apps and paid services by name or query. Each result's next is the tool to call.\nmedia:\n  render_plot\nsecrets:\n  list_secrets",
+          "Find tools, connectable apps, MCP servers, and paid services by name or capability query. Each result's next is the tool to call.",
         inputSchema: {
           type: "object",
           properties: {

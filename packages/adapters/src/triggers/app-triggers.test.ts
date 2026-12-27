@@ -299,7 +299,7 @@ describe("AppTriggerService", () => {
       { spaceId: "space-other", userId: "user-1" },
       {
         provider: "gmail",
-        redirectUri: "https://api.example.test/api/v1/triggers/gmail/oauth/callback",
+        redirectUri: "https://api.example.test/api/v1/triggers/oauth/gmail/callback",
       },
     );
 
@@ -307,7 +307,7 @@ describe("AppTriggerService", () => {
       provider: "gmail",
       state,
       code: "code-1",
-      redirectUri: "https://api.example.test/api/v1/triggers/gmail/oauth/callback",
+      redirectUri: "https://api.example.test/api/v1/triggers/oauth/gmail/callback",
     });
     expect(result.id).toBe("acc-1");
     expect(prisma.spaceMember.findFirst).toHaveBeenCalledWith({
@@ -326,7 +326,7 @@ describe("AppTriggerService", () => {
         provider: "gmail",
         state: `${state}x`,
         code: "code-1",
-        redirectUri: "https://api.example.test/api/v1/triggers/gmail/oauth/callback",
+        redirectUri: "https://api.example.test/api/v1/triggers/oauth/gmail/callback",
       }),
     ).rejects.toThrow("Invalid or expired authorization state.");
   });

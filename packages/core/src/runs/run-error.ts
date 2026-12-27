@@ -62,6 +62,10 @@ export const MODEL_CREDITS_EXHAUSTED_ERROR =
 export const MODEL_UNPRICED_FOR_CREDITS_ERROR =
   "This model has no reliable price. Connect your own API key to use it.";
 
+/** A plan's included credits for one kind of spend are used up for the period; bought credits lift it. */
+export const BILLING_KIND_LIMIT_ERROR =
+  "This plan's included usage for this is used up this month. Add credits in Billing to continue.";
+
 /** An operator-set usage ceiling; buying credits does not lift it. */
 export const MODEL_CREDIT_CAP_REACHED_ERROR = "Usage limit reached. Contact support to continue.";
 
@@ -160,6 +164,7 @@ const APP_RUN_ERRORS = new Set([
   ...MODEL_CONNECTION_RUN_ERRORS,
   MODEL_ACCESS_REQUIRED_RUN_ERROR,
   MODEL_CREDIT_CAP_REACHED_ERROR,
+  BILLING_KIND_LIMIT_ERROR,
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
   COMPUTER_OWN_ACCOUNT_ERROR,
@@ -341,6 +346,25 @@ export type RunErrorRecovery = "connection" | "signIn" | "model" | "plan";
  */
 export function runErrorOffersRetry(error: { recovery?: RunErrorRecovery; retryMayHelp?: true }) {
   return !error.recovery || error.retryMayHelp === true;
+}
+
+/** Whether switching to a backup model (or another model in the picker) can recover from this error. */
+export function runErrorOffersModelFallback(error: {
+  kind?: RunErrorKind;
+  recovery?: RunErrorRecovery;
+}): boolean {
+  if (error.recovery === "plan") return false;
+  if (error.recovery === "model" || error.recovery === "connection" || error.recovery === "signIn")
+    return true;
+  return (
+    error.kind === "credit" ||
+    error.kind === "spending" ||
+    error.kind === "rate" ||
+    error.kind === "key" ||
+    error.kind === "model" ||
+    error.kind === "context" ||
+    error.kind === "auth"
+  );
 }
 
 export function isPausedModelEndpoint(status: number | undefined, message: string | undefined) {

@@ -741,3 +741,38 @@ test "Short texts is available in bot settings without Labs"
   tap "bot-brief-updates"
   clock data
   expect tree missing "bot-switch-error"
+
+test "sharing a bot submits the current fingerprint and can withdraw a listing" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  answer fetch "https://rakazo.test/rpc/bots/templateSharing" with 200 {"json":{"fingerprint":"first","latest":null,"listed":false}}
+  tap "bot-share-template"
+  clock data
+  type "sharing-summary" "Organizes my calendar"
+  answer fetch "https://rakazo.test/rpc/bots/shareTemplate" with 409 {"json":{"message":"The bot changed."}}
+  answer fetch "https://rakazo.test/rpc/bots/templateSharing" with 200 {"json":{"fingerprint":"second","latest":null,"listed":false}}
+  tap "sharing-send"
+  clock data
+  expect text "sharing-save-error" == "The bot changed."
+  answer fetch "https://rakazo.test/rpc/bots/shareTemplate" with 200 {"json":{"status":"pending"}}
+  tap "sharing-send"
+  clock data
+  expect sent shareTemplate.1 == "second"
+  expect sent shareTemplate.2 == "Organizes my calendar"
+  expect tree missing "sharing-summary"
+  answer fetch "https://rakazo.test/rpc/bots/templateSharing" with 200 {"json":{"fingerprint":"second","latest":null,"listed":true}}
+  answer fetch "https://rakazo.test/rpc/bots/unshareTemplate" with 200 {"json":{"ok":true}}
+  tap "bot-share-template"
+  clock data
+  tap "sharing-stop"
+  clock data
+  expect sent unshareTemplate.0 == "b1"
+  expect tree missing "sharing-summary"

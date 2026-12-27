@@ -157,7 +157,6 @@ describe("GmailTriggerProvider", () => {
       },
     });
 
-    // Reject missing or wrong-audience token
     expect(
       await provider.verifyAndParseWebhook({
         rawBody,
@@ -261,5 +260,71 @@ describe("GmailTriggerProvider", () => {
       events: [],
       cursorUpdates: [{ accountId: "acc-1", cursor: "900" }],
     });
+  });
+
+  it("caps messages per push and advances cursor only to the last fully processed history entry", async () => {
+    const historyEntries = Array.from({ length: 26 }, (_, i) => ({
+      id: String(200 + i),
+      messagesAdded: [{ message: { id: `msg-${i}`, threadId: `t-${i}`, labelIds: ["INBOX"] } }],
+    }));
+    const fetchMock = vi.fn(async (url: string | URL) => {
+      const href = String(url);
+      if (href === "https://www.googleapis.com/oauth2/v3/certs")
+        return jsonResponse({ keys: [JWK] });
+      if (href === "https://oauth2.googleapis.com/token")
+        return jsonResponse({ access_token: "at-1" });
+      if (href.includes("/history?")) {
+        return jsonResponse({ historyId: "999", history: historyEntries });
+      }
+      const match = href.match(/\/messages\/(msg-\d+)\?/);
+      if (match) {
+        return jsonResponse({
+          id: match[1],
+          labelIds: ["INBOX"],
+          payload: { headers: [{ name: "Subject", value: `Subj ${match[1]}` }] },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    });
+
+    const provider = new GmailTriggerProvider(config, {
+      fetch: fetchMock as unknown as typeof fetch,
+      now: () => now,
+    });
+    const validJwt = signPushJwt({
+      iss: "https://accounts.google.com",
+      aud: config.pushAudience,
+      email: config.pushServiceAccount,
+      email_verified: true,
+      iat: Math.floor(now / 1000) - 10,
+      exp: Math.floor(now / 1000) + 300,
+    });
+    const rawBody = JSON.stringify({
+      message: {
+        data: Buffer.from(
+          JSON.stringify({ emailAddress: "alice@example.test", historyId: "999" }),
+        ).toString("base64"),
+      },
+    });
+
+    const outcome = await provider.verifyAndParseWebhook({
+      rawBody,
+      headers: new Headers({ authorization: `Bearer ${validJwt}` }),
+      loadAccounts: async () => [
+        {
+          accountId: "acc-1",
+          spaceId: "space-1",
+          userId: "user-1",
+          externalAccountId: "alice@example.test",
+          credentials: { refreshToken: "rt-1" },
+          cursor: "199",
+        },
+      ],
+    });
+
+    expect(outcome.kind).toBe("events");
+    if (outcome.kind !== "events") return;
+    expect(outcome.events).toHaveLength(25);
+    expect(outcome.cursorUpdates).toEqual([{ accountId: "acc-1", cursor: "224" }]);
   });
 });

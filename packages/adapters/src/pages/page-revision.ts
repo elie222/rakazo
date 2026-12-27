@@ -26,9 +26,14 @@ import {
   withLease,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { pageCollectionBindings } from "@rakazo/page-kit/compile";
-import { checkPageSource } from "@rakazo/page-kit/validate";
+import {
+  authoredViewerCode,
+  pageCollectionBindings,
+  pageLiveBindings,
+} from "@rakazo/page-kit/compile";
+import { checkPageSource, pageAbilities } from "@rakazo/page-kit/validate";
 import { aiRecipient } from "../models/ai-consent.js";
+import { stableStringify } from "../routines/routine-watch-reading.js";
 import { modelCreditBillingEnabled } from "../runs/turn/run-model.js";
 import { PAGE_REVISION_INSTRUCTIONS, pageRevisionPrompt } from "./page-revision.prompt.js";
 
@@ -187,12 +192,13 @@ export function createPageRevisions(deps: Dependencies) {
                         if (!recipient) return true;
                         if (!fresh.consentSpaceId) return false;
                         return Boolean(
-                          await prisma.aiDataConsent.findFirst({
+                          await prisma.aiDataDecision.findFirst({
                             where: {
                               userId: fresh.requesterId,
                               spaceId: fresh.consentSpaceId,
                               recipientKey: recipient.key,
                               version: AI_DISCLOSURE_VERSION,
+                              decision: "ALLOWED",
                             },
                             select: { recipientKey: true },
                           }),
@@ -320,17 +326,25 @@ async function generateDraft(
   if (
     !checked.ok ||
     containsSecret(
-      [draftSource, checked.code],
+      [draftSource, authoredViewerCode(checked.code)],
       [model.apiKey ?? "", ...Object.values(model.headers ?? {})].filter(Boolean),
     )
   )
     return;
-  // A reviewer's comment never changes which lists the page reaches or what readers may do there.
-  if (listAccess(draftSource) !== listAccess(source)) return;
+  if (pageReach(draftSource) !== pageReach(source)) return;
   return { draftSource, draftCode: checked.code };
 }
 
-const listAccess = (source: string) => JSON.stringify(pageCollectionBindings(source));
+/**
+ * What a page can touch beyond its own frame: its lists, the live sources the host fetches for it,
+ * and its abilities, such as asking the bot as the owner. A reviewer's comment never changes these.
+ */
+export const pageReach = (source: string) =>
+  stableStringify([
+    pageCollectionBindings(source),
+    pageLiveBindings(source),
+    pageAbilities(source).sort(),
+  ]);
 
 async function assertRevisionSpacesRunning(
   db: Pick<PrismaClient, "space">,

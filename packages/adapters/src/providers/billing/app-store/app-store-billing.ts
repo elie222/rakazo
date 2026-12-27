@@ -1,4 +1,4 @@
-import { createHash, sign, verify, X509Certificate } from "node:crypto";
+import { sign, verify, X509Certificate } from "node:crypto";
 import type {
   BillingSubscriptionSnapshot,
   BillingSubscriptionStatus,
@@ -6,15 +6,14 @@ import type {
   StorePurchase,
 } from "@rakazo/adapter-kit";
 import { BILLING_REQUEST_TIMEOUT_MS } from "@rakazo/adapter-kit";
-import type { ByokInterval } from "@rakazo/contracts";
 import {
-  APP_STORE_OWN_KEY,
   APP_STORE_SUBSCRIPTIONS_URL,
   APP_STORE_TOKEN_PREFIX,
-  byokTierPriceCents,
+  appStorePlanForProduct,
 } from "@rakazo/contracts";
 import { readBoundedJsonResponse } from "@rakazo/core";
 import { z } from "zod";
+import { storeSubscriptionSnapshot } from "../../../billing/store-snapshot.js";
 
 const PRODUCTION_API = "https://api.storekit.apple.com";
 /** TestFlight and App Review buy here, against the production server. */
@@ -218,8 +217,8 @@ function ownKeySnapshot(
   renewal: z.infer<typeof renewalSchema>,
   { sandbox, now }: { sandbox: boolean; now: number },
 ): BillingSubscriptionSnapshot | null {
-  const interval = productInterval(transaction.productId);
-  if (!interval) return null;
+  const plan = appStorePlanForProduct(transaction.productId);
+  if (!plan) return null;
   const trial = transaction.offerDiscountType === "FREE_TRIAL";
   const grace = storeStatus === STATUS.gracePeriod;
   const endsAt = new Date(
@@ -229,12 +228,13 @@ function ownKeySnapshot(
   const status = subscriptionStatus(storeStatus, trial, endsAt.getTime() > now);
   if (!status) return null;
   const access = status === "active" || status === "trialing";
-  return {
-    subscriptionId: `apple_${createHash("sha256").update(originalTransactionId).digest("hex")}`,
+  return storeSubscriptionSnapshot({
+    prefix: "apple",
+    idSource: originalTransactionId,
     subscriptionItemId: transaction.productId,
     priceId: transaction.productId,
     status,
-    seats: 1,
+    plan,
     trialEndsAt: trial ? new Date(transaction.expiresDate) : null,
     currentPeriodStartsAt: access ? new Date(transaction.purchaseDate) : null,
     currentPeriodEndsAt: endsAt,
@@ -247,19 +247,7 @@ function ownKeySnapshot(
     ...(status === "active" && !grace && !sandbox
       ? { paidAt: new Date(transaction.purchaseDate) }
       : {}),
-    byokPlan: true,
-    // The USD tier price determines allowances only. Apple sets the local charge.
-    byokPriceCents: byokTierPriceCents("standard", interval) ?? undefined,
-    byokInterval: interval,
-    byokTier: "standard",
-  };
-}
-
-function productInterval(productId: string): ByokInterval | null {
-  const { trial, paid } = APP_STORE_OWN_KEY;
-  if (productId === trial.month || productId === paid.month) return "month";
-  if (productId === trial.year || productId === paid.year) return "year";
-  return null;
+  });
 }
 
 function subscriptionStatus(

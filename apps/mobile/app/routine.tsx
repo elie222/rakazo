@@ -754,14 +754,6 @@ function RoutineEditor({
           />
         </SettingsGroup>
       ) : null}
-      <SettingsGroup>
-        <SettingsSwitch
-          key="remember-items"
-          label={t`Remember reported and skipped items`}
-          value={Boolean(draft.rememberItems)}
-          onChange={(rememberItems) => update({ rememberItems })}
-        />
-      </SettingsGroup>
       {base?.useComputer !== undefined ? (
         <SettingsGroup>
           <SettingsSwitch

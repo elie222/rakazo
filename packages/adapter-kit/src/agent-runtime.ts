@@ -125,6 +125,8 @@ export interface AgentRunModel {
   region?: string;
   /** Route only to endpoints that keep no prompts or replies, where the provider offers it. */
   zeroDataRetention?: boolean;
+  /** OpenAI cyber access program to request on the Responses API payload (e.g. Daybreak). */
+  cyberAccessProgram?: "standard" | "daybreak_blue" | "daybreak_red";
   baseUrl?: string;
   apiProtocol?: ModelApiProtocol;
   headers?: Record<string, string>;
@@ -190,7 +192,11 @@ export interface AgentRunRequest {
       | "checkpoint_done",
   ) => void;
   recordCodeMode?: (entry: import("@rakazo/contracts").CodeModeActivity) => Promise<void>;
-  routineScript?: { code?: string; save: (code: string) => void };
+  routineScript?: {
+    code?: string;
+    connectorTools?: Record<string, string>;
+    save: (code: string, connectorTools?: Record<string, string>) => void;
+  };
   /** Awaited producer-side accounting, independent of event-consumer cancellation. */
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;
   contextStrategy?: AgentContextStrategy;
@@ -231,6 +237,15 @@ export interface AgentRunRequest {
   staticInstructionsLength?: number;
   /** Fingerprints of dynamic instructions for cache diagnostics. Never sent to the model. */
   instructionDigests?: Record<string, string>;
+  /**
+   * Request 1-hour Anthropic prompt-cache retention when the model supports it and the
+   * connection has not set an explicit retention mode (for routines whose next run is 6–55m away).
+   */
+  preferLongAnthropicCache?: boolean;
+  /** Verified visible-history prefix hint (digests only) for non-tool-replaying runs. */
+  visibleTurnCache?: string;
+  /** Called with a visible-history prefix hint after a non-tool-replaying run finishes. */
+  onVisibleTurnCache?: (hint: string) => void;
   history: Array<{
     id?: string;
     createdAt?: string;
@@ -288,10 +303,10 @@ export interface AgentRunRequest {
   resumeFromCheckpoint?: string;
   /** Opaque runtime transcript, persisted only on the server. */
   turnCheckpoint?: string;
-  /** Offer a checklist scoped to this run. */
-  checklist?: boolean;
   /** Cheap per-call capture; serialize only when persisting that call’s human pause. */
   onCheckpoint?: (capture: () => string, executionId: string) => Promise<void>;
+  /** Save completed steps before the next model request, without handing back the run. */
+  checkpointSteps?: boolean;
   /**
    * Aborts when the process running the turn begins to stop. A runtime that supports it ends
    * the turn at its next step boundary with a `yielded` event instead of starting another model
@@ -491,7 +506,8 @@ export type AgentRuntimeEvent =
       agentId?: string;
       billing?: ModelBilling;
     } & AgentUsage)
-  | { type: "checkpoint"; blob: string }
+  /** Acknowledge a requested step checkpoint once the save attempt finishes. */
+  | { type: "checkpoint"; blob: string; resume?: () => void }
   /**
    * The turn reached a step boundary after `yieldSignal` aborted. Every step so far is in
    * `checkpoint`; a run resumed with it as `turnCheckpoint` continues with the next model call.

@@ -120,7 +120,7 @@ export class KeenableWebProvider implements WebProvider {
     // Ask for one extra character so a longer page keeps the truncation flag.
     const page = await this.call(
       "fetch_page_content",
-      { url: url.href, max_chars: offset + maxChars + 1 },
+      { urls: [url.href], max_chars: offset + maxChars + 1 },
       signal,
       pageSchema,
     );

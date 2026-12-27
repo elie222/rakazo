@@ -26,6 +26,7 @@ const PAGE_CHANGING_TOOL_NAMES = new Set([
 export function runsInOrder(tool: ConnectorTool): boolean {
   const viaConnector = !builtinAgentTools.some((builtin) => builtin.name === tool.name);
   return (
+    (viaConnector && !tool.toolDiscovery) ||
     SCHEDULE_TOOL_NAMES.has(tool.name) ||
     tool.name === "remember" ||
     tool.name === "message_group" ||

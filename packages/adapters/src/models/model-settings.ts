@@ -23,6 +23,7 @@ export function connectionModelSettings(
   if (!catalogKnowsModel(provider, modelId)) {
     if (secret.kind !== "openai_compatible") return settings;
     const merged = withModelDefaults(compatibleModelDefaults(secret, modelId), settings);
+    if (secret.apiProtocol) merged.apiProtocol ??= secret.apiProtocol;
     // The list names the model's ceiling; a request asks for the usual modest share of it.
     if (settings.maxTokens === undefined && merged.maxTokens !== undefined)
       merged.maxTokens = Math.min(

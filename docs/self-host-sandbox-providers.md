@@ -10,6 +10,10 @@ keep their computer. Private Computers count toward `SANDBOX_MAX_COMPUTERS_PER_U
 
 ## Quick pick
 
+Use local Docker computers only for personal, single-user installs. For shared or production
+instances, choose a remote provider such as [Boat](https://boat.dev) and verify that its isolation
+and resource limits meet your needs. Bots on the same Team Computer still share that computer.
+
 | Goal                                                    | Set                                                                                       | Also need                                                                                                                             |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Local Docker computers                                  | `SANDBOX_PROVIDER=docker`                                                                 | `SANDBOX_SUPERVISOR_TOKEN`, computer image, Docker socket for supervisor                                                              |

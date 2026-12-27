@@ -57,6 +57,7 @@ fn noProvider(): VoiceProvider = VoiceProvider(id="", name="", available=false, 
 
 component VoicePane
   inject
+    dialogScope: string
     readAloud: ReadAloudState
     callsAvailable: bool
     readSample: action
@@ -226,11 +227,11 @@ component VoicePane
     if provider.connected and not busy
       disconnectId = provider.id
       disconnectName = provider.name
-      showModal("voice-disconnect-dialog")
+      showModal(`voice-disconnect-dialog-${dialogScope}`)
   action cancelDisconnect
     disconnectId = ""
     disconnectName = ""
-    close("voice-disconnect-dialog")
+    close(`voice-disconnect-dialog-${dialogScope}`)
   action disconnect
     if not busy and settings.providers.filter(p => p.id == disconnectId and p.connected).length > 0
       stopSample()
@@ -408,7 +409,7 @@ component VoicePane
               DeviceDictationLanguage()
       if spaceId == "" and callsAvailable
         CallPreferences(native=(page.platform == "ios"))
-    dialog id="voice-disconnect-dialog" aria-label="Disconnect voice provider" padding=0 border="1px solid border"
+    dialog id=`voice-disconnect-dialog-${dialogScope}` aria-label="Disconnect voice provider" padding=0 border="1px solid border"
       border-radius="radius.sheet" background-color="popover" color="popover-foreground" width="min(360px, 90vw)" testId="voice-disconnect-dialog"
       column gap=16 padding=16
         text `Disconnect ${disconnectName}?` role="heading" font-weight=600

@@ -15,6 +15,7 @@ import {
 } from "@rakazo/contracts";
 import { CHATGPT_OAUTH_PROVIDER } from "../runtime/pi/models/pi-oauth.js";
 import {
+  compatibleMessagesModel,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   openAiCompatibleModel,
   openAiCompatibleVisionModelIds,
@@ -26,6 +27,7 @@ import {
   isCloudflareModelProvider,
 } from "./endpoints/cloudflare-ai-gateway.js";
 import { dataRetentionForConnect } from "./endpoints/data-retention.js";
+import { daybreakForConnect } from "./endpoints/daybreak.js";
 import { vertexRoutingForConnect } from "./endpoints/google-vertex-routing.js";
 import type { ListedModelDetails } from "./endpoints/listed-model-details.js";
 import {
@@ -98,6 +100,11 @@ export function buildModelConnectPlaintext(
   };
   const retention = dataRetentionForConnect(input, inherited?.zeroDataRetention);
   const zdr = retention ? { zeroDataRetention: retention } : {};
+  const daybreakFlag = daybreakForConnect(
+    input,
+    previous?.kind === "oauth" ? previous.daybreak : undefined,
+  );
+  const daybreak = daybreakFlag ? { daybreak: daybreakFlag } : {};
   if (input.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
     const policy = { allowPrivate: options?.allowPrivateEndpoint };
     const prepared = prepareOpenAiCompatibleConnect(input, policy);
@@ -188,6 +195,7 @@ export function buildModelConnectPlaintext(
       ...keptCompatibleModels(
         previous?.kind === "openai_compatible" ? previous.models : undefined,
         enabledModelIds,
+        sameEndpoint,
       ),
     };
     return serializeModelSecret(secret);
@@ -298,7 +306,7 @@ export function buildModelConnectPlaintext(
     return serializeModelSecret({ kind: "cli", ...limit });
   }
   if (previous?.kind === "oauth") {
-    const limit = { ...(maxTokens !== undefined ? { maxTokens } : {}), ...models };
+    const limit = { ...(maxTokens !== undefined ? { maxTokens } : {}), ...daybreak, ...models };
     return serializeModelSecret(
       previous.reconnectRequired
         ? { kind: "oauth", reconnectRequired: true, ...limit }
@@ -321,10 +329,16 @@ export function buildModelConnectPlaintext(
 function keptCompatibleModels(
   models: Record<string, ModelSettings> | undefined,
   enabledModelIds: readonly string[],
+  sameEndpoint: boolean,
 ): { models?: Record<string, ModelSettings> } {
   if (!models) return {};
   const kept = Object.fromEntries(
-    Object.entries(models).filter(([modelId]) => enabledModelIds.includes(modelId)),
+    Object.entries(models).flatMap(([id, model]) => {
+      if (!enabledModelIds.includes(id)) return [];
+      if (sameEndpoint || !model.apiProtocol) return [[id, model] as const];
+      const { apiProtocol: _protocol, ...settings } = model;
+      return Object.keys(settings).length ? [[id, settings] as const] : [];
+    }),
   );
   return Object.keys(kept).length > 0 ? { models: kept } : {};
 }
@@ -434,15 +448,16 @@ export function compatibleModelThinkingLevels(
   modelId: string,
   row?: { supportsImages?: boolean; defaultModel?: string | null },
 ): ThinkingLevel[] {
+  const settings = connectionModelSettings(secret, CONTRACT_OPENAI_COMPAT, modelId, row);
   return getSupportedThinkingLevels(
     openAiCompatibleModel(
       modelId,
       secret.baseUrl,
-      connectionModelSettings(secret, CONTRACT_OPENAI_COMPAT, modelId, row).reasoning,
+      settings.reasoning,
       false,
       undefined,
       undefined,
-      secret.apiProtocol,
+      settings.apiProtocol,
       secret.listedModels?.[modelId]?.thinkingLevels,
     ),
   ) as ThinkingLevel[];
@@ -526,6 +541,7 @@ export function modelCredentialDto(
       ...(parsed.kind === "api_key" && parsed.projectId ? { projectId: parsed.projectId } : {}),
       ...(parsed.kind === "api_key" && parsed.region ? { region: parsed.region } : {}),
       ...(parsed.kind === "api_key" && parsed.zeroDataRetention ? { zeroDataRetention: true } : {}),
+      ...(parsed.kind === "oauth" && parsed.daybreak ? { daybreak: true } : {}),
       ...(parsed.kind === "cli" && parsed.enabledModelIds !== undefined
         ? {
             enabledModelIds: [
@@ -555,9 +571,11 @@ export function modelCredentialDto(
   const enabled = enabledOpenAiCompatibleModelIds(parsed, row.defaultModel);
   const modelThinkingLevels = enabled.flatMap((id) => {
     const levels = parsed.listedModels?.[id]?.thinkingLevels;
-    return levels?.length && parsed.apiProtocol !== "anthropic-messages"
-      ? [[id, levels] as const]
-      : [];
+    return levels?.length ? [[id, levels] as const] : [];
+  });
+  const messagesLevels = enabled.flatMap((id) => {
+    const model = compatibleMessagesModel(id);
+    return model?.thinkingLevelMap ? [[id, getSupportedThinkingLevels(model)] as const] : [];
   });
   const labels = enabled.flatMap((id) => {
     const name = parsed.listedModels?.[id]?.displayName;
@@ -597,6 +615,9 @@ export function modelCredentialDto(
     ),
     ...(parsed.models ? { modelSettings: parsed.models } : {}),
     ...compatibleModelDefaultsDto(parsed, row),
+    ...(messagesLevels.length
+      ? { messagesThinkingLevels: Object.fromEntries(messagesLevels) }
+      : {}),
     ...(modelThinkingLevels.length
       ? { modelThinkingLevels: Object.fromEntries(modelThinkingLevels) }
       : {}),

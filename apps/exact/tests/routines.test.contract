@@ -481,7 +481,14 @@ test "a change trigger replaces schedules and says what it is missing" on web, m
   tap "routine-save"
   clock data
   expect text "routine-error" == "Enter an HTTPS URL"
-
+  type "routine-watch-kind" "restock"
+  type "routine-watch-variant" "Large"
+  expect tree missing "routine-watch-track"
+  type "routine-watch-url" "https://example.com/products/shirt"
+  tap "routine-save"
+  clock data
+  expect sent saveRoutine.2.watch.kind == "restock"
+  expect sent saveRoutine.2.watch.variant == "Large"
 
 test "A routine run opens its reply in chat"
   answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": [{"id": "routine-1", "botId": "b1", "name": "Morning digest", "prompt": "Summarize the report.", "crons": ["0 9 * * *"], "timezone": "UTC", "active": true, "notify": true, "inChat": false, "webhookEnabled": false, "githubEnabled": false, "messageProvider": null, "emailSenders": null, "modelProvider": null, "modelId": null, "thinkingLevel": null, "watch": null, "watchState": null, "lastRunAt": null, "nextRunAt": "2026-01-02T09:00:00.000Z", "endsAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}]}

@@ -60,6 +60,7 @@ component ThreadPane
     openMeetings: action
   resource page = exactPage() as shape Page
   inject
+    dialogScope: string
     playHaptic: action
     sharedDraftChanged: number
     activeThreadKey: string
@@ -356,7 +357,7 @@ component ThreadPane
     attachmentError = ""
     showPicker("attach")
   action dropFiles(event: DragEvent)
-    stageFiles(event.files)
+    stageFiles(event.files.map(file => file.path))
   action pasteFiles(event: ClipboardEvent)
     if event.files.length > 0
       if event.text != "" and not pending(sent)
@@ -364,7 +365,7 @@ component ThreadPane
         setRangeText("composer", event.text)
       else if canAttach
         preventDefault()
-      stageFiles(event.files)
+      stageFiles(event.files.map(file => file.path))
   action stageFiles(files: string[])
     if files.length > 0 and canAttach
       attachmentError = ""
@@ -488,7 +489,7 @@ component ThreadPane
     finding = false
     findQuery = ""
     marked = ""
-    close("peer-chat")
+    close(`peer-chat-${dialogScope}`)
     peerId = ""
   task landing when anchorId != "" key=firstId
     after(1, landed)
@@ -501,9 +502,9 @@ component ThreadPane
     viewing = src
     viewingName = name
     viewingFile = artifactId
-    showModal("picture-viewer")
+    showModal(`picture-viewer-${dialogScope}`)
   action closePicture
-    close("picture-viewer")
+    close(`picture-viewer-${dialogScope}`)
   action openFile(artifactId: string, name: string)
     if not pending(fetchedFile)
       fetchingFile = artifactId
@@ -671,9 +672,9 @@ component ThreadPane
     peerId = botId
     peerName = name
     peerOpens = peerOpens + 1
-    showModal("peer-chat")
+    showModal(`peer-chat-${dialogScope}`)
   action closePeer
-    close("peer-chat")
+    close(`peer-chat-${dialogScope}`)
     peerId = ""
   action toggleSteps(rowId: string)
     openSteps = openSteps.includes(rowId) ? openSteps.filter(o => o != rowId) : openSteps.concat([rowId])
@@ -734,7 +735,7 @@ component ThreadPane
             text e
       McpAppLinkPrompt(request=pendingAppLink, confirm=confirmAppLink, cancel=clearAppLink)
       input id="file-save" display="none"
-      dialog id="picture-viewer" aria-label=viewingName padding=0 border="1px solid border" border-radius="radius.sheet"
+      dialog id=`picture-viewer-${dialogScope}` aria-label=viewingName padding=0 border="1px solid border" border-radius="radius.sheet"
         background-color="popover" color="popover-foreground" max-width="90vw" max-height="90vh" box-sizing="border-box"
         testId="picture-viewer"
         column gap=8 padding=12 min-width=0

@@ -355,8 +355,9 @@ Web, Electron and mobile use the same provider redirect URI. Electron completes 
 sandboxed in-app popup sharing the app's session, then returns to the main window. Mobile completes the callback
 on the API, then returns to `rakazo://sign-in` (or `rakazo://account` for linking and reauthentication) through Better Auth's Expo authorization proxy
 and a native auth browser session. The `rakazo` app scheme is trusted by the auth server;
-never register a client secret in the mobile app. Mobile stores the resulting session with
-SecureStore, like password sign-in. Native builds need the Expo WebBrowser module.
+never register a client secret in the mobile app. Any app can register that scheme, so the return
+carries a one-time code rather than the session; the app redeems it with a verifier only it holds.
+Mobile stores the resulting session with SecureStore, like password sign-in. Native builds need the Expo WebBrowser module.
 
 Provider emails are verified when `email_verified` is the boolean `true` or the string `true`
 in any capitalization. Any other value, including `false` and a missing claim, stays unverified
@@ -545,9 +546,9 @@ linking in account settings. Matching provider and account emails do not implici
 historical provider verification does not prove current control of a mailbox hosted elsewhere.
 The exception is a mailbox the provider hosts (Gmail or the signed-in Workspace domain for Google,
 Apple's own mailboxes and relay addresses for Apple): signing in there joins an existing account
-with the same address once that account's email is verified. An account with a server admin grant
-is never joined this way: sign in to it and link the provider in account settings, before turning
-password sign-in off.
+with the same address once that account's email is verified. An account with a server admin grant,
+or a first account whose address is not confirmed yet, is never joined this way: sign in to it and
+link the provider in account settings, before turning password sign-in off.
 
 Linking requires the provider's verified email to match the verified Rakazo email. A different
 provider address, including Apple's Hide My Email relay address, cannot be linked to that account.

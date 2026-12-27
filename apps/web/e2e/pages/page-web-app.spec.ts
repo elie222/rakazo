@@ -5,6 +5,7 @@ import {
   activeBotId,
   captureScreenshot,
   completeOnboarding,
+  createNamedBot,
   openUserSettings,
   rpc,
   signup,
@@ -141,12 +142,7 @@ test("a page changes the list behind it and never shares it by public link", asy
   await page.setViewportSize({ width: 1280, height: 860 });
   await signup(page, `page-lists-${Date.now()}@rakazo.test`, "password12", "Deal Maker");
   await completeOnboarding(page);
-  await page.getByTestId("user-menu-trigger").click();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const settings = await openUserSettings(page, "labs");
-  await settings.getByTestId("lab-collections-toggle").click();
-  await expect(settings.getByTestId("lab-collections-toggle")).toBeEnabled();
-  await settings.getByRole("button", { name: "Close user settings" }).click();
+  await createNamedBot(page, "Deal Maker");
 
   const list = await rpc<Collection>(page, "collections/create", {
     name: "Deals",

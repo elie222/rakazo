@@ -1,0 +1,92 @@
+namespace bloodbot
+
+priv struct RecordForm {
+    active:bool=false, id:str="", values:Vec<str>=[], saving:str=""
+}
+
+priv fn simple_list(list:std.json.Value)->bool {
+    let columns=get(list,"fields")
+    for i in 0..columns.len() {
+        let kind=field(columns.at(i) ?? .Null,"type")
+        if kind!="text" && kind!="boolean" {return false}
+    }
+    columns.len()>0
+}
+
+priv fn record_action(mut s:State,key:str)->bool {
+    if !s.browser.form.saving.is_empty() {
+        if key!=s.browser.form.saving {return false}
+        s.browser.form=RecordForm {}
+        s.browser.rows=.Null
+        read_workspace(mut s)
+        return true
+    }
+    let columns=get(s.browser.selected,"fields")
+    if !s.browser.form.active {
+        if key!="record-new" && !key.starts_with("record-edit:") {return false}
+        if !simple_list(s.browser.selected) {return false}
+        let row=std.json.Value.Null
+        if key!="record-new" {
+            let i=std.num.parse_u64(std.text.strip_prefix(key,"record-edit:") ?? "") ?? {return false}
+            row=(s.browser.rows.at(i) ?? {return false}).clone()
+        }
+        let values:Vec<str>=[]
+        for i in 0..columns.len() {
+            let col=columns.at(i) ?? .Null
+            let value=get(get(row,"values"),field(col,"id"))
+            values.push(if field(col,"type")=="boolean" {if value.as_bool() ?? false {"true"} else {"false"}} else {value.as_str() ?? ""})
+        }
+        s.browser.form=RecordForm {active:true,id:field(row,"id"),values:move values}
+        s.error=""
+        return true
+    }
+    if key=="record-cancel" {s.browser.form=RecordForm {};s.error="";return true}
+    if key.starts_with("record-check:") {
+        let i=std.num.parse_u64(std.text.strip_prefix(key,"record-check:") ?? "") ?? {return false}
+        if field(columns.at(i) ?? .Null,"type")!="boolean" {return false}
+        s.browser.form.values[i]=if s.browser.form.values[i]=="true" {"false"} else {"true"}
+        return true
+    }
+    if key!="record-save" {return false}
+    let args="\"collectionId\":${quote(field(s.browser.selected,"id"))},"
+    if !s.browser.form.id.is_empty() {args.push("\"recordId\":${quote(s.browser.form.id)},")}
+    args.push("\"values\":{")
+    for i in 0..columns.len() {
+        let col=columns.at(i) ?? .Null
+        let value=s.browser.form.values[i]
+        if value.trim().is_empty() && (get(col,"required").as_bool() ?? false) {
+            s.error="Enter ${field(col,"name")}."
+            return true
+        }
+        if i>0 {args.push(",")}
+        args.push("${quote(field(col,"id"))}:")
+        args.push(if field(col,"type")=="boolean" {value.clone()} else {quote(value)})
+    }
+    args.push("}")
+    s.serial+=1
+    s.error=""
+    s.browser.form.saving="record-saved:${s.serial}"
+    rpc(mut s,s.browser.form.saving,"collections/records/save",args)
+    true
+}
+
+priv fn record_form(mut v:ui.View<Msg>,b:AppBrowser,t:Theme) {
+    let columns=get(b.selected,"fields")
+    for i in 0..columns.len() {
+        let col=columns.at(i) ?? .Null
+        let label=field(col,"name")
+        let value=b.form.values[i]
+        let box=v.open_col_ix(i,ui.Box {gap:6.0})
+        text(mut v,"label",label,14.0,1,t.ink)
+        if field(col,"type")=="boolean" {
+            dialog_button(mut v,t,"record-check:$i",if value=="true" {"Yes"} else {"No"},true)
+        } else {
+            v.field("value",label,value,spec(mut v,t),|move x:str| {Msg {key:"record-line:$i",label:move x}})
+        }
+        v.end(move box)
+    }
+    let actions=v.open_row("actions",ui.Box {gap:8.0})
+    button(mut v,t,"record-cancel","Cancel",false)
+    button(mut v,t,"record-save",if b.form.saving.is_empty() {"Save record"} else {"Saving…"},true)
+    v.end(move actions)
+}

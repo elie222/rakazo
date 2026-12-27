@@ -1,0 +1,75 @@
+# Blood Bot
+
+**Pre-alpha.** [Blood](https://blood-lang.org/) is itself in early pre-alpha. This experiment tests whether we can build a native Rakazo client in Blood. Use a disposable account.
+
+The macOS app uses Blood’s native UI and Metal. It talks to the same Rakazo API as the other clients. You can create bots, chat, connect apps and take control of a bot’s remote computer.
+
+Press **⌘K** to search chats, actions, Spaces and settings. The account menu opens Lists, Artifacts and archived chats, plus Dashboard, Mail and Calendar when enabled in Labs. Hover over a chat for its menu. Click a message to reply, copy, pin or react.
+
+![Blood Bot showing account approval settings and a tool rule](../../docs/screenshots/native/blood-approvals.png)
+
+## Account access
+
+Run `pnpm blood-bot:cloud` to choose Rakazo Cloud or enter your own server’s HTTPS origin. For an existing server on this Mac, you can use a loopback address such as `http://127.0.0.1:3100`. Check the displayed address before signing in. Sign out and choose **Change server** to switch.
+
+![Choosing a server in Blood Bot](../../docs/screenshots/native/blood-servers.png)
+
+Blood reads the selected server’s sign-in options. Where available, choose **Create account**, **Send a sign-in code** or **Send password reset link**. Complete email verification and password resets in your browser. The local demo discards new accounts when it closes.
+
+![Creating an account on the local server](../../docs/screenshots/native/blood-register.png)
+
+## Shared behavior
+
+The [asset generator](../../packages/core/scripts/blood-bot-assets.mts) runs on each build. It reads the shared workspace routes, reaction choices, tool names, permission rules and approval mode transitions alongside the avatars and icons. Templates come from the server so creation uses the version you reviewed.
+
+In **Settings → Computers**, review paired phones or sign one out. **Revoke all** also cancels unused links. **Pair phone** appears when the server allows pairing and uses a non-loopback HTTPS address. Copy the link only to your own phone. It works once, expires in five minutes and requires the phone to reach the server. Blood does not configure network access.
+
+![Managing a paired phone in Blood Bot](../../docs/screenshots/native/blood-phones.png)
+
+Blood still has gaps. Lists with text and checkbox fields support adding and editing records. Other lists are read-only. Calendar can browse 30-day periods and mark editable events done or planned. Mail supports folders, read status and archiving. Composing still requires the web app. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Blood cannot yet start or stop Electron’s local server, make live calls or use desktop control shortcuts.
+
+Run `blood test` from this directory for offline tests, including generated retry histories using Blood’s `verify` package.
+
+## Run locally
+
+On a Mac, install Xcode Command Line Tools, [Blood 0.0.25](https://github.com/anomalyco/blood), PostgreSQL 18, Node and pnpm. Put `initdb` and `pg_ctl` on your PATH. From the repository root, run
+
+```sh
+pnpm install
+pnpm db:generate
+pnpm blood-bot:dev
+```
+
+Choose **Sign in with demo account**. The launcher starts a temporary database and a local API with scripted replies. Quitting discards the session.
+
+- `pnpm blood-bot:verify` runs the Blood tests and captures screenshots of the native client.
+- After building the verification app, `bash apps/blood-bot/local.sh --verify --choose-server` tests server selection against a disposable local API.
+- `pnpm blood-bot:showcase --never-ask` runs a scripted demo with simulated Gmail and a test computer.
+- `pnpm blood-bot:cloud` connects to a real Rakazo account. Actions can change data and incur charges. It starts signed out and uses macOS curl. HTTP is restricted to loopback.
+
+## Benchmarks
+
+Local measurements on an Apple M4 Pro running macOS 27.2.1. Lower is better.
+
+| Median                       | Blood Bot | Rakazo Electron 0.34.0 | Exact alpha |
+| ---------------------------- | --------: | ---------------------: | ----------: |
+| App size on disk             |    17 MiB |                635 MiB |     105 MiB |
+| Memory while switching chats |   178 MiB |                675 MiB |     249 MiB |
+| Idle memory                  |    70 MiB |                306 MiB |     227 MiB |
+| CPU time for 100 switches    |    0.82 s |                 6.65 s |     41.93 s |
+
+Three runs per client, alternating between an empty chat and a 100-message chat. Memory is the physical footprint of the client process tree. CPU time includes automation overhead. Exact used a development build with extra view inspection and unsuccessful billing requests. These builds differ in features and drivers.
+
+A separate test after adding conversation caching sampled the visible transcript. Median time to reopen a 100-message chat was **17 ms in Blood and 36 ms in Electron** over 20 reopens each. Sampling intervals were about 20–25 ms, so treat these as rough estimates. Cached messages can appear before the server confirms updates.
+
+### Reproduce the resource benchmark
+
+Install Rakazo in `/Applications`, leave port 5173 free and run `pnpm blood-bot:benchmark`. Results go to `test-report/blood-bot/`. The runner measures resource use and driver readiness. It does not sample the screen.
+
+To include [Exact](../exact/), follow its setup instructions, leave port 3100 free and run
+
+```sh
+(cd apps/exact && bun run shared && RAKAZO_API_URL=http://127.0.0.1:3100 EXACT_IDENTITY=- bun exact.mjs mac)
+export EXACT_MAC_BIN="$(find "$PWD/apps/exact/target/clients" -path '*/MacOS/Rakazo Exact' -type f -print -quit)"
+pnpm blood-bot:benchmark --exact
+```

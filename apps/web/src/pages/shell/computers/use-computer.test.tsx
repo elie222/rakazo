@@ -771,6 +771,9 @@ it("closes the computer view on Escape, but not on the Escape that ends an IME c
     return (
       <>
         <textarea aria-label="Goal" />
+        <main data-beside-computer="true">
+          <input />
+        </main>
         <ComposerReplyPreview author="Helper" text="Quote" onDismiss={dismissReply} />
       </>
     );
@@ -795,6 +798,21 @@ it("closes the computer view on Escape, but not on the Escape that ends an IME c
   expect(dismissReply).not.toHaveBeenCalled();
   await press({ cancelable: true });
   expect(dismissReply).toHaveBeenCalledOnce();
+
+  // An Escape in the chat beside the computer is the chat's own, also when it removes its field.
+  await act(async () => state.setComputerOpen(true));
+  container.querySelector("main")!.addEventListener("keydown", (event) => {
+    (event.target as HTMLElement).remove();
+  });
+  await act(async () => {
+    container
+      .querySelector("main input")!
+      .dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+  });
+  expect(state.computerOpen).toBe(true);
+  expect(dismissReply).toHaveBeenCalledTimes(2);
 });
 
 it("reads a running computer's screen for the bot panel without keeping it awake or waking it", async () => {
@@ -851,14 +869,14 @@ async function renderTakingControl(
     leaseId: "lease-1",
     expiresAt: "",
   }),
-) {
-  const held = {
+  held = {
     botId: "bot-1",
     state: "running",
     controlHolder: "user",
     controlBotId: "bot-1",
     controlLeaseId: "lease-1",
-  } as never;
+  } as never,
+) {
   const release = vi.fn(async () => ({ ok: true }));
   const heartbeat = vi.fn(async () => ({ ok: true }));
   const rpc = {
@@ -910,6 +928,25 @@ async function renderTakingControl(
     handBack: (reason?: "done" | "skipped") => controls.releaseComputer(reason),
   };
 }
+
+it("opens to watch, without a status read first, when the server says this person may not take control", async () => {
+  const takeover = vi.fn(async () => ({ leaseId: "lease-1", expiresAt: "" }));
+  const watching = {
+    botId: "bot-1",
+    state: "running",
+    controlHolder: "none",
+    controlBotId: null,
+    canControl: false,
+  } as never;
+  const { takeControl } = await renderTakingControl(takeover, watching);
+  let opened!: boolean;
+  await act(async () => {
+    opened = await takeControl();
+  });
+  expect(opened).toBe(true);
+  expect(takeover).not.toHaveBeenCalled();
+  expect(state.computerError).toBeNull();
+});
 
 it("takes control when a view-only boot is already in progress", async () => {
   const takeover = vi.fn(async () => ({ leaseId: "lease-1", expiresAt: "" }));

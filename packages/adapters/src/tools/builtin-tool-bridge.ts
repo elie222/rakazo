@@ -29,12 +29,13 @@ const FIND_TOOL_LIMIT_PER_SOURCE = 3;
 /**
  * Built-in tools the model always sees with full schemas: everyday work, and every tool the
  * runtime answers itself. Other built-ins offered to a run are reached through find_tool and
- * use_tool, so the listed tools stay small and never change mid-run.
+ * use_tool, so the listed tools stay small and never change mid-run. The user's computer tools
+ * (user_computer_list and user_computer_shell) stay deferred too: some models read a listed tool
+ * whose name starts with user_ as a message recipient and write the call as text instead of calling
+ * the tool.
  */
 export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "shell",
-  "user_computer_list",
-  "user_computer_shell",
   "read_file",
   "write_file",
   "list_files",
@@ -47,6 +48,7 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "browser_navigate",
   "browser_snapshot",
   "browser_act",
+  "browser_run",
   "ask_user",
   "message_user",
   "request_takeover",
@@ -62,7 +64,6 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "task_catalog",
   "search_history",
   "read_history",
-  "routine_items",
   READ_MEETING_TRANSCRIPT,
   "read_email",
   "send_email",
@@ -90,11 +91,7 @@ const AREAS: Array<[area: string, matches: (name: string) => boolean]> = [
       name === "message_group",
   ],
   ["settings", (name) => name === "update_preferences"],
-  [
-    "tasks",
-    (name) =>
-      /^(scratchpad_|ticket_)/.test(name) || ["board_tickets", "task_catalog"].includes(name),
-  ],
+  ["tasks", (name) => name.startsWith("scratchpad_") || name === "task_catalog"],
   ["skills", (name) => name.startsWith("skill_")],
   ["collections", (name) => name.includes("collection")],
   ["calendar", (name) => /calendar|reminder/.test(name)],
@@ -142,7 +139,7 @@ export function partitionTools(tools: readonly ConnectorTool[]): {
   const canSearchPaid = listed.some((tool) => tool.name === "service_call");
   if (!deferred.length && !canSearchPaid) return { listed, deferred };
 
-  const bridge = bridgeTools(deferred, canSearchPaid);
+  const bridge = bridgeTools(canSearchPaid);
   const canUseFoundTool = deferred.length > 0 || listed.some((tool) => tool.route);
   return { listed: [...listed, ...(canUseFoundTool ? bridge : bridge.slice(0, 1))], deferred };
 }
@@ -164,11 +161,12 @@ function searchEntries(deferred: readonly ConnectorTool[]): CatalogEntry[] {
   );
 }
 
-function bridgeTools(deferred: readonly ConnectorTool[], paidServices: boolean) {
-  return bridgeToolDefinitions(
-    formatNameIndexText(groupedNames(searchEntries(deferred))),
-    paidServices,
-  );
+export function deferredToolsNameIndex(deferred: readonly ConnectorTool[]): string {
+  return formatNameIndexText(groupedNames(searchEntries(deferred)));
+}
+
+function bridgeTools(paidServices: boolean) {
+  return bridgeToolDefinitions("", paidServices);
 }
 
 /** Prototype-safe lookup for why a built-in tool was not offered to the run. */

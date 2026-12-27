@@ -42,6 +42,8 @@ component MeetingCalendarScreen
     time: Time
     back: action
     changed: action
+  inject
+    dialogScope: string
   resource upcoming = upcomingMeetings(botId, space, time.timeZone) with revision as shape UpcomingMeetings else empty()
   resource page = exactPage() as shape Page
   mutation saved as shape Reply refreshes upcoming then afterSave
@@ -66,11 +68,11 @@ component MeetingCalendarScreen
     if url != "" and page.platform != "web"
       openURL(url)
   action confirmDisconnect
-    showModal("calendar-disconnect")
+    showModal(`calendar-disconnect-${dialogScope}`)
   action dismissDisconnect
-    close("calendar-disconnect")
+    close(`calendar-disconnect-${dialogScope}`)
   action disconnect
-    close("calendar-disconnect")
+    close(`calendar-disconnect-${dialogScope}`)
     if not busy
       send disconnected = disconnectCalendar(space)
   action afterDisconnect
@@ -163,7 +165,7 @@ component MeetingCalendarScreen
           SettingsError(message=authError, testId="calendar-connect-error")
         if disconnectError != ""
           SettingsError(message=disconnectError, testId="calendar-disconnect-error")
-      dialog id="calendar-disconnect" aria-label="Disconnect calendar" padding=0 border="1px solid border"
+      dialog id=`calendar-disconnect-${dialogScope}` aria-label="Disconnect calendar" padding=0 border="1px solid border"
         border-radius="radius.sheet" background-color="popover" color="popover-foreground" width="min(360px, 90vw)"
         column gap=16 padding=16
           text "Disconnect calendar?" role="heading" font-weight=600

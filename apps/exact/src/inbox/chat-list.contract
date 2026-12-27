@@ -54,7 +54,8 @@ component ChatList
   view
     column navigationKey=`${entry.id}` navigationScroll="chats" position="absolute" inset=0 display="flex"
       flex-direction="column" background-color="background"
-      header display="flex" align-items="center" gap=8 padding="8px 16px"
+      header display="flex" align-items="center" gap=8
+        padding=(page.platform == "macos" ? "env(titlebar-area-height, 52px) 16px 8px" : "8px 16px")
         link href="/settings" target=(page.platform == "macos" ? "settings" : "_self") aria-keyshortcuts="Meta+, Control+," aria-label="Settings" testId="open-settings"
           image "symbol:person"
         if page.platform == "ios"
@@ -280,6 +281,8 @@ component ChatRows
     remove: action
     restore: action
     openHit: action
+  inject
+    dialogScope: string
   resource page = exactPage() as shape Page
   derive needle = query.trim().toLowerCase()
   derive shown = inbox.chats.filter(c => needle == "" or c.name.toLowerCase().includes(needle))
@@ -429,21 +432,21 @@ component ChatRows
     draft = v
   action askNewSection
     draft = ""
-    showModal("list-new-section")
+    showModal(`list-new-section-${dialogScope}`)
   action askRenameSection(id: string, name: string)
     aimedSection = id
     aimedSectionName = name
     draft = name
-    showModal("list-rename-section")
+    showModal(`list-rename-section-${dialogScope}`)
   action askDeleteSection
-    showModal("list-delete-section")
+    showModal(`list-delete-section-${dialogScope}`)
   action askClear
-    showModal("list-clear-chat")
+    showModal(`list-clear-chat-${dialogScope}`)
   action askDelete(kind: string, id: string, name: string)
     doomedKind = kind
     doomedId = id
     doomedName = name
-    showModal(kind == "group" ? "list-delete-group" : "list-delete-bot")
+    showModal(kind == "group" ? `list-delete-group-${dialogScope}` : `list-delete-bot-${dialogScope}`)
   action newSection
     createSection(aimedChat.kind, aimedChat.id, draft)
   action saveSectionName
@@ -550,52 +553,52 @@ component ChatRows
           chatNamed(archived, aimedArchived).name) destructive=true popovertarget="archived-menu"
           popovertargetaction="hide" testId="archived-delete"
           text "Delete"
-      dialog id="list-new-section" role="alertdialog" aria-label="New section"
+      dialog id=`list-new-section-${dialogScope}` role="alertdialog" aria-label="New section"
         text `Create a section and move ${aimedChat.name} into it.`
         input value=draft input=editDraft placeholder="Name" aria-label="Name" maxlength=60 testId="section-name"
-        button press=newSection disabled=(draft.trim() == "") commandfor="list-new-section" command="close"
+        button press=newSection disabled=(draft.trim() == "") commandfor=`list-new-section-${dialogScope}` command="close"
           testId="section-create"
           text "Create"
-        button commandfor="list-new-section" command="close"
+        button commandfor=`list-new-section-${dialogScope}` command="close"
           text "Cancel"
-      dialog id="list-rename-section" role="alertdialog" aria-label="Rename section"
+      dialog id=`list-rename-section-${dialogScope}` role="alertdialog" aria-label="Rename section"
         text aimedSectionName
         input value=draft input=editDraft placeholder="Name" aria-label="Name" maxlength=60 testId="section-new-name"
         button press=saveSectionName disabled=(draft.trim() == "" or draft.trim() == aimedSectionName)
-          commandfor="list-rename-section" command="close" testId="section-save"
+          commandfor=`list-rename-section-${dialogScope}` command="close" testId="section-save"
           text "Save"
-        button commandfor="list-rename-section" command="close"
+        button commandfor=`list-rename-section-${dialogScope}` command="close"
           text "Cancel"
-      dialog id="list-delete-section" role="alertdialog" aria-label=`Delete ${aimedSectionName}?`
+      dialog id=`list-delete-section-${dialogScope}` role="alertdialog" aria-label=`Delete ${aimedSectionName}?`
         text "Its bots and groups are kept and leave the section."
-        button press=dropSection destructive=true commandfor="list-delete-section" command="close"
+        button press=dropSection destructive=true commandfor=`list-delete-section-${dialogScope}` command="close"
           testId="section-delete-confirm"
           text "Delete"
-        button commandfor="list-delete-section" command="close"
+        button commandfor=`list-delete-section-${dialogScope}` command="close"
           text "Cancel"
-      dialog id="list-clear-chat" role="alertdialog" aria-label=`Clear ${aimedChat.name}’s conversation?`
+      dialog id=`list-clear-chat-${dialogScope}` role="alertdialog" aria-label=`Clear ${aimedChat.name}’s conversation?`
         text "This permanently removes every message and stops current work. The chat remains available."
-        button press=clearAimed destructive=true commandfor="list-clear-chat" command="close" testId="clear-confirm"
+        button press=clearAimed destructive=true commandfor=`list-clear-chat-${dialogScope}` command="close" testId="clear-confirm"
           text "Clear"
-        button commandfor="list-clear-chat" command="close"
+        button commandfor=`list-clear-chat-${dialogScope}` command="close"
           text "Cancel"
-      dialog id="list-delete-bot" role="alertdialog" aria-label=`Delete ${doomedName}?`
+      dialog id=`list-delete-bot-${dialogScope}` role="alertdialog" aria-label=`Delete ${doomedName}?`
         text `Its conversation, files, and routines will be permanently deleted. Bots it created stay in your list.${removal.warning == "" ? "" : ` ${removal.warning}`} What about its memories?`
           testId="delete-bot-message"
-        button press=removeDoomed(false) destructive=true disabled=(not removal.ready) commandfor="list-delete-bot"
+        button press=removeDoomed(false) destructive=true disabled=(not removal.ready) commandfor=`list-delete-bot-${dialogScope}`
           command="close" testId="delete-keep-memories"
           text "Keep memories"
-        button press=removeDoomed(true) destructive=true disabled=(not removal.ready) commandfor="list-delete-bot"
+        button press=removeDoomed(true) destructive=true disabled=(not removal.ready) commandfor=`list-delete-bot-${dialogScope}`
           command="close" testId="delete-memories-too"
           text "Delete memories too"
-        button commandfor="list-delete-bot" command="close"
+        button commandfor=`list-delete-bot-${dialogScope}` command="close"
           text "Cancel"
-      dialog id="list-delete-group" role="alertdialog" aria-label=`Delete ${doomedName}?`
+      dialog id=`list-delete-group-${dialogScope}` role="alertdialog" aria-label=`Delete ${doomedName}?`
         text "This cannot be undone."
-        button press=removeDoomed(false) destructive=true commandfor="list-delete-group" command="close"
+        button press=removeDoomed(false) destructive=true commandfor=`list-delete-group-${dialogScope}` command="close"
           testId="delete-group-confirm"
           text "Delete"
-        button commandfor="list-delete-group" command="close"
+        button commandfor=`list-delete-group-${dialogScope}` command="close"
           text "Cancel"
 
 fn foldKey(space: string, key: string): string = `${space}:${key}`

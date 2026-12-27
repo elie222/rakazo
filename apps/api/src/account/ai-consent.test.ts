@@ -2,12 +2,12 @@ import { aiRecipient } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
 import type * as Database from "@rakazo/db";
-import { remainingSpeechAllowance } from "@rakazo/db";
+import { fundableSpeechMicros } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof Database>()),
-  remainingSpeechAllowance: vi.fn(async () => 1000n),
+  fundableSpeechMicros: vi.fn(async () => 1000),
 }));
 vi.mock("../threads/thread-target.js", () => ({
   resolveThreadTarget: async () => ({ kind: "bot", botId: "bot" }),
@@ -18,12 +18,21 @@ import { deploymentVoiceFromEnv } from "../voice/deployment-config.js";
 import { aiConsentStatus, allowAiConsent, declineAiConsent } from "./ai-consent.js";
 
 function setup() {
-  const upsert = vi.fn(async () => ({}));
-  const declineUpsert = vi.fn(async () => ({}));
+  const member = { id: "member", aiConsentReset: 0 };
+  const rows = new Map<string, unknown>();
+  const upsert = vi.fn(async ({ create }: { create: { recipientKey: string } }) => {
+    rows.set(create.recipientKey, create);
+    return create;
+  });
+  const aiDataDecision = { findMany: vi.fn(async () => [...rows.values()]), upsert };
   const deps = {
     env: { agentRuntime: "scripted" },
     prisma: {
-      spaceMember: { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) },
+      spaceMember: {
+        findFirstOrThrow: async () => member,
+        findUnique: vi.fn(async () => null),
+        findMany: vi.fn(async () => []),
+      },
       organizationModelConnection: { findFirst: vi.fn(async () => null) },
       userModelPreference: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
       spaceSettingOverride: { findUnique: vi.fn(async () => null) },
@@ -39,17 +48,13 @@ function setup() {
       },
       spaceMemoryConfig: { findUnique: vi.fn(async () => null) },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
-      aiDataConsent: { findMany: vi.fn(async () => []), upsert },
-      aiDataDecline: { findMany: vi.fn(async () => []) },
+      aiDataDecision,
       $transaction: vi.fn(async (write: (tx: unknown) => Promise<unknown>) =>
-        write({
-          aiDataConsent: { upsert },
-          aiDataDecline: { upsert: declineUpsert, deleteMany: vi.fn(async () => ({})) },
-        }),
+        write({ aiDataDecision, $queryRaw: async () => [member] }),
       ),
     },
   } as unknown as RouterDeps;
-  return { deps, upsert, declineUpsert, actor: { userId: "user", spaceId: "space" } as Actor };
+  return { deps, upsert, actor: { userId: "user", spaceId: "space" } as Actor };
 }
 describe("consent grants", () => {
   it("requires fresh consent when the selected organization endpoint changes", async () => {
@@ -78,8 +83,8 @@ describe("consent grants", () => {
       return status.recipients[0]!;
     };
     const first = await disclosure("first");
-    vi.mocked(deps.prisma.aiDataConsent.findMany).mockResolvedValue([
-      { recipientKey: first.key },
+    vi.mocked(deps.prisma.aiDataDecision.findMany).mockResolvedValue([
+      { recipientKey: first.key, decision: "ALLOWED", version: AI_DISCLOSURE_VERSION, revision: 1 },
     ] as never);
     const moved = await disclosure("second");
     expect(first.name).toContain("(https://models.example.test)");
@@ -364,6 +369,8 @@ describe("consent grants", () => {
           spaceId: actor.spaceId,
           recipientKey: input.keys[0],
           version: AI_DISCLOSURE_VERSION,
+          decision: "ALLOWED",
+          revision: 1,
         },
       }),
     );
@@ -425,7 +432,7 @@ it("requires consent for included speech and a separate recognition endpoint wit
 
 it("omits unavailable included speech and respects an explicitly empty Space voice copy", async () => {
   const { deps, actor } = includedSpeechSetup();
-  vi.mocked(remainingSpeechAllowance).mockResolvedValueOnce(0n);
+  vi.mocked(fundableSpeechMicros).mockResolvedValueOnce(0);
   expect((await aiConsentStatus(deps, actor, { uses: ["voice"] })).recipients).toEqual([]);
   vi.mocked(deps.prisma.spaceSettingOverride.findUnique).mockResolvedValue({
     setting: "voice",
@@ -496,7 +503,7 @@ it("asks nothing when the person's own voice overrides included speech", async (
       allowed: true,
     }),
   ]);
-  expect(remainingSpeechAllowance).not.toHaveBeenCalled();
+  expect(fundableSpeechMicros).not.toHaveBeenCalled();
 });
 
 it("allows included speech consent with saved non-default voice preferences", async () => {
@@ -520,7 +527,7 @@ it("allows included speech consent with saved non-default voice preferences", as
 });
 
 it("offers backups only for live calls and allows declining without blocking primary speech", async () => {
-  const { deps, actor, declineUpsert } = includedSpeechSetup();
+  const { deps, actor, upsert } = includedSpeechSetup();
   const deployment = deps.env.deploymentVoice!;
   deployment.provider = "google";
   deployment.connection = { plaintext: "fake-primary" };
@@ -543,5 +550,19 @@ it("offers backups only for live calls and allows declining without blocking pri
     version: live.version,
     keys: [backup.key],
   });
-  expect(declineUpsert).toHaveBeenCalledTimes(1);
+  expect(upsert).toHaveBeenCalledTimes(1);
+  const declined = await aiConsentStatus(deps, actor, { uses: ["voice"], liveVoice: true });
+  expect(declined.recipients.find((r) => r.key === backup.key)).toMatchObject({
+    allowed: false,
+    declined: true,
+  });
+  const restored = await allowAiConsent(deps, actor, {
+    scope: declined.scope,
+    version: declined.version,
+    keys: [backup.key],
+  });
+  expect(restored.recipients.find((r) => r.key === backup.key)).toMatchObject({
+    allowed: true,
+    declined: false,
+  });
 });

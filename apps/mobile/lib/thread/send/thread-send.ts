@@ -57,6 +57,7 @@ const NO_QUOTES: readonly ArmedQuote[] = [];
 export function useThreadSend({
   botId,
   sideThreadId,
+  chainReplyId,
   startSideChat,
   groupId,
   readOnly,
@@ -77,6 +78,7 @@ export function useThreadSend({
 }: {
   botId?: string;
   sideThreadId?: string;
+  chainReplyId?: string;
   startSideChat?: (question: string, onSent?: () => void) => void;
   groupId?: string;
   readOnly: boolean;
@@ -360,6 +362,7 @@ export function useThreadSend({
       text: fromPage.text,
       reroutedToGroup,
       pageCardId: pageCard?.id,
+      chainReplyId,
       target: replyTarget,
       quotes: replyQuotes,
     });

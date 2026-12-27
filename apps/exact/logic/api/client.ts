@@ -204,6 +204,7 @@ export async function serverRequest(
     exactBodyFrom?: string;
     exactBodyTo?: string;
     redirect?: RequestRedirect;
+    credentials?: RequestCredentials;
   },
   options: RequestOptions = {},
 ): Promise<Response> {
@@ -214,6 +215,7 @@ export async function serverRequest(
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
       ...(init.exactBodyFrom ? { exactBodyFrom: init.exactBodyFrom } : {}),
       ...(init.exactBodyTo ? { exactBodyTo: init.exactBodyTo } : {}),
+      ...(init.credentials ? { credentials: init.credentials } : {}),
       ...(init.redirect ? { redirect: init.redirect } : {}),
       ...(options.maxResponseBytes === undefined
         ? {}

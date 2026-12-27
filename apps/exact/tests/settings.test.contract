@@ -537,7 +537,7 @@ test "the General section saves bot style, language, timezone and chat preferenc
   expect tree missing "settings-labs"
 
 test "Labs is listed when the server offers a feature, and switches it" on web, macos
-  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "labs": [], "labsAvailable": ["board", "future"]}}
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "labs": [], "labsAvailable": ["dashboard", "future"]}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -549,11 +549,11 @@ test "Labs is listed when the server offers a feature, and switches it" on web, 
   expect tree has "settings-labs"
   expect tree missing "lab-future"
   answer fetch "https://rakazo.test/rpc/preferences/update" with 400 {"json": {"message": "Couldn't update Labs"}}
-  tap "lab-board"
+  tap "lab-dashboard"
   clock data
   expect text "labs-error" == "Couldn't update Labs"
   answer fetch "https://rakazo.test/rpc/preferences/update" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1"}}
-  tap "lab-board"
+  tap "lab-dashboard"
   clock data
   expect tree missing "labs-error"
 
@@ -1074,3 +1074,28 @@ test "a person can change the installed app icon and restore the original" on io
   tap "@app-icon" ok
   clock data
   expect tree has "app-icon-selected-original"
+
+test "Account keeps a refused bug report for retry and clears it after sending" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings"
+  clock data
+  clock settle
+  tap "open-feedback"
+  type "feedback-type" "bug"
+  type "feedback-message" "  A page is missing  "
+  answer fetch "https://rakazo.test/rpc/feedback/submit" with 400 {"json":{"message":"Try later."}}
+  tap "feedback-send"
+  clock data
+  expect text "feedback-error" == "Try later."
+  answer fetch "https://rakazo.test/rpc/feedback/submit" with 200 {"json":{"ok":true}}
+  tap "feedback-send"
+  clock data
+  expect sent submitFeedback.0 == "bug"
+  expect sent submitFeedback.1 == "A page is missing"
+  expect tree has "feedback-sent"
+  tap "open-feedback"
+  expect text "feedback-message" == ""

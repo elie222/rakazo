@@ -315,4 +315,28 @@ export const JA_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "{host}に接続できません",
   "Reconnecting…": "再接続しています…",
   "Switch server": "サーバーを切り替え",
+  "Let bots on {host} use Calendar?": "{host} のボットにカレンダーの使用を許可しますか？",
+  "They can read your events and add new ones.":
+    "イベントの読み取りと新しいイベントの追加ができます。",
+  "Let bots on {host} use Reminders?": "{host} のボットにリマインダーの使用を許可しますか？",
+  "They can read your reminders, add new ones and mark them done.":
+    "リマインダーの読み取り、追加、完了済みへの変更ができます。",
+  "Let bots on {host} use Notes?": "{host} のボットにメモの使用を許可しますか？",
+  "They can read your notes and create new ones.": "メモの読み取りと新しいメモの作成ができます。",
+  "Let bots on {host} use Messages?": "{host} のボットにメッセージの使用を許可しますか？",
+  "They can read your texts. You approve each text before it is sent.":
+    "メッセージを読み取れます。送信は毎回あなたが承認します。",
+  "Let bots on {host} use Contacts?": "{host} のボットに連絡先の使用を許可しますか？",
+  "They can search your contacts.": "連絡先を検索できます。",
+  "Let bots on {host} use Mail?": "{host} のボットにメールの使用を許可しますか？",
+  "They can search and read your email and save drafts.":
+    "メールの検索と読み取り、下書きの保存ができます。",
+  "Let bots on {host} see this Mac’s location?":
+    "{host} のボットにこの Mac の位置情報の表示を許可しますか？",
+  "They can see where this Mac is.": "この Mac がどこにあるかを確認できます。",
+  "You can revoke access from the app menu.": "アクセスはアプリメニューから取り消せます。",
+  "Send this text to {recipient}?": "このメッセージを {recipient} に送信しますか？",
+  "From a bot on {host}": "{host} のボットから",
+  Send: "送信",
+  "Revoke Mac App Access": "Mac アプリへのアクセスを取り消す",
 };

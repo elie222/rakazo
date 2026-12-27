@@ -1,12 +1,18 @@
-import { createHash } from "node:crypto";
 import type {
+  AppTriggerDescriptor,
   AppTriggerProvider,
   AppTriggerSubscribeInput,
   AppTriggerSubscriptionResult,
   AppTriggerUnsubscribeInput,
   AppTriggerWebhookOutcome,
-  NormalizedAppTriggerEvent,
 } from "@rakazo/adapter-kit";
+import type { VerifyWebhookInput } from "../../../triggers/trigger-helpers.js";
+import {
+  buildDeliveryEvents,
+  buildSummaryText,
+  extractScalarFields,
+  sanitizeCatalogText,
+} from "../../../triggers/trigger-helpers.js";
 
 interface ComposioTriggerConfig {
   apiKey: string;
@@ -23,13 +29,23 @@ export function composioTriggerConfigFromEnv(env: {
   return { apiKey, webhookSecret };
 }
 
+interface ComposioTriggerTypeSummary {
+  slug: string;
+  name?: string;
+  description?: string;
+  toolkit?: { slug?: string; name?: string };
+  config?: Record<string, unknown>;
+}
+
 export interface ComposioTriggersClient {
   create(
     userId: string,
     slug: string,
-    body?: { connectedAccountId?: string },
+    body?: { connectedAccountId?: string; triggerConfig?: Record<string, unknown> },
   ): Promise<{ triggerId: string }>;
   delete(triggerId: string): Promise<unknown>;
+  listTypes?(query?: { toolkits?: string[] }): Promise<{ items: ComposioTriggerTypeSummary[] }>;
+  getType?(slug: string): Promise<ComposioTriggerTypeSummary | null>;
   listConnectedAccounts?(userId: string): Promise<
     Array<{
       id: string;
@@ -67,28 +83,6 @@ function appFromTriggerSlug(slug: string): string {
   return prefix || "composio";
 }
 
-function extractScalarFields(payload: Record<string, unknown>): Record<string, string> {
-  const fields: Record<string, string> = {};
-  for (const [key, value] of Object.entries(payload)) {
-    if (typeof value === "string" && value.length > 0 && value.length <= 512) {
-      fields[key] = value;
-    } else if (typeof value === "number" || typeof value === "boolean") {
-      fields[key] = String(value);
-    }
-  }
-  return fields;
-}
-
-function buildSummaryText(eventSlug: string, fields: Record<string, string>): string {
-  const lines = [`Event: ${eventSlug}`];
-  for (const [key, value] of Object.entries(fields)) {
-    if (value && lines.length < 10) {
-      lines.push(`${key}: ${value}`);
-    }
-  }
-  return lines.join("\n");
-}
-
 export class ComposioTriggerProvider implements AppTriggerProvider {
   private clientPromise?: Promise<ComposioTriggersClient>;
 
@@ -105,6 +99,8 @@ export class ComposioTriggerProvider implements AppTriggerProvider {
       return {
         create: (userId, slug, body) => sdk.triggers.create(userId, slug, body),
         delete: (triggerId) => sdk.triggers.delete(triggerId),
+        listTypes: (query) => sdk.triggers.listTypes(query),
+        getType: (slug) => sdk.triggers.getType(slug),
         listConnectedAccounts: async (userId) => {
           const page = await sdk.connectedAccounts.list({
             userIds: [userId],
@@ -139,6 +135,20 @@ export class ComposioTriggerProvider implements AppTriggerProvider {
     return [];
   }
 
+  async listTriggerTypes(input: { app?: string }): Promise<readonly AppTriggerDescriptor[]> {
+    const client = await this.getClient();
+    if (!client.listTypes) return [];
+    const response = await client.listTypes(input.app ? { toolkits: [input.app] } : undefined);
+    return (response.items ?? []).map((item) => toDescriptor(item));
+  }
+
+  async getTriggerType(slug: string): Promise<AppTriggerDescriptor | null> {
+    const client = await this.getClient();
+    if (!client.getType) return null;
+    const item = await client.getType(slug);
+    return item ? toDescriptor(item) : null;
+  }
+
   async listConnectedAccounts(input: { userId: string }) {
     const client = await this.getClient();
     if (!client.listConnectedAccounts) return [];
@@ -164,6 +174,9 @@ export class ComposioTriggerProvider implements AppTriggerProvider {
         : input.accountId;
     const created = await client.create(composioUserId, input.event, {
       connectedAccountId: input.externalAccountId,
+      ...(input.config && Object.keys(input.config).length > 0
+        ? { triggerConfig: input.config }
+        : {}),
     });
     return { externalId: created.triggerId };
   }
@@ -173,20 +186,7 @@ export class ComposioTriggerProvider implements AppTriggerProvider {
     await client.delete(input.externalId);
   }
 
-  async verifyAndParseWebhook(input: {
-    rawBody: string;
-    headers: Headers;
-    loadAccounts: (externalAccountId: string) => Promise<
-      Array<{
-        accountId: string;
-        spaceId: string;
-        userId: string;
-        externalAccountId: string;
-        credentials: Record<string, unknown>;
-        cursor: string | null;
-      }>
-    >;
-  }): Promise<AppTriggerWebhookOutcome> {
+  async verifyAndParseWebhook(input: VerifyWebhookInput): Promise<AppTriggerWebhookOutcome> {
     const signature =
       input.headers.get("webhook-signature")?.trim() ||
       input.headers.get("svix-signature")?.trim() ||
@@ -223,6 +223,12 @@ export class ComposioTriggerProvider implements AppTriggerProvider {
     const accounts = await input.loadAccounts(connectedAccountId);
     if (accounts.length === 0) return { kind: "ignored" };
 
+    const triggerId = parsed.metadata?.id?.trim();
+    const matchedAccounts = triggerId
+      ? accounts.filter((a) => a.externalTriggerId === triggerId)
+      : accounts;
+    if (matchedAccounts.length === 0) return { kind: "ignored" };
+
     const eventSlug = parsed.triggerSlug?.trim() || parsed.metadata?.triggerName?.trim() || "event";
     const app = appFromTriggerSlug(eventSlug);
     const payload =
@@ -232,26 +238,32 @@ export class ComposioTriggerProvider implements AppTriggerProvider {
           ? parsed.originalPayload
           : {};
     const fields = extractScalarFields(payload);
-    const summaryText = buildSummaryText(eventSlug, fields);
-    const deliveryId =
-      id ||
-      parsed.id?.trim() ||
-      parsed.metadata?.id?.trim() ||
-      createHash("sha256").update(input.rawBody).digest("hex");
 
-    const events: NormalizedAppTriggerEvent[] = accounts.map((account) => ({
-      provider: "composio",
-      app,
-      event: eventSlug,
-      accountId: account.accountId,
-      spaceId: account.spaceId,
-      userId: account.userId,
-      idempotencyKey: `composio:${deliveryId}:${account.accountId}`,
-      fields,
-      payload,
-      summaryText,
-    }));
-
-    return { kind: "events", events };
+    return {
+      kind: "events",
+      events: buildDeliveryEvents({
+        provider: "composio",
+        app,
+        event: eventSlug,
+        deliveryId: id,
+        accounts: matchedAccounts,
+        fields,
+        payload,
+        summaryText: buildSummaryText(eventSlug, fields),
+      }),
+    };
   }
+}
+
+function toDescriptor(item: ComposioTriggerTypeSummary): AppTriggerDescriptor {
+  const app = item.toolkit?.slug?.trim().toLowerCase() || appFromTriggerSlug(item.slug);
+  const label = sanitizeCatalogText(item.name, 80) || item.slug;
+  const description = sanitizeCatalogText(item.description);
+  return {
+    app,
+    event: item.slug,
+    label,
+    ...(description ? { description } : {}),
+    ...(item.config && Object.keys(item.config).length > 0 ? { configSchema: item.config } : {}),
+  };
 }

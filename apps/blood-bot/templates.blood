@@ -1,0 +1,104 @@
+namespace bloodbot
+
+priv fn template_action(mut s:State,key:str,data:std.json.Value)->bool {
+    if key=="templates" {
+        s.menu=""
+        s.error=""
+        s.creating=true
+        s.creation=NewBot {space:s.space.clone(),templates:true}
+        rpc(mut s,"templates-loaded","bots/templates","")
+        return true
+    }
+    if !s.creating || !s.creation.templates || s.creation.space!=s.space {return false}
+    if key=="template-created" && s.creation.saving {
+        let bot=get(data,"bot")
+        s.title=field(bot,"name")
+        s.name=""
+        s.creation=NewBot {}
+        open_chat(mut s,field(bot,"id"))
+        rpc(mut s,"list","spaces/list","")
+    } else if s.creation.saving {return false}
+    else if key=="templates-loaded" {s.creation.options=data.clone()}
+    else if key.starts_with("template:") {
+        let index=std.num.parse_u64(std.text.strip_prefix(key,"template:") ?? "") ?? {return false}
+        let item=s.creation.options.at(index) ?? {return false}
+        s.creation.preview=item.clone()
+        s.name=field(item,"name")
+        s.error=""
+    } else if key=="template-back" {
+        s.creation.preview=.Null
+        s.error=""
+    } else if key=="template-submit" && !s.creation.preview.is_null() {
+        let item=s.creation.preview
+        let existing=field(item,"botId")
+        if !existing.is_empty() {
+            s.name=""
+            open_chat(mut s,existing)
+            return true
+        }
+        let name=s.name.trim()
+        if name.is_empty() {return false}
+        s.creation.saving=true
+        s.error=""
+        rpc(mut s,"template-created","bots/createFromTemplate","\"templateId\":${quote(field(item,"id"))},\"version\":${get(item,"version").encode()},\"name\":${quote(name)}")
+    } else {return false}
+    true
+}
+
+priv fn detail_text(mut v:ui.View<Msg>,t:Theme,key:str,body:str) {
+    v.text_box(key,body,.Fill,.Hug,v.style(ui.Style {font:ui.Font.sized(14.0,0),color:.Some(t.muted)}))
+}
+
+priv fn template_view(mut v:ui.View<Msg>,s:State,t:Theme) {
+    let n=s.creation
+    let item=n.preview
+    let height=if item.is_null() {108.0+n.options.len().to_f32()*80.0} else {580.0f32}
+    let box=v.open_col("templates",ui.Box {w:.Fixed(512.0),h:.Fixed(std.num.min(std.num.min(580.0f32,height),v.height()-40.0)),gap:16.0,pad:ui.Insets.all(20.0),style:fill(mut v,t.bg,18.0)})
+    v.describe_dialog()
+    v.on_click(click("inside",""))
+    let header=v.open_row("header",ui.Box {align:.Center,gap:8.0})
+    if !item.is_null() {icon(mut v,t,"template-back","Back to templates","chevron.left",false)}
+    text(mut v,"title",if item.is_null() {"Bot templates"} else {"Template preview"},18.0,1,t.ink)
+    v.space()
+    icon(mut v,t,"dismiss","Close templates","xmark",false)
+    v.end(move header)
+    if !s.error.is_empty() {detail_text(mut v,t,"error",s.error)}
+    if item.is_null() {
+        let list=v.open_scroll("list",ui.Box {h:.Fill,gap:6.0})
+        if n.options.len()==0 && s.error.is_empty() {detail_text(mut v,t,"empty",if n.options.is_null() {"Loading…"} else {"No templates available"})}
+        for i in 0..n.options.len() {
+            let entry=n.options.at(i) ?? .Null
+            let card=v.open_col_ix(i,ui.Box {gap:6.0,pad:ui.Insets.all(14.0),style:v.style(ui.Style {radius:12.0,bg:.Some(t.raised),hover_bg:.Some(t.active)})})
+            let title=field(entry,"name")
+            v.on_click(click("template:$i",title))
+            text(mut v,"name",title,15.0,1,t.ink)
+            detail_text(mut v,t,"summary",field(entry,"summary"))
+            v.end(move card)
+        }
+        v.end(move list)
+    } else {
+        let existing=!field(item,"botId").is_empty()
+        if !existing {v.field("name","Bot name",s.name,spec(mut v,t),|move x:str| {Msg {key:"name",label:move x}})}
+        let details=v.open_scroll("details",ui.Box {h:.Fill,gap:12.0})
+        detail_text(mut v,t,"summary",field(item,"summary"))
+        text(mut v,"instructions","Instructions",14.0,1,t.ink)
+        detail_text(mut v,t,"body",field(item,"instructions"))
+        for section in ["skills","routines"] {
+            let entries=get(item,section)
+            if entries.len()==0 {continue}
+            let group=v.open_col(section,ui.Box {gap:8.0})
+            text(mut v,"heading",if section=="skills" {"Skills"} else {"Routines · Paused"},14.0,1,t.ink)
+            for i in 0..entries.len() {
+                let entry=entries.at(i) ?? .Null
+                let part=v.open_col_ix(i,ui.Box {gap:4.0})
+                text(mut v,"name",field(entry,"name"),14.0,1,t.ink)
+                detail_text(mut v,t,"content",field(entry,if section=="skills" {"body"} else {"prompt"}))
+                v.end(move part)
+            }
+            v.end(move group)
+        }
+        v.end(move details)
+        button(mut v,t,"template-submit",if existing {"Open chat"} else if n.saving {"Creating…"} else {"Create bot"},true)
+    }
+    v.end(move box)
+}

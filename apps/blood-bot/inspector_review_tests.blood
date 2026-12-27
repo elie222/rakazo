@@ -1,0 +1,91 @@
+namespace bloodbot
+
+test "a comment retry keeps its submission id and the version the author saw" {
+    let s=State {signed:true,bot:"one",now:12345}
+    assert inspector_action(mut s,"inspector",.Null)
+    assert inspector_action(mut s,"inspect-pages",std.json.Value.parse(r#"{"items":[{"id":"page","title":"Example"}]}"#)?)
+    assert inspector_action(mut s,"inspect-page:0",.Null)
+    assert inspector_action(mut s,"inspect-comments",.Null)
+    let read=s.inspector.detail.review.pending.clone()
+    assert inspector_action(mut s,read,std.json.Value.parse(r#"{"id":"page","currentVersion":3,"owner":true}"#)?)
+    let comments=s.inspector.detail.review.pending.clone()
+    assert inspector_action(mut s,comments,std.json.Value.parse(r#"{"items":[]}"#)?)
+    inspector_input(mut s,"inspect-edit-title","Summary")
+    inspector_input(mut s,"inspect-edit-line:0","Mention the date")
+    s.out.clear()
+    assert inspector_action(mut s,"inspect-post",.Null)
+    assert !inspector_action(mut s,"inspect-post",.Null)
+    let first=s.inspector.detail.review.pending.clone()
+    assert !inspector_failed(mut s,first)
+    s.now+=1
+    assert inspector_action(mut s,"inspect-post",.Null)
+    assert s.out.len()==2
+    assert s.out[0].body==s.out[1].body
+    let body=get(std.json.Value.parse(s.out[1].body)?,"json")
+    assert field(body,"section")=="Summary"
+    assert get(body,"version").encode()=="3"
+    assert std.Uuid.parse(field(body,"submissionId"))?.version()==7
+    let retry=s.inspector.detail.review.pending.clone()
+    assert !inspector_failed(mut s,retry)
+    inspector_input(mut s,"inspect-edit-line:0","Mention the time")
+    assert inspector_action(mut s,"inspect-post",.Null)
+    assert field(get(std.json.Value.parse(s.out[2].body)?,"json"),"submissionId")!=field(body,"submissionId")
+    assert !inspector_action(mut s,retry,.Null)
+    assert s.inspector.saving
+}
+
+test "a reviewer may resolve only their own comment and confirms discarding a draft" {
+    let s=State {signed:true,bot:"one"}
+    assert inspector_action(mut s,"inspector",.Null)
+    assert inspector_action(mut s,"inspect-shared",.Null)
+    let pages=s.inspector.detail.review.pending.clone()
+    assert inspector_action(mut s,pages,std.json.Value.parse(r#"{"items":[{"id":"p","title":"Plan"}]}"#)?)
+    assert inspector_action(mut s,"inspect-read:0",.Null)
+    let page=s.inspector.detail.review.pending.clone()
+    assert inspector_action(mut s,page,std.json.Value.parse(r#"{"id":"p","currentVersion":1,"owner":false}"#)?)
+    let list=s.inspector.detail.review.pending.clone()
+    assert inspector_action(mut s,list,std.json.Value.parse(r#"{"items":[{"id":"other","mine":false},{"id":"mine","mine":true,"revision":{"status":"ready"}}]}"#)?)
+    s.out.clear()
+    assert !inspector_action(mut s,"inspect-resolve:0",.Null)
+    assert inspector_action(mut s,"inspect-resolve:1",.Null)
+    assert inspector_action(mut s,"inspect-abort",.Null)
+    assert inspector_action(mut s,"inspect-resolve:1",.Null)
+    assert inspector_action(mut s,"inspect-resolve:1",.Null)
+    assert s.out.is_empty()
+    assert inspector_action(mut s,"inspect-resolve-confirm:1",.Null)
+    assert s.out[0].path=="/rpc/pageReviews/resolve"
+    let body=get(std.json.Value.parse(s.out[0].body)?,"json")
+    assert field(body,"commentId")=="mine"
+    assert get(body,"resolved").as_bool() ?? false
+}
+
+test "revocation is bound to the selected grant and editable lists gate edit access" {
+    let s=State {signed:true,bot:"one"}
+    assert inspector_action(mut s,"inspector",.Null)
+    assert inspector_action(mut s,"inspect-pages",std.json.Value.parse(r#"{"items":[{"id":"p","visibility":"people"}]}"#)?)
+    assert inspector_action(mut s,"inspect-page:0",.Null)
+    assert inspector_action(mut s,"inspect-grants",.Null)
+    let page=s.inspector.detail.review.pending.clone()
+    assert inspector_action(mut s,page,std.json.Value.parse(r#"{"id":"p","visibility":"people","sharing":{"editable":false}}"#)?)
+    let list=s.inspector.detail.review.pending.clone()
+    assert inspector_action(mut s,list,std.json.Value.parse(r#"[{"id":"a","email":"a@example.test"},{"id":"b","email":"b@example.test"}]"#)?)
+    s.out.clear()
+    assert !inspector_action(mut s,"inspect-access:0",.Null)
+    assert inspector_action(mut s,"inspect-revoke:0",.Null)
+    assert !inspector_action(mut s,"inspect-revoke-confirm:1",.Null)
+    assert s.out.is_empty()
+    assert inspector_action(mut s,"inspect-revoke-confirm:0",.Null)
+    assert s.out[0].path=="/rpc/pageReviews/revoke"
+    assert field(get(std.json.Value.parse(s.out[0].body)?,"json"),"grantId")=="a"
+}
+
+test "a public link never replaces a requested private review link on the clipboard" {
+    let s=State {signed:true,bot:"one"}
+    assert inspector_action(mut s,"inspector",.Null)
+    assert inspector_action(mut s,"inspect-pages",std.json.Value.parse(r#"{"items":[{"id":"p","visibility":"people"}]}"#)?)
+    assert inspector_action(mut s,"inspect-page:0",.Null)
+    assert inspector_action(mut s,"inspect-copy-link",.Null)
+    assert inspector_action(mut s,"inspect-page-link",std.json.Value.parse(r#"{"id":"p","visibility":"link","shareUrl":"https://example.test/public"}"#)?)
+    assert s.copy.is_empty()
+    assert !s.error.is_empty()
+}

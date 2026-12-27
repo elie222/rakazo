@@ -190,7 +190,7 @@ test("create, switch, rename and delete an organization", async ({ page }, testI
   await captureScreenshot(page, testInfo, "org-menu-two-orgs");
   await closeAvatarMenu(page);
 
-  // Work starts empty: the account already has chats, so no Chief is made there.
+  // Work starts empty: the account already has chats, so no Rakazo is made there.
   menu = await openOrganizationMenu(page);
   await menu.getByRole("button", { name: "Work", exact: true }).click();
   await expect.poll(() => selectedSpace(page)).toBe(work.defaultSpaceId);

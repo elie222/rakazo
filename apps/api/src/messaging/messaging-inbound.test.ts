@@ -31,6 +31,7 @@ import {
 } from "./intake/limits.js";
 import type { MessagingInboundDeps } from "./messaging-inbound.js";
 import { createMessagingInboundHandler } from "./messaging-inbound.js";
+import { UNVERIFIED_ANSWER_REPLY } from "./messaging-owner-commands.js";
 import type { MessagingReceipts } from "./messaging-receipts.js";
 import {
   teamChatSenderCanWakeMessageRoutines,
@@ -160,16 +161,60 @@ function createDeps(
       async ({ where }: { where: { code: string } }) =>
         linkCodes.find((row) => row.code === where.code) ?? null,
     ),
-    deleteMany: vi.fn(async ({ where }: { where: { id?: string; userId?: string } }) => {
-      const before = linkCodes.length;
-      for (let i = linkCodes.length - 1; i >= 0; i -= 1) {
-        const row = linkCodes[i]!;
-        if ((where.id && row.id === where.id) || (where.userId && row.userId === where.userId)) {
-          linkCodes.splice(i, 1);
+    deleteMany: vi.fn(
+      async ({
+        where,
+      }: {
+        where: { id?: string; userId?: string; pendingProvider?: string; pendingAddress?: string };
+      }) => {
+        const before = linkCodes.length;
+        for (let i = linkCodes.length - 1; i >= 0; i -= 1) {
+          const row = linkCodes[i]!;
+          if (
+            ((where.id && row.id === where.id) || (where.userId && row.userId === where.userId)) &&
+            (where.pendingProvider === undefined ||
+              (row.pendingProvider === where.pendingProvider &&
+                row.pendingAddress === where.pendingAddress))
+          ) {
+            linkCodes.splice(i, 1);
+          }
         }
-      }
-      return { count: before - linkCodes.length };
-    }),
+        return { count: before - linkCodes.length };
+      },
+    ),
+    // Holds a code for an address: the code's own row, or every other row held for it.
+    updateMany: vi.fn(
+      async ({
+        where,
+        data,
+      }: {
+        where: { id: string | { not: string }; pendingProvider?: string; pendingAddress?: string };
+        data: Record<string, unknown>;
+      }) => {
+        const rows = linkCodes.filter((row) =>
+          typeof where.id === "string"
+            ? row.id === where.id
+            : row.id !== where.id.not &&
+              row.pendingProvider === where.pendingProvider &&
+              row.pendingAddress === where.pendingAddress,
+        );
+        for (const row of rows) Object.assign(row, data);
+        return { count: rows.length };
+      },
+    ),
+    findFirst: vi.fn(
+      async ({
+        where,
+      }: {
+        where: { pendingProvider: string; pendingAddress: string; expiresAt: { gt: Date } };
+      }) =>
+        linkCodes.find(
+          (row) =>
+            row.pendingProvider === where.pendingProvider &&
+            row.pendingAddress === where.pendingAddress &&
+            (row.expiresAt as Date) > where.expiresAt.gt,
+        ) ?? null,
+    ),
   };
   const prisma = {
     // The database clock, read for a message's arrival time.
@@ -224,7 +269,16 @@ function createDeps(
     },
     routine: {
       findMany: vi.fn(async () =>
-        (overrides.routines ?? []).map((routine) => ({ eventFilters: {}, ...routine })),
+        (overrides.routines ?? []).map((routine) => ({
+          ...routine,
+          subscriptions: [
+            {
+              kind: "chat",
+              provider: "slack",
+              ...(routine.eventFilters as { chat?: object })?.chat,
+            },
+          ],
+        })),
       ),
     },
     thread: { findFirst: vi.fn(async () => ({ id: "thread-1" })) },
@@ -329,6 +383,10 @@ function createDeps(
       ),
     },
     messagingOutbound: {
+      findUnique: vi.fn(
+        async ({ where }: { where: { idempotencyKey: string } }) =>
+          outboundRows.find((row) => row.idempotencyKey === where.idempotencyKey) ?? null,
+      ),
       // Rows not out yet: anything but sent, or sent with no handle yet (claimed).
       count: vi.fn(
         async ({ where }: { where: { sourceMessageId: { in: string[] } } }) =>
@@ -372,6 +430,7 @@ function createDeps(
     },
     user: {
       findUnique: vi.fn(async () => ({ id: "user-1", name: "Alice Owner" })),
+      findUniqueOrThrow: vi.fn(async () => ({ email: "elinor@example.com" })),
     },
     // Claim-and-confirm paths run inside their own transaction; the tx
     // delegate shares the same stateful models (plus the txMock tables used
@@ -2020,7 +2079,7 @@ describe("createMessagingInboundHandler DM routing", () => {
           botId: "bot-1",
           userId: "user-1",
           active: true,
-          messageProvider: "slack",
+          subscriptions: { array_contains: [{ kind: "chat", provider: "slack" }] },
         }),
       }),
     );
@@ -2458,6 +2517,63 @@ describe("createMessagingInboundHandler owner commands", () => {
     );
     expect(deps.send).toHaveBeenCalledWith([{ identityId: "mi-1" }]);
     expect(deps.sendUserMessage).not.toHaveBeenCalled();
+  });
+
+  it("does not let a YES from a sender the transport cannot verify answer a request", async () => {
+    const invited = { id: "cm-1", channelId: "ch-1", status: "invited", identityId: "mi-1" };
+    const deps = createDeps({ invitedMember: invited });
+    sentPrompt(deps, "invite:ch-1:mi-1");
+    const handle = createMessagingInboundHandler(deps);
+    await handle({ ...dmEvent, content: "YES", senderUnverified: true });
+
+    expect(deps.prisma.messagingChannelMember.updateMany).not.toHaveBeenCalled();
+    expect(deps.outboundRows).toContainEqual(
+      expect.objectContaining({
+        idempotencyKey: "command:unverified:cm-1:handle-invite:ch-1:mi-1",
+        body: UNVERIFIED_ANSWER_REPLY,
+      }),
+    );
+    expect(deps.send).toHaveBeenCalledWith([{ identityId: "mi-1" }]);
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+  });
+
+  it("does not let a LEAVE from a sender the transport cannot verify remove a group", async () => {
+    const approved = { id: "cm-2", channelId: "ch-1", status: "approved", identityId: "mi-1" };
+    const deps = createDeps({ approvedMember: approved });
+    const handle = createMessagingInboundHandler(deps);
+    await handle({ ...dmEvent, content: "LEAVE", senderUnverified: true });
+
+    expect(deps.prisma.messagingChannelMember.updateMany).not.toHaveBeenCalled();
+    expect(deps.outboundRows).toContainEqual(
+      expect.objectContaining({
+        idempotencyKey: "command:unverified:leave:cm-2",
+        body: UNVERIFIED_ANSWER_REPLY,
+      }),
+    );
+    expect(deps.send).toHaveBeenCalledWith([{ identityId: "mi-1" }]);
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+  });
+
+  it("refuses link code redemption from a sender the transport cannot verify", async () => {
+    const deps = createDeps({ identity: null });
+    (deps as unknown as { openSignup: boolean }).openSignup = false;
+    const handle = createMessagingInboundHandler(deps);
+    await handle({ ...dmEvent, content: "ABCD1234", senderUnverified: true });
+    await handle({ ...dmEvent, handle: "handle-2", content: "YES", senderUnverified: true });
+
+    expect(deps.prisma.messagingLinkCode.findUnique).not.toHaveBeenCalled();
+    expect(deps.prisma.messagingLinkCode.findFirst).not.toHaveBeenCalled();
+    expect(deps.outboundRows).toEqual([]);
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+  });
+
+  it("delivers a message the transport cannot verify marked so its run asks as if the owner were away", async () => {
+    const deps = createDeps();
+    const handle = createMessagingInboundHandler(deps);
+    await handle({ ...dmEvent, senderUnverified: true });
+    expect(deps.sendUserMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ clientNonce: "messaging-unverified:sendblue:handle-1" }),
+    );
   });
 
   it("leaves the most recent approved channel on LEAVE and discloses the agent-only scope", async () => {
@@ -4518,12 +4634,41 @@ describe("createMessagingInboundHandler linking", () => {
     expect(deps.outboundRows).toHaveLength(0);
   });
 
-  it("links an unknown sender via a valid code and confirms", async () => {
+  const prompt = expect.objectContaining({
+    idempotencyKey: "link-ask:code-1",
+    kind: "link",
+    threadId: "sendblue:dm-1",
+    body: 'This connects this chat to the Rakazo account el•r@example.com and the agent "Chief". Reply YES to connect.',
+  });
+
+  /** The provider took every recorded message, a moment before the person's next reply. */
+  const deliverAll = (deps: ReturnType<typeof createDeps>) => {
+    for (const row of deps.outboundRows)
+      Object.assign(row, {
+        status: "sent",
+        providerHandle: "h",
+        createdAt: new Date((row.createdAt as Date).getTime() - 1_000),
+      });
+  };
+
+  it("asks an unknown sender to confirm a code, and links on their YES", async () => {
     const deps = createDeps({ identity: null, linkCode: { ...liveCode } });
     (deps as unknown as { openSignup: boolean }).openSignup = false;
     const handle = createMessagingInboundHandler(deps);
     await handle({ ...dmEvent, content: "abcd-2345", fromLabel: "Ada Lovelace" });
 
+    // Whoever is in the app may have sent this person a deep link carrying their own code.
+    expect(deps.createdIdentities).toEqual([]);
+    expect(deps.outboundRows).toEqual([prompt]);
+    expect(deps.send).toHaveBeenCalledWith([{ identityId: null, threadId: "sendblue:dm-1" }]);
+    deliverAll(deps);
+
+    // Anything but YES, from anyone else too, links nothing.
+    await handle({ ...dmEvent, handle: "h-2", content: "what is this?" });
+    await handle({ ...dmEvent, handle: "h-3", from: "+15552222222", content: "YES" });
+    expect(deps.createdIdentities).toEqual([]);
+
+    await handle({ ...dmEvent, handle: "h-4", content: "yes", fromLabel: "Ada Lovelace" });
     expect(deps.createdIdentities).toEqual([
       expect.objectContaining({
         provider: "sendblue",
@@ -4535,9 +4680,11 @@ describe("createMessagingInboundHandler linking", () => {
         botId: "bot-web",
       }),
     ]);
+    expect(deps.linkCodes).toEqual([]);
     expect(deps.provision).not.toHaveBeenCalled();
     expect(deps.sendUserMessage).not.toHaveBeenCalled();
     expect(deps.outboundRows).toEqual([
+      prompt,
       expect.objectContaining({
         idempotencyKey: "link:code-1",
         kind: "dm",
@@ -4548,17 +4695,44 @@ describe("createMessagingInboundHandler linking", () => {
     expect(deps.send).toHaveBeenCalledWith([{ identityId: "mi-linked" }]);
   });
 
+  it("names a short email by its first character", async () => {
+    const deps = createDeps({ identity: null, linkCode: { ...liveCode } });
+    vi.mocked(deps.prisma.user.findUniqueOrThrow).mockResolvedValueOnce({
+      email: "al@example.com",
+    } as never);
+    await createMessagingInboundHandler(deps)({ ...dmEvent, content: "ABCD2345" });
+    expect(deps.outboundRows).toEqual([
+      expect.objectContaining({ body: expect.stringContaining(" a•@example.com ") }),
+    ]);
+  });
+
+  it("links a personal installation's line at once", async () => {
+    const deps = createDeps({ identity: null, linkCode: { ...liveCode } });
+    await createMessagingInboundHandler(deps)({
+      ...dmEvent,
+      content: "ABCD2345",
+      installationUserId: "user-web",
+    });
+    expect(deps.createdIdentities).toEqual([
+      expect.objectContaining({ address: "+15551111111", userId: "user-web" }),
+    ]);
+  });
+
   it("never signs up an open-line sender whose real code could not link", async () => {
     const deps = createDeps({ identity: null, linkCode: { ...liveCode } });
     // The person already links another address to that bot.
     vi.mocked(deps.prisma.messagingIdentity.create).mockRejectedValueOnce(
       Object.assign(new Error("Unique constraint failed"), { code: "P2002" }),
     );
-    await createMessagingInboundHandler(deps)({ ...dmEvent, content: "abcd-2345" });
+    const handle = createMessagingInboundHandler(deps);
+    await handle({ ...dmEvent, content: "abcd-2345" });
+    deliverAll(deps);
+    await handle({ ...dmEvent, handle: "h-2", content: "YES" });
 
+    expect(deps.prisma.messagingIdentity.create).toHaveBeenCalled();
     expect(deps.provision).not.toHaveBeenCalled();
     expect(deps.sendUserMessage).not.toHaveBeenCalled();
-    expect(deps.outboundRows).toEqual([]);
+    expect(deps.outboundRows).toEqual([prompt]);
   });
 
   it("never signs up an open-line sender whose code the bot no longer accepts", async () => {
@@ -4583,9 +4757,11 @@ describe("createMessagingInboundHandler linking", () => {
       provider: "telegram",
       from: "123",
       threadId: "telegram:123",
-      content: "ABCD-2345",
+      content: "/start ABCD2345",
     };
     await handle(event);
+    deliverAll(deps);
+    await handle({ ...event, handle: "yes", content: "YES" });
     await handle({ ...event, from: "456", threadId: "telegram:456", handle: "other-message" });
     expect(deps.createdIdentities).toEqual([
       expect.objectContaining({
@@ -4598,36 +4774,86 @@ describe("createMessagingInboundHandler linking", () => {
       }),
     ]);
     expect(deps.linkCodes).toHaveLength(0);
-    expect(deps.outboundRows).toHaveLength(1);
+    // The prompt and the confirmation, nothing for the replay.
+    expect(deps.outboundRows).toHaveLength(2);
     expect(deps.provision).not.toHaveBeenCalled();
     expect(deps.sendUserMessage).not.toHaveBeenCalled();
   });
 
   it("rolls back linking when confirmation fails, then retries without starting a run", async () => {
-    const deps = createDeps({ identity: null, linkCode: { ...liveCode } });
+    const held = { ...liveCode, pendingProvider: "sendblue", pendingAddress: "+15551111111" };
+    const deps = createDeps({ identity: null, linkCode: { ...held } });
     deps.openSignup = false;
+    const shown = {
+      idempotencyKey: "link-ask:code-1",
+      status: "sent",
+      providerHandle: "h",
+      createdAt: new Date(Date.now() - 1_000),
+    };
+    deps.outboundRows.push({ ...shown });
     const transaction = vi.mocked(deps.prisma.$transaction).getMockImplementation()!;
     vi.mocked(deps.prisma.$transaction).mockImplementation(async (fn) => {
       try {
         return await transaction(fn);
       } catch (error) {
         // Model rollback at the database boundary, not in the handler.
-        deps.linkCodes.push({ ...liveCode });
+        deps.linkCodes.push({ ...held });
         deps.createdIdentities.length = 0;
-        deps.outboundRows.length = 0;
+        deps.outboundRows.splice(0, Infinity, { ...shown });
         throw error;
       }
     });
     vi.mocked(deps.prisma.bot.findUnique).mockRejectedValueOnce(new Error("database unavailable"));
     const handle = createMessagingInboundHandler(deps);
-    const event = { ...dmEvent, content: "ABCD2345" };
+    const event = { ...dmEvent, content: "YES" };
     await expect(handle(event)).rejects.toThrow("database unavailable");
     expect(deps.createdIdentities).toHaveLength(0);
     await handle(event);
     expect(deps.sendUserMessage).not.toHaveBeenCalled();
     expect(deps.outboundRows).toEqual([
+      shown,
       expect.objectContaining({ body: 'Linked. Messages here now reach "Chief".' }),
     ]);
+  });
+
+  it("takes no YES for a replacement code before its prompt is out", async () => {
+    const other = { ...liveCode, id: "code-2", code: "WXYZ6789", botId: "bot-other" };
+    const deps = createDeps({ identity: null, linkCode: { ...liveCode } });
+    deps.linkCodes.push(other);
+    deps.openSignup = false;
+    const handle = createMessagingInboundHandler(deps);
+    await handle({ ...dmEvent, content: "ABCD2345" });
+    deliverAll(deps);
+    // A second code replaces the first; its prompt has not reached the person yet.
+    await handle({ ...dmEvent, handle: "h-2", content: "WXYZ6789" });
+    await handle({ ...dmEvent, handle: "h-3", content: "YES" });
+    expect(deps.createdIdentities).toEqual([]);
+
+    deliverAll(deps);
+    await handle({ ...dmEvent, handle: "h-4", content: "YES" });
+    expect(deps.createdIdentities).toEqual([expect.objectContaining({ botId: "bot-other" })]);
+  });
+
+  it("takes no YES sent before the prompt went out, and signs nobody up with it", async () => {
+    const deps = createDeps({ identity: null, linkCode: { ...liveCode } });
+    const handle = createMessagingInboundHandler(deps);
+    await handle({ ...dmEvent, content: "ABCD2345" });
+    // Still queued: the open line must not sign the sender up instead.
+    await handle({ ...dmEvent, handle: "h-2", content: "YES" });
+    deliverAll(deps);
+    // Out now, but this YES was sent before it, so it answered an earlier prompt.
+    await handle({
+      ...dmEvent,
+      handle: "h-3",
+      content: "YES",
+      sentAt: new Date(Date.now() - 60_000),
+    });
+    expect(deps.createdIdentities).toEqual([]);
+    expect(deps.provision).not.toHaveBeenCalled();
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+
+    await handle({ ...dmEvent, handle: "h-4", content: "YES" });
+    expect(deps.createdIdentities).toEqual([expect.objectContaining({ userId: "user-web" })]);
   });
 
   it("moves a linked sender to another bot, saving the confirmation with the switch", async () => {

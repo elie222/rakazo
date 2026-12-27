@@ -6,12 +6,13 @@ import type {
   ModelCredentialFailedState,
   ModelCredentialRetireReason,
 } from "@rakazo/adapter-kit";
+import { isModelCredentialRejected } from "@rakazo/adapter-kit";
 import {
   canonicalPiProviderId,
   creditOfferingFromConnectionId,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
-import { MISSING_MODEL_RUN_ERROR, savedThinkingLevel } from "@rakazo/core";
+import { isTimeoutError, MISSING_MODEL_RUN_ERROR, savedThinkingLevel } from "@rakazo/core";
 import { readSpacePolicy } from "@rakazo/db";
 import {
   approvedModelCreditOffering,
@@ -37,6 +38,7 @@ import {
   cloudflareModelConfigMessage,
   cloudflareProviderEnv,
 } from "../../models/endpoints/cloudflare-ai-gateway.js";
+import { resolveCodexCyberAccessProgram } from "../../models/endpoints/codex-model-fields.js";
 import { assertAllowedOpenAiCompatibleUrl } from "../../models/endpoints/openai-compatible-url.js";
 import { readModelCredential } from "../../models/model-credential-read.js";
 import {
@@ -97,6 +99,25 @@ export function isTerminalModelSetupError(error: unknown): boolean {
       (error.message === CLOUDFLARE_AI_GATEWAY_CONFIG_MESSAGE ||
         error.message === cloudflareModelConfigMessage(CLOUDFLARE_WORKERS_AI_PROVIDER_ID)))
   );
+}
+
+/** Bounded failure reason for model setup/fallback logs, without leaking raw error text. */
+export function modelSetupFailureReason(error: unknown): string {
+  if (error instanceof HostedModelCreditsRequiredError) return "credits_required";
+  if (error instanceof ModelCreditConnectionUnavailableError)
+    return "credit_connection_unavailable";
+  if (isRetiredModelCredentialError(error)) return "credential_retired";
+  if (isModelCredentialRejected(error)) return "credential_rejected";
+  if (error instanceof ModelConnectionGoneError) return "connection_gone";
+  if (error instanceof UnavailableModelForAuthError) return "model_unavailable_for_auth";
+  if (
+    error instanceof Error &&
+    (error.message === CLOUDFLARE_AI_GATEWAY_CONFIG_MESSAGE ||
+      error.message === cloudflareModelConfigMessage(CLOUDFLARE_WORKERS_AI_PROVIDER_ID))
+  )
+    return "gateway_config_error";
+  if (isTimeoutError(error)) return "timeout";
+  return "setup_error";
 }
 
 export async function fleetPrepareDeps(
@@ -351,7 +372,7 @@ function storedModelRunFields(
   return {
     baseUrl,
     headers: endpoint?.headers,
-    apiProtocol: endpoint?.apiProtocol,
+    apiProtocol: settings.apiProtocol,
     allowPrivateEndpoint,
     accountId: apiKeySecret?.accountId,
     gatewayId: apiKeySecret?.gatewayId,
@@ -405,6 +426,7 @@ async function resolveModelKeyMaterial(
   projectId?: string;
   region?: string;
   zeroDataRetention?: boolean;
+  cyberAccessProgram?: AgentRunRequest["model"]["cyberAccessProgram"];
   baseUrl?: string;
   apiProtocol?: AgentRunRequest["model"]["apiProtocol"];
   headers?: Record<string, string>;
@@ -497,18 +519,26 @@ async function resolveModelKeyMaterial(
         resolved.secret.kind === "oauth"
       ) {
         liveCodex = await codexLiveModel(deps.codexCatalog, userId, resolved.secret, modelId, {
-          // Static authorization succeeded. Use cached capability hints and warm a
-          // cold account in the background. Only the auth gate above needs a live answer.
-          waitMs: 0,
+          // Wait for a cold account catalog only when Daybreak is enabled on the connection;
+          // standard turns stay non-blocking and warm a cold cache in the background.
+          waitMs: resolved.secret.daybreak === true ? CODEX_LIVE_RUN_WAIT_MS : 0,
         });
       }
       assertCompatibleModelEnabled(credential, resolved.secret, modelId);
       const oauth = resolved.secret.kind === "oauth" ? resolved.secret.credential : undefined;
+      const cyberAccessProgram =
+        provider === CHATGPT_OAUTH_PROVIDER && resolved.secret.kind === "oauth"
+          ? resolveCodexCyberAccessProgram(
+              liveCodex?.cyberAccessPrograms,
+              resolved.secret.daybreak === true,
+            )
+          : undefined;
       const fields = storedModelRunFields(deps, resolved.secret, provider, modelId, credential);
       // The live catalog can describe models absent from the bundled catalog.
       return {
         ...fields,
         apiKey: resolved.apiKey,
+        cyberAccessProgram,
         contextWindow: fields.contextWindow ?? liveCodex?.contextWindow,
         reasoning: liveCodex?.reasoningEfforts.length ? true : fields.reasoning,
         thinkingLevel: savedThinkingLevel(
@@ -593,6 +623,7 @@ export function resolvedModelRunFields(
     ...(resolved.projectId ? { projectId: resolved.projectId } : {}),
     ...(resolved.region ? { region: resolved.region } : {}),
     ...(resolved.zeroDataRetention ? { zeroDataRetention: true } : {}),
+    ...(resolved.cyberAccessProgram ? { cyberAccessProgram: resolved.cyberAccessProgram } : {}),
     baseUrl: resolved.baseUrl,
     apiProtocol: resolved.apiProtocol,
     headers: resolved.headers,
