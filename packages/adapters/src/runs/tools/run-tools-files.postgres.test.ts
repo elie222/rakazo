@@ -56,16 +56,13 @@ postgres("attach_file (PostgreSQL)", () => {
         include: { thread: true },
       });
       const threadId = bot.thread!.id;
-      const task = await prisma.task.create({
-        data: { spaceId, userId, botId: bot.id, threadId, prompt: "Attach", status: "running" },
-      });
       return prisma.run.create({
         data: {
           spaceId,
           userId,
           botId: bot.id,
           threadId,
-          taskId: task.id,
+          prompt: "Attach",
           status: "running",
           trigger: "user_message",
           leaseOwner: "worker-1",
@@ -454,7 +451,7 @@ postgres("attach_file (PostgreSQL)", () => {
     }
   });
 
-  // compat-shim(after v0.45.0): drop the protect_attachment_reservations trigger and function
+  // compat-shim(after v0.46.0): drop the protect_attachment_reservations trigger and function
   // in a follow-up migration once all writers account for pending uploads.
   it.each([false, true])(
     "preserves a pending version beside a previous-release writer (existing family: %s)",

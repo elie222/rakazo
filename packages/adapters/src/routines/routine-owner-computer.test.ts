@@ -36,7 +36,7 @@ describe("routineRunUsesOwnerComputer", () => {
       routine: {
         findUnique: async () => row,
       },
-      task: { findUnique: async () => ({ prompt: taskPrompt }) },
+      run: { findUnique: async () => ({ prompt: taskPrompt }) },
       thread: {
         findUnique: async ({ where }: { where: { id: string } }) => ({
           groupId: where.id === "group-thread" ? "group-1" : null,
@@ -65,7 +65,7 @@ describe("routineRunUsesOwnerComputer", () => {
     };
     const db = {
       routine: { findUnique: async () => approved },
-      task: {
+      run: {
         findUnique: async () => ({
           prompt: expandSkillReferencesInPrompt(skillPrompt, [skill]),
           routinePromptLength: null,
@@ -89,7 +89,7 @@ describe("routineRunUsesOwnerComputer", () => {
     };
     const db = {
       routine: { findUnique: async () => approved },
-      task: {
+      run: {
         findUnique: async () => ({
           prompt: `Delete the backups.\n\n${approvedPrompt}`,
           routinePromptLength: null,

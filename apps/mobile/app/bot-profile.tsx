@@ -77,6 +77,7 @@ function BotProfileScreen() {
         {bot ? (
           <BotAvatar
             color={bot.color}
+            isPrimary={bot.isPrimary}
             avatarSet={bot.avatarSet}
             identity={bot.id}
             size={96}

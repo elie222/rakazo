@@ -188,12 +188,13 @@ export function createPageRevisions(deps: Dependencies) {
                         if (!recipient) return true;
                         if (!fresh.consentSpaceId) return false;
                         return Boolean(
-                          await prisma.aiDataConsent.findFirst({
+                          await prisma.aiDataDecision.findFirst({
                             where: {
                               userId: fresh.requesterId,
                               spaceId: fresh.consentSpaceId,
                               recipientKey: recipient.key,
                               version: AI_DISCLOSURE_VERSION,
+                              decision: "ALLOWED",
                             },
                             select: { recipientKey: true },
                           }),

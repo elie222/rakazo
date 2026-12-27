@@ -98,7 +98,7 @@ export function mountWebhookHttpRoutes(
     }
     const raw = new TextDecoder().decode(bytes);
 
-    const candidates = await findInboundRoutines(deps.prisma, target, { webhookEnabled: true });
+    const candidates = await findInboundRoutines(deps.prisma, target, { kind: "webhook" });
     if (candidates.length === 0) {
       return c.json({ ok: true, ignored: true });
     }

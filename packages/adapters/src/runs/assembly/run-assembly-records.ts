@@ -1,4 +1,5 @@
 import type { AgentRunModel, SemanticMemoryProvider } from "@rakazo/adapter-kit";
+import type { TeamChatAccess } from "@rakazo/contracts";
 import {
   commandVariableName,
   hasLab,
@@ -27,7 +28,7 @@ import {
   readMessageBlocks,
   readSpacePolicy,
   settingsTarget,
-  teamChatRunFromOwner,
+  teamChatRunAccess,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { cloudAgentsForActor } from "../../cloud-agents/cloud-agent-service.js";
@@ -63,6 +64,7 @@ import {
 import { routineTimerScheduledFor } from "../../routines/routine-coalescing.js";
 import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
 import { routineTaskInstructions } from "../../routines/routine-watch.js";
+import { isPersonalCheckIn, PROACTIVE_PREFIX } from "../../routines/strategic-initiative.js";
 import {
   LEGACY_HISTORY_WINDOW_SIZE,
   MAX_COMPACTED_SUMMARY_CHARS,
@@ -77,6 +79,8 @@ import {
   loadRunCodeRedactions,
   loadRunLoginRedactions,
 } from "../../secrets/bot-secrets.js";
+import { helperToolAllowed } from "../../tasks/background-helpers.js";
+import { runningHelpers } from "../../tasks/running-helpers.js";
 import { loadRunCatalog } from "../../tools/skill-tools.js";
 import { mayContainSkillBody } from "../lifecycle/routine-skills.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
@@ -92,6 +96,7 @@ import { runReplaysToolHistory } from "../turn/tool-step-calls.js";
 import { checkpointNeedsDirectConnectorTools } from "../turn/turn-checkpoint.js";
 import type { AssemblyTiming } from "./assembly-timing.js";
 import type { HistoryReach } from "./run-instructions.prompt.js";
+import { BOT_DIRECTORY_LIMIT } from "./run-instructions.prompt.js";
 
 // A user run cannot have recorded turn state before its first fenced lease.
 // Treat incomplete snapshots conservatively and keep the full resume path.
@@ -186,15 +191,17 @@ export const ROUTINE_EARLIER_RESULTS = 2;
 
 /**
  * How much of the chat a run reads. A routine that runs in its chat reads all of it; one that runs
- * alongside reads its latest messages and its own earlier results. A creation intro and a check-in
- * read none.
+ * alongside and personal checks read recent owner turns and earlier results. Creation intros
+ * and other check-ins read none.
  */
 export function runHistoryReach(run: {
   trigger: string;
+  clientNonce?: string | null;
   routine?: { inChat: boolean } | null;
 }): HistoryReach {
   if (run.trigger === "created") return "none";
   if (run.trigger !== "routine") return "all";
+  if (isPersonalCheckIn(run)) return "recent";
   if (!run.routine) return "none";
   return run.routine.inChat ? "all" : "recent";
 }
@@ -278,15 +285,20 @@ export async function loadRunRecords(
         : unknownChannelSourceId
           ? { sourceMessageId: unknownChannelSourceId }
           : undefined;
-  const historyRoutine =
-    run.trigger === "routine" && run.routineId
-      ? {
-          routineId: run.routineId,
-          // Keep recent owner decisions visible even when scheduled reports fill the window.
-          ownerMessages: historyReach === "recent" ? ROUTINE_RECENT_MESSAGES : 0,
-          earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
-        }
+  const personalCheck = isPersonalCheckIn(run);
+  const historySource = personalCheck
+    ? { personalPrefix: PROACTIVE_PREFIX }
+    : run.trigger === "routine" && run.routineId
+      ? { routineId: run.routineId }
       : undefined;
+  const historyRoutine = historySource
+    ? {
+        ...historySource,
+        // Keep recent owner decisions visible even when scheduled reports fill the window.
+        ownerMessages: historyReach === "recent" ? ROUTINE_RECENT_MESSAGES : 0,
+        earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
+      }
+    : undefined;
   const messagesPromise = threadPromise.then((loadedThread) =>
     parts.timing.measure("history_load", () =>
       measureContentRead(parts.timing.historyRead, async () => {
@@ -374,7 +386,15 @@ export async function loadRunRecords(
     run.trigger === "bot_message"
       ? loadBotMessageContext(deps.prisma, run.sourceMessageId)
       : Promise.resolve(undefined),
-    deps.prisma.task.findUniqueOrThrow({ where: { id: run.taskId } }),
+    deps.prisma.run.findUniqueOrThrow({
+      where: { id: run.id },
+      select: {
+        prompt: true,
+        routinePromptLength: true,
+        routinePromptSnapshot: true,
+        routinePromptPluginFree: true,
+      },
+    }),
     loadRunCatalog(deps.prisma, run),
     pinnedTurnModels
       ? Promise.resolve({ main: null, mainRole: undefined })
@@ -434,14 +454,15 @@ export async function loadRunRecords(
   const conversationThread = origin?.thread ?? thread;
   const teamChatConversationId =
     conversationRun.trigger === "messaging" ? conversationThread.externalConversationId : null;
-  const nonOwnerMessagingRun =
-    messagingChannelRun ||
-    (teamChatConversationId
-      ? !(await teamChatRunFromOwner(deps.prisma, {
-          externalConversationId: teamChatConversationId,
-          sourceClientNonce: messagingSource?.clientNonce,
-        }))
-      : false);
+  const teamChat = teamChatConversationId
+    ? await teamChatRunAccess(deps.prisma, {
+        externalConversationId: teamChatConversationId,
+        sourceClientNonce: messagingSource?.clientNonce,
+      })
+    : undefined;
+  const teamChatAccess: TeamChatAccess =
+    !messagingChannelRun && teamChat ? teamChat.access : "channel";
+  const nonOwnerMessagingRun = messagingChannelRun || (teamChat ? !teamChat.fromOwner : false);
   const nonOwnerChatRun = (isDelegatedRun(run.trigger) && !origin) || nonOwnerMessagingRun;
   const replaysToolHistory = runReplaysToolHistory(run.trigger, {
     fromUser: sourceMessage?.role === "user",
@@ -499,9 +520,18 @@ export async function loadRunRecords(
       : Promise.resolve(null),
     privateMemberOfRun(deps.prisma, run, thread),
   ]);
-  const memberComputer = privateMemberUserId
-    ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
-    : undefined;
+  const personalCheckAllowed =
+    personalCheck &&
+    bot.proactiveEnabled &&
+    bot.primaryForUserId === run.userId &&
+    !bot.archivedAt &&
+    isPrivateBot(bot) &&
+    bot.userId === run.userId &&
+    privateMemberUserId === run.userId;
+  const memberComputer =
+    privateMemberUserId && !personalCheck
+      ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
+      : undefined;
   const businessChat =
     !privateMemberUserId &&
     !isPrivateBot(bot) &&
@@ -513,6 +543,7 @@ export async function loadRunRecords(
     : false;
   return {
     sourceMessage,
+    personalCheckAllowed,
     privateMemberUserId,
     // A private bot's shared computer is off for every chat (a private chat gets its member's
     // own), and a Business chat stays off any computer another Space member can reach.
@@ -535,8 +566,11 @@ export async function loadRunRecords(
     contextStrategy,
     peerMessage,
     task,
-    storedConnections: storedConnections.filter((row) =>
-      spaceToolAllowed(policy.allowedTools, [spaceToolKey("app", row.provider)]),
+    storedConnections: storedConnections.filter(
+      (row) =>
+        (!personalCheck ||
+          (personalCheckAllowed && row.status === "connected" && !row.organizationId)) &&
+        spaceToolAllowed(policy.allowedTools, [spaceToolKey("app", row.provider)]),
     ),
     main,
     mainRole,
@@ -548,6 +582,7 @@ export async function loadRunRecords(
       (skill) => !skill.memberUserId || skill.memberUserId === privateMemberUserId,
     ),
     agentSkills,
+    teamChatAccess,
     nonOwnerMessagingRun,
     nonOwnerChatRun,
     unverifiedSenderRun: isUnverifiedSenderClientNonce(messagingSource?.clientNonce),
@@ -591,6 +626,7 @@ export async function connectRun(
     nonOwnerMessagingRun,
     privateMemberUserId,
     storedConnections,
+    teamChatAccess,
     thread,
   } = parts.records;
   const runAbortController = new AbortController();
@@ -598,11 +634,12 @@ export async function connectRun(
   hold.abort.controller = runAbortController;
   if (!lease.valid) runAbortController.abort();
   bindRunShutdown(hold, deps.shutdownSignal);
+  const nonOwnerAppsHidden = nonOwnerMessagingRun && teamChatAccess !== "knowledge_and_apps";
   let connectedPlugins: typeof storedConnections = [];
-  if (!nonOwnerMessagingRun) {
+  if (!nonOwnerAppsHidden) {
     const composioRows = personalComposioConnections(storedConnections);
     let liveSlugs: string[] = [];
-    if (needsLivePluginSync(composioRows)) {
+    if (!isPersonalCheckIn(run) && needsLivePluginSync(composioRows)) {
       const listing = await parts.timing.measure("live_plugins", () =>
         loadLivePlugins(deps.listConnectedPlugins, run.userId),
       );
@@ -664,7 +701,7 @@ export async function connectRun(
       ),
     );
 
-  const connector = run.trigger === "created" || nonOwnerMessagingRun ? undefined : deps.connector;
+  const connector = run.trigger === "created" || nonOwnerAppsHidden ? undefined : deps.connector;
   // Pinned watches call discoverTools directly without mcpDiscovery; saved routine scripts
   // persist their deferred connector tool bindings alongside the script.
   const mcpDiscovery = parts.records.checkpointNeedsDirectTools ? "resume" : "deferred";
@@ -704,6 +741,63 @@ export async function connectRun(
 }
 
 export type ConnectedRun = Awaited<ReturnType<typeof connectRun>>;
+
+export type PreloadedRunMetadata = {
+  hasMessagingIdentity: boolean;
+  emailName: { name: string } | null;
+  teammates: Array<{ id: string; name: string; description: string }>;
+  otherGroups: Array<{ id: string }>;
+  runningSubagents: Awaited<ReturnType<typeof runningHelpers>> | undefined;
+};
+
+export async function preloadRunMetadata(
+  hold: RunHold,
+  records: RunRecords,
+): Promise<PreloadedRunMetadata> {
+  const { deps, run } = hold;
+  const { bot, conversationThread, privateMemberUserId, thread } = records;
+  const [hasMessagingIdentity, emailName, teammates, otherGroups, runningSubagents] =
+    await Promise.all([
+      deps.messaging?.hasIdentity(bot, privateMemberUserId) ?? false,
+      deps.inboundEmailDomain
+        ? deps.prisma.botEmailAddress.findUnique({
+            where: { botId: bot.id },
+            select: { name: true },
+          })
+        : null,
+      conversationThread.groupId
+        ? []
+        : deps.prisma.bot.findMany({
+            where: {
+              spaceId: run.spaceId,
+              archivedAt: null,
+              id: { not: bot.id },
+              thread: { isNot: null },
+            },
+            select: { id: true, name: true, description: true },
+            orderBy: { createdAt: "asc" },
+            take: BOT_DIRECTORY_LIMIT,
+          }),
+      deps.prisma.chatGroup.findMany({
+        where: {
+          spaceId: run.spaceId,
+          archivedAt: null,
+          thread: { isNot: null },
+          members: { some: { botId: bot.id } },
+          ...(conversationThread.groupId ? { id: { not: conversationThread.groupId } } : {}),
+        },
+        select: { id: true },
+        take: 1,
+      }),
+      helperToolAllowed("stop_subagent", run.trigger) && !records.nonOwnerChatRun
+        ? bestEffort(
+            "load running subagents",
+            runningHelpers(deps.prisma, { threadId: thread.id, botId: run.botId }),
+          )
+        : Promise.resolve(undefined),
+    ]);
+  return { hasMessagingIdentity, emailName, teammates, otherGroups, runningSubagents };
+}
 
 async function loadRunSourceMessage({ deps, run }: RunHold) {
   const sourceMessage =

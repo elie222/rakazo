@@ -65,23 +65,13 @@ describeHistory("routines.history late starts", () => {
     });
     const thread = await prisma.thread.findUniqueOrThrow({ where: { botId: bot.id } });
     const seed = async (clientNonce: string, lateSince: Date | null, startedAt: Date) => {
-      const task = await prisma.task.create({
-        data: {
-          spaceId: thread.spaceId,
-          userId: thread.userId,
-          botId: bot.id,
-          threadId: thread.id,
-          prompt: "Send the morning brief",
-          status: "completed",
-        },
-      });
       return prisma.run.create({
         data: {
           spaceId: thread.spaceId,
           userId: thread.userId,
           botId: bot.id,
           threadId: thread.id,
-          taskId: task.id,
+          prompt: "Send the morning brief",
           status: "completed",
           trigger: "routine",
           routineId: routine.id,

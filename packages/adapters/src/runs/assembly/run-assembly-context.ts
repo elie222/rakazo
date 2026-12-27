@@ -24,6 +24,7 @@ import {
   formatCompactedSummary,
   formatRecalledMemory,
 } from "../../runtime/context/history-compaction.prompt.js";
+import { codeModeRuntime } from "../../runtime/pi/tools/code-mode/code-mode.js";
 import { inferScript } from "../../runtime/scripted-runtime.js";
 import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
 import { runningHelpersPrompt } from "../../tasks/background-helpers.prompt.js";
@@ -111,6 +112,7 @@ export async function createRunContext(
     channelId,
     nonOwnerMessagingRun,
     nonOwnerChatRun,
+    teamChatAccess,
     peerMessage,
     privateMemberUserId,
     task,
@@ -236,6 +238,7 @@ export async function createRunContext(
       meetingChat: parts.meetingChat,
       messagingChannelRun: nonOwnerChatRun,
       nonOwnerMessagingRun,
+      teamChatAccess,
       senderUnverified: parts.records.unverifiedSenderRun,
       channelId,
       historySearchBeforeSeq,
@@ -374,8 +377,15 @@ export async function buildTurnPrompt(
   const { takeoverResume } = hold.takeover;
   const { checkpointModelResolver, savedComputerMode } = parts.saved;
   let { turnCheckpoint } = parts.saved;
-  const { agentSkills, nonOwnerChatRun, savedSkills, task, thread, conversationThread } =
-    parts.records;
+  const {
+    agentSkills,
+    nonOwnerChatRun,
+    savedSkills,
+    task,
+    teamChatAccess,
+    thread,
+    conversationThread,
+  } = parts.records;
   const { connectedPlugins } = parts.connected;
   const { compactedHistory, people, speakers } = parts.thread;
   const {
@@ -399,8 +409,9 @@ export async function buildTurnPrompt(
   const { approvedEffects, tools } = parts.tools;
   const { ctx } = parts;
   const pluginLine = connectedPluginsInstruction(connectedPlugins);
-  const runSavedSkills = nonOwnerChatRun ? [] : savedSkills;
-  const runAgentSkills = nonOwnerChatRun ? builtinAgentSkillRecords() : agentSkills;
+  const skillsHidden = nonOwnerChatRun && teamChatAccess === "channel";
+  const runSavedSkills = skillsHidden ? [] : savedSkills;
+  const runAgentSkills = skillsHidden ? builtinAgentSkillRecords() : agentSkills;
   const taughtSkillIndex = runSavedSkills.slice(0, 20);
   const taughtSkillsLine = taughtSkillsInstruction(
     taughtSkillIndex.map((skill) => ({
@@ -572,6 +583,7 @@ export async function buildTurnPrompt(
       routine?.name,
       parts.records.historyReach === "recent",
       routine ? routineEnded(routine) : false,
+      Boolean(codeModeRuntime(run.botId)),
     );
     if (routine && lateSince)
       lateRoutineNote = lateRoutineRunInstruction(lateSince, executionStartedAt, routine.timezone);

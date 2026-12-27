@@ -133,12 +133,9 @@ dbTests("durable model credit audit", () => {
     });
     const { id: threadId } = await prisma.thread.create({ data: { spaceId, userId, botId } });
     const refs = { spaceId, userId, threadId, botId };
-    const { id: taskId } = await prisma.task.create({
-      data: { ...refs, prompt: "hello", status: "completed" },
-    });
     const completedAt = new Date();
     const { id: runId } = await prisma.run.create({
-      data: { ...refs, taskId, status: "completed", trigger: "user", completedAt },
+      data: { ...refs, prompt: "hello", status: "completed", trigger: "user", completedAt },
     });
     await prisma.message.create({
       data: { runId, threadId, botId, seq: 1, role: "bot", blocks: [{ kind: "text", text: "Hi" }] },

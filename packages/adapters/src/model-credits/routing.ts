@@ -323,6 +323,10 @@ export async function approvedModelCreditSeesImages(
   modelId: string,
   reads?: CatalogReads,
 ): Promise<boolean> {
-  const material = await approvedModelCreditMaterial(prisma, secrets, provider, modelId, reads);
-  return Boolean(material) && modelAcceptsImageInput(provider, modelId, material?.acceptsImages);
+  if (!modelCreditOfferings()) return false;
+  const offering = approvedModelCreditOffering(provider, modelId);
+  if (!offering) return false;
+  const { connection, secret } = await loadCreditConnection(prisma, secrets, offering, reads);
+  const settings = connectionModelSettings(secret, provider, modelId, connection);
+  return modelAcceptsImageInput(provider, modelId, settings.images);
 }
