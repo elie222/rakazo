@@ -8,16 +8,7 @@ import {
 } from "@rakazo/contracts";
 import { isImageInputConfirmation } from "@rakazo/core";
 import { Button, Input, Spinner, Switch, ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
-import {
-  ArrowLeftRight,
-  ArrowUp,
-  Box,
-  FileIcon,
-  Minus,
-  Plus,
-  RotateCcw,
-  Slice,
-} from "lucide-react";
+import { ArrowLeftRight, ArrowUp, Box, FileIcon, Minus, Plus, RotateCw, Slice } from "lucide-react";
 import type { CSSProperties, ReactElement, RefObject } from "react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Vector3 } from "three";
@@ -157,7 +148,8 @@ function ModelControls({
       ) : null}
       <div
         ref={controls}
-        className="absolute right-3 bottom-3 z-10 flex items-end gap-2 rtl:flex-row-reverse"
+        className="absolute right-3 bottom-3 z-10 flex items-end gap-2"
+        style={{ flexDirection: document.documentElement.dir === "rtl" ? "row-reverse" : "row" }}
       >
         {panel ? (
           <div className="flex w-60 flex-col gap-3 rounded-xl border border-border bg-popover p-3 text-body-sm shadow-lg">
@@ -169,7 +161,7 @@ function ModelControls({
                 aria-label={t`Reset cut`}
                 onClick={() => setCut(middle(2))}
               >
-                <RotateCcw />
+                <RotateCw />
               </Button>
               <Switch aria-label={t`Cross-section`} checked={on} onCheckedChange={setOn} />
             </div>
@@ -210,7 +202,8 @@ function ModelControls({
               type="range"
               aria-label={t`Plane`}
               aria-valuetext={position}
-              className="w-full accent-primary"
+              className="w-full"
+              style={{ accentColor: "var(--primary)" }}
               disabled={!on}
               min={min}
               max={max}
@@ -451,7 +444,7 @@ function ModelPin({
           </Notice>
         ) : null}
         {refused ? (
-          <div className="mt-1.5 flex flex-col items-start gap-1.5 px-2 pb-1.5">
+          <div className="mt-1.5 flex flex-col items-start gap-1.5 px-2 pb-2">
             <Button
               variant="outline"
               size="sm"

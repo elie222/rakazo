@@ -84,6 +84,7 @@ function isPreviewable(mimeType: string) {
 export function ArtifactFileCard(props: ArtifactFileCardProps) {
   const { t } = useLingui();
   const previewable = isPreviewable(props.mimeType);
+  const isModel = isAttachmentModelMimeType(props.mimeType);
   const previewButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -162,7 +163,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-muted text-foreground">
               {props.mimeType === "text/html" ? (
                 <Code2 size={21} strokeWidth={1.8} />
-              ) : isAttachmentModelMimeType(props.mimeType) ? (
+              ) : isModel ? (
                 <Box size={21} strokeWidth={1.8} />
               ) : (
                 <FileText size={21} strokeWidth={1.8} />
@@ -201,7 +202,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
           finalFocus={previewButton}
           className={cn(
             "flex flex-col gap-0 overflow-hidden p-0 sm:max-w-none",
-            isAttachmentModelMimeType(props.mimeType)
+            isModel
               ? "app-no-drag pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] top-0 left-0 h-dvh w-screen max-w-none translate-x-0 translate-y-0 rounded-none ring-0"
               : "h-[min(88vh,900px)] w-[min(960px,94vw)]",
           )}
@@ -272,6 +273,7 @@ function FilePreview({
     };
   }, [artifactId, targetBotId, targetGroupId, mimeType, t]);
   const kind = artifactPreviewKind(mimeType);
+  const isModel = isAttachmentModelMimeType(mimeType);
   const loadingPreview = (
     <div className="absolute inset-0 grid place-items-center text-muted-foreground">
       <Spinner aria-label={t`Loading preview…`} />
@@ -284,7 +286,7 @@ function FilePreview({
         className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-5"
         style={
           // A model fills the window, so its name starts after the macOS window controls.
-          isAttachmentModelMimeType(mimeType) && windowChromeKind(desktopBridge()) === "darwin"
+          isModel && windowChromeKind(desktopBridge()) === "darwin"
             ? { paddingLeft: DARWIN_WINDOW_CONTROLS_WIDTH_PX + 20 }
             : undefined
         }
@@ -360,7 +362,7 @@ function FilePreview({
           <SandboxedHtmlViewer html={state.text} title={name} allowPrint onEscape={onClose} />
         ) : kind === "pdf" ? (
           <PdfViewer bytes={state.bytes} title={name} />
-        ) : isAttachmentModelMimeType(mimeType) ? (
+        ) : isModel ? (
           <Suspense fallback={loadingPreview}>
             <ModelViewer
               bytes={state.bytes}
