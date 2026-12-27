@@ -2,94 +2,92 @@
 
 Status: proposal. Nothing here is built yet; [Migration](#migration) lists the order.
 
+## The rule
+
+Every paid action is one entry in one ledger, charged to the organization's credit wallet:
+
+1. **Price:** what the provider charges, times the multiple the deployment sets for that kind of spend.
+2. **Reserve** the most it can cost before it runs. Refuse if the wallet cannot fund it, if the kind is over its limit this period, or if the member is over budget.
+3. **Settle** at the real price when it finishes. **Release** the hold if nothing was charged.
+
+Nothing else differs between kinds. A kind is a label on the entry (`model`, `paid_service`, `speech`, `image`, `video`, `computer`, `meeting`, `telephony`, `web_search`), not a separate system.
+
 ## Problem
 
-Six kinds of spend cost the deployment money, and they are metered four different ways:
+Today the same job is done four ways:
 
 | Spend | Paid from | Recorded in | Overspend guard |
 |---|---|---|---|
-| Model calls | Credit wallet | `model_credit_entries`, `usage_records` | Reserve, then settle |
-| Paid services | Credit wallet | `model_credit_entries` | Reserve, then settle |
-| Speech (synthesis, transcription, live voice) | A share of the plan price | `speech_costs` | Its own reserve under a per-organization lock |
-| Hosted images and video | A $1.00 monthly allowance | `media_charges`, plus prices read from job rows | None: running jobs are summed across Spaces |
-| Computers | A share of the plan price, plus operator grants | Nothing: derived from `computer_runs` start and end times | Checked at start |
-| Meeting bots | Not billed | `meeting_sessions`, `meeting_allowance_uses` | A count cap of 20 per Space per day |
+| Model calls, paid services | Credit wallet | `model_credit_entries` | Reserve, then settle |
+| Speech | 20% of the plan price | `speech_costs` | Its own reserve under a per-organization lock |
+| Images and video | A $1.00 monthly allowance | `media_charges`, plus prices read from job rows | None: running jobs are summed across Spaces |
+| Computers | A per-tier allowance | Derived from `computer_runs` times | Checked at start |
+| Meeting bots, telephony, web search | Not billed | — | Meeting bots: 20 per Space per day |
 
-Telephony and hosted web search also cost money per use and are not metered at all.
+Each balance can pay for one thing only, so a user with computer time left is refused an image. Plan amounts, shares and allowances are constants in `packages/contracts`, so changing a price needs a release. Media billing reads `external_effects` across Spaces, which keeps that table out of row-level security. Member budgets cover only the credit wallet.
 
-Each new kind built its own table and its own way of stopping concurrent requests from overspending. Billing reads Space-owned tables across an organization's Spaces: `computer_runs` through system context, and `external_effects` in tenant context, which keeps that table out of row-level security. Member budgets cover only the credit wallet, so computer time, speech and media are outside them.
-
-The credit wallet already does everything the others need: an atomic reserve, settlement to the real cost, a reconciler for interrupted calls, funding lots with expiry, member budgets and an append-only journal (`billing_audit_events`). The design moves every kind of spend onto it.
+The credit wallet already has an atomic reserve, settlement, a reconciler for interrupted calls, funding lots with expiry, member budgets and an append-only journal (`billing_audit_events`). Every kind moves onto it.
 
 ## Design
 
 ### One ledger
 
-`model_credit_entries` becomes the ledger for all spend. Rename the Prisma model to `BillingEntry` and keep `@@map("model_credit_entries")`, so no data moves. Add:
+`model_credit_entries` becomes the ledger for all spend. Rename the Prisma model to `BillingEntry` and keep `@@map("model_credit_entries")`, so no data moves. Add `kind` (existing rows: `model`, or `paid_service` where `source` says so) and `botId`.
 
-- `kind`: `model`, `paid_service`, `speech`, `image`, `video`, `computer`, `meeting`, `telephony`, `web_search`. Existing rows default to `model`, or `paid_service` where their `source` says so.
-- `botId`, to attribute spend the way `usage_records` already does.
+Detail tables stay for detail only: `usage_records` keeps token counts and own-key usage, and `speech_costs` keeps units and pricing evidence. No balance is computed from them.
 
-Every entry already has a unique `source`, a `pending` flag (held versus settled), an amount, allocations to funding lots, and Space, member and run attribution. Detail tables stay for detail only: `usage_records` keeps token counts (and own-key usage, which costs the deployment nothing), and `speech_costs` keeps units and pricing evidence. No balance is ever computed from them.
+### Prices and plans are deployment configuration
 
-### Allowances are lots
+The code ships no commercial numbers. One deployment-owned billing configuration, validated at start and failing closed like `MODEL_CREDIT_OFFERINGS`, sets:
 
-A monthly allowance becomes a funding lot that only some kinds may spend and that expires when the period ends. `model_credit_lots` gains `kinds` (null means any kind). For example, the media allowance is a lot with `kinds = {image, video}`, $1.00 and `expiresAt` at period end.
+- **A multiple per kind:** the customer price is the provider's cost times this multiple, for example 4 for models and 2 for video. A model offering that sets its own token prices in `MODEL_CREDIT_OFFERINGS` uses those instead. A kind with no provider-reported cost gives its unit price (per computer-hour by size, per meeting-minute).
+- **Plans:** each plan, the trial included, sets its monthly included credits and a monthly **limit per kind**. A kind with no limit can spend the whole wallet.
 
-- The period's allowance lot is created on the first reservation of the period, with a unique source per organization, kind and period start, and its amount comes from the existing plan functions (`sandboxAllowancePlan`, `speechAllowancePlan`, `mediaAllowancePlan`). A retry or race finds the existing lot.
-- An operator grant (today `computer_allowance_grants`) is one more lot. A mid-period plan change adds a delta lot, the way prorated upgrades already do.
-- The account's `balanceMicros` keeps counting only unrestricted funds, so a model call's reserve stays a single conditional update. A restricted lot's `availableMicros` is debited under the existing wallet lock.
+A self-hosted deployment without this configuration meters nothing, as today.
 
-A reservation spends restricted lots for its kind first, then unrestricted credits if the kind is allowed to fall back (see [Decisions](#decisions)). This is the same allocation that already spends monthly funds before top-ups.
+Plans move whole, so one place defines each: name, price, included credits, limits and largest computer size. That replaces `BYOK_TIERS`, `MEDIA_ALLOWANCE_CENTS`, `SPEECH_ALLOWANCE_PERCENT`, `CREDITS_SANDBOX_ALLOWANCE_PERCENT` and `TRIAL_SANDBOX_ALLOWANCE_CENTS`. The "3× usage" label each tier shows today is stored separately (`aiUsageMultiple`) but always equals its included credits over Standard's, so it is derived instead.
 
-### One flow
+### Limits
 
-Every kind calls the same three functions, generalised from the credit functions:
+A limit caps how much of a plan's included credits one kind may spend in a period: "the trial includes $3, of which video may use at most $0.50". Credits an organization buys are not limited by kind. Allocation already records which lot funds each entry, so a reservation takes included funds up to the kind's remaining limit and the rest from bought credits, or is refused.
 
-1. `reserve(kind, source, maxMicros, attribution)`: checks member budget and cap, allocates lots, writes a pending entry. It refuses with a domain error when nothing can fund it.
-2. `settle(source, actualMicros)`: replaces the hold with the real cost in the same transaction that saves the result, as `chargeMedia` and `settleModelCreditsTx` already do.
-3. `release(source)`: returns a hold when the provider confirms nothing was charged.
+Only kinds with a limit pay for the check: one indexed sum over the ledger by organization, kind and period, inside the reserve transaction.
 
-The existing reconciler takes over stuck holds for every kind. A kind whose provider can report the real cost later registers a lookup. Otherwise the hold is released after a deadline, as media does today for a video that never finishes; a result that arrives later is still charged.
+### Holds that outlast one reservation
 
-### Spend that runs over time
-
-Computers and meeting bots cost by the second and have no up-front price. They reserve a chunk (one hour of the chosen size), extend it with a new chunk before it runs out, and settle at the exact duration when they stop. A refused extension stops the computer or makes the bot leave, with the same notice the computer allowance gives today. The reconciler settles a run that stopped without reporting from its last known end time.
+Spend priced by time (computers, meeting bots) reserves an hour at a time and reserves again before the hold runs out. A refused reservation stops it, with the notice the computer allowance gives today. The reconciler settles a run that stopped without reporting, from its last known end time.
 
 The meeting count cap stays as an abuse limit, separate from billing.
 
 ### Reading balances
 
-The usage page reads the ledger grouped by `kind` and the lots by `kinds`: "Credits $12.40 left", "Images and video $0.62 of $1.00 left", "Computer 3.1 h left". Member budgets read the same ledger, so they cover every kind with no extra code.
+The usage page shows one credit balance, spend this period by kind, and each limited kind's remaining limit. Member budgets read the same ledger, so they cover every kind.
 
 ## Performance
 
-- Chat: a credit-funded model call keeps exactly one reserve and one settle transaction. Calls on a personal key or subscription never touch the ledger. `thread-send-db-budget.postgres.test.ts` guards the send path.
-- Media, speech and computers trade today's sums and cross-Space scans for one locked update on the wallet and one insert.
-- Usage reads use the existing `(organizationId, createdAt)` index.
+- A credit-funded model call keeps one reserve and one settle transaction. With no limit on `model`, it gains no query. Calls on a personal key or subscription never touch the ledger. `thread-send-db-budget.postgres.test.ts` guards the send path.
+- Media, speech and computers trade sums and cross-Space scans for one wallet update and one insert, plus the limit sum where a limit is set.
 
 ## Security
 
-The ledger and lots are organization billing data, read and written only in system context, as credit entries are today. Billing stops reading `external_effects` and `computer_runs`. `external_effects` can then take plain Space row-level security, and `computer_runs` loses its system-context read.
+The ledger is organization billing data, read and written only in system context, as credit entries are today. Billing stops reading `external_effects` and `computer_runs`, so `external_effects` can take plain Space row-level security.
 
 ## Decisions
 
-These need an owner's answer before the matching migration step:
-
-1. **Media funding.** Keep a $1.00 media-only lot each period, or spend credits? This decides whether the "Images and video" usage row stays.
-2. **Fallback to credits.** When an allowance runs out, may the kind spend unrestricted credits, or does it stop? Today speech, media and computers stop.
-3. **Meeting bots.** Charge recording time (Recall's self-serve price is $0.50 per recording hour, billed per second, plus $0.15 per hour for its transcription), and from which lot?
-4. **Telephony and web search.** Meter now, or leave them unmetered until a deployment needs it?
-5. **Member budgets.** Should they cover every kind once it is on the ledger? This is a visible change for organizations that already set budgets.
+1. **Limits and bought credits.** Proposed: limits cap included credits only, and bought credits pay for any kind. The alternative caps all spend of a kind, bought or not.
+2. **Meeting bots, telephony and web search.** Meter each now, or later?
+3. **Member budgets.** Cover every kind once it is on the ledger? Organizations that set budgets would see more counted against them.
 
 ## Migration
 
-Each step is its own pull request. Schema changes only add, the previous release keeps working alongside, and the old tables are dropped with `-- deferred` migrations once nothing reads them.
+Each step is its own pull request. Schema changes only add, the previous release keeps working alongside, and old tables are dropped with `-- deferred` migrations once nothing reads them.
 
-1. Ledger: add `kind`, `botId` and lot `kinds`; rename the Prisma model; route the credit functions through the generalised `reserve`, `settle` and `release`. No behaviour change.
-2. Media: reserve at submission, settle on completion. Backfill the current period from `media_charges`. Then enable row-level security on `external_effects`.
-3. Speech: move admission and settlement onto the ledger. Backfill from `speech_costs`.
-4. Computers: chunked holds; backfill the current period from `computer_runs`. Then remove the system-context hour count.
-5. Meeting bots, telephony and web search, as decided above.
+1. Ledger and configuration: add `kind` and `botId`, rename the Prisma model, load the billing configuration with today's amounts and a multiple of 1 for new kinds, and route credit reservations through it. No behaviour change.
+2. Media onto the ledger, then row-level security on `external_effects`.
+3. Speech onto the ledger.
+4. Computers onto the ledger with hourly holds.
+5. Meeting bots, telephony and web search, as decided.
 
-Out of scope: payments bots make with a person's own wallet (`payments`, under the person's spending limit). That is the person's money, not the deployment's cost.
+Moving a kind from its separate allowance to the shared wallet is a visible change for customers. Each step ships with the matching plan amounts set in production.
+
+Out of scope: payments bots make from a person's own wallet (`payments`, under the person's spending limit). That is the person's money, not the deployment's cost.
