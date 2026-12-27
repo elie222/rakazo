@@ -29,7 +29,7 @@ export async function accountVoiceCatalog(
   const catalog = listVoiceCatalog({ allowPrivateEndpoint: deps.env?.mcpAllowPrivateEndpoint });
   const allowlist = modelProviderAllowlist();
   const { allowPersonalModels } = await organizationPolicyForSpace(deps.prisma, actor.spaceId);
-  return Promise.all(
+  const entries = await Promise.all(
     catalog.map(async ({ modelConnection, ...listed }) => {
       const realtimeModels = listed.realtimeModels?.filter(
         ({ modelProvider }) =>
@@ -37,8 +37,9 @@ export async function accountVoiceCatalog(
       );
       const entry = { ...listed, ...(realtimeModels ? { realtimeModels } : {}) };
       // A model provider the deployment refuses can't lend voice a connection or a sign-in.
-      if (!allowPersonalModels || !modelConnection || !modelProviderAllowed(allowlist, entry.id))
-        return entry;
+      if (!allowPersonalModels || !modelConnection || !modelProviderAllowed(allowlist, entry.id)) {
+        return entry.modelConnectionOnly ? null : entry;
+      }
       const rows = await deps.prisma.userModelCredential.findMany({
         where: personalModelIn(actor, entry.id),
         orderBy: newestModelCredentialOrder,
@@ -52,12 +53,14 @@ export async function accountVoiceCatalog(
           id: row.id,
           label: connectionDisplayName(row, providerName),
         }));
+        if (entry.serverEndpoint) return { ...entry, speechConnections: modelConnections };
         return { ...entry, modelConnection, modelConnections };
       }
       const modelSignIn = models.find((model) => model.signIn)?.oauthLabel;
       return modelSignIn ? { ...entry, modelSignIn } : entry;
     }),
   );
+  return entries.filter((entry): entry is VoiceCatalogEntry => entry !== null);
 }
 
 /** Read only the secrets that contribute settings to the credential list. */

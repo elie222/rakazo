@@ -54,7 +54,18 @@ test("choose and clear an organization model in settings", async ({ page }, test
   await chooseOption(protocol, "Responses");
   await expect(protocol).toContainText("Responses");
   await captureScreenshot(page, testInfo, "organization-model-protocol");
+  const url = models.getByLabel("Base URL");
+  await url.fill("https://models.example.test/v1");
+  await models.getByRole("button", { name: "Add header" }).click();
+  const header = models.getByLabel("Header value");
+  await models.getByLabel("Header name").fill("X-Workspace");
+  await captureScreenshot(page, testInfo, "organization-model-headers");
+  await header.fill("fake-header-value");
   const key = models.getByLabel("API key", { exact: true });
+  await key.fill("fake-compatible-key");
+  await url.fill("https://models.example.test/other/v1");
+  await expect(header).toHaveCount(0);
+  await expect(key).toHaveValue("");
   await key.fill("fake-compatible-key");
   await chooseOption(provider, "OpenRouter");
   await expect(protocol).toHaveCount(0);

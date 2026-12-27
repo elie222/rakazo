@@ -47,6 +47,7 @@ import {
   selectRunConnections,
 } from "../../integrations/connection-context.js";
 import { loadBotMessageContext } from "../../messaging/bot-messages.js";
+import { isUnverifiedSenderClientNonce } from "../../messaging/intake/message-nonce.js";
 import { resolveMainModelSettings } from "../../models/model-roles.js";
 import {
   findConnectedModelCredential,
@@ -363,7 +364,7 @@ export async function loadRunRecords(
     deps.prisma.user
       .findUnique({
         where: { id: run.userId },
-        select: { labs: true, timezone: true },
+        select: { labs: true, timezone: true, composerModelPicker: true },
       })
       .then(
         (value) => ({ ok: true as const, value }),
@@ -549,6 +550,7 @@ export async function loadRunRecords(
     agentSkills,
     nonOwnerMessagingRun,
     nonOwnerChatRun,
+    unverifiedSenderRun: isUnverifiedSenderClientNonce(messagingSource?.clientNonce),
     storedTurnCheckpoint: parts.saved.storedTurnCheckpoint,
     checkpointNeedsDirectTools: checkpointNeedsDirectConnectorTools(
       parts.saved.turnCheckpoint,
@@ -561,6 +563,7 @@ export async function loadRunRecords(
     modelChoice,
     policy,
     modelLocked: Boolean(policy.model),
+    composerModelPicker: runUser.ok && runUser.value?.composerModelPicker === true,
     // A saved turn can't switch models midway, so a lock set since it started ends it.
     lockedTurnError:
       policy.model &&

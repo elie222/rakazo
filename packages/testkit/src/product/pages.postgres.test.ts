@@ -1565,7 +1565,7 @@ describePages("pages", () => {
     ]);
   });
 
-  it("ends a member's shared pages with their account, and any link whose sealed token is gone", async () => {
+  it("ends a member's shared pages while they are out of the Space, with their account, and any link whose sealed token is gone", async () => {
     const ownerCookie = await signup(app, `pages-host-${stamp}@rakazo.test`, "Space Host");
     const host = await rpc<{ userId: string; spaceId: string }>(app, ownerCookie, "me");
     const space = await db().space.findUniqueOrThrow({
@@ -1607,6 +1607,18 @@ describePages("pages", () => {
     const read = (token: string) => app.request(`${SHARED_PAGE_PATH_PREFIX}${token}`);
     const leavers = await sharedBy(leaver.userId, "Leaver's page");
     const hosts = await sharedBy(host.userId, "Host's page");
+    expect((await read(leavers.token)).status).toBe(200);
+
+    // Nobody left in the Space could turn the link off, so it closes while its owner is out.
+    const membership = await db().spaceMember.findFirstOrThrow({
+      where: { spaceId: host.spaceId, userId: leaver.userId },
+    });
+    await db().spaceMember.delete({ where: { id: membership.id } });
+    expect((await read(leavers.token)).status).toBe(404);
+    await db().spaceMember.create({ data: membership });
+    await db().user.update({ where: { id: leaver.userId }, data: { deactivatedAt: new Date() } });
+    expect((await read(leavers.token)).status).toBe(404);
+    await db().user.update({ where: { id: leaver.userId }, data: { deactivatedAt: null } });
     expect((await read(leavers.token)).status).toBe(200);
 
     const deleted = await app.request("/api/auth/delete-user", {
