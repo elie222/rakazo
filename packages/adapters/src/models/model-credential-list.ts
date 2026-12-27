@@ -1,6 +1,6 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { Actor, ModelCredential } from "@rakazo/contracts";
-import { canonicalPiProviderId } from "@rakazo/contracts";
+import { canonicalPiProviderId, ThinkingLevelSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { comparePreferenceOrder, newestModelCredentialOrder, personalModelIn } from "@rakazo/db";
 import type { CodexLiveCatalog } from "../runtime/pi/models/pi-codex-catalog.js";
@@ -146,6 +146,9 @@ export async function listModelCredentials(
       ...(daybreakControls?.has(row.id) ? { daybreakControl: true as const } : {}),
       ...(runsMain && own.defaultModel !== shown.defaultModel
         ? { preferenceModelId: own.defaultModel }
+        : {}),
+      ...(runsMain && source?.kind === "openai_compatible"
+        ? { preferenceThinkingLevel: ThinkingLevelSchema.safeParse(own.thinkingLevel).data ?? null }
         : {}),
       ...(runsMain &&
       shown.defaultModel &&

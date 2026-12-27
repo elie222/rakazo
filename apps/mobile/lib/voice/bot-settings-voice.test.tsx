@@ -123,6 +123,7 @@ vi.mock("../api/api", () => ({
         avatarSet: mocks.avatarSet,
         autoSpeak: mocks.autoSpeak,
         computerMode: "team",
+        conversationMode: "shared",
         dailyCheckIns: mocks.dailyCheckIns,
         fleetManagement: mocks.fleetManagement,
         crossSpaceCommunication: mocks.crossSpaceCommunication,
@@ -461,6 +462,35 @@ describe("bot settings device voice menu", () => {
     await act(async () => pending.resolve());
     const toggle = container.querySelector<HTMLButtonElement>('[aria-label="Manage other bots"]')!;
     expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("waits for the private primary bot to save before allowing opt-in", async () => {
+    mocks.saved = {
+      conversationMode: "private",
+      canBePrimary: true,
+      isPrimary: false,
+      proactiveEnabled: false,
+    };
+    mocks.dailyCheckIns = false;
+    await render();
+    expect(container.querySelector('[aria-label="Daily check-ins on unfinished work"]')).toBeNull();
+    const save = deferred();
+    mocks.rpc.mockReturnValueOnce(save.promise);
+    const primary = container.querySelector<HTMLButtonElement>('[aria-label="Primary bot"]')!;
+    await act(async () => primary.click());
+    const toggle = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Proactive suggestions"]',
+    )!;
+    expect(toggle.disabled).toBe(true);
+    mocks.saved = { ...mocks.saved, isPrimary: true };
+    await act(async () => save.resolve());
+    expect(toggle.disabled).toBe(false);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    await act(async () => toggle.click());
+    expect(mocks.rpc).toHaveBeenCalledWith("bots/update", {
+      botId: "bot-fixture",
+      proactiveEnabled: true,
+    });
   });
 
   it("keeps a turned-off daily check-ins switch so it can be turned back on", async () => {
