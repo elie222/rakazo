@@ -92,7 +92,7 @@ it.skipIf(process.platform !== "linux")(
             ],
           },
           spaceSettingOverride: { findUnique: async () => null },
-          aiDataDecline: { findMany: async () => [] },
+          aiDataDecision: { findMany: async () => [] },
           userModelPreference: { findMany: async () => [] },
           userModelCredential: { findMany: async () => [] },
         },
