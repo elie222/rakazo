@@ -1508,7 +1508,60 @@ describe("GitHub event HTTP route", () => {
         "check_run",
       ),
     );
+    // Fork PR check_suite and check_run payloads from GitHub omit head_repository and send empty pull_requests.
+    await forkCheckApp.request(
+      "/api/v1/bots/bot-1/github",
+      await githubRequest(
+        JSON.stringify({
+          action: "completed",
+          repository: { id: 101, full_name: "acme/app" },
+          check_suite: { id: 508, head_branch: "main", conclusion: "failure", pull_requests: [] },
+        }),
+        SECRET,
+        "d-fork-suite-empty-prs",
+        "check_suite",
+      ),
+    );
+    await forkCheckApp.request(
+      "/api/v1/bots/bot-1/github",
+      await githubRequest(
+        JSON.stringify({
+          action: "completed",
+          repository: { id: 101, full_name: "acme/app" },
+          check_run: {
+            id: 708,
+            conclusion: "failure",
+            pull_requests: [],
+            check_suite: { id: 509, head_branch: "main", pull_requests: [] },
+          },
+        }),
+        SECRET,
+        "d-fork-check-run-empty-prs",
+        "check_run",
+      ),
+    );
     expect(forkCheckDeps.sendUserMessage).not.toHaveBeenCalled();
+
+    // A check_suite with a verified same-repo pull request still exposes its branch.
+    await forkCheckApp.request(
+      "/api/v1/bots/bot-1/github",
+      await githubRequest(
+        JSON.stringify({
+          action: "completed",
+          repository: { id: 101, full_name: "acme/app" },
+          check_suite: {
+            id: 510,
+            head_branch: "main",
+            conclusion: "failure",
+            pull_requests: [{ number: 14, head: { ref: "main", repo: { id: 101 } } }],
+          },
+        }),
+        SECRET,
+        "d-same-repo-suite",
+        "check_suite",
+      ),
+    );
+    expect(forkCheckDeps.sendUserMessage).toHaveBeenCalledTimes(1);
   });
 });
 
