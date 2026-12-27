@@ -461,8 +461,7 @@ export async function prepareToolRequest(
         "This tool is unavailable after a shared-channel message.",
       );
     }
-  }
-  if (
+  } else if (
     (SCHEDULE_TOOL_NAMES.has(name) || SKILL_TOOL_NAMES.has(name) || name === "remove_mcp_server") &&
     (ctx.source?.messagingChannelRun ||
       (await deps.prisma.steeringMessage.findFirst({
