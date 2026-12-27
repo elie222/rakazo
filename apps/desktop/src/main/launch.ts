@@ -15,10 +15,9 @@ if (process.argv.includes("--native-smoke-test")) {
     if (koffi.load(null).func("int getpid()")() !== process.pid)
       throw new Error("Packaged native bridge dependency failed");
     const native = path.join(process.resourcesPath, "app.asar.unpacked", "node_modules");
-    const arch = process.arch;
-    const parser = appRequire(
-      `${native}/@oxc-parser/binding-${process.platform}-${arch}/parser.${process.platform}-${arch}.node`,
-    );
+    const abi = { win32: "-msvc", linux: "-gnu" }[process.platform as string] ?? "";
+    const target = `${process.platform}-${process.arch}${abi}`;
+    const parser = appRequire(`${native}/@oxc-parser/binding-${target}/parser.${target}.node`);
     if (parser.parseSync("smoke.js", "const ready = true;").errors.length !== 0)
       throw new Error("Packaged monitoring parser dependency failed");
     process.exit(0);

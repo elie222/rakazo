@@ -128,7 +128,10 @@ class ChangedAreasTests(unittest.TestCase):
             ("infra/updater/src/compose-env.ts", expect(*PRODUCT)),
             ("apps/mobile/package.json", expect(*PRODUCT, "all_packages")),
             ("tsconfig.base.json", expect(*EVERY_BROWSER_AREA, "all_packages")),
-            ("scripts/build-server.mjs", expect(*PRODUCT, "all_packages")),
+            ("scripts/build-server.mjs", expect(*PRODUCT, "native", "all_packages")),
+            ("scripts/build-server-bundle.mjs", expect(*PRODUCT, "native", "all_packages")),
+            ("packages/db/src/database/deferred-migrations.ts", expect(*PRODUCT, "native")),
+            ("apps/api/src/cli/migrate-database.ts", expect(*PRODUCT, "native")),
             ("scripts/feature-map/feature-map.mjs", expect("web", "all_packages")),
             (
                 "scripts/setup-worktree.mjs",

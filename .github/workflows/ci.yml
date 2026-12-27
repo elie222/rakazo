@@ -121,6 +121,94 @@ jobs:
           ELECTRON_RUN_AS_NODE: "1"
           electron_config_cache: ${{ runner.temp }}/electron-cache
 
+  # The unpacked Windows app with its RunAsNode fuse off: the native smoke test, then the server
+  # bundle, workspace cleanup and an owned command tree on an Electron with that fuse off too
+  # (apps/desktop/scripts/utility-process-check.ts). The unsigned app is kept for testing by hand.
+  windows-desktop-package:
+    name: Desktop package (Windows)
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+        with:
+          electron: "true"
+      - run: pnpm db:generate
+        env:
+          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
+          electron_config_cache: ${{ runner.temp }}/electron-cache
+      - run: pnpm --filter @rakazo/web build
+        env:
+          RAKAZO_ALLOW_DEV_SECRETS: "1"
+          RAKAZO_DESKTOP_RELEASE: "1"
+      # Windows' own tar, which reads drive-letter paths and xz.
+      - name: Server bundle
+        shell: pwsh
+        run: |
+          node scripts/build-server-bundle.mjs "$env:RUNNER_TEMP/server-bundle"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/server" | Out-Null
+          $archive = Get-ChildItem "$env:RUNNER_TEMP/server-bundle/*.tar.xz" | Select-Object -First 1
+          tar -xJf $archive.FullName -C "$env:RUNNER_TEMP/server"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Package
+        env:
+          electron_config_cache: ${{ runner.temp }}/electron-cache
+        run: |
+          pnpm --filter @rakazo/desktop build
+          pnpm --filter @rakazo/desktop exec electron-builder --win --dir --publish never
+      - name: Fuses and native smoke test
+        working-directory: apps/desktop
+        run: |
+          npx --no-install @electron/fuses read --app out/win-unpacked/Rakazo.exe | tee fuses.txt
+          grep -q "RunAsNode is Disabled" fuses.txt
+          node scripts/verify-fuses.cjs out/win-unpacked/Rakazo.exe
+          out/win-unpacked/Rakazo.exe --native-smoke-test
+      - name: Postgres
+        run: |
+          pgbin="$(cygpath "$PGBIN")"
+          "$pgbin/initdb" -D "$RUNNER_TEMP/pgdata" -U postgres --auth=trust -E UTF8 --locale=C > /dev/null
+          "$pgbin/pg_ctl" -D "$RUNNER_TEMP/pgdata" -o "-p 55432 -h 127.0.0.1" -l "$RUNNER_TEMP/pg.log" -w start
+          "$pgbin/createdb" -h 127.0.0.1 -p 55432 -U postgres rakazo
+      - name: Server bundle on Electron with RunAsNode off
+        working-directory: apps/desktop
+        env:
+          CHECK_OWNER_URL: postgres://postgres@127.0.0.1:55432/rakazo
+          CHECK_APP_URL: postgres://rakazo_app:check-password@127.0.0.1:55432/rakazo
+        run: |
+          node -e '
+            const fs = require("node:fs"), path = require("node:path");
+            const { flipFuses, FuseVersion, FuseV1Options } = require("@electron/fuses");
+            const target = path.join(process.env.RUNNER_TEMP, "electron-check");
+            fs.cpSync(path.dirname(require("electron")), target, { recursive: true });
+            flipFuses(path.join(target, "electron.exe"), { version: FuseVersion.V1, [FuseV1Options.RunAsNode]: false });
+          '
+          npx --no-install @electron/fuses read --app "$RUNNER_TEMP/electron-check/electron.exe" | grep -q "RunAsNode is Disabled"
+          mkdir -p out/utility-check
+          pnpm exec esbuild scripts/utility-process-check.ts --bundle --platform=node --format=esm \
+            --target=node24 --outfile=out/utility-check/main.mjs --external:electron --external:koffi \
+            '--banner:js=import { createRequire } from "node:module"; const require = createRequire(import.meta.url);'
+          cp dist/node-script.cjs out/utility-check/
+          echo '{"name":"utility-check","main":"main.mjs","type":"module"}' > out/utility-check/package.json
+          mkdir -p "$RUNNER_TEMP/check-work"
+          CHECK_SERVER_DIR="$RUNNER_TEMP/server/rakazo-server" CHECK_WORK_DIR="$RUNNER_TEMP/check-work" \
+            "$RUNNER_TEMP/electron-check/electron.exe" out/utility-check
+      - name: Upload the unsigned app
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rakazo-windows-unpacked
+          path: apps/desktop/out/win-unpacked
+          retention-days: 7
+          if-no-files-found: ignore
+
   # Main leaves Web E2E to the nightly run. Gated inside the called workflow, so its "Web E2E"
   # check always reports.
   test-e2e:
