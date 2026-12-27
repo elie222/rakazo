@@ -17,6 +17,13 @@
 # tests in other packages read; none otherwise. Renames count both paths.
 set -euo pipefail
 
+# A release pull request (branch release/vX.Y.Z) runs every suite.
+if [[ "${HEAD_REF:-}" == release/v* ]]; then
+  for area in web e2e www native compose computer_lifecycle all_packages; do echo "$area=true"; done
+  echo "unit_shards=[1,2,3,4]"
+  exit 0
+fi
+
 # The workspace packages apps/www depends on, directly or through each other.
 WWW_PACKAGES="contracts core ui-tokens ui-web"
 
@@ -110,6 +117,11 @@ while IFS= read -r file; do
       packages/adapters/src/storage/home* | \
       packages/adapters/src/browser/page-browser* | packages/adapters/src/storage/file-handle-path* | \
       packages/adapters/src/storage/workspace-save-*)
+      native=true
+      ;;
+    # What the desktop app's native stack runs from the server bundle (the Windows package check).
+    packages/db/src/database/deferred-migrations.ts | apps/api/src/cli/migrate-database.ts | \
+      scripts/build-server.mjs | scripts/build-server-bundle.mjs)
       native=true
       ;;
     infra/compose/*) compose=true ;;

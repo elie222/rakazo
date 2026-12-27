@@ -26,6 +26,7 @@ import {
   assertCanChangeLockedBot,
   BotCreationLockedError,
   cancelRunsInTransaction,
+  clearedPrimaryBot,
   computerScopeKey,
   createRepos,
   createThreadMessageInTransaction,
@@ -363,10 +364,7 @@ export async function archiveBot(
       where: { controlBotId: bot.id, controlLeaseId: { not: null } },
       select: { spaceId: true, controlLeaseId: true },
     });
-    await tx.computer.updateMany({
-      where: { controlBotId: bot.id },
-      data: RELEASED_CONTROL,
-    });
+    await tx.computer.updateMany({ where: { controlBotId: bot.id }, data: RELEASED_CONTROL });
     for (const { spaceId, controlLeaseId } of held) {
       await draftRecordingsOfLeaseInTransaction(tx, { spaceId, leaseId: controlLeaseId! });
     }
@@ -380,7 +378,7 @@ export async function archiveBot(
     if (options?.actor) await assertCanChangeLockedBot(tx, options.actor, bot.id, false, true);
     await tx.bot.update({
       where: { id: bot.id },
-      data: { archivedAt: bot.archivedAt ?? now, pinned: false },
+      data: { archivedAt: bot.archivedAt ?? now, pinned: false, ...clearedPrimaryBot },
     });
     return {
       cancelledRuns: cancelled,

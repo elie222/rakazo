@@ -65,29 +65,32 @@ function isCrossRepositoryHead(
   return false;
 }
 
-function hasCrossRepoPullRequest(
+function pullRequestProvenance(
   repository: Record<string, unknown> | undefined,
   lists: readonly unknown[],
-): boolean {
+): "cross_repo" | "same_repo" | "unknown" {
+  let hasVerifiedSameRepo = false;
   for (const list of lists) {
     if (!Array.isArray(list)) continue;
     for (const item of list) {
       const head = asObject(asObject(item)?.head);
       if (!head) continue;
-      if (head.repo === null) return true;
+      if (head.repo === null) return "cross_repo";
       const headRepo = asObject(head.repo);
       if (repository && (!headRepo || isCrossRepositoryHead(repository, headRepo))) {
-        return true;
+        return "cross_repo";
       }
+      if (repository && headRepo) hasVerifiedSameRepo = true;
     }
   }
-  return false;
+  return hasVerifiedSameRepo ? "same_repo" : "unknown";
 }
 
 /**
  * Whether a CI run (`workflow_run`, `workflow_job`, `check_suite`, `check_run`) came from a fork,
  * a deleted fork (`head_repository: null` or PR `head.repo: null`), a cross-repo associated PR,
- * or a `workflow_job` payload whose head repository cannot be verified against `payload.repository`.
+ * or a `workflow_job` / `check_suite` / `check_run` payload whose head repository cannot be
+ * verified against `payload.repository`.
  */
 export function isForkCiRun(payload: Record<string, unknown>): boolean {
   const repository = asObject(payload.repository);
@@ -104,24 +107,23 @@ export function isForkCiRun(payload: Record<string, unknown>): boolean {
   ) {
     return true;
   }
-  if (
-    hasCrossRepoPullRequest(repository, [
-      workflowRun?.pull_requests,
-      checkSuite?.pull_requests,
-      checkRun?.pull_requests,
-      checkRunSuite?.pull_requests,
-    ])
-  ) {
-    return true;
-  }
+  const prProvenance = pullRequestProvenance(repository, [
+    workflowRun?.pull_requests,
+    checkSuite?.pull_requests,
+    checkRun?.pull_requests,
+    checkRunSuite?.pull_requests,
+  ]);
+  if (prProvenance === "cross_repo") return true;
   const headRepository =
     asObject(workflowRun?.head_repository) ??
     asObject(workflowJob?.head_repository) ??
     asObject(checkSuite?.head_repository) ??
     asObject(checkRunSuite?.head_repository);
-  if (workflowJob && !workflowRun && !checkSuite && !checkRunSuite) {
-    // GitHub's workflow_job schema omits head_repository, so branch provenance cannot be proved.
-    if (!headRepository || !repository) return true;
+  if ((workflowJob || checkSuite || checkRun) && !workflowRun) {
+    // GitHub's workflow_job, check_suite, and check_run schemas omit head_repository (and strip
+    // fork PRs from pull_requests), so branch provenance must be proved by head_repository or a
+    // verified same-repo pull request.
+    if (!repository || (!headRepository && prProvenance !== "same_repo")) return true;
   }
   return isCrossRepositoryHead(repository, headRepository);
 }

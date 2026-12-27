@@ -25,6 +25,7 @@ import {
   isSecretAskBlock,
   messageReaction,
   resolveAskChoice,
+  standingApprovalCommands,
   standingApprovalSite,
   toolAllowsStandingApproval,
 } from "@rakazo/core";
@@ -64,10 +65,14 @@ import {
   readMessageBlocks,
 } from "./message-blocks.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "./messages.js";
-import { editOutgoingDraft } from "./outgoing-draft.js";
+import {
+  approvedSendEmailRecipients,
+  editOutgoingDraft,
+  outgoingDraftAnswerWantsAlways,
+  parseEditedInstructionsAnswer,
+} from "./outgoing-draft.js";
+import { STRATEGIC_INITIATIVE_NONCE_PREFIX } from "./run-analytics.js";
 import { createPendingSteeringRun, releaseUnreadHandovers } from "./thread-steering.js";
-
-export const STRATEGIC_INITIATIVE_NONCE_PREFIX = "strategic-initiative";
 
 /** A one-time answer longer than a saved value may be. Nothing is stored or echoed. */
 export class AnswerTooLongError extends Error {
@@ -303,27 +308,25 @@ async function commitAnswerRunInput(
   let editedInstructions: string | undefined;
   let editedDraft: ReturnType<typeof editOutgoingDraft>;
   let approvalAnswer = input.answer;
-  if (approvalAsk && pendingAsk.instructionUpdate && input.answer.startsWith("{")) {
-    try {
-      const edited = JSON.parse(input.answer);
-      if (
-        typeof edited.instructions !== "string" ||
-        edited.instructions.length > BOT_INSTRUCTIONS_MAX_LENGTH ||
-        Object.keys(edited).length !== 1
-      )
-        return null;
-      editedInstructions = edited.instructions;
+  if (approvalAsk && pendingAsk.instructionUpdate) {
+    const parsed = parseEditedInstructionsAnswer(input.answer, BOT_INSTRUCTIONS_MAX_LENGTH);
+    if (parsed === null) return null;
+    if (parsed !== undefined) {
+      editedInstructions = parsed;
       approvalAnswer = "allow";
-    } catch {
-      return null;
     }
   }
   let standingApproval:
-    | { site: string | undefined; tools: NonNullable<ReturnType<typeof storedBatchActions>> }
+    | {
+        site: string | undefined;
+        commands?: string[];
+        tools: NonNullable<ReturnType<typeof storedBatchActions>>;
+      }
     | undefined;
 
   if (approvalAsk) {
-    if (pendingAsk.outgoingDraft && input.answer !== "deny") approvalAnswer = "allow";
+    if (pendingAsk.outgoingDraft && input.answer !== "deny")
+      approvalAnswer = outgoingDraftAnswerWantsAlways(input.answer) ? "always" : "allow";
     // Every site is an Always allow whose site rule covers them all.
     if (approvalAnswer === ALLOW_ANY_SITE_ANSWER && pendingAsk.anySite) approvalAnswer = "always";
     if (!pendingAsk.actions?.some((action) => action.id === approvalAnswer)) return null;
@@ -336,7 +339,7 @@ async function commitAnswerRunInput(
       },
     });
     if (!approvalEffect) return null;
-    if (pendingAsk.outgoingDraft && approvalAnswer === "allow") {
+    if (pendingAsk.outgoingDraft && (approvalAnswer === "allow" || approvalAnswer === "always")) {
       editedDraft = editOutgoingDraft(approvalEffect, pendingAsk.outgoingDraft, input.answer);
       if (!editedDraft) return null;
     }
@@ -353,10 +356,16 @@ async function commitAnswerRunInput(
       if (approvalEffect.kind !== "send_email") return null;
     } else if (input.answer === "always" || input.answer === ALLOW_ANY_SITE_ANSWER) {
       if (run.userId !== input.answeredByUserId) return null;
-      // A request to a site allows only that site. A batch allows its individual actions.
+      // A request to a site allows only that site. A shell command allows only its command prefix.
       const site = standingApprovalSite(approvalEffect, input.answer);
+      const commands = !site ? standingApprovalCommands(approvalEffect) : undefined;
       let tools: NonNullable<ReturnType<typeof storedBatchActions>> = [];
-      if (!site && approvalEffect.kind !== "web_fetch") {
+      if (
+        !site &&
+        !commands?.length &&
+        approvalEffect.kind !== "web_fetch" &&
+        approvalEffect.kind !== "shell"
+      ) {
         try {
           const actions = storedBatchActions(approvalEffect.batchActions, approvalEffect.id) ?? [
             approvalEffect.kind,
@@ -370,9 +379,9 @@ async function commitAnswerRunInput(
           reportJsonColumnOnce("Skipping standing approval for invalid batch actions", error.row);
         }
       }
-      standingApproval = { site, tools };
+      standingApproval = { site, commands, tools };
       // A legacy card can still acknowledge one call. Show what was actually approved.
-      if (!site && tools.length === 0) approvalAnswer = "allow";
+      if (!site && !commands?.length && tools.length === 0) approvalAnswer = "allow";
     }
   }
 
@@ -449,40 +458,42 @@ async function commitAnswerRunInput(
   }
 
   if (approvalAsk) {
-    if (pendingAsk.instructionUpdate) {
-      if (editedInstructions !== undefined) {
-        const stored = await tx.externalEffect.findUniqueOrThrow({
-          where: { id: approvalEffect!.id },
-        });
-        // The approved action is rebuilt from this request, so another shape is rejected.
-        const request = readJsonColumn(
-          JsonObject,
-          stored.request,
-          { table: "external_effects", column: "request", id: stored.id },
-          "reject",
-        );
-        await tx.externalEffect.update({
-          where: { id: approvalEffect!.id },
-          data: {
-            request: { ...request, instructions: editedInstructions } as Prisma.InputJsonObject,
-            idempotencyKey: approvalEffectKey(input.runId, approvalEffect!.kind, {
-              ...request,
-              instructions: editedInstructions,
-            }),
-          },
-        });
-      }
+    if (pendingAsk.instructionUpdate && editedInstructions !== undefined) {
+      const stored = await tx.externalEffect.findUniqueOrThrow({
+        where: { id: approvalEffect!.id },
+      });
+      // The approved action is rebuilt from this request, so another shape is rejected.
+      const request = readJsonColumn(
+        JsonObject,
+        stored.request,
+        { table: "external_effects", column: "request", id: stored.id },
+        "reject",
+      );
+      await tx.externalEffect.update({
+        where: { id: approvalEffect!.id },
+        data: {
+          request: { ...request, instructions: editedInstructions } as Prisma.InputJsonObject,
+          idempotencyKey: approvalEffectKey(input.runId, approvalEffect!.kind, {
+            ...request,
+            instructions: editedInstructions,
+          }),
+        },
+      });
     }
     const decided =
       approvalAnswer === "allow" || approvalAnswer === "always" ? "approved" : "denied";
+    const approvedEmailRecipients = approvedSendEmailRecipients(
+      approvalEffect!,
+      decided,
+      editedDraft,
+      pendingAsk,
+    );
     const answered = await tx.externalEffect.updateMany({
       where: { id: approvalEffect!.id, status: approvalEffectStatusSources(decided) },
       // An expired card carries a result, so a later call may ask again: nobody denied it.
       data: {
         status: decided,
-        ...(pendingAsk.emailRecipients && decided === "approved"
-          ? { approvedEmailRecipients: pendingAsk.emailRecipients }
-          : {}),
+        ...(approvedEmailRecipients ? { approvedEmailRecipients } : {}),
         ...(editedDraft ? { request: editedDraft.request as Prisma.InputJsonValue } : {}),
         ...(expired ? { result: APPROVAL_EXPIRED_RESULT } : {}),
       },
@@ -490,14 +501,13 @@ async function commitAnswerRunInput(
     // The run's waiting_input -> queued claim above already serializes answers to this card.
     if (answered.count !== 1)
       throw new ClientError("CONFLICT", "This request was already answered.");
-    if (pendingAsk.emailRecipients && approvalAnswer === "always") {
+    if (approvalAnswer === "always" && approvedEmailRecipients)
       await updateBotRecipients(
         tx,
         { botId: run.botId, spaceId: input.spaceId, userId: run.userId },
-        pendingAsk.emailRecipients,
+        approvedEmailRecipients,
         true,
       );
-    }
     if (standingApproval) {
       await saveStandingApprovals(
         tx,
@@ -610,7 +620,7 @@ async function commitAnswerRunInput(
       ? {
           approval: {
             // The audit tells an every-site grant from one site's.
-            decision: approvalAnswer === "always" ? input.answer : approvalAnswer,
+            decision: input.answer === ALLOW_ANY_SITE_ANSWER ? input.answer : approvalAnswer,
             effectKind: approvalEffect.kind,
             effectId: approvalEffect.id,
           },

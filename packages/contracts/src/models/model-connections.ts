@@ -134,12 +134,25 @@ export const ModelSettingsSaveSchema = z.object({
 });
 export type ModelSettingsSave = z.infer<typeof ModelSettingsSaveSchema>;
 
+export const ModelTestResultSchema = z.enum([
+  "tool",
+  "reply",
+  "auth",
+  "rejected",
+  "incomplete",
+  "unreachable",
+  "timeout",
+]);
+export type ModelTestResult = z.infer<typeof ModelTestResultSchema>;
+
 export const ModelCredentialSchema = z.object({
   preserveModelOrder: z.boolean().optional(),
   /** Computed space preference order; credentials themselves remain newest first. */
   preferenceRank: z.number().int().nonnegative().optional(),
   /** The saved routing preference when modelId shows the Space main model instead. */
   preferenceModelId: z.string().nullable().optional(),
+  /** The connection's own effort when the picker shows the Space main model's effort. */
+  preferenceThinkingLevel: ThinkingLevelSchema.nullable().optional(),
   /** Space pin shown in the picker but absent from the server's enabled list. */
   displayOnlyModelId: z.string().optional(),
   ...ModelContextLimitsSchema.shape,
@@ -159,6 +172,10 @@ export const ModelCredentialSchema = z.object({
   region: z.string().optional(),
   /** Requests only reach endpoints that keep no prompts or replies. Absent means off. */
   zeroDataRetention: z.boolean().optional(),
+  /** Send the Daybreak access program on eligible ChatGPT models. Absent means off. */
+  daybreak: z.boolean().optional(),
+  /** This ChatGPT connection's live account catalog offers optional Daybreak mode. */
+  daybreakControl: z.literal(true).optional(),
   modelId: z.string().optional(),
   reasoning: z.boolean().optional(),
   thinkingLevel: ThinkingLevelSchema.nullable().optional(),
@@ -351,6 +368,8 @@ export const ModelConnectInputSchema = z
     region: z.string().optional(),
     /** Omitted keeps the saved choice; false turns it off. */
     zeroDataRetention: z.boolean().optional(),
+    /** Omitted keeps the saved choice; false turns it off. */
+    daybreak: z.boolean().optional(),
     headers: ModelHeadersSchema.optional(),
     baseUrl: z.string().optional(),
     apiProtocol: ModelApiProtocolSchema.optional(),

@@ -1162,7 +1162,7 @@ describe("schedule_create with a watch", () => {
     expect(create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         threadId: base.threadId,
-        watch: { kind: "mcp", mcpEvent, everyMinutes: 15, loud: false },
+        watch: { kind: "mcp", mcpEvent, everyMinutes: 15, loud: false, filter: null },
       }),
     });
     expect(enqueue).toHaveBeenCalledOnce();
@@ -1423,7 +1423,7 @@ describe("updateScheduleFromTool", () => {
     watch: null,
     lastRunAt: null,
     nextRunAt: new Date("2026-10-26T09:00:00.000Z"),
-    eventFilters: {},
+    subscriptions: [],
   };
 
   function setup(
@@ -1975,7 +1975,7 @@ describe("updateScheduleFromTool", () => {
     const eventFilters = { watch: { where: { result: ["failure"] } } };
     const validate = vi.fn(async () => undefined);
     const { update, updateMany } = setup(
-      { ...weekly, crons: [], watch, eventFilters },
+      { ...weekly, crons: [], watch: { ...watch, filter: eventFilters.watch } },
       { validate },
     );
     const nextEvent = { ...mcpEvent, arguments: { project: "mobile" } };
@@ -1994,9 +1994,11 @@ describe("updateScheduleFromTool", () => {
     expect(updateMany).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
-        where: expect.objectContaining({ watch: { equals: watch } }),
+        where: expect.objectContaining({
+          watch: { equals: { ...watch, filter: eventFilters.watch } },
+        }),
         data: expect.objectContaining({
-          watch: { ...watch, mcpEvent: nextEvent },
+          watch: { ...watch, mcpEvent: nextEvent, filter: eventFilters.watch },
           watchState: Prisma.DbNull,
         }),
       }),
@@ -2008,8 +2010,10 @@ describe("updateScheduleFromTool", () => {
     expect(validate).toHaveBeenCalledOnce();
     expect(updateMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ eventFilters: { equals: eventFilters } }),
-        data: expect.objectContaining({ eventFilters: {} }),
+        where: expect.objectContaining({
+          watch: { equals: { ...watch, filter: eventFilters.watch } },
+        }),
+        data: expect.objectContaining({ watch: { ...watch, filter: null } }),
       }),
     );
     expect(updateMany).not.toHaveBeenLastCalledWith(
@@ -2062,7 +2066,7 @@ describe("updateScheduleFromTool", () => {
     expect(updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({ watch: { equals: fileWatch }, nextRunAt: weekly.nextRunAt }),
       data: expect.objectContaining({
-        watch: { ...fileWatch, everyMinutes: 60 },
+        watch: { ...fileWatch, everyMinutes: 60, filter: null },
         nextRunAt: firstCheck,
       }),
     });
@@ -2074,7 +2078,10 @@ describe("updateScheduleFromTool", () => {
     await expect(update({ everyMinutes: 30 })).resolves.toMatchObject({ ok: true, active: false });
     expect(updateMany).toHaveBeenCalledWith({
       where: expect.anything(),
-      data: expect.objectContaining({ watch: { ...fileWatch, everyMinutes: 30 }, nextRunAt: null }),
+      data: expect.objectContaining({
+        watch: { ...fileWatch, everyMinutes: 30, filter: null },
+        nextRunAt: null,
+      }),
     });
     expect(enqueue).not.toHaveBeenCalled();
   });
@@ -2574,10 +2581,7 @@ describe("schedule tools with events", () => {
       data: expect.objectContaining({
         crons: [],
         nextRunAt: null,
-        webhookEnabled: true,
-        githubEnabled: false,
-        messageProvider: null,
-        emailSenders: null,
+        subscriptions: [{ kind: "webhook" }],
       }),
     });
     expect(enqueue).not.toHaveBeenCalled();
@@ -2607,7 +2611,10 @@ describe("schedule tools with events", () => {
       }),
     });
     expect(create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ crons: ["0 9 * * 1-5"], messageProvider: "slack" }),
+      data: expect.objectContaining({
+        crons: ["0 9 * * 1-5"],
+        subscriptions: [{ kind: "chat", provider: "slack" }],
+      }),
     });
     expect(enqueue).toHaveBeenCalledOnce();
     expect(put).not.toHaveBeenCalled();
@@ -2702,8 +2709,7 @@ describe("schedule tools with events", () => {
     });
     expect(create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        webhookEnabled: true,
-        eventFilters: { webhook: { contains: ["invoice", "past due"] } },
+        subscriptions: [{ kind: "webhook", contains: ["invoice", "past due"] }],
       }),
     });
     expect(result).toMatchObject({ on: { webhook: { contains: ["invoice", "past due"] } } });
@@ -2723,11 +2729,7 @@ describe("schedule tools with events", () => {
     watch: null,
     lastRunAt: null,
     nextRunAt: null as Date | null,
-    webhookEnabled: true,
-    githubEnabled: false,
-    messageProvider: null,
-    emailSenders: null,
-    eventFilters: {},
+    subscriptions: [{ kind: "webhook" }],
   };
   const routineUpdateDeps = (row: typeof deployRoutine) => {
     const { deps, tx } = eventDeps();
@@ -2782,7 +2784,7 @@ describe("schedule tools with events", () => {
     const result = await update({ git: true });
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ webhookEnabled: false, githubEnabled: true }),
+        data: expect.objectContaining({ subscriptions: [{ kind: "git" }] }),
       }),
     );
     expect(result).toMatchObject({
@@ -2804,13 +2806,14 @@ describe("schedule tools with events", () => {
             timezone: "UTC",
             active: true,
             nextRunAt: null,
-            watch: { kind: "tool", tool: "list_deploys", track: ["id"] },
+            watch: {
+              kind: "tool",
+              tool: "list_deploys",
+              track: ["id"],
+              filter: { contains: ["production"] },
+            },
             threadId: "thread-1",
-            webhookEnabled: false,
-            githubEnabled: true,
-            messageProvider: null,
-            emailSenders: "domain",
-            eventFilters: { watch: { contains: ["production"] } },
+            subscriptions: [{ kind: "git" }, { kind: "email", senders: "domain" }],
           },
           {
             id: "routine-2",
@@ -2819,8 +2822,8 @@ describe("schedule tools with events", () => {
             timezone: "UTC",
             active: true,
             nextRunAt: null,
-            watch: { kind: "tool", tool: "list_items", track: ["id"] },
-            eventFilters: { watch: { contains: 42 } },
+            watch: { kind: "tool", tool: "list_items", track: ["id"], filter: { contains: 42 } },
+            subscriptions: [],
           },
         ]),
       },
