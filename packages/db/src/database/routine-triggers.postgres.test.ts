@@ -38,7 +38,7 @@ it.runIf(process.env.VERIFY_DATABASE === "1" && !!process.env.DATABASE_URL)(
       VALUES(true,$1,$2,$3,'["retired"]')`,
         [{ webhook: filter, watch: filter }, JSON.stringify([{ kind: "git" }, app, event]), watch],
       );
-      const upgrade = migration("20270319000000_routine_trigger_storage");
+      const upgrade = migration("20270319010000_routine_trigger_storage");
       await client.query(`UPDATE routines SET "eventFilters"=$1`, [{ unknown: filter }]);
       await expect(client.query(upgrade)).rejects.toThrow("Repair invalid routine triggers");
       await client.query("ROLLBACK");
@@ -73,6 +73,7 @@ it.runIf(process.env.VERIFY_DATABASE === "1" && !!process.env.DATABASE_URL)(
         watch: { ...watch, filter },
         active: false,
       });
+      // compat-shim(after v0.46.0): retire these old-writer checks once the deferred drop ships.
       await client.query(`UPDATE routines SET "messageProvider"='chat', "eventFilters"=$1`, [
         { chat: filter, watch: filter },
       ]);
@@ -96,7 +97,7 @@ it.runIf(process.env.VERIFY_DATABASE === "1" && !!process.env.DATABASE_URL)(
         active: false,
       });
       expect((await row()).eventFilters).toEqual({ email: filter });
-      await client.query(migration("20270319000001_drop_routine_trigger_columns"));
+      await client.query(migration("20270319010001_drop_routine_trigger_columns"));
       expect(await row()).toEqual({
         subscriptions,
         watch: { ...watch, filter: null },

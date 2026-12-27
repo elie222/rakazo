@@ -46,7 +46,7 @@ UPDATE routines r SET subscriptions = routine_legacy_subscriptions(r),
 WHERE subscriptions IS DISTINCT FROM routine_legacy_subscriptions(r)
    OR (watch IS NOT NULL AND "eventFilters" ? 'watch');
 
--- compat-shim(after v0.44.1): old writers send both representations, except
+-- Until the deferred migration, old writers send both representations, except
 -- that watch conditions live only in eventFilters. Run before projection.
 CREATE FUNCTION routine_previous_write() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
