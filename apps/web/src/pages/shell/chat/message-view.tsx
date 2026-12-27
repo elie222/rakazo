@@ -67,7 +67,6 @@ import { replyRendered } from "../../../lib/platform/reply-timing";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { AvatarDownloadMenu } from "../bots/avatar-download-menu";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
-import { ImportSetupCard } from "../bots/import-setup-card";
 import { PointSourceCard } from "../point-ask/point-ask-lazy";
 import { PointPanelContext } from "../point-ask/point-panel-context";
 import { QuoteWells, ReplyLine } from "./chat-context";
@@ -90,6 +89,10 @@ import { TrialUpgradeCard } from "./trial-upgrade-card";
 
 const ProductMessage = lazyComponent(() =>
   import("./product-message").then((module) => module.ProductMessage),
+);
+
+const ImportSetupCard = lazyComponent(() =>
+  import("../bots/import-setup-card").then((module) => module.ImportSetupCard),
 );
 
 const McpAppCard = lazyComponent(() =>
@@ -694,13 +697,17 @@ export const MessageView = memo(function MessageView({
           }
           if (block.kind === "import_setup") {
             return (
-              <div key={i} className="flex justify-start">
-                <ImportSetupCard
-                  botId={"botId" in artifactTarget ? artifactTarget.botId : message.botId}
-                  block={block}
-                  onOpen={onOpenImportSetup}
-                />
-              </div>
+              <ErrorBoundary key={i} fallback={<SectionLoadFailed />}>
+                <Suspense fallback={null}>
+                  <div className="flex justify-start">
+                    <ImportSetupCard
+                      botId={"botId" in artifactTarget ? artifactTarget.botId : message.botId}
+                      block={block}
+                      onOpen={onOpenImportSetup}
+                    />
+                  </div>
+                </Suspense>
+              </ErrorBoundary>
             );
           }
           if (block.kind === "mcp_approval") {
