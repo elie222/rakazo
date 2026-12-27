@@ -377,8 +377,8 @@ test("the primary bot starts quiet and changing it never transfers consent", asy
   await signup(page, `primary-${Date.now()}@rakazo.test`, "password12", "Robin");
   await completeOnboarding(page);
   await openBotSettings(page);
-  const primary = page.locator('[id$="-primary"][role="switch"]');
-  const suggestions = page.locator('[id$="-proactivity"][role="switch"]');
+  const primary = page.getByRole("switch", { name: "Primary bot", exact: true });
+  const suggestions = page.getByRole("switch", { name: "Proactive suggestions" });
   await expect(primary).toBeChecked();
   await expect(suggestions).not.toBeChecked();
   await suggestions.scrollIntoViewIfNeeded();

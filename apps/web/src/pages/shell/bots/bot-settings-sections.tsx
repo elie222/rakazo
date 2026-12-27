@@ -96,7 +96,7 @@ export function SwitchRow({
         <span>
           {label}
           {detail ? (
-            <span className="block text-xs text-muted-foreground mt-1">{detail}</span>
+            <span className="mt-1 block text-body-sm text-muted-foreground">{detail}</span>
           ) : null}
         </span>
       </FieldLabel>
