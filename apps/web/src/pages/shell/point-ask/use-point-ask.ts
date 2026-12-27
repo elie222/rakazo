@@ -51,6 +51,7 @@ export function usePointAsk({
     ...spaceQueries(me?.userId ?? null, spaceId ?? null).spaces.members.list.queryOptions({
       input: { spaceId: spaceId ?? "" },
     }),
+    refetchOnMount: "always",
     enabled: Boolean(bridge && spaceId && roster.some((bot) => bot.conversationMode === "shared")),
   });
   const sharedPointAskGrant = members.isSuccess ? members.data.sharedPointAskGrant : null;
@@ -104,12 +105,14 @@ export function usePointAsk({
     : pointDefaultBot(bots, activeBotId, Boolean(sharedPointAskGrant));
   const waiting =
     !state.botId &&
-    members.isPending &&
+    (members.isPending || members.fetchStatus !== "idle") &&
     roster.some((bot) => bot.id === activeBotId && bot.conversationMode === "shared");
   useEffect(() => {
     if (!bridge) return;
-    if (waiting && validOwner.current) return;
-    if (owner && validOwner.current) void bridge.setBots(choices, current, owner);
+    // Register ownership immediately for Live. No implicit bot until the
+    // refresh settles, even if the preloaded panel has cached Members data.
+    if (owner && validOwner.current)
+      void bridge.setBots(waiting ? [] : choices, waiting ? null : current, owner);
     else if (firstOwner.current) void bridge.close();
   }, [bridge, choices, current, owner, waiting]);
   useEffect(() => {

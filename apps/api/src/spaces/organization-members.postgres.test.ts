@@ -1287,6 +1287,19 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
         })
       ).status,
     ).toBe(200);
+    // An older handler would commit the downgrade before its handover fails.
+    const membership = { organizationId: owner.id, userId: member.id };
+    await expect(
+      system.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe("SET LOCAL app.point_ask_version = ''");
+        await tx.member.updateMany({ where: membership, data: { role: "guest" } });
+      }),
+    ).rejects.toThrow(/Reserved Space removal/);
+    expect(await system.member.findFirst({ where: membership })).toMatchObject({ role: "member" });
+    expect(await system.spaceMember.count({ where: membership })).toBe(2);
+    expect(
+      (await system.space.findUniqueOrThrow({ where: { id: spaceId } })).sharedPointAskGrant,
+    ).toBe(grant);
     const { id: botId } = await system.bot.create({
       data: { spaceId, userId: member.id, name: "Solo", color: "blue" },
     });

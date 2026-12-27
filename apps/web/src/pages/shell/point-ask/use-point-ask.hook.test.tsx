@@ -79,59 +79,78 @@ it("gives the desktop its owner and bots before the panel chunk loads, then catc
   }
 });
 
-it("waits for the active shared bot and invalidates unfinished picks on a destination change", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const setBots = vi.fn(async () => {});
-  const close = vi.fn(async () => {});
-  let push!: (state: RakazoDesktopPointAskState) => void;
-  vi.stubGlobal("rakazoDesktop", {
-    pointAsk: {
-      state: async () => null,
-      onState: (listener: typeof push) => {
-        push = listener;
-        return () => {};
+it.each([false, true])(
+  "registers Live ownership while waiting for shared eligibility (cached %s)",
+  async (cached) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const setBots = vi.fn(async () => {});
+    const close = vi.fn(async () => {});
+    let push!: (state: RakazoDesktopPointAskState) => void;
+    vi.stubGlobal("rakazoDesktop", {
+      pointAsk: {
+        state: async () => null,
+        onState: (listener: typeof push) => {
+          push = listener;
+          return () => {};
+        },
+        setBots,
+        close,
       },
-      setBots,
-      close,
-    },
-  });
-  window.rakazoDesktop = (globalThis as { rakazoDesktop?: Window["rakazoDesktop"] }).rakazoDesktop;
-  const host = document.body.appendChild(document.createElement("div"));
-  const root = createQueryRoot(host);
-  const me = { userId: "cold", spaceId: "s" } as Me;
-  const key = spaceQueries("cold", "s").spaces.members.list.queryKey({ input: { spaceId: "s" } });
-  const grant = crypto.randomUUID();
-  function Probe({ mode = "private" }: { mode?: string }) {
-    const bots = [
-      { id: "a", name: "A", conversationMode: mode, color: "#123456", threadId: "1" },
-      { id: "b", name: "B", conversationMode: "shared", color: "#123456", threadId: "2" },
-    ] as Bot[];
-    usePointAsk({ bots, activeBotId: "b", navigate: vi.fn(), me });
-    return null;
-  }
-  onlineManager.setOnline(false);
-  try {
-    await act(async () => root.render(<Probe />));
-    expect(setBots).not.toHaveBeenCalled();
-    await act(async () => {
+    });
+    window.rakazoDesktop = (
+      globalThis as { rakazoDesktop?: Window["rakazoDesktop"] }
+    ).rakazoDesktop;
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createQueryRoot(host);
+    const me = { userId: "cold", spaceId: "s" } as Me;
+    const key = spaceQueries("cold", "s").spaces.members.list.queryKey({ input: { spaceId: "s" } });
+    const grant = crypto.randomUUID();
+    function Probe({ mode = "private" }: { mode?: string }) {
+      const bots = [
+        { id: "a", name: "A", conversationMode: mode, color: "#123456", threadId: "1" },
+        { id: "b", name: "B", conversationMode: "shared", color: "#123456", threadId: "2" },
+      ] as Bot[];
+      usePointAsk({ bots, activeBotId: "b", navigate: vi.fn(), me });
+      return null;
+    }
+    if (cached)
       root.queryClient.setQueryData(key, {
         spaceName: "Home",
         members: [],
         canManage: true,
-        sharedPointAskGrant: grant,
+        sharedPointAskGrant: null,
       });
-      root.render(<Probe />);
-    });
-    expect(setBots).toHaveBeenLastCalledWith(expect.any(Array), "b", expect.any(String));
-    await act(async () => push({ phase: "picking", botId: "a", session: 2, sources: [] }));
-    expect(setBots).toHaveBeenLastCalledWith(expect.any(Array), null, expect.any(String));
-    await act(async () => root.render(<Probe mode="shared" />));
-    expect(close).toHaveBeenCalled();
-  } finally {
-    await act(async () => root.unmount());
-    root.queryClient.clear();
-    onlineManager.setOnline(true);
-    host.remove();
-    vi.unstubAllGlobals();
-  }
-});
+    onlineManager.setOnline(false);
+    try {
+      await act(async () => root.render(<Probe />));
+      expect(setBots).toHaveBeenCalledWith([], null, '["cold","s"]');
+      expect(setBots).not.toHaveBeenCalledWith(expect.anything(), "a", expect.anything());
+      await act(async () =>
+        push({ phase: "composing", startLive: true, botId: null, session: 1, sources: [] }),
+      );
+      expect(close).not.toHaveBeenCalled();
+      await act(async () => push({ phase: "picking", botId: null, session: 2, sources: [] }));
+      await act(async () => {
+        await root.queryClient.cancelQueries({ queryKey: key });
+        root.queryClient.setQueryData(key, {
+          spaceName: "Home",
+          members: [],
+          canManage: true,
+          sharedPointAskGrant: grant,
+        });
+        root.render(<Probe />);
+      });
+      expect(setBots).toHaveBeenLastCalledWith(expect.any(Array), "b", expect.any(String));
+      await act(async () => push({ phase: "picking", botId: "a", session: 2, sources: [] }));
+      expect(setBots).toHaveBeenLastCalledWith(expect.any(Array), null, expect.any(String));
+      await act(async () => root.render(<Probe mode="shared" />));
+      expect(close).toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+      root.queryClient.clear();
+      onlineManager.setOnline(true);
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  },
+);

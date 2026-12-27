@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
@@ -990,6 +991,50 @@ describePostgres("row-level security (PostgreSQL)", () => {
       }
     },
   );
+
+  it("quarantines only unreferenced draft crops, preserving ordinary and sent files", async () => {
+    const sql = await readFile(
+      new URL(
+        "../../prisma/migrations/20270321000000_point_ask_lifecycle/migration.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const client = await owner.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const ids = ["sent", "orphan", "normal"].map((name) => name + suffix);
+      for (const id of ids) {
+        await client.query(
+          `INSERT INTO artifacts(id,"spaceId","userId",name,"mimeType",size,hash,"storageKey","pointThreadId")
+          VALUES ($1,$2,$3,'sample.png','image/png',4,'sample',$1,$4)`,
+          [id, a.spaceId, a.userId, id === ids[2] ? null : a.threadId],
+        );
+      }
+      await client.query(
+        `INSERT INTO messages(id,"threadId",seq,role,blocks)
+        VALUES ($1,$2,999,'user',$3),($4,$5,999,'user',$6)`,
+        [
+          ids[0],
+          a.threadId,
+          JSON.stringify([{ kind: "image", artifactId: ids[0] }]),
+          ids[1],
+          b.threadId,
+          JSON.stringify([{ kind: "image", artifactId: ids[1] }]),
+        ],
+      );
+      // Replay the migration's data step inside this rolled-back fixture.
+      await client.query(sql.slice(sql.indexOf("UPDATE artifacts")));
+      const { rows } = await client.query(
+        'SELECT id FROM artifacts WHERE id=ANY($1) AND "pointPending"',
+        [ids],
+      );
+      expect(rows).toEqual([{ id: ids[1] }]);
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  });
 
   it("routes every bypass policy through the key check", async () => {
     const policies = await owner.prisma.$queryRaw<

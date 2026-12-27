@@ -201,6 +201,18 @@ describe("Point and Ask controller", () => {
     expect(liveWindowTarget(grant!)).toBeUndefined();
   });
 
+  it("confirms Live with an owner while the bot roster is loading", async () => {
+    const { point, confirmLive } = setup({ mac: true });
+    await point.activate(false, "pointer");
+    await flush();
+    const { session } = point.state()!;
+    expect(await point.shareWindow(session, true)).toBeUndefined();
+    expect(confirmLive).not.toHaveBeenCalled();
+    point.setBots([], null, "me");
+    await point.shareWindow(session, true);
+    expect(confirmLive).toHaveBeenCalledWith(expect.any(String), true, "me", undefined);
+  });
+
   it("binds hands-free mode to the approved desktop grant only", async () => {
     const { point, confirmLive } = setup({ mac: true });
     point.setBots([], null, "me");
