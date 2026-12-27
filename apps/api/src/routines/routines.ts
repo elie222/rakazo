@@ -430,6 +430,17 @@ export async function findRoutineTestRun(
   });
 }
 
+// Run.modelProvider and modelId track the model in use, which can change after startup.
+function manualModelSnapshot(pin: ReturnType<typeof routineRunModelPin>) {
+  return pin.modelProvider && pin.modelId
+    ? JSON.stringify([
+        canonicalPiProviderId(pin.modelProvider),
+        pin.modelId,
+        pin.thinkingLevel ?? null,
+      ])
+    : null;
+}
+
 /**
  * The run this person's earlier Run now is still working on, so pressing again returns it. Edited
  * instructions or another model set on the routine itself make it a new run. The lock makes
@@ -443,7 +454,25 @@ export async function findWorkingTestRun(
 ) {
   const { routine, threadId } = target;
   await advisoryLock(tx, "routine-run-now", `${routine.id}:${actor.userId}`);
-  const { modelProvider, modelId, ...pin } = routineRunModelPin(routine);
+  const pin = routineRunModelPin(routine);
+  const snapshot = manualModelSnapshot(pin);
+  const model: Prisma.RunWhereInput = snapshot
+    ? {
+        OR: [
+          { task: { routineModelSnapshot: snapshot } },
+          // compat-shim(after v0.46.0): earlier manual tasks kept only the run's pin.
+          {
+            task: { routineModelSnapshot: null },
+            modelPinned: true,
+            thinkingLevel: pin.thinkingLevel,
+            OR: [
+              { modelProvider: pin.modelProvider, modelId: pin.modelId },
+              { createdAt: { gte: routine.updatedAt } },
+            ],
+          },
+        ],
+      }
+    : { modelPinned: false, task: { routineModelSnapshot: null } };
   const runs = await tx.run.findMany({
     where: {
       spaceId: actor.spaceId,
@@ -451,14 +480,10 @@ export async function findWorkingTestRun(
       routineId: routine.id,
       threadId,
       status: { in: [...WORKING_RUN_STATUSES] },
-      modelPinned: false,
-      ...pin,
-      // A backup model that takes over replaces the run's model, but the routine stays unedited.
-      ...(pin.modelPinned && {
-        OR: [{ modelProvider, modelId }, { createdAt: { gte: routine.updatedAt } }],
-      }),
-      // Only a run started by hand saves this; a scheduled one never stands in for a press.
+      trigger: "routine",
+      // Scheduled runs have no manual instruction snapshot.
       task: { routinePromptSnapshot: true },
+      AND: [model],
     },
     orderBy: { createdAt: "desc" },
     select: { ...testRunSelect, task: { select: { prompt: true } } },
@@ -513,6 +538,12 @@ export async function createRoutineTestRun(
   nonce: string | undefined,
 ) {
   const { routine, botId, threadId } = target;
+  const currentModel = await tx.routine.findUnique({
+    where: { id: routine.id },
+    select: { modelProvider: true, modelId: true, thinkingLevel: true },
+  });
+  if (!currentModel) throw new IsolationError();
+  const pin = routineRunModelPin(currentModel);
   const task = await tx.task.create({
     data: {
       spaceId: actor.spaceId,
@@ -521,16 +552,12 @@ export async function createRoutineTestRun(
       userId: actor.userId,
       ...instructions,
       routinePromptSnapshot: true,
+      routineModelSnapshot: manualModelSnapshot(pin),
       status: "queued",
     },
   });
   // The bot may have switched chats since the target was read.
   await assertBotChatOpen(tx, threadId);
-  const currentModel = await tx.routine.findUnique({
-    where: { id: routine.id },
-    select: { modelProvider: true, modelId: true, thinkingLevel: true },
-  });
-  if (!currentModel) throw new IsolationError();
   return tx.run.create({
     data: {
       spaceId: actor.spaceId,
@@ -541,7 +568,7 @@ export async function createRoutineTestRun(
       status: "queued",
       trigger: "routine",
       routineId: routine.id,
-      ...routineRunModelPin(currentModel),
+      ...pin,
       clientNonce: nonce,
     },
     select: { ...testRunSelect, status: true },

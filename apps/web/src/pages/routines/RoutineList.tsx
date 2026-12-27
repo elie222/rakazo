@@ -10,6 +10,7 @@ import {
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { routineEventFilterText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
+import type { RoutineModels } from "@rakazo/i18n/routine-model";
 import { Button, Empty, EmptyHeader, EmptyMedia, EmptyTitle, Switch } from "@rakazo/ui-web";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -83,6 +84,7 @@ function finishedOneShot(routine: Routine): boolean {
 
 export function RoutineList({
   routines,
+  models,
   loaded,
   runningRoutineId,
   onCreate,
@@ -95,6 +97,7 @@ export function RoutineList({
   /** The first few routines only, for a panel that links to the whole list. */
   preview?: boolean;
   routines: Routine[];
+  models?: RoutineModels;
   /** False while a bot's routines are still loading for the first time. */
   loaded: boolean;
   runningRoutineId?: string;
@@ -130,6 +133,7 @@ export function RoutineList({
             <RoutineListRow
               key={routine.id}
               routine={routine}
+              model={models?.display(routine)}
               running={runningRoutineId === routine.id}
               onOpen={() => onEdit(routine)}
               onRun={onRun}
@@ -164,6 +168,7 @@ export function RoutineList({
         <RoutineListRow
           key={routine.id}
           routine={routine}
+          model={models?.display(routine)}
           running={runningRoutineId === routine.id}
           onOpen={() => onEdit(routine)}
           onRun={onRun}
@@ -188,6 +193,7 @@ export function RoutineList({
 
 function RoutineListRow({
   routine,
+  model,
   running,
   onOpen,
   onRun,
@@ -195,6 +201,7 @@ function RoutineListRow({
   onToggle,
 }: {
   routine: Routine;
+  model?: ReturnType<RoutineModels["display"]>;
   running: boolean;
   onOpen: () => void;
   onRun: ((routine: Routine) => void) | undefined;
@@ -223,8 +230,12 @@ function RoutineListRow({
               {routineTriggerSummary(routine, scheduleLabels, i18n.locale)}
             </span>
             <OwnerLabel routine={routine} />
-            {routine.modelProvider && routine.modelId ? (
-              <span className="truncate">{routine.modelId}</span>
+            {model?.status ? <span>{model.status}</span> : null}
+            {model ? (
+              <span className="flex min-w-0 flex-wrap gap-x-2">
+                <span className="truncate">{model.name}</span>
+                {model.thinkingLabel ? <span>{model.thinkingLabel}</span> : null}
+              </span>
             ) : null}
           </span>
         </span>

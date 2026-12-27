@@ -16,6 +16,7 @@ import {
   routineEndError,
   routineEnded,
   routineEndInZone,
+  routineModelPatch,
   routineNoticeTarget,
   runBeforeEnd,
   stableStringify,
@@ -37,7 +38,6 @@ import type {
 } from "@rakazo/contracts";
 import {
   botAllowsUserComputer,
-  canonicalPiProviderId,
   hasNonLegacySubscriptions,
   isNonLegacySubscription,
   legacyRoutineFromSubscriptions,
@@ -536,35 +536,14 @@ export function routinesRoutes(ctx: RouterContext) {
         if (input.subscriptions !== undefined) {
           await assertAppTriggerSubscriptions(deps, context.actor, input.subscriptions);
         }
-        const modelProvider =
-          input.modelProvider === undefined ? existing.modelProvider : input.modelProvider;
-        const modelId = input.modelId === undefined ? existing.modelId : input.modelId;
-        const hasModel = Boolean(modelProvider && modelId);
-        const modelChanged =
-          canonicalPiProviderId(modelProvider ?? "") !==
-            canonicalPiProviderId(existing.modelProvider ?? "") || modelId !== existing.modelId;
-        const touchesModel =
+        const model =
           input.modelProvider !== undefined ||
           input.modelId !== undefined ||
-          input.thinkingLevel !== undefined;
-        if (Boolean(modelProvider) !== Boolean(modelId)) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: "Model provider and model id must both be set or both cleared",
-          });
-        }
-        if (input.thinkingLevel && !hasModel) {
-          throw new ORPCError("BAD_REQUEST", { message: "Pick a model for this routine first" });
-        }
-        // A thinking level belongs to a model, so changing the model resets it.
-        const thinkingLevel = !hasModel
-          ? null
-          : input.thinkingLevel === undefined
-            ? modelChanged
-              ? null
-              : existing.thinkingLevel
-            : input.thinkingLevel;
-        if (modelChanged) {
-          await assertRoutineModel(deps, context.actor, { modelProvider, modelId }, codexCatalog);
+          input.thinkingLevel !== undefined
+            ? routineModelPatch(input, existing)
+            : undefined;
+        if (model?.validate) {
+          await assertRoutineModel(deps, context.actor, model.patch, codexCatalog);
         }
         // A stored watch that no longer reads is still the routine's trigger until it is replaced.
         const keepsUnreadableWatch = input.watch === undefined && existing.watch != null && !watch;
@@ -718,7 +697,7 @@ export function routinesRoutes(ctx: RouterContext) {
               ...(nextSubscriptions !== undefined
                 ? { subscriptions: { equals: existing.subscriptions as Prisma.InputJsonValue } }
                 : {}),
-              ...(touchesModel
+              ...(model
                 ? {
                     modelProvider: existing.modelProvider,
                     modelId: existing.modelId,
@@ -759,7 +738,7 @@ export function routinesRoutes(ctx: RouterContext) {
                         } as Prisma.InputJsonValue)
                       : Prisma.DbNull,
                   }),
-              ...(touchesModel ? { modelProvider, modelId, thinkingLevel } : {}),
+              ...model?.patch,
               ...(watchChanged && !sameMcpEvent && !sameRestockTarget
                 ? { watchState: Prisma.DbNull }
                 : {}),

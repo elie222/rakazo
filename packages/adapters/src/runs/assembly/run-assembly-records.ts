@@ -51,6 +51,7 @@ import { isUnverifiedSenderClientNonce } from "../../messaging/intake/message-no
 import { resolveMainModelSettings } from "../../models/model-roles.js";
 import {
   findConnectedModelCredential,
+  readyModelConnection,
   runModelChoice,
   UNKNOWN_PROVIDER_MODEL,
 } from "../../models/model-selection.js";
@@ -478,9 +479,26 @@ export async function loadRunRecords(
     initialBotCommandEnvironment[commandVariableName(credentialProxy.credentialName)]
       ? credentialProxyInstruction(credentialProxy.displayName)
       : undefined;
-  // modelPinned distinguishes the captured choice from an attempt's recorded model. A model the
-  // Space locks wins over both, keeping the bot's thinking level unless it was for another model.
-  const ownChoice = runModelChoice(run, bot);
+  // A new routine turn follows the bot when its own connection went away. A saved
+  // turn must resume on its original model, and a Space lock always wins.
+  const routineConnection =
+    run.modelPinned &&
+    (run.trigger === "routine" || run.trigger === "webhook") &&
+    !policy.model &&
+    !parts.saved.storedTurnCheckpoint &&
+    run.modelProvider &&
+    run.modelId
+      ? await readyModelConnection(
+          deps.prisma,
+          deps.secretStore,
+          run,
+          run.modelProvider,
+          run.modelId,
+          { codexCatalog: deps.codexCatalog, allowPrivateEndpoint: deps.mcpAllowPrivateEndpoint },
+        )
+      : undefined;
+  const routineFallback = Boolean(routineConnection && !routineConnection.credential);
+  const ownChoice = runModelChoice(routineFallback ? { ...run, modelPinned: false } : run, bot);
   const modelChoice = policy.model
     ? {
         modelProvider: policy.model.provider,
@@ -496,14 +514,15 @@ export async function loadRunRecords(
   const hasModelOverride = Boolean(modelChoice.modelProvider && modelChoice.modelId);
   const [overrideCredential, privateMemberUserId] = await Promise.all([
     !pinnedTurnModels && hasModelOverride && modelChoice.modelProvider
-      ? findConnectedModelCredential(
+      ? (routineConnection?.credential ??
+        findConnectedModelCredential(
           deps.prisma,
           deps.secretStore,
           run,
           modelChoice.modelProvider,
           modelChoice.modelId,
           { preferredCredentialId: modelChoice.modelCredentialId },
-        )
+        ))
       : Promise.resolve(null),
     privateMemberOfRun(deps.prisma, run, thread),
   ]);
@@ -582,6 +601,7 @@ export async function loadRunRecords(
     agentEnvironmentInstruction,
     shellProxyInstruction,
     modelChoice,
+    routineFallback,
     policy,
     modelLocked: Boolean(policy.model),
     composerModelPicker: runUser.ok && runUser.value?.composerModelPicker === true,

@@ -1,12 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import type { CodexLiveCatalog, parseModelSecret } from "@rakazo/adapters";
-import {
-  assertModelProviderAllowed,
-  assertPersonalCliAvailable,
-  connectablePersonalCli,
-  findConnectedModelCredential,
-  validateConnectedModelChoice,
-} from "@rakazo/adapters";
+import { assertRoutineModelChoice, findConnectedModelCredential } from "@rakazo/adapters";
 import type { Actor, ModelDisconnectPreview } from "@rakazo/contracts";
 import {
   MAX_MODEL_DISCONNECT_NAMES,
@@ -242,25 +236,19 @@ export async function modelDisconnectPreview(
 export async function assertRoutineModel(
   deps: RouterDeps,
   actor: Actor,
-  model: { modelProvider?: string | null; modelId?: string | null },
+  model: { modelProvider?: string | null; modelId?: string | null; thinkingLevel?: string | null },
   codexCatalog: CodexLiveCatalog,
 ) {
-  if (!model.modelProvider || !model.modelId) return;
-  assertModelProviderAllowed(model.modelProvider);
-  if (connectablePersonalCli(model.modelProvider)) {
-    await assertPersonalCliAvailable(model.modelProvider, {
+  return assertRoutineModelChoice(
+    {
       prisma: deps.prisma,
+      secretStore: deps.secrets,
+      codexCatalog,
+      mcpAllowPrivateEndpoint: deps.env?.mcpAllowPrivateEndpoint,
       billingEnabled: deps.billing?.modelCreditsEnabled,
       ...deps.personalCli,
-    });
-  }
-  const message = await validateConnectedModelChoice(
-    deps.prisma,
-    deps.secrets,
+    },
     actor,
-    model.modelProvider,
-    model.modelId,
-    { codexCatalog },
+    model,
   );
-  if (message) throw new ORPCError("BAD_REQUEST", { message });
 }

@@ -764,14 +764,18 @@ export async function findConnectedModelCredential(
 }
 
 /** Whether runtime selection finds a readable connection that does not require sign-in again. */
-export async function hasReadyModelCredential(
+export async function hasReadyModelCredential(...args: Parameters<typeof readyModelConnection>) {
+  return Boolean((await readyModelConnection(...args)).credential);
+}
+
+export async function readyModelConnection(
   prisma: PrismaClient,
   secretStore: Pick<SecretStore, "load">,
   actor: Pick<Actor, "userId" | "spaceId">,
   provider: string,
   modelId: string,
   resolution: ConnectedModelResolution & { allowPrivateEndpoint?: boolean } = {},
-): Promise<boolean> {
+) {
   const reads = resolution.reads ?? new Map();
   const lookup = { ...resolution, reads };
   const credential = await findConnectedModelCredential(
@@ -782,15 +786,11 @@ export async function hasReadyModelCredential(
     modelId,
     lookup,
   );
-  if (!credential) return false;
-  const secret = await loadModelSecret(
-    prisma,
-    secretStore,
-    actor.userId,
-    credential.secretId,
-    reads,
-  );
-  if (!secret || (secret.kind === "oauth" && secret.reconnectRequired)) return false;
+  if (!credential) return { error: PINNED_PROVIDER_NOT_CONNECTED };
+  const { userId } = actor;
+  const secret = await loadModelSecret(prisma, secretStore, userId, credential.secretId, reads);
+  if (!secret || (secret.kind === "oauth" && secret.reconnectRequired))
+    return { error: PINNED_PROVIDER_NOT_CONNECTED };
   if (secret.kind === "openai_compatible") {
     try {
       const url = assertAllowedOpenAiCompatibleUrl(secret.baseUrl, {
@@ -803,21 +803,19 @@ export async function hasReadyModelCredential(
       );
     } catch (error) {
       if (!(error instanceof ConnectionSetupError)) throw error;
-      return false;
+      return { error: PINNED_PROVIDER_NOT_CONNECTED };
     }
   }
-  if (
-    await validateSelectedModelChoice(
-      prisma,
-      secretStore,
-      actor,
-      provider,
-      modelId,
-      credential,
-      lookup,
-    )
-  )
-    return false;
+  const error = await validateSelectedModelChoice(
+    prisma,
+    secretStore,
+    actor,
+    provider,
+    modelId,
+    credential,
+    lookup,
+  );
+  if (error) return { error };
   const auth = await readStoredModelAuth(
     prisma,
     secretStore,
@@ -829,7 +827,9 @@ export async function hasReadyModelCredential(
     undefined,
     reads,
   );
-  return auth.status === "ready";
+  if (auth.status !== "ready")
+    return { error: auth.status === "rejected" ? auth.message : PINNED_PROVIDER_NOT_CONNECTED };
+  return { credential, secret };
 }
 
 export type BotModelChangeDeps = {

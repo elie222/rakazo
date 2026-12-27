@@ -14,6 +14,7 @@ import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useThemedStyles } from "../lib/native/native";
 import { iosAtLeast } from "../lib/native/native-controls";
 import { deviceTimeZone } from "../lib/routines/routine";
+import { useRoutineModels } from "../lib/routines/routine-model";
 import {
   loadBotRoutines,
   removeBotRoutine,
@@ -28,6 +29,7 @@ export default function Routines() {
   const styles = useThemedStyles(createStyles);
   const { botId = "", name } = useLocalSearchParams<{ botId?: string; name?: string }>();
   const { routines, error } = useBotRoutines(botId);
+  const models = useRoutineModels(botId);
   const [deleting, setDeleting] = useState(false);
 
   async function remove(routine: Routine) {
@@ -89,6 +91,7 @@ export default function Routines() {
         {header}
         <RoutineList
           routines={routines}
+          models={models}
           timeZone={deviceTimeZone()}
           canDelete={!deleting}
           onOpen={(routine) =>

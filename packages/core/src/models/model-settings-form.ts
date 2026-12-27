@@ -266,6 +266,14 @@ export function modelThinkingLevels(
   return probedLevels?.length ? [...probedLevels] : (entry?.thinkingLevels ?? []);
 }
 
+/** A routine can turn thinking off explicitly. A model with no on levels needs no picker. */
+export function modelPickerThinkingLevels(
+  ...args: Parameters<typeof modelThinkingLevels>
+): ThinkingLevel[] {
+  const levels = modelThinkingLevels(...args);
+  return levels.some((level) => level !== "off") ? levels : [];
+}
+
 function compatibleLevels(
   credential: Partial<SettingsCredential>,
   modelId: string,
@@ -278,7 +286,7 @@ function compatibleLevels(
       : ownModelThinkingLevels(credential, modelId);
   return Array.isArray(reported) && reported.length
     ? [...reported]
-    : [...compatibleThinkingLevels(protocol)];
+    : ["off", ...compatibleThinkingLevels(protocol)];
 }
 
 /**

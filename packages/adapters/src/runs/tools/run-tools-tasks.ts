@@ -24,6 +24,7 @@ import {
 import { taskCatalogFromTool } from "../../tasks/task-catalog.js";
 import { cardName } from "../../tools/fleet-tools.js";
 import { fitRoutineList, readRoutine } from "../../tools/routine-list-view.js";
+import { scheduleModelFields } from "../../tools/schedule/schedule-model.js";
 import type { ScheduleToolDeps } from "../../tools/schedule-tools.js";
 import {
   cancelScheduleFromTool,
@@ -365,6 +366,7 @@ function scheduleUpdateInput(args: Record<string, unknown>) {
   const expectedPrompt = typeof expected?.prompt === "string" ? expected.prompt : undefined;
   return {
     routineId: String(args.routineId ?? ""),
+    ...scheduleModelFields(args),
     name: isScheduleValueProvided(args.name) ? String(args.name) : undefined,
     prompt: isScheduleValueProvided(args.prompt) ? String(args.prompt) : undefined,
     promptEdits: textEditsGiven(args.promptEdits) ? args.promptEdits : undefined,
@@ -417,7 +419,16 @@ async function onScheduleUpdateCall<T>(
 }
 
 /** Arguments the comparison cannot represent faithfully keep the generic approval card. */
-const PLAIN_CARD_FIELDS = ["delayMinutes", "delaySeconds", "on", "everyMinutes", "endAt", "watch"];
+const PLAIN_CARD_FIELDS = [
+  "delayMinutes",
+  "delaySeconds",
+  "on",
+  "everyMinutes",
+  "endAt",
+  "watch",
+  "model",
+  "thinkingLevel",
+];
 
 /** The stored name and prompt an approval of a routine edit pins, each for a field the call writes. */
 type RoutineBaseline = { name?: string; prompt?: string };

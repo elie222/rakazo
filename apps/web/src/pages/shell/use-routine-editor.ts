@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { Bot, Routine, ThinkingLevel, ThreadSnapshot } from "@rakazo/contracts";
+import type { Bot, Routine, ThreadSnapshot } from "@rakazo/contracts";
 import { isIdentityConfirmationRequired } from "@rakazo/contracts";
 import {
   cronFromPreset,
@@ -10,6 +10,7 @@ import {
   routineCopy,
   routineDraftEndsAt,
   routineEndUpdate,
+  routineModelUpdate,
   routinePreferenceUpdate,
   routineSubscriptionUpdate,
   zonedDateTime,
@@ -20,7 +21,6 @@ import { toast } from "@rakazo/ui-web";
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { REVEAL_MS } from "../../components/vault/VaultItemDetail";
-import { parseModelOptionKey } from "../../lib/models/model-catalog";
 import type { createSpaceRpc } from "../../lib/query/rpc";
 import { sharedInflight } from "../../lib/query/shared-inflight";
 import { errorCode, errorText } from "../../lib/query/user-error";
@@ -311,14 +311,7 @@ export function useRoutineEditor({
               watch !== null,
               routineDraftEventTriggered(routineDraft),
             );
-            const model = routineDraft.modelKey ? parseModelOptionKey(routineDraft.modelKey) : null;
-            const routineModel = {
-              modelProvider: model?.provider ?? null,
-              modelId: model?.modelId ?? null,
-              thinkingLevel: (model && routineDraft.thinkingLevel
-                ? routineDraft.thinkingLevel
-                : null) as ThinkingLevel | null,
-            };
+            const routineModel = routineModelUpdate(routineDraft, targetRoutine);
             let saved: Routine;
             if (targetRoutine) {
               const armOneShot = routineNeedsOneShotArm(targetRoutine, crons);
@@ -373,11 +366,7 @@ export function useRoutineEditor({
                   prompt,
                   eventTriggered: routineDraftEventTriggered(routineDraft),
                 }),
-                ...(routineModel.modelProvider !== targetRoutine.modelProvider ||
-                routineModel.modelId !== targetRoutine.modelId ||
-                routineModel.thinkingLevel !== targetRoutine.thinkingLevel
-                  ? routineModel
-                  : {}),
+                ...routineModel,
                 ...(runAt ? { runAt } : {}),
                 ...routineEndUpdate(targetRoutine, routineDraft.endsOn, repeats),
               });

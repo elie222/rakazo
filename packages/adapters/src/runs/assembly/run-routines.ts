@@ -522,6 +522,7 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
       routinePromptLength: true,
       routinePromptPluginFree: true,
       routinePromptSnapshot: true,
+      routineModelSnapshot: true,
     },
   });
   if (!task) {
@@ -577,6 +578,7 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           routinePromptLength: task.routinePromptLength,
           routinePromptPluginFree: task.routinePromptPluginFree,
           routinePromptSnapshot: task.routinePromptSnapshot,
+          routineModelSnapshot: task.routineModelSnapshot,
           status: "queued",
         },
       });

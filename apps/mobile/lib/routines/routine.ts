@@ -3,6 +3,7 @@ import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
 import { formatCron, formatRoutineEnd } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { routineEventFilterText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
+import type { RoutineModels } from "@rakazo/i18n/routine-model";
 import { dateLocaleForUi, getActiveUiLocale } from "../i18n/i18n";
 
 /** Triggers set up on web. Mobile lists them and can remove them; of these it adds only a webhook. */
@@ -87,21 +88,30 @@ export function routineTriggerRows(routine: Routine, deviceTimeZone: string | un
  * A list row: the schedule, its zone only when it isn't the device's, "Paused" only when paused,
  * and its owner's name only when it is another member's.
  */
-export function routineRowDetail(routine: Routine, deviceTimeZone: string | undefined): string {
+export function routineRowDetail(
+  routine: Routine,
+  deviceTimeZone: string | undefined,
+  status?: string | null,
+): string {
   return [
     routineSchedule(routine, routine.timezone === deviceTimeZone ? undefined : routine.timezone),
     routine.active ? (routine.scheduleDelayed ? t`Schedule delayed` : "") : t`Paused`,
     routine.runsAs && !routine.runsAs.isViewer ? routine.runsAs.name : "",
+    status,
   ]
     .filter(Boolean)
     .join(", ");
 }
 
 /** A list row's name for screen readers, with whether its switch is on. */
-export function routineRowLabel(routine: Routine): string {
-  return routine.active
+export function routineRowLabel(
+  routine: Routine,
+  model?: ReturnType<RoutineModels["display"]>,
+): string {
+  const label = routine.active
     ? t`${ph({ name: routine.name })}, On`
     : t`${ph({ name: routine.name })}, Off`;
+  return [label, model?.status, model?.summary].filter(Boolean).join(", ");
 }
 
 /** The device's IANA time zone, or undefined when the runtime can't tell. */

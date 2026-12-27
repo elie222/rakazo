@@ -15,6 +15,7 @@ import {
   routineDraftEndsAt,
   routineEndUpdate,
   routineEventTriggered,
+  routineModelUpdate,
   routinePreferenceUpdate,
   routineSubscriptionUpdate,
 } from "@rakazo/core";
@@ -41,6 +42,8 @@ type MobileSpaceEventDraft = {
  */
 export type MobileRoutineDraft = RoutineDraft &
   Partial<Pick<Routine, RoutineWebTrigger>> & {
+    modelKey?: string;
+    thinkingLevel?: string;
     /** Set once the owner flips "Use my computer"; see Routine.useComputer. */
     useComputer?: boolean;
     /** Space event subscriptions edited on mobile; undefined keeps whatever the routine already has. */
@@ -160,7 +163,7 @@ function sameCrons(a: string[], b: string[]): boolean {
 
 /**
  * What an update would change, compared as the editor writes it. Web-only triggers are sent
- * only when changed here, and the routine's own model never is, so the server keeps them.
+ * only when changed here.
  */
 function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
   const crons = draft.schedules.map(cronFromPreset);
@@ -201,6 +204,7 @@ function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
 
     ...(draft.active !== routine.active ? { active: draft.active } : {}),
     ...routinePreferenceUpdate(draft, routine),
+    ...routineModelUpdate(draft, routine),
     ...(validatedEvents
       ? routineSubscriptionUpdate(routine, [
           ...subscriptionsFromLegacyRoutine(effectiveLegacy),
@@ -234,6 +238,7 @@ export function routineDraftChanged(draft: MobileRoutineDraft, routine: Routine 
       draft.name.trim() ||
         draft.prompt.trim() ||
         draft.schedules.length ||
+        draft.modelKey ||
         draft.emailSenders ||
         draft.webhookEnabled ||
         draft.messageProvider ||
@@ -268,8 +273,7 @@ export function routineSaveRequest(
   /** The device's zone, for a new routine that isn't a copy. */
   timezone: string,
   /**
-   * For a new routine started as a copy: the triggers and settings it keeps from it. Not its model,
-   * which this editor can't change and the copier may not have connected.
+   * A copy keeps the triggers but starts on the bot's model, since the copier has their own connections.
    */
   copyOf: Routine | null = null,
 ): RoutineSaveRequest {
@@ -336,6 +340,7 @@ export function routineSaveRequest(
         crons,
         timezone: zone,
         active: draft.active,
+        ...(draft.modelKey ? routineModelUpdate(draft) : {}),
         sendToMessagingApp: draft.sendToMessagingApp,
         ...(endsAt ? { endsAt } : {}),
         notify: kept?.notify ?? true,

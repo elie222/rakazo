@@ -1,6 +1,7 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { Routine } from "@rakazo/contracts";
+import type { RoutineModels } from "@rakazo/i18n/routine-model";
 import { ScrollView, StyleSheet } from "react-native";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
@@ -10,6 +11,7 @@ import { SettingsGroup, SettingsRow, useStackedSettings } from "../settings/sett
 
 export type RoutineListProps = {
   routines: Routine[];
+  models?: RoutineModels;
   timeZone: string | undefined;
   /** False while a delete is in flight. */
   canDelete: boolean;
@@ -21,6 +23,7 @@ export type RoutineListProps = {
 /** Settings-style rows; iOS adds the system swipe to delete. Here a long press deletes. */
 export function RoutineList({
   routines,
+  models,
   timeZone,
   canDelete,
   onOpen,
@@ -39,13 +42,14 @@ export function RoutineList({
     >
       <SettingsGroup>
         {routines.map((routine) => {
+          const model = models?.display(routine);
           const deleteLabel = t`Delete ${ph({ name: routine.name })}`;
           const switchLabel = t`Active: ${ph({ name: routine.name })}`;
           return (
             <SettingsRow
               key={routine.id}
               accessibilityRole="button"
-              accessibilityLabel={routineRowLabel(routine)}
+              accessibilityLabel={routineRowLabel(routine, model)}
               // The row is one element for screen readers, so its switch and delete are actions.
               accessibilityActions={[
                 { name: "toggle", label: switchLabel },
@@ -57,7 +61,9 @@ export function RoutineList({
                   : onToggle(routine, !routine.active)
               }
               title={routine.name}
-              detail={routineRowDetail(routine, timeZone)}
+              detail={[routineRowDetail(routine, timeZone, model?.status), model?.summary]
+                .filter(Boolean)
+                .join("\n")}
               onPress={() => onOpen(routine)}
               onLongPress={canDelete ? () => onDelete(routine) : undefined}
               trailing={

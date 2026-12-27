@@ -50,6 +50,8 @@ import {
   routineEventsFor,
   webhookKeyStore,
 } from "./schedule-events.js";
+import type { ScheduleModelFields } from "./schedule-model.js";
+import { scheduleBotError, scheduleModelPatch, scheduleModelView } from "./schedule-model.js";
 import { carriedRunAtForTimezone } from "./schedule-timezone.js";
 
 /**
@@ -79,7 +81,7 @@ const WATCH_RETIME_ERROR =
  */
 export async function updateScheduleFromTool(
   deps: ScheduleToolDeps,
-  input: {
+  input: ScheduleModelFields & {
     spaceId: string;
     botId: string;
     userId: string;
@@ -162,6 +164,8 @@ export async function updateScheduleFromTool(
     (input.name !== undefined ||
       input.prompt !== undefined ||
       editsPrompt ||
+      input.model !== undefined ||
+      input.thinkingLevel !== undefined ||
       input.sendToMessagingApp !== undefined ||
       input.inChat !== undefined ||
       input.timezone !== undefined ||
@@ -177,6 +181,13 @@ export async function updateScheduleFromTool(
     };
   }
 
+  if (input.model !== undefined || input.thinkingLevel !== undefined) {
+    const refusal = await scheduleBotError(deps.prisma, input);
+    if (refusal) return refusal;
+  }
+  const model = await scheduleModelPatch(deps, input, existing);
+  if ("error" in model) return model;
+  const { patch } = model;
   if (editsPrompt) {
     const edited = editText(existing.prompt, input.promptEdits, "promptEdits", "the prompt");
     if (!edited.ok) return { error: edited.error };
@@ -225,6 +236,7 @@ export async function updateScheduleFromTool(
     watchChanged && watch?.kind === "tool" ? { ...watch, ...watchBinding(existing) } : watch;
   if (
     !retime &&
+    !patch &&
     !watchChanged &&
     !edit.filters &&
     name === undefined &&
@@ -339,6 +351,7 @@ export async function updateScheduleFromTool(
     // An unchanged prompt is not echoed; an edited one appears only in `changes`, before and after.
     changes: routineChanges(
       {
+        ...scheduleModelView(existing),
         name: existing.name,
         prompt: existing.prompt,
         sendToMessagingApp: existing.sendToMessagingApp,
@@ -349,6 +362,7 @@ export async function updateScheduleFromTool(
         on: routineEventsView(storedEvents),
       },
       {
+        ...scheduleModelView(patch ?? existing),
         name: name ?? existing.name,
         prompt: prompt ?? existing.prompt,
         sendToMessagingApp: sendToMessagingApp ?? existing.sendToMessagingApp,
@@ -404,6 +418,13 @@ export async function updateScheduleFromTool(
       userId: existing.userId,
       id: existing.id,
       bot: { archivedAt: null },
+      ...(patch
+        ? {
+            modelProvider: existing.modelProvider,
+            modelId: existing.modelId,
+            thinkingLevel: existing.thinkingLevel,
+          }
+        : {}),
       ...(timingChanged ? { active: existing.active, nextRunAt: existing.nextRunAt } : {}),
       // A watch added since the read keeps its routine alongside the chat; a new interval applies
       // only to the watch it was read with.
@@ -416,6 +437,7 @@ export async function updateScheduleFromTool(
       ...(expectedPrompt !== undefined ? { prompt: expectedPrompt } : {}),
     },
     data: {
+      ...patch,
       ...(name === undefined ? {} : { name }),
       ...(prompt === undefined ? {} : { prompt }),
       ...(sendToMessagingApp === undefined ? {} : { sendToMessagingApp }),
@@ -443,7 +465,7 @@ export async function updateScheduleFromTool(
   if (count === 0) {
     return {
       error:
-        timingChanged || input.expected || editsPrompt
+        timingChanged || patch || input.expected || editsPrompt
           ? "The schedule changed while saving. Call schedule_list and try again."
           : "Schedule not found.",
     };

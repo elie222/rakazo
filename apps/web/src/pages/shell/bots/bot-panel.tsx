@@ -18,6 +18,7 @@ import {
 } from "@rakazo/contracts";
 import { botModelKey, botModelState, composerDraftKey } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { routineModels } from "@rakazo/i18n/routine-model";
 import {
   Button,
   DropdownMenu,
@@ -339,6 +340,15 @@ export function BotSettings({
     modelKey,
   });
   const lockedModel = useMemberLimits().model;
+  const models = routines?.routines.length
+    ? routineModels({
+        bot,
+        me,
+        credentials: credentialsQuery.data,
+        catalog: catalogQuery.data,
+        locked: lockedModel,
+      })
+    : undefined;
   const lockedModelLabel = lockedModel
     ? (catalog
         .map(localizeModelEntry)
@@ -654,7 +664,7 @@ export function BotSettings({
           {headerButtons}
         </PanelHeader>
       ) : null}
-      {view === "routines" && routines ? <RoutineList {...routines} /> : null}
+      {view === "routines" && routines ? <RoutineList {...routines} models={models} /> : null}
       {view === "pages" ? <PagesList botId={bot.id} /> : null}
       {/* Stays mounted so drafts and the open sections survive a visit to a whole list. */}
       <div hidden={view !== "settings"}>
@@ -782,7 +792,7 @@ export function BotSettings({
                 ) : null
               }
             >
-              <RoutineList {...routines} preview />
+              <RoutineList {...routines} models={models} preview />
             </PanelSection>
           ) : null}
           <PagesList botId={bot.id} preview={{ onOpenAll: () => onViewChange?.("pages") }} />

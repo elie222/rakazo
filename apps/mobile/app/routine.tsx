@@ -4,6 +4,7 @@ import type { Routine } from "@rakazo/contracts";
 import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import {
   botChatApps,
+  botModelKey,
   chatConnections,
   cronFromPreset,
   defaultCronPreset,
@@ -36,7 +37,7 @@ import {
 } from "../components/settings/settings-group";
 import { WebhookKeyButton } from "../components/thread/routine-event-row";
 import { GrowingTextInput } from "../components/ui/growing-text-input";
-import { MenuPickerMenu } from "../components/ui/menu-picker";
+import { MenuPicker, MenuPickerMenu } from "../components/ui/menu-picker";
 import { errorText } from "../lib/api/user-error";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import { useDateLocale } from "../lib/i18n/i18n";
@@ -58,6 +59,7 @@ import {
   routineSpaceEvents,
   WebhookKeyForbiddenError,
 } from "../lib/routines/routine-draft";
+import { useRoutineModels } from "../lib/routines/routine-model";
 import {
   removeBotRoutine,
   saveBotRoutine,
@@ -193,6 +195,7 @@ function RoutineView({
     save: (_, send) => send("routines/testRun", { routineId: routine.id }),
     onFailed: (cause) => Alert.alert(t`Could not run routine`, errorText(cause, t`Try again.`)),
   });
+  const model = useRoutineModels(botId).display(routine);
   const triggers = routineTriggerRows(routine, deviceTimeZone());
   const webhookLabel = routineWebTriggers(routine).find(
     (trigger) => trigger.key === "webhookEnabled",
@@ -308,6 +311,17 @@ function RoutineView({
       </SettingsGroup>
       <SettingsGroup>
         <SettingsRow
+          key="model"
+          title={t`Model`}
+          value={model.name}
+          detail={model.status ?? undefined}
+        />
+        {model.thinking ? (
+          <SettingsRow key="thinking" title={t`Thinking`} value={model.thinking} />
+        ) : null}
+      </SettingsGroup>
+      <SettingsGroup>
+        <SettingsRow
           key="runs"
           accessibilityRole="button"
           title={t`Run history`}
@@ -381,8 +395,18 @@ function RoutineEditor({
   // The routine as it was when Edit opened; a save sends only what changed since.
   const [base] = useState(routine);
   const [draft, setDraft] = useState<MobileRoutineDraft>(() =>
-    base ? draftFromRoutine(base) : template ? draftFromRoutine(template) : emptyRoutineDraft(),
+    base
+      ? {
+          ...draftFromRoutine(base),
+          modelKey: botModelKey(base),
+          thinkingLevel: base.thinkingLevel ?? "",
+        }
+      : template
+        ? draftFromRoutine(template)
+        : emptyRoutineDraft(),
   );
+  const models = useRoutineModels(botId);
+  const picker = models.picker(draft.modelKey ?? "");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const busy = useRef(false);
@@ -744,6 +768,28 @@ function RoutineEditor({
           onChange={(emailSenders) => update({ emailSenders })}
           onRemove={() => update({ emailSenders: null })}
         />
+      ) : null}
+      {!models.locked && (draft.modelKey || picker.models.length > 1) ? (
+        <SettingsGroup>
+          <MenuPicker
+            key="model"
+            label={t`Model`}
+            choices={picker.models}
+            value={draft.modelKey ?? ""}
+            onChange={(modelKey) => {
+              if (modelKey !== draft.modelKey) update({ modelKey, thinkingLevel: "" });
+            }}
+          />
+          {picker.thinking.length ? (
+            <MenuPicker
+              key="thinking"
+              label={t`Thinking`}
+              choices={picker.thinking}
+              value={draft.thinkingLevel ?? ""}
+              onChange={(thinkingLevel) => update({ thinkingLevel })}
+            />
+          ) : null}
+        </SettingsGroup>
       ) : null}
       {messagingApp ? (
         <SettingsGroup>

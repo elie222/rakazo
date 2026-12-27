@@ -1,13 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import {
-  connectionForModelChoice,
-  modelDefaultThinkingLevel,
-  modelThinkingLevels,
-} from "@rakazo/core";
-import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
-import {
   Button,
-  Checkbox,
   Field,
   FieldLabel,
   OptionSelect,
@@ -16,10 +9,8 @@ import {
   PopoverTrigger,
   Switch,
 } from "@rakazo/ui-web";
-import { useQuery } from "@tanstack/react-query";
 import { SlidersHorizontal } from "lucide-react";
-import { connectedModelOptions, parseModelOptionKey } from "../../../lib/models/model-catalog";
-import { useSpaceQueries } from "../../../lib/query/query";
+import { useRoutineModelPicker } from "../../../lib/models/model-catalog";
 import type { RoutineDraftState } from "../../../lib/routines/routine-draft";
 
 /** The advanced popover that picks a model and thinking level for this routine. */
@@ -38,29 +29,7 @@ export function RoutineModelSettings({
   computerOffered?: boolean;
 }) {
   const { t } = useLingui();
-  const queries = useSpaceQueries();
-  const credentials = useQuery(queries.models.credentials.queryOptions()).data ?? [];
-  const catalog = useQuery(queries.models.list.queryOptions()).data ?? [];
-  const modelOptions = connectedModelOptions(credentials, catalog);
-  const selectedModel = draft.modelKey ? parseModelOptionKey(draft.modelKey) : null;
-  const selectedEntry = selectedModel
-    ? catalog.find(
-        (entry) => entry.provider === selectedModel.provider && entry.id === selectedModel.modelId,
-      )
-    : undefined;
-  const selectedCredential = selectedModel
-    ? connectionForModelChoice(credentials, selectedModel)
-    : undefined;
-  const thinkingOptions = modelThinkingLevels(
-    selectedCredential,
-    selectedEntry,
-    selectedModel?.modelId,
-  ).filter((level) => level !== "off");
-  const defaultThinkingLevel = modelDefaultThinkingLevel(
-    selectedCredential,
-    selectedModel?.modelId,
-    thinkingOptions,
-  );
+  const { locked, models, thinking } = useRoutineModelPicker(draft.modelKey);
 
   return (
     <Popover>
@@ -84,25 +53,21 @@ export function RoutineModelSettings({
         ) : null}
       </PopoverTrigger>
       <PopoverContent align="end" className="w-96 max-w-[calc(100vw-2rem)] space-y-5 p-4">
-        <Field>
-          <FieldLabel htmlFor={`${fieldId}-model`} className="font-normal text-muted-foreground">
-            <Trans>Model</Trans>
-          </FieldLabel>
-          <OptionSelect
-            id={`${fieldId}-model`}
-            value={draft.modelKey}
-            onValueChange={(modelKey) => onChange({ ...draft, modelKey, thinkingLevel: "" })}
-            options={[
-              { value: "", label: t`Bot's model` },
-              ...(draft.modelKey && !modelOptions.some((option) => option.key === draft.modelKey)
-                ? [{ value: draft.modelKey, label: selectedModel?.modelId ?? draft.modelKey }]
-                : []),
-              ...modelOptions.map((option) => ({ value: option.key, label: option.label })),
-            ]}
-          />
-        </Field>
+        {locked ? null : (
+          <Field>
+            <FieldLabel htmlFor={`${fieldId}-model`} className="font-normal text-muted-foreground">
+              <Trans>Model</Trans>
+            </FieldLabel>
+            <OptionSelect
+              id={`${fieldId}-model`}
+              value={draft.modelKey}
+              onValueChange={(modelKey) => onChange({ ...draft, modelKey, thinkingLevel: "" })}
+              options={models}
+            />
+          </Field>
+        )}
 
-        {thinkingOptions.length ? (
+        {thinking.length ? (
           <Field>
             <FieldLabel
               htmlFor={`${fieldId}-thinking`}
@@ -114,13 +79,7 @@ export function RoutineModelSettings({
               id={`${fieldId}-thinking`}
               value={draft.thinkingLevel}
               onValueChange={(thinkingLevel) => onChange({ ...draft, thinkingLevel })}
-              options={[
-                { value: "", label: t`Default (${thinkingLevelLabel(defaultThinkingLevel)})` },
-                ...thinkingOptions.map((level) => ({
-                  value: level,
-                  label: thinkingLevelLabel(level),
-                })),
-              ]}
+              options={thinking}
             />
           </Field>
         ) : null}

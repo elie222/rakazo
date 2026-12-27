@@ -1,9 +1,23 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
+import { ThinkingLevelSchema } from "@rakazo/contracts";
 import {
   SCRATCHPAD_NOTES_MAX_LENGTH,
   SCRATCHPAD_TITLE_MAX_LENGTH,
 } from "../tasks/scratchpad-tools.js";
 import { SCHEDULE_TIMING_FIELDS } from "./schedule-tools.js";
+
+const scheduleModelProperties = {
+  model: {
+    type: "string",
+    description:
+      "Connected model name or provider/id from update_bot. Use default to follow the bot again.",
+  },
+  thinkingLevel: {
+    type: "string",
+    enum: [...ThinkingLevelSchema.options, "default"],
+    description: "For the routine's own model. Changing models resets this to default.",
+  },
+};
 
 const scheduleCreateProperties = {
   name: { type: "string", description: "Short label shown in Routines." },
@@ -132,10 +146,13 @@ const endAtSpec = { type: "string", description: endAtDescription };
  */
 function scheduleCreateBranch(
   active: readonly (keyof typeof scheduleTimingSpecs)[],
-  extraProperties?: Record<string, unknown>,
+  extraProperties: Record<string, unknown> = scheduleModelProperties,
 ) {
   const activeNames = new Set<string>(active);
-  const properties: Record<string, unknown> = { ...extraProperties, ...scheduleCreateProperties };
+  const properties: Record<string, unknown> = {
+    ...extraProperties,
+    ...scheduleCreateProperties,
+  };
   for (const name of scheduleTimingNames) {
     properties[name] = activeNames.has(name) ? scheduleTimingSpecs[name] : blankScheduleTiming;
   }
@@ -165,7 +182,7 @@ function scheduleCreateBranch(
 /** Another bot in this space whose routines the call reaches; needs bot management. */
 const otherBotRoutineProperties = { bot_id: { type: "string" }, bot_name: { type: "string" } };
 
-export function scheduleTimingBranches(target: Record<string, unknown> = {}) {
+export function scheduleTimingBranches(target?: Record<string, unknown>) {
   return [
     scheduleCreateBranch(["cron"], target),
     scheduleCreateBranch(["every", "unit"], target),
@@ -312,6 +329,7 @@ export const workTools: ConnectorTool[] = [
       properties: {
         routineId: { type: "string" },
         ...scheduleCreateProperties,
+        ...scheduleModelProperties,
         promptEdits: {
           type: "array",
           description: "Changes to the stored prompt; each find must occur exactly once.",

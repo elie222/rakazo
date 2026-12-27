@@ -90,6 +90,7 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     defaultProvider: canonicalPiProviderId(setup.model?.provider ?? deps.env.defaultProvider),
     defaultModel: setup.model?.modelId ?? deps.env.defaultModel,
     defaultCredentialId: setup.main?.credential?.id ?? null,
+    defaultThinkingLevel: setup.main?.thinkingLevel ?? null,
     // Set only while the active default is the deployment's own, running on host credentials.
     ...hostCredentials(
       !setup.main &&

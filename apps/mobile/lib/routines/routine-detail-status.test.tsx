@@ -6,6 +6,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import RoutineDetail from "../../app/routine";
+import { queryClient, rpcQuery } from "../query/query";
 import { WebhookKeyForbiddenError } from "./routine-draft";
 
 const state = vi.hoisted(() => ({
@@ -75,8 +76,8 @@ vi.mock("../../components/settings/settings-group", () => ({
   ],
   SettingsSwitch: () => null,
 }));
-vi.mock("../../components/ui/menu-picker", () => ({
-  MenuPickerMenu: ({
+vi.mock("../../components/ui/menu-picker", () => {
+  const menu = ({
     choices,
     onChange,
     children,
@@ -93,8 +94,9 @@ vi.mock("../../components/ui/menu-picker", () => ({
         choice.label,
       ),
     ),
-  ],
-}));
+  ];
+  return { MenuPickerMenu: menu, MenuPicker: menu };
+});
 vi.mock("../../components/thread/routine-event-row", () => ({
   WebhookKeyButton: () => createElement("span", null, "Show webhook key"),
 }));
@@ -229,6 +231,72 @@ async function press(label: string) {
   expect(button).toBeDefined();
   await act(async () => button?.click());
 }
+
+it("changes the routine's model and effort through the editor and restores the bot choice", async () => {
+  const saved = {
+    ...routine,
+    modelProvider: "openai-compatible",
+    modelId: "deep",
+    thinkingLevel: "high",
+  };
+  const read = rpcQuery("models/credentials");
+  const catalog = rpcQuery("models/list");
+  try {
+    state.useBotRoutines.mockReturnValue({ routines: [saved] });
+    await act(async () => {
+      queryClient.setQueryData(read.queryKey, [
+        {
+          id: "connection",
+          provider: "openai-compatible",
+          hasKey: true,
+          isDefault: false,
+          label: "Server",
+          enabledModelIds: ["fast", "deep"],
+          modelLabels: { fast: "Brief", deep: "Report" },
+          modelSettings: { fast: { reasoning: true }, deep: { reasoning: true } },
+          modelThinkingLevels: { fast: ["off", "low"], deep: ["high"] },
+        },
+      ]);
+      queryClient.setQueryData(catalog.queryKey, []);
+      root.render(createElement(RoutineDetail));
+    });
+    expect(container.textContent).toContain("ThinkingHigh");
+    await press("Edit routine");
+    await press("Brief (Server)");
+    await press("Off");
+    await press("Save");
+    expect(state.saveBotRoutine).toHaveBeenCalledWith(
+      "bot-1",
+      {
+        update: {
+          routineId: routine.id,
+          modelProvider: "openai-compatible",
+          modelId: "fast",
+          thinkingLevel: "off",
+        },
+      },
+      expect.anything(),
+    );
+    await press("Edit routine");
+    await press("Bot's model");
+    await press("Save");
+    expect(state.saveBotRoutine).toHaveBeenLastCalledWith(
+      "bot-1",
+      {
+        update: {
+          routineId: routine.id,
+          modelProvider: null,
+          modelId: null,
+          thinkingLevel: null,
+        },
+      },
+      expect.anything(),
+    );
+  } finally {
+    queryClient.removeQueries({ queryKey: read.queryKey });
+    queryClient.removeQueries({ queryKey: catalog.queryKey });
+  }
+});
 
 it("adds a webhook, makes the bot's key on save, then saves the trigger", async () => {
   await press("Edit routine");

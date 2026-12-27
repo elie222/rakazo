@@ -38,6 +38,7 @@
     "./product-buy": "./src/products/product-buy.prompt.ts",
     "./organization-policy": "./src/organization-policy.ts",
     "./routine-approval": "./src/routine-approval.ts",
+    "./routine-model": "./src/routines/routine-model.ts",
     "./routine-event": "./src/routine-event.ts",
     "./routine-event-messages": "./src/routine-event-messages.ts",
     "./run-error": "./src/run-error.ts",

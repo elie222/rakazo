@@ -316,7 +316,7 @@ async function failRun(scenario: Scenario) {
       scenario.error
         ? {
             outcome: "failed",
-            error: scenario.pinnedTo ? "Connect that model provider first" : scenario.error.message,
+            error: scenario.error.message,
           }
         : { outcome: "completed" },
     ),
@@ -640,14 +640,12 @@ describe("backing off a routine after its model connection refuses it", () => {
     expect(prisma.$transaction).toHaveBeenCalledTimes(2);
   });
 
-  it("counts a run pinned to a provider the user has no connection for", async () => {
-    const { prisma } = await failRun({
-      error: refusedKey(),
+  it("uses the bot when the routine's connection disappears without counting a refusal", async () => {
+    const { prisma, runtimeRun } = await failRun({
       pinnedTo: { provider: "anthropic", modelId: "claude-sonnet-4-5" },
     });
-
-    // The run's lease is one transaction, the refusal count the other.
-    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(runtimeRun).toHaveBeenCalledOnce();
+    expect(prisma.$transaction).toHaveBeenCalledOnce();
   });
 
   it("counts a daily quota that resets hours from now, without a quick retry", async () => {

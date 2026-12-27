@@ -1009,6 +1009,20 @@ describe("role-based model settings API", () => {
     expect(roles()[0]).toMatchObject({ position: 0, thinkingLevel: "high" });
     // The main model lives only in its role; the connection's own choice is untouched.
     expect(preferences.upsert).not.toHaveBeenCalled();
+
+    Object.assign(prisma, {
+      user: {
+        findMany: async () => [],
+        findFirst: async () => null,
+        findUniqueOrThrow: async () => ({ email: owner.email, name: "Test User" }),
+      },
+    });
+    const me = await call("me", null);
+    expect((await me.response.json()).json).toMatchObject({
+      defaultProvider: primary.provider,
+      defaultModel: primary.modelId,
+      defaultThinkingLevel: "high",
+    });
   });
 
   it("serves a compatible main model from the connection that enables it", async () => {

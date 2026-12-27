@@ -8,17 +8,17 @@ import { routineWakeupJob } from "@rakazo/adapter-kit";
 import type { RoutineWatch } from "@rakazo/contracts";
 import { RoutineWatchSchema, TimeZoneSchema } from "@rakazo/contracts";
 import {
-  ClientError,
   isOneShotRoutineCron,
   isOneShotRoutineCrons,
   ONCE_ROUTINE_CRON,
   offsetDateTime,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { assertCanChangeBot, IsolationError, runAsSystem } from "@rakazo/db";
+import { runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { McpEventClient } from "../mcp/events/event-client.js";
 import { mcpEventToolError, validateMcpRoutineEvent } from "../mcp/events/event-client.js";
+import type { ModelChoice } from "../models/model-selection.js";
 import { newRoutineEnd, routineEndInZone } from "../routines/routine-end.js";
 import { failurePausedRunErrors } from "../routines/routine-failure-pause.js";
 import { postRoutineNotice, routineNoticeTarget } from "../routines/routine-notice.js";
@@ -34,7 +34,15 @@ import {
   parseRoutineWatchState,
   validateRoutineWatch,
 } from "../routines/routine-watch.js";
+import type { CodexLiveCatalog } from "../runtime/pi/models/pi-codex-catalog.js";
 import { ensureWebhookKey, eventsResult, routineEventsFor } from "./schedule/schedule-events.js";
+import type { ScheduleModelDeps, ScheduleModelFields } from "./schedule/schedule-model.js";
+import {
+  scheduleBotError,
+  scheduleModelFields,
+  scheduleModelPatch,
+  scheduleModelView,
+} from "./schedule/schedule-model.js";
 import { sharedAccountZone, userTimeZone } from "./schedule/schedule-timezone.js";
 import type { ResolvedSchedule } from "./schedule-timing.js";
 import {
@@ -107,7 +115,10 @@ export interface ScheduleToolDeps {
     reconcileForOwner(spaceId: string, userId: string): Promise<void>;
   };
   /** Holds the bot's webhook key, made when a routine first needs one. */
-  secretStore?: Pick<SecretStore, "put" | "delete" | "isRemote">;
+  secretStore?: Pick<SecretStore, "put" | "delete" | "isRemote" | "load">;
+  codexCatalog?: CodexLiveCatalog;
+  mcpAllowPrivateEndpoint?: boolean;
+  billingEnabled?: boolean;
   analytics?: ProductAnalytics;
 }
 
@@ -156,7 +167,7 @@ async function activeRoutineConflict(
   return undefined;
 }
 
-type ScheduleCreateInput = {
+type ScheduleCreateInput = ScheduleModelFields & {
   spaceId: string;
   botId: string;
   userId: string;
@@ -180,14 +191,20 @@ type ScheduleCreateInput = {
 
 /** Run the same checks before approval and again against the actual target at creation. */
 async function validateScheduleCreate(
-  deps: Pick<ScheduleToolDeps, "prisma" | "inboundEmailDomain">,
+  deps: ScheduleModelDeps & Pick<ScheduleToolDeps, "inboundEmailDomain">,
   input: ScheduleCreateInput,
-): Promise<{ name: string; prompt: string; events: RoutineEvents } | { error: string }> {
+): Promise<
+  { name: string; prompt: string; events: RoutineEvents; patch?: ModelChoice } | { error: string }
+> {
   const name = input.name.trim();
   const prompt = input.prompt.trim();
   if (!name) return { error: "name is required." };
   if (!prompt) return { error: "prompt is required." };
 
+  if (typeof deps.prisma.bot?.findFirst === "function") {
+    const refusal = await scheduleBotError(deps.prisma, input);
+    if (refusal) return refusal;
+  }
   const conflict = await activeRoutineConflict(deps.prisma, {
     spaceId: input.spaceId,
     botId: input.botId,
@@ -211,43 +228,24 @@ async function validateScheduleCreate(
     oneShot: ONE_SHOT_FIELDS.some((field) => isScheduleValueProvided(input.schedule[field])),
   });
   if ("error" in resolvedEvents) return { error: resolvedEvents.error };
-  return { name, prompt, events: resolvedEvents.events };
+  const model = await scheduleModelPatch(deps, input);
+  if ("error" in model) return model;
+  return { name, prompt, events: resolvedEvents.events, ...model };
 }
 
 /** Persist and enqueue a bot routine that wakes in the originating thread. */
 export async function createScheduleFromTool(deps: ScheduleToolDeps, input: ScheduleCreateInput) {
   const routineBotId = input.target?.botId ?? input.botId;
   const routineThreadId = input.target?.threadId ?? input.threadId;
-  if (typeof deps.prisma.bot?.findFirst === "function") {
-    const bot = await deps.prisma.bot.findFirst({
-      where: { id: routineBotId, spaceId: input.spaceId },
-      select: { id: true, userId: true, conversationMode: true, access: true, spaceRole: true },
-    });
-    if (bot) {
-      try {
-        await assertCanChangeBot(
-          deps.prisma,
-          { spaceId: input.spaceId, userId: input.userId },
-          bot,
-          { ignorePrivateMode: true },
-        );
-      } catch (error) {
-        if (error instanceof ClientError || error instanceof IsolationError) {
-          return { error: error.message };
-        }
-        throw error;
-      }
-    }
-  }
   const validated = await validateScheduleCreate(deps, {
     ...input,
     botId: routineBotId,
     threadId: routineThreadId,
   });
   if ("error" in validated) return { error: validated.error };
-  const { name, prompt, events } = validated;
+  const { name, prompt, events, patch } = validated;
   if (input.schedule.watch !== undefined) {
-    return createWatchFromTool(deps, { ...input, name, prompt, events });
+    return createWatchFromTool(deps, { ...input, name, prompt, events, patch });
   }
   // Only events start it: no timing, so nothing to wake.
   const eventsOnly = hasRoutineEvents(events) && !hasScheduleTiming(input.schedule);
@@ -307,6 +305,7 @@ export async function createScheduleFromTool(deps: ScheduleToolDeps, input: Sche
         memberUserId: input.memberUserId ?? null,
         name,
         prompt,
+        ...patch,
         crons: eventsOnly ? [] : [resolved.cron],
         timezone,
         notify: true,
@@ -381,6 +380,7 @@ export async function createScheduleFromTool(deps: ScheduleToolDeps, input: Sche
   return {
     ok: true as const,
     routineId: row.id,
+    ...scheduleModelView(row),
     name: row.name,
     cron: row.crons[0],
     nextRunAt: row.nextRunAt ? offsetDateTime(row.nextRunAt, row.timezone) : null,
@@ -393,6 +393,7 @@ export async function createScheduleFromTool(deps: ScheduleToolDeps, input: Sche
 /** `schedule_create` tool arguments as createScheduleFromTool takes them. */
 export function scheduleCreateFields(args: Record<string, unknown>) {
   return {
+    ...scheduleModelFields(args),
     name: String(args.name ?? ""),
     prompt: String(args.prompt ?? ""),
     sendToMessagingApp:
@@ -411,7 +412,7 @@ export function scheduleCreateFields(args: Record<string, unknown>) {
  * routine that cannot be saved shows no approval card.
  */
 export async function scheduleCreateError(
-  deps: Pick<ScheduleToolDeps, "prisma" | "inboundEmailDomain">,
+  deps: ScheduleModelDeps & Pick<ScheduleToolDeps, "inboundEmailDomain">,
   input: {
     spaceId: string;
     botId: string;
@@ -463,6 +464,7 @@ async function createWatchFromTool(
     schedule: Record<string, unknown>;
     sendToMessagingApp?: boolean;
     events: RoutineEvents;
+    patch?: ModelChoice;
     endAt?: string;
     firstBotEarly?: boolean;
   },
@@ -512,6 +514,7 @@ async function createWatchFromTool(
         memberUserId: input.memberUserId ?? null,
         name: input.name,
         prompt: input.prompt,
+        ...input.patch,
         crons: [],
         timezone,
         notify: true,
@@ -581,6 +584,7 @@ async function createWatchFromTool(
   return {
     ok: true as const,
     routineId: row.id,
+    ...scheduleModelView(row),
     name: row.name,
     watch: { ...parsed.data, ...parsed.filter },
     ...(row.endsAt ? { endAt: describeRoutineTiming(row).endAt } : {}),
@@ -626,9 +630,7 @@ export async function listSchedulesFromTool(
       ...(lastRunErrors.has(row.id) ? { lastRunError: lastRunErrors.get(row.id) } : {}),
       nextRunAt: row.nextRunAt ? offsetDateTime(row.nextRunAt, row.timezone) : null,
       oneShot: isOneShotRoutineCrons(row.crons),
-      ...(row.modelProvider && row.modelId
-        ? { model: { provider: row.modelProvider, id: row.modelId } }
-        : {}),
+      ...scheduleModelView(row),
       ...describeRoutineTiming(row),
       ...routineTriggerListView(row),
       ...(row.watch
