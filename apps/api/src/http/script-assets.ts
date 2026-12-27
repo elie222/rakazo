@@ -72,7 +72,8 @@ const pageLibraryScripts = PAGE_LIBRARIES.map(
     [
       pageLibraryPath(name),
       viewerScript(`page-library-${name}`, async () =>
-        typeof __RAKAZO_PAGE_LIBRARIES__ === "object"
+        // Built in together with the runtime; a string is what lets the bundle drop the bundler.
+        typeof __RAKAZO_PAGE_RUNTIME__ === "string"
           ? __RAKAZO_PAGE_LIBRARIES__[name]
           : buildPageLibrary(name),
       ),
