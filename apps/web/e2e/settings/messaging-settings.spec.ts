@@ -337,7 +337,7 @@ test("Slack setup asks which bot answers, then opens workspace authorization", a
   const scoutOption = page.getByRole("menuitem", { name: /^Scout/ });
   await expect(scoutOption.getByText("Work", { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("menuitem", { name: /^Chief/ }).getByText("Personal", { exact: true }),
+    page.getByRole("menuitem", { name: /^Rakazo/ }).getByText("Personal", { exact: true }),
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "messaging-connect-slack-bot");
   const popupPromise = page.waitForEvent("popup");

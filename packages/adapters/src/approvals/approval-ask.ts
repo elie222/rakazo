@@ -661,7 +661,7 @@ const SEND_EMAIL_OUTGOING_DRAFT: OutgoingDraftDescriptor = {
   },
 };
 
-function outgoingDraftForApproval(
+export function outgoingDraftForApproval(
   toolName: string,
   options: { outgoingDraft?: ConnectorTool["outgoingDraft"]; batch?: ToolBatch },
   args: Record<string, unknown>,
