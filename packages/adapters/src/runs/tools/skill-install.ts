@@ -16,7 +16,10 @@ import type { SkillOnComputer } from "../../tools/skill-tools.js";
 import { skillForComputer, skillVersions } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
-import { skillCopiesOutdatedNotice } from "./run-tools-computer.prompt.js";
+import {
+  skillCopiesOutdatedNotice,
+  skillUnlistedFilesNotice,
+} from "./run-tools-computer.prompt.js";
 
 /** Relative to the bot's shell starting folder, which is the bot's own on every kind of computer. */
 const SKILLS_FOLDER = ".skills";
@@ -29,12 +32,13 @@ const StampSchema = z.object({
   version: z.string().optional(),
   // No file name holds a NUL, and no command can be given one.
   files: z.array(z.string().refine((name) => !name.includes("\0"))),
-  /** The folder may hold files of an earlier version that no list names. */
+  /** The folder held files no list names when last looked at, or could not be looked at. */
   incomplete: z.boolean().optional(),
 });
 const NO_STAMP: z.infer<typeof StampSchema> = { files: [] };
 const MAX_STAMP_BYTES = 64 * 1024;
 const WRITES_AT_ONCE = 8;
+const MAX_UNLISTED_NAMES = 10;
 
 function folderTag(skillId: string): string {
   return `-${createHash("sha256").update(skillId).digest("hex").slice(0, 8)}`;
@@ -136,9 +140,21 @@ async function readStamp(home: SkillCopyHome, folder: string) {
   }
 }
 
+function writeInFolder(home: SkillCopyHome, folder: string, file: string, text: string) {
+  return home.sandbox.writeFile(
+    home.computer,
+    {
+      path: inHome(home, path.posix.join(folder, file)),
+      content: new TextEncoder().encode(text),
+      executable: text.startsWith("#!"),
+    },
+    home.context,
+  );
+}
+
 /**
  * Makes a folder hold the skill's files, removing those an earlier copy put there and no others.
- * Returns whether no unlisted file of an earlier copy can be left, which the stamp remembers.
+ * Returns whether every file that copy put there was listed.
  */
 async function writeCopy(
   home: SkillCopyHome,
@@ -150,16 +166,7 @@ async function writeCopy(
   const version = skillFingerprint(skill);
   const installed = copied ? await readStamp(home, folder) : NO_STAMP;
   if (installed?.version === version) return !installed.incomplete;
-  const write = (file: string, text: string) =>
-    home.sandbox.writeFile(
-      home.computer,
-      {
-        path: inHome(home, path.posix.join(folder, file)),
-        content: new TextEncoder().encode(text),
-        executable: text.startsWith("#!"),
-      },
-      home.context,
-    );
+  const write = (file: string, text: string) => writeInFolder(home, folder, file, text);
   const names = Object.keys(files);
   home.onWrite?.();
   if (!installed) await setStampAside(home, folder);
@@ -181,6 +188,40 @@ async function writeCopy(
   await mapConcurrent(names, WRITES_AT_ONCE, (file) => write(file, files[file]!));
   await write(STAMP_FILE, JSON.stringify({ version, files: names, incomplete }));
   return !incomplete;
+}
+
+/**
+ * Brings a copy up to date. Returns what to tell the bot while the folder holds files that may be
+ * from an earlier version, looking again each time until none is left.
+ */
+async function updateCopy(
+  home: SkillCopyHome,
+  folder: string,
+  skill: SkillOnComputer,
+  copied: boolean,
+): Promise<string | undefined> {
+  if (await writeCopy(home, folder, skill, copied)) return;
+  const files = [...Object.keys(skill.files), "SKILL.md"];
+  let unlisted: string[];
+  try {
+    unlisted = await unlistedFiles(home, folder, [...files, STAMP_FILE]);
+  } catch (error) {
+    getLogger().error("look for unlisted skill files", error);
+    return skillCopiesOutdatedNotice([skill.name]);
+  }
+  if (unlisted.length)
+    return skillUnlistedFilesNotice(
+      skill.name,
+      unlisted.slice(0, MAX_UNLISTED_NAMES),
+      unlisted.length > MAX_UNLISTED_NAMES,
+    );
+  home.onWrite?.();
+  await writeInFolder(
+    home,
+    folder,
+    STAMP_FILE,
+    JSON.stringify({ version: skillFingerprint(skill), files }),
+  );
 }
 
 /** Runs a command in the bot's home and returns its output. A command that fails throws. */
@@ -255,12 +296,13 @@ async function removeFiles(home: SkillCopyHome, folder: string, names: string[])
   await runInHome(home, removeFilesArgv(folder, names), removeFilesOnWindows(folder, names));
 }
 
+/** A pattern for `find -path` that matches only this path. */
+function findPattern(file: string) {
+  return file.replace(/[\\*?[\]]/g, "\\$&");
+}
+
 function removeFilesArgv(folder: string, names: string[]) {
-  const matches = names.flatMap((name) => [
-    "-o",
-    "-path",
-    `${folder}/${name}`.replace(/[\\*?[\]]/g, "\\$&"),
-  ]);
+  const matches = names.flatMap((name) => ["-o", "-path", findPattern(`${folder}/${name}`)]);
   return [
     "sh",
     "-c",
@@ -310,10 +352,57 @@ if (-not (Test-Link $folder) -and -not (Test-Link (Get-Item -Force -LiteralPath 
 }
 
 /**
+ * Names files of a skill folder that are not known, at most one more than are shown. A link is
+ * named and not entered. What was set aside from the stamp's place never came from a copy.
+ */
+async function unlistedFiles(home: SkillCopyHome, folder: string, known: string[]) {
+  const limit = MAX_UNLISTED_NAMES + 1;
+  const output = await runInHome(
+    home,
+    [
+      "sh",
+      "-c",
+      `if [ -L ${SKILLS_FOLDER} ] || [ -L "$1" ]; then echo "$1 is behind a link" >&2; exit 1; fi
+left=$(find "$@" -print) || exit 1
+printf '%s' "$left" | head -n ${limit}`,
+      "sh",
+      folder,
+      "-path",
+      `${findPattern(folder)}/${STAMP_FILE}-*`,
+      "-prune",
+      "-o",
+      "!",
+      "-type",
+      "d",
+      ...known.flatMap((name) => ["!", "-path", findPattern(`${folder}/${name}`)]),
+    ],
+    `$ErrorActionPreference = 'Stop'
+$known = @(${known.map(psLiteral).join(", ")})
+${TEST_LINK}
+function Show-Unlisted($folder, $prefix) {
+  foreach ($item in Get-ChildItem -Force -LiteralPath $folder) {
+    $name = $prefix + $item.Name
+    if ($name -like '${STAMP_FILE}-*') { continue }
+    if ($item.PSIsContainer -and -not (Test-Link $item)) { Show-Unlisted $item.FullName ($name + '/') }
+    elseif (-not ($known | Where-Object { [string]::Equals($_, $name, 'OrdinalIgnoreCase') })) { $name }
+  }
+}
+$folder = Get-Item -Force -LiteralPath ${psLiteral(folder)}
+if ((Test-Link $folder) -or (Test-Link (Get-Item -Force -LiteralPath ${psLiteral(SKILLS_FOLDER)}))) {
+  throw "$($folder.FullName) is behind a link"
+}
+Show-Unlisted $folder.FullName '' | Select-Object -First ${limit}`,
+  );
+  return output
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => (line.startsWith(`${folder}/`) ? line.slice(folder.length + 1) : line));
+}
+
+/**
  * Copies a skill's SKILL.md and files to the bot's computer, so its scripts can run there. Any
  * computer may be new, replaced or another bot's, so each read checks the folder and rewrites it
  * when it is missing or holds another version.
- * The notice says that files an earlier version put there may be left.
  */
 export async function installSkillOnComputer(
   ctx: RunContext,
@@ -322,11 +411,11 @@ export async function installSkillOnComputer(
 ): Promise<{ folder: string; notice?: string }> {
   const folder = skillFolder(skill);
   const home = skillCopyHome(ctx, await ctx.computer.get("tool", call.name));
-  const complete = await writeCopy(home, folder, skill, (await copiedFolders(home)).has(folder));
+  const notice = await updateCopy(home, folder, skill, (await copiedFolders(home)).has(folder));
   return {
     // Spelled from the shell's starting folder, where the bot's commands begin.
     folder: `./${folder}`,
-    ...(complete ? {} : { notice: skillCopiesOutdatedNotice([skill.name]) }),
+    ...(notice ? { notice } : {}),
   };
 }
 
@@ -346,6 +435,7 @@ export async function refreshSkillCopies(home: SkillCopyHome): Promise<string | 
   const done = refreshed.get(home.computer) ?? new Map<string, number>();
   refreshed.set(home.computer, done);
   const outdated: string[] = [];
+  const notices: string[] = [];
   try {
     const versions = await skillVersions(home.prisma, home.owner);
     const changed = versions.filter(({ id, updatedAt }) => done.get(id) !== updatedAt.getTime());
@@ -355,11 +445,11 @@ export async function refreshSkillCopies(home: SkillCopyHome): Promise<string | 
       const copies = folders.filter((folder) => folder.endsWith(folderTag(id)));
       try {
         const skill = copies.length ? await skillForComputer(home.prisma, home.owner, id) : null;
-        let complete = true;
         if (skill)
-          for (const folder of copies)
-            complete = (await writeCopy(home, folder, skill, true)) && complete;
-        if (!complete) outdated.push(name);
+          for (const folder of copies) {
+            const notice = await updateCopy(home, folder, skill, true);
+            if (notice) notices.push(notice);
+          }
         done.set(id, updatedAt.getTime());
       } catch (error) {
         getLogger().error("refresh skill copy", error);
@@ -370,5 +460,6 @@ export async function refreshSkillCopies(home: SkillCopyHome): Promise<string | 
     getLogger().error("check skill copies", error);
     return skillCopiesOutdatedNotice([]);
   }
-  return outdated.length ? skillCopiesOutdatedNotice(outdated) : undefined;
+  if (outdated.length) notices.push(skillCopiesOutdatedNotice(outdated));
+  return notices.join(" ") || undefined;
 }

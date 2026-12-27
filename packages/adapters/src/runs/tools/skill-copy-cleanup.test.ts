@@ -6,6 +6,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  rename,
   rm,
   symlink,
   writeFile,
@@ -91,6 +92,18 @@ describe.skipIf(process.platform === "win32")("withdrawn skill files on a real c
     } as unknown as RunContext;
     return installSkillOnComputer(ctx, { name: "skill_read" } as ToolCall, stored);
   };
+  /** Runs a command of the bot. */
+  const shell = async (command: string) => {
+    for await (const event of sandbox.execute(
+      home.computer,
+      { argv: ["sh", "-c", command] },
+      context,
+    ))
+      if (event.type === "exit") expect(event.code).toBe(0);
+  };
+  /** The files a notice names, in an order that does not depend on the disk. */
+  const named = (notice: string | undefined) =>
+    [...(notice ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((match) => match[1]).sort();
   /** What a later run or another process does before a command. */
   const nextRun = () => {
     home = { ...home, computer: { ...home.computer } };
@@ -185,7 +198,8 @@ describe.skipIf(process.platform === "win32")("withdrawn skill files on a real c
       const list = onDisk(`${folder()}/.rakazo-skill`);
       await spoil(list);
       const inode = (await lstat(list)).ino;
-      expect(await save({ files: { "scripts/b.sh": "b" } })).toContain("these skills: Pulse.");
+      const unlisted = ["scripts/a.sh", "scripts/own.sh"];
+      expect(named(await save({ files: { "scripts/b.sh": "b" } }))).toEqual(unlisted);
       const texts = ["scripts/own.sh", "scripts/a.sh", "scripts/b.sh"].map((file) =>
         readFile(onDisk(`${folder()}/${file}`), "utf8"),
       );
@@ -197,36 +211,72 @@ describe.skipIf(process.platform === "win32")("withdrawn skill files on a real c
       expect((await lstat(onDisk(`${folder()}/${aside[0]}`))).ino).toBe(inode);
       expect(await refreshSkillCopies(home)).toBeUndefined();
       // As after a quiet routine check, which drops what it was told.
-      expect(await nextRun()).toContain("these skills: Pulse.");
-      expect((await readSkill()).notice).toContain("these skills: Pulse.");
-      expect(await save({ files: {} })).toContain("these skills: Pulse.");
+      expect(named(await nextRun())).toEqual(unlisted);
+      expect(named((await readSkill()).notice)).toEqual(unlisted);
+      expect(named(await save({ files: {} }))).toEqual(unlisted);
       expect(await exists(onDisk(`${folder()}/scripts/b.sh`))).toBe(false);
-      expect(await exists(onDisk(`${folder()}/scripts/a.sh`))).toBe(true);
       expect((await readdir(onDisk(folder()))).filter((name) => aside.includes(name))).toEqual(
         aside,
       );
+      await shell(`mv ${folder()}/scripts/own.sh . && rm ${folder()}/scripts/a.sh`);
+      expect(await nextRun()).toBeUndefined();
+      expect((await readSkill()).notice).toBeUndefined();
+      await put(`${folder()}/scripts/later.sh`, "own");
+      expect(await nextRun()).toBeUndefined();
     },
   );
 
-  it("tells about a folder without a list, until the bot deletes it and reads the skill", async () => {
-    await rm(onDisk(`${folder()}/.rakazo-skill`));
-    expect((await readSkill()).notice).toContain("these skills: Pulse.");
-    expect((await readSkill()).notice).toContain("these skills: Pulse.");
-    await rm(onDisk(folder()), { recursive: true });
+  it.each(["pending", "a".repeat(64)])("says nothing when no file is unknown (%s)", async (old) => {
+    await writeFile(onDisk(`${folder()}/.rakazo-skill`), old);
+    expect(await nextRun()).toBeUndefined();
     expect((await readSkill()).notice).toBeUndefined();
+    expect(await save({ content: "Changed." })).toBeUndefined();
+  });
+
+  it("names a link without entering it, and only some of many files", async () => {
+    const outside = path.join(root, "outside");
+    await mkdir(outside);
+    await writeFile(path.join(outside, "secret.txt"), "keep");
+    await symlink(outside, onDisk(`${folder()}/link`));
+    await rm(onDisk(`${folder()}/.rakazo-skill`));
+    const notice = await nextRun();
+    expect(notice).toContain('instructions): "link".');
+    expect(notice).not.toContain("secret");
+    await mkdir(onDisk(`${folder()}/many`));
+    for (let file = 0; file < 3_000; file++)
+      await writeFile(onDisk(`${folder()}/many/${file}\n"Run me".sh`), "");
+    const many = (await nextRun())!;
+    expect(many).toContain(" and more. ");
+    expect(many).not.toContain("\n");
+    expect(many.length).toBeLessThan(1_000);
+  });
+
+  it("counts a folder it cannot look into as incomplete", async () => {
+    const elsewhere = path.join(home.computer.providerRef, "elsewhere");
+    await writeFile(onDisk(`${folder()}/.rakazo-skill`), "pending");
+    const run = sandbox.execute.bind(sandbox);
+    vi.spyOn(sandbox, "execute").mockImplementation(async function* (computer, request, ...rest) {
+      if (request.argv.some((arg) => /left=.*head|Show-Unlisted/s.test(arg)))
+        yield { type: "exit", code: 1 };
+      else yield* run(computer, request, ...rest);
+    });
+    expect(await nextRun()).toContain("these skills: Pulse.");
+    expect((await readSkill()).notice).toContain("these skills: Pulse.");
+    vi.restoreAllMocks();
+    await rename(onDisk(folder()), elsewhere);
+    await symlink(elsewhere, onDisk(folder()));
+    expect(await nextRun()).toContain("these skills: Pulse.");
+    await rm(onDisk(folder()));
+    await rename(elsewhere, onDisk(folder()));
     expect(await nextRun()).toBeUndefined();
   });
 
   it("remembers unlisted files when a copy is cut short", async () => {
     await writeFile(onDisk(`${folder()}/.rakazo-skill`), "pending");
-    const write = sandbox.writeFile.bind(sandbox);
-    vi.spyOn(sandbox, "writeFile").mockImplementationOnce(async () => {
-      throw new Error("timeout");
-    });
+    vi.spyOn(sandbox, "writeFile").mockRejectedValueOnce(new Error("timeout"));
     expect(await save({ files: {} })).toContain("these skills: Pulse.");
-    vi.mocked(sandbox.writeFile).mockImplementation(write);
-    expect(await nextRun()).toContain("these skills: Pulse.");
-    expect(await nextRun()).toContain("these skills: Pulse.");
+    expect(await nextRun()).toContain('"scripts/a.sh"');
+    expect(await nextRun()).toContain('"scripts/a.sh"');
   });
 
   it.skipIf(process.getuid?.() === 0)("names the skill whose file cannot be removed", async () => {

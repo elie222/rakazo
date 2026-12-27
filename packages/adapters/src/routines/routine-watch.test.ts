@@ -10,6 +10,8 @@ import { ComputerBusyError, provisionComputer } from "../computers/computer-life
 import { InstalledConnectorProvider } from "../integrations/installed-connectors.js";
 import { McpEventRequestError } from "../mcp/events/event-protocol.js";
 import { protectedComputerLifecycleRefusal } from "../providers/computer/desktop/desktop-command-guard.js";
+import { DesktopSandboxProvider } from "../providers/computer/desktop/desktop-sandbox.js";
+import { refreshSkillCopies, skillFolder } from "../runs/tools/skill-install.js";
 import { accountVault, fakeAuditLog, fakeDatabase } from "../secrets/bot-secrets.test-support.js";
 import type { RoutineWatchTickDeps } from "./routine-watch.js";
 import {
@@ -1167,6 +1169,60 @@ describe("tickRoutineWatch on a computer", () => {
       note: expect.stringMatching(/new[\s\S]*may be out of date/),
     });
   });
+
+  it.skipIf(process.platform === "win32")(
+    "leaves unlisted skill files to be told to the next command when its check is quiet",
+    async () => {
+      const sandbox = new DesktopSandboxProvider();
+      const home = await sandbox.provision({ botId: "quiet-check", homePath: "" }, {} as never);
+      onTestFinished(() => sandbox.destroy(home, {} as never));
+      const skill = { id: "s1", name: "Pulse", content: "Run it.", files: {}, install: null };
+      const folder = skillFolder(skill);
+      const put = (file: string, text: string) =>
+        sandbox.writeFile(home, {
+          path: `${folder}/${file}`,
+          content: new TextEncoder().encode(text),
+        });
+      await put(".rakazo-skill", "pending");
+      await put("scripts/old.sh", "old");
+      const agentSkill = {
+        findMany: async () => [{ ...skill, updatedAt: NOW }],
+        findFirst: async () => skill,
+      };
+      const watch = { kind: "command", command: "echo same" };
+      const { deps, routine } = setupComputer(
+        watch,
+        {},
+        {
+          id: "computer-1",
+          scope: "dedicated",
+          kind: "desktop",
+        },
+      );
+      Object.assign(deps.prisma, { agentSkill });
+      Object.assign(deps, { sandbox });
+      vi.mocked(provisionComputer).mockResolvedValueOnce({ ...home });
+      const check = await tickRoutineWatch(
+        deps,
+        { ...routine, watchState: null },
+        target,
+        scheduledAt,
+      );
+      expect(check).toEqual({ run: false });
+      const stamp = await sandbox.readFile(home, `${folder}/.rakazo-skill`);
+      expect(JSON.parse(new TextDecoder().decode(stamp))).toMatchObject({ incomplete: true });
+      const notice = await refreshSkillCopies({
+        prisma: deps.prisma,
+        sandbox,
+        computer: { ...home },
+        mode: "dedicated",
+        botId: "bot-1",
+        owner: routine,
+        context: { signal: new AbortController().signal } as never,
+      });
+      expect(notice).toContain('"scripts/old.sh"');
+    },
+  );
 
   it("does not trigger on a provider's partial output even with a successful exit", async () => {
     const { deps, routine, execute } = setupComputer({ kind: "command", command: "report" });
