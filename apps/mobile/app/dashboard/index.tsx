@@ -15,7 +15,7 @@ import {
 import { dashboardKindLabel, dashboardTriggerLabel } from "@rakazo/i18n/workspace-apps";
 import { mobileRadius, typeScale } from "@rakazo/ui-tokens";
 import { Stack, useIsFocused, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   BackHandler,
@@ -277,9 +277,14 @@ function DashboardDetailView({
     dismiss?: true;
   };
 
+  const pendingAnswerRef = useRef<{
+    resolve: () => void;
+    reject: (error: Error) => void;
+  } | null>(null);
+
   const answerSave = useSave({
     save: async (payload: AskAnswerPayload, send) => {
-      if (!item.runId) return;
+      if (!item.runId) throw new Error(t`This prompt is no longer awaiting an answer.`);
       const askBlock = item.block.kind === "ask" ? item.block : null;
       await send("threads/answer", {
         ...target,
@@ -293,21 +298,29 @@ function DashboardDetailView({
       });
     },
     onSaved: () => {
+      const pending = pendingAnswerRef.current;
+      pendingAnswerRef.current = null;
+      pending?.resolve();
       void onAnswered();
     },
     onFailed: (error) => {
+      const pending = pendingAnswerRef.current;
+      pendingAnswerRef.current = null;
+      pending?.reject(error);
       Alert.alert(t`Could not submit answer`, errorText(error, t`Please try again.`));
     },
   });
 
-  const answerAsk = async (
+  const answerAsk = (
     answer: CardAnswer["answer"],
     fields?: readonly LoginFieldInput[],
     remember?: false,
     dismiss?: true,
-  ) => {
-    await answerSave.run({ answer, fields, remember, dismiss });
-  };
+  ) =>
+    new Promise<void>((resolve, reject) => {
+      pendingAnswerRef.current = { resolve, reject };
+      answerSave.run({ answer, fields, remember, dismiss });
+    });
 
   return (
     <View style={[styles.root, { backgroundColor: tokens.background }]}>

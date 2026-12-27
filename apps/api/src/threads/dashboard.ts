@@ -7,7 +7,7 @@ import type {
   DashboardListOutput,
   MessageBlock,
 } from "@rakazo/contracts";
-import { DASHBOARD_CARD_KINDS } from "@rakazo/contracts";
+import { DASHBOARD_CARD_KINDS, GROUP_MEMBER_MIN } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   businessVisibleWhere,
@@ -211,7 +211,7 @@ export async function listDashboardCards(
         businessVisibleWhere(actor.userId),
         {
           OR: [
-            { groupId: { not: null } },
+            { groupId: { not: null }, group: { archivedAt: null } },
             {
               memberUserId: null,
               bot: { archivedAt: null, conversationMode: { not: "private" }, AND: [visibleBot] },
@@ -224,12 +224,26 @@ export async function listDashboardCards(
         },
       ],
     },
-    select: { id: true },
+    select: {
+      id: true,
+      groupId: true,
+      group: {
+        select: {
+          members: {
+            where: { bot: { archivedAt: null } },
+            select: { botId: true },
+          },
+        },
+      },
+    },
   });
 
-  if (threads.length === 0) return { items: [], pendingCount: 0, bots: [] };
+  const openableThreads = threads.filter(
+    (row) => row.groupId === null || (row.group?.members.length ?? 0) >= GROUP_MEMBER_MIN,
+  );
+  if (openableThreads.length === 0) return { items: [], pendingCount: 0, bots: [] };
 
-  const threadIds = threads.map((row) => row.id);
+  const threadIds = openableThreads.map((row) => row.id);
   const kinds = [...DASHBOARD_CARD_KINDS];
 
   // Query pending candidates directly by unencrypted JSONB kind/status so older pending cards
