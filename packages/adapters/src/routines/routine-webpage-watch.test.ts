@@ -80,7 +80,27 @@ describe("pageTextLines", () => {
     [
       "text after a hidden option left unclosed",
       "<select><option hidden>Choose</select><p>Visible</p>",
-      ["Visible"],
+      ["Choose", "Visible"],
+    ],
+    [
+      "a dropdown's options, then the one it shows",
+      "<p>Size</p><select><option>S</option><option selected>M</option><option>L</option></select>",
+      ["Size", "S", "M", "L", "M"],
+    ],
+    [
+      "the last of a dropdown's selected options, by its label",
+      '<select><option selected>A</option><option selected disabled label="Two">B</option></select>',
+      ["A", "B", "Two"],
+    ],
+    [
+      "the first option that can be chosen when a dropdown selects none",
+      "<select><option disabled>A</option><optgroup disabled><option>B</option></optgroup><option>C</option></select>",
+      ["A", "B", "C", "C"],
+    ],
+    [
+      "nothing more in an open list or a hidden dropdown",
+      "<select multiple><option selected>A</option><option selected>B</option></select><select size=2><option selected>C</option></select><select hidden><option selected>D</option></select>",
+      ["A", "B", "C"],
     ],
     ["a definition after its unclosed hidden term", "<dl><dt hidden>A<dd>B</dl>", ["B"]],
     ["a cell after an unclosed hidden heading", "<table><tr><th hidden>A<td>B</tr></table>", ["B"]],
@@ -238,6 +258,25 @@ describe("web page checks", () => {
     const http = serve(Buffer.from(page, "latin1"), { headers: { "content-type": type } });
     const { state } = await checkWebpage(http, { url: URL_WITH_TOKEN }, null, now, "routine-1");
     expect(state.pageText).toBe(expected);
+  });
+
+  it.each([
+    ["HTML", "text/html"],
+    ["XHTML", "application/xhtml+xml"],
+  ])("notices another choice in a dropdown with the same options in %s", async (_name, type) => {
+    const headers = { "content-type": type };
+    const page = (first: string, second: string, more = "") =>
+      `<html><body><select><option${first}>Sold out</option><option${second}>Available</option>${more}</select></body></html>`;
+    const read = (body: string, previous: RoutineWatchState | null) =>
+      checkWebpage(serve(body, { headers }), { url: URL_WITH_TOKEN }, previous, now, "routine-1");
+    const { state } = await read(page("", ""), null);
+    // Selecting what already shows changes nothing.
+    expect((await read(page(' selected="selected"', ""), state)).changed).toBe(false);
+    const chosen = await read(page("", ' selected="selected"'), state);
+    expect(chosen.changed).toBe(true);
+    expect(chosen.state.detail).toBe("Added:\n- Available\nRemoved:\n- Sold out");
+    const longer = await read(page("", "", "<option>Waitlist</option>"), state);
+    expect(longer.state.detail).toBe("Added:\n- Waitlist");
   });
 
   it("distinguishes lost history from a first line that did not fit", async () => {

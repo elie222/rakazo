@@ -42,6 +42,20 @@ const SAME_LINE_TAGS = new Set(["input", "td", "th"]);
  */
 const MAX_ELEMENTS = 500_000;
 type Visibility = "visible" | "hidden" | "suppressed";
+/** What a closed dropdown shows, known once its options are read. */
+type Dropdown = { shown?: string };
+type OpenElement = {
+  nodes: PageNode[];
+  next: number;
+  visibility: Visibility;
+  preformatted: boolean;
+  gap: string;
+  tagName?: string;
+  dropdown?: Dropdown;
+  /** In an option the dropdown shows. */
+  shown?: boolean;
+  disabled?: boolean;
+};
 type PageNode = DefaultTreeAdapterTypes.ChildNode | { value: string };
 
 async function parsePage(source: string, xhtml: boolean) {
@@ -94,11 +108,11 @@ export async function pageTextLines(source: string, xhtml = false) {
   let text = "";
   let hasHiddenText = false;
   // A list of open elements instead of recursion, which a deeply nested page would overflow.
-  const open = [
+  const open: OpenElement[] = [
     {
-      nodes: page.childNodes as PageNode[],
+      nodes: page.childNodes,
       next: 0,
-      visibility: "visible" as Visibility,
+      visibility: "visible",
       preformatted: false,
       gap: "",
     },
@@ -108,9 +122,12 @@ export async function pageTextLines(source: string, xhtml = false) {
     const node = parent.nodes[parent.next];
     parent.next += 1;
     if (!node) {
+      if (parent.tagName === "select" && parent.visibility === "visible")
+        text += `\n${parent.dropdown?.shown?.replace(/\s+/g, " ") ?? ""}`;
       text += parent.gap;
       open.pop();
     } else if ("value" in node) {
+      if (parent.shown && parent.dropdown) parent.dropdown.shown += node.value;
       if (parent.visibility === "visible")
         text += parent.preformatted ? node.value : node.value.replace(/\s+/g, " ");
       else if (!hasHiddenText) hasHiddenText = Boolean(flatProductText(node.value));
@@ -126,8 +143,21 @@ export async function pageTextLines(source: string, xhtml = false) {
         const value = inputWords(attribute);
         nodes = value ? [{ value }] : [];
       }
+      const disabled = attribute("disabled") !== undefined;
+      let { dropdown, shown } = parent;
+      if (tagName === "select") {
+        const closed = attribute("multiple") === undefined && !(Number(attribute("size")) > 1);
+        dropdown = closed ? {} : undefined;
+      } else if (tagName === "option" && dropdown) {
+        // The last selected option, else the first that can be chosen. Even a hidden one shows.
+        const first = dropdown.shown === undefined && !disabled && !parent.disabled;
+        if (attribute("selected") !== undefined || first) {
+          dropdown.shown = attribute("label") ?? "";
+          shown = !dropdown.shown;
+        }
+      }
       const visibility = visibilityOf(tagName, attribute, parent.visibility);
-      if (visibility === "suppressed" && hasHiddenText) continue;
+      if (visibility === "suppressed" && hasHiddenText && !dropdown) continue;
       const inline =
         INLINE_TAGS.has(tagName) ||
         (!nodes.length && (tagName === "input" || tagName.includes("-")));
@@ -140,6 +170,10 @@ export async function pageTextLines(source: string, xhtml = false) {
         visibility,
         preformatted: parent.preformatted || tagName === "pre",
         gap,
+        tagName,
+        dropdown,
+        shown,
+        disabled: tagName === "optgroup" && disabled,
       });
     }
   }
