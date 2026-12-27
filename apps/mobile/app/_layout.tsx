@@ -825,6 +825,10 @@ function LayoutContent() {
                         name="routine-runs"
                         options={glassHeaderOptions(t`Run history`)}
                       />
+                      <Stack.Screen
+                        name="dashboard/index"
+                        options={glassHeaderOptions(t`Dashboard`)}
+                      />
                       <Stack.Screen name="mail/index" options={glassHeaderOptions(t`Mail`)} />
                       <Stack.Screen
                         name="calendar/index"

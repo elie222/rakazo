@@ -2949,10 +2949,23 @@ class EnhancedBrowserTest(unittest.TestCase):
             "https://other.test/exfil",
             "https://other.test\\@www.example.com/",
             "https://user@www.example.com/item",
+            "http://www.example.com/downgrade",
+            "https://www.example.com:8443/other-port",
             "file:///etc/passwd",
         ):
             with self.assertRaises(ValueError):
                 safe.goto(blocked_url)
+
+        class LocalPage:
+            url = "http://127.0.0.1:3000/app"
+
+            def goto(self, url, *args, **kwargs):
+                return "ok"
+
+        local_safe = ns["_SafePage"](LocalPage())
+        self.assertEqual(local_safe.goto("http://127.0.0.1:3000/next"), "ok")
+        with self.assertRaises(ValueError):
+            local_safe.goto("http://127.0.0.1:9222/json/list")
 
 
 if __name__ == "__main__":

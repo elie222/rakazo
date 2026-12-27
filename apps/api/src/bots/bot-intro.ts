@@ -46,22 +46,12 @@ export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bo
     // An idempotent create (spawnKey) returns the bot it already made; it gets one intro.
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
     if (await tx.run.findFirst({ where: { botId: bot.id }, select: { id: true } })) return null;
-    const task = await tx.task.create({
-      data: {
-        spaceId: actor.spaceId,
-        botId: bot.id,
-        threadId,
-        userId: actor.userId,
-        prompt,
-        status: "queued",
-      },
-    });
     return tx.run.create({
       data: {
         spaceId: actor.spaceId,
         botId: bot.id,
         threadId,
-        taskId: task.id,
+        prompt,
         userId: actor.userId,
         status: "queued",
         trigger: "created",

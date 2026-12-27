@@ -12,16 +12,20 @@ import {
   codexComputeResidency,
   oauthCredentialAccountId,
 } from "../../../runtime/pi/models/model-auth-resolution.js";
-import { CHATGPT_LIVE_VOICES, openAIVoice } from "../../../voice/openai-voices.js";
+import { chatGptVoiceId } from "../../../voice/openai-voices.js";
 import type { RealtimeSocketHandle } from "../../../voice/realtime-ws.js";
 import { openRealtimeSocket } from "../../../voice/realtime-ws.js";
 import { VoiceProviderUnavailableError } from "../../../voice/voice-http.js";
 import { LiveConversation, textPieces } from "./live-conversation.js";
 import { openWebRtcAudio } from "./webrtc-audio.js";
 
-/** The saved choice: GPT Live on the account's ChatGPT sign-in, whose plan pays for the call. */
+/** The saved choice on the OpenAI voice provider: GPT Live on the account's ChatGPT sign-in. */
 export const CHATGPT_LIVE_CHOICE = "gpt-live-chatgpt";
-const MODEL = "gpt-live-1.1-codex";
+const CHATGPT_LIVE_DEFAULT_MODEL = "gpt-live-1.2-codex";
+export const CHATGPT_LIVE_MODELS = [
+  { id: CHATGPT_LIVE_DEFAULT_MODEL, label: "GPT Live 1.2" },
+  { id: "gpt-live-1.1-codex", label: "GPT Live 1.1" },
+];
 const CALL_URL =
   "https://chatgpt.com/backend-api/codex/realtime/calls?intent=quicksilver&architecture=avas";
 const SESSION_URL = "wss://api.openai.com/v1/live/";
@@ -205,6 +209,10 @@ async function openSession(
   };
 
   try {
+    const model =
+      !request.model || request.model === CHATGPT_LIVE_CHOICE
+        ? CHATGPT_LIVE_DEFAULT_MODEL
+        : request.model;
     const signal = deadlineSignal(CALL_TIMEOUT_MS, request.signal ?? context.signal);
     const response = await fetch(options.callUrl ?? CALL_URL, {
       method: "POST",
@@ -212,9 +220,9 @@ async function openSession(
       body: JSON.stringify({
         sdp: audio.offer,
         session: {
-          model: MODEL,
+          model,
           instructions: delegation.instructions,
-          audio: { output: { voice: openAIVoice(request.voiceId, CHATGPT_LIVE_VOICES, "cove") } },
+          audio: { output: { voice: chatGptVoiceId(request.voiceId) } },
           delegation: { type: "client" },
         },
       }),

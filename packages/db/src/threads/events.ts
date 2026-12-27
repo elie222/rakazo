@@ -576,25 +576,14 @@ export async function sendUserMessage(
         holdingRuns.find((run) => isConversationalRun(run.trigger)) ??
         holdingRuns[0] ??
         null;
-      let task = null;
       let run = null;
       if (createRun && !busy) {
-        task = await tx.task.create({
-          data: {
-            spaceId: input.spaceId,
-            botId: input.botId,
-            threadId: input.threadId,
-            userId: input.userId,
-            prompt: input.prompt,
-            status: "queued",
-          },
-        });
         run = await tx.run.create({
           data: {
             spaceId: input.spaceId,
             botId: input.botId,
             threadId: input.threadId,
-            taskId: task.id,
+            prompt: input.prompt,
             userId: input.userId,
             status: "queued",
             trigger: input.trigger,
@@ -672,7 +661,7 @@ export async function sendUserMessage(
           callId: callIdFromClientNonce(message.clientNonce),
         },
       });
-      return { message, task, run, busy, event };
+      return { message, run, busy, event };
     }, THREAD_LOCK_TRANSACTION_OPTIONS);
   const committed = await commit().catch(async (error) => {
     const winner = await replay();
@@ -693,7 +682,7 @@ export async function sendUserMessage(
   return {
     messageId: committed.message.id,
     seq: committed.message.seq,
-    taskId: committed.task?.id ?? null,
+    taskId: committed.run?.taskId ?? null,
     runId: committed.run?.id ?? committed.busy?.id ?? null,
   };
 }
@@ -818,11 +807,11 @@ export async function finalizeRun(
     "thread.id": input.threadId,
     "bot.id": input.botId,
   });
-  void captureRunAnalytics(prisma, analytics, input.runId, `run.${input.outcome}`);
-  return {
-    continuationRunId: committed.continuationRunId,
-    ...(committed.messageId ? { messageId: committed.messageId } : {}),
-  };
+  const outcome = `run.${input.outcome}` as const;
+  const posted = Boolean(committed.messageId);
+  void captureRunAnalytics(prisma, analytics, input.runId, outcome, posted);
+  const { continuationRunId, messageId } = committed;
+  return { continuationRunId, ...(messageId ? { messageId } : {}) };
 }
 
 // Snapshot reads can hold the thread lock for 15s, longer than Prisma's default timeout.
@@ -862,6 +851,7 @@ async function finalizeRunOnce(
       },
       data: {
         status: input.outcome,
+        routineScript: input.outcome === "completed" ? input.routineScript : undefined,
         error: input.outcome === "failed" ? input.error : null,
         completedAt: now,
         leaseOwner: null,
@@ -892,15 +882,6 @@ async function finalizeRunOnce(
       },
     });
     if (attempt.count !== 1) throw new Error("Active run attempt was not available to finalize");
-
-    const task = await tx.task.updateMany({
-      where: { id: input.taskId, ...scope },
-      data: {
-        status: input.outcome,
-        routineScript: input.outcome === "completed" ? input.routineScript : undefined,
-      },
-    });
-    if (task.count !== 1) throw new Error("Run task was not available to finalize");
 
     const retryable =
       input.outcome === "failed" && (await settleFailedRunSteering(tx, input, writableRun?.userId));

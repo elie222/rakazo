@@ -567,23 +567,13 @@ async function ensureActivity(
     where: { threadId: input.threadId, role: "user" },
     select: { id: true },
   });
-  const task = await prisma.task.create({
-    data: {
-      spaceId: input.spaceId,
-      userId: input.userId,
-      botId: input.botId,
-      threadId: input.threadId,
-      prompt: "Prepare the fixture workspace",
-      status: "completed",
-    },
-  });
   await prisma.run.create({
     data: {
       spaceId: input.spaceId,
       userId: input.userId,
       botId: input.botId,
       threadId: input.threadId,
-      taskId: task.id,
+      prompt: "Prepare the fixture workspace",
       status: "completed",
       trigger: "user",
       modelProvider: "scripted",

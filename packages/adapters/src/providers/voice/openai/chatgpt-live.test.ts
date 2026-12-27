@@ -89,6 +89,7 @@ function server(event: Record<string, unknown>) {
 function open(
   overrides: {
     apiKey?: string;
+    model?: string;
     voiceId?: string;
     initialHistory?: string;
     connects?: (connect: () => void) => void;
@@ -153,7 +154,7 @@ it("starts the call as Rakazo on the ChatGPT account, over WebRTC and a socket b
   expect(call!.body).toEqual({
     sdp: "offer-sdp",
     session: {
-      model: "gpt-live-1.1-codex",
+      model: "gpt-live-1.2-codex",
       instructions: "Hand work over.",
       audio: { output: { voice: "maple" } },
       delegation: { type: "client" },
@@ -179,6 +180,11 @@ it("starts the call as Rakazo on the ChatGPT account, over WebRTC and a socket b
   }
 });
 
+it("forwards an explicit ChatGPT live model id when chosen", async () => {
+  await open({ model: "gpt-live-1.3-codex", voiceId: "cove" });
+  expect(call!.body).toMatchObject({ session: { model: "gpt-live-1.3-codex" } });
+});
+
 it("gives the earlier chat silently, once, when the caller first speaks", async () => {
   const history = "Earlier chat: zażółć gęślą jaźń. ".repeat(30);
   const session = await open({ initialHistory: history });
@@ -197,6 +203,11 @@ it("gives the earlier chat silently, once, when the caller first speaks", async 
 it("speaks with ChatGPT's default voice when the chosen one belongs to another model", async () => {
   await open({ voiceId: "marin" });
   expect(call!.body).toMatchObject({ session: { audio: { output: { voice: "cove" } } } });
+});
+
+it("asks for a voice by the id ChatGPT lists it under", async () => {
+  await open({ voiceId: "arbor" });
+  expect(call!.body).toMatchObject({ session: { audio: { output: { voice: "fathom" } } } });
 });
 
 it("is not ready before the audio connection is", async () => {

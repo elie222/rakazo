@@ -170,9 +170,6 @@ dbTests("model credit grant", () => {
     });
     const { id: threadId } = await prisma.thread.create({ data: { spaceId, userId, botId } });
     const refs = { spaceId, userId, botId, threadId };
-    const { id: taskId } = await prisma.task.create({
-      data: { ...refs, prompt: "hello", status: "completed" },
-    });
     const events: AnalyticsEvent[] = [];
     const analytics = {
       capture: (_: string, event: AnalyticsEvent) => events.push(event),
@@ -197,7 +194,13 @@ dbTests("model credit grant", () => {
     expect(await click(1)).toBeNull();
     await click(2);
     const { id: runId } = await prisma.run.create({
-      data: { ...refs, taskId, status: "completed", completedAt: new Date(), trigger: "user" },
+      data: {
+        ...refs,
+        prompt: "hello",
+        status: "completed",
+        completedAt: new Date(),
+        trigger: "user",
+      },
     });
     const complete = () => captureRunAnalytics(prisma, analytics, runId, "run.completed");
     await prisma.message.create({

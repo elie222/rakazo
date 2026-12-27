@@ -1,18 +1,21 @@
 /**
- * Git config and hooks name programs that later git commands run, including the read-only ones
- * that skip approval, so writing them is as consequential as running a command. So is a `.git`
- * file, which points git at a directory holding them.
+ * Git config/hooks and shell startup files name programs that later commands run, including
+ * read-only commands that skip approval, so writing them is as consequential as running a command.
+ * So is a `.git` file, which points git at a directory holding them.
  */
 const GIT_CONTROL_FILE =
   /(?:^|\/)(?:\.git$|\.git\/(?:.*\/)?(?:config(?:\.worktree)?$|hooks(?:\/|$))|\.gitconfig$|\.config\/git\/config$)/i;
 
-export function writesGitControlFile(path: string): boolean {
+const SHELL_STARTUP_FILE =
+  /(?:^|\/)(?:\.bash_profile|\.bash_login|\.bash_logout|\.bashrc|\.profile|\.zshenv|\.zprofile|\.zshrc|\.zlogin|\.zlogout|\.config\/fish\/config\.fish)$/i;
+
+export function writesCommandControlFile(path: string): boolean {
   const normalized = path
     .trim()
     .replaceAll("\\", "/")
     .replace(/\/+/g, "/")
     .replace(/(?:^|\/)\.(?=\/)/g, "");
-  return GIT_CONTROL_FILE.test(normalized);
+  return GIT_CONTROL_FILE.test(normalized) || SHELL_STARTUP_FILE.test(normalized);
 }
 
 /**

@@ -172,11 +172,8 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
     const thread = await system.thread.create({ data: { spaceId: id, userId: id, botId: bot.id } });
     const createRun = async () => {
       const owner = { spaceId: id, userId: id, botId: bot.id, threadId: thread.id };
-      const task = await system.task.create({
-        data: { ...owner, prompt: "Say hello.", status: "queued" },
-      });
       return system.run.create({
-        data: { ...owner, taskId: task.id, trigger: "routine", status: "queued" },
+        data: { ...owner, prompt: "Say hello.", trigger: "routine", status: "queued" },
       });
     };
     return { createRun, computer };

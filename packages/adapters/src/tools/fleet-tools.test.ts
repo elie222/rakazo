@@ -5,7 +5,7 @@ import type {
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { ModelLockedError } from "@rakazo/db";
+import { ModelLockedError, Prisma } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { updateChildBot } from "../bots/child-bot-settings.js";
 import {
@@ -141,7 +141,9 @@ function fakeFleet(input: {
     $transaction: vi.fn(),
     externalEffect: { findMany: vi.fn(async () => input.effects ?? []) },
     routine: {
-      findFirst: vi.fn(async () => input.routines?.[0] ?? null),
+      findFirst: vi.fn(async () =>
+        input.routines?.[0] ? { subscriptions: [], ...input.routines[0] } : null,
+      ),
       findMany: vi.fn(async () => []),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
         id: "routine-new",
@@ -1920,11 +1922,7 @@ describe("createChildRoutine", () => {
           name: "Daily",
           crons: [],
           nextRunAt: null,
-          webhookEnabled: true,
-          githubEnabled: false,
-          messageProvider: "slack",
-          emailSenders: null,
-          eventFilters: {},
+          subscriptions: [{ kind: "webhook" }, { kind: "chat", provider: "slack" }],
         },
       ],
     });
@@ -1950,10 +1948,7 @@ describe("createChildRoutine", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           crons: { equals: [] },
-          webhookEnabled: true,
-          githubEnabled: false,
-          messageProvider: "slack",
-          emailSenders: null,
+          subscriptions: { equals: [{ kind: "webhook" }, { kind: "chat", provider: "slack" }] },
         }),
       }),
     );
@@ -1997,7 +1992,12 @@ describe("createChildRoutine", () => {
     );
     prisma.routine.create.mockImplementation(
       async ({ data }: { data: Record<string, unknown> }) => {
-        const row = { id: `routine-${created.length + 1}`, active: true, ...data };
+        const row = {
+          id: `routine-${created.length + 1}`,
+          active: true,
+          watch: Prisma.DbNull,
+          ...data,
+        };
         created.push(row);
         return row;
       },
@@ -2033,7 +2033,12 @@ describe("createChildRoutine", () => {
     );
     prisma.routine.create.mockImplementation(
       async ({ data }: { data: Record<string, unknown> }) => {
-        const row = { id: `routine-${created.length + 1}`, active: true, ...data };
+        const row = {
+          id: `routine-${created.length + 1}`,
+          active: true,
+          watch: Prisma.DbNull,
+          ...data,
+        };
         created.push(row);
         return row;
       },

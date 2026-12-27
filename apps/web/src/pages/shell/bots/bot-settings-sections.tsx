@@ -358,6 +358,11 @@ export function PermissionsGroup({
   allowsUserComputer,
   onAllowsUserComputerChange,
   dailyCheckIns,
+  canBePrimary,
+  isPrimary,
+  proactiveEnabled,
+  onPrimaryChange,
+  onProactiveChange,
   showDailyCheckIns,
   onDailyCheckInsChange,
   crossSpaceCommunication,
@@ -371,6 +376,11 @@ export function PermissionsGroup({
   allowsUserComputer: boolean;
   onAllowsUserComputerChange: (checked: boolean) => void;
   dailyCheckIns: boolean;
+  canBePrimary?: boolean;
+  isPrimary?: boolean;
+  proactiveEnabled?: boolean;
+  onPrimaryChange: (next: boolean) => void;
+  onProactiveChange: (next: boolean) => void;
   showDailyCheckIns: boolean;
   onDailyCheckInsChange: (checked: boolean) => void;
   crossSpaceCommunication: boolean;
@@ -391,6 +401,24 @@ export function PermissionsGroup({
           disabled={disabled}
           onChange={onAllowsUserComputerChange}
         />
+        {canBePrimary ? (
+          <SwitchRow
+            id={`${ids}-primary`}
+            label={<Trans>Primary bot</Trans>}
+            checked={isPrimary ?? false}
+            disabled={disabled}
+            onChange={onPrimaryChange}
+          />
+        ) : null}
+        {isPrimary ? (
+          <SwitchRow
+            id={`${ids}-proactivity`}
+            label={<Trans>Proactive suggestions</Trans>}
+            checked={proactiveEnabled ?? false}
+            disabled={disabled}
+            onChange={onProactiveChange}
+          />
+        ) : null}
         {showDailyCheckIns ? (
           <SwitchRow
             id={`${ids}-daily-check-ins`}
