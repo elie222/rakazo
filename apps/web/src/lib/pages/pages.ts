@@ -22,7 +22,7 @@ import {
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { QueryKey, UseQueryResult } from "@tanstack/react-query";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
   useCallback,
@@ -83,9 +83,6 @@ function joinPageScripts(results: UseQueryResult<string>[]) {
       ? results.map((result) => result.data).join("\n")
       : undefined,
     failed: results.some((result) => result.isError && result.data === undefined),
-    retry: () => {
-      for (const result of results) void result.refetch();
-    },
   };
 }
 
@@ -242,7 +239,13 @@ export function usePageDocument(
       i18n.locale,
     ],
   );
-  return { document: viewerDocument, failed: runtime.failed, retry: runtime.retry };
+  const client = useQueryClient();
+  // Every open page's scripts, so one retry also repairs the cards that need another library.
+  const retry = useCallback(
+    () => void client.refetchQueries({ queryKey: ["page-runtime"], type: "active" }),
+    [client],
+  );
+  return { document: viewerDocument, failed: runtime.failed, retry };
 }
 
 /** The chat a page's questions go to; null for a page with none. */

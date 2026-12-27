@@ -17,6 +17,11 @@ A page is JSX source whose default export is a React component. It renders in an
 - Plain HTML and SVG elements (div, span, svg, path, rect, circle, text, linearGradient, animate...) with style={{...}} are allowed for custom visuals; take colours from useTheme() so they match both themes. script, style, iframe, object, embed and foreignObject are not allowed, and handlers are functions, never strings. Pictures go through kit components as "image:<name>" or data: URIs (see Media).
 - Save with save_page {title, source}. To change it later, pass the pageId you got back with edits [{find, replace}] (all apply or none do) or the whole new source; pass only pageId to read the current source. To refresh only the figures of a page that declares page-sources, such as from a routine, pass its pageId with data {sourceId: new snapshot}; asOf is set for you.
 
+## Libraries
+When the kit cannot draw something (a force network, a treemap, a map, a 3D scene), import one of these instead of writing the layout or the 3D maths yourself. It makes the page heavier to open, so not for what a kit chart shows. Neither can load files or data from the network: write the data in the page. Put the figures the reader needs in text beside the drawing, and do not animate when matchMedia("(prefers-reduced-motion: reduce)").matches.
+- import * as d3 from "d3": scales, shapes, map projections and layouts that you draw as SVG.
+- import * as THREE from "three": 3D scenes, each in its own component inside a Section. Pass your own <canvas>, 100% wide with a set height, to WebGLRenderer in a useEffect that, on return, cancels its animation frame and calls renderer.dispose(). It cannot read the theme's see-through colours (text.secondary and tertiary, fill, border); use the others. There are no three.js add-ons.
+
 ## Design rules
 - Show, don't narrate: pick the richest component that fits the data. Numbers become Metrics, trends a LineChart, comparisons Bars, shares a Pie, flows a Diagram, sequences Steps, options ProsCons, statuses toned Status pills. A paragraph is for the one thing a visual cannot say.
 - Lead with the answer: a Callout (lead + tone) or Metrics first, evidence below. The reader should get the point in two seconds.
@@ -117,11 +122,6 @@ Dates are "YYYY-MM-DD"; times are hours as numbers (13.5 is 1:30 PM). Mark an ev
 - ProductRows {items: [same fields]}: products as one list card. RatingSummary {rating: 0 to 5, reviews?}.
 - WatchCard {title, detail?, label?, reply}: offers to have the bot keep watch, through the chat like ReplyButton.
 - Avatar {name, size?, neutral?} and AvatarStack {people: [name or {name}], max?, label?}: initials in a circle; extra people fold into "+N".
-
-### Libraries
-Import one only when the kit cannot draw it; it makes the page heavier to open. Neither can load files or data from the network, so write the data in the page.
-- import * as d3 from "d3": scales, shapes, map projections and layouts that you draw as SVG.
-- import * as THREE from "three": 3D scenes. Pass your own <canvas>, 100% wide with a set height, to WebGLRenderer in a useEffect that, on return, cancels its animation frame and calls renderer.dispose(). It cannot read the theme's see-through colours (text.secondary and tertiary, fill, border); use the others. There are no three.js add-ons.
 
 ### Helpers
 - useTheme(): the current theme as values for custom elements: {kind, bg {base, subtle, elevated}, text {primary, secondary, tertiary, accent, success, warning, danger, ...Deep}, fill {accent, accentSubtle, ...}, border {weak, default, strong}, font, weight, radius, motion, dataviz {categorical, sequential, diverging, other, negative}}. It follows the reader's light or dark mode.

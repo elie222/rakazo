@@ -33,6 +33,7 @@ export function PageFrame({
   title,
   interactive = false,
   onHeight,
+  onWebgl,
   previewScrollTop,
   onReply,
   onAsk,
@@ -48,6 +49,8 @@ export function PageFrame({
   title: string;
   interactive?: boolean;
   onHeight?: (height: number) => void;
+  /** The page started a WebGL drawing. */
+  onWebgl?: () => void;
   /** The card's scroll position in the preview document's unscaled pixels. */
   previewScrollTop?: number;
   /** Where a page's reply button puts its text; without it the page offers no replies. */
@@ -102,6 +105,10 @@ export function PageFrame({
             ? pageFrameHeight(scrollHeight)
             : height,
         );
+        return;
+      }
+      if (message.type === "rakazo-page:webgl") {
+        onWebgl?.();
         return;
       }
       const sections = onSections && pageReviewSections(data);

@@ -24,11 +24,8 @@ function scrollParent(element: HTMLElement): HTMLElement | null {
   return null;
 }
 
-/**
- * Previews kept running after they leave view, so scrolling back shows them drawn. A browser keeps
- * 16 WebGL canvases and blanks the oldest beyond that, so this leaves room for the open page.
- */
-const LIVE_PREVIEWS = 12;
+/** Previews kept running after they leave view, so scrolling back shows them drawn. */
+const LIVE_PREVIEWS = 24;
 const livePreviews = new Map<object, { near: boolean; drop: () => void }>();
 
 /**
@@ -52,6 +49,9 @@ function PagePreview({
   const box = useRef<HTMLDivElement>(null);
   const scrollport = useRef<HTMLElement>(null);
   const spacer = useRef<HTMLDivElement>(null);
+  const [key] = useState(() => ({}));
+  /** A browser blanks the oldest WebGL drawings beyond 8 to 16, so such a page stops out of view. */
+  const webgl = useRef(false);
   const [live, setLive] = useState(false);
   const [pageHeight, setPageHeight] = useState<number | null>(null);
   const [scroll, setScroll] = useState({ top: 0, max: 0 });
@@ -85,6 +85,7 @@ function PagePreview({
   }, [drawn, readScroll]);
 
   useEffect(() => {
+    webgl.current = false;
     setPageHeight(null);
     if (scrollport.current) scrollport.current.scrollTop = 0;
   }, [document]);
@@ -92,7 +93,6 @@ function PagePreview({
   useEffect(() => {
     const element = box.current;
     if (!element) return;
-    const key = {};
     const drop = () => {
       livePreviews.delete(key);
       setLive(false);
@@ -104,7 +104,7 @@ function PagePreview({
         if (!entry) return;
         if (!entry.isIntersecting) {
           const preview = livePreviews.get(key);
-          if (preview && livePreviews.size > LIVE_PREVIEWS) preview.drop();
+          if (preview && (webgl.current || livePreviews.size > LIVE_PREVIEWS)) preview.drop();
           else if (preview) preview.near = false;
           return;
         }
@@ -126,7 +126,12 @@ function PagePreview({
       near.disconnect();
       livePreviews.delete(key);
     };
-  }, []);
+  }, [key]);
+  const onWebgl = useCallback(() => {
+    webgl.current = true;
+    const preview = livePreviews.get(key);
+    if (preview && !preview.near) preview.drop();
+  }, [key]);
   const openPreview = (
     <button
       type="button"
@@ -181,6 +186,7 @@ function PagePreview({
                 title={title}
                 lists={lists}
                 onHeight={setPageHeight}
+                onWebgl={onWebgl}
                 previewScrollTop={scroll.top / PREVIEW_SCALE}
               />
             </div>

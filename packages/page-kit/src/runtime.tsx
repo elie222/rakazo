@@ -207,6 +207,21 @@ function reportSections(
   }).observe(host, { childList: true, characterData: true, subtree: true, attributes: true });
 }
 
+/**
+ * A browser forgets a WebGL drawing once it is on screen, which leaves a gap on paper, and runs
+ * only a few at once. So each one is kept for printing, and the host is told the page has one.
+ */
+function watchWebgl() {
+  const canvas = HTMLCanvasElement.prototype;
+  const getContext = canvas.getContext as (kind: string, options?: object) => RenderingContext;
+  canvas.getContext = function (this: HTMLCanvasElement, kind: string, options?: object) {
+    if (!kind.includes("webgl")) return getContext.call(this, kind, options);
+    const context = getContext.call(this, kind, { ...options, preserveDrawingBuffer: true });
+    if (context) window.parent?.postMessage({ type: "rakazo-page:webgl" }, "*");
+    return context;
+  } as typeof canvas.getContext;
+}
+
 function mount(boot: PageBoot) {
   document.documentElement.dataset.theme = boot.theme === "light" ? "light" : "dark";
   setPageImages(boot.images);
@@ -243,5 +258,6 @@ function mount(boot: PageBoot) {
 const style = document.createElement("style");
 style.textContent = PAGE_STYLES;
 document.head.append(style);
+watchWebgl();
 
 window.RakazoPage = { mount };

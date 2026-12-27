@@ -67,6 +67,8 @@ addEventListener("message", (event) => {
         dimensions.scrollHeight = data.scrollHeight;
       }
       parent.postMessage(dimensions, "*");
+    } else if (data && data.type === "rakazo-page:webgl") {
+      parent.postMessage({ type: data.type }, "*");
     } else if (data && data.type === "rakazo-page:sections" && Array.isArray(data.sections)) {
       const sections = data.sections.slice(0, 80)
         .filter((section) => typeof section === "string")
