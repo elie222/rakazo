@@ -56,6 +56,7 @@ function serializedModelSettings(secret: StoredModelSettings): StoredModelSettin
 export type KeptModelSettings = StoredModelSettings & {
   maxTokens?: number;
   responseTimeoutMinutes?: number;
+  daybreak?: true;
 };
 
 export function keptModelSettings(secret: StoredModelSecret | undefined): KeptModelSettings {
@@ -65,6 +66,7 @@ export function keptModelSettings(secret: StoredModelSecret | undefined): KeptMo
     ...(secret.responseTimeoutMinutes !== undefined
       ? { responseTimeoutMinutes: secret.responseTimeoutMinutes }
       : {}),
+    ...(secret.kind === "oauth" && secret.daybreak ? { daybreak: true as const } : {}),
     ...serializedModelSettings(secret),
   };
 }
@@ -99,6 +101,7 @@ export type StoredModelSecret =
       reconnectRequired: true;
       maxTokens?: number;
       responseTimeoutMinutes?: number;
+      daybreak?: true;
     } & StoredModelSettings)
   | ({
       kind: "oauth";
@@ -108,6 +111,7 @@ export type StoredModelSecret =
       signInExpiresAt?: number;
       maxTokens?: number;
       responseTimeoutMinutes?: number;
+      daybreak?: true;
     } & StoredModelSettings)
   | ({
       kind: "openai_compatible";
@@ -297,12 +301,14 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
     const maxTokens = parsedMaxTokens(parsed.maxTokens);
     const responseTimeoutMinutes = parsedResponseTimeoutMinutes(parsed.responseTimeoutMinutes);
     const models = parsedModelSettings(parsed.models);
+    const daybreak = parsed.daybreak === true ? { daybreak: true as const } : {};
     if (parsed.reconnectRequired === true) {
       return {
         kind: "oauth",
         reconnectRequired: true,
         ...(maxTokens !== undefined ? { maxTokens } : {}),
         ...(responseTimeoutMinutes !== undefined ? { responseTimeoutMinutes } : {}),
+        ...daybreak,
         ...models,
       };
     }
@@ -316,6 +322,7 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
       ...(signInExpiresAt !== undefined ? { signInExpiresAt } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(responseTimeoutMinutes !== undefined ? { responseTimeoutMinutes } : {}),
+      ...daybreak,
       ...models,
     };
   }
@@ -336,6 +343,7 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
 export function serializeModelSecret(secret: StoredModelSecret): string {
   if (secret.kind === "oauth") {
     const models = serializedModelSettings(secret);
+    const daybreak = secret.daybreak === true ? { daybreak: true as const } : {};
     if (secret.reconnectRequired)
       return JSON.stringify({
         kind: "oauth",
@@ -344,6 +352,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
         ...(secret.responseTimeoutMinutes !== undefined
           ? { responseTimeoutMinutes: secret.responseTimeoutMinutes }
           : {}),
+        ...daybreak,
         ...models,
       });
     const signInExpiresAt = parsedSignInExpiresAt(secret.signInExpiresAt);
@@ -351,7 +360,8 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
       secret.maxTokens === undefined &&
       secret.responseTimeoutMinutes === undefined &&
       !models.models &&
-      signInExpiresAt === undefined
+      signInExpiresAt === undefined &&
+      !secret.daybreak
     ) {
       return JSON.stringify(secret.credential);
     }
@@ -363,6 +373,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
       ...(secret.responseTimeoutMinutes !== undefined
         ? { responseTimeoutMinutes: secret.responseTimeoutMinutes }
         : {}),
+      ...daybreak,
       ...models,
     });
   }

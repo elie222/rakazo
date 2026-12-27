@@ -680,6 +680,32 @@ describe("ChatSdkMessagingSurface inbound", () => {
     ]);
   });
 
+  it("marks a message whose transport cannot prove its sender", async () => {
+    let service: string | null = "SMS";
+    const { surface, events } = createSurface({ transport: () => service });
+    await surface.handleWebhook(
+      "mock",
+      webhookRequest({ threadId: "mock:Duser:1", id: "m-1", text: "hi" }),
+    );
+    service = null;
+    await surface.handleWebhook(
+      "mock",
+      webhookRequest({ threadId: "mock:Duser:1", id: "m-2", text: "hi" }),
+    );
+    service = "iMessage";
+    await surface.handleWebhook(
+      "mock",
+      webhookRequest({ threadId: "mock:Duser:1", id: "m-3", text: "hi" }),
+    );
+
+    expect(events).toEqual([
+      expect.objectContaining({ transport: "SMS", senderUnverified: true }),
+      expect.objectContaining({ senderUnverified: true }),
+      expect.not.objectContaining({ senderUnverified: expect.anything() }),
+    ]);
+    expect(events[2]).toMatchObject({ transport: "iMessage" });
+  });
+
   it("still delivers a group message whose name lookup throws", async () => {
     const { surface, events } = createSurface({
       fetchChannelName: () => {

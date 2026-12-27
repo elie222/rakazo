@@ -10,7 +10,7 @@ import {
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendThreadMessage } from "./thread-dispatch.js";
-import { loadMessagePage } from "./thread-message-pages.js";
+import { loadMessagePage, loadReplyChain } from "./thread-message-pages.js";
 import type { ThreadTarget } from "./thread-target.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -113,5 +113,42 @@ describe.skipIf(!enabled)("message authors (PostgreSQL)", () => {
     const users = page.messages.filter((message) => message.role === "user");
     expect(users.map((message) => message.author)).toEqual([ana, ana]);
     expect(users[1]?.replyPreview?.author).toEqual(ana);
+  });
+
+  it("opens a nested reply with its prompt, bot answer and siblings across history pages", async () => {
+    const { threadId } = target;
+    const { runId } = await send({ text: "Choose a restaurant" });
+    const answer = await system.message.create({
+      data: {
+        threadId,
+        seq: 100,
+        role: "bot",
+        runId,
+        blocks: [{ kind: "text", text: "Try the cafe" }],
+      },
+    });
+    const rows = Array.from({ length: 53 }, (_, i) => ({
+      id: randomUUID(),
+      threadId,
+      seq: 101 + i,
+      role: "user",
+      blocks: [{ kind: "text", text: "More detail" }],
+      replyToMessageId: i === 1 ? null : answer.id,
+    }));
+    rows[2]!.replyToMessageId = rows[0]!.id;
+    await system.message.createMany({ data: rows });
+    const read = (before?: number) =>
+      runAsTenant(actor, () => loadReplyChain(prisma, threadId, rows[2]!.id, before));
+    const page = await read();
+    expect(page.messages).toHaveLength(50);
+    expect(page.messages.at(-1)?.id).toBe(rows.at(-1)?.id);
+    const last = await read(page.nextCursor!);
+    expect(last.nextCursor).toBeNull();
+    expect(last.runIds).toContain(runId);
+    expect(last.messages[0]?.author?.id).toBe(actor.userId);
+    expect([...last.messages, ...page.messages].slice(1).map((m) => m.id)).toEqual([
+      answer.id,
+      ...rows.filter((row) => row.replyToMessageId).map((row) => row.id),
+    ]);
   });
 });

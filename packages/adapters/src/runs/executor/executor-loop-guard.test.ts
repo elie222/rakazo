@@ -176,7 +176,9 @@ async function runLoop(
     spaceMember: { findUnique: async () => ({ id: "member-1" }) },
     run: {
       findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => run),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt ? { id: run.taskId, prompt: "Click through the form" } : run,
+      ),
       findFirst: vi.fn(async (args?: { where?: { status?: unknown; OR?: unknown } }) =>
         args?.where?.status === "queued" || Array.isArray(args?.where?.OR)
           ? null
@@ -257,9 +259,7 @@ async function runLoop(
       findFirst: vi.fn(async () => null),
       count: vi.fn(async () => 0),
     },
-    task: {
-      findUniqueOrThrow: vi.fn(async () => ({ id: run.taskId, prompt: "Click through the form" })),
-    },
+
     computer: {
       updateMany: vi.fn(async () => ({ count: 1 })),
       findUnique: vi.fn(async () => null),
@@ -289,6 +289,9 @@ async function runLoop(
     act,
     listFiles,
     writeFile: vi.fn(async () => undefined),
+    execute: vi.fn(async function* () {
+      yield { type: "exit" as const, code: 0 };
+    }),
     releaseScreen: vi.fn(async () => undefined),
     exportWorkspace: vi.fn(async function* () {
       yield* [];

@@ -6,7 +6,7 @@ import {
   GithubWebhookEmulator,
   InfisicalSecretStore,
 } from "@rakazo/adapters";
-import { routinesStartedBy } from "@rakazo/core";
+import { routinesMatchingSubscription } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { SpaceDeletionInProgressError } from "@rakazo/db";
 import { createLogger, createTestSink } from "@rakazo/logging";
@@ -96,8 +96,19 @@ function createDeps(
     seq: 3,
   }));
   const enqueue = vi.fn(async () => undefined);
-  const findRoutines = vi.fn(async () =>
-    (overrides.routines ?? []).map((routine) => ({ eventFilters: {}, ...routine })),
+  const findRoutines = vi.fn(
+    async ({
+      where,
+    }: {
+      where: { subscriptions: { array_contains: [{ kind: "webhook" | "git" }] } };
+    }) =>
+      (overrides.routines ?? []).map((routine) => ({
+        ...routine,
+        subscriptions: where.subscriptions.array_contains.map(({ kind }) => ({
+          kind,
+          ...(routine.eventFilters as Record<string, object>)?.[kind],
+        })),
+      })),
   );
 
   return {
@@ -218,7 +229,9 @@ describe("formatGithubEventPrompt", () => {
 });
 
 describe("githubRoutineEvent", () => {
-  const forPullRequest = { eventFilters: { git: { where: { pull_request: ["42"] } } } };
+  const forPullRequest = {
+    subscriptions: [{ kind: "git" as const, where: { pull_request: ["42"] } }],
+  };
   const checkRun = (runPulls: number[], suitePulls: number[]) =>
     githubRoutineEvent(
       {
@@ -238,7 +251,7 @@ describe("githubRoutineEvent", () => {
   it("reads a check run's pull requests from its check suite", () => {
     const event = checkRun([], [42]);
     expect(event.field?.("pull_request")).toEqual([42]);
-    expect(routinesStartedBy([forPullRequest], "git", event)).toEqual([forPullRequest]);
+    expect(routinesMatchingSubscription([forPullRequest], "git", event)).toEqual([forPullRequest]);
   });
 
   it("names a pull request once when the check run and its suite both carry it", () => {
@@ -579,7 +592,10 @@ describe("inbound webhook HTTP route", () => {
     expect(deps.enqueue).not.toHaveBeenCalled();
     expect(deps.findRoutines).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ active: true, webhookEnabled: true }),
+        where: expect.objectContaining({
+          active: true,
+          subscriptions: { array_contains: [{ kind: "webhook" }] },
+        }),
       }),
     );
   });
@@ -1009,7 +1025,10 @@ describe("GitHub event HTTP route", () => {
     expect(deps.sendUserMessage).not.toHaveBeenCalled();
     expect(deps.findRoutines).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ active: true, githubEnabled: true }),
+        where: expect.objectContaining({
+          active: true,
+          subscriptions: { array_contains: [{ kind: "git" }] },
+        }),
       }),
     );
   });
@@ -1508,7 +1527,60 @@ describe("GitHub event HTTP route", () => {
         "check_run",
       ),
     );
+    // Fork PR check_suite and check_run payloads from GitHub omit head_repository and send empty pull_requests.
+    await forkCheckApp.request(
+      "/api/v1/bots/bot-1/github",
+      await githubRequest(
+        JSON.stringify({
+          action: "completed",
+          repository: { id: 101, full_name: "acme/app" },
+          check_suite: { id: 508, head_branch: "main", conclusion: "failure", pull_requests: [] },
+        }),
+        SECRET,
+        "d-fork-suite-empty-prs",
+        "check_suite",
+      ),
+    );
+    await forkCheckApp.request(
+      "/api/v1/bots/bot-1/github",
+      await githubRequest(
+        JSON.stringify({
+          action: "completed",
+          repository: { id: 101, full_name: "acme/app" },
+          check_run: {
+            id: 708,
+            conclusion: "failure",
+            pull_requests: [],
+            check_suite: { id: 509, head_branch: "main", pull_requests: [] },
+          },
+        }),
+        SECRET,
+        "d-fork-check-run-empty-prs",
+        "check_run",
+      ),
+    );
     expect(forkCheckDeps.sendUserMessage).not.toHaveBeenCalled();
+
+    // A check_suite with a verified same-repo pull request still exposes its branch.
+    await forkCheckApp.request(
+      "/api/v1/bots/bot-1/github",
+      await githubRequest(
+        JSON.stringify({
+          action: "completed",
+          repository: { id: 101, full_name: "acme/app" },
+          check_suite: {
+            id: 510,
+            head_branch: "main",
+            conclusion: "failure",
+            pull_requests: [{ number: 14, head: { ref: "main", repo: { id: 101 } } }],
+          },
+        }),
+        SECRET,
+        "d-same-repo-suite",
+        "check_suite",
+      ),
+    );
+    expect(forkCheckDeps.sendUserMessage).toHaveBeenCalledTimes(1);
   });
 });
 

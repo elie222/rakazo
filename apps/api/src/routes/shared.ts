@@ -11,7 +11,7 @@ import {
   sandboxKindCapabilities,
   selectConfiguredModel,
 } from "@rakazo/adapters";
-import type { AccountChatPreferencesPatch, Actor, Me } from "@rakazo/contracts";
+import type { AccountChatPreferencesPatch, Actor, Me, SettingsScope } from "@rakazo/contracts";
 import {
   AccountChatPreferencesSchema,
   attachmentMaxBytes,
@@ -459,4 +459,13 @@ export async function* userChanges(
     await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
     throw error;
   }
+}
+
+export function vaultScope(actor: Actor, vault?: SettingsScope, everySpace?: boolean) {
+  return {
+    userId: actor.userId,
+    spaceId: actor.spaceId,
+    vault,
+    ...(everySpace ? { everySpace } : {}),
+  };
 }

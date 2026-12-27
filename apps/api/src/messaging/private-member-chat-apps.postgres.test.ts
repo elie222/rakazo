@@ -109,10 +109,26 @@ describe.skipIf(!enabled)("chat apps on a private bot (API, PostgreSQL)", () => 
       installationBotId: botId,
     }),
   });
-  /** Links a person's chat app the way the app does: a code from settings, sent from the app. */
+  /**
+   * Links a person's chat app the way the app does: a code from settings, sent from the app,
+   * confirmed there with YES when the address is new.
+   */
   const link = async (userId: string, from: string, workspace = false) => {
     const issued = await as(userId).messaging.link.start({ botId });
+    const fresh = !(await identityOf(workspace ? "slack" : "telegram", from));
     await inbound(directMessage(from, issued.code, workspace));
+    if (fresh) {
+      // Nothing is sent here: the prompt goes out as a provider would take it.
+      await system.messagingOutbound.updateMany({
+        where: { idempotencyKey: { startsWith: "link-ask:" }, threadId: { endsWith: `:${from}` } },
+        data: {
+          status: "sent",
+          providerHandle: `out-${from}`,
+          createdAt: new Date(Date.now() - 1_000),
+        },
+      });
+      await inbound(directMessage(from, "YES", workspace));
+    }
     return issued;
   };
   /** The chats a message from this address reached. */
@@ -128,9 +144,8 @@ describe.skipIf(!enabled)("chat apps on a private bot (API, PostgreSQL)", () => 
   /** A finished turn in a chat, saying `text`, mirrored to chat apps as the app does. */
   const replyIn = async (threadId: string, userId: string, text: string) => {
     const owner = { spaceId, threadId, botId, userId };
-    const task = await system.task.create({ data: { ...owner, prompt: "work", status: "done" } });
     const run = await system.run.create({
-      data: { ...owner, taskId: task.id, trigger: "messaging", status: "running" },
+      data: { ...owner, prompt: "work", trigger: "messaging", status: "running" },
     });
     await system.$transaction((tx) =>
       createThreadMessageInTransaction(tx, {
@@ -348,15 +363,17 @@ describe.skipIf(!enabled)("chat apps on a private bot (API, PostgreSQL)", () => 
     const issued = await as(carol).messaging.link.start({ botId });
     let removal: Promise<unknown> | undefined;
     let removalWaited = false;
+    const request = {
+      code: issued.code.replace("-", ""),
+      provider: linked.provider,
+      address: linked.address,
+      dmThreadId: linked.dmThreadId,
+      installationId: linked.installationId ?? undefined,
+    };
+    expect(await redeemMessagingLinkCode(system, request)).toBe("held");
     const redeemed = await redeemMessagingLinkCode(
       system,
-      {
-        code: issued.code.replace("-", ""),
-        provider: linked.provider,
-        address: linked.address,
-        dmThreadId: linked.dmThreadId,
-        installationId: linked.installationId ?? undefined,
-      },
+      { ...request, confirmed: true },
       async (tx) => {
         if (removal) return;
         const [{ pid }] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;

@@ -80,7 +80,7 @@ describe("routine rows from the schedule tools", () => {
       threadId: "thread",
       emailSenders: null,
       watch: null,
-      eventFilters: {},
+      subscriptions: [],
     };
     const deps = {
       prisma: {

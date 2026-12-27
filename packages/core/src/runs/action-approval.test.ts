@@ -9,14 +9,18 @@ import {
   approvalRuleApplies,
   approvalRuleChoices,
   approvalRuleEffectChoices,
+  awayModeChoices,
   batchActions,
   connectorKindFromToolName,
   connectorToolRequiresApproval,
   decisiveActionApprovalRules,
+  effectiveAwayMode,
   isApprovalAskBlock,
+  isDirectOwnerChatRun,
   isOwnerStartedRun,
   isSecretAskBlock,
   lastingWriteKind,
+  nextAwayModeForModeChange,
   planActionGate,
   receiptItems,
   repeatsDeniedAction,
@@ -1160,8 +1164,52 @@ describe("approvalRuleApplies", () => {
     expect(approvalRuleApplies("never", "deny")).toBe(true);
     expect(approvalRuleApplies("never", "require_approval")).toBe(false);
     expect(approvalRuleApplies("never", "always_allow")).toBe(false);
+    expect(approvalRuleApplies("never", "always_allow", "ask")).toBe(true);
+    expect(approvalRuleApplies("never", "require_approval", "auto")).toBe(true);
+    expect(approvalRuleApplies("never", "always_allow", "never")).toBe(false);
     expect(approvalRuleApplies("ask", "always_allow")).toBe(true);
     expect(approvalRuleApplies(null, "require_approval")).toBe(true);
+  });
+});
+
+describe("away approval mode", () => {
+  it("treats direct owner chat messages separately from routines and external triggers", () => {
+    expect(isDirectOwnerChatRun("user", false)).toBe(true);
+    expect(isDirectOwnerChatRun("follow_up", true)).toBe(true);
+    expect(isDirectOwnerChatRun("follow_up", false)).toBe(false);
+    expect(isDirectOwnerChatRun("messaging", false, false)).toBe(true);
+    expect(isDirectOwnerChatRun("messaging", false, true)).toBe(false);
+    expect(isDirectOwnerChatRun("routine", false)).toBe(false);
+    expect(isDirectOwnerChatRun("webhook", false)).toBe(false);
+    expect(isDirectOwnerChatRun("tickets", false)).toBe(false);
+    expect(isDirectOwnerChatRun("bot_message", false)).toBe(false);
+  });
+
+  it("clamps effectiveAwayMode so away runs are never looser than main mode", () => {
+    expect(effectiveAwayMode("ask", "never")).toBe("ask");
+    expect(effectiveAwayMode("auto", "never")).toBe("auto");
+    expect(effectiveAwayMode("auto", "ask")).toBe("ask");
+    expect(effectiveAwayMode("never", "ask")).toBe("ask");
+    expect(effectiveAwayMode("never", "auto")).toBe("auto");
+    expect(effectiveAwayMode("never", null)).toBe("never");
+  });
+
+  it("uses progressive disclosure for awayModeChoices and preserves stricter defaults on mode switch", () => {
+    expect(awayModeChoices("ask", true)).toEqual([]);
+    expect(awayModeChoices("auto", true)).toEqual(["auto", "ask"]);
+    expect(awayModeChoices("never", true)).toEqual(["never", "auto", "ask"]);
+    expect(awayModeChoices("never", false)).toEqual(["never", "ask"]);
+    expect(nextAwayModeForModeChange("ask", "ask", "never", true)).toBe("ask");
+    expect(nextAwayModeForModeChange("auto", "auto", "never", true)).toBe("auto");
+    expect(nextAwayModeForModeChange("never", "never", "auto", true)).toBe("auto");
+    expect(nextAwayModeForModeChange("never", "ask", "auto", true)).toBe("ask");
+    expect(nextAwayModeForModeChange("never", "never", "ask", true)).toBe("ask");
+  });
+
+  it("resolves direct vs away mode from preference", () => {
+    const pref = { enabled: false, skipApprovals: true, awayMode: "ask" as const };
+    expect(approvalModeFromPreference(pref, { direct: true })).toBe("never");
+    expect(approvalModeFromPreference(pref, { direct: false })).toBe("ask");
   });
 });
 
@@ -1206,5 +1254,78 @@ describe("unattendedApprovalExpireAfterMs", () => {
     for (const raw of [undefined, "", "   ", "soon", "0", "-1000", "59999", "2592000001"]) {
       expect(unattendedApprovalExpireAfterMs(raw), String(raw)).toBe(30 * 60 * 1000);
     }
+  });
+});
+
+describe("command approval rules", () => {
+  it("resolves narrow command rules over tool rules and enforces deny and chaining", () => {
+    const allowGitPush = {
+      effect: "always_allow" as const,
+      matchKind: "command" as const,
+      matchValue: "git push",
+    };
+    const denyRm = {
+      effect: "deny" as const,
+      matchKind: "command" as const,
+      matchValue: "rm",
+    };
+    const askShell = {
+      effect: "require_approval" as const,
+      matchKind: "tool" as const,
+      matchValue: "shell",
+    };
+
+    expect(
+      resolveActionApprovalDetail({
+        toolName: "shell",
+        commands: ["git push"],
+        consequentialCommands: ["git push"],
+        commandsAllowStanding: true,
+        rules: [askShell, allowGitPush],
+      }),
+    ).toMatchObject({ decision: "allow", source: "always_allow" });
+
+    expect(
+      resolveActionApprovalDetail({
+        toolName: "shell",
+        commands: ["git push", "rm"],
+        consequentialCommands: ["git push", "rm"],
+        commandsAllowStanding: true,
+        rules: [allowGitPush, denyRm],
+      }),
+    ).toMatchObject({ decision: "deny", source: "deny" });
+
+    // Always allow is saved from a card about the bot's computer; the owner's still asks.
+    const onOwnerComputer = {
+      toolName: "user_computer_shell",
+      commands: ["git push"],
+      consequentialCommands: ["git push"],
+      commandsAllowStanding: true,
+    };
+    expect(
+      resolveActionApprovalDetail({ ...onOwnerComputer, rules: [allowGitPush] }),
+    ).not.toMatchObject({ source: "always_allow" });
+    expect(
+      resolveActionApprovalDetail({
+        ...onOwnerComputer,
+        rules: [{ ...denyRm, matchValue: "git push" }],
+      }),
+    ).toMatchObject({ decision: "deny", source: "deny" });
+
+    // A partial allow never covers an extra unallowed consequential command in a chain.
+    expect(
+      resolveActionApprovalDetail({
+        toolName: "shell",
+        commands: ["git push", "curl"],
+        consequentialCommands: ["git push", "curl"],
+        commandsAllowStanding: true,
+        rules: [allowGitPush],
+      }),
+    ).toMatchObject({ decision: "allow", source: "default" });
+
+    // Wrapper commands cannot be standing-allowed even if a rule row exists.
+    expect(
+      approvalRuleEffectChoices({ effect: "deny", matchKind: "command", matchValue: "bash" }),
+    ).toEqual(["require_approval", "deny"]);
   });
 });

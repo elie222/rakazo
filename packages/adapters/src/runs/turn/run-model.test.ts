@@ -357,3 +357,45 @@ describe("response timeout resolution", () => {
     }
   });
 });
+
+it("forwards cyberAccessProgram through resolvedModelRunFields for Daybreak runs", async () => {
+  const credential = { id: "connection", secretId: "secret", provider: "openai-codex" };
+  const secret = serializeModelSecret({
+    kind: "oauth",
+    daybreak: true,
+    credential: {
+      type: "oauth",
+      access: "fixture",
+      refresh: "fixture",
+      expires: Date.now() + 3600000,
+      accountId: "acct",
+    },
+  });
+  const deps = {
+    billingEnabled: false,
+    prisma: {
+      user: { findUnique: async () => null },
+      secret: { findFirst: async () => ({ id: credential.secretId, ciphertext: "sealed" }) },
+    },
+    secretStore: { load: async () => secret },
+    codexCatalog: {
+      read: async () => [
+        {
+          slug: "gpt-6.2-sol",
+          reasoningEfforts: ["medium"],
+          supportsFastTier: false,
+          cyberAccessPrograms: ["standard" as const, "daybreak_blue" as const],
+        },
+      ],
+    },
+  } as unknown as ExecutorDeps;
+  const resolved = await resolveModelKey(
+    deps,
+    "user",
+    "space",
+    credential,
+    credential.provider,
+    "gpt-6.2-sol",
+  );
+  expect(resolvedModelRunFields(resolved).cyberAccessProgram).toBe("daybreak_blue");
+});
