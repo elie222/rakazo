@@ -40,6 +40,7 @@
     "./routine-approval": "./src/routine-approval.ts",
     "./routine-event": "./src/routine-event.ts",
     "./routine-event-messages": "./src/routine-event-messages.ts",
+    "./routine-script": "./src/routines/routine-script.ts",
     "./run-error": "./src/run-error.ts",
     "./working-label": "./src/chat/working-label.ts",
     "./run-status": "./src/run-status.ts",

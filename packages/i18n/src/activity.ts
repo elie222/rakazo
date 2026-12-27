@@ -1,6 +1,6 @@
 import { i18n } from "@lingui/core";
 import { ph, t } from "@lingui/core/macro";
-import type { RoutineHistory, RoutineRun, RunActivityRow } from "@rakazo/contracts";
+import type { RoutineRun, RunActivityRow } from "@rakazo/contracts";
 import { formatShortHistoryDate, routineRunLateness } from "@rakazo/core";
 import { activityBrowserRouteMessage, activityPreviewText } from "./activity-preview.js";
 import { runStatusMessages } from "./run-status.js";
@@ -27,37 +27,6 @@ export function routineRunLateLabel(run: RoutineRun): string | undefined {
   if (late.unit === "minutes") return t`Started ${ph({ count: late.count })}m late`;
   if (late.unit === "hours") return t`Started ${ph({ count: late.count })}h late`;
   return t`Started ${ph({ count: late.count })}d late`;
-}
-
-/** How replaying a routine script compares with the run that wrote it. */
-export function tokenDifferenceLabel({
-  writing,
-  replaying,
-}: {
-  writing: number;
-  replaying: number;
-}) {
-  const percent = Math.round(Math.abs(replaying / writing - 1) * 100);
-  if (!percent) return t`About the same number of tokens`;
-  return replaying > writing ? t`${percent}% more tokens` : t`${percent}% fewer tokens`;
-}
-
-export function routineScriptLabels(
-  { replay, tokens }: NonNullable<RoutineHistory["script"]>,
-  locale: string,
-) {
-  const at = replay && new Date(replay.at).toLocaleString(locale);
-  const outcome = replay?.replied ? t`Completed` : t`No reply`;
-  const rows = tokens
-    ? [
-        { label: t`Writing script`, value: tokens.writing },
-        { label: t`Average replay`, value: tokens.replaying },
-      ].map(({ label, value }) => {
-        const count = value.toLocaleString(locale);
-        return { label, value, text: t`${count} tokens` };
-      })
-    : [];
-  return { last: at ? t`Last replayed ${at} (${outcome})` : undefined, rows };
 }
 
 export function runStatusLabel(status: RunActivityRow["status"]): string {

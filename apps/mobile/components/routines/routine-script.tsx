@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { routineScriptLabels, tokenDifferenceLabel } from "@rakazo/i18n/activity";
+import { routineScriptLabels, tokenDifferenceLabel } from "@rakazo/i18n/routine-script";
 import { useState } from "react";
 import { Platform, Text, View } from "react-native";
 import { useDateLocale } from "../../lib/i18n/i18n";

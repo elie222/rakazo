@@ -7,12 +7,8 @@ import {
   routineHistoryPage,
   routineRunAt,
 } from "@rakazo/core";
-import {
-  routineRunLateLabel,
-  routineScriptLabels,
-  runStatusLabel,
-  tokenDifferenceLabel,
-} from "@rakazo/i18n/activity";
+import { routineRunLateLabel, runStatusLabel } from "@rakazo/i18n/activity";
+import { routineScriptLabels, tokenDifferenceLabel } from "@rakazo/i18n/routine-script";
 import { translateRunError } from "@rakazo/i18n/run-error";
 import { Button, Disclosure, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { Progress, ProgressLabel } from "@rakazo/ui-web/components/ui/progress";
