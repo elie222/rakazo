@@ -526,7 +526,7 @@ describe("automatic included voice-note consent", () => {
       const findMany = vi.fn(async () =>
         consent === "missing" ? [] : [{ recipientKey: recipient.key }],
       );
-      Object.assign(d.prisma, { aiDataConsent: { findMany } });
+      Object.assign(d.prisma, { aiDataDecision: { findMany } });
       const transcribe = vi.fn(async () => ({ text: "Synthetic transcript" }));
       const create = vi
         .spyOn(adapters, "createVoiceProvider")
@@ -542,6 +542,7 @@ describe("automatic included voice-note consent", () => {
           userId: actor.userId,
           spaceId: actor.spaceId,
           version: AI_DISCLOSURE_VERSION,
+          decision: "ALLOWED",
           recipientKey: {
             in: [
               adapters.aiRecipient({
@@ -576,7 +577,7 @@ describe("included Google transcription accounting", () => {
     );
     const recipient = adapters.aiRecipient({ provider: "google", use: "voice" })!;
     Object.assign(d.prisma, {
-      aiDataConsent: { findMany: async () => [{ recipientKey: recipient.key }] },
+      aiDataDecision: { findMany: async () => [{ recipientKey: recipient.key }] },
     });
     vi.stubGlobal("fetch", async () =>
       Response.json({
@@ -648,7 +649,7 @@ describe("interactive included speech consent", () => {
         const findMany = vi.fn(async () =>
           consent === "missing" ? [] : [{ recipientKey: recipient.key }],
         );
-        Object.assign(d.prisma, { aiDataConsent: { findMany } });
+        Object.assign(d.prisma, { aiDataDecision: { findMany } });
         const synthesize = vi.fn(async () => ({
           mimeType: "audio/mpeg",
           bytes: new Uint8Array([1]),
@@ -680,6 +681,7 @@ describe("interactive included speech consent", () => {
             userId: actor.userId,
             spaceId: actor.spaceId,
             version: AI_DISCLOSURE_VERSION,
+            decision: "ALLOWED",
             recipientKey: {
               in: [
                 adapters.aiRecipient({
@@ -726,7 +728,7 @@ describe("included live calls", () => {
       }),
     );
     Object.assign(d.prisma, {
-      aiDataConsent: {
+      aiDataDecision: {
         findMany: async () =>
           approved.map((provider) => ({
             recipientKey: adapters.aiRecipient({ provider, use: "voice" })!.key,
@@ -795,7 +797,7 @@ describe("included live calls", () => {
     d.env!.deploymentVoice = deploymentVoiceFromEnv(JSON.stringify({ ...compatible, connection }));
     expect((await effectiveVoiceStatus(d, actor)).realtime).toBe(true);
     const findMany = vi.fn().mockResolvedValue([]);
-    Object.assign(d.prisma, { aiDataConsent: { findMany } });
+    Object.assign(d.prisma, { aiDataDecision: { findMany } });
     vi.mocked(admitSpeech).mockClear();
     await expect(openInAppRealtime(d, actor, request)).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(admitSpeech).not.toHaveBeenCalled();
@@ -919,7 +921,7 @@ describe("included live calls", () => {
         }),
       },
       secret: { findFirst: async () => ({ id: "own-secret", ciphertext: "sealed" }) },
-      aiDataConsent: { findFirst: async () => ({ recipientKey: "openai" }) },
+      aiDataDecision: { findFirst: async () => ({ recipientKey: "openai" }) },
     });
     vi.mocked(d.secrets.load).mockResolvedValue("fake-own-key");
     const refusal = new adapters.VoiceProviderUnavailableError("busy");

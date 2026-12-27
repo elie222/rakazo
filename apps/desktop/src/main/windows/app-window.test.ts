@@ -238,7 +238,6 @@ describe("legacy session probe", () => {
     expect(state.partitioned.cookies.get).toHaveBeenCalledWith({ url: ORIGIN });
     expect(state.fromPartition).toHaveBeenCalledOnce();
     expect(state.fromPartition).toHaveBeenCalledWith(serverPartition());
-    expect(probe.webContents.stop).toHaveBeenCalledOnce();
     expect(probe.destroy).toHaveBeenCalledOnce();
     expect(desktop.liveProbeWindows).toBe(0);
     expect(state.writeFile).not.toHaveBeenCalled();
@@ -302,7 +301,6 @@ describe("legacy session probe", () => {
     expect(state.fromPartition).toHaveBeenCalledOnce();
     expect(state.fromPartition).toHaveBeenCalledWith(serverPartition());
     expect(state.writeFile).not.toHaveBeenCalled();
-    expect(probe.webContents.stop).toHaveBeenCalledOnce();
     expect(probe.destroy).toHaveBeenCalledOnce();
     expect(desktop.liveProbeWindows).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
@@ -347,7 +345,6 @@ describe("legacy session probe", () => {
     await expect(pending).resolves.toEqual(defaultChoice);
     expect(state.partitioned.cookies.get).toHaveBeenCalledWith({ url: ORIGIN });
     expect(state.writeFile).not.toHaveBeenCalled();
-    expect(probe.webContents.stop).toHaveBeenCalledOnce();
     expect(probe.destroy).toHaveBeenCalledOnce();
     expect(desktop.liveProbeWindows).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
@@ -376,7 +373,7 @@ describe("legacy session probe", () => {
     await vi.advanceTimersByTimeAsync(0);
   });
 
-  it("treats a refused navigation as no legacy storage", async () => {
+  it("isolates a rejected navigation without calling stop during teardown", async () => {
     const pending = resolveSessionForTarget(TARGET);
     const probe = await openProbe();
     state.load?.reject(new Error("ERR_CONNECTION_REFUSED"));
@@ -386,7 +383,7 @@ describe("legacy session probe", () => {
     expect(state.partitioned.cookies.get).toHaveBeenCalledOnce();
     expect(state.partitioned.cookies.get).toHaveBeenCalledWith({ url: ORIGIN });
     expect(state.writeFile).not.toHaveBeenCalled();
-    expect(probe.webContents.stop).toHaveBeenCalledOnce();
+    expect(probe.webContents.stop).not.toHaveBeenCalled();
     expect(probe.destroy).toHaveBeenCalledOnce();
     expect(desktop.liveProbeWindows).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
@@ -430,7 +427,6 @@ describe("legacy session probe", () => {
       expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       "utf8",
     );
-    expect(probe.webContents.stop).toHaveBeenCalledOnce();
     expect(probe.destroy).toHaveBeenCalledOnce();
     expect(desktop.liveProbeWindows).toBe(0);
     expect(vi.getTimerCount()).toBe(0);

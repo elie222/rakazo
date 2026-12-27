@@ -69,16 +69,18 @@ function LiveSetup({ open }: { open: SetupProps["onSectionChange"] }) {
         access={access}
         label={<Trans>Allow Live and bots to use this computer</Trans>}
       />
-      {thisComputer?.allowed && voice && (!voice.ready || !voice.realtime) && (
-        <SettingsRow
-          label={<Trans>Realtime voice</Trans>}
-          control={
-            <Button size="sm" variant="outline" onClick={() => open("voice")}>
-              <Trans>Choose provider</Trans>
-            </Button>
-          }
-        />
-      )}
+      {thisComputer?.allowed &&
+        voice &&
+        (!voice.ready || !voice.realtime || voice.realtimeOnly) && (
+          <SettingsRow
+            label={<Trans>Realtime voice</Trans>}
+            control={
+              <Button size="sm" variant="outline" onClick={() => open("voice")}>
+                <Trans>Choose provider</Trans>
+              </Button>
+            }
+          />
+        )}
     </>
   );
 }

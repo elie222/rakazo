@@ -16,6 +16,56 @@ const dir = path.dirname(fileURLToPath(import.meta.url));
  */
 const MODELS = [
   {
+    name: "ai-consent",
+    tla: "ai-consent.tla",
+    cfg: "ai-consent.cfg",
+    minDistinctStates: 3000,
+    mutations: [
+      {
+        name: "grant-wins",
+        replace: ["GrantWins = FALSE", "GrantWins = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoInventedPermission",
+      },
+      {
+        name: "reset-on-revoke",
+        replace: ["ResetOnRevoke = FALSE", "ResetOnRevoke = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleApproval",
+      },
+      {
+        name: "ignore-disclosure",
+        replace: ["IgnoreDisclosure = FALSE", "IgnoreDisclosure = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleApproval",
+      },
+      {
+        name: "publish-stale-copy",
+        replace: ["PublishStaleCopy = FALSE", "PublishStaleCopy = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "PreserveDecision",
+      },
+      {
+        name: "legacy-revoke-after-switch",
+        replace: ["LegacyRevokeAfterSwitch = FALSE", "LegacyRevokeAfterSwitch = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "PreserveDecision",
+      },
+      {
+        name: "skip-revision",
+        replace: ["SkipRevision = FALSE", "SkipRevision = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleApproval",
+      },
+      {
+        name: "read-old-grant",
+        replace: ["ReadOldGrant = FALSE", "ReadOldGrant = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoInventedPermission",
+      },
+    ],
+  },
+  {
     name: "routine-tick",
     tla: "routine-tick.tla",
     cfg: "routine-tick.cfg",
@@ -166,6 +216,50 @@ const MODELS = [
         replace: ["SkipExpiredTakeover = FALSE", "SkipExpiredTakeover = TRUE"],
         expectedStatus: "liveness-violation",
         expectedViolation: "EventualCompletion",
+      },
+    ],
+  },
+  {
+    name: "run-lifecycle",
+    tla: "run-lifecycle.tla",
+    cfg: "run-lifecycle.cfg",
+    minDistinctStates: 1500,
+    mutations: [
+      {
+        name: "count-claims-as-attempts",
+        replace: ["CountClaims = FALSE", "CountClaims = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "AttemptClosed",
+      },
+      {
+        name: "count-neutral-waits",
+        replace: ["CountWaits = FALSE", "CountWaits = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "SetupBudget",
+      },
+      {
+        name: "keep-streak-across-interruption",
+        replace: ["KeepStreak = FALSE", "KeepStreak = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "SetupBudget",
+      },
+      {
+        name: "release-before-recording-failure",
+        replace: ["SplitFailureWrite = FALSE", "SplitFailureWrite = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "AttemptClosed",
+      },
+      {
+        name: "answer-after-cancel",
+        replace: ["SkipResumeGuard = FALSE", "SkipResumeGuard = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "CancellationFinal",
+      },
+      {
+        name: "duplicate-retry",
+        replace: ["SkipRetryUniqueness = FALSE", "SkipRetryUniqueness = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "OneSuccessor",
       },
     ],
   },

@@ -689,7 +689,6 @@ describe("threads.endCall", () => {
         }),
       },
       event: vi.fn(),
-      task: { create: vi.fn().mockResolvedValue({ id: "task-1" }) },
       run: {
         create: vi.fn().mockResolvedValue({ id: "run-1" }),
         findUnique: vi.fn().mockResolvedValue({ status: "queued", startedAt: null }),
@@ -763,7 +762,6 @@ describe("threads.endCall", () => {
       messageId: "message-1",
     });
     expect(events[0]?.payload).toMatchObject({ callId: "call-1", messageId: "message-1" });
-    expect(tx.task.create).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
   });

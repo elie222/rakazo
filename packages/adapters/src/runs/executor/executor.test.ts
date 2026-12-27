@@ -1479,7 +1479,11 @@ function pinnedRoutineRunPrisma(modelId: string, trigger = "routine") {
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     run: {
       findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => ({ status: "leased", startedAt: null })),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt
+          ? { id: "task-1", prompt: "hello" }
+          : { status: "leased", startedAt: null },
+      ),
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
     bot: {
@@ -1503,7 +1507,7 @@ function pinnedRoutineRunPrisma(modelId: string, trigger = "routine") {
     },
     steeringMessage: { findMany: vi.fn(async () => []) },
     message: { findMany: vi.fn(async () => []) },
-    task: { findUniqueOrThrow: vi.fn(async () => ({ id: "task-1", prompt: "hello" })) },
+
     connection: { findMany: vi.fn(async () => []) },
     spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []) },
@@ -2439,7 +2443,6 @@ describe("createRunExecutor", () => {
     const cancel = vi.fn(async () => undefined);
     const append = vi.fn(async () => undefined);
     const updateMany = vi.fn(async () => ({ count: 1 }));
-    const taskCreate = vi.fn(async () => ({ id: "task-1" }));
     const runCreate = vi.fn(async () => ({ id: "run-1" }));
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
@@ -2483,7 +2486,6 @@ describe("createRunExecutor", () => {
             })),
           },
           thread: { findUnique: vi.fn(async () => null) },
-          task: { create: taskCreate },
           run: {
             create: runCreate,
             findFirst: vi.fn(async () => null),
@@ -2518,7 +2520,6 @@ describe("createRunExecutor", () => {
     const cancel = vi.fn(async () => undefined);
     const append = vi.fn(async () => undefined);
     const updateMany = vi.fn(async () => ({ count: 1 }));
-    const taskCreate = vi.fn(async () => ({ id: "task-1" }));
     const runCreate = vi.fn(async () => ({ id: "run-1" }));
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
@@ -2563,7 +2564,6 @@ describe("createRunExecutor", () => {
             })),
           },
           thread: { findUnique: vi.fn(async () => null) },
-          task: { create: taskCreate },
           run: {
             create: runCreate,
             findMany: vi.fn(async () => []),
@@ -2589,9 +2589,6 @@ describe("createRunExecutor", () => {
     expect(cancel).toHaveBeenCalledWith("routine:routine-1");
     expect(enqueue).toHaveBeenCalledTimes(1);
     expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({ name: "run.continue" }));
-    expect(taskCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ threadId: "group-thread-1" }) }),
-    );
     expect(runCreate).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ threadId: "group-thread-1" }) }),
     );
@@ -2606,7 +2603,6 @@ describe("createRunExecutor", () => {
 
   it("pins the routine's own model onto the run it fires", async () => {
     const scheduledAt = new Date(Date.now() - 1_000);
-    const taskCreate = vi.fn(async () => ({ id: "task-1" }));
     const runCreate = vi.fn(async () => ({ id: "run-1" }));
     function fixture(
       model: {
@@ -2648,7 +2644,6 @@ describe("createRunExecutor", () => {
               findUnique: vi.fn(async () => ({ prompt: "say hi", ...claimedModel })),
             },
             thread: { findUnique: vi.fn(async () => null) },
-            task: { create: taskCreate },
             run: {
               create: runCreate,
               findMany: vi.fn(async () => []),
@@ -2817,7 +2812,6 @@ describe("createRunExecutor", () => {
     { routine: "1:1 routine into the bot DM thread", threadId: "dm-thread-1" },
   ])("wakes a tool-created $routine", async ({ threadId }) => {
     const scheduledAt = new Date(Date.now() - 1_000);
-    const taskCreate = vi.fn(async () => ({ id: "task-1" }));
     const runCreate = vi.fn(async () => ({ id: "run-1" }));
     const append = vi.fn(async () => undefined);
     const findFirst = vi.fn(async () => ({ id: threadId }));
@@ -2860,7 +2854,6 @@ describe("createRunExecutor", () => {
             })),
           },
           thread: { findUnique: vi.fn(async () => null) },
-          task: { create: taskCreate },
           run: {
             create: runCreate,
             findMany: vi.fn(async () => []),
@@ -2885,9 +2878,6 @@ describe("createRunExecutor", () => {
       expect.objectContaining({
         where: expect.objectContaining({ id: threadId, spaceId: "ws-1" }),
       }),
-    );
-    expect(taskCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ threadId }) }),
     );
     expect(runCreate).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ threadId }) }),
@@ -2941,8 +2931,7 @@ describe("createRunExecutor", () => {
             })),
           },
           thread: { findUnique: vi.fn(async () => null) },
-          task: { create: taskCreate },
-          run: { create: vi.fn(async () => ({ id: "run-1" })) },
+          run: { create: taskCreate },
         }),
       ),
     };
@@ -3008,7 +2997,6 @@ describe("createRunExecutor", () => {
             })),
           },
           thread: { findUnique: vi.fn(async () => null) },
-          task: { create: vi.fn(async () => ({ id: "task-1" })) },
           run: { create: vi.fn(async () => ({ id: "run-1", taskId: "task-1" })) },
         }),
       ),
@@ -3079,7 +3067,6 @@ describe("createRunExecutor", () => {
               })),
             },
             thread: { findUnique: vi.fn(async () => null) },
-            task: { create: vi.fn(async () => ({ id: "task-1" })) },
             run: { create: vi.fn(async () => ({ id: "run-1", taskId: "task-1" })) },
           });
         }
@@ -3256,6 +3243,7 @@ describe("createRunExecutor", () => {
     );
     const enqueue = vi.fn(async () => undefined);
     const prisma = {
+      attempt: { updateMany: vi.fn() },
       $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
       $queryRaw: vi.fn(async () => []),
       space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
@@ -3358,6 +3346,7 @@ describe("createRunExecutor", () => {
     );
     const enqueue = vi.fn(async () => undefined);
     const prisma = {
+      attempt: { updateMany: vi.fn() },
       $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
       $queryRaw: vi.fn(async () => []),
       space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
@@ -3420,6 +3409,7 @@ describe("createRunExecutor", () => {
     );
     const enqueue = vi.fn(async () => undefined);
     const prisma = {
+      attempt: { updateMany: vi.fn() },
       $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
       $queryRaw: vi.fn(async () => []),
       space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
@@ -3512,7 +3502,11 @@ describe("createRunExecutor", () => {
         spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
         run: {
           findUnique: vi.fn(async () => run),
-          findUniqueOrThrow: vi.fn(async () => ({ status: "leased", startedAt: null })),
+          findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+            args?.select?.prompt
+              ? { id: "task-1", prompt: "hello" }
+              : { status: "leased", startedAt: null },
+          ),
           updateMany: vi.fn(async () => ({ count: 1 })),
         },
         bot: { findUniqueOrThrow: botLookup },
@@ -3534,7 +3528,7 @@ describe("createRunExecutor", () => {
         },
         steeringMessage: { findMany: vi.fn(async () => []) },
         message: { findMany: vi.fn(async () => []) },
-        task: { findUniqueOrThrow: vi.fn(async () => ({ id: "task-1", prompt: "hello" })) },
+
         connection: { findMany: vi.fn(async () => []) },
         userModelPreference: {
           findFirst: vi.fn(async () =>
@@ -3635,7 +3629,11 @@ describe("createRunExecutor", () => {
       spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
       run: {
         findUnique: vi.fn(async () => run),
-        findUniqueOrThrow: vi.fn(async () => ({ status: "leased", startedAt: null })),
+        findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+          args?.select?.prompt
+            ? { id: "task-1", prompt: "hello" }
+            : { status: "leased", startedAt: null },
+        ),
         updateMany: vi.fn(async () => ({ count: 1 })),
       },
       bot: {
@@ -3671,7 +3669,7 @@ describe("createRunExecutor", () => {
       },
       steeringMessage: { findMany: vi.fn(async () => []) },
       message: { findMany: vi.fn(async () => []) },
-      task: { findUniqueOrThrow: vi.fn(async () => ({ id: "task-1", prompt: "hello" })) },
+
       connection: { findMany: vi.fn(async () => []) },
       userModelPreference: {
         findFirst: vi.fn(async (args: { where: { isDefault?: boolean } }) =>
@@ -3759,7 +3757,11 @@ describe("createRunExecutor", () => {
       },
       run: {
         findUnique: vi.fn(async () => run),
-        findUniqueOrThrow: vi.fn(async () => ({ status: "leased", startedAt: null })),
+        findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+          args?.select?.prompt
+            ? { id: "task-1", prompt: "hello" }
+            : { status: "leased", startedAt: null },
+        ),
         updateMany: vi.fn(async () => ({ count: 1 })),
       },
       bot: {
@@ -3795,7 +3797,7 @@ describe("createRunExecutor", () => {
       },
       steeringMessage: { findMany: vi.fn(async () => []) },
       message: { findMany: vi.fn(async () => []) },
-      task: { findUniqueOrThrow: vi.fn(async () => ({ id: "task-1", prompt: "hello" })) },
+
       connection: { findMany: vi.fn(async () => []) },
       space: {
         findFirst: vi.fn(async () => ({
@@ -4283,7 +4285,7 @@ describe("createRunExecutor", () => {
                 },
               ],
             },
-            aiDataDecline: { findMany: async () => [] },
+            aiDataDecision: { findMany: async () => [] },
             routine: {
               findUnique: async () => ({
                 active: true,

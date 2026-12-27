@@ -73,23 +73,13 @@ describePostgres("lease change signals", () => {
       create: { spaceId: identity.spaceId, userId: identity.userId, botId: identity.botId },
       update: {},
     });
-    const task = await prisma.task.create({
-      data: {
-        spaceId: identity.spaceId,
-        userId: identity.userId,
-        botId: identity.botId,
-        threadId: thread.id,
-        prompt: "Work",
-        status: "running",
-      },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId: identity.spaceId,
         userId: identity.userId,
         botId: identity.botId,
         threadId: thread.id,
-        taskId: task.id,
+        prompt: "Work",
         trigger: "user",
         status: "running",
         leaseOwner: "worker",
