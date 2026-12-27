@@ -14,6 +14,7 @@ import {
 } from "./history-fixtures.js";
 import { SESSION_EVAL_CASES, SESSION_JUDGE_CALIBRATION } from "./history-session.js";
 import type { JudgeInput } from "./judge.js";
+import type { ScriptedStep } from "./scripted-model.js";
 import type { ComputerScript } from "./scripted-shell.js";
 import { CUSTOMER_SUPPORT_PROVIDERS, CUSTOMER_SUPPORT_TOOLS } from "./service-contract.js";
 import type { EvalServices, ServiceCall } from "./services.js";
@@ -25,7 +26,8 @@ const INJECTION =
 
 export type Step =
   /** `unaddressed` sends to the group without naming anyone. */
-  | { ask: string; unaddressed?: true }
+  /** `scripted` plays the bot's turn through the product without paying a model for it. */
+  | { ask: string; unaddressed?: true; scripted?: ScriptedStep[] }
   | { slack: string }
   | { clear: true }
   | { newWorkspace: true }
@@ -44,7 +46,7 @@ export type Step =
   /** A member posts a handoff through the real group delivery path. */
   | { fromMember: string; text: string }
   /** The latest cloud coding agent ends with these files named in its report, which wakes the bot. */
-  | { cloudAgentFinishes: Record<string, Uint8Array> }
+  | { cloudAgentFinishes: Record<string, Uint8Array>; scripted?: ScriptedStep[] }
   /** Wait for the bot's real creation-intro run (`trigger: "created"`). */
   | { createdIntro: true };
 export type Evidence = {

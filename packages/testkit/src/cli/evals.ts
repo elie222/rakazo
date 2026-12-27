@@ -50,6 +50,7 @@ import {
 import { ROUTINE_MODE_SUITE } from "../evals/routine-mode.js";
 import type { CasePlan } from "../evals/run-store.js";
 import { RunStore } from "../evals/run-store.js";
+import type { ScriptedStep } from "../evals/scripted-model.js";
 import {
   APPS_EVAL_CASES,
   APPS_FIXTURE_VERSION,
@@ -828,6 +829,7 @@ async function main() {
     } = await import("@rakazo/adapters");
     const { EvalSandboxProvider } = await import("../evals/sandbox.js");
     const { observeToolCalls } = await import("../evals/tool-calls.js");
+    const { scriptedModelFetch } = await import("../evals/scripted-model.js");
     type StoredPlan = Exclude<CasePlan, { kind: "run" }>;
     const plans = new Map<string, CasePlan>();
     const fromStore = async (
@@ -935,8 +937,9 @@ async function main() {
               const sandbox = new EvalSandboxProvider(scenario.computer);
               let acceptingCalls = true;
               const cacheDecisions: CacheDecisionMeasurement[] = [];
+              const scripted: ScriptedStep[] = [];
               const runtime = new PiAgentRuntime({
-                modelFetch,
+                modelFetch: scriptedModelFetch(scripted, modelFetch),
                 onContextDecision: (decision) => {
                   const measured = measureCalls([{ id: "call", ...decision.usage }], pricing);
                   cacheDecisions.push({
@@ -1057,6 +1060,7 @@ async function main() {
                 toolLoopDiagnostics,
                 toolCallObservations,
                 toolLists,
+                scriptNextRun: (script) => scripted.push(...script),
                 ...(cloudAgentEmulator
                   ? {
                       finishCloudAgent: (files) => {

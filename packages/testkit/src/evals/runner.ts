@@ -51,6 +51,7 @@ import { measureCalls } from "./measurement.js";
 import type { FailureCategory, TrialResult } from "./report.js";
 import { emptyTrial, evidenceSnapshot, redact } from "./report.js";
 import { browserScreen } from "./sandbox.js";
+import type { ScriptedStep } from "./scripted-model.js";
 import { EvalServices } from "./services.js";
 import type { LedgerCall } from "./step-accounting.js";
 import { measureWorkflowSteps } from "./step-accounting.js";
@@ -76,6 +77,8 @@ export type EvalApp = {
   toolCallObservations?: readonly ObservedToolCall[];
   toolLists?: readonly ObservedToolList[];
   cloudAgents?: () => NonNullable<Evidence["cloudAgents"]>;
+  /** Answers the next model calls from a script instead of the model. */
+  scriptNextRun?: (script: readonly ScriptedStep[]) => void;
   /** Ends the latest cloud coding agent's run, or returns false when none was launched. */
   finishCloudAgent?: (files: Record<string, Uint8Array>) => boolean;
   backgroundFailures?: () => Array<{ name: string; count: number }>;
@@ -808,6 +811,7 @@ export async function runTrial(
       const notificationOffset = notifications.sent.length;
       let runId: string;
       let scheduled: RoutineEvidence["scheduled"];
+      if ("scripted" in step && step.scripted) handles.scriptNextRun?.(step.scripted);
       if ("ask" in step) {
         const sent = await rpc<{ runId: string }>(
           app,
@@ -828,8 +832,13 @@ export async function runTrial(
             select: { sourceMessageId: true },
           }));
       } else if ("cloudAgentFinishes" in step) {
-        if (!handles.finishCloudAgent?.(step.cloudAgentFinishes))
+        if (!(await prisma.cloudAgent.findFirst({ where: { botId }, select: { id: true } })))
           throw new EvalFailure("agent", "No cloud coding agent was launched");
+        // The launch reaches the provider from a job of its own.
+        await poll(
+          async () => handles?.finishCloudAgent?.(step.cloudAgentFinishes) || undefined,
+          deadline,
+        );
         runId = await poll(
           async () =>
             (
