@@ -187,7 +187,7 @@ export async function gateToolCall(
   const personal = isPersonalCheckIn(run);
   const draft =
     personal && connectorTool
-      ? outgoingDraftForApproval(connectorTool, args, ctx.secrets)?.values
+      ? outgoingDraftForApproval(name, connectorTool, args, ctx.secrets)?.values
       : undefined;
   const personalDraft = draft?.kind === "email" && !!draft.body.trim();
   if (
@@ -633,7 +633,11 @@ export async function gateToolCall(
         : undefined,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
-      Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&
+      Boolean(
+        name === "send_email" ||
+          connectorTool?.outgoingDraft ||
+          connectorTool?.batch?.outgoingDrafts,
+      ) &&
       (personalDraft || ctx.source.ownerStartedRun) &&
       !ctx.source.messagingChannelRun &&
       !ctx.thread.groupId,
