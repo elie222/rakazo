@@ -14,6 +14,7 @@ import {
   decodeCardSecret,
   decodeContactSecret,
   decodeLoginSecret,
+  parseExternalLoginReference,
 } from "@rakazo/contracts";
 import { mapConcurrent } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -55,7 +56,7 @@ export async function findBotSecret(prisma: PrismaClient, scope: BotSecretScope,
   return { id: row.id, destination: normalizeSecretDestination(row), alsoOn: row.alsoOn ?? [] };
 }
 
-export async function findSiteLogins(prisma: PrismaClient, scope: BotSecretScope, origin: string) {
+async function siteLoginRows(prisma: PrismaClient, scope: BotSecretScope, origin: string) {
   if (!origin.startsWith("https://")) return [];
   const rows = await prisma.vaultCredential.findMany({
     where: {
@@ -64,17 +65,34 @@ export async function findSiteLogins(prisma: PrismaClient, scope: BotSecretScope
         { OR: [{ origin }, { alsoOn: { has: origin } }] },
       ],
     },
-    select: metadata,
+    select: { ...metadata, ...vaultRow },
   });
   // A row saved before today's name or site rules can't be filled, so it doesn't count.
   return rows.flatMap((row) => {
     try {
       const login = normalizeSecretDestination(row);
-      return login.auth.type === "login" ? [login] : [];
+      return login.auth.type === "login" ? [{ login, row }] : [];
     } catch {
       return [];
     }
   });
+}
+
+/** What a bot that reaches a site sees of each login it can fill there: its name and field labels. */
+export async function listSiteLogins(
+  prisma: PrismaClient,
+  secretStore: Pick<SecretStore, "load">,
+  scope: BotSecretScope,
+  origin: string,
+) {
+  return mapConcurrent(
+    await siteLoginRows(prisma, scope, origin),
+    VAULT_UNLOCK_CONCURRENCY,
+    async ({ login, row }) => ({
+      name: login.name,
+      ...(await loginFieldLabels(row.auth, () => openVaultValue(prisma, secretStore, row))),
+    }),
+  );
 }
 
 /**
@@ -83,7 +101,7 @@ export async function findSiteLogins(prisma: PrismaClient, scope: BotSecretScope
  * the same site still finds it. None when two match.
  */
 export async function findSiteLogin(prisma: PrismaClient, scope: BotSecretScope, origin: string) {
-  const logins = await findSiteLogins(prisma, scope, origin);
+  const logins = (await siteLoginRows(prisma, scope, origin)).map(({ login }) => login);
   const own = logins.filter((login) => login.origin === origin);
   const found = own.length ? own : logins;
   return found.length === 1 ? found[0] : null;
@@ -122,6 +140,7 @@ export async function listBotSecrets(
       return {
         ...view,
         ...loginHints(alsoOn, preview),
+        ...(await loginFieldLabels(row.auth, read)),
         ...(await providerLoginListing(row.auth, read)),
         ...(title ? { title } : {}),
         ...(note ? { note } : {}),
@@ -150,6 +169,22 @@ function loginHints(alsoOn: string[] | undefined, preview: VaultPreview | undefi
   };
 }
 
+/** The labels of a login's fields, so a bot knows each one a sign-in takes; never their values. */
+async function loginFieldLabels(
+  auth: unknown,
+  read: () => Promise<string>,
+): Promise<{ fields?: string[] }> {
+  if (BotSecretAuth.safeParse(auth).data?.type !== "login") return {};
+  try {
+    const plaintext = await read();
+    const { fields } = parseExternalLoginReference(plaintext) ?? decodeLoginSecret(plaintext);
+    return fields.length ? { fields: fields.map((field) => field.label) } : {};
+  } catch {
+    // The login still fills by "username" and "password"; a value that can't be read fails there.
+    return {};
+  }
+}
+
 /** A saved login's hints for the bot, for request_secret's answer that it is already saved. */
 export async function loginToolHints(
   prisma: PrismaClient,
@@ -161,7 +196,13 @@ export async function loginToolHints(
     where: { ...(await usableVaultFields(prisma, scope)), name },
     select: { ...vaultRow, auth: true, alsoOn: true },
   });
-  return row ? loginHints(row.alsoOn, await itemPreview(prisma, secretStore, row)) : {};
+  if (!row) return {};
+  let opened: Promise<string> | undefined;
+  const read = () => (opened ??= openVaultValue(prisma, secretStore, row));
+  return {
+    ...loginHints(row.alsoOn, await itemPreview(prisma, secretStore, row, read)),
+    ...(await loginFieldLabels(row.auth, read)),
+  };
 }
 
 export async function listBotSecretMetadata(prisma: PrismaClient, scope: BotSecretScope) {

@@ -33,6 +33,7 @@ const IDENTIFIER_WORDS = foldWords([
   "account",
   "member",
   "customer",
+  "employee",
   // Hebrew.
   "זהות",
   "תז",
@@ -46,6 +47,7 @@ const IDENTIFIER_WORDS = foldWords([
   "משתמש",
   "חשבון",
   "לקוח",
+  "עובד",
   "חבר",
   // Chinese, Simplified and Traditional.
   "用户",
@@ -63,6 +65,8 @@ const IDENTIFIER_WORDS = foldWords([
   "會員",
   "客户",
   "客戶",
+  "员工",
+  "員工",
   "学号",
   "學號",
   "工号",
@@ -156,7 +160,6 @@ const FILLER_WORDS = foldWords([
   "digits",
   "national",
   "tax",
-  "employee",
   "e",
   // Hebrew.
   "תעודת",
@@ -169,7 +172,6 @@ const FILLER_WORDS = foldWords([
   "אחרונות",
   "ספרות",
   "לאומי",
-  "עובד",
   "מס",
   // Chinese, Simplified and Traditional.
   "号码",
@@ -197,8 +199,6 @@ const FILLER_WORDS = foldWords([
   "個人",
   "企业",
   "企業",
-  "员工",
-  "員工",
   "最后",
   "最後",
   "后",

@@ -147,6 +147,9 @@ export async function resolveLoginFill(input: {
       /** Every site the login fills on. */
       sites: string[];
       redactions: string[];
+      /** For a field: its label, and the labels of all the login's fields. */
+      label?: string;
+      labels?: string[];
       used?: VaultItemUse;
       /** For a saved login's code: the login and the stored value the code came from, for loginCodeClaim. */
       login?: { id: string; ciphertext: string };
@@ -275,6 +278,10 @@ export async function resolveLoginFill(input: {
   return {
     text: field.value,
     hidden: field.hidden,
+    ...("label" in field && {
+      label: field.label,
+      labels: fields.map((entry) => entry.label),
+    }),
     origin,
     sites: [destination.origin, ...(row?.alsoOn ?? [])],
     // Its key too, which may be newer than the run: the run hides from then on the key it used.

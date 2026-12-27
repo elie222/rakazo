@@ -319,7 +319,9 @@ describe("request_secret for a website login", () => {
 
     it("returns that login's name instead of asking again", async () => {
       const { toolResults, calls } = await runTool(requestLogin(), { vault: [savedLogin] });
-      expect(toolResults).toEqual([{ saved: true, ...savedLogin }]);
+      expect(toolResults).toEqual([
+        { saved: true, ...savedLogin, note: expect.stringContaining("no card was shown") },
+      ]);
       // Settled without a card, as for a login saved under the requested name.
       expect(JSON.stringify(calls)).toContain(
         '"data":{"status":"completed","result":{"saved":true,"name":"brand_login"',
@@ -347,7 +349,7 @@ describe("request_secret for a website login", () => {
     it("passes over a saved row that no longer reads as a credential", async () => {
       const unreadable = { ...savedLogin, name: "Old Login!" };
       const reused = await runTool(requestLogin(), { vault: [unreadable, savedLogin] });
-      expect(reused.toolResults).toEqual([{ saved: true, ...savedLogin }]);
+      expect(reused.toolResults).toMatchObject([{ saved: true, ...savedLogin }]);
       const asked = await runTool(requestLogin(), { vault: [unreadable] });
       expect(asked.toolResults).toMatchObject(paused);
     });

@@ -57,7 +57,14 @@ export async function fillFromCredentialProvider(
     passwordRedactionForms: (value: string) => string[];
   },
 ): Promise<
-  | { text: string; hidden: boolean; origin: string; redactions: string[] }
+  | {
+      text: string;
+      hidden: boolean;
+      origin: string;
+      redactions: string[];
+      label: string;
+      labels: string[];
+    }
   | { error: string }
   | undefined
 > {
@@ -74,6 +81,8 @@ export async function fillFromCredentialProvider(
   return {
     text: field.value,
     hidden: field.hidden,
+    label: field.label,
+    labels: reference.fields.map((entry) => entry.label),
     origin: at.origin,
     redactions: [
       ...new Set([

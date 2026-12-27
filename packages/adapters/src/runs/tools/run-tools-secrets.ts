@@ -214,7 +214,15 @@ export const secretTools: ToolHandlers = {
       ) {
         return call.finish(known ?? { error: "The saved credential is no longer available." });
       }
-      if (known && args.replace !== true) return call.finish(known);
+      // Said outright: a bot told only that it is saved may tell the user a card is waiting.
+      const unasked = {
+        note: "Already saved, so the user was not asked and no card was shown. Sign in with browser_act fill_secret.",
+      };
+      if (known && args.replace !== true)
+        return call.finish({
+          ...known,
+          ...(known.saved && destination.auth.type === "login" && unasked),
+        });
       // A login saved for this exact site under another name is the one to fill.
       const siteLogin =
         !known && destination.auth.type === "login" && args.replace !== true
@@ -225,6 +233,7 @@ export const secretTools: ToolHandlers = {
           saved: true,
           ...botSecretToolView(siteLogin),
           ...(await loginToolHints(deps.prisma, deps.secretStore, run, siteLogin.name)),
+          ...unasked,
         });
       // A card shows neither a login's authenticator key nor its other sites, which only its
       // owner sets, for the site it has. So a card never moves a login that has them: its
