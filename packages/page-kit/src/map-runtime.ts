@@ -11,7 +11,7 @@ import {
 declare const __MAP_WORKER__: string;
 declare const __MAP_CSS__: string;
 
-const maplibre = { addProtocol, Map, Marker, NavigationControl, Popup };
+const maplibre = { addProtocol, Map: StreetMap, Marker, NavigationControl, Popup };
 
 declare global {
   interface Window {
