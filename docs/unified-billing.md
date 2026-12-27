@@ -1,6 +1,6 @@
 # Unified billing (design)
 
-Status: proposal. Nothing here is built yet; [Migration](#migration) lists the order.
+Status: decided; being built in the order [Migration](#migration) lists.
 
 ## The rule
 
@@ -9,6 +9,8 @@ Every paid action is one entry in one ledger, charged to the organization's cred
 1. **Price:** what the provider charges, times the multiple the deployment sets for that kind of spend.
 2. **Reserve** the most it can cost before it runs. Refuse if the wallet cannot fund it, if the kind is over its limit this period, or if the member is over budget.
 3. **Settle** at the real price when it finishes. **Release** the hold if nothing was charged.
+
+Only what the deployment pays for is charged: anything on a person's own key, subscription or connection is recorded for usage and never charged.
 
 Nothing else differs between kinds. A kind is a label on the entry (`model`, `paid_service`, `speech`, `image`, `video`, `computer`, `meeting`, `telephony`, `web_search`), not a separate system.
 
@@ -79,9 +81,10 @@ The ledger is organization billing data, read and written only in system context
 
 ## Decisions
 
-1. **Limits and bought credits.** Proposed: limits cap included credits only, and bought credits pay for any kind. The alternative caps all spend of a kind, bought or not.
-2. **Meeting bots, telephony and web search.** Meter each now, or later?
-3. **Member budgets.** Cover every kind once it is on the ledger? Organizations that set budgets would see more counted against them.
+1. Kind limits cap a plan's included credits only; bought credits pay for any kind.
+2. Meeting bots, telephony and hosted web search are metered from the start, like every other kind.
+3. Member budgets cover every kind.
+4. Production prices, multiples and plans live only in the deployment's billing configuration. The repository holds its schema and fake example values.
 
 ## Migration
 
@@ -91,7 +94,8 @@ Each step is its own pull request. Schema changes only add, the previous release
 2. Media onto the ledger, then row-level security on `external_effects`.
 3. Speech onto the ledger.
 4. Computers onto the ledger with time-limited holds.
-5. Meeting bots, telephony and web search, as decided.
+5. Meeting bots, telephony and web search onto the ledger.
+6. Usage page, time available and countdowns on web, desktop and mobile; remove the old allowance tables and constants.
 
 Moving a kind from its separate allowance to the shared wallet is a visible change for customers. Each step ships with the matching plan amounts set in production.
 
