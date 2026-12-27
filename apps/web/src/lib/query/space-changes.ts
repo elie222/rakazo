@@ -166,11 +166,8 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
   const filters: QueryFilters = {
     predicate: ({ queryKey: [path, options, segment], state }) => {
       if (!Array.isArray(path)) return false;
-      // An edited routine or a new vault item can withhold the script its history shows.
-      if (
-        (kind === "routines" || kind === "vault") &&
-        path.slice(-2).join(".") === "routines.history"
-      )
+      // An edited routine retires the script its history shows.
+      if (kind === "routines" && path.slice(-2).join(".") === "routines.history")
         return state.fetchStatus === "fetching" || showsScript(state.data);
       // The credential provider reads, kept under their own key in the space's.
       if (kind === "vault" && segment === "credential-providers") return true;

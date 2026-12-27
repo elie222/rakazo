@@ -1,10 +1,9 @@
-import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import { encodeExternalLoginReference } from "@rakazo/contracts";
+import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { VAULT_UNLOCK_CONCURRENCY } from "../secrets/vault/vault-access.js";
-import { readRoutineScript } from "./routine-script.js";
-import { savedSecrets, secretFinder, visibleCodeModeActivity } from "./script-source.js";
+import type { RunContext } from "../runs/assembly/run-context.js";
+import { prepareRoutineScript, readRoutineScript } from "./routine-script.js";
+import { secretFinder, visibleCodeModeActivity } from "./script-source.js";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -43,8 +42,7 @@ function read(saved: Saved[], usage: Record<string, [number, number, number]> = 
           task: { prompt: "daily", routineScript: JSON.stringify({ key: "key", code }) },
         },
   );
-  const credentials = vi.fn().mockResolvedValue([]);
-  const store = { load: vi.fn() };
+  const vault = vi.fn().mockResolvedValue([]);
   const entry = {
     source: code,
     runId: "run-0",
@@ -61,7 +59,7 @@ function read(saved: Saved[], usage: Record<string, [number, number, number]> = 
     message: { findFirst: message },
     task: { findFirst: async () => ({ codeModeActivity: JSON.stringify([entry]) }) },
     spaceSettingOverride: { findUnique: async () => null },
-    vaultCredential: { findMany: credentials },
+    vaultCredential: { findMany: vault },
     $queryRaw: async () =>
       Object.entries(usage).map(([id, [calls, measured, tokens]]) => ({
         id,
@@ -69,31 +67,18 @@ function read(saved: Saved[], usage: Record<string, [number, number, number]> = 
       })),
   } as unknown as PrismaClient;
   return {
-    credentials,
-    store,
+    vault,
     findMany,
     findFirst,
     message,
-    result: () => readRoutineScript(prisma, store, owner, routine),
+    result: () => readRoutineScript(prisma, owner, routine),
     activity: async () => {
       message.mockResolvedValueOnce({ runId: "run-0" });
       findFirst.mockResolvedValueOnce({ task: { codeModeActivity: JSON.stringify([entry]) } });
-      const load = () => savedSecrets(prisma, store, owner);
-      return (await visibleCodeModeActivity(prisma, owner, "message", "thread", load))[0]?.source;
+      return (await visibleCodeModeActivity(prisma, owner, "message", "thread"))[0]?.source;
     },
   };
 }
-
-const item = (type: string) => ({
-  auth: { type },
-  ciphertext: "item",
-  name: "item",
-  origin: "https://api.example.test",
-});
-const card = (number: string, cvc?: string) =>
-  JSON.stringify({ number, cvc, expMonth: 1, expYear: 2030 });
-const login = (field: { hidden: boolean; value: string }) =>
-  JSON.stringify({ fields: [{ label: "Field", ...field }] });
 
 describe("reading a routine's saved script", () => {
   it("shows the owner's private script and its last replay", async () => {
@@ -149,139 +134,83 @@ describe("reading a routine's saved script", () => {
       replay: { at: at.toISOString(), replied: false },
     });
   });
-  const password = "p+4 word";
-  it.each([password, encodeURIComponent(password), Buffer.from(password).toString("base64")])(
-    "rechecks existing source against a newly saved login (%s)",
-    async (value) => {
-      const code = `return '${value}'`;
-      const { result, activity, credentials, store } = read([{ code, writtenBy: "run-0" }]);
-      expect((await result())?.code).toBe(code);
-      expect(await activity()).toBe(code);
-      credentials.mockResolvedValue([{ auth: { type: "login" }, ciphertext: "item" }]);
-      store.load.mockResolvedValue(login({ hidden: true, value: password }));
-      expect((await result())?.code).toBeNull();
-      expect(await activity()).toBeNull();
-    },
-  );
-  it("skips one damaged item, and shows nothing while the vault can't be reached", async () => {
-    const code = `return '${password}'`;
-    for (const shown of [code, "return 1"]) {
-      const { result, activity, credentials, store } = read([{ code: shown }]);
-      const item = { auth: { type: "login" }, ciphertext: "item" };
-      credentials.mockResolvedValue([{ ...item, ciphertext: "damaged" }, item]);
-      store.load.mockImplementation(async (ciphertext: string) => {
-        if (ciphertext === "damaged") throw new Error("Encrypted secret is malformed");
-        return login({ hidden: true, value: password });
-      });
-      const expected = shown === code ? null : shown;
-      expect((await result())?.code).toBe(expected);
-      expect(await activity()).toBe(expected);
-      for (const type of ["login", "command"]) {
-        credentials.mockResolvedValue([{ ...item, auth: { type }, name: "item" }]);
-        store.load.mockRejectedValue(new SecretStoreUnavailableError());
-        expect((await result())?.code).toBeNull();
-      }
-      credentials.mockResolvedValue([{ ...item, ciphertext: "rkz1:key:value" }]);
-      expect((await result())?.code).toBeNull();
-      expect(await activity()).toBeNull();
-    }
-  });
   const token = `ghp_${"a1B2".repeat(10)}`;
   it.each([
+    ["nothing secret", "inbox", true],
     ["a Google Sheet ID", "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms", true],
     ["a Notion ID", "1429989fe8ac4effbc8f57f56486db54", true],
     ["a known token", token, false],
+    ["a known token joined from pieces", token.replace("p_", "' + 'p_"), false],
+    ["an escaped known token", token.replace("g", "\\x67"), false],
     ["a known token in a Basic header", `Basic ${btoa(`bob:${token}`)}`, false],
     ["a known token in hex", Buffer.from(token).toString("hex"), false],
   ])("decides on both reads whether to show a script holding %s", async (_name, value, shown) => {
     const code = `return '${value}'`;
-    const { result, activity } = read([{ code }]);
+    const { result, activity, vault } = read([{ code }]);
     expect((await result())?.code).toBe(shown ? code : null);
     expect(await activity()).toBe(shown ? code : null);
-  });
-  it("shows the runs without the script when a store hangs past the shared limit", async () => {
-    const limit = new AbortController();
-    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
-    const { result, credentials, store } = read([{}]);
-    credentials.mockResolvedValue([item("login"), item("command")]);
-    store.load.mockImplementation(
-      (_ref: string, context: { signal?: AbortSignal }) =>
-        new Promise((_resolve, reject) => {
-          context.signal?.addEventListener("abort", () => reject(context.signal?.reason));
-        }),
-    );
-    const reading = result();
-    await vi.waitFor(() => expect(store.load).toHaveBeenCalled());
-    limit.abort(new DOMException("too slow", "TimeoutError"));
-    expect(await reading).toMatchObject({ code: null, replay: { replied: false } });
-    expect(timeout.mock.calls).toEqual([[5_000]]);
-    timeout.mockRestore();
-  });
-  it("stops asking an unreachable store after its first outage", async () => {
-    const { result, credentials, store } = read([{}]);
-    credentials.mockResolvedValue(Array.from({ length: 100 }, () => item("login")));
-    store.load.mockRejectedValue(new SecretStoreUnavailableError());
-    expect((await result())?.code).toBeNull();
-    // Only the first batch of each of the two readers.
-    expect(store.load.mock.calls.length).toBeLessThanOrEqual(2 * VAULT_UNLOCK_CONCURRENCY);
-  });
-  it("withholds the script on both reads while the vault can't be checked", async () => {
-    const safe = read([{}]);
-    safe.credentials.mockRejectedValue(new Error("unavailable"));
-    expect((await safe.result())?.code).toBeNull();
-    expect(await safe.activity()).toBeNull();
-  });
-  it("does not need a provider's values to show unrelated scripts", async () => {
-    const { credentials, store, result, activity } = read([{}]);
-    credentials.mockResolvedValue([{ auth: { type: "login" }, ciphertext: "item" }]);
-    store.load.mockResolvedValue(
-      encodeExternalLoginReference({
-        v: 1,
-        connection: "test",
-        item: "bank",
-        fields: [{ label: "Password", hidden: true }],
-      }),
-    );
-    expect((await result())?.code).toBe("return 1");
-    expect(await activity()).toBe("return 1");
-  });
-  it.each([
-    ["command", "return 'k-1234'", "k-1234"],
-    ["card", "return '4242 4242 4242 4242'", card("4242424242424242")],
-    ["bearer", "return 'k-1234'", "k-1234"],
-  ])("withholds a saved %s value", async (type, code, value) => {
-    for (const source of [code, "return 1"]) {
-      const { result, credentials, store } = read([{ code: source }]);
-      credentials.mockResolvedValue([item(type)]);
-      store.load.mockResolvedValue(value);
-      expect((await result())?.code).toBe(source === code ? null : source);
-    }
-  });
-  it.each([
-    ["contact", '{"country":"inbox"}'],
-    ["card", card("4242424242424242", "200")],
-    ["login", login({ hidden: false, value: "github" })],
-    ["login", login({ hidden: true, value: "6400" })],
-    ["command", "inbox"],
-    ["bearer", "inbox"],
-  ])("shows a script beside a short or visible %s value: %s", async (type, value) => {
-    const code =
-      "return tools.call({ name: 'inbox', arguments: { from: 'github', max: 200, ms: 6400 } })";
-    const { result, activity, credentials, store } = read([{ code }]);
-    credentials.mockResolvedValue([item(type)]);
-    store.load.mockResolvedValue(value);
-    expect((await result())?.code).toBe(code);
-    expect(await activity()).toBe(code);
-  });
-  it("withholds a token joined from pieces", async () => {
-    const code = `return "gh" + 'p_${"a1B2".repeat(10)}'`;
-    expect((await read([{ code }]).result())?.code).toBeNull();
+    expect(vault).not.toHaveBeenCalled();
   });
   it("shows nothing with Code Mode off", async () => {
     const { findMany, result } = read([{}]);
     vi.stubEnv("CODE_MODE_DENO", "");
     expect(await result()).toBeUndefined();
     expect(findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("a script holding a value its run hides", () => {
+  it.each([
+    ["return 'p+4 word'", false],
+    ["return 'p+4' + ' word'", false],
+    ["return 1", true],
+  ])("is neither saved nor replayed: %s", async (code, kept) => {
+    vi.stubEnv("CODE_MODE_DENO", process.execPath);
+    vi.stubEnv("CODE_MODE_BOT_IDS", "");
+    const state: Pick<RunContext["state"], "routineScript"> = {};
+    let saved: string | undefined;
+    const ctx = {
+      run: {
+        ...owner,
+        id: "run",
+        trigger: "routine",
+        botId: "bot",
+        threadId: "thread",
+        routineId: "routine",
+        clientNonce: "routine-timer:routine:2026-01-01T08:00:00.000Z",
+      },
+      fence: 1,
+      source: {},
+      thread: { historyCompactionGeneration: 0 },
+      bot: { instructions: "" },
+      secrets: [] as string[],
+      state,
+      deps: {
+        prisma: {
+          run: {
+            findFirst: async () => ({
+              status: "completed",
+              task: { routineScript: saved, routineScriptInfo: null },
+            }),
+          },
+        },
+      },
+    };
+    const prepare = () =>
+      prepareRoutineScript(
+        ctx as unknown as RunContext,
+        { model: {}, tools: [] } as unknown as AgentRunRequest,
+        "daily",
+      );
+    (await prepare())?.save(code);
+    saved = state.routineScript?.source;
+    expect((await prepare())?.code).toBe(code);
+    // The value was put into the vault after the script was saved.
+    ctx.secrets = ["p+4 word"];
+    expect((await prepare())?.code).toBe(kept ? code : undefined);
+    delete state.routineScript;
+    (await prepare())?.save(code);
+    expect(Boolean(state.routineScript)).toBe(kept);
   });
 });
 

@@ -30,7 +30,6 @@ export function useRoutineRuns(routineId: string) {
   const enabled = useIsFocused() && Boolean(routineId);
   useSpaceChanges("runs", refetch, enabled);
   useSpaceChanges("routines", refetch, enabled, { onForeground: false });
-  useSpaceChanges("vault", refetch, enabled, { onForeground: false });
   const script = query.data?.pages[0]?.script;
   // After a failed refresh the script may be one the server now withholds.
   const refreshFailed = query.isRefetchError && !query.isFetching;

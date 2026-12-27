@@ -62,19 +62,14 @@ it("marks only the reads a change kind covers as stale", async () => {
   ]);
 });
 
-it("reads a history again after a routine or vault change only while it shows a script", async () => {
-  for (const kind of ["routines", "vault"] as const) {
-    const client = new QueryClient();
-    const history = (id: string) => [
-      key("routines", "history")[0],
-      { type: "query", input: { id } },
-    ];
-    client.setQueryData(history("script"), { pages: [{ runs: [], script: { code: null } }] });
-    client.setQueryData(history("plain"), { pages: [{ runs: [] }] });
-    await spaceChanged(kind, client);
-    expect(client.getQueryState(history("script"))?.isInvalidated).toBe(true);
-    expect(client.getQueryState(history("plain"))?.isInvalidated).toBe(false);
-  }
+it("reads a history again after a routine change only while it shows a script", async () => {
+  const client = new QueryClient();
+  const history = (id: string) => [key("routines", "history")[0], { type: "query", input: { id } }];
+  client.setQueryData(history("script"), { pages: [{ runs: [], script: { code: null } }] });
+  client.setQueryData(history("plain"), { pages: [{ runs: [] }] });
+  await spaceChanged("routines", client);
+  expect(client.getQueryState(history("script"))?.isInvalidated).toBe(true);
+  expect(client.getQueryState(history("plain"))?.isInvalidated).toBe(false);
 });
 
 it("marks applied main-role reads stale after a preferences signal, but not scoped ones", async () => {

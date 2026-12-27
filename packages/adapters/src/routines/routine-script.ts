@@ -14,8 +14,7 @@ import { z } from "zod";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { codeModeRuntime } from "../runtime/pi/tools/code-mode/code-mode.js";
 import { routineTimerNonce, routineTimerScheduledFor } from "./routine-coalescing.js";
-import type { ScriptStore } from "./script-source.js";
-import { savedSecrets, scriptSource, secretFinder } from "./script-source.js";
+import { secretFinder, visibleSource } from "./script-source.js";
 
 const savedScript = z.strictObject({
   key: z.string(),
@@ -37,7 +36,6 @@ const RECENT_RUNS = 20;
 /** The script of the routine's latest scheduled run and its token comparison, for its owner. */
 export async function readRoutineScript(
   prisma: PrismaClient,
-  store: ScriptStore,
   owner: { spaceId: string; userId: string },
   { id: routineId, botId }: { id: string; botId: string },
 ): Promise<RoutineHistory["script"]> {
@@ -152,7 +150,7 @@ export async function readRoutineScript(
   });
   const writing = writer && totals.get(writer.id);
   return {
-    code: await scriptSource(() => savedSecrets(prisma, store, owner))(saved.code),
+    code: visibleSource(saved.code),
     replay: replay
       ? { at: (latest.startedAt ?? latest.createdAt).toISOString(), replied: Boolean(reply) }
       : undefined,

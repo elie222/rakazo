@@ -1,5 +1,4 @@
 import { ORPCError } from "@orpc/server";
-import type { SecretStore } from "@rakazo/adapter-kit";
 import { readRoutineScript } from "@rakazo/adapters";
 import type { Actor, RoutineHistory, RoutineRun, RoutineRunCursor } from "@rakazo/contracts";
 import { ROUTINE_HISTORY_PAGE_SIZE } from "@rakazo/contracts";
@@ -15,7 +14,6 @@ import {
 
 export async function listRoutineRuns(
   prisma: PrismaClient,
-  store: Pick<SecretStore, "load">,
   actor: Actor,
   routineId: string,
   before?: RoutineRunCursor,
@@ -87,7 +85,7 @@ export async function listRoutineRuns(
     nextCursor,
     script: before
       ? undefined
-      : await readRoutineScript(prisma, store, actor, { id: routineId, botId: routine.botId }),
+      : await readRoutineScript(prisma, actor, { id: routineId, botId: routine.botId }),
     runs: runs.map((run) => ({
       id: run.id,
       botId: run.botId,

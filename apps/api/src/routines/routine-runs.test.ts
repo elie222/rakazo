@@ -28,9 +28,7 @@ describe("routine history", () => {
   it("refuses missing, foreign or archived routines before reading runs", async () => {
     const { prisma, routine, runs, messages } = fixture();
     routine.mockResolvedValue(null);
-    await expect(
-      listRoutineRuns(prisma, { load: vi.fn() }, actor, "routine-1"),
-    ).rejects.toMatchObject({
+    await expect(listRoutineRuns(prisma, actor, "routine-1")).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
     expect(routine).toHaveBeenCalledWith({
@@ -61,7 +59,7 @@ describe("routine history", () => {
       })),
     );
     messages.mockResolvedValue([{ id: "reply-new", runId: "run-1", threadId: "thread-1" }]);
-    const history = await listRoutineRuns(prisma, { load: vi.fn() }, actor, "routine-1");
+    const history = await listRoutineRuns(prisma, actor, "routine-1");
     expect(RoutineHistorySchema.parse(history)).toEqual(history);
     expect(history.runs.map((row) => row.messageId)).toEqual([null, "reply-new", null]);
     expect(history.runs.map((row) => row.groupId)).toEqual([null, "group-1", null]);
@@ -102,14 +100,7 @@ describe("routine history", () => {
         completedAt: at,
       })),
     );
-    const history = await listRoutineRuns(
-      prisma,
-      { load: vi.fn() },
-      actor,
-      "routine-1",
-      undefined,
-      2,
-    );
+    const history = await listRoutineRuns(prisma, actor, "routine-1", undefined, 2);
     expect(runs).toHaveBeenCalledWith(expect.objectContaining({ take: 3 }));
     expect(history.runs.map((row) => row.id)).toEqual(["run-0", "run-1"]);
     expect(history.nextCursor).toEqual({ id: "run-1", createdAt: at.toISOString() });
@@ -130,7 +121,7 @@ describe("routine history", () => {
         completedAt: at,
       },
     ]);
-    const history = await listRoutineRuns(prisma, { load: vi.fn() }, actor, "routine-1");
+    const history = await listRoutineRuns(prisma, actor, "routine-1");
     expect(history.runs[0]?.error).toBe(`${"x".repeat(300)}…`);
     expect(history.runs[0]?.error).toBe(
       runFailureError({ type: "run.failed", payload: { error } }),
@@ -139,14 +130,14 @@ describe("routine history", () => {
   it("does not confuse a database failure with an empty history", async () => {
     const { prisma, runs, messages } = fixture();
     runs.mockRejectedValue(new Error("database unavailable"));
-    await expect(listRoutineRuns(prisma, { load: vi.fn() }, actor, "routine-1")).rejects.toThrow(
+    await expect(listRoutineRuns(prisma, actor, "routine-1")).rejects.toThrow(
       "database unavailable",
     );
     expect(messages).not.toHaveBeenCalled();
   });
   it("skips the message query when the routine has never run", async () => {
     const { prisma, messages } = fixture();
-    await expect(listRoutineRuns(prisma, { load: vi.fn() }, actor, "routine-1")).resolves.toEqual({
+    await expect(listRoutineRuns(prisma, actor, "routine-1")).resolves.toEqual({
       runs: [],
       nextCursor: null,
     });
@@ -166,17 +157,11 @@ describe("routine history", () => {
         completedAt: at,
       })),
     );
-    const first = await listRoutineRuns(prisma, { load: vi.fn() }, actor, "routine-1");
+    const first = await listRoutineRuns(prisma, actor, "routine-1");
     expect(first.runs).toHaveLength(20);
     expect(first.nextCursor).toEqual({ id: "run-11", createdAt: at.toISOString() });
     runs.mockResolvedValue([]);
-    const next = await listRoutineRuns(
-      prisma,
-      { load: vi.fn() },
-      actor,
-      "routine-1",
-      first.nextCursor!,
-    );
+    const next = await listRoutineRuns(prisma, actor, "routine-1", first.nextCursor!);
     expect(next).toEqual({ runs: [], nextCursor: null });
     expect(runs).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -207,7 +192,7 @@ describe("routine history", () => {
     messages.mockResolvedValue([
       { id: "group-reply", runId: "group-run", threadId: "group-thread" },
     ]);
-    const history = await listRoutineRuns(prisma, { load: vi.fn() }, actor, "routine-1");
+    const history = await listRoutineRuns(prisma, actor, "routine-1");
     expect(RoutineHistorySchema.parse(history).runs[0]).toMatchObject({
       groupId: "group-1",
       messageId: "group-reply",
@@ -229,7 +214,7 @@ describe("routine history", () => {
         completedAt: at,
       })),
     );
-    const history = await listRoutineRuns(prisma, { load: vi.fn() }, actor, "routine-1");
+    const history = await listRoutineRuns(prisma, actor, "routine-1");
     expect(RoutineHistorySchema.parse(history)).toEqual(history);
     expect(history.runs.map((run) => run.lateSince)).toEqual(["2026-01-02T08:00:00.000Z", null]);
   });

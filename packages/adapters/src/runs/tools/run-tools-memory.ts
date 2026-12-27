@@ -36,7 +36,7 @@ import {
 } from "../../memory/memory-suggestions.prompt.js";
 import { droppedQuotes, editMemory, readMemoryArchiveEntries } from "../../memory/memory-tools.js";
 import { shownRecalledMemory } from "../../memory/recalled-memory.js";
-import { visibleCodeModeActivity } from "../../routines/script-source.js";
+import { secretFinder, visibleCodeModeActivity } from "../../routines/script-source.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -95,15 +95,10 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
       args.scriptIndex < 0
     )
       return call.finish({ available: false });
-    const records = await visibleCodeModeActivity(
-      deps.prisma,
-      run,
-      args.messageId,
-      run.threadId,
-      // The values this run already hides, so asking tells the bot nothing about others.
-      async () => ctx.secrets,
-    );
+    const records = await visibleCodeModeActivity(deps.prisma, run, args.messageId, run.threadId);
     const entry = records[args.scriptIndex];
+    // Only the values this run already hides, so asking tells the bot nothing about others.
+    if (entry?.source && secretFinder(ctx.secrets)({ code: entry.source })) entry.source = null;
     if (!entry) return call.finish({ available: false, count: records.length });
     const offset =
       typeof args.sourceOffset === "number" && Number.isSafeInteger(args.sourceOffset)

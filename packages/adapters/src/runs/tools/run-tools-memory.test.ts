@@ -3,7 +3,6 @@ import { HistoryReadInputSchema, HistorySearchInputSchema } from "@rakazo/contra
 import { locationSecrets } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_RECALLED_MEMORY_CHARS } from "../../memory/recalled-memory.js";
-import { savedSecrets } from "../../routines/script-source.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import { memoryTools, withoutBlankFields } from "./run-tools-memory.js";
 import { ARCHIVE_EDIT_REFUSAL, PRIVATE_BOT_MEMORY_REFUSAL } from "./run-tools-memory.prompt.js";
@@ -59,39 +58,9 @@ describe("history tool arguments", () => {
       untrusted: true,
     });
   });
-  it("tells nothing about short saved values, however many scripts the bot asks for", async () => {
-    const values: Record<string, string> = {
-      card: JSON.stringify({ number: "4242424242424242", cvc: "737", expMonth: 1, expYear: 2030 }),
-      login: JSON.stringify({
-        fields: [
-          { label: "User", hidden: false, value: "visible-737" },
-          { label: "PIN", hidden: true, value: "0737" },
-        ],
-      }),
-    };
-    const vault = {
-      spaceSettingOverride: { findUnique: async () => null },
-      vaultCredential: {
-        findMany: vi.fn(async () =>
-          Object.keys(values).map((type) => ({ auth: { type }, ciphertext: type, name: type })),
-        ),
-      },
-    };
-    const secrets = await savedSecrets(
-      vault as never,
-      { load: async (type: string) => values[type]! },
-      { spaceId: "space", userId: "owner" },
-    );
-    expect(secrets).toContain("4242424242424242");
-    vault.vaultCredential.findMany.mockClear();
-    // Each script lists the half of all codes with one bit set, or unset: which are withheld would
-    // spell out the saved one.
-    const codes = Array.from({ length: 1000 }, (_, code) => code);
-    const sources = Array.from({ length: 20 }, (_, index) => {
-      const half = codes.filter((code) => ((code >> (index >> 1)) & 1) === index % 2);
-      return `return ${JSON.stringify(half.map((code) => String(code).padStart(3, "0")))}`;
-    });
-    sources.push("return ['0736', '0737', 'visible-737']");
+  it("withholds a script holding a value the run hides, and opens no vault", async () => {
+    const vault = vi.fn();
+    const sources = ["return 'p+4' + ' word'", "return 'inbox'"];
     const entries = sources.map((source) => ({
       source,
       runId: "r",
@@ -105,29 +74,29 @@ describe("history tool arguments", () => {
     const ctx = {
       deps: {
         prisma: {
-          ...vault,
+          vaultCredential: { findMany: vault },
           message: { findFirst: async () => ({ runId: "r" }) },
           run: { findFirst: async () => ({ task: { codeModeActivity: JSON.stringify(entries) } }) },
         },
       },
-      secrets,
+      secrets: ["p+4 word"],
       state: { tainted: false },
       run: { threadId: "here", spaceId: "space", userId: "owner" },
       source: { myChatsAllowed: true },
       trust: { receivedOutsideMessage: async () => false },
     };
-    for (const [scriptIndex, source] of sources.entries())
-      expect(
-        await memoryTools.read_history!(
-          ctx as never,
-          {
-            name: "read_history",
-            args: { messageId: "row", scriptIndex },
-            finish: (value: unknown) => value,
-          } as never,
-        ),
-      ).toMatchObject({ source: source.slice(0, 3000) });
-    expect(vault.vaultCredential.findMany).not.toHaveBeenCalled();
+    const inspect = (scriptIndex: number) =>
+      memoryTools.read_history!(
+        ctx as never,
+        {
+          name: "read_history",
+          args: { messageId: "row", scriptIndex },
+          finish: (value: unknown) => value,
+        } as never,
+      );
+    expect(await inspect(0)).toMatchObject({ source: null, nextOffset: null });
+    expect(await inspect(1)).toMatchObject({ source: sources[1] });
+    expect(vault).not.toHaveBeenCalled();
   });
   it("treats blank and null optional fields as not given", () => {
     expect(

@@ -321,14 +321,7 @@ export function routinesRoutes(ctx: RouterContext) {
         }));
       }),
       history: authed.routines.history.handler(async ({ context, input }) =>
-        listRoutineRuns(
-          deps.prisma,
-          deps.secrets,
-          context.actor,
-          input.routineId,
-          input.before,
-          input.limit,
-        ),
+        listRoutineRuns(deps.prisma, context.actor, input.routineId, input.before, input.limit),
       ),
       list: authed.routines.list.handler(async ({ context, input }) => {
         const { actor } = context;

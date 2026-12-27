@@ -119,7 +119,6 @@ describe.skipIf(!enabled)("Run now (API, PostgreSQL)", () => {
       (
         await listRoutineRuns(
           system,
-          { load: vi.fn() },
           { userId, spaceId: space, email: `${userId}@rakazo.test`, isDeploymentOwner: false },
           routineId,
         )

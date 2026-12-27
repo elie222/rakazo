@@ -6,7 +6,6 @@ import {
   finishNativeCalendar,
   nativeCalendarDeviceDigest,
   pendingNativeCalendar,
-  savedSecrets,
   settleCallRequest,
   stopThreadRuns,
   visibleCodeModeActivity,
@@ -342,9 +341,7 @@ export function threadsRoutes(ctx: RouterContext) {
         return { ok: true };
       }),
       codeModeActivity: authed.threads.codeModeActivity.handler(({ context, input }) =>
-        visibleCodeModeActivity(deps.prisma, context.actor, input.messageId, input.threadId, () =>
-          savedSecrets(deps.prisma, deps.secrets, context.actor),
-        ),
+        visibleCodeModeActivity(deps.prisma, context.actor, input.messageId, input.threadId),
       ),
       messages: authed.threads.messages.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
