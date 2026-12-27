@@ -310,6 +310,7 @@
       "development": "./src/composer/send.test-support.ts",
       "default": "./src/composer/send.test-support.ts"
     },
+    "./node/test-model": "./src/node/model.test-support.ts",
     "./test-async": {
       "types": "./src/primitives/async.test-support.ts",
       "development": "./src/primitives/async.test-support.ts",
