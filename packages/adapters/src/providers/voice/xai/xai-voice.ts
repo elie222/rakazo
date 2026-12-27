@@ -184,6 +184,7 @@ export const xaiVoice: VoiceProviderDefinition = {
     transcribe: true,
     modelConnection: true,
     realtime: true,
+    realtimeModels: [{ id: XAI_REALTIME_MODEL, label: "Grok Voice" }],
   },
   create: () => new XaiVoiceProvider(),
 };

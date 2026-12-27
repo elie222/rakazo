@@ -187,6 +187,29 @@ it("lists the organization's audit log and loads older events on request", async
   expect(log.textContent).not.toContain("success");
 });
 
+it("shows whose role changed and both roles, and still reads for an older event", async () => {
+  const change = { action: "organization.member.role_changed", targetType: "user" };
+  api.events.mockResolvedValue({
+    events: [
+      event("e2", {
+        ...change,
+        targetLabel: "alex@example.test",
+        metadata: { previousRole: "member", newRole: "admin" },
+      }),
+      event("e1", { ...change, targetLabel: "admin" }),
+    ],
+    nextCursor: null,
+  });
+  await open();
+  const details = [...container.querySelectorAll('[data-testid="audit-log"] li')].map((row) =>
+    [...row.querySelectorAll("span span")].map((span) => span.textContent),
+  );
+  expect(details).toEqual([
+    ["Helper", "alex@example.test", "member → admin"],
+    ["Helper", "admin"],
+  ]);
+});
+
 it("keeps the log off the organization page until Activity log is chosen, and Back returns", async () => {
   api.events.mockResolvedValue({ events: [event("e1")], nextCursor: null });
   await render();

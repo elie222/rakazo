@@ -1,3 +1,4 @@
+import { isUnifiedPlanPrice } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { AppStoreBillingProvider, appStoreBillingConfigFromEnv } from "./app-store-billing.js";
 import { AppStoreEmulator } from "./app-store-emulator.js";
@@ -23,6 +24,7 @@ describe("AppStoreBillingProvider", () => {
         subscriptionId: expect.stringMatching(/^apple_[a-f0-9]{64}$/),
         status: "trialing",
         trialEndsAt: new Date(NOW + 7 * DAY_MS),
+        byokPriceCents: 14400,
         byokInterval: "year",
         byokTier: "standard",
         cancelAtPeriodEnd: false,
@@ -30,6 +32,24 @@ describe("AppStoreBillingProvider", () => {
     });
     expect(purchase?.snapshot?.paidAt).toBeUndefined();
   });
+
+  it.each([
+    ["10", "legacy", "month", 1500, false],
+    ["11", "legacy", "year", 14400, false],
+    ["12", "unified", "month", 2000, true],
+    ["13", "unified", "year", 19200, true],
+  ] as const)(
+    "reports %s %s pricing (%i cents, unified=%s)",
+    async (id, plan, interval, expectedCents, unified) => {
+      const { store, provider } = setup();
+      const token = store.buy(id, { accountId: "org-1", interval, plan });
+
+      const snapshot = (await provider.readPurchase(token))?.snapshot;
+
+      expect(snapshot?.byokPriceCents).toBe(expectedCents);
+      expect(isUnifiedPlanPrice("standard", interval, snapshot?.byokPriceCents)).toBe(unified);
+    },
+  );
 
   it.each([
     ["active", { status: 1 }, "active", true],

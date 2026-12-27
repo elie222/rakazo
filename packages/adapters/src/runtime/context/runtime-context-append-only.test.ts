@@ -257,8 +257,13 @@ describe("append-only run transcript", () => {
       },
     });
     // Every other call lands after the cache window, so a fresh selection would flip between
-    // full history and navigation snapshots.
-    const sent = simulateRun(input, toolHeavyRun, {
+    // full history and navigation snapshots. Keep tool output under the whole-result budget so
+    // only history-selection stability is under test.
+    const steps: Step[] = Array.from({ length: 6 }, (_, i) => ({
+      tool: "shell",
+      text: `step ${i} ok`,
+    }));
+    const sent = simulateRun(input, steps, {
       cacheTracker,
       tick: () => {
         now += now % 2 ? 1 : 400_000;

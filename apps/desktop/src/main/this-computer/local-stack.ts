@@ -22,7 +22,7 @@ import {
 } from "./phone-access.js";
 import { desktopServerEnv, hostConfigIdentity, STACK_HOST_CONFIG_FILE } from "./stack-config.js";
 
-export const STACK_DIR_NAME = "stack";
+const STACK_DIR_NAME = "stack";
 export const STACK_PROJECT_NAME = "rakazo-desktop";
 export const STACK_COMPOSE_FILE = "docker-compose.images.yml";
 export const STACK_ENV_TEMPLATE = ".env.images.example";
@@ -245,7 +245,7 @@ export async function ensureStackToken(
   return token;
 }
 
-export type LocalStackEvent =
+type LocalStackEvent =
   | { type: "check-start" }
   | { type: "docker-missing"; message: string }
   | { type: "docker-not-running"; message: string }

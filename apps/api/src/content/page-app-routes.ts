@@ -49,7 +49,7 @@ const SMALL_BODY_BYTES = 4 * 1024;
 const PAGE_ASK_BODY_BYTES = 16 * 1024;
 const RECORD_BODY_BYTES = 256 * 1024;
 
-export type PageAppRouteDeps = RouterDeps & {
+type PageAppRouteDeps = RouterDeps & {
   sessionActor: (request: Request, spaceId?: string | null) => Promise<Actor | null>;
 };
 

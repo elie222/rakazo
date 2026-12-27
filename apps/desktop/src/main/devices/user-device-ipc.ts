@@ -40,7 +40,11 @@ export function registerUserDeviceIpc() {
   handleIpc("desktop.device.setAllowed", async (event, allowed) => {
     const origin = deviceOrigin(event);
     if (origin === null || typeof allowed !== "boolean") return null;
-    await desktop.userDevices?.setAllowed(origin, allowed);
+    // The same switch takes back the Mac's apps, which bots on this server reach through the page.
+    await Promise.all([
+      desktop.userDevices?.setAllowed(origin, allowed),
+      allowed ? undefined : desktop.macAppConsent?.revoke(origin),
+    ]);
     return deviceState(deviceOrigin(event));
   });
   handleIpc("desktop.device.setBrowserEgress", async (event, botId, hosts) => {

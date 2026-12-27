@@ -103,13 +103,17 @@ dbTests("model connection email", () => {
     return { id, actor };
   }
 
-  /** An owner whose own-key plan just started, and the job that start queued. */
-  async function subscriber(label: string, service = billing, trial = false) {
+  /** An owner whose legacy BYOK-only plan just started, and the jobs that start queued. */
+  async function subscriber(label: string, service = billing, trial = false, unified = false) {
     const { id, actor } = await createOwner(label);
     const before = queued.length;
     await service.selectFunding(actor, "byok");
     const customer = (await billingAccountForOrganization(prisma, id))!.customerId;
-    provider.completeByokCheckout(customer);
+    const subscriptionId = provider.completeByokCheckout(customer);
+    if (!unified) {
+      const sub = provider.subscriptions.find((s) => s.subscriptionId === subscriptionId);
+      if (sub) sub.byokPriceCents = 1500;
+    }
     if (!trial) provider.setStatus(customer, "active");
     await service.sync(customer);
     const [job, importJob] = queued.slice(before);
@@ -122,6 +126,7 @@ dbTests("model connection email", () => {
     };
   }
 
+  const PLAN_ALLOWANCE_MICROS = 0n;
   const sentTo = (id: string) =>
     email.sent.filter((message) => message.to === `${id}@example.test`);
   const claims = (id: string) => prisma.emailSend.count({ where: { userId: id } });
@@ -174,7 +179,7 @@ dbTests("model connection email", () => {
 
     const [message, ...extra] = sentTo(id);
     expect(extra).toHaveLength(0);
-    expect(await balance(id)).toBe(2_000_000n);
+    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS + 2_000_000n);
     expect(message!.subject).toBe("Test subject");
     expect(message!.text).toContain(`${WEB_ORIGIN}/app`);
     expect(message!.text).toContain(`${WEB_ORIGIN}/sign-in?next=%2Fonboarding%2Fmodel`);
@@ -201,6 +206,25 @@ dbTests("model connection email", () => {
     expect(sentTo(id)).toHaveLength(0);
   });
 
+  it("skips scheduling and sending the model-credit email for unified AI-included plans", async () => {
+    const before = queued.length;
+    const { id } = await subscriber("unified-plan", billing, false, true);
+    const added = queued.slice(before);
+    expect(added.map((entry) => entry.payload)).toEqual([
+      expect.objectContaining({ kind: "agent-import", organizationId: id, userId: id }),
+    ]);
+
+    await send({
+      kind: "model-credit",
+      organizationId: id,
+      userId: id,
+      message: { subject: "Test", text: "Test", html: "<p>Test</p>" },
+    });
+    expect(sentTo(id)).toHaveLength(0);
+    // Keeps its $5 monthly unified allowance without adding a BYOK starter grant.
+    expect(await balance(id)).toBe(5_000_000n);
+  });
+
   it("drops the job once the owner has connected a model", async () => {
     const { id, job } = await subscriber("connected");
     await prisma.userModelCredential.create({
@@ -209,7 +233,7 @@ dbTests("model connection email", () => {
     await send(job);
     expect(sentTo(id)).toHaveLength(0);
     expect(await claims(id)).toBe(0);
-    expect(await balance(id)).toBe(0n);
+    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS);
   });
 
   it("drops the job once a model is connected for the whole organization", async () => {
@@ -226,7 +250,7 @@ dbTests("model connection email", () => {
     });
     await send(job);
     expect(sentTo(id)).toHaveLength(0);
-    expect(await balance(id)).toBe(0n);
+    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS);
   });
 
   it.each(["canceled", "unpaid"] as const)("drops the job when the plan is %s", async (status) => {
@@ -236,7 +260,7 @@ dbTests("model connection email", () => {
     await send(job);
     expect(sentTo(id)).toHaveLength(0);
     expect(await claims(id)).toBe(0);
-    expect(await balance(id)).toBe(0n);
+    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS);
   });
 
   it("sends nothing, and grants nothing, to an owner who was given the credit before", async () => {
@@ -245,7 +269,7 @@ dbTests("model connection email", () => {
     await send(job);
     expect(sentTo(id)).toHaveLength(0);
     expect(await claims(id)).toBe(0);
-    expect(await balance(id)).toBe(0n);
+    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS);
   });
 
   it("drops the job for an organization that runs on hosted credits", async () => {
@@ -264,7 +288,7 @@ dbTests("model connection email", () => {
     await send(chose.job);
     await send(funded.job);
     expect([...sentTo(chose.id), ...sentTo(funded.id)]).toHaveLength(0);
-    expect(await balance(chose.id)).toBe(0n);
+    expect(await balance(chose.id)).toBe(PLAN_ALLOWANCE_MICROS);
     expect(await balance(funded.id)).toBe(1n);
   });
 
@@ -332,7 +356,7 @@ dbTests("model connection email", () => {
     await send(job);
     expect(sentTo(id)).toHaveLength(1);
     // The credit came with the first try; the mail that announces it followed after the gap.
-    expect(await balance(id)).toBe(2_000_000n);
+    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS + 2_000_000n);
   });
 
   it("lets only one of two different mails racing for the same person through", async () => {
@@ -450,6 +474,6 @@ dbTests("model connection email", () => {
     });
     await importSender(connectJob);
     expect(sentTo(id)).toHaveLength(0);
-    expect(await balance(id)).toBe(0n);
+    expect(await balance(id)).toBe(PLAN_ALLOWANCE_MICROS);
   });
 });

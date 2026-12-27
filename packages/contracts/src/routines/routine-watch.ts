@@ -101,62 +101,54 @@ export function isRoutineWatchHttpsUrl(value: string): boolean {
   }
 }
 
-export const RoutineWatchSchema = z
-  .object({
-    kind: z.enum(ROUTINE_WATCH_KINDS),
-    paths: z.array(z.string().trim().min(1).max(500)).min(1).max(20).optional(),
-    command: z.string().trim().min(1).max(2000).optional(),
-    tool: z.string().trim().min(1).max(200).optional(),
-    url: z.string().trim().min(1).max(2000).optional(),
+const watchDefaults = {
+  everyMinutes: z
+    .number()
+    .int()
+    .min(ROUTINE_WATCH_MIN_MINUTES)
+    .max(1440)
+    .default(ROUTINE_WATCH_DEFAULT_MINUTES),
+  loud: z.boolean().default(false),
+  variant: z.never().optional(),
+};
+const track = z.array(z.string().trim().min(1).max(100)).min(1).max(5).optional();
+const url = z.string().trim().min(1).max(2000).refine(isRoutineWatchHttpsUrl, "Enter an HTTPS URL");
+
+export const RoutineWatchSchema = z.discriminatedUnion("kind", [
+  z.object({
+    ...watchDefaults,
+    kind: z.literal("files"),
+    paths: z.array(z.string().trim().min(1).max(500)).min(1).max(20),
+    track: z.never().optional(),
+  }),
+  z.object({
+    ...watchDefaults,
+    kind: z.literal("command"),
+    command: z.string().trim().min(1).max(2000),
+    track,
+  }),
+  z.object({
+    ...watchDefaults,
+    kind: z.literal("tool"),
+    tool: z.string().trim().min(1).max(200),
     args: z.record(z.string(), z.unknown()).optional(),
-    mcpEvent: McpRoutineEventSchema.optional(),
-    track: z.array(z.string().trim().min(1).max(100)).min(1).max(5).optional(),
-    /** restock: the option or size to watch, such as "Blue / M". */
+    track,
+  }),
+  z.object({ ...watchDefaults, kind: z.literal("http"), url, track }),
+  z.object({
+    ...watchDefaults,
+    kind: z.literal("restock"),
+    url,
+    track: z.never().optional(),
     variant: z.string().trim().min(1).max(RESTOCK_VARIANT_MAX).optional(),
-    everyMinutes: z
-      .number()
-      .int()
-      .min(ROUTINE_WATCH_MIN_MINUTES)
-      .max(1440)
-      .default(ROUTINE_WATCH_DEFAULT_MINUTES),
-    /** Post "No changes" in chat on every quiet check, not only in history. */
-    loud: z.boolean().default(false),
-  })
-  .superRefine((value, ctx) => {
-    if (value.kind === "mcp" && !value.mcpEvent) {
-      ctx.addIssue({ code: "custom", message: "Pick an MCP event", path: ["mcpEvent"] });
-    }
-    if (value.kind === "files" && !value.paths?.length) {
-      ctx.addIssue({ code: "custom", message: "Add a file or folder to watch", path: ["paths"] });
-    }
-    if (value.kind === "command" && !value.command) {
-      ctx.addIssue({ code: "custom", message: "Add a command to run", path: ["command"] });
-    }
-    if ((value.kind === "files" || value.kind === "restock") && value.track) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Tracked fields apply to a command, tool, or HTTP endpoint",
-        path: ["track"],
-      });
-    }
-    if (value.kind === "tool") {
-      if (!value.tool) {
-        ctx.addIssue({ code: "custom", message: "Pick a tool to check", path: ["tool"] });
-      }
-    }
-    if (value.kind !== "restock" && value.variant) {
-      ctx.addIssue({
-        code: "custom",
-        message: "A variant applies to a product restock",
-        path: ["variant"],
-      });
-    }
-    if (value.kind === "http" || value.kind === "restock") {
-      if (!isRoutineWatchHttpsUrl(value.url ?? "")) {
-        ctx.addIssue({ code: "custom", message: "Enter an HTTPS URL", path: ["url"] });
-      }
-    }
-  });
+  }),
+  z.object({
+    ...watchDefaults,
+    kind: z.literal("mcp"),
+    track: z.never().optional(),
+    mcpEvent: McpRoutineEventSchema,
+  }),
+]);
 export type RoutineWatch = z.infer<typeof RoutineWatchSchema>;
 export type RoutineWatchInput = z.input<typeof RoutineWatchSchema>;
 
@@ -207,6 +199,8 @@ export const WatchBindingSchema = z.object({
 export type WatchBinding = z.infer<typeof WatchBindingSchema>;
 export const StoredRoutineWatchStateSchema = RoutineWatchStateBase.extend({
   ...WatchBindingSchema.shape,
+  /** Last remote retry delay. Successful observations replace this state. */
+  retryMinutes: z.number().int().positive().optional(),
   mcp: z
     .object({
       revision: z.number().int(),

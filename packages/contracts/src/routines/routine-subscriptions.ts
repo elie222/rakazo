@@ -16,7 +16,7 @@ export const RoutineEventContainsSchema = z
   .array(z.string().trim().min(1).max(ROUTINE_EVENT_PHRASE_MAX_LENGTH))
   .max(ROUTINE_EVENT_CONTAINS_MAX);
 
-export const ROUTINE_EVENT_WHERE_MAX = 5;
+export const ROUTINE_EVENT_WHERE_MAX = 8;
 export const ROUTINE_EVENT_FIELD_MAX_LENGTH = 100;
 export const ROUTINE_EVENT_FIELD_VALUES_MAX = 50;
 
@@ -27,7 +27,17 @@ export const ROUTINE_EVENT_FIELD_VALUES_MAX = 50;
 export const ROUTINE_EVENT_FIELDS: Partial<Record<RoutineEventTrigger, readonly string[]>> = {
   email: ["from", "subject", "reply", "authenticated", "attachments"],
   chat: ["from", "channel"],
-  git: ["action", "repository", "pull_request", "from", "branch", "result"],
+  git: [
+    "event",
+    "action",
+    "repository",
+    "pull_request",
+    "from",
+    "branch",
+    "workflow",
+    "trigger",
+    "result",
+  ],
 };
 
 /**
@@ -37,7 +47,17 @@ export const ROUTINE_EVENT_FIELDS: Partial<Record<RoutineEventTrigger, readonly 
 export const ROUTINE_EVENT_WHOLE_FIELDS: Partial<Record<RoutineEventTrigger, readonly string[]>> = {
   email: ["from"],
   chat: ["from", "channel"],
-  git: ["action", "repository", "pull_request", "from", "branch", "result"],
+  git: [
+    "event",
+    "action",
+    "repository",
+    "pull_request",
+    "from",
+    "branch",
+    "workflow",
+    "trigger",
+    "result",
+  ],
 };
 
 /**
@@ -94,8 +114,33 @@ export type RoutineEventFilters = z.infer<typeof RoutineEventFiltersSchema>;
 /** Maximum number of event subscriptions a single routine can carry. */
 const ROUTINE_SUBSCRIPTIONS_MAX = 20;
 
-const ROUTINE_SUBSCRIPTION_KINDS = ["webhook", "git", "email", "chat"] as const;
+const SPACE_EVENT_TOPIC_MAX_LENGTH = 100;
+export const SPACE_EVENT_MAX_BYTES = 64 * 1024;
+export const SpaceEventTopicSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(SPACE_EVENT_TOPIC_MAX_LENGTH)
+  .regex(/^[a-z0-9][a-z0-9._-]*$/, "Use lowercase letters, numbers, dots, hyphens, or underscores");
+
+const ROUTINE_SUBSCRIPTION_KINDS = ["webhook", "git", "email", "chat", "event", "app"] as const;
 export type RoutineSubscriptionKind = (typeof ROUTINE_SUBSCRIPTION_KINDS)[number];
+
+const AppTriggerSlugSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(/^[a-z0-9._-]+$/);
+
+const AppTriggerEventSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(128)
+  .regex(/^[a-z0-9._-]+$/i);
+
+const AppTriggerAccountIdSchema = z.string().trim().min(1).max(128);
 
 const MessageProviderSchema = z
   .string()
@@ -108,7 +153,7 @@ const SubscriptionWhere = RoutineEventWhereSchema.refine(
   (where) => Object.keys(where).length > 0,
 ).optional();
 
-function whereFieldsFor(kind: RoutineSubscriptionKind) {
+function whereFieldsFor(kind: Exclude<RoutineSubscriptionKind, "event" | "app">) {
   const named = ROUTINE_EVENT_FIELDS[kind];
   if (!named) return SubscriptionWhere;
   return SubscriptionWhere.superRefine((where, ctx) => {
@@ -124,6 +169,64 @@ function whereFieldsFor(kind: RoutineSubscriptionKind) {
     }
   });
 }
+
+const APP_TRIGGER_CONFIG_MAX_KEYS = 20;
+const APP_TRIGGER_CONFIG_MAX_BYTES = 8 * 1024;
+
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+}
+
+/** Deterministic, runtime-independent 128-bit hex digest of a trigger's config, or "" when empty. */
+export function appTriggerConfigHash(config: Record<string, unknown> | undefined | null): string {
+  if (!config) return "";
+  const canonical = canonicalJson(config);
+  if (canonical === "{}") return "";
+  // Two independent 64-bit FNV-1a lanes (different seeds) -> 32-char hex key, safe for B-tree indexes.
+  let h1 = 0xcbf29ce484222325n;
+  let h2 = 0x84222325cbf29ce4n;
+  const prime = 0x100000001b3n;
+  const mask = 0xffffffffffffffffn;
+  for (let i = 0; i < canonical.length; i++) {
+    const c = BigInt(canonical.charCodeAt(i));
+    h1 = ((h1 ^ c) * prime) & mask;
+    h2 = ((h2 ^ (c + 0x9en)) * prime) & mask;
+  }
+  return `${h1.toString(16).padStart(16, "0")}${h2.toString(16).padStart(16, "0")}`;
+}
+
+export const AppTriggerConfigSchema = z
+  .record(
+    z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .refine((name) => name !== "__proto__", "Not a config key"),
+    z.any(),
+  )
+  .refine((cfg) => Object.keys(cfg).length <= APP_TRIGGER_CONFIG_MAX_KEYS, {
+    message: `Use at most ${APP_TRIGGER_CONFIG_MAX_KEYS} config fields`,
+  })
+  .refine((cfg) => canonicalJson(cfg).length <= APP_TRIGGER_CONFIG_MAX_BYTES, {
+    message: `App trigger config must be at most ${APP_TRIGGER_CONFIG_MAX_BYTES} bytes`,
+  });
+
+export const AppTriggerRoutineSubscriptionSchema = z.object({
+  kind: z.literal("app"),
+  provider: AppTriggerSlugSchema,
+  app: AppTriggerSlugSchema,
+  event: AppTriggerEventSchema,
+  accountId: AppTriggerAccountIdSchema,
+  config: AppTriggerConfigSchema.optional(),
+  contains: SubscriptionContains,
+  where: SubscriptionWhere,
+});
 
 const RoutineSubscriptionSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -148,24 +251,57 @@ const RoutineSubscriptionSchema = z.discriminatedUnion("kind", [
     contains: SubscriptionContains,
     where: whereFieldsFor("chat"),
   }),
+  z.object({
+    kind: z.literal("event"),
+    topic: SpaceEventTopicSchema,
+    contains: SubscriptionContains,
+    where: SubscriptionWhere,
+  }),
+  AppTriggerRoutineSubscriptionSchema,
 ]);
 export type RoutineSubscription = z.infer<typeof RoutineSubscriptionSchema>;
+export type AppTriggerRoutineSubscription = Extract<RoutineSubscription, { kind: "app" }>;
 
 export const RoutineSubscriptionsSchema = z
   .array(RoutineSubscriptionSchema)
   .max(ROUTINE_SUBSCRIPTIONS_MAX)
   .superRefine((subscriptions, ctx) => {
-    const seen = new Set<RoutineSubscriptionKind>();
+    const seenKinds = new Set<RoutineSubscriptionKind>();
+    const seenTopics = new Set<string>();
+    const seenAppTriggers = new Set<string>();
     for (let i = 0; i < subscriptions.length; i++) {
       const sub = subscriptions[i]!;
-      if (seen.has(sub.kind)) {
+      if (sub.kind === "event") {
+        if (seenTopics.has(sub.topic)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Duplicate event subscription for topic "${sub.topic}"`,
+            path: [i, "topic"],
+          });
+        }
+        seenTopics.add(sub.topic);
+        continue;
+      }
+      if (sub.kind === "app") {
+        const key = `${sub.provider}:${sub.app}:${sub.event}:${sub.accountId}:${appTriggerConfigHash(sub.config)}`;
+        if (seenAppTriggers.has(key)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Duplicate app trigger subscription for "${sub.app}.${sub.event}"`,
+            path: [i, "event"],
+          });
+        }
+        seenAppTriggers.add(key);
+        continue;
+      }
+      if (seenKinds.has(sub.kind)) {
         ctx.addIssue({
           code: "custom",
           message: `A routine can have at most one ${sub.kind} subscription`,
           path: [i, "kind"],
         });
       }
-      seen.add(sub.kind);
+      seenKinds.add(sub.kind);
     }
   });
 
@@ -182,7 +318,6 @@ function filterParts(filter: RoutineEventFilter | undefined): {
 
 /**
  * Convert legacy per-source routine columns + `eventFilters` into canonical subscriptions.
- * compat-shim(after v0.41.0)
  */
 export function subscriptionsFromLegacyRoutine(input: {
   webhookEnabled: boolean;
@@ -216,10 +351,7 @@ export function subscriptionsFromLegacyRoutine(input: {
   return subscriptions;
 }
 
-/**
- * Project canonical subscriptions back to legacy columns + `eventFilters` for rollout compatibility.
- * compat-shim(after v0.41.0)
- */
+/** Compatibility view for clients and archives that use per-source fields. */
 export function legacyRoutineFromSubscriptions(
   subscriptions: readonly RoutineSubscription[],
   watchFilter?: RoutineEventFilter,
@@ -256,6 +388,10 @@ export function legacyRoutineFromSubscriptions(
         messageProvider = sub.provider;
         if (hasFilter) eventFilters.chat = filter;
         break;
+      case "event":
+      case "app":
+        // Space events and external app triggers have no legacy column representation.
+        break;
     }
   }
   if (
@@ -266,6 +402,45 @@ export function legacyRoutineFromSubscriptions(
   }
 
   return { webhookEnabled, githubEnabled, messageProvider, emailSenders, eventFilters };
+}
+
+export function isNonLegacySubscription(sub: RoutineSubscription): boolean {
+  return sub.kind === "event" || sub.kind === "app";
+}
+
+export function hasNonLegacySubscriptions(
+  subscriptions: readonly RoutineSubscription[] | null | undefined,
+): boolean {
+  return Boolean(subscriptions?.some(isNonLegacySubscription));
+}
+
+/** Translate an older client's partial edit without removing events it cannot express. */
+export function patchLegacySubscriptions(
+  stored: readonly RoutineSubscription[],
+  patch: Partial<Parameters<typeof subscriptionsFromLegacyRoutine>[0]>,
+): RoutineSubscription[] | undefined {
+  if (
+    patch.webhookEnabled === undefined &&
+    patch.githubEnabled === undefined &&
+    patch.emailSenders === undefined &&
+    patch.messageProvider === undefined &&
+    patch.eventFilters === undefined
+  )
+    return undefined;
+  const before = legacyRoutineFromSubscriptions(stored);
+  const messageProvider =
+    patch.messageProvider === undefined ? before.messageProvider : patch.messageProvider;
+  if (messageProvider !== before.messageProvider) delete before.eventFilters.chat;
+  return [
+    ...subscriptionsFromLegacyRoutine({
+      webhookEnabled: patch.webhookEnabled ?? before.webhookEnabled,
+      githubEnabled: patch.githubEnabled ?? before.githubEnabled,
+      emailSenders: patch.emailSenders === undefined ? before.emailSenders : patch.emailSenders,
+      messageProvider,
+      eventFilters: patch.eventFilters ?? before.eventFilters,
+    }),
+    ...stored.filter(isNonLegacySubscription),
+  ];
 }
 
 function hasRoutineSubscriptions(

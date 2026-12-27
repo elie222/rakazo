@@ -66,8 +66,6 @@ export class DecisionAutoReviewProvider implements AutoReviewProvider {
               matchKind: rule.matchKind,
               matchValue: rule.matchValue,
             })),
-            ...(request.newSite ? { newSite: true } : {}),
-            ...(request.savedContextWrite ? { savedContextWrite: true } : {}),
             ...(request.ownComputerAction ? { ownComputerAction: true } : {}),
             ...(request.ownerMessages?.length
               ? { ownerEarlierMessages: request.ownerMessages }

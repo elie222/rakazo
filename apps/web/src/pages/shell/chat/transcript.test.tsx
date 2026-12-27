@@ -597,6 +597,23 @@ it("follows later messages to the end once a reply that fit has finished", () =>
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 5_000, behavior: "auto" });
 });
 
+it("goes back to the end when the chat moves beside the computer, unless the reader scrolled up", () => {
+  const props = baseProps(history());
+  render(props);
+  const { transcript, size, scrollTo } = measuredTranscript({});
+  // The side panel the computer opens from has narrowed the chat by now.
+  size.content = 4_000;
+  Object.defineProperty(transcript, "clientWidth", { configurable: true, value: 580 });
+  act(() => transcript.dispatchEvent(new Event("scroll", { bubbles: true })));
+  render({ ...props, besideComputer: true });
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 4_000, behavior: "auto" });
+
+  scrollTo.mockClear();
+  act(() => transcript.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -100 })));
+  render(props);
+  expect(scrollTo).not.toHaveBeenCalled();
+});
+
 it("keeps following until Page preview input scrolls the transcript", () => {
   const sent = history();
   render(baseProps(sent));

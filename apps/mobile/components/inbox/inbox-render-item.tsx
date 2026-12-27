@@ -98,7 +98,7 @@ type HeadingMenu = NativeRowMenu & {
  * A heading's menu: a long press on the heading on iOS, as with the chat rows, and a "…" menu on
  * Android, even for one action. The trigger is sized: an unsized one can collapse to zero width.
  */
-function HeadingWithMenu({
+export function HeadingWithMenu({
   space,
   menu,
   appearance,

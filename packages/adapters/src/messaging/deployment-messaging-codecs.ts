@@ -356,6 +356,9 @@ export function deploymentMessagingDescriptor(
       if (typeof saved === "string" && saved) {
         return { ...field, defaultValue: saved };
       }
+      if (Array.isArray(saved)) {
+        return { ...field, defaultValue: saved.join(", ") };
+      }
       return field;
     }),
   };

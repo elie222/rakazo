@@ -65,7 +65,7 @@ function asSource(value: string): AgentSkillSource {
   return "user";
 }
 
-export function mapAgentSkill(row: AgentSkillRow, managedId?: string | null): AgentSkill {
+function mapAgentSkill(row: AgentSkillRow, managedId?: string | null): AgentSkill {
   const source = asSource(row.source);
   return {
     id: row.id,

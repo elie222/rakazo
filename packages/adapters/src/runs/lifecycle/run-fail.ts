@@ -75,7 +75,16 @@ export async function requeueRunAfterDatabaseOutage(ctx: RunContext): Promise<vo
   const wakeAt = new Date(Date.now() + computerRetryDelay(fence));
   try {
     ctx.state.lease.handedBack = await retryWhileDatabaseUnavailable(
-      () => requeueInterruptedRun(deps, runId, workerId, fence, wakeAt),
+      () =>
+        requeueInterruptedRun(
+          deps,
+          runId,
+          workerId,
+          fence,
+          wakeAt,
+          undefined,
+          ctx.computer.heldForTakeover,
+        ),
       { source: "run requeue", signal: deps.shutdownSignal },
     );
   } catch (error) {

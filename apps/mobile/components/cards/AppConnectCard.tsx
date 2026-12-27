@@ -492,7 +492,13 @@ export function AppConnectCard({
               autoCapitalize="none"
               autoCorrect={false}
               editable={!busy}
-              placeholder={preset?.credentialHelpUrl ? t`Personal access token` : t`Bearer token`}
+              placeholder={
+                preset?.kind === "api"
+                  ? t`API key`
+                  : preset?.credentialHelpUrl
+                    ? t`Personal access token`
+                    : t`Bearer token`
+              }
               placeholderTextColor={native.tertiaryLabel}
               style={[styles.tokenInput, { borderColor: tokens.border, color: tokens.foreground }]}
             />
@@ -507,7 +513,9 @@ export function AppConnectCard({
               <NativeActionButton
                 fill={false}
                 prominence="secondary"
-                label={t`Create a personal access token`}
+                label={
+                  preset.kind === "api" ? t`Get your API key` : t`Create a personal access token`
+                }
                 onPress={() => {
                   const helpUrl = preset.credentialHelpUrl;
                   if (helpUrl) void openExternalUrl(helpUrl);

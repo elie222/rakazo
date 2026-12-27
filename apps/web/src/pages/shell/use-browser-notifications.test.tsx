@@ -201,13 +201,13 @@ describe("useBrowserNotifications chat alerts", () => {
     expect(FakeNotification.shown[0]?.options.silent).toBe(true);
   });
 
-  it("plays only desktop attention alerts after the preference changes", async () => {
+  it("plays desktop alerts for all kinds when notification sounds are enabled", async () => {
     vi.stubGlobal("rakazoDesktop", {});
     await open({ botId: "bot-a" });
     await open({ botId: "bot-a", notificationSounds: true });
     await send({ kind: "completion" });
     await send({ kind: "takeover" });
-    expect(FakeNotification.shown.map(({ options }) => options.silent)).toEqual([true, false]);
+    expect(FakeNotification.shown.map(({ options }) => options.silent)).toEqual([false, false]);
     expect(streams).toHaveLength(1);
   });
 
@@ -324,7 +324,10 @@ describe("useBrowserNotifications chat alerts", () => {
     await flush();
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(streams).toHaveLength(2);
-    expect(subscribe).toHaveBeenLastCalledWith({ cursor: "checkpoint" }, expect.anything());
+    expect(subscribe).toHaveBeenLastCalledWith(
+      { cursor: "checkpoint", resume: { attempt: 1 } },
+      expect.anything(),
+    );
     await send({});
     expect(shown()).toHaveLength(1);
   });
@@ -725,7 +728,7 @@ describe("useBrowserNotifications desktop push", () => {
     });
     await open({ botId: "bot-a" });
     expect(subscribe).toHaveBeenLastCalledWith(
-      { desktopAlerts: true, cursor: "" },
+      { desktopAlerts: true, cursor: "", resume: { attempt: 0, reason: "initial" } },
       expect.anything(),
     );
     expect(registerDesktopPush).toHaveBeenCalledWith({ token: "d".repeat(64) });

@@ -379,23 +379,13 @@ describe.skipIf(!enabled)("history retrieval through executor", () => {
           data: { nextMessageSeq: 1 },
         });
       });
-      const historicalTask = await db.task.create({
-        data: {
-          spaceId: groupThread.spaceId,
-          userId: groupThread.userId,
-          botId: peer.id,
-          threadId: group.threadId,
-          prompt: "Synthetic investigation",
-          status: "completed",
-        },
-      });
       const historicalRun = await db.run.create({
         data: {
           spaceId: groupThread.spaceId,
           userId: groupThread.userId,
           botId: peer.id,
           threadId: group.threadId,
-          taskId: historicalTask.id,
+          prompt: "Synthetic investigation",
           status: "completed",
           trigger: "user",
           sourceMessageId: groupMessageId,

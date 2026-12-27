@@ -80,6 +80,12 @@ export const translateRunError: RunErrorTranslator = (message, values) => {
         message: "The model provider returned an error.",
         values,
       });
+    case "This model is temporarily unavailable. Try again after {time}.":
+      return i18n._({
+        id: "This model is temporarily unavailable. Try again after {time}.",
+        message: "This model is temporarily unavailable. Try again after {time}.",
+        values,
+      });
     case "{provider} is rate limiting requests. Try again shortly.":
       return i18n._({
         id: "{provider} is rate limiting requests. Try again shortly.",

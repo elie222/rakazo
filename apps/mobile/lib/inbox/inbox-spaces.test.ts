@@ -71,21 +71,43 @@ const bot: MobileBot = {
   fleetManagement: false,
 };
 
-it("orders parked chats by pins then recency, leaving snoozed chats out until they wake", () => {
+it("splits parked chats into pinned tiles and recent rows without duplicating or showing snoozed chats", () => {
+  const group = {
+    id: "group-1",
+    name: "Crew",
+    members: [],
+    preview: "",
+    pinned: true,
+    sectionId: null,
+    archivedAt: null,
+    unread: false,
+    updatedAt: "2026-01-02T00:00:00Z",
+  };
   const inbox = space({
     bots: [
       bot,
       { ...bot, id: "new", updatedAt: "2026-01-03T00:00:00Z" },
       { ...bot, id: "pinned", pinned: true },
-      { ...bot, id: "later", snoozedUntil: "2026-01-05T00:00:00Z" },
+      { ...bot, id: "later", pinned: true, snoozedUntil: "2026-01-05T00:00:00Z" },
     ],
+    groups: [group],
   });
-  expect(parkedInboxChats(inbox, Date.parse("2026-01-04T00:00:00Z"))).toMatchObject([
-    { bot: { id: "pinned" } },
-    { bot: { id: "new" } },
-    { bot: { id: bot.id } },
+  const beforeWake = parkedInboxChats(inbox, Date.parse("2026-01-04T00:00:00Z"));
+  expect(beforeWake.pinned).toMatchObject([
+    { kind: "bot", bot: { id: "pinned" } },
+    { kind: "group", group: { id: "group-1" } },
   ]);
-  expect(parkedInboxChats(inbox, Date.parse("2026-01-06T00:00:00Z"))).toHaveLength(4);
+  expect(beforeWake.chats).toMatchObject([
+    { type: "bot", bot: { id: "new" } },
+    { type: "bot", bot: { id: bot.id } },
+  ]);
+  const afterWake = parkedInboxChats(inbox, Date.parse("2026-01-06T00:00:00Z"));
+  expect(afterWake.pinned).toMatchObject([
+    { kind: "bot", bot: { id: "pinned" } },
+    { kind: "bot", bot: { id: "later" } },
+    { kind: "group", group: { id: "group-1" } },
+  ]);
+  expect(afterWake.chats).toHaveLength(2);
 });
 
 describe("spaceInboxItems", () => {

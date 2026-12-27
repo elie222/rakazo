@@ -1,16 +1,35 @@
 import { MOBILE_MCP_OAUTH_CALLBACK_URL } from "@rakazo/contracts";
-import { openAuthSessionAsync } from "expo-web-browser";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { SystemAuthBrowser } from "../platform/browser-auth";
 import type { SaveSend } from "../query/query";
 import { signInToMcpServer } from "./mcp-oauth";
 
-vi.mock("expo-web-browser", () => ({ openAuthSessionAsync: vi.fn() }));
-
 const SESSION = "mobile-session-1";
 const send = vi.fn();
+const openURL = vi.fn();
+const openFallbackAuthSession = vi.fn();
+const urlListeners = new Set<(url: string) => void>();
+const appStateListeners = new Set<(state: string) => void>();
+
+const browser: SystemAuthBrowser = {
+  openURL,
+  onUrl: (listener) => {
+    urlListeners.add(listener);
+    return () => urlListeners.delete(listener);
+  },
+  onAppState: (listener) => {
+    appStateListeners.add(listener);
+    return () => appStateListeners.delete(listener);
+  },
+  openFallbackAuthSession,
+};
 
 beforeEach(() => {
-  vi.mocked(openAuthSessionAsync).mockReset();
+  vi.useRealTimers();
+  urlListeners.clear();
+  appStateListeners.clear();
+  openURL.mockReset().mockResolvedValue(undefined);
+  openFallbackAuthSession.mockReset();
   send.mockReset().mockImplementation(async (path: string) =>
     path === "mcp/oauth/begin"
       ? {
@@ -22,37 +41,61 @@ beforeEach(() => {
   );
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+function emitUrl(url: string) {
+  for (const listener of [...urlListeners]) listener(url);
+}
+
+function emitAppState(state: string) {
+  for (const listener of [...appStateListeners]) listener(state);
+}
+
 function returnWith(params: Record<string, string>) {
-  vi.mocked(openAuthSessionAsync).mockResolvedValue({
-    type: "success",
-    url: `${MOBILE_MCP_OAUTH_CALLBACK_URL}?${new URLSearchParams(params)}`,
+  openURL.mockImplementationOnce(async () => {
+    emitUrl(`${MOBILE_MCP_OAUTH_CALLBACK_URL}?${new URLSearchParams(params)}`);
   });
 }
 
-const signIn = () => signInToMcpServer(send as unknown as SaveSend, "server-1");
+const signIn = () =>
+  signInToMcpServer(
+    send as unknown as SaveSend,
+    "server-1",
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    browser,
+  );
 
-it("finishes the sign-in in the app once the browser hands the code back", async () => {
-  returnWith({ code: "code-1", state: SESSION });
+it("opens the system browser and finishes once the callback deep link arrives", async () => {
+  openURL.mockImplementationOnce(async () => {
+    // Unrelated deep links should be ignored while waiting for the OAuth callback.
+    emitUrl("rakazo://thread/123");
+    emitUrl(`${MOBILE_MCP_OAUTH_CALLBACK_URL}?code=code-1&state=${SESSION}`);
+  });
 
   await expect(signIn()).resolves.toBe("connected");
 
   expect(send).toHaveBeenCalledWith("mcp/oauth/begin", { serverId: "server-1", client: "mobile" });
-  expect(openAuthSessionAsync).toHaveBeenCalledWith(
-    "https://auth.example.test/authorize",
-    MOBILE_MCP_OAUTH_CALLBACK_URL,
-  );
+  expect(openURL).toHaveBeenCalledWith("https://auth.example.test/authorize");
+  expect(openFallbackAuthSession).not.toHaveBeenCalled();
   expect(send).toHaveBeenCalledWith("mcp/oauth/complete", {
     sessionId: SESSION,
     state: SESSION,
     code: "code-1",
   });
+  expect(urlListeners.size).toBe(0);
+  expect(appStateListeners.size).toBe(0);
 });
 
 it("ignores the browser callback after the account card closes", async () => {
   const controller = new AbortController();
-  vi.mocked(openAuthSessionAsync).mockImplementationOnce(async () => {
+  openURL.mockImplementationOnce(async () => {
     controller.abort();
-    return { type: "success", url: `${MOBILE_MCP_OAUTH_CALLBACK_URL}?code=late&state=${SESSION}` };
+    emitUrl(`${MOBILE_MCP_OAUTH_CALLBACK_URL}?code=late&state=${SESSION}`);
   });
   await expect(
     signInToMcpServer(
@@ -60,9 +103,13 @@ it("ignores the browser callback after the account card closes", async () => {
       "server-1",
       "https://example.test/mcp",
       controller.signal,
+      undefined,
+      undefined,
+      browser,
     ),
   ).resolves.toBe("cancelled");
   expect(send).not.toHaveBeenCalledWith("mcp/oauth/complete", expect.anything());
+  expect(urlListeners.size).toBe(0);
 });
 
 it("reads a refusal at the provider as cancelled and reports its other errors", async () => {
@@ -81,16 +128,43 @@ it("refuses a code returned for another sign-in", async () => {
   expect(send).not.toHaveBeenCalledWith("mcp/oauth/complete", expect.anything());
 });
 
-it("treats closing the browser as cancelled", async () => {
-  vi.mocked(openAuthSessionAsync).mockResolvedValueOnce({ type: "cancel" } as never);
+it("treats returning to the app without a callback as cancelled", async () => {
+  vi.useFakeTimers();
+  const pending = signIn();
+  await vi.waitFor(() => expect(openURL).toHaveBeenCalledTimes(1));
 
-  await expect(signIn()).resolves.toBe("cancelled");
-  expect(send).not.toHaveBeenCalledWith("mcp/oauth/complete", expect.anything());
+  emitAppState("background");
+  emitAppState("active");
+  await vi.advanceTimersByTimeAsync(1_500);
+
+  await expect(pending).resolves.toBe("cancelled");
+  expect(urlListeners.size).toBe(0);
+  expect(appStateListeners.size).toBe(0);
+});
+
+it("falls back to the in-app auth session when the system refuses to open the browser", async () => {
+  openURL.mockRejectedValueOnce(new Error("No default browser"));
+  openFallbackAuthSession.mockResolvedValueOnce({
+    type: "success",
+    url: `${MOBILE_MCP_OAUTH_CALLBACK_URL}?code=fallback-code&state=${SESSION}`,
+  });
+
+  await expect(signIn()).resolves.toBe("connected");
+  expect(openFallbackAuthSession).toHaveBeenCalledWith(
+    "https://auth.example.test/authorize",
+    MOBILE_MCP_OAUTH_CALLBACK_URL,
+  );
+  expect(send).toHaveBeenCalledWith("mcp/oauth/complete", {
+    sessionId: SESSION,
+    state: SESSION,
+    code: "fallback-code",
+  });
 });
 
 it("skips the browser when the server is already signed in", async () => {
   send.mockResolvedValueOnce({ status: "already_connected" });
 
   await expect(signIn()).resolves.toBe("already_connected");
-  expect(openAuthSessionAsync).not.toHaveBeenCalled();
+  expect(openURL).not.toHaveBeenCalled();
+  expect(openFallbackAuthSession).not.toHaveBeenCalled();
 });

@@ -63,8 +63,6 @@ import { MAX_API_KEYS_PER_ACCOUNT } from "./bot-access/api-key-routes.js";
 import type { DeploymentVoice } from "./voice/deployment-config.js";
 import { deploymentVoiceFromEnv } from "./voice/deployment-config.js";
 
-export { resolveCloudAgentProvider, resolveSandboxProvider } from "@rakazo/adapters";
-
 export interface AppEnv extends MessagingEnvironmentValues {
   firstAccountSetup?: boolean;
   deploymentVoice?: DeploymentVoice;

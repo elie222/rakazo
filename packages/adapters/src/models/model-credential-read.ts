@@ -8,6 +8,7 @@ export async function readModelCredential(
   recordId: string,
   purpose:
     | "settings"
+    | "sign_in_expiry"
     | "catalog"
     | "selection"
     | "probe"
