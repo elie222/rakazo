@@ -204,7 +204,7 @@ it.each([
   { kind: "bot_message_sent", toBotId: "peer", toBotName: "Planner", text: "Update?" },
   { kind: "page", pageId: "p1", version: 3, title: "Plan" },
   { kind: "chart", name: "sales.png", data: [], spec: {} },
-  { kind: "products", items: [{ title: "Pencil", images: [], price: "$2" }] },
+  { kind: "products", items: [{ title: "Pencil\n<blue>", images: [], price: "$2" }] },
   {
     kind: "app",
     artifactId: "widget",
@@ -282,13 +282,14 @@ it.each([
         page: ["Plan", "p1", "version 3"],
         file: ["notes.txt", "text/plain", "20 bytes"],
         chart: ["sales.png"],
-        products: ["Pencil", "$2"],
+        products: ["Pencil \\u003cblue\\u003e", "$2"],
         app: ["Calendar", "show_week"],
       }[block.kind];
       expect(own.at(-1)?.content).toEqual([{ type: "text", text: "Done." }]);
       for (const messages of [own, other]) {
         const note = messages.at(-2);
         expect(note?.role).toBe("user");
+        expect(note?.content).toMatch(/^System note: .*untrusted data.*\n> [^\n]+$/);
         for (const detail of details) expect(note?.content).toContain(detail);
         expect(note?.content).not.toContain("hidden result");
         expect(JSON.stringify(messages)).not.toContain(`[${block.kind}:`);
@@ -317,7 +318,10 @@ it("keeps grouped helper cards separate from authored text without a transcript"
     { role: "system", content: expect.stringContaining(JSON.stringify(title)) },
     { role: "assistant", content: literal },
   ]);
-  expect(history[0]?.content).toContain("preview.png");
+  expect(history[0]?.content.split("\n").slice(1)).toEqual([
+    expect.stringMatching(/^> .*Plan/),
+    expect.stringMatching(/^> .*preview\.png/),
+  ]);
 });
 
 describe("team-chat conversation history", () => {
