@@ -26,7 +26,12 @@ import type { Actor, MessageBlock } from "@rakazo/contracts";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import { MODEL_IMAGE_INPUT_ERROR, MODEL_IMAGE_INPUT_UNKNOWN } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { appliedModelRole, findModelCredential, findModelCredentialById } from "@rakazo/db";
+import {
+  appliedModelRole,
+  findModelCredential,
+  findModelCredentialById,
+  runAsSystemInTransaction,
+} from "@rakazo/db";
 
 type ModelChoice = {
   modelProvider: string | null;
@@ -52,8 +57,6 @@ export async function assertThreadImageInput(
     deployment: { provider: string; model: string } | null;
     hostedProvider?: string;
     codexCatalog?: CodexLiveCatalog;
-    /** Top-level client for system-scoped reads (operator credit connections) outside a tenant transaction. */
-    systemPrisma?: PrismaClient;
   },
 ) {
   if (!blocks.some((block) => block.kind === "image")) return;
@@ -151,12 +154,13 @@ export async function assertThreadImageInput(
     approvedModelCreditOffering(provider, id)
   ) {
     try {
-      supportsImages = await approvedModelCreditSeesImages(
-        configuration.systemPrisma ?? prisma,
-        configuration.secrets,
-        provider,
-        id,
-      );
+      const read = () => approvedModelCreditSeesImages(prisma, configuration.secrets, provider, id);
+      const inTransaction =
+        typeof (prisma as { $transaction?: unknown }).$transaction !== "function" &&
+        typeof prisma.$queryRaw === "function";
+      supportsImages = inTransaction
+        ? await runAsSystemInTransaction(prisma, "read approved model credit image support", read)
+        : await read();
     } catch {
       // An unavailable operator connection leaves image input unknown.
     }
