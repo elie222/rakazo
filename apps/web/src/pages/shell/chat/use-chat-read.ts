@@ -4,6 +4,12 @@ import { chatWoke, createChatQueues, newestMessageSeq, settleReadBoundary } from
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { autoReadStillWanted } from "../../../lib/chat/auto-read";
+import type { OptimisticUnreadKey } from "../../../lib/chat/optimistic-unread";
+import {
+  beginOptimisticRead,
+  clearOptimisticRead,
+  settleOptimisticRead,
+} from "../../../lib/chat/optimistic-unread";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { useEventListener } from "../../../lib/use-event-listener";
 
@@ -88,19 +94,31 @@ export function useChatRead({
     async (id: string) => {
       manuallyUnread.current.delete(id);
       if (readVisit.current.chat === `bot:${id}`) setMarkedUnread(null);
-      const answer = await readInOrder(`bot:${id}`, () => rpc.threads.markRead({ botId: id }));
+      const key: OptimisticUnreadKey = `bot:${id}`;
+      const token = beginOptimisticRead(key);
       endBotWake(id);
-      if (!manuallyUnread.current.has(id)) updateBotUnread(id, answer.unread ?? false);
+      updateBotUnread(id, false);
+      try {
+        const answer = await readInOrder(key, () => rpc.threads.markRead({ botId: id }));
+        settleOptimisticRead(key, token);
+        endBotWake(id);
+        if (!manuallyUnread.current.has(id)) updateBotUnread(id, answer.unread ?? false);
+      } catch (err) {
+        settleOptimisticRead(key, token);
+        throw err;
+      }
     },
     [readInOrder, rpc, updateBotUnread, endBotWake],
   );
   const markBotUnread = useCallback(
     async (id: string, messageId?: string) => {
+      const key: OptimisticUnreadKey = `bot:${id}`;
+      clearOptimisticRead(key);
       const hold = holdUnread(id);
       const visit = readVisit.current.visit;
       try {
         // Through the chat's read queue, so a read already sent lands first and this one wins.
-        await readInOrder(`bot:${id}`, () =>
+        await readInOrder(key, () =>
           rpc.threads.markUnread({ botId: id, ...(messageId ? { messageId } : {}) }),
         );
       } catch (err) {
@@ -121,6 +139,7 @@ export function useChatRead({
   const displayedSeq =
     snapshot && snapshot.threadId === chat?.threadId ? newestMessageSeq(snapshot.messages) : null;
   const woke = chat && chatWoke(chat, snoozeNow);
+  const optimisticOpenToken = useRef<{ key: OptimisticUnreadKey; token: number } | null>(null);
   useEffect(() => {
     if (openChat && id) manuallyUnread.current.delete(id);
   }, [openChat, id]);
@@ -132,6 +151,46 @@ export function useChatRead({
       mounted.current = false;
     };
   }, []);
+
+  // Clear the blue unread dot immediately on open (even before threads.get returns),
+  // holding an optimistic token so stale spaces.list refreshes cannot flicker it back on.
+  const applyOptimisticOpenRead = () => {
+    if (!openChat || !id) return;
+    const visit = readVisit.current.visit;
+    if (
+      !mounted.current ||
+      manuallyUnread.current.has(id) ||
+      !autoReadStillWanted(readVisit.current.visit, visit)
+    ) {
+      return;
+    }
+    if (!chat?.unread && !woke) return;
+    const key = openChat as OptimisticUnreadKey;
+    const token = beginOptimisticRead(key);
+    optimisticOpenToken.current = { key, token };
+    if (groupId) {
+      setGroups((current) =>
+        endWake(current, id).map((group) =>
+          group.id === id && group.unread ? { ...group, unread: false } : group,
+        ),
+      );
+    } else {
+      endBotWake(id);
+      updateBotUnread(id, false);
+    }
+  };
+  useEffect(() => {
+    applyOptimisticOpenRead();
+    return () => {
+      // If the user left before markRead ever fired, release the uncommitted optimistic hold.
+      const held = optimisticOpenToken.current;
+      if (held && held.key === openChat) {
+        settleOptimisticRead(held.key, held.token);
+        optimisticOpenToken.current = null;
+      }
+    };
+  }, [openChat, id, woke]);
+
   const markVisibleRead = () => {
     if (!openChat || !id || displayedSeq === null) return;
     const visit = readVisit.current.visit;
@@ -140,11 +199,28 @@ export function useChatRead({
       !manuallyUnread.current.has(id) &&
       autoReadStillWanted(readVisit.current.visit, visit);
     if (!wanted()) return;
+    const key = openChat as OptimisticUnreadKey;
+    const held = optimisticOpenToken.current;
+    const token = held?.key === key ? held.token : beginOptimisticRead(key);
+    if (held?.key === key) optimisticOpenToken.current = null;
+    if (chat?.unread || woke) {
+      if (groupId) {
+        setGroups((current) =>
+          endWake(current, id).map((group) =>
+            group.id === id && group.unread ? { ...group, unread: false } : group,
+          ),
+        );
+      } else {
+        endBotWake(id);
+        updateBotUnread(id, false);
+      }
+    }
     const target = groupId ? { groupId } : { botId: id };
     void readInOrder(openChat, () =>
       wanted() ? rpc.threads.markRead({ ...target, displayedSeq }) : Promise.resolve(null),
     )
       .then((answer) => {
+        settleOptimisticRead(key, token);
         if (!answer) return;
         captureReadBoundary(visit, answer.unreadAfterSeq);
         if (manuallyUnread.current.has(id)) return;
@@ -160,18 +236,28 @@ export function useChatRead({
           updateBotUnread(id, unread);
         }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        settleOptimisticRead(key, token);
+      });
   };
   useEffect(markVisibleRead, [openChat, id, displayedSeq, woke]);
-  useEventListener(openChat ? window : null, "focus", markVisibleRead);
-  useEventListener(openChat ? document : null, "visibilitychange", markVisibleRead);
+  useEventListener(openChat ? window : null, "focus", () => {
+    applyOptimisticOpenRead();
+    markVisibleRead();
+  });
+  useEventListener(openChat ? document : null, "visibilitychange", () => {
+    applyOptimisticOpenRead();
+    markVisibleRead();
+  });
 
   /** Mark as Unread from a group message: the next open starts the New divider there. */
   const markGroupUnreadFrom = useCallback(
     (groupId: string, messageId: string) => {
+      const key: OptimisticUnreadKey = `group:${groupId}`;
+      clearOptimisticRead(key);
       const hold = holdUnread(groupId);
       const visit = readVisit.current.visit;
-      void readInOrder(`group:${groupId}`, () => rpc.threads.markUnread({ groupId, messageId }))
+      void readInOrder(key, () => rpc.threads.markUnread({ groupId, messageId }))
         .then(() => {
           if (readVisit.current.visit === visit && hold.current()) {
             setMarkedUnread({ visit, messageId });
@@ -187,23 +273,35 @@ export function useChatRead({
 
   /** Mark as Read or Unread from the chat list. */
   function toggleGroupUnread(groupId: string, unread: boolean) {
+    const key: OptimisticUnreadKey = `group:${groupId}`;
     const hold = unread ? holdUnread(groupId) : undefined;
-    if (!unread) {
+    let token: number | undefined;
+    if (unread) {
+      clearOptimisticRead(key);
+    } else {
       manuallyUnread.current.delete(groupId);
-      if (readVisit.current.chat === `group:${groupId}`) setMarkedUnread(null);
+      if (readVisit.current.chat === key) setMarkedUnread(null);
+      token = beginOptimisticRead(key);
+      setGroups((current) =>
+        endWake(current, groupId).map((group) =>
+          group.id === groupId && group.unread ? { ...group, unread: false } : group,
+        ),
+      );
     }
-    const request = readInOrder(`group:${groupId}`, () =>
+    const request = readInOrder(key, () =>
       unread ? rpc.threads.markUnread({ groupId }) : rpc.threads.markRead({ groupId }),
     );
     void request
-      .then(() =>
+      .then(() => {
+        if (token !== undefined) settleOptimisticRead(key, token);
         setGroups((current) =>
           (unread ? current : endWake(current, groupId)).map((group) =>
             group.id === groupId ? { ...group, unread } : group,
           ),
-        ),
-      )
+        );
+      })
       .catch(() => {
+        if (token !== undefined) settleOptimisticRead(key, token);
         // A failed Mark as Unread leaves the group as it was, readable again.
         hold?.release();
       });
