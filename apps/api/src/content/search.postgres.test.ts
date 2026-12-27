@@ -757,6 +757,12 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
           createdAt: new Date(wanted.createdAt.getTime() + index + 1),
         })),
       });
+      const greenhouse = await createThreadMessage(prisma, {
+        threadId: thread.id,
+        role: "bot",
+        botId: bot.id,
+        blocks: [{ kind: "text", text: "온실에서 토마토를, 温室でトマトを" }],
+      });
       const find = async (query: string, filter: Parameters<typeof querySpaceSearch>[4]) =>
         (
           await querySpaceSearch(prisma, { ...actor, spaceId: space.id }, query, undefined, filter)
@@ -764,6 +770,9 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
       for (const query of ["text", "turnip"])
         for (const filter of [{ botId: bot.id }, { kind: "message" as const }])
           expect(await find(query, filter), query).toEqual([wanted.id]);
+      // Letters that can be stored in two ways count as typed.
+      for (const query of ["토마토", "温室でトマト"])
+        expect(await find(query, { botId: bot.id }), query).toEqual([greenhouse.id]);
       expect(await find("parsnip", { kind: "link" })).toEqual([wanted.id]);
     }));
 });

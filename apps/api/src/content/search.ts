@@ -63,9 +63,9 @@ async function messageMatch(
   const literalPatterns = quoteForms(query).map((form) => `%${escapeJsonSearchWildcards(form)}%`);
   const words = shownWords(query);
   const any = (predicates: Prisma.Sql[]) => Prisma.sql`(${Prisma.join(predicates, " OR ")})`;
-  const plaintext = any(
-    literalPatterns.map((pattern) => Prisma.sql`m.blocks::text ILIKE ${pattern}`),
-  );
+  const typed = (text: Prisma.Sql) =>
+    any(literalPatterns.map((pattern) => Prisma.sql`${text} ILIKE ${pattern}`));
+  const plaintext = typed(Prisma.sql`m.blocks::text`);
   const encryption = contentEncryptionOf(prisma);
   const tokens = async (domain: "prefix" | "han-pair") =>
     (await encryption?.messageSearchTokens(spaceId, query, domain)) ?? [];
@@ -80,7 +80,11 @@ async function messageMatch(
   if (kind === "message") {
     const pattern = words.map((word) => [...word].join(WORD_FORMATTING)).join(".*");
     const shown = Prisma.sql`m.blocks::text ~* ${pattern}`;
-    const counts = Prisma.sql`(${INDEXED_MESSAGE} OR ${BLOCK_VALUES} ~* ${pattern})`;
+    const counts = any([
+      INDEXED_MESSAGE,
+      Prisma.sql`${BLOCK_VALUES} ~* ${pattern}`,
+      typed(BLOCK_VALUES),
+    ]);
     // One plain word is found as typed too, so a second read would only repeat it.
     if (!prefixTokens.length && words[0] === query) return { sql: shown, counts, ...CANDIDATES };
     return {
