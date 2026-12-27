@@ -891,13 +891,37 @@ export async function runTrial(
       } else if ("slack" in step) {
         if (!messagingLinked) {
           const link = await rpc<{ code: string }>(app, cookie, "messaging/link/start", { botId });
-          await messaging.emitInbound({
+          const codeMessage = await messaging.emitInbound({
             isDirect: true,
             from: messagingAddress,
             fromLabel: "Teammate",
             content: link.code,
           });
-          await poll(async () => (messaging.sent.length > 0 ? true : undefined), deadline);
+          // A new chat confirms the account the code names before it is linked.
+          await poll(
+            async () =>
+              (await prisma.messagingOutbound.findFirst({
+                where: {
+                  threadId: codeMessage.threadId,
+                  kind: "link",
+                  status: "sent",
+                  providerHandle: { not: null },
+                },
+                select: { id: true },
+              })) ?? undefined,
+            deadline,
+          );
+          const sentBeforeYes = messaging.sent.length;
+          await messaging.emitInbound({
+            isDirect: true,
+            from: messagingAddress,
+            fromLabel: "Teammate",
+            content: "YES",
+          });
+          await poll(
+            async () => (messaging.sent.length > sentBeforeYes ? true : undefined),
+            deadline,
+          );
           messaging.resetWitnesses();
           messagingLinked = true;
         }

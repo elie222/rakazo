@@ -2938,6 +2938,11 @@ ALLOWED_PAGE_ATTRS = frozenset({
     "set_default_timeout", "set_default_navigation_timeout",
 })
 
+def _effective_port(parsed):
+    if parsed.port is not None:
+        return parsed.port
+    return 443 if parsed.scheme == "https" else 80
+
 def _same_site(current_url, target_url):
     raw = str(target_url).strip()
     if "\\" in raw or any(ord(c) < 32 or ord(c) == 127 for c in raw):
@@ -2956,6 +2961,13 @@ def _same_site(current_url, target_url):
     cur_host = (cur.hostname or "").lower()
     nxt_host = nxt.hostname.lower()
     if not cur_host:
+        return False, nxt_host, resolved
+    if cur.scheme == "https" and nxt.scheme != "https":
+        return False, nxt_host, resolved
+    if cur.scheme == nxt.scheme:
+        if _effective_port(cur) != _effective_port(nxt):
+            return False, nxt_host, resolved
+    elif cur.port is not None or nxt.port is not None:
         return False, nxt_host, resolved
     return cur_host.removeprefix("www.") == nxt_host.removeprefix("www."), nxt_host, resolved
 

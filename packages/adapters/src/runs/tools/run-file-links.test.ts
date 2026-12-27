@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { writeReachesGitControlFile } from "./run-file-links.js";
+import { writeReachesCommandControlFile } from "./run-file-links.js";
 
 let root = "";
 beforeAll(async () => {
@@ -14,6 +14,8 @@ beforeAll(async () => {
   await mkdir(join(root, "src/hooks"), { recursive: true });
   await symlink(".git", join(root, "alias"));
   await symlink(".git/config", join(root, "notes.txt"));
+  await writeFile(join(root, ".bash_profile"), "");
+  await symlink(".bash_profile", join(root, "profile-link"));
   await symlink("missing/.git/config", join(root, "dangling"));
   // A checkout whose git directory is kept elsewhere, as --separate-git-dir makes.
   await mkdir(join(root, "meta/objects"), { recursive: true });
@@ -37,9 +39,9 @@ const sandbox = {
   },
 };
 const reaches = (path: string) =>
-  writeReachesGitControlFile(sandbox as never, {} as never, path, {} as never);
+  writeReachesCommandControlFile(sandbox as never, {} as never, path, {} as never);
 
-it("finds a write that lands in git's config or hooks by a link or a git directory kept elsewhere", async () => {
+it("finds a write that lands in git config/hooks or shell startup files through links", async () => {
   for (const path of [
     ".git/config",
     "alias/config",
@@ -48,6 +50,7 @@ it("finds a write that lands in git's config or hooks by a link or a git directo
     "./alias/config",
     "meta/config",
     "meta/hooks/post-checkout",
+    "profile-link",
   ]) {
     expect(await reaches(path)).toBe(true);
   }

@@ -39,6 +39,8 @@ jobs:
           filter: blob:none
           sparse-checkout: .github
       - id: areas
+        env:
+          HEAD_REF: ${{ github.head_ref }}
         run: bash .github/scripts/changed-areas.sh >> "$GITHUB_OUTPUT"
 
   # Pull requests run these on Depot (.depot/workflows/ci.yml calls the same file), which leaves
@@ -120,6 +122,105 @@ jobs:
         env:
           ELECTRON_RUN_AS_NODE: "1"
           electron_config_cache: ${{ runner.temp }}/electron-cache
+
+  # The unpacked Windows app with its RunAsNode fuse off: the native smoke test, then the server
+  # entrypoints, workspace cleanup and an owned command tree on an Electron with that fuse off too
+  # (apps/desktop/scripts/utility-process-check.ts). The unsigned app is kept for testing by hand.
+  windows-desktop-package:
+    name: Desktop package (Windows)
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+        with:
+          electron: "true"
+      - run: pnpm db:generate
+        env:
+          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
+          electron_config_cache: ${{ runner.temp }}/electron-cache
+      - run: pnpm --filter @rakazo/web build
+        env:
+          RAKAZO_ALLOW_DEV_SECRETS: "1"
+          RAKAZO_DESKTOP_RELEASE: "1"
+      # The server bundle's entrypoints, built in place: the bundle itself packs pnpm's links, which
+      # are junctions on Windows, and the native stack that downloads it is macOS only.
+      - name: Server entrypoints
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import { build } from "esbuild";
+            import { serverBuildOptions } from "./scripts/build-server.mjs";
+            const entrypoints = {
+              api: ["apps/api/src/index.ts", "apps/api/dist/index.js"],
+              worker: ["apps/worker/src/index.ts", "apps/worker/dist/index.js"],
+              web: ["apps/web/server/standalone-server.ts", "apps/web/dist-server/index.js"],
+              migrate: ["apps/api/src/cli/migrate-database.ts", "apps/api/dist/cli/migrate-database.js"],
+            };
+            for (const [source, output] of Object.values(entrypoints))
+              await build(serverBuildOptions(source, output));
+            const manifest = Object.fromEntries(Object.entries(entrypoints).map(([name, [, output]]) => [name, output]));
+            fs.writeFileSync("manifest.json", JSON.stringify({ version: "check", entrypoints: manifest }));
+          '
+      - name: Package
+        env:
+          electron_config_cache: ${{ runner.temp }}/electron-cache
+        run: |
+          pnpm --filter @rakazo/desktop build
+          pnpm --filter @rakazo/desktop exec electron-builder --win --dir --publish never
+      - name: Fuses and native smoke test
+        working-directory: apps/desktop
+        run: |
+          node scripts/verify-fuses.cjs out/win-unpacked/Rakazo.exe
+          out/win-unpacked/Rakazo.exe --native-smoke-test
+      - name: Postgres
+        run: |
+          pgbin="$(cygpath "$PGBIN")"
+          "$pgbin/initdb" -D "$RUNNER_TEMP/pgdata" -U postgres --auth=trust -E UTF8 --locale=C > /dev/null
+          "$pgbin/pg_ctl" -D "$RUNNER_TEMP/pgdata" -o "-p 55432 -h 127.0.0.1" -l "$RUNNER_TEMP/pg.log" -w start
+          "$pgbin/createdb" -h 127.0.0.1 -p 55432 -U postgres rakazo
+      - name: Server on Electron with RunAsNode off
+        working-directory: apps/desktop
+        env:
+          CHECK_OWNER_URL: postgres://postgres@127.0.0.1:55432/rakazo
+          CHECK_APP_URL: postgres://rakazo_app:check-password@127.0.0.1:55432/rakazo
+        run: |
+          node -e '
+            const fs = require("node:fs"), path = require("node:path");
+            const fuses = require("@electron/fuses");
+            const target = path.join(process.env.RUNNER_TEMP, "electron-check");
+            const exe = path.join(target, "electron.exe");
+            fs.cpSync(path.dirname(require("electron")), target, { recursive: true });
+            (async () => {
+              await fuses.flipFuses(exe, { version: fuses.FuseVersion.V1, [fuses.FuseV1Options.RunAsNode]: false });
+              const wire = await fuses.getCurrentFuseWire(exe);
+              if (wire[fuses.FuseV1Options.RunAsNode] !== "0".charCodeAt(0)) throw new Error("RunAsNode is still on");
+            })().catch((error) => { console.error(error); process.exit(1); });
+          '
+          mkdir -p out/utility-check
+          pnpm exec esbuild scripts/utility-process-check.ts --bundle --platform=node --format=esm \
+            --target=node24 --outfile=out/utility-check/main.mjs --external:electron --external:koffi \
+            '--banner:js=import { createRequire } from "node:module"; const require = createRequire(import.meta.url);'
+          cp dist/node-script.cjs out/utility-check/
+          echo '{"name":"utility-check","main":"main.mjs","type":"module"}' > out/utility-check/package.json
+          mkdir -p "$RUNNER_TEMP/check-work"
+          CHECK_SERVER_DIR="$GITHUB_WORKSPACE" CHECK_WORK_DIR="$RUNNER_TEMP/check-work" \
+            "$RUNNER_TEMP/electron-check/electron.exe" out/utility-check
+      - name: Upload the unsigned app
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rakazo-windows-unpacked
+          path: apps/desktop/out/win-unpacked
+          retention-days: 7
+          if-no-files-found: ignore
 
   # Main leaves Web E2E to the nightly run. Gated inside the called workflow, so its "Web E2E"
   # check always reports.
