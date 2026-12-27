@@ -367,7 +367,7 @@ function FilePreview({
             <ModelViewer
               bytes={state.bytes}
               mimeType={mimeType}
-              source={messageId ? { target, artifactId, threadId, messageId } : undefined}
+              source={{ target, artifactId, threadId, messageId }}
               onSent={() => {
                 onClose();
                 onPinSent?.();

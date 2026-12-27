@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { ImageMarkupSource } from "@rakazo/chat-ui/image-markup";
 import { deferred } from "@rakazo/core/test-async";
 import { act } from "react";
 import { Box3, Vector3 } from "three";
@@ -81,7 +82,7 @@ const source = {
   messageId: "message",
 };
 const bytes = new Uint8Array([1]);
-const show = (props: { source?: typeof source }) =>
+const show = (props: { source?: ImageMarkupSource }) =>
   act(async () =>
     root.render(<ModelViewer bytes={bytes} mimeType="model/stl" onSent={onSent} {...props} />),
   );
@@ -314,8 +315,13 @@ it("keeps a model that fails while it is shown inside the viewer", async () => {
   expect(container.textContent).toBe("Could not open this model. Download it to view it.");
 });
 
-it("places no pin where there is no chat to send it to", async () => {
-  await show({});
+it.each([
+  ["where there is no chat to send it to", undefined],
+  ["on a message still being written", { ...source, messageId: "progress:run" }],
+  ["on a file outside a message", { ...source, messageId: undefined }],
+  ["in a side chat", { ...source, target: { botId: "bot", sideThreadId: "side" } }],
+])("places no pin %s", async (_, from) => {
+  await show({ source: from });
   await clickModel();
   expect(note()).toBeNull();
 });

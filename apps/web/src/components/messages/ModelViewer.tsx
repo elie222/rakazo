@@ -7,7 +7,7 @@ import {
   IMAGE_MARK_NOTE_MAX_LENGTH,
 } from "@rakazo/contracts";
 import { isImageInputConfirmation } from "@rakazo/core";
-import { Button, Input, Spinner, Switch, ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
+import { Button, cn, Input, Spinner, Switch, ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
 import { ArrowLeftRight, ArrowUp, Box, FileIcon, Minus, Plus, RotateCw, Slice } from "lucide-react";
 import type { CSSProperties, ReactElement, RefObject } from "react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -119,14 +119,22 @@ function ModelControls({
   const min = view.bounds.min.getComponent(cut.axis);
   const max = view.bounds.max.getComponent(cut.axis);
   const position = `${AXES[cut.axis]} ${cut.above ? "≥" : "≤"} ${view.format(cut.at)}`;
-  const button = (label: string, icon: ReactElement, onClick: () => void, pressed?: boolean) => (
+  const button = (
+    label: string,
+    icon: ReactElement,
+    onClick: () => void,
+    { pressed, className }: { pressed?: boolean; className?: string } = {},
+  ) => (
     <IconTooltip label={label} side="left">
       <Button
         variant="secondary"
         size="icon"
         aria-label={label}
         aria-pressed={pressed}
-        className="bg-background shadow-sm hover:bg-card aria-pressed:ring-2 aria-pressed:ring-primary aria-pressed:ring-inset"
+        className={cn(
+          "bg-background shadow-sm hover:bg-card aria-pressed:ring-2 aria-pressed:ring-primary aria-pressed:ring-inset",
+          className,
+        )}
         onClick={onClick}
       >
         {icon}
@@ -136,7 +144,7 @@ function ModelControls({
 
   return (
     <>
-      {source ? (
+      {source && takesPins(source) ? (
         <ModelPin
           view={view}
           source={source}
@@ -222,17 +230,27 @@ function ModelControls({
               if (!panel) setOn(true);
               setPanel(!panel);
             },
-            on,
+            { pressed: on },
           )}
-          <div className="flex flex-col divide-y divide-border rounded-lg shadow-sm *:shadow-none *:first:rounded-b-none *:last:rounded-t-none">
-            {button(t`Zoom in`, <Plus />, () => view.zoom(true))}
-            {button(t`Zoom out`, <Minus />, () => view.zoom(false))}
+          <div className="flex flex-col divide-y divide-border rounded-lg shadow-sm">
+            {button(t`Zoom in`, <Plus />, () => view.zoom(true), {
+              className: "rounded-b-none shadow-none",
+            })}
+            {button(t`Zoom out`, <Minus />, () => view.zoom(false), {
+              className: "rounded-t-none shadow-none",
+            })}
           </div>
         </div>
       </div>
     </>
   );
 }
+
+/** A pin replies to a stored message: not in a side chat, nor to one still being written. */
+const takesPins = ({ target, messageId }: ImageMarkupSource) =>
+  messageId !== undefined &&
+  !messageId.startsWith("progress:") &&
+  !("sideThreadId" in target && target.sideThreadId);
 
 /** Where the note goes: at its pin, clear of the pin itself and of the controls in the corner. */
 export function placeNote(pin: { x: number; y: number }, note: HTMLElement, controls: HTMLElement) {
