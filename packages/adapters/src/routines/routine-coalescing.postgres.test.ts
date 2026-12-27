@@ -14,6 +14,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createRunExecutor } from "../runs/executor/executor.js";
 import { findPendingRoutineTick, routineTimerNonce } from "./routine-coalescing.js";
+import { deleteSpentRoutine } from "./routine-end.js";
 
 const url = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE === "1" && url ? describe : describe.skip;
@@ -70,6 +71,39 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
     }
     return { routine, config, create };
   }
+
+  it("keeps a spent one-shot when an app subscription lands after cleanup reads it", async () => {
+    const { routine, config } = await fixture();
+    const where = { id: routine.id };
+    await system.routine.update({
+      where,
+      data: { active: false, crons: [ONCE_ROUTINE_CRON], lastRunAt: new Date() },
+    });
+    const subscriptions = [
+      { kind: "app", provider: "example", app: "calendar", event: "created", accountId: "test" },
+    ];
+    const cleanup = db.prisma.$extends({
+      query: {
+        routine: {
+          async deleteMany({ args, query }) {
+            await system.routine.update({ where, data: { subscriptions } });
+            return query(args);
+          },
+        },
+      },
+    });
+    const events = { notify: vi.fn(), publishSpaceChange: vi.fn() };
+    expect(
+      await deleteSpentRoutine({ prisma: asSystem(cleanup) as PrismaClient, events }, config),
+    ).toBe(false);
+    expect((await system.routine.findUniqueOrThrow({ where })).subscriptions).toEqual(
+      subscriptions,
+    );
+    expect(events.publishSpaceChange).not.toHaveBeenCalled();
+
+    await system.routine.update({ where, data: { subscriptions: [] } });
+    expect(await deleteSpentRoutine({ prisma: system, events }, config)).toBe(true);
+  });
 
   it("serializes concurrent ticks into one pending catch-up", async () => {
     const { routine, config, create } = await fixture();

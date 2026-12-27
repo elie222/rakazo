@@ -6,7 +6,7 @@ import { BotAvatarSetSchema, BotAvatarValueSchema } from "./bot-avatar.js";
 import { MemoryScopeSchema } from "./bot-memory.js";
 
 /** The spawn key of the bot a new account starts with. */
-export const FIRST_BOT_SPAWN_KEY = "onboarding:first";
+export const FIRST_BOT_SPAWN_KEY = "onboarding:rakazo";
 
 export const AgentSecretSchema = z.object({
   id: Id,
@@ -137,6 +137,9 @@ export const BotSchema = z.object({
   teamChatRules: z.string(),
   crossSpaceCommunication: z.boolean().optional(),
   dailyCheckIns: z.boolean().optional(),
+  isPrimary: z.boolean().optional(),
+  proactiveEnabled: z.boolean().optional(),
+  canBePrimary: z.boolean().optional(),
   fleetManagement: z.boolean().default(true),
   replyMode: ReplyModeSchema.default("chat"),
   conversationMode: ConversationModeSchema.default("shared"),
@@ -235,7 +238,7 @@ export const CreateBotInput = z.object({
     .trim()
     .min(1)
     .max(120)
-    .refine((key) => !key.startsWith(AVATAR_DESIGNER_PREFIX))
+    .refine((key) => key !== FIRST_BOT_SPAWN_KEY && !key.startsWith(AVATAR_DESIGNER_PREFIX))
     .optional(),
   conversationMode: ConversationModeSchema.optional(),
 });

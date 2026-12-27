@@ -5,6 +5,7 @@ import {
   activeBotId,
   captureScreenshot,
   completeOnboarding,
+  createNamedBot,
   openUserSettings,
   rpc,
   signup,
@@ -141,6 +142,7 @@ test("a page changes the list behind it and never shares it by public link", asy
   await page.setViewportSize({ width: 1280, height: 860 });
   await signup(page, `page-lists-${Date.now()}@rakazo.test`, "password12", "Deal Maker");
   await completeOnboarding(page);
+  await createNamedBot(page, "Deal Maker");
 
   const list = await rpc<Collection>(page, "collections/create", {
     name: "Deals",

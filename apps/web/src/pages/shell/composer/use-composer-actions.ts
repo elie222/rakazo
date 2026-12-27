@@ -63,13 +63,15 @@ import { foregroundMacAppsDeviceKey } from "../../../lib/platform/desktop-mac-ap
 import { trackSend } from "../../../lib/platform/reply-timing";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { useSave } from "../../../lib/query/query";
-import type { createSpaceRpc } from "../../../lib/query/rpc";
+import type { RpcClient } from "../../../lib/query/rpc";
 import { clearActiveThreadRuns, threadRunError } from "../../../lib/query/thread-events";
 import { errorText } from "../../../lib/query/user-error";
 import { takeFocusPrompt } from "../bots/create-bot-in-space";
 import type { PendingAttachment } from "../chat/chat-shared";
 import type { usePointAsk } from "../point-ask/use-point-ask";
 import type { useShellNavigation } from "../use-shell-navigation";
+
+import type { ComposerTranscriptProps, RetryTarget } from "./composer-transcript-props";
 
 type ThreadRefresh = RefObject<(id: string) => Promise<ThreadSnapshot>>;
 
@@ -78,10 +80,6 @@ export type ArmedQuote = { message: ThreadMessage; text: string; comment?: strin
 const NO_QUOTES: readonly ArmedQuote[] = [];
 const NO_SENDS: ReadonlyMap<string, readonly string[]> = new Map();
 const NO_IDS: ReadonlySet<string> = new Set();
-
-type RetryTarget = ({ botId: string; groupId?: never } | { groupId: string; botId?: never }) & {
-  runId: string;
-};
 
 /**
  * What the composer sends and the chat actions beside it: attachments, replies, send, stop,
@@ -116,7 +114,7 @@ export function useComposerActions({
 }: {
   chainReplyId?: string;
   sideThreadId?: string;
-  rpc: ReturnType<typeof createSpaceRpc>;
+  rpc: RpcClient;
   queries: SpaceQueries;
   spaceId: string | null;
   /** The chat's open page, whose card a message sent from it replies to. */
@@ -979,7 +977,7 @@ export function useComposerActions({
       rpc,
       followRequest: sentCount,
       ...(pendingTranscript ? { transcript: pendingTranscript } : {}),
-    },
+    } as ComposerTranscriptProps,
     sendMessage,
     stopRun,
     answerMessage,
