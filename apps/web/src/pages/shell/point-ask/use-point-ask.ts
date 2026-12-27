@@ -1,7 +1,9 @@
 import type { Bot, Me, RakazoDesktopPointAskState } from "@rakazo/contracts";
 import { parseBotAvatarValue } from "@rakazo/contracts";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { desktopBridge } from "../../../lib/platform/desktop";
+import { spaceQueries } from "../../../lib/query/query";
 import type { PointAskUi } from "./point-ask-lazy";
 import { loadPointAskUi } from "./point-ask-lazy";
 
@@ -12,13 +14,18 @@ const initial: RakazoDesktopPointAskState = {
   sources: [],
 };
 
+function pointBotAllowed(bot: Pick<Bot, "conversationMode">, allowShared: boolean) {
+  return bot.conversationMode === "private" || (allowShared && bot.conversationMode === "shared");
+}
+
 export function pointDefaultBot(
   bots: readonly Pick<Bot, "id" | "conversationMode" | "updatedAt">[],
   activeBotId: string | undefined,
+  allowShared = false,
 ): string | null {
   let latest: (typeof bots)[number] | undefined;
   for (const bot of bots) {
-    if (bot.conversationMode !== "private") continue;
+    if (!pointBotAllowed(bot, allowShared)) continue;
     if (bot.id === activeBotId) return bot.id;
     if (!latest || bot.updatedAt > latest.updatedAt) latest = bot;
   }
@@ -39,6 +46,14 @@ export function usePointAsk({
   me: Me | null | undefined;
 }) {
   const bridge = desktopBridge()?.pointAsk;
+  const spaceId = me?.spaceId;
+  const members = useQuery({
+    ...spaceQueries(me?.userId ?? null, spaceId ?? null).spaces.members.list.queryOptions({
+      input: { spaceId: spaceId ?? "" },
+    }),
+    enabled: Boolean(bridge && spaceId && roster.some((bot) => bot.conversationMode === "shared")),
+  });
+  const sharedPointAskGrant = members.isSuccess ? members.data.sharedPointAskGrant : null;
   const [state, setState] = useState(initial);
   const [ui, setUi] = useState<PointAskUi | null>(null);
   const [icons, setIcons] = useState<ReadonlyMap<string, string>>(new Map());
@@ -46,8 +61,11 @@ export function usePointAsk({
   const latest = useRef(initial);
   const list = bridge ? roster : null;
   const bots = useMemo(
-    () => list?.filter((bot) => !bot.archivedAt && bot.conversationMode === "private") ?? [],
-    [list],
+    () =>
+      list?.filter(
+        (bot) => !bot.archivedAt && pointBotAllowed(bot, Boolean(sharedPointAskGrant)),
+      ) ?? [],
+    [list, sharedPointAskGrant],
   );
   const choices = useMemo(
     () =>
@@ -66,7 +84,23 @@ export function usePointAsk({
   firstOwner.current ??= owner;
   const validOwner = useRef(false);
   validOwner.current = owner !== null && owner === firstOwner.current;
-  const current = state.botId ? null : pointDefaultBot(bots, activeBotId);
+  // Do not silently move a pending selection across a mode, thread or consent change.
+  const destination = useRef<{ session: number; botId: string; key: string } | null>(null);
+  const selected = bots.find((bot) => bot.id === state.botId);
+  if (!state.sources.length) destination.current = null;
+  else if (selected) {
+    const key = JSON.stringify([
+      selected.threadId,
+      selected.conversationMode,
+      selected.conversationMode === "shared" ? sharedPointAskGrant : null,
+    ]);
+    if (destination.current?.session !== state.session || destination.current.botId !== selected.id)
+      destination.current = { session: state.session, botId: selected.id, key };
+    else if (destination.current.key !== key) validOwner.current = false;
+  } else if (destination.current) validOwner.current = false;
+  const current = state.botId
+    ? null
+    : pointDefaultBot(bots, activeBotId, Boolean(sharedPointAskGrant));
   useEffect(() => {
     if (!bridge) return;
     if (owner && validOwner.current) void bridge.setBots(choices, current, owner);
@@ -83,7 +117,8 @@ export function usePointAsk({
   const active = bots.find((bot) => bot.id === activeBotId);
   return {
     ...ui,
-    live: live && me?.phoneCallsEnabled,
+    live:
+      live && me?.phoneCallsEnabled && (state.startLive || active?.conversationMode === "private"),
     bridge,
     state,
     bots,
@@ -102,6 +137,10 @@ export function usePointAsk({
             validOwner,
             activeBotId,
             ownChat: active?.conversationMode === "private",
+            sharedPointAskGrant:
+              active?.conversationMode === "shared"
+                ? (sharedPointAskGrant ?? undefined)
+                : undefined,
             setSince,
             setIcons,
           })

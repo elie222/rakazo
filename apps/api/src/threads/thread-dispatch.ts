@@ -67,7 +67,11 @@ import {
   resolveSendAttachments,
 } from "../content/artifacts.js";
 import { sendHelperReply } from "./helper-reply.js";
-import { assertPointChat, PointSourcesNeedPrivateChatError } from "./point-chat.js";
+import {
+  assertPointChat,
+  lockSharedPointBot,
+  PointSourcesNeedPrivateChatError,
+} from "./point-chat.js";
 import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
 import {
   cancelSupersededQueuedRuns,
@@ -229,6 +233,8 @@ export async function sendThreadMessage(
     replyQuotes?: ReplyQuoteInput[];
     fromPage?: true;
     pointSources?: PointSourceInput[];
+    expectedThreadId?: string;
+    sharedPointAskGrant?: string;
     clientNonce?: string;
     nativeCalendarSessionId?: string;
     nativeCalendarDeviceDigest?: string;
@@ -395,16 +401,40 @@ export async function sendThreadMessage(
           actor,
           mentionTargets.connectorMentionIds,
         );
+        // A saved screen crop cannot be reattached as an ordinary file to bypass consent.
+        for (const file of artifacts) {
+          if (
+            file.pointThreadId &&
+            (!input.sharedPointAskGrant ||
+              file.userId !== actor.userId ||
+              file.pointThreadId !== target.threadId ||
+              !sourceBlocks.some((source) => source.imageArtifactId === file.id))
+          )
+            throw new PointSourcesNeedPrivateChatError();
+        }
+        if (input.sharedPointAskGrant && sourceBlocks.length) {
+          if (input.expectedThreadId !== target.threadId)
+            throw new PointSourcesNeedPrivateChatError();
+          await lockSharedPointBot(tx, actor.spaceId, target.botId);
+        }
         // Match message counter locking before inspecting runs, without changing counters on rejection.
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
         if (sourceBlocks.length) {
-          await assertPointChat(tx, actor, target.botId, target.threadId);
+          await assertPointChat(
+            tx,
+            actor,
+            target.botId,
+            target.threadId,
+            input.sharedPointAskGrant,
+          );
           for (const { imageArtifactId } of sourceBlocks) {
             if (
               imageArtifactId &&
-              !attachmentBlocks.some(
-                (block) => block.kind === "image" && block.artifactId === imageArtifactId,
-              )
+              ((input.sharedPointAskGrant &&
+                !artifacts.some((file) => file.id === imageArtifactId && file.pointThreadId)) ||
+                !attachmentBlocks.some(
+                  (block) => block.kind === "image" && block.artifactId === imageArtifactId,
+                ))
             )
               throw new ClientError("BAD_REQUEST", "The picked image is missing.");
           }

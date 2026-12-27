@@ -123,6 +123,7 @@ export async function listSpaceMembers(
   openInvites: number;
   addable?: Array<{ userId: string; name: string; email: string; image: string | null }>;
   organizationName?: string;
+  sharedPointAskGrant?: string | null;
   enrollOrganizationMembers?: boolean;
 }> {
   const rows = await prisma.spaceMember.findMany({
@@ -135,6 +136,7 @@ export async function listSpaceMembers(
           name: true,
           organizationId: true,
           isDefault: true,
+          sharedPointAskGrant: true,
           enrollOrganizationMembers: true,
           organization: { select: { name: true } },
         },
@@ -175,6 +177,13 @@ export async function listSpaceMembers(
     members,
     canManage,
     openInvites,
+    sharedPointAskGrant:
+      inOrganization &&
+      members.length === 1 &&
+      !openInvites &&
+      !self.space.enrollOrganizationMembers
+        ? self.space.sharedPointAskGrant
+        : undefined,
     addable: others,
     organizationName: self.space.organization.name,
     enrollOrganizationMembers:
@@ -184,6 +193,50 @@ export async function listSpaceMembers(
         ? self.space.enrollOrganizationMembers
         : undefined,
   };
+}
+
+export class PointAskSharingError extends ClientError {
+  constructor() {
+    super("CONFLICT", "Review Point and Ask in Space members before sharing this Space.");
+  }
+}
+
+export async function setSharedPointAsk(
+  prisma: PrismaClient,
+  input: SpaceRef & {
+    spaceName: string;
+    decision: { action: "enable" } | { action: "allowSharing"; grant: string };
+  },
+) {
+  const { spaceId, userId, decision } = input;
+  await prisma.$transaction(async (tx) => {
+    // Exclusive against both spaceTakesWork and invite / membership changes.
+    await lockSpaceDeletion(tx, spaceId);
+    await tx.$queryRaw`SELECT id FROM spaces WHERE id = ${spaceId} FOR UPDATE`;
+    await requireSpaceOwner(tx, input);
+    const space = await tx.space.findUnique({
+      where: {
+        id: spaceId,
+        name: input.spaceName,
+        deletingAt: null,
+        pausedAt: null,
+        enrollOrganizationMembers: false,
+        sharedPointAskGrant: decision.action === "enable" ? null : decision.grant,
+        memberships: { some: { userId, member: { role: { not: GUEST_ROLE } } }, every: { userId } },
+        invites: { none: { acceptedAt: null, expiresAt: { gt: new Date() } } },
+      },
+      select: { id: true },
+    });
+    if (!space)
+      throw new ClientError(
+        "CONFLICT",
+        "Check the Space name, membership and open invites before changing Point and Ask.",
+      );
+    await tx.space.update({
+      where: { id: spaceId },
+      data: { sharedPointAskGrant: decision.action === "enable" ? randomUUID() : null },
+    });
+  });
 }
 
 export async function addableOrganizationMembers(
@@ -229,9 +282,10 @@ export async function addSpaceMemberInTransaction(
   await requireSpaceOwner(tx, input);
   const space = await tx.space.findUnique({
     where: { id: input.spaceId },
-    select: { organizationId: true, deletingAt: true },
+    select: { organizationId: true, deletingAt: true, sharedPointAskGrant: true },
   });
   if (!space || space.deletingAt) throw new SpaceNotFoundError();
+  if (space.sharedPointAskGrant) throw new PointAskSharingError();
   // Locked, so a removal from the organization either finishes first or waits for this. Both
   // people must still be full members: an owner whose removal is finishing adds nobody.
   const rows = await tx.$queryRaw<Array<{ userId: string; role: string }>>`
@@ -408,6 +462,11 @@ async function handOwnership(
     return successor.userId;
   }
   if (!fallbackOwnerId) return null;
+  if (
+    (await tx.space.findUnique({ where: { id: spaceId }, select: { sharedPointAskGrant: true } }))
+      ?.sharedPointAskGrant
+  )
+    throw new PointAskSharingError();
   // Only while they still manage the organization. Their row is locked, so a role change either
   // waits for this handover or is seen by it.
   const [remover] = await tx.$queryRaw<Array<{ role: string }>>`

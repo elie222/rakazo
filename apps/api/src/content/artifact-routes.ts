@@ -99,6 +99,7 @@ export function mountArtifactHttpRoutes(
       const clientNonce = c.req.query("clientNonce") || undefined;
       const expectedThreadId = c.req.query("expectedThreadId") || undefined;
       const pointSource = c.req.query("pointSource") === "1";
+      const sharedPointAskGrant = c.req.header("x-rakazo-point-grant");
       // A non-simple content type also keeps a cross-site form post from uploading.
       if (
         request.headers.get("content-type") !== "application/octet-stream" ||
@@ -108,6 +109,7 @@ export function mountArtifactHttpRoutes(
         !hasNoNulByte(name) ||
         name.length > ARTIFACT_NAME_MAX_LENGTH ||
         !mimeType ||
+        (sharedPointAskGrant !== undefined && !pointSource) ||
         (pointSource && mimeType !== "image/png") ||
         (clientNonce?.length ?? 0) > 200
       )
@@ -119,7 +121,12 @@ export function mountArtifactHttpRoutes(
         );
       const artifact = await runAsTenant(actor, async () => {
         const botId = await contextBot(actor, target, expectedThreadId);
-        const upload = { ...target, botId, expectedThreadId };
+        const upload = {
+          ...target,
+          botId,
+          expectedThreadId,
+          sharedPointAskGrant,
+        };
         if (pointSource) await assertPointUpload(deps.prisma, actor, upload);
         return createOwnedArtifactStream({ ...deps, maxUploadSizeBytes: maxBytes }, actor, {
           ...upload,

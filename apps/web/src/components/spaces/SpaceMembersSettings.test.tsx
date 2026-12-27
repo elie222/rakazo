@@ -14,6 +14,7 @@ const { rpc, toast } = vi.hoisted(() => ({
   rpc: {
     spaces: {
       members: {
+        setSharedPointAsk: vi.fn(),
         setEnrollment: vi.fn(),
         list: vi.fn(),
         add: vi.fn(),
@@ -166,6 +167,25 @@ async function sendEmailInvitation() {
   });
   return sending;
 }
+
+it("asks before allowing new members to see shared picks", async () => {
+  const grant = crypto.randomUUID();
+  await renderWith({
+    spaceName: "Home",
+    members: [owner],
+    canManage: true,
+    sharedPointAskGrant: grant,
+  });
+  expect(buttonNamed("Copy invite link")).toBeUndefined();
+  await act(async () => host.querySelector<HTMLElement>('[role="switch"]')!.click());
+  expect(rpc.spaces.members.setSharedPointAsk).not.toHaveBeenCalled();
+  await act(async () => buttonNamed("Turn off and allow sharing")!.click());
+  expect(rpc.spaces.members.setSharedPointAsk).toHaveBeenCalledWith({
+    spaceId: space.id,
+    spaceName: "Home",
+    decision: { action: "allowSharing", grant },
+  });
+});
 
 it("requires a fresh confirmation after another owner renames a Space", async () => {
   const members = {

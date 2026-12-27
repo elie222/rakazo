@@ -2,8 +2,8 @@
 
 import type { Bot, Me, RakazoDesktopPointAskState } from "@rakazo/contracts";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import { createQueryRoot } from "../../../lib/query/query-root.test-support";
 import { loadPointAskUi } from "./point-ask-lazy";
 import { usePointAsk } from "./use-point-ask";
 
@@ -44,7 +44,7 @@ it("gives the desktop its owner and bots before the panel chunk loads, then catc
     return null;
   }
   const host = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(host);
+  const root = createQueryRoot(host);
   const push = (state: RakazoDesktopPointAskState) =>
     act(async () => {
       for (const listener of listeners) listener(state);

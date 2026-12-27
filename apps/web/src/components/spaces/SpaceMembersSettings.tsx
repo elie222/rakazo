@@ -55,11 +55,17 @@ export function SpaceMembersSettings({
     spaceName: string;
     enabled: boolean;
   } | null>(null);
+  const [point, setPoint] = useState<{
+    spaceId: string;
+    spaceName: string;
+    grant: string | null;
+  } | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   /** The Space the form and link below belong to; another one's never show. */
   const [formSpace, setFormSpace] = useState(space.id);
   if (formSpace !== space.id) {
     setFormSpace(space.id);
+    setPoint(null);
     setEnrollment(null);
     setEmail(null);
     setConfirm(null);
@@ -95,6 +101,22 @@ export function SpaceMembersSettings({
     onSaved: (left) => {
       setConfirm(null);
       if (left) onLeft(left.activeSpaceId);
+    },
+  });
+  const pointSave = useSave({
+    save: ({ spaceId, spaceName, grant }: NonNullable<typeof point>, client) =>
+      client.spaces.members.setSharedPointAsk({
+        spaceId,
+        spaceName,
+        decision: grant ? { action: "allowSharing", grant } : { action: "enable" },
+      }),
+    stale,
+    onSaved: () => setPoint(null),
+    failed: t`Could not update Point and Ask`,
+    onFailed: (_, ask) => {
+      if (ask.spaceId !== shownSpace.current) return;
+      setPoint(null);
+      void query.refetch();
     },
   });
   const sharing = useSave({
@@ -197,7 +219,7 @@ export function SpaceMembersSettings({
     confirming.reset();
     setConfirm(next);
   }
-  const canManage = members?.canManage === true;
+  const canManage = members?.canManage === true && !members.sharedPointAskGrant;
   const memberName =
     confirm?.kind === "remove" ? accountDisplay(confirm.member, confirm.member.email).label : "";
   const addable = members?.addable ?? [];
@@ -207,7 +229,8 @@ export function SpaceMembersSettings({
       <Trans>Invite</Trans>
     </>
   );
-  const action = !members ? null : canManage ? (
+  const hideActions = !members || Boolean(members.sharedPointAskGrant);
+  const action = hideActions ? null : canManage ? (
     <div className="flex items-center gap-1">
       {/* People already in the organization come first; an email or a link is for anyone else. */}
       <DropdownMenu>
@@ -272,7 +295,21 @@ export function SpaceMembersSettings({
   return (
     <div data-testid="space-members-settings" className="space-y-2">
       <SettingsGroup title={t`Members`} action={action}>
-        {members?.enrollOrganizationMembers !== undefined ? (
+        {members?.sharedPointAskGrant !== undefined ? (
+          <SettingsSwitchRow
+            label={t`Point and Ask in shared chats`}
+            checked={Boolean(members.sharedPointAskGrant)}
+            disabled={pointSave.pending || query.isFetching || query.isError}
+            onCheckedChange={() =>
+              setPoint({
+                spaceId: space.id,
+                spaceName: members.spaceName,
+                grant: members.sharedPointAskGrant ?? null,
+              })
+            }
+          />
+        ) : null}
+        {!members?.sharedPointAskGrant && members?.enrollOrganizationMembers !== undefined ? (
           <SettingsSwitchRow
             label={t`Automatically add organization members`}
             checked={members.enrollOrganizationMembers}
@@ -361,6 +398,25 @@ export function SpaceMembersSettings({
             </InputGroupButton>
           </InputGroupAddon>
         </InputGroup>
+      ) : null}
+      {point ? (
+        <ConfirmDialog
+          title={
+            point.grant
+              ? t`Allow sharing ${point.spaceName} again?`
+              : t`Enable Point and Ask in ${point.spaceName}?`
+          }
+          description={
+            point.grant
+              ? t`This turns off Point and Ask in shared chats. Future members may see past screen captures in chat history, files and external memory. Turning it off does not erase them.`
+              : t`Screen selections go to the shared chat and may be saved in external memory. No one else can join this Space until you allow sharing again.`
+          }
+          confirmLabel={point.grant ? t`Turn off and allow sharing` : t`Enable Point and Ask`}
+          variant={point.grant ? "destructive" : "default"}
+          onCancel={() => setPoint(null)}
+          onConfirm={() => pointSave.run(point)}
+          busy={pointSave.pending}
+        />
       ) : null}
       {enrollment ? (
         <ConfirmDialog

@@ -1024,6 +1024,7 @@ model Space {
   organizationId              String
   organization                Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name                        String
+  sharedPointAskGrant         String?
   enrollOrganizationMembers   Boolean                      @default(false)
   isDefault                   Boolean                      @default(false)
   createdByUserId             String?
@@ -2841,6 +2842,7 @@ model Artifact {
   standalone     Boolean    @default(false)
   meetingSessionId String? @unique
   meetingSession MeetingSession? @relation(fields: [meetingSessionId], references: [id], onDelete: Cascade)
+  pointThreadId  String?
   clientNonce    String?
   /// Set on files from a member's private chat; only that member sees them.
   memberUserId   String?

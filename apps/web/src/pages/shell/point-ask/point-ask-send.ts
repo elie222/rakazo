@@ -51,6 +51,7 @@ type PointSendOwner = PointFeed & {
   validOwner: { current: boolean };
   activeBotId: string | undefined;
   ownChat: boolean;
+  sharedPointAskGrant?: string;
   setSince: (since: { botId: string | null; seq: number } | null) => void;
   setIcons: (next: (known: ReadonlyMap<string, string>) => ReadonlyMap<string, string>) => void;
 };
@@ -71,6 +72,7 @@ export function pointSendStart(picked: RakazoDesktopPointAskState, owner: PointS
   };
   return {
     picks: picked.sources.length > 0,
+    sharedPointAskGrant: owner.sharedPointAskGrant,
     current: (
       botId: string | undefined,
       threadId: string | undefined,
@@ -82,7 +84,7 @@ export function pointSendStart(picked: RakazoDesktopPointAskState, owner: PointS
       chats.some((bot) => bot.id === botId && !bot.archivedAt && bot.threadId === threadId),
     refusal: (current: boolean, attachmentRoom: number) =>
       pointSendRefusal(picked, {
-        ownChat: owner.ownChat,
+        ownChat: owner.ownChat || Boolean(owner.sharedPointAskGrant),
         current,
         attachmentRoom,
       }),
@@ -92,7 +94,16 @@ export function pointSendStart(picked: RakazoDesktopPointAskState, owner: PointS
       spaceId: string | null,
       current: () => boolean,
       artifacts: Parameters<typeof pointSendInput>[5],
-    ) => pointSendInput(picked, botId, threadId, spaceId, current, artifacts),
+    ) =>
+      pointSendInput(
+        picked,
+        botId,
+        threadId,
+        spaceId,
+        current,
+        artifacts,
+        owner.sharedPointAskGrant,
+      ),
     sent: (seq: number | undefined) => {
       if (owner.latest.current.session !== picked.session) return;
       owner.latest.current = owner.initial;
@@ -138,6 +149,7 @@ export async function pointSendInput(
     upload: typeof uploadArtifactFile;
     remove: (input: { artifactId: string }) => Promise<unknown>;
   },
+  sharedPointAskGrant?: string,
 ) {
   const sources: PointSourceInput[] = [];
   const created: string[] = [];
@@ -159,6 +171,7 @@ export async function pointSendInput(
           name: "screen-region.png",
           mimeType: "image/png",
           pointSource: "1",
+          sharedPointAskGrant,
           expectedThreadId,
           clientNonce: `point:${expectedThreadId}:${picked.session}:${key}`,
         },

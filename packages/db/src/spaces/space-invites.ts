@@ -14,7 +14,11 @@ import {
   requireInvitableAddress,
 } from "./organization-members.js";
 import type { SpaceRef } from "./space-members.js";
-import { requireSpaceOwner, SpaceOwnerRequiredError } from "./space-members.js";
+import {
+  PointAskSharingError,
+  requireSpaceOwner,
+  SpaceOwnerRequiredError,
+} from "./space-members.js";
 import {
   lockSpaceDeletion,
   MAX_SPACES_PER_MEMBER,
@@ -86,9 +90,10 @@ export async function createSpaceInvite(
     // A Space being deleted would refuse the link the moment it is opened.
     const space = await tx.space.findUnique({
       where: { id: input.spaceId },
-      select: { deletingAt: true, name: true, organizationId: true },
+      select: { deletingAt: true, name: true, organizationId: true, sharedPointAskGrant: true },
     });
     if (!space || space.deletingAt) throw new SpaceNotFoundError();
+    if (space.sharedPointAskGrant) throw new PointAskSharingError();
     const open = await tx.spaceInvite.count({
       where: { spaceId: input.spaceId, acceptedAt: null, expiresAt: { gt: new Date() } },
     });
@@ -261,9 +266,10 @@ export async function acceptSpaceInvite(
         });
         const space = await tx.space.findUnique({
           where: { id: invite.spaceId },
-          select: { deletingAt: true, pausedAt: true },
+          select: { deletingAt: true, pausedAt: true, sharedPointAskGrant: true },
         });
         if (claimed.count !== 1 || !space || space.deletingAt) throw new SpaceInviteNotFoundError();
+        if (space.sharedPointAskGrant) throw new SpaceInviteNotFoundError();
         if (space.pausedAt) throw new SpacePausedError();
 
         const organizationId = invite.space.organizationId;

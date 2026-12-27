@@ -27,16 +27,18 @@ export async function uploadArtifactFile(
     clientNonce: string;
     expectedThreadId?: string;
     pointSource?: "1";
+    sharedPointAskGrant?: string;
   },
   spaceId: string | null,
 ): Promise<{ id: string; replayed?: boolean }> {
-  const { name, ...rest } = meta;
+  const { name, sharedPointAskGrant, ...rest } = meta;
   const params = new URLSearchParams({ ...target, ...rest });
   return readArtifactResponse(
     await fetch(`/api/artifacts?${params}`, {
       method: "POST",
       headers: withSpaceHeaders(
         {
+          ...(sharedPointAskGrant ? { "x-rakazo-point-grant": sharedPointAskGrant } : {}),
           "content-type": "application/octet-stream",
           "x-rakazo-file-name": encodeURIComponent(name),
         },
