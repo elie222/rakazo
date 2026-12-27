@@ -990,6 +990,7 @@ model ActionAutoReviewPreference {
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   enabled       Boolean  @default(false)
   skipApprovals Boolean  @default(false)
+  awayMode      String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -3442,8 +3443,12 @@ model MessagingLinkCode {
   botId     String
   expiresAt DateTime
   createdAt DateTime @default(now())
+  /// The chat a fresh address sent the code from, waiting for the person there to reply YES.
+  pendingProvider String?
+  pendingAddress  String?
 
   @@index([userId])
+  @@index([pendingProvider, pendingAddress])
   @@map("messaging_link_codes")
 }
 
@@ -3919,6 +3924,7 @@ model UserActionAutoReviewPreference {
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   enabled       Boolean  @default(false)
   skipApprovals Boolean  @default(false)
+  awayMode      String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -4306,6 +4312,8 @@ model ExternalTrigger {
   event      String
   accountId  String
   account    ExternalTriggerAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  configHash String                 @default("")
+  config     Json?
   externalId String
   cursor     String?
   expiresAt  DateTime?
@@ -4314,7 +4322,7 @@ model ExternalTrigger {
   createdAt  DateTime               @default(now())
   updatedAt  DateTime               @updatedAt
 
-  @@unique([spaceId, userId, provider, app, event, accountId])
+  @@unique([spaceId, userId, provider, app, event, accountId, configHash], map: "external_triggers_owner_provider_app_event_account_cfg_key")
   @@index([status, expiresAt])
   @@index([provider, app, event, externalId])
   @@map("external_triggers")

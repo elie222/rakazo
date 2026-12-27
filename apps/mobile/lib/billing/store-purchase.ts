@@ -3,7 +3,7 @@ import type { Purchase } from "expo-iap";
 import { Platform } from "react-native";
 import type { SaveSend } from "../query/query";
 import { appStoreOffers, appStoreProductIds, appStoreToken } from "./app-store-purchase";
-import { playOffers, playProductIds } from "./play-purchase";
+import { playImmediateOfferForBilling, playOffers, playProductIds } from "./play-purchase";
 
 export interface StoreOffer {
   productId: string;
@@ -26,6 +26,18 @@ export async function storeOffers(trialAvailable: boolean): Promise<StoreOffers 
   return Platform.OS === "ios"
     ? appStoreOffers(iap, trialAvailable)
     : playOffers(iap, trialAvailable);
+}
+
+/**
+ * Offer that ends a store-managed free trial immediately and charges full price today.
+ * Supported on Google Play via separate no-trial base plans; App Store returns null until
+ * a higher-ranked no-trial SKU is added after review.
+ */
+export async function storeEndTrialOffer(interval: ByokInterval): Promise<StoreOffer | null> {
+  if (Platform.OS !== "android") return null;
+  const iap = await storeLibrary();
+  if (!iap || !(await iap.initConnection())) return null;
+  return playImmediateOfferForBilling(iap, interval);
 }
 
 function purchaseToken(item: Purchase) {
@@ -61,43 +73,30 @@ export async function restoreStorePlan(send: SaveSend) {
   return owned ? verify(owned, send) : null;
 }
 
-/** Buys the plan in the store's own sheet; null when the buyer closes it. */
-export async function buyStorePlan(
-  offer: StoreOffer,
+async function runPurchaseSheet(
+  iap: typeof import("expo-iap"),
+  productId: string,
   send: SaveSend,
+  request: Parameters<typeof iap.requestPurchase>[0],
+  replacedToken?: string,
 ): Promise<BillingStatus | null> {
-  const iap = await import("expo-iap");
-  const { productId, offerToken } = offer;
-  const owned = await ownedPurchase();
-  if (owned) return verify(owned, send);
-  const { accountId } = await send("billing/startStorePurchase", undefined);
   const listeners: { remove(): void }[] = [];
+  const matches = (p: Purchase | null | undefined): p is Purchase =>
+    Boolean(
+      p && p.productId === productId && (!replacedToken || p.purchaseToken !== replacedToken),
+    );
   try {
     const item = await new Promise<Purchase>((resolve, reject) => {
       listeners.push(
         iap.purchaseUpdatedListener((p) => {
-          if (p.productId === productId) resolve(p);
+          if (matches(p)) resolve(p);
         }),
         iap.purchaseErrorListener(reject),
       );
-      void iap
-        .requestPurchase({
-          type: "subs",
-          request: {
-            apple: { sku: productId, appAccountToken: accountId },
-            ...(offerToken && {
-              google: {
-                skus: [productId],
-                obfuscatedAccountId: accountId,
-                subscriptionOffers: [{ sku: productId, offerToken }],
-              },
-            }),
-          },
-        })
-        .then((result) => {
-          const first = Array.isArray(result) ? result[0] : result;
-          if (first?.productId === productId) resolve(first);
-        }, reject);
+      void iap.requestPurchase(request).then((result) => {
+        const first = Array.isArray(result) ? result[0] : result;
+        if (matches(first)) resolve(first);
+      }, reject);
     });
     return await verify(item, send);
   } catch (error) {
@@ -109,4 +108,68 @@ export async function buyStorePlan(
   } finally {
     for (const listener of listeners) listener.remove();
   }
+}
+
+/** Buys the plan in the store's own sheet; null when the buyer closes it. */
+export async function buyStorePlan(
+  offer: StoreOffer,
+  send: SaveSend,
+): Promise<BillingStatus | null> {
+  const iap = await import("expo-iap");
+  const { productId, offerToken } = offer;
+  const owned = await ownedPurchase();
+  if (owned) return verify(owned, send);
+  const { accountId } = await send("billing/startStorePurchase", undefined);
+  return runPurchaseSheet(iap, productId, send, {
+    type: "subs",
+    request: {
+      apple: { sku: productId, appAccountToken: accountId },
+      ...(offerToken && {
+        google: {
+          skus: [productId],
+          obfuscatedAccountId: accountId,
+          subscriptionOffers: [{ sku: productId, offerToken }],
+        },
+      }),
+    },
+  });
+}
+
+/**
+ * Replaces an active Android Google Play trial with a no-trial base plan using CHARGE_FULL_PRICE
+ * so billing begins immediately; null when the buyer closes the sheet.
+ */
+export async function endStoreTrial(
+  offer: StoreOffer,
+  send: SaveSend,
+): Promise<BillingStatus | null> {
+  if (Platform.OS !== "android" || !offer.offerToken) return null;
+  const iap = await storeLibrary();
+  if (!iap || !(await iap.initConnection())) return null;
+  const owned = await ownedPurchase();
+  if (!owned?.purchaseToken) throw new Error("No active Google Play subscription on this device.");
+  const { accountId } = await send("billing/startStorePurchase", {
+    replacePurchaseToken: owned.purchaseToken,
+  });
+  return runPurchaseSheet(
+    iap,
+    offer.productId,
+    send,
+    {
+      type: "subs",
+      request: {
+        google: {
+          skus: [offer.productId],
+          obfuscatedAccountId: accountId,
+          purchaseToken: owned.purchaseToken,
+          subscriptionOffers: [{ sku: offer.productId, offerToken: offer.offerToken }],
+          subscriptionProductReplacementParams: {
+            oldProductId: offer.productId,
+            replacementMode: "charge-full-price",
+          },
+        },
+      },
+    },
+    owned.purchaseToken,
+  );
 }

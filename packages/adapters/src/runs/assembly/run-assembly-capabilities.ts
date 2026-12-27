@@ -7,6 +7,7 @@ import {
   isAppConnectionFollowUp,
   isCallClientNonce,
   isConversationalRun,
+  isDirectOwnerChatRun,
   isOwnerStartedRun,
   messagingChannelPrivacyBlock,
   messagingDmSurfaceNote,
@@ -70,6 +71,7 @@ import { runningHelpers } from "../../tasks/running-helpers.js";
 import { TASK_CATALOG_GUIDANCE } from "../../tasks/task-catalog.prompt.js";
 import { agentConnectionTools } from "../../tools/builtin.tool-definition.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
+import { bindRunShutdown } from "../lifecycle/run-attempt.js";
 import { APPROVED_EFFECT_REPLAY_ORDER } from "../lifecycle/run-effects.js";
 import { createRunWorkspaceCheckpoint, failRunBeforeTurn } from "../lifecycle/run-lifecycle.js";
 import {
@@ -186,6 +188,8 @@ export async function startTurnModel(
   }
   const scripted = deps.runtime.describe().capabilities.scripted;
   const registerRunSecrets = (values: string[]) => runSecrets.push(...values);
+  const explicitModelPicker =
+    run.trigger === "user" && !parts.records.thread.groupId && parts.records.composerModelPicker;
   const backups = runModelBackups(
     deps,
     { ...run, modelPinned: run.modelPinned || modelLocked },
@@ -193,6 +197,7 @@ export async function startTurnModel(
     scripted,
     registerRunSecrets,
     modelLocked ||
+      explicitModelPicker ||
       selected.fixedPersonalConnection ||
       selected.connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX),
     parts.records.mainRole,
@@ -300,7 +305,28 @@ export async function prepareRunComputer(
       }
       computerUse.leaseWaitMs = Math.round(performance.now() - requestedAt);
       getLogger().info("computer.requested");
-      const computer = await provisionComputer(deps, storedComputer.id, context, "bot");
+      const turnShutdown = deps.shutdownSignal;
+      const transferShutdown = deps.checkpointShutdownSignal;
+      let restoreDrainBound = false;
+      const computer = await (async () => {
+        try {
+          return transferShutdown
+            ? await provisionComputer(deps, storedComputer.id, context, "bot", async (stage) => {
+                if (
+                  stage === "restoring" &&
+                  !restoreDrainBound &&
+                  !turnShutdown?.aborted &&
+                  hold.lease.valid
+                ) {
+                  restoreDrainBound = true;
+                  bindRunShutdown(hold, transferShutdown);
+                }
+              })
+            : await provisionComputer(deps, storedComputer.id, context, "bot");
+        } finally {
+          if (restoreDrainBound) bindRunShutdown(hold, turnShutdown);
+        }
+      })();
       provisionedAt = performance.now();
       earlierFiles.computerStarted();
       computerUse.screenRelease = { computer, context, keepWarm: false };
@@ -509,7 +535,7 @@ export async function preloadRunMetadata(
         select: { id: true },
         take: 1,
       }),
-      helperToolAllowed("stop_subagent", run.trigger)
+      helperToolAllowed("stop_subagent", run.trigger) && !records.nonOwnerChatRun
         ? bestEffort(
             "load running subagents",
             runningHelpers(deps.prisma, { threadId: thread.id, botId: run.botId }),
@@ -649,6 +675,14 @@ export async function resolveRunCapabilities(
     (origin?.sourceMessage ?? sourceMessage)?.role === "user",
     nonOwnerChatRun,
   );
+  // An SMS or RCS sender may be forged, so its run asks as if the owner were away.
+  const directOwnerChatRun =
+    !parts.records.unverifiedSenderRun &&
+    isDirectOwnerChatRun(
+      conversationRun.trigger,
+      (origin?.sourceMessage ?? sourceMessage)?.role === "user",
+      nonOwnerChatRun,
+    );
   const callClientNonceForRun = sourceClientNonce;
   const voiceCall = isCallClientNonce(sourceClientNonce);
   const acceptsImages =
@@ -682,6 +716,7 @@ export async function resolveRunCapabilities(
     computerModel,
     sourceMessage,
     ownerStartedRun,
+    directOwnerChatRun,
     callClientNonceForRun,
     voiceCall,
     acceptsImages,
@@ -721,6 +756,7 @@ export async function selectRunTools(
     bot,
     channelId,
     conversationRun,
+    nonOwnerMessagingRun,
     nonOwnerChatRun,
     sourceBlocks,
     task,
@@ -742,6 +778,7 @@ export async function selectRunTools(
     graphicalToolsAllowed,
     hasMessagingIdentity,
     ownerStartedRun,
+    directOwnerChatRun,
     pageBrowserAllowed,
     paymentWalletEnabled,
     phoneAppUsage,
@@ -863,6 +900,7 @@ export async function selectRunTools(
     // open, approve or use one.
     ...(run.userId === bot.userId &&
     !privateMemberUserId &&
+    !nonOwnerMessagingRun &&
     offersAgentConnectionTools({
       hasMessagingIdentity,
       crossSpaceCommunication: bot.crossSpaceCommunication === true,
@@ -890,9 +928,11 @@ export async function selectRunTools(
     botId: bot.id,
     taskPrompt: task.prompt,
     ownerStartedRun,
+    directOwnerChatRun,
     messagingChannelRun: nonOwnerChatRun,
     sourceMessage,
-    ownerChatMessageBlocks: nonOwnerChatRun ? undefined : sourceBlocks,
+    ownerChatMessageBlocks:
+      nonOwnerChatRun || parts.records.unverifiedSenderRun ? undefined : sourceBlocks,
   });
   const recordedHistory = history.flatMap((entry) =>
     entry.role === "user" && containsMeetingTranscript(entry.content) ? [entry.content] : [],
@@ -904,9 +944,9 @@ export async function selectRunTools(
   }
   const initialOutsideText = replayOutsideText(recordedHistory, newestHistoryResults(history));
   // The creation intro only asks what the bot is for (see selectBuiltinToolsForRun),
-  // so it gets no connector tools either.
+  // and non-owner chat runs never reach the owner's connected apps.
   const tools =
-    run.trigger === "created"
+    run.trigger === "created" || nonOwnerMessagingRun
       ? strategicBuiltins
       : [...strategicBuiltins, ...strategicConnectorTools];
   const unavailableToolReasons = unavailableBuiltinToolReasons(

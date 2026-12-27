@@ -294,4 +294,26 @@ export const TH_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "ไม่สามารถเชื่อมต่อกับ {host} ได้",
   "Reconnecting…": "กำลังเชื่อมต่อใหม่…",
   "Switch server": "เปลี่ยนเซิร์ฟเวอร์",
+  "Let bots on {host} use Calendar?": "อนุญาตให้บอทบน {host} ใช้ปฏิทินหรือไม่",
+  "They can read your events and add new ones.": "บอทจะอ่านกิจกรรมของคุณและเพิ่มกิจกรรมใหม่ได้",
+  "Let bots on {host} use Reminders?": "อนุญาตให้บอทบน {host} ใช้เตือนความจำหรือไม่",
+  "They can read your reminders, add new ones and mark them done.":
+    "บอทจะอ่านเตือนความจำของคุณ เพิ่มรายการใหม่ และทำเครื่องหมายว่าเสร็จแล้วได้",
+  "Let bots on {host} use Notes?": "อนุญาตให้บอทบน {host} ใช้โน้ตหรือไม่",
+  "They can read your notes and create new ones.": "บอทจะอ่านโน้ตของคุณและสร้างโน้ตใหม่ได้",
+  "Let bots on {host} use Messages?": "อนุญาตให้บอทบน {host} ใช้ข้อความหรือไม่",
+  "They can read your texts. You approve each text before it is sent.":
+    "บอทจะอ่านข้อความของคุณได้ คุณต้องอนุมัติทุกข้อความก่อนส่ง",
+  "Let bots on {host} use Contacts?": "อนุญาตให้บอทบน {host} ใช้รายชื่อหรือไม่",
+  "They can search your contacts.": "บอทจะค้นหารายชื่อของคุณได้",
+  "Let bots on {host} use Mail?": "อนุญาตให้บอทบน {host} ใช้เมลหรือไม่",
+  "They can search and read your email and save drafts.":
+    "บอทจะค้นหาและอ่านอีเมลของคุณ และบันทึกฉบับร่างได้",
+  "Let bots on {host} see this Mac’s location?": "อนุญาตให้บอทบน {host} ดูตำแหน่งของ Mac เครื่องนี้หรือไม่",
+  "They can see where this Mac is.": "บอทจะเห็นว่า Mac เครื่องนี้อยู่ที่ไหน",
+  "You can revoke access from the app menu.": "คุณเพิกถอนสิทธิ์เข้าถึงได้จากเมนูแอป",
+  "Send this text to {recipient}?": "ส่งข้อความนี้ถึง {recipient} หรือไม่",
+  "From a bot on {host}": "จากบอทบน {host}",
+  Send: "ส่ง",
+  "Revoke Mac App Access": "เพิกถอนสิทธิ์เข้าถึงแอป Mac",
 };

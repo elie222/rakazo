@@ -8,7 +8,7 @@ import { sliceWellFormed } from "../primitives/utf8.js";
 import { connectionLabelFrom } from "./connection-catalog.js";
 import { featuredConnectorProvidersMatch, normalizeConnectorKey } from "./featured-connectors.js";
 import { presetAuth } from "./integration-catalog.js";
-import { MCP_SOURCE_PRESETS } from "./mcp-source-presets.js";
+import { MCP_SOURCE_PRESETS, publicSourcePreset } from "./mcp-source-presets.js";
 
 /** Synthetic connector id for inline `app_connect` cards backed by a built-in MCP preset. */
 export const MCP_PRESET_CONNECTOR_ID = "mcp_preset";
@@ -24,8 +24,7 @@ export function mcpPresetForBlock(
     (entry) => entry.id.toLowerCase() === block.provider.toLowerCase(),
   );
   if (!preset) return undefined;
-  const { signInOrigins: _, replacedBy: __, ...publicPreset } = preset;
-  return publicPreset;
+  return publicSourcePreset(preset);
 }
 
 /** A fixed browser OAuth preset can resume the same chat card on any client. */
@@ -55,7 +54,7 @@ export function mcpPresetFormState(
   const authMode = preset ? presetAuth(preset) : null;
   const hasDeviceFlow = Boolean(preset?.deviceFlow);
   const needsUrl = Boolean(preset && !preset.url);
-  const needsToken = !hasDeviceFlow && authMode === "bearer";
+  const needsToken = !hasDeviceFlow && (authMode === "bearer" || authMode === "header");
   const needsForm = needsUrl || needsToken;
   const endpoint = preset ? (preset.url ?? input.endpointUrl.trim()) : "";
   const token = input.token.trim();
@@ -63,14 +62,14 @@ export function mcpPresetFormState(
   return { authMode, hasDeviceFlow, needsUrl, needsToken, needsForm, endpoint, token, canSubmit };
 }
 
-/** Shared `capabilities/install` input for non-OAuth MCP presets across every client. */
+/** Shared `capabilities/install` input for non-OAuth presets across every client. */
 export function mcpPresetInstallInput(
-  preset: Pick<McpSourcePreset, "id" | "name"> & { url: string },
+  preset: Pick<McpSourcePreset, "id" | "name" | "kind"> & { url: string },
   credential?: string,
 ) {
   const trimmed = credential?.trim();
   return {
-    kind: "mcp" as const,
+    kind: preset.kind ?? ("mcp" as const),
     name: preset.name,
     source: preset.url,
     ...(trimmed ? { credential: trimmed } : {}),

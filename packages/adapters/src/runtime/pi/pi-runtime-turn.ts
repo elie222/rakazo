@@ -54,6 +54,7 @@ export async function preparePiTurn(
   allTools: AgentTool[],
   sessionRecorder?: PiSessionRecorder,
   toolsByAgentName = agentToolDefinitions(host.request.tools, host.request.botId),
+  initialSteeringPromise?: Promise<AgentSteeringMessage[]>,
 ) {
   const { request, signal, context } = host;
   const toolDefs = request.tools;
@@ -65,9 +66,14 @@ export async function preparePiTurn(
     [...toolsByAgentName.keys()].filter((name) => !offeredToolNames.has(name)),
   );
   const seenSteeringIds: string[] = [];
-  request.onResponseStage?.("steering_start");
-  const initialSteering = request.claimSteering ? await request.claimSteering([]) : [];
-  request.onResponseStage?.("steering_done");
+  let initialSteering: AgentSteeringMessage[];
+  if (initialSteeringPromise) {
+    initialSteering = await initialSteeringPromise;
+  } else {
+    request.onResponseStage?.("steering_start");
+    initialSteering = request.claimSteering ? await request.claimSteering([]) : [];
+    request.onResponseStage?.("steering_done");
+  }
   let hasCurrentImages = Boolean(
     request.currentRunRequiresImageInput ||
       (request.currentTurnImages?.length && !request.currentTurnImageFileFallback) ||
@@ -100,6 +106,7 @@ export async function preparePiTurn(
       offeredToolNames,
       deferredToolNames,
       request.visibleTurnCache,
+      Boolean(request.onVisibleTurnCache || request.visibleTurnCache),
     );
   const representedHistoryIds = new Set(
     restored

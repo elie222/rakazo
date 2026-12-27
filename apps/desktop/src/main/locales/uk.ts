@@ -310,4 +310,28 @@ export const UK_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "Не вдається підключитися до {host}",
   "Reconnecting…": "Повторне підключення…",
   "Switch server": "Змінити сервер",
+  "Let bots on {host} use Calendar?": "Дозволити ботам на {host} використовувати Календар?",
+  "They can read your events and add new ones.": "Вони зможуть читати ваші події й додавати нові.",
+  "Let bots on {host} use Reminders?": "Дозволити ботам на {host} використовувати Нагадування?",
+  "They can read your reminders, add new ones and mark them done.":
+    "Вони зможуть читати ваші нагадування, додавати нові й позначати їх виконаними.",
+  "Let bots on {host} use Notes?": "Дозволити ботам на {host} використовувати Нотатки?",
+  "They can read your notes and create new ones.":
+    "Вони зможуть читати ваші нотатки й створювати нові.",
+  "Let bots on {host} use Messages?": "Дозволити ботам на {host} використовувати Повідомлення?",
+  "They can read your texts. You approve each text before it is sent.":
+    "Вони зможуть читати ваші повідомлення. Кожне повідомлення ви підтверджуєте перед надсиланням.",
+  "Let bots on {host} use Contacts?": "Дозволити ботам на {host} використовувати Контакти?",
+  "They can search your contacts.": "Вони зможуть шукати у ваших контактах.",
+  "Let bots on {host} use Mail?": "Дозволити ботам на {host} використовувати Пошту?",
+  "They can search and read your email and save drafts.":
+    "Вони зможуть шукати й читати вашу пошту та зберігати чернетки.",
+  "Let bots on {host} see this Mac’s location?":
+    "Дозволити ботам на {host} бачити розташування цього Mac?",
+  "They can see where this Mac is.": "Вони зможуть бачити, де перебуває цей Mac.",
+  "You can revoke access from the app menu.": "Відкликати доступ можна в меню застосунку.",
+  "Send this text to {recipient}?": "Надіслати це повідомлення {recipient}?",
+  "From a bot on {host}": "Від бота на {host}",
+  Send: "Надіслати",
+  "Revoke Mac App Access": "Відкликати доступ до програм Mac",
 };

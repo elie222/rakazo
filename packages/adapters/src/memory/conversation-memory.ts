@@ -239,7 +239,6 @@ export async function retainRunConversation(
   const configured = await deps.memoryProviders.resolve(run.spaceId, { retryOnFailure: true });
   const provider = configured?.provider;
   if (!configured || !provider?.retainConversation) return done;
-  // compat-shim(after v0.42.0): legacy jobs only submitted per-turn documents.
   // Switching storage mid-retry can duplicate a write or put earlier messages in a session.
   if ((target?.storage ?? "turn") !== (provider.conversationStorage ?? "turn")) return done;
   if (target && target.connectionIdentity !== provider.connectionIdentity) return done;

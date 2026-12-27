@@ -232,6 +232,20 @@ export async function startMessagingRuntime({
       workspaceId: `${event.workspaceId ?? "biz"}:${ownerIdentity.botId}`,
     });
     if (!mapped) return;
+    // A redelivery after the owner linked another bot stays with the bot that recorded it.
+    const taken = await prisma.externalMessage.findFirst({
+      where: {
+        providerEventId: mapped.eventId,
+        externalConversation: {
+          provider: event.provider,
+          externalKey: mapped.conversationKey,
+          conversationId: mapped.conversationId,
+          botId: { not: ownerIdentity.botId },
+        },
+      },
+      select: { id: true },
+    });
+    if (taken) return;
     const bridge = bridgeFor(ownerIdentity.botId, undefined, event.provider);
     if (await bridge.paused()) return;
     await bridge.receive(mapped);

@@ -303,7 +303,11 @@ export function ChatContextMenu({
           );
       }}
       onClear={
-        !bot || bot.conversationMode === "private" || (bot.canEdit ?? true)
+        (
+          bot
+            ? bot.conversationMode === "private" || (bot.canEdit ?? true)
+            : (group!.canDelete ?? true)
+        )
           ? () => {
               dialogs.setClearTarget(target);
               onClose();
@@ -322,7 +326,7 @@ export function ChatContextMenu({
           : undefined
       }
       onDelete={
-        !bot || (bot.canManageAccess ?? true)
+        (bot ? (bot.canManageAccess ?? true) : (group!.canDelete ?? true))
           ? () => {
               if (bot) dialogs.setDeleteTarget(bot);
               else dialogs.setDeleteGroupTarget(group!);

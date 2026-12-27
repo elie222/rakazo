@@ -307,4 +307,27 @@ export const KO_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "{host}에 연결할 수 없습니다",
   "Reconnecting…": "다시 연결하는 중…",
   "Switch server": "서버 변경",
+  "Let bots on {host} use Calendar?": "{host}의 봇이 캘린더를 사용하도록 허용하겠습니까?",
+  "They can read your events and add new ones.": "이벤트를 읽고 새 이벤트를 추가할 수 있습니다.",
+  "Let bots on {host} use Reminders?": "{host}의 봇이 미리 알림을 사용하도록 허용하겠습니까?",
+  "They can read your reminders, add new ones and mark them done.":
+    "미리 알림을 읽고, 새로 추가하고, 완료로 표시할 수 있습니다.",
+  "Let bots on {host} use Notes?": "{host}의 봇이 메모를 사용하도록 허용하겠습니까?",
+  "They can read your notes and create new ones.": "메모를 읽고 새 메모를 만들 수 있습니다.",
+  "Let bots on {host} use Messages?": "{host}의 봇이 메시지를 사용하도록 허용하겠습니까?",
+  "They can read your texts. You approve each text before it is sent.":
+    "메시지를 읽을 수 있습니다. 보내기 전에 매번 직접 승인합니다.",
+  "Let bots on {host} use Contacts?": "{host}의 봇이 연락처를 사용하도록 허용하겠습니까?",
+  "They can search your contacts.": "연락처를 검색할 수 있습니다.",
+  "Let bots on {host} use Mail?": "{host}의 봇이 Mail을 사용하도록 허용하겠습니까?",
+  "They can search and read your email and save drafts.":
+    "이메일을 검색하고 읽고 임시 저장할 수 있습니다.",
+  "Let bots on {host} see this Mac’s location?":
+    "{host}의 봇이 이 Mac의 위치를 보도록 허용하겠습니까?",
+  "They can see where this Mac is.": "이 Mac이 어디에 있는지 볼 수 있습니다.",
+  "You can revoke access from the app menu.": "앱 메뉴에서 접근 권한을 취소할 수 있습니다.",
+  "Send this text to {recipient}?": "이 메시지를 {recipient}에게 보내겠습니까?",
+  "From a bot on {host}": "{host}의 봇이 보냄",
+  Send: "보내기",
+  "Revoke Mac App Access": "Mac 앱 접근 권한 취소",
 };

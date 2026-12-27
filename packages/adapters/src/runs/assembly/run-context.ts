@@ -20,14 +20,18 @@ import type {
   ReplyMode,
   ToolStepCall,
 } from "@rakazo/contracts";
-import type { ToolStepOutcome } from "@rakazo/core";
-import { createStreamingRedactor } from "@rakazo/core";
+import type { ApprovalMode, ToolStepOutcome } from "@rakazo/core";
+import {
+  approvalModeFromPreference,
+  createStreamingRedactor,
+  isDirectOwnerChatRun,
+} from "@rakazo/core";
 import {
   isToolEffectIdempotencyKey,
   toolEffectIdempotencyKey,
 } from "@rakazo/core/node/approval-effect-key";
 import type { Bot, Computer, effectiveMemoryScope, Run, Task, Thread } from "@rakazo/db";
-import { dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@rakazo/db";
+import { businessChatOfRun, dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type {
   ApprovalPausedToolResult,
@@ -316,6 +320,10 @@ export interface RunSource {
   ownerStartedRun: boolean;
   meetingChat: boolean;
   messagingChannelRun: boolean;
+  /** True when the run came from a shared messaging channel or a non-owner in team chat. */
+  nonOwnerMessagingRun?: boolean;
+  /** Its message came over SMS or RCS, which cannot prove the sender: its words are not the owner's. */
+  senderUnverified?: boolean;
   channelId: string | undefined;
   historySearchBeforeSeq: number;
   /** See historyMyChatsAllowed; claimed outside steering still revokes it per call. */
@@ -482,9 +490,27 @@ export function pauseForSecret(ctx: RunContext) {
   return secretPausedToolResult();
 }
 
-/** The owner chose Never ask for this space. */
+/**
+ * Effective approval mode for this run, using `awayMode` for routines, external triggers, and
+ * direct chats that claimed a routine handover, webhook, or non-owner steering message mid-turn.
+ */
+export async function approvalModeForRunContext(ctx: RunContext): Promise<ApprovalMode> {
+  const preference = await ctx.trust.loadAutoReviewPreference();
+  const directMode = approvalModeFromPreference(preference, { direct: true });
+  const awayMode = approvalModeFromPreference(preference, { direct: false });
+  if (directMode === awayMode) return directMode;
+  const startedDirect = ctx.trust.directOwnerChatRun ?? isDirectOwnerChatRun(ctx.run.trigger, true);
+  if (!startedDirect) return awayMode;
+  const receivedAway =
+    typeof ctx.trust.receivedAwaySteering === "function"
+      ? await ctx.trust.receivedAwaySteering()
+      : false;
+  return receivedAway ? awayMode : directMode;
+}
+
+/** The owner chose Never ask for this run (taking `awayMode` into account when away). */
 export async function neverAsks(ctx: RunContext) {
-  return (await ctx.trust.loadAutoReviewPreference()).skipApprovals;
+  return (await approvalModeForRunContext(ctx)) === "never";
 }
 
 /** Record outside text this run read so Auto Review can tell which targets only it named. */
@@ -668,8 +694,6 @@ export function restoreTurnCheckpointEffects(
       available.add(computerMode === "main" ? "enter_computer_mode" : "leave_computer_mode");
     }
     const resumingCalls = resumingTurnCheckpointCalls(saved);
-    // compat-shim(after v0.43.0): reject legacy checkpoints with retired local checklist calls so they never route to a connector.
-    if (resumingCalls.some((call) => call.name === "update_checklist")) return undefined;
     const missing = resumingCalls.filter(
       (call) => !available.has(call.name) || offlineCalls?.has(call.id),
     );
@@ -741,6 +765,13 @@ export function restoreTurnCheckpointEffects(
 /** The group of the chat the run works for, which a helper's own thread does not carry. */
 export function conversationGroupId(ctx: Pick<RunContext, "fleetRun" | "thread">): string | null {
   return ctx.fleetRun ? ctx.fleetRun.groupId : ctx.thread.groupId;
+}
+
+/** The Business chat the run works for, looked up only where there can be one. */
+export async function conversationBusinessChat(ctx: Pick<RunContext, "deps" | "run" | "thread">) {
+  return ctx.thread.externalConversationId || ctx.thread.helperBotId
+    ? businessChatOfRun(ctx.deps.prisma, ctx.run.id)
+    : null;
 }
 
 /**

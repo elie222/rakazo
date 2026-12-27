@@ -148,28 +148,88 @@ jobs:
     env:
       DOCKER_METADATA_SHORT_SHA_LENGTH: 40
     steps:
+      - id: repo
+        # Image names must be lowercase; a repository's owner or name may not be.
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}/app" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - id: build
+      - id: depot-setup
+        if: vars.DEPOT_PROJECT_ID != ''
+        uses: depot/setup-action@91bc8495a33ebfc504ffc89e5674379ccf23c29c # v1.7.2
+        continue-on-error: true
+      - name: Log in to GHCR
+        if: vars.DEPOT_PROJECT_ID != '' && steps.depot-setup.outcome == 'success'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        if: vars.DEPOT_PROJECT_ID != '' && steps.depot-setup.outcome == 'success'
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+        with:
+          # Labels only; the tag is applied after the credential check.
+          images: ${{ steps.repo.outputs.image }}
+          tags: type=sha,prefix=sha-
+      - id: depot-build
+        if: vars.DEPOT_PROJECT_ID != '' && steps.depot-setup.outcome == 'success'
+        uses: depot/build-push-action@98e78adca7817480b8185f474a400b451d74e287 # v1.18.0
+        continue-on-error: true
+        with:
+          project: ${{ vars.DEPOT_PROJECT_ID }}
+          context: .
+          file: infra/compose/Dockerfile
+          platforms: linux/amd64
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ steps.repo.outputs.image }},push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true,compression=zstd
+          build-args: GIT_SHA=${{ github.sha }}
+          provenance: mode=max
+          sbom: true
+      # infra/compose/Dockerfile runs check-image.sh / as its last root step before pushing, so
+      # Depot builds do not need to pull the image back from GHCR to scan it again.
+      - name: Warn when falling back to GitHub runner
+        if: vars.DEPOT_PROJECT_ID != '' && steps.depot-build.outcome != 'success'
+        run: echo "::warning::Depot could not build production app; falling back to GitHub's runner."
+      - id: fallback-build
+        if: vars.DEPOT_PROJECT_ID == '' || steps.depot-build.outcome != 'success'
         uses: ./.github/actions/build-native-image
         with:
           name: app
           arch: amd64
           context: .
           dockerfile: infra/compose/Dockerfile
+      - id: resolved
+        env:
+          DEPOT_OUTCOME: ${{ steps.depot-build.outcome }}
+          DEPOT_IMAGE: ${{ steps.repo.outputs.image }}
+          DEPOT_DIGEST: ${{ steps.depot-build.outputs.digest }}
+          FALLBACK_IMAGE: ${{ steps.fallback-build.outputs.image }}
+          FALLBACK_DIGEST: ${{ steps.fallback-build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if [[ "$DEPOT_OUTCOME" == success ]]; then
+            image="$DEPOT_IMAGE"
+            digest="$DEPOT_DIGEST"
+          else
+            image="$FALLBACK_IMAGE"
+            digest="$FALLBACK_DIGEST"
+          fi
+          [[ "$digest" == sha256:* ]] || { echo "No image digest reported." >&2; exit 1; }
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Tag the checked production image
         env:
-          IMAGE: ${{ steps.build.outputs.image }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE: ${{ steps.resolved.outputs.image }}
+          DIGEST: ${{ steps.resolved.outputs.digest }}
         run: |
           tag="$IMAGE:cloud-amd64-$GITHUB_SHA"
           docker buildx imagetools create --tag "$tag" "$IMAGE@$DIGEST"
           test "$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}')" = "$DIGEST"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-name: ${{ steps.build.outputs.image }}
-          subject-digest: ${{ steps.build.outputs.digest }}
+          subject-name: ${{ steps.resolved.outputs.image }}
+          subject-digest: ${{ steps.resolved.outputs.digest }}
           push-to-registry: true
 
   publish-mobile-update:
@@ -266,17 +326,10 @@ jobs:
             exit 1
           fi
 
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: steps.ota.outputs.publish == 'true'
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: ./.github/actions/setup-workspace
         if: steps.ota.outputs.publish == 'true'
         with:
-          node-version: 24
-          check-latest: true
-          cache: pnpm
-      - name: Install dependencies
-        if: steps.ota.outputs.publish == 'true'
-        run: pnpm install --frozen-lockfile
+          filter: "@rakazo/mobile..."
       - name: Verify mobile project
         if: steps.ota.outputs.publish == 'true'
         run: pnpm --filter @rakazo/mobile check
@@ -289,6 +342,7 @@ jobs:
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
           SENTRY_URL: ${{ secrets.SENTRY_URL }}
+          EXPO_UPDATES_SIGNING_KEY: ${{ secrets.EXPO_UPDATES_SIGNING_KEY }}
         run: |
           set -euo pipefail
           check_current_main() {
@@ -312,6 +366,18 @@ jobs:
             echo "Sentry uploads require SENTRY_ORG and SENTRY_PROJECT." >&2
             exit 1
           fi
+          # Builds carrying the committed certificate reject unsigned updates, so never publish one.
+          signing_args=()
+          if [[ -f certs/certificate.pem ]]; then
+            if [[ -z "$EXPO_UPDATES_SIGNING_KEY" ]]; then
+              echo "apps/mobile/certs/certificate.pem is committed, so add its private key as the EXPO_UPDATES_SIGNING_KEY repository secret." >&2
+              exit 1
+            fi
+            key_dir="$(mktemp -d)"
+            trap 'rm -rf "$key_dir"' EXIT
+            (umask 077 && printf '%s\n' "$EXPO_UPDATES_SIGNING_KEY" > "$key_dir/private-key.pem")
+            signing_args=(--private-key-path "$key_dir/private-key.pem")
+          fi
           pnpm exec eas env:exec production 'pnpm exec expo export --platform ios --platform android --clear --source-maps --dump-assetmap' --non-interactive
           if [[ -n "$SENTRY_AUTH_TOKEN" ]]; then
             # The SDK uploader only warns when there are no source maps; fail instead.
@@ -322,7 +388,7 @@ jobs:
             SENTRY_URL="${SENTRY_URL:-https://sentry.io/}" pnpm exec sentry-expo-upload-sourcemaps dist
           fi
           check_current_main
-          pnpm exec eas update --platform all --channel production --environment production --skip-bundler --input-dir dist --upload-source-maps --message "$GITHUB_SHA" --non-interactive
+          pnpm exec eas update --platform all --channel production --environment production --skip-bundler --input-dir dist --upload-source-maps "${signing_args[@]}" --message "$GITHUB_SHA" --non-interactive
 
   deploy-production:
     if: >-

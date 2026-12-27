@@ -88,6 +88,7 @@ type RetryTarget = ({ botId: string; groupId?: never } | { groupId: string; botI
  * answers, reactions, and the errors they leave.
  */
 export function useComposerActions({
+  chainReplyId,
   sideThreadId,
   rpc,
   queries,
@@ -113,6 +114,7 @@ export function useComposerActions({
   clearReadBoundary,
   flushPendingBrowserNotifications,
 }: {
+  chainReplyId?: string;
   sideThreadId?: string;
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: SpaceQueries;
@@ -386,6 +388,7 @@ export function useComposerActions({
 
   useEffect(() => () => cancelFocusPrompt(), []);
 
+  const inChain = Boolean(chainReplyId);
   // Switching chats keeps other chats' pending attachments with their previews;
   // only the open chat's files are shown and sent (activePendingAttachments). A bot moving
   // this person between its shared and private chats switches chats too.
@@ -393,7 +396,7 @@ export function useComposerActions({
     clearReply();
     setAttachmentNotice(null);
     setSendError(null);
-  }, [activeId, attachmentKey, clearReply, groupId, inGroup]);
+  }, [activeId, attachmentKey, clearReply, groupId, inChain, inGroup]);
 
   const answerMessage = useCallback(
     async (
@@ -616,6 +619,7 @@ export function useComposerActions({
         text: trimmed,
         reroutedToGroup,
         pageCardId: replyToMessageId,
+        chainReplyId,
         target: replyAtSend,
         quotes: quotesAtSend,
       });
@@ -655,7 +659,7 @@ export function useComposerActions({
                   other.threadId === (groupTarget ? undefined : expectedThreadId),
               ),
             ),
-            replyToMessageId: replyToMessageId ?? replyAtSend?.id,
+            replyToMessageId: reply.replyToMessageId,
             replyQuote: sentQuotes[0]?.text,
             ...(sentQuotes.length
               ? { replyQuotes: sentQuotes.map(({ text, ...quote }) => ({ ...quote, quote: text })) }
@@ -851,6 +855,7 @@ export function useComposerActions({
       }
     },
     [
+      chainReplyId,
       activeSnapshot?.messages,
       activeSnapshot?.botId,
       activeSnapshot?.threadId,

@@ -1,0 +1,6 @@
+namespace bloodbot
+priv struct Driver { fixture: str = "" }
+priv fn driver_start(sh: ui.Window) -> Driver { Driver {} }
+priv fn drive(mut d: Driver, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut s: State, mut events: [ui.engine.HostEvent]) -> bool { true }
+priv fn report(mut d: Driver, mut sh: ui.Window, mut w: ui.Scene<Msg>, s: State, active: Vec<Flight>, changed: bool) {}
+priv fn driver_close(mut d: Driver) {}
