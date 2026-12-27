@@ -56,9 +56,12 @@ export function registerDesktopTrayQuickAsk(
     platform = process.platform,
     systemRelease = release(),
     pointAsk,
+    openSetupInsteadOfOfflineSettings = () => false,
   }: {
     platform?: NodeJS.Platform;
     systemRelease?: string;
+    /** Opens server setup when the window shows the offline page; true when it handled Settings. */
+    openSetupInsteadOfOfflineSettings?: (win: BrowserWindow) => boolean;
     pointAsk?: {
       activate: () => void;
       startLive?: () => void;
@@ -145,6 +148,7 @@ export function registerDesktopTrayQuickAsk(
   function openSettings() {
     if (!settingsAvailable()) return;
     const win = secondInstanceWindow(null, desktop.mainWindow);
+    if (win && openSetupInsteadOfOfflineSettings(win)) return;
     if (win) {
       reveal(false);
       sendSettingsWhenLoaded(win);
