@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { MessageBlock } from "@rakazo/contracts";
+import { moneyTextLines } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { bootstrapUserSpace } from "../account/bootstrap-user.js";
 import { botThreadPreviews } from "../bots/bot-previews.js";
@@ -473,6 +474,39 @@ describePostgres("content encryption (PostgreSQL)", () => {
       expect(await rawBlocks(message.id)).not.toContain("harbor");
       const found = await searchHistory(prisma, scope, { query: "harbor survey" });
       expect(found.messages.map((m) => m.messageId)).toEqual([message.id]);
+      await prisma.message.delete({ where: { id: message.id }, select: { id: true } });
+    }));
+
+  it("finds an encrypted money card by a name or figure on it, only in its own chat", () =>
+    runAsSystem("test fixture", async () => {
+      const block: MessageBlock = {
+        kind: "money",
+        currency: "USD",
+        card: { type: "balances", accounts: [{ name: "Heron Savings", amount: 731.45 }] },
+      };
+      const message = await createThreadMessage(prisma, {
+        threadId,
+        role: "bot",
+        botId,
+        blocks: [{ ...block, lines: moneyTextLines(block) }],
+      });
+      const otherBot = `enc-bot-money-${suffix}`;
+      await prisma.bot.create({
+        data: { id: otherBot, spaceId, userId, name: "Ivo", color: "ink" },
+      });
+      const other = await prisma.thread.create({ data: { spaceId, userId, botId: otherBot } });
+      const elsewhere = { spaceId, userId, threadId: other.id, botId: otherBot };
+      expect(await rawBlocks(message.id)).not.toMatch(/heron|731/i);
+      for (const query of ["heron", "731.45"]) {
+        const found = await searchHistory(prisma, scope, { query });
+        expect(found.messages).toEqual([
+          expect.objectContaining({
+            messageId: message.id,
+            text: "Balances: $731.45\nHeron Savings: $731.45",
+          }),
+        ]);
+        expect((await searchHistory(prisma, elsewhere, { query })).messages).toEqual([]);
+      }
       await prisma.message.delete({ where: { id: message.id }, select: { id: true } });
     }));
 
