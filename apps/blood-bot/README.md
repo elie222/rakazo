@@ -24,6 +24,12 @@ Blood builds the same macOS speech helper as Electron. Allow microphone and spee
 
 ![Blood dictation with simulated speech](../../docs/screenshots/native/blood-dictation.png)
 
+## Calendar
+
+Open **Calendar** from the account menu. Use **New event** or the pencil beside an editable entry. Use the trash button and confirm **Delete event** to remove an entry. Times use the Mac’s local time zone. For all-day events, the last day is included. Navigate in 30-day periods or choose **Today** to return.
+
+![Editing a Calendar event in Blood](../../docs/screenshots/native/blood-calendar-edit.png)
+
 ## Side chats
 
 In a one-on-one chat, choose **Start side chat** in the header to ask a separate question about the latest message, or send `/btw` followed by your question. To ask about an earlier message, click it and choose **Start side chat here**. **Back to main chat** returns to the original conversation. Reopen the side chat under its starting message. If you leave before sending, **Continue side chat draft** brings back your question during the same session.
@@ -48,7 +54,7 @@ In **Settings → Computers**, review paired phones or sign one out. **Revoke al
 
 ![Managing a paired phone in Blood Bot](../../docs/screenshots/native/blood-phones.png)
 
-Blood still has gaps. Lists with text and checkbox fields support adding and editing records. Other lists are read-only. Calendar can browse 30-day periods and mark editable events done or planned. Mail supports folders, read status and archiving. Composing still requires the web app. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Blood cannot yet start or stop Electron’s local server, make live calls or use desktop control shortcuts.
+Blood still has gaps. Lists with text and checkbox fields support adding and editing records. Other lists are read-only. Mail supports folders, read status and archiving. Composing still requires the web app. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Blood cannot yet start or stop Electron’s local server, make live calls or use desktop control shortcuts.
 
 Run `blood test` from this directory for offline tests, including generated retry histories using Blood’s `verify` package.
 

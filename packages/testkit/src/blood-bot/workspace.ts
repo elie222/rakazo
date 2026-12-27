@@ -1,11 +1,7 @@
-interface WorkspaceDriver {
-  click(button: string, match: () => boolean): Promise<void>;
-  has(label: string): boolean;
-  shown(text: string): boolean;
-  shot(name: string): Promise<void>;
-}
+import type { AccessDriver } from "./access.js";
+
 export async function verifyWorkspace(
-  { click, has, shown, shot }: WorkspaceDriver,
+  { click, has, shown, shot, send, wait }: AccessDriver,
   suffix: string,
 ) {
   await click("Lists", () => has("Trail checklist"));
@@ -25,8 +21,24 @@ export async function verifyWorkspace(
   await click("Calendar", () => shown("Pack for the hike") && has("Mark done"));
   await click("Mark done", () => has("Mark planned"));
   await shot("calendar");
+  await click("New event", () => has("Create event"));
+  send({ field: "event-title", text: "Check the route" });
+  await wait("event title", () => shown("Check the route"));
+  await shot("calendar-create");
+  await click("Create event", () => has("Edit Check the route"));
+  await click("Edit Check the route", () => has("Save changes"));
+  send({ field: "event-title", text: "Check the trail map" });
+  await wait("edited title", () => shown("Check the trail map"));
+  await shot("calendar-edit");
+  await click("Save changes", () => has("Edit Check the trail map"));
   await click("Next 30 days", () => shown("No events in this period"));
-  await click("Previous 30 days", () => has("Mark planned"));
+  await click("Previous 30 days", () => has("Mark planned") && has("Edit Check the trail map"));
+  await click("Edit Check the trail map", () => has("Delete event"));
+  await click("Delete event", () => has("Keep event"));
+  await shot("calendar-delete");
+  await click("Keep event", () => has("Save changes"));
+  await click("Delete event", () => has("Keep event"));
+  await click("Delete event", () => has("Mark planned") && !has("Edit Check the trail map"));
   await click("Close workspace", () => !has("Close workspace"));
   await click("Account menu", () => has("Mail"));
   await click("Mail", () => has("Unread") && has("Sent"));

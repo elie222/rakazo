@@ -236,6 +236,13 @@ priv fn update(mut s: State, e: Event) -> bool {
     if action == "dismiss" {
         if s.dictation.active {return dictation_action(mut s,"dictation-cancel")}
         if s.creation.saving && s.creating { return false }
+        if s.browser.calendar.active {
+            if !s.browser.saving.is_empty() {return false}
+            if s.browser.calendar.confirming {s.browser.calendar.confirming=false;s.error="";return true}
+            s.browser.calendar=CalendarForm {}
+            s.error=""
+            return true
+        }
         if !s.browser.app.is_null() {s.browser=AppBrowser {};return true}
         if !s.settings.section.is_empty() {s.settings.section="";return true}
         if !s.menu.is_empty() {s.menu="";return true}
