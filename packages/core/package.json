@@ -225,6 +225,11 @@
       "development": "./src/threads/chat-snooze.ts",
       "default": "./src/threads/chat-snooze.ts"
     },
+    "./record-format": {
+      "types": "./src/collections/record-format.ts",
+      "development": "./src/collections/record-format.ts",
+      "default": "./src/collections/record-format.ts"
+    },
     "./routine-presets": {
       "types": "./src/routines/routine-presets.ts",
       "development": "./src/routines/routine-presets.ts",

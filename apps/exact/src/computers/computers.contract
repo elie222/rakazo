@@ -13,6 +13,8 @@ component ComputersPane
     session: Session
     revision: number
     go: action
+  inject
+    dialogScope: string
   resource cloud = computerSize("") with revision as shape ComputerSizeView else empty()
   resource paired = pairedComputers() with revision as shape PairedComputers else empty()
   mutation removed as shape Reply then afterRemove
@@ -31,7 +33,7 @@ component ComputersPane
   action askRemove(device: PairedComputer)
     aimedId = device.id
     aimedName = device.name
-    showModal("remove-paired-computer")
+    showModal(`remove-paired-computer-${dialogScope}`)
   action remove
     if not pending(removed)
       send removed = removePairedComputer(aimedId)
@@ -68,9 +70,9 @@ component ComputersPane
         TextButton(label="Retry", enabled=true, press=retry, testId="computers-retry")
       else if not paired.loaded or not cloud.loaded
         progress aria-label="Loading"
-    dialog id="remove-paired-computer" role="alertdialog" aria-label=`Remove ${aimedName}?`
+    dialog id=`remove-paired-computer-${dialogScope}` role="alertdialog" aria-label=`Remove ${aimedName}?`
       text "This computer will stop running bots for your account."
-      button press=remove destructive=true commandfor="remove-paired-computer" command="close" testId="paired-computer-remove"
+      button press=remove destructive=true commandfor=`remove-paired-computer-${dialogScope}` command="close" testId="paired-computer-remove"
         text "Remove"
-      button commandfor="remove-paired-computer" command="close"
+      button commandfor=`remove-paired-computer-${dialogScope}` command="close"
         text "Cancel"

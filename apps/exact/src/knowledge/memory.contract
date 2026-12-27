@@ -113,6 +113,8 @@ component NoteEditor
     noteId: string
     back: action
     done: action
+  inject
+    dialogScope: string
   state draft = ""
   state edited = false
   // The latest version, once a save found the note changed and it was taken.
@@ -151,7 +153,7 @@ component NoteEditor
       else
         offered = r.content
         offeredRevision = r.revision
-        showModal("note-changed")
+        showModal(`note-changed-${dialogScope}`)
   action useLatest
     taken = true
     latest = offered
@@ -164,11 +166,11 @@ component NoteEditor
     send saved = saveNote(spaceId, botId, noteId, draft, offeredRevision)
   action leave
     if dirty and not missing
-      showModal("discard-note")
+      showModal(`discard-note-${dialogScope}`)
     else
       back()
   action askDelete
-    showModal("delete-note")
+    showModal(`delete-note-${dialogScope}`)
   action remove
     if not busy
       send removed = removeNote(spaceId, noteId)
@@ -215,23 +217,23 @@ component NoteEditor
             box flex=1
             SettingsButton(label=(pending(saved) ? "Saving…" : "Save"), kind="primary", enabled=(dirty and writable),
               press=save, testId="note-save")
-    dialog id="note-changed" role="alertdialog" aria-label="This note changed"
+    dialog id=`note-changed-${dialogScope}` role="alertdialog" aria-label="This note changed"
       text "A bot or another device saved it while you were editing."
-      button press=saveMine destructive=true commandfor="note-changed" command="close" testId="note-save-mine"
+      button press=saveMine destructive=true commandfor=`note-changed-${dialogScope}` command="close" testId="note-save-mine"
         text "Save mine"
-      button press=useLatest commandfor="note-changed" command="close" testId="note-use-latest"
+      button press=useLatest commandfor=`note-changed-${dialogScope}` command="close" testId="note-use-latest"
         text "Use latest"
-      button commandfor="note-changed" command="close"
+      button commandfor=`note-changed-${dialogScope}` command="close"
         text "Cancel"
-    dialog id="discard-note" role="alertdialog" aria-label="Discard changes?"
+    dialog id=`discard-note-${dialogScope}` role="alertdialog" aria-label="Discard changes?"
       text "Your edit to this note is not saved."
-      button press=back destructive=true commandfor="discard-note" command="close" testId="note-discard"
+      button press=back destructive=true commandfor=`discard-note-${dialogScope}` command="close" testId="note-discard"
         text "Discard"
-      button commandfor="discard-note" command="close"
+      button commandfor=`discard-note-${dialogScope}` command="close"
         text "Cancel"
-    dialog id="delete-note" role="alertdialog" aria-label=`Delete ${note.path}?`
+    dialog id=`delete-note-${dialogScope}` role="alertdialog" aria-label=`Delete ${note.path}?`
       text "Bots will no longer remember it."
-      button press=remove destructive=true commandfor="delete-note" command="close" testId="note-delete-confirm"
+      button press=remove destructive=true commandfor=`delete-note-${dialogScope}` command="close" testId="note-delete-confirm"
         text "Delete"
-      button commandfor="delete-note" command="close"
+      button commandfor=`delete-note-${dialogScope}` command="close"
         text "Cancel"

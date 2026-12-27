@@ -42,6 +42,7 @@ priv fn clear_history(mut s: State) {
     s.previewing = false
     s.takeover=Takeover {}
     s.rows.clear()
+    s.summary=ReactionSummary {}
     s.older = ""
     s.replies.clear()
     s.failed = ""
@@ -72,6 +73,7 @@ priv fn switch_history(mut s: State, id: str) {
         if s.recent[i].id != id { continue }
         let entry = s.recent.remove(i) ?? { return }
         s.rows = entry.rows
+        s.summary=reaction_summary(s.rows,s.reactions)
         s.previewing = true
         return
     }
@@ -108,6 +110,9 @@ priv fn open_chat(mut s: State, id: str) {
     s.quote_text = draft.quote_text.clone()
     s.error = ""
     s.creating = false
+    s.browser=AppBrowser {}
+    s.pins=.Null
+    s.reacting=false
     s.members = .Null
     s.mentioning=false
     s.mention = draft.mention.clone()
@@ -182,6 +187,7 @@ priv fn apply_page(mut s: State, data: std.json.Value, older: bool) {
         s.scroll = 2
     }
     s.rows = move rows
+    s.summary=reaction_summary(s.rows,s.reactions)
     if keep_cursor { return }
     let cursor = get(data, "olderCursor")
     s.older = if cursor.is_null() { "" } else { cursor.encode() }
@@ -214,6 +220,7 @@ priv fn update(mut s: State, e: Event) -> bool {
     if action == "search" {s.sidebar=true; s.activity=Activity {}; s.search = !s.search; s.query = ""; return true }
     if action == "dismiss" {
         if s.creation.saving && s.creating { return false }
+        if !s.browser.app.is_null() {s.browser=AppBrowser {};return true}
         if !s.settings.section.is_empty() {s.settings.section="";return true}
         if !s.menu.is_empty() {s.menu="";return true}
         if !s.organize.mode.is_empty() {if !s.organize.saving {s.organize=Organize {}};return true}
@@ -224,6 +231,7 @@ priv fn update(mut s: State, e: Event) -> bool {
     if action == "theme" { s.menu="";s.dark = !s.dark; return true }
     if action == "focus" {
         if s.signed {
+            if !s.browser.app.is_null() {read_workspace(mut s)}
             activity_read(mut s)
             rpc(mut s,"pref:me","me","")
             rpc(mut s, "list", "spaces/list", "")
@@ -281,7 +289,7 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.draft = ""
         s.email = ""
         s.name = ""
-        s = State { cloud:s.cloud, dark: s.dark, generation: s.generation+1, serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone() }
+        s = State { cloud:s.cloud, reactions:s.reactions.clone(), workspace_apps:s.workspace_apps.clone(), approval_modes:s.approval_modes.clone(), builtin_tools:s.builtin_tools.clone(), dark: s.dark, generation: s.generation+1, serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone() }
         s.out.push(Request { key: "bye", path: "/api/auth/sign-out", body: "{}", space: "" })
         return true
     }
@@ -302,16 +310,43 @@ priv fn update(mut s: State, e: Event) -> bool {
     let panel = response_panel(action)
     if !panel.is_empty() && panel != s.work.panel { return false }
     if a.starts_with(prefix) && (e.status<200 || e.status >= 300) {
+        if action.starts_with("integration:") && action!=s.work.connection.pending {return false}
+        if action.starts_with("integration:") {s.work.connection.pending=""}
+        if action.starts_with("record-saved:") {
+            if action!=s.browser.form.saving {return false}
+            s.browser.form.saving=""
+            s.error="Couldn’t save the record."
+            return true
+        }
+        if action.starts_with("mail-saved:") || action.starts_with("calendar-saved:") {
+            if action!=s.browser.saving {return false}
+            s.browser.saving=""
+            s.error=if action.starts_with("mail-saved:") {"Couldn’t update the conversation."} else {"Couldn’t update the event."}
+            return true
+        }
+        if action.starts_with("workspace-result:") {
+            if action!=s.browser.pending {return false}
+            s.browser.pending=""
+            s.browser.failed=true
+            return true
+        }
         if action.starts_with("tool-saved:") {
             let _=s.questions.saving.remove(std.text.strip_prefix(action,"tool-saved:") ?? "")
             refresh(mut s)
         }
         if action.starts_with("card-saved:") {s.picks=Map.new()}
+        if e.status==409 && s.settings.section=="Memory" && action.starts_with("pref:save:") && action==s.settings.editor.pending {
+            editor_request(mut s,"latest","memory/list",r#""scope":"user""#)
+            return true
+        }
         if action.starts_with("pref:") {return settings_failed(mut s,action)}
         if action.starts_with("inspect-") && inspector_failed(mut s,action) {return false}
         if action=="organized" {s.organize.saving=false;s.organize.error="Couldn’t create this item. Try again.";return true}
+        if action=="message-pins" && s.menu=="pins" {s.menu=""}
+        if action=="archived-bots" || action=="archived-groups" {if s.menu!="archived" {return false};s.menu=""}
         if action=="checklist" {return false}
-        if action=="created" || action=="studio-saved" {s.creation.saving=false}
+        if (action=="templates-loaded" || action=="template-created") && (!s.creating || !s.creation.templates) {return false}
+        if action=="template-created" || action=="created" || action=="studio-saved" {s.creation.saving=false}
         if action == "live" || (action == "snapshot" && !s.connected) {
             if s.previewing { s.rows.clear(); s.previewing = false }
             s.connected = false
@@ -335,13 +370,30 @@ priv fn update(mut s: State, e: Event) -> bool {
         if s.collapsed.contains(id) {let _=s.collapsed.remove(id)} else {s.collapsed.insert(id)}
         return true
     }
+    if s.menu=="commands" && e.status==0 && !a.starts_with(prefix) && action!="inside" {
+        s.menu=""
+        if action.starts_with("tab:") {let _=settings_action(mut s,"settings",.Null)}
+    }
+    if action=="web-settings" && s.cloud && !s.settings.section.is_empty() {
+        let tab=match s.settings.section {
+            "Approvals" => "confirmations"
+            "Computers" => "computer"
+            _ => s.settings.section.lower()
+        }
+        s.open_path=if tab=="skills" {"/app?skills"} else {"/app?settings=$tab"}
+        return true
+    }
     if action=="profile" {s.menu="";return settings_action(mut s,"settings",data)}
     if action=="settings" || action.starts_with("bot:") || action.starts_with("space:") {s.menu=""}
     if action=="mentions" {s.mentioning = !s.mentioning;return true}
     if checklist_action(mut s,action,data) {return true}
     if action=="sent" || action=="inspect-routine-saved" || action=="app-added" || action=="grants" {read_checklist(mut s)}
+    if app_browser_action(mut s,action,data) {return true}
+    if message_action(mut s,action,data) {return true}
+    if chat_menu_action(mut s,action,data) {return true}
     if activity_action(mut s,action,data) {return true}
     if organize_action(mut s,action,data) {return true}
+    if template_action(mut s,action,data) {return true}
     if create_action(mut s,action,data) {return true}
     if settings_action(mut s,action,data) {return true}
     if inspector_action(mut s,action,data) {return true}
@@ -485,6 +537,8 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.reply = ""
     } else if action.starts_with("options:") {
         let id = std.text.strip_prefix(action, "options:") ?? ""
+        s.reacting=false
+        if s.pins.is_null() {rpc(mut s,"message-pins","threads/pins",target(s))}
         s.selected = if id == s.selected { "" } else { id.clone() }
     } else if action == "copy" || action == "reply" {
         for row in s.rows {
@@ -548,6 +602,7 @@ priv fn update(mut s: State, e: Event) -> bool {
                 s.replies.retain { r => !run.is_empty() && r.run!=run }
             }
             s.rows.push(payload)
+            s.summary=reaction_summary(s.rows,s.reactions)
             refresh(mut s)
         }
         else if kind == "thread.cleared" {

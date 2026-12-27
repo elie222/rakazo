@@ -1,3 +1,5 @@
+use WorkspaceView, WorkspaceApp from "./workspace.contract"
+use Dashboard from "./dashboard.contract"
 use LabeledChoice, Time from "../shapes.contract"
 use Chat from "./shapes.contract"
 use SettingsPage, SettingsRow, SettingsSection, SettingsError, SettingsButton from "../ui/settings.contract"
@@ -40,7 +42,17 @@ component ActivityScreen
     time: Time
     revision: number
     open: action
+    openCard: action
     back: action
+    preferencesRevision: number
+    mailRevision: number
+    collectionsRevision: number
+    calendarRevision: number
+  state selected = "activity"
+  resource apps = workspaceApps(spaceId) with preferencesRevision as shape WorkspaceApp[] else empty()
+  derive active = apps.filter(app => app.id == selected)
+  action chooseApp(value: string)
+    selected = value
   state query = ""
   state status = "all"
   state fromDate = ""
@@ -71,37 +83,49 @@ component ActivityScreen
       header display="flex" align-items="center" gap=8 padding="8px 16px"
         button id="back" press=back aria-label="Back" testId="activity-back"
           image "symbol:back"
-        text "Activity" role="heading" font="-exact-title3" font-weight=600
+        text "Workspace" role="heading" font="-exact-title3" font-weight=600 flex=1
       column flex=1 min-height=0 max-width="48rem" width="100%" align-self="center"
-        SettingsPage(inset=16, testId="activity-runs")
-          row gap=8 align-items="center"
-            box flex=1 min-width=0
-              SearchBox(query=query, placeholder="Search runs", label="Search runs", focus=false, search=search, testId="activity-search")
-            SettingsButton(label=(filtersOpen ? "Hide filters" : "Filters"), kind="secondary", enabled=true, press=toggleFilters, testId="activity-filters")
-          if filtersOpen
-            SettingsSection(title="")
-              SettingsRow(label="Status", first=true)
-                select value=status change=pickStatus aria-label="Status" testId="activity-status" min-width=0
-                  option "All statuses" value="all"
-                  for item in statuses key=item.key
-                    option item.label value=item.key
-              SettingsRow(label="From", first=false)
-                input type="date" value=fromDate change=pickFrom aria-label="From" testId="activity-date-from"
-                  min-width=0 border="none" background-color="transparent" color="foreground"
-              SettingsRow(label="To", first=false)
-                input type="date" value=toDate change=pickTo aria-label="To" testId="activity-date-to"
-                  min-width=0 border="none" background-color="transparent" color="foreground"
-          if filtering
-            row
-              SettingsButton(label="Clear filters", kind="secondary", enabled=true, press=clearFilters, testId="activity-clear")
-          if pending(activity) and not current(activity)
-            progress aria-label="Loading activity"
-          else if failed(activity)
-            SettingsError(message="Could not load activity.", testId="activity-error")
-            SettingsButton(label="Retry", kind="secondary", enabled=true, press=reload, testId="activity-retry")
-          else
-            ActivityResults(batch=activity, chats=chats, query=query, status=status, fromDate=fromDate, toDate=toDate,
-              filtering=filtering, time=time, open=open)
+        row padding="8px 16px 0" align-items="center" gap=12
+          text "View" flex=1
+          select value=(active.length == 0 ? "activity" : selected) change=chooseApp aria-label="Workspace app" testId="workspace-app"
+            option "Activity" value="activity"
+            for app in apps key=app.id
+              option app.label value=app.id
+        if active.length > 0 and selected == "dashboard"
+          Dashboard(spaceId=spaceId, revision=revision, open=openCard)
+        else if active.length > 0
+          WorkspaceView(spaceId=spaceId, selected=selected, apps=active, timeZone=time.timeZone,
+            revision=(selected == "mail" ? mailRevision : selected == "calendar" ? calendarRevision + collectionsRevision : collectionsRevision))
+        else
+          SettingsPage(inset=16, testId="activity-runs")
+            row gap=8 align-items="center"
+              box flex=1 min-width=0
+                SearchBox(query=query, placeholder="Search runs", label="Search runs", focus=false, search=search, testId="activity-search")
+              SettingsButton(label=(filtersOpen ? "Hide filters" : "Filters"), kind="secondary", enabled=true, press=toggleFilters, testId="activity-filters")
+            if filtersOpen
+              SettingsSection(title="")
+                SettingsRow(label="Status", first=true)
+                  select value=status change=pickStatus aria-label="Status" testId="activity-status" min-width=0
+                    option "All statuses" value="all"
+                    for item in statuses key=item.key
+                      option item.label value=item.key
+                SettingsRow(label="From", first=false)
+                  input type="date" value=fromDate change=pickFrom aria-label="From" testId="activity-date-from"
+                    min-width=0 border="none" background-color="transparent" color="foreground"
+                SettingsRow(label="To", first=false)
+                  input type="date" value=toDate change=pickTo aria-label="To" testId="activity-date-to"
+                    min-width=0 border="none" background-color="transparent" color="foreground"
+            if filtering
+              row
+                SettingsButton(label="Clear filters", kind="secondary", enabled=true, press=clearFilters, testId="activity-clear")
+            if pending(activity) and not current(activity)
+              progress aria-label="Loading activity"
+            else if failed(activity)
+              SettingsError(message="Could not load activity.", testId="activity-error")
+              SettingsButton(label="Retry", kind="secondary", enabled=true, press=reload, testId="activity-retry")
+            else
+              ActivityResults(batch=activity, chats=chats, query=query, status=status, fromDate=fromDate, toDate=toDate,
+                filtering=filtering, time=time, open=open)
 
 component ActivityResults
   props

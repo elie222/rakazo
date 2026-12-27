@@ -23,7 +23,9 @@ priv fn drive(mut d: Driver, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut s: Sta
     d.sequence += 1
     d.changed = true
     if get(data, "quit").as_bool() ?? false { return false }
-    if !field(data, "shot").is_empty() {
+    if get(data,"commands").as_bool() ?? false {
+        w.input_with(mut s,.Key { key:.Char {ch:'k'},mods:ui.Mods {cmd:true} },draw,on)
+    } else if !field(data, "shot").is_empty() {
         d.shot = field(data, "shot")
         w.invalidate()
     } else if get(data, "width").as_u64() is .Some(width) {
@@ -75,7 +77,11 @@ priv fn drive(mut d: Driver, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut s: Sta
             let .Some(n) = w.slab.v.decl.msg[i] else { continue }
             if w.bindings[w.routing.current ?? 0].msgs[n.to_u64()].label == target {
                 let id = w.slab.v.decl.id[i]
-                if get(data,"pointer").as_bool() ?? false {
+                if get(data,"hover").as_bool() ?? false {
+                    let .Some(rect)=w.rect_of(id) else {return true}
+                    w.input_with(mut s,.Move {x:rect.x+rect.w*0.5,y:rect.y+rect.h*0.5},draw,on)
+                    w.invalidate()
+                } else if get(data,"pointer").as_bool() ?? false {
                     let .Some(rect)=w.rect_of(id) else {return true}
                     let x=rect.x+rect.w*0.5
                     let y=rect.y+rect.h*0.5

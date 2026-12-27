@@ -1,7 +1,16 @@
 // Rasterize the same organic shapes and eyes as the web and mobile clients at build time.
 import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { BOT_COLOR_LIST } from "@rakazo/contracts";
+import {
+  ApprovalModeSchema,
+  BOT_COLOR_LIST,
+  BUILTIN_TOOL_NAMES,
+  isUserComputerToolName,
+  MAIL_FOLDERS,
+  MESSAGE_REACTIONS,
+} from "@rakazo/contracts";
+import type { WorkspaceAppId } from "@rakazo/contracts/labs";
+import { WORKSPACE_APPS } from "@rakazo/contracts/labs";
 import {
   avatarEyeRects,
   avatarIdentitySeed,
@@ -18,6 +27,70 @@ import {
   shippedBotAvatarShapePath,
 } from "../src/avatars/bot-avatar-shapes.ts";
 import { illustratedAvatar } from "../src/avatars/illustrated-avatar.ts";
+import { humanizeToolName } from "../src/integrations/app-catalog.ts";
+import {
+  awayModeChoices,
+  effectiveAwayMode,
+  nextAwayModeForModeChange,
+  toolAllowsStandingApproval,
+} from "../src/runs/action-approval.ts";
+
+await writeFile(`${process.argv[2]}/reactions.json`, JSON.stringify(MESSAGE_REACTIONS));
+
+const appNames = {
+  collections: "Lists",
+  mail: "Mail",
+  calendar: "Calendar",
+  dashboard: "Dashboard",
+} satisfies Record<WorkspaceAppId, string>;
+await writeFile(
+  `${process.argv[2]}/workspace.json`,
+  JSON.stringify([
+    ...WORKSPACE_APPS.map(({ id, webPath }) => ({
+      id,
+      webPath,
+      name: appNames[id],
+      folders:
+        id === "mail"
+          ? MAIL_FOLDERS.map((folder) => ({
+              id: folder,
+              name: folder.charAt(0).toUpperCase() + folder.slice(1),
+            }))
+          : undefined,
+    })),
+    { id: "artifacts", name: "Artifacts", webPath: "/app/artifacts" },
+  ]),
+);
+
+const tools = BUILTIN_TOOL_NAMES.map((name) => ({
+  name,
+  label: humanizeToolName(name),
+  userComputer: isUserComputerToolName(name),
+  canAllow: toolAllowsStandingApproval(name),
+})).sort((a, b) => a.label.localeCompare(b.label));
+await writeFile(`${process.argv[2]}/tools.json`, JSON.stringify(tools));
+
+// Keep the native picker and its background-run defaults on the same policy as the web.
+const modes = ApprovalModeSchema.options;
+const approvals = new Map<string, object>();
+for (const mode of modes) {
+  for (const stored of [...modes, undefined]) {
+    for (const available of [false, true]) {
+      const away = effectiveAwayMode(mode, stored);
+      const choices = modes.filter((next) => next !== "auto" || available || mode === "auto");
+      approvals.set(`${mode}:${stored ?? ""}:${available}`, {
+        mode,
+        awayMode: away,
+        choices: choices.map((next) => ({
+          mode: next,
+          awayMode: nextAwayModeForModeChange(mode, stored, next, available),
+        })),
+        awayChoices: awayModeChoices(mode, available, away).map((awayMode) => ({ awayMode })),
+      });
+    }
+  }
+}
+await writeFile(`${process.argv[2]}/approvals.json`, JSON.stringify(Object.fromEntries(approvals)));
 
 const sharp = createRequire(new URL("../../ui-tokens/package.json", import.meta.url))("sharp");
 const palette = BOT_COLOR_LIST.map(({ hex, name, previousHex }) => ({

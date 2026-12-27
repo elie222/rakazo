@@ -100,7 +100,6 @@ component SignIn
               if shownError != ""
                 text shownError role="alert" color="destructive" font="-exact-subheadline" margin="12px 2px 0"
                   testId="sign-in-error"
-              ServerField(server=server, edit=editServer)
             else
               if options.providers.length + options.secondary.length > 0 and mode != "forgot"
                 row margin="-8px 0 12px"
@@ -141,6 +140,7 @@ component SignIn
                   else
                     TextButton(label="Back to sign in", enabled=(not busy), press=switchMode("in"),
                       testId="back-to-sign-in")
+            if not sent and not codeStep
               ServerField(server=server, edit=editServer)
 
 // The server the form signs in to. Read when the field is left, not on each key: the address is

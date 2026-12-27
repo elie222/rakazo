@@ -114,6 +114,7 @@ function eventTriggered(draft: Draft): boolean {
 const WATCH_KINDS = [
   { value: "files", label: "Files or folders on the computer" },
   { value: "http", label: "An HTTPS endpoint" },
+  { value: "restock", label: "Product availability" },
   { value: "command", label: "A command's output" },
   { value: "tool", label: "An integration tool" },
   { value: "mcp", label: "An MCP event" },
@@ -167,8 +168,12 @@ function watchInput(watch: Draft["watch"], saved: RoutineWatch | null): RoutineW
     if (!watch.command.trim()) throw new Refusal("Add a command to run");
     return { ...base, kind: "command", command: watch.command.trim(), ...track };
   }
-  if (watch.kind === "http") {
+  if (watch.kind === "http" || watch.kind === "restock") {
     if (!httpsUrl(watch.url.trim())) throw new Refusal("Enter an HTTPS URL");
+    if (watch.kind === "restock") {
+      const variant = watch.variant.trim();
+      return { ...base, kind: "restock", url: watch.url.trim(), ...(variant ? { variant } : {}) };
+    }
     return { ...base, kind: "http", url: watch.url.trim(), ...track };
   }
   if (!watch.tool.trim()) throw new Refusal("Pick a tool to check");

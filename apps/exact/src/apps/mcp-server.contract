@@ -26,6 +26,8 @@ component McpServerView
     signingIn: action
     stopped: action
     removed: action
+  inject
+    dialogScope: string
   resource page = exactPage() as shape Page
   state saves = 0
   state name = ""
@@ -177,7 +179,7 @@ component McpServerView
   action test
     send tested = testMcpServer(spaceId, serverId)
   action askDelete
-    showModal("delete-server")
+    showModal(`delete-server-${dialogScope}`)
   action remove
     send deleted = removeMcpServer(spaceId, serverId)
   action afterDelete
@@ -335,11 +337,11 @@ component McpServerView
                 testId="mcp-delete")
             SettingsButton(label=(adding ? "Add" : "Save"), kind="primary", enabled=canSave, press=save,
               testId="mcp-save")
-      dialog id="delete-server" role="alertdialog" aria-label=`Delete ${server.name}?`
+      dialog id=`delete-server-${dialogScope}` role="alertdialog" aria-label=`Delete ${server.name}?`
         text "Your bots will no longer have access to it."
-        button press=remove destructive=true commandfor="delete-server" command="close" testId="mcp-delete-confirm"
+        button press=remove destructive=true commandfor=`delete-server-${dialogScope}` command="close" testId="mcp-delete-confirm"
           text "Delete"
-        button commandfor="delete-server" command="close"
+        button commandfor=`delete-server-${dialogScope}` command="close"
           text "Cancel"
 
 // A labelled one-line field in a settings group. `secret` hides what is typed.

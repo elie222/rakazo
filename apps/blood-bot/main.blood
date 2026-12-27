@@ -10,10 +10,16 @@ priv struct Draft {
     reply: str = "", quote_text: str = ""
 }
 priv struct State {
+    approval_modes:std.json.Value = .Null
+    builtin_tools:std.json.Value = .Null, open_path:str=""
     cloud:bool=false, code:bool=false, signing:bool=false, checking:bool=false
     rail_offset:f32=0.0, rail_max:f32=0.0, rail_until:u64=0, rail_from:f32=0.0, rail_delta:f32=0.0
     questions: Questions = Questions {}
     guide:Checklist=Checklist {}, mentioning:bool=false
+    summary:ReactionSummary=ReactionSummary {}
+    reactions:std.json.Value=.Null, pins:std.json.Value=.Null, reacting:bool=false
+    workspace_apps:std.json.Value=.Null, browser:AppBrowser=AppBrowser {}, wall:i64=0, next_wake:i64=0
+    chat_menu:ChatMenu=ChatMenu {}
     activity:Activity = Activity {}
     organize:Organize=Organize {}
     menu:str = "", creation:NewBot = NewBot {}, palette:std.json.Value = .Null
@@ -63,6 +69,12 @@ priv fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         return move c
     }
     if m.key=="remote-text" {s.work.remote.text=m.label.clone();return move c}
+    if m.key.starts_with("record-line:") {
+        let i=std.num.parse_u64(std.text.strip_prefix(m.key,"record-line:") ?? "") ?? {return move c}
+        if i<s.browser.form.values.len() && s.browser.form.saving.is_empty() && field(get(s.browser.selected,"fields").at(i) ?? .Null,"type")=="text" {s.browser.form.values[i]=m.label.clone()}
+        return move c
+    }
+    if m.key.starts_with("settings-line:") {settings_input(mut s,m.key,m.label);return move c}
     if m.key.starts_with("organize-edit-") {organize_input(mut s,m.key,m.label);return move c}
     if m.key.starts_with("inspect-edit-") { inspector_input(mut s,m.key,m.label); return move c }
     if m.key=="rail-drag" {
@@ -71,6 +83,12 @@ priv fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         return move c
     }
     match m.key {
+        "commands" => {
+            s.menu="commands"
+            s.menu_query=""
+            c.focus(ui.key("window").child("commands").child("panel").child("query"))
+        }
+        "connection-name" => s.work.connection.name=m.label.clone()
         "settings-query" => s.settings.query=m.label.clone()
         "settings-name" => s.settings.name=m.label.clone()
         "apps-query" => s.work.query=m.label.clone()
@@ -138,6 +156,14 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     let s = State {cloud,checking:cloud}
     if cloud {s.out.push(Request {key:"0/probe",path:"/api/auth/get-session",body:"",space:""})}
     let resources = std.sys.Env.var("BLOOD_BOT_ASSETS") ?? ""
+    let reactions=std.sys.Fs.read("$resources/reactions.json") ?? {return 5}
+    s.reactions=std.json.Value.parse(std.bytes.to_str(reactions.view_of()) ?? "") ?? {return 5}
+    let apps=std.sys.Fs.read("$resources/workspace.json") ?? {return 5}
+    s.workspace_apps=std.json.Value.parse(std.bytes.to_str(apps.view_of()) ?? "") ?? {return 5}
+    let modes=std.sys.Fs.read("$resources/approvals.json") ?? {return 5}
+    s.approval_modes=std.json.Value.parse(std.bytes.to_str(modes.view_of()) ?? "") ?? {return 5}
+    let tools=std.sys.Fs.read("$resources/tools.json") ?? {return 5}
+    s.builtin_tools=std.json.Value.parse(std.bytes.to_str(tools.view_of()) ?? "") ?? {return 5}
     let bytes=std.sys.Fs.read("$resources/palette.json") ?? {return 5}
     s.palette=std.json.Value.parse(std.bytes.to_str(bytes.view_of()) ?? "") ?? {return 5}
     for j in 0..s.palette.len()*18 {s.avatars.push(ui.ImageId.none())}
@@ -195,13 +221,27 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         if !drive(mut driver, mut sh, mut w, mut s, mut into) { break }
         pump(mut core, mut readers, mut active, mut token, base, mut web, mut s)
         let events = std.mem.take(mut s.pending)
-        let changed = false
+        if !events.is_empty() || s.next_wake>0 {s.wall=std.sys.Clock.wall().ns}
+        let changed = s.next_wake>0 && s.wall>=s.next_wake
         let roster=false
         let picking_before=s.creating
         let old_color=s.creation.color
         for event in events {
             if event.action.ends_with("/list") {roster=true}
             if update(mut s, event) { changed = true }
+            if event.action.starts_with("actions:") && s.menu=="chat" {
+                let id=ui.key("window").child("root").child("sidebar").child("list").child("bot:${s.chat_menu.id}")
+                if w.rect_of(id) is .Some(rect) {s.chat_menu.top=rect.y}
+            }
+        }
+        if !s.open_path.is_empty() {
+            let path=std.mem.take(mut s.open_path)
+            if cloud && s.signed && (path.starts_with("/app/") || path.starts_with("/app?")) {
+                if (try ui.desktop.open_url("https://app.rakazo.com$path")) is .Err(_) {
+                    if s.settings.section.is_empty() {s.error="Couldn’t open the browser."}
+                    else {s.settings.error="Couldn’t open the browser."}
+                }
+            }
         }
         if roster {load_roster(mut s,mut sh,resources)}
         if s.creating && (!picking_before || s.creation.color!=old_color) {

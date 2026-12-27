@@ -2,6 +2,8 @@ namespace bloodbot
 
 // The panel belongs to a chat. Remember only visibility, never a draft or a server response.
 priv struct Inspector {
+    show_checks:bool=false, show_speech:bool=false, show_cross:bool=false
+    detail: PanelDetail = PanelDetail {}
     open: bool = false, remembered: Set<str> = Set.new()
     pages: std.json.Value = .Null, profile: std.json.Value = .Null, routines: std.json.Value = .Null, models: std.json.Value = .Null
     advanced: bool = false, menu: bool = false, confirming: bool = false, saving: bool = false
@@ -15,7 +17,7 @@ priv fn inspector_restore(mut s: State) {
     let remembered = std.mem.take(mut s.inspector.remembered)
     s.inspector = Inspector { open: shown, remembered: move remembered }
     if !shown { return }
-    rpc(mut s,"inspect-pages","pages/list","${target(s)},\"limit\":3")
+    inspector_load_pages(mut s)
     if s.members.len()>0 {
         s.inspector.name = s.title.clone()
         s.inspector.original_name = s.title.clone()
@@ -25,13 +27,22 @@ priv fn inspector_restore(mut s: State) {
         s.inspector.previous = s.inspector.members.clone()
     } else {
         rpc(mut s, "inspect-profile", "bots/get", target(s))
-        rpc(mut s, "inspect-routines", "routines/list", target(s))
+        inspector_load_routines(mut s)
         if s.work.panel.is_empty() { rpc(mut s, "inspect-machine", "computer/status", target(s)) }
     }
 }
 
 priv fn inspector_input(mut s: State, key: str, value: str) {
+    if s.inspector.saving {return}
+    if key.starts_with("inspect-edit-line:") && panel_index(key)<s.inspector.detail.lines.len() {
+        s.inspector.detail.lines[panel_index(key)]=value.clone()
+    }
+    if key.starts_with("inspect-edit-remove:") && s.inspector.detail.lines.len()>1 {
+        let _=s.inspector.detail.lines.remove(panel_index(key)) ?? ""
+    }
     match key {
+        "inspect-edit-title" => s.inspector.detail.name=value.clone()
+        "inspect-edit-schedule" => s.inspector.detail.schedule=value.clone()
         "inspect-edit-name" => s.inspector.name = value.clone()
         "inspect-edit-task" => s.inspector.task = value.clone()
         "inspect-edit-prompt" => s.inspector.prompt = value.clone()
@@ -71,12 +82,24 @@ priv fn inspector_action(mut s: State, key: str, data: std.json.Value) -> bool {
         rpc(mut s,"inspect-machine","computer/status",target(s))
         return false
     }
+    if key=="notices" && field(data,"type")=="pages" && !s.inspector.saving {
+        inspector_load_pages(mut s)
+        let d=s.inspector.detail
+        if (d.title=="Comments" || d.title=="Page access" || d.title=="Shared pages") && d.review.pending.is_empty() && d.confirm.is_empty() {
+            review_list(mut s,"")
+        }
+    }
     if !key.starts_with("inspect-") { return false }
+    if inspector_detail_action(mut s,key,data) {return true}
     if key == "inspect-profile" || key == "inspect-saved" {
         if field(data,"id") != s.bot { return false }
         s.inspector.profile = data.clone()
+        if !(get(data,"dailyCheckIns").as_bool() ?? true) {s.inspector.show_checks=true}
+        if !(get(data,"crossSpaceCommunication").as_bool() ?? true) {s.inspector.show_cross=true}
+        if (get(data,"autoSpeak").as_bool() ?? false) || !field(data,"voiceId").is_empty() {s.inspector.show_speech=true}
         if key == "inspect-saved" {
             s.inspector.saving = false
+            if s.inspector.detail.title=="Instructions" {s.inspector.detail=PanelDetail {}}
             s.inspector.editing = false
             s.inspector.choosing = false
             rpc(mut s,"list","spaces/list","")
@@ -92,11 +115,12 @@ priv fn inspector_action(mut s: State, key: str, data: std.json.Value) -> bool {
     else if key == "inspect-routine-saved" || key == "inspect-toggled" {
         s.inspector.saving = false
         if key == "inspect-routine-saved" {
+            s.inspector.detail=PanelDetail {}
             s.inspector.routine = false
             s.inspector.task = ""
             s.inspector.prompt = ""
         }
-        rpc(mut s,"inspect-routines","routines/list",target(s))
+        inspector_load_routines(mut s)
     } else if key == "inspect-group-saved" {
         let _ = s.inspector.remembered.remove(s.bot)
         inspector_restore(mut s)
@@ -129,8 +153,7 @@ priv fn inspector_action(mut s: State, key: str, data: std.json.Value) -> bool {
         s.inspector.editing = true
         s.inspector.name = s.title.clone()
     } else if key == "inspect-cancel" { s.inspector.editing = false }
-    else if key == "inspect-new" { s.inspector.routine = true }
-    else if key == "inspect-back" { s.inspector.routine = false }
+    else if key == "inspect-new" && !s.inspector.saving { s.inspector.routine = true }
     else if key == "inspect-days" { s.inspector.weekdays = !s.inspector.weekdays }
     else if key == "inspect-all" { s.inspector.expanded = !s.inspector.expanded }
     else if key == "inspect-model" { s.inspector.choosing = !s.inspector.choosing }
@@ -190,6 +213,16 @@ priv fn inspector_action(mut s: State, key: str, data: std.json.Value) -> bool {
         } else if key == "inspect-replies" {
             let mode = if field(profile,"replyMode") == "messages" { "chat" } else { "messages" }
             inspector_save(mut s,"\"replyMode\":${quote(mode)}")
+        } else if key == "inspect-checks" || key == "inspect-cross" || key == "inspect-speak" {
+            let name=if key=="inspect-checks" {"dailyCheckIns"} else if key=="inspect-cross" {"crossSpaceCommunication"} else {"autoSpeak"}
+            let enabled=get(profile,name).as_bool() ?? (key!="inspect-speak")
+            inspector_save(mut s,"\"$name\":${!enabled}")
+        } else if key=="inspect-primary" && (get(profile,"canBePrimary").as_bool() ?? false) {
+            let enabled=get(profile,"isPrimary").as_bool() ?? false
+            inspector_save(mut s,"\"isPrimary\":${!enabled}")
+        } else if key=="inspect-proactive" && (get(profile,"isPrimary").as_bool() ?? false) {
+            let enabled=get(profile,"proactiveEnabled").as_bool() ?? false
+            inspector_save(mut s,"\"proactiveEnabled\":${!enabled}")
         } else if key == "inspect-fleet" {
             let enabled = get(profile,"fleetManagement").as_bool() ?? true
             inspector_save(mut s,"\"fleetManagement\":${!enabled}")
@@ -197,8 +230,10 @@ priv fn inspector_action(mut s: State, key: str, data: std.json.Value) -> bool {
             inspector_save(mut s,r#""modelProvider":null,"modelId":null,"modelCredentialId":null,"thinkingLevel":null"#)
         } else if key.starts_with("inspect-use:") {
             let i = std.num.parse_u64(std.text.strip_prefix(key,"inspect-use:") ?? "") ?? { return false }
-            let c = s.inspector.models.at(i) ?? { return false }
-            inspector_save(mut s,"\"modelProvider\":${quote(field(c,"provider"))},\"modelId\":${quote(field(c,"modelId"))},\"modelCredentialId\":${quote(field(c,"id"))},\"thinkingLevel\":null")
+            let choices=account_models(s.inspector.models,"main")
+            if i>=choices.len() {return false}
+            let c=choices[i]
+            inspector_save(mut s,"\"modelProvider\":${quote(c.provider)},\"modelId\":${quote(c.model)},\"modelCredentialId\":${quote(c.credential)},\"thinkingLevel\":null")
         } else { return false }
     }
     true
@@ -225,27 +260,15 @@ priv fn inspector_switch(mut v: ui.View<Msg>, t: Theme, key: str, label: str, ch
     v.end(move row)
 }
 
-priv fn inspector_model_name(c: std.json.Value) -> str {
-    let id = field(c,"modelId")
-    let name = field(get(c,"modelLabels"),id)
-    let label = field(c,"label")
-    if id.is_empty() { return label }
-    if !name.is_empty() { return name }
-    if label.is_empty() || label == id { return id }
-    "$id ($label)"
-}
-
-priv fn inspector_model(p: Inspector) -> str {
-    let id = field(p.profile,"modelId")
-    for i in 0..p.models.len() {
-        let c = p.models.at(i) ?? .Null
-        if id.is_empty() {
-            if get(c,"isDefault").as_bool() ?? false { return inspector_model_name(c) }
-        } else if field(c,"provider") == field(p.profile,"modelProvider") && field(c,"modelId") == id {
-            return inspector_model_name(c)
-        }
+priv fn inspector_model(profile:std.json.Value,choices:Vec<AccountModel>)->str {
+    let id=field(profile,"modelId")
+    if id.is_empty() {return "Space default"}
+    let credential=field(profile,"modelCredentialId")
+    for choice in choices {
+        if choice.provider!=field(profile,"modelProvider") || choice.model!=id {continue}
+        if credential.is_empty() || credential==choice.credential {return choice.title.clone()}
     }
-    if id.is_empty() { "Space default" } else { id }
+    "Choose a model"
 }
 
 priv fn inspector_settings(mut v: ui.View<Msg>, s: State, t: Theme, width: f32) {
@@ -261,27 +284,37 @@ priv fn inspector_settings(mut v: ui.View<Msg>, s: State, t: Theme, width: f32) 
     v.end(move heading)
     if p.advanced {
         let settings = v.open_col("settings",ui.Box { pad:ui.Insets.xy(16.0,4.0),style:inspector_card(mut v,s) })
+        if edit {
+            inspector_row(mut v,t,"inspect-instructions","Instructions")
+            inspector_row(mut v,t,"inspect-work","Open work")
+        }
+        let choices=account_models(p.models,"main")
         let model = v.open_row("model",ui.Box { min_h:48.0,align:.Center,gap:12.0 })
         if edit { v.on_click(click("inspect-model","Model")) }
         text(mut v,"label","Model",14.0,0,t.ink)
-        v.text_box("model",inspector_model(p),.Fill,.Hug,v.style(ui.Style { font:ui.Font.sized(14.0,0), color:.Some(t.muted) }))
+        v.text_box("model",inspector_model(profile,choices),.Fill,.Hug,v.style(ui.Style { font:ui.Font.sized(14.0,0), color:.Some(t.muted) }))
         if edit { v.system_symbol("arrow",if p.choosing { "chevron.down" } else { "chevron.right" },15.0,11.0,1,.Color {color:t.muted}) }
         v.end(move model)
         if p.choosing {
             button(mut v,t,"inspect-default","Space default",false)
-            for i in 0..p.models.len() {
-                let c = p.models.at(i) ?? .Null
-                if field(c,"modelId").is_empty() || (get(c,"reconnectRequired").as_bool() ?? false) { continue }
-                button(mut v,t,"inspect-use:$i",elide(mut v,inspector_model_name(c),width-48.0,14.0),false)
+            for i in 0..choices.len() {
+                button(mut v,t,"inspect-use:$i",elide(mut v,choices[i].title,width-48.0,14.0),false)
             }
         }
         inspector_switch(mut v,t,"inspect-notify","Notifications",get(profile,"notifyOnFinish").as_bool() ?? false,enabled)
         inspector_switch(mut v,t,"inspect-own","Own computer",field(profile,"computerMode")=="dedicated",edit && field(profile,"access")!="selected")
         inspector_switch(mut v,t,"inspect-replies","Reply in short texts",field(profile,"replyMode")=="messages",edit)
+        if p.show_speech {inspector_switch(mut v,t,"inspect-speak","Read replies aloud",get(profile,"autoSpeak").as_bool() ?? false,edit)}
         v.end(move settings)
         inspector_heading(mut v,t,"Permissions")
         let permissions = v.open_col("permissions",ui.Box { pad:ui.Insets.xy(16.0,4.0),style:inspector_card(mut v,s) })
         inspector_switch(mut v,t,"inspect-fleet","Manage other bots",get(profile,"fleetManagement").as_bool() ?? false,edit)
+        if s.builtin_tools.len()>0 {inspector_switch(mut v,t,"inspect-user-computer","Use my computer",inspector_computer_allowed(profile),edit)}
+        if get(profile,"canBePrimary").as_bool() ?? false {inspector_switch(mut v,t,"inspect-primary","Primary bot",get(profile,"isPrimary").as_bool() ?? false,edit)}
+        if get(profile,"isPrimary").as_bool() ?? false {inspector_switch(mut v,t,"inspect-proactive","Proactive suggestions",get(profile,"proactiveEnabled").as_bool() ?? false,edit)}
+        if p.show_checks && field(profile,"conversationMode")!="private" {inspector_switch(mut v,t,"inspect-checks","Daily check-ins",get(profile,"dailyCheckIns").as_bool() ?? true,edit)}
+        if p.show_cross {inspector_switch(mut v,t,"inspect-cross","Talk across Spaces",get(profile,"crossSpaceCommunication").as_bool() ?? true,edit)}
+        if edit && s.builtin_tools.len()>0 {inspector_row(mut v,t,"inspect-tools","Built-in tools")}
         v.end(move permissions)
     }
     v.end(move section)
@@ -344,7 +377,10 @@ priv fn inspector_routines(mut v: ui.View<Msg>, s: State, t: Theme, width: f32) 
     }
     for i in 0..list.len() {
         let row = list.at(i) ?? .Null
-        inspector_switch(mut v,t,"inspect-toggle:$i",elide(mut v,field(row,"name"),width-50.0,14.0),get(row,"active").as_bool() ?? false,edit && !s.inspector.saving)
+        let entry=v.open_row_ix(i,ui.Box {align:.Center,gap:4.0})
+        inspector_switch(mut v,t,"inspect-toggle:$i",elide(mut v,field(row,"name"),width-86.0,14.0),get(row,"active").as_bool() ?? false,edit && !s.inspector.saving)
+        if edit {icon(mut v,t,"inspect-routine:$i","Open ${field(row,"name")}","chevron.right",false)}
+        v.end(move entry)
     }
     v.end(move section)
 }
@@ -364,20 +400,17 @@ priv fn inspector_routine_form(mut v: ui.View<Msg>, s: State, t: Theme) {
 
 priv fn inspector_pages(mut v: ui.View<Msg>, s: State, t: Theme, width: f32) {
     let pages = s.inspector.pages
-    if pages.is_null() || (pages.len()==0 && s.members.len()==0) { return }
+    if pages.is_null() { return }
     let section = v.open_col("pages",ui.Box { gap:8.0 })
     inspector_heading(mut v,t,"Pages")
-    if pages.len()==0 {
+    if pages.len()==0 && s.members.len()>0 {
         let note = v.open_col("empty",ui.Box {pad:ui.Insets.xy(4.0,8.0)})
         v.text_box("hint","Pages this group builds for you appear here. Ask for a dashboard, tracker or plan to make one.",.Fill,.Hug,v.style(ui.Style {font:ui.Font.sized(13.0,0),color:.Some(t.muted)}))
         v.end(move note)
     }
-    for i in 0..pages.len() {
-        let item = v.open_row_ix(i,ui.Box { h:.Fixed(24.0),gap:8.0,align:.Center })
-        v.system_symbol("page","doc.text",18.0,14.0,0,.Color {color:t.muted})
-        text(mut v,"title",elide(mut v,field(pages.at(i) ?? .Null,"title"),width-32.0,14.0),14.0,0,t.ink)
-        v.end(move item)
-    }
+    inspector_page_rows(mut v,s,t,width,std.num.min(pages.len(),3u64))
+    if pages.len()>3 {inspector_row(mut v,t,"inspect-page-list","See all pages")}
+    inspector_row(mut v,t,"inspect-shared","Shared with you")
     v.end(move section)
 }
 
@@ -420,6 +453,7 @@ priv fn inspector_group(mut v: ui.View<Msg>, s: State, t: Theme, width: f32) {
     v.end(move members)
     button(mut v,t,"inspect-group",if p.saving { "Saving…" } else { "Save" },true)
     inspector_pages(mut v,s,t,width)
+    inspector_remove(mut v,t,p,"Delete group")
     v.end(move form)
 }
 
@@ -448,19 +482,21 @@ priv fn inspector_view(mut v: ui.View<Msg>, s: State, t: Theme, width: f32) {
     let pane = v.open_stack("inspector",ui.Box { w:.Fixed(width-1.0),h:.Fill,style:fill(mut v,t.bg,0.0) })
     let scrollbar = if p.advanced && !group && !p.routine { 11.0f32 } else { 0.0f32 }
     let content = width-41.0-scrollbar
-    if group || p.routine {
+    let detail=!p.detail.title.is_empty()
+    if group || p.routine || detail {
         let editor = v.open_col("editor",ui.Box { h:.Fill })
         let bar = v.open_row("header",ui.Box { h:.Fixed(62.0),pad:ui.Insets { top:8.0,left:20.0,right:20.0,bottom:18.0 },align:.Center })
-        if group { text(mut v,"title","Group settings",14.0,0,t.muted) }
+        if group && !detail { text(mut v,"title","Group settings",14.0,0,t.muted) }
         else {
             glass_icon(mut v,s,t,"inspect-back","Back","chevron.left")
             v.space()
-            text(mut v,"title","New routine",15.0,1,t.ink)
+            text(mut v,"title",if detail {p.detail.title} else {"New routine"},15.0,1,t.ink)
         }
         v.space()
         glass_icon(mut v,s,t,"inspector-close","Close panel","xmark")
         v.end(move bar)
-        if group { inspector_group(mut v,s,t,content) }
+        if detail {inspector_detail_view(mut v,s,t,content)}
+        else if group { inspector_group(mut v,s,t,content) }
         else { inspector_routine_form(mut v,s,t) }
         v.end(move editor)
     } else {
@@ -502,11 +538,17 @@ priv fn inspector_view(mut v: ui.View<Msg>, s: State, t: Theme, width: f32) {
 // load must not release the save lock on a different request that is still pending.
 priv fn inspector_failed(mut s: State, key: str) -> bool {
     if !s.inspector.open { return true }
+    if key.starts_with("inspect-review:") {
+        if key!=s.inspector.detail.review.pending {return true}
+        s.inspector.detail.review.pending=""
+        s.inspector.saving=false
+        return false
+    }
     if key=="inspect-machine" || key=="inspect-screen" {
         if !s.work.panel.is_empty() { return true }
         if key=="inspect-machine" { s.work.state = "error" }
     }
-    if key=="inspect-saved" || key=="inspect-group-saved" || key=="inspect-routine-saved" || key=="inspect-toggled" || key=="inspect-cleared" {
+    if key=="inspect-work-saved" || key=="inspect-page-saved" || key=="inspect-page-link" || key=="inspect-saved" || key=="inspect-group-saved" || key=="inspect-routine-saved" || key=="inspect-toggled" || key=="inspect-cleared" {
         s.inspector.saving = false
     }
     false
