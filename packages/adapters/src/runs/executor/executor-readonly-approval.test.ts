@@ -571,7 +571,9 @@ function fixture({
     userModelPreference: { findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []) },
     userModelCredential: {
       findMany: vi.fn(async () => (reviewCredential ? [reviewCredential] : [])),
-      findFirst: vi.fn(async () => reviewCredential),
+      findFirst: vi.fn(async () =>
+        reviewCredential ? { ...reviewCredential, userPreferences: [] } : null,
+      ),
     },
     aiDataDecline: { findMany: vi.fn(async () => []) },
     userModelRoleChoice: {
