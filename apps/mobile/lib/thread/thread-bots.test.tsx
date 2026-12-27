@@ -73,6 +73,7 @@ describe("thread roster refresh", () => {
     const observer = new QueryObserver(queryClient, {
       queryKey: ["bots/listArchived"],
       queryFn: read,
+      retry: false,
     });
     const stop = observer.subscribe(() => undefined);
     await act(async () => root.render(createElement(Thread, { botId: "lee" })));
@@ -80,14 +81,19 @@ describe("thread roster refresh", () => {
     await act(async () => state.refreshMentionBots());
     expect(read).toHaveBeenCalledTimes(1);
 
+    active = [lee];
+    read.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => state.refreshMentionBots());
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(state.mentionBots).toEqual([lee, west]);
+
     const archived = deferred<MobileBot[]>();
     answers.push(archived.promise);
-    active = [lee];
     let refresh: Promise<void> | undefined;
     await act(async () => {
       refresh = state.refreshMentionBots();
     });
-    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledTimes(3);
     expect(state.mentionBots).toEqual([lee, west]);
     await act(async () => {
       archived.resolve([west]);
