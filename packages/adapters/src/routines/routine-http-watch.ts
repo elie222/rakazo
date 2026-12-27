@@ -13,13 +13,13 @@ const HTTP_WATCH_BYTES = 1_000_000;
 /** A structured public GET, never a shell command or an authenticated server session. */
 export async function readHttp(
   deps: RoutineWatchDeps,
-  watch: RoutineWatch,
+  watch: Extract<RoutineWatch, { kind: "http" }>,
   routineId: string,
 ): Promise<Reading> {
   let response: Awaited<ReturnType<typeof fetchSafeHttpRequest>>;
   try {
     response = await fetchSafeHttpRequest(
-      watch.url!,
+      watch.url,
       { method: "GET" },
       {
         ...deps.http,
@@ -79,7 +79,7 @@ export function computerWatchProfile(watch: RoutineWatch, native: boolean, crede
   if (watch.kind === "files") return "workspace_files";
   if (native) return "native_shell";
   if (credentials) return "vault_environment";
-  const command = watch.command ?? "";
+  const command = watch.kind === "command" ? watch.command : "";
   const [program, ...args] = command.split(/[ \t]+/);
   if (program !== "curl") {
     if (

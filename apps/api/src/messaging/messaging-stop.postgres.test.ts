@@ -246,7 +246,7 @@ describe.skipIf(!enabled)("a linked owner's stop command (PostgreSQL)", () => {
         name: "Replies",
         prompt: "Answer the message",
         crons: [],
-        messageProvider: "test",
+        subscriptions: [{ kind: "chat", provider: "test" }],
         active: true,
       },
     });

@@ -236,12 +236,12 @@ const textLines = (text: string) => text.split("\n").flatMap((line) => flatProdu
 /** Reads a public web page and compares its visible text with the last check's. */
 export async function checkWebpage(
   http: Pick<SafeWebFetchOptions, "fetch" | "resolveHostname"> | undefined,
-  watch: { url?: string },
+  watch: { url: string },
   previous: RoutineWatchState | null,
   now: Date,
   routineId: string,
 ): Promise<{ changed: boolean; state: RoutineWatchState; notice?: string }> {
-  const { body, contentType } = await fetchWatchedPage(http, watch.url!, routineId, {
+  const { body, contentType } = await fetchWatchedPage(http, watch.url, routineId, {
     name: "web page",
     failureEvent: "routine.webpage_check_failed",
     // Servers that offer both send HTML. A site with only XHTML sends it unasked.
