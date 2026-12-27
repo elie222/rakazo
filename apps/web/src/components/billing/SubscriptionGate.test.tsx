@@ -299,3 +299,50 @@ it("pins billing to the space the account opened in when nothing is selected yet
   expect(container.textContent).toBe("paywall space-a");
   act(() => root.unmount());
 });
+
+it("opens immediately for a returning user with a cached open gate and falls back to paywall if access lapsed", async () => {
+  window.localStorage.setItem("rakazo:billing-open-user", "user-returning");
+  const statusGate = deferred<{ access: boolean }>();
+  api.me.mockResolvedValue({ billingEnabled: true, spaceId: "space-a" });
+  api.status.mockReturnValue(statusGate.promise);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({
+        billing: true,
+        passwordAuth: true,
+        sso: null,
+        passwordReset: false,
+        resetUrl: null,
+      }),
+    ),
+  );
+  vi.resetModules();
+  const { SubscriptionGate } = await import("./SubscriptionGate");
+  const { QueryUserProvider } = await import("../../lib/query/query");
+  const { MemoryRouter } = await import("react-router-dom");
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <QueryUserProvider value="user-returning">
+        <MemoryRouter>
+          <SubscriptionGate fallback={<div>loading</div>}>
+            <div>app</div>
+          </SubscriptionGate>
+        </MemoryRouter>
+      </QueryUserProvider>,
+    );
+  });
+  // Paints immediately while billing.status is still pending.
+  expect(container.textContent).toBe("app");
+
+  // If the background recheck finds access lapsed, switches to paywall and clears the hint.
+  statusGate.resolve({ access: false });
+  await act(async () => {
+    await flush();
+  });
+  expect(container.textContent).toBe("paywall space-a");
+  expect(window.localStorage.getItem("rakazo:billing-open-user")).toBeNull();
+  act(() => root.unmount());
+});

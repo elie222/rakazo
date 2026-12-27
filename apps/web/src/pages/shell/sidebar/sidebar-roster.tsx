@@ -22,6 +22,7 @@ import {
   TooltipTrigger,
 } from "@rakazo/ui-web";
 import { ChevronDown, CircleAlert, Globe, Pencil, Settings, Trash2 } from "lucide-react";
+import { useRef } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { useChatPreload } from "../../../lib/chat/preload-chats";
 import {
@@ -124,33 +125,41 @@ export function SidebarRoster({
   const queries = useSpaceQueries();
   const rpc = useSpaceRpc();
   const currentSpaceId = bootstrapMe?.spaceId ?? null;
-  const unreadPreloadTargets: Array<{ target: ChatTarget; stamp: string }> = [];
+  const pointerOpenedRef = useRef<string | null>(null);
+  const currentSpaceUnreadTargets: Array<{ target: ChatTarget; spaceId: string; stamp: string }> =
+    [];
+  const crossSpaceUnreadTargets: Array<{ target: ChatTarget; spaceId: string; stamp: string }> = [];
   const otherPreloadTargets: ChatTarget[] = [];
   if (currentSpaceId) {
     for (const group of sidebarGroups) {
       for (const item of group.bots) {
-        if (item.chat.spaceId !== currentSpaceId) continue;
+        const isCurrentSpace = item.chat.spaceId === currentSpaceId;
         const isCurrent =
-          item.kind === "bot"
+          isCurrentSpace &&
+          (item.kind === "bot"
             ? !inGroup && active?.id === item.chat.id
-            : inGroup && activeGroup?.id === item.chat.id;
+            : inGroup && activeGroup?.id === item.chat.id);
         if (isCurrent) continue;
         const target: ChatTarget =
           item.kind === "bot" ? { botId: item.chat.id } : { groupId: item.chat.id };
         if (item.chat.unread) {
-          unreadPreloadTargets.push({
+          const entry = {
             target,
+            spaceId: item.chat.spaceId,
             stamp: `${item.chat.updatedAt ?? ""}:${item.chat.preview ?? ""}`,
-          });
-        } else {
+          };
+          if (isCurrentSpace) currentSpaceUnreadTargets.push(entry);
+          else if (crossSpaceUnreadTargets.length < 6) crossSpaceUnreadTargets.push(entry);
+        } else if (isCurrentSpace) {
           otherPreloadTargets.push(target);
         }
       }
     }
   }
-  // Warm unread chats first, then remaining sidebar chats in rendered order.
+  const unreadPreloadTargets = [...currentSpaceUnreadTargets, ...crossSpaceUnreadTargets];
+  // Warm current-Space unread chats first, then remaining sidebar chats in rendered order.
   const preloadTargets: ChatTarget[] = [
-    ...unreadPreloadTargets.map((entry) => entry.target),
+    ...currentSpaceUnreadTargets.map((entry) => entry.target),
     ...otherPreloadTargets,
   ];
   const onPrefetchChat = useChatPreload({
@@ -454,16 +463,34 @@ export function SidebarRoster({
                                 : { groupId: item.chat.id },
                             )
                     }
-                    onMouseDown={
+                    onPointerDown={
                       selected
                         ? undefined
-                        : () =>
+                        : (event) => {
+                            if (
+                              event.pointerType === "mouse" &&
+                              event.button === 0 &&
+                              !event.metaKey &&
+                              !event.ctrlKey &&
+                              !event.shiftKey &&
+                              !event.altKey &&
+                              item.chat.spaceId === currentSpaceId
+                            ) {
+                              const path =
+                                item.kind === "bot"
+                                  ? `/app/${item.chat.id}`
+                                  : `/app/g/${item.chat.id}`;
+                              pointerOpenedRef.current = `${item.chat.spaceId}:${path}`;
+                              openSpaceChat(item.chat.spaceId, path);
+                              return;
+                            }
                             onPrefetchChat?.(
                               item.chat.spaceId,
                               item.kind === "bot"
                                 ? { botId: item.chat.id }
                                 : { groupId: item.chat.id },
-                            )
+                            );
+                          }
                     }
                     onFocus={
                       selected
@@ -477,10 +504,14 @@ export function SidebarRoster({
                             )
                     }
                     onClick={() => {
-                      openSpaceChat(
-                        item.chat.spaceId,
-                        item.kind === "bot" ? `/app/${item.chat.id}` : `/app/g/${item.chat.id}`,
-                      );
+                      const path =
+                        item.kind === "bot" ? `/app/${item.chat.id}` : `/app/g/${item.chat.id}`;
+                      const key = `${item.chat.spaceId}:${path}`;
+                      if (pointerOpenedRef.current === key) {
+                        pointerOpenedRef.current = null;
+                        return;
+                      }
+                      openSpaceChat(item.chat.spaceId, path);
                     }}
                     // Focus the row so closing the menu returns focus here.
                     onContextMenu={(event) => event.currentTarget.focus()}

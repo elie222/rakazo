@@ -11,6 +11,7 @@ import { peekInitialBootstrap } from "../../lib/bootstrap";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import type { SupportChat } from "../../lib/platform/support-chat";
 import { useSupportChat } from "../../lib/platform/support-chat";
+import { useQueryUserId } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { createSpaceRpc, rpc, SPACE_SELECTED_EVENT, selectedSpaceId } from "../../lib/query/rpc";
 import { useEventListener } from "../../lib/use-event-listener";
@@ -52,10 +53,31 @@ function gateFor(status: BillingStatus, client: RpcClient, spaceId: string | nul
   return { kind: status.access ? "open" : "paywall", status, client, spaceId };
 }
 
+const BILLING_OPEN_USER_KEY = "rakazo:billing-open-user";
+
+function hasCachedOpenGate(userId: string | null): boolean {
+  if (!userId) return false;
+  try {
+    return window.localStorage.getItem(BILLING_OPEN_USER_KEY) === userId;
+  } catch {
+    return false;
+  }
+}
+
+function setCachedOpenGate(userId: string | null, open: boolean): void {
+  try {
+    if (open && userId) window.localStorage.setItem(BILLING_OPEN_USER_KEY, userId);
+    else window.localStorage.removeItem(BILLING_OPEN_USER_KEY);
+  } catch {
+    // Ignore storage failures in private mode.
+  }
+}
+
 /**
  * Holds the app behind the paywall when the deployment bills. Self-hosted
  * installs only make the capabilities request. Enforcement belongs to the API,
- * so a failed lookup here falls through to the app.
+ * so a failed lookup here falls through to the app. Returning users whose last
+ * verified gate was open paint immediately while this effect rechecks in the background.
  */
 export function SubscriptionGate({
   children,
@@ -64,7 +86,10 @@ export function SubscriptionGate({
   children: ReactNode;
   fallback: ReactNode;
 }) {
-  const [state, setState] = useState<GateState>({ kind: "loading" });
+  const userId = useQueryUserId();
+  const [state, setState] = useState<GateState>(() =>
+    hasCachedOpenGate(userId) ? { kind: "open" } : { kind: "loading" },
+  );
   // This tab's organization. Another tab can select another one at any time; only a switch made
   // here (SPACE_SELECTED_EVENT) moves billing with it.
   const tabSpaceId = useRef<string | null>(null);
@@ -110,12 +135,14 @@ export function SubscriptionGate({
       })
       .catch((): GateState => ({ kind: "open" }))
       .then((next) => {
-        if (active) setState(next);
+        if (!active) return;
+        setCachedOpenGate(userId, next.kind === "open");
+        setState(next);
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [userId]);
 
   // Once billing has answered, checks keep running, even after a later read fails and the gate
   // drops its status.
