@@ -176,8 +176,6 @@ jobs:
       - name: Fuses and native smoke test
         working-directory: apps/desktop
         run: |
-          npx --no-install @electron/fuses read --app out/win-unpacked/Rakazo.exe | tee fuses.txt
-          grep -q "RunAsNode is Disabled" fuses.txt
           node scripts/verify-fuses.cjs out/win-unpacked/Rakazo.exe
           out/win-unpacked/Rakazo.exe --native-smoke-test
       - name: Postgres
@@ -194,12 +192,16 @@ jobs:
         run: |
           node -e '
             const fs = require("node:fs"), path = require("node:path");
-            const { flipFuses, FuseVersion, FuseV1Options } = require("@electron/fuses");
+            const fuses = require("@electron/fuses");
             const target = path.join(process.env.RUNNER_TEMP, "electron-check");
+            const exe = path.join(target, "electron.exe");
             fs.cpSync(path.dirname(require("electron")), target, { recursive: true });
-            flipFuses(path.join(target, "electron.exe"), { version: FuseVersion.V1, [FuseV1Options.RunAsNode]: false });
+            (async () => {
+              await fuses.flipFuses(exe, { version: fuses.FuseVersion.V1, [fuses.FuseV1Options.RunAsNode]: false });
+              const wire = await fuses.getCurrentFuseWire(exe);
+              if (wire[fuses.FuseV1Options.RunAsNode] !== "0".charCodeAt(0)) throw new Error("RunAsNode is still on");
+            })().catch((error) => { console.error(error); process.exit(1); });
           '
-          npx --no-install @electron/fuses read --app "$RUNNER_TEMP/electron-check/electron.exe" | grep -q "RunAsNode is Disabled"
           mkdir -p out/utility-check
           pnpm exec esbuild scripts/utility-process-check.ts --bundle --platform=node --format=esm \
             --target=node24 --outfile=out/utility-check/main.mjs --external:electron --external:koffi \
