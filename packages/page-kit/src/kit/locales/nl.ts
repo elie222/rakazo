@@ -55,6 +55,7 @@ export const nl: Messages = {
   map: "Kaart",
   noPosition: "Geen positie op de kaart",
   mapIncomplete: "De kaart kon niet volledig worden geladen. Probeer het later opnieuw.",
+  noMap: "Hier kan geen kaart worden getoond.",
   photos: { one: "{count} foto", other: "{count} foto's" },
   slideOf: "{n} van {total}",
   showPhoto: "Foto {n} tonen",

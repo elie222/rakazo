@@ -55,6 +55,7 @@ export const th: Messages = {
   map: "แผนที่",
   noPosition: "ไม่มีตำแหน่งบนแผนที่",
   mapIncomplete: "โหลดแผนที่ได้ไม่ครบ ลองอีกครั้งในภายหลัง",
+  noMap: "ไม่สามารถแสดงแผนที่ที่นี่ได้",
   photos: { other: "รูปภาพ {count} รูป" },
   slideOf: "{n} จาก {total}",
   showPhoto: "แสดงรูปภาพที่ {n}",

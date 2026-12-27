@@ -55,6 +55,7 @@ export const he: Messages = {
   map: "מפה",
   noPosition: "אין מיקום במפה",
   mapIncomplete: "לא ניתן היה לטעון את המפה במלואה. כדאי לנסות שוב מאוחר יותר.",
+  noMap: "לא ניתן להציג כאן מפה.",
   photos: { one: "תמונה אחת", two: "{count} תמונות", other: "{count} תמונות" },
   slideOf: "{n} מתוך {total}",
   showPhoto: "הצגת תמונה {n}",

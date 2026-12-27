@@ -101,7 +101,7 @@ function inLanguage(style: StyleSpecification, tag: string): StyleSpecification 
 }
 
 /** The smallest box around the points, over the date line where that is shorter. */
-function around(points: LatLng[]): [LngLat, LngLat] {
+export function around(points: LatLng[]): [LngLat, LngLat] {
   const lats = points.map(([lat]) => lat);
   const lngs = points.map(([, lng]) => lng).sort((a, b) => a - b);
   let west = lngs[0]!;
@@ -112,7 +112,8 @@ function around(points: LatLng[]): [LngLat, LngLat] {
   });
   return [
     [west, Math.min(...lats)],
-    [west + 360 - gap, Math.max(...lats)],
+    // Rounding must not put the east end before the west one: that is the whole world.
+    [west + Math.max(0, 360 - gap), Math.max(...lats)],
   ];
 }
 
@@ -152,7 +153,47 @@ function letPageScroll(box: HTMLElement) {
   );
 }
 
+/** How many maps stay drawn off the screen too: phones drop the oldest of about eight. */
+const DRAWN_MAPS = 6;
+const maps = new Map<Element, (near: boolean) => void>();
+const onScreen = new Set<Element>();
+let lastSeen: Element[] = [];
+
+/** The maps on the screen are drawn, and those nearest to them up to the number kept. */
+function chooseMaps() {
+  if (onScreen.size > 0) lastSeen = [...onScreen];
+  const from = lastSeen.map((map) => map.getBoundingClientRect().top);
+  const away = [...maps.keys()].map((map) => {
+    const { top, height } = map.getBoundingClientRect();
+    return { map, by: height ? Math.min(...from.map((at) => Math.abs(top - at))) : Infinity };
+  });
+  away.sort((a, b) => a.by - b.by);
+  away.forEach(({ map }, index) => {
+    maps.get(map)!(index < DRAWN_MAPS || onScreen.has(map));
+  });
+}
+
+let screen: IntersectionObserver | undefined;
+function watchMap(map: Element, setNear: (near: boolean) => void) {
+  screen ??= new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (isIntersecting) onScreen.add(target);
+      else onScreen.delete(target);
+    }
+    chooseMaps();
+  });
+  maps.set(map, setNear);
+  screen.observe(map);
+  return () => {
+    screen?.unobserve(map);
+    maps.delete(map);
+    onScreen.delete(map);
+    chooseMaps();
+  };
+}
+
 type Place = Marker & { point?: LatLng; number: number; name: string; tone: number };
+type View = { center: LngLat; zoom: number };
 type Shown = { places: Place[]; lines: LatLng[][]; center?: LatLng; zoom?: number };
 
 const lngLat = ([lat, lng]: LatLng): LngLat => [lng, lat];
@@ -184,8 +225,16 @@ function createMap(box: HTMLElement, style: StyleSpecification, words: Words) {
   return map;
 }
 
-/** Puts the places and routes on the map and shows them all; returns how to take them off. */
-function drawPlaces(map: StreetMap, { places, lines, center, zoom }: Shown) {
+/**
+ * Puts the places and routes on the map and returns how to take them off. Shows them all, or what
+ * the reader last saw of them.
+ */
+function drawPlaces(
+  map: StreetMap,
+  { places, lines, center, zoom }: Shown,
+  rtl: boolean,
+  seen?: View,
+) {
   const { Marker, Popup } = window.RakazoMap!;
   const popup = new Popup({ offset: 16, closeButton: false, maxWidth: "240px" });
   let opened: HTMLElement | undefined;
@@ -257,6 +306,18 @@ function drawPlaces(map: StreetMap, { places, lines, center, zoom }: Shown) {
     },
   });
 
+  const undraw = () => {
+    popup.remove();
+    for (const pin of pins) pin.remove();
+    // Nothing to take off a map that was itself removed.
+    if (!map.getLayer("rakazo-routes")) return;
+    map.removeLayer("rakazo-routes");
+    map.removeSource("rakazo-routes");
+  };
+  if (seen) {
+    map.jumpTo(seen);
+    return undraw;
+  }
   // A given center stays in the middle: every point also counts on its far side.
   const framed = center
     ? [
@@ -267,29 +328,30 @@ function drawPlaces(map: StreetMap, { places, lines, center, zoom }: Shown) {
         ]),
       ]
     : points;
-  map.fitBounds(around(framed), { padding: 48, maxZoom: 16, animate: false });
+  // The zoom buttons cover no pin.
+  const [left, right] = rtl ? [88, 48] : [48, 88];
+  const padding = { top: 48, bottom: 48, left, right };
+  map.fitBounds(around(framed), { padding, maxZoom: 16, animate: false });
   map.jumpTo({
     ...(center && { center: lngLat(center) }),
     ...(Number.isFinite(zoom) && { zoom: clamp(zoom!, 0, 20) }),
   });
 
-  return () => {
-    popup.remove();
-    for (const pin of pins) pin.remove();
-    // Nothing to take off a map that was itself removed.
-    if (!map.getLayer("rakazo-routes")) return;
-    map.removeLayer("rakazo-routes");
-    map.removeSource("rakazo-routes");
-  };
+  return undraw;
 }
 
 /** Places on a street map, with every place listed below it. Without a map the list is all. */
 export function PlaceMap({ center, zoom, height = 360, markers, legend = true, routes }: MapProps) {
   const words = useWords();
+  const root = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const seen = useRef<View & { drawn: string }>(undefined);
   const [style, setStyle] = useState<StyleSpecification>();
   const [map, setMap] = useState<StreetMap>();
+  const [near, setNear] = useState(false);
   const [incomplete, setIncomplete] = useState(false);
+  const [dropped, setDropped] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const markerItems = objectItems(markers);
   const categories = [...new Set(markerItems.flatMap((place) => place.category || []))];
@@ -326,7 +388,7 @@ export function PlaceMap({ center, zoom, height = 360, markers, legend = true, r
       ([text]) => {
         if (!closed) setStyle(inLanguage(JSON.parse(text), words.intl));
       },
-      () => {},
+      () => setFailed(true),
     );
     return () => {
       closed = true;
@@ -334,8 +396,10 @@ export function PlaceMap({ center, zoom, height = 360, markers, legend = true, r
     };
   }, [wanted, words]);
 
+  useEffect(() => (style && root.current ? watchMap(root.current, setNear) : undefined), [style]);
+
   useEffect(() => {
-    if (!style || !box.current) return;
+    if (!style || !near || !box.current) return;
     let created: StreetMap;
     try {
       created = createMap(box.current, style, words);
@@ -347,6 +411,10 @@ export function PlaceMap({ center, zoom, height = 360, markers, legend = true, r
     }
     letPageScroll(box.current);
     created.once("style.load", () => setMap(created));
+    // The browser may drop a drawing, for one more than it keeps or while the app is away.
+    let open = true;
+    created.on("webglcontextlost", () => setDropped(open));
+    created.on("webglcontextrestored", () => setDropped(false));
     // A tile that arrived but cannot be read.
     created.on("error", (event) => {
       if ("tile" in event) setIncomplete(true);
@@ -357,18 +425,35 @@ export function PlaceMap({ center, zoom, height = 360, markers, legend = true, r
     created.on("resize", measure);
     measure();
     return () => {
+      open = false;
+      setDropped(false);
       setMap(undefined);
       created.remove();
     };
-  }, [style, words]);
+  }, [style, words, near]);
 
-  useEffect(() => (map ? drawPlaces(map, JSON.parse(drawn)) : undefined), [map, drawn]);
+  useEffect(() => {
+    if (!map) return;
+    const last = seen.current?.drawn === drawn ? seen.current : undefined;
+    const undraw = drawPlaces(map, JSON.parse(drawn), words.dir === "rtl", last);
+    return () => {
+      const { lng, lat } = map.getCenter();
+      seen.current = { drawn, center: [lng, lat], zoom: map.getZoom() };
+      undraw();
+    };
+  }, [map, drawn, words]);
 
   if (!wanted && places.length === 0) return null;
+  const note =
+    wanted && (incomplete || dropped)
+      ? words.t("mapIncomplete")
+      : failed && places.length === 0
+        ? words.t("noMap")
+        : undefined;
   return (
-    <div className="rk-map">
+    <div ref={root} className="rk-map">
       {style ? (
-        <figure>
+        <figure hidden={dropped}>
           <div
             ref={box}
             className="rk-map-card"
@@ -377,17 +462,17 @@ export function PlaceMap({ center, zoom, height = 360, markers, legend = true, r
           <figcaption>{creditOf(style)}</figcaption>
         </figure>
       ) : null}
-      {wanted && incomplete ? (
+      {note ? (
         <p className="rk-map-note" role="status">
-          {words.t("mapIncomplete")}
+          {note}
         </p>
       ) : null}
       {style && legend !== false ? <Legend names={categories} dots /> : null}
       <Rows
         rows={places.map((place) => ({
           lead: place.number,
-          title: place.name,
-          status: place.point ? undefined : { label: words.t("noPosition") },
+          title: place.name || words.t("noPosition"),
+          status: place.point || !place.name ? undefined : { label: words.t("noPosition") },
           detail: place.detail,
           meta: place.category,
         }))}
@@ -422,5 +507,5 @@ export const MAP_CSS = `
 .rk-map .maplibregl-ctrl-group button+button{border-top-color:var(--rk-hairline)}
 [data-theme=dark] .rk-map .maplibregl-ctrl-icon{filter:invert(1)}
 .rk-map :is(button,canvas):focus-visible{outline:2px solid var(--rk-accent);outline-offset:-2px}
-@media print{.rk-map .rk-map-card{width:var(--drawn)}.rk-map figcaption{text-align:start}.rk-map .maplibregl-control-container{display:none}}
+@media print{.rk-map figure:not(:has(canvas)){display:none}.rk-map .rk-map-card{width:var(--drawn)}.rk-map figcaption{text-align:start}.rk-map .maplibregl-control-container{display:none}}
 `;

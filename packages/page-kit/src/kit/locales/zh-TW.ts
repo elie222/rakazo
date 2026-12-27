@@ -55,6 +55,7 @@ export const zhTW: Messages = {
   map: "地圖",
   noPosition: "地圖上沒有位置",
   mapIncomplete: "地圖無法完整載入。請稍後再試。",
+  noMap: "此處無法顯示地圖。",
   photos: { other: "{count} 張照片" },
   slideOf: "第 {n} 張，共 {total} 張",
   showPhoto: "顯示第 {n} 張照片",

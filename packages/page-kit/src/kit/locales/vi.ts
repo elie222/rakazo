@@ -55,6 +55,7 @@ export const vi: Messages = {
   map: "Bản đồ",
   noPosition: "Không có vị trí trên bản đồ",
   mapIncomplete: "Không thể tải đầy đủ bản đồ. Hãy thử lại sau.",
+  noMap: "Không thể hiển thị bản đồ ở đây.",
   photos: { other: "{count} ảnh" },
   slideOf: "{n} / {total}",
   showPhoto: "Hiện ảnh {n}",

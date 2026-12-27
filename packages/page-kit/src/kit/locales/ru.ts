@@ -55,6 +55,7 @@ export const ru: Messages = {
   map: "Карта",
   noPosition: "Нет позиции на карте",
   mapIncomplete: "Не удалось полностью загрузить карту. Повторите попытку позже.",
+  noMap: "Здесь нельзя показать карту.",
   photos: {
     one: "{count} фотография",
     few: "{count} фотографии",

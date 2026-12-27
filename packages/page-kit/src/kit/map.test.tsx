@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkPageSource } from "../validate.js";
-import { PlaceMap } from "./map.js";
+import { around, PlaceMap } from "./map.js";
 
 // The map itself is drawn in apps/web/e2e/pages/page-map.spec.ts.
 const posted: { id: string; file: string }[] = [];
@@ -48,6 +48,7 @@ describe("page map", () => {
             { lat: 139.7, lng: 35.6, label: "Swapped", detail: "Closed Mondays" },
             { lat: "48.8" as never, lng: 2.3, label: "Text" },
             { label: "Unknown" },
+            { detail: "Nothing else" },
           ]}
         />,
       ),
@@ -58,8 +59,45 @@ describe("page map", () => {
       "3Swapped · No map positionClosed Mondays",
       "4Text · No map position",
       "5Unknown · No map position",
+      "6No map positionNothing else",
     ]);
     expect(posted.map(({ file }) => file)).toContain("library");
+  });
+
+  it("frames one spot as a spot, whatever its longitude", () => {
+    for (let at = -1_800_000; at <= 1_800_000; at += 37) {
+      const lng = at / 10_000;
+      for (const spot of [
+        [[40, lng]],
+        [
+          [40, lng],
+          [40, lng],
+        ],
+      ] as [number, number][][]) {
+        const [[west], [east]] = around(spot);
+        if (!(east >= west && east - west < 1e-6)) throw new Error(`${lng}: ${west} to ${east}`);
+      }
+    }
+  });
+
+  it("says so when a route has no map to be drawn on", async () => {
+    act(() =>
+      root.render(
+        <PlaceMap
+          routes={[
+            {
+              points: [
+                [0, 0],
+                [1, 1],
+              ],
+            },
+          ]}
+        />,
+      ),
+    );
+    expect(host.querySelector("[role=status]")).toBeNull();
+    await answer({ off: true });
+    expect(host.textContent).toBe("A map can't be shown here.");
   });
 
   it("asks for no map without a usable position", () => {

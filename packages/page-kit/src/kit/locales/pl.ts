@@ -55,6 +55,7 @@ export const pl: Messages = {
   map: "Mapa",
   noPosition: "Brak pozycji na mapie",
   mapIncomplete: "Nie udało się w pełni wczytać mapy. Spróbuj ponownie później.",
+  noMap: "Nie można tu wyświetlić mapy.",
   photos: {
     one: "{count} zdjęcie",
     few: "{count} zdjęcia",

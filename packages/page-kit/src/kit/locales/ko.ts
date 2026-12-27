@@ -55,6 +55,7 @@ export const ko: Messages = {
   map: "지도",
   noPosition: "지도 위치 없음",
   mapIncomplete: "지도를 완전히 불러오지 못했습니다. 나중에 다시 시도하세요.",
+  noMap: "여기에는 지도를 표시할 수 없습니다.",
   photos: { other: "사진 {count}장" },
   slideOf: "{total}개 중 {n}번째",
   showPhoto: "사진 {n} 보기",

@@ -13,6 +13,8 @@ const TIMEOUT_MS = 10_000;
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 /** Tile addresses carry the version of the map data, which a source replaces as it updates. */
 const STYLE_TTL_MS = 60 * MINUTE_MS;
+/** The other kinds hold a picture, film or drawing of their own, and are left out. */
+const TILE_SOURCES = new Set(["vector", "raster", "raster-dem"]);
 const MAX_REDIRECTS = 3;
 const MAX_CREDIT_LENGTH = 1000;
 /** What a style without a font of its own is drawn in. */
@@ -23,8 +25,8 @@ const HEADERS = { "x-content-type-options": "nosniff" };
 type Style = {
   /** The style with every address replaced by a name `fileUrl` knows. */
   shown: string;
-  /** Tile address templates by source. */
-  tiles: Map<string, string>;
+  /** Tile address templates and zoom levels by source. */
+  tiles: Map<string, { address: string; minzoom: number; maxzoom: number }>;
   /** Font lists the style draws with, and their address template. */
   fonts: Set<string>;
   glyphs?: string;
@@ -35,11 +37,12 @@ type Style = {
 /** Where one of the style's files is; undefined for anything the style does not name. */
 export function fileUrl(style: Style, [kind, name = "", ...rest]: string[]): string | undefined {
   if (kind === "tile" && rest.length === 3) {
-    const template = style.tiles.get(name);
-    if (!template || !rest.every((part) => /^(0|[1-9]\d{0,7})$/.test(part))) return undefined;
+    const source = style.tiles.get(name);
+    if (!source || !rest.every((part) => /^(0|[1-9]\d{0,7})$/.test(part))) return undefined;
     const [z, x, y] = rest.map(Number) as [number, number, number];
-    if (z > 24 || x >= 2 ** z || y >= 2 ** z) return undefined;
-    return template.replace("{z}", `${z}`).replace("{x}", `${x}`).replace("{y}", `${y}`);
+    const drawn = z >= source.minzoom && z <= source.maxzoom;
+    if (!drawn || x >= 2 ** z || y >= 2 ** z) return undefined;
+    return source.address.replace("{z}", `${z}`).replace("{x}", `${x}`).replace("{y}", `${y}`);
   }
   if (kind === "font" && rest.length === 1 && style.glyphs && style.fonts.has(name)) {
     const start = Number(/^(\d{1,5})-\d{1,5}$/.exec(rest[0]!)?.[1]);
@@ -66,6 +69,25 @@ function fontLists(value: unknown): string[] {
   return value.flatMap(fontLists);
 }
 
+/** A map credit as text: its links stay behind. */
+const creditText = (credit: string) =>
+  credit
+    .replace(/<[^>]*>/g, "")
+    .replace(/\S*:\/\/\S*/g, "")
+    .slice(0, MAX_CREDIT_LENGTH);
+
+type Layer = {
+  id: string;
+  type: string;
+  source?: string;
+  "source-layer"?: string;
+  minzoom?: number;
+  maxzoom?: number;
+  filter?: unknown;
+  layout?: Record<string, unknown>;
+  paint?: Record<string, unknown>;
+};
+
 /** Reads a style and its sources, and keeps their addresses here instead of in the page. */
 async function loadStyle(
   address: string,
@@ -78,23 +100,33 @@ async function loadStyle(
   const signs: Style["signs"] = new Map();
   const credits = new Set<string>();
   const sources: Record<string, unknown> = {};
+  // Only what is known to hold no address is passed on, because one can carry the operator's key.
   for (const [name, written] of Object.entries<Record<string, unknown>>(style.sources)) {
+    if (!TILE_SOURCES.has(String(written.type))) continue;
     const { url, ...own } = written;
     const listed = typeof url === "string" ? await json(new URL(url, address).href) : {};
     const source = { ...listed, ...own };
-    if (source.attribution) credits.add(String(source.attribution).slice(0, MAX_CREDIT_LENGTH));
-    if (!Array.isArray(source.tiles)) {
-      sources[name] = own;
-      continue;
-    }
-    tiles.set(name, new URL(String(source.tiles[0]), address).href.replace(/%7B(\w)%7D/gi, "{$1}"));
-    const { type, minzoom, maxzoom, bounds, scheme, tileSize, encoding } = source;
+    if (!Array.isArray(source.tiles)) continue;
+    if (source.attribution) credits.add(creditText(String(source.attribution)));
+    const { type, bounds, scheme, tileSize, encoding } = source;
+    const [minzoom, maxzoom] = [Number(source.minzoom ?? 0), Number(source.maxzoom ?? 22)];
+    tiles.set(name, {
+      address: new URL(String(source.tiles[0]), address).href.replace(/%7B(\w)%7D/gi, "{$1}"),
+      minzoom,
+      maxzoom,
+    });
     sources[name] = {
       ...{ type, minzoom, maxzoom, bounds, scheme, tileSize, encoding },
       tiles: [`map://${theme}/tile/${encodeURIComponent(name)}/{z}/{x}/{y}`],
     };
   }
-  const layers: { layout?: Record<string, unknown> }[] = style.layers;
+  const layers = (style.layers as Layer[]).flatMap((layer) => {
+    if (layer.source !== undefined && !tiles.has(layer.source)) return [];
+    const { id, type, source, minzoom, maxzoom, filter, layout, paint } = layer;
+    const own = { id, type, source, "source-layer": layer["source-layer"], minzoom, maxzoom };
+    const shown = { ...own, filter, layout, paint };
+    return JSON.stringify(shown).includes("://") ? [] : [shown];
+  });
   const listedSigns: { id: string; url: string }[] =
     typeof style.sprite === "string"
       ? [{ id: "default", url: style.sprite }]
@@ -111,8 +143,9 @@ async function loadStyle(
     ),
     glyphs,
     shown: JSON.stringify({
-      ...style,
+      version: 8,
       sources,
+      layers,
       sprite: listedSigns.map(({ id }) => ({
         id,
         url: `map://${theme}/signs/${encodeURIComponent(id)}`,

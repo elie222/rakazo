@@ -55,6 +55,7 @@ export const it: Messages = {
   map: "Mappa",
   noPosition: "Nessuna posizione sulla mappa",
   mapIncomplete: "Impossibile caricare completamente la mappa. Riprova più tardi.",
+  noMap: "Qui non è possibile mostrare una mappa.",
   photos: { one: "{count} foto", other: "{count} foto" },
   slideOf: "{n} di {total}",
   showPhoto: "Mostra foto {n}",

@@ -23,7 +23,7 @@ const field = (tag: number, value: number | number[] | string): number[] => {
   return [(tag << 3) | 2, ...varint(bytes.length), ...bytes];
 };
 const zigzag = (value: number) => varint(value < 0 ? -value * 2 - 1 : value * 2);
-/** One street across the tile, named in two languages, in the vector tile format. */
+/** One street across the tile and further down again, named in two languages, in the vector tile format. */
 const STREET = Buffer.from(
   field(3, [
     ...field(15, 2),
@@ -31,7 +31,15 @@ const STREET = Buffer.from(
     ...field(2, [
       ...field(2, [0, 0, 1, 1]),
       ...field(3, 2),
-      ...field(4, [9, ...zigzag(0), ...zigzag(2048), 10, ...zigzag(4096), ...zigzag(0)]),
+      ...field(4, [
+        9,
+        ...zigzag(0),
+        ...zigzag(2048),
+        10,
+        ...zigzag(4096),
+        ...zigzag(0),
+        ...[9, ...zigzag(-4096), ...zigzag(1434), 10, ...zigzag(4096), ...zigzag(0)],
+      ]),
     ]),
     ...field(3, "name"),
     ...field(3, "name:ar"),
@@ -274,6 +282,62 @@ test("a world trip and a route over the date line are drawn", async ({ page }) =
   expect(xs).toEqual([...xs].sort((a, b) => a - b));
   expect(xs[0]!).toBeGreaterThan(card.x);
   expect(xs[2]!).toBeLessThan(card.x + card.width);
+});
+
+test("one usable place opens on its street", async ({ page }) => {
+  const { frame, asked } = await openMap(page, {
+    map: `<PlaceMap markers={[{ lat: 40.7532, lng: -73.9822, label: "Library" }, { label: "Unknown" }]} />`,
+  });
+  const zooms = () => asked.flatMap((file) => /tile\/streets\/(\d+)/.exec(file)?.[1] ?? []);
+  await expect.poll(zooms).toContain("14");
+  await expect(pins(frame)).toBeInViewport();
+});
+
+test("every map scrolled to is drawn, and comes back as the reader left it", async ({ page }) => {
+  const { frame } = await openMap(page, {
+    map: `{Array.from({ length: 20 }, (_, day) => <Section key={day} heading={"Day " + (day + 1)}><PlaceMap markers={${PARKS}} /></Section>)}`,
+  });
+  const maps = frame.locator(".rk-map");
+  const canvas = (day: number) => maps.nth(day).locator("canvas");
+  await expect(canvas(0)).toBeVisible();
+  const wide = async () => {
+    const [one, two] = [0, 1].map((pin) => maps.first().locator(".rk-map-pin").nth(pin));
+    return (await two!.boundingBox())!.x - (await one!.boundingBox())!.x;
+  };
+  const before = await wide();
+  await maps.first().getByRole("button", { name: "Zoom in" }).click();
+  await expect.poll(wide).toBeGreaterThan(before * 1.9);
+  const zoomed = await wide();
+
+  for (let day = 1; day < 20; day += 1) {
+    await maps.nth(day).scrollIntoViewIfNeeded();
+    await expect(canvas(day)).toBeVisible();
+    expect(await frame.locator("canvas").count()).toBeLessThanOrEqual(7);
+  }
+  await expect(canvas(0)).toHaveCount(0);
+  await maps.first().scrollIntoViewIfNeeded();
+  await expect(canvas(0)).toBeVisible();
+  await expect.poll(wide).toBeCloseTo(zoomed, 0);
+  await expect(frame.locator(".rk-map-note")).toHaveCount(0);
+});
+
+test("a drawing the browser drops leaves the list and a message", async ({ page }) => {
+  const { frame } = await openMap(page, { map: `<PlaceMap markers={${PARKS}} />` });
+  await expect.poll(() => street(frame)).toBeGreaterThan(500);
+  const lose = (name: "loseContext" | "restoreContext") =>
+    frame.locator("canvas").evaluate((canvas: HTMLCanvasElement, call) => {
+      const held = window as unknown as { lost?: WEBGL_lose_context };
+      held.lost ??= canvas.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
+      held.lost[call]();
+    }, name);
+  await lose("loseContext");
+  await expect(frame.locator(".rk-map-note")).toContainText("couldn't load fully");
+  await expect(frame.locator(".rk-map-card")).toBeHidden();
+  await expect(frame.locator(".rk-row")).toHaveCount(3);
+  // A phone gives the drawing back when its app returns.
+  await lose("restoreContext");
+  await expect(frame.locator(".rk-map-note")).toHaveCount(0);
+  await expect.poll(() => street(frame)).toBeGreaterThan(500);
 });
 
 test("a reached limit is said, and what is drawn stays", async ({ page }) => {

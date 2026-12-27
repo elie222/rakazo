@@ -55,6 +55,7 @@ export const id: Messages = {
   map: "Peta",
   noPosition: "Tidak ada posisi di peta",
   mapIncomplete: "Peta tidak dapat dimuat sepenuhnya. Coba lagi nanti.",
+  noMap: "Peta tidak dapat ditampilkan di sini.",
   photos: { other: "{count} foto" },
   slideOf: "{n} dari {total}",
   showPhoto: "Tampilkan foto {n}",

@@ -55,6 +55,7 @@ export const uk: Messages = {
   map: "Карта",
   noPosition: "Немає позиції на карті",
   mapIncomplete: "Не вдалося повністю завантажити карту. Спробуйте пізніше.",
+  noMap: "Тут неможливо показати карту.",
   photos: {
     one: "{count} фото",
     few: "{count} фото",

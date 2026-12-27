@@ -55,6 +55,7 @@ export const zhCN: Messages = {
   map: "地图",
   noPosition: "地图上无位置",
   mapIncomplete: "地图未能完全加载。请稍后重试。",
+  noMap: "此处无法显示地图。",
   photos: { other: "{count} 张照片" },
   slideOf: "第 {n} 张，共 {total} 张",
   showPhoto: "显示第 {n} 张照片",

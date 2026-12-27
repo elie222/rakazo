@@ -55,6 +55,7 @@ export const ar: Messages = {
   map: "خريطة",
   noPosition: "لا يوجد موقع على الخريطة",
   mapIncomplete: "تعذر تحميل الخريطة بالكامل. حاول مرة أخرى لاحقًا.",
+  noMap: "لا يمكن عرض خريطة هنا.",
   photos: {
     zero: "{count} صورة",
     one: "صورة واحدة",

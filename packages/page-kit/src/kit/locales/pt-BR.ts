@@ -55,6 +55,7 @@ export const ptBR: Messages = {
   map: "Mapa",
   noPosition: "Sem posição no mapa",
   mapIncomplete: "Não foi possível carregar o mapa por completo. Tente novamente mais tarde.",
+  noMap: "Não é possível mostrar um mapa aqui.",
   photos: { one: "{count} foto", other: "{count} fotos" },
   slideOf: "{n} de {total}",
   showPhoto: "Mostrar foto {n}",

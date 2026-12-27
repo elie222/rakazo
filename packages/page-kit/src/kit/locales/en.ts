@@ -57,6 +57,7 @@ export const en = {
   map: "Map",
   noPosition: "No map position",
   mapIncomplete: "The map couldn't load fully. Try again later.",
+  noMap: "A map can't be shown here.",
   photos: { one: "{count} photo", other: "{count} photos" },
   slideOf: "{n} of {total}",
   showPhoto: "Show photo {n}",

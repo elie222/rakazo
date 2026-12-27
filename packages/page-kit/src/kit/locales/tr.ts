@@ -55,6 +55,7 @@ export const tr: Messages = {
   map: "Harita",
   noPosition: "Haritada konumu yok",
   mapIncomplete: "Harita tam olarak yüklenemedi. Daha sonra tekrar deneyin.",
+  noMap: "Burada harita gösterilemiyor.",
   photos: { other: "{count} fotoğraf" },
   slideOf: "{n} / {total}",
   showPhoto: "{n}. fotoğrafı göster",

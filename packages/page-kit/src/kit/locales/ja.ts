@@ -55,6 +55,7 @@ export const ja: Messages = {
   map: "地図",
   noPosition: "地図上の位置なし",
   mapIncomplete: "地図を完全に読み込めませんでした。後でもう一度お試しください。",
+  noMap: "ここでは地図を表示できません。",
   photos: { other: "写真 {count} 枚" },
   slideOf: "{total} 件中 {n} 件目",
   showPhoto: "写真 {n} を表示",

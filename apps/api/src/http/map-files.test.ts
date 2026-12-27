@@ -6,15 +6,24 @@ import { mountMapFiles } from "./map-files.js";
 
 const STYLE = {
   version: 8,
+  metadata: { from: "https://maps.example/?key=secret" },
+  "font-faces": { Noto: "https://maps.example/noto.ttf?key=secret" },
   sprite: "https://maps.example/signs?key=secret",
   glyphs: "https://maps.example/fonts/{fontstack}/{range}.pbf?key=secret",
   sources: {
-    streets: { type: "vector", url: "/planet.json?key=secret" },
+    streets: { type: "vector", url: "/planet.json?key=secret", home: "//maps.example?key=secret" },
+    drawing: { type: "geojson", data: "https://maps.example/data.json?key=secret" },
+    picture: { type: "image", url: "https://maps.example/a.png?key=secret", coordinates: [] },
+    film: { type: "video", urls: ["https://maps.example/a.mp4?key=secret"], coordinates: [] },
     far: { type: "vector", tiles: ["https://other.example/{z}/{x}/{y}.pbf"] },
   },
   layers: [
+    { id: "drawing", type: "line", source: "drawing" },
+    { id: "picture", type: "raster", source: "picture" },
+    { id: "sign", type: "background", paint: { "background-pattern": "https://x.example/secret" } },
     {
       id: "names",
+      metadata: { from: "https://maps.example/?key=secret" },
       type: "symbol",
       source: "streets",
       layout: {
@@ -31,8 +40,10 @@ const STYLE = {
 };
 const PLANET = {
   tiles: ["https://maps.example/v1/{z}/{x}/{y}.pbf?key=secret"],
+  minzoom: 0,
   maxzoom: 14,
-  attribution: "<b>Fake maps</b>",
+  data: ["https://maps.example/data.json?key=secret"],
+  attribution: '<a href="https://maps.example?key=secret">Fake maps</a> https://x.example/secret',
 };
 // A "close path" that repeats 268 million times. Reading it takes all of a reader's memory.
 const BROKEN_TILE = Uint8Array.from([0x1a, 0x08, 0x12, 0x06, 0x22, 0x04, 0xff, 0xff, 0xff, 0x7f]);
@@ -70,8 +81,12 @@ describe("map files", () => {
       sprite: [{ id: "default", url: "map://light/signs/default" }],
       glyphs: "map://light/font/{fontstack}/{range}",
       sources: { streets: { tiles: ["map://light/tile/streets/{z}/{x}/{y}"], maxzoom: 14 } },
-      metadata: { attribution: "<b>Fake maps</b>" },
+      layers: [{ id: "names", type: "symbol", source: "streets" }],
+      metadata: { attribution: "Fake maps " },
     });
+    // What is not drawn from tiles is left out with its layers, and the rest of the map stays.
+    expect(Object.keys(JSON.parse(text).sources)).toEqual(["streets", "far"]);
+    expect(JSON.parse(text).layers).toHaveLength(1);
 
     asked.length = 0;
     for (const file of [
@@ -100,6 +115,7 @@ describe("map files", () => {
       "",
       "light/",
       "light/tile/streets/2/9/1",
+      "light/tile/streets/15/9000/9000",
       "light/tile/streets/2/01/1",
       "light/tile/streets/2/1/secret",
       "light/tile/streets/2/1/1/secret",

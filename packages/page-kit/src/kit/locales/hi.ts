@@ -55,6 +55,7 @@ export const hi: Messages = {
   map: "मानचित्र",
   noPosition: "मानचित्र पर कोई स्थान नहीं",
   mapIncomplete: "मानचित्र पूरी तरह लोड नहीं हो सका। बाद में फिर कोशिश करें।",
+  noMap: "यहाँ मानचित्र नहीं दिखाया जा सकता।",
   photos: { other: "{count} फ़ोटो" },
   slideOf: "{total} में से {n}",
   showPhoto: "फ़ोटो {n} दिखाएँ",
