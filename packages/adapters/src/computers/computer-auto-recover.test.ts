@@ -11,6 +11,10 @@ import {
   FakeBoatApi,
   fakeBoatProvider,
 } from "../providers/computer/boat/boat-sandbox.test-support.js";
+import {
+  BoatSimulation,
+  loseReply,
+} from "../providers/computer/boat/boat-simulation.test-support.js";
 import { InMemoryJobQueue } from "../runs/wakeups/wakeup.js";
 import { LocalAgentHomeStore } from "../storage/home.js";
 import { ComputerRecoveryRequiredError, provisionComputer } from "./computer-lifecycle.js";
@@ -55,7 +59,7 @@ async function damagedComputer(damage: "resume_heals" | "persists" = "resume_hea
   // The adapter binds the API's methods when it is built, so spy first.
   const stop = vi.spyOn(FakeBoatApi.prototype, "stop");
   const resume = vi.spyOn(FakeBoatApi.prototype, "resume");
-  const api = new FakeBoatApi();
+  const api = new BoatSimulation();
   const sandbox = fakeBoatProvider(api);
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     if (init?.method !== "PUT") return api.serveDownload(String(url));
@@ -158,6 +162,19 @@ describe("a computer whose system is damaged", () => {
       ["warn", "stop"],
       ["warn", "recovered"],
     ]);
+  });
+
+  it("keeps the recovered disk when the first resume succeeds but its reply is lost", async () => {
+    const { api, deps, row, first, resume, stop } = await damagedComputer();
+    api.next("resume", { after: loseReply });
+
+    const ref = await provisionComputer(deps, row.id, context);
+
+    expect(stop.mock.calls.filter(([request]) => request.stopRequest?.force)).toHaveLength(1);
+    expect(resume).toHaveBeenCalledTimes(2);
+    expect(api.creates).toHaveLength(1);
+    expect(row).toMatchObject({ state: "running", providerRef: first.providerRef });
+    expect(text(await deps.sandbox.readFile(ref, "snapshot.txt", context))).toBe("snapshot.txt");
   });
 
   it("is recovered when its damage first shows while laying out the workspace", async () => {
