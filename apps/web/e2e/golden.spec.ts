@@ -7,7 +7,7 @@ import {
   captureScreenshot,
   chooseOption,
   completeOnboarding,
-  createNamedBot,
+  createBotFromPicker,
   openBotPanel,
   openEmailSignIn,
   realSandboxTimeout,
@@ -464,7 +464,9 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   const email = `shell-${stamp}@rakazo.test`;
   await signup(page, email, "password12", "Shell");
   await completeOnboarding(page);
-  await createNamedBot(page, "Coordinator");
+  // Stay in the shell so a full navigation cannot cancel onboarding requests.
+  await createBotFromPicker(page, { name: "Coordinator" });
+  await expect(page.getByPlaceholder("Message Coordinator")).toBeEditable();
   await page.evaluate(() => {
     Object.defineProperty(globalThis.crypto, "randomUUID", {
       value: undefined,
@@ -487,6 +489,7 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     .locator("[data-sidebar-group]")
     .getByRole("button", { name: /^Rakazo/ })
     .click();
+  await expect(composer).toHaveAttribute("placeholder", "Message Rakazo");
   await composer.fill("keep working until I stop you");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible({
