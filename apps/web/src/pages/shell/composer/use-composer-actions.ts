@@ -71,6 +71,8 @@ import type { PendingAttachment } from "../chat/chat-shared";
 import type { usePointAsk } from "../point-ask/use-point-ask";
 import type { useShellNavigation } from "../use-shell-navigation";
 
+import type { ComposerTranscriptProps, RetryTarget } from "./composer-transcript-props";
+
 type ThreadRefresh = RefObject<(id: string) => Promise<ThreadSnapshot>>;
 
 /** A passage picked to quote in the next reply, with the comment written on it. */
@@ -78,10 +80,6 @@ export type ArmedQuote = { message: ThreadMessage; text: string; comment?: strin
 const NO_QUOTES: readonly ArmedQuote[] = [];
 const NO_SENDS: ReadonlyMap<string, readonly string[]> = new Map();
 const NO_IDS: ReadonlySet<string> = new Set();
-
-type RetryTarget = ({ botId: string; groupId?: never } | { groupId: string; botId?: never }) & {
-  runId: string;
-};
 
 /**
  * What the composer sends and the chat actions beside it: attachments, replies, send, stop,
@@ -979,7 +977,7 @@ export function useComposerActions({
       rpc,
       followRequest: sentCount,
       ...(pendingTranscript ? { transcript: pendingTranscript } : {}),
-    },
+    } as ComposerTranscriptProps,
     sendMessage,
     stopRun,
     answerMessage,
