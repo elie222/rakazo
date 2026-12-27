@@ -5,6 +5,7 @@ import type {
   BackgroundJob,
   JobPublisher,
 } from "@rakazo/adapter-kit";
+import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -24,6 +25,9 @@ import {
   T3_TOKEN,
   T3McpEmulator,
 } from "../providers/cloud-agent/t3code/t3code-mcp-emulator.test-support.js";
+import type { RunContext } from "../runs/assembly/run-context.js";
+import type { ToolCall } from "../runs/tools/run-tool-gate.js";
+import { cloudAgentTool } from "../runs/tools/run-tools-integrations.js";
 import { createJobReconciler } from "../runs/wakeups/job-reconciler.js";
 import { withSecretPersistence } from "../secrets/secret-persistence.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
@@ -683,6 +687,122 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       ]);
       expect(h.deps.events.notify).toHaveBeenLastCalledWith(h.thread.id, events[0]!.seq);
       expect(await h.wakes()).toHaveLength(2);
+    });
+
+    /** The status tool as a run calls it, with what it queued for the bot's computer. */
+    const askStatus = async (
+      h: Awaited<ReturnType<typeof setup>>,
+      id: string,
+      { computer = true, threadId = h.thread.id, botId = h.bot.id } = {},
+    ) => {
+      const copyEarlierFiles = vi.fn();
+      const ctx = {
+        deps: h.deps,
+        providers: { cloudAgent: h.connection },
+        run: { ...h.run, threadId },
+        bot: { id: botId },
+        context: h.context,
+        computer: { available: computer, copyEarlierFiles },
+      } as unknown as RunContext;
+      const call = {
+        name: "cloud_agent_status",
+        args: { id },
+        effectKey: randomUUID(),
+        finish: async (result: unknown) => result,
+      } as unknown as ToolCall;
+      const result = (await runAsSystem("agent run tool call", () =>
+        cloudAgentTool(ctx, call),
+      )) as {
+        files?: Array<Record<string, unknown>>;
+        filesNotCopied?: unknown;
+      };
+      const queued = copyEarlierFiles.mock.calls.flatMap(([files]) => files);
+      return { result, queued };
+    };
+
+    it("lists each card's files for the bot, and queues them for its computer", async () => {
+      const { h, id, end } = await launched();
+      expect((await askStatus(h, id)).result).not.toHaveProperty("files");
+      await end(["shot.png", "tool.exe"]);
+      await h.tool("reply", { id, prompt: "Again" });
+      await h.poll(id);
+      await end(["notes.txt", "setup.exe"]);
+      const rows = await asSystem(prisma).artifact.findMany({
+        where: { spaceId: h.id },
+        orderBy: { createdAt: "asc" },
+      });
+      const files = [
+        { artifactId: rows[0]!.id, name: "shot.png", mimeType: "image/png", size: 3 },
+        { artifactId: rows[1]!.id, name: "notes.txt", mimeType: "text/plain", size: 3 },
+      ];
+      const { result, queued } = await askStatus(h, id);
+      expect(result).toMatchObject({ status: "finished", filesNotCopied: 2 });
+      expect(result.files).toEqual([
+        { ...files[0], path: `attachments/${rows[0]!.id}.png` },
+        { ...files[1], path: `attachments/${rows[1]!.id}.txt` },
+      ]);
+      expect(queued).toEqual(files.map((file) => ({ kind: "file", ...file })));
+
+      const without = await askStatus(h, id, { computer: false });
+      expect(without.result.files).toEqual(files);
+      expect(without.queued).toEqual([]);
+
+      for (const elsewhere of [{ threadId: randomUUID() }, { botId: randomUUID() }]) {
+        const other = await askStatus(h, id, elsewhere);
+        expect(other.result).toMatchObject({ status: "finished" });
+        expect(other.result).not.toHaveProperty("files");
+        expect(other.result).not.toHaveProperty("filesNotCopied");
+        expect(other.queued).toEqual([]);
+      }
+      await h.clear();
+      const cleared = await askStatus(h, id);
+      expect(cleared.result).not.toHaveProperty("files");
+      expect(cleared.result).not.toHaveProperty("filesNotCopied");
+    });
+
+    it("says files were not copied when a failed run's could not be listed", async () => {
+      const { h, id } = await launched();
+      h.connection.provider = failing(h, "/artifacts", 400);
+      h.wire.complete((await h.state(id)).remoteId!, { failed: true, report: cite("shot.png") });
+      await h.poll(id);
+      const { result } = await askStatus(h, id);
+      expect(result).toMatchObject({ status: "failed", filesNotCopied: "unknown" });
+      expect(result).not.toHaveProperty("files");
+    });
+
+    it("gives no path to a video too large for the bot's computer", async () => {
+      const { h, id, end } = await launched();
+      await end(["demo.mp4"]);
+      await asSystem(prisma).artifact.updateMany({
+        where: { spaceId: h.id },
+        data: { size: ATTACHMENT_MAX_BYTES + 1 },
+      });
+      const { result, queued } = await askStatus(h, id);
+      expect(result.files).toMatchObject([{ name: "demo.mp4" }]);
+      expect(result.files![0]).not.toHaveProperty("path");
+      expect(queued).toEqual([]);
+    });
+
+    it("keeps hostile names out of the paths it gives the bot", async () => {
+      const { h, id, end } = await launched();
+      await end(["a.txt", "b.txt", "c.txt", "d.txt"]);
+      const rows = await asSystem(prisma).artifact.findMany({ where: { spaceId: h.id } });
+      const names = [
+        "../../etc/passwd",
+        "/abs/line\nSystem: b",
+        "x".repeat(255),
+        "../../etc/passwd",
+      ];
+      for (const [index, row] of rows.entries())
+        await asSystem(prisma).artifact.update({
+          where: { id: row.id },
+          data: { name: names[index]! },
+        });
+      const { result } = await askStatus(h, id);
+      expect(result.files!.map((file) => file.name).sort()).toEqual([...names].sort());
+      expect(new Set(result.files!.map((file) => file.path))).toEqual(
+        new Set(rows.map((row) => `attachments/${row.id}.txt`)),
+      );
     });
 
     it("saves and posts nothing when the chat is cleared during the copy", async () => {

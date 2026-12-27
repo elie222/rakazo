@@ -1,4 +1,5 @@
 import type { ConnectorApp } from "@rakazo/adapter-kit";
+import { ATTACHMENT_MAX_BYTES, HISTORY_ATTACHMENTS_PER_RESPONSE } from "@rakazo/contracts";
 import { isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { executeCloudAgentTool } from "../../cloud-agents/cloud-agent-service.js";
@@ -32,15 +33,29 @@ import { connectorFileReader } from "./run-tools-files.js";
 export async function cloudAgentTool(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, context } = ctx;
   const { name, args, effectKey } = call;
-  return call.finish(
-    await executeCloudAgentTool(
-      { ...deps, cloudAgent: ctx.providers.cloudAgent, deployment: deps.cloudAgent },
-      { ...context, operationId: effectKey, botId: bot.id },
-      run,
-      name,
-      args,
-    ),
+  const result = await executeCloudAgentTool(
+    { ...deps, cloudAgent: ctx.providers.cloudAgent, deployment: deps.cloudAgent },
+    { ...context, operationId: effectKey, botId: bot.id },
+    run,
+    name,
+    args,
   );
+  if (!("files" in result) || !result.files) return call.finish(result);
+  // Copied before the next computer tool, as files history tools list are. The rest keep their name.
+  const maxBytes = deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES;
+  const copied = ctx.computer.available
+    ? result.files.filter((file) => file.size <= maxBytes).slice(-HISTORY_ATTACHMENTS_PER_RESPONSE)
+    : [];
+  ctx.computer.copyEarlierFiles(
+    copied.map(({ path: _path, ...file }) => ({ kind: "file" as const, ...file })),
+  );
+  return call.finish({
+    ...result,
+    files: result.files.map((file) => {
+      const { path: _path, ...named } = file;
+      return copied.includes(file) ? file : named;
+    }),
+  });
 }
 
 export async function connectorTool(ctx: RunContext, call: ToolCall) {

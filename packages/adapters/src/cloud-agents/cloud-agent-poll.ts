@@ -5,7 +5,6 @@ import type {
   CloudAgentSnapshot,
 } from "@rakazo/adapter-kit";
 import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
 import { cloudAgentHttpsUrl, deadlineSignal } from "@rakazo/core";
 import type { CloudAgent, HeldLease } from "@rakazo/db";
 import {
