@@ -28,6 +28,8 @@ const SKILLS_FOLDER = ".skills";
  * can change it, so it only ever picks among the real files inside the folder.
  */
 const STAMP_FILE = ".rakazo-skill";
+/** Matches only what `setStampAside` names, for `find` and for PowerShell's `-like`. */
+const ASIDE_PATTERN = `${STAMP_FILE}-${"[0-9a-f]".repeat(8)}`;
 const StampSchema = z.object({
   version: z.string().optional(),
   // No file name holds a NUL, and no command can be given one.
@@ -206,11 +208,11 @@ async function updateCopy(
     unlisted = await unlistedFiles(home, folder, [...files, STAMP_FILE]);
   } catch (error) {
     getLogger().error("look for unlisted skill files", error);
-    return skillCopiesOutdatedNotice([skill.name]);
+    return skillCopiesOutdatedNotice([folder]);
   }
   if (unlisted.length)
     return skillUnlistedFilesNotice(
-      skill.name,
+      folder,
       unlisted.slice(0, MAX_UNLISTED_NAMES),
       unlisted.length > MAX_UNLISTED_NAMES,
     );
@@ -308,7 +310,7 @@ function removeFilesArgv(folder: string, names: string[]) {
     // Only -delete holds each folder open, so no link swapped in leads out, but it cannot skip a
     // folder. The second walk, which does, tells whether a named file is left.
     `find ${SKILLS_FOLDER} "$@" -delete
-left=$(find ${SKILLS_FOLDER} -name '${STAMP_FILE}-*' -prune -o "$@" -print) && [ -z "$left" ]`,
+left=$(find ${SKILLS_FOLDER} -name '${ASIDE_PATTERN}' -prune -o "$@" -print) && [ -z "$left" ]`,
     "sh",
     "-type",
     "f",
@@ -320,7 +322,7 @@ left=$(find ${SKILLS_FOLDER} -name '${STAMP_FILE}-*' -prune -o "$@" -print) && [
 
 /**
  * Windows PowerShell can leave a junction's LinkType empty, and a cloud placeholder folder has none
- * either. Neither is entered: the error reaches the bot as a notice that names the skill.
+ * either. Neither is entered: the error reaches the bot as a notice that names the folder.
  */
 const TEST_LINK = `function Test-Link($item) {
   if (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
@@ -367,7 +369,7 @@ printf '%s' "$left" | head -n ${limit}`,
       "sh",
       folder,
       "-path",
-      `${findPattern(folder)}/${STAMP_FILE}-*`,
+      `${findPattern(folder)}/${ASIDE_PATTERN}`,
       "-prune",
       "-o",
       "!",
@@ -381,7 +383,7 @@ ${TEST_LINK}
 function Show-Unlisted($folder, $prefix) {
   foreach ($item in Get-ChildItem -Force -LiteralPath $folder) {
     $name = $prefix + $item.Name
-    if ($name -like '${STAMP_FILE}-*') { continue }
+    if ($name -like '${ASIDE_PATTERN}') { continue }
     if ($item.PSIsContainer -and -not (Test-Link $item)) { Show-Unlisted $item.FullName ($name + '/') }
     elseif (-not ($known | Where-Object { [string]::Equals($_, $name, 'OrdinalIgnoreCase') })) { $name }
   }
@@ -440,19 +442,19 @@ export async function refreshSkillCopies(home: SkillCopyHome): Promise<string | 
     const changed = versions.filter(({ id, updatedAt }) => done.get(id) !== updatedAt.getTime());
     if (!changed.length) return;
     const folders = [...(await copiedFolders(home))];
-    for (const { id, name, updatedAt } of changed) {
-      const copies = folders.filter((folder) => folder.endsWith(folderTag(id)));
+    for (const { id, updatedAt } of changed) {
+      const left = folders.filter((folder) => folder.endsWith(folderTag(id)));
       try {
-        const skill = copies.length ? await skillForComputer(home.prisma, home.owner, id) : null;
+        const skill = left.length ? await skillForComputer(home.prisma, home.owner, id) : null;
         if (skill)
-          for (const folder of copies) {
-            const notice = await updateCopy(home, folder, skill, true);
+          for (; left.length; left.shift()) {
+            const notice = await updateCopy(home, left[0]!, skill, true);
             if (notice) notices.push(notice);
           }
         done.set(id, updatedAt.getTime());
       } catch (error) {
         getLogger().error("refresh skill copy", error);
-        outdated.push(name);
+        outdated.push(...left);
       }
     }
   } catch (error) {
