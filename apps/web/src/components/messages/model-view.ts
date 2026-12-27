@@ -1,5 +1,5 @@
 import { IMAGE_MARK_COLOR, IMAGE_MARK_EDGE_COLOR } from "@rakazo/contracts";
-import type { Material } from "three";
+import type { Material, Object3D } from "three";
 import {
   DirectionalLight,
   DoubleSide,
@@ -25,9 +25,11 @@ import {
   cutPlane,
   fitLights,
   hitModel,
+  isShape,
   modelBounds,
   modelParts,
   readModel,
+  shapesByKind,
 } from "./model-file";
 
 const FIELD_OF_VIEW = 40;
@@ -50,6 +52,40 @@ const ARROWS: Record<string, [number, number] | undefined> = {
 };
 
 export type ModelView = Awaited<ReturnType<typeof openModelView>>;
+
+/**
+ * Has the graphics card build the programs of a scene. Without a card each can take a moment, on its
+ * first use only, so one shape of each kind is drawn alone, one pixel large, and the page answers in
+ * between: it can be closed meanwhile.
+ */
+async function buildPrograms(
+  renderer: WebGLRenderer,
+  model: Object3D,
+  scene: Scene,
+  camera: PerspectiveCamera,
+  frame: HTMLElement,
+) {
+  await renderer.compileAsync(scene, camera);
+  const shapes: Object3D[] = [];
+  model.traverse((part) => isShape(part) && shapes.push(part));
+  const kinds = shapesByKind(model);
+  // What stands behind glass is drawn once more, with programs of its own.
+  const glass = kinds.filter(({ material }) => "transmission" in material && material.transmission);
+  const gl = renderer.getContext();
+  renderer.setSize(1, 1, false);
+  for (const shape of shapes) shape.layers.disable(0);
+  for (const kind of kinds) {
+    if (!frame.isConnected) break;
+    const shown = [kind, ...glass.slice(0, 1)];
+    for (const shape of shown) shape.layers.enable(0);
+    renderer.render(scene, camera);
+    // Asking for a pixel waits until the graphics card is done.
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    for (const shape of shown) shape.layers.disable(0);
+    await new Promise((resolve) => setTimeout(resolve));
+  }
+  for (const shape of shapes) shape.layers.enable(0);
+}
 
 /** Draws a model file in `frame`, to turn and zoom; rejects a file that cannot be shown. */
 export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeType: string) {
@@ -132,9 +168,11 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
     paintView();
     onDraw?.();
   };
+  const drawn = { width: 0, height: 0 };
   const resize = () => {
     const { clientWidth: width, clientHeight: height } = frame;
-    if (!width || !height) return;
+    if (!width || !height || (width === drawn.width && height === drawn.height)) return;
+    Object.assign(drawn, { width, height });
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
@@ -163,8 +201,7 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
     controls.rotateUp(y * KEY_TURN);
   });
   resetView();
-  // The browser builds the programs beside the page, which can still be closed meanwhile.
-  await renderer.compileAsync(scene, camera);
+  await buildPrograms(renderer, model, scene, camera, frame);
   controls.addEventListener("change", draw);
   const resized = new ResizeObserver(resize);
   resized.observe(frame);
@@ -185,6 +222,7 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
     zoom: (nearer: boolean) => (nearer ? controls.dollyIn(0.8) : controls.dollyOut(0.8)),
     resetView,
     setCut(next: ModelCut | null) {
+      if (!next && !cut) return;
       cut = next && { ...next, at: next.at + (next.above ? -hair : hair) };
       cutting.value = Boolean(cut);
       knife.copy(cut ? cutPlane(cut) : nowhere);

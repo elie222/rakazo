@@ -4,6 +4,8 @@ import { BoxGeometry, Mesh, PlaneGeometry, Vector3 } from "three";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+/** Told how many shapes of the model each drawing shows. */
+const rendered = vi.hoisted(() => vi.fn());
 // Drawing needs a graphics card, which tests do not have.
 vi.mock("three", async (original) => ({
   ...(await original<typeof import("three")>()),
@@ -13,8 +15,15 @@ vi.mock("three", async (original) => ({
     setSize() {}
     clear() {}
     async compileAsync() {}
+    getContext() {
+      return { readPixels() {} };
+    }
     render(scene: Scene) {
       scene.updateMatrixWorld();
+      const [model] = scene.children;
+      let shown = 0;
+      model!.traverse(({ type, layers }) => type !== "Group" && layers.isEnabled(0) && shown++);
+      rendered(shown);
     }
     dispose() {}
     forceContextLoss() {}
@@ -162,4 +171,16 @@ it("turns the model with the arrow keys, and moves it with Shift, the way they p
 it("never writes a place as minus zero", async () => {
   const view = await open(new BoxGeometry(10, 10, 34));
   expect(view.format(-0.0001)).toBe("0.00");
+});
+
+it("draws each kind of shape alone before the whole model, and stops once it is closed", async () => {
+  const text = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\nl 1 2\n";
+  const openBoth = () => openModelView(frame, new TextEncoder().encode(text), "model/obj");
+  document.body.append(frame);
+  rendered.mockReset();
+  await openBoth();
+  expect(rendered.mock.calls.flat()).toEqual([1, 1, 2]);
+  rendered.mockReset().mockImplementation(() => frame.remove());
+  await openBoth();
+  expect(rendered.mock.calls.flat()).toEqual([1, 2]);
 });

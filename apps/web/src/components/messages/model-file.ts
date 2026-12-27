@@ -152,28 +152,42 @@ function readObj(text: string, plain: Material, pay: (cost: number) => void): Ob
   return model;
 }
 
+type Shape = Mesh | Line | Points;
+export const isShape = (part: Object3D): part is Shape =>
+  part instanceof ThreeMesh || part instanceof Line || part instanceof Points;
+
 /**
- * Pays for what drawing a model takes beside its corners: a program for each mix of effects, pictures
- * and kinds of points, and the points a part goes over on its way from the first it names to the last.
+ * A shape of each kind in a model: every mix of effects, pictures and lists of points needs a program
+ * of its own on the graphics card.
  */
-function payToDraw(model: Object3D, pay: (cost: number) => void) {
-  const kinds = new Set<string>();
-  const reaches = new Map<BufferAttribute, number>();
+export function shapesByKind(model: Object3D): Shape[] {
+  const kinds = new Map<string, Shape>();
   model.traverse((part) => {
-    if (!(part instanceof ThreeMesh || part instanceof Line || part instanceof Points)) return;
-    const { index, attributes, morphAttributes } = part.geometry;
+    if (!isShape(part)) return;
+    const { attributes, morphAttributes } = part.geometry;
+    const material = part.material as Material;
     // An effect is on or off, and a picture is there or not; how strong or which one is no matter.
-    const looks = Object.entries<unknown>(part.material).map(([name, value]) => {
+    const looks = Object.entries(material).map(([name, value]) => {
       if (value instanceof Texture) return name + value.channel;
       return typeof value === "number" ? value > 0 : value === true;
     });
     const points = [attributes, morphAttributes].map((lists) => Object.keys(lists).sort());
     const copies = part instanceof InstancedMesh && `copies ${part.instanceColor !== null}`;
     const bends = part.morphTargetInfluences?.length;
-    kinds.add(
-      `${part.type} ${part.material.type} ${points} ${attributes.color?.itemSize} ${copies} ${bends} ${looks}`,
+    kinds.set(
+      `${part.type} ${material.type} ${points} ${attributes.color?.itemSize} ${copies} ${bends} ${looks}`,
+      part,
     );
-    if (!index) return;
+  });
+  return [...kinds.values()];
+}
+
+/** Pays for all the points each part goes over, from the first its corners name to the last. */
+function payForReach(model: Object3D, pay: (cost: number) => void) {
+  const reaches = new Map<BufferAttribute, number>();
+  model.traverse((part) => {
+    if (!isShape(part) || !part.geometry.index) return;
+    const { index } = part.geometry;
     let reach = reaches.get(index);
     if (reach === undefined) {
       let first = Infinity;
@@ -187,7 +201,6 @@ function payToDraw(model: Object3D, pay: (cost: number) => void) {
     }
     pay(reach / REACH_PER_CORNER);
   });
-  pay(kinds.size * KIND_COST);
 }
 
 /** Reads a model file. Nothing a file names outside itself is ever fetched. */
@@ -213,7 +226,8 @@ export async function readModel(bytes: Uint8Array, mimeType: string): Promise<Ob
     };
     for (const texture of await Promise.all(Object.values(textureCache)))
       if (texture) pay((texture.image.width * texture.image.height) / PIXELS_PER_CORNER);
-    payToDraw(scene, pay);
+    pay(shapesByKind(scene).length * KIND_COST);
+    payForReach(scene, pay);
     return scene;
   }
   const plain = new MeshStandardMaterial({ color: 0x8794ae, roughness: 0.8 });
@@ -226,7 +240,7 @@ export async function readModel(bytes: Uint8Array, mimeType: string): Promise<Ob
 type ModelPart = { mesh: Mesh; triangles: Float32Array; box: Box3 };
 
 /** The corners a part draws, three numbers each, and the box around them. */
-function readCorners(part: Mesh | Line | Points, corners: number) {
+function readCorners(part: Shape, corners: number) {
   const { index, attributes } = part.geometry;
   const numbers = new Float32Array(corners * 3);
   const point = new Vector3();
@@ -239,7 +253,7 @@ function readCorners(part: Mesh | Line | Points, corners: number) {
   return { numbers, box: new Box3().setFromArray(numbers) };
 }
 
-const cornersOf = ({ geometry: { index, attributes } }: Mesh | Line | Points) =>
+const cornersOf = ({ geometry: { index, attributes } }: Shape) =>
   index?.count ?? attributes.position!.count;
 
 /**
