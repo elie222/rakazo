@@ -12,10 +12,21 @@ export const IMESSAGE_BASE_CAPABILITIES = {
 
 /** Normalizes a provider-reported iMessage/SMS/RCS transport label. */
 export function imessageTransport(service: unknown): "iMessage" | "SMS" | "RCS" | null {
-  return service === "iMessage" || service === "SMS" || service === "RCS" ? service : null;
+  if (typeof service !== "string") return null;
+  switch (service.trim().toLowerCase()) {
+    case "imessage":
+      return "iMessage";
+    case "sms":
+    case "mms":
+      return "SMS";
+    case "rcs":
+      return "RCS";
+    default:
+      return null;
+  }
 }
 
-/** Carrier SMS and RCS do not authenticate the sending number; iMessage does. */
+/** Only iMessage authenticates the sending number on a multi-transport carrier bridge. */
 export function transportVerifiesSender(transport: string | null): boolean {
-  return transport !== "SMS" && transport !== "RCS";
+  return transport === "iMessage";
 }
