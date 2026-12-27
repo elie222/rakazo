@@ -53,6 +53,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
+import { writeAiDecision } from "../account/ai-decisions.js";
 import { desktopPresence, registerDesktopPush } from "../account/desktop-push.js";
 import { submitFeedback } from "../account/feedback.js";
 import { analyticsRoutes } from "../analytics/analytics-routes.js";
@@ -143,15 +144,9 @@ export function accountRoutes(ctx: RouterContext) {
         declineAiConsent(deps, context.actor, input),
       ),
       revoke: authed.aiConsent.revoke.handler(async ({ context, input }) => {
-        const where = {
-          userId: context.actor.userId,
-          spaceId: context.actor.spaceId,
-          recipientKey: input.key ?? undefined,
-        };
-        // Withdrawing starts over: every recipient is asked about again.
-        await deps.prisma.$transaction(async (tx) => {
-          await tx.aiDataConsent.deleteMany({ where });
-          await tx.aiDataDecline.deleteMany({ where });
+        await writeAiDecision(deps.prisma, context.actor, {
+          decision: "UNANSWERED",
+          key: input.key,
         });
         return aiConsentStatus(deps, context.actor);
       }),
