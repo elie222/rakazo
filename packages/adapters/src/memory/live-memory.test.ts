@@ -14,6 +14,7 @@ const tool = { name: "order", failed: true, id: "call", text: () => "protected-v
 
 function fixture(toolExcerpts = false) {
   const opening = deferred<Response>();
+  const next = deferred<Response>();
   const calls: {
     url: string;
     body: { messages?: { id: string; content?: string }[]; acked_thought?: number };
@@ -23,8 +24,26 @@ function fixture(toolExcerpts = false) {
       baseUrl: HINDSIGHT_CLOUD_BASE_URL,
       apiKey: "test-key",
       fetch: async (url, init) => {
+        if (init?.method === "GET") {
+          if (String(url).includes("/turns?"))
+            return Response.json({
+              items: [{ role: "user", id: calls[0]?.body.messages?.[0]?.id, seq: 5 }],
+            });
+          return Response.json({
+            turn_count: 5 + (calls[1]?.body.messages?.length ?? 0),
+            recent_moments: [
+              { thought_number: 1, from_seq: 1, turn_seq: 4 },
+              { thought_number: 41, from_seq: 5, turn_seq: 5 },
+              { thought_number: 58, from_seq: 6, turn_seq: 9 },
+            ],
+          });
+        }
         calls.push({ url: String(url), body: JSON.parse(String(init?.body)) });
-        return calls.length === 1 ? opening.promise : Response.json({ thoughts: [] });
+        return calls.length === 1
+          ? opening.promise
+          : calls.length === 2 && !toolExcerpts
+            ? next.promise
+            : Response.json({ thoughts: [] });
       },
     },
     {
@@ -61,7 +80,7 @@ function fixture(toolExcerpts = false) {
       prisma: { thread: { findFirst: sameChat } },
     },
   } as unknown as RunContext;
-  return { ctx, provider, opening, calls, sameChat };
+  return { ctx, provider, opening, next, calls, sameChat };
 }
 
 describe("live memory", () => {
@@ -76,7 +95,7 @@ describe("live memory", () => {
   });
 
   it("records the request once, coalesces tools behind a slow append and acknowledges only delivered notes", async () => {
-    const { ctx, provider, opening, calls } = fixture();
+    const { ctx, provider, opening, next, calls } = fixture();
     const observer = liveMemory(ctx, prompt)!;
     await flush();
     const text = vi.fn(tool.text);
@@ -85,9 +104,13 @@ describe("live memory", () => {
     expect(text).not.toHaveBeenCalled();
     expect(calls).toHaveLength(1);
     expect(observer.take()).toBeUndefined();
-    opening.resolve(
+    opening.resolve(Response.json({ thoughts: [{ seq: 1, number: 1, text: "stale" }] }));
+    await flush();
+    expect(observer.take()).toBeUndefined();
+    next.resolve(
       Response.json({
         thoughts: [
+          { seq: 1, number: 1, text: "stale" },
           {
             seq: 2,
             number: 41,
@@ -100,8 +123,9 @@ describe("live memory", () => {
     );
     await flush();
     expect(calls[1]?.body.messages).toHaveLength(4);
-    expect(calls[1]?.body.acked_thought).toBeUndefined();
+    expect(calls[1]?.body.acked_thought).toBe(1);
     const note = observer.take();
+    expect(note).not.toContain("stale");
     expect(note).toContain("#41");
     expect(note).toContain("fragile");
     expect(note).toContain("South");
@@ -170,15 +194,18 @@ describe("live memory", () => {
   });
 
   it("does not acknowledge a delivered note on a disconnected provider", async () => {
-    const { ctx, opening, calls } = fixture();
+    const { ctx, opening, next, calls } = fixture();
     const observer = liveMemory(ctx, prompt)!;
-    opening.resolve(Response.json({ thoughts: [{ seq: 1, number: 1, text: "note" }] }));
+    opening.resolve(Response.json({ thoughts: [] }));
+    await flush();
+    observer.afterTools([tool]);
+    next.resolve(Response.json({ thoughts: [{ seq: 2, number: 41, text: "note" }] }));
     await flush();
     expect(observer.take()).toContain("note");
     ctx.deps.memoryProviders.resolve = async () => null;
     observer.close();
     await flush();
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
   });
 
   it("stops a refused session without replaying the request or sending queued excerpts", async () => {

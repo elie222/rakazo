@@ -76,10 +76,9 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
   allows up to 1,200 characters of text per result. Rakazo masks known secrets and
   credential fields before clipping, but excerpts can still contain private information.
 
-  The Pi runtime adds available suggestions as untrusted memory before the first model call
-  or after a tool batch. It never waits for a suggestion. A late one can arrive on the next
-  turn in the same session. **Recall automatically** controls the separate initial search.
-  Both live settings default to off. Other runtimes continue to use ordinary conversation saves.
+  The Pi runtime adds available suggestions as untrusted memory after a tool batch.
+  It never waits for a suggestion and ignores suggestions from earlier requests. **Recall automatically** controls the separate initial search.
+  Live thoughts defaults to on with Sessions. Tool excerpts default to off. Other runtimes continue to use ordinary conversation saves.
 
   Finished turns are delivered right after a reply commits, with Graphile Worker backing up failed
   deliveries up to 16 times. Clearing the chat, changing its memory scope, switching between

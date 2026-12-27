@@ -1689,12 +1689,13 @@ describe("Hindsight connection", () => {
 
   it("does not restore live access from hidden or stale settings", async () => {
     const key = { apiKey: "hsk-test-key" };
+    expect(createHindsightProvider({ useSessions: "true" }, key).live?.toolExcerpts).toBe(false);
     const settings = { useSessions: "true", liveThoughts: "true", toolExcerpts: "true" };
     for (const disabled of ["retainConversations", "useSessions", "liveThoughts"]) {
       const input = { ...settings, [disabled]: "false" };
       const saved = await prepareHindsightConnection(input, key, { fetch: hindsightFake().fetch });
       expect(saved.settings).not.toHaveProperty("toolExcerpts");
-      expect(createHindsightProvider(input, key).live).toBeUndefined();
+      expect(createHindsightProvider(saved.settings, key).live).toBeUndefined();
     }
     const saved = await prepareHindsightConnection(settings, key, { fetch: hindsightFake().fetch });
     expect(createHindsightProvider(saved.settings, key).live?.toolExcerpts).toBe(true);

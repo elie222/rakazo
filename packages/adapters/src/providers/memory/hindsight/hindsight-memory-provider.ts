@@ -207,7 +207,7 @@ function parseHindsightConnection(
     throw new Error("recallFacts must be true or false");
   }
   const useSessions = settings.retainConversations !== "false" && settings.useSessions === "true";
-  const liveThoughts = useSessions && settings.liveThoughts === "true";
+  const liveThoughts = useSessions && (settings.liveThoughts ?? "true") === "true";
   return {
     connection: { baseUrl, apiKey, ...(local ? { trust: localServiceTrust(settings) } : {}) },
     options: {
@@ -266,7 +266,7 @@ export async function prepareHindsightConnection(
       ...(recallBanks.length ? { recallBanks: recallBanks.join(",") } : {}),
       ...(retainConversations ? {} : { retainConversations: "false" }),
       ...(parsed.useSessions ? { useSessions: "true" } : {}),
-      ...(parsed.liveThoughts ? { liveThoughts: "true" } : {}),
+      ...(parsed.useSessions && !parsed.liveThoughts ? { liveThoughts: "false" } : {}),
       ...(parsed.toolExcerpts ? { toolExcerpts: "true" } : {}),
       ...(autoRecall ? {} : { autoRecall: "false" }),
       ...(recallBudget === DEFAULT_RECALL_BUDGET ? {} : { recallBudget }),
@@ -652,6 +652,9 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
       connection.value,
       ownBank(context.spaceId, botId),
       session,
+      tools.length
+        ? { id: operationUuid(batch.sourceMessageId), count: batch.toolCount }
+        : undefined,
       {
         ...(messages.length && {
           messages,

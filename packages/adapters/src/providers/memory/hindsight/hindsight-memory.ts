@@ -58,7 +58,7 @@ export const hindsightMemory: MemoryProviderDefinition = {
         visibleWhen: { key: "retainConversations", equals: "true" },
       },
       {
-        ...toggle("liveThoughts", "Live thoughts", false),
+        ...toggle("liveThoughts", "Live thoughts", true),
         description:
           "Recall details while the bot works. The session keeps your request, tool names and outcomes even if you stop the bot.",
         visibleWhen: { key: "useSessions", equals: "true" },

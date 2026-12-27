@@ -407,8 +407,7 @@ export async function loadTurnContext(
   const capabilities = semanticMemory?.describe().capabilities;
   const recallsEachRun = capabilities?.recallEachRun === true;
   const compacted = thread.historyCompactedUpToSeq != null;
-  // Let any late notes from the previous turn arrive alongside normal recall. Never
-  // wait for a thought, including on a turn that needs no tools.
+  // Start the current request's check alongside normal recall without delaying the model.
   const observer =
     semanticMemory?.live &&
     threadContext.includeSemanticRecall &&

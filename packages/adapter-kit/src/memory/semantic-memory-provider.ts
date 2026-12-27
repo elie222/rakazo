@@ -13,12 +13,21 @@ import type {
 } from "./memory.js";
 
 export interface LiveMemoryBatch {
+  sourceMessageId: string;
+  /** Total tools submitted for this request, including this batch. */
+  toolCount: number;
   botId: string;
   threadId: string;
   generation: number;
   prompt?: SemanticMemoryConversationTurn;
   tools: { id: string; name: string; failed: boolean; excerpt?: string }[];
   acknowledged?: number;
+}
+
+export interface LiveMemoryUpdate {
+  notes: LiveMemoryNote[];
+  /** Expired suggestions can be retired without showing them to the model. */
+  discardedThrough?: number;
 }
 
 export interface LiveMemoryNote {
@@ -40,7 +49,7 @@ export interface SemanticMemoryProvider {
     append(
       batch: LiveMemoryBatch,
       context: AdapterContext,
-    ): Promise<SemanticMemoryResponse<LiveMemoryNote[]>>;
+    ): Promise<SemanticMemoryResponse<LiveMemoryUpdate>>;
   };
   describe(): AdapterDescriptor<SemanticMemoryCapabilities>;
   recall(

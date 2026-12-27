@@ -325,7 +325,8 @@ test("Honcho memory settings empty and filled", async ({ page }, testInfo) => {
   const excerpts = memory.getByRole("switch", { name: "Include tool excerpts" });
   await expect(live).toBeHidden();
   await memory.getByRole("switch", { name: "Use Sessions" }).click();
-  await expect(live).not.toBeChecked();
+  await expect(live).toBeChecked();
+  await live.click();
   await expect(excerpts).toBeHidden();
   await live.click();
   await expect(excerpts).not.toBeChecked();

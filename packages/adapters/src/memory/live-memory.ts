@@ -45,12 +45,18 @@ export function liveMemory(
     8000,
   );
   if (!content) return;
-  const target = { threadId: thread.id, generation: thread.historyCompactionGeneration, botId };
+  const target = {
+    sourceMessageId: message.id,
+    toolCount: 0,
+    threadId: thread.id,
+    generation: thread.historyCompactionGeneration,
+    botId,
+  };
   const stop = new AbortController();
   const ready = new Map<number, LiveMemoryNote>();
   const signal = AbortSignal.any([ctx.context.signal, stop.signal]);
-  let remaining = 32;
-  let delivered = 0;
+  const maxTools = 32;
+  let cursor = 0;
   let acknowledged = 0;
   let pending = Promise.resolve();
 
@@ -79,7 +85,7 @@ export function liveMemory(
       .then(async () => {
         if (signal.aborted || (!prompt && !queued.length)) return;
         if (!(await current()) || signal.aborted) return stop.abort();
-        const ack = delivered;
+        const ack = cursor;
         const response = await append(
           {
             ...target,
@@ -94,9 +100,11 @@ export function liveMemory(
           return stop.abort();
         }
         acknowledged = ack;
-        if (response.value.length && !(await current())) return stop.abort();
-        for (const note of response.value) {
-          if (note.sequence > delivered && ready.size < MAX_RECALLED_MEMORIES)
+        const { notes, discardedThrough } = response.value;
+        if (notes.length && !(await current())) return stop.abort();
+        cursor = Math.max(cursor, discardedThrough ?? 0);
+        for (const note of notes) {
+          if (note.sequence > cursor && ready.size < MAX_RECALLED_MEMORIES)
             ready.set(note.sequence, note);
         }
       })
@@ -112,7 +120,7 @@ export function liveMemory(
   });
   return {
     afterTools(tools) {
-      if (signal.aborted || !remaining) return;
+      if (signal.aborted || target.toolCount >= maxTools) return;
       for (const tool of tools) {
         if (isSecretTool(tool.name)) continue;
         queued.push({
@@ -123,8 +131,8 @@ export function liveMemory(
             excerpt: sliceWellFormed(redactKeptToolText(tool.text(), secrets), 1200),
           }),
         });
-        remaining--;
-        if (remaining === 0) break;
+        target.toolCount++;
+        if (target.toolCount >= maxTools) break;
       }
       if (queued.length) send();
     },
@@ -132,7 +140,7 @@ export function liveMemory(
       if (signal.aborted || !ready.size) return;
       const notes = [...ready.values()];
       ready.clear();
-      delivered = Math.max(...notes.map((note) => note.sequence));
+      cursor = Math.max(cursor, ...notes.map((note) => note.sequence));
       return formatRecalledMemory(
         notes.map((note) => {
           const shown = shownRecalledMemory(note, secrets);
@@ -141,15 +149,14 @@ export function liveMemory(
       );
     },
     close() {
-      // Only acknowledge notes actually put into the model context. Later ones stay
-      // available on the next turn, even if a different process runs it.
-      if (!signal.aborted && delivered > acknowledged) {
+      // Unconsumed notes are filtered by their originating request on subsequent turns.
+      if (!signal.aborted && cursor > acknowledged) {
         void bestEffort(
           "acknowledge live memory",
           current().then((active) => {
             if (!active || ctx.context.signal.aborted) return;
             return append(
-              { ...target, tools: [], acknowledged: delivered },
+              { ...target, tools: [], acknowledged: cursor },
               { ...ctx.context, signal: deadlineSignal(5000, ctx.context.signal) },
             );
           }),
