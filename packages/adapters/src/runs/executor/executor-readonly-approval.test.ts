@@ -573,7 +573,7 @@ function fixture({
       findMany: vi.fn(async () => (reviewCredential ? [reviewCredential] : [])),
       findFirst: vi.fn(async () => reviewCredential),
     },
-    aiDataDecline: { findMany: vi.fn(async () => []) },
+    aiDataDecision: { findMany: vi.fn(async () => []) },
     userModelRoleChoice: {
       findMany: vi.fn(async ({ where }: { where: { OR?: unknown; role: string } }) =>
         approvalRole && where.role === "approval" && !(hidePersonalReviewer && where.OR)

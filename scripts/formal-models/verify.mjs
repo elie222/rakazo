@@ -16,6 +16,56 @@ const dir = path.dirname(fileURLToPath(import.meta.url));
  */
 const MODELS = [
   {
+    name: "ai-consent",
+    tla: "ai-consent.tla",
+    cfg: "ai-consent.cfg",
+    minDistinctStates: 3000,
+    mutations: [
+      {
+        name: "grant-wins",
+        replace: ["GrantWins = FALSE", "GrantWins = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoInventedPermission",
+      },
+      {
+        name: "reset-on-revoke",
+        replace: ["ResetOnRevoke = FALSE", "ResetOnRevoke = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleApproval",
+      },
+      {
+        name: "ignore-disclosure",
+        replace: ["IgnoreDisclosure = FALSE", "IgnoreDisclosure = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleApproval",
+      },
+      {
+        name: "publish-stale-copy",
+        replace: ["PublishStaleCopy = FALSE", "PublishStaleCopy = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "PreserveDecision",
+      },
+      {
+        name: "legacy-revoke-after-switch",
+        replace: ["LegacyRevokeAfterSwitch = FALSE", "LegacyRevokeAfterSwitch = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "PreserveDecision",
+      },
+      {
+        name: "skip-revision",
+        replace: ["SkipRevision = FALSE", "SkipRevision = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleApproval",
+      },
+      {
+        name: "read-old-grant",
+        replace: ["ReadOldGrant = FALSE", "ReadOldGrant = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoInventedPermission",
+      },
+    ],
+  },
+  {
     name: "outbox",
     tla: "outbox.tla",
     cfg: "outbox.cfg",

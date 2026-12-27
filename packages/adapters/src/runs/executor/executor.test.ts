@@ -4283,7 +4283,7 @@ describe("createRunExecutor", () => {
                 },
               ],
             },
-            aiDataDecline: { findMany: async () => [] },
+            aiDataDecision: { findMany: async () => [] },
             routine: {
               findUnique: async () => ({
                 active: true,

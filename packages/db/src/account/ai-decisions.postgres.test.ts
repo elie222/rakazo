@@ -1,0 +1,67 @@
+import { readFile } from "node:fs/promises";
+import { Client } from "pg";
+import { describe, expect, it } from "vitest";
+
+const url = process.env.DATABASE_MIGRATION_URL ?? process.env.DATABASE_URL;
+const describePostgres = process.env.VERIFY_DATABASE && url ? describe : describe.skip;
+
+describePostgres("AI decision migration", () => {
+  it("resolves conflicts, preserves withdrawals across mixed servers and retires projections", async () => {
+    const client = new Client({ connectionString: url });
+    const schema = `ai_test_${process.pid}_${Date.now()}`;
+    const migrate = async (name: string) =>
+      client.query(
+        await readFile(
+          new URL(`../../prisma/migrations/${name}/migration.sql`, import.meta.url),
+          "utf8",
+        ),
+      );
+    await client.connect();
+    try {
+      await client.query(`
+        CREATE SCHEMA ${schema};
+        SET search_path TO ${schema};
+        CREATE FUNCTION app_rls_bypass() RETURNS BOOLEAN LANGUAGE sql AS 'SELECT false';
+        CREATE TABLE "user" (id TEXT PRIMARY KEY);
+        CREATE TABLE spaces (id TEXT PRIMARY KEY);
+        CREATE TABLE space_members ("spaceId" TEXT, "userId" TEXT, PRIMARY KEY ("spaceId","userId"));
+        INSERT INTO "user" VALUES ('u');
+        INSERT INTO spaces VALUES ('s');
+        INSERT INTO space_members VALUES ('s','u');
+      `);
+      await migrate("20260914150000_ai_data_consent");
+      await migrate("20270106090000_ai_data_declines");
+      await client.query(`
+        INSERT INTO ai_data_consents VALUES ('u','s','both','2026-11-12'), ('u','s','current','2026-11-12');
+        INSERT INTO ai_data_declines VALUES ('u','s','both','2026-11-12'), ('u','s','current','old');
+      `);
+      await migrate("20270319000000_ai_data_decisions");
+      const keys = async (sql: string) =>
+        (await client.query(sql)).rows.map((row) => row.recipientKey);
+      expect(await keys("SELECT * FROM ai_data_consents")).toEqual(["current"]);
+      expect(await keys("SELECT * FROM ai_data_declines")).toEqual(["both"]);
+      await client.query("INSERT INTO ai_data_declines VALUES ('u','s','current','2026-11-12')");
+      expect(await keys("SELECT * FROM ai_data_consents")).toEqual([]);
+      await client.query(
+        `UPDATE ai_data_decisions SET decision='ALLOWED', revision=3 WHERE "recipientKey"='both'`,
+      );
+      expect(await keys("SELECT * FROM ai_data_consents")).toEqual(["both"]);
+      await client.query("DELETE FROM ai_data_consents");
+      await expect(
+        client.query("INSERT INTO ai_data_consents VALUES ('u','s','both','2026-11-12')"),
+      ).rejects.toThrow("sharing changed");
+      await migrate("20270319000001_drop_ai_data_legacy");
+      expect(await keys("SELECT * FROM ai_data_decisions WHERE decision='UNANSWERED'")).toEqual([
+        "both",
+      ]);
+      expect(await keys("SELECT * FROM ai_data_decisions WHERE decision='DECLINED'")).toEqual([
+        "current",
+      ]);
+      await client.query("DELETE FROM space_members");
+      expect(await keys("SELECT * FROM ai_data_decisions")).toEqual([]);
+    } finally {
+      await client.query(`ROLLBACK; DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+      await client.end();
+    }
+  });
+});
