@@ -105,7 +105,7 @@ const GRAPHICAL_COMPUTER_INSTRUCTION = `You have a persistent computer. ${DESKTO
 const FILE_TOOL_NAMES = ["list_files", "read_file", "write_file", "attach_file"] as const;
 
 export function builtinOffered(disabled: ReadonlySet<string> | undefined, name: string): boolean {
-  return !disabled?.has(name);
+  return !disabled?.has(name) && (name !== "browser_run" || !disabled?.has("shell"));
 }
 
 function englishList(items: readonly string[]): string {
@@ -251,7 +251,7 @@ function pageWorkClause(
   if (tools.length === 0) return undefined;
   const names = englishList(tools);
   const runHint = builtinOffered(disabled, "browser_run")
-    ? " Prefer browser_run for multi-page, infinite-scroll, or batched extraction tasks."
+    ? " Prefer browser_run (after browser_navigate) for multi-page, infinite-scroll, or batched extraction tasks."
     : "";
   const takeover = builtinOffered(disabled, "request_takeover")
     ? ", otherwise request_takeover"

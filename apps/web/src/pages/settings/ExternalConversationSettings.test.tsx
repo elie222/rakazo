@@ -115,6 +115,7 @@ it("shows the bot's reply mode and rules when inheriting, and saves a room overr
     {
       teamChatAmbientEnabled: false,
       teamChatRules: "Only launch questions.",
+      teamChatAccess: "channel",
       automatedSenderPolicies: {},
     },
     undefined,

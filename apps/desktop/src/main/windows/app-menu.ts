@@ -1,4 +1,6 @@
 import type { DesktopMenuCommand, DesktopSetup, DesktopUpdateState } from "@rakazo/contracts";
+import { secureHttpOrigin } from "@rakazo/contracts/network-host";
+import { bestEffort } from "@rakazo/logging";
 import { app, BrowserWindow, dialog, Menu } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopLocale, t } from "../i18n.js";
@@ -232,6 +234,15 @@ export function applicationMenuInstaller({
       visible: desktop.currentSetup?.mode === "new" && desktop.hostComputer?.isEnabled() === true,
       click: () => void revokeLocalComputerAccess().catch(() => undefined),
     };
+    const serverOrigin = secureHttpOrigin(desktop.currentTargetUrl ?? undefined);
+    const revokeMacAppAccess: Electron.MenuItemConstructorOptions = {
+      label: t("Revoke Mac App Access"),
+      visible: serverOrigin !== null && desktop.macAppConsent?.hasAny(serverOrigin) === true,
+      click: () => {
+        if (serverOrigin)
+          void bestEffort("revoke Mac app access", desktop.macAppConsent?.revoke(serverOrigin));
+      },
+    };
     // Cmd+, is the macOS Settings chord, and no page keydown can see it: the OS takes
     // it first, so the menu item is the only place it can be registered.
     const openSettings: Electron.MenuItemConstructorOptions = {
@@ -361,6 +372,7 @@ export function applicationMenuInstaller({
                 pointAsk,
                 computerAccess,
                 revokeComputerAccess,
+                revokeMacAppAccess,
                 changeServer,
                 { type: "separator" },
                 { role: "hide", label: t("Hide {name}", { name: app.name }) },

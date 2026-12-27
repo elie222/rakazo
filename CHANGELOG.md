@@ -6,6 +6,99 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-27
+
+### Security
+
+- Shell, `browser_run` and `write_file` approvals now check exactly what runs. Hidden second commands, unlisted script attributes, flags that start programs or print secrets, and shell startup files no longer skip approval. An **Always allow** rule saved for the bot's own computer no longer applies to the owner's computer. See [approvals](docs/approvals.md).
+- Writes to git's config or hooks now go through approvals, and read-only shell commands run with git's file-system monitor turned off.
+- SMS, RCS and unknown carrier transports no longer prove who sent a message. Texts from the owner's linked number over these transports run under the **When you're away** approval mode, don't count as the owner's permission for Auto Review, and can't answer invites, redeem link codes or remove a bot with LEAVE. iMessage is unchanged, and STOP still works everywhere.
+- A link code sent from a chat that isn't linked yet now links only after the person there replies YES, so a shared link can't take over someone else's chat address.
+- On a Team Computer, only a Space owner can take control of the screen, open its terminal, reset it, or restore an earlier version. Plain members can still watch it and recover a broken computer.
+- Only a group's creator or a Space owner can delete a group or clear its history, and restoring an archived group no longer brings back bots the caller couldn't restore themselves.
+- A page shared by someone who left the Space or was deactivated stops opening for everyone else, and a reviewer's revision can no longer add abilities or live data sources to a page.
+- GitHub `check_suite` and `check_run` routines no longer wake on fork pull requests from a branch with a watched name.
+- Twelve more Space-owned tables are protected by Postgres row-level security.
+- **Desktop:** The app ignores debugger flags, checks its app archive against the signed hash, and can no longer be started as a Node interpreter.
+- **macOS:** The desktop app asks before a server's bots use Mail, Notes, Messages, Contacts, Calendar, Reminders or location, and confirms every text before it is sent. Access can be taken back.
+- **Mobile:** Single sign-on returns a one-time code instead of the session, so another app can't capture the sign-in.
+
+### Added
+
+- **When you're away** approval mode: choose a separate, equal or stricter approval level for routines, webhooks, bot messages and messages from other people. See [approvals](docs/approvals.md).
+- Organization admins can add custom HTTP headers to OpenAI-compatible model connections.
+- **Test model** checks whether a saved model on an OpenAI-compatible connection supports tools.
+- Settings → Voice → Self-hosted can use a saved OpenAI-compatible connection for speech.
+- ChatGPT Live can be connected in Voice settings without an OpenAI API key, GPT Live on ChatGPT sign-ins defaults to GPT Live 1.2, and realtime voice providers accept any call model ID.
+- ChatGPT connections support Daybreak, with a **Daybreak** toggle for accounts that have it.
+- Open a reply preview to read its conversation as a thread and keep chatting there.
+- Email approval cards are editable for every email, including connected Gmail, Outlook and other email apps, with **Cc**, **Bcc** and several **To** recipients.
+- Trial users who hit the media generation limit get a **Start plan now** card in chat.
+- **Android:** Google Play trial subscribers can tap **Start plan now** in Billing to start their paid plan right away.
+
+### Fixed
+
+- `browser_run` scripts now run in the tab the bot sees.
+- Computers whose filesystem turns read-only during setup are now treated as damaged and recover automatically.
+- **macOS:** Updates delete old bot computer images and download only the Apple silicon image, which frees many gigabytes on Macs without Docker.
+
+### Self-host upgrade notes
+
+- The source-checkout Compose stack (`infra/compose/docker-compose.yml`) now always runs with `NODE_ENV=production`. Placeholder secrets from `.env.example` cause a startup error, so set real secrets first.
+- The server refuses to start outside development when `BETTER_AUTH_SECRET` is still the example value from `.env.example`.
+
+## [0.45.0] - 2026-12-27
+
+### Security
+
+- `shell` and `browser_run` commands now follow approvals per command. Read-only inspection commands and DOM scripts run without asking, catastrophic commands are always blocked, and anything else follows **Ask** and **Auto**. Approval cards and rules on web, mobile and in chat can **Always allow**, **Always ask** or **Block** a specific command. See [approvals](docs/approvals.md).
+- GitHub webhook routines and the GitHub App trigger no longer wake on fork pull requests whose branch shares a watched name, no longer trust the unsigned event header, and match fields exactly. CI routines also get structured `workflow` and `trigger` fields, and redelivered events collapse into one run.
+
+### Added
+
+- **Web:** The composer shows an out-of-credits banner and a one-click switch to a backup model. When the composer model picker is on, 1:1 chats no longer fall back to another model silently.
+- **Web:** Settings → Usage shows whether each call was billed to a **Subscription**, **Credits** or an **API key**.
+- Gemini 4 Live and Gemini 3.8 Live are available as Google call models.
+
+### Changed
+
+- **Mobile:** Archive, mark read or unread, pin, snooze, silence, sections and delete now work in every account's section of the unified inbox without switching accounts first.
+- **Mobile:** Sign-in for connected apps and meeting calendars opens in your default browser, so it can use the accounts you are already signed in to there.
+
+### Fixed
+
+- **Mobile:** Live voice calls now send a server's saved custom headers, so they work behind proxies that require them.
+- Signing in to MCP servers that allow anonymous setup but require sign-in for streaming no longer fails with `invalid_grant`.
+- Routine `command` and `files` watches keep the computer awake until they finish, instead of failing when it went idle mid-watch.
+- Bots no longer copy a sent image's filename into later replies.
+- Organizations on plans with included AI credits no longer get the reminder to connect their own model key.
+
+## [0.44.1] - 2026-12-26
+
+### Security
+
+- Auto Review now requires owner-authored words on all non-owner runs (including shared-channel messages from other people, tickets and bot-to-bot messages) and asks a person when none exist, rather than treating third-party prompt text as the owner's request.
+- Disabling `shell` for a bot now also disables `browser_run`, and `page.goto` inside `browser_run` stays on the current site so opening a new site still goes through `browser_navigate`.
+- Pipedream app trigger subscriptions keep the server-selected connected account authoritative over trigger config, and non-owner shared-channel `run_subagent` calls can no longer override `thinking_level`.
+
+### Added
+
+- **Mobile:** Pin and unpin chats across every signed-in server directly from the unified inbox, with each server's pinned chats shown as avatar tiles at the top of its section.
+
+### Changed
+
+- **Mobile:** The in-person meeting screen is now a Voice Memos-style recorder with a live microphone waveform, elapsed timer and in-place record/stop button.
+- **Mobile:** The unified multi-account inbox renders cached chats immediately on launch and when navigating back from a chat, refreshing in the background.
+- **Web:** Routine app triggers now use a single **App** picker with icons and human-readable labels for both connected accounts and connectable apps.
+- Bot-to-bot runs keep a consistent tool surface across peer intents for better prompt-cache reuse.
+
+### Fixed
+
+- Interrupted turns resume at the interrupted model request with completed tool results instead of replaying completed tool calls.
+- Computers whose sandbox filesystem remounts read-only are now treated as damaged and stopped cleanly when screen control ends, so they can recover on the next start.
+- **Mobile:** Legacy $15/$144 App Store and Google Play subscriptions stay separated from the $20/$192 unified Standard plan with monthly AI credits.
+- **Mobile:** Empty-state and retry actions stay centered and scale cleanly at large Dynamic Type sizes on iOS.
+
 ## [0.44.0] - 2026-12-26
 
 ### Security

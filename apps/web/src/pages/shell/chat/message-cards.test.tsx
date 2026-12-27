@@ -38,6 +38,22 @@ const calls = vi.hoisted(() => ({
   approve: vi.fn(async () => ({ ok: true })),
   choose: vi.fn(),
   dismissFocus: vi.fn(),
+  billingStatus: vi.fn(
+    async (): Promise<Record<string, unknown>> => ({
+      state: "trialing",
+      canManage: true,
+      canEndTrial: true,
+      cancelAtPeriodEnd: false,
+      byokPriceCents: 2000,
+      byokInterval: "month",
+    }),
+  ),
+  endTrial: vi.fn(
+    async (): Promise<Record<string, unknown>> => ({
+      state: "active",
+      canManage: true,
+    }),
+  ),
 }));
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
@@ -54,6 +70,10 @@ vi.mock("../../../lib/query/rpc", () => {
     },
     capabilities: {
       install: calls.capabilitiesInstall,
+    },
+    billing: {
+      status: calls.billingStatus,
+      endTrial: calls.endTrial,
     },
     mcp: {
       oauth: { begin: calls.oauthBegin },
@@ -1064,6 +1084,60 @@ it("collects a Postiz API key in chat for postiz-api and preserves OAuth for hos
         endpoint: "https://api.postiz.com/mcp-oauth-dynamic",
       }),
     );
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("lets a Stripe trial owner start their paid plan from the inline TrialUpgradeCard", async () => {
+  const { TrialUpgradeCard } = await import("./trial-upgrade-card");
+  const { queryClient } = await import("../../../lib/query/query");
+  queryClient.clear();
+  calls.billingStatus
+    .mockResolvedValueOnce({
+      state: "trialing",
+      canManage: true,
+      canEndTrial: true,
+      cancelAtPeriodEnd: false,
+      byokPriceCents: 2000,
+      byokInterval: "month",
+    })
+    .mockResolvedValue({
+      state: "active",
+      canManage: true,
+    });
+  calls.endTrial.mockResolvedValue({
+    state: "active",
+    canManage: true,
+  });
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <TrialUpgradeCard />
+        </QueryClientProvider>,
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(
+        Array.from(host.querySelectorAll("button")).find((b) => b.textContent === "Start plan now"),
+      ).toBeTruthy(),
+    );
+    const startBtn = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent === "Start plan now",
+    )!;
+    await act(async () => startBtn.click());
+    const confirmBtn = Array.from(document.body.querySelectorAll("button")).find(
+      (b) => b.textContent === "Start plan",
+    )!;
+    expect(confirmBtn).toBeTruthy();
+    await act(async () => confirmBtn.click());
+    await vi.waitFor(() => expect(calls.endTrial).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(host.textContent).toContain("Plan started"));
   } finally {
     await act(async () => root.unmount());
     host.remove();

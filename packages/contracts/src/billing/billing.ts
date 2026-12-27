@@ -141,6 +141,24 @@ export function isUnifiedPlanPrice(
   return expected !== null && amountCents >= expected;
 }
 
+/** Whether a billing snapshot or database record belongs to a unified AI-included plan. */
+export function isUnifiedPlanSubscription(
+  billing:
+    | {
+        creditAmountCents?: number | null;
+        byokTier?: string | null;
+        byokInterval?: string | null;
+        byokPriceCents?: number | null;
+      }
+    | null
+    | undefined,
+): boolean {
+  if (!billing || billing.creditAmountCents) return false;
+  const tier = ByokTierSchema.catch("standard").parse(billing.byokTier ?? "standard");
+  const interval: ByokInterval = billing.byokInterval === "year" ? "year" : "month";
+  return isUnifiedPlanPrice(tier, interval, billing.byokPriceCents);
+}
+
 /** The tier's price for new subscriptions billed every `interval`; null when it is not offered. */
 export function byokTierPriceCents(tier: ByokTier, interval: ByokInterval): number | null {
   if (BYOK_TIERS.standard.monthlyPriceCents === null) return null;
@@ -330,6 +348,25 @@ export function modelCreditsUsd(status: BillingStatus | null | undefined): numbe
   if (!status) return null;
   const balance = status.balanceUsd ?? 0;
   return status.funding === "credits" || balance > 0 ? balance : null;
+}
+
+/**
+ * Whether regular Rakazo credits or the monthly included AI allowance have run out.
+ * Returns null for BYOK accounts with no credit balance, or while balance/allowance remains.
+ */
+export function creditsExhausted(
+  status: BillingStatus | null | undefined,
+): "plan" | "credits" | null {
+  if (!status) return null;
+  if (status.planUsage) {
+    const extraCredits = status.planUsage.extraCredits ?? 0;
+    const extraUsd = status.planUsage.extraUsd ?? 0;
+    return status.planUsage.usedPercent >= 100 && extraCredits <= 0 && extraUsd <= 0
+      ? "plan"
+      : null;
+  }
+  const balance = modelCreditsUsd(status);
+  return balance !== null && balance <= 0 ? "credits" : null;
 }
 
 /** The credit amounts to offer, as the server allows them. */

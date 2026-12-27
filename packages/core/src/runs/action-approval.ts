@@ -11,6 +11,10 @@ export { isSecretAskBlock } from "../asks/ask-kind.js";
 
 import { urlSite } from "../primitives/egress.js";
 import { isRecord } from "../primitives/records.js";
+import {
+  classifyShellCommand,
+  commandAllowsStandingApproval,
+} from "./approval/shell-command-safety.js";
 import { argumentGiven, writesRoutinePrompt } from "./given-arguments.js";
 
 const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set<string>([
@@ -207,6 +211,19 @@ export function isOwnerStartedRun(
 }
 
 /**
+ * A run the owner directly triggered in chat right now: their own message in the app or a linked
+ * chat app, or a follow-up they wrote. Routines (crons), webhooks, tickets, bot messages, spawns,
+ * and other people in shared channels are "when you're away" runs.
+ */
+export function isDirectOwnerChatRun(
+  trigger: string,
+  followUpFromUser: boolean,
+  otherPersonChat = false,
+): boolean {
+  return trigger !== "routine" && isOwnerStartedRun(trigger, followUpFromUser, otherPersonChat);
+}
+
+/**
  * Runs nobody is watching when they ask: a schedule, a webhook, another bot (a message or a new
  * bot's first task) or a ticket started them. An approval card one of them posts expires unanswered after this long, and the action does
  * not run; a card from a chat someone is in stays open until answered.
@@ -300,6 +317,23 @@ export function standingApprovalSite(
 }
 
 /**
+ * The shell commands an Always allow answer saves rules for: each consequential command prefix
+ * when every segment allows standing rules (never broad shell/script wrappers).
+ */
+export function standingApprovalCommands(effect: {
+  kind: string;
+  request: unknown;
+}): string[] | undefined {
+  if (canonicalBuiltinToolName(effect.kind) !== "shell") return undefined;
+  const request = effect.request as { command?: unknown } | null;
+  if (typeof request?.command !== "string") return undefined;
+  const verdict = classifyShellCommand(request.command);
+  return verdict.allowsStandingCommandRule && verdict.consequentialCommandKeys.length > 0
+    ? verdict.consequentialCommandKeys
+    : undefined;
+}
+
+/**
  * An every-site allow covers only fetches: other tools send the run's data to the site, which an
  * approval for reading pages does not cover. Blocking or asking about every site covers them all.
  */
@@ -339,6 +373,17 @@ function categoryMatches(
  */
 const COMPOSIO_CODE_TOOLS = new Set(["composio_remote_workbench", "composio_remote_bash_tool"]);
 
+function commandRuleCoversKey(ruleValue: string, commandKey: string): boolean {
+  const rule = ruleValue.trim().toLowerCase();
+  const key = commandKey.trim().toLowerCase();
+  if (!rule || !key) return false;
+  return key === rule || key.startsWith(`${rule} `);
+}
+
+const SHELL_COMMAND_RULE_TOOLS = new Set(["shell", "user_computer_shell"]);
+/** Always allow is saved from a card about the bot's own computer, so it never covers the owner's. */
+const STANDING_COMMAND_RULE_TOOL = "shell";
+
 function ruleMatches(
   rule: ActionApprovalRule,
   toolName: string,
@@ -346,10 +391,14 @@ function ruleMatches(
   readOnly: boolean | undefined,
   vettedRead: boolean | undefined,
   site: string | undefined,
+  commands: readonly string[] | undefined,
+  consequentialCommands: readonly string[] | undefined,
+  commandsAllowStanding: boolean | undefined,
 ): boolean {
   if (
     rule.effect === "deny" &&
     rule.matchKind !== "site" &&
+    rule.matchKind !== "command" &&
     COMPOSIO_CODE_TOOLS.has(toolName.toLowerCase())
   ) {
     return true;
@@ -358,6 +407,19 @@ function ruleMatches(
   switch (rule.matchKind) {
     case "site":
       return site !== undefined && siteRuleCovers(rule, site, toolName.toLowerCase());
+    case "command": {
+      const canonical = canonicalBuiltinToolName(toolName.toLowerCase());
+      if (!SHELL_COMMAND_RULE_TOOLS.has(canonical)) return false;
+      if (rule.effect === "always_allow") {
+        if (canonical !== STANDING_COMMAND_RULE_TOOL) return false;
+        if (!commandsAllowStanding || !commandAllowsStandingApproval(value)) return false;
+        const required = consequentialCommands?.length ? consequentialCommands : commands;
+        return (
+          Boolean(required?.length) && required!.every((cmd) => commandRuleCoversKey(value, cmd))
+        );
+      }
+      return Boolean(commands?.some((cmd) => commandRuleCoversKey(value, cmd)));
+    }
     case "tool":
       return rule.effect === "always_allow"
         ? toolName.toLowerCase() === value
@@ -376,6 +438,8 @@ function ruleSpecificity(rule: ActionApprovalRule): number {
     case "site":
       // Every site is as broad as a rule for the tool, so asking about the tool still asks.
       return rule.matchValue === ANY_SITE_RULE_VALUE ? 3 : 4;
+    case "command":
+      return 4;
     case "connection_tool":
       return 4;
     case "tool":
@@ -427,6 +491,9 @@ export function resolveActionApprovalDetail(input: {
   readOnly?: boolean;
   vettedRead?: boolean;
   site?: string;
+  commands?: readonly string[];
+  consequentialCommands?: readonly string[];
+  commandsAllowStanding?: boolean;
   connectionId?: string;
   connectionRevision?: number;
   rules: ActionApprovalRule[];
@@ -451,11 +518,45 @@ export function resolveActionApprovalDetail(input: {
         input.readOnly,
         input.vettedRead,
         input.site,
+        input.commands,
+        input.consequentialCommands,
+        input.commandsAllowStanding,
       ) ||
       (rule.matchKind === "tool" &&
         input.toolAliases?.some((alias) => alias.toLowerCase() === rule.matchValue.toLowerCase()))
     );
   });
+  // Multiple standing `command` rules together can cover a chained shell command (e.g. `pnpm test` + `git commit`).
+  const canonicalTool = canonicalBuiltinToolName(input.toolName.toLowerCase());
+  const requiredCommands = input.consequentialCommands?.length
+    ? input.consequentialCommands
+    : input.commands;
+  if (
+    canonicalTool === STANDING_COMMAND_RULE_TOOL &&
+    input.commandsAllowStanding &&
+    requiredCommands &&
+    requiredCommands.length > 1
+  ) {
+    const commandAllowRules = input.rules.filter(
+      (rule) =>
+        rule.matchKind === "command" &&
+        rule.effect === "always_allow" &&
+        commandAllowsStandingApproval(rule.matchValue),
+    );
+    const allCovered = requiredCommands.every((cmd) =>
+      commandAllowRules.some((rule) => commandRuleCoversKey(rule.matchValue, cmd)),
+    );
+    if (allCovered) {
+      for (const rule of commandAllowRules) {
+        if (
+          requiredCommands.some((cmd) => commandRuleCoversKey(rule.matchValue, cmd)) &&
+          !matchingRules.includes(rule)
+        ) {
+          matchingRules.push(rule);
+        }
+      }
+    }
+  }
   if (matchingRules.length === 0) {
     return { decision: "allow", source: "default", matchingRules, decisiveRules: [] };
   }
@@ -549,6 +650,9 @@ export function resolveActionApprovalForTools(input: {
     forceAsk?: boolean;
   };
   site?: string;
+  commands?: readonly string[];
+  consequentialCommands?: readonly string[];
+  commandsAllowStanding?: boolean;
   rules: ActionApprovalRule[];
 }): ActionApprovalResolved {
   const resolve = (tool: (typeof input.tools)[number]) =>
@@ -561,6 +665,9 @@ export function resolveActionApprovalForTools(input: {
       connectionId: tool.connectionId,
       connectionRevision: tool.connectionRevision,
       site: input.site,
+      commands: input.commands,
+      consequentialCommands: input.consequentialCommands,
+      commandsAllowStanding: input.commandsAllowStanding,
       rules: input.rules,
     });
   const parts = input.tools.map(resolve);
@@ -588,13 +695,77 @@ export function resolveActionApprovalForTools(input: {
  */
 export type ApprovalMode = "never" | "auto" | "ask";
 
+const MODE_PERMISSIVENESS: Record<ApprovalMode, number> = {
+  ask: 0,
+  auto: 1,
+  never: 2,
+};
+
+/**
+ * Effective approval mode for non-direct runs ("When you're away": routines, webhooks, tickets,
+ * messages from others). Never looser than the main mode; inherits `mode` when unset.
+ */
+export function effectiveAwayMode(
+  mode: ApprovalMode,
+  awayMode: ApprovalMode | null | undefined,
+): ApprovalMode {
+  if (!awayMode) return mode;
+  return MODE_PERMISSIVENESS[awayMode] <= MODE_PERMISSIVENESS[mode] ? awayMode : mode;
+}
+
+/** Parse a stored database string into a valid ApprovalMode, or null. */
+export function parseStoredApprovalMode(value: string | null | undefined): ApprovalMode | null {
+  return value === "never" || value === "auto" || value === "ask" ? value : null;
+}
+
+/** Choices shown for the "When you're away" picker; empty in Ask mode (progressive disclosure). */
+export function awayModeChoices(
+  mode: ApprovalMode,
+  checkerAvailable: boolean,
+  currentAwayMode?: ApprovalMode | null,
+): ApprovalMode[] {
+  if (mode === "ask") return [];
+  const includeAuto = checkerAvailable || currentAwayMode === "auto" || mode === "auto";
+  if (mode === "auto") return includeAuto ? ["auto", "ask"] : ["ask"];
+  return ["never", ...(includeAuto ? (["auto"] as const) : []), "ask"];
+}
+
+/**
+ * Next "When you're away" mode when the user changes their main `Mode` in settings.
+ * Switching from Ask or Auto to Never ask keeps the user's stricter away mode so background
+ * routines and external triggers don't silently turn off approvals.
+ */
+export function nextAwayModeForModeChange(
+  previousMode: ApprovalMode,
+  previousAwayMode: ApprovalMode | null | undefined,
+  nextMode: ApprovalMode,
+  checkerAvailable: boolean,
+): ApprovalMode {
+  if (nextMode === "ask") return "ask";
+  if (nextMode === "auto") return effectiveAwayMode("auto", previousAwayMode);
+  const current = effectiveAwayMode(previousMode, previousAwayMode);
+  if (previousMode !== "never" && current !== "never") return current;
+  return checkerAvailable ? "auto" : "ask";
+}
+
 /** The mode a stored preference means. Skipping approvals is Never ask, an enabled review is Auto. */
-export function approvalModeFromPreference(preference: {
-  enabled: boolean;
-  skipApprovals: boolean;
-}): ApprovalMode {
-  if (preference.skipApprovals) return "never";
-  return preference.enabled ? "auto" : "ask";
+export function approvalModeFromPreference(
+  preference: {
+    enabled: boolean;
+    skipApprovals: boolean;
+    awayMode?: ApprovalMode | null;
+  },
+  options?: { direct?: boolean },
+): ApprovalMode {
+  const directMode: ApprovalMode = preference.skipApprovals
+    ? "never"
+    : preference.enabled
+      ? "auto"
+      : "ask";
+  if (options?.direct === false) {
+    return effectiveAwayMode(directMode, preference.awayMode);
+  }
+  return directMode;
 }
 
 export function approvalPreferenceFromMode(mode: ApprovalMode): {

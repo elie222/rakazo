@@ -188,7 +188,7 @@ export function createChatHistoryPruner(
     (at) =>
       runAsSystem("prune chat history", async () => {
         const ttl = Math.min(SCRIPT_RETENTION_MS, (retentionDays ?? 7) * DAY_MS);
-        const expired = await prisma.task.updateMany({
+        const expired = await prisma.run.updateMany({
           where: {
             codeModeActivity: { not: null },
             createdAt: { lt: new Date(at.getTime() - ttl) },

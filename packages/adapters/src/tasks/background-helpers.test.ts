@@ -73,7 +73,6 @@ function harness(
       findMany: vi.fn(async (_args: unknown): Promise<{ id: string; blocks: unknown[] }[]> => []),
     },
     thread: { create: vi.fn(async () => ({ id: "helper-thread" })) },
-    task: { create: vi.fn(async () => ({ id: "helper-task" })) },
     run: {
       findFirst: vi.fn(async () => null),
       count: vi.fn(
@@ -102,7 +101,7 @@ function harness(
       findMany: vi.fn(async () => []),
       findFirst: vi.fn(async () => null),
     },
-    aiDataDecline: {
+    aiDataDecision: {
       findMany: vi.fn(async (): Promise<{ recipientKey: string }[]> => []),
     },
     secret: {
@@ -302,7 +301,7 @@ describe("starting a background helper", () => {
   it("runs on the member's own connection even after its service was declined", async () => {
     const h = harness({ providers: ["opencode-go"] });
     const declined = aiRecipient({ provider: "opencode-go", use: "model" })!;
-    h.prisma.aiDataDecline.findMany.mockResolvedValue([{ recipientKey: declined.key }]);
+    h.prisma.aiDataDecision.findMany.mockResolvedValue([{ recipientKey: declined.key }]);
     await expect(
       startBackgroundHelper(h.ctx, {
         ...START,
@@ -506,12 +505,15 @@ describe("starting a background helper", () => {
     expect(h.enqueue).not.toHaveBeenCalled();
   });
 
-  it("refuses custom model overrides in a non-owner shared-channel run without probing connections", async () => {
+  it("refuses custom model and thinking overrides in a non-owner shared-channel run without probing connections", async () => {
     const h = harness({ providers: ["opencode-go"] });
     const ctx = { ...h.ctx, source: { nonOwnerMessagingRun: true } } as typeof h.ctx;
     await expect(
       startBackgroundHelper(ctx, { ...START, modelProvider: "openai", modelId: "gpt-x" }),
     ).resolves.toEqual({ error: "Custom helper models are unavailable in a shared channel." });
+    await expect(startBackgroundHelper(ctx, { ...START, thinkingLevel: "high" })).resolves.toEqual({
+      error: "Custom helper models are unavailable in a shared channel.",
+    });
     expect(h.prisma.$transaction).not.toHaveBeenCalled();
     expect(h.createRun).not.toHaveBeenCalled();
     expect(h.enqueue).not.toHaveBeenCalled();
@@ -589,7 +591,6 @@ describe("passing a helper's result back in a shared space", () => {
         ),
       },
       steeringMessage: { updateMany: vi.fn(async () => ({ count: 0 })) },
-      task: { create: vi.fn(async () => ({ id: "wake-task" })) },
     };
     const prisma = {
       message: { findUnique: vi.fn(async () => ({ threadId: "chat" })) },

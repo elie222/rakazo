@@ -231,6 +231,16 @@ describe("mobile incoming calls", () => {
     expect(fake.startCall).not.toHaveBeenCalled();
   });
 
+  it("answers in automatic mode with a live provider that does not transcribe", async () => {
+    fake.autoLanguage = true;
+    fake.transcribe = false;
+    fake.realtime = true;
+    await respondToMobileCall(await ring(), "answer");
+    expect(fake.startCall).toHaveBeenCalledWith(
+      expect.objectContaining({ autoLanguage: true, transcribe: false, realtime: true }),
+    );
+  });
+
   it("does not start a call in a different language mode if settings cannot be read", async () => {
     fake.preferenceError = true;
     const call = await ring();

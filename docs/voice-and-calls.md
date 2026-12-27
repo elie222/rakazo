@@ -17,6 +17,8 @@ pick a **Provider** and add its **API key**:
 - **OpenAI**, **Google Gemini**, and **xAI** support live speech-to-speech calls on web and desktop
   as well as TTS and transcription. If you already connected the provider in **Models**, leave the
   **API key** empty to reuse that connection.
+- **ChatGPT** runs GPT Live calls on your ChatGPT sign-in without an OpenAI API key. It supports
+  in-app live calls only (no standalone TTS, dictation, voice samples, or phone calls).
 - **ElevenLabs** and **Fish Audio** can speak and transcribe.
 - **OpenRouter** speaks and transcribes with models from many providers. If OpenRouter is
   connected in **Models**, leave the **API key** empty to use that connection. **Speech model**
@@ -24,9 +26,12 @@ pick a **Provider** and add its **API key**:
   only raw audio is converted to WAV, so it still plays. Speech is billed on your OpenRouter
   account; Rakazo does not track that spend.
 - **Cartesia** speaks only.
-- **Self-hosted** uses your own OpenAI-compatible speech server, such as Kokoro or Whisper. Enter its
-  **Server URL**. If the server only speaks, turn off **Transcribe audio**, then connect or
-  reconnect to apply the change. If another server transcribes, enter its **Transcription server URL** and
+- **Self-hosted** uses your own OpenAI-compatible speech server, such as Kokoro or Whisper.
+  If you saved it in **Models**, choose it under **Speech server** for speech only. Voice uses the
+  current key and headers. Reconnect in Voice if the server address changes.
+  To set up the server manually, fill in **Server URL**. Choose **Enter a URL** first if you see
+  a saved connection. Turn off **Transcribe audio** if the server only speaks.
+  If another server transcribes, enter its **Transcription server URL** and
   **Transcription API key** if it needs one.
 - **macOS** uses the voices installed on the Mac running your server, with no key. It appears only
   when the server runs on a Mac.

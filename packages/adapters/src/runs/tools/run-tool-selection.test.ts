@@ -5,6 +5,7 @@ import {
   COMPUTER_TOOL_NAMES,
   devSandboxAvailability,
   NON_OWNER_CHAT_ALLOWED_TOOLS,
+  NON_OWNER_CHAT_KNOWLEDGE_TOOLS,
   selectBuiltinToolsForRun,
   unavailableBuiltinToolReasons,
 } from "./run-tool-selection.js";
@@ -320,5 +321,46 @@ describe("selectBuiltinToolsForRun", () => {
     ]) {
       expect(offered).not.toContain(blocked);
     }
+
+    const withKnowledge = selectBuiltinToolsForRun({
+      computerAvailable: true,
+      graphicalToolsAllowed: true,
+      pageBrowserAllowed: true,
+      historyRetrievalEnabled: true,
+      nativeMemoryEnabled: true,
+      semanticMemoryEnabled: true,
+      semanticMemoryReflects: true,
+      groupId: null,
+      trigger: "messaging",
+      messagingChannelRun: true,
+      teamChatAccess: "knowledge",
+    }).map((tool) => tool.name);
+
+    for (const allowed of NON_OWNER_CHAT_KNOWLEDGE_TOOLS) expect(withKnowledge).toContain(allowed);
+    for (const stillBlocked of ["read_file", "shell", "update_bot", "list_secrets", "remember"]) {
+      expect(withKnowledge).not.toContain(stillBlocked);
+    }
+  });
+
+  it("omits browser_run when shell is disabled", () => {
+    const offered = selectBuiltinToolsForRun({
+      groupId: null,
+      trigger: "user",
+      messagingChannelRun: false,
+      graphicalToolsAllowed: true,
+      semanticMemoryEnabled: false,
+      pageBrowserAllowed: true,
+      disabledBuiltinTools: ["shell"],
+    });
+    const names = offered.map((tool) => tool.name);
+    expect(names).not.toContain("shell");
+    expect(names).not.toContain("browser_run");
+    expect(names).toContain("browser_navigate");
+    expect(
+      unavailableBuiltinToolReasons(
+        { groupId: null, trigger: "user", disabledBuiltinTools: ["shell"] },
+        offered,
+      ).browser_run,
+    ).toContain("shell");
   });
 });
