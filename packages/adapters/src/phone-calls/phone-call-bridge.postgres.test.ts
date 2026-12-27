@@ -4,10 +4,12 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
+import { phoneCallRecoverJobKey } from "@rakazo/adapter-kit";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
+import { GraphileJobPublisher } from "../runs/wakeups/wakeup.js";
 import { USER_MISSED_NOTE } from "./call-agent.prompt.js";
 import {
   CALLER_NAME,
@@ -148,6 +150,23 @@ postgres("phone call bridge (PostgreSQL)", () => {
     };
   }
 
+  /**
+   * Puts the jobs of the service and the bridge on the real queue, where each replaces the call's
+   * recover job, and reads the count of unopened streams from it.
+   */
+  function countOnQueue({ calls, jobs, callId }: Awaited<ReturnType<typeof connect>>) {
+    const queue = new GraphileJobPublisher(db.pool);
+    for (const fake of [calls.deps.jobs, jobs])
+      vi.mocked(fake.enqueueIn).mockImplementation((tx, job) => queue.enqueueIn(tx, job));
+    return async () => {
+      const { rows } = await db.pool.query<{ unopened: number }>(
+        "select payload->'unopened' as unopened from graphile_worker._private_jobs where key = $1",
+        [phoneCallRecoverJobKey(callId)],
+      );
+      return rows[0]?.unopened;
+    };
+  }
+
   it("refuses a stream with the wrong token", async () => {
     const { bridge, socket, sessions, start, authenticated } = await connect();
     start("not-the-token");
@@ -251,6 +270,40 @@ postgres("phone call bridge (PostgreSQL)", () => {
     );
     socket.receive({ event: "stop" });
     await bridge.drain();
+  });
+
+  it("does not count a stream whose server stops while the worker still holds the call", async () => {
+    const connected = await connect();
+    const { bridge, calls, socket, start, callId, externalId, telephony, authenticated } =
+      connected;
+    const unopened = countOnQueue(connected);
+    // The first stream never opened.
+    await calls.observe({ externalId, status: "answered" });
+    expect(await unopened()).toBe(1);
+    const redirect = vi.spyOn(telephony, "redirectCall");
+    redirect.mockImplementationOnce(async (_id, { parameters }) => {
+      start(parameters.token);
+      await vi.waitFor(() => expect(authenticated).toHaveBeenCalled());
+      socket.close();
+      await bridge.drain();
+      throw Object.assign(new Error("timed out"), { name: "TimeoutError" });
+    });
+    await expect(calls.recover(callId, "recover", await unopened())).rejects.toThrow("timed out");
+    await db.fixture(() =>
+      db.prisma.phoneCall.update({ where: { id: callId }, data: { handoverUntil: new Date(0) } }),
+    );
+    await calls.recover(callId, "recover", await unopened());
+    expect(redirect).toHaveBeenCalledTimes(2);
+    expect((await db.row(callId)).status).toBe("connected");
+  });
+
+  it("does not count the first stream when it opens before the answer is reported", async () => {
+    const connected = await connect();
+    const unopened = countOnQueue(connected);
+    await connected.started();
+    expect((await db.row(connected.callId)).status).toBe("connected");
+    expect(await unopened()).toBe(0);
+    await connected.bridge.drain();
   });
 
   it("sends keypad digits only to the phone network", async () => {

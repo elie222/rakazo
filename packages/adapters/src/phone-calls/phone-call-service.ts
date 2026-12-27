@@ -476,29 +476,29 @@ export class PhoneCallService {
     status: "connected" | "on_hold",
     lease: HeldLease,
   ): Promise<boolean> {
-    return this.transition(call, status === "connected" ? "on_hold" : "connected", status, lease);
-  }
-
-  /** A late answer must never undo a hold or reset the connection time. */
-  async answered(call: { id: string; threadId: string }, at = new Date()): Promise<void> {
-    await this.transition(call, "dialing", "connected", at);
-  }
-
-  private async transition(
-    call: { id: string; threadId: string },
-    from: "dialing" | "connected" | "on_hold",
-    status: "connected" | "on_hold",
-    source: Date | HeldLease,
-  ): Promise<boolean> {
     return transitionPhoneCall(this.deps, call, {
-      from: { status: from === "dialing" ? from : { in: [from, status] } },
-      data: { status, connectedAt: source instanceof Date ? source : undefined },
+      from: { status: { in: ["connected", "on_hold"] } },
+      data: { status },
       card: (block) => (block.status === status ? null : { status }),
-      // Its first stream opens once someone answers.
+      alongside: (tx) => assertLeaseHeld(tx, lease),
+    });
+  }
+
+  /**
+   * A late answer must never undo a hold or reset the connection time. The first stream opens once
+   * someone answers, so it counts as unopened unless that stream itself reports the answer.
+   */
+  async answered(
+    call: { id: string; threadId: string },
+    at = new Date(),
+    unopened = 1,
+  ): Promise<void> {
+    await transitionPhoneCall(this.deps, call, {
+      from: { status: "dialing" },
+      data: { status: "connected", connectedAt: at },
+      card: () => ({ status: "connected" }),
       alongside: (tx) =>
-        source instanceof Date
-          ? this.deps.jobs.enqueueIn(tx, phoneCallRecoverJob(call.id, phoneCallRecoverAt(), 1))
-          : assertLeaseHeld(tx, source),
+        this.deps.jobs.enqueueIn(tx, phoneCallRecoverJob(call.id, phoneCallRecoverAt(), unopened)),
     });
   }
 

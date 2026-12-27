@@ -250,6 +250,9 @@ export class PhoneCallBridge {
     // A verified replacement may have to wait for the old holder's final transcript writes.
     if (call.handoverUntil) input.bufferMs = PHONE_CALL_RECOVERY_MS;
     authenticated?.();
+    // A server took this stream up, so the count of streams nobody took up starts again. The call
+    // agent may still have to wait for the worker that asked for the stream.
+    await bestEffort("renew an opened call", renewPhoneCallRecovery(this.deps, call.id));
     let media: Promise<boolean> | undefined;
     const wake = () =>
       bestEffort(
@@ -363,7 +366,7 @@ export class PhoneCallBridge {
     const { streamId } = start;
     // A terminal callback during placement or answer must wait for the opening audio.
     if (!initial.externalId) await this.deps.service.started(initial.id, start.callExternalId);
-    if (initial.status === "dialing") await this.deps.service.answered(initial);
+    if (initial.status === "dialing") await this.deps.service.answered(initial, new Date(), 0);
     const { listen, stopped } = input;
     const signal = AbortSignal.any([lease.signal, input.ended]);
     const call = await this.load(initial.id, initial.threadId);
@@ -790,8 +793,6 @@ export class PhoneCallBridge {
       return reading;
     };
     let redirected = false;
-    // The agent is on the line, so the count of streams nobody took up starts again.
-    await bestEffort("renew an opened call", renewPhoneCallRecovery(this.deps, call.id));
     let unsubscribe: (() => Promise<void>) | undefined;
     let sweep: ReturnType<typeof setInterval> | undefined;
     let warning: ReturnType<typeof setTimeout> | undefined;
