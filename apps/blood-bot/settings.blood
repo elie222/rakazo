@@ -1,0 +1,455 @@
+namespace bloodbot
+
+priv struct Settings {
+    section: str = "", query: str = "", name: str = "", error: str = ""
+    styles:bool=false
+    editing: bool = false, saving: bool = false
+    me: std.json.Value = .Null, details: std.json.Value = .Null
+    compact: bool = false, send_enter: bool = true, activity: bool = false, stream: bool = true
+}
+
+priv struct SettingsPage { title: str, symbol: str, description: str = "", path: str = "", keywords: str = "" }
+priv fn settings_pages() -> Vec<SettingsPage> {
+    [
+        SettingsPage { title: "General", symbol: "gearshape", keywords: "account preferences appearance light dark sidebar density compact chat send enter stream replies tools timezone" },
+        SettingsPage { title: "Models", symbol: "cpu", path: "models/credentials", description: "Which LLMs your bots use.", keywords: "providers connections" },
+        SettingsPage { title: "Approvals", symbol: "checkmark.shield", path: "approvalRules/list", description: "When bots check with you before acting." },
+        SettingsPage { title: "Vault", symbol: "key", path: "vault/list", description: "Logins and keys your bots can use." },
+        SettingsPage { title: "Wallet", symbol: "wallet.bifold", path: "paymentWallet/status", description: "Where your bots pay from." },
+        SettingsPage { title: "Computers", symbol: "desktopcomputer", keywords: "sandbox" },
+        SettingsPage { title: "Organization", symbol: "building.2", path: "organizations/list" },
+        SettingsPage { title: "Spaces", symbol: "square.3.layers.3d", description: "Spaces keep work apart. Bots, chats, memory and computers never cross between them." },
+        SettingsPage { title: "Memory", symbol: "brain", path: "memory/list", description: "What your bots remember between chats." },
+        SettingsPage { title: "Voice", symbol: "speaker.wave.2", path: "voice/status", description: "Calls, dictation, and replies read aloud." },
+        SettingsPage { title: "Messaging", symbol: "message", path: "messaging/status", description: "Chat with your bots from other apps." },
+        SettingsPage { title: "Usage", symbol: "gauge.with.dots.needle.33percent", path: "usage/summary", keywords: "tokens" },
+        SettingsPage { title: "Labs", symbol: "flask", keywords: "mail calendar" }
+    ]
+}
+
+priv fn lab_enabled(me: std.json.Value, name: str) -> bool {
+    let values = get(me,"labs")
+    for i in 0..values.len() { if ((values.at(i) ?? .Null).as_str() ?? "")==name { return true } }
+    false
+}
+
+priv fn settings_failed(mut s: State, key: str) -> bool {
+    if key == "pref:save" || key == "pref:name" {
+        s.settings.saving = false
+        s.settings.error = "Couldn’t save this change. Try again."
+    } else if key == "pref:${s.settings.section}" || key == "pref:me" {
+        s.settings.error = "Couldn’t load settings. Try again."
+    } else { return false }
+    !s.settings.section.is_empty()
+}
+
+priv fn settings_action(mut s: State, key: str, data: std.json.Value) -> bool {
+    if key=="pref:me" && s.settings.saving {return false}
+    if key == "pref:me" || key == "pref:save" {
+        if key == "pref:save" { s.settings.saving = false;rpc(mut s,"list","spaces/list","") }
+        s.settings.me = data.clone()
+        s.settings.stream = get(get(data,"chatPreferences"),"streamReplies").as_bool() ?? true
+        return true
+    }
+    if key == "pref:name" {
+        s.settings.saving = false
+        s.settings.editing = false
+        rpc(mut s,"pref:me","me","")
+        return true
+    }
+    if key == "settings" {
+        s.settings.styles=false
+        s.settings.section = "General"
+        s.settings.query = ""
+        s.settings.error = ""
+        s.settings.editing = false
+        s.settings.details = .Null
+        rpc(mut s,"pref:me","me","")
+        return true
+    }
+    if s.settings.section.is_empty() { return false }
+    if key=="pick-style" {s.settings.styles = !s.settings.styles;return true}
+    if key.starts_with("pack:") {
+        let pack=std.text.strip_prefix(key,"pack:") ?? ""
+        if s.settings.saving || (pack!="organic" && pack!="matte" && pack!="graphic") {return false}
+        s.settings.saving=true
+        s.settings.styles=false
+        rpc(mut s,"pref:save","preferences/update","\"botAvatarSet\":${quote(pack)}")
+        return true
+    }
+    if key == "pref:${s.settings.section}" {
+        s.settings.details = data.clone()
+    } else if key.starts_with("tab:") {
+        let title = std.text.strip_prefix(key,"tab:") ?? ""
+        for page in settings_pages() {
+            if page.title != title { continue }
+            s.settings.section = title.clone()
+            s.settings.query = ""
+            s.settings.editing = false
+            s.settings.error = ""
+            s.settings.details = .Null
+            if !page.path.is_empty() { rpc(mut s,"pref:$title",page.path,"") }
+            return true
+        }
+        return false
+    } else if key == "settings-close" || key.starts_with("space:") || key == "computer" {
+        s.settings.section = ""
+        s.settings.details = .Null
+        return key == "settings-close"
+    } else if key == "settings-clear" { s.settings.query = "" }
+    else if key == "edit-account" {
+        s.settings.name = field(s.settings.me,"name")
+        s.settings.editing = true
+        s.settings.error = ""
+    } else if key == "cancel-account" { s.settings.editing = false; s.settings.error = "" }
+    else if key == "save-account" {
+        if s.settings.saving { return false }
+        let name = s.settings.name.clone().trim()
+        if name.is_empty() || std.text.char_count(name)>80 {
+            s.settings.error = "Enter a name up to 80 characters."
+            return true
+        }
+        s.settings.saving = true
+        s.settings.error = ""
+        s.out.push(Request { key: "${s.account}/pref:name", path: "/api/auth/update-user", space: "", body: "{\"name\":${quote(name)}}" })
+    } else if key == "light" || key == "dark" { s.dark = key == "dark" }
+    else if key == "compact" || key == "comfortable" { s.settings.compact = key == "compact" }
+    else if key == "enter-send" { s.settings.send_enter = !s.settings.send_enter }
+    else if key == "show-activity" { s.settings.activity = !s.settings.activity }
+    else if key == "lab:mail" || key == "lab:calendar" {
+        if s.settings.saving { return false }
+        let name = std.text.strip_prefix(key,"lab:") ?? ""
+        let next = if lab_enabled(s.settings.me,name) { "false" } else { "true" }
+        s.settings.saving = true
+        s.settings.error = ""
+        rpc(mut s,"pref:save","preferences/update","\"labToggle\":{\"feature\":\"$name\",\"enabled\":$next}")
+    }
+    else if key == "streamReplies" || key == "shortReplies" {
+        if s.settings.saving || s.settings.me.is_null() { return false }
+        s.settings.saving = true
+        s.settings.error = ""
+        let enabled = get(get(s.settings.me,"chatPreferences"),key).as_bool() ?? (key == "streamReplies")
+        let next = if enabled { "false" } else { "true" }
+        rpc(mut s,"pref:save","preferences/update","\"chatPreferences\":{\"$key\":$next}")
+    } else { return false }
+    true
+}
+
+priv fn settings_line(mut v: ui.View<Msg>, t: Theme, key: str) {
+    v.rect(key,ui.Box { h:.Fixed(1.0), style:fill(mut v,t.line,0.0) })
+}
+
+priv fn settings_group(mut v: ui.View<Msg>, t: Theme, title: str) -> ui.Group {
+    if !title.is_empty() { text(mut v,"heading:$title",title,16.0,1,t.ink) }
+    v.open_col("group:$title",ui.Box { style:v.style(ui.Style { radius:16.0, border_w:1.0, border:.Some(t.line), pad:ui.Insets.all(1.0) }) })
+}
+
+priv fn settings_row(mut v: ui.View<Msg>, t: Theme, label: str) -> ui.Group {
+    let row = v.open_row(label,ui.Box { align:.Center, h:.Fixed(64.0), pad:ui.Insets.xy(16.0,0.0) })
+    text(mut v,"label",label,14.0,0,t.ink)
+    v.space()
+    move row
+}
+
+priv fn setting_info(mut v: ui.View<Msg>, t: Theme, label: str, value: str) {
+    let row = settings_row(mut v,t,label)
+    text(mut v,"value",elide(mut v,value,std.num.min(320.0,v.width()-540.0),14.0),14.0,0,t.muted)
+    v.end(move row)
+}
+
+priv fn choice(mut v: ui.View<Msg>, t: Theme, key: str, label: str, selected: bool, dark: bool) {
+    let st = v.style(ui.Style {
+        radius:11.0, bg:if selected { .Some(if dark { t.user } else { t.bg }) } else { .None },
+        hover_bg:if selected { .None } else { .Some(t.line) }, shadow_blur:if selected { 3.0 } else { 0.0 }, shadow_dy:1.0, shadow_alpha:if selected { 0.12 } else { 0.0 }
+    })
+    let row = v.open_row(key,ui.Box { w:.Fixed(std.num.max(68.0,v.measure_text(label,ui.Font.sized(13.0,1))+20.0)), h:.Fill, style:st, align:.Center, justify:.Center })
+    v.on_click(click(key,label))
+    text(mut v,"label",label,13.0,1,t.ink)
+    v.end(move row)
+}
+
+priv fn setting_switch(mut v: ui.View<Msg>, t: Theme, key: str, label: str, enabled: bool) {
+    let row = settings_row(mut v,t,label)
+    v.on_click(click(key,label))
+    v.describe_switch(enabled)
+    let track = v.open_row("track",ui.Box { w:.Fixed(36.0), h:.Fixed(20.0), pad:ui.Insets.all(2.0), align:.Center, justify:if enabled { .End } else { .Start }, style:fill(mut v,if enabled { t.ink } else { t.line },10.0) })
+    v.rect("thumb",ui.Box { w:.Fixed(16.0), h:.Fixed(16.0), style:fill(mut v,t.bg,8.0) })
+    v.end(move track)
+    v.end(move row)
+}
+
+priv fn settings_general(mut v: ui.View<Msg>, s: State, t: Theme) {
+    let me = s.settings.me
+    let account = settings_group(mut v,t,"Account")
+    if s.settings.editing {
+        let form = v.open_col("edit",ui.Box { pad:ui.Insets.all(16.0), gap:12.0 })
+        text(mut v,"title","Name",14.0,1,t.ink)
+        v.field("name","Name",s.settings.name,spec(mut v,t),|move x: str| { Msg { key:"settings-name",label:move x } })
+        v.on_key(.Enter,ui.Mods {},click("save-account","Save"))
+        let actions = v.open_row("actions",ui.Box { gap:8.0 })
+        v.space()
+        let area = v.open_row("controls",ui.Box { w:.Fixed(166.0), gap:8.0 })
+        button(mut v,t,"cancel-account","Cancel",false)
+        button(mut v,t,"save-account",if s.settings.saving { "Saving…" } else { "Save" },true)
+        v.end(move area)
+        v.end(move actions)
+        v.end(move form)
+    } else {
+        let user = v.open_row("user",ui.Box { align:.Center, pad:ui.Insets.xy(16.0,12.0), min_h:60.0 })
+        let labels = v.open_col("labels",ui.Box { gap:3.0 })
+        let name = field(me,"name")
+        let email = field(me,"email")
+        let has_name = !name.is_empty() && name!=email
+        let limit = std.num.min(496.0,v.width()-430.0)
+        text(mut v,"name",if me.is_null() { "Loading…" } else { elide(mut v,if has_name { name } else { email },limit,14.0) },14.0,0,t.ink)
+        if has_name { text(mut v,"email",elide(mut v,email,limit,13.0),13.0,0,t.muted) }
+        v.end(move labels)
+        if !me.is_null() {
+            let edit = v.open_row("edit",ui.Box { w:.Fixed(52.0), h:.Fixed(28.0), align:.Center, justify:.Center, style:v.style(ui.Style { hover_bg:.Some(t.active), radius:8.0 }) })
+            v.on_click(click("edit-account","Edit"))
+            text(mut v,"title","Edit",13.0,1,t.ink)
+            v.end(move edit)
+        }
+        v.end(move user)
+    }
+    v.end(move account)
+    v.spacer("margin",.Fill,.Fixed(10.0))
+    let group = settings_group(mut v,t,"Preferences")
+    let segment = ui.Box { w:.Hug, h:.Fixed(40.0), pad:ui.Insets.all(4.0), gap:4.0, style:fill(mut v,t.raised,12.0) }
+    let appearance = settings_row(mut v,t,"Appearance")
+    let themes = v.open_row("themes",segment)
+    choice(mut v,t,"light","Light",!s.dark,s.dark)
+    choice(mut v,t,"dark","Dark",s.dark,s.dark)
+    v.end(move themes)
+    v.end(move appearance)
+    settings_line(mut v,t,"line1")
+    let pack=field(me,"botAvatarSet")
+    let styles=settings_row(mut v,t,"Bot style")
+    let current=v.open_row("pack",ui.Box {w:.Hug,h:.Fixed(36.0),align:.Center,gap:8.0})
+    v.on_click(click("pick-style","Choose bot style"))
+    look(mut v,s,3,pack_shape(pack,5),30.0)
+    text(mut v,"selected",pack_name(pack),13.0,1,t.ink)
+    v.system_symbol("chevron","chevron.up.chevron.down",14.0,12.0,0,.Color {color:t.muted})
+    v.end(move current)
+    v.end(move styles)
+    settings_line(mut v,t,"style-line")
+    let density = settings_row(mut v,t,"Sidebar density")
+    let sizes = v.open_row("sizes",segment)
+    choice(mut v,t,"comfortable","Comfortable",!s.settings.compact,s.dark)
+    choice(mut v,t,"compact","Compact",s.settings.compact,s.dark)
+    v.end(move sizes)
+    v.end(move density)
+    if !field(me,"timezone").is_empty() {
+        settings_line(mut v,t,"line2")
+        setting_info(mut v,t,"Timezone",field(me,"timezone"))
+    }
+    v.end(move group)
+    v.spacer("gap",.Fill,.Fixed(10.0))
+    let chat = settings_group(mut v,t,"Chat")
+    setting_switch(mut v,t,"enter-send","Send with Enter",s.settings.send_enter)
+    let prefs = get(me,"chatPreferences")
+    if !get(prefs,"shortReplies").is_null() {
+        settings_line(mut v,t,"line0")
+        setting_switch(mut v,t,"shortReplies","Short replies in new chats",get(prefs,"shortReplies").as_bool() ?? false)
+    }
+    settings_line(mut v,t,"line1")
+    setting_switch(mut v,t,"streamReplies","Stream replies",s.settings.stream)
+    settings_line(mut v,t,"line2")
+    setting_switch(mut v,t,"show-activity","Show tool activity",s.settings.activity)
+    v.end(move chat)
+}
+
+priv fn settings_view(mut v: ui.View<Msg>, s: State, t: Theme) {
+    let width = std.num.min(936.0,v.width()-32.0)
+    let height = std.num.min(760.0,v.height()-80.0)
+    let scrim = v.style(ui.Style { overlay:true, blocks_input:true, frost:0.58, bg:.Some(ui.Color.srgb(0,0,0,0.75)) })
+    let modal = v.open_stack("settings",ui.Box { w:.Fill,h:.Fill,style:scrim })
+    v.rect("backdrop",ui.Box.fill())
+    v.on_click(click("settings-close","Dismiss settings"))
+    v.decorative()
+    let center = v.open_col("center",ui.Box { h:.Fill, align:.Center, justify:.Center })
+    let surface = if s.dark { gray(24) } else { t.bg }
+    let shell = v.style(ui.Style { overlay:true,blocks_input:true,clip_children:true,bg:.Some(surface),radius:19.0,border_w:1.0,border:.Some(t.ink.with_alpha(0.1)),shadow_blur:24.0,shadow_dy:10.0,shadow_alpha:0.16 })
+    let panel = v.open_row("panel",ui.Box { w:.Fixed(width),h:.Fixed(height),style:shell })
+    v.describe_dialog()
+    v.key(.Escape,ui.Mods {},click(if s.settings.editing { "cancel-account" } else if !s.settings.query.is_empty() { "settings-clear" } else { "settings-close" },"Close settings"))
+    let sidebar = v.open_col("sections",ui.Box { w:.Fixed(215.0),h:.Fill,pad:ui.Insets.all(12.0),gap:12.0,style:fill(mut v,if s.dark { t.bg } else { t.raised },18.0) })
+    let search = v.open_row("search",ui.Box { h:.Fixed(32.0),align:.Center,gap:6.0,pad:ui.Insets.xy(9.0,0.0), style:fill(mut v,if s.dark { t.active } else { t.line },12.0) })
+    v.system_symbol("icon","magnifyingglass",17.0,15.0,1,.Color {color:t.muted})
+    v.field("query","Search settings",s.settings.query,ui.FieldSpec { style:v.style(ui.Style { color:.Some(if s.settings.query.is_empty() { t.muted } else { t.ink }),font:ui.Font.sized(14.0,0),pad:ui.Insets.zero(),bg:.Some(ui.Color.clear()) }) },|move x: str| { Msg { key:"settings-query",label:move x } })
+    v.end(move search)
+    let nav = v.open_scroll("nav",ui.Box { h:.Fill,gap:4.0 })
+    let query = s.settings.query.clone().trim().lower()
+    let found = false
+    let active = SettingsPage {title:"",symbol:""}
+    for page in settings_pages() {
+        if page.title=="Wallet" && get(s.settings.me,"paymentWalletProvider").is_null() { continue }
+        if page.title=="Labs" && get(s.settings.me,"labsAvailable").len()==0 { continue }
+        let current = page.title == s.settings.section
+        if current { active = page.clone() }
+        if !query.is_empty() && !page.title.lower().contains(query) && !page.keywords.contains(query) { continue }
+        if !found && !query.is_empty() { v.key(.Enter,ui.Mods {},click("tab:${page.title}",page.title)) }
+        found = true
+        let tint = if current { t.ink } else { t.muted }
+        let tab = v.open_row(page.title,ui.Box { h:.Fixed(36.0), align:.Center,gap:8.0,pad:ui.Insets.xy(8.0,0.0),style:v.style(ui.Style { radius:9.0,bg:if current { .Some(t.line) } else { .None },hover_bg:.Some(t.active) }) })
+        v.on_click(click("tab:${page.title}",page.title))
+        v.system_symbol("icon",page.symbol,20.0,16.0,1,.Color {color:tint})
+        text(mut v,"label",page.title,14.0,0,tint)
+        v.end(move tab)
+    }
+    if !found { text(mut v,"nothing","No settings found",13.0,0,t.muted) }
+    v.end(move nav)
+    let logout = v.open_row("logout",ui.Box { h:.Fixed(36.0),align:.Center,gap:8.0,pad:ui.Insets.xy(8.0,0.0),style:v.style(ui.Style { radius:9.0,hover_bg:.Some(t.active) }) })
+    v.on_click(click("logout","Sign out"))
+    v.system_symbol("icon","rectangle.portrait.and.arrow.right",20.0,16.0,1,.Color {color:t.muted})
+    text(mut v,"logout","Sign out",14.0,0,t.muted)
+    v.end(move logout)
+    v.end(move sidebar)
+    v.rect("border",ui.Box { w:.Fixed(1.0),h:.Fill,style:fill(mut v,t.line,0.0) })
+    let right = v.open_col("content",ui.Box { h:.Fill })
+    let header = v.open_row("header",ui.Box { pad:ui.Insets { left:32.0,right:28.0,top:29.0,bottom:15.0 },gap:16.0 })
+    let title = v.open_col("title",ui.Box { gap:4.0, pad:ui.Insets.xy(0.0,1.0) })
+    text(mut v,"name",s.settings.section,21.0,1,t.ink)
+    if !active.description.is_empty() { v.text_box("subtitle",active.description,.Fill,.Hug,v.style(ui.Style { color:.Some(t.muted),font:ui.Font.sized(14.0,0) })) }
+    v.end(move title)
+    icon(mut v,t,"settings-close","Close settings","xmark",false)
+    v.end(move header)
+    settings_line(mut v,t,"line")
+    let body = v.open_scroll(active.title,ui.Box { h:.Fill,gap:14.0,pad:ui.Insets {top:28.0,bottom:28.0,left:32.0,right:42.0} })
+    if !s.settings.error.is_empty() { text(mut v,"error",s.settings.error,14.0,0,t.muted) }
+    if active.title == "General" { settings_general(mut v,s,t) }
+    else { settings_details(mut v,s,t) }
+    v.end(move body)
+    v.end(move right)
+    v.end(move panel)
+    v.end(move center)
+    if s.settings.styles {style_picker(mut v,s,t,width)}
+    v.end(move modal)
+}
+
+priv fn settings_details(mut v: ui.View<Msg>, s: State, t: Theme) {
+    let section = s.settings.section
+    let data = s.settings.details
+    if section == "Labs" {
+        let group = settings_group(mut v,t,"")
+        let labs = get(s.settings.me,"labsAvailable")
+        for i in 0..labs.len() {
+            let name = (labs.at(i) ?? .Null).as_str() ?? ""
+            if name!="mail" && name!="calendar" { continue }
+            if i>0 { settings_line(mut v,t,"line:$i") }
+            setting_switch(mut v,t,"lab:$name",if name=="mail" { "Mail" } else { "Calendar" },lab_enabled(s.settings.me,name))
+        }
+        v.end(move group)
+        return
+    }
+    if section == "Computers" {
+        let group = settings_group(mut v,t,"Cloud computer")
+        setting_info(mut v,t,"Provider",field(s.settings.me,"sandboxProvider"))
+        v.end(move group)
+        if !s.bot.is_empty() && s.members.len()==0 { button(mut v,t,"computer","Open computer",false) }
+        return
+    }
+    if section != "Spaces" && data.is_null() {
+        if s.settings.error.is_empty() { text(mut v,"loading","Loading…",14.0,0,t.muted) }
+        return
+    }
+    let group = settings_group(mut v,t,"")
+    if section == "Usage" {
+        setting_info(mut v,t,"Runs",get(data,"runs").encode())
+        if !get(data,"totalTokens").is_null() {
+            settings_line(mut v,t,"line")
+            setting_info(mut v,t,"Total tokens",get(data,"totalTokens").encode())
+        }
+    } else if section == "Wallet" {
+        let status = field(data,"status")
+        setting_info(mut v,t,field(get(s.settings.me,"paymentWalletProvider"),"name"),if status=="connected" { "Connected" } else if status=="connecting" { "Connecting…" } else { "Not connected" })
+    } else if section == "Messaging" {
+        let n = get(data,"identities").len()
+        setting_info(mut v,t,"Linked accounts","$n")
+    } else if section == "Voice" {
+        setting_info(mut v,t,"Voice calls",if get(data,"ready").as_bool() ?? false { "Ready" } else { "Not configured" })
+        settings_line(mut v,t,"line")
+        setting_info(mut v,t,"Dictation",if get(data,"transcribe").as_bool() ?? false { "Ready" } else { "Not configured" })
+    } else {
+        let list = if section=="Spaces" { s.spaces } else if section=="Organization" { get(data,"organizations") } else { data }
+        if list.len()==0 {
+            let message = match section {
+                "Memory" => "No saved memories"
+                "Models" => "No model connections"
+                "Approvals" => "No approval rules"
+                "Vault" => "No saved logins or keys"
+                _ => "No items"
+            }
+            setting_info(mut v,t,message,"")
+        }
+        for i in 0..list.len() {
+            let item = list.at(i) ?? .Null
+            let entry = v.open_col_ix(i,ui.Box {})
+            if i>0 { settings_line(mut v,t,"line") }
+            if section=="Spaces" {
+                let name = field(item,"name")
+                let id = field(item,"id")
+                let space = settings_row(mut v,t,elide(mut v,name,v.width()-430.0,14.0))
+                v.on_click(click("space:$id",name))
+                v.system_symbol("action",if id==s.space { "checkmark" } else { "chevron.right" },16.0,14.0,0,.Color {color:t.muted})
+                v.end(move space)
+            } else if section=="Organization" { setting_info(mut v,t,field(item,"name"),if field(item,"id")==field(data,"activeOrganizationId") { "Current" } else { "" }) }
+            else if section=="Models" { setting_info(mut v,t,field(item,"label"),if get(item,"isDefault").as_bool() ?? false { "Default" } else { "" }) }
+            else if section=="Memory" {
+                let memory = v.open_col("memory",ui.Box { gap:8.0,pad:ui.Insets.all(16.0) })
+                text(mut v,"title",field(item,"path"),14.0,1,t.ink)
+                v.text_box("content",field(item,"content"),.Fill,.Hug,v.style(ui.Style { font:ui.Font.sized(14.0,0),color:.Some(t.muted) }))
+                v.end(move memory)
+            } else if section=="Approvals" {
+                let effect = field(item,"effect")
+                let kind = field(item,"matchKind")
+                setting_info(mut v,t,if kind=="site" { field(item,"matchValue") } else if kind=="connector" { "Connector" } else { "Tool" },if effect=="deny" { "Deny" } else if effect=="always_allow" { "Always allow" } else { "Ask first" })
+            } else if section=="Vault" {
+                let title = field(item,"title")
+                setting_info(mut v,t,if title.is_empty() { field(item,"name") } else { title },"")
+            }
+            v.end(move entry)
+        }
+    }
+    v.end(move group)
+}
+
+priv fn pack_shape(pack:str,original:u64)->u64 {
+    if pack=="graphic" {return 16}
+    if pack=="matte" {return 17}
+    original
+}
+
+priv fn pack_name(pack:str)->str {
+    match pack {
+        "graphic" => "Graphic"
+        "matte" => "Matte"
+        "birds" => "Birds"
+        "rakazo" => "Minimal"
+        _ => "Original"
+    }
+}
+
+priv fn style_picker(mut v:ui.View<Msg>,s:State,t:Theme,width:f32) {
+    let layer=v.open_col("styles",ui.Box {h:.Fill,align:.End,justify:.Center,pad:ui.Insets.xy((v.width()-width)*0.5+60.0,0.0),style:v.style(ui.Style {overlay:true,blocks_input:true})})
+    v.on_click(click("pick-style","Close style picker"))
+    v.key(.Escape,ui.Mods {},click("pick-style","Close style picker"))
+    let box=v.open_col("options",ui.Box {w:.Fixed(290.0),gap:4.0,pad:ui.Insets.all(6.0),style:v.style(ui.Style {bg:.Some(if s.dark {t.raised} else {t.bg}),border:.Some(t.line),border_w:1.0,radius:16.0,shadow_blur:14.0,shadow_alpha:0.14,shadow_dy:3.0})})
+    for pack in ["organic","graphic","matte"] {
+        let name=pack_name(pack)
+        let selected=pack_name(field(s.settings.me,"botAvatarSet"))==name
+        let row=v.open_row(pack,ui.Box {h:.Fixed(52.0),align:.Center,gap:6.0,pad:ui.Insets.xy(10.0,0.0),style:v.style(ui.Style {radius:12.0,hover_bg:.Some(t.line),bg:if selected {.Some(t.user)} else {.None}})})
+        v.on_click(click("pack:$pack",name))
+        for i in 0..3u64 {
+            let sample=v.open_row_ix(i,ui.Box {w:.Fixed(34.0)})
+            look(mut v,s,if i==0 {3} else if i==1 {4} else {1},pack_shape(pack,if i==0 {5} else if i==1 {2} else {0}),34.0)
+            v.end(move sample)
+        }
+        text(mut v,"name",name,13.0,1,t.ink)
+        v.space()
+        if selected {v.system_symbol("mark","checkmark",16.0,13.0,1,.Color {color:t.ink})}
+        v.end(move row)
+    }
+    v.end(move box)
+    v.end(move layer)
+}
