@@ -6,6 +6,7 @@ import {
   devSandboxAvailability,
   disabledToolsForTurn,
   NON_OWNER_CHAT_ALLOWED_TOOLS,
+  NON_OWNER_CHAT_KNOWLEDGE_TOOLS,
   selectBuiltinToolsForRun,
   unavailableBuiltinToolReasons,
 } from "./run-tool-selection.js";
@@ -347,6 +348,25 @@ describe("selectBuiltinToolsForRun", () => {
       "stop_subagent",
     ]) {
       expect(offered).not.toContain(blocked);
+    }
+
+    const withKnowledge = selectBuiltinToolsForRun({
+      computerAvailable: true,
+      graphicalToolsAllowed: true,
+      pageBrowserAllowed: true,
+      historyRetrievalEnabled: true,
+      nativeMemoryEnabled: true,
+      semanticMemoryEnabled: true,
+      semanticMemoryReflects: true,
+      groupId: null,
+      trigger: "messaging",
+      messagingChannelRun: true,
+      teamChatAccess: "knowledge",
+    }).map((tool) => tool.name);
+
+    for (const allowed of NON_OWNER_CHAT_KNOWLEDGE_TOOLS) expect(withKnowledge).toContain(allowed);
+    for (const stillBlocked of ["read_file", "shell", "update_bot", "list_secrets", "remember"]) {
+      expect(withKnowledge).not.toContain(stillBlocked);
     }
   });
 

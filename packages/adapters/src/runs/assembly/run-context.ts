@@ -18,6 +18,7 @@ import type {
   ComputerMode,
   MessageBlock,
   ReplyMode,
+  TeamChatAccess,
   ToolStepCall,
 } from "@rakazo/contracts";
 import type { ApprovalMode, ToolStepOutcome } from "@rakazo/core";
@@ -330,6 +331,8 @@ export interface RunSource {
   messagingChannelRun: boolean;
   /** True when the run came from a shared messaging channel or a non-owner in team chat. */
   nonOwnerMessagingRun?: boolean;
+  /** Room-level access granted to non-owners in a team-chat conversation. */
+  teamChatAccess?: TeamChatAccess;
   /** Its message came over SMS or RCS, which cannot prove the sender: its words are not the owner's. */
   senderUnverified?: boolean;
   channelId: string | undefined;

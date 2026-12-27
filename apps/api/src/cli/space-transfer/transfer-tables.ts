@@ -124,8 +124,10 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   // Spaces and their members
   spaces: { space: `id = ANY($1)` },
   space_members: bySpace,
-  ai_data_consents: bySpace,
-  ai_data_declines: bySpace,
+  ai_data_decisions: bySpace,
+  // compat-shim(after v0.46.0): the database projects decisions for older readers.
+  ai_data_consents: { skip: "projected from AI decisions", leaves: IN_SPACES, optional: true },
+  ai_data_declines: { skip: "projected from AI decisions", leaves: IN_SPACES, optional: true },
   action_approval_rules: bySpace,
   action_auto_review_preferences: bySpace,
   space_model_preferences: bySpace,
