@@ -29,6 +29,7 @@ import {
   runAsSystem,
   runAsTenant,
   SpaceLimitError,
+  setSidebarPin,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { pageViewerCode } from "@rakazo/page-kit/compile";
@@ -498,20 +499,9 @@ class AccountImporter implements ArchiveSink {
           },
         });
         if (pinnedAt) {
-          const last = await prisma.sidebarPin.findFirst({
-            where: { spaceId, userId },
-            orderBy: { position: "desc" },
-            select: { position: true },
-          });
-          await prisma.sidebarPin.create({
-            data: {
-              spaceId,
-              userId,
-              pageId,
-              position: (last?.position ?? 0) + 1024,
-              createdAt: pinnedAt,
-            },
-          });
+          await prisma.$transaction((tx) =>
+            setSidebarPin(tx, { spaceId, userId }, { pageId }, true, pinnedAt),
+          );
         }
         return;
       }
