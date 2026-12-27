@@ -2,6 +2,7 @@ import type { ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
 import type { AskReceipt, MessageBlock, RoutineUpdateApproval } from "@rakazo/contracts";
 import {
   ALWAYS_ALLOW_BATCH_LABEL,
+  ALWAYS_ALLOW_COMMANDS_LABEL,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   draftBatchEntry,
   OutgoingDraft,
@@ -21,10 +22,6 @@ import {
   toolAllowsStandingApproval,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
-import {
-  USER_COMPUTER_SCREEN_TOOLS,
-  userComputerAppName,
-} from "../computers/host/user-computer-tools.js";
 import { unscopedConnectorToolName } from "../integrations/connector-tool-name.js";
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
@@ -74,6 +71,8 @@ export type ApprovalCardOptions = {
   batch?: ToolBatch;
   /** The approval asks every time, so the card never offers Always allow. */
   onceOnly?: boolean;
+  /** Consequential shell command keys eligible for a narrow `matchKind: "command"` rule. */
+  shellCommands?: string[];
   outgoingDraft?: ConnectorTool["outgoingDraft"];
   allowOutgoingDraft?: boolean;
 };
@@ -240,47 +239,6 @@ function approvalAskBlock(
       ],
     };
   }
-  if (USER_COMPUTER_SCREEN_TOOLS.has(toolName)) {
-    const app = userComputerAppName(args.app).replace(
-      new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"),
-      "\\$&",
-    );
-    const steps = Array.isArray(args.actions) ? args.actions.map(screenActionLine) : [];
-    return {
-      kind: "ask",
-      approvalEffectId: effectId,
-      text: `Use ${app || "an app"} on your computer?`,
-      ...(steps.length
-        ? {
-            detail: truncate(redactSecrets(steps.join("\n"), secrets), MAX_APPROVAL_DETAIL_LENGTH),
-            detailFormat: "code" as const,
-          }
-        : {}),
-      status: "pending",
-      actions: [
-        { id: "allow", label: "Allow in this space" },
-        { id: "deny", label: "Deny" },
-      ],
-    };
-  }
-  if (toolName === "user_computer_shell") {
-    const cwd = typeof args.cwd === "string" && args.cwd.trim() ? `cd ${args.cwd.trim()}\n` : "";
-    return {
-      kind: "ask",
-      approvalEffectId: effectId,
-      text: "Run on your computer?",
-      detail: truncate(
-        redactSecrets(`${cwd}${String(args.command ?? "")}`, secrets),
-        MAX_APPROVAL_DETAIL_LENGTH,
-      ),
-      detailFormat: "code",
-      status: "pending",
-      actions: [
-        { id: "allow", label: "Allow in this space" },
-        { id: "deny", label: "Deny" },
-      ],
-    };
-  }
   const fetchSite = webFetchSite(toolName, args);
   const batch = options?.batch;
   const scope = batch?.approvalScope;
@@ -336,9 +294,13 @@ function approvalAskBlock(
                 id: "always",
                 label: fetchSite
                   ? `Always allow ${fetchSite}`
-                  : scopedActions.length > 1
-                    ? ALWAYS_ALLOW_BATCH_LABEL
-                    : "Always allow this tool",
+                  : options?.shellCommands?.length === 1
+                    ? `Always allow ${options.shellCommands[0]}`
+                    : options?.shellCommands && options.shellCommands.length > 1
+                      ? ALWAYS_ALLOW_COMMANDS_LABEL
+                      : scopedActions.length > 1
+                        ? ALWAYS_ALLOW_BATCH_LABEL
+                        : "Always allow this tool",
               },
               { id: "deny", label: "Deny" },
             ],
@@ -658,32 +620,6 @@ function pickScopeLabel(args: Record<string, unknown>): string | undefined {
 
 export function truncate(value: string, maxLength: number): string {
   return value.length > maxLength ? `${sliceWellFormed(value, maxLength)}…` : value;
-}
-
-function screenActionLine(value: unknown): string {
-  const action = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
-  const at =
-    action.element !== undefined
-      ? ` [${String(action.element)}]`
-      : action.x !== undefined
-        ? ` ${String(action.x)},${String(action.y)}`
-        : "";
-  switch (action.kind) {
-    case "type":
-      return `type ${JSON.stringify(String(action.text ?? ""))}${at}`;
-    case "set":
-      return `set${at} to ${JSON.stringify(String(action.value ?? ""))}`;
-    case "key":
-      return `key ${[...(Array.isArray(action.modifiers) ? action.modifiers : []), action.key].join("+")}`;
-    case "scroll":
-      return `scroll ${String(action.direction ?? "")}${at}`;
-    case "menu":
-      return `menu ${(Array.isArray(action.path) ? action.path : []).join(" > ")}`;
-    case "wait":
-      return `wait ${String(action.ms ?? 0)}ms`;
-    default:
-      return `${String(action.kind ?? "action")}${at}`;
-  }
 }
 
 function outgoingDraftForApproval(

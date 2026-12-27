@@ -9,6 +9,7 @@ import { routineTimerNonce, routineTimerScheduledFor } from "./routine-coalescin
 const savedScript = z.strictObject({
   key: z.string(),
   code: z.string().min(1).max(16000),
+  connectorTools: z.record(z.string(), z.string()).optional(),
 });
 
 export async function prepareRoutineScript(
@@ -60,19 +61,29 @@ export async function prepareRoutineScript(
   });
   const raw = previous?.status === "completed" && previous.task.routineScript;
   let code: string | undefined;
+  let connectorTools: Record<string, string> | undefined;
   if (raw) {
     try {
       const saved = savedScript.safeParse(JSON.parse(raw)).data;
-      if (saved?.key === key && !containsSecret(saved.code, ctx.secrets)) code = saved.code;
+      if (saved?.key === key && !containsSecret(saved.code, ctx.secrets)) {
+        code = saved.code;
+        connectorTools = saved.connectorTools;
+      }
     } catch {
       // An unreadable entry is a cache miss.
     }
   }
   return {
     code,
-    save(source) {
-      if (!containsSecret(source, ctx.secrets))
-        ctx.state.routineScript = JSON.stringify({ key, code: source });
+    connectorTools,
+    save(source, usedConnectorTools) {
+      if (!containsSecret(source, ctx.secrets)) {
+        const entry =
+          usedConnectorTools && Object.keys(usedConnectorTools).length > 0
+            ? { key, code: source, connectorTools: usedConnectorTools }
+            : { key, code: source };
+        ctx.state.routineScript = JSON.stringify(entry);
+      }
     },
   };
 }

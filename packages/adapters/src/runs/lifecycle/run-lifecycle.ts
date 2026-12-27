@@ -304,11 +304,14 @@ export async function startNextWaitingRun(
   botId: string,
   releasedBy: string,
 ): Promise<void> {
-  const due = {
+  const now = new Date();
+  const due: Prisma.RunWhereInput = {
     botId,
-    status: "queued" as const,
     id: { not: releasedBy },
-    OR: [{ wakeAt: null }, { wakeAt: { lte: new Date() } }],
+    OR: [
+      { status: "queued", OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },
+      { status: "waiting_takeover", wakeAt: { lte: now } },
+    ],
   };
   const oldest = (where: Prisma.RunWhereInput) =>
     deps.prisma.run.findFirst({
@@ -364,11 +367,12 @@ export async function writeComputerRunRequeue(
     leaseOwner: workerId,
     leaseFence: fence,
   };
-  // With no retry timer a queued run is due now.
-  const queuedWakeAt = retryAt ?? new Date();
+  // With no retry timer a parked run (including a due waiting_takeover steering turn)
+  // stays due for the release instead of dropping its wake.
+  const wakeAt = retryAt ?? new Date();
   const releasedHold = {
     status: "queued" as const,
-    wakeAt: queuedWakeAt,
+    wakeAt,
     error,
     leaseOwner: null,
     leaseExpiresAt: null,
@@ -384,7 +388,7 @@ export async function writeComputerRunRequeue(
   const requeue = computerRunRequeueData(resumeCheckpoint, error, heldForTakeover);
   const planned = await deps.prisma.run.updateMany({
     where: { ...whereLease, checkpoint: null },
-    data: { ...requeue, wakeAt: requeue.status === "queued" ? queuedWakeAt : retryAt },
+    data: { ...requeue, wakeAt },
   });
   if (planned.count === 1) return true;
   const retried = await deps.prisma.run.updateMany({
@@ -614,7 +618,26 @@ export async function claimRun(
             data: { status: "interrupted", finishedAt: now },
           });
         }
-        return { count: claimed.count, startedAt: firstChat ? now : null };
+        // For an ordinary first-turn user chat, read computerSwitching while we already hold
+        // the transaction connection so startClaimedAttempt skips a separate bot lookup, while
+        // keeping attempt creation after claim commit so post-claim DB failovers still recover.
+        let computerSwitching: boolean | undefined;
+        if (
+          claimed.count === 1 &&
+          firstChat &&
+          typeof tx.$queryRaw === "function" &&
+          typeof deps.prisma.$connect === "function"
+        ) {
+          const [row] = await tx.$queryRaw<Array<{ computerSwitching: boolean }>>`
+            SELECT "computerSwitching" FROM bots WHERE id = ${run.botId}
+          `;
+          if (row) computerSwitching = row.computerSwitching;
+        }
+        return {
+          count: claimed.count,
+          startedAt: firstChat ? now : null,
+          computerSwitching,
+        };
       },
       waitsForChat ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
     );
@@ -633,7 +656,14 @@ export async function claimRun(
           select: { startedAt: true, lateSince: true },
         });
   assertTransition("leased", "running");
-  if (firstChat) return { fence, current, stampedStartedAt: leased.startedAt };
+  if (firstChat) {
+    return {
+      fence,
+      current,
+      stampedStartedAt: leased.startedAt,
+      computerSwitching: leased.computerSwitching,
+    };
+  }
   const started = await deps.prisma.run.updateMany({
     where: {
       id: run.id,
@@ -644,7 +674,12 @@ export async function claimRun(
     data: { status: "running", computerUseStartedAt: null },
   });
   if (started.count !== 1) return undefined;
-  return { fence, current, stampedStartedAt: null as Date | null };
+  return {
+    fence,
+    current,
+    stampedStartedAt: null as Date | null,
+    computerSwitching: undefined as boolean | undefined,
+  };
 }
 
 /**

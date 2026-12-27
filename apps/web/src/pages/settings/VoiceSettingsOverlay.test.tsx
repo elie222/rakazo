@@ -45,7 +45,7 @@ vi.mock("../../lib/query/rpc", () => ({
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { Disclosure, FormActions, Label, OptionSelect, Switch, useCopyText } =
+  const { Checkbox, Disclosure, FormActions, Label, OptionSelect, Switch, useCopyText } =
     await importOriginal<typeof UiWeb>();
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
@@ -60,6 +60,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     DialogClose: Container,
     DialogContent: Container,
     DialogTitle: Container,
+    Checkbox,
     Disclosure,
     FormActions,
     Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
@@ -439,6 +440,7 @@ it("keeps self-hosted edits typed while a reconnect is in flight", async () => {
     ...fish,
     provider: "openai-compatible",
     voiceId: "",
+    transcribe: false,
     endpoint: "http://127.0.0.1:8000/v1",
     ttsModel: "saved-speech",
     sttModel: "saved-transcription",
@@ -449,6 +451,7 @@ it("keeps self-hosted edits typed while a reconnect is in flight", async () => {
       name: "Self-hosted",
       description: "",
       transcribe: true,
+      optionalTranscription: true,
       freeformVoice: true,
     },
   ]);
@@ -488,6 +491,7 @@ it("keeps self-hosted edits typed while a reconnect is in flight", async () => {
       reconnect.click();
     });
     // Typed while the connect is in flight; the request carries the values from the click.
+    await act(async () => container.querySelector<HTMLElement>('[role="checkbox"]')!.click());
     await type(labelledInput(container, "Server URL"), "http://127.0.0.1:7000/v1");
     await type(labelledInput(container, "Speech model"), "typed-speech");
     await type(labelledInput(container, "API key"), "replacement-typed-key");
@@ -496,7 +500,12 @@ it("keeps self-hosted edits typed while a reconnect is in flight", async () => {
     });
 
     expect(voice.connect).toHaveBeenCalledWith(
-      expect.objectContaining({ baseUrl: saved.endpoint, ttsModel: saved.ttsModel, apiKey: "" }),
+      expect.objectContaining({
+        baseUrl: saved.endpoint,
+        ttsModel: saved.ttsModel,
+        apiKey: "",
+        transcriptionEnabled: false,
+      }),
     );
     // The refresh that lands with the answer keeps what was typed after it started.
     await vi.waitFor(() => expect(voice.credentials).toHaveBeenCalledTimes(2));

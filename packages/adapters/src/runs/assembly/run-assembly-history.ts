@@ -1,4 +1,4 @@
-import type { SemanticMemoryResult } from "@rakazo/adapter-kit";
+import type { AgentRunRequest, SemanticMemoryResult } from "@rakazo/adapter-kit";
 import { isModelImageBlock } from "@rakazo/contracts";
 import {
   botMessageAllowsSilence,
@@ -24,6 +24,7 @@ import {
   selectCompactedHistory,
 } from "../../runtime/context/history-compaction.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
+import { sentImageNote } from "../../runtime/context/history-replay.prompt.js";
 import {
   historySpeaker,
   loadSpacePeople,
@@ -32,7 +33,6 @@ import {
 } from "../../runtime/context/history-speakers.js";
 import { loadAgentScratchpadContext } from "../../runtime/context/scratchpad-context.js";
 import { mapTurnTranscript } from "../../runtime/pi/pi-runtime-transcript.js";
-import { loadAgentTicketContext } from "../../tasks/ticket-context.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
 import { isUserProgressClientNonce } from "../lifecycle/user-progress.js";
 import { loadCurrentTurnImages } from "../turn/run-turn-images.js";
@@ -53,50 +53,68 @@ function clipRoutineReplay(text: string): string {
 
 /** Only standalone messages from the run can accompany its saved reply. */
 function historyTurn(
-  message: RunRecords["messages"][number],
+  message: Awaited<RunRecords["messages"]>[number],
   content: string,
   transcript?: string,
-) {
+): { turn?: AgentRunRequest["history"][number]["turn"]; notice?: string } {
   const { runId, clientNonce } = message;
-  if (!runId) return;
-  if (transcript) return { runId, kind: "reply" } as const;
+  if (!runId) return {};
+  if (transcript) return { turn: { runId, kind: "reply" } };
   const { blocks, intact } = readMessageBlocks(message);
-  if (!intact || blocks.length !== 1) return;
+  if (!intact || blocks.length !== 1) return {};
   const block = blocks[0]!;
+  const outbound = { runId, kind: "outbound" } as const;
   // Tools publish these alongside their result. Keep the visible description
   // with the final reply without splitting the tool call from its result.
   switch (block.kind) {
+    case "image":
+      // Keep attachment metadata out of the examples of what the bot wrote.
+      return { turn: outbound, notice: sentImageNote(block.name) };
     case "bot_message_sent":
     case "page":
     case "file":
-    case "image":
     case "chart":
     case "products":
     case "app":
-      return { runId, kind: "outbound" } as const;
+      return { turn: outbound };
   }
   // A display-only card contributes no message to the model. Steps can still
   // carry structured calls even without text.
-  if (block.kind !== "steps" && !content.trim()) return { runId, kind: "outbound" } as const;
+  if (block.kind !== "steps" && !content.trim()) return { turn: outbound };
   if (block.kind === "ask" && block.status === "answered" && block.settingsUpdate)
-    return { runId, kind: "outbound" } as const;
+    return { turn: outbound };
   if (block.kind === "text" && isUserProgressClientNonce(clientNonce))
-    return { runId, kind: "progress" } as const;
+    return { turn: { runId, kind: "progress" } };
   if (block.kind === "ask" && block.status === "answered" && isApprovalAskBlock(block))
-    return { runId, kind: "approval" } as const;
+    return { turn: { runId, kind: "approval" } };
+  return {};
 }
 
 export async function readThreadHistory(hold: RunHold, parts: { records: RunRecords }) {
   const { deps, run } = hold;
   const {
     bot,
+    contextStrategy,
     conversationRun,
+    conversationThread,
     historyReach,
-    messages,
     nonOwnerChatRun,
     replaysToolHistory,
     thread,
   } = parts.records;
+  const messages = await parts.records.messages;
+  const searchThread = conversationThread ?? thread;
+  const historySearchBeforeSeq =
+    contextStrategy !== "current" && conversationRun?.sourceMessageId
+      ? (messages.find((message) => message.id === conversationRun.sourceMessageId)?.seq ??
+        (
+          await deps.prisma.message.findUnique({
+            where: { id: conversationRun.sourceMessageId, threadId: searchThread.id },
+            select: { seq: true },
+          })
+        )?.seq ??
+        searchThread.nextMessageSeq)
+      : searchThread.nextMessageSeq;
   // Compaction can advance while the routine's history and thread records are loading.
   const cursor =
     run.trigger === "routine" && messages.length > 0
@@ -206,22 +224,22 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
                 kind === "result" || kind === "reply" ? neutral(value) : value,
               )
             : stored;
-        const turn =
-          m.role === "bot" && !speaker && !partial
-            ? historyTurn(m, content, transcript)
-            : undefined;
+        const { turn, notice } =
+          m.role === "bot" && !speaker && !partial ? historyTurn(m, content, transcript) : {};
+        const historyText = notice ?? content;
         return {
           ...(turn && { turn }),
           id: m.id,
           createdAt: m.createdAt?.toISOString(),
           seq: m.seq,
-          role: (m.role === "user" ? "user" : m.role === "system" ? "system" : "assistant") as
-            | "user"
-            | "assistant"
-            | "system",
+          role: (m.role === "user"
+            ? "user"
+            : m.role === "system" || notice
+              ? "system"
+              : "assistant") as "user" | "assistant" | "system",
           ...(speaker ? { speaker } : {}),
           waiting: m.steeringMessages.length > 0 || laterTurn(m),
-          content: boundedReplay ? clipRoutineReplay(content) : content,
+          content: boundedReplay ? clipRoutineReplay(historyText) : historyText,
           ...(segments
             ? { segments: partial ? [...segments, { text: PARTIAL_REPLY_NOTE }] : segments }
             : {}),
@@ -263,7 +281,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
       })
       .sort((left, right) => left.seq - right.seq);
   }
-  return { people, speakers, threadContext, compactedHistory };
+  return { people, speakers, threadContext, compactedHistory, messages, historySearchBeforeSeq };
 }
 
 export type ThreadHistory = Awaited<ReturnType<typeof readThreadHistory>>;
@@ -315,14 +333,12 @@ export async function loadTurnContext(
   const { deps, run, runId } = hold;
   const {
     bot,
-    messages,
     messagingChannelRun,
     nonOwnerChatRun,
     peerMessage,
     routineInstructions,
     task,
     thread,
-    ticketBoardEnabled,
   } = parts.records;
   const savedContextHidden = nonOwnerChatRun;
   // Expand only the saved instructions. A watch's event data cannot select skills.
@@ -333,7 +349,7 @@ export async function loadTurnContext(
         task.prompt.slice(routineInstructions.length)
       : undefined;
   const { context, discoveredPromise, memoryScope, semanticMemory } = parts.connected;
-  const { compactedHistory, threadContext } = parts.thread;
+  const { compactedHistory, messages, threadContext } = parts.thread;
   let history = compactedHistory.history.map(
     ({ id, role, content, createdAt, speaker, segments, transcript, turn }) => ({
       ...(turn ? { turn } : {}),
@@ -417,7 +433,6 @@ export async function loadTurnContext(
     currentTurnImages,
     memoryResult,
     scratchpadContext,
-    ticketContext,
     recalled,
     currentRunImageMessages,
   ] = await Promise.all([
@@ -443,14 +458,6 @@ export async function loadTurnContext(
             spaceId: run.spaceId,
             botId: bot.id,
             memberUserId: parts.records.privateMemberUserId,
-          }),
-        ),
-    savedContextHidden || !ticketBoardEnabled
-      ? Promise.resolve(undefined)
-      : parts.timing.measure("tickets", () =>
-          loadAgentTicketContext(deps, {
-            spaceId: run.spaceId,
-            text: routinePrompt ?? task.prompt,
           }),
         ),
     recallPromise,
@@ -519,7 +526,6 @@ export async function loadTurnContext(
     memoryDocuments: memoryResult.documents,
     nativeMemoryEnabled: !savedContextHidden,
     scratchpadContext,
-    ticketContext,
     routinePrompt,
     semanticMemoryEnabled,
     recalledMemories,

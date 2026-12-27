@@ -23,6 +23,7 @@ import {
   AnswerTooLongError,
   answerToolQuestion,
   appendEventInTransaction,
+  assertCanDeleteGroup,
   assertEditableBotInSpace,
   canViewBot,
   createExternalConversationRepos,
@@ -62,6 +63,7 @@ import {
   canReadThreadBlocks,
   createThreadRunClassifier,
   loadMessagePage,
+  loadReplyChain,
   loadWaitingAskMessages,
   shouldForwardBackgroundThreadEvent,
   shouldForwardPeerThreadEvent,
@@ -294,6 +296,12 @@ export function threadsRoutes(ctx: RouterContext) {
         return report && revision && /^[0-9a-f]{7,40}$/.test(revision)
           ? `${report}\nRevision: ${revision.slice(0, 12)}`
           : report;
+      }),
+      replies: authed.threads.replies.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input, {
+          includeArchived: true,
+        });
+        return loadReplyChain(deps.prisma, threadId, input.messageId, input.before);
       }),
       pins: authed.threads.pins.handler(async ({ context, input }) => {
         const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input, {
@@ -554,9 +562,12 @@ export function threadsRoutes(ctx: RouterContext) {
           target.kind === "bot" && target.bot.thread?.memberUserId
             ? target.bot.thread.memberUserId
             : undefined;
-        // Clearing a shared bot thread erases history for everyone; require edit permission.
+        // Clearing a shared thread erases history for everyone.
         if (target.kind === "bot" && !memberUserId) {
           await assertEditableBotInSpace(deps.prisma, context.actor, target.botId);
+        }
+        if (target.kind === "group") {
+          await assertCanDeleteGroup(deps.prisma, context.actor, target.groupId);
         }
         const { cancelledRunIds, historyCompactionGeneration, removedStorageKeys } =
           await deps.events.clearThread({

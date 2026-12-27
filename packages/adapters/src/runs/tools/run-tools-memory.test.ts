@@ -57,7 +57,6 @@ describe("history tool arguments", () => {
       nextOffset: null,
       untrusted: true,
     });
-    expect(ctx.state.tainted).toBe(true);
   });
   it("treats blank and null optional fields as not given", () => {
     expect(
@@ -97,7 +96,7 @@ it("recalls current notes from the authorized member, excluding secrets, ended n
     context: {},
     memory: { native: true },
     tools: { disabled: new Set(["read_memory_archive"]) },
-    state: { tainted: false },
+    state: { outsideText: "" },
     secrets: ["secret-token-123"],
     deps: { memory: { read }, now: () => new Date("2026-02-01") },
   };
@@ -109,14 +108,14 @@ it("recalls current notes from the authorized member, excluding secrets, ended n
     value: [{ scope: "member", memory: expect.stringContaining("Route east") }],
   });
   expect(JSON.stringify(result)).not.toContain("secret-token-123");
-  expect(ctx.state.tainted).toBe(true);
+  expect(ctx.state.outsideText).toContain("route east");
   read.mockClear();
   expect(await recall({ past: true })).toHaveProperty("error");
   expect(read).not.toHaveBeenCalled();
 });
 
 it.each(["isolated", "shared"])(
-  "applies outside-input protections to explicit recall in %s scope",
+  "records explicit recall in outsideText in %s scope",
   async (scope) => {
     const response = { ok: true, value: [{ memory: "A shared preference", score: 1 }] };
     const ctx = {
@@ -125,26 +124,26 @@ it.each(["isolated", "shared"])(
       bot: { id: "bot-1" },
       thread: { historyCompactedUpToSeq: null },
       context: {},
-      state: { tainted: false },
+      state: { outsideText: "" },
       memory: { scope, semantic: { recall: vi.fn(async () => response) } },
       deps: { prisma: { run: { updateMany: vi.fn(async () => ({ count: 1 })) } } },
     };
     expect(
       await memoryTools.recall_memory!(ctx as never, { args: { query: "preference" } } as never),
     ).toEqual(response);
-    expect(ctx.state.tainted).toBe(true);
+    expect(ctx.state.outsideText).toContain("a shared preference");
   },
 );
 
 it.each(["Provider-generated context", ""])(
-  "records reflection exposure only for a nonempty answer: %j",
+  "records reflection in outsideText only for a nonempty answer: %j",
   async (text) => {
     const ctx = {
       runId: "run-1",
       secrets: [],
       bot: { id: "bot-1" },
       context: {},
-      state: { tainted: false },
+      state: { outsideText: "" },
       memory: {
         scope: "isolated",
         semantic: { reflect: vi.fn(async () => ({ ok: true, value: text })) },
@@ -152,7 +151,7 @@ it.each(["Provider-generated context", ""])(
       deps: { prisma: { run: { updateMany: vi.fn(async () => ({ count: 1 })) } } },
     };
     await memoryTools.reflect_memory!(ctx as never, { args: { query: "Question" } } as never);
-    expect(ctx.state.tainted).toBe(Boolean(text));
+    expect(Boolean(ctx.state.outsideText)).toBe(Boolean(text));
   },
 );
 

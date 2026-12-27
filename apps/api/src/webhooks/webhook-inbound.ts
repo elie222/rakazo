@@ -399,7 +399,9 @@ export async function deliverWebhookEvent(
                 ? "Inbound messaging event:"
                 : input.source === "email"
                   ? "Inbound email:"
-                  : "Inbound webhook payload:",
+                  : input.source === "app_trigger"
+                    ? "Inbound app event:"
+                    : "Inbound webhook payload:",
             input.prompt,
           ].join("\n")
         : input.prompt;

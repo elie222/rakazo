@@ -12,14 +12,17 @@ loadRootEnv();
 await unwrapEnvFromKeyManager();
 
 import {
+  AppTriggerService,
   apnsVoipConfig,
   CodexCatalogCache,
   closeServerFoundation,
+  configuredAppTriggerRegistry,
   configuredBotEmailProvider,
   configuredEmailProvider,
   configuredMessaging,
   configuredPhoneCalls,
   contentKeyProviderFromEnv,
+  createAbandonedWorkerSweeper,
   createAgentHomeStore,
   createArtifactStore,
   createCloudAgentConnection,
@@ -36,7 +39,6 @@ import {
   createRunReconciler,
   createRunRuntime,
   createRunSandbox,
-  createTicketChangeNotifier,
   drainRunAttempts,
   emailProviderConfigFromEnv,
   GraphileJobPublisher,
@@ -75,10 +77,10 @@ import {
 } from "@rakazo/core/node/sandbox-command";
 import { resolveEncryptionKey, resolveSupervisorToken } from "@rakazo/core/node/secrets-guard";
 import {
-  createBoardEvents,
   createDb,
   databaseCapacityBackoffMs,
   databaseOutage,
+  migrateBoardsToCollections,
   parsePositiveInteger,
   runAsSystem,
 } from "@rakazo/db";
@@ -112,6 +114,36 @@ async function main() {
     keyProvider: contentKeyProviderFromEnv(),
   });
   const { pool } = created;
+  // Migrate legacy Kanban boards into Collections once on worker boot (where content keys / KMS
+  // are available; the schema-only `migrate` container intentionally has no encryption keys).
+  // Fail startup if the copy errors so the worker retries instead of letting a later deferred
+  // drop remove uncopied tickets.
+  {
+    const client = await pool.connect();
+    let locked = false;
+    try {
+      await client.query(
+        "SELECT pg_advisory_lock(hashtext('rakazo:migrate-boards-to-collections'))",
+      );
+      locked = true;
+      const result = await runAsSystem("migrate boards to collections", () =>
+        migrateBoardsToCollections(created.prisma),
+      );
+      if (result.boardsMigrated > 0 || result.ticketsMigrated > 0) {
+        logger.info("Migrated legacy boards to collections", result);
+      }
+    } finally {
+      if (locked) {
+        await bestEffort(
+          "unlock legacy board migration advisory lock",
+          client.query(
+            "SELECT pg_advisory_unlock(hashtext('rakazo:migrate-boards-to-collections'))",
+          ),
+        );
+      }
+      client.release();
+    }
+  }
   const foundation = await startServerFoundation({
     prisma: created.prisma,
     realtime: new PostgresRealtimeFanout({
@@ -127,7 +159,6 @@ async function main() {
   const env = runRuntimeEnvFromProcess(process.env);
   // Read per request by model connections; refuse a bad value at boot like the API does.
   openAiCompatAllowPublicHosts();
-  const boardEvents = createBoardEvents(realtime);
   const runtime =
     process.env.AGENT_RUNTIME === "scripted"
       ? new ScriptedAgentRuntime()
@@ -177,12 +208,6 @@ async function main() {
     // Never poll inbound here: the API process owns the inbound sink.
     pollInboundMessages: false,
   });
-  const ticketChanges = createTicketChangeNotifier({
-    boardEvents,
-    jobs,
-    prisma,
-    deploymentLabs: env.deploymentLabs,
-  });
   // One provider instance so emulator launches and polls share the same Map.
   const cloudAgent = createCloudAgentConnection();
   const paymentWallet = await createPaymentWalletProvider();
@@ -223,8 +248,21 @@ async function main() {
     calendar: meetingCalendar,
   } = await createMeetingServices({ prisma, jobs, events, env });
   const phoneCalls = await configuredPhoneCalls({ prisma, events, jobs, realtime, notifications });
+  const appTriggerOrigin = process.env.API_URL?.trim() || env.webOrigin;
+  const appTriggerRegistry = configuredAppTriggerRegistry({
+    ...process.env,
+    API_URL: appTriggerOrigin,
+  });
+  const appTriggers =
+    appTriggerRegistry.list().length > 0
+      ? new AppTriggerService(prisma, appTriggerRegistry, {
+          encryptionKey: env.encryptionKey,
+          apiOrigin: appTriggerOrigin,
+        })
+      : undefined;
   const { executor, jobHandlers, messagingDelivery, teamChat } = createRunRuntime(env, connectors, {
     analytics,
+    appTriggers,
     experiments,
     phoneCalls,
     pageRevisionRuntime: new PiAgentRuntime(),
@@ -244,7 +282,6 @@ async function main() {
     notifications,
     jobs,
     events,
-    onTicketChange: ticketChanges,
     email,
     lifecycleEmail,
     messaging,
@@ -281,6 +318,8 @@ async function main() {
       }),
     );
 
+  let lastTriggerRenewAt = 0;
+
   const reconciler = createRunReconciler(
     {
       analytics,
@@ -305,6 +344,16 @@ async function main() {
       reconcileHomeCache: homeCacheSweeper(home, { pool, sandbox, signal: shutdown.signal }),
       reconcileHomeStorage: homeStorageSweeper(home, shutdown.signal),
       reconcileDeadJobs: inMemoryJobs ? undefined : createDeadJobPruner(pool),
+      reconcileAbandonedWorkers: inMemoryJobs ? undefined : createAbandonedWorkerSweeper(pool),
+      reconcileAppTriggers: appTriggers
+        ? async () => {
+            await appTriggers.reconcileMissingTriggers();
+            const now = Date.now();
+            if (now - lastTriggerRenewAt < 6 * 60 * 60 * 1000) return;
+            lastTriggerRenewAt = now;
+            await appTriggers.renewExpiringTriggers();
+          }
+        : undefined,
     },
     { messagingDelivery, teamChat },
   );

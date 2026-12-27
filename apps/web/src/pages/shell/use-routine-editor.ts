@@ -48,6 +48,7 @@ export function useRoutineEditor({
   refreshThread,
   openGroup,
   setPanel,
+  onConnectApps,
   messagingIdentities,
   chatConnections,
   messagingProviders,
@@ -67,6 +68,7 @@ export function useRoutineEditor({
   refreshThread: (botId: string) => Promise<ThreadSnapshot>;
   openGroup: (groupId: string) => void;
   setPanel: (panel: Panel) => void;
+  onConnectApps?: () => void;
 }) {
   const { t } = useLingui();
   const [routineDraft, setRoutineDraft] = useState<RoutineDraftState>(emptyRoutineDraftState());
@@ -323,10 +325,15 @@ export function useRoutineEditor({
               }
               const name = routineDraft.name || routineDefaults().name;
               const prompt = routineDraft.prompt || routineDefaults().prompt;
-              const hasSpaceEventsChange =
+              const hasNonLegacyEventsChange =
                 routineDraft.spaceEvents.length > 0 ||
-                Boolean(targetRoutine.subscriptions?.some((sub) => sub.kind === "event"));
-              const builtSubscriptions = hasSpaceEventsChange
+                routineDraft.appTriggers.length > 0 ||
+                Boolean(
+                  targetRoutine.subscriptions?.some(
+                    (sub) => sub.kind === "event" || sub.kind === "app",
+                  ),
+                );
+              const builtSubscriptions = hasNonLegacyEventsChange
                 ? subscriptionsFromDraft(routineDraft, conditions.filters)
                 : undefined;
               if (builtSubscriptions && "error" in builtSubscriptions) {
@@ -375,9 +382,10 @@ export function useRoutineEditor({
               });
             } else {
               const createTimezone = routineDraft.timezone ?? timezone ?? localTimezone();
-              const builtSubscriptions = routineDraft.spaceEvents.length
-                ? subscriptionsFromDraft(routineDraft, conditions.filters)
-                : undefined;
+              const builtSubscriptions =
+                routineDraft.spaceEvents.length > 0 || routineDraft.appTriggers.length > 0
+                  ? subscriptionsFromDraft(routineDraft, conditions.filters)
+                  : undefined;
               if (builtSubscriptions && "error" in builtSubscriptions) {
                 setRoutineError(builtSubscriptions.error);
                 return;
@@ -402,7 +410,6 @@ export function useRoutineEditor({
                 watch,
                 inChat: routineDraft.inChat,
                 sendToMessagingApp: routineDraft.sendToMessagingApp,
-                rememberItems: routineDraft.rememberItems,
                 endsAt: routineDraftEndsAt(routineDraft.endsOn, repeats, createTimezone),
                 ...routineModel,
               });
@@ -490,6 +497,7 @@ export function useRoutineEditor({
           }
           setPanel("settings");
         },
+        onConnectApps,
       } satisfies ComponentProps<typeof RoutineEditor>)
     : null;
   const deleteDialogProps = deleteRoutineTarget

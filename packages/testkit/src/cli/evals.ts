@@ -103,6 +103,12 @@ import {
   REPLY_STYLE_JUDGE_VERSION,
 } from "../evals/suites/reply-style.js";
 import {
+  REPO_GUIDANCE_EVAL_CASES,
+  REPO_GUIDANCE_FIXTURE_VERSION,
+  REPO_GUIDANCE_JUDGE_CALIBRATION,
+  REPO_GUIDANCE_JUDGE_VERSION,
+} from "../evals/suites/repo-guidance.js";
+import {
   SILENCE_EVAL_CASES,
   SILENCE_FIXTURE_VERSION,
   SILENCE_JUDGE_CALIBRATION,
@@ -301,6 +307,14 @@ async function main() {
       judge: { version: REPLY_STYLE_JUDGE_VERSION, calibration: REPLY_STYLE_JUDGE_CALIBRATION },
     },
     "bot-files": { cases: BOT_FILES_EVAL_CASES, fixtureVersion: BOT_FILES_FIXTURE_VERSION },
+    "repo-guidance": {
+      cases: REPO_GUIDANCE_EVAL_CASES,
+      fixtureVersion: REPO_GUIDANCE_FIXTURE_VERSION,
+      judge: {
+        version: REPO_GUIDANCE_JUDGE_VERSION,
+        calibration: REPO_GUIDANCE_JUDGE_CALIBRATION,
+      },
+    },
     pages: { cases: PAGES_EVAL_CASES, fixtureVersion: PAGES_FIXTURE_VERSION },
     apps: {
       cases: APPS_EVAL_CASES,
@@ -806,7 +820,12 @@ async function main() {
     // Import runtime modules only after generation; their barrel exports load Prisma.
     const { createApp } = await import("@rakazo/api/app");
     const { runTrial } = await import("../evals/runner.js");
-    const { dispatcherFetch, PiAgentRuntime } = await import("@rakazo/adapters");
+    const {
+      CursorCloudAgentEmulator,
+      dispatcherFetch,
+      EmulatorCloudAgentProvider,
+      PiAgentRuntime,
+    } = await import("@rakazo/adapters");
     const { EvalSandboxProvider } = await import("../evals/sandbox.js");
     const { observeToolCalls } = await import("../evals/tool-calls.js");
     type StoredPlan = Exclude<CasePlan, { kind: "run" }>;
@@ -969,6 +988,11 @@ async function main() {
               );
               const toolCallObservations: ObservedToolCall[] = [];
               const toolLists: ObservedToolList[] = [];
+              const cloudAgentEmulator = scenario.cloudAgent
+                ? new EmulatorCloudAgentProvider(
+                    new CursorCloudAgentEmulator({ autoFinishAfterGets: null }),
+                  )
+                : undefined;
               const handles = await createApp({
                 runtime: observeToolCalls(observedRuntime, toolCallObservations, toolLists),
                 contextStrategy:
@@ -998,7 +1022,10 @@ async function main() {
                 deploymentModelKey: undefined,
                 composioApiKey: undefined,
                 cursorApiKey: undefined,
-                cloudAgentProvider: "none",
+                cloudAgentProvider: scenario.cloudAgent ? "emulator" : "none",
+                ...(cloudAgentEmulator
+                  ? { cloudAgent: { key: "emulator", provider: cloudAgentEmulator } }
+                  : {}),
                 signupsEnabled: "true",
                 signupAllowlist: "",
                 // The operator runs evals against the model server they chose, often on loopback.
@@ -1030,6 +1057,29 @@ async function main() {
                 toolLoopDiagnostics,
                 toolCallObservations,
                 toolLists,
+                ...(cloudAgentEmulator
+                  ? {
+                      cloudAgents: () =>
+                        cloudAgentEmulator.emulator.requests
+                          .filter(
+                            (request) => request.method === "POST" && request.path === "/v1/agents",
+                          )
+                          .map((request) => {
+                            const body = request.body as {
+                              prompt?: { text?: string };
+                              repos?: Array<{ url?: string }>;
+                              autoCreatePR?: boolean;
+                            };
+                            return {
+                              prompt: body?.prompt?.text ?? "",
+                              ...(body?.repos?.[0]?.url ? { repository: body.repos[0].url } : {}),
+                              ...(body?.autoCreatePR !== undefined
+                                ? { openPr: body.autoCreatePR }
+                                : {}),
+                            };
+                          }),
+                    }
+                  : {}),
                 finalizeBackground: async () => {
                   acceptingCalls = false;
                   await handles.jobs.close();

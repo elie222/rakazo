@@ -57,7 +57,6 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
         createdAt: true,
         dismissedChangelogIds: true,
         signupSurvey: { select: { userId: true } },
-        trialModelPicker: true,
       },
     }),
     modelSetup(deps, actor),
@@ -72,7 +71,7 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
   return {
     labs,
     labsAvailable: LAB_FEATURES.filter((feature) => !deploymentLabs.includes(feature)),
-    ticketBoardEnabled: labs.includes("board"),
+    ticketBoardEnabled: false,
     meetingsEnabled,
     inboundOrigin: deps.env.publishedInboundOrigin,
     phoneCallsEnabled: deps.env.phoneCallsEnabled === true,
@@ -88,8 +87,6 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     serverAdminSetup: deps.billing ? undefined : serverAdminSetup(user, admins, configured),
     needsModel: setup.needsModel,
     starterCredits: setup.starterCredits,
-    classicModelPicker:
-      deps.experiments?.running("trial-model-picker") && user.trialModelPicker === "classic",
     defaultProvider: canonicalPiProviderId(setup.model?.provider ?? deps.env.defaultProvider),
     defaultModel: setup.model?.modelId ?? deps.env.defaultModel,
     defaultCredentialId: setup.main?.credential?.id ?? null,

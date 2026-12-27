@@ -19,7 +19,6 @@ import {
   isMessagingEmail,
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
-  parseEnvFlag,
   partnerClickFromHeaders,
   signupAttributionFromHeaders,
   signupPolicyFromEnv,
@@ -68,6 +67,7 @@ import type { OidcConfig } from "./oidc.js";
 import { isCurrentOidcAccount, oidcDiscovery } from "./oidc.js";
 import { passkeyRelyingParty, passkeySignIn } from "./passkey.js";
 import { PHONE_PAIRING_CODE_PREFIX, phonePairing } from "./phone-pairing.js";
+import { authRateLimitOptions, CREDENTIAL_PATHS, emailRateLimit } from "./rate-limit.js";
 import { signupAdmission } from "./signup/admission.js";
 import type { AppleProviderConfig, GoogleProviderConfig, SocialAuthConfig } from "./social.js";
 import {
@@ -114,6 +114,7 @@ export {
   pluginSubmissionReceivedEmail,
   pluginSubmissionReviewedEmail,
 } from "./plugin-submission-email.js";
+export { authRateLimitOptions } from "./rate-limit.js";
 export { referralEmail } from "./referral-email.js";
 export type { SocialAuthConfig } from "./social.js";
 export { publicSignInProviders, socialAuthFromFields } from "./social.js";
@@ -163,14 +164,6 @@ export interface AuthEnv {
 }
 
 type AuthSession = { id: string; userId: string };
-
-const CREDENTIAL_PATHS = [
-  "/sign-in/email",
-  "/sign-up/email",
-  "/request-password-reset",
-  SEND_SIGN_IN_CODE_PATH,
-  CODE_SIGN_IN_PATH,
-] as const;
 
 /** Sign-in codes are short-lived, single use and hashed at rest. */
 export const SIGN_IN_CODE_EXPIRES_IN_SECONDS = 10 * 60;
@@ -228,35 +221,6 @@ const ACCOUNT_EVENT_PATHS: Record<string, SecurityEventType> = {
   "/passkey/delete-passkey": "auth.passkey.removed",
 };
 
-/**
- * Shared across API processes. Off outside production so tests can sign in freely, unless
- * `AUTH_RATE_LIMIT_ENABLED` says otherwise.
- */
-export function authRateLimitOptions(
-  nodeEnv = process.env.NODE_ENV,
-  override = process.env.AUTH_RATE_LIMIT_ENABLED,
-) {
-  const rule = { window: 15 * 60, max: 10 };
-  return {
-    enabled: parseEnvFlag("AUTH_RATE_LIMIT_ENABLED", override, nodeEnv === "production"),
-    storage: "database" as const,
-    customRules: {
-      ...Object.fromEntries(CREDENTIAL_PATHS.map((path) => [path, rule])),
-      "/request-account-deletion": { window: 600, max: 3 },
-      "/request-identity-code": { window: 600, max: 3 },
-      "/confirm-identity": rule,
-      "/passkey/verify-authentication": rule,
-      "/passkey/verify-registration": rule,
-      // Sign-in pages request a challenge on load for passkey autofill.
-      "/passkey/generate-authenticate-options": { window: 60, max: 30 },
-      "/mobile-passkey/start": { window: 60, max: 30 },
-      "/mobile-passkey/exchange": rule,
-      "/phone-pairing/create": { window: 600, max: 10 },
-      "/phone-pairing/exchange": rule,
-    },
-  };
-}
-
 export function createAuth(prisma: PrismaClient, env: AuthEnv) {
   if (env.passwordAuth === false && !env.oidc && !env.social?.providers.length)
     throw new Error("Disabling password auth requires OIDC, Google or Apple sign-in");
@@ -269,6 +233,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       return emailLocale(null, headers);
     }
   };
+  const rateLimit = authRateLimitOptions();
   const discovery = env.oidc ? oidcDiscovery(env.oidc) : undefined;
   const { admission, signupEmailAllowed } = signupAdmission(env);
   const { provisioned, claimable, setupWorkspace } = directoryAdmission(
@@ -331,7 +296,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
         },
       },
     },
-    rateLimit: authRateLimitOptions(),
+    rateLimit,
     advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
     socialProviders: {
       ...(google
@@ -513,6 +478,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
     },
     plugins: [
       ...(env.mcpOAuthPlugins ?? []),
+      ...(rateLimit.enabled ? [emailRateLimit(prisma)] : []),
       socialCallbackProtection(),
       unprovenAddress(),
       signedBearer,
