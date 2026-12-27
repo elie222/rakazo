@@ -188,8 +188,9 @@ export class Service {
     this.stopping = true;
     clearTimeout(this.restartTimer);
     const child = this.child;
-    if (child && (child.pid === undefined || child.exitCode !== null || child.signalCode !== null))
-      this.settle(child, 0);
+    // A child without a PID may still be starting (a utility process) or have failed to spawn;
+    // either way it reports its end, so it is stopped and awaited like a running one.
+    if (child && (child.exitCode !== null || child.signalCode !== null)) this.settle(child, 0);
     else if (child) {
       const exited = new Promise<void>((resolve) => this.exitListeners.add(resolve));
       child.kill(stopSignal);

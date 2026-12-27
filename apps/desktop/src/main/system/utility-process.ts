@@ -28,12 +28,17 @@ class UtilityNodeProcess extends EventEmitter implements NodeProcess {
   readonly stderr = new PassThrough();
   readonly signalCode = null;
   exitCode: number | null = null;
+  /** A stop asked for before the process started, sent once it has a PID. */
+  private pendingKill: NodeJS.Signals | null = null;
 
   constructor(private readonly child: UtilityProcess) {
     super();
     child.stdout?.pipe(this.stdout, { end: false });
     child.stderr?.pipe(this.stderr, { end: false });
-    child.once("spawn", () => this.emit("spawn"));
+    child.once("spawn", () => {
+      if (this.pendingKill) this.kill(this.pendingKill);
+      this.emit("spawn");
+    });
     child.once("exit", (code) => {
       this.exitCode = code;
       this.emit("exit", code, null);
@@ -51,7 +56,12 @@ class UtilityNodeProcess extends EventEmitter implements NodeProcess {
 
   kill(signal: NodeJS.Signals = "SIGTERM") {
     const pid = this.child.pid;
-    if (pid === undefined || process.platform === "win32") return this.child.kill();
+    if (pid === undefined) {
+      if (this.exitCode !== null) return false;
+      this.pendingKill = signal;
+      return true;
+    }
+    if (process.platform === "win32") return this.child.kill();
     try {
       process.kill(pid, signal);
       return true;

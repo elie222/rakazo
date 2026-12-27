@@ -1041,3 +1041,22 @@ describe("Service.waitForLine", () => {
     }
   });
 });
+
+describe("Service.stop", () => {
+  it("stops a process that has no PID yet instead of treating it as ended", async () => {
+    const logDir = path.join(stackDir, "logs");
+    const runDir = path.join(stackDir, "run");
+    await mkdir(logDir, { recursive: true });
+    await mkdir(runDir, { recursive: true });
+    // A utility process gets its PID only once it has started.
+    const child = new FakeChild(undefined, [], {});
+    const service = new Service(
+      { name: "api", command: "api.js", args: [], cwd: stackDir, env: {}, stopSignal: "SIGTERM" },
+      { launch: () => child as unknown as NodeProcess, logDir, runDir, onCrash: () => false },
+    );
+    service.start();
+    await service.stop();
+    expect(child.signals).toEqual(["SIGTERM"]);
+    expect(service.alive).toBe(false);
+  });
+});
