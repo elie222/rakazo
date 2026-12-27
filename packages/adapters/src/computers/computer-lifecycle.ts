@@ -33,6 +33,7 @@ import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import { retainSaveLimitOnResume } from "./computer-disk.js";
 import {
   BOOT_CLAIM_STALE_MS,
+  bootClaimWrites,
   ComputerBusyError,
   hasLiveForeignRunLease,
   heldByNobodyElse,
@@ -49,6 +50,7 @@ import {
   failedProvision,
   needsOriginalDisk,
   needsWorkspaceRestore,
+  pendingComputerCreate,
   provisionRollback,
   readComputerDiskState,
 } from "./computer-recovery.js";
@@ -390,6 +392,7 @@ export async function provisionComputer(
       ...claimWhere,
       ...(pendingRevoke && { controlLeaseId: pendingRevoke, controlLeaseExpiresAt: new Date(0) }),
       // A start this one reclaims from may have marked its new machine since it was read.
+      pendingCreateKey: existing.pendingCreateKey,
       restorePending: existing.restorePending,
       restoreRetryAt: existing.restoreRetryAt,
       maintenanceId: existing.maintenanceId ?? null,
@@ -409,17 +412,7 @@ export async function provisionComputer(
     ...previousRef,
     maintenanceId: existing.maintenanceId ?? null,
   };
-  let bootClaimWrite = Promise.resolve();
-  // Claim renewals and restore-pending marks both fence on bootClaim.updatedAt; serialize them so
-  // a provider callback cannot race a renewal advancing the stamp.
-  const serializeBootClaim = <T>(write: () => Promise<T>): Promise<T> => {
-    const next = bootClaimWrite.then(write, write);
-    bootClaimWrite = next.then(
-      () => undefined,
-      () => undefined,
-    );
-    return next;
-  };
+  const serializeBootClaim = bootClaimWrites();
   const renewBootClaim = () =>
     serializeBootClaim(async () => {
       const updatedAt = new Date(Math.max(Date.now(), bootClaim.updatedAt.getTime() + 1));
@@ -492,15 +485,23 @@ export async function provisionComputer(
     await mkdir(homePath, { recursive: true });
     await onProgress?.("recreating");
     const owner = await computerOwnerLocale(deps.prisma, existing.userId);
-    const markIncomplete = () =>
+    const markBoot = (
+      data:
+        | { restorePending: true }
+        | Pick<typeof existing, "pendingCreateKey" | "pendingCreateTemplate">,
+    ) =>
       serializeBootClaim(async () => {
-        incomplete = true;
         const claim = await deps.prisma.computer.updateMany({
           where: bootClaim,
-          data: { restorePending: true, updatedAt: bootClaim.updatedAt },
+          data: { ...data, updatedAt: bootClaim.updatedAt },
         });
-        if (claim.count !== 1) throw busy("restore_claim_lost");
+        if (claim.count !== 1) throw busy("boot_claim_lost");
       });
+    const creation = pendingComputerCreate(existing, markBoot);
+    const markIncomplete = () => {
+      incomplete = true;
+      return markBoot({ restorePending: true });
+    };
     const provisionAt = (
       startSize: ComputerSize | undefined,
       useTrial = trial,
@@ -513,6 +514,7 @@ export async function provisionComputer(
             {
               botId: existing.homeKey,
               homePath,
+              beginCreate: creation.begin,
               providerRef: existing.providerRef ?? undefined,
               providerKind: existing.kind,
               ...(resumeOnly && { resumeOnly }),
@@ -560,6 +562,7 @@ export async function provisionComputer(
       // A slow provider may have returned the same guest a successor has already resumed.
       if (isAbandonedLifecycleClaim(bootClaim.updatedAt) && !(await renewBootClaim()))
         throw busy("boot_claim_lost");
+      await creation.finish();
       return machine;
     };
     // A new machine under the stored name, or one that may be, is incomplete until restored. Mark
