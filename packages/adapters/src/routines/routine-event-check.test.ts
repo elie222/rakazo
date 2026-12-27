@@ -122,6 +122,12 @@ describe("startRoutinesForEvent", () => {
     expect(ids(batches)).toEqual([["refunds"]]);
   });
 
+  it("checks no routine for an event that already started as many as it may", async () => {
+    const { fits, batches } = await send([plain, complaints], { max: 1 });
+    expect(ids(batches)).toEqual([["plain"]]);
+    expect(fits).not.toHaveBeenCalled();
+  });
+
   it("starts a routine unchecked, saying so, when the event is too long to read", async () => {
     const { fits, batches } = await send([complaints], { payload: { text: "x".repeat(400_001) } });
     expect(fits).not.toHaveBeenCalled();

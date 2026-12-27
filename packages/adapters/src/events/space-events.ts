@@ -123,8 +123,10 @@ const CHECK_JOB_MARGIN_MS = 60_000;
 async function startSpaceEvents(
   deps: SpaceEventDeps,
   sender: SpaceEventSender,
-  events: readonly PreparedSpaceEvent[],
+  prepared: readonly PreparedSpaceEvent[],
 ): Promise<void> {
+  // A refused event, such as one that holds a secret, has no arrivals and is never stored.
+  const events = prepared.filter(({ arrivals }) => arrivals.length);
   const arrivals = events.flatMap((event) => event.arrivals);
   const checks = arrivals.filter(needsEventCheck).length;
   if (!checks) {
@@ -171,7 +173,7 @@ export async function repeatSpaceEvents(
   ) as SavedSpaceEvents;
   const arrivals: PreparedSpaceEvent["arrivals"] = [];
   for (const event of saved.events) {
-    // Secrets were looked for before the event was saved.
+    // Only events that passed the search for secrets are saved.
     const prepared = await prepareSpaceEvent(deps, saved.sender, { ...event, secrets: [] });
     arrivals.push(...prepared.arrivals);
   }
