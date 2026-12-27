@@ -6,6 +6,7 @@ import {
   escapeSearchWildcards,
   extractLinksFromText,
   matchesSearchQuery,
+  quoteForms,
   searchHitListKey,
   searchHitThreadTarget,
   snippetAroundMatch,
@@ -390,4 +391,11 @@ it("matches curly and straight quotes with each other", () => {
   expect(matchesSearchQuery("don't", "I don’t know")).toBe(true);
   expect(matchesSearchQuery('"big rake"', "Bring the “big rake”")).toBe(true);
   expect(snippetAroundMatch(`${"x ".repeat(100)}it’s here`, "it's")).toContain("it’s here");
+});
+
+it("asks for the straight and the curly form of a quote, and one form without any", () => {
+  expect(quoteForms("50% off")).toEqual(["50% off"]);
+  expect(quoteForms("it's")).toEqual(["it's", "it’s"]);
+  expect(quoteForms("it’s")).toEqual(["it’s", "it's"]);
+  expect(quoteForms('the "big rake"')).toEqual(['the "big rake"', "the “big rake”"]);
 });

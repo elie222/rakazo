@@ -10,14 +10,12 @@ import { toHast } from "mdast-util-to-hast";
 import { isQuestionAskBlock } from "../asks/ask-kind.js";
 import { chatParser, plainTextLinkParts, userMarkdown } from "../user-markdown/user-markdown.js";
 import { blocksToAgentHistoryText } from "./attachments.js";
-import { plainTextFromMarkdown } from "./markdown-plain.js";
 import {
   compactReplyExcerpt,
   MAX_QUOTABLE_SOURCE_LENGTH,
   quotableTextBlocks,
   replyAttachment,
 } from "./message-replies.js";
-import { shownMessageText } from "./message-text.js";
 import { isDeliveryMessage } from "./message-visibility.js";
 
 export { MAX_QUOTABLE_SOURCE_LENGTH } from "./message-replies.js";
@@ -65,36 +63,6 @@ export function visibleTextFromMarkdown(markdown: string, shortLinks = false): s
   const mdast = chatParser.parse(markdown);
   salvageSkippedTableHtml(mdast as MdastNode);
   if (shortLinks) shortenBareLinks(mdast as MdastNode);
-  return toText(toHast(mdast));
-}
-
-/* The phone draws a tag inside a line as it was typed and leaves out a block of HTML. */
-function keepInlineHtml(node: MdastNode): void {
-  for (const child of node.children ?? []) {
-    if (child.type === "html" && !["root", "blockquote", "listItem"].includes(node.type ?? ""))
-      child.type = "text";
-    keepInlineHtml(child);
-  }
-}
-
-/** One line of composed characters, so text compares however it wraps or stores its accents. */
-export function comparableLine(text: string): string {
-  return text.normalize("NFC").replace(/\s+/g, " ");
-}
-
-/** What the phone shows of a message, on one line. */
-export function phoneMessageLine(message: { role: string; blocks: readonly MessageBlock[] }) {
-  return comparableLine(shownMessageText(message, (text) => phoneText(message.role, text)));
-}
-
-/** Markdown as the phone draws it, without link addresses or image descriptions. */
-function phoneText(role: string, markdown: string): string {
-  if (markdown.length > MAX_QUOTABLE_SOURCE_LENGTH)
-    return plainTextFromMarkdown(markdown, { maxSource: markdown.length });
-  if (role === "user") return visibleUserText(markdown);
-  const mdast = chatParser.parse(markdown);
-  keepInlineHtml(mdast as MdastNode);
-  shortenBareLinks(mdast as MdastNode);
   return toText(toHast(mdast));
 }
 

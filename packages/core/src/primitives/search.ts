@@ -70,9 +70,24 @@ export function extractLinksFromText(text: string): string[] {
   return [...new Set(findLinks(text))];
 }
 
-/** Lowercase, with a phone keyboard's curly quotes made straight, at the same offsets. */
+function straightQuotes(text: string): string {
+  return text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+}
+
+/** The query as typed, with straight quotes, and with the curly ones a phone keyboard types. */
+export function quoteForms(query: string): string[] {
+  const straight = straightQuotes(query);
+  const curly = straight
+    .replace(/(?<=[^\s([{])'/g, "’")
+    .replace(/'/g, "‘")
+    .replace(/(?<=[^\s([{‘])"/g, "”")
+    .replace(/"/g, "“");
+  return [...new Set([query, straight, curly])];
+}
+
+/** Lowercase and with straight quotes, at the same offsets. */
 function searchForm(text: string): string {
-  return text.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+  return straightQuotes(text.toLowerCase());
 }
 
 /** Where the query first stands in the text, or -1. */

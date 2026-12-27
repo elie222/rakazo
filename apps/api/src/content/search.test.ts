@@ -332,3 +332,31 @@ it.each([
   // The group eligibility read comes first in every search.
   expect(prisma.$queryRaw).toHaveBeenCalledTimes(1 + takes.messageReads);
 });
+
+it("gives other requests a turn between messages", async () => {
+  const { prisma } = fixture(0);
+  const row = (index: number) => ({
+    id: `message-${index}`,
+    seq: index,
+    role: "bot",
+    blocks: [{ kind: "text", text: "report" }],
+    botId: "bot-1",
+    botName: "Bot",
+  });
+  prisma.$queryRaw.mockImplementation(async (sql: Prisma.Sql) =>
+    sql.text.includes('b.id AS "botId"') ? [0, 1, 2, 3].map(row) : [],
+  );
+  let turns = 0;
+  const count = () => {
+    turns += 1;
+    waiting = setImmediate(count);
+  };
+  let waiting = setImmediate(count);
+  try {
+    const hits = await querySpaceSearch(prisma as never, actor, "report");
+    expect(hits).toHaveLength(4);
+  } finally {
+    clearImmediate(waiting);
+  }
+  expect(turns).toBeGreaterThanOrEqual(4);
+});

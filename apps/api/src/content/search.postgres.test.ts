@@ -564,4 +564,43 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
         expect(await find("saffron")).toEqual([saffron.id]);
       }
     }));
+
+  it("asks for a quote itself, so words that only look alike neither hide a match nor count", () =>
+    system(async () => {
+      const { prisma } = off;
+      const owner = { spaceId, userId };
+      const bot = await prisma.bot.create({ data: { ...owner, name: "Baker", color: "ink" } });
+      const thread = await prisma.thread.create({ data: { ...owner, botId: bot.id } });
+      const write = (text: string) =>
+        createThreadMessage(prisma, {
+          threadId: thread.id,
+          role: "bot",
+          botId: bot.id,
+          blocks: [{ kind: "text", text }],
+        });
+      const straight = await write("I think he's in the garden");
+      const curly = await write("She said he’s asleep");
+      for (let index = 0; index < 30; index++) await write(`Then the store opens ${index}`);
+      const routine = (name: string) =>
+        prisma.routine.create({
+          data: {
+            ...owner,
+            botId: bot.id,
+            name,
+            prompt: "Check",
+            crons: ["0 9 * * *"],
+            timezone: "UTC",
+          },
+        });
+      await routine("Donut recipe");
+      const reminder = await routine("Don’t forget the oven");
+      const search = (query: string, kind?: "routine" | "conversation") =>
+        querySpaceSearch(prisma, actor, query, undefined, { kind });
+      for (const query of ["he's", "he’s"])
+        expect((await search(query)).map((hit) => hit.messageId)).toEqual([curly.id, straight.id]);
+      for (const query of ["don't", "don’t"])
+        expect((await search(query, "routine")).map((hit) => hit.routineId)).toEqual([reminder.id]);
+      for (const kind of ["routine", "conversation"] as const)
+        expect(await search('"', kind)).toEqual([]);
+    }));
 });

@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   copyableMessagesText,
   copyableMessageText,
+  findShownText,
   selectableMessageText,
-  shownMessageText,
 } from "./message-text.js";
 
 function message(blocks: ThreadMessage["blocks"]): ThreadMessage {
@@ -136,18 +136,20 @@ describe("copyableMessagesText", () => {
   });
 });
 
-describe("shownMessageText", () => {
-  const shown = (block: unknown) => shownMessageText(message([block] as ThreadMessage["blocks"]));
-  const options = [
-    { id: "a", letter: "A", label: "Sunny bed" },
-    { id: "b", letter: "B", label: "Shady bed" },
-  ];
+describe("findShownText", () => {
+  const finds = (block: unknown, query: string, role = "bot") =>
+    Boolean(findShownText({ role, blocks: [block] as ThreadMessage["blocks"] }, query));
+  const text = (value: string) => ({ kind: "text", text: value });
 
   it("follows a question card from open to answered or dismissed", () => {
+    const options = [
+      { id: "a", letter: "A", label: "Sunny bed" },
+      { id: "b", letter: "B", label: "Shady bed" },
+    ];
     const card = { kind: "choice", question: "Which bed?", options };
-    expect(shown(card)).toBe("Which bed?\nSunny bed\nShady bed");
-    expect(shown({ ...card, answerId: "b" })).toBe("Which bed?\nShady bed");
-    expect(shown({ ...card, answerId: "dismissed" })).toBe("");
+    for (const query of ["which bed?", "sunny", "shady"]) expect(finds(card, query)).toBe(true);
+    expect(finds({ ...card, answerId: "b" }, "sunny")).toBe(false);
+    expect(finds({ ...card, answerId: "dismissed" }, "which bed?")).toBe(false);
   });
 
   it("gives an ask its question and answers, but no secret and no agent import", () => {
@@ -155,26 +157,41 @@ describe("shownMessageText", () => {
       { id: "yes", label: "Go ahead" },
       { id: "import-agent", label: "Import" },
     ];
-    expect(shown({ kind: "ask", text: "Shall I book?", actions })).toContain("Go ahead");
-    expect(
-      shown({
-        kind: "ask",
-        text: "Password needed",
-        input: "secret",
-        detail: "Stored for example",
-      }),
-    ).not.toContain("Stored");
+    const secret = { kind: "ask", text: "Password needed", input: "secret", detail: "Stored" };
+    expect(finds({ kind: "ask", text: "Shall I book?", actions }, "go ahead")).toBe(true);
+    expect(finds(secret, "password")).toBe(true);
+    expect(finds(secret, "stored")).toBe(false);
   });
 
-  it("leaves out product links and the text behind a source", () => {
-    expect(
-      shown({
-        kind: "products",
-        items: [{ title: "Trail shoe", href: "https://shop.example.test/sneaker", images: [] }],
-      }),
-    ).toBe("Trail shoe");
-    expect(
-      shown({ kind: "point_source", app: "Notes", role: "p", label: "List", text: "compass" }),
-    ).toBe("Notes: List");
+  it.each([
+    ["Read [the timetable](https://a.example.test/walrus) now", "read the timetable now", "walrus"],
+    ["Look ![an axolotl](https://a.example.test/a.png) here", "look here", "axolotl"],
+    ["Ask [Kestrel](bot:hidden-id) about it", "ask kestrel about it", "hidden-id"],
+    ["Open https://a.example.test/plan?key=walrus", "a.example.test/plan", "walrus"],
+    ["| North | Leeks |\n| - | - |\n| South | Peas |", "north leeks south", "north, leeks"],
+    [
+      "Use Map<string, number> and `a < b && **c**`",
+      "map<string, number> and a < b && **c**",
+      "`a",
+    ],
+  ])("finds what is drawn of %j and nothing else", (markdown, drawn, hidden) => {
+    expect(finds(text(markdown), drawn)).toBe(true);
+    expect(finds(text(markdown), hidden)).toBe(false);
+  });
+
+  it("finds a person's words formatted and as typed, but not the address behind a link", () => {
+    for (const [typed, queries] of [
+      ["Use an Array<string> in C:\\garden\\_new", ["array<string>", "c:\\garden\\_new"]],
+      ["Keep **the big** rake", ["keep the big rake", "**the big**"]],
+      ["See [the plan](https://a.example.test/walrus)", ["see the plan (a.example.test)"]],
+    ] as const)
+      for (const query of queries) expect(finds(text(typed), query, "user"), query).toBe(true);
+    expect(finds(text("See [the plan](https://a.example.test/walrus)"), "walrus", "user")).toBe(
+      false,
+    );
+  });
+
+  it("joins an accent stored apart from its letter", () => {
+    expect(finds(text("Mu\u0308nchen"), "m\u00fcnchen")).toBe(true);
   });
 });

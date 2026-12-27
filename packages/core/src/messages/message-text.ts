@@ -1,9 +1,11 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { AGENT_IMPORT_ASK_ACTION_ID } from "@rakazo/contracts";
+import { AGENT_IMPORT_ASK_ACTION_ID, httpUrl, linkLabel } from "@rakazo/contracts";
 import { askDetailIsMarkdown, isQuestionAskBlock, isSecretAskBlock } from "../asks/ask-kind.js";
 import { messagingProviderLabel } from "../messaging/messaging-providers.js";
+import { searchMatchIndex } from "../primitives/search.js";
 import { CARD_TITLE_ESCAPED_CHARACTERS } from "../runs/action-approval.js";
 import { isSettledApprovalBlock } from "../runs/approval/settled-approval.js";
+import { BARE_URL, plainTextFromMarkdown } from "./markdown-plain.js";
 import { productTextLines } from "./product-text.js";
 
 /** A relayed chat-app message with who sent it and over what. */
@@ -43,13 +45,49 @@ export function selectableMessageText(message: { blocks: readonly MessageBlock[]
     .join("\n");
 }
 
+/** Where a message shows the query: its text on one line, and the place of the match in it. */
+export function findShownText(
+  message: { role: string; blocks: readonly MessageBlock[] },
+  query: string,
+): { text: string; index: number } | undefined {
+  const wanted = comparableLine(query);
+  // A person's words count as formatted and as typed: their bubble formats only part of Markdown.
+  for (const draw of message.role === "user" ? [readMarkdown, typedText] : [readMarkdown]) {
+    const text = comparableLine(shownMessageText(message, draw));
+    const index = searchMatchIndex(text, wanted);
+    if (index >= 0) return { text, index };
+  }
+}
+
+/** One line of composed characters, so text compares however it wraps or stores its accents. */
+function comparableLine(text: string): string {
+  return text.normalize("NFC").replace(/\s+/g, " ");
+}
+
+function readMarkdown(text: string): string {
+  return plainTextFromMarkdown(text, { maxSource: Infinity, onScreen: true });
+}
+
+/** A person's text as typed, with web addresses as their bubble shows them. */
+function typedText(text: string): string {
+  return text
+    .replace(
+      /\[([^[\]\n]+)\]\((https?:\/\/[^\s()]+)\)/gi,
+      (link, label: string, address: string) => {
+        const host = httpUrl(address)?.host;
+        return host ? `${label} (${host})` : link;
+      },
+    )
+    .replace(BARE_URL, (address) => linkLabel(address, address));
+}
+
 /**
  * What a chat shows of a message before anything in it is opened, without the apps' own labels
  * and file names. `draw` turns a text's Markdown into what the reader sees.
  */
-export function shownMessageText(
+function shownMessageText(
   message: { blocks: readonly MessageBlock[] },
-  draw: (markdown: string) => string = (text) => text,
+  draw: (markdown: string) => string,
 ): string {
   return message.blocks
     .flatMap((block) => shownBlockTexts(block, draw))
@@ -112,7 +150,22 @@ function shownBlockTexts(
     case "child_bot":
     case "routine_event":
       return [block.name];
-    default:
+    // Files have a filter of their own. The others show the apps' own labels, or nothing until opened.
+    case "file":
+    case "image":
+    case "handoff":
+    case "bot_message_sent":
+    case "bot_message_received":
+    case "trial_upgrade":
+    case "thinking":
+    case "steps":
+    case "meta":
+    case "delivery":
+    case "card":
+    case "connect":
+    case "voice_call":
+    case "call_request":
+    case "skill_draft":
       return [];
   }
 }

@@ -1,7 +1,8 @@
-import { searchMatchIndex } from "@rakazo/core";
-import { comparableLine, phoneMessageLine } from "@rakazo/core/message-quote";
-import { chatParser } from "@rakazo/core/user-markdown";
+import { findShownText } from "@rakazo/core";
 import type { MobileMessage } from "../api/mobile-types";
+
+/** A code fence, or the line under a table's head. */
+const TABLE_OR_CODE = /^[ \t>]*(?:`{3}|~{3}|(?:\|[ \t]*)?:?-+:?[ \t]*\|)/m;
 
 /**
  * How far down its text a message first holds the words, from 0 to 1. A table, code or a card has
@@ -9,17 +10,10 @@ import type { MobileMessage } from "../api/mobile-types";
  */
 export function matchDepth(message: MobileMessage, words: string): number {
   const measurable = message.blocks.every(
-    (block) => block.kind === "text" && !holdsTableOrCode(chatParser.parse(block.text)),
+    (block) => block.kind === "text" && !TABLE_OR_CODE.test(block.text),
   );
-  if (!measurable) return 0;
-  const text = phoneMessageLine(message);
-  return Math.max(0, searchMatchIndex(text, comparableLine(words))) / text.length || 0;
-}
-
-function holdsTableOrCode(node: { type: string; children?: { type: string }[] }): boolean {
-  return (
-    node.type === "table" || node.type === "code" || Boolean(node.children?.some(holdsTableOrCode))
-  );
+  const match = measurable ? findShownText(message, words) : undefined;
+  return match ? match.index / match.text.length : 0;
 }
 
 /**
