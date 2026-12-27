@@ -7,6 +7,10 @@ description: Prepare a Rakazo release - draft the CHANGELOG section from the pul
 
 Feature pull requests never touch `CHANGELOG.md`; the release writes it in one pass.
 
+## 0. Green main first
+
+Release only from a `main` whose latest `ci` run passed (`gh run list --workflow ci --branch main`). If it is red, fix it first: find each failing test and the pull request that broke it, open fix pull requests, merge them, and wait for `main` to go green. Never release from an older green commit to skip the failures.
+
 ## 1. Gather
 
 ```sh

@@ -11,7 +11,7 @@ import type {
   CacheCapabilities,
 } from "@rakazo/adapter-kit";
 import type { AutoReviewJudgeDecision } from "@rakazo/core";
-import { isTimeoutError, redactSecrets } from "@rakazo/core";
+import { isTimeoutError, redactSecrets, shellCommandArg } from "@rakazo/core";
 import { sitesInText } from "@rakazo/core/egress";
 import { z } from "zod";
 import { resolveDeploymentModel } from "../models/deployment-model.js";
@@ -361,8 +361,8 @@ export function ownComputerReviewArgs(
     return page && page !== "null" ? { ...rest, page } : rest;
   }
   // The shell also runs a command given as `cmd`; the review shows it as `command` either way.
-  const given = toolName === "shell" ? (args.command ?? args.cmd) : undefined;
-  if (typeof given !== "string") return args;
+  const given = toolName === "shell" ? shellCommandArg(args) : undefined;
+  if (given === undefined) return args;
   const { cmd: _alias, ...named } = args;
   const shellArgs = { ...named, command: given };
   const command = given;
