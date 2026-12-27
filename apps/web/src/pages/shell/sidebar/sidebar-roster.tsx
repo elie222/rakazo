@@ -124,17 +124,35 @@ export function SidebarRoster({
   const queries = useSpaceQueries();
   const rpc = useSpaceRpc();
   const currentSpaceId = bootstrapMe?.spaceId ?? null;
-  const preloadTargets = currentSpaceId
-    ? sidebarGroups.flatMap((group) =>
-        group.bots.flatMap((item): ChatTarget[] => {
-          if (item.chat.spaceId !== currentSpaceId) return [];
-          if (item.kind === "bot") {
-            return !inGroup && active?.id === item.chat.id ? [] : [{ botId: item.chat.id }];
-          }
-          return inGroup && activeGroup?.id === item.chat.id ? [] : [{ groupId: item.chat.id }];
-        }),
-      )
-    : [];
+  const unreadPreloadTargets: Array<{ target: ChatTarget; stamp: string }> = [];
+  const otherPreloadTargets: ChatTarget[] = [];
+  if (currentSpaceId) {
+    for (const group of sidebarGroups) {
+      for (const item of group.bots) {
+        if (item.chat.spaceId !== currentSpaceId) continue;
+        const isCurrent =
+          item.kind === "bot"
+            ? !inGroup && active?.id === item.chat.id
+            : inGroup && activeGroup?.id === item.chat.id;
+        if (isCurrent) continue;
+        const target: ChatTarget =
+          item.kind === "bot" ? { botId: item.chat.id } : { groupId: item.chat.id };
+        if (item.chat.unread) {
+          unreadPreloadTargets.push({
+            target,
+            stamp: `${item.chat.updatedAt ?? ""}:${item.chat.preview ?? ""}`,
+          });
+        } else {
+          otherPreloadTargets.push(target);
+        }
+      }
+    }
+  }
+  // Warm unread chats first, then remaining sidebar chats in rendered order.
+  const preloadTargets: ChatTarget[] = [
+    ...unreadPreloadTargets.map((entry) => entry.target),
+    ...otherPreloadTargets,
+  ];
   const onPrefetchChat = useChatPreload({
     ready: Boolean(activeSnapshot),
     userId: userId ?? undefined,
@@ -142,6 +160,7 @@ export function SidebarRoster({
     queries,
     rpc,
     targets: preloadTargets,
+    unreadTargets: unreadPreloadTargets,
   });
   const renderGroups = (groups: typeof sidebarGroups) => (
     <>

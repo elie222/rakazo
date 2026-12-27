@@ -301,6 +301,47 @@ const MODELS = [
       },
     ],
   },
+  {
+    name: "web-thread-cache",
+    tla: "web-thread-cache.tla",
+    cfg: "web-thread-cache.cfg",
+    minDistinctStates: 500,
+    mutations: [
+      {
+        name: "skip-sign-out-epoch-bump",
+        replace: ["SkipSignOutEpochBump = FALSE", "SkipSignOutEpochBump = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoSignedOutData",
+      },
+      {
+        name: "allow-disk-overwrite-live",
+        replace: ["AllowDiskOverwriteLive = FALSE", "AllowDiskOverwriteLive = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleDiskOverwrite",
+      },
+      {
+        name: "drop-cache-on-status-change",
+        replace: ["DropCacheOnStatusChange = FALSE", "DropCacheOnStatusChange = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoRegressionToBlank",
+      },
+      {
+        name: "allow-roster-flicker",
+        replace: ["AllowRosterFlicker = FALSE", "AllowRosterFlicker = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoUnreadFlicker",
+      },
+      {
+        name: "allow-mark-read-override-manual-unread",
+        replace: [
+          "AllowMarkReadOverrideManualUnread = FALSE",
+          "AllowMarkReadOverrideManualUnread = TRUE",
+        ],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "ManualUnreadWins",
+      },
+    ],
+  },
 ];
 
 function applyMutation(configText, [from, to], mutationName) {
