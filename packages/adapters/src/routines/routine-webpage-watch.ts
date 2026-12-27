@@ -288,7 +288,7 @@ export async function checkWebpage(
 
 /** What a page check last read, which a failed check carries over so the next can compare. */
 export function keptPageReading(
-  state: RoutineWatchState | null,
+  state: RoutineWatchState | undefined,
 ): Pick<RoutineWatchState, "restock" | "pageText"> {
   return {
     ...(state?.restock ? { restock: state.restock } : {}),

@@ -363,8 +363,17 @@ describePostgres("commitBotUpdate against a moving default avatar set (PostgreSQ
       await waitForBlockedOn(zonePid[0]!.pid, "the restyle", deadline);
       const task = ops.track(
         routineWake.query(
-          'INSERT INTO tasks (id, "spaceId", "botId", "threadId", "userId", prompt, status, "createdAt", "updatedAt") VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now())',
-          [`${ids.routineId}-task`, ids.spaceId, ids.botId, ids.threadId, ids.userId, "x", "open"],
+          'INSERT INTO runs (id, "taskId", trigger, "spaceId", "botId", "threadId", "userId", prompt, status, "createdAt", "updatedAt") VALUES ($1, $1, $8, $2, $3, $4, $5, $6, $7, now(), now())',
+          [
+            `${ids.routineId}-task`,
+            ids.spaceId,
+            ids.botId,
+            ids.threadId,
+            ids.userId,
+            "x",
+            "queued",
+            "routine",
+          ],
         ),
       );
       // Give the deadlock detector its window; with the user share taken first there

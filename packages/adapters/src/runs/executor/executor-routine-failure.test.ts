@@ -55,6 +55,7 @@ interface Scenario {
 }
 
 async function failRun(scenario: Scenario) {
+  let failedSetup = false;
   vi.mocked(countUnreadInboxChats).mockImplementation(async () => {
     if (scenario.badgeFails) throw new Error("count unavailable");
     return scenario.unreadChats ?? 0;
@@ -102,7 +103,17 @@ async function failRun(scenario: Scenario) {
     user: { findUnique: vi.fn(async () => null) },
     run: {
       findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => ({ ...run })),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt
+          ? (async () => {
+              if (scenario.setupFailsOnce && !failedSetup) {
+                failedSetup = true;
+                throw Object.assign(new Error("too many connections"), { code: "53300" });
+              }
+              return { id: run.taskId, prompt: "Sweep the inbox" };
+            })()
+          : { ...run },
+      ),
       findFirst: vi.fn(async () => ({
         bot: {
           id: "bot-1",
@@ -193,18 +204,12 @@ async function failRun(scenario: Scenario) {
       findUnique: vi.fn(async () => null),
       count: vi.fn(async () => scenario.botMessages ?? 0),
     },
-    task: {
-      findUniqueOrThrow: vi.fn(async () => {
-        if (scenario.setupFailsOnce && prisma.task.findUniqueOrThrow.mock.calls.length === 1)
-          throw Object.assign(new Error("too many connections"), { code: "53300" });
-        return { id: run.taskId, prompt: "Sweep the inbox" };
-      }),
-    },
+
     computer: { updateMany: vi.fn(async () => ({ count: 1 })) },
     connection: { findMany: vi.fn(async () => []) },
     userModelPreference: { findFirst: vi.fn(async () => null) },
     spaceSettingOverride: { findUnique: vi.fn(async () => null) },
-    aiDataDecline: { findMany: vi.fn(async () => []) },
+    aiDataDecision: { findMany: vi.fn(async () => []) },
     userModelRoleChoice: {
       findMany: vi.fn(async ({ where }: { where: { role: string } }) =>
         where.role !== "main"
@@ -712,7 +717,6 @@ interface RetryScenario {
   routineNotify?: boolean;
   missingRoutine?: boolean;
   routineOwner?: string;
-  missingTask?: boolean;
   pausedBeforeCreate?: boolean;
   archivedBeforeCreate?: boolean;
   invalidDestination?: boolean;
@@ -752,10 +756,6 @@ function retryHarness(scenario: RetryScenario = {}) {
       findFirst: vi.fn(async () => (scenario.invalidDestination ? null : { id: "thread-1" })),
     },
     threadRead: { findMany: vi.fn(async () => []) },
-    task: {
-      create: vi.fn(async () => ({ id: "task-2" })),
-      deleteMany: vi.fn(async () => ({ count: 1 })),
-    },
     run: {
       findFirst: vi.fn(async () => (scenario.laterRunBeforeCreate ? { id: "run-later" } : null)),
       deleteMany: vi.fn(async () => ({ count: scenario.retryStartedBeforeCleanup ? 0 : 1 })),
@@ -772,7 +772,8 @@ function retryHarness(scenario: RetryScenario = {}) {
     user: { findUnique: vi.fn(async () => null) },
     threadRead: { findMany: vi.fn(async () => []) },
     run: {
-      findUnique: vi.fn(async () => failed),
+      deleteMany: tx.run.deleteMany,
+      findUnique: vi.fn(async () => ({ ...failed, prompt: "Sweep the inbox" })),
       findFirst: vi.fn(async ({ select }: { select: { id?: boolean } }) =>
         select.id
           ? scenario.laterRun ||
@@ -807,9 +808,6 @@ function retryHarness(scenario: RetryScenario = {}) {
               bot: { archivedAt: scenario.archived ? failedAt : null },
             },
       ),
-    },
-    task: {
-      findUnique: vi.fn(async () => (scenario.missingTask ? null : { prompt: "Sweep the inbox" })),
     },
     $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
     bot: { findUniqueOrThrow: vi.fn(async () => ({ name: "Assistant" })) },
@@ -859,7 +857,6 @@ describe("running a routine retry", () => {
     ["archived", { archived: true }],
     ["missing its routine", { missingRoutine: true }],
     ["now someone else's", { routineOwner: "user-2" }],
-    ["missing its task", { missingTask: true }],
   ] satisfies Array<[string, RetryScenario]>)(
     "notifies when the retry is abandoned because it is %s",
     async (_label, scenario) => {
@@ -908,14 +905,13 @@ describe("running a routine retry", () => {
   );
 
   it("releases the held notice when delivery puts the next occurrence inside the window", async () => {
-    const { executor, tx, send } = retryHarness({
+    const { executor, send } = retryHarness({
       nextRunAt: new Date(NOW.getTime() + 33 * MINUTE),
     });
     vi.setSystemTime(new Date(NOW.getTime() + 4 * MINUTE));
 
     await executor.retryRoutineRun("run-1");
 
-    expect(tx.task.create).not.toHaveBeenCalled();
     expect(send).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ kind: "failure" }),
       expect.anything(),
@@ -936,7 +932,6 @@ describe("running a routine retry", () => {
         where: { id: "routine-1", userId: "user-1", active: true, bot: { archivedAt: null } },
         data: { active: true },
       });
-      expect(tx.task.create).not.toHaveBeenCalled();
       expect(tx.run.create).not.toHaveBeenCalled();
       expect(enqueue).not.toHaveBeenCalled();
       expect(send).toHaveBeenCalledOnce();
@@ -959,7 +954,6 @@ describe("running a routine retry", () => {
       },
       select: { id: true },
     });
-    expect(tx.task.create).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
     expect(send).toHaveBeenCalledOnce();
@@ -980,7 +974,6 @@ describe("running a routine retry", () => {
     expect(tx.routine.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
       tx.run.findFirst.mock.invocationCallOrder[0]!,
     );
-    expect(tx.task.create).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
@@ -991,22 +984,12 @@ describe("running a routine retry", () => {
 
     await executor.retryRoutineRun("run-1");
 
-    expect(tx.task.create).toHaveBeenCalledWith({
-      data: {
-        spaceId: "space-1",
-        botId: "bot-1",
-        threadId: "thread-1",
-        userId: "user-1",
-        prompt: "Sweep the inbox",
-        status: "queued",
-      },
-    });
     expect(tx.run.create).toHaveBeenCalledWith({
       data: {
         spaceId: "space-1",
         botId: "bot-1",
         threadId: "thread-1",
-        taskId: "task-2",
+        prompt: "Sweep the inbox",
         userId: "user-1",
         status: "queued",
         trigger: "routine",
@@ -1077,12 +1060,9 @@ describe("running a routine retry", () => {
     const { executor, prisma, tx } = retryHarness({ enqueueFails: true });
 
     await expect(executor.retryRoutineRun("run-1")).rejects.toThrow("queue down");
-    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(tx.run.deleteMany).toHaveBeenCalledWith({
       where: { id: "run-2", status: "queued" },
-    });
-    expect(tx.task.deleteMany).toHaveBeenCalledWith({
-      where: { id: "task-2", status: "queued" },
     });
   });
 
@@ -1094,11 +1074,10 @@ describe("running a routine retry", () => {
 
     await expect(executor.retryRoutineRun("run-1")).rejects.toThrow("queue down");
 
-    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(tx.run.deleteMany).toHaveBeenCalledWith({
       where: { id: "run-2", status: "queued" },
     });
-    expect(tx.task.deleteMany).not.toHaveBeenCalled();
   });
 });
 

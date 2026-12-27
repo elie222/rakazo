@@ -192,7 +192,7 @@ function setup(
           ),
         },
         userModelCredential: { findFirst: vi.fn(async () => ({ provider: "openai" })) },
-        aiDataDecline: {
+        aiDataDecision: {
           findMany: vi.fn(async () =>
             options.declined
               ? [

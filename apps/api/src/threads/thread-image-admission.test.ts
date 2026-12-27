@@ -69,7 +69,6 @@ function fixture(group = false) {
       findUnique: vi.fn().mockResolvedValue({ status: "queued", startedAt: null }),
       create: vi.fn().mockResolvedValue({ id: "run-1", taskId: "task-1", status: "queued" }),
     },
-    task: { create: vi.fn().mockResolvedValue({ id: "task-1" }) },
     steeringMessage: { create: vi.fn(), findFirst: vi.fn().mockResolvedValue(null) },
     event: {
       create: vi.fn().mockResolvedValue({ seq: 1 }),
@@ -418,7 +417,7 @@ describe("current image send admission", () => {
     await expect(send()).rejects.toMatchObject({ code: "CONFLICT" });
     expect(tx.bot.findFirst).toHaveBeenCalledTimes(2);
     expect(tx.message.create).not.toHaveBeenCalled();
-    expect(tx.task.create).not.toHaveBeenCalled();
+    expect(tx.run.create).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
   });
 
@@ -645,7 +644,6 @@ describe("current image send admission", () => {
     await expect(send()).rejects.toMatchObject({ code: "CONFLICT", status: 409 });
     expect(tx.message.create).not.toHaveBeenCalled();
     expect(tx.thread.update).not.toHaveBeenCalled();
-    expect(tx.task.create).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(tx.steeringMessage.create).not.toHaveBeenCalled();
     expect(tx.event.create).not.toHaveBeenCalled();

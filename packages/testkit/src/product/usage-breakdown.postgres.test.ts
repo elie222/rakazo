@@ -362,16 +362,13 @@ describeBreakdown("usage.breakdown", () => {
     });
     const thread = await prisma.thread.findFirstOrThrow({ where: { botId: bot.id } });
     const owner = { spaceId: thread.spaceId, userId: thread.userId };
-    const task = await prisma.task.create({
-      data: { ...owner, botId: bot.id, threadId: thread.id, prompt: "p", status: "completed" },
-    });
     const run = (routineId: string | null, delegatedFromRunId: string | null = null) =>
       prisma.run.create({
         data: {
           ...owner,
           botId: bot.id,
           threadId: thread.id,
-          taskId: task.id,
+          prompt: "p",
           status: "completed",
           trigger: routineId ? "routine" : "user",
           routineId,

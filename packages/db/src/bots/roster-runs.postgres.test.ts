@@ -87,22 +87,13 @@ describePostgres("bounded latest bot roster runs (PostgreSQL)", () => {
             notifyOnFinish: true,
           });
           if (spec.name === "Empty") return;
-          const task = await prisma.task.create({
-            data: {
-              spaceId,
-              userId: owner.userId,
-              botId: bot.id,
-              threadId: bot.threadId,
-              prompt: "test",
-              status: "completed",
-            },
-          });
+
           const common = {
             spaceId,
             userId: owner.userId,
             botId: bot.id,
             threadId: bot.threadId,
-            taskId: task.id,
+            prompt: "test",
           };
           await prisma.run.createMany({
             data: Array.from({ length: 40 }, (_, index) => ({

@@ -688,7 +688,7 @@ describePages("pages", () => {
     await rpc(app, owner, "aiConsent/revoke", { key: null });
     expect((await ask(owner)).status).toBe(403);
     await allow(reviewer);
-    const stored = await db().aiDataConsent.findFirstOrThrow({ where: { userId: reviewerId } });
+    const stored = await db().aiDataDecision.findFirstOrThrow({ where: { userId: reviewerId } });
     expect(stored.spaceId).not.toBe(
       (await db().page.findUniqueOrThrow({ where: { id: pageId } })).spaceId,
     );

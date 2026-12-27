@@ -20,6 +20,7 @@ import {
   ROUTINE_WATCH_MIN_MINUTES,
   RoutineWatchSchema,
   RoutineWatchStateSchema,
+  StoredRoutineWatchStateSchema,
 } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
@@ -123,6 +124,7 @@ const WORKSPACE = "/home/rakazo";
 
 /** A busy or still-booting computer is tried again this soon, not counted as a failure. */
 const RETRY_AFTER_MS = 60_000;
+const MAX_REMOTE_RETRY_MINUTES = 6 * 60;
 
 export type RoutineWatchDeps = {
   prisma: PrismaClient;
@@ -564,7 +566,7 @@ export async function tickRoutineWatch(
   scheduledAt: Date,
 ): Promise<RoutineWatchTick> {
   const watch = parseRoutineWatch(routine.watch);
-  const previous = parseRoutineWatchState(routine.watchState);
+  const previous = StoredRoutineWatchStateSchema.safeParse(routine.watchState).data;
   const now = new Date();
   const attempt: ComputerCheck = {};
   // Measure the scheduled read separately from claiming or delivering any resulting run.
@@ -614,23 +616,30 @@ export async function tickRoutineWatch(
     if (shouldRetry) {
       if (error instanceof VaultKeyUnavailableError)
         getLogger().warn("routine.watch_deferred", { "routine.id": routine.id, error });
-      // These wait a full interval and record the failure, so the next check can tell.
+      // Retry once at the normal interval. Never poll faster than the owner requested.
       const remoteCheck = watch && REMOTE_CHECKS[watch.kind];
-      const recorded = watch && (remoteCheck || oneMoreCheck);
+      const retryMinutes =
+        remoteCheck && previous?.retrying
+          ? Math.max(
+              watch.everyMinutes,
+              Math.min(MAX_REMOTE_RETRY_MINUTES, 2 * (previous.retryMinutes ?? watch.everyMinutes)),
+            )
+          : undefined;
       const retryAt =
-        recorded || watch?.kind === "tool"
-          ? nextRoutineWatchAt(watch, now)
+        remoteCheck || watch?.kind === "tool"
+          ? nextRoutineWatchAt({ everyMinutes: retryMinutes ?? watch.everyMinutes }, now)
           : new Date(now.getTime() + RETRY_AFTER_MS);
       const deferred = await deps.prisma.routine.updateMany({
         where: scheduledWatch(routine, scheduledAt),
         data: {
           nextRunAt: retryAt,
-          ...(recorded
+          ...(remoteCheck || oneMoreCheck
             ? {
                 watchState: {
                   checkedAt: now.toISOString(),
                   outcome: "failed",
                   retrying: true,
+                  ...(retryMinutes !== undefined ? { retryMinutes } : {}),
                   fingerprint: previous?.fingerprint ?? null,
                   ...(mcp ? { mcp } : {}),
                   ...(toolState?.installId ? { installId: toolState.installId } : {}),

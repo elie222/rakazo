@@ -31,6 +31,7 @@ function executorFixture(
     botId: "bot",
     threadId: "thread",
     taskId: "task",
+    prompt: "Research the question and read its source",
     spaceId: "space",
     userId: "user",
     status: "queued",
@@ -79,12 +80,6 @@ function executorFixture(
     thread: { findUniqueOrThrow: async () => ({ id: "thread", groupId: null }) },
     steeringMessage: { findMany: async () => [] },
     message: { findMany: async () => [] },
-    task: {
-      findUniqueOrThrow: async () => ({
-        id: "task",
-        prompt: "Research the question and read its source",
-      }),
-    },
     connection: { findMany: async () => [] },
     chatGroup: { findMany: async () => [] },
     userModelPreference: { findFirst: async () => null },
