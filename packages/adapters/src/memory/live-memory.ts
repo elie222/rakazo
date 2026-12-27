@@ -2,6 +2,7 @@ import type { AgentRunRequest, LiveMemoryBatch, LiveMemoryNote } from "@rakazo/a
 import type { MessageBlock } from "@rakazo/contracts";
 import { deadlineSignal, redactSecrets, sliceWellFormed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
+import { redactKeptToolText } from "../integrations/connector-safety.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { messageBlocksText } from "../runs/assembly/run-replies.prompt.js";
 import { isSecretTool } from "../runs/turn/tool-completion-audit.js";
@@ -119,7 +120,7 @@ export function liveMemory(
           name: sliceWellFormed(redactSecrets(tool.name, secrets), 128),
           failed: tool.failed,
           ...(toolExcerpts && {
-            excerpt: sliceWellFormed(redactSecrets(tool.text(), secrets), 1200),
+            excerpt: sliceWellFormed(redactKeptToolText(tool.text(), secrets), 1200),
           }),
         });
         remaining--;
@@ -145,10 +146,13 @@ export function liveMemory(
       if (!signal.aborted && delivered > acknowledged) {
         void bestEffort(
           "acknowledge live memory",
-          live.append(
-            { ...target, tools: [], acknowledged: delivered },
-            { ...ctx.context, signal: deadlineSignal(5000, ctx.context.signal) },
-          ),
+          current().then((active) => {
+            if (!active || ctx.context.signal.aborted) return;
+            return append(
+              { ...target, tools: [], acknowledged: delivered },
+              { ...ctx.context, signal: deadlineSignal(5000, ctx.context.signal) },
+            );
+          }),
         );
       }
       stop.abort();

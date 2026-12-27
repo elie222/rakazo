@@ -19,6 +19,7 @@ import {
 } from "../../runs/turn/answered-on-resume.js";
 import { runToolCallIds } from "../../runs/turn/tool-call-ids.js";
 import { toolCompletionOutcome } from "../../runs/turn/tool-completion-audit.js";
+import { toolResultRequiresFreshRead } from "../../runs/turn/tool-step-calls.js";
 import {
   restoreTurnCheckpoint,
   unresolvedTurnCheckpointCalls,
@@ -535,7 +536,12 @@ export function appendLiveMemory(
     live.afterTools(
       results.flatMap((result) => {
         const name = host.liveToolNames?.get(result.toolCallId);
-        if (!name || isRunningShellCommand(result.details)) return [];
+        if (
+          !name ||
+          isRunningShellCommand(result.details) ||
+          toolResultRequiresFreshRead(name, result)
+        )
+          return [];
         return [
           {
             id: result.toolCallId,

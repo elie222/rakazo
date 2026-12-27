@@ -152,16 +152,33 @@ describe("live memory", () => {
     const vaultText = vi.fn(() => "vault note");
     observer.afterTools([
       { ...tool, text: () => `${"a".repeat(1195)}protected-value` },
+      { ...tool, id: "file", text: () => JSON.stringify({ access_token: "fixture", total: 7 }) },
       { ...tool, name: "request_secret" },
       { ...tool, name: "list_secrets", text: vaultText },
     ]);
     await flush();
     expect(vaultText).not.toHaveBeenCalled();
-    expect(calls[1]?.body.messages).toHaveLength(2);
+    expect(calls[1]?.body.messages).toHaveLength(4);
     expect(calls[1]?.body.messages?.[1]?.content).toHaveLength(1200);
+    expect(JSON.parse(calls[1]!.body.messages![3]!.content!)).toEqual({
+      access_token: "[redacted]",
+      total: 7,
+    });
     expect(JSON.stringify(calls)).not.toContain("prote");
     expect(calls[1]?.body).toMatchObject({ session: { index_tool_output: false, thoughts: true } });
     observer.close();
+  });
+
+  it("does not acknowledge a delivered note on a disconnected provider", async () => {
+    const { ctx, opening, calls } = fixture();
+    const observer = liveMemory(ctx, prompt)!;
+    opening.resolve(Response.json({ thoughts: [{ seq: 1, number: 1, text: "note" }] }));
+    await flush();
+    expect(observer.take()).toContain("note");
+    ctx.deps.memoryProviders.resolve = async () => null;
+    observer.close();
+    await flush();
+    expect(calls).toHaveLength(1);
   });
 
   it("stops a refused session without replaying the request or sending queued excerpts", async () => {

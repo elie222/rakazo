@@ -71,9 +71,10 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
   **Live thoughts** is optional with **Use Sessions**. In the bot owner’s direct chat,
   Rakazo sends the request to the bot’s own bank as the turn starts, followed by the names
   and outcomes of up to 32 completed tools. The session keeps them even if the run stops.
-  Tool arguments, images and credential tools stay out of this stream. **Include tool excerpts**
-  separately allows up to 1,200 characters of text per result. Rakazo masks known secrets
-  before clipping, but excerpts can still contain private information.
+  Live updates skip resumed runs and scripts. They exclude arguments, images, credential
+  tools, meeting transcripts and script inspections. **Include tool excerpts** separately
+  allows up to 1,200 characters of text per result. Rakazo masks known secrets and
+  credential fields before clipping, but excerpts can still contain private information.
 
   The Pi runtime adds available suggestions as untrusted memory before the first model call
   or after a tool batch. It never waits for a suggestion. A late one can arrive on the next

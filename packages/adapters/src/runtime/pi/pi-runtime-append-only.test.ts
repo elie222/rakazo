@@ -231,9 +231,9 @@ describe("Pi runtime transcript sent to a provider that binds thinking to its co
     expect(close).toHaveBeenCalledOnce();
   });
 
-  it("reports only identified tools behind use_tool and catalog calls to live memory", async () => {
+  it("keeps transient evidence and unresolved catalog calls out of live memory", async () => {
     const input = request();
-    const names = ["list_secrets", "list_fleet"];
+    const names = ["list_secrets", "list_fleet", "read_meeting_transcript", "read_history"];
     input.tools = names.map((name) => ({
       name,
       description: name,
@@ -241,6 +241,8 @@ describe("Pi runtime transcript sent to a provider that binds thinking to its co
     }));
     input.tools.push(...lazyCatalogTools("remote", "mcp", "MCP"));
     input.executeTool = async (name, args, _id, _route, observer) => {
+      if (name === "read_history" && args.scriptIndex === 0)
+        return { codeModeInspection: true, source: "fixture" };
       if (args.id === "known") observer?.onConnectorToolResolved?.("read_ticket");
       if (args.id === "unknown") return { error: "Unknown tool" };
       return { value: name === "list_secrets" ? "vault note" : "ok" };
@@ -249,6 +251,7 @@ describe("Pi runtime transcript sent to a provider that binds thinking to its co
     input.liveMemory = { afterTools, take: () => undefined, close: vi.fn() };
     const calls = [
       ...names.map((name) => ({ name: "use_tool", arguments: { name, arguments: {} } })),
+      { name: "use_tool", arguments: { name: "read_history", arguments: { scriptIndex: 0 } } },
       ...["known", "unknown"].map((id) => ({
         name: "remote_execute_tool",
         arguments: { id, arguments: {} },
@@ -264,7 +267,8 @@ describe("Pi runtime transcript sent to a provider that binds thinking to its co
     expect(afterTools).toHaveBeenCalledWith([
       expect.objectContaining({ id: "call-0", name: "list_secrets", failed: false }),
       expect.objectContaining({ id: "call-1", name: "list_fleet", failed: false }),
-      expect.objectContaining({ id: "call-2", name: "read_ticket", failed: false }),
+      expect.objectContaining({ id: "call-3", name: "read_history", failed: false }),
+      expect.objectContaining({ id: "call-5", name: "read_ticket", failed: false }),
     ]);
   });
 

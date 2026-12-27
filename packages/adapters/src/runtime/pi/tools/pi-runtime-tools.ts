@@ -417,8 +417,7 @@ function toAgentTool(
           }
           // Pi reports the outer use_tool name. Only the dispatcher knows a catalog's target.
           const liveToolNames = host.scriptExecution ? undefined : host.liveToolNames;
-          if (tool.name !== READ_TOOL_RESULT && tool.route?.toolName !== CATALOG_EXECUTE)
-            liveToolNames?.set(toolCallId, tool.name);
+          if (tool.route?.toolName !== CATALOG_EXECUTE) liveToolNames?.set(toolCallId, tool.name);
           host.queue.push({
             type: "tool",
             name: tool.name,

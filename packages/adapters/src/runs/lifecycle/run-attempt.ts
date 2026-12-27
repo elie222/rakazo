@@ -376,6 +376,8 @@ export interface RunHold extends RunClaim {
   pauseComputerLeaseRenewal: () => Promise<void>;
   /** Every value redacted from what the run shows or stores. Grows during setup and the turn. */
   secrets: string[];
+  /** Setup starts live recall before the runtime can take responsibility for closing it. */
+  closeLiveMemory?: () => void;
   /** Replaced when a takeover is released while the turn is being assembled. */
   takeover: TakeoverContinuePlan;
   /** Empty until assembly opens the run's abort signal; a lost lease aborts whatever is there. */
@@ -507,6 +509,7 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
 }
 
 export async function releaseRunHold(hold: RunHold, endRunConnectorState: (runId: string) => void) {
+  hold.closeLiveMemory?.();
   const {
     deps,
     run,

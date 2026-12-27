@@ -432,6 +432,7 @@ export async function loadTurnContext(
           parts.thread.speakers ? personSpeaker(parts.thread.people, run.userId) : undefined,
         )
       : undefined;
+  hold.closeLiveMemory = observer?.close;
   const recallPromise =
     threadContext.includeSemanticRecall &&
     semanticMemory &&
