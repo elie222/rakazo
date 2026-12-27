@@ -89,6 +89,7 @@ import {
   workspaceSaveTarget,
 } from "../assembly/run-computer.js";
 import type { createRunExecutor } from "../executor/executor.js";
+import { recoverAttachmentUpload } from "./attachment-upload.js";
 
 type Tenant = { spaceId: string; userId: string };
 
@@ -561,6 +562,10 @@ export function createBackgroundJobHandlers(deps: {
         payload,
       );
     }),
+    "attachment.upload": (payload, execution, attempt) =>
+      spaceWork(run, async () => {
+        await recoverAttachmentUpload(deps, payload, !attempt || attempt.number >= attempt.max);
+      })(payload, execution),
     "media.poll": spaceWork(mediaJob, async (payload) => {
       await pollMediaVideo(deps, payload);
     }),

@@ -90,10 +90,18 @@ export class MessagingDelivery extends MessagingOutboundQueue {
             select: { memberUserId: true, externalConversation: { select: { botId: true } } },
           },
           externalMessage: { include: { externalConversation: true } },
+          attachmentUploads: { select: { id: true }, take: 1 },
         },
       });
       if (!run) return;
       const terminal = TERMINAL_RUN.includes(run.status);
+      // A team reply is claimed once. The last pending upload restarts delivery after commit.
+      if (
+        run.status === "completed" &&
+        run.attachmentUploads?.length &&
+        (run.externalMessage || run.trigger === "helper_result" || run.trigger === "bot_message")
+      )
+        return;
       const lanes: OutboundLane[] = [];
       if (run.trigger === "helper_result") {
         const origin = await loadRunOrigin(this.deps.prisma, run);

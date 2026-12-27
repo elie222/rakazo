@@ -243,7 +243,9 @@ describeAttachments("chat attachments", () => {
     await sendAndWait(app, cookie, bot.id, {
       text: "write notes/result.txt and attach it to the thread",
     });
-    const snapshot = await rpc<ThreadSnapshot>(app, cookie, "threads/get", { botId: bot.id });
+    const snapshot = await waitFor(app, cookie, bot.id, (snap) =>
+      snap.messages.some((message) => message.blocks.some((block) => block.kind === "file")),
+    );
     const fileMessage = snapshot.messages.find((message) =>
       message.blocks.some((block) => block.kind === "file"),
     );

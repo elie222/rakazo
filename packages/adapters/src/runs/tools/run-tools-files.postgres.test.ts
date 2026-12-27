@@ -1,9 +1,9 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { deferred } from "@rakazo/core/test-async";
-import { createDb, createThreadEvents, runAsSystem } from "@rakazo/db";
+import { clearThread, createDb, createThreadEvents, runAsSystem } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { placeholderObservation } from "../../computers/screens/computer-support.js";
 import { LocalArtifactStore } from "../../storage/artifacts.js";
@@ -11,6 +11,8 @@ import type { RunContext } from "../assembly/run-context.js";
 import { withRunLease } from "../assembly/run-messages.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { completeEffect } from "../lifecycle/run-effects.js";
+import { createBackgroundJobHandlers } from "../wakeups/background-job-handlers.js";
+import { GraphileJobPublisher } from "../wakeups/wakeup.js";
 import type { ToolCall } from "./run-tool-gate.js";
 import { fileTools } from "./run-tools-files.js";
 
@@ -18,7 +20,10 @@ const postgres =
   process.env.VERIFY_DATABASE === "1" && process.env.DATABASE_URL ? describe : describe.skip;
 
 postgres("attach_file (PostgreSQL)", () => {
-  const { prisma, pool } = createDb(process.env.DATABASE_URL ?? "");
+  const { prisma, pool } = createDb(process.env.DATABASE_URL ?? "", { encryptContent: true });
+  const jobs = new GraphileJobPublisher(pool);
+  const events = createThreadEvents(prisma);
+  let artifacts: LocalArtifactStore;
   const id = `attach-file-${randomUUID()}`;
   const spaceId = `${id}-space`;
   const userId = `${id}-user`;
@@ -31,6 +36,7 @@ postgres("attach_file (PostgreSQL)", () => {
 
   beforeAll(async () => {
     root = await mkdtemp(path.join(tmpdir(), "rakazo-attach-file-"));
+    artifacts = new LocalArtifactStore(root);
     run = await fixture(async () => {
       await prisma.user.create({
         data: { id: userId, name: "Attach tester", email: `${id}@rakazo.test` },
@@ -78,6 +84,7 @@ postgres("attach_file (PostgreSQL)", () => {
         await prisma.organization.deleteMany({ where: { id: organizationId } });
         await prisma.user.deleteMany({ where: { id: userId } });
       });
+      await jobs.close();
       await prisma.$disconnect();
     } finally {
       await pool.end();
@@ -93,12 +100,13 @@ postgres("attach_file (PostgreSQL)", () => {
     const deps = withRunLease(
       {
         prisma: client,
-        artifacts: new LocalArtifactStore(root),
+        artifacts,
+        jobs,
         sandbox: {
           readFile: async () => bytes,
           observe,
         },
-        events: createThreadEvents(prisma),
+        events,
       } as unknown as ExecutorDeps,
       run.id,
       lease,
@@ -173,39 +181,65 @@ postgres("attach_file (PostgreSQL)", () => {
       stored: await readdir(path.join(root, "artifacts", spaceId)).catch(() => []),
     }));
 
+  function retryUpload(payload: { runId: string; uploadId: string }, last = false) {
+    const handlers = createBackgroundJobHandlers({
+      prisma,
+      jobs,
+      events,
+      artifacts,
+    } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
+    return handlers["attachment.upload"](payload, undefined, { number: last ? 5 : 1, max: 5 });
+  }
+
+  const delivered = () =>
+    vi.waitFor(
+      async () => {
+        const pending = await fixture(() =>
+          prisma.attachmentUpload.count({ where: { runId: run.id } }),
+        );
+        expect(pending).toBe(0);
+        return state();
+      },
+      { timeout: 5000 },
+    );
+
   it("leaves nothing behind when the message cannot be written, then posts on retry", async () => {
     bytes = new TextEncoder().encode("first image");
     const failed = await attach({ path: "shots/first.png" }, { owner: "worker-0", fence: 0 });
     expect(failed).toMatchObject({ error: expect.stringContaining("history") });
     expect(await state()).toEqual({ artifacts: [], messages: [], stored: [] });
 
-    const posted = (await attach({ path: "shots/first.png" }, { owner: "worker-1", fence: 1 })) as {
-      artifactId: string;
-    };
-    const after = await state();
+    expect(
+      await attach({ path: "shots/first.png" }, { owner: "worker-1", fence: 1 }),
+    ).toMatchObject({ status: "uploading" });
+    const after = await delivered();
     expect(after.artifacts).toHaveLength(1);
     expect(after.stored).toHaveLength(1);
     expect(after.messages.map((message) => message.blocks)).toEqual([
-      [expect.objectContaining({ kind: "image", artifactId: posted.artifactId })],
+      [expect.objectContaining({ kind: "image", artifactId: after.artifacts.at(-1)!.id })],
     ]);
   });
 
   it("shows the bot the text of the file it attached", async () => {
     bytes = new TextEncoder().encode("date,amount\n2026-09-01,-450.00\n");
     const posted = await attach({ path: "exports/statement.csv" }, { owner: "worker-1", fence: 1 });
-    expect(posted).toMatchObject({ ok: true, content: "date,amount\n2026-09-01,-450.00\n" });
+    await delivered();
+    expect(posted).toMatchObject({
+      status: "uploading",
+      content: "date,amount\n2026-09-01,-450.00\n",
+    });
   });
 
   it("posts a fresh screen image as a routine's chat attachment", async () => {
     const before = await state();
     const posted = await attach({ screenshot: true }, { owner: "worker-1", fence: 1 });
-    expect(posted).toMatchObject({ ok: true, artifactId: expect.any(String) });
-    const after = await state();
+    expect(posted).toEqual({ status: "uploading" });
+    const after = await delivered();
     expect(after.messages.slice(before.messages.length).map((message) => message.blocks)).toEqual([
       [
         expect.objectContaining({
           kind: "image",
-          artifactId: (posted as { artifactId: string }).artifactId,
+          artifactId: after.artifacts.at(-1)!.id,
           mimeType: "image/png",
         }),
       ],
@@ -262,9 +296,7 @@ postgres("attach_file (PostgreSQL)", () => {
 
   it("retries the artifact transaction after a deadlock and posts once", async () => {
     bytes = new TextEncoder().encode("second image");
-    // Postgres aborts a deadlock victim with 40P01. Raise one from inside the first
-    // transaction, before any row is written, so it reaches the retry through the driver
-    // exactly as a real victim's abort would.
+    // Inject a real Postgres deadlock error in the first artifact transaction after acceptance.
     let attempts = 0;
     const flaky = new Proxy(prisma, {
       get(target, prop, receiver) {
@@ -275,7 +307,7 @@ postgres("attach_file (PostgreSQL)", () => {
         return (fn: (tx: unknown) => Promise<unknown>, options?: unknown) =>
           target.$transaction(async (tx) => {
             attempts += 1;
-            if (attempts === 1) {
+            if (attempts === 2) {
               await tx.$executeRawUnsafe(
                 "DO $$ BEGIN RAISE EXCEPTION 'injected deadlock' USING ERRCODE = '40P01'; END $$",
               );
@@ -286,20 +318,18 @@ postgres("attach_file (PostgreSQL)", () => {
     });
 
     const before = await state();
-    const posted = (await attach(
+    const posted = await attach(
       { path: "shots/second.png" },
       { owner: "worker-1", fence: 1 },
       flaky,
-    )) as {
-      artifactId: string;
-    };
-    expect(posted).toMatchObject({ artifactId: expect.any(String) });
-    expect(attempts).toBe(2);
-    const after = await state();
+    );
+    expect(posted).toMatchObject({ status: "uploading" });
+    const after = await delivered();
+    expect(attempts).toBe(3);
     expect(after.artifacts).toHaveLength(before.artifacts.length + 1);
     expect(after.stored).toHaveLength(before.stored.length + 1);
     expect(after.messages.slice(before.messages.length).map((message) => message.blocks)).toEqual([
-      [expect.objectContaining({ kind: "image", artifactId: posted.artifactId })],
+      [expect.objectContaining({ kind: "image", artifactId: after.artifacts.at(-1)!.id })],
     ]);
   });
 
@@ -329,7 +359,6 @@ postgres("attach_file (PostgreSQL)", () => {
     const xactId = await lockTaken.promise;
     const before = await state();
     const probe = await fixture(() => pool.connect());
-    let posted: { artifactId: string };
     try {
       const attaching = attach({ path: "shots/third.png" }, { owner: "worker-1", fence: 1 });
       // Backends waiting on the holder's transaction: the attach, blocked on the thread row.
@@ -348,18 +377,164 @@ postgres("attach_file (PostgreSQL)", () => {
       // Prisma reports the expiry then, and the attach returns an error instead of posting.
       await sleep(holdMs);
       opened.resolve();
-      posted = (await attaching) as { artifactId: string };
-      expect(posted).toMatchObject({ artifactId: expect.any(String) });
+      expect(await attaching).toMatchObject({ status: "uploading" });
     } finally {
       opened.resolve();
       probe.release();
       await hold.catch(() => undefined);
     }
-    const after = await state();
+    const after = await delivered();
     expect(after.artifacts).toHaveLength(before.artifacts.length + 1);
     expect(after.stored).toHaveLength(before.stored.length + 1);
     expect(after.messages.slice(before.messages.length).map((message) => message.blocks)).toEqual([
-      [expect.objectContaining({ kind: "image", artifactId: posted.artifactId })],
+      [expect.objectContaining({ kind: "image", artifactId: after.artifacts.at(-1)!.id })],
     ]);
   }, 30_000);
+
+  function holdUpload() {
+    const started = deferred();
+    const release = deferred();
+    const removed = deferred();
+    const remove = artifacts.remove.bind(artifacts);
+    const cleanup = vi.spyOn(artifacts, "remove").mockImplementationOnce(async (id, context) => {
+      await remove(id, context);
+      removed.resolve();
+    });
+    const put = artifacts.put.bind(artifacts);
+    const slow = vi.spyOn(artifacts, "put").mockImplementationOnce(async (file, context) => {
+      started.resolve();
+      await release.promise;
+      return put(file, context);
+    });
+    return {
+      started,
+      release,
+      removed,
+      restore() {
+        release.resolve();
+        slow.mockRestore();
+        cleanup.mockRestore();
+      },
+    };
+  }
+
+  it("returns before storage finishes and recovers the sealed snapshot once after the run ends", async () => {
+    const before = await state();
+    const original = new TextEncoder().encode("original contents");
+    bytes = original;
+    const { started, release, removed, restore } = holdUpload();
+    try {
+      const result = await attach({ path: "report.txt" }, { owner: "worker-1", fence: 1 });
+      expect(result).toMatchObject({ status: "uploading" });
+      await started.promise;
+      expect(await state()).toEqual(before);
+      bytes = new TextEncoder().encode("replacement");
+      const pending = await fixture(() =>
+        prisma.attachmentUpload.findFirstOrThrow({
+          where: { runId: run.id },
+        }),
+      );
+      expect(pending.sealed).toBe(true);
+      expect(Buffer.from(pending.bytes).includes(Buffer.from(original))).toBe(false);
+      const payload = { uploadId: pending.id, runId: run.id };
+      const backup = async () =>
+        (
+          await pool.query(
+            "SELECT run_at > now() AS delayed FROM graphile_worker._private_jobs WHERE key = $1",
+            [`attachment.upload:${pending.id}`],
+          )
+        ).rows;
+      expect(await backup()).toEqual([{ delayed: true }]);
+      await fixture(() =>
+        prisma.run.update({
+          where: { id: run.id },
+          data: { status: "completed", leaseOwner: null },
+        }),
+      );
+      await retryUpload(payload);
+      await retryUpload(payload);
+      expect(await backup()).toEqual([]);
+      const after = await delivered();
+      expect(after.artifacts.at(-1)?.hash).toBe(
+        createHash("sha256").update(original).digest("hex"),
+      );
+      expect(after.messages).toHaveLength(before.messages.length + 1);
+      release.resolve();
+      await removed.promise;
+      expect(await state()).toEqual(after);
+    } finally {
+      restore();
+      await fixture(() =>
+        prisma.run.update({
+          where: { id: run.id },
+          data: { status: "running", leaseOwner: "worker-1" },
+        }),
+      );
+    }
+  });
+
+  it("retries a failed upload and posts one failure when retries run out", async () => {
+    const before = await state();
+    const failed = vi.spyOn(artifacts, "put").mockRejectedValue(new Error("store unavailable"));
+    try {
+      expect(await attach({ path: "report.txt" }, { owner: "worker-1", fence: 1 })).toMatchObject({
+        status: "uploading",
+      });
+      const pending = await fixture(() =>
+        prisma.attachmentUpload.findFirstOrThrow({
+          where: { runId: run.id },
+          select: { id: true },
+        }),
+      );
+      const payload = { uploadId: pending.id, runId: run.id };
+      await vi.waitFor(async () => {
+        const rows = await pool.query(
+          "SELECT run_at <= now() AS due FROM graphile_worker._private_jobs WHERE key = $1",
+          [`attachment.upload:${pending.id}`],
+        );
+        expect(rows.rows).toEqual([{ due: true }]);
+      });
+      await expect(retryUpload(payload)).rejects.toThrow("store unavailable");
+      expect(await state()).toEqual(before);
+      await retryUpload(payload, true);
+      await retryUpload(payload, true);
+      const after = await delivered();
+      expect(after.artifacts).toEqual(before.artifacts);
+      expect(after.messages.slice(before.messages.length)).toEqual([
+        { blocks: [{ kind: "text", text: expect.stringContaining("upload") }] },
+      ]);
+    } finally {
+      failed.mockRestore();
+    }
+  });
+
+  it.each(["cancel", "clear"])("discards the pending file on %s during upload", async (action) => {
+    const before = await state();
+    const { release, removed, restore } = holdUpload();
+    try {
+      expect(await attach({ path: "cancel.txt" }, { owner: "worker-1", fence: 1 })).toMatchObject({
+        status: "uploading",
+      });
+      if (action === "clear") {
+        await fixture(() =>
+          prisma.run.update({ where: { id: run.id }, data: { status: "completed" } }),
+        );
+        await fixture(() =>
+          clearThread(prisma, { spaceId, botId: run.botId, threadId: run.threadId }),
+        );
+      } else {
+        await fixture(() =>
+          prisma.run.update({ where: { id: run.id }, data: { status: "cancelled" } }),
+        );
+      }
+      release.resolve();
+      await removed.promise;
+      expect(await delivered()).toEqual(action === "clear" ? { ...before, messages: [] } : before);
+    } finally {
+      restore();
+      await fixture(() =>
+        prisma.run.update({ where: { id: run.id }, data: { status: "running" } }),
+      );
+    }
+  });
 });

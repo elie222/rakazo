@@ -42,29 +42,10 @@ export type MaterializedThreadFile = {
   path: string;
 };
 
-export async function attachWorkspaceFileToThread(
-  deps: {
-    prisma: PrismaClient;
-    artifacts: ArtifactStore;
-    maxUploadSizeBytes?: number;
-    /** Signals the Space's artifacts once the file is attached, so open lists show it. */
-    events?: Pick<ThreadEvents, "publishSpaceChange">;
-  },
-  input: {
-    spaceId: string;
-    userId: string;
-    botId: string;
-    groupId?: string;
-    runId: string;
-    filePath: string;
-    bytes: Uint8Array;
-    operationId: string;
-    name?: string;
-    description?: string;
-    /** Checkpoint a caller's durable state atomically with attachment creation. */
-    onAttached?: (tx: Prisma.TransactionClient, artifact: Artifact) => Promise<void>;
-  },
-): Promise<{ artifactId: string; block: Extract<MessageBlock, { kind: "image" | "file" }> }> {
+export function workspaceAttachment(
+  input: { filePath: string; name?: string; bytes: Uint8Array },
+  maxBytes = ATTACHMENT_MAX_BYTES,
+) {
   const fileName = path.posix.basename(input.filePath.replace(/\\/g, "/")) || input.filePath;
   const mimeType = inferAttachmentMimeType(fileName);
   if (!mimeType) {
@@ -76,19 +57,57 @@ export async function attachWorkspaceFileToThread(
     mimeType,
   );
   validateAttachmentMimeType(mimeType);
-  if (input.bytes.byteLength > (deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)) {
-    throw new Error(
-      `file exceeds the ${attachmentSizeLabel(deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)} attachment limit`,
-    );
+  if (input.bytes.byteLength > maxBytes) {
+    throw new Error(`file exceeds the ${attachmentSizeLabel(maxBytes)} attachment limit`);
   }
 
+  return { name, mimeType };
+}
+
+type ArtifactDeps = {
+  prisma: PrismaClient;
+  artifacts: ArtifactStore;
+  maxUploadSizeBytes?: number;
+  /** Signals the Space's artifacts once the file is attached, so open lists show it. */
+  events?: Pick<ThreadEvents, "publishSpaceChange">;
+};
+
+type WorkspaceFile = {
+  spaceId: string;
+  userId: string;
+  botId: string;
+  groupId?: string;
+  runId: string;
+  bytes: Uint8Array;
+  operationId: string;
+  signal?: AbortSignal;
+  description?: string;
+  /** Checkpoint a caller's durable state atomically with attachment creation. */
+  onAttached?: (tx: Prisma.TransactionClient, artifact: Artifact) => Promise<void>;
+};
+
+export async function attachWorkspaceFileToThread(
+  deps: ArtifactDeps,
+  input: WorkspaceFile & { filePath: string; name?: string },
+) {
+  return storeWorkspaceAttachment(deps, {
+    ...input,
+    ...workspaceAttachment(input, deps.maxUploadSizeBytes),
+  });
+}
+
+export async function storeWorkspaceAttachment(
+  deps: ArtifactDeps,
+  input: WorkspaceFile & { name: string; mimeType: string },
+): Promise<{ artifactId: string; block: Extract<MessageBlock, { kind: "image" | "file" }> }> {
+  const { name, mimeType } = input;
   const context = {
     operationId: input.operationId,
     traceId: input.operationId,
     spaceId: input.spaceId,
     userId: input.userId,
     botId: input.botId,
-    signal: new AbortController().signal,
+    signal: input.signal ?? new AbortController().signal,
   };
   const memberUserId = await runPrivateMember(deps.prisma, input.runId);
   const stored = await deps.artifacts.put({ name, mimeType, bytes: input.bytes }, context);

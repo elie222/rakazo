@@ -377,7 +377,7 @@ export async function clearThread(
     });
     const helperThreadIds = helperThreads.map((thread) => thread.id);
     const cleared = { threadId: { in: [...threadIds, ...helperThreadIds] } };
-    // A reply's kept screenshots belong to its messages, so they go with them.
+    await tx.attachmentUpload.deleteMany({ where: { run: cleared } });
     const clearedRuns = await tx.message.findMany({
       where: { ...cleared, runId: { not: null } },
       select: { runId: true },

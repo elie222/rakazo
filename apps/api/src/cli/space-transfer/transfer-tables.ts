@@ -202,6 +202,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   },
   memory_suggestions: bySpace,
   artifacts: bySpace,
+  attachment_uploads: { skip: TRANSIENT },
   pages: bySpace,
   sidebar_pins: bySpace,
   collections: bySpace,

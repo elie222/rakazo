@@ -21,7 +21,6 @@ import {
   flatProductText,
   inferAttachmentMimeType,
   isBackgroundRunTrigger,
-  messageBlockForArtifact,
   productPhotoUrl,
   productTextLines,
   redactSecrets,
@@ -29,7 +28,6 @@ import {
   stripDirectionalControls,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
-import type { Artifact, Prisma } from "@rakazo/db";
 import { loadRunSourceAttachmentMessages, storedMessageBlocks } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
@@ -69,13 +67,12 @@ import {
 } from "../../tools/workspace-file-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { conversationGroupId } from "../assembly/run-context.js";
-import {
-  persistMessageInTransaction,
-  publishMessage,
-  publishOrReplaceRunBlock,
-  runLeaseFor,
-} from "../assembly/run-messages.js";
+import { publishMessage, publishOrReplaceRunBlock } from "../assembly/run-messages.js";
 import { textContentArg } from "../turn/tool-text.js";
+import {
+  AttachmentEffectChangedError,
+  startAttachmentUpload,
+} from "../wakeups/attachment-upload.js";
 import { listStoppedRunFiles, readStoppedRunFile } from "./run-stopped-file.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { captureBotScreen, recordComputerAction } from "./run-tools-computer.js";
@@ -83,9 +80,6 @@ import { attachFileNotFoundError, attachFileOutsideHomeError } from "./run-tools
 import { chatOrComputerFile } from "./run-tools-page-images.js";
 
 export type AttachmentBlock = Extract<MessageBlock, { kind: "image" | "file" }>;
-
-/** Rolls back the attachment when another attempt took ownership of its result. */
-class AttachmentEffectChangedError extends Error {}
 
 function runWorkspace(ctx: RunContext, call: ToolCall): RunWorkspace {
   return {
@@ -618,7 +612,7 @@ export const fileTools: ToolHandlers = {
     return call.finish({ shown: message === null ? 0 : checked.data.items.length });
   },
   async attach_file(ctx, call) {
-    const { deps, run, bot } = ctx;
+    const { deps, run } = ctx;
     const screenshot = call.args.screenshot === true;
     let filePath = String(call.args.path ?? "");
     const pathResult = screenshot ? {} : { path: filePath };
@@ -627,7 +621,6 @@ export const fileTools: ToolHandlers = {
       return call.finish({ error: redactSecrets(error, ctx.secrets), ...pathResult });
     };
     let shown: ReturnType<typeof attachedText> = {};
-    const result = (artifactId: string) => ({ ok: true, artifactId, ...pathResult, ...shown });
     try {
       let bytes: Uint8Array;
       if (screenshot) {
@@ -647,46 +640,20 @@ export const fileTools: ToolHandlers = {
         bytes = read.bytes;
         shown = attachedText(filePath, bytes, ctx.secrets);
       }
-      // Background runs post no message (publishMessage drops attachment blocks).
-      const background = isBackgroundRunTrigger(run.trigger);
-      const lease = runLeaseFor(deps, run.id);
-      let committed: Awaited<ReturnType<typeof persistMessageInTransaction>> | undefined;
-      const saved = await saveWorkspaceFile(
-        ctx,
+      const result = { status: "uploading", ...pathResult, ...shown };
+      await startAttachmentUpload(
+        deps,
+        run,
         call,
-        filePath,
-        bytes,
-        { botId: bot.id, groupId: await artifactGroupId(ctx) },
         {
-          name: typeof call.args.name === "string" ? call.args.name : undefined,
-          description:
-            typeof call.args.description === "string" ? call.args.description : undefined,
+          filePath,
+          bytes,
+          groupId: await artifactGroupId(ctx),
         },
-        // Commit the artifact, message and tool result together so a retry cannot post twice.
-        background
-          ? undefined
-          : async (tx, artifact) => {
-              committed = await persistMessageInTransaction(
-                tx,
-                run,
-                "bot",
-                [messageBlockForArtifact(artifact)],
-                run.trigger === "bot_message" ? false : undefined,
-                undefined,
-                false,
-                lease,
-              );
-              if (call.applied && !(await call.persistEffectResult(result(artifact.id), tx))) {
-                throw new AttachmentEffectChangedError();
-              }
-            },
+        result,
       );
-      if (committed)
-        await deps.events
-          .notify(run.threadId, committed.eventSeq, committed.firstResponseRunId)
-          .catch((error) => getLogger().error("thread message realtime notification", error));
-      await recordComputerAction(ctx, call, "attach_file", filePath);
-      return background ? call.finish(result(saved.artifactId)) : result(saved.artifactId);
+      await recordComputerAction(ctx, call, "attach_file", filePath, { bytes: bytes.byteLength });
+      return result;
     } catch (error) {
       ctx.context.signal.throwIfAborted();
       if (error instanceof AttachmentEffectChangedError && call.applied) {
@@ -796,8 +763,6 @@ export async function saveWorkspaceFile(
   filePath: string,
   bytes: Uint8Array,
   owner: { botId: string; groupId?: string },
-  meta: { name?: string; description?: string } = {},
-  onAttached?: (tx: Prisma.TransactionClient, artifact: Artifact) => Promise<void>,
 ): Promise<{ artifactId: string; block: AttachmentBlock }> {
   const { deps, run } = ctx;
   if (!deps.artifacts) throw new Error("artifact storage unavailable");
@@ -817,9 +782,6 @@ export async function saveWorkspaceFile(
       filePath,
       bytes,
       operationId: call.executionId,
-      name: meta.name,
-      description: meta.description,
-      onAttached,
     },
   );
 }

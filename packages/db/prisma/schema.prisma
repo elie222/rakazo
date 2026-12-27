@@ -1840,6 +1840,7 @@ model Run {
   updatedAt            DateTime          @updatedAt
   attempts             Attempt[]
   effects              ExternalEffect[]
+  attachmentUploads    AttachmentUpload[]
   nativeCalendarRequests NativeCalendarRequest[]
   steeringMessages     SteeringMessage[]
   externalMessage      ExternalMessage?
@@ -2077,6 +2078,22 @@ model NativeCalendarRequest {
   @@index([runId])
   @@index([userId])
   @@map("native_calendar_requests")
+}
+
+/// A pending attachment. The tool effect records acceptance, delivery consumes this snapshot.
+model AttachmentUpload {
+  id          String  @id
+  runId       String
+  run         Run     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  groupId     String?
+  name        String
+  mimeType    String
+  description String?
+  bytes       Bytes
+  sealed      Boolean
+
+  @@index([runId])
+  @@map("attachment_uploads")
 }
 
 model ExternalEffect {

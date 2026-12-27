@@ -9,6 +9,7 @@ import type {
   MessagingSurface,
 } from "@rakazo/adapter-kit";
 import {
+  ATTACHMENT_UPLOAD_PREFIX,
   MESSAGING_SEND_MAX_ATTEMPTS,
   messagingReplyJob,
   messagingReplyJobKey,
@@ -2446,7 +2447,7 @@ describe("deliverRun for team chat", () => {
     ]);
   });
 
-  it("sends the files the run attached after the reply, once", async () => {
+  it.each([true, false])("sends the team reply and file once (late upload: %s)", async (late) => {
     const t = setup();
     t.world.artifacts.push({
       id: "art-1",
@@ -2456,12 +2457,21 @@ describe("deliverRun for team chat", () => {
       mimeType: "image/png",
       storageKey: "key-1",
     });
-    teamChatRun(t.world, {
-      replies: [
-        { id: "m-1", blocks: [{ kind: "image", artifactId: "art-1", name: "chart.png" }] },
-        text("m-2", "Here is the chart."),
-      ],
-    });
+    const file = {
+      clientNonce: `${ATTACHMENT_UPLOAD_PREFIX}upload`,
+      id: "m-1",
+      blocks: [{ kind: "image", artifactId: "art-1", name: "chart.png" }],
+    };
+    const reply = text("m-2", "Here is the chart.");
+    teamChatRun(t.world, { replies: late ? [reply] : [file, reply] });
+    if (late) {
+      const run = t.world.runs[0]!;
+      Object.assign(run, { attachmentUploads: [{ id: "pending" }] });
+      await t.delivery.deliverRun("run-1");
+      expect(bodies(t)).toEqual([]);
+      addReply(t.world, "run-1", file);
+      Object.assign(run, { attachmentUploads: [] });
+    }
     await t.delivery.deliverRun("run-1");
     await t.delivery.deliverRun("run-1");
 
@@ -2471,6 +2481,17 @@ describe("deliverRun for team chat", () => {
     ]);
     expect(bodies(t)).toEqual(["Here is the chart.", "file:chart.png"]);
     expect(requests(t)[1]!.threadId).toBe(teamThread);
+  });
+
+  it("keeps the answer and the late upload failure in the same team reply", async () => {
+    const t = setup();
+    const failure = {
+      ...text("m-2", "Upload failed."),
+      clientNonce: `${ATTACHMENT_UPLOAD_PREFIX}failure`,
+    };
+    teamChatRun(t.world, { replies: [text("m-1", "The total is 42."), failure] });
+    await t.delivery.deliverRun("run-1");
+    expect(bodies(t)).toEqual([expect.stringMatching(/The total is 42\.\s+Upload failed\./)]);
   });
 
   it.each(["direct", "ambient"])(
