@@ -709,7 +709,7 @@ export async function removePage(deps: PageDeps, actor: Actor, pageId: string) {
 }
 
 /** The current version of a page shared by link, or null for any token that does not open one. */
-export async function sharedPageVersion(prisma: PrismaClient, token: string) {
+async function sharedPageVersion(prisma: PrismaClient, token: string) {
   if (pageShareTokenFromSlug(token) !== token) return null;
   const page = await runAsSystem("page share link", () =>
     prisma.page.findUnique({

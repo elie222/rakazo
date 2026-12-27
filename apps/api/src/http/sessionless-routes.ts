@@ -68,8 +68,6 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/v1/pages/shared/:token": "public to anyone holding the page's share link",
   "GET /api/v1/pages/shared/:token/images/:imageId":
     "public to anyone holding the page's share link, for a picture its current version shows",
-  "GET /api/v1/pages/shared/:token/map":
-    "public to anyone holding the page's share link, for a map picture, rate limited",
   "GET /api/v1/integration-claims": "public: approved claims, read when the marketing site builds",
   "GET /api/v1/plugin-submissions/approved":
     "public: approved plugins, read when the marketing site builds",
@@ -81,6 +79,8 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   "POST /api/v1/plugin-submissions/preview":
     "public: reads a public GitHub repository anonymously, limited per address",
   "GET /api/v1/assets/mermaid.js": "public: a script that is the same for every caller",
+  "GET /api/v1/assets/map":
+    "public: files of the operator's street map, the same for every caller, rate limited",
   "GET /api/v1/assets/page-runtime.js": "public: a script that is the same for every caller",
   "GET /api/v1/assets/chart-runtime.js": "public: a script that is the same for every caller",
   "GET /api/v1/openapi.json": "public: the API's description, the same for every caller",

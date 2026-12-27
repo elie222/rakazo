@@ -52,6 +52,9 @@ export const ar: Messages = {
   close: "إغلاق",
   zoomIn: "تكبير",
   zoomOut: "تصغير",
+  map: "خريطة",
+  noPosition: "لا يوجد موقع على الخريطة",
+  mapIncomplete: "تعذر تحميل الخريطة بالكامل. حاول مرة أخرى لاحقًا.",
   photos: {
     zero: "{count} صورة",
     one: "صورة واحدة",

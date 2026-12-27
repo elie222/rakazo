@@ -52,6 +52,9 @@ export const pl: Messages = {
   close: "Zamknij",
   zoomIn: "Przybliż",
   zoomOut: "Oddal",
+  map: "Mapa",
+  noPosition: "Brak pozycji na mapie",
+  mapIncomplete: "Nie udało się w pełni wczytać mapy. Spróbuj ponownie później.",
   photos: {
     one: "{count} zdjęcie",
     few: "{count} zdjęcia",

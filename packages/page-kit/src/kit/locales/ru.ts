@@ -52,6 +52,9 @@ export const ru: Messages = {
   close: "Закрыть",
   zoomIn: "Увеличить",
   zoomOut: "Уменьшить",
+  map: "Карта",
+  noPosition: "Нет позиции на карте",
+  mapIncomplete: "Не удалось полностью загрузить карту. Повторите попытку позже.",
   photos: {
     one: "{count} фотография",
     few: "{count} фотографии",

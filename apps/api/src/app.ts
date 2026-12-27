@@ -40,7 +40,6 @@ import {
   InMemoryJobQueue,
   InMemoryRealtimeFanout,
   machineCleanupRecords,
-  mapSnapshotFromEnv,
   notifyExpiringModelSignIns,
   PiAgentRuntime,
   PiOAuthLogins,
@@ -135,6 +134,7 @@ import { trackInFlightRequests } from "./http/in-flight-requests.js";
 import { startPeriodicSweep } from "./http/periodic-sweep.js";
 import { mountApiRequestBodyLimits } from "./http/request-body-limit.js";
 import { mountRpcRoute } from "./http/rpc-route.js";
+import { mountMapFiles } from "./http/map-files.js";
 import { mountScriptAssets } from "./http/script-assets.js";
 import { SYSTEM_CONTEXT_PATHS } from "./http/system-context-routes.js";
 import { moveMcpArgsIntoSecrets } from "./integrations/mcp-args-migration.js";
@@ -640,7 +640,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     userDevices: userDevicesOverride ?? userDevices,
     browserEgressEnabled,
     mediaGeneration,
-    mapSnapshots: mapSnapshotFromEnv(),
     pageRevisions,
     meetings,
     meetingCalendar,
@@ -761,8 +760,9 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   mountBrowserSync(app, browserSyncDeps);
   mountScreenTarget(app, prisma, env.screenProxySecret);
   mountScriptAssets(app);
+  mountMapFiles(app, requestClientIp);
   mountBotAvatarFiles(app, prisma, async (request) => (await readSession(request, true))?.user.id);
-  mountSharedPages(app, routerDeps, requestClientIp);
+  mountSharedPages(app, { prisma, artifacts }, requestClientIp);
   mountPageAppRoutes(app, { ...routerDeps, sessionActor }, requestClientIp);
   const auditAuthResponse = createAuthResponseAudit();
   for (const [path, reason] of SYSTEM_CONTEXT_PATHS) {

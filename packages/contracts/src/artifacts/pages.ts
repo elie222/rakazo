@@ -11,6 +11,8 @@ export type PageAccessLevel = z.infer<typeof PageAccessLevelSchema>;
 export const PAGE_LIST_MAX_LIMIT = 60;
 /** The most UTF-8 a page's source may be, wherever it comes from: a save or an import. */
 export const PAGE_SOURCE_MAX_BYTES = 256 * 1024;
+/** Street maps end here, short of the poles. */
+export const PAGE_MAP_MAX_LATITUDE = 85;
 
 export function pageSourceBytes(source: string): number {
   return new TextEncoder().encode(source).byteLength;

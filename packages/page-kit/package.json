@@ -8,6 +8,7 @@
     "./compile": "./src/compile.ts",
     "./icon": "./src/kit/icon.tsx",
     "./icon-names": "./src/icon-names.ts",
+    "./map-runtime": "./src/map-runtime.ts",
     "./runtime": "./src/runtime.tsx",
     "./runtime-build": "./src/runtime-build.ts",
     "./validate": "./src/validate.ts"
@@ -23,6 +24,7 @@
     "@rakazo/ui-tokens": "workspace:*",
     "esbuild": "0.28.2",
     "lucide-react": "1.70.0",
+    "maplibre-gl": "6.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "sucrase": "3.35.1"

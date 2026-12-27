@@ -1,15 +1,12 @@
 import type {
   PageCollectionRead,
   PageCollectionWrite,
-  PageMapPicture,
-  PageMapView,
   ReadPageCollectionInput,
   WritePageCollectionInput,
 } from "@rakazo/contracts";
 import {
   PageAppCollectionReadBodySchema,
   PageAppCollectionWriteBodySchema,
-  PageMapViewSchema,
 } from "@rakazo/contracts";
 import { followStream } from "../primitives/follow-stream.js";
 import { userErrorMessage } from "../primitives/user-error.js";
@@ -42,22 +39,19 @@ const answerTo = (id: string, result: { result: unknown } | { error: string }) =
 });
 
 /**
- * What a host keeps for one open page: it draws its maps and reads and changes its lists as the
- * person viewing, and tells the page when the server says they may have changed. A page changes nothing
+ * What a host keeps for the lists of one open page: it reads and changes them as the person
+ * viewing, and tells the page when the server says they may have changed. A page changes nothing
  * until that person has clicked or typed in it, so opening one never does. The stream stays open
  * only while the page is on screen; the server signals as it opens, which catches up on return.
  */
 export function createPageLists(options: {
-  /** Draws a map's picture; without it, as in a preview, maps stay lists. */
-  draw?: (view: PageMapView) => Promise<PageMapPicture>;
-  /** Absent on a shared link, where a page shows no lists. */
-  read?: (input: Read) => Promise<PageCollectionRead>;
+  read: (input: Read) => Promise<PageCollectionRead>;
   /** Absent where a page is only shown, as in a chat's preview. */
   write?: (input: Write) => Promise<PageCollectionWrite>;
   follow?: (signal: AbortSignal) => Promise<AsyncIterable<{ type: string }>>;
   visible?: { now: () => boolean; watch: (listener: (visible: boolean) => void) => () => void };
 }) {
-  const { draw, read, write, follow, visible } = options;
+  const { read, write, follow, visible } = options;
   let used = false;
   let push: ((message: object) => void) | undefined;
   let stopStream: (() => void) | undefined;
@@ -79,26 +73,16 @@ export function createPageLists(options: {
     if (!visible || visible.now()) open();
   }
 
-  function drawMap(data: unknown, answer: (message: object) => void): boolean {
-    const { type, id, view } = (data ?? {}) as Record<string, unknown>;
-    if (!draw || type !== "rakazo-page:map" || typeof id !== "string") return false;
-    const asked = PageMapViewSchema.safeParse(view);
-    const send = (picture?: PageMapPicture) =>
-      answer({ type: "rakazo-page:map-answer", id, ...picture });
-    if (asked.success) void draw(asked.data).then(send, () => send());
-    return true;
-  }
-
   return {
-    /** Answers a map or list request; false when the message is something else. */
+    /** Answers a list request; false when the message is something else. */
     receive(data: unknown, acted: boolean, answer: (message: object) => void): boolean {
       const request = pageListRequest(data);
-      if (!request) return drawMap(data, answer);
+      if (!request) return false;
       if (acted) used = true;
       push = answer;
       followChanges();
       const result: Promise<object> | undefined =
-        "read" in request ? read?.(request.read) : used ? write?.(request.change) : undefined;
+        "read" in request ? read(request.read) : used ? write?.(request.change) : undefined;
       if (!result) {
         answer(answerTo(request.id, { error: "failed" }));
         return true;

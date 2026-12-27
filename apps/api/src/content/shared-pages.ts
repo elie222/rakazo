@@ -1,18 +1,13 @@
-import type { ArtifactStore, MapSnapshotProvider } from "@rakazo/adapter-kit";
-import { PageMapViewSchema, SHARED_PAGE_PATH_PREFIX } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import type { ArtifactStore } from "@rakazo/adapter-kit";
+import { SHARED_PAGE_PATH_PREFIX } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import type { Context, Hono } from "hono";
 import { throttleKey, windowCounter } from "../http/window-counter.js";
-import { drawPageMap } from "./page-map.js";
-import { readSharedPage, readSharedPageImage, sharedPageVersion } from "./pages.js";
+import { readSharedPage, readSharedPageImage } from "./pages.js";
 
 const MINUTE_MS = 60_000;
 const READS_PER_IP_PER_MINUTE = 120;
 const IMAGE_READS_PER_IP_PER_MINUTE = 480;
-/** Each map picture costs the server drawing and tile requests, so a link has a daily limit. */
-const MAPS_PER_IP_PER_MINUTE = 30;
-const MAPS_PER_PAGE_PER_DAY = 500;
 
 const HEADERS = {
   "cache-control": "no-store",
@@ -26,31 +21,11 @@ const HEADERS = {
  */
 export function mountSharedPages(
   app: Hono,
-  deps: { prisma: PrismaClient; artifacts: ArtifactStore; mapSnapshots?: MapSnapshotProvider },
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
   clientIp: (c: Context) => string | undefined,
 ) {
   const reads = windowCounter(MINUTE_MS);
   const imageReads = windowCounter(MINUTE_MS);
-  const maps = windowCounter(MINUTE_MS);
-  const pageMaps = windowCounter(24 * 60 * MINUTE_MS);
-  app.get(`${SHARED_PAGE_PATH_PREFIX}:token/map`, async (c) => {
-    const tooMany = () =>
-      c.json({ error: "Too many requests" }, 429, { ...HEADERS, "retry-after": "60" });
-    if (maps(throttleKey(clientIp(c))) > MAPS_PER_IP_PER_MINUTE) return tooMany();
-    const view = PageMapViewSchema.safeParse(c.req.query());
-    if (!view.success) return c.json({ error: "Bad request" }, 400, HEADERS);
-    const token = c.req.param("token");
-    if (!(await sharedPageVersion(deps.prisma, token))) {
-      return c.json({ error: "Not found" }, 404, HEADERS);
-    }
-    if (pageMaps(token) > MAPS_PER_PAGE_PER_DAY) return tooMany();
-    try {
-      return c.json(await drawPageMap(deps.mapSnapshots, view.data), 200, HEADERS);
-    } catch (error) {
-      if (!(error instanceof ClientError)) throw error;
-      return c.json({ error: error.message }, 503, HEADERS);
-    }
-  });
   app.get(`${SHARED_PAGE_PATH_PREFIX}:token`, async (c) => {
     if (reads(throttleKey(clientIp(c))) > READS_PER_IP_PER_MINUTE) {
       return c.json({ error: "Too many requests" }, 429, { ...HEADERS, "retry-after": "60" });

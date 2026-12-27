@@ -1,24 +1,17 @@
-import type { PageMapPicture, PageMapView } from "@rakazo/contracts";
-import {
-  PAGE_MAP_IMAGE_PREFIX,
-  PAGE_MAP_MAX_LATITUDE,
-  PAGE_MAP_MAX_SIDE,
-  PAGE_MAP_MAX_ZOOM,
-  PAGE_MAP_MIN_ZOOM,
-  webMercator,
-  worldWidth,
-} from "@rakazo/contracts";
-import type { CSSProperties, PointerEvent } from "react";
+import { PAGE_MAP_MAX_LATITUDE } from "@rakazo/contracts";
+import type { Map as StreetMap, StyleSpecification } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
+// Types only: the library is sent to the page when it first shows a map.
+import type {} from "../map-runtime.js";
 import { Rows } from "./data.js";
-import { useWidth } from "./dataviz/shared.js";
 import { hostMessage } from "./host-messages.js";
 import { objectItems } from "./items.js";
+import type { Words } from "./labels.js";
 import { useWords } from "./labels.js";
 import { Legend } from "./text.js";
-import { useTheme } from "./theme.js";
 
 type LatLng = [number, number];
+type LngLat = [number, number];
 type Marker = {
   lat: number;
   lng: number;
@@ -44,320 +37,354 @@ const isPoint = (point: unknown): point is LatLng =>
   Math.abs(point[0]) <= PAGE_MAP_MAX_LATITUDE &&
   Math.abs(point[1]) <= 180;
 
-/** The short way round, so places either side of the date line stay neighbours. */
-const wrap = (dx: number) => dx - Math.round(dx);
+const INCOMPLETE = "rakazo-map-incomplete";
 
-function unproject(x: number, y: number): LatLng {
-  const lat = (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI;
-  return [clamp(lat, -PAGE_MAP_MAX_LATITUDE, PAGE_MAP_MAX_LATITUDE), wrap(x - 0.5) * 360];
+/** One of the map's files. The sandbox loads nothing, so the host reads it from the server. */
+function readMapFile(file: string): Promise<ArrayBuffer> {
+  return new Promise((resolve, reject) => {
+    // Random, so an answer meant for the page before a reload is not taken for this one.
+    const id = Math.random().toString(36).slice(2);
+    window.addEventListener("message", function answer(event) {
+      const data = hostMessage(event);
+      if (data?.type !== "rakazo-page:map-answer" || data.id !== id) return;
+      window.removeEventListener("message", answer);
+      const { body } = data;
+      if (body instanceof ArrayBuffer) return resolve(body);
+      // The phone's bridge carries text only.
+      if (typeof body === "string") {
+        return resolve(Uint8Array.from(atob(body), (char) => char.charCodeAt(0)).buffer);
+      }
+      // A server without maps is no fault to tell the reader about.
+      if (!data.off) window.dispatchEvent(new Event(INCOMPLETE));
+      reject(new Error("The map is unavailable"));
+    });
+    window.parent?.postMessage({ type: "rakazo-page:map", id, file }, "*");
+  });
+}
+const readText = async (file: string) => new TextDecoder().decode(await readMapFile(file));
+
+let library: Promise<NonNullable<Window["RakazoMap"]>> | undefined;
+function loadLibrary() {
+  library ??= readText("library").then((code) => {
+    const script = document.createElement("script");
+    script.textContent = code;
+    document.head.append(script);
+    const loaded = window.RakazoMap!;
+    loaded.addProtocol("map", async ({ url, type }) => {
+      const file = url.slice("map://".length);
+      return { data: type === "json" ? JSON.parse(await readText(file)) : await readMapFile(file) };
+    });
+    return loaded;
+  });
+  return library;
 }
 
-/** The asked view, or the one that holds every point. */
-function frame(points: LatLng[], width: number, height: number, center?: LatLng, zoom?: number) {
-  let middle = center;
-  const spots = points.map(webMercator);
-  const first = spots[0];
-  if (!middle && first) {
-    const xs = spots.map((spot) => first.x + wrap(spot.x - first.x));
-    const ys = spots.map((spot) => spot.y);
-    const x = (Math.min(...xs) + Math.max(...xs)) / 2;
-    const y = (Math.min(...ys) + Math.max(...ys)) / 2;
-    middle = unproject(x, y);
-  }
-  if (!middle) return undefined;
-  const at = webMercator(middle);
-  const reach = (span: number, room: number) =>
-    Math.log2(Math.max(room - 96, 48) / (2 * span * worldWidth(0)));
-  const dx = Math.max(0, ...spots.map((spot) => Math.abs(wrap(spot.x - at.x))));
-  const dy = Math.max(0, ...spots.map((spot) => Math.abs(spot.y - at.y)));
-  // Too spread out for any picture: the list shows every place instead.
-  const widest = worldWidth(PAGE_MAP_MIN_ZOOM);
-  if (!Number.isFinite(zoom) && (2 * dx * widest > width || 2 * dy * widest > height)) {
-    return undefined;
-  }
-  const fit = Math.min(16, reach(dx, width), reach(dy, height));
-  const level = Number.isFinite(zoom) ? Math.round(zoom!) : Math.floor(fit);
-  return {
-    lat: middle[0],
-    lng: middle[1],
-    zoom: clamp(level, PAGE_MAP_MIN_ZOOM, PAGE_MAP_MAX_ZOOM),
+/** Map credits are written as HTML; only their text is shown. */
+function creditOf(style: StyleSpecification) {
+  const { attribution } = style.metadata as { attribution: string };
+  return new DOMParser().parseFromString(attribution, "text/html").body.textContent;
+}
+
+/** The style with places named in the page's language where the map knows that name. */
+function inLanguage(style: StyleSpecification, tag: string): StyleSpecification {
+  const { language, script } = new Intl.Locale(tag).maximize();
+  const names = [`name:${language}-${script}`, `name:${language}`, `name_${language}`];
+  const layers = style.layers.map((layer) => {
+    const field = layer.type === "symbol" ? layer.layout?.["text-field"] : undefined;
+    // Road numbers and house numbers stay as they are.
+    if (!field || !/["{]name/.test(JSON.stringify(field))) return layer;
+    const other = typeof field === "string" ? ["get", "name"] : field;
+    const local = ["coalesce", ...names.map((name) => ["get", name]), other];
+    return { ...layer, layout: { ...layer.layout, "text-field": local } } as typeof layer;
+  });
+  return { ...style, layers };
+}
+
+/** The smallest box around the points, over the date line where that is shorter. */
+function around(points: LatLng[]): [LngLat, LngLat] {
+  const lats = points.map(([lat]) => lat);
+  const lngs = points.map(([, lng]) => lng).sort((a, b) => a - b);
+  let west = lngs[0]!;
+  let gap = west + 360 - lngs.at(-1)!;
+  lngs.forEach((lng, index) => {
+    const open = lng - (lngs[index - 1] ?? lng);
+    if (open > gap) [gap, west] = [open, lng];
+  });
+  return [
+    [west, Math.min(...lats)],
+    [west + 360 - gap, Math.max(...lats)],
+  ];
+}
+
+/** A route's stretches, each the short way round. */
+const stretches = (line: LatLng[]): LngLat[][] =>
+  line.slice(1).map(([lat, lng], index) => {
+    const [fromLat, from] = line[index]!;
+    return [
+      [from, fromLat],
+      [lng - Math.round((lng - from) / 360) * 360, lat],
+    ];
+  });
+
+/** One finger moving up or down scrolls the page past the map, which would otherwise keep it. */
+function letPageScroll(box: HTMLElement) {
+  let from: Touch | undefined;
+  let scrolls: boolean | undefined;
+  box.addEventListener(
+    "touchstart",
+    (event) => {
+      from = event.touches[0];
+      scrolls = undefined;
+    },
+    { capture: true, passive: true },
+  );
+  box.addEventListener(
+    "touchmove",
+    (event) => {
+      const to = event.touches[0];
+      if (!from || !to || event.touches.length > 1) return;
+      const across = Math.abs(to.clientX - from.clientX);
+      const down = Math.abs(to.clientY - from.clientY);
+      if (across !== down) scrolls ??= down > across;
+      if (scrolls) event.stopPropagation();
+    },
+    { capture: true, passive: true },
+  );
+}
+
+type Place = Marker & { point?: LatLng; number: number; name: string; tone: number };
+type Shown = { places: Place[]; lines: LatLng[][]; center?: LatLng; zoom?: number };
+
+const lngLat = ([lat, lng]: LatLng): LngLat => [lng, lat];
+
+function createMap(box: HTMLElement, style: StyleSpecification, words: Words) {
+  const map = new window.RakazoMap!.Map({
+    container: box,
+    style,
+    maxZoom: 20,
+    attributionControl: false,
+    // The wheel scrolls the page.
+    scrollZoom: false,
+    dragRotate: false,
+    touchPitch: false,
+    // Paper shows only what the canvas still holds.
+    canvasContextAttributes: { preserveDrawingBuffer: true },
+    locale: {
+      "Map.Title": words.t("map"),
+      "NavigationControl.ZoomIn": words.t("zoomIn"),
+      "NavigationControl.ZoomOut": words.t("zoomOut"),
+    },
+  });
+  map.touchZoomRotate.disableRotation();
+  map.keyboard.disableRotation();
+  map.addControl(
+    new window.RakazoMap!.NavigationControl({ showCompass: false }),
+    words.dir === "rtl" ? "top-left" : "top-right",
+  );
+  return map;
+}
+
+/** Puts the places and routes on the map and shows them all; returns how to take them off. */
+function drawPlaces(map: StreetMap, { places, lines, center, zoom }: Shown) {
+  const { Marker, Popup } = window.RakazoMap!;
+  const popup = new Popup({ offset: 16, closeButton: false, maxWidth: "240px" });
+  let opened: HTMLElement | undefined;
+  popup.on("close", () => {
+    opened?.setAttribute("aria-expanded", "false");
+    opened = undefined;
+  });
+  const points = [...places.flatMap(({ point }) => (point ? [point] : [])), ...lines.flat()];
+  const pins = places.flatMap((place) => {
+    if (!place.point) return [];
+    const at = lngLat(place.point);
+    const pin = document.createElement("button");
+    pin.type = "button";
+    pin.className = "rk-map-pin";
+    pin.textContent = String(place.number);
+    pin.style.cssText = `background:var(--rk-c${place.tone});color:var(--rk-on-c${place.tone})`;
+    pin.setAttribute("aria-expanded", "false");
+    pin.setAttribute(
+      "aria-label",
+      [place.number, place.name, place.category, place.detail].filter(Boolean).join(", "),
+    );
+    if (place.label) {
+      const label = document.createElement("span");
+      label.className = "rk-map-label";
+      label.dir = "auto";
+      label.textContent = place.label;
+      pin.append(label);
+    }
+    pin.addEventListener("click", (event) => {
+      // To the map this is a press beside the popup, which closes it.
+      event.stopPropagation();
+      const wasOpen = opened === pin;
+      popup.remove();
+      if (wasOpen) return;
+      const content = document.createElement("div");
+      for (const [tag, text] of [
+        ["b", place.name],
+        ["span", place.category],
+      ] as const) {
+        if (!text) continue;
+        const line = content.appendChild(document.createElement(tag));
+        line.dir = "auto";
+        line.textContent = String(text);
+      }
+      popup.setLngLat(at).setDOMContent(content).addTo(map);
+      opened = pin;
+      pin.setAttribute("aria-expanded", "true");
+    });
+    pin.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || opened !== pin) return;
+      event.preventDefault();
+      popup.remove();
+    });
+    return [new Marker({ element: pin }).setLngLat(at).addTo(map)];
+  });
+
+  const drawRoutes = () => {
+    map.addSource("rakazo-routes", {
+      type: "geojson",
+      data: { type: "MultiLineString", coordinates: lines.flatMap(stretches) },
+    });
+    map.addLayer({
+      id: "rakazo-routes",
+      type: "line",
+      source: "rakazo-routes",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-width": 3,
+        "line-color": getComputedStyle(map.getContainer()).getPropertyValue("--rk-c1").trim(),
+      },
+    });
+  };
+  if (map.isStyleLoaded()) drawRoutes();
+  else map.once("load", drawRoutes);
+
+  // A given center stays in the middle: every point also counts on its far side.
+  const framed = center
+    ? [
+        center,
+        ...points.flatMap(([lat, lng]): LatLng[] => [
+          [lat, lng],
+          [clamp(2 * center[0] - lat, -85, 85), 2 * center[1] - lng],
+        ]),
+      ]
+    : points;
+  map.fitBounds(around(framed), { padding: 48, maxZoom: 16, animate: false });
+  map.jumpTo({
+    ...(center && { center: lngLat(center) }),
+    ...(Number.isFinite(zoom) && { zoom: clamp(zoom!, 0, 20) }),
+  });
+
+  return () => {
+    map.off("load", drawRoutes);
+    popup.remove();
+    for (const pin of pins) pin.remove();
+    if (!map.getLayer("rakazo-routes")) return;
+    map.removeLayer("rakazo-routes");
+    map.removeSource("rakazo-routes");
   };
 }
 
-/** A press on the map: where it began, how far it has moved, and the card's size. */
-type Drag = { from: [number, number]; by: [number, number]; width: number; height: number };
-
-/** Where the reader moved the map, for as long as it shows these places and routes. */
-type Camera = { places: string; center?: LatLng; zoom?: number };
-
-/** The host's picture of a view. The last one stays up until the next arrives. */
-function usePicture(
-  view: PageMapView | undefined,
-  camera: Camera,
-  setCamera: (camera: Camera) => void,
-) {
-  const [shown, setShown] = useState<
-    PageMapPicture & { view: PageMapView; key: string; camera: Camera }
-  >();
-  const key = view && JSON.stringify(view);
-  const last = useRef(shown);
-  last.current = shown;
-  useEffect(() => {
-    if (!key) return;
-    // The picture on screen is of this view, so of these places too.
-    if (key === last.current?.key) return setShown({ ...last.current, camera });
-    const asked = JSON.parse(key) as PageMapView;
-    // Random, so an answer meant for the page before a reload draws nothing here.
-    const id = Math.random().toString(36).slice(2);
-    function answer(event: MessageEvent) {
-      const data = hostMessage(event);
-      if (data?.type !== "rakazo-page:map-answer" || data.id !== id) return;
-      const { image } = data;
-      if (typeof image !== "string" || !image.startsWith(PAGE_MAP_IMAGE_PREFIX)) {
-        // A picture of other places could leave new ones off it, so the list comes back.
-        if (last.current?.camera.places !== camera.places) return setShown(undefined);
-        return setCamera(last.current.camera);
-      }
-      const attribution = String(data.attribution);
-      setShown({ view: asked, key: key!, camera, image, attribution });
-    }
-    window.addEventListener("message", answer);
-    window.parent?.postMessage({ type: "rakazo-page:map", id, view: asked }, "*");
-    return () => window.removeEventListener("message", answer);
-  }, [key, camera.places]);
-  return key ? shown : undefined;
-}
-
-/**
- * Places on a street map. The sandbox loads nothing, so the host sends one picture per view and
- * the pins are drawn over it. Without a picture the places are a list.
- */
+/** Places on a street map, with every place listed below it. Without a map the list is all. */
 export function PlaceMap({ center, zoom, height = 360, markers, legend = true, routes }: MapProps) {
   const words = useWords();
-  const theme = useTheme().kind;
-  const { ref, width } = useWidth(0);
-  const [moved, setMoved] = useState<Camera>({ places: "" });
-  const [drag, setDrag] = useState<Drag>();
-  const [open, setOpen] = useState<number>();
-  const places = objectItems(markers).filter((place) => isPoint([place.lat, place.lng]));
-  const lines = objectItems(routes).map((route) =>
-    (Array.isArray(route.points) ? route.points : []).filter(isPoint),
-  );
-  const categories = [...new Set(places.flatMap((place) => place.category || []))];
+  const box = useRef<HTMLDivElement>(null);
+  const [style, setStyle] = useState<StyleSpecification>();
+  const [map, setMap] = useState<StreetMap>();
+  const [incomplete, setIncomplete] = useState(false);
 
-  const points = [...places.map((place): LatLng => [place.lat, place.lng]), ...lines.flat()];
-  const drawn = JSON.stringify(points);
-  const camera = moved.places === drawn ? moved : { places: drawn };
-
-  let view: PageMapView | undefined;
-  if (width > 0) {
-    // In steps, so dragging a window edge does not ask for a picture per pixel.
-    const across = clamp(Math.ceil(width / 40) * 40, 200, PAGE_MAP_MAX_SIDE);
-    const tall = clamp(Number(height) || 360, 160, PAGE_MAP_MAX_SIDE);
-    const down = clamp(Math.round((tall * across) / width), 50, PAGE_MAP_MAX_SIDE);
-    const framed = frame(points, across, down, isPoint(center) ? center : undefined, zoom);
-    if (framed) {
-      const [lat, lng] = camera.center ?? [framed.lat, framed.lng];
-      view = { lat, lng, zoom: camera.zoom ?? framed.zoom, width: across, height: down, theme };
-    }
-  }
-  const shown = usePicture(view, camera, setMoved);
-
-  const named = places.map((place, index) => {
-    // The legend's colours, in its order.
-    const tone = (Math.max(0, categories.indexOf(place.category ?? "")) % 5) + 1;
+  const markerItems = objectItems(markers);
+  const categories = [...new Set(markerItems.flatMap((place) => place.category || []))];
+  const places = markerItems.map((place, index): Place => {
+    const point = [place.lat, place.lng];
     return {
       ...place,
+      point: isPoint(point) ? point : undefined,
       number: Number.isFinite(place.number) ? place.number! : index + 1,
-      name: String(place.label || `${place.lat}, ${place.lng}`),
-      tone,
+      name: String(place.label || (isPoint(point) ? point.join(", ") : "")),
+      // The legend's colours, in its order.
+      tone: (Math.max(0, categories.indexOf(place.category ?? "")) % 5) + 1,
     };
   });
+  const shown: Shown = {
+    places,
+    lines: objectItems(routes).map((route) =>
+      (Array.isArray(route.points) ? route.points : []).filter(isPoint),
+    ),
+    center: isPoint(center) ? center : undefined,
+    zoom,
+  };
+  const wanted = !!shown.center || places.some((place) => place.point) || shown.lines.flat().length > 0;
+  const drawn = JSON.stringify(shown);
 
-  /** Where a coordinate falls on the picture, in percent. */
-  function onPicture(point: LatLng, of: PageMapView) {
-    const at = webMercator(point);
-    const middle = webMercator([of.lat, of.lng]);
-    const world = worldWidth(of.zoom);
-    return {
-      x: 50 + (wrap(at.x - middle.x) * world * 100) / of.width,
-      y: 50 + ((at.y - middle.y) * world * 100) / of.height,
-    };
-  }
-
-  // Until the picture of a moved view arrives, the old one is held where the reader put it.
-  const held =
-    view && shown && view.zoom === shown.view.zoom
-      ? onPicture([view.lat, view.lng], shown.view)
-      : { x: 50, y: 50 };
-  const shift = { x: 50 - held.x, y: 50 - held.y };
-  const slide = () => ({ translate: `${shift.x}% ${shift.y}%` });
-
-  /** How far the pointer has moved since it went down, in the card's pixels. */
-  const travel = (event: PointerEvent, from: [number, number]): [number, number] => [
-    event.clientX - from[0],
-    event.clientY - from[1],
-  ];
-  if (drag && shown) {
-    shift.x += (drag.by[0] * 100) / drag.width;
-    shift.y += (drag.by[1] * 100) / drag.height;
-  }
-
-  function drop(event: PointerEvent<HTMLDivElement>) {
-    if (!drag || !view || !shown) return;
-    setDrag(undefined);
-    const [dx, dy] = travel(event, drag.from);
-    // A press that barely moves is a tap on the map, which closes the popup.
-    if (Math.hypot(dx, dy) < 4) return setOpen(undefined);
-    // Card pixels to the world's width, at the scale of the picture being dragged.
-    const scale = shown.view.width / event.currentTarget.clientWidth / worldWidth(shown.view.zoom);
-    const at = webMercator([view.lat, view.lng]);
-    setMoved({ ...camera, center: unproject(at.x - dx * scale, at.y - dy * scale) });
-  }
-
-  /** A route's vertices on the picture, each the short way from the one before. */
-  function routeOnPicture(line: LatLng[], of: PageMapView) {
-    const world = (worldWidth(of.zoom) * 100) / of.width;
-    let last = 50;
-    const spots = line.map((point) => {
-      const { x, y } = onPicture(point, of);
-      last = x - Math.round((x - last) / world) * world;
-      return { x: last, y };
-    });
-    // The copies either side too, for a route that leaves one edge of the world for the other.
-    return [-world, 0, world].map((shift) =>
-      spots.map(({ x, y }) => `${x + shift},${y}`).join(" "),
+  useEffect(() => {
+    if (!wanted) return;
+    let closed = false;
+    const tell = () => setIncomplete(true);
+    window.addEventListener(INCOMPLETE, tell);
+    const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+    Promise.all([readText(theme), loadLibrary()]).then(
+      ([text]) => {
+        if (!closed) setStyle(inLanguage(JSON.parse(text), words.intl));
+      },
+      () => {},
     );
-  }
+    return () => {
+      closed = true;
+      window.removeEventListener(INCOMPLETE, tell);
+    };
+  }, [wanted, words]);
 
-  function zoomBy(step: number) {
-    if (!view) return;
-    setMoved({ ...camera, zoom: clamp(view.zoom + step, PAGE_MAP_MIN_ZOOM, PAGE_MAP_MAX_ZOOM) });
-    setOpen(undefined);
-  }
+  useEffect(() => {
+    if (!style || !box.current) return;
+    let created: StreetMap;
+    try {
+      created = createMap(box.current, style, words);
+    } catch {
+      // No WebGL here: the list is all there is.
+      setStyle(undefined);
+      setIncomplete(true);
+      return;
+    }
+    letPageScroll(box.current);
+    setMap(created);
+    return () => {
+      setMap(undefined);
+      created.remove();
+    };
+  }, [style, words]);
+
+  useEffect(() => (map ? drawPlaces(map, JSON.parse(drawn)) : undefined), [map, drawn]);
 
   return (
-    <div ref={ref} className="rk-map">
-      {shown ? (
+    <div className="rk-map">
+      {style ? (
         <figure>
           <div
+            ref={box}
             className="rk-map-card"
-            style={{ aspectRatio: `${shown.view.width} / ${shown.view.height}` }}
-            data-dragging={drag ? true : undefined}
-            onPointerDown={(event) => {
-              const on = event.target as Element;
-              if (event.button !== 0 || on.closest("button,.rk-map-popup")) return;
-              // Keeps the focused pin, and so its popup, through a drag.
-              event.preventDefault();
-              event.currentTarget.setPointerCapture(event.pointerId);
-              const { clientWidth: width, clientHeight: height } = event.currentTarget;
-              setDrag({ from: [event.clientX, event.clientY], by: [0, 0], width, height });
-            }}
-            onPointerMove={(event) => {
-              if (drag) setDrag({ ...drag, by: travel(event, drag.from) });
-            }}
-            onPointerUp={drop}
-            onPointerCancel={() => setDrag(undefined)}
-          >
-            <img src={shown.image} alt="" style={slide()} />
-            <svg
-              viewBox="0 0 100 100"
-              preserveAspectRatio="none"
-              aria-hidden="true"
-              style={slide()}
-            >
-              {lines.map((line, index) => (
-                <g key={index}>
-                  {routeOnPicture(line, shown.view).map((points, copy) => (
-                    <polyline key={copy} points={points} />
-                  ))}
-                </g>
-              ))}
-            </svg>
-            {named.map((place, index) => {
-              const on = onPicture([place.lat, place.lng], shown.view);
-              const at = { x: on.x + shift.x, y: on.y + shift.y };
-              if (at.x < 0 || at.x > 100 || at.y < 0 || at.y > 100) return null;
-              // Near a side, the label and popup lean inwards so the card does not cut them.
-              const lean = at.x < 30 || at.x > 70 ? at.x : 50;
-              return (
-                <div
-                  key={index}
-                  className="rk-map-place"
-                  data-open={open === index || undefined}
-                  style={
-                    { left: `${at.x}%`, top: `${at.y}%`, "--lean": `${lean}%` } as CSSProperties
-                  }
-                >
-                  <button
-                    type="button"
-                    className="rk-map-pin"
-                    style={{
-                      background: `var(--rk-c${place.tone})`,
-                      color: `var(--rk-on-c${place.tone})`,
-                    }}
-                    aria-label={[place.number, place.name, place.category, place.detail]
-                      .filter(Boolean)
-                      .join(", ")}
-                    aria-expanded={open === index}
-                    onClick={(event) => {
-                      // Safari does not focus a clicked button, and leaving it closes the popup.
-                      event.currentTarget.focus();
-                      setOpen(open === index ? undefined : index);
-                    }}
-                    onBlur={() => setOpen(undefined)}
-                    onKeyDown={(event) => {
-                      if (event.key !== "Escape" || open !== index) return;
-                      event.preventDefault();
-                      setOpen(undefined);
-                    }}
-                  >
-                    {place.number}
-                  </button>
-                  {open === index ? (
-                    <div
-                      className="rk-map-popup"
-                      role="status"
-                      dir="auto"
-                      data-below={at.y < 22 || undefined}
-                    >
-                      <b>{place.name}</b>
-                      <div>
-                        <span>{place.category}</span>
-                        <span>{place.detail}</span>
-                      </div>
-                    </div>
-                  ) : null}
-                  {place.label ? (
-                    <span className="rk-map-label" dir="auto" aria-hidden="true">
-                      {place.label}
-                    </span>
-                  ) : null}
-                </div>
-              );
-            })}
-            <div className="rk-map-zoom">
-              <button type="button" aria-label={words.t("zoomIn")} onClick={() => zoomBy(1)}>
-                +
-              </button>
-              <button type="button" aria-label={words.t("zoomOut")} onClick={() => zoomBy(-1)}>
-                −
-              </button>
-            </div>
-          </div>
-          <figcaption>{shown.attribution}</figcaption>
+            style={{ height: clamp(Number(height) || 360, 160, 640) }}
+          />
+          <figcaption>{creditOf(style)}</figcaption>
         </figure>
-      ) : (
-        <Rows
-          rows={named.map((place) => ({
-            lead: place.number,
-            title: place.name,
-            detail: place.detail,
-            meta: place.category,
-          }))}
-        />
-      )}
-      {shown && legend !== false ? <Legend names={categories} dots /> : null}
+      ) : null}
+      {wanted && incomplete ? (
+        <p className="rk-map-note" role="status">
+          {words.t("mapIncomplete")}
+        </p>
+      ) : null}
+      {style && legend !== false ? <Legend names={categories} dots /> : null}
+      <Rows
+        rows={places.map((place) => ({
+          lead: place.number,
+          title: place.name,
+          status: place.point ? undefined : { label: words.t("noPosition") },
+          detail: place.detail,
+          meta: place.category,
+        }))}
+      />
     </div>
   );
 }
@@ -367,29 +394,26 @@ export const MAP_CSS = `
 .rk-map figure{margin:0;break-inside:avoid}
 .rk-map .rk-legend-dot{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .rk-map figcaption{margin-top:.25rem;text-align:end;font-size:.75rem;line-height:1rem;color:var(--rk-tertiary)}
-.rk-map-card{position:relative;overflow:hidden;border-radius:12px;background:var(--rk-fill);direction:ltr;isolation:isolate;touch-action:pan-y;cursor:grab;user-select:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.rk-map-card[data-dragging]{cursor:grabbing}
-.rk-map-card>img,.rk-map-card>svg{position:absolute;inset:0;width:100%;height:100%}
-.rk-map-card>svg{pointer-events:none;fill:none;stroke:var(--rk-c1);stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
-.rk-map-card>svg polyline{vector-effect:non-scaling-stroke}
-.rk-map-place{position:absolute;width:0;height:0}
-.rk-map-place[data-open]{z-index:1}
-.rk-map-pin{position:absolute;translate:-50% -50%;display:flex;align-items:center;justify-content:center;min-width:28px;height:28px;padding:0 4px;border:2px solid var(--card);border-radius:999px;font:600 .8125rem/1 var(--rk-font);box-shadow:var(--rk-card-shadow);cursor:pointer}
-.rk-map-label,.rk-map-popup,.rk-map-zoom{background:var(--card);color:var(--foreground);box-shadow:var(--rk-card-shadow)}
-.rk-map-label,.rk-map-popup{position:absolute;translate:calc(-1 * var(--lean)) 0;width:max-content;max-width:14rem;border-radius:8px;font-size:.75rem;line-height:1rem;overflow-wrap:anywhere}
-.rk-map-label{top:20px;padding:2px 8px;pointer-events:none}
-.rk-map-popup{bottom:22px;z-index:1;display:flex;flex-direction:column;padding:8px 12px;text-align:start;font-size:.8125rem}
-.rk-map-popup[data-below]{bottom:auto;top:20px}
-.rk-map-popup div{display:flex;flex-wrap:wrap;column-gap:.5rem;color:var(--rk-secondary)}
-.rk-map-place[data-open] .rk-map-label{display:none}
-.rk-map-place[data-open] .rk-map-pin{border-color:var(--foreground)}
-.rk-map-label::before,.rk-map-popup::before{content:"";position:absolute;left:calc(var(--lean) - 4px);border:4px solid transparent}
-.rk-map-label::before,.rk-map-popup[data-below]::before{bottom:100%;border-bottom-color:var(--card)}
-.rk-map-popup:not([data-below])::before{top:100%;border-top-color:var(--card)}
-.rk-map-zoom{position:absolute;top:8px;right:8px;z-index:2;display:flex;flex-direction:column;border-radius:10px;overflow:hidden}
-[dir="rtl"] .rk-map-zoom{right:auto;left:8px}
-.rk-map-zoom button{width:32px;height:32px;border:0;background:none;color:inherit;font:500 1.125rem/1 var(--rk-font);cursor:pointer}
-.rk-map-zoom button+button{border-top:1px solid var(--rk-hairline)}
-.rk-map button:focus-visible{outline:2px solid var(--rk-accent);outline-offset:2px}
-@media print{.rk-map-zoom{display:none}.rk-map figure{max-width:700px}}
+.rk-map-note{margin:0;font-size:.8125rem;line-height:1.25rem;color:var(--rk-secondary)}
+.rk-map .rk-map-card{border-radius:12px;background:var(--rk-fill);direction:ltr;isolation:isolate;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.rk-map .rk-map-card .maplibregl-canvas-container,.rk-map .rk-map-card .maplibregl-canvas-container .maplibregl-canvas{touch-action:pan-y}
+.rk-map-pin{display:flex;align-items:center;justify-content:center;min-width:28px;height:28px;padding:0 4px;border:2px solid var(--card);border-radius:999px;font:600 .8125rem/1 var(--rk-font);box-shadow:var(--rk-card-shadow);cursor:pointer}
+.rk-map-pin:hover,.rk-map-pin:focus-visible{z-index:1}
+.rk-map-pin[aria-expanded=true]{border-color:var(--foreground)}
+.rk-map-pin[aria-expanded=true] .rk-map-label{display:none}
+.rk-map-label,.rk-map .maplibregl-popup-content{width:max-content;border-radius:8px;background:var(--card);color:var(--foreground);box-shadow:var(--rk-card-shadow);overflow-wrap:anywhere}
+.rk-map-label{position:absolute;top:28px;left:50%;translate:-50%;max-width:14rem;padding:2px 8px;font:500 .75rem/1rem var(--rk-font);pointer-events:none}
+.rk-map .maplibregl-popup{z-index:2}
+.rk-map .maplibregl-popup-content{max-width:100%;padding:8px 12px;font:.8125rem/1rem var(--rk-font);text-align:start}
+.rk-map .maplibregl-popup-content :is(b,span){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.rk-map .maplibregl-popup-content span{color:var(--rk-secondary)}
+.rk-map .maplibregl-popup-tip{border-top-color:var(--card);border-bottom-color:var(--card)}
+.rk-map .maplibregl-popup-anchor-left .maplibregl-popup-tip{border-color:transparent;border-right-color:var(--card)}
+.rk-map .maplibregl-popup-anchor-right .maplibregl-popup-tip{border-color:transparent;border-left-color:var(--card)}
+.rk-map .maplibregl-ctrl-group{background:var(--card);box-shadow:var(--rk-card-shadow);border-radius:10px;overflow:hidden}
+.rk-map .maplibregl-ctrl-group button{width:32px;height:32px}
+.rk-map .maplibregl-ctrl-group button+button{border-top-color:var(--rk-hairline)}
+[data-theme=dark] .rk-map .maplibregl-ctrl-icon{filter:invert(1)}
+.rk-map :is(button,canvas):focus-visible{outline:2px solid var(--rk-accent);outline-offset:-2px}
+@media print{.rk-map .maplibregl-control-container{display:none}}
 `;

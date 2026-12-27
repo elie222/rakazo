@@ -7,6 +7,8 @@ import {
   pageCopyRequest,
   pageCopyResult,
   pageLinkRequest,
+  pageMapAnswer,
+  pageMapRequest,
   pageReviewSections,
   pageRoutineActionRequest,
   pageSelectionRequest,
@@ -19,6 +21,16 @@ import { useCallback, useRef, useState } from "react";
 import { writeClipboard } from "../../lib/copy-text";
 import { pageFrameHeight } from "../../lib/pages/page-cards";
 import { SandboxedHtmlViewer } from "../messages/SandboxedHtmlViewer";
+
+/** One file of a page's street map, the same for every reader, so it is asked for without them. */
+async function readMapFile(path: string): Promise<{ body: ArrayBuffer } | { off: boolean }> {
+  try {
+    const response = await fetch(path, { credentials: "omit", referrerPolicy: "no-referrer" });
+    return response.ok ? { body: await response.arrayBuffer() } : { off: response.status === 404 };
+  } catch {
+    return { off: false };
+  }
+}
 
 /**
  * A page document in the sandboxed viewer. Only an `interactive` frame acts for its page (copy,
@@ -120,6 +132,11 @@ export function PageFrame({
           (result) => answer(pageSourceAnswer(source.id, result)),
           () => answer(pageSourceAnswer(source.id, null)),
         );
+        return;
+      }
+      const map = interactive ? pageMapRequest(data) : null;
+      if (map) {
+        void readMapFile(map.path).then((result) => answer(pageMapAnswer(map.id, result)));
         return;
       }
       const { gesture } = message;

@@ -52,6 +52,9 @@ export const uk: Messages = {
   close: "Закрити",
   zoomIn: "Збільшити",
   zoomOut: "Зменшити",
+  map: "Карта",
+  noPosition: "Немає позиції на карті",
+  mapIncomplete: "Не вдалося повністю завантажити карту. Спробуйте пізніше.",
   photos: {
     one: "{count} фото",
     few: "{count} фото",
