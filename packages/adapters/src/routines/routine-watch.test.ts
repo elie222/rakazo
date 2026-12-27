@@ -442,7 +442,15 @@ describe("tickRoutineWatch", () => {
     expect(await tickRoutineWatch(deps, routine, target, scheduledAt)).toEqual({ run: false });
     expect(updateMany).toHaveBeenCalledOnce();
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
+      where: {
+        id: routine.id,
+        userId: routine.userId,
+        active: true,
+        nextRunAt: scheduledAt,
+        watch: { equals: expect.any(Object) },
+        spaceId: expect.any(String),
+        botId: expect.any(String),
+      },
       data: {
         nextRunAt: expect.any(Date),
         watchState: {
@@ -569,7 +577,15 @@ describe("tickRoutineWatch", () => {
     });
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: routine.id, userId: "user-1", active: true, nextRunAt: scheduledAt },
+        where: {
+          id: routine.id,
+          userId: "user-1",
+          active: true,
+          nextRunAt: scheduledAt,
+          watch: { equals: expect.any(Object) },
+          spaceId: expect.any(String),
+          botId: expect.any(String),
+        },
       }),
     );
   });
@@ -857,7 +873,15 @@ describe("tickRoutineWatch", () => {
       detail: "brain_changed failed: 401 unauthorized",
     };
     expect(updateMany).toHaveBeenCalledExactlyOnceWith({
-      where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
+      where: {
+        id: routine.id,
+        userId: routine.userId,
+        active: true,
+        nextRunAt: scheduledAt,
+        watch: { equals: expect.any(Object) },
+        spaceId: expect.any(String),
+        botId: expect.any(String),
+      },
       data: { nextRunAt: expect.any(Date), watchState: retrying },
     });
     const retry = (updateMany.mock.calls[0] as unknown as [{ data: { nextRunAt: Date } }])[0].data
@@ -1732,7 +1756,15 @@ describe("tickRoutineWatch on a computer", () => {
     expect(provisionComputer).not.toHaveBeenCalled();
     expect(messages).toEqual([]);
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "routine-1", userId: "user-1", active: true, nextRunAt: scheduledAt },
+      where: {
+        id: "routine-1",
+        userId: "user-1",
+        active: true,
+        nextRunAt: scheduledAt,
+        watch: { equals: expect.any(Object) },
+        spaceId: expect.any(String),
+        botId: expect.any(String),
+      },
       data: { nextRunAt: expect.any(Date) },
     });
     expect(deps.jobs.enqueue).toHaveBeenCalled();
@@ -1787,7 +1819,15 @@ describe("tickRoutineWatch on a computer", () => {
     expect(provisionComputer).not.toHaveBeenCalled();
     expect(messages).toEqual([]);
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "routine-1", userId: "user-1", active: true, nextRunAt: scheduledAt },
+      where: {
+        id: "routine-1",
+        userId: "user-1",
+        active: true,
+        nextRunAt: scheduledAt,
+        watch: { equals: expect.any(Object) },
+        spaceId: expect.any(String),
+        botId: expect.any(String),
+      },
       data: { nextRunAt: expect.any(Date) },
     });
     expect(deps.jobs.enqueue).toHaveBeenCalled();

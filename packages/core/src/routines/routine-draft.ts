@@ -1,4 +1,5 @@
-import type { Routine, RoutineEmailSenders } from "@rakazo/contracts";
+import type { Routine, RoutineEmailSenders, RoutineSubscription } from "@rakazo/contracts";
+import { subscriptionsFromLegacyRoutine } from "@rakazo/contracts";
 import {
   DAY_MS,
   isEndOfZonedDay,
@@ -26,6 +27,13 @@ export type RoutineDraft = {
 /** What a routine saved with a blank name or instruction is given. */
 export const ROUTINE_DEFAULT_NAME = "Routine";
 export const ROUTINE_DEFAULT_PROMPT = "Check in.";
+
+export function routineSubscriptionUpdate(routine: Routine, subscriptions: RoutineSubscription[]) {
+  return {
+    subscriptions,
+    expectedSubscriptions: routine.subscriptions ?? subscriptionsFromLegacyRoutine(routine),
+  };
+}
 
 export function routineNeedsOneShotArm(
   routine: Pick<Routine, "nextRunAt" | "lastRunAt">,
