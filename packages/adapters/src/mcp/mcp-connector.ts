@@ -112,7 +112,44 @@ const DISCOVERY_BACKOFF_MAX_MS = 5 * 60_000;
  * helps, but a failure that was only brief still gets another try. */
 const RECONNECT_BACKOFF_MS = 60 * 60_000;
 
-function discoveryErrorMessage(error: unknown, secrets: string[]) {
+function isJsonRpcResultBody(message: string): boolean {
+  const start = message.indexOf("{");
+  if (start === -1) return false;
+  try {
+    const parsed: unknown = JSON.parse(message.slice(start));
+    return (
+      isRecord(parsed) && parsed.jsonrpc === "2.0" && "result" in parsed && !("error" in parsed)
+    );
+  } catch {
+    return false;
+  }
+}
+
+const GOOGLE_MCP_SERVICE_APIS: Record<string, string> = {
+  "gmailmcp.googleapis.com": "gmail.googleapis.com",
+  "calendarmcp.googleapis.com": "calendar-json.googleapis.com",
+  "drivemcp.googleapis.com": "drive.googleapis.com",
+  "docsmcp.googleapis.com": "docs.googleapis.com",
+  "sheetsmcp.googleapis.com": "sheets.googleapis.com",
+  "slidesmcp.googleapis.com": "slides.googleapis.com",
+  "tasksmcp.googleapis.com": "tasks.googleapis.com",
+  "chatmcp.googleapis.com": "chat.googleapis.com",
+};
+
+function googleApiEnableMessage(endpoint: string | null | undefined): string {
+  const host = endpoint && URL.canParse(endpoint) ? new URL(endpoint).hostname : undefined;
+  const library = (api: string) => `https://console.cloud.google.com/apis/library/${api}`;
+  if (!host) {
+    return "HTTP 403: Google rejected access to this MCP server. Enable its APIs in Google Cloud Console: https://console.cloud.google.com/apis/library";
+  }
+  const serviceApi = GOOGLE_MCP_SERVICE_APIS[host];
+  if (serviceApi) {
+    return `HTTP 403: Google rejected access to this MCP server. Enable both APIs in your Google Cloud project: ${library(serviceApi)} and ${library(host)}`;
+  }
+  return `HTTP 403: Google rejected access to this MCP server. Enable the API in your Google Cloud project: ${library(host)}`;
+}
+
+function discoveryErrorMessage(error: unknown, secrets: string[], endpoint?: string | null) {
   // The SDK includes the response body in the message but keeps the HTTP status separately.
   if (
     error instanceof StreamableHTTPError &&
@@ -120,6 +157,13 @@ function discoveryErrorMessage(error: unknown, secrets: string[]) {
     error.code >= 400 &&
     error.code < 600
   ) {
+    // Google's MCP gateway returns HTTP 403 with the public tools/list JSON-RPC result body
+    // when the backing Google Cloud API is disabled on the caller's project.
+    if (error.code === 403 && isJsonRpcResultBody(error.message)) {
+      return mcpApprovalProvider(endpoint) === "Google"
+        ? googleApiEnableMessage(endpoint)
+        : "HTTP 403: The server rejected access to this MCP endpoint.";
+    }
     return sanitizeConnectorError(`HTTP ${error.code}: ${error.message}`, secrets);
   }
   return sanitizeConnectorError(error, secrets);
@@ -459,7 +503,7 @@ export class McpConnector implements ConnectorProvider {
           ];
           const reason = this.sessions.isInstalling(key)
             ? "it is still installing its package; its tools will be available on a later turn"
-            : discoveryErrorMessage(error, secrets);
+            : discoveryErrorMessage(error, secrets, assignment.server.endpoint);
           // A single unavailable server must not hide tools from other connectors.
           // A cancelled run says nothing about the server.
           const expected = context.signal.aborted ? "unreachable" : expectedFailure(error);
@@ -886,7 +930,11 @@ export class McpConnector implements ConnectorProvider {
       // Discovery can reconnect while the failed session is still closing.
       const observedAt = new Date();
       if (shared) await this.sessions.evictOnFailure(key, error, context.signal);
-      return { status: "error", message: discoveryErrorMessage(error, secrets), observedAt };
+      return {
+        status: "error",
+        message: discoveryErrorMessage(error, secrets, server.endpoint),
+        observedAt,
+      };
     } finally {
       if (standalone) await closeEntry(standalone);
     }

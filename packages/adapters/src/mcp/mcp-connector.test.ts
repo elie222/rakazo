@@ -4451,10 +4451,10 @@ describe("MCP connector tool list cache", () => {
     },
   );
 
-  function credentialedConnector() {
+  function credentialedConnector(endpoint = SERVER.endpoint) {
     const state: Parameters<typeof mcpFetch>[0] = { failNext: false, initializations: 0 };
-    vi.stubGlobal("fetch", mcpFetch(state));
-    const server = { ...SERVER, secretId: "credential" };
+    vi.stubGlobal("fetch", mcpFetch(state, endpoint));
+    const server = { ...SERVER, endpoint, secretId: "credential" };
     const health: string[] = [];
     const prisma = {
       mcpServer: {
@@ -4513,6 +4513,36 @@ describe("MCP connector tool list cache", () => {
         status: "error",
         message: expect.stringContaining("HTTP 400"),
       });
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it("explains a Google MCP 403 that embeds a public tools/list result instead of dumping tool JSON", async () => {
+    const { connector, server, state } = credentialedConnector(
+      "https://drivemcp.googleapis.com/mcp/v1",
+    );
+    state.sessionNotFound = 1;
+    state.sessionNotFoundResponse = {
+      status: 403,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { cacheScope: "public", tools: [{ name: "copy_file" }] },
+      }),
+    };
+    try {
+      const result = await connector.probe(server as never, context);
+      expect(result).toMatchObject({
+        status: "error",
+        message: expect.stringContaining(
+          "https://console.cloud.google.com/apis/library/drive.googleapis.com",
+        ),
+      });
+      expect(result.message).toContain(
+        "https://console.cloud.google.com/apis/library/drivemcp.googleapis.com",
+      );
+      expect(result.message).not.toContain("copy_file");
     } finally {
       await connector.close();
     }
