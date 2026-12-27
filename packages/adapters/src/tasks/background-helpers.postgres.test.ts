@@ -54,23 +54,13 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
       const thread = await system.thread.create({
         data: { spaceId: me.spaceId, userId: me.userId, helperBotId: me.botId },
       });
-      const task = await system.task.create({
-        data: {
-          spaceId: me.spaceId,
-          botId: me.botId,
-          userId: me.userId,
-          threadId: thread.id,
-          prompt: "t",
-          status: "running",
-        },
-      });
       const run = await system.run.create({
         data: {
           spaceId: me.spaceId,
           botId: me.botId,
           userId: me.userId,
           threadId: thread.id,
-          taskId: task.id,
+          prompt: "t",
           status: "running",
           trigger: BACKGROUND_HELPER_TRIGGER,
           sourceMessageId: card.id,

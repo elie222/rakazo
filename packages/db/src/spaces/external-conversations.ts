@@ -1,5 +1,5 @@
 import type { Actor, ExternalConversation, ExternalConversationPolicy } from "@rakazo/contracts";
-import { AutomatedSenderPoliciesSchema } from "@rakazo/contracts";
+import { AutomatedSenderPoliciesSchema, TeamChatAccessSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { isOwnerRole } from "../billing/billing.js";
 import { visibleBotWhere } from "../bots/bot-access.js";
@@ -59,6 +59,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
           participantNames: true,
           teamChatAmbientEnabled: true,
           teamChatRules: true,
+          teamChatAccess: true,
           automatedSenderPolicies: true,
           updatedAt: true,
           thread: { select: { id: true, reads: readStateFor(userId) } },
@@ -109,6 +110,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
           participantNames: conversation.participantNames,
           teamChatAmbientEnabled: conversation.teamChatAmbientEnabled,
           teamChatRules: conversation.teamChatRules,
+          teamChatAccess: TeamChatAccessSchema.catch("channel").parse(conversation.teamChatAccess),
           automatedSenderPolicies: AutomatedSenderPoliciesSchema.parse(
             conversation.automatedSenderPolicies,
           ),
@@ -170,6 +172,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
           ...(previousPolicy && {
             teamChatAmbientEnabled: previousPolicy.teamChatAmbientEnabled,
             teamChatRules: previousPolicy.teamChatRules,
+            teamChatAccess: previousPolicy.teamChatAccess,
             automatedSenderPolicies: { equals: previousPolicy.automatedSenderPolicies },
           }),
         },

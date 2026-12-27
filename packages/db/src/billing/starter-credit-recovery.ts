@@ -81,7 +81,7 @@ export async function trackStarterCreditRecovery(
         where: { runId: input.runId, role: "bot" },
         select: { id: true },
       }),
-      prisma.modelCreditEntry.findFirst({
+      prisma.billingEntry.findFirst({
         where: {
           organizationId,
           userId,

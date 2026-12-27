@@ -126,6 +126,7 @@ export const approvalSources: Pick<
     }
     const rules = effective?.rules ?? accountRules ?? [];
     const mode = effective?.mode ?? settings.mode;
+    const awayMode = effective?.awayMode ?? settings.awayMode;
     return {
       loaded: true,
       spaceInherited: false,
@@ -135,7 +136,7 @@ export const approvalSources: Pick<
       groups: APPROVAL_RULE_EFFECTS.map((effect) => ({
         effect,
         title: GROUP_TITLES[effect],
-        applies: approvalRuleApplies(mode, effect),
+        applies: approvalRuleApplies(mode, effect, awayMode),
         rules: rules
           .filter((rule) => rule.effect === effect)
           .map((rule) => ({

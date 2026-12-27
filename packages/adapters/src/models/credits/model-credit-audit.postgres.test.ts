@@ -6,10 +6,10 @@ import {
   creditAccount,
   grantModelCredit,
   reconcileCreditPurchase,
-  recordModelCreditReceipt,
+  recordCreditReceipt,
   recordUsage,
   rememberStarterCreditFailure,
-  reserveModelCredits,
+  reserveCredits,
   trackStarterCreditRecovery,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -71,7 +71,7 @@ dbTests("durable model credit audit", () => {
         amountCents: 1000,
       });
     const callId = `${id}-call`;
-    await reserveModelCredits(prisma, organizationId, 2, {
+    await reserveCredits(prisma, "model", organizationId, 1, {
       callId,
       userId,
       spaceId,
@@ -96,7 +96,7 @@ dbTests("durable model credit audit", () => {
   }
   it("shares call ids and commits usage + settlement exactly once under replay", async () => {
     const f = await fixture();
-    await recordModelCreditReceipt(prisma, f.callId, f.usage);
+    await recordCreditReceipt(prisma, f.callId, f.usage);
     await Promise.all([recordUsage(prisma, f.event, f), recordUsage(prisma, f.event, f)]);
     expect(await prisma.usageRecord.count({ where: { callId: f.callId } })).toBe(1);
     expect((await creditAccount(prisma, f.organizationId)).balanceMicros).toBe(9_750_000n);
@@ -114,7 +114,7 @@ dbTests("durable model credit audit", () => {
     expect(
       await prisma.billingAuditEvent.count({ where: { callId: f.callId, kind: "usage" } }),
     ).toBe(0);
-    expect((await creditAccount(prisma, f.organizationId)).balanceMicros).toBe(8_000_000n);
+    expect((await creditAccount(prisma, f.organizationId)).balanceMicros).toBe(9_000_000n);
   });
   it("counts a completed starter reply when its pending charge settles without replaying completion", async () => {
     const f = await fixture(true);
@@ -133,22 +133,19 @@ dbTests("durable model credit audit", () => {
     });
     const { id: threadId } = await prisma.thread.create({ data: { spaceId, userId, botId } });
     const refs = { spaceId, userId, threadId, botId };
-    const { id: taskId } = await prisma.task.create({
-      data: { ...refs, prompt: "hello", status: "completed" },
-    });
     const completedAt = new Date();
     const { id: runId } = await prisma.run.create({
-      data: { ...refs, taskId, status: "completed", trigger: "user", completedAt },
+      data: { ...refs, prompt: "hello", status: "completed", trigger: "user", completedAt },
     });
     await prisma.message.create({
       data: { runId, threadId, botId, seq: 1, role: "bot", blocks: [{ kind: "text", text: "Hi" }] },
     });
-    await prisma.modelCreditEntry.update({ where: { callId }, data: { runId } });
+    await prisma.billingEntry.update({ where: { callId }, data: { runId } });
     await recordUsage(prisma, { ...f.event, costUsd: null, costSource: null }, { ...f, runId });
     expect(
       await trackStarterCreditRecovery(prisma, analytics, userId, { step: "succeeded", runId }),
     ).toBeNull();
-    await recordModelCreditReceipt(prisma, callId, f.usage);
+    await recordCreditReceipt(prisma, callId, f.usage);
     const reconcile = createModelCreditReconciler({
       prisma,
       analytics,
@@ -163,17 +160,18 @@ dbTests("durable model credit audit", () => {
   });
   it("recovers a durable receipt when the process died before usage insertion", async () => {
     const f = await fixture();
-    await recordModelCreditReceipt(prisma, f.callId, f.usage);
+    await recordCreditReceipt(prisma, f.callId, f.usage);
     await createModelCreditReconciler({ prisma, now: () => new Date(Date.now() + 10 * 60_000) })();
     expect(await prisma.usageRecord.count({ where: { callId: f.callId } })).toBe(1);
     expect((await creditAccount(prisma, f.organizationId)).balanceMicros).toBe(9_750_000n);
-    expect(await prisma.modelCreditEntry.findUnique({ where: { callId: f.callId } })).toMatchObject(
-      { pending: false, reconciliationState: "complete" },
-    );
+    expect(await prisma.billingEntry.findUnique({ where: { callId: f.callId } })).toMatchObject({
+      pending: false,
+      reconciliationState: "complete",
+    });
   });
   it("recovers an interrupted stream by its provider generation id", async () => {
     const f = await fixture();
-    await prisma.modelCreditEntry.update({
+    await prisma.billingEntry.update({
       where: { callId: f.callId },
       data: { providerRequestId: f.usage.providerRequestId },
     });
@@ -193,16 +191,17 @@ dbTests("durable model credit audit", () => {
   it("applies a saved receipt over an existing unknown usage row before completing", async () => {
     const f = await fixture();
     await recordUsage(prisma, { ...f.event, costUsd: null, costSource: null }, f);
-    await recordModelCreditReceipt(prisma, f.callId, f.usage);
+    await recordCreditReceipt(prisma, f.callId, f.usage);
     await createModelCreditReconciler({ prisma, now: () => new Date(Date.now() + 10 * 60_000) })();
     expect((await creditAccount(prisma, f.organizationId)).balanceMicros).toBe(9_750_000n);
     expect(await prisma.usageRecord.findUnique({ where: { callId: f.callId } })).toMatchObject({
       costUsd: 0.25,
       costSource: "provider-reported",
     });
-    expect(await prisma.modelCreditEntry.findUnique({ where: { callId: f.callId } })).toMatchObject(
-      { pending: false, reconciliationState: "complete" },
-    );
+    expect(await prisma.billingEntry.findUnique({ where: { callId: f.callId } })).toMatchObject({
+      pending: false,
+      reconciliationState: "complete",
+    });
   });
   it.each([false, true])(
     "returns a definitively rejected hold even across a receipt crash (crash=%s)",
@@ -217,12 +216,12 @@ dbTests("durable model credit audit", () => {
         usageSource: "provider-rejected",
       };
       if (crash)
-        await prisma.modelCreditEntry.update({
+        await prisma.billingEntry.update({
           where: { callId: f.callId },
           data: { usage: JSON.parse(JSON.stringify(rejected)) },
         });
       else {
-        await recordModelCreditReceipt(prisma, f.callId, rejected);
+        await recordCreditReceipt(prisma, f.callId, rejected);
         expect((await creditAccount(prisma, f.organizationId)).balanceMicros).toBe(10_000_000n);
       }
       const reconcile = createModelCreditReconciler({
@@ -236,9 +235,10 @@ dbTests("durable model credit audit", () => {
         costUsd: 0,
         usageSource: "provider-rejected",
       });
-      expect(
-        await prisma.modelCreditEntry.findUnique({ where: { callId: f.callId } }),
-      ).toMatchObject({ pending: false, reconciliationState: "complete" });
+      expect(await prisma.billingEntry.findUnique({ where: { callId: f.callId } })).toMatchObject({
+        pending: false,
+        reconciliationState: "complete",
+      });
     },
   );
   it("recovers a crash before the final tariff receipt using saved pricing after withdrawal", async () => {
@@ -250,7 +250,7 @@ dbTests("durable model credit audit", () => {
       modelId: "fixture",
       price: { input: 2, output: 10, cacheRead: 0, cacheWrite: 0 },
     };
-    await recordModelCreditReceipt(
+    await recordCreditReceipt(
       prisma,
       f.callId,
       offeringUsage(offering, {
@@ -289,9 +289,7 @@ dbTests("durable model credit audit", () => {
         costUsd: 0.25,
         costSource: "deployment-tariff",
       });
-      expect(
-        await prisma.modelCreditEntry.findUnique({ where: { callId: f.callId } }),
-      ).toMatchObject({
+      expect(await prisma.billingEntry.findUnique({ where: { callId: f.callId } })).toMatchObject({
         pending: false,
         reconciliationState: "complete",
         usage: {
@@ -316,17 +314,17 @@ dbTests("durable model credit audit", () => {
       },
       { inputTokens: 0, outputTokens: 0, costUsd: 0, usageSource: "not-started" },
     );
-    await recordModelCreditReceipt(prisma, f.callId, receipt);
+    await recordCreditReceipt(prisma, f.callId, receipt);
     expect((await creditAccount(prisma, f.organizationId)).balanceMicros).toBe(10_000_000n);
-    expect(await prisma.modelCreditEntry.findUnique({ where: { callId: f.callId } })).toMatchObject(
-      { pending: false },
-    );
+    expect(await prisma.billingEntry.findUnique({ where: { callId: f.callId } })).toMatchObject({
+      pending: false,
+    });
     await createModelCreditReconciler({ prisma, now: () => new Date(Date.now() + 10 * 60_000) })();
     expect((await creditAccount(prisma, f.organizationId)).balanceMicros).toBe(10_000_000n);
   });
   it("keeps both the estimate and authoritative correction in the journal", async () => {
     const f = await fixture();
-    await recordModelCreditReceipt(prisma, f.callId, {
+    await recordCreditReceipt(prisma, f.callId, {
       ...f.usage,
       costUsd: 0.5,
       costSource: "pi-catalog-estimate",
@@ -351,7 +349,7 @@ dbTests("durable model credit audit", () => {
   it("does not rewrite an existing estimate when provider reconciliation has no new evidence", async () => {
     const f = await fixture();
     const estimate = { ...f.usage, costUsd: 0.5, costSource: "pi-catalog-estimate" };
-    await recordModelCreditReceipt(prisma, f.callId, estimate);
+    await recordCreditReceipt(prisma, f.callId, estimate);
     await recordUsage(prisma, { ...f.event, ...estimate }, f);
     const before = await prisma.billingAuditEvent.count({ where: { callId: f.callId } });
     await createModelCreditReconciler({
@@ -395,20 +393,20 @@ dbTests("durable model credit audit", () => {
   });
   it("journals partial refunds as inverse deltas and never re-credits a replayed purchase", async () => {
     const f = await fixture();
-    const purchase = await prisma.modelCreditEntry.findFirstOrThrow({
+    const purchase = await prisma.billingEntry.findFirstOrThrow({
       where: { organizationId: f.organizationId, source: { startsWith: "purchase:" } },
     });
     const id = purchase.source.slice("purchase:".length);
     await reconcileCreditPurchase(prisma, f.organizationId, { id, amountCents: 500 });
     await reconcileCreditPurchase(prisma, f.organizationId, { id, amountCents: 1000 });
-    expect((await creditAccount(prisma, f.organizationId)).balanceMicros).toBe(3_000_000n);
+    expect((await creditAccount(prisma, f.organizationId)).balanceMicros).toBe(4_000_000n);
     const events = await prisma.billingAuditEvent.findMany({
       where: { organizationId: f.organizationId },
     });
     expect(events.filter((e) => e.kind === "refund").map((e) => e.amountMicros)).toEqual([
       -5_000_000n,
     ]);
-    expect(events.reduce((sum, e) => sum + e.amountMicros, 0n)).toBe(3_000_000n);
+    expect(events.reduce((sum, e) => sum + e.amountMicros, 0n)).toBe(4_000_000n);
   });
   it("releases the hold of a call that never reported back once retries run out", async () => {
     const f = await fixture();
@@ -418,9 +416,10 @@ dbTests("durable model credit audit", () => {
       await reconcile();
       now += 60 * 60_000;
     }
-    expect(await prisma.modelCreditEntry.findUnique({ where: { callId: f.callId } })).toMatchObject(
-      { pending: false, reconciliationState: "complete" },
-    );
+    expect(await prisma.billingEntry.findUnique({ where: { callId: f.callId } })).toMatchObject({
+      pending: false,
+      reconciliationState: "complete",
+    });
     expect((await creditAccount(prisma, f.organizationId)).balanceMicros).toBe(10_000_000n);
   });
   it("replaces a released hold with the real usage of a call that outlived the reconciler", async () => {
@@ -432,7 +431,7 @@ dbTests("durable model credit audit", () => {
       now += 60 * 60_000;
     }
     expect((await creditAccount(prisma, f.organizationId)).balanceMicros).toBe(10_000_000n);
-    await recordModelCreditReceipt(prisma, f.callId, f.usage);
+    await recordCreditReceipt(prisma, f.callId, f.usage);
     await recordUsage(prisma, f.event, f);
     expect((await creditAccount(prisma, f.organizationId)).balanceMicros).toBe(9_750_000n);
     expect(await prisma.usageRecord.findUnique({ where: { callId: f.callId } })).toMatchObject({
@@ -442,7 +441,7 @@ dbTests("durable model credit audit", () => {
   });
   it("keeps real usage that lands before the reconciler's fallback", async () => {
     const f = await fixture();
-    await recordModelCreditReceipt(prisma, f.callId, f.usage);
+    await recordCreditReceipt(prisma, f.callId, f.usage);
     await recordUsage(prisma, f.event, f);
     await recordUsage(
       prisma,
@@ -459,7 +458,7 @@ dbTests("durable model credit audit", () => {
   it("finalizes a recorded estimate instead of replacing it with the fallback", async () => {
     const f = await fixture();
     const estimate = { ...f.usage, costUsd: 0.5, costSource: "pi-catalog-estimate" };
-    await recordModelCreditReceipt(prisma, f.callId, estimate);
+    await recordCreditReceipt(prisma, f.callId, estimate);
     await recordUsage(prisma, { ...f.event, ...estimate }, f);
     await recordUsage(
       prisma,
@@ -472,13 +471,14 @@ dbTests("durable model credit audit", () => {
       costUsd: 0.5,
       costSource: "reconciled-estimate",
     });
-    expect(await prisma.modelCreditEntry.findUnique({ where: { callId: f.callId } })).toMatchObject(
-      { pending: false, reconciliationState: "complete" },
-    );
+    expect(await prisma.billingEntry.findUnique({ where: { callId: f.callId } })).toMatchObject({
+      pending: false,
+      reconciliationState: "complete",
+    });
   });
   it("charges a stopped call for its counted tokens when the provider has no record", async () => {
     const f = await fixture();
-    await recordModelCreditReceipt(prisma, f.callId, {
+    await recordCreditReceipt(prisma, f.callId, {
       providerRequestId: f.usage.providerRequestId,
       inputTokens: null,
       outputTokens: null,
@@ -496,9 +496,10 @@ dbTests("durable model credit audit", () => {
       await reconcile();
       now += 60 * 60_000;
     }
-    expect(await prisma.modelCreditEntry.findUnique({ where: { callId: f.callId } })).toMatchObject(
-      { pending: false, reconciliationState: "complete" },
-    );
+    expect(await prisma.billingEntry.findUnique({ where: { callId: f.callId } })).toMatchObject({
+      pending: false,
+      reconciliationState: "complete",
+    });
     expect(await prisma.usageRecord.findUnique({ where: { callId: f.callId } })).toMatchObject({
       costUsd: 0.04,
       costSource: "reconciled-estimate",
@@ -533,7 +534,7 @@ dbTests("durable model credit audit", () => {
     const reconcile = createModelCreditReconciler({ prisma });
     // Other fixtures can precede this wallet in the bounded cursor.
     for (let i = 0; i < 10; i++) await reconcile();
-    expect((await creditAccount(prisma, f.organizationId)).balanceMicros).toBe(8_000_000n);
+    expect((await creditAccount(prisma, f.organizationId)).balanceMicros).toBe(9_000_000n);
     expect(
       await prisma.billingAuditEvent.count({
         where: { organizationId: f.organizationId, kind: "balance_rebuilt" },
@@ -545,7 +546,7 @@ dbTests("durable model credit audit", () => {
     });
     const retry = createModelCreditReconciler({ prisma });
     for (let i = 0; i < 10; i++) await retry();
-    expect((await creditAccount(prisma, f.organizationId)).balanceMicros).toBe(8_000_000n);
+    expect((await creditAccount(prisma, f.organizationId)).balanceMicros).toBe(9_000_000n);
     expect(
       await prisma.billingAuditEvent.count({
         where: { organizationId: f.organizationId, kind: "balance_rebuilt" },
@@ -562,7 +563,7 @@ dbTests("durable model credit audit", () => {
     const reconcile = createModelCreditReconciler({ prisma });
     for (let i = 0; i < 10; i++) await reconcile();
     expect(await creditAccount(prisma, f.organizationId)).toMatchObject({
-      balanceMicros: 8_000_000n,
+      balanceMicros: 9_000_000n,
       auditedMicros: 0n,
     });
     expect(

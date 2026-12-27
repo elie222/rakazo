@@ -252,7 +252,7 @@ const ROW_CONTEXT: Record<SpaceSource, string> = {
   page_reader_states: `SELECT "spaceId", "userId" AS owner FROM page_reader_states WHERE id = $1`,
   collection_records: `SELECT "spaceId", "collectionId" AS owner FROM collection_records WHERE id = $1`,
   messaging_outbound: `SELECT '${OUTBOUND_KEY_SCOPE}' AS "spaceId", ${OUTBOUND_OWNER_SQL} AS owner FROM messaging_outbound WHERE id = $1`,
-  tasks: `SELECT "spaceId", "threadId" AS owner FROM tasks WHERE id = $1`,
+  tasks: `SELECT "spaceId", "threadId" AS owner FROM runs WHERE "taskId" = $1`,
   external_conversations: `SELECT "spaceId", "botId" AS owner FROM external_conversations WHERE id = $1`,
   external_messages: `SELECT c."spaceId", m."externalConversationId" AS owner FROM external_messages m JOIN external_conversations c ON c.id = m."externalConversationId" WHERE m.id = $1`,
 };

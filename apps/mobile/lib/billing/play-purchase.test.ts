@@ -1,6 +1,6 @@
 import type { SubscriptionOffer } from "expo-iap";
 import { expect, it } from "vitest";
-import { playOffer, playOfferPair } from "./play-purchase";
+import { playImmediateOffer, playOffer, playOfferPair } from "./play-purchase";
 
 function makeOffer(
   basePlanId: string,
@@ -64,4 +64,24 @@ it("prefers unified base plans when both intervals exist and falls back to legac
     month: { productId: "own_key", offerToken: "unified-m", price: "$20", trial: false },
     year: { productId: "own_key", offerToken: "unified-y", price: "$192", trial: false },
   });
+});
+
+it("picks no-trial immediate base plans for ending an active Play trial early", () => {
+  const unifiedTrial = makeOffer("standard-monthly", "P1M", "$20", "trial-m", true);
+  const nowMonth = makeOffer("standard-monthly-now", "P1M", "$20", "now-m");
+  const nowYear = makeOffer("standard-yearly-now", "P1Y", "$192", "now-y");
+
+  expect(playImmediateOffer([unifiedTrial, nowMonth, nowYear], "month")).toEqual({
+    productId: "own_key",
+    offerToken: "now-m",
+    price: "$20",
+    trial: false,
+  });
+  expect(playImmediateOffer([unifiedTrial, nowMonth, nowYear], "year")).toEqual({
+    productId: "own_key",
+    offerToken: "now-y",
+    price: "$192",
+    trial: false,
+  });
+  expect(playImmediateOffer([unifiedTrial], "month")).toBeNull();
 });

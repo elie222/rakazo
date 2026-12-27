@@ -66,23 +66,13 @@ describe.skipIf(!databaseUrl)("host computer allow in this space", () => {
         include: { thread: true },
       });
       const threadId = bot.thread!.id;
-      const task = await prisma.task.create({
-        data: {
-          spaceId,
-          userId,
-          botId: bot.id,
-          threadId,
-          prompt: "Look at Notepad",
-          status: "running",
-        },
-      });
       return prisma.run.create({
         data: {
           spaceId,
           userId,
           botId: bot.id,
           threadId,
-          taskId: task.id,
+          prompt: "Look at Notepad",
           status: "running",
           trigger: "user",
         },

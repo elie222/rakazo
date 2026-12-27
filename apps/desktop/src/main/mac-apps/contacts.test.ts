@@ -12,7 +12,7 @@ function context(commands: Record<string, MacHelperAnswer> = {}) {
       commands[command] ??
       (command === "access" ? { ok: true, data: true } : { ok: false, error: "failed" }),
   );
-  return { helper } satisfies MacAppContext;
+  return { helper, confirmSend: async () => true } satisfies MacAppContext;
 }
 
 async function run(operation: unknown, ctx: MacAppContext) {

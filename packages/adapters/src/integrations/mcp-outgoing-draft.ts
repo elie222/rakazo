@@ -58,8 +58,7 @@ function isStringSchema(prop: unknown): boolean {
   return Boolean(variants?.some(isStringSchema));
 }
 
-function isStringOrStringArraySchema(prop: unknown): boolean {
-  if (isStringSchema(prop)) return true;
+function isStringArraySchema(prop: unknown): boolean {
   if (!prop || typeof prop !== "object" || Array.isArray(prop)) return false;
   const record = prop as Record<string, unknown>;
   if (record.type === "array" && isStringSchema(record.items)) return true;
@@ -68,7 +67,11 @@ function isStringOrStringArraySchema(prop: unknown): boolean {
     : Array.isArray(record.oneOf)
       ? record.oneOf
       : undefined;
-  return Boolean(variants?.some(isStringOrStringArraySchema));
+  return Boolean(variants?.some(isStringArraySchema));
+}
+
+function isStringOrStringArraySchema(prop: unknown): boolean {
+  return isStringSchema(prop) || isStringArraySchema(prop);
 }
 
 function pickKey(
@@ -132,9 +135,12 @@ export function mcpOutgoingDraft(
     const subject = pickKey(props, ["subject"], isStringSchema);
     const body = pickKey(props, EMAIL_BODY_KEYS, isStringSchema);
     if (!to || !subject || !body) return undefined;
+    const cc = pickKey(props, ["cc"], isStringOrStringArraySchema);
+    const bcc = pickKey(props, ["bcc"], isStringOrStringArraySchema);
 
     const defaults: Record<string, string | boolean | readonly []> = {};
     for (const key of EMAIL_EMPTY_ARRAY_DEFAULTS) {
+      if (key === cc || key === bcc) continue;
       if (Object.hasOwn(props, key)) defaults[key] = [];
     }
     if (Object.hasOwn(props, "is_html")) defaults.is_html = false;
@@ -147,7 +153,14 @@ export function mcpOutgoingDraft(
     return {
       kind: "email",
       source: sourceLabel("email", host, normalized, options),
-      keys: { to, subject, body },
+      keys: {
+        to,
+        ...(cc ? { cc } : {}),
+        ...(bcc ? { bcc } : {}),
+        subject,
+        body,
+      },
+      ...(!isStringArraySchema(props[to]) ? { singleRecipient: true as const } : {}),
       ...(Object.keys(defaults).length ? { defaults } : {}),
       ...(preservedKeys.length ? { preservedKeys } : {}),
     };
