@@ -6,6 +6,7 @@ import path from "node:path";
 import type { HostScreen } from "@rakazo/adapters/host-screen";
 import { startUserDeviceClient } from "@rakazo/adapters/user-device-client";
 import type { DesktopLocalStackState, DesktopSetup } from "@rakazo/contracts";
+import { setForkNode } from "@rakazo/core/node/node-process";
 import { bestEffort } from "@rakazo/logging";
 import type { Session } from "electron";
 import {
@@ -73,6 +74,7 @@ import {
 } from "./system/monitoring.js";
 import { createSystemSpeech } from "./system/system-speech.js";
 import { focusDesktopComposer } from "./system/tray-quick-ask.js";
+import { forkUtility } from "./system/utility-process.js";
 import {
   confirmRemoteComputerAccess,
   createComputerAccessHandler,
@@ -166,6 +168,8 @@ import { isMcpOAuthServerId, mcpOAuthPartition } from "./windows/window-open.js"
 
 process.setSourceMapsEnabled(true);
 installDesktopEarlyErrorReporting();
+// The packaged binary cannot run as Node, so Node scripts run in utility processes.
+setForkNode(forkUtility);
 const PERFORMANCE_USER_DATA = process.env.RAKAZO_PERFORMANCE_USER_DATA;
 /** Test hook: where the app-managed stack answers. Mode `new` still requires loopback. */
 const LOCAL_WEB_URL = process.env.RAKAZO_LOCAL_WEB_URL?.trim() || DEFAULT_LOCAL_WEB_URL;
@@ -791,7 +795,7 @@ app.whenReady().then(async () => {
       ...stackDeps,
       hostComputer: desktop.hostComputer?.connection,
       serverBundle: bundle,
-      nodeBinary: process.execPath,
+      forkNode: forkUtility,
       env: process.env,
       uid: process.getuid?.() ?? 0,
       fetch: (url, init) => net.fetch(url, { ...init, bypassCustomProtocolHandlers: true }),
