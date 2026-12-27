@@ -101,9 +101,8 @@ function writeRecipientField(
 ) {
   const wasArray = Array.isArray(original[key]);
   if (list.length === 0) {
-    if (omitted) delete updated[key];
-    else if (wasArray) updated[key] = [];
-    else updated[key] = "";
+    if (omitted || !wasArray) delete updated[key];
+    else updated[key] = [];
     return;
   }
   updated[key] = wasArray || omitted || list.length > 1 ? list : list[0];

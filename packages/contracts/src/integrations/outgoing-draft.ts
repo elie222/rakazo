@@ -84,6 +84,14 @@ export const OutgoingDraft = z.object({
   }),
   /** True when the underlying tool only accepts a single address in `keys.to`. */
   singleRecipient: z.literal(true).optional(),
+  /** Extra sender limits enforced by clients and the server before approving. */
+  limits: z
+    .object({
+      requireBody: z.literal(true).optional(),
+      maxSubjectLength: z.number().int().positive().max(998).optional(),
+      maxRecipients: z.number().int().positive().max(MAX_EMAIL_RECIPIENTS).optional(),
+    })
+    .optional(),
   // The post a reply answers, so the person can read it before approving a public reply.
   replyLink: z
     .url({ protocol: /^https$/ })
@@ -101,14 +109,30 @@ export const OutgoingDraft = z.object({
 export type OutgoingDraft = z.infer<typeof OutgoingDraft>;
 
 export function isValidOutgoingDraftValues(
-  draft: Pick<OutgoingDraft, "keys" | "singleRecipient">,
+  draft: Pick<OutgoingDraft, "keys" | "singleRecipient" | "limits">,
   values: OutgoingDraftValues,
 ): boolean {
   if (!OutgoingDraftValues.safeParse(values).success) return false;
   if (values.kind === "email") {
-    if (draft.singleRecipient && parseEmailAddressList(values.to)?.length !== 1) return false;
+    const to = parseEmailAddressList(values.to);
+    const cc = parseOptionalEmailAddressList(values.cc);
+    const bcc = parseOptionalEmailAddressList(values.bcc);
+    if (!to || !cc || !bcc) return false;
+    if (draft.singleRecipient && to.length !== 1) return false;
     if (values.cc !== undefined && !draft.keys.cc) return false;
     if (values.bcc !== undefined && !draft.keys.bcc) return false;
+    const limits = draft.limits;
+    if (limits?.requireBody && values.body.trim().length === 0) return false;
+    if (
+      limits?.maxSubjectLength !== undefined &&
+      values.subject.trim().length > limits.maxSubjectLength
+    )
+      return false;
+    if (
+      limits?.maxRecipients !== undefined &&
+      to.length + cc.length + bcc.length > limits.maxRecipients
+    )
+      return false;
   }
   return true;
 }

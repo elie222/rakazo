@@ -264,5 +264,57 @@ describe("editOutgoingDraft", () => {
         outgoingDraftAnswer({ ...values, cc: "c@example.test" }),
       ),
     ).toBeUndefined();
+
+    // Clearing a string cc removes the optional field instead of writing an empty string.
+    const stringCcEffect = {
+      id: "effect",
+      request: { to: "a@example.test", cc: "c@example.test", subject: "Hi", text: "Hello" },
+    };
+    const stringCcDraft = {
+      source: "Email",
+      keys: { to: "to", cc: "cc", subject: "subject", body: "text" },
+      limits: { requireBody: true as const, maxSubjectLength: 500, maxRecipients: 10 },
+      values: {
+        kind: "email" as const,
+        to: "a@example.test",
+        cc: "c@example.test",
+        subject: "Hi",
+        body: "Hello",
+      },
+    } satisfies OutgoingDraft;
+    expect(
+      editOutgoingDraft(
+        stringCcEffect,
+        stringCcDraft,
+        outgoingDraftAnswer({ ...stringCcDraft.values, cc: "" }),
+      )?.request,
+    ).toEqual({ to: "a@example.test", subject: "Hi", text: "Hello" });
+
+    // Sender limits reject empty bodies, overly long subjects, and too many recipients.
+    expect(
+      editOutgoingDraft(
+        stringCcEffect,
+        stringCcDraft,
+        outgoingDraftAnswer({ ...stringCcDraft.values, body: "   " }),
+      ),
+    ).toBeUndefined();
+    expect(
+      editOutgoingDraft(
+        stringCcEffect,
+        stringCcDraft,
+        outgoingDraftAnswer({ ...stringCcDraft.values, subject: "s".repeat(501) }),
+      ),
+    ).toBeUndefined();
+    expect(
+      editOutgoingDraft(
+        stringCcEffect,
+        stringCcDraft,
+        outgoingDraftAnswer({
+          ...stringCcDraft.values,
+          to: Array.from({ length: 10 }, (_, i) => `u${i}@example.test`).join(", "),
+          cc: "extra@example.test",
+        }),
+      ),
+    ).toBeUndefined();
   });
 });

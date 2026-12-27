@@ -24,6 +24,10 @@ import {
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 import { unscopedConnectorToolName } from "../integrations/connector-tool-name.js";
+import {
+  BOT_EMAIL_SEND_RECIPIENTS_MAX,
+  BOT_EMAIL_SUBJECT_MAX_CHARS,
+} from "../providers/mail/bot/index.js";
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
@@ -650,6 +654,11 @@ const SEND_EMAIL_OUTGOING_DRAFT: OutgoingDraftDescriptor = {
   source: "Email",
   keys: { to: "to", cc: "cc", subject: "subject", body: "text" },
   preservedKeys: ["inReplyTo", "markdown"],
+  limits: {
+    requireBody: true,
+    maxSubjectLength: BOT_EMAIL_SUBJECT_MAX_CHARS,
+    maxRecipients: BOT_EMAIL_SEND_RECIPIENTS_MAX,
+  },
 };
 
 function outgoingDraftForApproval(
@@ -779,11 +788,13 @@ function previewOutgoingDraft(
       : undefined;
   const singleRecipient =
     descriptor.kind === "email" && descriptor.singleRecipient ? (true as const) : undefined;
+  const limits = descriptor.kind === "email" ? descriptor.limits : undefined;
   const parsed = OutgoingDraft.safeParse({
     source,
     keys,
     values,
     ...(singleRecipient ? { singleRecipient } : {}),
+    ...(limits ? { limits } : {}),
     ...(replyLink ? { replyLink } : {}),
   }).data;
   return parsed && isValidOutgoingDraftValues(parsed, parsed.values) ? parsed : undefined;
