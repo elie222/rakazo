@@ -44,6 +44,8 @@ function PagePreview({
   /** The document that draws with WebGL, and the one stopped because it is out of view. */
   const [webgl, setWebgl] = useState<string | null>(null);
   const [stopped, setStopped] = useState<string | null>(null);
+  /** The document started once more after the phone gave its drawing up. */
+  const [restarted, setRestarted] = useState<string | null>(null);
   useEffect(() => {
     if (!detail) return;
     let active = true;
@@ -119,13 +121,19 @@ function PagePreview({
           }}
         >
           <SandboxedHtmlPreview
+            key={restarted === document ? "restarted" : "first"}
             html={document}
             background={tokens.card}
             scrollEnabled={false}
             onMessage={(raw, answer) => {
               const message = pageMessage(raw);
-              if ((message as { type?: unknown } | null)?.type === "rakazo-page:webgl") {
+              const type = (message as { type?: unknown } | null)?.type;
+              if (type === "rakazo-page:webgl") {
                 setWebgl(document);
+              } else if (type === "rakazo-page:webgl-lost") {
+                // A chat's cards start together, so those in view can lose their drawing before the
+                // rest stop. One restart is enough, and a page that ends its own never loops.
+                setRestarted(document);
               } else {
                 lists?.receive(message, false, answer);
               }

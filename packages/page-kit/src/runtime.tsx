@@ -209,7 +209,8 @@ function reportSections(
 
 /**
  * A browser forgets a WebGL drawing once it is on screen, which leaves a gap on paper, and runs
- * only a few at once. So each one is kept for printing, and the host is told the page has one.
+ * only a few at once. So each one is kept for printing, and the host is told when the page has one
+ * and when the browser gave it up.
  */
 function watchWebgl() {
   const canvas = HTMLCanvasElement.prototype;
@@ -217,7 +218,12 @@ function watchWebgl() {
   canvas.getContext = function (this: HTMLCanvasElement, kind: string, options?: object) {
     if (!kind.includes("webgl")) return getContext.call(this, kind, options);
     const context = getContext.call(this, kind, { ...options, preserveDrawingBuffer: true });
-    if (context) window.parent?.postMessage({ type: "rakazo-page:webgl" }, "*");
+    if (context) {
+      window.parent?.postMessage({ type: "rakazo-page:webgl" }, "*");
+      this.addEventListener("webglcontextlost", () =>
+        window.parent?.postMessage({ type: "rakazo-page:webgl-lost" }, "*"),
+      );
+    }
     return context;
   } as typeof canvas.getContext;
 }

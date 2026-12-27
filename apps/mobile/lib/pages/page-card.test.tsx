@@ -213,6 +213,19 @@ it("stops a WebGL preview while it is out of the chat's view, and keeps an ordin
 
     await scrollTo(200);
     expect(running()).toBe(true);
+
+    // The browser gave the drawing up: it starts afresh, once.
+    const shown = () => container.querySelector("iframe");
+    const lose = () =>
+      act(async () => host.post?.(JSON.stringify({ type: "rakazo-page:webgl-lost" })));
+    const first = shown();
+    await lose();
+    const second = shown();
+    expect(second).not.toBeNull();
+    expect(second).not.toBe(first);
+    await lose();
+    expect(shown()).toBe(second);
+
     await scrollTo(-400);
     expect(running()).toBe(false);
   } finally {

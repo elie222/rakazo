@@ -243,3 +243,15 @@ it("reports repeated headings separately and finds a pending anchor after a reve
     "*",
   );
 });
+
+it("tells its host that it draws with WebGL, and when the browser gave the drawing up", async () => {
+  vi.resetModules();
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as never);
+  const posted = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+  await import("./runtime.js");
+  const canvas = document.createElement("canvas");
+  canvas.getContext("webgl2");
+  expect(posted).toHaveBeenCalledExactlyOnceWith({ type: "rakazo-page:webgl" }, "*");
+  canvas.dispatchEvent(new Event("webglcontextlost"));
+  expect(posted).toHaveBeenLastCalledWith({ type: "rakazo-page:webgl-lost" }, "*");
+});
