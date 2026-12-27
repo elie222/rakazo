@@ -18,7 +18,10 @@ import {
 } from "@rakazo/db";
 import { canReadThreadBlocks } from "./thread-message-pages.js";
 
-const CANDIDATE_MESSAGE_SCAN = 250;
+const PENDING_MESSAGE_SCAN = 500;
+const RESOLVED_MESSAGE_SCAN = 250;
+
+type DashboardBotSummary = { id: string; name: string; color: string };
 
 type DashboardMessageSource = {
   id: string;
@@ -27,12 +30,19 @@ type DashboardMessageSource = {
   runId: string | null;
   createdAt: Date;
   blocks: unknown;
-  run: { status: string; trigger: string; userId: string } | null;
+  run: {
+    status: string;
+    trigger: string;
+    userId: string;
+    bot?: DashboardBotSummary | null;
+  } | null;
   thread: {
     botId: string | null;
+    memberBotId?: string | null;
     groupId: string | null;
     group: { name: string } | null;
-    bot: { id: string; name: string; color: string } | null;
+    bot: DashboardBotSummary | null;
+    memberBot?: DashboardBotSummary | null;
   };
 };
 
@@ -114,7 +124,7 @@ export function extractDashboardCardsFromMessage(
   message: DashboardMessageSource,
   viewerUserId: string,
 ): DashboardCardItem[] {
-  const bot = message.thread.bot;
+  const bot = message.run?.bot ?? message.thread.bot ?? message.thread.memberBot ?? null;
   if (!bot || !canReadThreadBlocks(message.blocks, viewerUserId)) return [];
   const blocks = storedMessageBlocks(message);
   const items: DashboardCardItem[] = [];
@@ -153,6 +163,33 @@ export function extractDashboardCardsFromMessage(
   return items;
 }
 
+const MESSAGE_SELECT = {
+  id: true,
+  seq: true,
+  threadId: true,
+  runId: true,
+  createdAt: true,
+  blocks: true,
+  run: {
+    select: {
+      status: true,
+      trigger: true,
+      userId: true,
+      bot: { select: { id: true, name: true, color: true } },
+    },
+  },
+  thread: {
+    select: {
+      botId: true,
+      memberBotId: true,
+      groupId: true,
+      group: { select: { name: true } },
+      bot: { select: { id: true, name: true, color: true } },
+      memberBot: { select: { id: true, name: true, color: true } },
+    },
+  },
+} as const;
+
 export async function listDashboardCards(
   prisma: PrismaClient,
   actor: Actor,
@@ -163,23 +200,26 @@ export async function listDashboardCards(
   const limit = input?.limit ?? 50;
 
   const spaceOwner = await safeIsSpaceOwner(prisma, actor);
+  const visibleBot = visibleBotWhere(actor.userId, spaceOwner);
   const threads = await prisma.thread.findMany({
     where: {
       spaceId: actor.spaceId,
       externalConversationId: null,
       sideChatOfMessageId: null,
-      bot: {
-        archivedAt: null,
-        AND: [visibleBotWhere(actor.userId, spaceOwner)],
-      },
       AND: [
         memberVisibleWhere(actor.userId),
         businessVisibleWhere(actor.userId),
         {
           OR: [
             { groupId: { not: null } },
-            { memberUserId: null, bot: { conversationMode: { not: "private" } } },
-            { memberUserId: actor.userId, bot: { conversationMode: "private" } },
+            {
+              memberUserId: null,
+              bot: { archivedAt: null, conversationMode: { not: "private" }, AND: [visibleBot] },
+            },
+            {
+              memberUserId: actor.userId,
+              memberBot: { archivedAt: null, conversationMode: "private", AND: [visibleBot] },
+            },
           ],
         },
       ],
@@ -187,13 +227,14 @@ export async function listDashboardCards(
     select: { id: true },
   });
 
-  if (threads.length === 0) return { items: [], pendingCount: 0 };
+  if (threads.length === 0) return { items: [], pendingCount: 0, bots: [] };
 
   const threadIds = threads.map((row) => row.id);
   const kinds = [...DASHBOARD_CARD_KINDS];
-  // Find candidate message IDs by unencrypted JSONB block kind, then load via Prisma so content
-  // encryption and row-level security decrypt every block identically to thread reads.
-  const candidateRows = await prisma.$queryRaw<Array<{ id: string }>>`
+
+  // Query pending candidates directly by unencrypted JSONB kind/status so older pending cards
+  // are never crowded out by newer answered cards, then load through Prisma for decryption/RLS.
+  const pendingRows = await prisma.$queryRaw<Array<{ id: string }>>`
     SELECT m.id
     FROM messages m
     WHERE m."threadId" = ANY(${threadIds}::text[])
@@ -203,46 +244,56 @@ export async function listDashboardCards(
         SELECT 1
         FROM jsonb_array_elements(m.blocks::jsonb) AS blk
         WHERE blk->>'kind' = ANY(${kinds}::text[])
+          AND COALESCE(blk->>'status', 'pending') = 'pending'
+          AND blk->>'answerId' IS NULL
+          AND COALESCE(blk->>'expired', 'false') <> 'true'
+          AND COALESCE(blk->>'dismissed', 'false') <> 'true'
       )
     ORDER BY m."createdAt" DESC, m.seq DESC
-    LIMIT ${CANDIDATE_MESSAGE_SCAN}
+    LIMIT ${PENDING_MESSAGE_SCAN}
   `;
 
-  if (candidateRows.length === 0) return { items: [], pendingCount: 0 };
+  const resolvedRows =
+    statusFilter === "resolved"
+      ? await prisma.$queryRaw<Array<{ id: string }>>`
+          SELECT m.id
+          FROM messages m
+          WHERE m."threadId" = ANY(${threadIds}::text[])
+            AND m.role = 'bot'
+            AND jsonb_typeof(m.blocks::jsonb) = 'array'
+            AND EXISTS (
+              SELECT 1
+              FROM jsonb_array_elements(m.blocks::jsonb) AS blk
+              WHERE blk->>'kind' = ANY(${kinds}::text[])
+            )
+          ORDER BY m."createdAt" DESC, m.seq DESC
+          LIMIT ${RESOLVED_MESSAGE_SCAN}
+        `
+      : [];
+
+  const candidateIds = [...new Set([...pendingRows, ...resolvedRows].map((row) => row.id))];
+  if (candidateIds.length === 0) return { items: [], pendingCount: 0, bots: [] };
 
   const messages = await prisma.message.findMany({
-    where: { id: { in: candidateRows.map((row) => row.id) } },
+    where: { id: { in: candidateIds } },
     orderBy: [{ createdAt: "desc" }, { seq: "desc" }],
-    select: {
-      id: true,
-      seq: true,
-      threadId: true,
-      runId: true,
-      createdAt: true,
-      blocks: true,
-      run: { select: { status: true, trigger: true, userId: true } },
-      thread: {
-        select: {
-          botId: true,
-          groupId: true,
-          group: { select: { name: true } },
-          bot: { select: { id: true, name: true, color: true } },
-        },
-      },
-    },
+    select: MESSAGE_SELECT,
   });
 
   let pendingCount = 0;
   const items: DashboardCardItem[] = [];
+  const botsById = new Map<string, string>();
   for (const message of messages) {
     const cards = extractDashboardCardsFromMessage(message, actor.userId);
     for (const card of cards) {
       if (card.status === "pending") pendingCount += 1;
       if (card.status !== statusFilter) continue;
+      if (!botsById.has(card.botId)) botsById.set(card.botId, card.botName);
       if (botIdFilter && card.botId !== botIdFilter) continue;
       if (items.length < limit) items.push(card);
     }
   }
 
-  return { items, pendingCount };
+  const bots = [...botsById.entries()].map(([id, name]) => ({ id, name }));
+  return { items, pendingCount, bots };
 }

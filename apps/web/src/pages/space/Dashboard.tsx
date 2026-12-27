@@ -75,17 +75,14 @@ export function DashboardPage() {
   const items = dashboardQuery.data?.items ?? [];
   const pendingCount = dashboardQuery.data?.pendingCount ?? 0;
 
-  // Keep a distinct list of bots seen in the current view for the filter dropdown.
+  // Built from the server's unfiltered bot list for this status so switching bots stays one click.
   const botOptions = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const item of items) {
-      if (!seen.has(item.botId)) seen.set(item.botId, item.botName);
-    }
+    const bots = dashboardQuery.data?.bots ?? [];
     return [
       { value: "all", label: t`All bots` },
-      ...[...seen.entries()].map(([value, label]) => ({ value, label })),
+      ...bots.map((bot) => ({ value: bot.id, label: bot.name })),
     ];
-  }, [items, t]);
+  }, [dashboardQuery.data?.bots, t]);
 
   const selectedItem = useMemo(() => {
     if (items.length === 0) return null;
@@ -138,37 +135,41 @@ export function DashboardPage() {
           )}
         >
           <header className="flex flex-col gap-2 border-b border-border px-3 py-3">
-            {!rail || botOptions.length > 2 || botIdFilter !== "all" ? (
-              <div className="flex items-center gap-2">
-                {!rail ? (
-                  <Link
-                    to="/app"
-                    className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
-                    aria-label={t`Back to chats`}
-                  >
-                    <ChevronLeft className="size-4" />
-                  </Link>
-                ) : null}
-                {botOptions.length > 2 || botIdFilter !== "all" ? (
-                  <div className="min-w-0 flex-1">
-                    <OptionSelect
-                      aria-label={t`Filter by bot`}
-                      size="sm"
-                      value={botIdFilter}
-                      onValueChange={(value) => {
-                        setBotIdFilter(value);
-                        setSelectedId(null);
-                      }}
-                      options={botOptions}
-                    />
-                  </div>
-                ) : (
-                  <SectionHeading variant="heading">
-                    <Trans>Dashboard</Trans>
-                  </SectionHeading>
+            <div
+              className={cn(
+                "flex items-center gap-2",
+                rail && botOptions.length <= 2 && botIdFilter === "all" && "md:hidden",
+              )}
+            >
+              <Link
+                to="/app"
+                className={cn(
+                  buttonVariants({ variant: "ghost", size: "icon-sm" }),
+                  rail && "md:hidden",
                 )}
-              </div>
-            ) : null}
+                aria-label={t`Back to chats`}
+              >
+                <ChevronLeft className="size-4" />
+              </Link>
+              {botOptions.length > 2 || botIdFilter !== "all" ? (
+                <div className="min-w-0 flex-1">
+                  <OptionSelect
+                    aria-label={t`Filter by bot`}
+                    size="sm"
+                    value={botIdFilter}
+                    onValueChange={(value) => {
+                      setBotIdFilter(value);
+                      setSelectedId(null);
+                    }}
+                    options={botOptions}
+                  />
+                </div>
+              ) : (
+                <SectionHeading variant="heading">
+                  <Trans>Dashboard</Trans>
+                </SectionHeading>
+              )}
+            </div>
             <ToggleGroup
               value={[status]}
               onValueChange={(next) => {
@@ -361,11 +362,12 @@ function DashboardDetailPane({
     }
   };
 
-  // Preceding messages before the card's own message, plus any prose inside the card's own message.
-  const precedingMessages = useMemo(
-    () => allMessages.filter((msg) => msg.id !== item.messageId).slice(-8),
-    [allMessages, item.messageId],
-  );
+  // Preceding messages before the card's own message; keep a compact window initially, then show
+  // every earlier page the user explicitly loads.
+  const precedingMessages = useMemo(() => {
+    const before = allMessages.filter((msg) => msg.id !== item.messageId);
+    return earlierMessages.length > 0 ? before : before.slice(-8);
+  }, [allMessages, earlierMessages.length, item.messageId]);
   const cardMessage = useMemo(
     () => allMessages.find((msg) => msg.id === item.messageId),
     [allMessages, item.messageId],

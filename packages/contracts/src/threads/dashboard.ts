@@ -50,5 +50,6 @@ export type DashboardListInput = z.infer<typeof DashboardListInputSchema>;
 export const DashboardListOutputSchema = z.object({
   items: z.array(DashboardCardItemSchema),
   pendingCount: z.number().int().nonnegative(),
+  bots: z.array(z.object({ id: Id, name: z.string() })),
 });
 export type DashboardListOutput = z.infer<typeof DashboardListOutputSchema>;

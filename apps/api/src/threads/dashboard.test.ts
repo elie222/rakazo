@@ -110,4 +110,54 @@ describe("extractDashboardCardsFromMessage", () => {
       ["tool_question", "pending", "Enter region", true],
     ]);
   });
+
+  it("resolves bots on group threads (via run.bot) and private member chats (via memberBot)", () => {
+    const groupCards = extractDashboardCardsFromMessage(
+      makeMessage({
+        blocks: [{ kind: "ask", text: "Post update to group?", status: "pending" }],
+        run: {
+          status: "waiting_input",
+          trigger: "user",
+          userId: "user-1",
+          bot: { id: "bot-group", name: "Group Bot", color: "#10b981" },
+        },
+        thread: {
+          botId: null,
+          groupId: "group-1",
+          group: { name: "Ops Room" },
+          bot: null,
+        },
+      }),
+      "user-1",
+    );
+    expect(groupCards).toHaveLength(1);
+    expect(groupCards[0]).toMatchObject({
+      botId: "bot-group",
+      botName: "Group Bot",
+      groupId: "group-1",
+      groupName: "Ops Room",
+      canAnswer: true,
+    });
+
+    const privateCards = extractDashboardCardsFromMessage(
+      makeMessage({
+        blocks: [{ kind: "ask", text: "Approve private action?", status: "pending" }],
+        thread: {
+          botId: null,
+          memberBotId: "bot-private",
+          groupId: null,
+          group: null,
+          bot: null,
+          memberBot: { id: "bot-private", name: "Private Bot", color: "#f59e0b" },
+        },
+      }),
+      "user-1",
+    );
+    expect(privateCards).toHaveLength(1);
+    expect(privateCards[0]).toMatchObject({
+      botId: "bot-private",
+      botName: "Private Bot",
+      canAnswer: true,
+    });
+  });
 });

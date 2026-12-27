@@ -1,5 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import type { CardAnswer, DashboardCardItem, DashboardCardStatus } from "@rakazo/contracts";
+import type {
+  CardAnswer,
+  DashboardCardItem,
+  DashboardCardStatus,
+  LoginFieldInput,
+} from "@rakazo/contracts";
 import {
   dashboardMessagePlainText,
   dashboardThreadTarget,
@@ -9,7 +14,7 @@ import {
 } from "@rakazo/core";
 import { dashboardKindLabel, dashboardTriggerLabel } from "@rakazo/i18n/workspace-apps";
 import { mobileRadius, typeScale } from "@rakazo/ui-tokens";
-import { Stack, useRouter } from "expo-router";
+import { Stack, useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
@@ -31,9 +36,11 @@ import { McpApprovalCard } from "../../components/cards/McpApprovalCard";
 import { OutgoingDraftCard } from "../../components/cards/OutgoingDraftCard";
 import { ThreadCard } from "../../components/cards/ThreadCard";
 import { ToolQuestionCard } from "../../components/cards/ToolQuestionCard";
+import { AskBlock } from "../../components/thread/ask-block";
 import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
+import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { useMobileTokens } from "../../lib/native/native";
@@ -48,6 +55,7 @@ export default function DashboardScreen() {
   const tokens = useMobileTokens();
   const sideInsets = useSideInsets();
   const insets = useSafeAreaInsets();
+  const focused = useIsFocused();
 
   const [status, setStatus] = useState<DashboardCardStatus>("pending");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -57,6 +65,14 @@ export default function DashboardScreen() {
   const listQuery = useScreenQuery(listRead);
   const items = listQuery.data?.items ?? [];
   const pendingCount = listQuery.data?.pendingCount ?? 0;
+
+  useSpaceChanges(
+    "runs",
+    () => {
+      void refreshRpcQueries("dashboard/list");
+    },
+    focused,
+  );
 
   const selectedItem = useMemo(
     () => (selectedId ? (items.find((item) => item.id === selectedId) ?? null) : null),
@@ -92,6 +108,7 @@ export default function DashboardScreen() {
   if (selectedItem) {
     return (
       <DashboardDetailView
+        key={selectedItem.id}
         item={selectedItem}
         onBack={() => setSelectedId(null)}
         onOpenChat={() => {
@@ -253,8 +270,15 @@ function DashboardDetailView({
   );
   const cardProse = cardMessage ? dashboardMessagePlainText(cardMessage) : "";
 
+  type AskAnswerPayload = {
+    answer: CardAnswer["answer"];
+    fields?: readonly LoginFieldInput[];
+    remember?: false;
+    dismiss?: true;
+  };
+
   const answerSave = useSave({
-    save: async (answer: CardAnswer["answer"], send) => {
+    save: async (payload: AskAnswerPayload, send) => {
       if (!item.runId) return;
       const askBlock = item.block.kind === "ask" ? item.block : null;
       await send("threads/answer", {
@@ -262,7 +286,10 @@ function DashboardDetailView({
         runId: item.runId,
         messageId: item.messageId,
         ...(askBlock?.approvalEffectId ? { approvalEffectId: askBlock.approvalEffectId } : {}),
-        answer,
+        answer: payload.answer,
+        ...(payload.fields ? { fields: [...payload.fields] } : {}),
+        ...(payload.remember === false ? { remember: false } : {}),
+        ...(payload.dismiss ? { dismiss: true } : {}),
       });
     },
     onSaved: () => {
@@ -273,8 +300,13 @@ function DashboardDetailView({
     },
   });
 
-  const answerAsk = async (answer: CardAnswer["answer"]) => {
-    await answerSave.run(answer);
+  const answerAsk = async (
+    answer: CardAnswer["answer"],
+    fields?: readonly LoginFieldInput[],
+    remember?: false,
+    dismiss?: true,
+  ) => {
+    await answerSave.run({ answer, fields, remember, dismiss });
   };
 
   return (
@@ -367,7 +399,12 @@ function MobileDashboardCard({
 }: {
   item: DashboardCardItem;
   target: { botId: string } | { groupId: string };
-  onAnswerAsk: (answer: CardAnswer["answer"]) => Promise<void>;
+  onAnswerAsk: (
+    answer: CardAnswer["answer"],
+    fields?: readonly LoginFieldInput[],
+    remember?: false,
+    dismiss?: true,
+  ) => Promise<void>;
   onDone: () => Promise<void>;
 }) {
   const tokens = useMobileTokens();
@@ -399,6 +436,18 @@ function MobileDashboardCard({
         runId={runId}
         target={target}
         canAnswer={canAnswer && Boolean(runId)}
+      />
+    );
+  }
+  if (block.input === "secret" || block.input === "text") {
+    return (
+      <AskBlock
+        ask={block}
+        canAnswer={canAnswer}
+        canDismiss={canAnswer}
+        onAnswer={(text, fields, remember) => onAnswerAsk(text, fields, remember)}
+        onDismiss={() => onAnswerAsk("", undefined, undefined, true)}
+        actionProps={{}}
       />
     );
   }

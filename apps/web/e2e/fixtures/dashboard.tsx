@@ -234,8 +234,12 @@ window.fetch = async (input, init) => {
     const status = (payload.status as "pending" | "resolved") ?? "pending";
     const botId = payload.botId as string | undefined;
     const pendingCount = cards.filter((c) => c.status === "pending").length;
-    const items = cards.filter((c) => c.status === status && (!botId || c.botId === botId));
-    return new Response(JSON.stringify({ json: { items, pendingCount } }), {
+    const matchingStatus = cards.filter((c) => c.status === status);
+    const bots = [...new Map(matchingStatus.map((c) => [c.botId, c.botName])).entries()].map(
+      ([id, name]) => ({ id, name }),
+    );
+    const items = matchingStatus.filter((c) => !botId || c.botId === botId);
+    return new Response(JSON.stringify({ json: { items, pendingCount, bots } }), {
       headers: { "content-type": "application/json" },
     });
   }
