@@ -38,6 +38,7 @@ import {
   cloudflareModelConfigMessage,
   cloudflareProviderEnv,
 } from "../../models/endpoints/cloudflare-ai-gateway.js";
+import { resolveCodexCyberAccessProgram } from "../../models/endpoints/codex-model-fields.js";
 import { assertAllowedOpenAiCompatibleUrl } from "../../models/endpoints/openai-compatible-url.js";
 import { readModelCredential } from "../../models/model-credential-read.js";
 import {
@@ -425,6 +426,7 @@ async function resolveModelKeyMaterial(
   projectId?: string;
   region?: string;
   zeroDataRetention?: boolean;
+  cyberAccessProgram?: AgentRunRequest["model"]["cyberAccessProgram"];
   baseUrl?: string;
   apiProtocol?: AgentRunRequest["model"]["apiProtocol"];
   headers?: Record<string, string>;
@@ -517,18 +519,26 @@ async function resolveModelKeyMaterial(
         resolved.secret.kind === "oauth"
       ) {
         liveCodex = await codexLiveModel(deps.codexCatalog, userId, resolved.secret, modelId, {
-          // Static authorization succeeded. Use cached capability hints and warm a
-          // cold account in the background. Only the auth gate above needs a live answer.
-          waitMs: 0,
+          // Wait for a cold account catalog only when Daybreak is enabled on the connection;
+          // standard turns stay non-blocking and warm a cold cache in the background.
+          waitMs: resolved.secret.daybreak === true ? CODEX_LIVE_RUN_WAIT_MS : 0,
         });
       }
       assertCompatibleModelEnabled(credential, resolved.secret, modelId);
       const oauth = resolved.secret.kind === "oauth" ? resolved.secret.credential : undefined;
+      const cyberAccessProgram =
+        provider === CHATGPT_OAUTH_PROVIDER && resolved.secret.kind === "oauth"
+          ? resolveCodexCyberAccessProgram(
+              liveCodex?.cyberAccessPrograms,
+              resolved.secret.daybreak === true,
+            )
+          : undefined;
       const fields = storedModelRunFields(deps, resolved.secret, provider, modelId, credential);
       // The live catalog can describe models absent from the bundled catalog.
       return {
         ...fields,
         apiKey: resolved.apiKey,
+        cyberAccessProgram,
         contextWindow: fields.contextWindow ?? liveCodex?.contextWindow,
         reasoning: liveCodex?.reasoningEfforts.length ? true : fields.reasoning,
         thinkingLevel: savedThinkingLevel(
@@ -613,6 +623,7 @@ export function resolvedModelRunFields(
     ...(resolved.projectId ? { projectId: resolved.projectId } : {}),
     ...(resolved.region ? { region: resolved.region } : {}),
     ...(resolved.zeroDataRetention ? { zeroDataRetention: true } : {}),
+    ...(resolved.cyberAccessProgram ? { cyberAccessProgram: resolved.cyberAccessProgram } : {}),
     baseUrl: resolved.baseUrl,
     apiProtocol: resolved.apiProtocol,
     headers: resolved.headers,

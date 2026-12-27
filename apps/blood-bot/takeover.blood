@@ -1,0 +1,100 @@
+namespace bloodbot
+
+// Keep chat previews separate from the inspector and the interactive desktop.
+priv struct Takeover {
+    run:str = "", owner:str = "", saving:bool = false
+    preview:Workspace = Workspace {}, can_control:bool=false
+}
+
+priv fn sync_takeover(mut s:State, run:std.json.Value) {
+    let id=field(run,"id")
+    if field(run,"status")!="waiting_takeover" || s.members.len()>0 || id.is_empty() {
+        s.takeover=Takeover {}
+        return
+    }
+    if id==s.takeover.run {return}
+    s.takeover=Takeover {run:id.clone(),owner:field(run,"userId")}
+    rpc(mut s,"takeover-status:$id","computer/status",target(s))
+    rpc(mut s,"takeover-image:$id","computer/preview","${target(s)},\"runId\":${quote(id)}")
+}
+
+priv fn can_answer_screen(s:State) -> bool {
+    !s.takeover.owner.is_empty() && s.takeover.owner==field(s.settings.me,"userId")
+}
+
+priv fn takeover_action(mut s:State,key:str,data:std.json.Value,status:u64) -> bool {
+    let id=s.takeover.run.clone()
+    if id.is_empty() {return false}
+    if key=="takeover-status:$id" {
+        s.takeover.can_control=status==200 && (get(data,"canControl").as_bool() ?? true)
+        return true
+    }
+    if key=="takeover-image:$id" {
+        if status==200 {s.takeover.preview.pixels=field(data,"image")}
+        return true
+    }
+    if key=="takeover-saved:$id" {
+        if status!=200 {s.takeover.saving=false;s.error="Couldn’t continue. Try again."}
+        refresh(mut s)
+        return true
+    }
+    if s.takeover.saving || !s.work.panel.is_empty() {return false}
+    if key=="takeover-control:$id" && s.takeover.can_control {
+        s.work=Workspace {panel:"computer",state:"running"}
+        return remote_action(mut s,"remote-take",data,0)
+    }
+    if (key=="takeover-done:$id" || key=="takeover-skip:$id") && can_answer_screen(s) {
+        let reason=if key=="takeover-done:$id" {"done"} else {"skipped"}
+        s.takeover.saving=true
+        rpc(mut s,"takeover-saved:$id","computer/release","${target(s)},\"runId\":${quote(id)},\"reason\":${quote(reason)}")
+        return true
+    }
+    false
+}
+
+priv fn computer_card(mut v:ui.View<Msg>,s:State,t:Theme,row:std.json.Value,block:std.json.Value,max:f32) {
+    let id=field(row,"runId")
+    let state=field(block,"state")
+    let live=state=="Needs you" && !id.is_empty() && id==s.takeover.run
+    let w=std.num.min(max,504.0f32)
+    let box=v.open_col("computer-card",ui.Box {w:.Fixed(w),pad:ui.Insets.xy(16.0,14.0),gap:10.0,style:fill(mut v,t.raised,18.0)})
+    let header=v.open_row("header",ui.Box {align:.Center,gap:10.0})
+    v.system_symbol("icon","laptopcomputer",20.0,16.0,1,.Color {color:t.muted})
+    text(mut v,"title","Computer",15.0,1,t.ink)
+    text(mut v,"status",if state=="Needs you" && (!live || !can_answer_screen(s)) {"Waiting"} else {state},14.0,1,t.muted)
+    v.end(move header)
+    if live {
+        card_text(mut v,"request",field(block,"text"),t.ink,false)
+        let preview=s.takeover.preview
+        if !preview.screen.is_none() {
+            v.image("preview",ui.Size {w:w-32.0,h:(w-32.0)/preview.ratio},preview.screen)
+            v.on_click(click("computer","View computer"))
+        }
+        if !s.takeover.saving {
+            let buttons=v.open_row("actions",ui.Box {gap:8.0})
+            if can_answer_screen(s) {
+                button(mut v,t,"takeover-skip:$id","Skip",false)
+                button(mut v,t,"takeover-done:$id","I’m done",false)
+            }
+            if s.takeover.can_control {button(mut v,t,"takeover-control:$id","Take control",true)}
+            v.end(move buttons)
+        }
+    } else if s.members.len()==0 && state!="Needs you" {v.on_click(click("computer","View computer"))}
+    v.end(move box)
+}
+
+test "a takeover is scoped to its owner and exact waiting run" {
+    let s=State {bot:"scout"}
+    s.settings.me=std.json.Value.parse(r#"{"userId":"alice"}"#)?
+    sync_takeover(mut s,std.json.Value.parse(r#"{"id":"a","userId":"bob","status":"waiting_takeover"}"#)?)
+    assert !takeover_action(mut s,"takeover-skip:a",.Null,0)
+    sync_takeover(mut s,std.json.Value.parse(r#"{"id":"b","userId":"alice","status":"waiting_takeover"}"#)?)
+    assert !takeover_action(mut s,"takeover-image:a",std.json.Value.parse(r#"{"image":"old"}"#)?,200)
+    assert s.takeover.preview.pixels.is_empty()
+    assert !takeover_action(mut s,"takeover-done:a",.Null,0)
+    assert takeover_action(mut s,"takeover-skip:b",.Null,0)
+    assert !takeover_action(mut s,"takeover-done:b",.Null,0)
+    assert s.out[s.out.len()-1].body.contains(r#""runId":"b""#) && s.out[s.out.len()-1].body.contains("skipped")
+    clear_history(mut s)
+    assert s.takeover.run.is_empty()
+}

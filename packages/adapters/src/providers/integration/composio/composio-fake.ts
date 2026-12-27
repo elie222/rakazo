@@ -211,6 +211,7 @@ function notFound(message: string): Error {
  * `ComposioConnector`.
  */
 export class FakeComposioClient implements ComposioClient {
+  static readonly defaultDirectory = DEFAULT_DIRECTORY;
   readonly accounts: FakeAccount[] = [];
   readonly created: Array<{ userId: string; config: ToolRouterCreateSessionConfig }> = [];
   readonly accountListCalls: ConnectedAccountListParams[] = [];

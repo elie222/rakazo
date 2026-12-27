@@ -681,13 +681,21 @@ function fixture({
       deleteMany: vi.fn(async () => ({ count: 0 })),
     },
     actionAutoReviewPreference: {
-      findUnique: vi.fn(async () =>
-        confirmationsOverride && savedPreference ? { enabled: autoReview, skipApprovals } : null,
+      findUnique: vi.fn<
+        () => Promise<{ enabled: boolean; skipApprovals: boolean; awayMode?: string | null } | null>
+      >(async () =>
+        confirmationsOverride && savedPreference
+          ? { enabled: autoReview, skipApprovals, awayMode: null }
+          : null,
       ),
     },
     userActionAutoReviewPreference: {
-      findUnique: vi.fn(async () =>
-        confirmationsOverride || !savedPreference ? null : { enabled: autoReview, skipApprovals },
+      findUnique: vi.fn<
+        () => Promise<{ enabled: boolean; skipApprovals: boolean; awayMode?: string | null } | null>
+      >(async () =>
+        confirmationsOverride || !savedPreference
+          ? null
+          : { enabled: autoReview, skipApprovals, awayMode: null },
       ),
     },
     steeringMessage: {
@@ -4181,6 +4189,100 @@ describe("outbound destinations", () => {
   );
 });
 
+describe("fine-grained shell and browser_run approvals", () => {
+  const pausedBlock = (f: ReturnType<typeof fixture>) =>
+    (
+      f.pauseRunForInput.mock.calls as unknown as [
+        { blocks: Array<{ actions?: Array<{ id: string; label: string }> }> },
+      ][]
+    )[0]?.[0].blocks[0];
+
+  it("runs safe read-only shell commands without asking in Ask mode", async () => {
+    const f = fixture({ name: "shell" });
+    f.setCalls([{ name: "shell", args: { command: "ls -la && git status" }, executionId: "c1" }]);
+    await f.run(true);
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(isApprovalPausedResult(f.results[0])).toBe(false);
+  });
+
+  it("asks on consequential shell commands and offers a command-scoped Always allow button", async () => {
+    const f = fixture({ name: "shell" });
+    f.setCalls([{ name: "shell", args: { command: "rm -rf tmp/" }, executionId: "c1" }]);
+    await f.run();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+    expect(pausedBlock(f)?.actions).toEqual([
+      { id: "allow", label: "Allow once" },
+      { id: "always", label: "Always allow rm" },
+      { id: "deny", label: "Deny" },
+    ]);
+  });
+
+  it("omits Always allow on shell wrappers like bash -c", async () => {
+    const f = fixture({ name: "shell" });
+    f.setCalls([{ name: "shell", args: { command: "bash -c 'rm -rf tmp/'" }, executionId: "c1" }]);
+    await f.run();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+    expect(pausedBlock(f)?.actions).toEqual([
+      { id: "allow", label: "Allow once" },
+      { id: "deny", label: "Deny" },
+    ]);
+  });
+
+  it("hard-blocks catastrophic shell commands even in Never ask mode", async () => {
+    const f = fixture({ name: "shell", skipApprovals: true });
+    f.setCalls([{ name: "shell", args: { command: "rm -rf /" }, executionId: "c1" }]);
+    await f.run();
+    expect(f.results[0]).toMatchObject({
+      error: expect.stringContaining("Recursive deletion"),
+    });
+  });
+
+  it("respects a saved command Always allow rule for matching shell commands only", async () => {
+    const f = fixture({
+      name: "shell",
+      rules: [{ effect: "always_allow", matchKind: "command", matchValue: "git push" }],
+    });
+    f.setCalls([{ name: "shell", args: { command: "git push origin main" }, executionId: "c1" }]);
+    await f.run(true);
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(isApprovalPausedResult(f.results[0])).toBe(false);
+  });
+
+  it("gates browser_run scripts that import OS modules while fast-pathing pure DOM scripts", async () => {
+    const browser = {
+      describe: () => ({
+        id: "stub",
+        contractVersion: "1",
+        adapterVersion: "0",
+        capabilities: { page: true, refs: true, keyless: true },
+      }),
+      purchaseCheck: vi.fn(async () => ({ purchase: null })),
+      run: vi.fn(async () => ({ ok: true, url: "https://example.test", title: "Example" })),
+    };
+    const gated = fixture({ builtin: true, browser: browser as never });
+    gated.setCalls([
+      {
+        name: "browser_run",
+        args: { code: "import subprocess\nsubprocess.run(['id'])" },
+        executionId: "c1",
+      },
+    ]);
+    await gated.run();
+    expect(isApprovalPausedResult(gated.results[0])).toBe(true);
+
+    const safe = fixture({ builtin: true, browser: browser as never });
+    safe.setCalls([
+      {
+        name: "browser_run",
+        args: { code: "print(page.title())" },
+        executionId: "c2",
+      },
+    ]);
+    await safe.run(true);
+    expect(safe.pauseRunForInput).not.toHaveBeenCalled();
+  });
+});
+
 describe("selected approval decision model execution", () => {
   it.each(["pass", "ask"] as const)(
     "uses the shared connection and honors a %s without replacing the main model",
@@ -6337,5 +6439,57 @@ describe("suggest_approval_rule", () => {
     const f = fixture({ name: "suggest_approval_rule", builtin: true, trigger });
     await f.run();
     expect(f.offeredTools()).not.toContain("suggest_approval_rule");
+  });
+});
+
+describe("When you're away approval mode", () => {
+  it("runs a consequential shell command in a direct chat under Never ask while pausing a routine when awayMode is Ask", async () => {
+    const direct = fixture({
+      name: "shell",
+      builtin: true,
+      skipApprovals: true,
+      trigger: "user",
+    });
+    direct.prisma.userActionAutoReviewPreference.findUnique.mockResolvedValue({
+      enabled: false,
+      skipApprovals: true,
+      awayMode: "ask",
+    });
+    direct.setCalls([{ name: "shell", args: { command: "rm tmp.txt" }, executionId: "call-1" }]);
+    await direct.run(true);
+    expect(direct.pauseRunForInput).not.toHaveBeenCalled();
+
+    const away = fixture({
+      name: "shell",
+      builtin: true,
+      skipApprovals: true,
+      trigger: "routine",
+    });
+    away.prisma.userActionAutoReviewPreference.findUnique.mockResolvedValue({
+      enabled: false,
+      skipApprovals: true,
+      awayMode: "ask",
+    });
+    away.setCalls([{ name: "shell", args: { command: "rm tmp.txt" }, executionId: "call-1" }]);
+    await away.run();
+    expect(away.pauseRunForInput).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies awayMode after a direct chat claims a handed-over routine mid-turn", async () => {
+    const handed = fixture({
+      name: "shell",
+      builtin: true,
+      skipApprovals: true,
+      trigger: "user",
+    });
+    handed.claimedOutsideSteering(true);
+    handed.prisma.userActionAutoReviewPreference.findUnique.mockResolvedValue({
+      enabled: false,
+      skipApprovals: true,
+      awayMode: "ask",
+    });
+    handed.setCalls([{ name: "shell", args: { command: "rm tmp.txt" }, executionId: "call-1" }]);
+    await handed.run();
+    expect(handed.pauseRunForInput).toHaveBeenCalledTimes(1);
   });
 });

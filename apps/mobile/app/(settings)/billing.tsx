@@ -30,7 +30,7 @@ import {
 import { computerUsageDetails, tierComputerDescription } from "@rakazo/i18n/computer-usage";
 import { useIsFocused, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, ScrollView, Share, StyleSheet } from "react-native";
+import { Alert, Platform, ScrollView, Share, StyleSheet } from "react-native";
 import {
   SettingsGroup,
   SettingsRow,
@@ -40,6 +40,8 @@ import { selectedSpaceId } from "../../lib/api/api";
 import { currentPlan, openBillingPage, planEndsAt } from "../../lib/billing/billing";
 import { rememberReferral } from "../../lib/billing/referral";
 import { useWebCheckout } from "../../lib/billing/store-billing";
+import type { StoreOffer } from "../../lib/billing/store-purchase";
+import { endStoreTrial, storeEndTrialOffer } from "../../lib/billing/store-purchase";
 import { useDateLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { analyticsClient } from "../../lib/native/analytics-surface";
@@ -64,7 +66,32 @@ export default function BillingScreen() {
   const statusQuery = useScreenQuery(statusRead);
   const status = (statusQuery.isFetchedAfterMount && statusQuery.data) || null;
   const [showComputerUsage, setShowComputerUsage] = useState(false);
+  const [storeTrialOffer, setStoreTrialOffer] = useState<StoreOffer | null>(null);
   const webCheckout = useWebCheckout();
+  const storeTrialInterval = status?.byokInterval === "year" ? "year" : "month";
+  const canEndStoreTrial =
+    Platform.OS === "android" &&
+    status?.canManage === true &&
+    status.storeManaged === true &&
+    status.state === "trialing" &&
+    !status.cancelAtPeriodEnd;
+  useEffect(() => {
+    if (!canEndStoreTrial) {
+      setStoreTrialOffer(null);
+      return;
+    }
+    let active = true;
+    void storeEndTrialOffer(storeTrialInterval)
+      .then((offer) => {
+        if (active) setStoreTrialOffer(offer);
+      })
+      .catch(() => {
+        if (active) setStoreTrialOffer(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [canEndStoreTrial, storeTrialInterval]);
   const usageRead = rpcQuery("billing/computerUsage", undefined, space);
   const computerUsage = useScreenQuery(usageRead, {
     enabled: showComputerUsage && status?.canManage === true && status.computerHoursLeft != null,
@@ -118,7 +145,9 @@ export default function BillingScreen() {
   // Owners can always top up, as on web; a top-up is how an own-key plan starts on credits.
   const credits = status.funding === "credits" || (status.balanceUsd ?? 0) > 0 || status.canManage;
   const referral = status.referral;
-  const endTrial = canBuy && status.state === "trialing" && !status.cancelAtPeriodEnd;
+  const endWebTrial = canBuy && status.state === "trialing" && !status.cancelAtPeriodEnd;
+  const endPlayTrial = canEndStoreTrial && storeTrialOffer !== null;
+  const endTrial = endWebTrial || endPlayTrial;
   const cancelledTrial = isCancelledTrial(status);
   const yearlySavings = webCheckout ? byokYearlySwitchSavings(status) : null;
   const annualCents = status.byokAnnualPriceCents;
@@ -324,14 +353,22 @@ export default function BillingScreen() {
               onPress={() =>
                 Alert.alert(
                   t`Start your plan now?`,
-                  ownKeyCents
-                    ? t`Your trial ends and your card is charged ${ph({ price: usd(ownKeyCents) })} today.`
-                    : t`Your trial ends and your card is charged today.`,
+                  endPlayTrial && storeTrialOffer
+                    ? t`Your trial ends and Google Play charges ${ph({ price: storeTrialOffer.price })} today.`
+                    : ownKeyCents
+                      ? t`Your trial ends and your card is charged ${ph({ price: usd(ownKeyCents) })} today.`
+                      : t`Your trial ends and your card is charged today.`,
                   [
                     { text: t`Cancel`, style: "cancel" },
                     {
                       text: t`Start plan`,
-                      onPress: () => action((send) => send("billing/endTrial", undefined)),
+                      onPress: () =>
+                        action(
+                          endPlayTrial && storeTrialOffer
+                            ? async (send) =>
+                                (await endStoreTrial(storeTrialOffer, send)) ?? undefined
+                            : (send) => send("billing/endTrial", undefined),
+                        ),
                     },
                   ],
                 )
