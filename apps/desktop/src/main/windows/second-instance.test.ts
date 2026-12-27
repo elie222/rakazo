@@ -283,13 +283,13 @@ describe("desktop deep-link events", () => {
     expect(onSsoLink).not.toHaveBeenCalled();
   });
 
-  it("schedules a single relaunch when a second launch arrives mid-quit, except during an update install", () => {
+  it("schedules a single relaunch with stripped one-shot args when a second launch arrives mid-quit, except during an update install", () => {
     const relaunch = vi.fn();
     const app = Object.assign(new EventEmitter(), { relaunch }) as unknown as EventEmitter &
       Pick<App, "on" | "relaunch">;
     const reopen = vi.fn();
     registerDeepLinkHandlers(app, {
-      initialArgv: [],
+      initialArgv: ["Rakazo.exe", "--point-ask", "rakazo://app/old-bot"],
       isOpening: () => false,
       reopen,
       onClosedPageServer: vi.fn(),
@@ -302,9 +302,10 @@ describe("desktop deep-link events", () => {
       expect(relaunch).not.toHaveBeenCalled();
 
       desktop.installingUpdate = false;
-      app.emit("second-instance", {}, ["Rakazo.exe"]);
+      app.emit("second-instance", {}, ["Rakazo.exe", "rakazo://app/new-bot"]);
       app.emit("second-instance", {}, ["Rakazo.exe"]);
       expect(relaunch).toHaveBeenCalledOnce();
+      expect(relaunch).toHaveBeenCalledWith({ args: ["rakazo://app/new-bot"] });
       expect(reopen).not.toHaveBeenCalled();
     } finally {
       desktop.quitting = false;
