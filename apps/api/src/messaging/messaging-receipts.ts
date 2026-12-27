@@ -12,8 +12,17 @@ const RECEIPT_DELAY_MS: Record<MessagingReceipt, number> = {
 
 const RECEIPT_TIMEOUT_MS = 2000;
 
-/** How often a busy reaction checks whether its message has been answered. */
+/** How often a busy reaction first checks whether its message has been answered. */
 const COMPLETION_POLL_MS = 1500;
+/** Unanswered checks back off exponentially, doubling the delay up to this ceiling. */
+const COMPLETION_POLL_MAX_MS = 30_000;
+/**
+ * A watch stops checking after this long, even if the run never finishes (for example a run
+ * left in waiting_input). The busy reaction then stays as it is.
+ */
+const COMPLETION_WATCH_MAX_MS = 30 * 60 * 1000;
+/** Most completion watches kept at once; past this, the oldest watch is dropped. */
+const COMPLETION_MAX_WATCHES = 1000;
 const COMPLETION_MAX_FAILURES = 5;
 
 export interface MessagingReceipts {
@@ -52,29 +61,83 @@ export function createMessagingReceipts(
     timers.add(timer);
   };
 
-  /** Swaps the busy reaction for the done mark once `handled` says the answer is out. */
-  const watch = (
-    threadId: string,
-    handle: string,
-    handled: () => Promise<boolean>,
-    failures = 0,
-  ) => {
+  interface CompletionWatch {
+    timer: ReturnType<typeof setTimeout> | undefined;
+    dropped: boolean;
+  }
+  // Insertion order, so the first entry is the oldest watch.
+  const watches = new Set<CompletionWatch>();
+
+  const drop = (entry: CompletionWatch) => {
+    entry.dropped = true;
+    if (entry.timer !== undefined) {
+      clearTimeout(entry.timer);
+      timers.delete(entry.timer);
+      entry.timer = undefined;
+    }
+    watches.delete(entry);
+  };
+
+  /**
+   * Swaps the busy reaction for the done mark once `handled` says the answer is out.
+   * Checks start every COMPLETION_POLL_MS and back off up to COMPLETION_POLL_MAX_MS while the
+   * answer is still out, and give up after COMPLETION_WATCH_MAX_MS, so an unfinished run
+   * cannot keep a watch polling for as long as the process runs.
+   */
+  const watch = (threadId: string, handle: string, handled: () => Promise<boolean>) => {
     if (stopped) return;
-    later(COMPLETION_POLL_MS, () => {
-      (async () => {
-        if (stopped) return;
-        if (!(await handled())) {
-          watch(threadId, handle, handled);
+    while (watches.size >= COMPLETION_MAX_WATCHES) {
+      const oldest = watches.values().next().value;
+      if (!oldest) break;
+      drop(oldest);
+    }
+    const entry: CompletionWatch = { timer: undefined, dropped: false };
+    watches.add(entry);
+    const deadline = Date.now() + COMPLETION_WATCH_MAX_MS;
+
+    const schedule = (delay: number, failures: number) => {
+      if (stopped || entry.dropped) return;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        drop(entry);
+        return;
+      }
+      const timer = setTimeout(
+        () => {
+          timers.delete(timer);
+          entry.timer = undefined;
+          void check(delay, failures);
+        },
+        Math.min(delay, remaining),
+      );
+      timer.unref?.();
+      timers.add(timer);
+      entry.timer = timer;
+    };
+
+    const check = async (delay: number, failures: number) => {
+      if (stopped || entry.dropped) return;
+      try {
+        const done = await handled();
+        if (stopped || entry.dropped) return;
+        if (!done) {
+          schedule(Math.min(delay * 2, COMPLETION_POLL_MAX_MS), 0);
           return;
         }
-        if (stopped) return;
         await complete(threadId, handle);
-      })().catch((error: unknown) => {
+        drop(entry);
+      } catch (error) {
         logFailure(error);
         // A failed check or swap is tried again on the next poll, a few times at most.
-        if (failures + 1 < COMPLETION_MAX_FAILURES) watch(threadId, handle, handled, failures + 1);
-      });
-    });
+        if (failures + 1 < COMPLETION_MAX_FAILURES) {
+          schedule(Math.min(delay * 2, COMPLETION_POLL_MAX_MS), failures + 1);
+        } else {
+          drop(entry);
+        }
+      }
+    };
+
+    schedule(COMPLETION_POLL_MS, 0);
   };
 
   return {
@@ -104,6 +167,8 @@ export function createMessagingReceipts(
       stopped = true;
       for (const timer of timers) clearTimeout(timer);
       timers.clear();
+      for (const entry of watches) entry.dropped = true;
+      watches.clear();
     },
   };
 }

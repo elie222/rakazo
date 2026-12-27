@@ -167,4 +167,74 @@ describe("createMessagingReceipts", () => {
     await vi.advanceTimersByTimeAsync(2_000);
     expect(messaging.acknowledge.mock.calls[0]![2].signal.aborted).toBe(true);
   });
+
+  it("backs off completion checks while the answer is still out", async () => {
+    const messaging = fakeMessaging();
+    const handled = vi.fn(async () => false);
+    createMessagingReceipts(messaging).acknowledge(SLACK_THREAD, SLACK_HANDLE, handled);
+
+    // Checks at 1.5s, 4.5s, 10.5s, 22.5s, then every 30s once the delay is capped.
+    await vi.advanceTimersByTimeAsync(1_499);
+    expect(handled).toHaveBeenCalledTimes(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(handled).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(handled).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(handled).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(handled).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(handled).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(24_000);
+    expect(handled).toHaveBeenCalledTimes(5);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(handled).toHaveBeenCalledTimes(6);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(handled).toHaveBeenCalledTimes(7);
+  });
+
+  it("stops checking an unfinished receipt after its lifetime cap", async () => {
+    const messaging = fakeMessaging();
+    let done = false;
+    const handled = vi.fn(async () => done);
+    createMessagingReceipts(messaging).acknowledge(SLACK_THREAD, SLACK_HANDLE, handled);
+
+    await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+    const checksAtCap = handled.mock.calls.length;
+    // Backed off to one check per 30s, so half an hour is well under a fixed 1.5s poll.
+    expect(checksAtCap).toBeGreaterThan(0);
+    expect(checksAtCap).toBeLessThan(80);
+    done = true;
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    expect(handled).toHaveBeenCalledTimes(checksAtCap);
+    expect(messaging.completeReceipt).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("still swaps the receipt when the answer goes out late but within the cap", async () => {
+    const messaging = fakeMessaging();
+    let done = false;
+    createMessagingReceipts(messaging).acknowledge(SLACK_THREAD, SLACK_HANDLE, async () => done);
+
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    done = true;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(messaging.completeReceipt).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops the oldest completion watch once too many are active", async () => {
+    const messaging = fakeMessaging();
+    const receipts = createMessagingReceipts(messaging);
+    const oldest = vi.fn(async () => false);
+    receipts.acknowledge(SLACK_THREAD, SLACK_HANDLE, oldest);
+    const newer = vi.fn(async () => false);
+    for (let i = 0; i < 1000; i++) {
+      receipts.acknowledge(`slack:C1:1700000001.${String(i).padStart(6, "0")}`, `h-${i}`, newer);
+    }
+
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(oldest).not.toHaveBeenCalled();
+    expect(newer).toHaveBeenCalledTimes(1000);
+  });
 });
