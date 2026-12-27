@@ -26,7 +26,7 @@ import { errorText } from "../../lib/query/user-error";
 import { IconTooltip } from "../IconTooltip";
 import { Notice } from "../Notice";
 import type { ArtifactFileCardProps } from "./ArtifactFileCard";
-import { DownloadError } from "./ArtifactFileCard";
+import { DownloadError } from "./DownloadError";
 import { PdfViewer } from "./PdfViewer";
 import { SandboxedHtmlViewer } from "./SandboxedHtmlViewer";
 

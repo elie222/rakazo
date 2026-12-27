@@ -20,6 +20,7 @@ import { useNearViewport } from "../../lib/use-near-viewport";
 import { BuiCard } from "../ai/primitives";
 import { SpeechRateButton } from "../call/SpeechRateButton";
 import { IconTooltip } from "../IconTooltip";
+import { DownloadError } from "./DownloadError";
 
 const FilePreviewDialog = lazyComponent(() =>
   import("./FilePreviewDialog").then((module) => module.FilePreviewDialog),
@@ -409,14 +410,6 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
         <DownloadError message={t`Could not play that clip.`} />
       ) : null}
     </>
-  );
-}
-
-export function DownloadError({ message }: { message: string }) {
-  return (
-    <div role="alert" className="mt-2 text-start text-body-sm text-destructive">
-      {message}
-    </div>
   );
 }
 
