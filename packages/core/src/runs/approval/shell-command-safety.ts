@@ -297,7 +297,7 @@ export const COMMON_SHELL_COMMAND_RULES = [
 
 /** Sensitive local credential/key paths whose reads should never take the ungated fast path. */
 const PROTECTED_CREDENTIAL_PATH =
-  /(?:^|[/~])(?:\.ssh|\.aws|\.gnupg|\.kube|\.netrc|\.npmrc|\.pypirc|\.env(?:\.[^/\s]+)?|id_(?:rsa|ed25519|ecdsa|dsa)|\.config\/gh\/hosts\.yml|\.config\/gcloud|\.git-credentials|\.docker\/config\.json|[^/\s]*\.pem|shadow|keychain)(?:$|[/\s])|(?:^|\/)proc\/\S*environ/i;
+  /(?:^|[/~=])(?:\.ssh|\.aws|\.gnupg|\.kube|\.netrc|\.npmrc|\.pypirc|\.env(?:\.[^/\s]+)?|id_(?:rsa|ed25519|ecdsa|dsa)|\.config\/gh\/hosts\.yml|\.config\/gcloud|\.git-credentials|\.docker\/config\.json|[^/\s]*\.pem|shadow|keychain)(?:$|[/\s])|(?:^|\/)proc\/\S*environ/i;
 
 function readsProtectedPath(args: readonly string[]): boolean {
   return args.some((arg) => PROTECTED_CREDENTIAL_PATH.test(arg));
@@ -698,6 +698,18 @@ function isSafeSegment(segment: TokenizedSegment): boolean {
   if (bin === "jq") {
     return !args.some((arg) => /\benv\b|\$ENV\b/.test(arg));
   }
+  if (bin === "printf") {
+    for (const arg of args) {
+      if (arg === "--" || !arg.startsWith("-") || arg === "-") break;
+      // Bash `printf -v` writes shell variables (such as PATH) and evaluates array subscripts.
+      if (hasShortFlag(arg, "v")) return false;
+    }
+    return true;
+  }
+  if (bin === "test" || bin === "[") {
+    // Bash `test -v` and `test -R` evaluate array subscripts in arithmetic context.
+    return !args.some((arg) => arg === "-v" || arg === "-R");
+  }
   if (bin === "git") return isSafeGitSegment(args);
   return false;
 }
@@ -721,6 +733,9 @@ function hasUnsafeStandingFlags(cmd: string[]): boolean {
   }
   if (bin === "docker") {
     return args.some((arg) => /^(?:-H|--host|--config)(?:=|$)/.test(arg));
+  }
+  if (bin === "printf" || bin === "test" || bin === "[") {
+    return true;
   }
   return false;
 }
@@ -930,6 +945,12 @@ export function classifyShellCommand(command: string): ShellCommandVerdict {
       !anyProtectedRead &&
       consequentialCommandKeys.length > 0,
   };
+}
+
+export function shellCommandArg(args: Record<string, unknown>): string | undefined {
+  const raw = args.command ?? args.cmd;
+  if (raw === undefined || raw === null) return undefined;
+  return String(raw);
 }
 
 export { browserRunRequiresApproval } from "./browser-script-safety.js";

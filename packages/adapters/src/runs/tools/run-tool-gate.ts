@@ -14,6 +14,7 @@ import {
   repeatsDeniedAction,
   resolveActionApprovalForTools,
   SITE_SENDING_TOOLS,
+  shellCommandArg,
   textEditsGiven,
   toolRequiresApproval,
   toolRequiresExplicitApproval,
@@ -76,7 +77,7 @@ import { notifyRun } from "../lifecycle/run-notifications.js";
 import { publishNarrationBeforeAsk } from "../lifecycle/run-progress.js";
 import { locationInputRefusal, refusal } from "../turn/tool-refusal.js";
 import { connectorReads } from "./connector-reads.js";
-import { writeReachesGitControlFile } from "./run-file-links.js";
+import { writeReachesCommandControlFile } from "./run-file-links.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
@@ -216,10 +217,12 @@ export async function gateToolCall(
 
   const mode = await approvalModeForRunContext(ctx);
   const isShellTool = name === "shell" || name === "user_computer_shell";
-  const shellVerdict =
-    isShellTool && typeof args.command === "string"
-      ? classifyShellCommand(args.command)
-      : undefined;
+  const shellCommand = isShellTool ? shellCommandArg(args) : undefined;
+  if (shellCommand !== undefined && args.command !== shellCommand) {
+    args = { ...args, command: shellCommand };
+    effectRequest = args;
+  }
+  const shellVerdict = shellCommand !== undefined ? classifyShellCommand(shellCommand) : undefined;
   if (shellVerdict?.tier === "blocked") {
     return {
       result: refusal(
@@ -232,11 +235,11 @@ export async function gateToolCall(
     name === "browser_run" && typeof args.code === "string"
       ? browserRunRequiresApproval(args.code)
       : false;
-  // Judged on where the write lands, so a link or a git directory kept elsewhere still asks.
-  const writesGitControl =
+  // Judged on where the write lands, so links, separate git dirs, and shell rc files still ask.
+  const writesCommandControl =
     name === "write_file" &&
     typeof args.path === "string" &&
-    (await writeReachesGitControlFile(
+    (await writeReachesCommandControlFile(
       deps.sandbox,
       await ctx.computer.get("tool", name),
       resolveBotWorkspacePath(ctx.computer.mode, ctx.bot.id, args.path),
@@ -251,7 +254,7 @@ export async function gateToolCall(
     paidRequestToSite ||
     (name === "shell" && shellVerdict?.tier === "consequential") ||
     browserRunConsequential ||
-    writesGitControl ||
+    writesCommandControl ||
     lastingWriteKind({ toolName: name, args }) === "routine" ||
     // Even a read can send arbitrary data in a query, an ID or a batch payload.
     (viaConnector && !toolDiscoveryRead && Object.keys(connectorCall.args).length > 0) ||
