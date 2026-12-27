@@ -205,4 +205,29 @@ describe("findShownText", () => {
     for (const role of ["bot", "user"])
       expectLinearTime(() => expect(finds(long, "walrus", role)).toBe(true));
   });
+
+  it("reads thousands of mixed accents on one letter in one pass", () => {
+    const long = text(`walrus a${"\u0301\u0327".repeat(120_000)}`);
+    for (const role of ["bot", "user"])
+      expectLinearTime(() => expect(finds(long, "walrus \u00e1", role)).toBe(true));
+  });
+
+  it.each([
+    ["one accent", "Mu\u0308nchen", "m\u00fcnchen"],
+    ["two accents in either order", "vie\u0323\u0302t", "vie\u0302\u0323t"],
+    ["Korean letters", "\u1112\u1161\u11ab\u1100\u116e\u11a8", "\ud55c\uad6d"],
+    [
+      "more accents than one letter takes",
+      `e${"\u0301".repeat(80)}nd`,
+      `\u00e9${"\u0301".repeat(79)}nd`,
+    ],
+  ])("finds %s stored apart or together, whichever way it is typed", (_name, apart, together) => {
+    expect(finds(text(apart), together)).toBe(true);
+    expect(finds(text(together), apart)).toBe(true);
+  });
+
+  it("keeps the signs in code that a stopped answer leaves open", () => {
+    const stopped = text("Run **this**:\n```py\ndef __init__(self, *args):");
+    expect(finds(stopped, "run this: def __init__(self, *args)")).toBe(true);
+  });
 });

@@ -43,7 +43,7 @@ export function plainTextFromMarkdown(
 
   const source = boundedPreviewSource(markdown, maxSource);
   let text = source.text.replaceAll(PAYLOAD_MARK, markToken);
-  text = takeFencedCode(text, stash, source.truncated);
+  text = takeFencedCode(text, stash, source.truncated || Boolean(drawAddress));
   // Recognize the closing marker before inline formatting changes the line.
   text = text.replace(
     /(^|\n)( {0,3}#{1,6}(?=[ \t])[^\n]*?)[ \t]#+[ \t]*(?=\n|$)/g,
@@ -355,7 +355,7 @@ function boundedPreviewSource(
 function takeFencedCode(
   text: string,
   stash: (payload: string) => string,
-  truncated: boolean,
+  runsToEnd: boolean,
 ): string {
   const lines = text.split("\n");
   const fences = lines.map((line) => {
@@ -380,9 +380,9 @@ function takeFencedCode(
       continue;
     }
     if ((below.get(i) ?? 0) < open.length) {
-      // The cap removed the closing fence. Keep the body verbatim: the opener
-      // stays out of the preview, and later passes cannot strip the code.
-      if (truncated) {
+      // The cap removed the closing fence, or a chat draws all the rest as code. Keep the
+      // body verbatim: the opener stays out, and later passes cannot strip the code.
+      if (runsToEnd) {
         out.push(stash(lines.slice(i + 1).join("\n")));
         break;
       }

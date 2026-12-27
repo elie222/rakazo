@@ -59,9 +59,13 @@ export function findShownText(
   }
 }
 
-/** One line of composed characters, so text compares however it wraps or stores its accents. */
+/**
+ * One line of composed characters, so text compares however it wraps or stores its accents. Accents
+ * are composed 30 at a time, the most Unicode's stream-safe text puts on a letter: `normalize` takes
+ * four times as long for twice as many.
+ */
 function comparableLine(text: string): string {
-  return text.normalize("NFC").replace(/\s+/g, " ");
+  return text.replace(/\P{M}*\p{M}{0,30}/gu, (part) => part.normalize("NFC")).replace(/\s+/g, " ");
 }
 
 function drawAddress(address: string): string {
