@@ -316,11 +316,13 @@ function DashboardDetailView({
     fields?: readonly LoginFieldInput[],
     remember?: false,
     dismiss?: true,
-  ) =>
-    new Promise<void>((resolve, reject) => {
+  ) => {
+    if (pendingAnswerRef.current) return Promise.resolve();
+    return new Promise<void>((resolve, reject) => {
       pendingAnswerRef.current = { resolve, reject };
       answerSave.run({ answer, fields, remember, dismiss });
     });
+  };
 
   return (
     <View style={[styles.root, { backgroundColor: tokens.background }]}>
