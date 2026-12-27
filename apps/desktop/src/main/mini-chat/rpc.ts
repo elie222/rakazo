@@ -11,6 +11,7 @@ import {
   MAX_RPC_RESPONSE_BYTES,
   readResponseWithin,
   requestDeadline,
+  spaceRequestHeaders,
   withAbort,
 } from "@rakazo/core";
 
@@ -35,10 +36,10 @@ export async function scopedRequest(
   expectedUserId?: string,
   original?: Headers,
 ): Promise<RequestInit> {
-  const headers = Object.fromEntries(original ?? []);
+  const headers = Object.fromEntries(
+    spaceRequestHeaders(new Headers(original), spaceId, expectedUserId),
+  );
   headers.origin = origin;
-  if (spaceId) headers["x-rakazo-space-id"] = spaceId;
-  if (expectedUserId !== undefined) headers["x-rakazo-expected-user-id"] = expectedUserId;
   const version = await bundledBuild();
   if (version) headers[CLIENT_BUILD_HEADER] = version;
   return { headers, credentials: "include", redirect: "error" };

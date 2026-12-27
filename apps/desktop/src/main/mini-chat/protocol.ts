@@ -101,7 +101,13 @@ export const miniChatUpdate = z.discriminatedUnion("type", [
     nonce: id.max(200).optional(),
     older: z.literal(true).optional(),
   }),
-  z.object({ type: z.literal("alert"), ...thread, text: z.string().min(1).max(1024), anchor }),
+  z.object({
+    type: z.literal("alert"),
+    sound: z.boolean(),
+    ...thread,
+    text: z.string().min(1).max(1024),
+    anchor,
+  }),
 ]);
 
 export const miniChatAction = z.discriminatedUnion("type", [

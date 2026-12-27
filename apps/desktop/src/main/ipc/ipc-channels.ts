@@ -142,10 +142,7 @@ export const ipcChannels = {
   "desktop.mcpBrowser.clear": appPage<Desktop["mcpBrowser"]["clear"]>(REJECTS),
   "desktop.mcpBrowser.open": appPage<NonNullable<Desktop["mcpBrowser"]["open"]>>(REJECTS),
   "desktop.miniChat.space": backgroundPage<(space: string | null) => void>(undefined),
-  "desktop.miniChat.alert": {
-    ...appPage<(tag: string, body: string, title: string) => boolean | null>(null),
-    sync: true as const,
-  },
+  "desktop.miniChat.alert": appPage<Desktop["previewReply"]>(false),
   "desktop.monitoring.enabled": appPage<Desktop["monitoring"]["enabled"]>(false),
   "desktop.oauth.cancel": appPage<NonNullable<Desktop["oauth"]["cancel"]>>(undefined),
   "desktop.oauth.open": appPage<NonNullable<Desktop["oauth"]["open"]>>(REJECTS),

@@ -109,7 +109,7 @@ async function connect({ spaceId = "design", streamReplies = false, paused = fal
         const result = reply({
           userId: "viewer",
           spaceId: "design",
-          chatPreferences: { streamReplies },
+          chatPreferences: { streamReplies, notificationSounds: true },
         });
         const pending = delayedSettings;
         delayedSettings = undefined;
@@ -265,7 +265,7 @@ it("uses the signed-in Space without a web client and pins reads and sends to th
   f.action(send);
   await flush();
   expect(f.calls("threads/markRead").map((r) => r.input)).toEqual([
-    { botId: "a", displayedSeq: 4 },
+    { botId: "a", expectedThreadId: "one", displayedSeq: 4 },
   ]);
   expect(f.calls("threads/send").map((r) => r.input)).toEqual([
     { botId: "a", expectedThreadId: "one", clientNonce: "n", text: "Hello" },
@@ -593,7 +593,7 @@ it("sends only the changing reply until an edit or a new selection invalidates t
   const f = await connect({ streamReplies: true });
   f.ready();
   f.previewSource = "page";
-  expect(f.chat.alert("one:completion", "Review pending", "Done")).toBe(true);
+  expect(f.chat.alert("one", "Review pending", "completion", false)).toBe(true);
   await flush();
   f.action({ type: "select", ...studio });
   await flush();
@@ -901,8 +901,8 @@ const alert = { kind: "completion", spaceId: first.spaceId, ...studio, body: "Fi
 
 it("can turn previews off without losing ordinary notifications or manual chat", async () => {
   const f = await readyPanel();
-  expect(f.chat.alert("one", "Hello", "Studio")).toBe(false);
-  expect(f.chat.alert("one:completion", "Finished", "Done")).toBe(false);
+  expect(f.chat.alert("one", "Hello", "message", false)).toBe(false);
+  expect(f.chat.alert("one", "Finished", "completion", false)).toBe(false);
   f.frame({ type: "alert", alert });
   await flush();
   expect(f.loads("a")).toHaveLength(0);
@@ -912,14 +912,14 @@ it("can turn previews off without losing ordinary notifications or manual chat",
   f.previewSource = "background";
   f.frame({ type: "alert", alert });
   await flush();
-  expect(f.updates("alert")).toHaveLength(1);
+  expect(f.updates("alert")).toMatchObject([{ sound: true }]);
   f.action({ type: "close" });
   f.previewSource = undefined;
   f.frame({ type: "alert", alert });
   await flush();
   expect(f.updates("alert")).toHaveLength(1);
   f.previewSource = "page";
-  expect(f.chat.alert("one", "Hello", "Studio")).toBe(true);
+  expect(f.chat.alert("one", "Hello", "message", false)).toBe(true);
   expect(f.packets.at(-1)).toMatchObject({ type: "alert", ...studio, text: "Hello" });
 });
 
@@ -929,15 +929,12 @@ it("avoids duplicate previews and uses server alerts when macOS releases the hid
   f.frame({ type: "alert", alert });
   await flush();
   expect(f.packets).toHaveLength(1);
-  expect(f.chat.alert("unknown:completion", "Finished", "Done")).toBe(false);
-  expect(f.chat.alert("one:help", "Check", "Studio")).toBe(false);
-  expect(f.chat.alert("one", "Failed.", "Studio failed")).toBe(false);
-  expect(f.chat.alert("one", "Stopped.", "Studio stopped")).toBe(false);
-  expect(f.chat.alert("one:completion", "Finished", "Done")).toBe(true);
-  expect(f.chat.alert("two", "Important", "Travel")).toBe(false);
+  expect(f.chat.alert("unknown", "Finished", "completion", false)).toBe(false);
+  expect(f.chat.alert("one", "Finished", "completion", false)).toBe(true);
+  expect(f.chat.alert("two", "Important", "message", false)).toBe(false);
   f.action({ type: "close" });
   f.previewSource = "background";
-  expect(f.chat.alert("one:completion", "Finished", "Done")).toBe(false);
+  expect(f.chat.alert("one", "Finished", "completion", false)).toBe(false);
   for (const change of [
     { kind: "help" },
     { spaceId: "another" },
@@ -967,7 +964,7 @@ it("avoids duplicate previews and uses server alerts when macOS releases the hid
   expect(f.stop).toHaveBeenCalledOnce();
   expect(f.failed).toHaveBeenCalledOnce();
   f.previewSource = "page";
-  expect(f.chat.alert("one", "Fallback", "Studio")).toBe(false);
+  expect(f.chat.alert("one", "Fallback", "message", false)).toBe(false);
 });
 
 it("leaves completion notices to the browser while the panel is showing a conversation", async () => {
@@ -976,15 +973,15 @@ it("leaves completion notices to the browser while the panel is showing a conver
   f.action({ type: "select", ...studio });
   await flush();
   expect(f.updates("thread")).toMatchObject([{ type: "thread", threadId: "one" }]);
-  expect(f.chat.alert("one:completion", "Review pending", "Done")).toBe(false);
+  expect(f.chat.alert("one", "Review pending", "completion", false)).toBe(false);
   f.action({ type: "close" });
-  expect(f.chat.alert("one:completion", "Review pending", "Done")).toBe(true);
+  expect(f.chat.alert("one", "Review pending", "completion", false)).toBe(true);
 });
 
 it("preserves a non-message completion without inventing a transcript row", async () => {
   const f = await readyPanel();
   f.previewSource = "page";
-  expect(f.chat.alert("one:completion", "Review pending", "Done")).toBe(true);
+  expect(f.chat.alert("one", "Review pending", "completion", false)).toBe(true);
   await flush();
   expect(f.packets.at(-1)).toMatchObject({
     type: "preview",
@@ -992,10 +989,10 @@ it("preserves a non-message completion without inventing a transcript row", asyn
     messages: [{ text: "ready" }],
   });
   f.nextPage.set("a", snapshot(studio, { cursor: 0, messages: [] }));
-  expect(f.chat.alert("one:completion", "Review pending", "Done")).toBe(true);
+  expect(f.chat.alert("one", "Review pending", "completion", false)).toBe(true);
   await flush();
   expect(f.packets.at(-1)).toMatchObject({ type: "preview", separateNotice: true, messages: [] });
-  expect(f.chat.alert("one:completion", "rea…", "Done")).toBe(true);
+  expect(f.chat.alert("one", "rea…", "completion", false)).toBe(true);
   await flush();
   expect(f.packets.at(-1)?.type).toBe("preview");
   expect(f.updates("preview").at(-1)?.separateNotice).toBeUndefined();
@@ -1017,7 +1014,7 @@ it("prepares the full accepted reply and its history without hovering or claimin
       padding: "x".repeat(2 * 1024 * 1024),
     }),
   );
-  expect(f.chat.alert("one:completion", "short", "Done")).toBe(true);
+  expect(f.chat.alert("one", "short", "completion", false)).toBe(true);
   await flush();
   expect(f.loads("a")).toHaveLength(1);
   expect(f.loads("b")).toHaveLength(0);
@@ -1055,7 +1052,7 @@ it("shares an unfinished notification read with the first selection and only aut
   const f = await readyPanel();
   f.previewSource = "page";
   f.nextPage.set("a", withPictures());
-  expect(f.chat.alert("one:completion", "Photo", "Done")).toBe(true);
+  expect(f.chat.alert("one", "Photo", "completion", false)).toBe(true);
   await flush();
   f.photo.mockResolvedValueOnce(uploaded());
   f.action(picture);
@@ -1066,7 +1063,7 @@ it("shares an unfinished notification read with the first selection and only aut
   await flush();
   expect(f.packets.at(-1)).toMatchObject({ type: "image", messageId: "n", data: icon });
   const release = f.hold("a");
-  expect(f.chat.alert("one:completion", "Next reply", "Done")).toBe(true);
+  expect(f.chat.alert("one", "Next reply", "completion", false)).toBe(true);
   f.action(latest);
   await flush();
   expect(f.photo).toHaveBeenCalledOnce();
@@ -1084,7 +1081,7 @@ it("invalidates an outstanding alert read only when its own conversation changes
   const f = await readyPanel();
   f.previewSource = "page";
   const old = f.hold("a");
-  expect(f.chat.alert("one:completion", "short", "Done")).toBe(true);
+  expect(f.chat.alert("one", "short", "completion", false)).toBe(true);
   await flush();
   await f.setBots([first, { ...second, preview: "Elsewhere" }]);
   expect(f.loads("a")).toHaveLength(1);
@@ -1100,7 +1097,7 @@ it.each(["close", "rotate", "logout"])("drops a delayed alert read after %s", as
   const f = await readyPanel();
   f.previewSource = "page";
   const late = f.hold("a");
-  expect(f.chat.alert("one:completion", "refreshed", "Done")).toBe(true);
+  expect(f.chat.alert("one", "refreshed", "completion", false)).toBe(true);
   await flush();
   const request = f.loads("a")[0]!;
   expect(request.signal.aborted).toBe(false);

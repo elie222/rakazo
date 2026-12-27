@@ -64,22 +64,12 @@ export function installMiniChat(tray: Tray) {
     return connection.target.page ? "page" : "background";
   }
 
-  function updateHandoff() {
-    const page = connection?.target.page;
-    if (page && !page.isDestroyed())
-      page.send(
-        "desktop.miniChat.ready",
-        !!connection?.client?.ready && previewSource() === "page",
-      );
-  }
-
   function stopClient() {
     if (!connection) return;
     connection.removeHeaders?.();
     connection.removeHeaders = undefined;
     connection.client?.dispose();
     connection.client = undefined;
-    updateHandoff();
   }
 
   function disconnect() {
@@ -143,9 +133,7 @@ export function installMiniChat(tray: Tray) {
         previewSource,
         coverTray: tray.coverTray,
         changed() {
-          if (connection !== owner) return;
-          updateHandoff();
-          tray.refreshMenu();
+          if (connection === owner) tray.refreshMenu();
         },
         failed,
         start,
@@ -183,18 +171,18 @@ export function installMiniChat(tray: Tray) {
     tray.refreshMenu();
   });
 
-  handleIpc("desktop.miniChat.alert", ({ sender }, tag, body, title) => {
+  handleIpc("desktop.miniChat.alert", ({ sender }, threadId, body, kind, sound) => {
     if (
       connection?.target.page !== sender ||
-      typeof tag !== "string" ||
-      tag.length > 267 ||
+      typeof threadId !== "string" ||
+      threadId.length > 256 ||
       typeof body !== "string" ||
       body.length > 1024 ||
-      typeof title !== "string" ||
-      title.length > 512
+      (kind !== "message" && kind !== "completion") ||
+      typeof sound !== "boolean"
     )
       return false;
-    return connection.client?.alert(tag, body, title) ?? false;
+    return connection.client?.alert(threadId, body, kind, sound) ?? false;
   });
 
   const offLocale = onDesktopLocaleChange(() => connection?.client?.showRoster());
@@ -226,7 +214,6 @@ export function installMiniChat(tray: Tray) {
         if (desktop.quitting) return;
         if (saved) preferences = { ...preferences, [key]: value };
         tray.refreshMenu();
-        updateHandoff();
       });
     },
     get ready() {

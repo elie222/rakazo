@@ -108,9 +108,10 @@ final class MiniChat: NSObject, NSApplicationDelegate {
       guard pendingRestore == nonce, chat.stage == .hidden else { return }
       pendingRestore = nil
       waitForPaint()
-    case .alert(let bounds, let key, let text):
+    case .alert(let bounds, let key, let text, let sound):
       guard chat.bots.contains(where: { $0.key == key }) else { return }
       if chat.stage == .hidden { place(under: bounds, chat: chat) }
+      if sound { NSSound(named: "Glass")?.play() }
       chat.notify(botId: key.bot, threadId: key.thread, text: text)
     case .preview(let snapshot):
       chat.preload(snapshot)

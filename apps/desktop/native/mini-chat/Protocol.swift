@@ -74,7 +74,7 @@ struct Update: Decodable {
     case roster([Bot], Labels)
     case toggle(Anchor)
     case restored(String)
-    case alert(Anchor, ConversationKey, String)
+    case alert(Anchor, ConversationKey, String, Bool)
     case preview(Transcript)
     case thread(Transcript)
     case image(ImageKey, String?)
@@ -86,7 +86,7 @@ struct Update: Decodable {
   let event: Event
 
   private enum Keys: CodingKey {
-    case type, session, bots, labels, anchor, botId, threadId, text, nonce, message, data, older,
+    case type, sound, session, bots, labels, anchor, botId, threadId, text, nonce, message, data, older,
       seq
   }
 
@@ -106,7 +106,7 @@ struct Update: Decodable {
     case "alert":
       event = .alert(
         try fields.decode(Anchor.self, forKey: .anchor),
-        ConversationKey(bot: try string(.botId), thread: try string(.threadId)), try string(.text))
+        ConversationKey(bot: try string(.botId), thread: try string(.threadId)), try string(.text), try fields.decode(Bool.self, forKey: .sound))
     case "preview":
       event = .preview(try Transcript(from: decoder))
     case "thread":
