@@ -1,5 +1,5 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
-import { containsRandomToken, containsSecret, looksLikeCredential } from "@rakazo/core";
+import { containsSecret, looksLikeCredential } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { readCodeModeActivity } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -55,16 +55,18 @@ export function secretFinder(secrets: string[]): (script: Script) => boolean {
 /**
  * The values every run of this owner hides, read as a run reads them: a damaged item is logged and
  * left out. Throws while the vault can't be reached, which a run starts without noticing when an
- * outside store keeps the values.
+ * outside store keeps the values; after one outage the store is not asked for the other items.
  */
 export async function savedSecrets(prisma: PrismaClient, store: ScriptStore, owner: Owner) {
   let outage: unknown;
   const watched: ScriptStore = {
-    load: (ciphertext, context) =>
-      store.load(ciphertext, context).catch((error: unknown) => {
+    load: async (ciphertext, context) => {
+      if (outage) throw outage;
+      return store.load(ciphertext, context).catch((error: unknown) => {
         if (!isUnreadableVaultValue(error)) outage = error;
         throw error;
-      }),
+      });
+    },
   };
   const [logins, commands] = await Promise.all([
     loadLoginPasswordRedactions(prisma, watched, owner),
@@ -83,8 +85,7 @@ export function scriptSource(load: () => Promise<string[]>) {
   let finder: Promise<ReturnType<typeof secretFinder> | undefined> | undefined;
   return async (code: string | null) => {
     if (!code) return null;
-    for (const text of [code, plainCode(code)])
-      if (looksLikeCredential(text) || containsRandomToken(text)) return null;
+    if ([code, plainCode(code)].some(looksLikeCredential)) return null;
     finder ??= bestEffort(
       "script.load_secrets",
       load().then((secrets) => secretFinder(secrets.filter(longEnough))),

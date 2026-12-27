@@ -82,7 +82,8 @@ export function RoutineRunHistory({ routineId }: { routineId: string }) {
   const history = useRoutineHistory(routineId);
   const runs = history.data ? mergeRoutineRunPages(history.data.pages) : null;
   // After a failed refresh the script may be one the server now withholds.
-  const script = history.isRefetchError ? undefined : history.data?.pages[0]?.script;
+  const script =
+    history.isRefetchError && !history.isFetching ? undefined : history.data?.pages[0]?.script;
   // A routine that has never run has no history to show.
   if (runs?.length === 0 && !history.isError) return null;
 

@@ -2,6 +2,7 @@ import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import { encodeExternalLoginReference } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { VAULT_UNLOCK_CONCURRENCY } from "../secrets/vault/vault-access.js";
 import { readRoutineScript } from "./routine-script.js";
 import { savedSecrets, secretFinder, visibleCodeModeActivity } from "./script-source.js";
 
@@ -185,10 +186,25 @@ describe("reading a routine's saved script", () => {
       expect(await activity()).toBeNull();
     }
   });
-  it("withholds unprefixed tokens and unavailable vault checks on both reads", async () => {
-    const token = read([{ code: `return '${"a1BC29defZ".repeat(4)}'` }]);
-    expect((await token.result())?.code).toBeNull();
-    expect(await token.activity()).toBeNull();
+  it("shows a script naming a Google Sheet by its ID, not one holding a known token", async () => {
+    const sheet = "return { spreadsheet_id: '1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms' }";
+    const token = `return 'ghp_${"a1B2".repeat(10)}'`;
+    for (const code of [sheet, token]) {
+      const { result, activity } = read([{ code }]);
+      const expected = code === sheet ? code : null;
+      expect((await result())?.code).toBe(expected);
+      expect(await activity()).toBe(expected);
+    }
+  });
+  it("stops asking an unreachable store after its first outage", async () => {
+    const { result, credentials, store } = read([{}]);
+    credentials.mockResolvedValue(Array.from({ length: 100 }, () => item("login")));
+    store.load.mockRejectedValue(new SecretStoreUnavailableError());
+    expect((await result())?.code).toBeNull();
+    // Only the first batch of each of the two readers.
+    expect(store.load.mock.calls.length).toBeLessThanOrEqual(2 * VAULT_UNLOCK_CONCURRENCY);
+  });
+  it("withholds the script on both reads while the vault can't be checked", async () => {
     const safe = read([{}]);
     safe.credentials.mockRejectedValue(new Error("unavailable"));
     expect((await safe.result())?.code).toBeNull();

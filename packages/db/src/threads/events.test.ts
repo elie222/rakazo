@@ -6099,6 +6099,31 @@ describe("claimSteering", () => {
 });
 
 describe("clearThread", () => {
+  it("runs again after a transaction conflict and announces the clear once", async () => {
+    const fanout = new TestFanout();
+    const publish = vi.spyOn(fanout, "publish");
+    const $transaction = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error("deadlock detected"), { code: "P2034" }))
+      .mockResolvedValue({
+        event: { ...event(0), type: "thread.cleared" },
+        userId: null,
+        cancelledRunIds: [],
+        scriptsRemoved: false,
+        historyCompactionGeneration: 0,
+        removedStorageKeys: [],
+      });
+    await expect(
+      clearThread(
+        { $transaction } as unknown as PrismaClient,
+        { spaceId: "workspace-1", threadId: "thread-1", botId: "bot-1" },
+        fanout,
+      ),
+    ).resolves.toMatchObject({ event: { type: "thread.cleared" } });
+    expect($transaction).toHaveBeenCalledTimes(2);
+    expect(publish).toHaveBeenCalledOnce();
+  });
+
   it("releases the computer execution lease without dropping the computer", async () => {
     const fanout = new TestFanout();
     const publish = vi.spyOn(fanout, "publish");

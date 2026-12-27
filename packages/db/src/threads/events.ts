@@ -326,12 +326,8 @@ export function createThreadEvents(
   };
 }
 
-export async function clearThread(
-  prisma: PrismaClient,
-  input: ClearThreadInput,
-  realtime?: RealtimeFanout,
-): Promise<ClearThreadResult> {
-  const committed = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+function clearThreadOnce(prisma: PrismaClient, input: ClearThreadInput) {
+  return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     // Group before thread, the order every group writer uses (see lockSpaceGroup).
     if (input.groupId) {
       await tx.$queryRaw`
@@ -437,6 +433,14 @@ export async function clearThread(
       removedStorageKeys: screenshots.map((row) => row.storageKey),
     };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
+}
+
+export async function clearThread(
+  prisma: PrismaClient,
+  input: ClearThreadInput,
+  realtime?: RealtimeFanout,
+): Promise<ClearThreadResult> {
+  const committed = await withTransactionRetry(() => clearThreadOnce(prisma, input));
   await notifyRealtime(realtime, committed.event.threadId, committed.event.seq);
   if (committed.scriptsRemoved || committed.cancelledRunIds.length > 0)
     await publishSpaceChange(realtime, input.spaceId, "runs");
