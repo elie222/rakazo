@@ -3506,6 +3506,124 @@ describe("answerRunInput approvals", () => {
     },
   );
 
+  it("approves and allows the edited recipients on a send_email outgoing draft card", async () => {
+    const original = {
+      to: ["owner@example.test"],
+      cc: ["copy@example.test"],
+      subject: "Report",
+      text: "First draft",
+    };
+    const edited = {
+      kind: "email" as const,
+      to: "owner@example.test, extra@example.test",
+      cc: "newcc@example.test",
+      subject: "Updated report",
+      body: "Revised draft",
+    };
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+      message: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "message-1",
+          blocks: [
+            {
+              kind: "ask",
+              approvalEffectId: "effect-1",
+              text: "Email",
+              status: "pending",
+              emailRecipients: ["copy@example.test"],
+              outgoingDraft: {
+                source: "Email",
+                keys: { to: "to", cc: "cc", subject: "subject", body: "text" },
+                values: {
+                  kind: "email",
+                  to: "owner@example.test",
+                  cc: "copy@example.test",
+                  subject: "Report",
+                  body: "First draft",
+                },
+              },
+              actions: [
+                { id: "allow", label: "Send" },
+                { id: "always", label: "Allow recipients for this bot" },
+                { id: "deny", label: "Discard" },
+              ],
+            },
+          ],
+        }),
+        update: vi.fn().mockResolvedValue({ id: "message-1" }),
+      },
+      run: {
+        findFirst: vi
+          .fn()
+          .mockResolvedValue({ botId: "bot-1", userId: "user-1", taskId: "task-1" }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUnique: vi.fn().mockResolvedValue({ userId: "user-1", status: "queued" }),
+      },
+      task: { update: vi.fn(), updateMany: vi.fn() },
+      externalEffect: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "effect-1",
+          status: "intended",
+          kind: "send_email",
+          request: original,
+          batchActions: null,
+        }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      user: { findUnique: async () => ({ botEmailOwnerApprovals: true }) },
+      botEmailAddress: { findFirst: async () => ({ allowedRecipients: [] }), update: vi.fn() },
+      space: {
+        findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
+      },
+      thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
+      event: {
+        create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
+          ...event(data.seq),
+          type: data.type,
+        })),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+
+    await expect(
+      answerRunInput(
+        prisma,
+        {
+          spaceId: "workspace-1",
+          threadId: "thread-1",
+          runId: "run-1",
+          messageId: "message-1",
+          answeredByUserId: "user-1",
+          answer: JSON.stringify({ outgoingDraft: edited, always: true }),
+        },
+        new TestFanout(),
+      ),
+    ).resolves.toBe(true);
+
+    const expectedRecipients = ["owner@example.test", "extra@example.test", "newcc@example.test"];
+    expect(tx.externalEffect.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          status: "approved",
+          approvedEmailRecipients: expectedRecipients,
+          request: {
+            to: ["owner@example.test", "extra@example.test"],
+            cc: ["newcc@example.test"],
+            subject: "Updated report",
+            text: "Revised draft",
+          },
+        },
+      }),
+    );
+    expect(tx.botEmailAddress.update).toHaveBeenCalledWith({
+      where: { botId: "bot-1" },
+      data: { allowedRecipients: expectedRecipients },
+    });
+  });
+
   it("records one-time approval when answering always on an older MCP resume card", async () => {
     const tx = await answerScopedApproval("always");
     expect(tx.externalEffect.updateMany).toHaveBeenCalledWith({
