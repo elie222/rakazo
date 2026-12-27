@@ -32,7 +32,7 @@ test "two clicks in one batch only request the same history page once" {
 }
 
 test "cloud sign in never submits the demo account and requires a requested code" {
-    let s=State {cloud:true,email:"demo@example.test"}
+    let s=State {cloud:true,access:Access {password:true,otp:true},email:"demo@example.test"}
     let _=update(mut s,Event {action:"demo",value:"",status:0})
     assert s.out.is_empty() && !s.signing
     let _=update(mut s,Event {action:"email-code",value:"",status:0})
@@ -46,4 +46,32 @@ test "cloud sign in never submits the demo account and requires a requested code
     let _=update(mut s,Event {action:"0/session",value:"",status:200})
     let _=update(mut s,Event {action:"logout",value:"",status:0})
     assert s.cloud && !s.signed && !s.code && s.email.is_empty()
+    assert s.access.password && s.access.otp && s.out.len()==1 && s.out[0].key=="bye"
+}
+
+test "registration honors deployment restrictions and waits for mailbox proof without a session" {
+    let s=State {cloud:true,email:"person@example.test"}
+    assert update(mut s,Event {action:"0/probe",status:200,value:r#"{"passwordAuth":true,"registrationOpen":false}"#})
+    for key in ["signup","forgot","email-code"] {assert !update(mut s,Event {action:key.clone(),status:0,value:""})}
+    assert s.out.is_empty()
+    assert update(mut s,Event {action:"0/probe",status:200,value:r#"{"passwordAuth":true}"#})
+    assert update(mut s,Event {action:"signup",status:0,value:""})
+    s.access.name="Reader"
+    s.password="fixture password"
+    assert update(mut s,Event {action:"signin",status:0,value:""})
+    assert s.out[0].path=="/api/auth/sign-up/email"
+    assert s.password.is_empty()
+    assert update(mut s,Event {action:"0/session",status:202,value:r#"{"token":null}"#})
+    assert !s.signed && !s.access.creating && !s.signing && s.out.len()==1
+}
+
+test "password recovery submits only the address and the server reset destination" {
+    let s=State {email:" user@example.test ",password:"ignored"}
+    assert update(mut s,Event {action:"0/probe",status:200,value:r#"{"passwordAuth":true,"passwordReset":true,"resetUrl":"https://example.test/reset-password"}"#})
+    assert update(mut s,Event {action:"forgot",status:0,value:""})
+    assert s.out[0].body==r#"{"email":"user@example.test","redirectTo":"https://example.test/reset-password"}"#
+    assert s.password.is_empty()
+    assert !update(mut s,Event {action:"forgot",status:0,value:""})
+    assert update(mut s,Event {action:"0/reset-sent",status:200,value:""})
+    assert !s.signed && !s.signing
 }

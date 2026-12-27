@@ -18,7 +18,8 @@ priv fn cloud_open(r:Request, token:str) -> Option<CloudCall> needs {std.sys.Pro
     if !token.is_empty() {config.push("header = ${quote("Authorization: Bearer $token")}\n")}
     if !r.space.is_empty() {config.push("header = ${quote("x-rakazo-space-id: ${r.space}")}\n")}
     if r.path.ends_with("/subscribe") {config.push("header = \"Accept: text/event-stream\"\n")}
-    if r.path!="/api/auth/get-session" {config.push("data-raw = ${quote(r.body)}\n")}
+    if r.path=="/api/auth/sign-up/email" {config.push("header = \"x-rakazo-signup-surface: desktop\"\n")}
+    if r.path!="/api/auth/capabilities" {config.push("data-raw = ${quote(r.body)}\n")}
     let child=std.sys.spawn_io(cmd,std.sys.SpawnOptions.piped()) ?? {return .None}
     let bytes=std.bytes.of_str(config)
     if (try child.write_all(bytes.view_of())) is .Err(_) {child.abort();return .None}
@@ -86,7 +87,7 @@ priv fn cloud_pump(mut calls:Vec<CloudCall>,mut token:str,mut s:State) needs {st
         }
         if key.ends_with("/session") && status==200 {
             token=c.candidate.clone()
-            if token.is_empty() {status=401}
+            if token.is_empty() {status=202}
         }
         if key.ends_with("/live") || key.ends_with("/notices") {if status==200 {status=0}}
         s.pending.push(Event {action:key.clone(),status,value:std.text.from_utf8(c.flight.bytes) ?? ""})

@@ -54,6 +54,7 @@ priv fn drive(mut d: Driver, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut s: Sta
         w.input_with(mut s,.Wheel {x:140.0,y:300.0,dy:dy.to_f32()},draw,on)
     } else if get(data, "text").as_str() is .Some(value) {
         let id = if field(data, "field") == "search" { ui.key("window").child("root").child("sidebar").child("top").child("filter") }
+        else if field(data,"field").starts_with("account-") {ui.key("window").child("root").child("login").child("form").child(std.text.strip_prefix(field(data,"field"),"account-") ?? "")}
         else if field(data,"field")=="remote" {ui.key("window").child("root").child("chat").child("work").child("remote-controls").child("input")}
         else if field(data,"field")=="group" {ui.key("window").child("root").child("organize").child("name")}
         else if field(data,"field")=="organization" {ui.key("window").child("organize-shade").child("dialog").child("content").child("name")}
