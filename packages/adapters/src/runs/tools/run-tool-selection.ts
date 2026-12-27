@@ -1,5 +1,5 @@
 import type { ConnectorRoute, ConnectorTool, DevSandboxProviderMethods } from "@rakazo/adapter-kit";
-import type { BotMessageIntent } from "@rakazo/contracts";
+import type { BotMessageIntent, TeamChatAccess } from "@rakazo/contracts";
 import {
   disabledBuiltinToolSet,
   FLEET_TOOL_NAMES,
@@ -224,6 +224,19 @@ export const NON_OWNER_CHAT_ALLOWED_TOOLS: ReadonlySet<string> = new Set([
   DELETE_TEAM_CHAT_MESSAGE,
 ]);
 
+/**
+ * Additional read-only knowledge tools offered in a team-chat room whose owner opted into
+ * sharing the bot's knowledge (memory, notes, skills, collections, and pages) with others.
+ */
+export const NON_OWNER_CHAT_KNOWLEDGE_TOOLS: ReadonlySet<string> = new Set([
+  "recall_memory",
+  "reflect_memory",
+  "scratchpad_list",
+  "skill_read",
+  "collections",
+  "save_page",
+]);
+
 export function selectBuiltinToolsForRun(options: {
   calendarEnabled?: boolean;
   phoneCallsEnabled?: boolean;
@@ -268,6 +281,8 @@ export function selectBuiltinToolsForRun(options: {
   /** The name of the deployment's credential proxy, when it has one. */
   credentialProxy?: string;
   messagingChannelRun: boolean;
+  /** Non-owner access granted by the room's policy ("channel" by default). */
+  teamChatAccess?: TeamChatAccess;
   /** Hanging up is only offered to a turn the caller spoke on a live call. */
   voiceCall?: boolean;
   /** Built-in names this bot turned off. Unknown names are ignored. */
@@ -417,7 +432,10 @@ export function selectBuiltinToolsForRun(options: {
       (options.teamChatCapabilities?.broadcastReply || tool.name !== BROADCAST_TEAM_CHAT_REPLY) &&
       (options.teamChatCapabilities?.messageLinks || tool.name !== GET_TEAM_CHAT_MESSAGE_LINK) &&
       (options.teamChatCapabilities?.deleteOwnMessage || tool.name !== DELETE_TEAM_CHAT_MESSAGE) &&
-      (!options.messagingChannelRun || NON_OWNER_CHAT_ALLOWED_TOOLS.has(tool.name)),
+      (!options.messagingChannelRun ||
+        NON_OWNER_CHAT_ALLOWED_TOOLS.has(tool.name) ||
+        (Boolean(options.teamChatAccess && options.teamChatAccess !== "channel") &&
+          NON_OWNER_CHAT_KNOWLEDGE_TOOLS.has(tool.name))),
   );
   const routed =
     options.hasTeammates !== false && offered.some((tool) => tool.name === "create_child_routine")

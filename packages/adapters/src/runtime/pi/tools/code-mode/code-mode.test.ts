@@ -103,7 +103,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       secrets: [],
       state,
       deps: {
-        prisma: { run: { findFirst: async () => ({ status: "completed", task: { ...state } }) } },
+        prisma: { run: { findFirst: async () => ({ status: "completed", ...state }) } },
       },
     } as unknown as RunContext;
     const first = hostFor(async () => ({ subject: "Yesterday" }));
@@ -187,7 +187,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       secrets: [],
       state,
       deps: {
-        prisma: { run: { findFirst: async () => ({ status: "completed", task: { ...state } }) } },
+        prisma: { run: { findFirst: async () => ({ status: "completed", ...state }) } },
       },
     } as unknown as RunContext;
     const mcpRunner = {

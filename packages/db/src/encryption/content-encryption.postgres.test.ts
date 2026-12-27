@@ -14,7 +14,7 @@ import { codeModeRecorder, readCodeModeActivity } from "../threads/code-mode.js"
 import { appendEventInTransaction } from "../threads/events.js";
 import { createThreadMessage, createThreadMessageInTransaction } from "../threads/messages.js";
 import { claimSteering } from "../threads/thread-steering.js";
-import { ContentDecryptionError } from "./content-crypto.js";
+import { ContentDecryptionError, encryptText } from "./content-crypto.js";
 import { contentEncryptionOf, measureContentRead } from "./content-encryption.js";
 import { LocalKeyProvider, masterKeysFromEnv } from "./content-keys.js";
 import {
@@ -52,11 +52,13 @@ describePostgres("content encryption (PostgreSQL)", () => {
   }
   it("previews an encrypted undelivered peer answer ahead of an older ordinary reply", () =>
     runAsSystem("test fixture", async () => {
-      const task = await prisma.task.create({
-        data: { ...scope, prompt: "Check the date", status: "completed" },
-      });
       const run = await prisma.run.create({
-        data: { ...scope, taskId: task.id, trigger: "bot_message", status: "completed" },
+        data: {
+          ...scope,
+          prompt: "Check the date",
+          trigger: "bot_message",
+          status: "completed",
+        },
       });
       await createThreadMessage(prisma, {
         threadId,
@@ -183,13 +185,12 @@ describePostgres("content encryption (PostgreSQL)", () => {
 
   it("opens sealed Code Mode records only for the originating message owner and thread", () =>
     runAsSystem("activity fixture", async () => {
-      const task = await prisma.task.create({
-        data: { ...scope, prompt: "test", status: "completed" },
-      });
+      const task = { id: crypto.randomUUID(), ...scope, prompt: "test", status: "completed" };
       const run = await prisma.run.create({
         data: {
           ...scope,
           taskId: task.id,
+          prompt: task.prompt,
           trigger: "user",
           status: "completed",
           leaseOwner: "worker",
@@ -216,21 +217,21 @@ describePostgres("content encryption (PostgreSQL)", () => {
       expect(await readCodeModeActivity(prisma, scope, message.id, threadId)).toEqual([]);
       await codeModeRecorder(prisma, run, "worker", 2)(item);
       expect(
-        (await raw.query('SELECT "codeModeActivity" FROM tasks WHERE id=$1', [task.id])).rows[0]
-          .codeModeActivity,
+        (await raw.query('SELECT "codeModeActivity" FROM runs WHERE "taskId"=$1', [task.id]))
+          .rows[0].codeModeActivity,
       ).toMatch(/^rkz1:/);
       expect(await readCodeModeActivity(prisma, scope, message.id, threadId)).toEqual([item]);
       expect(
         await readCodeModeActivity(prisma, { ...scope, userId: "other" }, message.id, threadId),
       ).toEqual([]);
       expect(await readCodeModeActivity(prisma, scope, message.id, "other")).toEqual([]);
-      await prisma.task.update({ where: { id: task.id }, data: { createdAt: new Date(0) } });
+      await prisma.run.update({ where: { taskId: task.id }, data: { createdAt: new Date(0) } });
       expect(await readCodeModeActivity(prisma, scope, message.id, threadId)).toEqual([]);
       await createChatHistoryPruner(prisma, null)();
       expect(
         (
-          await prisma.task.findUniqueOrThrow({
-            where: { id: task.id },
+          await prisma.run.findUniqueOrThrow({
+            where: { taskId: task.id },
             select: { codeModeActivity: true },
           })
         ).codeModeActivity,
@@ -239,39 +240,46 @@ describePostgres("content encryption (PostgreSQL)", () => {
 
   it("seals saved scripts on completion and only opens them for explicit run lookups", () =>
     runAsSystem("routine fixture", async () => {
-      const task = await prisma.task.create({
-        data: { ...scope, prompt: "daily", status: "running" },
-      });
+      const task = { id: crypto.randomUUID(), ...scope, prompt: "daily", status: "running" };
       const run = await prisma.run.create({
-        data: { ...scope, taskId: task.id, trigger: "routine", status: "completed" },
+        data: {
+          ...scope,
+          taskId: task.id,
+          prompt: task.prompt,
+          trigger: "routine",
+          status: "completed",
+        },
       });
       const routineScript = JSON.stringify({ code: "return 'fixture'" });
-      await prisma.task.updateMany({
-        where: { id: task.id, threadId, botId },
+      await prisma.run.updateMany({
+        where: { taskId: task.id, threadId, botId },
         data: { status: "completed", routineScript },
       });
       expect(
-        (await raw.query('SELECT "routineScript" FROM tasks WHERE id = $1', [task.id])).rows[0]
+        (await raw.query('SELECT "routineScript" FROM runs WHERE "taskId" = $1', [task.id])).rows[0]
           .routineScript,
       ).toMatch(/^rkz1:/);
-      expect(await prisma.task.findUnique({ where: { id: task.id } })).not.toHaveProperty(
+      expect(await prisma.run.findUnique({ where: { taskId: task.id } })).not.toHaveProperty(
         "routineScript",
       );
       const previous = await prisma.run.findFirst({
         where: { id: run.id },
-        select: { task: { select: { routineScript: true } } },
+        select: { routineScript: true },
       });
-      expect(previous?.task.routineScript).toBe(routineScript);
+      expect(previous?.routineScript).toBe(routineScript);
     }));
 
   it("claims steering from sealed message blocks without a second copy of the text", () =>
     runAsSystem("test fixture", async () => {
-      const task = await prisma.task.create({
-        data: { ...scope, prompt: "work", status: "running" },
-      });
       const lease = { leaseOwner: "worker", leaseFence: 1 };
       const run = await prisma.run.create({
-        data: { ...scope, ...lease, taskId: task.id, trigger: "message", status: "running" },
+        data: {
+          ...scope,
+          ...lease,
+          prompt: "work",
+          trigger: "message",
+          status: "running",
+        },
       });
       const text = "Steer toward KESTREL-225";
       const message = await createThreadMessage(prisma, {
@@ -706,60 +714,91 @@ describePostgres("content encryption (PostgreSQL)", () => {
       await prisma.message.delete({ where: { id }, select: { id: true } });
     }));
 
+  it("opens an unchanged task ciphertext after its move to a differently identified run", () =>
+    runAsSystem("test fixture", async () => {
+      const taskId = crypto.randomUUID();
+      const id = crypto.randomUUID();
+      const key = await contentEncryptionOf(prisma)!.ring.current(spaceId);
+      const prompt = encryptText(
+        key,
+        { table: "tasks", column: "prompt", rowId: taskId, owner: threadId },
+        "Original instructions",
+      );
+      await raw.query(
+        `INSERT INTO runs (id, "taskId", trigger, "spaceId", "botId", "threadId", "userId", prompt, status, "updatedAt")
+         VALUES ($1, $2, 'user', $3, $4, $5, $6, $7, 'queued', now())`,
+        [id, taskId, spaceId, botId, threadId, userId, prompt],
+      );
+      await expect(
+        prisma.run.findUniqueOrThrow({ where: { taskId }, select: { id: true, prompt: true } }),
+      ).resolves.toEqual({ id, prompt: "Original instructions" });
+      await prisma.run.delete({ where: { id } });
+    }));
+
   it("encrypts the text that starts a run, reads older plaintext and migrates it both ways", () =>
     runAsSystem("test fixture", async () => {
       const stored = async (id: string) =>
-        (await raw.query<{ prompt: string }>(`SELECT prompt FROM tasks WHERE id = $1`, [id]))
+        (await raw.query<{ prompt: string }>(`SELECT prompt FROM runs WHERE "taskId" = $1`, [id]))
           .rows[0]!.prompt;
-      const task = await prisma.task.create({
+      const task = {
+        id: crypto.randomUUID(),
+        spaceId,
+        botId,
+        threadId,
+        userId,
+        prompt: "Log in with KESTREL-4471",
+        status: "queued",
+      };
+      const created = await prisma.run.create({
         data: {
-          spaceId,
-          botId,
-          threadId,
-          userId,
-          prompt: "Log in with KESTREL-4471",
-          status: "queued",
+          ...scope,
+          taskId: task.id,
+          prompt: task.prompt,
+          status: task.status,
+          trigger: "user",
         },
       });
-      expect(task.prompt).toBe("Log in with KESTREL-4471");
+      expect(created).not.toHaveProperty("prompt");
       expect(await stored(task.id)).toMatch(/^rkz1:/);
       expect(await stored(task.id)).not.toContain("KESTREL");
-      await prisma.task.update({
-        where: { id: task.id },
+      await prisma.run.update({
+        where: { taskId: task.id },
         data: { prompt: "Answer: KESTREL-4472" },
         select: { id: true },
       });
       expect(await stored(task.id)).not.toContain("KESTREL");
       const nested = await prisma.thread.findUnique({
         where: { id: threadId },
-        select: { tasks: { where: { id: task.id }, select: { prompt: true } } },
+        select: { runs: { where: { taskId: task.id }, select: { prompt: true } } },
       });
-      expect(nested?.tasks).toEqual([{ prompt: "Answer: KESTREL-4472" }]);
+      expect(nested?.runs).toEqual([{ prompt: "Answer: KESTREL-4472" }]);
 
       const legacy = `enc-task-plain-${suffix}`;
-      // As the previous release stores it.
+      // A plaintext prompt after the backfill.
       await raw.query(
-        `INSERT INTO tasks (id, "spaceId", "botId", "threadId", "userId", prompt, status, "updatedAt")
-         VALUES ($1, $2, $3, $4, $5, 'Book the OSPREY table', 'queued', now())`,
+        `INSERT INTO runs (id, "taskId", trigger, "spaceId", "botId", "threadId", "userId", prompt, status, "updatedAt")
+         VALUES ($1, $1, 'user', $2, $3, $4, $5, 'Book the OSPREY table', 'queued', now())`,
         [legacy, spaceId, botId, threadId, userId],
       );
       const plaintext = async () =>
         (await contentEncryptionStatus(prisma)).tables.find((t) => t.table === "tasks")!.plaintext;
       expect(await plaintext()).toBeGreaterThan(0);
-      expect((await prisma.task.findUnique({ where: { id: legacy } }))?.prompt).toBe(
-        "Book the OSPREY table",
-      );
+      expect(
+        (await prisma.run.findUnique({ where: { taskId: legacy }, select: { prompt: true } }))
+          ?.prompt,
+      ).toBe("Book the OSPREY table");
       await migrateContent(prisma, { mode: "encrypt" });
       expect(await stored(legacy)).toMatch(/^rkz1:/);
       expect(await stored(legacy)).not.toContain("OSPREY");
-      expect((await prisma.task.findUnique({ where: { id: legacy } }))?.prompt).toBe(
-        "Book the OSPREY table",
-      );
+      expect(
+        (await prisma.run.findUnique({ where: { taskId: legacy }, select: { prompt: true } }))
+          ?.prompt,
+      ).toBe("Book the OSPREY table");
       await migrateContent(prisma, { mode: "decrypt" });
       expect(await stored(legacy)).toBe("Book the OSPREY table");
       expect(await stored(task.id)).toBe("Answer: KESTREL-4472");
       await migrateContent(prisma, { mode: "encrypt" });
-      await prisma.task.deleteMany({ where: { id: { in: [task.id, legacy] } } });
+      await prisma.run.deleteMany({ where: { taskId: { in: [task.id, legacy] } } });
     }));
 
   it("encrypts team chat text and voice notes and migrates both ways", () =>
@@ -842,7 +881,7 @@ describePostgres("content encryption (PostgreSQL)", () => {
       ).toEqual({ content: fields.content });
 
       const legacy = `enc-external-plain-${suffix}`;
-      // As the previous release stores it.
+      // A plaintext prompt after the backfill.
       await raw.query(
         `INSERT INTO external_messages (id, "externalConversationId", "providerEventId", "senderId",
            "senderName", content, status, "voiceTranscripts", "updatedAt")

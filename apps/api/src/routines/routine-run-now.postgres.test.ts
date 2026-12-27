@@ -168,7 +168,7 @@ describe.skipIf(!enabled)("Run now (API, PostgreSQL)", () => {
   );
 
   it.each([true, false])(
-    "returns the working run after a backup took over (legacy task: %s)",
+    "returns the working run after a backup took over (legacy run: %s)",
     async (legacy) => {
       const model = { modelProvider: "example", modelId: "example-model" };
       await system.routine.update({ where: { id: routineId }, data: model });
@@ -177,7 +177,7 @@ describe.skipIf(!enabled)("Run now (API, PostgreSQL)", () => {
         where: { id: runId },
         data: {
           modelId: "example-backup",
-          ...(legacy ? { task: { update: { routineModelSnapshot: null } } } : {}),
+          ...(legacy ? { routineModelSnapshot: null } : {}),
         },
       });
       expect(await runNow()).toBe(runId);
@@ -196,9 +196,8 @@ describe.skipIf(!enabled)("Run now (API, PostgreSQL)", () => {
 
   it("does not return a scheduled run or another member's", async () => {
     const work = { spaceId, botId, threadId, userId: ada, status: "running" };
-    const task = await system.task.create({ data: { ...work, prompt: PROMPT } });
     const scheduled = await system.run.create({
-      data: { ...work, taskId: task.id, trigger: "routine", routineId },
+      data: { ...work, prompt: PROMPT, trigger: "routine", routineId },
     });
     const bobs = await runNow(bob);
     const mine = await runNow();

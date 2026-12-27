@@ -459,10 +459,10 @@ export async function findWorkingTestRun(
   const model: Prisma.RunWhereInput = snapshot
     ? {
         OR: [
-          { task: { routineModelSnapshot: snapshot } },
-          // compat-shim(after v0.46.0): earlier manual tasks kept only the run's pin.
+          { routineModelSnapshot: snapshot },
+          // compat-shim(after v0.46.0): earlier manual runs kept only the run's pin.
           {
-            task: { routineModelSnapshot: null },
+            routineModelSnapshot: null,
             modelPinned: true,
             thinkingLevel: pin.thinkingLevel,
             OR: [
@@ -472,7 +472,7 @@ export async function findWorkingTestRun(
           },
         ],
       }
-    : { modelPinned: false, task: { routineModelSnapshot: null } };
+    : { modelPinned: false, routineModelSnapshot: null };
   const runs = await tx.run.findMany({
     where: {
       spaceId: actor.spaceId,
@@ -482,14 +482,14 @@ export async function findWorkingTestRun(
       status: { in: [...WORKING_RUN_STATUSES] },
       trigger: "routine",
       // Scheduled runs have no manual instruction snapshot.
-      task: { routinePromptSnapshot: true },
-      AND: [model],
+      routinePromptSnapshot: true,
+      ...model,
     },
     orderBy: { createdAt: "desc" },
-    select: { ...testRunSelect, task: { select: { prompt: true } } },
+    select: { ...testRunSelect, prompt: true },
   });
   // Prompts are encrypted at rest, so they can only be compared once read.
-  return runs.find((run) => run.task.prompt === prompt);
+  return runs.find((run) => run.prompt === prompt);
 }
 
 /** Resolve both kinds of skills before computing a Page revision or queuing a manual run. */
@@ -529,7 +529,7 @@ export async function manualRoutineInstructions(
   return { ...snapshot, prompt: `${instructions}\n\n${snapshot.prompt}` };
 }
 
-/** Task + run commit together; a run already saved under the nonce fails the insert. */
+/** A run already saved under the nonce fails the insert. */
 export async function createRoutineTestRun(
   tx: Prisma.TransactionClient,
   actor: Actor,
@@ -538,32 +538,22 @@ export async function createRoutineTestRun(
   nonce: string | undefined,
 ) {
   const { routine, botId, threadId } = target;
+  // The bot may have switched chats since the target was read.
+  await assertBotChatOpen(tx, threadId);
   const currentModel = await tx.routine.findUnique({
     where: { id: routine.id },
     select: { modelProvider: true, modelId: true, thinkingLevel: true },
   });
   if (!currentModel) throw new IsolationError();
   const pin = routineRunModelPin(currentModel);
-  const task = await tx.task.create({
-    data: {
-      spaceId: actor.spaceId,
-      botId,
-      threadId,
-      userId: actor.userId,
-      ...instructions,
-      routinePromptSnapshot: true,
-      routineModelSnapshot: manualModelSnapshot(pin),
-      status: "queued",
-    },
-  });
-  // The bot may have switched chats since the target was read.
-  await assertBotChatOpen(tx, threadId);
   return tx.run.create({
     data: {
       spaceId: actor.spaceId,
       botId,
       threadId,
-      taskId: task.id,
+      ...instructions,
+      routinePromptSnapshot: true,
+      routineModelSnapshot: manualModelSnapshot(pin),
       userId: actor.userId,
       status: "queued",
       trigger: "routine",

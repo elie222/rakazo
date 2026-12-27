@@ -336,22 +336,12 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     await old.billingAccount.create({
       data: { organizationId, customerId: `customer-${organizationId}` },
     });
-    const task = await current.task.create({
-      data: {
-        spaceId: seeded.team,
-        botId: bot.id,
-        threadId: thread.id,
-        userId: ids.a,
-        prompt: "summarize",
-        status: "completed",
-      },
-    });
     await current.run.create({
       data: {
         spaceId: seeded.team,
         botId: bot.id,
         threadId: thread.id,
-        taskId: task.id,
+        prompt: "summarize",
         userId: ids.a,
         status: "completed",
         trigger: "user",

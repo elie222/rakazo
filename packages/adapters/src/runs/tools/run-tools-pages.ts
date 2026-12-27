@@ -378,6 +378,11 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const previousImages = currentVersion ? pageVersionImages(currentVersion, "reject") : {};
 
   const hasIcon = Object.keys(appIcon).length > 0;
+  const isReadOnlyPageLookup =
+    Boolean(page) && !changes && !title && !hasImages && !hasIcon && pin === undefined;
+  if (ctx.source?.nonOwnerMessagingRun && !isReadOnlyPageLookup) {
+    return { error: "Only the owner can edit or create pages.", unchanged: true };
+  }
   const syncPin = async (tx: Prisma.TransactionClient, targetPageId: string) =>
     pin !== undefined && setSidebarPin(tx, run, { pageId: targetPageId }, pin);
   if (page && !changes && !title && !hasImages && (hasIcon || pin !== undefined)) {
@@ -393,10 +398,12 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     }
     return { pageId: page.id, ...appIcon, ...(pin === undefined ? {} : { pinned: pin }) };
   }
-  if (page && !changes && !title && !hasImages) {
-    const readerState = await runAsSystem("read the user's saved page values", () =>
-      readPageState(deps.prisma, page.id, ctx.run.userId),
-    );
+  if (page && isReadOnlyPageLookup) {
+    const readerState = ctx.source?.nonOwnerMessagingRun
+      ? {}
+      : await runAsSystem("read the user's saved page values", () =>
+          readPageState(deps.prisma, page.id, ctx.run.userId),
+        );
     recordOutsideText(ctx, current);
     if (Object.keys(readerState).length) recordOutsideText(ctx, readerState);
     return {

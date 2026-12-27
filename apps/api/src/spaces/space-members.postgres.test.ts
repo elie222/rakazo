@@ -628,15 +628,12 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
       data: { spaceId: home, botId: bot.id, userId: owner.id },
     });
     async function runAs(userId: string, status: string) {
-      const task = await system.task.create({
-        data: { spaceId: home, botId: bot.id, threadId: thread.id, userId, prompt: "Hi", status },
-      });
       return system.run.create({
         data: {
           spaceId: home,
           botId: bot.id,
           threadId: thread.id,
-          taskId: task.id,
+          prompt: "Hi",
           userId,
           status,
           trigger: "user",
@@ -662,7 +659,7 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
         leaseOwner: null,
       });
       await expect(
-        system.task.findUniqueOrThrow({ where: { id: run.taskId } }),
+        system.run.findUniqueOrThrow({ where: { taskId: run.taskId } }),
       ).resolves.toMatchObject({ status: "cancelled" });
       expect(cancelJob).toHaveBeenCalledWith(expect.stringContaining(run.id));
     }
@@ -689,22 +686,13 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     const thread = await system.thread.create({
       data: { spaceId: home, botId: bot.id, userId: owner.id },
     });
-    const task = await system.task.create({
-      data: {
-        spaceId: home,
-        botId: bot.id,
-        threadId: thread.id,
-        userId: busy.id,
-        prompt: "Hi",
-        status: "running",
-      },
-    });
+
     const running = await system.run.create({
       data: {
         spaceId: home,
         botId: bot.id,
         threadId: thread.id,
-        taskId: task.id,
+        prompt: "Hi",
         userId: busy.id,
         status: "running",
         trigger: "user",
@@ -1061,22 +1049,13 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     const thread = await system.thread.create({
       data: { spaceId: home, botId: bot.id, userId: owner.id },
     });
-    const task = await system.task.create({
-      data: {
-        spaceId: home,
-        botId: bot.id,
-        threadId: thread.id,
-        userId: owner.id,
-        prompt: "Shop",
-        status: "running",
-      },
-    });
+
     await system.run.create({
       data: {
         spaceId: home,
         botId: bot.id,
         threadId: thread.id,
-        taskId: task.id,
+        prompt: "Shop",
         userId: owner.id,
         status: "running",
         trigger: "user",
@@ -1105,22 +1084,12 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     const helperThread = await system.thread.create({
       data: { spaceId: home, helperBotId: otherBot.id, userId: invitee.id },
     });
-    const helperTask = await system.task.create({
-      data: {
-        spaceId: home,
-        botId: otherBot.id,
-        threadId: helperThread.id,
-        userId: invitee.id,
-        prompt: "Compare menus",
-        status: "running",
-      },
-    });
     const ownHelper = await system.run.create({
       data: {
         spaceId: home,
         botId: otherBot.id,
         threadId: helperThread.id,
-        taskId: helperTask.id,
+        prompt: "Compare menus",
         userId: invitee.id,
         status: "running",
         trigger: "helper",
