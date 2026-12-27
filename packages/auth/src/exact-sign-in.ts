@@ -47,7 +47,7 @@ export function exactSignIn(): BetterAuthPlugin {
             )
               return;
             const challenge = destination.searchParams.get("challenge");
-            // compat-shim(after v0.44.1): mobile builds that send no challenge still read `cookie`.
+            // compat-shim(after v0.45.0): mobile builds that send no challenge still read `cookie`.
             if (mobile && !challenge) return;
             destination.searchParams.delete("challenge");
             destination.searchParams.delete("cookie");
