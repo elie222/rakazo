@@ -291,6 +291,31 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     },
   );
 
+  it("leaves the next look at a ring to another worker while it asks the provider", async () => {
+    const { calls, jobs, callId, externalId, dialed, takeOver, ring, watch } = await connected();
+    await takeOver();
+    const open = await ring();
+    jobs.enqueueIn.mockClear();
+    const look = vi.spyOn(calls.telephony, "getCall");
+    look.mockReturnValueOnce(new Promise(() => undefined));
+    // This worker is killed here: nothing after the look runs.
+    void watch();
+    await vi.waitFor(() => expect(look).toHaveBeenCalled());
+    expect(jobs.enqueueIn).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        name: "phone_call.takeover",
+        payload: { callId, ring: open, externalId },
+      }),
+    );
+    expect(watchedInMs(jobs)).toBeLessThan(60_000);
+    // The next look ends the ring even when the provider does not say how the call is.
+    look.mockRejectedValueOnce(Object.assign(new Error("denied"), { status: 401 }));
+    await watch(open);
+    expect(dialed.redirects).toHaveLength(1);
+    expect((await row(callId)).status).toBe("connected");
+  });
+
   it("keeps a user who joined before the ring request failed, and watches their call", async () => {
     const { calls, jobs, callId, dialed, takeOver, step, watch } = await connected();
     vi.spyOn(calls.telephony, "ringUser").mockImplementationOnce(async () => {
@@ -423,10 +448,38 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     expect(await card(run, callId)).toMatchObject({ takeover: "ringing", takeoverRings: 1 });
   });
 
+  it.each(["succeeds", "fails"])(
+    "rings again only once the request to stop a ring %s, so it cannot cut the new one off",
+    async (outcome) => {
+      const { run, calls, callId, dialed, takeOver } = await connected();
+      await takeOver();
+      vi.spyOn(calls.telephony, "redirectCall").mockImplementationOnce(async () => {
+        await expect(takeOver()).rejects.toMatchObject({ code: "CONFLICT" });
+        // A process that dies here blocks nobody for long, and the recover job not at all.
+        const { handoverUntil } = await fixture(() =>
+          db.prisma.phoneCall.findUniqueOrThrow({ where: { id: callId } }),
+        );
+        expect(handoverUntil!.getTime() - Date.now()).toBeLessThan(20_000);
+        if (outcome === "fails") throw lostAnswer();
+      });
+      const stopped = stopRingingUser(calls, run, callId);
+      if (outcome === "fails") await expect(stopped).rejects.toThrow("timed out");
+      else await stopped;
+      expect(dialed.rang).toHaveLength(1);
+      expect(await card(run, callId)).toMatchObject({ takeover: "stopped", takeoverRings: 1 });
+      await takeOver();
+      expect(dialed.rang).toHaveLength(2);
+    },
+  );
+
   it("does not cut off a new ring when the provider first refused the AI's return", async () => {
     const { run, calls, callId, dialed, takeOver } = await connected();
     await takeOver();
     vi.spyOn(calls.telephony, "redirectCall").mockImplementationOnce(async () => {
+      // The provider did open the AI's stream, which ends the wait for it.
+      await fixture(() =>
+        db.prisma.phoneCall.update({ where: { id: callId }, data: { handoverUntil: null } }),
+      );
       await takeOver();
       throw Object.assign(new Error("busy"), { status: 503 });
     });

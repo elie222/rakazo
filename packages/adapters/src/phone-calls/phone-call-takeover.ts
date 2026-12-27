@@ -212,12 +212,16 @@ function returnStream(service: PhoneCallService, call: TakeoverCall): PhoneStrea
   };
 }
 
-/** Gives the call of an open ring back to the AI. Undefined when the ring was not open. */
+/**
+ * Gives the call of an open ring back to the AI. Undefined when the ring was not open. Nobody can
+ * take over again before `handoverUntil`.
+ */
 async function closeRing(
   service: PhoneCallService,
   callId: string,
   ring: string,
   takeover: "missed" | "unreachable" | "stopped",
+  handoverUntil?: Date,
 ): Promise<PhoneStreamTarget | undefined> {
   const call = await findCall(service, { id: callId, streamTokenHash: ring });
   if (!call) return undefined;
@@ -225,7 +229,7 @@ async function closeRing(
   // Only a key press joins them. The provider reports voicemail as an answered call too.
   const closed = await transitionPhoneCall(service.deps, call, {
     from: { status: "ringing_user", streamTokenHash: ring },
-    data: { status, streamTokenHash: hashToken(callToken(callId)) },
+    data: { status, streamTokenHash: hashToken(callToken(callId)), handoverUntil },
     card: () => ({ status, takeover }),
     note: USER_MISSED_NOTE,
     alongside: (tx) =>
@@ -240,10 +244,25 @@ async function endRing(
   { callId, ring, externalId }: BackgroundJobPayloads["phone_call.takeover"],
   takeover: "missed" | "unreachable" | "stopped",
 ): Promise<boolean> {
-  const back = await closeRing(service, callId, ring, takeover);
+  // A new ring must not reach the provider before this request, which would cut it off. If this
+  // process dies, the block runs out before the recover job looks.
+  const handoverUntil = new Date(Date.now() + REQUEST_MS);
+  const back = await closeRing(service, callId, ring, takeover, handoverUntil);
   if (!back) return false;
-  const signal = AbortSignal.timeout(PROVIDER_MS);
-  await redirectProviderCall(service.deps, externalId, back, signal);
+  try {
+    const signal = AbortSignal.timeout(PROVIDER_MS);
+    await redirectProviderCall(service.deps, externalId, back, signal);
+  } finally {
+    await bestEffort(
+      "allow a takeover again",
+      runAsSystem("allow a takeover again", () =>
+        service.deps.prisma.phoneCall.updateMany({
+          where: { id: callId, handoverUntil },
+          data: { handoverUntil: null },
+        }),
+      ),
+    );
+  }
   return true;
 }
 
@@ -260,10 +279,10 @@ export async function watchPhoneTakeover(
   // Deleted with its bot, thread, user or Space.
   if (!call) return hangUpProviderCall(service.telephony, externalId);
   if (call.streamTokenHash !== ring || call.status === "ended") return;
-  // Settles a call the provider already ended.
-  await service.recover(callId);
-  if (await endRing(service, watch, "missed")) return;
+  // A killed worker keeps this job locked for longer than the call stays open.
   await watchRing(service, watch, PHONE_CALL_RECOVERY_MS);
+  await bestEffort("settle a call the provider already ended", service.recover(callId));
+  await endRing(service, watch, "missed");
 }
 
 /** Looks at the ring again later, unless the call moved on: its job may belong to a newer ring. */
