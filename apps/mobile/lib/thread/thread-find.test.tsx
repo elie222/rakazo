@@ -5,7 +5,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../api/api";
-import { useThreadFind } from "./thread-find";
+import { useFindOpen, useThreadFind } from "./thread-find";
 
 vi.mock("../api/api", () => ({ rpc: vi.fn() }));
 
@@ -55,8 +55,11 @@ it("opens the newest match, steps to older and newer ones and wraps around", asy
   expect(jump.mock.calls.flat()).toEqual(["message-0", "message-1", "message-0", "message-2"]);
 });
 
-it("tells no matches from an unfinished search", async () => {
+it("marks a full list as possibly longer and tells no matches from an unfinished search", async () => {
   expect(latest.position).toBeNull();
+  vi.mocked(rpc).mockResolvedValue({ hits: hits(100) });
+  await find("plan");
+  expect(latest.position).toBe("1/100+");
   vi.mocked(rpc).mockResolvedValue({ hits: [] });
   await act(async () => latest.setQuery("nowhere"));
   expect(latest.position).toBeNull();
@@ -75,12 +78,6 @@ it("reports a failed search and finds the match on another try", async () => {
   expect(latest.position).toBe("1/1");
 });
 
-it("marks a full list as possibly longer", async () => {
-  vi.mocked(rpc).mockResolvedValue({ hits: hits(100) });
-  await find("plan");
-  expect(latest.position).toBe("1/100+");
-});
-
 it("says when a match does not open, until another one does", async () => {
   vi.mocked(rpc).mockResolvedValue({ hits: hits(2) });
   jump.mockRejectedValueOnce(new Error("Could not open message"));
@@ -89,4 +86,23 @@ it("says when a match does not open, until another one does", async () => {
   expect(latest.position).toBe("1/2");
   await act(async () => latest.step(1));
   expect(latest.jumpError).toBeNull();
+});
+
+it("stays open when the chat's id arrives, and closes on another chat or a reply", async () => {
+  let find!: ReturnType<typeof useFindOpen>;
+  function OpenProbe(chat: Partial<Parameters<typeof useFindOpen>[0]>) {
+    find = useFindOpen({ emptied: false, quotes: 0, attachments: 0, threadKey: "bot-1", ...chat });
+    return null;
+  }
+  const show = (chat: Partial<Parameters<typeof useFindOpen>[0]>) =>
+    act(async () => root.render(<OpenProbe {...chat} />));
+  await show({});
+  await act(async () => find.open());
+  await show({ threadId: "shared" });
+  expect(find.isOpen).toBe(true);
+  await show({ threadId: "private" });
+  expect(find.isOpen).toBe(false);
+  await act(async () => find.open());
+  await show({ threadId: "private", replyId: "message-1" });
+  expect(find.isOpen).toBe(false);
 });

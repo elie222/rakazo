@@ -85,6 +85,7 @@ import {
 import { useThreadFeedback } from "../../lib/thread/send/thread-feedback";
 import { useThreadSend } from "../../lib/thread/send/thread-send";
 import { useThreadBots } from "../../lib/thread/thread-bots";
+import { useFindOpen } from "../../lib/thread/thread-find";
 import { useThreadFocus } from "../../lib/thread/thread-focus";
 import { useThreadSnapshot } from "../../lib/thread/thread-history";
 import { useThreadMentionCatalog } from "../../lib/thread/thread-mention-catalog";
@@ -594,30 +595,19 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     checkoutComposer: showingSaved || selection.ids ? undefined : composer.checkoutComposer,
   });
 
-  const [finding, setFinding] = useState(false);
+  const find = useFindOpen({
+    threadKey,
+    threadId: shownThreadId,
+    emptied: snap?.messages.length === 0,
+    replyId: replyTarget?.id,
+    quotes: replyQuotes.length,
+    attachments: attachments.activePendingAttachments.length,
+  });
   const openFind = useCallback(() => {
     // The bar covers the microphone too.
     composer.composerRef.current?.stopDictation();
-    setFinding(true);
+    find.open();
   }, []);
-  const closeFind = useCallback(() => setFinding(false), []);
-  // The bar covers the message box, so a reply or an attachment gives the box back.
-  useEffect(closeFind, [
-    threadKey,
-    replyTarget?.id,
-    replyQuotes.length,
-    attachments.activePendingAttachments.length,
-  ]);
-  // A thread's id may arrive after its chat is open; a second one is the bot's other chat.
-  const findThreadId = useRef(shownThreadId);
-  useEffect(() => {
-    if (findThreadId.current) closeFind();
-    findThreadId.current = shownThreadId;
-  }, [shownThreadId]);
-  const emptied = snap?.messages.length === 0;
-  useEffect(() => {
-    if (emptied) closeFind();
-  }, [emptied]);
 
   const headerOptions = useThreadHeader({
     threadId: shownThreadId,
@@ -918,7 +908,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             attachmentNotice={attachments.attachmentNotice}
             attachments={attachments.activePendingAttachments}
             selectionBar={
-              selection.ids || finding ? (
+              selection.ids || find.isOpen ? (
                 <>
                   {selection.ids ? (
                     <SelectionBar
@@ -927,7 +917,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
                       onCopy={() => void selection.copy()}
                     />
                   ) : null}
-                  {finding ? (
+                  {find.isOpen ? (
                     // Stays mounted while messages are chosen, so its word and place are kept.
                     <View style={{ display: selection.ids ? "none" : "flex" }}>
                       <ThreadFindBar
@@ -935,7 +925,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
                         groupId={groupId}
                         focused={focused && !selection.ids}
                         onJump={openMessage}
-                        onClose={closeFind}
+                        onClose={find.close}
                       />
                     </View>
                   ) : null}
@@ -977,7 +967,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               allowSideChat={Boolean(sideChats.start)}
               onSlashAction={composer.runSlashAction}
               onEmptied={composer.composerEmptied}
-              onTextAdded={closeFind}
+              onTextAdded={find.close}
               model={composerModel}
             />
           </ThreadComposerDock>

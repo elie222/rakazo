@@ -5,6 +5,7 @@ import {
   deriveMessageQuote,
   messageReplyExcerpt,
   messageReplyPreview,
+  phoneMessageLine,
   visibleTextFromMarkdown,
 } from "./message-quote.js";
 
@@ -411,5 +412,39 @@ describe("a retired import checklist", () => {
     }
     // A live one is still quoted by its items.
     expect(messageReplyExcerpt([{ kind: "import_setup", items: [item] }], "bot")).toBe("morning");
+  });
+});
+
+describe("phoneMessageLine", () => {
+  const line = (text: string, role = "bot") => phoneMessageLine({ role, blocks: textBlock(text) });
+
+  it.each([
+    [
+      "a link's address",
+      "Read [the timetable](https://a.example.test/walrus) now",
+      "Read the timetable now",
+    ],
+    [
+      "an image's description",
+      "Look ![an axolotl](https://a.example.test/a.png) here",
+      "Look here",
+    ],
+    ["a mention's id", "Ask [Kestrel](bot:hidden-id) about it", "Ask Kestrel about it"],
+    ["a block of HTML", "Before\n\n<div>narwhal</div>\n\nAfter", "Before After"],
+  ])("leaves out %s", (_name, markdown, shown) => {
+    expect(line(markdown)).toBe(shown);
+  });
+
+  it.each(["Use Map<string, number> here", "Use an Array<string> here"])("keeps %s", (text) => {
+    expect(line(text)).toBe(text);
+    expect(line(text, "user")).toBe(text);
+  });
+
+  it("keeps signs inside code", () => {
+    expect(line("`a < b && **c**`")).toBe("a < b && **c**");
+  });
+
+  it("joins an accent stored apart from its letter", () => {
+    expect(line("Mu\u0308nchen")).toBe("M\u00fcnchen");
   });
 });

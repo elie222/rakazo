@@ -384,3 +384,10 @@ describe("searchHitListKey", () => {
     expect(dedupeSearchHits([hit, { ...hit }])).toEqual([hit]);
   });
 });
+
+it("matches curly and straight quotes with each other", () => {
+  expect(matchesSearchQuery("don’t", "I don't know")).toBe(true);
+  expect(matchesSearchQuery("don't", "I don’t know")).toBe(true);
+  expect(matchesSearchQuery('"big rake"', "Bring the “big rake”")).toBe(true);
+  expect(snippetAroundMatch(`${"x ".repeat(100)}it’s here`, "it's")).toContain("it’s here");
+});

@@ -511,4 +511,57 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
         expect(await find("compass")).toEqual([]);
       }
     }));
+
+  it("reads quotes alike, finds a question card, and skips links, tags and hidden ticket replies", () =>
+    system(async () => {
+      for (const db of [off, on]) {
+        const bot = await on.prisma.bot.create({
+          data: { spaceId, userId, name: "Plain sight", color: "ink" },
+        });
+        const { id: thread } = await on.prisma.thread.create({
+          data: { spaceId, userId, botId: bot.id },
+        });
+        const base = { spaceId, userId, botId: bot.id, threadId: thread, status: "completed" };
+        const task = await on.prisma.task.create({ data: { ...base, prompt: "Ticket" } });
+        const run = await on.prisma.run.create({
+          data: { ...base, taskId: task.id, trigger: "tickets" },
+        });
+        const write = (block: MessageBlock, runId?: string) =>
+          createThreadMessage(db.prisma, {
+            threadId: thread,
+            role: "bot",
+            botId: bot.id,
+            blocks: [block],
+            runId,
+          });
+        const text = (value: string) => write({ kind: "text", text: value });
+        const straight = await text(`Don't forget the "big rake"`);
+        const curly = await text("He didn’t bring the “small rake”");
+        const generic = await text("Use Map<string, number> or `a < b`");
+        await text(
+          "Read [the timetable](https://example.test/walrus) ![axolotl](https://b.test/c)",
+        );
+        const card = await write({
+          kind: "choice",
+          question: "Which gooseberry bed?",
+          options: [{ id: "a", letter: "A", label: "Sunny quince bed" }],
+        });
+        const saffron = await text("The saffron is up");
+        await write({ kind: "text", text: "Ticket done: saffron trellis" }, run.id);
+        const find = async (query: string) =>
+          (await querySpaceSearch(db.prisma, actor, query, undefined, { botId: bot.id })).map(
+            (hit) => hit.messageId,
+          );
+        for (const query of ["don't", "don’t", '"big rake"', "“big rake”"])
+          expect(await find(query), query).toEqual([straight.id]);
+        for (const query of ["didn't", "didn’t", '"small rake"'])
+          expect(await find(query), query).toEqual([curly.id]);
+        for (const query of ["Map<string", "a < b"])
+          expect(await find(query), query).toEqual([generic.id]);
+        for (const query of ["gooseberry", "quince"])
+          expect(await find(query), query).toEqual([card.id]);
+        for (const query of ["walrus", "axolotl"]) expect(await find(query), query).toEqual([]);
+        expect(await find("saffron")).toEqual([saffron.id]);
+      }
+    }));
 });

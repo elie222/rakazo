@@ -4,6 +4,7 @@ import {
   copyableMessagesText,
   copyableMessageText,
   selectableMessageText,
+  shownMessageText,
 } from "./message-text.js";
 
 function message(blocks: ThreadMessage["blocks"]): ThreadMessage {
@@ -132,5 +133,48 @@ describe("copyableMessagesText", () => {
     ).toBe("a\n\nb");
     expect(copyableMessagesText([card])).toBe("");
     expect(copyableMessagesText([])).toBe("");
+  });
+});
+
+describe("shownMessageText", () => {
+  const shown = (block: unknown) => shownMessageText(message([block] as ThreadMessage["blocks"]));
+  const options = [
+    { id: "a", letter: "A", label: "Sunny bed" },
+    { id: "b", letter: "B", label: "Shady bed" },
+  ];
+
+  it("follows a question card from open to answered or dismissed", () => {
+    const card = { kind: "choice", question: "Which bed?", options };
+    expect(shown(card)).toBe("Which bed?\nSunny bed\nShady bed");
+    expect(shown({ ...card, answerId: "b" })).toBe("Which bed?\nShady bed");
+    expect(shown({ ...card, answerId: "dismissed" })).toBe("");
+  });
+
+  it("gives an ask its question and answers, but no secret and no agent import", () => {
+    const actions = [
+      { id: "yes", label: "Go ahead" },
+      { id: "import-agent", label: "Import" },
+    ];
+    expect(shown({ kind: "ask", text: "Shall I book?", actions })).toContain("Go ahead");
+    expect(
+      shown({
+        kind: "ask",
+        text: "Password needed",
+        input: "secret",
+        detail: "Stored for example",
+      }),
+    ).not.toContain("Stored");
+  });
+
+  it("leaves out product links and the text behind a source", () => {
+    expect(
+      shown({
+        kind: "products",
+        items: [{ title: "Trail shoe", href: "https://shop.example.test/sneaker", images: [] }],
+      }),
+    ).toBe("Trail shoe");
+    expect(
+      shown({ kind: "point_source", app: "Notes", role: "p", label: "List", text: "compass" }),
+    ).toBe("Notes: List");
   });
 });
