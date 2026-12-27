@@ -61,6 +61,13 @@ describe("speakable", () => {
     expect(speakable(`see ${"a/".repeat(300)}file.ts now`)).toBe("see file.ts now");
   });
 
+  it("says both sides of a slash between numbers or initials", () => {
+    expect(speakable("Guests rate it 4.5/5.0.")).toBe("Guests rate it 4.5/5.0.");
+    expect(speakable("It runs on Python 3.11/3.12")).toBe("It runs on Python 3.11/3.12");
+    expect(speakable("The U.S./U.K. call is at 9")).toBe("The U.S./U.K. call is at 9");
+    expect(speakable("I changed docs/3.12/v1.2.md")).toBe("I changed v1.2.md");
+  });
+
   it("keeps short inline code but not long snippets", () => {
     expect(speakable("Run `pnpm test` first")).toBe("Run pnpm test first");
     const long = speakable(`Use \`${"x".repeat(60)}\` here`);

@@ -3,6 +3,7 @@ import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import type { WebContents } from "electron";
 import { BrowserWindow } from "electron";
 import type { UserDeviceAccess } from "./devices/user-device.js";
+import type { MacAppConsent } from "./mac-apps/mac-app-consent.js";
 import type { prepareHostComputer } from "./this-computer/host-computer.js";
 import type { StackController } from "./this-computer/local-stack.js";
 import type { DesktopUpdateController } from "./updates/auto-update.js";
@@ -29,6 +30,7 @@ export const desktop = {
   launchHidden: process.argv.includes(POINT_ASK_ARGUMENT),
   hostComputer: undefined,
   userDevices: undefined,
+  macAppConsent: undefined,
 } as {
   mainWindow: BrowserWindow | null;
   /**
@@ -55,6 +57,8 @@ export const desktop = {
   localStack: StackController;
   hostComputer: Awaited<ReturnType<typeof prepareHostComputer>> | undefined;
   userDevices: UserDeviceAccess | undefined;
+  /** macOS only. */
+  macAppConsent: MacAppConsent | undefined;
 };
 
 export const appWindowTargets = new WeakMap<BrowserWindow, string>();

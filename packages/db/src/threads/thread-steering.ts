@@ -425,24 +425,14 @@ export async function createPendingSteeringRun(
   const batch = pending.filter((item) => steeringOrigin(item) === origin && item.userId === userId);
   const source = batch.at(-1)!;
   const modelPin = continuationModelPin(batch);
-  const task = await tx.task.create({
-    data: {
-      spaceId: input.spaceId,
-      botId: input.botId,
-      threadId: input.threadId,
-      userId,
-      prompt: automatic
-        ? blocksToAgentHistoryText(storedMessageBlocks(source.message))
-        : STEERING_CONTINUATION_PROMPT,
-      status: "queued",
-    },
-  });
   const run = await tx.run.create({
     data: {
       spaceId: input.spaceId,
       botId: input.botId,
       threadId: input.threadId,
-      taskId: task.id,
+      prompt: automatic
+        ? blocksToAgentHistoryText(storedMessageBlocks(source.message))
+        : STEERING_CONTINUATION_PROMPT,
       userId,
       status: "queued",
       // A private continuation is a follow-up the owner wrote only when every message in it came
@@ -540,7 +530,6 @@ export async function handQueuedRunToWorkingRun(
           spaceId: true,
           botId: true,
           threadId: true,
-          taskId: true,
           userId: true,
           routine: { select: { watch: true } },
         },
@@ -582,7 +571,7 @@ export async function handQueuedRunToWorkingRun(
         data: { status: "completed", startedAt: now, completedAt: now, wakeAt: null },
       });
       if (ended.count !== 1) return null;
-      await tx.task.update({ where: { id: queued.taskId }, data: { status: "completed" } });
+
       const blocks: MessageBlock[] = [{ kind: "delivery" }, { kind: "text", text: input.text }];
       const message = await createThreadMessageInTransaction(tx, {
         threadId: queued.threadId,

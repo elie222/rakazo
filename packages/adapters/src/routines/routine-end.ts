@@ -6,7 +6,7 @@ import {
   zonedDateTime,
   zonedEndDateTime,
 } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { postRoutineNotice, routineNoticeTarget } from "./routine-notice.js";
 
@@ -120,22 +120,13 @@ async function deleteIfSpent(
 ): Promise<boolean> {
   const routine = await deps.prisma.routine.findUnique({ where: { id: input.routineId } });
   if (!routine || routine.userId !== input.userId || routine.nextRunAt) return false;
-  const hasSpaceEvents =
-    Array.isArray(routine.subscriptions) &&
-    routine.subscriptions.some(
-      (sub) =>
-        typeof sub === "object" && sub !== null && (sub as { kind?: unknown }).kind === "event",
-    );
   const oneShot =
     oneShots &&
     !routine.active &&
     isOneShotRoutineCrons(routine.crons) &&
     routine.lastRunAt !== null &&
-    !hasSpaceEvents &&
-    !routine.webhookEnabled &&
-    !routine.githubEnabled &&
-    !routine.messageProvider &&
-    !routine.emailSenders;
+    Array.isArray(routine.subscriptions) &&
+    routine.subscriptions.length === 0;
   const ended = routineEnded(routine);
   if (!oneShot && !ended) return false;
   const deleted = await deps.prisma.routine.deleteMany({
@@ -149,11 +140,7 @@ async function deleteIfSpent(
       ...(oneShot
         ? {
             lastRunAt: { not: null },
-            NOT: { subscriptions: { array_contains: [{ kind: "event" }] } },
-            webhookEnabled: false,
-            githubEnabled: false,
-            messageProvider: null,
-            emailSenders: null,
+            subscriptions: { equals: [] },
           }
         : {}),
       runs: { none: { status: { in: [...ACTIVE_RUN_STATUSES] } } },
@@ -172,7 +159,7 @@ async function deleteIfSpent(
 
 export async function endRoutinePastItsEnd(
   deps: SpentRoutineDeps,
-  routine: EndedRoutine & { id: string; endsAt: Date | null },
+  routine: EndedRoutine & { id: string; endsAt: Date | null; watch?: unknown },
   scheduledAt: Date,
 ): Promise<boolean> {
   const due = {
@@ -181,6 +168,7 @@ export async function endRoutinePastItsEnd(
     active: true,
     nextRunAt: scheduledAt,
     endsAt: routine.endsAt,
+    ...(routine.watch != null ? { watch: { equals: routine.watch as Prisma.InputJsonValue } } : {}),
   };
   const deleted = await deps.prisma.routine.deleteMany({
     where: { ...due, runs: { none: { status: { in: [...ACTIVE_RUN_STATUSES] } } } },

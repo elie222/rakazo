@@ -3,6 +3,12 @@ import * as z from "zod";
 // The bot's folder in the computer's home that files its page downloads, and PDFs its tabs show, are saved to.
 const downloadFolder = z.string().min(1).max(1024).optional();
 
+export function pageBrowserTimeoutMs(body: z.infer<typeof pageBrowserRequestSchema>): number {
+  return body.command === "run"
+    ? Math.min(65_000, Math.max(25_000, (body.timeoutMs ?? 25_000) + 5_000))
+    : 25_000;
+}
+
 export const pageBrowserRequestSchema = z.discriminatedUnion("command", [
   z.object({
     command: z.literal("navigate"),
@@ -21,6 +27,11 @@ export const pageBrowserRequestSchema = z.discriminatedUnion("command", [
     command: z.literal("snapshot"),
     query: z.string().max(200).optional(),
     downloads: downloadFolder,
+  }),
+  z.object({
+    command: z.literal("run"),
+    code: z.string().min(1).max(64_000),
+    timeoutMs: z.number().int().min(1_000).max(60_000).optional(),
   }),
   z.object({
     command: z.literal("purchase_check"),
@@ -86,6 +97,20 @@ export const pageBrowserRequestSchema = z.discriminatedUnion("command", [
             origin: z.string().url().max(2048),
             merchantAccountId: z.string().min(1).max(128),
           }),
+          z.object({
+            kind: z.literal("scroll"),
+            ref: z.string().min(1).max(200).optional(),
+            direction: z.enum(["up", "down", "left", "right"]).optional(),
+            amount: z.number().finite().min(1).max(5_000).optional(),
+          }),
+          z.object({
+            kind: z.literal("press"),
+            key: z.string().min(1).max(64),
+          }),
+          z.object({
+            kind: z.literal("wait"),
+            ms: z.number().finite().min(0).max(5_000).optional(),
+          }),
           z
             .object({
               kind: z.enum(["fill", "type"]),
@@ -108,7 +133,7 @@ export const pageBrowserRequestSchema = z.discriminatedUnion("command", [
               (step) =>
                 step.cardField
                   ? step.kind === "fill" && step.field === "card" && !step.ref
-                  : Boolean(step.ref),
+                  : step.kind === "type" || Boolean(step.ref),
               "A fill needs either its ref or, for a card, its card field",
             ),
         ]),

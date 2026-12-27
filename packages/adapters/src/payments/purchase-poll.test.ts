@@ -79,14 +79,10 @@ describe("pollPurchase", () => {
       nextPollAt: null,
       wokenStatus: "approved",
     });
-    expect(env.tasks).toEqual([
+    expect(env.runs).toEqual([
       expect.objectContaining({
         prompt: "Purchase purchase-1 is approved. Use purchase_status to continue.",
         threadId: fixture.threadId,
-      }),
-    ]);
-    expect(env.runs).toEqual([
-      expect.objectContaining({
         trigger: "purchase",
         status: "queued",
         clientNonce: "purchase-wake:purchase-1:approved",

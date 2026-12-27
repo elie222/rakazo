@@ -1,4 +1,4 @@
-import type { AuditEventFilter, AuditOutcome } from "@rakazo/contracts";
+import type { AuditEvent, AuditEventFilter, AuditOutcome } from "@rakazo/contracts";
 
 export type AuditFilterDraft = {
   actorLabel?: string;
@@ -25,6 +25,12 @@ export function auditFilter({
     ...(from && { from: new Date(`${from}T00:00:00`).toISOString() }),
     ...(end && { to: end.toISOString() }),
   };
+}
+
+/** What a member's role changed from and to; events recorded before both were kept have neither. */
+export function auditRoleChange({ metadata }: Pick<AuditEvent, "metadata">) {
+  const { previousRole, newRole } = metadata;
+  return previousRole && newRole ? `${previousRole} → ${newRole}` : undefined;
 }
 
 export function auditExportPath(filter: AuditEventFilter) {

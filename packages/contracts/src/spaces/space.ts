@@ -34,6 +34,7 @@ const SpaceBotSchema = ListedBotSchema.pick({
   access: true,
   canEdit: true,
   canManageAccess: true,
+  isPrimary: true,
 });
 export type SpaceBot = z.infer<typeof SpaceBotSchema>;
 
@@ -48,6 +49,7 @@ export const SpaceGroupSchema = GroupSchema.pick({
   unread: true,
   snoozedUntil: true,
   muted: true,
+  canDelete: true,
   updatedAt: true,
 });
 export type SpaceGroup = z.infer<typeof SpaceGroupSchema>;

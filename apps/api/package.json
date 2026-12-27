@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./app": "./src/app.ts",
+    "./test-chat-db-trace": "./src/threads/chat-send-db-trace.test-support.ts",
     "./test-meeting-media": "./src/meetings/media/meeting-media.test-support.ts"
   },
   "scripts": {

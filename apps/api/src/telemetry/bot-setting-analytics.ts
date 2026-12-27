@@ -38,3 +38,21 @@ export function changedBotSettings(
   }
   return [...changed];
 }
+
+/** Count explicit choices only, after the write and without identifying either bot. */
+export function proactiveSettingsChange(
+  before: { primaryForUserId?: string | null; proactiveEnabled?: boolean },
+  after: { isPrimary?: boolean; proactiveEnabled?: boolean },
+  userId: string,
+  input: UpdateBotInput,
+) {
+  if (input.isPrimary === undefined && input.proactiveEnabled === undefined) return;
+  const primary = after.isPrimary === true;
+  const enabled = after.proactiveEnabled === true;
+  if (
+    primary === (before.primaryForUserId === userId) &&
+    enabled === Boolean(before.proactiveEnabled)
+  )
+    return;
+  return { name: "proactive_settings_changed", primary, enabled } as const;
+}

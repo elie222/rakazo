@@ -40,7 +40,7 @@ function insertError(table: string, error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
-export type ImportResult = {
+type ImportResult = {
   header: BundleHeader;
   end: BundleEnd;
   received: Record<string, number>;

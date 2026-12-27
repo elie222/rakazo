@@ -29,6 +29,7 @@ import {
   runAsSystem,
   runAsTenant,
   SpaceLimitError,
+  setSidebarPin,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { pageViewerCode } from "@rakazo/page-kit/compile";
@@ -129,8 +130,6 @@ class SpaceImport {
   readonly homes = new Map<string, string>();
   readonly receivedArtifacts = new Set<string>();
   readonly receivedHomeFiles = new Set<string>();
-  boardId: string | null = null;
-  maxTicketNumber = 0;
   recordsDone = false;
   executablesDone = false;
   messages: WriteStream | null = null;
@@ -354,11 +353,6 @@ class AccountImporter implements ArchiveSink {
           await prisma.bot.update({ where: { id: link.botId }, data: { parentBotId } });
       }
       await space.chats.write(prisma, { spaceId: space.spaceId, userId: this.actor.userId });
-      if (space.boardId)
-        await prisma.board.update({
-          where: { id: space.boardId },
-          data: { nextNumber: space.maxTicketNumber + 1 },
-        });
     });
     space.recordsDone = true;
   }
@@ -505,20 +499,9 @@ class AccountImporter implements ArchiveSink {
           },
         });
         if (pinnedAt) {
-          const last = await prisma.sidebarPin.findFirst({
-            where: { spaceId, userId },
-            orderBy: { position: "desc" },
-            select: { position: true },
-          });
-          await prisma.sidebarPin.create({
-            data: {
-              spaceId,
-              userId,
-              pageId,
-              position: (last?.position ?? 0) + 1024,
-              createdAt: pinnedAt,
-            },
-          });
+          await prisma.$transaction((tx) =>
+            setSidebarPin(tx, { spaceId, userId }, { pageId }, true, pinnedAt),
+          );
         }
         return;
       }
@@ -647,22 +630,18 @@ class AccountImporter implements ArchiveSink {
             sendToMessagingApp: record.sendToMessagingApp,
             // What a watch read is not the owner's words, so it never runs as a turn in the chat.
             inChat: record.inChat && !record.watch,
-            messageProvider: record.messageProvider,
+
             // The chat trigger and the watch are the only events an import carries, so only their
             // conditions come.
             subscriptions: record.messageProvider
               ? [{ kind: "chat", provider: record.messageProvider, ...record.eventFilters.chat }]
               : [],
-            eventFilters: {
-              ...(record.messageProvider && record.eventFilters.chat
-                ? { chat: record.eventFilters.chat }
-                : {}),
-              ...(record.watch && record.eventFilters.watch
-                ? { watch: record.eventFilters.watch }
-                : {}),
-            },
             ...carriedRoutineModelPin(record),
-            watch: jsonValue(record.watch),
+            watch: jsonValue(
+              record.watch && typeof record.watch === "object" && !Array.isArray(record.watch)
+                ? { ...record.watch, filter: record.eventFilters.watch ?? null }
+                : record.watch,
+            ),
             endsAt: record.endsAt ? new Date(record.endsAt) : null,
             createdAt: new Date(record.createdAt),
           },
@@ -704,56 +683,10 @@ class AccountImporter implements ArchiveSink {
         });
         return;
       case "board":
-        if (space.boardId) throw unreadable();
-        space.boardId = newId();
-        await prisma.board.create({
-          data: {
-            id: space.boardId,
-            spaceId,
-            name: record.name,
-            ticketPrefix: record.ticketPrefix,
-          },
-        });
+      case "ticket":
+      case "ticket_comment":
+        // Legacy Kanban records from older backups are ignored; active boards are migrated into Collections.
         return;
-      case "ticket": {
-        if (!space.boardId) throw missingRecord();
-        space.maxTicketNumber = Math.max(space.maxTicketNumber, record.number);
-        await prisma.ticket.create({
-          data: {
-            id: newId(),
-            boardId: space.boardId,
-            spaceId,
-            number: record.number,
-            title: record.title,
-            description: record.description,
-            status: record.status,
-            priority: record.priority,
-            assigneeBotId: space.optional(record.assigneeBotId),
-            createdByBotId: space.optional(record.createdByBotId),
-            createdByUserId: record.createdByExporter ? userId : null,
-            createdAt: new Date(record.createdAt),
-            updatedAt: new Date(record.updatedAt),
-            completedAt: date(record.completedAt),
-            archivedAt: date(record.archivedAt ?? null),
-          },
-        });
-        return;
-      }
-      case "ticket_comment": {
-        const ticketId = space.mapped(record.ticketId);
-        await prisma.ticketComment.create({
-          data: {
-            id: newId(),
-            ticketId,
-            spaceId,
-            authorBotId: space.optional(record.authorBotId),
-            authorUserId: record.authoredByExporter ? userId : null,
-            body: record.body,
-            createdAt: new Date(record.createdAt),
-          },
-        });
-        return;
-      }
     }
   }
 

@@ -64,15 +64,12 @@ describePostgres("pausing a routine whose runs keep failing (PostgreSQL)", () =>
       error?: string,
       createdAt?: Date,
     ) => {
-      const task = await system.task.create({
-        data: { ...identity, prompt: "fixture", status: "completed" },
-      });
       at += 60_000;
       await system.run.create({
         data: {
           ...identity,
           routineId: routine.id,
-          taskId: task.id,
+          prompt: "fixture",
           trigger: "routine",
           status,
           error: error ?? null,

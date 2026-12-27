@@ -19,6 +19,8 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  businessVisibleSql,
+  businessVisibleWhere,
   chatMutedByDefault,
   memberVisibleWhere,
   Prisma,
@@ -148,9 +150,9 @@ export async function listSpaceRuns(
     where: {
       spaceId: actor.spaceId,
       bot: { archivedAt: null, AND: [visibleBotWhere(actor.userId, spaceOwner)] },
-      // Another member's private chat never shows up in anyone else's activity, nor a direct
-      // chat the bot's current mode hides.
-      thread: memberVisibleWhere(actor.userId),
+      // Another member's private or Business chat never shows up in anyone else's activity, nor a
+      // direct chat the bot's current mode hides.
+      thread: { ...memberVisibleWhere(actor.userId), ...businessVisibleWhere(actor.userId) },
       AND: [
         {
           OR: [
@@ -173,6 +175,7 @@ export async function listSpaceRuns(
             }
           : {}),
     },
+    omit: { prompt: false },
     include: {
       bot: {
         select: {
@@ -192,7 +195,6 @@ export async function listSpaceRuns(
           },
         },
       },
-      task: { select: { prompt: true } },
       // Scalars come back with an include; only relations go here.
       routine: { select: { notify: true } },
       sourceMessage: { select: { blocks: true } },
@@ -243,7 +245,7 @@ export async function listSpaceRuns(
     notificationsEnabled: activityAlertsEnabled(row, actor.userId),
     ...activityPreview({
       trigger: row.trigger,
-      prompt: row.task.prompt,
+      prompt: row.prompt,
       sourceBlocks: row.sourceMessage?.blocks,
     }),
     updatedAt: (filter === "recent" && row.completedAt
@@ -270,6 +272,7 @@ async function latestFinishedRunPerChat(
       WHERE r."spaceId" = ${actor.spaceId}
         AND b."archivedAt" IS NULL
         AND ${visibleBotSql(actor.userId, spaceOwner, "b")}
+        AND ${businessVisibleSql(actor.userId)}
         AND (
           t."groupId" IS NOT NULL
           OR (t."memberUserId" IS NULL AND b."conversationMode" <> 'private')

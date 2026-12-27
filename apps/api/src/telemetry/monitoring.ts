@@ -11,12 +11,12 @@ import { sanitizeNativeEnvelope } from "./native-monitoring.js";
  * DSN from the API at runtime instead of at build time. Reports go back through the API tunnel:
  * same origin, so ad blockers and the collector's CORS policy do not drop them.
  */
-export const MONITORING_TUNNEL_PATH = "/api/monitoring/tunnel";
+const MONITORING_TUNNEL_PATH = "/api/monitoring/tunnel";
 export const MAX_MONITORING_ENVELOPE_BYTES = 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 10_000;
 const FORWARDED_RESPONSE_HEADERS = ["retry-after", "x-sentry-rate-limits"];
 
-export type MonitoringConfigResponse = MonitoringConfig;
+type MonitoringConfigResponse = MonitoringConfig;
 
 interface DsnTarget {
   publicKey: string;

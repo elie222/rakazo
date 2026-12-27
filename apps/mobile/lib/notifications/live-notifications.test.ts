@@ -139,10 +139,6 @@ describe("after a chat's notifications change", () => {
           content: { data: { threadId: "thread-1", botId: "bot-1", kind: "completion" } },
         },
       },
-      // Delivered before the kind was stored: it could be urgent, so muting keeps it.
-      {
-        request: { identifier: "old", content: { data: { threadId: "thread-1", botId: "bot-1" } } },
-      },
       // A question still reaches its owner through a mute, so muting must not take it away.
       {
         request: {

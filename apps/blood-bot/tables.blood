@@ -1,0 +1,120 @@
+namespace bloodbot
+
+priv struct ChatTable {
+    rows: Vec<Vec<str>> = []
+    align: Vec<ui.TextAlign> = []
+    next: u64
+}
+
+// An escaped pipe is content, including in a code span. Preserve other escapes.
+priv fn table_cells(line:str) -> Vec<str> {
+    let raw=line.trim()
+    let bytes:[u8]=raw
+    let cells:Vec<str>=[]
+    let start=if raw.starts_with("|") {1u64} else {0u64}
+    let i=start
+    let value=""
+    while i<raw.len() {
+        if bytes[i]==92 && i+1<raw.len() {
+            if bytes[i+1]==124 {value.push(raw[start..i]);value.push("|");start=i+2}
+            i+=2
+            continue
+        }
+        if bytes[i]==124 {
+            value.push(raw[start..i])
+            cells.push(value.trim())
+            value=""
+            start=i+1
+        }
+        i+=1
+    }
+    if start<raw.len() || !value.is_empty() {
+        value.push(raw[start..raw.len()])
+        cells.push(value.trim())
+    }
+    move cells
+}
+
+priv fn parse_table(lines:Vec<str>,at:u64) -> Option<ChatTable> {
+    if at+1>=lines.len() || !lines[at].contains("|") || !lines[at+1].contains("-") {return .None}
+    let header=table_cells(lines[at])
+    let separators=table_cells(lines[at+1])
+    if header.is_empty() || header.len()!=separators.len() {return .None}
+    let tab=ChatTable {next:at+2}
+    for marker in separators {
+        let left=marker.starts_with(":")
+        let right=marker.ends_with(":")
+        let dashes=std.text.strip_prefix(marker,":") ?? marker.clone()
+        dashes=std.text.strip_suffix(dashes,":") ?? dashes.clone()
+        if dashes.is_empty() || !dashes.replace("-","").is_empty() {return .None}
+        tab.align.push(if right {if left {.Center} else {.Right}} else {.Left})
+    }
+    tab.rows.push(move header)
+    while tab.next<lines.len() {
+        let line=lines[tab.next].trim()
+        if !line.contains("|") || line.starts_with("```") {break}
+        let row=table_cells(line)
+        if row.len()>tab.align.len() {break}
+        tab.rows.push(move row)
+        tab.next+=1
+    }
+    .Some(move tab)
+}
+
+priv fn table_value(mut v:ui.View<Msg>,t:Theme,key:str,cell:str,heading:bool,align:ui.TextAlign) {
+    let value=cell.clone()
+    let face=if heading {1u8} else {0u8}
+    if cell.len()>4 && cell.starts_with("**") && cell.ends_with("**") {
+        value=cell[2..cell.len()-2].clone()
+        face=1
+    } else if cell.len()>2 && cell.starts_with("`") && cell.ends_with("`") {
+        value=cell[1..cell.len()-1].clone()
+        face=ui.FACE_MONO
+    }
+    v.text_box(key,value,.Fill,.Hug,v.style(ui.Style {font:ui.Font.sized(14.0,face),text_align:.Some(align),color:.Some(t.ink)}))
+}
+
+priv fn draw_table(mut v:ui.View<Msg>,t:Theme,tab:ChatTable,width:f32) {
+    let count=tab.align.len()
+    let stacked=width<96.0*count.to_f32() && tab.rows.len()>1
+    let grid=v.open_col("table",ui.Box {style:v.style(ui.Style {radius:10.0,clip_children:true,bg:.Some(t.bg),border:.Some(t.line),border_w:1.0})})
+    for i in 0..tab.rows.len() {
+        if stacked && i==0 {continue}
+        let band=v.open_col_ix(i,ui.Box {})
+        if i>(if stacked {1u64} else {0u64}) {v.rect("rule",ui.Box {h:.Fixed(1.0),style:fill(mut v,t.line,0.0)})}
+        let pad=ui.Insets.xy(10.0,8.0)
+        let row=if stacked {v.open_col("fields",ui.Box {gap:5.0,pad})} else {v.open_row("cells",ui.Box {pad,gap:10.0,style:if i==0 {fill(mut v,t.active,0.0)} else {fill(mut v,t.bg,0.0)}})}
+        for j in 0..count {
+            let cell=if j<tab.rows[i].len() {tab.rows[i][j].clone()} else {""}
+            if stacked {
+                let pair=v.open_row_ix(j,ui.Box {gap:8.0})
+                table_value(mut v,t,"label",tab.rows[0][j],true,.Left)
+                table_value(mut v,t,"value",cell,false,.Right)
+                v.end(move pair)
+            } else {
+                let col=v.open_col_ix(j,ui.Box {w:if j==0 && count>2 {.Fixed((width-20.0)*1.6/(count.to_f32()+0.6))} else {.Fill}})
+                table_value(mut v,t,"cell",cell,i==0,tab.align[j])
+                v.end(move col)
+            }
+        }
+        v.end(move row)
+        v.end(move band)
+    }
+    v.end(move grid)
+}
+
+test "pipe tables preserve empty cells and escaped pipes and stop at prose" {
+    let lines:Vec<str>=["Name | Code | Amount",":--- | :---: | ---:","| Café \\| tea | | 12 |","Ink | B","Following paragraph"]
+    let tab=parse_table(lines,0) ?? {assert false;return}
+    assert tab.next==4 && tab.rows.len()==3
+    assert tab.rows[1][0]=="Café | tea" && tab.rows[1][1].is_empty()
+    assert tab.align[0]==.Left && tab.align[1]==.Center && tab.align[2]==.Right
+    assert tab.rows[2].len()==2
+}
+
+test "ordinary pipes and unmatched separators remain text" {
+    assert parse_table(["A | B","---"],0) is .None
+    assert parse_table(["A | B","--: | xx"],0) is .None
+    assert parse_table(["A | B",": | -"],0) is .None
+    assert parse_table(["A | B"],0) is .None
+}

@@ -27,7 +27,6 @@ function harness(options: { member?: boolean; existing?: { id: string } } = {}) 
       findUnique: vi.fn(async () => ({ status: "running", userId: "user-1" })),
       create: vi.fn(),
     },
-    task: { create: vi.fn() },
     message: {
       findUnique: vi.fn(async (_args: unknown) => options.existing ?? null),
       create: messageCreate,
@@ -91,7 +90,6 @@ describe("posting into a group", () => {
     await postToGroup(deps as never, run, group, { message: "@B take a look" });
 
     expect(tx.run.create).not.toHaveBeenCalled();
-    expect(tx.task.create).not.toHaveBeenCalled();
   });
 
   it("returns the first post when the same call runs again", async () => {

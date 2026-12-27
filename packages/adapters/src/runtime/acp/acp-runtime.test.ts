@@ -704,6 +704,17 @@ describe("acpAgentRuntime", () => {
     expect(requests("session/resume")).toHaveLength(0);
   });
 
+  it("returns unknown-tool guidance for unlisted Rakazo server tools", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+
+    const { text, error } = await collect(runtime, request({ prompt: "deferred" }));
+
+    expect(error).toBeUndefined();
+    expect(text).toBe(
+      "list_secrets is not one of this turn's direct tools. Call find_tool first, then use_tool.",
+    );
+  });
+
   it("refuses the agent's permission requests and stops the turn", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
 

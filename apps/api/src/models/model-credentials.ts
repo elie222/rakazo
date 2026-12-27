@@ -11,6 +11,7 @@ import {
   compatibleThinkingLevels,
   connectablePersonalCli,
   dataRetentionForConnect,
+  daybreakForConnect,
   defaultCatalogModelId,
   enabledOpenAiCompatibleModelIds,
   keptModelSettings,
@@ -131,7 +132,7 @@ export async function modelConnectionTarget(
 }
 
 /** `base`, or `base 2`, `base 3`… when another connection already has that name. */
-export function nextConnectionLabel(base: string, taken: readonly string[]): string {
+function nextConnectionLabel(base: string, taken: readonly string[]): string {
   const names = new Set(taken.map((label) => label.trim().toLowerCase()));
   if (!names.has(base.toLowerCase())) return base;
   let index = 2;
@@ -422,6 +423,10 @@ export async function saveConnectionModelSettings(
     actor,
     credential.secretId,
     (secret) => {
+      if (input.settings.apiProtocol && secret.kind !== "openai_compatible")
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Only OpenAI-compatible connections allow a protocol per model",
+        });
       // Clearing a model's settings always works, even after the model left the connection.
       if (
         Object.keys(input.settings).length > 0 &&
@@ -548,6 +553,7 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
     assertModelProviderAllowed(input.provider);
     // Refused before the checks below, whose catch would turn it into a code-less error.
     dataRetentionForConnect(input);
+    daybreakForConnect(input);
     // Organization setup verifies only the submitted key, never a personal connection.
     const credential =
       owner === "organization"

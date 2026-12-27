@@ -1,8 +1,9 @@
 import type { Actor, ExternalConversation, ExternalConversationPolicy } from "@rakazo/contracts";
-import { AutomatedSenderPoliciesSchema } from "@rakazo/contracts";
+import { AutomatedSenderPoliciesSchema, TeamChatAccessSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { isOwnerRole } from "../billing/billing.js";
 import { visibleBotWhere } from "../bots/bot-access.js";
+import { othersBusinessChatWhere } from "../bots/business-chats.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { Prisma as PrismaNamespace } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
@@ -32,6 +33,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
       if (ownerSpaceIds.length === 0 && memberSpaceIds.length === 0) return [];
       const where: Prisma.ExternalConversationWhereInput = {
         thread: { isNot: null },
+        NOT: othersBusinessChatWhere(userId),
         OR: [
           ...(ownerSpaceIds.length > 0
             ? [{ spaceId: { in: ownerSpaceIds }, bot: { archivedAt: null } }]
@@ -57,6 +59,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
           participantNames: true,
           teamChatAmbientEnabled: true,
           teamChatRules: true,
+          teamChatAccess: true,
           automatedSenderPolicies: true,
           updatedAt: true,
           thread: { select: { id: true, reads: readStateFor(userId) } },
@@ -107,6 +110,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
           participantNames: conversation.participantNames,
           teamChatAmbientEnabled: conversation.teamChatAmbientEnabled,
           teamChatRules: conversation.teamChatRules,
+          teamChatAccess: TeamChatAccessSchema.catch("channel").parse(conversation.teamChatAccess),
           automatedSenderPolicies: AutomatedSenderPoliciesSchema.parse(
             conversation.automatedSenderPolicies,
           ),
@@ -168,6 +172,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
           ...(previousPolicy && {
             teamChatAmbientEnabled: previousPolicy.teamChatAmbientEnabled,
             teamChatRules: previousPolicy.teamChatRules,
+            teamChatAccess: previousPolicy.teamChatAccess,
             automatedSenderPolicies: { equals: previousPolicy.automatedSenderPolicies },
           }),
         },

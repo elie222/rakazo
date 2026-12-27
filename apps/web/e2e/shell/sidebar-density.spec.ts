@@ -115,19 +115,34 @@ test("compact bot sidebar hides previews and preserves roster status accessibly"
   try {
     await composer.fill("keep working until I stop you");
     await composer.press("Enter");
-    await expect(previewRow.locator('[data-roster-status="running"]')).toHaveText("Working…", {
+    await expect(previewRow.locator('[data-working="true"]')).toBeVisible({ timeout: 30_000 });
+    await expect(previewRow).toHaveAccessibleName(/Compact Sample.*Working…/i, {
       timeout: 30_000,
     });
-    await expect(previewRow.locator('[data-working="true"]')).toBeVisible();
-    await expect(previewRow.locator('[data-roster-status="running"]')).toHaveClass(
-      /text-status-working/,
-    );
-    await expect(previewRow.locator('[data-roster-status="running"]')).toHaveCSS(
-      "font-weight",
-      "600",
-    );
+    await expect(previewRow.locator('[data-roster-status="running"]')).toHaveCount(0);
     await expect(previewRow).not.toContainText("keep working until I stop you");
     await captureScreenshot(page, testInfo, "sidebar-density-compact-working");
+
+    const workingSettings = await openUserSettings(page);
+    const comfortable = workingSettings.getByTestId("bots-sidebar-density-comfortable");
+    await comfortable.scrollIntoViewIfNeeded();
+    await comfortable.click();
+    await workingSettings.getByRole("button", { name: "Close user settings" }).click();
+
+    await expect(sidebar).toHaveAttribute("data-bots-sidebar-density", "comfortable");
+    await expect(previewRow.locator('[data-working="true"]')).toBeVisible();
+    await expect(previewRow.locator("[data-roster-preview]")).toContainText(
+      "keep working until I stop you",
+    );
+    await expect(previewRow).toHaveAccessibleName(/Compact Sample.*Working…/i);
+    await captureScreenshot(page, testInfo, "sidebar-density-comfortable-working");
+
+    const compactAgain = await openUserSettings(page);
+    const compactBtn = compactAgain.getByTestId("bots-sidebar-density-compact");
+    await compactBtn.scrollIntoViewIfNeeded();
+    await compactBtn.click();
+    await compactAgain.getByRole("button", { name: "Close user settings" }).click();
+    await expect(sidebar).toHaveAttribute("data-bots-sidebar-density", "compact");
   } finally {
     await rpc(page, "threads/stop", { botId: previewBot.id }).catch(() => undefined);
   }

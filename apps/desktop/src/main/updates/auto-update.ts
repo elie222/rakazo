@@ -8,7 +8,7 @@ export const LAUNCH_CHECK_DELAY_MS = 8_000;
 /** A connected server drives the renderer, so a manual check cannot become a request loop. */
 export const MIN_CHECK_INTERVAL_MS = 60_000;
 
-export interface UpdaterEnvironment {
+interface UpdaterEnvironment {
   packaged: boolean;
   version: string;
   disabled?: boolean;
@@ -45,7 +45,7 @@ export function initialUpdateState(env: UpdaterEnvironment): DesktopUpdateState 
   };
 }
 
-export type UpdaterFailure =
+type UpdaterFailure =
   | { kind: "no-releases"; message: string }
   | { kind: "offline"; message: null }
   | { kind: "read-only"; message: string }
@@ -267,7 +267,7 @@ export function reduceUpdateState(
   }
 }
 
-export interface ShouldCheckOptions {
+interface ShouldCheckOptions {
   /** Manual checks may retry after a prior empty feed; unpackaged installs stay frozen. */
   userInitiated?: boolean;
   environmentSupportsUpdates?: boolean;
@@ -300,13 +300,13 @@ export interface ElectronAutoUpdater {
   quitAndInstall: (isSilent?: boolean, isForceRunAfter?: boolean) => void;
 }
 
-export interface DownloadedUpdate {
+interface DownloadedUpdate {
   version: string;
   downloadedFile: string;
 }
 
 /** Rejects to keep a downloaded update from ever installing. */
-export type DownloadVerifier = (update: DownloadedUpdate) => Promise<void>;
+type DownloadVerifier = (update: DownloadedUpdate) => Promise<void>;
 
 interface UpdateClock {
   now: () => number;

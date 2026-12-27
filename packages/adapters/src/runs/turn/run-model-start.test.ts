@@ -88,7 +88,7 @@ it("leaves out a backup whose provider the member declined in the Space", async 
         ],
       },
       spaceSettingOverride: { findUnique: async () => null },
-      aiDataDecline: { findMany: async () => [{ recipientKey: declined.key }] },
+      aiDataDecision: { findMany: async () => [{ recipientKey: declined.key }] },
       userModelPreference: { findMany: async () => [] },
       userModelCredential: { findMany: async () => [] },
     },
@@ -105,7 +105,7 @@ it("uses the turn's backup snapshot and still checks the member's declined provi
   const deps = {
     prisma: {
       spaceSettingOverride: { findUnique: read },
-      aiDataDecline: { findMany: async () => [{ recipientKey: declined.key }] },
+      aiDataDecision: { findMany: async () => [{ recipientKey: declined.key }] },
       userModelPreference: { findMany: async () => [] },
       userModelCredential: { findMany: async () => [] },
     },

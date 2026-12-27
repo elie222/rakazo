@@ -129,7 +129,6 @@ export async function planBlocks(
 
 export type BlockPlan = Awaited<ReturnType<typeof planBlocks>>;
 
-/** Bounds decoded data in memory to this many parts. */
 const READ_CONCURRENCY = 3;
 export const manifest = z
   .array(
@@ -184,25 +183,33 @@ export async function missingParts(
   owners: Owners,
   parts: Part[],
 ) {
-  const missing = new Map(parts.map((part) => [partKey(stored, owners, part), part]));
-  for (const owner of new Set([owners.base, owners.own])) {
-    const prefix = path(stored, owner, "");
-    let left = [...missing.keys()].filter((key) => key.startsWith(prefix)).length;
-    if (!left) continue;
-    for await (const object of storage.list(prefix)) {
-      const expected = missing.get(object.key);
-      if (!expected) continue;
-      // Older indexes and some storage listings omit the sealed length.
-      if (
-        object.size !== 0 &&
-        (expected.storedBytes === undefined ||
-          object.size === undefined ||
-          expected.storedBytes === object.size)
-      )
-        missing.delete(object.key);
-      if (!--left) break;
-    }
+  const missing = new Map<string, Part>();
+  const ownerCounts = new Map<string, number>();
+  for (const part of parts) {
+    const owner = part.baseline ? owners.base : owners.own;
+    const key = path(stored, owner, part.id);
+    if (missing.has(key)) continue;
+    missing.set(key, part);
+    ownerCounts.set(owner, (ownerCounts.get(owner) ?? 0) + 1);
   }
+  await Promise.all(
+    [...ownerCounts].map(async ([owner, count]) => {
+      let left = count;
+      for await (const object of storage.list(path(stored, owner, ""))) {
+        const expected = missing.get(object.key);
+        if (!expected) continue;
+        // Older indexes and some storage listings omit the sealed length.
+        if (
+          object.size !== 0 &&
+          (expected.storedBytes === undefined ||
+            object.size === undefined ||
+            expected.storedBytes === object.size)
+        )
+          missing.delete(object.key);
+        if (!--left) break;
+      }
+    }),
+  );
   return missing;
 }
 
@@ -334,7 +341,7 @@ export async function checkWrittenBlocks(
 }
 
 export async function* readBlocks(
-  storage: Pick<ObjectStorage, "get" | "put">,
+  storage: Pick<ObjectStorage, "get">,
   stored: StoredHome,
   revision: string,
   source: AsyncIterable<Uint8Array>,

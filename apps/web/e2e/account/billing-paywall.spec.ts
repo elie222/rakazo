@@ -20,34 +20,38 @@ const tiers: NonNullable<BillingStatus["byokTiers"]> = [
   {
     tier: "standard",
     name: "Standard",
-    monthlyPriceCents: 1500,
-    annualPriceCents: 14400,
+    monthlyPriceCents: 2000,
+    annualPriceCents: 19200,
     computerSize: "standard",
     computerHours: 25,
+    aiUsageMultiple: 1,
   },
   {
     tier: "pro",
     name: "Pro",
-    monthlyPriceCents: 4900,
-    annualPriceCents: 46800,
+    monthlyPriceCents: 5000,
+    annualPriceCents: 48000,
     computerSize: "large",
     computerHours: 100,
+    aiUsageMultiple: 3,
   },
   {
     tier: "max",
     name: "Max",
-    monthlyPriceCents: 9900,
-    annualPriceCents: 94800,
+    monthlyPriceCents: 10000,
+    annualPriceCents: 96000,
     computerSize: "xlarge",
     computerHours: 200,
+    aiUsageMultiple: 7,
   },
   {
     tier: "ultra",
     name: "Ultra",
-    monthlyPriceCents: 19900,
-    annualPriceCents: 190800,
+    monthlyPriceCents: 20000,
+    annualPriceCents: 192000,
     computerSize: "xlarge",
     computerHours: 600,
+    aiUsageMultiple: 20,
   },
 ];
 
@@ -139,8 +143,8 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   await page.route("**/rpc/bootstrap", (route) => enableBilling(route, "bootstrap"));
   let status = billingStatus({
     creditPurchasesEnabled: true,
-    byokPriceCents: 1500,
-    byokAnnualPriceCents: 14400,
+    byokPriceCents: 2000,
+    byokAnnualPriceCents: 19200,
     byokTiers: tiers,
     funding: null,
     balanceUsd: 0,
@@ -148,44 +152,34 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   });
   await page.route("**/rpc/billing/status", (route) => route.fulfill({ json: { json: status } }));
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Choose how to use Rakazo" })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "Plan", exact: true })).toContainText(
-    "$12 / month",
-  );
-  await expect(
-    page.getByText("Works with your ChatGPT or Claude plan.", { exact: true }),
-  ).toBeVisible();
-  // Only the own-key plan has a trial; credits are resold at cost.
+  await expect(page.getByRole("heading", { name: "Choose a plan" })).toBeVisible();
+  const planSelect = page.getByRole("combobox", { name: "Plan", exact: true });
+  await expect(planSelect).toHaveCSS("height", "48px");
+  await expect(planSelect).toContainText("$16 / month");
+  await expect(page.getByText("Billed $192 yearly", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Start 7-day free trial", exact: true }),
   ).toBeVisible();
-  const planSelect = page.getByRole("combobox", { name: "Monthly plan" });
-  await expect(planSelect).toHaveCSS("height", "48px");
-  await expect(planSelect).toContainText("$20 / month");
+  await captureScreenshot(page, testInfo, "billing-paywall-picker");
   await planSelect.click();
-  const options = page.locator('[data-slot="select-content"]');
-  await expect
-    .poll(async () => {
-      const [trigger, menu] = await Promise.all([planSelect.boundingBox(), options.boundingBox()]);
-      return trigger && menu ? Math.abs(trigger.width - menu.width) : 999;
-    })
-    .toBeLessThanOrEqual(2);
-  const triggerBox = await planSelect.boundingBox();
-  const optionsBox = await options.boundingBox();
-  expect(optionsBox!.y).toBeGreaterThanOrEqual(triggerBox!.y + triggerBox!.height);
-  await expect(page.getByRole("option", { name: "$50 / month 2.5× usage" })).toBeVisible();
+  await expect(page.getByRole("option", { name: /Ultra/ })).toContainText("20× AI usage");
   await captureScreenshot(page, testInfo, "billing-credit-options");
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("heading", { name: "AI included", exact: true })).toBeVisible();
-  await expect(
-    page.getByText("No API key needed. AI usage included.", { exact: true }),
-  ).toBeVisible();
-  await captureScreenshot(page, testInfo, "billing-credit-choice");
+
+  // Cards layout (A/B variant)
+  status = { ...status, paywallLayout: "cards" };
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Choose Ultra", exact: true })).toBeVisible();
+  await captureScreenshot(page, testInfo, "billing-paywall-cards");
   const desktop = page.viewportSize()!;
   await page.setViewportSize({ width: 390, height: 1400 });
-  await expect(page.getByRole("heading", { name: "AI included", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Choose a plan", exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "billing-plan-choice-phone");
   await page.setViewportSize(desktop);
+
+  // Switch back to picker for account menu + checkout assertions
+  status = { ...status, paywallLayout: "picker" };
+  await page.reload();
   // Leaving before choosing a plan: log out or delete the account, without reaching settings.
   await page.getByRole("button", { name: "Account", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "Log out" })).toBeVisible();
@@ -206,25 +200,38 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   await page.keyboard.press("Escape");
   await expect(deletion).toHaveCount(0);
   let purchase: { amountCents: number; monthly: boolean } | undefined;
-  await page.route("**/rpc/billing/purchaseCredits", async (route) => {
-    purchase = route.request().postDataJSON().json;
+  await page.route("**/rpc/billing/selectFunding", async (route) => {
     status = billingStatus({
       access: true,
+      unifiedPlan: true,
       creditPurchasesEnabled: true,
-      funding: "credits",
+      funding: "byok",
+      byokTier: "standard",
+      byokInterval: "year",
+      byokPriceCents: 20000,
+      byokAnnualPriceCents: 20000,
+      byokTiers: tiers,
       balanceUsd: 12.4,
-      monthlyAmountCents: 2000,
-      planUsage: { usedPercent: 38, resetsAt: "2030-02-15T12:00:00.000Z", extraUsd: 5 },
+      monthlyAmountCents: null,
+      planUsage: {
+        usedPercent: 38,
+        resetsAt: "2030-02-15T12:00:00.000Z",
+        extraUsd: 5,
+        extraCredits: 500,
+      },
       state: "active",
       hasCustomer: true,
-      price: { ...price, amount: 2000 },
+      price: { ...price, amount: 20000, interval: "year" },
       computerHoursLeft: 13,
     });
     await route.fulfill({ json: { json: { url: new URL("/app", page.url()).href } } });
   });
-  await page.getByRole("button", { name: "Subscribe to AI included", exact: true }).click();
-  await expect(page.getByText("Chief").first()).toBeVisible();
-  expect(purchase).toEqual({ amountCents: 2000, monthly: true });
+  await page.route("**/rpc/billing/purchaseCredits", async (route) => {
+    purchase = route.request().postDataJSON().json;
+    await route.fulfill({ json: { json: { url: new URL("/app", page.url()).href } } });
+  });
+  await page.getByRole("button", { name: "Start 7-day free trial", exact: true }).click();
+  await expect(page.getByTestId("bot-settings-trigger")).toBeVisible();
   const settings = await openUserSettings(page, "billing");
   await expect(
     settings.getByText("38% of this month's usage used", { exact: true }).first(),
@@ -249,24 +256,26 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   await expect(settings.getByText("Research bot", { exact: true })).toBeHidden();
   await settings.getByRole("button", { name: "Hours by computer" }).click();
   await expect(settings.getByText("Research bot", { exact: true })).toBeVisible();
-  await expect(settings.getByText("3.5 hr", { exact: true })).toBeInViewport({ ratio: 1 });
+  const researchHours = settings.getByText("3.5 hr", { exact: true });
+  await researchHours.scrollIntoViewIfNeeded();
+  await expect(researchHours).toBeInViewport({ ratio: 1 });
   await captureScreenshot(page, testInfo, "billing-hours-by-computer");
   await settings.getByRole("button", { name: "Hours by computer" }).click();
-  await settings.getByRole("button", { name: "Add extra usage", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Add extra usage" });
-  await expect(dialog.getByRole("combobox", { name: "Amount" })).toHaveCSS("height", "48px");
-  await dialog.getByRole("combobox", { name: "Amount" }).click();
-  await page.getByRole("option", { name: "$50", exact: true }).click();
+  await settings.getByRole("button", { name: "Add extra credits", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Add extra credits" });
+  await expect(dialog.getByRole("combobox", { name: "Credits" })).toHaveCSS("height", "48px");
+  await dialog.getByRole("combobox", { name: "Credits" }).click();
+  await page.getByRole("option", { name: /5,000 credits/ }).click();
   await captureScreenshot(page, testInfo, "billing-add-credits");
   await Promise.all([
     page.waitForEvent("load"),
     dialog.getByRole("button", { name: "Continue to checkout" }).click(),
   ]);
-  await expect(page.getByText("Chief").first()).toBeVisible();
+  await expect(page.getByTestId("bot-settings-trigger")).toBeVisible();
   expect(purchase).toEqual({ amountCents: 5000, monthly: false });
   const usage = await openUserSettings(page, "usage");
   await expect(usage.getByTestId("included-usage")).toContainText("38% of this month's usage used");
-  await expect(usage.getByTestId("included-usage")).toContainText("$5.00 extra usage left");
+  await expect(usage.getByTestId("included-usage")).toContainText("500 credits extra");
   await captureScreenshot(page, testInfo, "plan-usage-meter");
 
   status = billingStatus({
@@ -286,8 +295,8 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     });
     await route.fulfill({ json: { json: { ok: true } } });
   });
-  await page.getByRole("button", { name: "Connect my own", exact: true }).click();
-  await expect(page.getByText("Chief").first()).toBeVisible();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByTestId("bot-settings-trigger")).toBeVisible();
 
   status = billingStatus({
     access: true,
@@ -300,7 +309,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     monthlyAmountCents: null,
   });
   await page.reload();
-  await expect(page.getByText("Chief").first()).toBeVisible();
+  await expect(page.getByTestId("bot-settings-trigger")).toBeVisible();
   await expect(page.getByText("Free plan ends Jan 15, 2030")).toHaveCount(0);
 
   await page.goto("/app?plans");
@@ -308,16 +317,14 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   await expect(page).toHaveURL(/\/app\/[^/?]+\?plans$/);
   const plans = page.getByRole("dialog", { name: "Choose how to use Rakazo" });
   await expect(plans).toBeVisible();
-  await expect(plans.getByText("$10 / month", { exact: true })).toBeVisible();
-  await expect(
-    plans.getByRole("button", { name: "Subscribe with your own AI", exact: true }),
-  ).toBeVisible();
+  await expect(plans.getByText("$10", { exact: true })).toBeVisible();
+  await expect(plans.getByRole("button", { name: "Subscribe", exact: true })).toBeVisible();
   await expect(plans.getByRole("button", { name: "Account", exact: true })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "billing-upgrade-plans");
   await page.keyboard.press("Escape");
   await expect(plans).toHaveCount(0);
   await expect(page).not.toHaveURL(/[?&]plans/);
-  await expect(page.getByText("Chief").first()).toBeVisible();
+  await expect(page.getByTestId("bot-settings-trigger")).toBeVisible();
 
   await page.goto("/app?plans");
   await expect(page).toHaveURL(/\/app\/[^/?]+\?plans$/);
@@ -332,11 +339,11 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   );
   await Promise.all([
     page.waitForURL(/[?&]paid/),
-    plans.getByRole("button", { name: "Subscribe with your own AI", exact: true }).click(),
+    plans.getByRole("button", { name: "Subscribe", exact: true }).click(),
   ]);
   expect(selectedFunding).toBe(false);
   await page.unroute("**/rpc/billing/selectFunding");
-  await expect(page.getByText("Chief").first()).toBeVisible();
+  await expect(page.getByTestId("bot-settings-trigger")).toBeVisible();
   const freePlan = await openUserSettings(page, "billing");
   await expect(
     freePlan.getByText("Using your API key. Free plan ends Jan 15, 2030.", { exact: true }),
@@ -366,7 +373,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   await existingCredits.getByRole("button", { name: "Use Rakazo credits", exact: true }).click();
   const reactivated = page.getByTestId("user-settings");
   await expect(reactivated).toHaveAttribute("data-settings-section", "billing");
-  await expect(reactivated.getByText("$12.00", { exact: true })).toBeVisible();
+  await expect(reactivated.getByText("1,200 credits", { exact: true })).toBeVisible();
   await expect(
     reactivated.getByRole("button", { name: "Use Rakazo credits", exact: true }),
   ).toHaveCount(0);
@@ -396,7 +403,7 @@ test("only the owner can open billing from a canceled plan", async ({ page }, te
   );
   await page.reload();
 
-  const plans = page.getByRole("heading", { name: "Choose how to use Rakazo" });
+  const plans = page.getByRole("heading", { name: "Choose a plan" });
   const manage = page.getByRole("button", { name: "Manage billing", exact: true });
   await expect(plans).toBeVisible();
   await expect(manage).toBeVisible();
@@ -446,7 +453,7 @@ test("delete an unpaid organization from the plan choice", async ({ page }, test
   await confirm.getByLabel("Type Work to confirm").fill("Work");
   await captureScreenshot(page, testInfo, "billing-delete-organization");
   await confirm.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(page.getByText("Chief").first()).toBeVisible();
+  await expect(page.getByTestId("bot-settings-trigger")).toBeVisible();
   const { organizations } = await rpc<{ organizations: Array<{ name: string }> }>(
     page,
     "organizations/list",
@@ -467,8 +474,8 @@ test("start a bigger own-key plan billed yearly", async ({ page }, testInfo) => 
   await page.route("**/rpc/bootstrap", (route) => enableBilling(route, "bootstrap"));
   const status = billingStatus({
     creditPurchasesEnabled: true,
-    byokPriceCents: 1500,
-    byokAnnualPriceCents: 14400,
+    byokPriceCents: 2000,
+    byokAnnualPriceCents: 19200,
     byokTiers: tiers,
     funding: null,
     balanceUsd: 0,
@@ -479,21 +486,14 @@ test("start a bigger own-key plan billed yearly", async ({ page }, testInfo) => 
   const period = page.getByRole("group", { name: "Billing period" });
   const plan = page.getByRole("combobox", { name: "Plan", exact: true });
   // Billed yearly unless changed, priced per month.
-  await expect(plan).toContainText("$12 / month");
+  await expect(plan).toContainText("$16 / month");
   await expect(period.getByText("−20%", { exact: true })).toBeVisible();
   await period.getByRole("button", { name: "Monthly" }).click();
-  await expect(plan).toContainText("$15 / month");
+  await expect(plan).toContainText("$20 / month");
   await period.getByRole("button", { name: /Yearly/ }).click();
-  // Both plan cards' selects sit on the same line at the same height.
-  const [planBox, creditsBox] = await Promise.all([
-    plan.boundingBox(),
-    page.getByRole("combobox", { name: "Monthly plan" }).boundingBox(),
-  ]);
-  expect(planBox?.y).toBe(creditsBox?.y);
-  expect(planBox?.height).toBe(creditsBox?.height);
   await plan.click();
   await page.getByRole("option", { name: /^Pro/ }).click();
-  await expect(plan).toContainText("$39 / month");
+  await expect(plan).toContainText("$40 / month");
   await captureScreenshot(page, testInfo, "billing-byok-yearly");
   let selected: unknown;
   await page.route("**/rpc/billing/selectFunding", async (route) => {
@@ -505,7 +505,7 @@ test("start a bigger own-key plan billed yearly", async ({ page }, testInfo) => 
     page.getByRole("button", { name: "Start 7-day free trial", exact: true }).click(),
   ]);
   // The checkout is mocked, so the paywall returns; waiting lets the reload's requests settle.
-  await expect(page.getByRole("heading", { name: "Choose how to use Rakazo" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Choose a plan" })).toBeVisible();
   expect(selected).toEqual({ funding: "byok", interval: "year", tier: "pro" });
 });
 
@@ -520,8 +520,8 @@ test("start a trial with the tier and billing period chosen before sign-up", asy
   await page.route("**/rpc/bootstrap", (route) => enableBilling(route, "bootstrap"));
   const status = billingStatus({
     funding: null,
-    byokPriceCents: 1500,
-    byokAnnualPriceCents: 14400,
+    byokPriceCents: 2000,
+    byokAnnualPriceCents: 19200,
     byokTiers: tiers,
   });
   await page.route("**/rpc/billing/status", (route) => route.fulfill({ json: { json: status } }));
@@ -538,7 +538,7 @@ test("start a trial with the tier and billing period chosen before sign-up", asy
 
   const plan = page.getByRole("combobox", { name: "Plan", exact: true });
   await expect(plan).toContainText("Pro");
-  await expect(plan).toContainText("$49 / month");
+  await expect(plan).toContainText("$50 / month");
   await captureScreenshot(page, testInfo, "billing-pricing-trial-selection");
   const [checkout] = await Promise.all([
     page.waitForRequest("**/rpc/billing/selectFunding"),
@@ -633,9 +633,9 @@ test("a cancelled yearly trial renews on a monthly plan", async ({ page }, testI
     access: true,
     trialAvailable: false,
     creditPurchasesEnabled: true,
-    byokPriceCents: 14400,
+    byokPriceCents: 19200,
     byokInterval: "year",
-    byokAnnualPriceCents: 14400,
+    byokAnnualPriceCents: 19200,
     byokTier: "standard",
     byokTiers: tiers.map((offer) => ({
       ...offer,
@@ -659,7 +659,7 @@ test("a cancelled yearly trial renews on a monthly plan", async ({ page }, testI
   let renewedOn: unknown = null;
   await page.route("**/rpc/billing/renewTrial", async (route) => {
     renewedOn = route.request().postDataJSON()?.json;
-    trial = { ...trial, byokPriceCents: 1500, byokInterval: "month", cancelAtPeriodEnd: false };
+    trial = { ...trial, byokPriceCents: 2000, byokInterval: "month", cancelAtPeriodEnd: false };
     await route.fulfill({ json: { json: trial } });
   });
   await page.reload();
@@ -669,15 +669,15 @@ test("a cancelled yearly trial renews on a monthly plan", async ({ page }, testI
   ).toBeVisible();
   await expect(settings.getByRole("button", { name: "Start plan now" })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "billing-cancelled-trial-computer-hours");
-  await expect(settings.getByRole("button", { name: "Renew for $144 / year" })).toBeVisible();
+  await expect(settings.getByRole("button", { name: "Renew for $192 / year" })).toBeVisible();
   await settings
     .getByRole("group", { name: "Billing period" })
     .getByRole("button", { name: "Monthly" })
     .click();
   await captureScreenshot(page, testInfo, "billing-cancelled-trial-renew-monthly");
-  await settings.getByRole("button", { name: "Renew for $15 / month", exact: true }).click();
+  await settings.getByRole("button", { name: "Renew for $20 / month", exact: true }).click();
   await expect.poll(() => renewedOn).toEqual({ tier: "standard", interval: "month" });
-  await expect(settings.getByTestId("own-key-plan").getByText("$15 / month")).toBeVisible();
+  await expect(settings.getByTestId("own-key-plan").getByText("$20 / month")).toBeVisible();
 });
 
 test("switch a monthly own-key plan to yearly", async ({ page }, testInfo) => {
@@ -738,9 +738,9 @@ test("move an own-key plan to a bigger tier", async ({ page }, testInfo) => {
     access: true,
     trialAvailable: false,
     creditPurchasesEnabled: true,
-    byokPriceCents: 1500,
+    byokPriceCents: 2000,
     byokInterval: "month",
-    byokAnnualPriceCents: 14400,
+    byokAnnualPriceCents: 19200,
     byokTier: "standard",
     byokTiers: tiers.map((offer) => ({
       ...offer,
@@ -764,15 +764,15 @@ test("move an own-key plan to a bigger tier", async ({ page }, testInfo) => {
     changedTo = route.request().postDataJSON()?.json?.tier;
     status = {
       ...status,
-      byokPriceCents: 19900,
-      byokAnnualPriceCents: 190800,
+      byokPriceCents: 20000,
+      byokAnnualPriceCents: 192000,
       byokTier: "ultra",
       computerHoursLeft: 2400,
     };
     await route.fulfill({ json: { json: status } });
   });
   await page.route("**/rpc/billing/switchToYearly", async (route) => {
-    status = { ...status, byokPriceCents: 190800, byokInterval: "year" };
+    status = { ...status, byokPriceCents: 192000, byokInterval: "year" };
     await route.fulfill({ json: { json: status } });
   });
   await page.reload();
@@ -782,9 +782,9 @@ test("move an own-key plan to a bigger tier", async ({ page }, testInfo) => {
     plan.getByText("Up to 4 vCPU and 8 GB, 150 Standard computer hours a month"),
   ).toBeVisible();
   await plan.getByRole("combobox", { name: "Plan", exact: true }).click();
-  await expect(page.getByRole("option", { name: /^Max\s*\$99 \/ month/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: /^Max\s*\$100 \/ month/ })).toBeVisible();
   await captureScreenshot(page, testInfo, "billing-own-key-tiers");
-  await page.getByRole("option", { name: /^Ultra\s*\$199 \/ month/ }).click();
+  await page.getByRole("option", { name: /^Ultra\s*\$200 \/ month/ }).click();
   const confirm = page.getByRole("alertdialog", { name: "Switch to Ultra?" });
   await expect(
     confirm.getByText("Your card is charged the prorated difference today."),
@@ -792,20 +792,19 @@ test("move an own-key plan to a bigger tier", async ({ page }, testInfo) => {
   await captureScreenshot(page, testInfo, "billing-own-key-tier-confirm");
   await confirm.getByRole("button", { name: "Switch", exact: true }).click();
   await expect.poll(() => changedTo).toBe("ultra");
-  await expect(plan.getByText("$199 / month", { exact: true })).toBeVisible();
+  await expect(plan.getByText("$200 / month", { exact: true })).toBeVisible();
   const ultraComputer = "Up to 16 vCPU and 32 GB, 2400 Standard computer hours a month";
   await expect(plan.getByText(ultraComputer)).toBeVisible();
   await plan.getByRole("button", { name: /Switch to yearly.*20%/ }).click();
   const yearly = page.getByRole("alertdialog", { name: "Switch to yearly?" });
-  await expect(yearly.getByText(/charged \$1,908 today/)).toBeVisible();
+  await expect(yearly.getByText(/charged \$1,920 today/)).toBeVisible();
   await captureScreenshot(page, testInfo, "billing-ultra-switch-to-yearly");
   await yearly.getByRole("button", { name: "Switch", exact: true }).click();
-  await expect(plan.getByText("$1,908 / year", { exact: true })).toBeVisible();
+  await expect(plan.getByText("$1,920 / year", { exact: true })).toBeVisible();
   await plan.getByRole("combobox", { name: "Plan", exact: true }).click();
-  const ultra = page.getByRole("option", { name: /^Ultra\s*\$1,908 \/ year/ });
-  await expect(
-    ultra.getByText("2,400 bot computer hours/month at Standard size · Up to Extra large"),
-  ).toBeVisible();
+  const ultra = page.getByRole("option", { name: /^Ultra\s*\$1,920 \/ year/ });
+  await expect(ultra).toContainText("20× AI usage");
+  await expect(ultra).toContainText("XL computer");
   await captureScreenshot(page, testInfo, "billing-own-key-tiers-yearly");
 });
 

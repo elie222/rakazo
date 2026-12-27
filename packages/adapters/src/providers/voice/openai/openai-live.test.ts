@@ -164,6 +164,13 @@ it("calls GPT Live 1.1 when chosen, without the voices that came with 1.2", asyn
   });
 });
 
+it("forwards a custom gpt-live model id", async () => {
+  await open({ voiceId: "tanyang" }, "gpt-live-1.3");
+  expect(received[0]).toMatchObject({
+    session: { model: "gpt-live-1.3", audio: { output: { voice: "tanyang" } } },
+  });
+});
+
 it("refuses a call that cannot take delegations", async () => {
   await expect(open({ delegation: undefined })).rejects.toThrow("only available for calls");
   expect(provider).toBeUndefined();
