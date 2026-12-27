@@ -1,3 +1,4 @@
+import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { expect, it } from "vitest";
 import { namedFiles } from "./named-files.js";
 
@@ -82,12 +83,14 @@ it("shows both files whose names differ only in letter case", () => {
   expect(namedFiles("See a.png", files)).toEqual(files);
 });
 
-it("reads a crafted report in well under a second, or says it cannot", () => {
-  const started = performance.now();
-  expect(namedFiles("xa.png".repeat(170_000), list("a.png"))).toEqual(list("a.png"));
-  expect(namedFiles("%a.png\\".repeat(140_000), list("a.png"))).toEqual(list("a.png"));
-  const many = Array.from({ length: 20_000 }, (_, index) => `${"a/".repeat(10)}${index}.png`);
-  expect(namedFiles("a/".repeat(500_000), list(...many))).toBeUndefined();
-  expect(namedFiles("See a.png", list("a/".repeat(500_000)))).toBeUndefined();
-  expect(performance.now() - started).toBeLessThan(1_000);
+it("reads a crafted report in linear time, or says it cannot", () => {
+  const files = list("a.png");
+  const many = list(
+    ...Array.from({ length: 20_000 }, (_, index) => `${"a/".repeat(10)}${index}.png`),
+  );
+  const deep = list("a/".repeat(500_000));
+  for (const report of ["xa.png".repeat(170_000), "%a.png\\".repeat(140_000)])
+    expectLinearTime(() => expect(namedFiles(report, files)).toEqual(files));
+  expectLinearTime(() => expect(namedFiles("a/".repeat(500_000), many)).toBeUndefined());
+  expectLinearTime(() => expect(namedFiles("See a.png", deep)).toBeUndefined());
 });
