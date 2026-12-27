@@ -3,6 +3,7 @@ import {
   activeBotId,
   captureScreenshot,
   completeOnboarding,
+  createSpaceBot,
   rpc,
   signup,
 } from "../helpers/helpers";
@@ -70,19 +71,16 @@ test("pinned bots and sidebar sections persist", async ({ page }, testInfo) => {
 test("deleting a section keeps its bots and groups", async ({ page }, testInfo) => {
   await signup(page, `section-delete-${Date.now()}@rakazo.test`, "password12", "Section Delete");
   await completeOnboarding(page);
-  const firstBotId = activeBotId(page);
-  const alpha = await rpc<{ id: string }>(page, "bots/create", {
-    name: "Alpha",
-    computerMode: "team",
-  });
+  const firstBotId = await createSpaceBot(page, "Planner");
+  const alphaId = await createSpaceBot(page, "Alpha");
   const section = await rpc<{ id: string }>(page, "botSections/create", {
-    botId: alpha.id,
+    botId: alphaId,
     name: "Projects",
   });
   await rpc(page, "bots/update", { botId: firstBotId, sectionId: section.id });
   const group = await rpc<{ id: string }>(page, "groups/create", {
     name: "Review room",
-    botIds: [firstBotId, alpha.id],
+    botIds: [firstBotId, alphaId],
   });
   await rpc(page, "groups/update", { groupId: group.id, sectionId: section.id });
   await page.reload();
@@ -102,7 +100,7 @@ test("deleting a section keeps its bots and groups", async ({ page }, testInfo) 
   await dialog.getByRole("button", { name: "Delete", exact: true }).click();
 
   await expect(sectionRows).toHaveCount(0);
-  for (const id of [firstBotId, alpha.id]) {
+  for (const id of [firstBotId, alphaId]) {
     await expect(sidebar.locator(`[data-roster-bot-id="${id}"]`)).toBeVisible();
   }
   await expect(sidebar.getByRole("button", { name: /^Review room/ })).toBeVisible();
@@ -385,20 +383,11 @@ test("group chats share every context-menu action", async ({ page }, testInfo) =
   const stamp = Date.now();
   await signup(page, `group-organize-${stamp}@rakazo.test`, "password12", "Group Menu");
   await completeOnboarding(page);
-  await page.goto("/app");
-  await page.waitForURL(/\/app\/[^/]+$/);
-
-  const firstBotId = activeBotId(page);
-  const partner = await rpc<{ id: string }>(page, "bots/create", {
-    name: "Partner",
-    description: "",
-    instructions: "",
-    notifyOnFinish: true,
-    computerMode: "team",
-  });
+  const firstBotId = await createSpaceBot(page, "Planner");
+  const partnerId = await createSpaceBot(page, "Partner");
   await rpc(page, "groups/create", {
     name: "Group menu",
-    botIds: [firstBotId, partner.id],
+    botIds: [firstBotId, partnerId],
   });
   await page.reload();
 

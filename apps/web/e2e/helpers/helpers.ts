@@ -357,7 +357,7 @@ export async function manageModelConnection(
   return connection;
 }
 
-export async function createNamedBot(
+export async function createSpaceBot(
   page: Page,
   name: string,
   options: { computerMode?: "team" | "dedicated" } = {},
@@ -369,9 +369,18 @@ export async function createNamedBot(
     notifyOnFinish: true,
     computerMode: options.computerMode ?? "team",
   });
-  await page.goto(`/app/${bot.id}`);
-  await expect(page.getByPlaceholder(`Message ${name}`)).toBeVisible();
   return bot.id;
+}
+
+export async function createNamedBot(
+  page: Page,
+  name: string,
+  options: { computerMode?: "team" | "dedicated" } = {},
+) {
+  const id = await createSpaceBot(page, name, options);
+  await page.goto(`/app/${id}`);
+  await expect(page.getByPlaceholder(`Message ${name}`)).toBeVisible();
+  return id;
 }
 
 /**
