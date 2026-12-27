@@ -41,6 +41,27 @@ describe("ThreadJumpAnchor", () => {
     expect(anchor.blocksPaging(true, 120)).toBe(false);
   });
 
+  it("keeps the words found in the room above the keyboard as it opens and closes", () => {
+    const anchor = new ThreadJumpAnchor();
+    const [top, header, height, depth] = [1000, 100, 600, 0.9];
+    anchor.begin("message-4", depth);
+    anchor.onMessageLayout("message-4", top, 3, header, height);
+
+    expect(anchor.align(header, 650)).toBe(top - header);
+    const above = anchor.align(header, 300) ?? 0;
+    const wordY = top + depth * height - above;
+    expect(wordY).toBeGreaterThan(header);
+    expect(wordY).toBeLessThan(header + 300);
+    expect(anchor.align(header, 650)).toBe(top - header);
+  });
+
+  it("opens a message at its top when no words were looked for, however little room there is", () => {
+    const anchor = new ThreadJumpAnchor();
+    anchor.begin("message-4");
+    anchor.onMessageLayout("message-4", 1000, 3, 100, 600);
+    expect(anchor.align(100, 300)).toBe(900);
+  });
+
   it("does not hold a thread opened with no message", () => {
     const anchor = new ThreadJumpAnchor();
     anchor.begin(null);

@@ -10,7 +10,7 @@ import type {
   ScrollViewInstance,
   ViewInstance,
 } from "react-native";
-import { Platform, useWindowDimensions } from "react-native";
+import { Platform } from "react-native";
 import { KeyboardController } from "react-native-keyboard-controller";
 import { useReducedMotion } from "react-native-reanimated";
 import type { MobileMessage } from "../../api/mobile-types";
@@ -67,7 +67,6 @@ export function useThreadListScroll({
   const pinnedScrollBack = useRef(new KeyboardScrollBack({ inverted: false }));
   const scrollIdleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const nativeMomentumActive = useRef(false);
-  const { height: windowHeight } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const [state, setState] = useState<ThreadScrollState>(() => behavior.current.state());
   const publish = useCallback((next: ThreadScrollState) => {
@@ -216,17 +215,18 @@ export function useThreadListScroll({
 
   /** Scrolls a pinned page to its jump target once that row is laid out, and highlights it. */
   function layoutJumpRow(messageId: string, y: number, index: number, height: number) {
-    // In a message taller than the screen the match may be far below the message's top.
-    const room = windowHeight - anchor - visibleBottomInset;
-    const into = height > room ? Math.max(0, jumpAnchor.current.depth * height - room / 3) : 0;
-    const offset = jumpAnchor.current.onMessageLayout(messageId, y, index, anchor, into);
-    if (offset == null) return;
-    scrollPinnedTo(offset);
+    if (jumpAnchor.current.onMessageLayout(messageId, y, index, anchor, height) == null) return;
+    alignJump();
     setHighlight({ messageId });
-    requestAnimationFrame(() => {
-      const again = jumpAnchor.current.align(anchor);
-      if (again != null) scrollPinnedTo(again);
-    });
+    requestAnimationFrame(alignJump);
+  }
+
+  /** Puts the jump target back in place, in the part of the list that shows above the keyboard. */
+  function alignJump() {
+    const { viewport } = pinnedScrollMetrics.current;
+    const room = viewport > 0 ? viewport - anchor - visibleBottomInset : undefined;
+    const offset = jumpAnchor.current.align(anchor, room);
+    if (offset != null) scrollPinnedTo(offset);
   }
 
   function dismissKeyboardOnScrollBack(scrollBack: KeyboardScrollBack, event: ScrollEvent) {
@@ -308,6 +308,7 @@ export function useThreadListScroll({
     helperToggle,
     correctHelperResize,
     layoutJumpRow,
+    alignJump,
     dismissKeyboardOnScrollBack,
     liveListHandlers,
   };

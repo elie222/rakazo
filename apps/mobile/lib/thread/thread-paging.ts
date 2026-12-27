@@ -199,13 +199,14 @@ export function useThreadPaging({
   const pinnedListHandlers = {
     onLayout: (event: LayoutChangeEvent) => {
       pinnedScrollMetrics.current.viewport = event.nativeEvent.layout.height;
+      // The keyboard resizes the list, and the words found must not end up behind it.
+      if (jumpAnchor.current.depth) scroll.alignJump();
       loadNewerNearEnd();
     },
     onContentSizeChange: (_width: number, height: number) => {
       pinnedScrollMetrics.current.content = height;
       if (scroll.correctHelperResize()) return;
-      const jumpOffset = jumpAnchor.current.align(anchor);
-      if (jumpOffset != null) scroll.scrollPinnedTo(jumpOffset);
+      scroll.alignJump();
       const armedAt = joinPinnedAfterLayout.current;
       if (armedAt != null && height !== armedAt) {
         joinPinnedAfterLayout.current = null;
