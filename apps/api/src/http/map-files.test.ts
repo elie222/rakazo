@@ -1,7 +1,7 @@
 import { gunzipSync } from "node:zlib";
 import { PAGE_MAP_FILES_PATH } from "@rakazo/core/page-viewer";
 import { Hono } from "hono";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { mountMapFiles } from "./map-files.js";
 
 const STYLE = {
@@ -188,13 +188,24 @@ describe("map files", () => {
     expect((await read("library", { "if-none-match": etag })).status).toBe(304);
   });
 
-  it("answers 404 without a map server, and 429 past a reader's limit", async () => {
+  it("answers 404 without a map server, and 429 past a reader's limits", async () => {
     const off = server({}, { MAP_STYLE_URL: "" });
     expect((await off.read("library")).status).toBe(404);
     expect((await server({}, { MAP_STYLE_URL: "nonsense" }).read("light")).status).toBe(404);
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now");
+    onTestFinished(() => clock.mockRestore());
     const { read } = server();
-    for (let count = 0; count < 600; count += 1) await read("light");
-    expect((await read("light")).status).toBe(429);
+    const fill = async (minute: number) => {
+      clock.mockReturnValue(start + minute * 60_000);
+      let answered = 0;
+      while ((await read("light")).status === 200) answered += 1;
+      return answered;
+    };
+    for (let minute = 0; minute < 5; minute += 1) expect(await fill(minute)).toBe(400);
+    expect(await fill(5)).toBe(0);
+    expect((await read("light")).headers.get("retry-after")).toBe("86400");
     expect((await read("light", { "x-ip": "2.2.2.2" })).status).toBe(200);
+    expect(await fill(24 * 60)).toBe(400);
   });
 });

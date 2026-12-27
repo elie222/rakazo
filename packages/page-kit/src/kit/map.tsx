@@ -457,6 +457,7 @@ export function PlaceMap({ center, zoom, height = 360, markers, legend = true, r
           <div
             ref={box}
             className="rk-map-card"
+            data-none={words.t("noMap")}
             style={{ height: clamp(Number(height) || 360, 160, 640) }}
           />
           <figcaption>{creditOf(style)}</figcaption>
@@ -507,5 +508,5 @@ export const MAP_CSS = `
 .rk-map .maplibregl-ctrl-group button+button{border-top-color:var(--rk-hairline)}
 [data-theme=dark] .rk-map .maplibregl-ctrl-icon{filter:invert(1)}
 .rk-map :is(button,canvas):focus-visible{outline:2px solid var(--rk-accent);outline-offset:-2px}
-@media print{.rk-map figure:not(:has(canvas)){display:none}.rk-map .rk-map-card{width:var(--drawn)}.rk-map figcaption{text-align:start}.rk-map .maplibregl-control-container{display:none}}
+@media print{.rk-map-card:empty::after{content:attr(data-none);display:grid;place-items:center;height:100%;color:var(--rk-secondary)}.rk-map .rk-map-card{width:var(--drawn)}.rk-map figcaption{text-align:start}.rk-map .maplibregl-control-container{display:none}}
 `;

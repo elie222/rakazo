@@ -315,6 +315,16 @@ test("every map scrolled to is drawn, and comes back as the reader left it", asy
     expect(await frame.locator("canvas").count()).toBeLessThanOrEqual(7);
   }
   await expect(canvas(0)).toHaveCount(0);
+  // Paper has no blank box for it.
+  await page.emulateMedia({ media: "print" });
+  const words = (day: number) =>
+    maps
+      .nth(day)
+      .locator(".rk-map-card")
+      .evaluate((card) => getComputedStyle(card, "::after").content);
+  expect(await words(0)).toContain("A map can't be shown here.");
+  expect(await words(19)).toBe("none");
+  await page.emulateMedia({ media: null });
   await maps.first().scrollIntoViewIfNeeded();
   await expect(canvas(0)).toBeVisible();
   await expect.poll(wide).toBeCloseTo(zoomed, 0);

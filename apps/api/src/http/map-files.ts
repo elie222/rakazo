@@ -7,8 +7,12 @@ import { loadMapRuntime, sendScript } from "./script-assets.js";
 import { throttleKey, windowCounter } from "./window-counter.js";
 
 const MINUTE_MS = 60_000;
-/** Moving and zooming a map reads some ten files at a time. */
-const FILES_PER_IP_PER_MINUTE = 600;
+/**
+ * Scrolling through a page with twenty maps reads some 310 files. A page chooses which tiles it
+ * reads, so every tile can carry a few letters to the map server: no more than reading needs.
+ */
+const FILES_PER_IP_PER_MINUTE = 400;
+const FILES_PER_IP_PER_DAY = 2000;
 const TIMEOUT_MS = 10_000;
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 /** Tile addresses carry the version of the map data, which a source replaces as it updates. */
@@ -168,6 +172,7 @@ export function mountMapFiles(
   request: typeof fetch = fetch,
 ) {
   const files = windowCounter(MINUTE_MS);
+  const dayFiles = windowCounter(24 * 60 * MINUTE_MS);
   const light = env.MAP_STYLE_URL?.trim();
   const addresses = new Map(
     light ? Object.entries({ light, dark: env.MAP_STYLE_DARK_URL?.trim() || light }) : [],
@@ -227,9 +232,11 @@ export function mountMapFiles(
 
   // Tiles arrive unpacked and the library is large, so everything is packed again here.
   app.get(PAGE_MAP_FILES_PATH, compress({ contentTypeFilter: () => true }), async (c) => {
-    if (files(throttleKey(clientIp(c))) > FILES_PER_IP_PER_MINUTE) {
-      return c.json({ error: "Too many requests" }, 429, { ...HEADERS, "retry-after": "60" });
-    }
+    const reader = throttleKey(clientIp(c));
+    const tooMany = (seconds: string) =>
+      c.json({ error: "Too many requests" }, 429, { ...HEADERS, "retry-after": seconds });
+    if (files(reader) > FILES_PER_IP_PER_MINUTE) return tooMany("60");
+    if (dayFiles(reader) > FILES_PER_IP_PER_DAY) return tooMany("86400");
     const missing = () => c.json({ error: "Not found" }, 404, HEADERS);
     const [first = "", ...path] = (c.req.query("file") ?? "").split("/").map(decodeName);
     if (addresses.size === 0) return missing();
