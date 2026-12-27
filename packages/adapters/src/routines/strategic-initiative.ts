@@ -429,22 +429,12 @@ async function queueStrategicInitiativeRun(
         select: { id: true },
       });
       if (existing) return null;
-      const task = await tx.task.create({
-        data: {
-          spaceId: bot.spaceId,
-          botId: bot.id,
-          threadId: bot.thread!.id,
-          userId: bot.userId,
-          prompt: personal ? proactivePrompt : initiativePrompt(bot),
-          status: "queued",
-        },
-      });
       const run = await tx.run.create({
         data: {
           spaceId: bot.spaceId,
           botId: bot.id,
           threadId: bot.thread!.id,
-          taskId: task.id,
+          prompt: personal ? proactivePrompt : initiativePrompt(bot),
           userId: bot.userId,
           status: "queued",
           trigger: "routine",

@@ -338,9 +338,10 @@ export async function loadTurnContext(
     peerMessage,
     routineInstructions,
     task,
+    teamChatAccess,
     thread,
   } = parts.records;
-  const savedContextHidden = nonOwnerChatRun;
+  const savedContextHidden = nonOwnerChatRun && teamChatAccess === "channel";
   // Expand only the saved instructions. A watch's event data cannot select skills.
   const routinePrompt = task.routinePromptSnapshot
     ? task.prompt

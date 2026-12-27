@@ -200,23 +200,13 @@ export async function emitSpaceEvent(
               blocks,
               clientNonce,
             });
-            const task = await tx.task.create({
-              data: {
-                spaceId: sender.spaceId,
-                botId: targetBotId,
-                threadId,
-                userId: sender.userId,
-                status: "queued",
-                prompt: promptText,
-              },
-            });
             const nextRun = await tx.run.create({
               data: {
                 spaceId: sender.spaceId,
                 botId: targetBotId,
                 threadId,
                 userId: sender.userId,
-                taskId: task.id,
+                prompt: promptText,
                 status: "queued",
                 trigger: "webhook",
                 sourceMessageId: inbound.id,

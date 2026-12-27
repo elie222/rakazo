@@ -73,7 +73,6 @@ function harness(
       findMany: vi.fn(async (_args: unknown): Promise<{ id: string; blocks: unknown[] }[]> => []),
     },
     thread: { create: vi.fn(async () => ({ id: "helper-thread" })) },
-    task: { create: vi.fn(async () => ({ id: "helper-task" })) },
     run: {
       findFirst: vi.fn(async () => null),
       count: vi.fn(
@@ -592,7 +591,6 @@ describe("passing a helper's result back in a shared space", () => {
         ),
       },
       steeringMessage: { updateMany: vi.fn(async () => ({ count: 0 })) },
-      task: { create: vi.fn(async () => ({ id: "wake-task" })) },
     };
     const prisma = {
       message: { findUnique: vi.fn(async () => ({ threadId: "chat" })) },

@@ -458,13 +458,13 @@ export async function findWorkingTestRun(
         OR: [{ modelProvider, modelId }, { createdAt: { gte: routine.updatedAt } }],
       }),
       // Only a run started by hand saves this; a scheduled one never stands in for a press.
-      task: { routinePromptSnapshot: true },
+      routinePromptSnapshot: true,
     },
     orderBy: { createdAt: "desc" },
-    select: { ...testRunSelect, task: { select: { prompt: true } } },
+    select: { ...testRunSelect, prompt: true },
   });
   // Prompts are encrypted at rest, so they can only be compared once read.
-  return runs.find((run) => run.task.prompt === prompt);
+  return runs.find((run) => run.prompt === prompt);
 }
 
 /** Resolve both kinds of skills before computing a Page revision or queuing a manual run. */
@@ -513,17 +513,6 @@ export async function createRoutineTestRun(
   nonce: string | undefined,
 ) {
   const { routine, botId, threadId } = target;
-  const task = await tx.task.create({
-    data: {
-      spaceId: actor.spaceId,
-      botId,
-      threadId,
-      userId: actor.userId,
-      ...instructions,
-      routinePromptSnapshot: true,
-      status: "queued",
-    },
-  });
   // The bot may have switched chats since the target was read.
   await assertBotChatOpen(tx, threadId);
   const currentModel = await tx.routine.findUnique({
@@ -536,7 +525,8 @@ export async function createRoutineTestRun(
       spaceId: actor.spaceId,
       botId,
       threadId,
-      taskId: task.id,
+      ...instructions,
+      routinePromptSnapshot: true,
       userId: actor.userId,
       status: "queued",
       trigger: "routine",
