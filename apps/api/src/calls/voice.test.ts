@@ -48,6 +48,13 @@ describe("toVoiceStatus", () => {
     expect(openai("gpt-live")).toBeUndefined();
   });
 
+  it("tells a provider that only holds calls from a key that also reads aloud", () => {
+    const status = (provider: string, realtimeModel?: string) =>
+      toVoiceStatus({ provider, voiceId: "cove", realtimeModel });
+    expect(status("openai-codex")).toMatchObject({ ready: true, synthesize: false });
+    expect(status("openai", "gpt-live-chatgpt").synthesize).toBeUndefined();
+  });
+
   it("is ready once a voice is chosen", () => {
     expect(toVoiceStatus({ provider: "cartesia", voiceId: "katie" }).ready).toBe(true);
     expect(toVoiceStatus({ provider: "cartesia", voiceId: "katie" }).transcribe).toBe(false);
