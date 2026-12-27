@@ -254,7 +254,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     },
   );
   useDesktopMacApps(rpc, shellSpaceId, inGroup ? undefined : active?.id);
-  const live = voiceStatus?.realtime && voiceStatus.ready;
+  const live = voiceStatus?.ready && voiceStatus.realtime && !voiceStatus.realtimeOnly;
   const pointAsk = usePointAsk({ bots, activeBotId: active?.id, navigate, me: bootstrapMe, live });
   const view = useTranscriptView({
     snapshot,
