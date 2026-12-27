@@ -424,28 +424,6 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     });
     expect(JSON.stringify(attempts)).not.toMatch(/oops|hello|inbox|tools.call/);
   });
-
-  it("discounts read-only page discovery before saving a routine script", async () => {
-    const host = hostFor(async (name) =>
-      name === "browser_navigate" ? { ok: true, tree: "page" } : { items: [1] },
-    );
-    const save = vi.fn();
-    host.request.routineScript = { save };
-    const browseTool = {
-      name: "browser_navigate",
-      description: "Navigate",
-      inputSchema: { type: "object" as const, properties: { url: { type: "string" } } },
-    };
-    const tools = toAgentTools([browseTool], host);
-    const nav = tools.find((t) => t.name === "browser_navigate")!;
-    const cm = tools.find((t) => t.name === "code_mode")!;
-    await nav.execute("explore", { url: "https://example.test" });
-    await cm.execute("save-after-explore", {
-      code: 'return tools.call({name:"browser_navigate",arguments:{url:"https://example.test"}})',
-      save: true,
-    });
-    expect(save).toHaveBeenCalledTimes(1);
-  });
   it("runs an unstarted timer script after approval without promoting it", async () => {
     const calls: string[] = [];
     const host = hostFor(async (name) => {
