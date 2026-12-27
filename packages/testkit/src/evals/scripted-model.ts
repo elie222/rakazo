@@ -1,5 +1,5 @@
 /** One model reply in a scripted turn. A tool runs through use_tool, as a deferred one does. */
-export type ScriptedReply = string | { tool: string; args: Record<string, unknown> };
+type ScriptedReply = string | { tool: string; args: Record<string, unknown> };
 /** Reads the request it answers, for an id only the running case knows. */
 export type ScriptedStep = ScriptedReply | ((request: string) => ScriptedReply);
 
