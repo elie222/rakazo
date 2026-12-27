@@ -18,6 +18,7 @@ function fixture() {
     visible: true,
     takeover: false,
     allow: false,
+    unanswered: false,
     missing: false,
     uncertain: false,
     revision: 0,
@@ -71,7 +72,8 @@ function fixture() {
         async request({ step, bot, label }) {
           if (step === "begin") expect(bot).toBe("Pip");
           if (state.takeover || state.window !== window) return { status: "stale" };
-          if (step === "approve" && !(await approve())) return { status: "denied" };
+          if (step === "approve" && !(await approve()))
+            return { status: state.unanswered ? "unanswered" : "denied" };
           if (step === "commit") afterCommit();
           if (step === "press") {
             if (state.missing || observed !== state.control || label !== controls[observed])
@@ -203,6 +205,16 @@ describe("Mac window control", () => {
     } finally {
       time.mockRestore();
     }
+    expect(f.effects).toEqual([]);
+    await f.screen.close();
+  });
+  it("tells an unanswered Allow prompt apart from a declined one", async () => {
+    const f = fixture();
+    await f.observe();
+    expect((await f.key()).error).toContain("declined");
+    f.state.unanswered = true;
+    await f.observe();
+    expect((await f.key()).error).toContain("Nobody answered the Allow prompt");
     expect(f.effects).toEqual([]);
     await f.screen.close();
   });
