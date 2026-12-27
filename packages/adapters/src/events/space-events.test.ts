@@ -47,12 +47,10 @@ describe("emitSpaceEvent", () => {
       routine("private", "c", "other"),
     ]);
     const create = vi.fn(async () => ({ id: "run" }));
-    const task = vi.fn(async () => ({ id: "task" }));
     const transaction = vi.fn(async (write) =>
       write({
         $queryRaw: async () => [{ userId: sender.userId, conversationMode: "shared" }],
         thread: { findUnique: async () => ({ botId: "target" }) },
-        task: { create: task },
         run: { create },
         message: { update: vi.fn() },
       }),
@@ -86,12 +84,18 @@ describe("emitSpaceEvent", () => {
         );
       }
       expect(inbound.mock.calls[1]?.[1].clientNonce).toBe(`${db.deliveryGroupPrefix("first")}0`);
-      expect(task).toHaveBeenNthCalledWith(1, {
-        data: expect.objectContaining({ prompt: expect.stringContaining("three") }),
-      });
-      expect(task).toHaveBeenNthCalledWith(1, {
-        data: expect.objectContaining({ prompt: expect.not.stringContaining("two") }),
-      });
+      expect(create).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          data: expect.objectContaining({ prompt: expect.stringContaining("three") }),
+        }),
+      );
+      expect(create).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          data: expect.objectContaining({ prompt: expect.not.stringContaining("two") }),
+        }),
+      );
       expect(deps.jobs.enqueue).toHaveBeenCalledTimes(2);
     } finally {
       vi.restoreAllMocks();
