@@ -418,6 +418,42 @@ postgres("attach_file (PostgreSQL)", () => {
     };
   }
 
+  it("keeps the later same-name attachment current when it uploads first", async () => {
+    const { started, release, restore } = holdUpload();
+    const lease = { owner: "worker-1", fence: 1 };
+    const versions = () =>
+      fixture(() =>
+        prisma.artifact.findMany({
+          where: { runId: run.id, name: { in: ["draft.txt", "DRAFT.txt"] } },
+          select: { id: true, rootArtifactId: true, version: true, hash: true },
+          orderBy: { version: "desc" },
+        }),
+      );
+    try {
+      bytes = new TextEncoder().encode("first");
+      expect(await attach({ path: "draft.txt" }, lease)).toMatchObject({ status: "uploading" });
+      await started.promise;
+      bytes = new TextEncoder().encode("second");
+      expect(await attach({ path: "DRAFT.txt" }, lease)).toMatchObject({ status: "uploading" });
+      await vi.waitFor(async () => expect(await versions()).toHaveLength(1));
+      release.resolve();
+      await delivered();
+      const rows = await versions();
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toMatchObject({
+        version: 2,
+        hash: createHash("sha256").update("second").digest("hex"),
+      });
+      expect(rows[1]).toMatchObject({
+        version: 1,
+        hash: createHash("sha256").update("first").digest("hex"),
+      });
+      expect(new Set(rows.map((row) => row.rootArtifactId ?? row.id)).size).toBe(1);
+    } finally {
+      restore();
+    }
+  });
+
   it("returns before storage finishes and recovers the sealed snapshot once after the run ends", async () => {
     const before = await state();
     const original = new TextEncoder().encode("original contents");
@@ -462,6 +498,7 @@ postgres("attach_file (PostgreSQL)", () => {
       release.resolve();
       await removed.promise;
       expect(await state()).toEqual(after);
+      expect(await backup()).toEqual([]);
     } finally {
       restore();
       await fixture(() =>

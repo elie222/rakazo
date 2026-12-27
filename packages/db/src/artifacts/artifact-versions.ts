@@ -21,9 +21,10 @@ function storedArtifactName(name: string): string {
 }
 
 type ArtifactVersionRow = {
-  id: string;
+  id: string | null;
   rootArtifactId: string | null;
-  version: number;
+  version: number | null;
+  pendingVersion: number | null;
 };
 
 export async function resolveNextArtifactVersion(
@@ -48,23 +49,32 @@ export async function resolveNextArtifactVersion(
       : Prisma.sql`"memberUserId" IS NULL`;
   // Literal case-insensitive equality: Prisma's insensitive `equals` compiles to ILIKE, where `_`
   // and `%` act as wildcards and can merge distinct filenames into one version family.
+  const family = Prisma.sql`${groupFilter} AND ${memberFilter} AND lower("name") = lower(${name})`;
+  // Pending uploads reserve numbers, but only a published artifact can anchor a family.
   const [previous] = await prisma.$queryRaw<ArtifactVersionRow[]>(Prisma.sql`
-    SELECT "id", "rootArtifactId", "version"
-    FROM "artifacts"
-    WHERE "spaceId" = ${params.spaceId}
-      AND "botId" = ${params.botId}
-      AND ${groupFilter}
-      AND ${memberFilter}
-      AND lower("name") = lower(${name})
-      AND "standalone" = false
-      AND "mimeType" NOT IN (${Prisma.join(HIDDEN_ARTIFACT_MIME_TYPES)})
-    ORDER BY "version" DESC, "createdAt" DESC
-    LIMIT 1
+    SELECT published.*, pending."pendingVersion"
+    FROM (
+      SELECT max("version") AS "pendingVersion"
+      FROM "attachment_uploads"
+      WHERE ${family} AND "runId" IN (
+        SELECT id FROM runs WHERE "spaceId" = ${params.spaceId} AND "botId" = ${params.botId}
+      )
+    ) pending
+    LEFT JOIN (
+      SELECT "id", "rootArtifactId", "version"
+      FROM "artifacts"
+      WHERE "spaceId" = ${params.spaceId}
+        AND "botId" = ${params.botId}
+        AND ${family}
+        AND "standalone" = false
+        AND "mimeType" NOT IN (${Prisma.join(HIDDEN_ARTIFACT_MIME_TYPES)})
+      ORDER BY "version" DESC, "createdAt" DESC
+      LIMIT 1
+    ) published ON true
   `);
-  if (!previous) return { rootArtifactId: null, version: 1 };
   return {
-    rootArtifactId: previous.rootArtifactId ?? previous.id,
-    version: previous.version + 1,
+    rootArtifactId: previous?.rootArtifactId ?? previous?.id ?? null,
+    version: Math.max(previous?.version ?? 0, previous?.pendingVersion ?? 0) + 1,
   };
 }
 

@@ -2082,15 +2082,17 @@ model NativeCalendarRequest {
 
 /// A pending attachment. The tool effect records acceptance, delivery consumes this snapshot.
 model AttachmentUpload {
-  id          String  @id
-  runId       String
-  run         Run     @relation(fields: [runId], references: [id], onDelete: Cascade)
-  groupId     String?
-  name        String
-  mimeType    String
-  description String?
-  bytes       Bytes
-  sealed      Boolean
+  id           String  @id
+  runId        String
+  run          Run     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  groupId      String?
+  memberUserId String?
+  version      Int
+  name         String
+  mimeType     String
+  description  String?
+  bytes        Bytes
+  sealed       Boolean
 
   @@index([runId])
   @@map("attachment_uploads")
@@ -2849,7 +2851,7 @@ model Artifact {
   storageKey String
   createdAt  DateTime   @default(now())
 
-  // Null on the first version; that row's id is the family's stable id.
+  // Null on the first published row, which anchors the family even if an older upload arrives later.
   rootArtifactId String?
   rootArtifact   Artifact?  @relation("ArtifactVersions", fields: [rootArtifactId], references: [id], onDelete: Cascade)
   versions       Artifact[] @relation("ArtifactVersions")

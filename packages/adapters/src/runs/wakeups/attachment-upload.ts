@@ -20,10 +20,15 @@ import {
   openArtifact,
   sealArtifact,
   THREAD_LOCK_TRANSACTION_OPTIONS,
+  withResolvedArtifactVersion,
   withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { storeWorkspaceAttachment, workspaceAttachment } from "../../storage/thread-artifacts.js";
+import {
+  runPrivateMember,
+  storeWorkspaceAttachment,
+  workspaceAttachment,
+} from "../../storage/thread-artifacts.js";
 import { persistMessageInTransaction, runLeaseFor } from "../assembly/run-messages.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import type { ToolCall } from "../tools/run-tool-gate.js";
@@ -82,10 +87,12 @@ export async function startAttachmentUpload(
         sealArtifact(await ring.current(run.spaceId), `${run.id}:${id}`, source(snapshot)),
       )
     : snapshot;
-  const upload = {
+  const memberUserId = await runPrivateMember(deps.prisma, run.id);
+  const data = {
     id,
     runId: run.id,
     groupId: file.groupId ?? null,
+    memberUserId,
     name,
     mimeType,
     description:
@@ -95,16 +102,30 @@ export async function startAttachmentUpload(
     bytes,
     sealed: Boolean(ring?.encryptWrites),
   };
-  await withTransactionRetry(() =>
-    deps.prisma.$transaction(async (tx) => {
-      await assertRunCanWriteHistory(tx, run.id, { lease: runLeaseFor(deps, run.id) });
-      if (!(await call.persistEffectResult(result, tx))) throw new AttachmentEffectChangedError();
-      await tx.attachmentUpload.create({ data: upload, select: { id: true } });
-      await deps.jobs.enqueueIn(
-        tx,
-        attachmentUploadJob(payload, new Date(Date.now() + BACKUP_DELAY_MS)),
-      );
-    }, THREAD_LOCK_TRANSACTION_OPTIONS),
+  // Reserve under the same short lock as direct uploads. Storage can finish in any order.
+  const upload = await withTransactionRetry(() =>
+    withResolvedArtifactVersion(
+      deps.prisma,
+      {
+        spaceId: run.spaceId,
+        botId: run.botId,
+        groupId: file.groupId,
+        memberUserId,
+        name,
+      },
+      async (tx, { version }) => {
+        await assertRunCanWriteHistory(tx, run.id, { lease: runLeaseFor(deps, run.id) });
+        if (!(await call.persistEffectResult(result, tx))) throw new AttachmentEffectChangedError();
+        const upload = { ...data, version };
+        await tx.attachmentUpload.create({ data: upload, select: { id: true } });
+        await deps.jobs.enqueueIn(
+          tx,
+          attachmentUploadJob(payload, new Date(Date.now() + BACKUP_DELAY_MS)),
+        );
+        return upload;
+      },
+      THREAD_LOCK_TRANSACTION_OPTIONS,
+    ),
   );
   // The normal path uses the captured bytes directly. Only recovery reads the snapshot back.
   void bestEffort(
@@ -169,12 +190,15 @@ async function settle(
 ): Promise<void> {
   let committed: Awaited<ReturnType<typeof persistMessageInTransaction>> | undefined;
   let mirror = false;
-  const commit = async (tx: Prisma.TransactionClient, artifact?: Artifact) => {
+  const claim = async (tx: Prisma.TransactionClient) => {
     // Take the thread lock before consuming the snapshot, in the same order as clearThread.
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
     const claimed = await tx.attachmentUpload.deleteMany({ where: { id: upload.id } });
     if (!claimed.count) throw new AlreadySettled();
     await deps.jobs.cancelIn(tx, attachmentUploadJobKey(upload.id));
+    return upload.version;
+  };
+  const commit = async (tx: Prisma.TransactionClient, artifact?: Artifact) => {
     const current = await tx.run.findUniqueOrThrow({
       where: { id: run.id },
       select: { status: true },
@@ -222,6 +246,8 @@ async function settle(
             botId: run.botId,
             runId: run.id,
             groupId: upload.groupId ?? undefined,
+            memberUserId: upload.memberUserId,
+            claimReservedVersion: claim,
             name: upload.name,
             mimeType: upload.mimeType,
             description: upload.description ?? undefined,
@@ -238,7 +264,10 @@ async function settle(
       );
     } else
       await withTransactionRetry(() =>
-        deps.prisma.$transaction((tx) => commit(tx), THREAD_LOCK_TRANSACTION_OPTIONS),
+        deps.prisma.$transaction(async (tx) => {
+          await claim(tx);
+          await commit(tx);
+        }, THREAD_LOCK_TRANSACTION_OPTIONS),
       );
   } catch (error) {
     if (error instanceof AlreadySettled) return;

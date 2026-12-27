@@ -93,14 +93,20 @@ export async function attachWorkspaceFileToThread(
   return storeWorkspaceAttachment(deps, {
     ...input,
     ...workspaceAttachment(input, deps.maxUploadSizeBytes),
+    memberUserId: await runPrivateMember(deps.prisma, input.runId),
   });
 }
 
 export async function storeWorkspaceAttachment(
   deps: ArtifactDeps,
-  input: WorkspaceFile & { name: string; mimeType: string },
+  input: WorkspaceFile & {
+    name: string;
+    mimeType: string;
+    memberUserId: string | null;
+    claimReservedVersion?: (tx: Prisma.TransactionClient) => Promise<number>;
+  },
 ): Promise<{ artifactId: string; block: Extract<MessageBlock, { kind: "image" | "file" }> }> {
-  const { name, mimeType } = input;
+  const { name, mimeType, memberUserId } = input;
   const context = {
     operationId: input.operationId,
     traceId: input.operationId,
@@ -109,7 +115,6 @@ export async function storeWorkspaceAttachment(
     botId: input.botId,
     signal: input.signal ?? new AbortController().signal,
   };
-  const memberUserId = await runPrivateMember(deps.prisma, input.runId);
   const stored = await deps.artifacts.put({ name, mimeType, bytes: input.bytes }, context);
   const hash = createHash("sha256").update(input.bytes).digest("hex");
   // Once the callback returns, a lost commit response can hide a committed row.
@@ -126,7 +131,10 @@ export async function storeWorkspaceAttachment(
         memberUserId,
         name,
       },
-      async (tx, { rootArtifactId, version }) => {
+      async (tx, { rootArtifactId, version: nextVersion }) => {
+        const version = input.claimReservedVersion
+          ? await input.claimReservedVersion(tx)
+          : nextVersion;
         const artifact = await tx.artifact.create({
           data: {
             spaceId: input.spaceId,
@@ -167,7 +175,10 @@ export async function storeWorkspaceAttachment(
 }
 
 /** A file a private or Business chat's run makes is that member's alone. */
-async function runPrivateMember(prisma: PrismaClient, runId: string): Promise<string | null> {
+export async function runPrivateMember(
+  prisma: PrismaClient,
+  runId: string,
+): Promise<string | null> {
   const run = await prisma.run.findUnique({
     where: { id: runId },
     select: {

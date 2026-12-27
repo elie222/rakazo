@@ -3,6 +3,8 @@ CREATE TABLE "attachment_uploads" (
     "id" TEXT PRIMARY KEY,
     "runId" TEXT NOT NULL REFERENCES "runs"("id") ON DELETE CASCADE ON UPDATE CASCADE,
     "groupId" TEXT,
+    "memberUserId" TEXT,
+    "version" INTEGER NOT NULL,
     "name" TEXT NOT NULL,
     "mimeType" TEXT NOT NULL,
     "description" TEXT,
