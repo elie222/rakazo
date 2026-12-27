@@ -381,6 +381,13 @@ const SIGN_IN_PRESETS: PresetRow[] = [
     "Inspect pipelines and builds",
   ],
   [
+    "depot",
+    "Depot",
+    "https://mcp.depot.dev/mcp",
+    "https://depot.dev",
+    "Investigate failed builds, CI runs, and usage",
+  ],
+  [
     "socket",
     "Socket",
     "https://mcp.socket.dev",
