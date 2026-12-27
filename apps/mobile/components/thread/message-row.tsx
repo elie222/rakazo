@@ -18,6 +18,7 @@ import {
   copyableMessageText,
   isMidTurnCardMessage,
   isPeerReceiptBlocks,
+  isPendingSendMessage,
   liveMessageComposing,
   replyPageBlocks,
   selectableMessageText,
@@ -95,6 +96,7 @@ export type MessageRowActions = {
     /** The message the picture is shown in, which a markup of it replies to. */
     messageId?: string,
   ) => void;
+  viewReplies?: (messageId: string) => void;
   jump: (messageId: string) => void;
   dismissChoice: (messageId: string, question: string) => void;
   openPeerChat: (peer: { peerBotId: string; peerBotName: string }) => void;
@@ -605,7 +607,11 @@ export const MessageRow = memo(function MessageRow({
               />
             </View>
           ) : null}
-          {message.replyQuotes?.length || isPeerReceiptBlocks(message.blocks) ? null : (
+          {actions.viewReplies &&
+          !isPendingSendMessage(message) &&
+          message.role === "user" &&
+          !message.replyQuotes?.length &&
+          !isPeerReceiptBlocks(message.blocks) ? (
             <ReplyLine
               threadTarget={artifactTarget}
               targetId={message.replyToMessageId}
@@ -613,9 +619,9 @@ export const MessageRow = memo(function MessageRow({
               preview={message.replyPreview}
               author={replyAuthor}
               fallbackText={replyFallbackText}
-              onJump={actions.jump}
+              onViewReplies={() => actions.viewReplies?.(message.id)}
             />
-          )}
+          ) : null}
           <MessageContextMenu
             actions={menu}
             fullWidth={layout.menuFullWidth}
