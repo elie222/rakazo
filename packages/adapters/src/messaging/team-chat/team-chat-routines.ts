@@ -1,11 +1,56 @@
-import type { TeamChatMessageKind } from "@rakazo/adapter-kit";
+import type { MessagingInboundMessage, TeamChatMessageKind } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
+import { accountDeactivated } from "@rakazo/db";
 import {
   inboundDeliveryClientNonce,
   messagingWakeIdempotencyKey,
 } from "../../webhooks/inbound-delivery.js";
+import { providerOfThreadId } from "../chat-sdk-surface.js";
 import { wakeMessageRoutines } from "../message-routines.js";
 import type { TeamChatMessage, TranscriptFiles } from "./team-chat.js";
+
+/**
+ * TeamChat engagement can still receive the message, but unattended
+ * message-routine wakes reuse the personal-line approval boundary:
+ * linked identity for DMs; approved channel member when we have membership
+ * state; otherwise a linked identity so public-channel strangers cannot start
+ * active routines.
+ */
+export async function teamChatSenderCanWakeMessageRoutines(
+  deps: { prisma: PrismaClient },
+  event: Pick<
+    MessagingInboundMessage,
+    "provider" | "from" | "isDirect" | "threadId" | "senderIsBot"
+  >,
+): Promise<boolean> {
+  if (event.senderIsBot) return false;
+
+  const linkedIdentity = await deps.prisma.messagingIdentity.findUnique({
+    where: { provider_address: { provider: event.provider, address: event.from } },
+    select: { id: true, userId: true },
+  });
+  // A deactivated person counts as unlinked: like anyone in the workspace, never as themselves.
+  if (linkedIdentity && (await accountDeactivated(deps.prisma, linkedIdentity.userId)))
+    return false;
+
+  if (event.isDirect) return Boolean(linkedIdentity);
+
+  const channel = await deps.prisma.messagingChannel.findUnique({
+    where: { threadId: event.threadId },
+    select: { id: true },
+  });
+  if (channel) {
+    const member = await deps.prisma.messagingChannelMember.findUnique({
+      where: { channelId_address: { channelId: channel.id, address: event.from } },
+      select: { status: true },
+    });
+    return member?.status === "approved";
+  }
+
+  // Pure TeamChat workspace rooms have no personal membership ledger.
+  // Still require a linked sender before waking message routines.
+  return Boolean(linkedIdentity);
+}
 
 /** Whether a routine already took the message. */
 export async function routineWoken(
@@ -38,21 +83,31 @@ export async function wakeTeamChatRoutines(
 ): Promise<boolean> {
   const conversation = message.externalConversation;
   if (!conversation.thread) throw new Error("Team chat conversation has no Rakazo thread");
+  const sender = {
+    // The conversation is kept under its bridge's provider; the chat's id names the app it is on.
+    provider: providerOfThreadId(conversation.conversationId),
+    threadId: conversation.conversationId,
+    isDirect: message.kind === "direct",
+    from: message.senderId,
+  };
   return wakeMessageRoutines(
     deps,
     { ...conversation, threadId: conversation.thread.id },
     {
-      provider: conversation.provider,
+      ...sender,
       handle: message.providerEventId,
-      isDirect: message.kind === "direct",
       kind: message.kind as TeamChatMessageKind,
-      from: message.senderId,
       fromLabel: message.senderName,
       channelName: conversation.displayName,
       content: message.content,
       mediaUrl: null,
       attachments: files.artifacts,
     },
-    { externalMessageId: message.id, ...files },
+    {
+      deliveryProvider: conversation.provider,
+      externalMessageId: message.id,
+      mayStart: () => teamChatSenderCanWakeMessageRoutines(deps, sender),
+      ...files,
+    },
   );
 }

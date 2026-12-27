@@ -32,7 +32,8 @@ export function createTeamChatInboundHandler(
       await inbound(event);
       return;
     }
-    if (!(await teamChatSenderCanWakeMessageRoutines(inboundDeps, event))) {
+    const mayStart = () => teamChatSenderCanWakeMessageRoutines(inboundDeps, event);
+    if (!(await mayStart())) {
       await bridge.receive(mapped);
       return;
     }
@@ -44,6 +45,7 @@ export function createTeamChatInboundHandler(
         // Must match the bridge's ExternalConversation provider and wake nonce.
         deliveryProvider: bridge.providerId,
         externalMessageId: target.externalMessageId,
+        mayStart,
         ...(target.files
           ? { artifacts: target.files.artifacts, unavailable: target.files.unavailable }
           : {}),

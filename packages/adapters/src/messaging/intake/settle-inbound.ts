@@ -139,6 +139,43 @@ export async function stoppedSince(
   return stop !== null;
 }
 
+/** The sender of a direct message; null once they are deactivated, unlinked or linked elsewhere. */
+async function currentSender(
+  prisma: PrismaClient,
+  { identityId, spaceId, botId }: Pick<Payload, "identityId" | "spaceId" | "botId">,
+) {
+  const identity = await prisma.messagingIdentity.findUnique({
+    where: { id: identityId },
+    select: {
+      id: true,
+      userId: true,
+      spaceId: true,
+      botId: true,
+      address: true,
+      displayName: true,
+    },
+  });
+  if (!identity || (await accountDeactivated(prisma, identity.userId))) return null;
+  // Linked to another bot since the message arrived: it was not written to that one, and its text
+  // is sealed under the Space it was sent to.
+  if (identity.spaceId !== spaceId || identity.botId !== botId) {
+    getLogger().info("messaging inbound dropped", { reason: "sender re-linked" });
+    return null;
+  }
+  return identity;
+}
+
+/** Whether a direct message may still start something: its sender is there and sent no "stop". */
+export async function directMessageMayStart(
+  prisma: PrismaClient,
+  message: Pick<Payload, "identityId" | "spaceId" | "botId" | "receivedAt">,
+): Promise<boolean> {
+  return (
+    (await currentSender(prisma, message)) !== null &&
+    !(await stoppedSince(prisma, message.identityId, message.receivedAt))
+  );
+}
+
 /** Where a settle job keeps its text: bound to its job and sender. */
 function settleTextPlace(job: Pick<Payload, "provider" | "handle" | "identityId">) {
   return { key: messagingInboundSettleJobKey(job.provider, job.handle), owner: job.identityId };
@@ -190,25 +227,8 @@ type SettleDeps = {
 
 async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> {
   const { provider, handle } = payload;
-  const identity = await deps.prisma.messagingIdentity.findUnique({
-    where: { id: payload.identityId },
-    select: {
-      id: true,
-      userId: true,
-      spaceId: true,
-      botId: true,
-      address: true,
-      displayName: true,
-    },
-  });
-  // Unlinked since, or the person was deactivated: nobody to deliver to.
-  if (!identity || (await accountDeactivated(deps.prisma, identity.userId))) return;
-  // Re-linked to another bot since it arrived: it was not written to this one, and its text is
-  // sealed under the Space it was sent to.
-  if (identity.spaceId !== payload.spaceId || identity.botId !== payload.botId) {
-    getLogger().info("messaging inbound dropped", { reason: "sender re-linked" });
-    return;
-  }
+  const identity = await currentSender(deps.prisma, payload);
+  if (!identity) return;
   const initialThread = await linkedChatThread(deps.prisma, identity);
   if (!initialThread) return;
   const text = await openJobText(
@@ -298,7 +318,7 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
       select: { id: true },
     });
     if (!landed) {
-      const quiet = await stoppedSince(deps.prisma, identity.id, payload.receivedAt);
+      const mayStart = () => directMessageMayStart(deps.prisma, payload);
       const body = [text, ...missing].filter(Boolean).join("\n");
       const target = {
         spaceId: identity.spaceId,
@@ -318,14 +338,14 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
         attachments: payload.attachments,
       };
       try {
-        const woken =
-          !quiet &&
-          (await wakeMessageRoutines(deps, target, event, {
-            artifacts,
-            unavailable: missing,
-            replyNonces: [messageNonce, ...replayNonces],
-          }));
+        const woken = await wakeMessageRoutines(deps, target, event, {
+          artifacts,
+          unavailable: missing,
+          mayStart,
+          replyNonces: [messageNonce, ...replayNonces],
+        });
         if (woken) return tellMissing();
+        const quiet = !(await mayStart());
         const sent = await deps.events.sendUserMessage({
           spaceId: identity.spaceId,
           threadId: thread.id,

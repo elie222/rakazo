@@ -6,6 +6,7 @@ import {
 } from "@rakazo/adapter-kit";
 import type { MessageRoutines } from "@rakazo/adapters";
 import {
+  directMessageMayStart,
   eventCheckBudgetMs,
   filesNotReceivedReply,
   inboundArrivalTime,
@@ -20,7 +21,6 @@ import {
   OwnerChatMovedError,
   routinesTookMessage,
   sealSettleText,
-  stoppedSince,
   wakeRun,
 } from "@rakazo/adapters";
 import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
@@ -348,7 +348,7 @@ async function prepareDirectEvent(
     return {
       inline: true,
       run: async () => {
-        await deliverDirectMessage(deps, ids, event, text, NO_MEDIA, false, matched);
+        await deliverDirectMessage(deps, ids, event, text, NO_MEDIA, async () => true, matched);
         // A redelivery of a message that once went to its backup job: that job has nothing left
         // to do, and must not hold the sender's next messages back. The message is posted
         // already, so a failure here must not fail its webhook; the job then runs as recorded.
@@ -460,14 +460,19 @@ async function settleDirectMessage(
     // A shutdown hands the message to its backup job instead.
     if (intake.closing) return;
     if ("error" in outcome) throw outcome.error;
-    const quiet = arrival.job
-      ? await stoppedSince(deps.prisma, arrival.job.payload.identityId, arrival.receivedAt)
-      : false;
-    if (intake.closing) return;
+    const sent = arrival.job?.payload;
+    const mayStart = async () => !sent || directMessageMayStart(deps.prisma, sent);
     // From here the message is this path's: a shutdown must not also make its job due, which
     // could post it a second time beside a message routine's run.
     arrival.delivering = true;
-    const unavailable = await deliverDirectMessage(deps, ids, event, text, outcome.stored, quiet);
+    const unavailable = await deliverDirectMessage(
+      deps,
+      ids,
+      event,
+      text,
+      outcome.stored,
+      mayStart,
+    );
     const lane = await writeJob(arrival, async (job) => {
       const lane = { identityId: job.payload.identityId };
       const queueName = messagingInboundSettleQueue(lane.identityId);
@@ -676,8 +681,8 @@ async function deliverDirectMessage(
   event: MessagingInboundMessage,
   text: string,
   stored: StoredMedia,
-  /** An owner's "stop" came after it: it joins the chat but starts nothing. */
-  quiet: boolean,
+  /** Whether it may still start something; one that may not, as after a "stop", joins the chat. */
+  mayStart: () => Promise<boolean>,
   matched?: MessageRoutines,
 ): Promise<string[]> {
   const clientNonce = messagingMessageClientNonce(
@@ -693,15 +698,16 @@ async function deliverDirectMessage(
   // Message-trigger routines own the delivery when configured. Do not also
   // start a normal messaging continue for the same inbound handle.
   if (
-    !quiet &&
-    (await wakeMessageRoutines(deps, ids, event, {
+    await wakeMessageRoutines(deps, ids, event, {
       artifacts: stored.artifacts,
       unavailable: stored.unavailable,
       matched,
+      mayStart,
       replyNonces: [clientNonce, ...replayClientNonces],
-    }))
+    })
   )
     return stored.unavailable;
+  const quiet = !(await mayStart());
   const body = [text, ...stored.unavailable].filter(Boolean).join("\n");
   const owner = { spaceId: ids.spaceId, userId: ids.userId, botId: ids.botId };
   const send = (threadId: string) =>

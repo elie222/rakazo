@@ -103,7 +103,7 @@ that does not fit starts nothing: a chat message gets the bot's usual reply, and
 as checked. An email is judged by its sender, recipients, date, subject, text and the name, type and
 size of its attachments. All routines of an event start together, so when one of them has a
 description, the others wait for its check too. One turned off while its event is being checked does
-not start.
+not start, and one whose description is edited meanwhile goes by the new description.
 
 The check uses the bot's model, or the one set with `TEAM_CHAT_JUDGE_PROVIDER` and
 `TEAM_CHAT_JUDGE_MODEL`. Each event costs one small model call per described routine. The check has 20

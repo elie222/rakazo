@@ -1,6 +1,11 @@
 import type { MessagingInboundMessage } from "@rakazo/adapter-kit";
 import type { OutboundLane } from "@rakazo/adapters";
-import { linkedChatThread, receiveChannelMessage, routineMessage } from "@rakazo/adapters";
+import {
+  channelTarget,
+  linkedChatThread,
+  receiveChannelMessage,
+  routineMessage,
+} from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
 import { displayName, sanitizeMessagingLabel } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -239,24 +244,13 @@ export async function handleChannelEvent(
   };
   const prompt = `[Group "${channel.name ?? "group"}", ${fromLabel}]: ${event.content}`;
   for (const member of approved) {
-    const identity = await deps.prisma.messagingIdentity.findUnique({
-      where: { id: member.identityId! },
-    });
-    if (!identity || (await accountDeactivated(deps.prisma, identity.userId))) continue;
-    if (await spacePaused(deps.prisma, identity.spaceId)) continue;
-    // A group never reaches a private bot: its chats are each one member's own.
-    if (!(await isSharedBotIdentity(deps.prisma, identity))) continue;
-    const thread = await linkedChatThread(deps.prisma, identity);
-    if (!thread || thread.memberUserId) continue;
-    const target = {
-      spaceId: identity.spaceId,
-      userId: identity.userId,
-      botId: identity.botId,
-      threadId: thread.id,
-    };
+    const identityId = member.identityId!;
+    const target = await channelTarget(deps.prisma, identityId);
+    if (!target) continue;
     // One member's Space being deleted must not keep the message from the others.
     try {
       await receiveChannelMessage(deps, {
+        member: { channelId: channel.id, identityId },
         target,
         event: routineMessage(event),
         // Group runs carry only text; a bare photo would start an empty prompt.

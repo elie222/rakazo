@@ -17,6 +17,7 @@ import {
   createDb,
   createOrganizationForUser,
   createThreadEvents,
+  ensureMemberThread,
   runAsSystem,
   runAsTenant,
 } from "@rakazo/db";
@@ -591,6 +592,116 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     });
   });
 
+  /** A message in a group its bot's owner joined. */
+  async function sendToGroup(deps: object, target: MessageTarget) {
+    const { spaceId, userId, botId } = target;
+    const address = `+1${botId}`;
+    const identity = await system.messagingIdentity.create({
+      data: { provider: "sendblue", address, spaceId, userId, botId },
+    });
+    const channel = await system.messagingChannel.create({
+      data: {
+        provider: "sendblue",
+        threadId: `group-${botId}`,
+        members: { create: { address, identityId: identity.id, status: "approved" } },
+      },
+    });
+    await receiveChannelMessage(deps as never, {
+      member: { channelId: channel.id, identityId: identity.id },
+      target,
+      event: {
+        provider: "sendblue",
+        handle: `group-${botId}`,
+        isDirect: false,
+        from: "+155500000001",
+        fromLabel: "Ada",
+        channelName: "Orders",
+        content: "My order never came",
+        mediaUrl: null,
+      },
+      turn: { block: { kind: "text", text: "My order never came" }, prompt: "[Ada] …" },
+    });
+  }
+
+  const makePrivate = async (botId: string) => {
+    await system.bot.update({ where: { id: botId }, data: { conversationMode: "private" } });
+    await ensureMemberThread(system, { spaceId: shared, userId: userA, botId });
+  };
+  const setDeactivated = (deactivatedAt: Date | null) =>
+    system.user.update({ where: { id: userA }, data: { deactivatedAt } });
+
+  it.each([
+    ["the bot was made private", "live", makePrivate],
+    ["the bot was made private", "from its backup job", makePrivate],
+    [
+      "the person left the group",
+      "from its backup job",
+      (botId: string) =>
+        system.messagingChannelMember.updateMany({
+          where: { address: `+1${botId}` },
+          data: { status: "left" },
+        }),
+    ],
+    ["the person was deactivated", "from its backup job", () => setDeactivated(new Date())],
+    [
+      "the person was unlinked",
+      "from its backup job",
+      (botId: string) => system.messagingIdentity.deleteMany({ where: { botId } }),
+    ],
+  ])(
+    "gives a group message to nobody once %s during its check, %s",
+    async (_change, way, change) => {
+      const { id: botId } = await bot(shared, userA);
+      const { id: threadId } = await system.thread.findUniqueOrThrow({ where: { botId } });
+      for (const eventFilters of [{}, { chat: { description: "a complaint" } }])
+        await system.routine.create({
+          data: {
+            botId,
+            spaceId: shared,
+            userId: userA,
+            name: "desk",
+            prompt: "desk",
+            crons: [],
+            active: true,
+            messageProvider: "sendblue",
+            eventFilters,
+          },
+        });
+      const jobs = {
+        enqueue: vi.fn(async (_job: BackgroundJob) => undefined),
+        cancel: vi.fn(async (_key: string) => undefined),
+      };
+      const answer = deferred<boolean>();
+      const fits = vi.fn(() => answer.promise);
+      const deps = {
+        prisma: runtime.prisma,
+        events: createThreadEvents(runtime.prisma),
+        jobs,
+        eventJudge: { fits },
+      };
+      await runAsTenant({ spaceId: shared, userId: userA }, async () => {
+        await sendToGroup(deps, { spaceId: shared, userId: userA, botId, threadId });
+        await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
+        await change(botId);
+        const job = jobs.enqueue.mock.calls[0]![0];
+        if (job.name !== "routine_event.check") throw new Error("no backup job");
+        if (way === "live") {
+          answer.resolve(true);
+          await vi.waitFor(() => expect(jobs.cancel).toHaveBeenCalledWith(job.replaceKey));
+        } else {
+          await repeatEventCheck(
+            { ...deps, eventJudge: { fits: async () => true } } as never,
+            job.payload,
+          );
+        }
+        await setDeactivated(null);
+        const thread = { OR: [{ botId }, { memberBotId: botId }] };
+        expect(await system.message.count({ where: { thread } })).toBe(0);
+        answer.resolve(false);
+      });
+    },
+  );
+
   it.each([
     [
       "a connected app",
@@ -613,21 +724,7 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
       "a group chat",
       { messageProvider: "sendblue" },
       { messageProvider: "sendblue", eventFilters: { chat: { description: "a complaint" } } },
-      (deps: object, target: MessageTarget) =>
-        receiveChannelMessage(deps as never, {
-          target,
-          event: {
-            provider: "sendblue",
-            handle: `group-${target.botId}`,
-            isDirect: false,
-            from: "+155500000001",
-            fromLabel: "Ada",
-            channelName: "Orders",
-            content: "My order never came",
-            mediaUrl: null,
-          },
-          turn: { block: { kind: "text", text: "My order never came" }, prompt: "[Ada] …" },
-        }),
+      (deps: object, target: MessageTarget) => sendToGroup(deps, target),
     ],
   ] as const)(
     "repeats an event from %s that a stopped process was still checking, and starts it once",

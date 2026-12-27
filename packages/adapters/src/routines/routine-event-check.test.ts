@@ -1,3 +1,4 @@
+import { deferred, flush } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import type { RoutineBatch, RoutineEventJudge } from "./routine-event-check.js";
 import { startRoutinesForEvent, startRoutinesForEvents } from "./routine-event-check.js";
@@ -13,7 +14,8 @@ async function send(
   matched: Row[],
   options: {
     fits?: RoutineEventJudge["fits"];
-    again?: Row[];
+    /** What each further look finds; the last one stays. */
+    again?: Row[][];
     /** The event already started its routines. */
     delivered?: boolean;
     pausedAt?: Date | null;
@@ -22,6 +24,7 @@ async function send(
   } = {},
 ) {
   const fits = vi.fn(options.fits ?? (async () => true));
+  const looks = [...(options.again ?? [matched])];
   const start = vi.fn(async (_batch: RoutineBatch<Row>) => "run");
   const outcome = await startRoutinesForEvent(
     {
@@ -38,7 +41,11 @@ async function send(
         key: "delivery-1",
         payload: options.payload ?? { text: "hello" },
       },
-      routines: { matched, again: async () => options.again ?? matched, max: options.max },
+      routines: {
+        matched,
+        again: async () => (looks.length > 1 ? looks.shift()! : looks[0]!),
+        max: options.max,
+      },
       start,
     },
   );
@@ -50,13 +57,70 @@ const ids = (batches: RoutineBatch<Row>[]) =>
 
 describe("startRoutinesForEvent", () => {
   it("starts nothing for a routine turned off, or a Space paused, while its event was checked", async () => {
-    expect(ids((await send([complaints, refunds], { again: [refunds] })).batches)).toEqual([
+    expect(ids((await send([complaints, refunds], { again: [[refunds]] })).batches)).toEqual([
       ["refunds"],
     ]);
-    expect((await send([complaints], { again: [] })).batches).toEqual([]);
+    expect((await send([complaints], { again: [[]] })).batches).toEqual([]);
     const paused = await send([plain, complaints], { pausedAt: new Date() });
     expect(paused.batches).toEqual([]);
     expect(paused.outcome.paused).toBe(true);
+  });
+
+  const onlyComplaints = async ({ description }: { description: string }) =>
+    description === complaints.description;
+
+  it.each([
+    ["changed to one that fits", refunds, complaints.description, true],
+    ["changed to one that does not fit", complaints, refunds.description, false],
+    ["removed", refunds, undefined, true],
+    ["added", plain, refunds.description, false],
+  ])(
+    "goes by a description %s while the event was checked",
+    async (_edit, row, description, starts) => {
+      const other: Row = { id: "other", name: "Other", description: "a delivery question" };
+      const edited = { ...row, description };
+      const { batches } = await send([row, other], {
+        again: [[edited, other]],
+        fits: onlyComplaints,
+      });
+      expect(batches).toEqual(starts ? [{ routines: [edited] }] : []);
+    },
+  );
+
+  it("judges a description again only when it is edited, however often that happens", async () => {
+    const edits = ["one", "two", "three"].map((description) => [{ ...complaints, description }]);
+    const { fits, batches } = await send([complaints], {
+      again: edits,
+      fits: async ({ description }) => description === "three",
+    });
+    expect(fits.mock.calls.map(([question]) => question.description)).toEqual([
+      complaints.description,
+      "one",
+      "two",
+      "three",
+    ]);
+    expect(batches).toEqual([{ routines: edits[2] }]);
+  });
+
+  it("gives an edited description only the time its event has left, then starts it unchecked", async () => {
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    const { batches } = await send([complaints], {
+      again: [[{ ...complaints, description: refunds.description }]],
+      fits: async ({ description }) => {
+        if (description === complaints.description) return false;
+        limit.abort();
+        return new Promise<boolean>(() => undefined);
+      },
+    });
+    expect(timeout.mock.calls).toEqual([[4_000]]);
+    timeout.mockRestore();
+    expect(batches[0]?.note).toContain('"Complaints": a refund request');
+  });
+
+  it("checks a routine there was no room for once a plain one is turned off", async () => {
+    const { batches } = await send([plain, complaints], { again: [[complaints]], max: 1 });
+    expect(batches).toEqual([{ routines: [complaints] }]);
   });
 
   it("starts all of an event's routines in one delivery, after its check", async () => {
@@ -121,6 +185,31 @@ describe("startRoutinesForEvent", () => {
     await startRoutinesForEvents({ prisma: prisma as never, eventJudge: { fits } }, arrivals);
     expect(most).toBe(8);
     expect(started).toEqual(arrivals.map((_, index) => `plain+complaints ${index}`));
+  });
+
+  it("starts an event once it and the earlier ones are answered, not after the whole save", async () => {
+    const answers = Array.from({ length: 3 }, () => deferred<boolean>());
+    const started: number[] = [];
+    const all = startRoutinesForEvents(
+      {
+        prisma: { space: { findUnique: async () => ({ pausedAt: null }) } } as never,
+        eventJudge: { fits: ({ event }) => answers[JSON.parse(event).index]!.promise },
+      },
+      answers.map((_, index) => ({
+        bot,
+        event: { source: "space_event" as const, payload: { index } },
+        routines: { matched: [complaints], again: async () => [complaints] },
+        start: async () => started.push(index),
+      })),
+    );
+    answers[1]!.resolve(true);
+    await flush();
+    expect(started).toEqual([]);
+    answers[0]!.resolve(true);
+    await vi.waitFor(() => expect(started).toEqual([0, 1]));
+    answers[2]!.resolve(true);
+    await all;
+    expect(started).toEqual([0, 1, 2]);
   });
 
   it("lets an event's own words decide only whether a routine starts", async () => {

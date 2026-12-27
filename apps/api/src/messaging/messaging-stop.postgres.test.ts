@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import type { MessagingInboundMessage } from "@rakazo/adapter-kit";
+import type { BackgroundJob, MessagingInboundMessage } from "@rakazo/adapter-kit";
 import { MessagingDelivery, STOPPED_BY_MESSAGE_NOTE } from "@rakazo/adapters";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -24,6 +25,7 @@ describe.skipIf(!enabled)("a linked owner's stop command (PostgreSQL)", () => {
   let identity: Awaited<ReturnType<typeof provisionMessagingIdentity>>;
   let handle: (event: MessagingInboundMessage) => Promise<void>;
   let transaction: ReturnType<typeof vi.fn>;
+  const fits = vi.fn(async () => true);
   const sandbox = {
     execute: vi.fn(async function* () {
       yield { type: "exit", code: 0 };
@@ -45,12 +47,17 @@ describe.skipIf(!enabled)("a linked owner's stop command (PostgreSQL)", () => {
       provisionMessagingIdentity(prisma, { provider: "test", address: `stop-${randomUUID()}` }),
     );
     transaction = vi.fn((...args: unknown[]) => Reflect.apply(prisma.$transaction, prisma, args));
+    const waiting = new Set<string | undefined>();
     const jobs = {
       enqueue: vi.fn(async () => undefined),
-      enqueueIn: vi.fn(async () => undefined),
+      enqueueIn: vi.fn(async (_tx: unknown, job: BackgroundJob) => {
+        waiting.add(job.replaceKey);
+      }),
       cancel: vi.fn(async () => undefined),
-      cancelIn: vi.fn(async () => undefined),
-      pendingUntil: vi.fn(async () => ({ until: null, own: false })),
+      cancelIn: vi.fn(async (_tx: unknown, key: string) => {
+        waiting.delete(key);
+      }),
+      pendingUntil: vi.fn(async () => ({ until: waiting.size ? new Date() : null, own: false })),
       lockQueueIn: vi.fn(async () => undefined),
       releaseFollowersIn: vi.fn(async () => undefined),
     };
@@ -69,6 +76,7 @@ describe.skipIf(!enabled)("a linked owner's stop command (PostgreSQL)", () => {
       jobs,
       delivery: { recordIn: recorder.recordIn.bind(recorder), send: vi.fn(async () => undefined) },
       sandbox: sandbox as never,
+      eventJudge: { fits },
       provision: vi.fn(),
       openSignup: false,
     });
@@ -254,6 +262,36 @@ describe.skipIf(!enabled)("a linked owner's stop command (PostgreSQL)", () => {
     expect([await runs(), await userMessages(), await notes()]).toEqual([0, 0, 0]);
     expect(await replies()).toEqual(["Nothing is running."]);
   });
+
+  it.each([true, false])(
+    "starts nothing for a message stopped while its routines are checked, whose answer is %s",
+    async (answered) => {
+      for (const eventFilters of [{}, { chat: { description: "a complaint" } }])
+        await system.routine.create({
+          data: {
+            spaceId: identity.spaceId,
+            userId: identity.userId,
+            botId: identity.botId,
+            name: "Replies",
+            prompt: "Answer the message",
+            crons: [],
+            messageProvider: "test",
+            eventFilters,
+            active: true,
+          },
+        });
+      const answer = deferred<boolean>();
+      fits.mockClear();
+      fits.mockReturnValueOnce(answer.promise);
+      await text("My order never came", "h-checked");
+      await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
+      await text("stop", "h-stop-check");
+      answer.resolve(answered);
+      await vi.waitFor(async () => expect(await userMessages()).toBe(1));
+      expect(await runs()).toBe(0);
+      expect(await replies()).toEqual([STOPPED_BY_MESSAGE_NOTE]);
+    },
+  );
 
   it("leaves work started after a stop alone when that stop is delivered again", async () => {
     const first = await work();

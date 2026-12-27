@@ -1,4 +1,5 @@
 import type { MessagingInboundMessage } from "@rakazo/adapter-kit";
+import { messagingInboundSettleQueue } from "@rakazo/adapter-kit";
 import {
   cancelThreadRuns,
   finishThreadStop,
@@ -143,13 +144,15 @@ export async function stopOwnerWork(
   if (!thread) throw new Error(`messaging identity ${identity.id} has no thread`);
   const key = ownerStopKey(identity.id, event.handle);
   const target = { kind: "bot", botId: identity.botId, threadId: thread.id } as const;
+  // A message of theirs still waiting for its files or its routines' check: it will start nothing.
+  const { until: waiting } = await deps.jobs.pendingUntil(messagingInboundSettleQueue(identity.id));
   const stop = await deps.prisma.$transaction(async (tx) => {
     const receipt = await deps.delivery.recordIn(tx, { identityId: identity.id }, [
       { idempotencyKey: key, kind: "dm", identityId: identity.id, body: "Nothing is running." },
     ]);
     if (receipt.length === 0) return null;
     const stop = await cancelThreadRuns(identity, target, { botId: identity.botId })(tx);
-    if (stop.runIds.length) {
+    if (stop.runIds.length || waiting) {
       await tx.messagingOutbound.update({
         where: { id: receipt[0]! },
         data: { body: STOPPED_BY_MESSAGE_NOTE },

@@ -107,7 +107,11 @@ describe("TeamChat routine routing", () => {
       chat.deps,
       { ...chat.target, deferred: true },
       emulated,
-      { deliveryProvider: "slack", externalMessageId: "external-1" },
+      {
+        deliveryProvider: "slack",
+        externalMessageId: "external-1",
+        mayStart: expect.any(Function),
+      },
     );
     expect(chat.teamChat.routeToAgent).not.toHaveBeenCalled();
     expect(chat.teamChat.drop).not.toHaveBeenCalled();
@@ -135,7 +139,12 @@ describe("TeamChat routine routing", () => {
       chat.deps,
       { ...chat.target, deferred: true, files },
       message,
-      { deliveryProvider: "slack", externalMessageId: "external-1", ...files },
+      {
+        deliveryProvider: "slack",
+        externalMessageId: "external-1",
+        mayStart: expect.any(Function),
+        ...files,
+      },
     );
   });
 

@@ -265,6 +265,8 @@ function setup(
         state.botMissing ? null : (query([bot], { where })[0] ?? null),
     },
     externalConversation: { upsert: upsertConversation },
+    messagingIdentity: { findUnique: async () => null },
+    messagingChannel: { findUnique: async () => null },
     routine: { findMany: async () => [] },
     externalMessage: {
       findUnique: async ({ where }: FindArgs) => query(externalRows(), { where })[0] ?? null,

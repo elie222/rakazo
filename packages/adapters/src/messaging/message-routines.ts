@@ -155,12 +155,17 @@ export async function wakeMessageRoutines(
     externalMessageId?: string;
     /** The routines that ask for the message, when the caller looked them up already. */
     matched?: MessageRoutines;
+    /** Whether the message may start anything, read before its routines and again after a check. */
+    mayStart?: () => Promise<boolean>;
     /** The nonces the bot's own turn for the message is stored under, where no row holds it. */
     replyNonces?: string[];
   },
 ): Promise<boolean> {
   const said = options?.artifacts?.map((artifact) => artifact.transcript ?? "") ?? [];
-  const matching = () => messageRoutines(deps.prisma, target, event, said);
+  const matching = async () =>
+    (await options?.mayStart?.()) === false
+      ? []
+      : messageRoutines(deps.prisma, target, event, said);
   const matched = options?.matched ?? (await matching());
   if (matched.length === 0) return false;
 

@@ -55,7 +55,7 @@ export type RoutineArrival<T extends { id: string; name: string }, R> = {
   event: { source: JudgedSource; key?: string | undefined; payload: Record<string, unknown> };
   routines: {
     matched: readonly DescribedRoutine<T>[];
-    /** Looks them up again: a check takes a while, and one turned off meanwhile starts nothing. */
+    /** Looks them up again: a check takes a while, and one may be edited or turned off meanwhile. */
     again: () => Promise<readonly DescribedRoutine<T>[]>;
     max?: number;
   };
@@ -74,7 +74,8 @@ export const needsEventCheck = ({
  * Starts the routines the events of one save or delivery are for; every kind of event a description
  * can narrow passes here. An event starts all its routines in one delivery, so it is either still to
  * come or done, wherever the process stops: when one of them has a description, the event is checked
- * first and nothing starts before. Events are checked side by side and start in their order. One that
+ * first and nothing starts before. Events are checked side by side, and each starts once it and the
+ * earlier ones are answered. One that
  * does not fit starts nothing for that routine, and a check that fails or cannot tell starts it with
  * a note that says so. An event is only ever judged, so its text decides whether a routine starts
  * and never what it does.
@@ -88,12 +89,17 @@ export async function startRoutinesForEvents<T extends { id: string; name: strin
     if (!needsEventCheck(arrival))
       outcomes.set(arrival, await startOnce(arrival, arrival.routines.matched));
   }
-  const checked = arrivals.filter(needsEventCheck);
-  const verdicts = await mapAtMost(EVENTS_CHECKED_AT_ONCE, checked, (arrival) =>
-    checkArrival(deps, arrival),
+  const startInTurn = async (arrival: RoutineArrival<T, R>, earlier: Promise<void>) => {
+    const check = await checkArrival(deps, arrival);
+    await earlier;
+    outcomes.set(arrival, await startChecked(deps, arrival, check));
+  };
+  let earlier = Promise.resolve();
+  await mapAtMost(
+    EVENTS_CHECKED_AT_ONCE,
+    arrivals.filter(needsEventCheck),
+    (arrival) => (earlier = startInTurn(arrival, earlier)),
   );
-  for (const [index, arrival] of checked.entries())
-    outcomes.set(arrival, await startChecked(deps, arrival, verdicts[index]));
   return arrivals.map((arrival) => outcomes.get(arrival)!);
 }
 
@@ -106,8 +112,11 @@ export async function startRoutinesForEvent<T extends { id: string; name: string
   return outcome!;
 }
 
-/** The answer for each routine the event may start; undefined when its check gave none. */
+/** The answer for each description the event was judged against; undefined when its check gave none. */
 type Verdicts = Map<string, boolean | undefined>;
+
+/** One event's check. A description edited meanwhile is judged within the same time limit. */
+type EventCheck = { signal: AbortSignal; verdicts: Verdicts };
 
 const maxOf = ({ routines }: { routines: { max?: number } }) => routines.max ?? INBOUND_ROUTINE_MAX;
 
@@ -122,53 +131,71 @@ async function startOnce<T extends { id: string; name: string }, R>(
     ...routines.filter(({ description }) => description),
   ].slice(0, maxOf(arrival));
   if (!starting.length) return {};
-  const unchecked = starting.flatMap(({ id, name, description }) =>
-    description && verdicts && verdicts.get(id) === undefined ? [{ name, description }] : [],
+  const unchecked = starting.flatMap(({ name, description }) =>
+    description && verdicts && verdicts.get(description) === undefined
+      ? [{ name, description }]
+      : [],
   );
   const note = unchecked.length ? uncheckedRoutinesNote(unchecked) : undefined;
   return { started: await arrival.start({ routines: starting, ...(note ? { note } : {}) }) };
 }
 
-/** Judges the described routines there is room for; undefined for an event delivered before. */
+/** Checks an event against its routines' descriptions; undefined for one delivered before. */
 async function checkArrival<T extends { id: string; name: string }>(
   deps: RoutineEventCheckDeps,
   arrival: RoutineArrival<T, unknown>,
-): Promise<Verdicts | undefined> {
+): Promise<EventCheck | undefined> {
   if (await delivered(deps.prisma, arrival)) return undefined;
-  const { matched } = arrival.routines;
-  const plain = matched.filter(({ description }) => !description);
-  const described = matched.filter(({ description }) => description);
-  return new Map([
-    ...plain.map(({ id }) => [id, true] as const),
-    ...(plain.length < maxOf(arrival) ? await judge(deps.eventJudge, arrival, described) : []),
-  ]);
+  const check: EventCheck = {
+    signal: AbortSignal.timeout(
+      arrival.event.source === "webhook" ? WEBHOOK_CHECK_TIMEOUT_MS : CHECK_TIMEOUT_MS,
+    ),
+    verdicts: new Map(),
+  };
+  await judge(deps.eventJudge, arrival, arrival.routines.matched, check);
+  return check;
 }
 
 async function startChecked<T extends { id: string; name: string }, R>(
   deps: RoutineEventCheckDeps,
   arrival: RoutineArrival<T, R>,
-  verdicts: Verdicts | undefined,
+  check: EventCheck | undefined,
 ): Promise<ArrivalOutcome<R>> {
+  const { matched, again } = arrival.routines;
   // Sent again after it started its routines: the same delivery only wakes their run.
-  if (!verdicts) return startOnce(arrival, arrival.routines.matched);
-  const starts = ({ id }: { id: string }) => verdicts.has(id) && verdicts.get(id) !== false;
-  if (!arrival.routines.matched.some(starts)) return {};
+  if (!check) return startOnce(arrival, matched);
+  const waiting = new Set(matched.map(({ id }) => id));
+  let current: DescribedRoutine<T>[];
+  do {
+    current = (await again()).filter(({ id }) => waiting.has(id));
+  } while (await judge(deps.eventJudge, arrival, current, check));
+  const { verdicts } = check;
+  const starting = current.filter(
+    ({ description }) => !description || verdicts.get(description) !== false,
+  );
+  if (!starting.length) return {};
   if (await spacePaused(deps.prisma, arrival.bot.spaceId)) return { paused: true };
-  return startOnce(arrival, (await arrival.routines.again()).filter(starts), verdicts);
+  return startOnce(arrival, starting, verdicts);
 }
 
-/** Whether the event fits each routine's description, side by side; undefined without an answer. */
+/**
+ * Judges the event side by side against each description that has no answer yet, unless the routines
+ * without one already are as many as may start. Returns whether there were any to judge.
+ */
 async function judge<T extends { id: string; name: string }>(
   eventJudge: RoutineEventJudge | undefined,
-  { bot, event: { source, payload } }: RoutineArrival<T, unknown>,
+  arrival: RoutineArrival<T, unknown>,
   routines: readonly DescribedRoutine<T>[],
-): Promise<(readonly [string, boolean | undefined])[]> {
+  { signal, verdicts }: EventCheck,
+): Promise<boolean> {
+  if (routines.filter(({ description }) => !description).length >= maxOf(arrival)) return false;
+  const open = routines.filter(({ description }) => description && !verdicts.has(description));
+  if (!open.length) return false;
+  const { bot } = arrival;
+  const { source, payload } = arrival.event;
   const event = JSON.stringify(payload);
-  const signal = AbortSignal.timeout(
-    source === "webhook" ? WEBHOOK_CHECK_TIMEOUT_MS : CHECK_TIMEOUT_MS,
-  );
-  return Promise.all(
-    routines.map(async ({ id, description = "" }) => {
+  await Promise.all(
+    open.map(async ({ id, description = "" }) => {
       const fits =
         eventJudge && event.length <= EVENT_MAX_CHARS
           ? await bestEffort(
@@ -180,9 +207,10 @@ async function judge<T extends { id: string; name: string }>(
         getLogger().warn("routine event started unchecked", { source, routineId: id });
       if (fits === false)
         getLogger().info("routine event did not fit its description", { source, routineId: id });
-      return [id, fits] as const;
+      verdicts.set(description, fits);
     }),
   );
+  return true;
 }
 
 /** Whether the event already started its routines; one without a key cannot be recognised. */
