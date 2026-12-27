@@ -1,7 +1,12 @@
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
-import { ChatMovedError, SpaceDeletionInProgressError, spaceTakesWork } from "@rakazo/db";
+import {
+  ChatMovedError,
+  GUEST_ROLE,
+  SpaceDeletionInProgressError,
+  spaceTakesWork,
+} from "@rakazo/db";
 
 export class PointSourcesNeedPrivateChatError extends ClientError {
   constructor() {
@@ -34,7 +39,7 @@ export async function lockPointUpload(
 ) {
   if (!(await spaceTakesWork(tx, actor.spaceId))) throw new SpaceDeletionInProgressError();
   if (input.sharedPointAskGrant) {
-    await lockSharedPointBot(tx, actor.spaceId, input.botId);
+    await lockSharedPointBot(tx, actor, input.botId);
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.expectedThreadId} AND "spaceId" = ${actor.spaceId} FOR SHARE`;
   }
   if ((await assertPointUpload(tx, actor, input)) !== memberUserId) throw new ChatMovedError();
@@ -43,9 +48,12 @@ export async function lockPointUpload(
 // Take the bot before its thread. A mode switch must wait through commit.
 export async function lockSharedPointBot(
   tx: Prisma.TransactionClient,
-  spaceId: string,
+  { spaceId, userId }: Pick<Actor, "spaceId" | "userId">,
   botId: string,
 ) {
+  const [runtime] = await tx.$queryRaw<Array<{ protected: boolean }>>`
+    SELECT row_security_active('artifacts') AS protected, set_config('app.point_upload_user', ${userId}, true)`;
+  if (!runtime?.protected) throw new PointSourcesNeedPrivateChatError();
   await tx.$queryRaw`SELECT id FROM bots WHERE id = ${botId} AND "spaceId" = ${spaceId} FOR SHARE`;
 }
 
@@ -70,7 +78,12 @@ export async function assertPointChat(
         space: {
           sharedPointAskGrant,
           enrollOrganizationMembers: false,
-          memberships: { some: { userId, role: "owner" }, every: { userId } },
+          pausedAt: null,
+          deletingAt: null,
+          memberships: {
+            some: { userId, role: "owner", member: { role: { not: GUEST_ROLE } } },
+            every: { userId },
+          },
         },
       },
       select: { id: true },
@@ -95,4 +108,24 @@ export async function assertPointChat(
   )
     throw new PointSourcesNeedPrivateChatError();
   return userId;
+}
+
+export async function publishPointCrops(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  threadId: string,
+  grant: string,
+  artifacts: readonly { id: string; pointThreadId?: string | null }[],
+) {
+  const ids = artifacts.filter((file) => file.pointThreadId).map((file) => file.id);
+  const published = await tx.artifact.updateMany({
+    where: {
+      id: { in: ids },
+      pointGrantId: grant,
+      pointThreadId: threadId,
+      userId,
+    },
+    data: { pointPending: false },
+  });
+  if (published.count !== ids.length) throw new PointSourcesNeedPrivateChatError();
 }

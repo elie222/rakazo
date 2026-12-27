@@ -19,7 +19,11 @@ import { activeRunStatuses } from "../threads/thread-listing.js";
 import { createPendingSteeringRun } from "../threads/thread-steering.js";
 import type { RunTeardownTarget } from "./groups.js";
 import { snapshotRunTeardownTargets } from "./groups.js";
-import { OrganizationAdminRequiredError, organizationRole } from "./organization-members.js";
+import {
+  lockOrganizationMembers,
+  OrganizationAdminRequiredError,
+  organizationRole,
+} from "./organization-members.js";
 import {
   lockSpaceDeletion,
   MAX_SPACES_PER_MEMBER,
@@ -210,10 +214,19 @@ export async function setSharedPointAsk(
 ) {
   const { spaceId, userId, decision } = input;
   await prisma.$transaction(async (tx) => {
+    const parent = await tx.space.findUniqueOrThrow({
+      where: { id: spaceId },
+      select: { organizationId: true },
+    });
+    await lockOrganizationMembers(tx, parent.organizationId);
     // Exclusive against both spaceTakesWork and invite / membership changes.
     await lockSpaceDeletion(tx, spaceId);
     await tx.$queryRaw`SELECT id FROM spaces WHERE id = ${spaceId} FOR UPDATE`;
     await requireSpaceOwner(tx, input);
+    const [runtime] = await tx.$queryRaw<
+      Array<{ protected: boolean }>
+    >`SELECT row_security_active('artifacts') AS protected`;
+    if (decision.action === "enable" && !runtime?.protected) throw new PointAskSharingError();
     const space = await tx.space.findUnique({
       where: {
         id: spaceId,
@@ -462,11 +475,6 @@ async function handOwnership(
     return successor.userId;
   }
   if (!fallbackOwnerId) return null;
-  if (
-    (await tx.space.findUnique({ where: { id: spaceId }, select: { sharedPointAskGrant: true } }))
-      ?.sharedPointAskGrant
-  )
-    throw new PointAskSharingError();
   // Only while they still manage the organization. Their row is locked, so a role change either
   // waits for this handover or is seen by it.
   const [remover] = await tx.$queryRaw<Array<{ role: string }>>`
@@ -574,6 +582,7 @@ async function departSpace(
               id: true,
               organizationId: true,
               role: true,
+              space: { select: { sharedPointAskGrant: true } },
             },
           });
           if (!departing) throw new SpaceMemberNotFoundError();
@@ -605,7 +614,10 @@ async function departSpace(
           const stayingOwner = others.find(
             (member) => isOwnerRole(member.role) && member.member.role !== GUEST_ROLE,
           )?.userId;
-          if (fallbackOwnerId && stayingOwner) ownerId = stayingOwner;
+          // A reserved Space has no successor. Leave its data in place while
+          // running the same credential, job and membership cleanup as any departure.
+          if (fallbackOwnerId && departing.space.sharedPointAskGrant) ownerId = userId;
+          else if (fallbackOwnerId && stayingOwner) ownerId = stayingOwner;
           else if (handOver && isOwnerRole(departing.role)) {
             ownerId =
               (await handOwnership(
@@ -662,7 +674,8 @@ async function departSpace(
             if (id) continuationRunIds.push(id);
           }
 
-          await moveSections(tx, { spaceId, fromUserId: userId, toUserId: ownerId });
+          if (ownerId !== userId)
+            await moveSections(tx, { spaceId, fromUserId: userId, toUserId: ownerId });
           const reassign = { where: { spaceId, userId }, data: { userId: ownerId } };
           await tx.bot.updateMany(reassign);
           // Their private chats stay theirs, unread by anyone, and are never handed over.
@@ -704,7 +717,7 @@ async function departSpace(
             where: { scopeKey: computerScopeKey({ mode: "team", spaceId, userId }) },
             select: { id: true },
           });
-          if (teamComputer) {
+          if (teamComputer && ownerId !== userId) {
             const ownerKey = computerScopeKey({ mode: "team", spaceId, userId: ownerId });
             const keepsSpaceComputer =
               isOwnerRole(departing.role) &&

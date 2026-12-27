@@ -2843,6 +2843,8 @@ model Artifact {
   meetingSessionId String? @unique
   meetingSession MeetingSession? @relation(fields: [meetingSessionId], references: [id], onDelete: Cascade)
   pointThreadId  String?
+  pointGrantId   String?
+  pointPending   Boolean @default(false)
   clientNonce    String?
   /// Set on files from a member's private chat; only that member sees them.
   memberUserId   String?

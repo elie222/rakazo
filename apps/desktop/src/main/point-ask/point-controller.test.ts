@@ -467,6 +467,22 @@ describe("Point and Ask controller", () => {
     expect(opened[0]!.destroyed).toBe(true);
   });
 
+  it.each(["new thread", "shared mode", "new consent"])(
+    "drops unfinished multi-picks on %s",
+    async (destination) => {
+      const { point } = setup();
+      await point.activate();
+      const roster = (key: string) => bots(2).map((bot) => ({ ...bot, destination: key }));
+      point.setBots(roster("original"), null, "me");
+      point.pointer(display, 320, 110, true);
+      await flush();
+      expect(point.state()).toMatchObject({ phase: "picking", sources: [] });
+      point.setBots(roster(destination), null, "me");
+      point.key("Enter", undefined);
+      expect(point.phase).toBeNull();
+    },
+  );
+
   it("fades a panel the user closed, and drops at once one whose account changed", async () => {
     const closed = setup();
     closed.point.sent((await closed.ask(320)).session);

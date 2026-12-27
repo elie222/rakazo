@@ -69,15 +69,20 @@ export function usePointAsk({
   );
   const choices = useMemo(
     () =>
-      bots.map(({ id, name, color }) => {
+      bots.map(({ id, name, color, threadId, conversationMode }) => {
         const look = parseBotAvatarValue(color);
         return {
           id,
+          destination: JSON.stringify([
+            threadId,
+            conversationMode,
+            conversationMode === "shared" ? sharedPointAskGrant : null,
+          ]),
           name,
           color: look.kind === "shape" || look.kind === "color" ? look.color : "",
         };
       }),
-    [bots],
+    [bots, sharedPointAskGrant],
   );
   const owner = me ? JSON.stringify([me.userId, me.spaceId]) : null;
   const firstOwner = useRef(owner);
@@ -86,14 +91,10 @@ export function usePointAsk({
   validOwner.current = owner !== null && owner === firstOwner.current;
   // Do not silently move a pending selection across a mode, thread or consent change.
   const destination = useRef<{ session: number; botId: string; key: string } | null>(null);
-  const selected = bots.find((bot) => bot.id === state.botId);
-  if (!state.sources.length) destination.current = null;
+  const selected = choices.find((bot) => bot.id === state.botId);
+  if (!state.botId) destination.current = null;
   else if (selected) {
-    const key = JSON.stringify([
-      selected.threadId,
-      selected.conversationMode,
-      selected.conversationMode === "shared" ? sharedPointAskGrant : null,
-    ]);
+    const key = selected.destination;
     if (destination.current?.session !== state.session || destination.current.botId !== selected.id)
       destination.current = { session: state.session, botId: selected.id, key };
     else if (destination.current.key !== key) validOwner.current = false;
@@ -101,11 +102,16 @@ export function usePointAsk({
   const current = state.botId
     ? null
     : pointDefaultBot(bots, activeBotId, Boolean(sharedPointAskGrant));
+  const waiting =
+    !state.botId &&
+    members.isPending &&
+    roster.some((bot) => bot.id === activeBotId && bot.conversationMode === "shared");
   useEffect(() => {
     if (!bridge) return;
+    if (waiting && validOwner.current) return;
     if (owner && validOwner.current) void bridge.setBots(choices, current, owner);
     else if (firstOwner.current) void bridge.close();
-  }, [bridge, choices, current, owner]);
+  }, [bridge, choices, current, owner, waiting]);
   useEffect(() => {
     if (bridge) void loadPointAskUi().then(setUi);
   }, [bridge]);

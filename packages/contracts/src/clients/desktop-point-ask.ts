@@ -40,6 +40,7 @@ export interface RakazoDesktopPointSource {
 }
 
 export interface RakazoDesktopPointBot {
+  destination?: string;
   id: string;
   name: string;
   color: string;

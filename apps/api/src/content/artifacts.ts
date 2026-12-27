@@ -104,7 +104,8 @@ export async function createOwnedArtifactStream(
 ) {
   const memberUserId = input.groupId ? null : await uploadMember(deps.prisma, actor, input);
   const replayed = await findReplayedArtifact(deps.prisma, actor, input, memberUserId);
-  if (replayed) return { ...createdArtifact(replayed), replayed: true };
+  if (replayed && !input.sharedPointAskGrant)
+    return { ...createdArtifact(replayed), replayed: true };
   const mimeType = resolveOwnedAttachmentMimeType(input.name, input.mimeType);
   const storedName = attachmentStoredName(input.name, mimeType);
   const context = {
@@ -363,6 +364,8 @@ async function persistOwnedArtifactRow(
           groupId: input.groupId,
           memberUserId,
           name: input.name,
+          pointGrantId: input.sharedPointAskGrant,
+          pointPending: Boolean(input.sharedPointAskGrant),
           pointThreadId: input.sharedPointAskGrant ? input.expectedThreadId : undefined,
           description: input.description?.trim() || null,
           mimeType: input.mimeType,
@@ -405,7 +408,9 @@ export async function findReplayedArtifact(
     : row.botId === input.botId && row.groupId === null;
   if (
     (row.pointThreadId || input.sharedPointAskGrant) &&
-    (!input.pointSource || row.pointThreadId !== input.expectedThreadId)
+    (!input.pointSource ||
+      row.pointGrantId !== input.sharedPointAskGrant ||
+      row.pointThreadId !== input.expectedThreadId)
   )
     throw new ChatMovedError();
   if (!sameTarget) throw new IsolationError();
@@ -878,6 +883,7 @@ async function deleteArtifactRowIfPresent(
 }
 
 type SendAttachmentRow = {
+  pointGrantId?: string | null;
   pointThreadId?: string | null;
   userId?: string;
   id: string;

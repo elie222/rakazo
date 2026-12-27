@@ -568,7 +568,11 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
     ).toEqual(expect.any(String));
 
     // The directory admits Ada even though nobody invited her; she signs in with an emailed code.
-    const signedIn = await signInWithCode(address);
+    const reserved = { id: enrollmentOrganizationId };
+    await system.space.update({ where: reserved, data: { sharedPointAskGrant: randomUUID() } });
+    const signedIn = await signInWithCode(address).finally(() =>
+      system.space.update({ where: reserved, data: { sharedPointAskGrant: null } }),
+    );
     expect(signedIn.status).toBe(200);
     const team = { organizationId: enrollmentOrganizationId, userId: ada.id };
     expect(await system.member.findMany({ where: team, select: { role: true } })).toEqual([

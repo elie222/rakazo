@@ -71,6 +71,7 @@ import {
   assertPointChat,
   lockSharedPointBot,
   PointSourcesNeedPrivateChatError,
+  publishPointCrops,
 } from "./point-chat.js";
 import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
 import {
@@ -389,6 +390,11 @@ export async function sendThreadMessage(
         const mentionTargets = splitMentionTargets(input.mentions);
         const { alertUserIds, wakeBot } = botChatRecipients(target.botId, mentionTargets);
         if (alertUserIds) await assertBotChatRecipients(tx, actor, target, alertUserIds);
+        if (input.sharedPointAskGrant && sourceBlocks.length) {
+          if (input.expectedThreadId !== target.threadId)
+            throw new PointSourcesNeedPrivateChatError();
+          await lockSharedPointBot(tx, actor, target.botId);
+        }
         const { blocks: attachmentBlocks, artifacts } = await resolveSendAttachments(
           { prisma: tx, maxAttachmentsPerMessage: deps.maxAttachmentsPerMessage },
           actor,
@@ -406,16 +412,12 @@ export async function sendThreadMessage(
           if (
             file.pointThreadId &&
             (!input.sharedPointAskGrant ||
+              file.pointGrantId !== input.sharedPointAskGrant ||
               file.userId !== actor.userId ||
               file.pointThreadId !== target.threadId ||
               !sourceBlocks.some((source) => source.imageArtifactId === file.id))
           )
             throw new PointSourcesNeedPrivateChatError();
-        }
-        if (input.sharedPointAskGrant && sourceBlocks.length) {
-          if (input.expectedThreadId !== target.threadId)
-            throw new PointSourcesNeedPrivateChatError();
-          await lockSharedPointBot(tx, actor.spaceId, target.botId);
         }
         // Match message counter locking before inspecting runs, without changing counters on rejection.
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
@@ -437,6 +439,15 @@ export async function sendThreadMessage(
                 ))
             )
               throw new ClientError("BAD_REQUEST", "The picked image is missing.");
+          }
+          if (input.sharedPointAskGrant && artifacts.length) {
+            await publishPointCrops(
+              tx,
+              actor.userId,
+              target.threadId,
+              input.sharedPointAskGrant,
+              artifacts,
+            );
           }
         }
         routineRuns = (await startRoutines?.(tx)) ?? [];
