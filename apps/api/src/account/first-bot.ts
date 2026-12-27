@@ -58,9 +58,11 @@ export async function addMissingRakazo(
     })
   )
     return;
+  // Legacy deletions have no spawn key, and a renamed first bot cannot be identified by name.
+  // Respect any deletion in the personal space rather than recreating a removed assistant.
   if (
     await deps.prisma.botDeletion.findFirst({
-      where: { spaceId: actor.spaceId, id },
+      where: { spaceId: actor.spaceId },
       select: { id: true },
     })
   )

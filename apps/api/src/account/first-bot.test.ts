@@ -35,7 +35,11 @@ function fixture(
         findFirst: vi.fn(async () => ({ id: actor.spaceId })),
         findMany: vi.fn(async () => (options.madeSpaces ?? []).map((id) => ({ id }))),
       },
-      botDeletion: { findFirst: vi.fn(async () => options.deletion ?? null) },
+      botDeletion: {
+        findFirst: vi.fn(async ({ where }: { where: { id?: string } }) =>
+          where.id && where.id !== options.deletion?.id ? null : (options.deletion ?? null),
+        ),
+      },
     },
     createBot: vi.fn(
       async (_actor: Actor, _input: { spawnKey?: string }) =>
@@ -201,7 +205,7 @@ describe("personal Rakazo for existing accounts", () => {
     expect(deps.createBot).toHaveBeenCalledOnce();
   });
 
-  it("respects a previous deletion and never provisions in a second space", async () => {
+  it("respects a legacy deletion with a different id and never provisions in a second space", async () => {
     const { deps } = fixture({ deletion: { id: "removed" } });
     await addMissingRakazo(deps as unknown as FirstBotDeps, actor);
     deps.prisma.space.findFirst.mockResolvedValueOnce(null as never);

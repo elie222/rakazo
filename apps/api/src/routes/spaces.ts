@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { sandboxKindCapabilities } from "@rakazo/adapters";
 import { spaceInvitationEmail } from "@rakazo/auth";
 import type { Actor, SpaceNavigation } from "@rakazo/contracts";
+import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import { ClientError, linuxComputerBrowsers } from "@rakazo/core";
 import type { createGroupRepos, createRepos, PrismaClient } from "@rakazo/db";
 import {
@@ -726,6 +727,7 @@ async function memberSpaceNavigation(
           (membership.space.deletingAt === null || membership.space.deletingAt < staleClaimBefore),
         bots: spaceBots.map((bot) => ({
           id: bot.id,
+          ...(bot.spawnKey === FIRST_BOT_SPAWN_KEY ? { spawnKey: bot.spawnKey } : {}),
           parentBotId: bot.parentBotId,
           spaceId: bot.spaceId,
           name: bot.name,
