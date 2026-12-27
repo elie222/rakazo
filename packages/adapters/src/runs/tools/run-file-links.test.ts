@@ -43,6 +43,7 @@ it("finds a write that lands in git's config or hooks by a link or a git directo
   for (const path of [
     ".git/config",
     "alias/config",
+    "alias/config.worktree",
     "alias/hooks/pre-commit",
     "notes.txt",
     "./alias/config",
