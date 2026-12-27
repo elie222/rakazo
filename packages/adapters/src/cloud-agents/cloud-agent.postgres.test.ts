@@ -886,6 +886,25 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       expect(await h.state(id)).toMatchObject(ended);
     });
 
+    it.each(["finished", "failed"])(
+      "says that files are missing when a %s run's closing message cannot be read",
+      async (status) => {
+        const { h, id, message } = await launched();
+        const remoteId = (await h.state(id)).remoteId!;
+        const failed = status === "failed";
+        h.wire.complete(remoteId, { failed, artifacts: shot.artifacts });
+        await h.poll(id);
+        expect(missingOf(await message())).toEqual([{ names: [] }]);
+        expect(await h.state(id)).toMatchObject({ ...ended, status });
+        await h.tool("reply", { id, prompt: "Again" });
+        await h.poll(id);
+        h.wire.agents.get(remoteId)!.artifacts.clear();
+        h.wire.complete(remoteId, { failed });
+        await h.poll(id);
+        expect(await chat(h)).toHaveLength(1);
+      },
+    );
+
     it("posts no second card for a follow-up that names no files", async () => {
       const { h, id, end } = await launched();
       await end(["shot.png"]);

@@ -94,7 +94,11 @@ it("names missing files as plain text and links to the agent, not its pull reque
   rpcMock.trustedLinkSites.list.mockResolvedValue([]);
   const missingFiles = { count: 5, names: ["<b>demo</b>.webm", "logo.svg"] };
   const view = await render({ ...block, url: "https://agents.example.test/a", missingFiles });
-  const line = view.container.querySelector('[data-testid="cloud-agent-missing-files"]');
+  const line = await vi.waitFor(() => {
+    const found = view.container.querySelector('[data-testid="cloud-agent-missing-files"]');
+    expect(found).not.toBeNull();
+    return found;
+  });
   expect(line?.textContent).toBe(
     "5 files could not be copied<b>demo</b>.webm, logo.svg…Open agent",
   );

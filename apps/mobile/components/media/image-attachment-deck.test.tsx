@@ -9,6 +9,7 @@ import { imageArtifactPreview } from "../../lib/artifacts/artifact-open";
 import { ImageAttachmentDeck } from "./image-attachment-deck";
 
 const recordPressable = vi.hoisted(() => vi.fn<(props: PressableProps) => void>());
+const recordFailure = vi.hoisted(() => vi.fn());
 
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
@@ -40,8 +41,10 @@ vi.mock("../native/native-symbol", () => ({
   NativeSymbol: () => createElement("span", { "data-icon": "" }),
 }));
 vi.mock("../ui/load-failure", () => ({
-  LoadFailure: ({ message, onRetry }: { message: string; onRetry: () => void }) =>
-    createElement("button", { type: "button", onClick: onRetry }, message),
+  LoadFailure: (props: { message: string; onRetry: () => void; messageProps?: object }) => {
+    recordFailure(props.messageProps);
+    return createElement("button", { type: "button", onClick: props.onRetry }, props.message);
+  },
 }));
 
 const pictures = ["one.png", "two.png", "three.png"].map((name, index) => ({
@@ -63,13 +66,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const messageActions = {
+  accessibilityActions: [{ name: "copy", label: "Copy" }],
+  onAccessibilityAction: vi.fn(),
+};
+
 async function render(images = pictures) {
   const onOpen = vi.fn();
   const container = document.createElement("div");
   const root = createRoot(container);
   await act(async () =>
     root.render(
-      <ImageAttachmentDeck threadTarget={{ botId: "bot-1" }} images={images} onOpen={onOpen} />,
+      <ImageAttachmentDeck
+        threadTarget={{ botId: "bot-1" }}
+        images={images}
+        onOpen={onOpen}
+        actionProps={messageActions}
+      />,
     ),
   );
   return { container, onOpen, root };
@@ -81,7 +94,7 @@ it("stacks a message's pictures behind one another and says how many there are",
   expect(container.querySelectorAll("[data-picture]")).toHaveLength(3);
 
   const deck = recordPressable.mock.calls.at(0)?.[0];
-  expect(deck?.accessibilityLabel).toBe("Open photo 3 of 3");
+  expect(deck).toMatchObject({ accessibilityLabel: "Open photo 3 of 3", ...messageActions });
   act(() => deck?.onPress?.({} as never));
   expect(onOpen).toHaveBeenCalledTimes(1);
 });
@@ -96,6 +109,8 @@ it("says on the first card that it could not load, without the raw file name, an
   expect(container.querySelectorAll("[data-icon]")).toHaveLength(2);
   expect(container.querySelectorAll("button")).toHaveLength(1);
   expect(container.textContent).toContain("Could not load image");
+  expect(recordPressable.mock.lastCall?.[0]).toMatchObject({ accessible: false });
+  expect(recordFailure).toHaveBeenLastCalledWith(messageActions);
   vi.mocked(imageArtifactPreview).mockResolvedValue({
     uri: "file:///picture.png",
     size: { width: 240, height: 320 },

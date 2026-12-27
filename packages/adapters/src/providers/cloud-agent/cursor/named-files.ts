@@ -1,59 +1,76 @@
-/** A letter, digit or path before a name makes it part of a longer one, except in scripts that join words. */
-const NAME_BEFORE =
-  /(?![\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Hang}\p{scx=Thai}\p{scx=Arab}\p{scx=Hebr}])[\p{L}\p{N}\p{M}_./\\-]$/u;
-const NAME_AFTER = /^(?:[\w/\\-]|\.\w)/;
-const RELATIVE = /(?<![\w./\\-])(?:\.{1,2}\/)+$/;
+/** Characters to compare. Past this the search would hold up the server. */
+const MAX_COMPARED = 1_000_000_000;
 
-/** A path as text, a link, Markdown and HTML write it. */
-function spellings(path: string) {
-  return new Set([
-    path,
-    encodeURI(path.replace(/\p{Surrogate}/gu, "\ufffd")),
-    path.replaceAll("_", "\\_"),
-    `_${path}_`,
-    path.replaceAll("&", "&amp;"),
-  ]);
+const ENTITIES: Record<string, string> = { "&amp;": "&", "&quot;": '"', "&#39;": "'" };
+
+/** One spelling for a name, however text, a link, Markdown or HTML writes it. */
+function plain(text: string) {
+  return text
+    .replace(/(?:%[0-9a-f]{2})+/gi, (code) => {
+      try {
+        return decodeURIComponent(code);
+      } catch {
+        return code;
+      }
+    })
+    .replace(/&(?:amp|quot|#39);/g, (entity) => ENTITIES[entity]!)
+    .replaceAll("\\", "")
+    .replace(/[\s+]+/g, " ")
+    .normalize()
+    .toLowerCase();
 }
 
 /**
  * The listed files a report names, by path, whole or without its leading folders. A name that fits
- * several files comes back once, as ambiguous.
+ * several files comes back once, as ambiguous. A name inside a longer unlisted one counts, because
+ * a file too many is better than one lost. Undefined when there is too much text to search.
  */
 export function namedFiles<File extends { path: string }>(report: string, files: File[]) {
-  const names = new Map<string, { whole: boolean; matches: File[] }>();
-  for (const file of files) {
-    const parts = file.path.normalize().split("/");
-    for (let from = 0; from < parts.length; from += 1) {
-      // Without an extension a bare name can be an ordinary word.
-      if (from && from === parts.length - 1 && !parts[from]!.includes(".")) continue;
-      for (const text of spellings(parts.slice(from).join("/"))) {
-        const same = names.get(text);
-        if (!from) names.set(text, { whole: true, matches: [file] });
-        else if (!same) names.set(text, { whole: false, matches: [file] });
-        else if (!same.whole) same.matches.push(file);
-      }
-    }
-  }
+  let rest = plain(report);
+  const listed = files.map((file) => ({ file, path: plain(file.path) }));
+  let compared = 0;
+  for (const { path } of listed)
+    compared += 2 * path.split("/").length * (path.length + rest.length);
+  if (compared > MAX_COMPARED) return undefined;
   const named = new Map<File, File & { ambiguous?: boolean }>();
-  let rest = report.normalize();
-  // The longest first, each place read once, so "a.png" is not found again inside "my a.png".
-  for (const [text, { whole, matches }] of [...names].sort(([a], [b]) => b.length - a.length)) {
-    const [start, ...parts] = rest.split(text);
-    const kept = [start!];
-    for (const part of parts) {
-      const before = kept.at(-1)!.slice(-20).replace(RELATIVE, "");
-      // A whole path follows the folder it has on the agent's machine.
-      const inside = NAME_BEFORE.test(before) && !(whole && before.endsWith("/"));
-      if (inside || NAME_AFTER.test(part)) {
-        kept.push(`${kept.pop()}${text}${part}`);
-        continue;
+  for (const whole of [true, false]) {
+    const names = new Map<string, typeof listed>();
+    for (const entry of listed) {
+      const { path } = entry;
+      const folder = path.lastIndexOf("/") + 1;
+      const dot = path.lastIndexOf(".");
+      const extended = dot > folder;
+      const end = whole || !extended ? path.length : dot;
+      for (let from = 0; ; from = path.indexOf("/", from) + 1) {
+        const text = path.slice(from, end);
+        // Without its extension or a folder a name can be an ordinary word, unless marked as code.
+        const name = from < folder || (whole && extended) ? text : `\`${text}\``;
+        const same = names.get(name);
+        if (same) same.push(entry);
+        else names.set(name, [entry]);
+        if (from === folder) break;
       }
-      kept.push(part);
-      if (matches.some((file) => named.has(file))) continue;
-      const file = matches[0]!;
-      named.set(file, matches.length > 1 ? { ...file, ambiguous: true } : file);
     }
-    rest = kept.join("\n");
+    // The longest first, each place read once, so "a.png" is not found again inside "my a.png".
+    for (const [name, endings] of [...names].sort(([a], [b]) => b.length - a.length)) {
+      if (!rest.includes(name)) continue;
+      rest = rest.replaceAll(name, "\n");
+      const exact = endings.filter(({ path }) => path === name);
+      const matches = exact.length ? exact : endings;
+      if (matches.some(({ file }) => named.has(file))) continue;
+      // Names that differ only in how they are written are different files, so each counts.
+      const depth = name.split("/").length;
+      const spelled = new Map<string, File>();
+      for (const { file } of matches) {
+        const spelling = file.path.split("/").slice(-depth).join("/");
+        const twin = spelled.get(spelling);
+        if (twin) named.set(twin, { ...twin, ambiguous: true });
+        else {
+          spelled.set(spelling, file);
+          named.set(file, file);
+        }
+      }
+    }
   }
   // In the order the provider lists them.
   return files.flatMap((file) => named.get(file) ?? []);

@@ -39,7 +39,7 @@ export async function saveFiles(
 ): Promise<CopiedFiles | undefined> {
   const { artifacts } = deps;
   const { runId } = card;
-  if (!artifacts || !runId || !provider.files || !snapshot.report) return;
+  if (!artifacts || !runId || !provider.files) return;
   if (snapshot.status === "running" || snapshot.status === "cancelled") return;
   // A stop pressed after the run's end was recorded finds its files already shown.
   if (agent.status !== "running") return;

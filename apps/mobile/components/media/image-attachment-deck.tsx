@@ -1,7 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { pageKitPalette } from "@rakazo/ui-tokens";
-import type { PressableProps } from "react-native";
+import type { PressableProps, StyleProp, ViewStyle } from "react-native";
 import {
   ActivityIndicator,
   Image,
@@ -27,6 +27,11 @@ const MAX_CARDS = 3;
  * The pictures of one message as a stack: the first card whole, the ones behind it peeking out at
  * an angle. Tapping the stack opens them in the viewer, which moves between them.
  */
+type DeckActionProps = Pick<
+  PressableProps,
+  "onLongPress" | "accessibilityActions" | "onAccessibilityAction"
+>;
+
 export function ImageAttachmentDeck({
   threadTarget,
   images,
@@ -40,10 +45,7 @@ export function ImageAttachmentDeck({
     image: ImageArtifactPreviewTarget,
     images: readonly ImageArtifactPreviewTarget[],
   ) => void;
-  actionProps?: Pick<
-    PressableProps,
-    "onLongPress" | "accessibilityActions" | "onAccessibilityAction"
-  >;
+  actionProps?: DeckActionProps;
   maxWidth?: number;
 }) {
   const { t } = useLingui();
@@ -62,12 +64,14 @@ export function ImageAttachmentDeck({
           .map((image, index) => ({ image, index }))
           .reverse()
           .map(({ image, index }) => (
-            <Pressable
+            <DeckCard
               key={`${image.artifactId}-${index}`}
-              accessibilityRole="imagebutton"
+              target={threadTarget}
+              image={image}
+              front={index === 0}
               accessibilityLabel={t`Open photo ${index + 1} of ${images.length}`}
               onPress={() => onOpen(image, images)}
-              {...actionProps}
+              actionProps={actionProps}
               style={[
                 styles.card,
                 {
@@ -83,16 +87,7 @@ export function ImageAttachmentDeck({
                   ],
                 },
               ]}
-            >
-              <View style={[styles.cardClip, { borderColor: tokens.border }]}>
-                <DeckCard
-                  target={threadTarget}
-                  image={image}
-                  labelColor={tokens.mutedForeground}
-                  front={index === 0}
-                />
-              </View>
-            </Pressable>
+            />
           ))}
       </View>
       <View style={[styles.caption, { marginTop: 4 }]}>
@@ -113,38 +108,71 @@ export function ImageAttachmentDeck({
 function DeckCard({
   target,
   image,
-  labelColor,
   front,
+  accessibilityLabel,
+  onPress,
+  actionProps,
+  style,
 }: {
   target: MobileArtifactTarget;
   image: ImageArtifactPreviewTarget;
-  labelColor: string;
   /** The cards behind the first have no room for a message. */
   front: boolean;
+  accessibilityLabel: string;
+  onPress: () => void;
+  actionProps: DeckActionProps | undefined;
+  style: StyleProp<ViewStyle>;
 }) {
   const { t } = useLingui();
+  const tokens = mobileTokens();
   const { preview, retry } = useImagePreview(target, image.artifactId, image.mimeType);
+  const failed = preview.status === "error" && front;
+  const { onLongPress, ...messageProps } = actionProps ?? {};
 
-  if (preview.status !== "ready") {
-    return (
-      <View style={styles.placeholder}>
-        {preview.status === "error" && front ? (
-          <LoadFailure centered message={t`Could not load image`} onRetry={retry} />
-        ) : preview.status === "error" ? (
-          <NativeSymbol ios="photo" android="image-outline" size={24} color={labelColor} />
+  return (
+    <Pressable
+      accessibilityRole="imagebutton"
+      accessibilityLabel={accessibilityLabel}
+      onPress={onPress}
+      onLongPress={onLongPress}
+      // Screen readers get the message actions on the text, so Retry stays separately focusable.
+      {...(failed ? { accessible: false } : messageProps)}
+      style={style}
+    >
+      <View style={[styles.cardClip, { borderColor: tokens.border }]}>
+        {preview.status === "ready" ? (
+          <Image
+            source={{ uri: preview.uri }}
+            resizeMode="cover"
+            style={styles.filling}
+            accessibilityIgnoresInvertColors
+          />
         ) : (
-          <ActivityIndicator color={labelColor} accessibilityLabel={t`Loading image…`} />
+          <View style={styles.placeholder}>
+            {failed ? (
+              <LoadFailure
+                centered
+                message={t`Could not load image`}
+                messageProps={messageProps}
+                onRetry={retry}
+              />
+            ) : preview.status === "error" ? (
+              <NativeSymbol
+                ios="photo"
+                android="image-outline"
+                size={24}
+                color={tokens.mutedForeground}
+              />
+            ) : (
+              <ActivityIndicator
+                color={tokens.mutedForeground}
+                accessibilityLabel={t`Loading image…`}
+              />
+            )}
+          </View>
         )}
       </View>
-    );
-  }
-  return (
-    <Image
-      source={{ uri: preview.uri }}
-      resizeMode="cover"
-      style={styles.filling}
-      accessibilityIgnoresInvertColors
-    />
+    </Pressable>
   );
 }
 

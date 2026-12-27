@@ -236,6 +236,8 @@ async function earlierRoutineResults(
     CROSS JOIN LATERAL (
       SELECT m.id FROM messages m
       WHERE m."runId" = r.id AND m."threadId" = ${run.threadId} AND m.role = 'bot'
+        AND (m."clientNonce" IS NULL
+          OR m."clientNonce" NOT LIKE ${`${cloudAgentFollowupClientNonce("")}%`})
         AND ${afterCompactionCursorSql(run.threadId)}
       ORDER BY m.seq DESC
       LIMIT 1
@@ -459,6 +461,11 @@ export async function loadRunSourceAttachmentMessages(
 /** Marks the bot message that keeps the reply text of a run that failed partway through it. */
 export function partialReplyClientNonce(runId: string): string {
   return `partial-reply:${runId}`;
+}
+
+/** Marks the card of a coding agent's follow-up, which joins the run that launched it but is not its reply. */
+export function cloudAgentFollowupClientNonce(agentId: string): string {
+  return `cloud-agent-followup:${agentId}`;
 }
 
 export function isPartialReplyClientNonce(clientNonce: string | null | undefined): boolean {

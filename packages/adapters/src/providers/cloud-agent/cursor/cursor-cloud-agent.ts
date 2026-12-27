@@ -177,37 +177,41 @@ export class CursorCloudAgentProvider implements CloudAgentProvider {
     return this.get(id, context, snapshot.latestRunId);
   }
 
-  async files(id: string, report: string, context: AdapterContext): Promise<CloudAgentFile[]> {
+  async files(id: string, report: string | undefined, context: AdapterContext) {
     const base = `/v1/agents/${encodeURIComponent(id)}/artifacts`;
     const { items } = artifactsSchema.parse(
       await this.request("GET", base, undefined, context.signal),
     );
     // A path listed twice is one file, not two that share a name.
     const listed = [...new Map(items.map((item) => [item.path, item])).values()];
+    if (!listed.length) return [];
     // Reports name a file by its place on the agent's machine, which ends in the listed path.
-    return namedFiles(report, listed).map(({ sizeBytes, ...item }) => ({
-      ...item,
-      size: sizeBytes,
-      read: async (maxBytes) => {
-        const { url } = downloadSchema.parse(
-          await this.request(
-            "GET",
-            `${base}/download?path=${encodeURIComponent(item.path)}`,
-            undefined,
-            context.signal,
-          ),
-        );
-        // The link is signed on its own and leads to another host, so it never gets the key.
-        const file = await fetchSafeWebBytes(url, {
-          fetch: this.fetchImpl,
-          maxBytes,
-          timeoutMs: DOWNLOAD_TIMEOUT_MS,
-          idleTimeoutMs: DOWNLOAD_IDLE_MS,
-          signal: context.signal,
-        });
-        return file.body;
-      },
-    }));
+    const named = report?.trim() ? namedFiles(report, listed) : undefined;
+    return named?.map(
+      ({ sizeBytes, ...item }): CloudAgentFile => ({
+        ...item,
+        size: sizeBytes,
+        read: async (maxBytes) => {
+          const { url } = downloadSchema.parse(
+            await this.request(
+              "GET",
+              `${base}/download?path=${encodeURIComponent(item.path)}`,
+              undefined,
+              context.signal,
+            ),
+          );
+          // The link is signed on its own and leads to another host, so it never gets the key.
+          const file = await fetchSafeWebBytes(url, {
+            fetch: this.fetchImpl,
+            maxBytes,
+            timeoutMs: DOWNLOAD_TIMEOUT_MS,
+            idleTimeoutMs: DOWNLOAD_IDLE_MS,
+            signal: context.signal,
+          });
+          return file.body;
+        },
+      }),
+    );
   }
 
   private async agent(id: string, signal: AbortSignal) {

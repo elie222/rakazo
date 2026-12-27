@@ -541,9 +541,7 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
               size="icon-lg"
               aria-label={t`Play ${name}`}
               className={
-                state.status === "ready"
-                  ? "relative rounded-full bg-black/60 text-white hover:bg-black/75"
-                  : undefined
+                state.status === "ready" ? "relative bg-background hover:bg-card" : undefined
               }
               onClick={play}
             >

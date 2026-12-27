@@ -49,16 +49,13 @@ export function InlineImageAttachment({
   const resolvedMaxWidth = Math.min(Math.round(basisWidth * 0.68), 400, maxWidth);
   const { preview: state, retry } = useImagePreview(threadTarget, artifactId, mimeType);
 
-  const canOpen = state.status !== "loading";
-  const openLabel = canOpen ? t`Open image ${name}` : undefined;
-
   if (state.status === "ready") {
     const size = fitImageSize(state.size, resolvedMaxWidth, MAX_INLINE_HEIGHT);
     return (
       <Pressable
         {...pressableProps}
         accessibilityRole="imagebutton"
-        accessibilityLabel={openLabel}
+        accessibilityLabel={t`Open image ${name}`}
         onPress={onOpen}
       >
         <Image
@@ -69,22 +66,26 @@ export function InlineImageAttachment({
       </Pressable>
     );
   }
-  return (
-    <Pressable
-      {...pressableProps}
-      accessibilityRole={canOpen ? "button" : pressableProps?.accessibilityRole}
-      accessibilityLabel={openLabel ?? pressableProps?.accessibilityLabel}
-      onPress={canOpen ? onOpen : undefined}
-    >
-      <View style={[styles.placeholder, { backgroundColor: tokens.muted }]}>
-        {state.status === "loading" ? (
-          <ActivityIndicator
-            color={tokens.mutedForeground}
-            accessibilityLabel={t`Loading image…`}
+  const { accessibilityActions, onAccessibilityAction, ...touchProps } = pressableProps ?? {};
+  if (state.status === "error") {
+    return (
+      // Screen readers get the message actions on the text, so Retry stays separately focusable.
+      <Pressable {...touchProps} accessible={false} onPress={onOpen}>
+        <View style={[styles.placeholder, { backgroundColor: tokens.muted }]}>
+          <LoadFailure
+            centered
+            message={t`Could not load image`}
+            messageProps={{ accessibilityActions, onAccessibilityAction }}
+            onRetry={retry}
           />
-        ) : (
-          <LoadFailure centered message={t`Could not load image`} onRetry={retry} />
-        )}
+        </View>
+      </Pressable>
+    );
+  }
+  return (
+    <Pressable {...pressableProps}>
+      <View style={[styles.placeholder, { backgroundColor: tokens.muted }]}>
+        <ActivityIndicator color={tokens.mutedForeground} accessibilityLabel={t`Loading image…`} />
       </View>
     </Pressable>
   );

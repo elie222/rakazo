@@ -12,6 +12,7 @@ import {
   appendEventInTransaction,
   assertLeaseHeld,
   changeMessageBlocks,
+  cloudAgentFollowupClientNonce,
   LeaseHeldError,
   Prisma,
   storedMessageBlocks,
@@ -439,7 +440,7 @@ async function finishPoll(
       }
       // The launch card is far up the chat by now, so a follow-up's files get a card of their own.
       if (!first && copied && message.runId) {
-        const card: MessageBlock = {
+        const card = {
           ...cloudAgentBlock(saved),
           // Apps update every card with the agent's id, and this one records a single run.
           agentId: `${agent.id}:${saved.generation}`,
@@ -451,7 +452,7 @@ async function finishPoll(
           "bot",
           [card, ...files],
           undefined,
-          undefined,
+          cloudAgentFollowupClientNonce(card.agentId),
           true,
         );
         seq = posted.eventSeq;

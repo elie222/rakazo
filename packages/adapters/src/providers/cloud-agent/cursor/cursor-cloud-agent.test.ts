@@ -133,7 +133,7 @@ describe("Cursor HTTP boundary", () => {
       },
     });
     const { report } = await provider.get(agent.id, context);
-    const files = await provider.files(agent.id, report!, context);
+    const files = (await provider.files(agent.id, report, context))!;
     expect(files.map((file) => file.path)).toEqual([
       "artifacts/after fix.png",
       "artifacts/log.txt",
@@ -149,9 +149,22 @@ describe("Cursor HTTP boundary", () => {
       fetch: async () =>
         Response.json({ items: paths.map((path, index) => ({ path, ...sizes[index] })) }),
     });
-    const files = await provider.files("test-agent", paths.join(" "), context);
+    const files = (await provider.files("test-agent", paths.join(" "), context))!;
     expect(files.map((file) => file.size)).toEqual([3, undefined, undefined]);
   });
+  it.each([undefined, "", " "])(
+    "does not guess at the files of a report that reads %j",
+    async (report) => {
+      const items = [{ path: "artifacts/a.png" }];
+      const provider = new CursorCloudAgentProvider({
+        apiKey: "fake-key",
+        fetch: async () => Response.json({ items }),
+      });
+      expect(await provider.files("test-agent", report, context)).toBeUndefined();
+      items.pop();
+      expect(await provider.files("test-agent", report, context)).toEqual([]);
+    },
+  );
   it("reads a path listed twice as one file, however the report names it", async () => {
     const path = "artifacts/a.png";
     const provider = new CursorCloudAgentProvider({

@@ -18,6 +18,10 @@ const listed = [
   "mobile/home.png",
   "screens/my shot.png",
   "screens/wide.png",
+  "login page(new).png",
+  "a+b.png",
+  "C#.png",
+  "100%.png",
 ];
 
 it.each([
@@ -46,8 +50,22 @@ it.each([
   ["<img alt='a&amp;b.png'>", ["a&b.png"]],
   ["demo.mp4.png", ["demo.mp4.png"]],
   ["/opt/cursor/artifacts/demo.mp4.png", ["demo.mp4.png"]],
-  ["data.png, a.png.bak, my-a.png and немой.png", []],
-  ["src/a.png, src/../a.png and src./a.png", []],
+  ["data.png, a.png.bak, my-a.png and немой.png", ["a.png", "мой.png"]],
+  ["src/a.png, src/../a.png and src./a.png", ["a.png"]],
+  ["Die demo.mp4-Datei zeigt es.", ["demo.mp4"]],
+  ["Compare a.png/demo.mp4 and a.png-demo.mp4", ["a.png", "demo.mp4"]],
+  ["https://files.example.test/?path=%2Fopt%2Fcursor%2Fartifacts%2Fdemo.mp4", ["demo.mp4"]],
+  ["ເບິ່ງdemo.mp4ນີ້", ["demo.mp4"]],
+  [
+    "![](login%20page%28new%29.png) and a%2Bb.png and C%23.png",
+    ["login page(new).png", "a+b.png", "C#.png"],
+  ],
+  ["C:\\out\\demo.mp4", ["demo.mp4"]],
+  ["See DEMO.MP4", ["demo.mp4"]],
+  ["See artifacts/demo and `a`", ["a.png", "demo.mp4"]],
+  ["It is in `summary`", ["summary"]],
+  ["Here is a demo of the home page", []],
+  ["100%.png and 100%25.png", ["100%.png"]],
 ])("reads the files named by %j", (report, expected) => {
   expect(namedFiles(report, list(...listed))).toEqual(list(...expected));
 });
@@ -57,4 +75,19 @@ it("does not choose between files that share a name, unless a path does", () => 
   expect(namedFiles("See a.png and a.png", files)).toEqual([{ ...files[0], ambiguous: true }]);
   expect(namedFiles("See a.png at artifacts/two/a.png", files)).toEqual([files[1]]);
   expect(namedFiles("See a.png at two/a.png", files)).toEqual([files[1]]);
+});
+
+it("shows both files whose names differ only in letter case", () => {
+  const files = list("A.png", "a.png");
+  expect(namedFiles("See a.png", files)).toEqual(files);
+});
+
+it("reads a crafted report in well under a second, or says it cannot", () => {
+  const started = performance.now();
+  expect(namedFiles("xa.png".repeat(170_000), list("a.png"))).toEqual(list("a.png"));
+  expect(namedFiles("%a.png\\".repeat(140_000), list("a.png"))).toEqual(list("a.png"));
+  const many = Array.from({ length: 20_000 }, (_, index) => `${"a/".repeat(10)}${index}.png`);
+  expect(namedFiles("a/".repeat(500_000), list(...many))).toBeUndefined();
+  expect(namedFiles("See a.png", list("a/".repeat(500_000)))).toBeUndefined();
+  expect(performance.now() - started).toBeLessThan(1_000);
 });

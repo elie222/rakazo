@@ -2,10 +2,15 @@ import { Trans } from "@lingui/react/macro";
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
 import type { MessageBlock } from "@rakazo/contracts";
 import { cloudAgentHttpsUrl } from "@rakazo/core";
-import { missingFilesText } from "@rakazo/i18n/missing-files";
-import { Badge, buttonVariants, cn } from "@rakazo/ui-web";
+import { Badge } from "@rakazo/ui-web";
 import type { MouseEvent } from "react";
+import { Suspense } from "react";
+import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { BuiCard } from "../ai/primitives";
+
+const CloudAgentMissingFiles = lazyComponent(() =>
+  import("./CloudAgentMissingFiles").then((module) => module.CloudAgentMissingFiles),
+);
 
 export function CloudAgentCard({
   block,
@@ -15,8 +20,6 @@ export function CloudAgentCard({
   const { open, dialog } = useExternalLinkOpener();
   const prHref = cloudAgentHttpsUrl(block.prUrl);
   const href = prHref ?? cloudAgentHttpsUrl(block.url);
-  const agentHref = cloudAgentHttpsUrl(block.url);
-  const missing = block.missingFiles && missingFilesText(block.missingFiles);
   const hold = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 && event.button !== 1) return;
     event.preventDefault();
@@ -82,30 +85,15 @@ export function CloudAgentCard({
         ) : (
           content
         )}
-        {missing ? (
-          <div
-            className="flex flex-col items-start gap-1 border-t border-border px-4 py-3"
-            data-testid="cloud-agent-missing-files"
-          >
-            <span>{missing.label}</span>
-            {missing.names ? (
-              <span className="line-clamp-3 wrap-anywhere text-muted-foreground" dir="auto">
-                {missing.names}
-              </span>
-            ) : null}
-            {agentHref ? (
-              <a
-                href={agentHref}
-                target="_blank"
-                rel="noreferrer"
-                className={cn(buttonVariants({ variant: "link", size: "sm" }), "px-0")}
-                onClick={hold}
-                onAuxClick={hold}
-              >
-                {missing.open}
-              </a>
-            ) : null}
-          </div>
+        {block.missingFiles ? (
+          // As tall as one line of names, so its arrival does not move the chat.
+          <Suspense fallback={<div className="h-25 border-t border-border" />}>
+            <CloudAgentMissingFiles
+              missingFiles={block.missingFiles}
+              href={cloudAgentHttpsUrl(block.url)}
+              onOpen={hold}
+            />
+          </Suspense>
         ) : null}
       </BuiCard>
       {dialog}

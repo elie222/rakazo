@@ -14,6 +14,7 @@ import { ThreadColumnLayoutContext } from "../../lib/thread/scroll/thread-column
 import { InlineImageAttachment } from "./inline-image-attachment";
 
 const recordPressable = vi.hoisted(() => vi.fn<(props: PressableProps) => void>());
+const recordFailure = vi.hoisted(() => vi.fn());
 
 vi.mock("react-native", () => ({
   Pressable: (props: { children?: ReactNode }) => {
@@ -43,8 +44,10 @@ vi.mock("../../lib/artifacts/artifact-open", () => ({
   subscribeImageArtifactPreview: vi.fn(() => () => undefined),
 }));
 vi.mock("../ui/load-failure", () => ({
-  LoadFailure: ({ message, onRetry }: { message: string; onRetry: () => void }) =>
-    createElement("button", { type: "button", onClick: onRetry }, message),
+  LoadFailure: (props: { message: string; onRetry: () => void; messageProps?: object }) => {
+    recordFailure(props.messageProps);
+    return createElement("button", { type: "button", onClick: props.onRetry }, props.message);
+  },
 }));
 
 beforeEach(() => {
@@ -101,12 +104,18 @@ it.each(["failed", "ready"] as const)(
       });
 
       const open = recordPressable.mock.lastCall?.[0];
-      expect(open).toMatchObject({
-        ...actions,
-        accessibilityRole: outcome === "failed" ? "button" : "imagebutton",
-        accessibilityLabel: `Open image ${name}`,
-        onPress: onOpen,
-      });
+      if (outcome === "failed") {
+        // A screen reader reaches Retry only when the row is not one item to it.
+        const { onLongPress, ...messageActions } = actions;
+        expect(open).toMatchObject({ onLongPress, accessible: false, onPress: onOpen });
+        expect(recordFailure).toHaveBeenLastCalledWith(messageActions);
+      } else
+        expect(open).toMatchObject({
+          ...actions,
+          accessibilityRole: "imagebutton",
+          accessibilityLabel: `Open image ${name}`,
+          onPress: onOpen,
+        });
       expect(container.querySelector('[aria-label="Loading image…"]')).toBeNull();
       expect(container.textContent).not.toContain(name);
       if (outcome === "failed") {

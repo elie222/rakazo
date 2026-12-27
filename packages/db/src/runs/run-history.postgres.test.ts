@@ -4,7 +4,11 @@ import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsSystem, runAsTenant } from "../database/row-security.js";
 import { provisionMessagingIdentity } from "../messaging/messaging.js";
-import { createThreadMessage, loadRunHistoryMessages } from "../threads/messages.js";
+import {
+  cloudAgentFollowupClientNonce,
+  createThreadMessage,
+  loadRunHistoryMessages,
+} from "../threads/messages.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -161,6 +165,12 @@ describePostgres("what a run reads of its thread (PostgreSQL)", () => {
     const olderResult = await reply(older.id, "Digest: three items");
     await reply(newer.id, "Your helper found four items");
     const newerResult = await reply(newer.id, "Digest: four items");
+    // A coding agent this run launched reports back later, on a card of its own.
+    const late = await reply(newer.id, "Files");
+    await system.message.update({
+      where: { id: late },
+      data: { clientNonce: cloudAgentFollowupClientNonce("agent:1") },
+    });
     await reply(failed.id, "Could not finish");
     const latest = await reply(current.id, "Thanks", "user");
     try {

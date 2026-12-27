@@ -65,8 +65,18 @@ function historyTurn(
   // A coding agent's files join its card, in the message of the turn that launched it.
   if (intact && blocks[0]?.kind === "cloud_agent") {
     const images = blocks.filter((block) => block.kind === "image");
-    const others = blocksToAgentHistoryText(blocks.filter((block) => block.kind !== "image"));
-    const notes = [...images.map((image) => sentImageNote(image.name)), others];
+    // Quoted like a picture's, so no name can pass for a line of the note.
+    const others = blocks.flatMap((block) =>
+      block.kind === "file"
+        ? { ...block, name: JSON.stringify(block.name) }
+        : block.kind === "image"
+          ? []
+          : block,
+    );
+    const notes = [
+      ...images.map((image) => sentImageNote(image.name)),
+      blocksToAgentHistoryText(others),
+    ];
     return {
       turn: { runId, kind: "outbound" },
       ...(images.length ? { notice: notes.filter(Boolean).join("\n") } : {}),

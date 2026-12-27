@@ -951,8 +951,15 @@ export interface CloudAgentProvider {
     context: AdapterContext,
   ): Promise<CloudAgentHandle>;
   cancel(id: string, context: AdapterContext, runId?: string): Promise<CloudAgentSnapshot>;
-  /** The agent's files that `report` cites. Absent when the provider keeps none. */
-  files?(id: string, report: string, context: AdapterContext): Promise<CloudAgentFile[]>;
+  /**
+   * The agent's files that `report` cites, or undefined when it has files and the report cannot be
+   * read. Absent when the provider keeps none.
+   */
+  files?(
+    id: string,
+    report: string | undefined,
+    context: AdapterContext,
+  ): Promise<CloudAgentFile[] | undefined>;
 }
 
 /**
