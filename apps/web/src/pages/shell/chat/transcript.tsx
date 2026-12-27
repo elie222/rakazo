@@ -59,6 +59,7 @@ import {
   transcriptIsNearEnd,
   transcriptMovedDown,
 } from "../../../lib/chat/transcript-scroll";
+import { useFollowSent } from "../../../lib/chat/use-follow-sent";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { projectPageCards } from "../../../lib/pages/page-cards";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
@@ -614,19 +615,12 @@ export const Transcript = memo(function Transcript({
     if (jumpScroll === null) pageNearEnd();
   }, [jumpScroll, pageNearEnd]);
 
-  // A pin on a model is sent from its card in the chat, not by the composer.
-  const [pinsSent, setPinsSent] = useState(0);
-  const onPinSent = useCallback(() => setPinsSent((count) => count + 1), []);
-  const sent = followRequest + pinsSent;
-  const followedSent = useRef(sent);
-  useLayoutEffect(() => {
-    if (followedSent.current === sent) return;
-    followedSent.current = sent;
+  const onPinSent = useFollowSent(followRequest, () => {
     const before = onShowLatest?.() ?? messages;
     messagesBeforeReply.current = new Set(before.map((message) => message.id));
     heldAt.current = null;
     snapToEnd();
-  }, [sent, messages, snapToEnd, onShowLatest]);
+  });
 
   const scrollPaddingTopRef = useRef<{
     element: HTMLDivElement;
