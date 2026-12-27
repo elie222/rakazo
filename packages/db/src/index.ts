@@ -14,6 +14,7 @@ export * from "./artifacts/collections.js";
 export * from "./artifacts/migrate-boards-to-collections.js";
 export * from "./artifacts/page-shares.js";
 export * from "./billing/billing.js";
+export * from "./billing/billing-configuration.js";
 export * from "./billing/media-charges.js";
 export * from "./billing/model-credit-cap.js";
 export * from "./billing/model-credit-grant.js";

@@ -175,6 +175,6 @@ suite("hosted speech dispatch (PostgreSQL, offline adapter)", () => {
       },
       { ...owner, operation: "transcribe", state: "unresolved", accountedMicros: 2_000_000n },
     ]);
-    expect(await system.modelCreditEntry.count()).toBe(0);
+    expect(await system.billingEntry.count()).toBe(0);
   });
 });

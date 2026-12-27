@@ -1,7 +1,8 @@
 import type { ByokInterval, ByokTier } from "@rakazo/contracts";
-import { BYOK_TIERS, ByokTierSchema, isUnifiedPlanPrice } from "@rakazo/contracts";
+import { ByokTierSchema } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
+import { byokTierTerms, isUnifiedPlanPrice } from "./billing-configuration.js";
 import { prepareCreditLots, resizeCreditLot, syncLotBalance } from "./model-credit-lots.js";
 
 const MICROS_PER_CENT = 10_000n;
@@ -78,7 +79,7 @@ export function neededUnifiedPlanAllowance(
   );
   if (!window) return null;
 
-  const targetMicros = BigInt(BYOK_TIERS[tier].includedCreditCents) * MICROS_PER_CENT;
+  const targetMicros = BigInt(byokTierTerms(tier)?.includedCreditCents ?? 0) * MICROS_PER_CENT;
   if (targetMicros <= 0n) return null;
 
   return { lotId: planAllowanceLotId(billing.subscriptionId, window.start), targetMicros, window };
@@ -160,7 +161,7 @@ export async function ensureUnifiedPlanAllowanceInLockedTransaction(
   if (current) {
     const delta = needed.targetMicros - current.amountMicros;
     await resizeCreditLot(tx, needed.lotId, needed.targetMicros);
-    await tx.modelCreditEntry.update({
+    await tx.billingEntry.update({
       where: { id: needed.lotId },
       data: { amountMicros: needed.targetMicros },
     });
@@ -169,7 +170,7 @@ export async function ensureUnifiedPlanAllowanceInLockedTransaction(
       data: { balanceMicros: { increment: delta } },
     });
   } else {
-    await tx.modelCreditEntry.create({
+    await tx.billingEntry.create({
       data: {
         id: needed.lotId,
         source: needed.lotId,
