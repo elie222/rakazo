@@ -1,3 +1,4 @@
+import type { MessageBlock } from "@rakazo/contracts";
 import { neutralizeSpeakerLabels } from "./history-speakers.js";
 
 export const CODE_MODE_ACTIVITY = "[Code Mode ran tools. Source and intermediate results omitted.]";
@@ -19,6 +20,13 @@ export function systemNote(content: string): string {
 
 export function sentImageNote(name: string): string {
   return `You sent an image named ${JSON.stringify(name)}.`;
+}
+
+export function sentCloudAgentFileNote(
+  block: Extract<MessageBlock, { kind: "image" | "file" }>,
+): string {
+  const kind = block.kind === "image" ? "an image" : "a file";
+  return `You sent ${kind} named ${JSON.stringify(block.name)} from your cloud agent.`;
 }
 
 export function imageNotKeptNote(ended: string, quote: string): string {

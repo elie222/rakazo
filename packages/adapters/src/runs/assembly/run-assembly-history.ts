@@ -1,7 +1,6 @@
 import type { AgentRunRequest, SemanticMemoryResult } from "@rakazo/adapter-kit";
 import { isModelImageBlock } from "@rakazo/contracts";
 import {
-  blocksToAgentHistoryText,
   botMessageAllowsSilence,
   expandSkillReferencesInPrompt,
   isApprovalAskBlock,
@@ -25,7 +24,10 @@ import {
   selectCompactedHistory,
 } from "../../runtime/context/history-compaction.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
-import { sentImageNote } from "../../runtime/context/history-replay.prompt.js";
+import {
+  sentCloudAgentFileNote,
+  sentImageNote,
+} from "../../runtime/context/history-replay.prompt.js";
 import {
   historySpeaker,
   loadSpacePeople,
@@ -64,22 +66,10 @@ function historyTurn(
   const { blocks, intact } = readMessageBlocks(message);
   // A coding agent's files join its card, in the message of the turn that launched it.
   if (intact && blocks[0]?.kind === "cloud_agent") {
-    const images = blocks.filter((block) => block.kind === "image");
-    // Quoted like a picture's, so no name can pass for a line of the note.
-    const others = blocks.flatMap((block) =>
-      block.kind === "file"
-        ? { ...block, name: JSON.stringify(block.name) }
-        : block.kind === "image"
-          ? []
-          : block,
-    );
-    const notes = [
-      ...images.map((image) => sentImageNote(image.name)),
-      blocksToAgentHistoryText(others),
-    ];
+    const files = blocks.filter((block) => block.kind === "image" || block.kind === "file");
     return {
       turn: { runId, kind: "outbound" },
-      ...(images.length ? { notice: notes.filter(Boolean).join("\n") } : {}),
+      ...(files.length ? { notice: files.map(sentCloudAgentFileNote).join("\n") } : {}),
     };
   }
   if (!intact || blocks.length !== 1) return {};
