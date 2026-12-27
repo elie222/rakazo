@@ -7,32 +7,26 @@ datasource db {
   provider = "postgresql"
 }
 
-model AiDataConsent {
-  userId String
-  spaceId String
-  recipientKey String
-  version String
-  grantedAt DateTime @default(now())
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  spaceMember SpaceMember @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade)
-
-  @@id([userId, spaceId, recipientKey])
-  @@map("ai_data_consents")
+enum AiDataChoice {
+  ALLOWED
+  DECLINED
+  UNANSWERED
 }
 
-model AiDataDecline {
+model AiDataDecision {
   userId String
   spaceId String
   recipientKey String
   version String
-  declinedAt DateTime @default(now())
+  decision AiDataChoice
+  revision Int
+  updatedAt DateTime @default(now()) @updatedAt
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   spaceMember SpaceMember @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade)
 
   @@id([userId, spaceId, recipientKey])
-  @@map("ai_data_declines")
+  @@map("ai_data_decisions")
 }
 
 model User {
@@ -44,8 +38,7 @@ model User {
   oauthConsents OauthConsent[]
   meetingSessions MeetingSession[]
   nativeCalendarRequests NativeCalendarRequest[]
-  aiDataConsents AiDataConsent[]
-  aiDataDeclines AiDataDecline[]
+  aiDataDecisions AiDataDecision[]
   pages          Page[]
   pageGrants PageGrant[]
   pageComments PageComment[]
@@ -152,8 +145,6 @@ model User {
   botSecrets BotSecret[]
   vaultCredentials VaultCredential[]
   agentSecrets               AgentSecret[]
-  createdTickets              Ticket[]                     @relation("TicketCreatorUser")
-  ticketComments              TicketComment[]              @relation("TicketCommentAuthorUser")
   pushRegistrations           PushRegistration[]
   callPushDevices             CallPushDevice[]
   workActivityTokens          WorkActivityToken[]
@@ -992,6 +983,7 @@ model ActionAutoReviewPreference {
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   enabled       Boolean  @default(false)
   skipApprovals Boolean  @default(false)
+  awayMode      String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -1019,8 +1011,7 @@ model Member {
 model Space {
   meetingSessions MeetingSession[]
   meetingAllowanceUses MeetingAllowanceUse[]
-  aiDataConsents              AiDataConsent[]
-  aiDataDeclines              AiDataDecline[]
+  aiDataDecisions AiDataDecision[]
   id                          String                       @id
   organizationId              String
   organization                Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -1047,7 +1038,6 @@ model Space {
   botDeletions                BotDeletion[]
   threads                     Thread[]
   events                      Event[]
-  tasks                       Task[]
   runs                        Run[]
   routines                    Routine[]
   scratchpadItems             ScratchpadItem[]
@@ -1096,9 +1086,6 @@ model Space {
   vaultCredentialLimits       VaultCredentialLimit[]
   externalConversations       ExternalConversation[]
   agentSecrets                AgentSecret[]
-  board                       Board?
-  tickets                     Ticket[]
-  ticketComments              TicketComment[]
   agentSkillSpaces            AgentSkillSpace[]
   mcpServerSpaces             McpServerSpace[]
   organizationMcpServerSpaces OrganizationMcpServerSpace[]
@@ -1151,6 +1138,7 @@ model SpaceKey {
 }
 
 model SpaceMember {
+  aiConsentReset Int @default(0)
   id               String                 @id
   spaceId          String
   organizationId   String
@@ -1164,8 +1152,7 @@ model SpaceMember {
   organizationModelId String?
   modelPreferences SpaceModelPreference[]
   voicePreferences SpaceVoicePreference[]
-  aiDataConsents AiDataConsent[]
-  aiDataDeclines AiDataDecline[]
+  aiDataDecisions AiDataDecision[]
   modelRoleChoices SpaceModelRoleChoice[]
   settingOverrides SpaceSettingOverride[]
   threadReads      ThreadRead[]
@@ -1357,6 +1344,7 @@ model UserVoiceCredential {
   user        User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   provider    String
   secretId    String
+  transcriptionEnabled Boolean      @default(true)
   createdAt   DateTime               @default(now())
   updatedAt   DateTime               @updatedAt
   preferences SpaceVoicePreference[]
@@ -1428,6 +1416,8 @@ model Bot {
   section           BotSection?       @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   archivedAt        DateTime?
   parentBotId       String?
+  primaryForUserId String? @unique
+  proactiveEnabled Boolean @default(false)
   spawnKey          String?
   memoryScope       String?
   parent            Bot?              @relation("BotChildren", fields: [parentBotId], references: [id], onDelete: SetNull)
@@ -1481,7 +1471,6 @@ model Bot {
   browserProfile    BrowserProfile?
   artifacts         Artifact[]
   pages             Page[]
-  tasks             Task[]
   runs              Run[]
   steeringMessages  SteeringMessage[]
   mcpServers        BotMcpServer[]
@@ -1490,9 +1479,6 @@ model Bot {
   templateShares    BotTemplateShare[]
   groupMembers      ChatGroupMember[]
   botSecrets BotSecret[]
-  assignedTickets   Ticket[]          @relation("TicketAssigneeBot")
-  createdTickets    Ticket[]          @relation("TicketCreatorBot")
-  ticketComments    TicketComment[]   @relation("TicketCommentAuthorBot")
   createdCollections Collection[]     @relation("CollectionCreatedByBot")
   createdCollectionRecords CollectionRecord[] @relation("CollectionRecordCreatedByBot")
 
@@ -1623,11 +1609,12 @@ model Thread {
   historyCompactionGeneration Int        @default(0)
   /// After a summary came back over the size limit, compaction waits until nextMessageSeq reaches this.
   historyCompactionRetryAfterSeq Int?
+  /// Verified prefix hint (digests and counts only; no text or tool output) for visible-only runs.
+  visibleTurnCacheJson        String?    @db.Text
   reads                       ThreadRead[]
   messages                    Message[]
   prunedMessageNonces         PrunedMessageNonce[]
   events                      Event[]
-  tasks                       Task[]
   runs                        Run[]
   routines                    Routine[]
   phoneCalls                  PhoneCall[]
@@ -1743,41 +1730,13 @@ model Event {
   @@map("events")
 }
 
-model Task {
-  id        String   @id @default(cuid())
-  spaceId   String
-  space     Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  botId     String
-  bot       Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
-  threadId  String
-  thread    Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  userId    String
-  prompt    String
-  /// No personal plugin body was added to these instructions when queued.
-  routinePromptPluginFree Boolean @default(false) @map("routinePromptRaw")
-  /// Manual runs already resolved skill references before queueing.
-  routinePromptSnapshot Boolean @default(false)
-  /// UTF-16 length of the saved instructions before any watch data was appended.
-  routinePromptLength Int?
-  routineScript String?
-  codeModeActivity String?
-  status    String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  runs      Run[]
-  callback  TaskCallback?
-
-  @@index([spaceId, botId])
-  @@map("tasks")
-}
-
 /// Where to report a task an API caller started each time it settles. Its signing key is derived
 /// from the server's key, the API key that asked for it and the address, so nothing secret is
 /// stored and a new API key gets a new signing key.
 model TaskCallback {
   id              String    @id @default(cuid())
   taskId          String    @unique
-  task            Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  run             Run       @relation(fields: [taskId], references: [taskId], onDelete: Cascade)
   spaceId         String
   userId          String
   /// The key that asked for it; a revoked key's callbacks stop. No foreign key, so deleting a
@@ -1802,8 +1761,18 @@ model Run {
   bot                  Bot               @relation(fields: [botId], references: [id], onDelete: Cascade)
   threadId             String
   thread               Thread            @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  taskId               String
-  task                 Task              @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  /// Stable public identity, also used to authenticate encrypted instructions.
+  taskId               String            @unique @default(cuid())
+  callback             TaskCallback?
+  prompt               String
+  /// No personal plugin body was added to these instructions when queued.
+  routinePromptPluginFree Boolean @default(false) @map("routinePromptRaw")
+  /// Manual runs already resolved skill references before queueing.
+  routinePromptSnapshot Boolean @default(false)
+  /// UTF-16 length of the saved instructions before any watch data was appended.
+  routinePromptLength  Int?
+  routineScript        String?
+  codeModeActivity     String?
   userId               String
   status               String
   trigger              String
@@ -1859,7 +1828,6 @@ model Run {
   @@index([spaceId, botId])
   @@index([botId, leaseFence])
   @@index([botId, createdAt])
-  @@index([taskId])
   @@index([sourceMessageId])
   @@index([threadId, status, createdAt])
   @@index([threadId, createdAt, id])
@@ -2135,21 +2103,13 @@ model Routine {
   /// Otherwise it runs on time alongside other work, with its recent results and the chat's last messages.
   inChat         Boolean   @default(false)
   sendToMessagingApp Boolean @default(true)
-  rememberItems  Boolean   @default(false)
   /// While set, a run may use the owner's own computer if its prompt hashes to this (see
   /// routineRunUsesOwnerComputer). Only the owner sets it, in the app. A database trigger clears it
   /// when the prompt, owner or bot changes, or it starts running in its chat or watching, and
   /// another when the owner pairs or unpairs a computer.
   computerPromptHash String?
-  webhookEnabled Boolean   @default(false)
-  githubEnabled  Boolean   @default(false)
-  messageProvider String?
-  emailSenders   String?
-  /// Conditions by trigger (`RoutineEventFiltersSchema`); a trigger without one starts on every event.
-  eventFilters   Json      @default("{}")
   /// Canonical event subscriptions (`RoutineSubscriptionsSchema`).
   subscriptions  Json      @default("[]")
-  spaceEvents    Json      @default("[]")
   modelProvider  String?
   modelId        String?
   thinkingLevel  String?
@@ -2170,33 +2130,12 @@ model Routine {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   runs           Run[]
-  items          RoutineItem[]
 
   @@index([active, nextRunAt])
   @@index([spaceId, botId])
   @@index([spaceId, botId, memberUserId])
   // routines_ends_at_idx (routines with an end) is raw SQL: Prisma cannot express partial indexes.
   @@map("routines")
-}
-
-enum RoutineItemDecision {
-  reported
-  skipped
-}
-
-model RoutineItem {
-  id        String              @id
-  routineId String
-  routine   Routine             @relation(fields: [routineId], references: [id], onDelete: Cascade)
-  spaceId   String
-  userId    String
-  itemKey   String
-  decision  RoutineItemDecision
-  decidedAt DateTime
-
-  @@index([routineId, decidedAt(sort: Desc), id])
-  @@index([decidedAt, id])
-  @@map("routine_items")
 }
 
 /// A bot's inbound email name. The row outlives its bot, so a name is never handed out twice.
@@ -3475,8 +3414,12 @@ model MessagingLinkCode {
   botId     String
   expiresAt DateTime
   createdAt DateTime @default(now())
+  /// The chat a fresh address sent the code from, waiting for the person there to reply YES.
+  pendingProvider String?
+  pendingAddress  String?
 
   @@index([userId])
+  @@index([pendingProvider, pendingAddress])
   @@map("messaging_link_codes")
 }
 
@@ -3607,6 +3550,8 @@ model VaultCredential {
   auth       Json
   ciphertext String
   policy     String   @default("allow")
+  /// Fixed collection grant across all Spaces, including future ones (`["*"]` for any-bot shared collections). Empty for unshared providers and local items.
+  providerBotIds String[] @default([])
   /// Spaces where only the owner's bots in `bots` may use it; none chosen means none may.
   limits     VaultCredentialLimit[]
   bots       VaultCredentialBot[]
@@ -3665,6 +3610,7 @@ model ExternalConversation {
   participantNames         String[]          @default([])
   teamChatAmbientEnabled   Boolean?
   teamChatRules            String?
+  teamChatAccess           String            @default("channel")
   automatedSenderPolicies  Json              @default("{}")
   spaceId                  String
   space                    Space             @relation(fields: [spaceId], references: [id], onDelete: Cascade)
@@ -3738,67 +3684,6 @@ model IntegrationProviderConfig {
   updatedAt  DateTime @updatedAt
 
   @@map("integration_provider_configs")
-}
-
-model Board {
-  id           String   @id @default(cuid())
-  spaceId      String   @unique
-  space        Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  name         String   @default("Board")
-  ticketPrefix String   @default("RAK")
-  nextNumber   Int      @default(1)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  tickets      Ticket[]
-
-  @@map("boards")
-}
-
-model Ticket {
-  id              String    @id @default(cuid())
-  boardId         String
-  board           Board     @relation(fields: [boardId], references: [id], onDelete: Cascade)
-  spaceId         String
-  space           Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  number          Int
-  title           String
-  description     String?
-  status          String    @default("todo")
-  priority        String?
-  assigneeBotId   String?
-  assigneeBot     Bot?      @relation("TicketAssigneeBot", fields: [assigneeBotId], references: [id], onDelete: SetNull)
-  createdByBotId  String?
-  createdByBot    Bot?      @relation("TicketCreatorBot", fields: [createdByBotId], references: [id], onDelete: SetNull)
-  createdByUserId String?
-  createdByUser   User?     @relation("TicketCreatorUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
-  completedAt     DateTime?
-  archivedAt      DateTime?
-  comments        TicketComment[]
-
-  @@unique([boardId, number])
-  @@index([spaceId, status])
-  @@index([boardId, status])
-  @@map("tickets")
-}
-
-model TicketComment {
-  id           String   @id @default(cuid())
-  ticketId     String
-  ticket       Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  spaceId      String
-  space        Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  authorBotId  String?
-  authorBot    Bot?     @relation("TicketCommentAuthorBot", fields: [authorBotId], references: [id], onDelete: SetNull)
-  authorUserId String?
-  authorUser   User?    @relation("TicketCommentAuthorUser", fields: [authorUserId], references: [id], onDelete: SetNull)
-  body         String
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  @@index([ticketId, createdAt])
-  @@map("ticket_comments")
 }
 
 /// Wallet projection; financial deltas live in the append-only billing journal.
@@ -4011,6 +3896,7 @@ model UserActionAutoReviewPreference {
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   enabled       Boolean  @default(false)
   skipApprovals Boolean  @default(false)
+  awayMode      String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -4398,6 +4284,8 @@ model ExternalTrigger {
   event      String
   accountId  String
   account    ExternalTriggerAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  configHash String                 @default("")
+  config     Json?
   externalId String
   cursor     String?
   expiresAt  DateTime?
@@ -4406,7 +4294,7 @@ model ExternalTrigger {
   createdAt  DateTime               @default(now())
   updatedAt  DateTime               @updatedAt
 
-  @@unique([spaceId, userId, provider, app, event, accountId])
+  @@unique([spaceId, userId, provider, app, event, accountId, configHash], map: "external_triggers_owner_provider_app_event_account_cfg_key")
   @@index([status, expiresAt])
   @@index([provider, app, event, externalId])
   @@map("external_triggers")

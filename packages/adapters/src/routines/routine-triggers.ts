@@ -12,30 +12,27 @@ import type {
 } from "@rakazo/contracts";
 import {
   AppTriggerRoutineSubscriptionSchema,
-  filtersForActiveTriggers,
+  appTriggerConfigHash,
   ROUTINE_EVENT_CONTAINS_MAX,
   ROUTINE_EVENT_FIELD_VALUES_MAX,
   ROUTINE_EVENT_FIELDS,
   ROUTINE_EVENT_PHRASE_MAX_LENGTH,
-  ROUTINE_EVENT_TRIGGERS,
   ROUTINE_EVENT_WHERE_MAX,
   RoutineEmailSendersSchema,
   RoutineEventContainsSchema,
-  RoutineEventFiltersSchema,
+  RoutineEventFilterSchema,
   RoutineEventWhereSchema,
   RoutineSubscriptionsSchema,
   RoutineWatchSchema,
-  routineEventTriggers,
   routineWatchNarrowable,
   SpaceEventTopicSchema,
-  subscriptionsFromLegacyRoutine,
 } from "@rakazo/contracts";
 import type { RoutineEvent } from "@rakazo/core";
 import {
   messagingProviderName,
   messagingProviderNamed,
   quotedEventPhrases,
-  routinesStartedBy,
+  routinesMatchingSubscription,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { JsonColumnMismatchError, readJsonColumn, reportJsonColumnOnce } from "@rakazo/db";
@@ -48,29 +45,28 @@ export function captureRoutineCreated(
   analytics: ProductAnalytics | undefined,
   userId: string,
   row: {
-    webhookEnabled: boolean;
-    githubEnabled: boolean;
-    emailSenders: unknown;
+    subscriptions: unknown;
     watch: unknown;
-    messageProvider: string | null;
     crons: string[];
   },
   origin: RoutineCreated["origin"],
 ): void {
-  const triggerKind: RoutineCreated["triggerKind"] = row.webhookEnabled
+  if (!analytics) return;
+  const kinds = new Set(RoutineSubscriptionsSchema.parse(row.subscriptions).map((sub) => sub.kind));
+  const triggerKind: RoutineCreated["triggerKind"] = kinds.has("webhook")
     ? "webhook"
-    : row.githubEnabled
+    : kinds.has("git")
       ? "github"
-      : row.emailSenders
+      : kinds.has("email")
         ? "email"
         : row.watch
           ? "watch"
-          : row.messageProvider
+          : kinds.has("chat")
             ? "message"
             : row.crons.length > 0
               ? "schedule"
               : "manual";
-  analytics?.capture(userId, { name: "routine_created", triggerKind, origin });
+  analytics.capture(userId, { name: "routine_created", triggerKind, origin });
 }
 
 export const EMAIL_NOT_RECEIVED = "This server doesn't receive email.";
@@ -78,227 +74,55 @@ export const EMAIL_NOT_RECEIVED = "This server doesn't receive email.";
 type SpaceEventSub = Extract<RoutineSubscription, { kind: "event" }>;
 type AppEventSub = Extract<RoutineSubscription, { kind: "app" }>;
 
-/** The events besides its timing that start a routine, as the routine row stores them. */
-export type RoutineEvents = {
-  webhookEnabled: boolean;
-  githubEnabled: boolean;
-  messageProvider: string | null;
-  emailSenders: RoutineEmailSenders | null;
-  /** Which events of each trigger start the routine. */
-  eventFilters: RoutineEventFilters;
-  /** Canonical Space event subscriptions (`kind: "event"`). */
-  eventSubscriptions?: SpaceEventSub[];
-  /** Canonical external app push trigger subscriptions (`kind: "app"`). */
-  appSubscriptions?: AppEventSub[];
-};
+export type RoutineEvents = RoutineSubscription[];
+export const NO_ROUTINE_EVENTS: RoutineEvents = [];
 
-export const NO_ROUTINE_EVENTS: RoutineEvents = {
-  webhookEnabled: false,
-  githubEnabled: false,
-  messageProvider: null,
-  emailSenders: null,
-  eventFilters: {},
-};
-
-type StoredRoutineEvents = Omit<
-  RoutineEvents,
-  "emailSenders" | "eventFilters" | "eventSubscriptions" | "appSubscriptions"
-> & {
-  id: string;
-  emailSenders: string | null;
-  eventFilters: unknown;
-  subscriptions?: unknown;
-};
-
-/** A stored change trigger as far as `routineWatchNarrowable` reads it. */
-function storedWatch(row: { id: string; watch: unknown }) {
+export function storedRoutineEvents(row: { id: string; subscriptions: unknown }): RoutineEvents {
   return readJsonColumn(
-    RoutineWatchSchema.nullable(),
-    row.watch,
+    RoutineSubscriptionsSchema,
+    row.subscriptions,
+    { table: "routines", column: "subscriptions", id: row.id },
+    "reject",
+  );
+}
+
+export function storedWatchFilter(row: { id: string; watch: unknown }) {
+  const watch = row.watch;
+  if (!watch || typeof watch !== "object" || !("filter" in watch) || watch.filter == null)
+    return undefined;
+  return readJsonColumn(
+    RoutineEventFilterSchema,
+    watch.filter,
     { table: "routines", column: "watch", id: row.id },
     "reject",
   );
 }
 
-/** Whether a watch an update replaces could have had a condition; one that cannot be read may. */
-function replacedWatchNarrowed(watch: unknown): boolean {
-  if (watch == null) return false;
-  const parsed = RoutineWatchSchema.safeParse(watch);
-  return !parsed.success || routineWatchNarrowable(parsed.data);
+export function hasRoutineEvents(events: RoutineEvents) {
+  return events.length > 0;
 }
 
-const eventFiltersColumn = (id: string) => ({ table: "routines", column: "eventFilters", id });
-
-function storedSpaceEvents(subscriptions: unknown): SpaceEventSub[] {
-  if (!subscriptions) return [];
-  const parsed = RoutineSubscriptionsSchema.safeParse(subscriptions);
-  return parsed.success ? parsed.data.filter((sub) => sub.kind === "event") : [];
-}
-
-function storedAppEvents(subscriptions: unknown): AppEventSub[] {
-  if (!subscriptions) return [];
-  const parsed = RoutineSubscriptionsSchema.safeParse(subscriptions);
-  return parsed.success ? parsed.data.filter((sub) => sub.kind === "app") : [];
-}
-
-function storedNonLegacySubscriptions(subscriptions: unknown) {
-  if (!subscriptions) return [];
-  const parsed = RoutineSubscriptionsSchema.safeParse(subscriptions);
-  return parsed.success
-    ? parsed.data.filter((sub) => sub.kind === "event" || sub.kind === "app")
-    : [];
-}
-
-export function hasRoutineEvents(
-  events: Omit<StoredRoutineEvents, "id" | "eventFilters"> & {
-    eventSubscriptions?: SpaceEventSub[];
-    appSubscriptions?: AppEventSub[];
-  },
-): boolean {
-  return Boolean(
-    events.webhookEnabled ||
-      events.githubEnabled ||
-      events.messageProvider ||
-      events.emailSenders ||
-      (events.eventSubscriptions && events.eventSubscriptions.length > 0) ||
-      (events.appSubscriptions && events.appSubscriptions.length > 0) ||
-      storedNonLegacySubscriptions(events.subscriptions).length > 0,
-  );
-}
-
-/**
- * Dual-write payload keeping canonical `subscriptions` in sync with legacy per-source columns
- * during rolling deploys.
- * compat-shim(after v0.41.0)
- */
-export function routineSubscriptionWriteData(events: RoutineEvents) {
-  return {
-    subscriptions: [
-      ...subscriptionsFromLegacyRoutine(events),
-      ...(events.eventSubscriptions ?? []),
-      ...(events.appSubscriptions ?? []),
-    ],
-    webhookEnabled: events.webhookEnabled,
-    githubEnabled: events.githubEnabled,
-    messageProvider: events.messageProvider,
-    emailSenders: events.emailSenders,
-    eventFilters: events.eventFilters,
-  };
-}
-
-/**
- * A routine row's events as a tool carries them. Email senders or conditions that cannot be read
- * stop the tool rather than being saved back as none.
- */
-export function storedRoutineEvents(row: StoredRoutineEvents): RoutineEvents {
-  return {
-    webhookEnabled: row.webhookEnabled,
-    githubEnabled: row.githubEnabled,
-    messageProvider: row.messageProvider,
-    emailSenders: readJsonColumn(
-      RoutineEmailSendersSchema.nullable(),
-      row.emailSenders,
-      { table: "routines", column: "emailSenders", id: row.id },
-      "reject",
-    ),
-    eventFilters: readJsonColumn(
-      RoutineEventFiltersSchema,
-      row.eventFilters,
-      eventFiltersColumn(row.id),
-      "reject",
-    ),
-    eventSubscriptions: storedSpaceEvents(row.subscriptions),
-    appSubscriptions: storedAppEvents(row.subscriptions),
-  };
-}
-
-/**
- * The conditions an update saves: the ones it sends, or else the stored ones. Either way a trigger
- * the routine no longer has takes its condition with it, so the condition never narrows that
- * trigger once it is added again. Undefined leaves the stored conditions as they are. A chat
- * condition names one app's senders and channels, so switching apps drops it unless one is sent.
- *
- * `replacesWatch` says the update sets the watch itself, so a stored one that cannot be read
- * never blocks it: that watch is taken to have had a condition, which the new one drops unless
- * it can carry one too. An update that keeps the watch reads it only to rewrite the conditions.
- */
-export function eventFiltersAfterUpdate(
-  existing: StoredRoutineEvents & { watch: unknown },
-  requested: RoutineEventFilters | undefined,
-  triggers: Parameters<typeof routineEventTriggers>[0],
-  replacesWatch = false,
-): RoutineEventFilters | undefined {
-  const has = routineEventTriggers(triggers);
-  const hadOthers = routineEventTriggers({ ...existing, watch: null });
-  const removesOther = ROUTINE_EVENT_TRIGGERS.some(
-    (trigger) => trigger !== "watch" && hadOthers[trigger] && !has[trigger],
-  );
-  const switchesChat = Boolean(
-    existing.messageProvider &&
-      triggers.messageProvider &&
-      existing.messageProvider !== triggers.messageProvider,
-  );
-  if (!requested && !removesOther && !replacesWatch && !switchesChat) return undefined;
-  const hadWatch = replacesWatch
-    ? replacedWatchNarrowed(existing.watch)
-    : routineWatchNarrowable(storedWatch(existing));
-  const removed = removesOther || (hadWatch && !has.watch);
-  if (!requested && !removed && !switchesChat) return undefined;
-  const filters = requested ?? storedRoutineEvents(existing).eventFilters;
-  return filtersForActiveTriggers(filters, {
-    ...has,
-    chat: has.chat && (!switchesChat || Boolean(requested?.chat)),
-  });
-}
-
-/**
- * One trigger's stored condition. One that cannot be read stops the check that needs it, rather
- * than letting every change through.
- */
-export function storedRoutineFilter(
-  row: { id: string; eventFilters?: unknown },
-  trigger: RoutineEventTrigger,
-): RoutineEventFilter | undefined {
-  if (row.eventFilters === undefined) return undefined;
-  const filters = readJsonColumn(
-    RoutineEventFiltersSchema,
-    row.eventFilters,
-    eventFiltersColumn(row.id),
-    "reject",
-  );
-  return filters[trigger];
-}
-
-/**
- * The routines an event of `trigger` starts (`routinesStartedBy`), over rows as stored. A row whose
- * conditions cannot be read starts nothing and is reported, never started as if it had none.
- */
-export function storedRoutinesStartedBy<T extends { id: string; eventFilters: unknown }>(
+/** Bad storage must never turn a restricted subscription into a catch-all. */
+export function storedRoutinesStartedBy<T extends { id: string; subscriptions: unknown }>(
   rows: readonly T[],
-  trigger: RoutineEventTrigger,
+  trigger: Exclude<RoutineEventTrigger, "watch">,
   event: RoutineEvent,
   max?: number,
 ): T[] {
   function* readable() {
     for (const row of rows) {
       try {
-        const eventFilters = readJsonColumn(
-          RoutineEventFiltersSchema,
-          row.eventFilters,
-          eventFiltersColumn(row.id),
-          "reject",
-        );
-        yield { row, eventFilters };
+        yield { row, subscriptions: storedRoutineEvents(row) };
       } catch (error) {
         if (!(error instanceof JsonColumnMismatchError)) throw error;
         reportJsonColumnOnce(
-          "A routine's event conditions cannot be read; it starts on none",
+          "A routine's subscriptions cannot be read; it starts on none",
           error.row,
         );
       }
     }
   }
-  return routinesStartedBy(readable(), trigger, event, max).map(({ row }) => row);
+  return routinesMatchingSubscription(readable(), trigger, event, max).map(({ row }) => row);
 }
 
 /** A trigger as a bot reads and writes it: bare, or an object with its condition beside it. */
@@ -312,77 +136,62 @@ function withFilter<K extends string>(
 }
 
 function formatSpaceEventView(events: SpaceEventSub[]) {
-  const formatted = events.map((sub) =>
-    withFilter(
-      sub.topic,
-      "topic",
-      sub.contains || sub.where
-        ? {
-            ...(sub.contains ? { contains: sub.contains } : {}),
-            ...(sub.where ? { where: sub.where } : {}),
-          }
-        : undefined,
-    ),
+  const formatted = events.map(({ kind: _kind, topic, ...filter }) =>
+    filter.contains || filter.where ? { topic, ...filter } : topic,
   );
   return formatted.length === 1 ? formatted[0] : formatted;
 }
 
 function formatAppEventView(apps: AppEventSub[]) {
-  const formatted = apps.map((sub) => ({
-    provider: sub.provider,
-    app: sub.app,
-    event: sub.event,
-    accountId: sub.accountId,
-    ...(sub.contains ? { contains: sub.contains } : {}),
-    ...(sub.where ? { where: sub.where } : {}),
-  }));
+  const formatted = apps.map(({ kind: _kind, ...app }) => app);
   return formatted.length === 1 ? formatted[0] : formatted;
 }
 
 /** A routine's events as a bot reads and writes them (`on`); absent ones are left out. */
-export function routineEventsView(
-  row: Omit<StoredRoutineEvents, "id"> & {
-    id?: string;
-    eventSubscriptions?: SpaceEventSub[];
-    appSubscriptions?: AppEventSub[];
-  },
-  filters = readJsonColumn(
-    RoutineEventFiltersSchema,
-    row.eventFilters,
-    eventFiltersColumn(row.id ?? "unsaved"),
-    { fallback: {} },
-  ),
-) {
-  const email = RoutineEmailSendersSchema.safeParse(row.emailSenders).data;
-  const eventSubscriptions = row.eventSubscriptions ?? storedSpaceEvents(row.subscriptions);
-  const appSubscriptions = row.appSubscriptions ?? storedAppEvents(row.subscriptions);
-  return {
-    ...(row.webhookEnabled ? { webhook: withFilter(true, undefined, filters.webhook) } : {}),
-    ...(row.githubEnabled ? { git: withFilter(true, undefined, filters.git) } : {}),
-    ...(row.messageProvider
-      ? { chat: withFilter(messagingProviderName(row.messageProvider), "app", filters.chat) }
-      : {}),
-    ...(email ? { email: withFilter(email, "senders", filters.email) } : {}),
-    ...(eventSubscriptions.length ? { event: formatSpaceEventView(eventSubscriptions) } : {}),
-    ...(appSubscriptions.length ? { app: formatAppEventView(appSubscriptions) } : {}),
-  };
+export function routineEventsView(events: RoutineEvents) {
+  const on: Record<string, unknown> = {};
+  const topics: SpaceEventSub[] = [];
+  const apps: AppEventSub[] = [];
+  for (const sub of events) {
+    if (sub.kind === "event") {
+      topics.push(sub);
+      continue;
+    }
+    if (sub.kind === "app") {
+      apps.push(sub);
+      continue;
+    }
+    const filter =
+      sub.contains || sub.where
+        ? {
+            ...(sub.contains ? { contains: sub.contains } : {}),
+            ...(sub.where ? { where: sub.where } : {}),
+          }
+        : undefined;
+    if (sub.kind === "email") on.email = withFilter(sub.senders, "senders", filter);
+    else if (sub.kind === "chat")
+      on.chat = withFilter(messagingProviderName(sub.provider), "app", filter);
+    else on[sub.kind] = withFilter(true, undefined, filter);
+  }
+  if (topics.length) on.event = formatSpaceEventView(topics);
+  if (apps.length) on.app = formatAppEventView(apps);
+  return on;
 }
 
-export function routineTriggerListView(row: StoredRoutineEvents & { watch: unknown }) {
-  const watch = row.watch ? { watch: row.watch } : {};
-  if (!row.watch && !hasRoutineEvents(row)) return {};
+export function routineTriggerListView(row: {
+  id: string;
+  watch: unknown;
+  subscriptions: unknown;
+}) {
+  const watched = RoutineWatchSchema.safeParse(row.watch).data;
+  const watch = watched ? { watch: watched } : {};
   try {
-    const filters = readJsonColumn(
-      RoutineEventFiltersSchema,
-      row.eventFilters,
-      eventFiltersColumn(row.id),
-      "reject",
-    );
-    const watched = filters.watch && RoutineWatchSchema.safeParse(row.watch).data;
+    const events = storedRoutineEvents(row);
+    const filter = storedWatchFilter(row);
+
     return {
-      ...watch,
-      ...(watched ? { watch: { ...watched, ...filters.watch } } : {}),
-      ...(hasRoutineEvents(row) ? { on: routineEventsView(row, filters) } : {}),
+      ...(watched ? { watch: { ...watched, ...filter } } : watch),
+      ...(events.length ? { on: routineEventsView(events) } : {}),
     };
   } catch (error) {
     if (!(error instanceof JsonColumnMismatchError)) throw error;
@@ -533,12 +342,6 @@ export function toolWatchFilter(raw: unknown, watch: RoutineWatch) {
   return read;
 }
 
-/** New events for a routine, keeping the condition its watch already had. */
-export function withStoredWatchFilter(events: RoutineEvents, stored: RoutineEvents): RoutineEvents {
-  const watch = stored.eventFilters.watch;
-  return watch ? { ...events, eventFilters: { ...events.eventFilters, watch } } : events;
-}
-
 /** Read a tool's `on` object (or its JSON text); blank fields count as absent. */
 export function toolEventsFromArg(
   value: unknown,
@@ -614,11 +417,12 @@ export function toolEventsFromArg(
       }
       const obj = item as Record<string, unknown>;
       const badKey = Object.keys(obj).find(
-        (k) => !["provider", "app", "event", "accountId", "contains", "where"].includes(k),
+        (k) =>
+          !["provider", "app", "event", "accountId", "config", "contains", "where"].includes(k),
       );
       if (badKey) {
         return {
-          error: `on.app takes provider, app, event, accountId, contains or where, not ${badKey}.`,
+          error: `on.app takes provider, app, event, accountId, config, contains or where, not ${badKey}.`,
         };
       }
       const cond = toolCondition(obj, "webhook", "on.app");
@@ -629,6 +433,7 @@ export function toolEventsFromArg(
         app: obj.app,
         event: obj.event,
         accountId: obj.accountId,
+        ...(obj.config !== undefined ? { config: obj.config } : {}),
         ...cond.filter,
       });
       if (!parsedApp.success) {
@@ -636,7 +441,7 @@ export function toolEventsFromArg(
           error: parsedApp.error.issues[0]?.message ?? "Invalid app trigger subscription.",
         };
       }
-      const dedupeKey = `${parsedApp.data.provider}:${parsedApp.data.app}:${parsedApp.data.event}:${parsedApp.data.accountId}`;
+      const dedupeKey = `${parsedApp.data.provider}:${parsedApp.data.app}:${parsedApp.data.event}:${parsedApp.data.accountId}:${appTriggerConfigHash(parsedApp.data.config)}`;
       if (seenApps.has(dedupeKey)) continue;
       seenApps.add(dedupeKey);
       appEvents.push(parsedApp.data);
@@ -710,13 +515,14 @@ export function canonicalToolEvents(
   return { ok: true, on };
 }
 
-/** Whether a tool's `on` turns any event on; one it cannot read saves nothing, so asks none. */
-export function asksRoutineEvents(value: unknown): boolean {
-  if (value === undefined || value === null || value === "") return false;
-  const parsed = toolEventsFromArg(value);
-  if ("error" in parsed) return false;
-  const { webhook, git, chat, email, spaceEvents = [], appEvents = [] } = parsed.on;
-  return Boolean(webhook || git || chat || email || spaceEvents.length > 0 || appEvents.length > 0);
+/** Resolve the tool's display name to a provider before comparing or storing an approval. */
+export function toolSubscriptions(on: ToolEvents, provider: string | null): RoutineSubscription[] {
+  const subscriptions: RoutineSubscription[] = [];
+  if (on.webhook) subscriptions.push({ kind: "webhook", ...on.filters.webhook });
+  if (on.git) subscriptions.push({ kind: "git", ...on.filters.git });
+  if (on.email) subscriptions.push({ kind: "email", senders: on.email, ...on.filters.email });
+  if (provider) subscriptions.push({ kind: "chat", provider, ...on.filters.chat });
+  return [...subscriptions, ...(on.spaceEvents ?? []), ...(on.appEvents ?? [])];
 }
 
 /**
@@ -738,15 +544,7 @@ export async function resolveRoutineEvents(
 ): Promise<{ ok: true; events: RoutineEvents } | { error: string }> {
   const spaceEvents = on.spaceEvents ?? [];
   const appEvents = on.appEvents ?? [];
-  const events: RoutineEvents = {
-    webhookEnabled: on.webhook,
-    githubEnabled: on.git,
-    messageProvider: null,
-    emailSenders: on.email,
-    eventFilters: on.filters,
-    ...(spaceEvents.length ? { eventSubscriptions: spaceEvents } : {}),
-    ...(appEvents.length ? { appSubscriptions: appEvents } : {}),
-  };
+  let messageProvider: string | null = null;
   if (
     !on.webhook &&
     !on.git &&
@@ -755,7 +553,7 @@ export async function resolveRoutineEvents(
     spaceEvents.length === 0 &&
     appEvents.length === 0
   ) {
-    return { ok: true, events };
+    return { ok: true, events: [] };
   }
   if (bot.userId !== userId) {
     return { error: "Only the bot's creator can start its routines from events." };
@@ -774,7 +572,7 @@ export async function resolveRoutineEvents(
         error: `This bot's chat app is ${messagingProviderName(identity.provider)}, not ${on.chat}.`,
       };
     }
-    events.messageProvider = provider;
+    messageProvider = provider;
   }
   if (on.email) {
     const error = await emailTriggerError(deps.prisma, deps.inboundEmailDomain, bot.id);
@@ -807,17 +605,13 @@ export async function resolveRoutineEvents(
       }
     }
   }
-  const combined = RoutineSubscriptionsSchema.safeParse([
-    ...subscriptionsFromLegacyRoutine(events),
-    ...spaceEvents,
-    ...appEvents,
-  ]);
+  const combined = RoutineSubscriptionsSchema.safeParse(toolSubscriptions(on, messageProvider));
   if (!combined.success) {
     return {
       error: combined.error.issues[0]?.message ?? "Too many event subscriptions.",
     };
   }
-  return { ok: true, events };
+  return { ok: true, events: combined.data };
 }
 
 const WEBHOOK_KEY_KIND = "webhook";

@@ -44,8 +44,8 @@ import { ClientError, deadlineSignal, scrollDirection, withAbort } from "@rakazo
 import { addScreenProxyCapability } from "@rakazo/core/node/screen-capability";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  botEventsVisibleWhere,
   IsolationError,
-  isPrivateBot,
   isRecordNotFound,
   isSpaceOwner,
   parseComputerMode,
@@ -62,9 +62,9 @@ import {
   computerStatus,
   expireStaleComputerControl,
   getComputerBot,
-  holdsComputerControl,
-  holdsExpectedComputerControl,
+  holdsControlWithRight,
   keepComputerAwake,
+  mayChangeComputer,
   recordUnavailableSandbox,
   releaseComputerControl,
   renewComputerControl,
@@ -296,14 +296,7 @@ export function computerRoutes(ctx: RouterContext) {
         }
       }),
       reset: authed.computer.reset.handler(async ({ context, input }) => {
-        const status = await runComputerReplace(
-          deps,
-          context,
-          input.botId,
-          "reset",
-          "reset",
-          input.expectedComputerId,
-        );
+        const status = await runComputerReplace(deps, context, "reset", input);
         // Counted once the reset ran, so a refused request is not a repair.
         deps.analytics?.capture(context.actor.userId, {
           name: "computer_repair_started",
@@ -311,6 +304,9 @@ export function computerRoutes(ctx: RouterContext) {
         });
         return status;
       }),
+      erase: authed.computer.erase.handler(({ context, input }) =>
+        runComputerReplace(deps, context, "erase", input),
+      ),
       update: authed.computer.update.handler(async ({ context, input }) => {
         const bot = await computerBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
@@ -387,8 +383,11 @@ export function computerRoutes(ctx: RouterContext) {
         }));
       }),
       restoreHomeVersion: authed.computer.restoreHomeVersion.handler(async ({ context, input }) => {
-        const computer = (await getComputerBot(deps, context.actor, input.botId)).computer;
+        const bot = await getComputerBot(deps, context.actor, input.botId);
+        const { computer } = bot;
         if (!computer) throw new IsolationError();
+        if (!(await mayChangeComputer(deps.prisma, context.actor, bot)))
+          throw new ClientError("FORBIDDEN", "You can't restore this computer.");
         assertNotAnotherPersonsControl(computer, context.actor);
         const store = versionedHomeStore(deps.home, computer);
         if (!store)
@@ -440,7 +439,7 @@ export function computerRoutes(ctx: RouterContext) {
       input: authed.computer.input.handler(async ({ context, input }) => {
         const bot = await computerBot(context.actor, input.botId);
         const computer = bot.computer;
-        if (!computer || !holdsComputerControl(computer, bot.id, context.actor)) {
+        if (!computer || !(await holdsControlWithRight(deps, context.actor, bot))) {
           await expireStaleComputerControl(deps, computer);
           throw new ORPCError("FORBIDDEN");
         }
@@ -616,7 +615,7 @@ export function computerRoutes(ctx: RouterContext) {
         if (computer.state !== "running" || !computer.providerRef) {
           throw new ORPCError("CONFLICT", { message: "Start the computer first." });
         }
-        if (!holdsComputerControl(computer, bot.id, context.actor)) {
+        if (!(await holdsControlWithRight(deps, context.actor, bot))) {
           throw new ORPCError("FORBIDDEN", { message: "Take control first." });
         }
         const maxBytes = transferMaxBytes(deps, computer.kind);
@@ -650,7 +649,7 @@ export function computerRoutes(ctx: RouterContext) {
             botId: bot.id,
             type: "computer.command",
             // A private bot's commands here are the ones run on this member's own computer.
-            ...(isPrivateBot(bot) && { thread: { memberUserId: context.actor.userId } }),
+            ...botEventsVisibleWhere(bot, context.actor.userId),
           },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take: COMPUTER_COMMAND_HISTORY_EVENTS,
@@ -680,7 +679,7 @@ export function computerRoutes(ctx: RouterContext) {
           return { url: null };
         }
         // Same rule as the interactive screen: only the user holding this bot's control lease.
-        if (!holdsComputerControl(computer, bot.id, context.actor) || !computer.controlLeaseId) {
+        if (!(await holdsControlWithRight(deps, context.actor, bot)) || !computer.controlLeaseId) {
           throw new ORPCError("FORBIDDEN", { message: "Take control first." });
         }
         const ref = await wakeableComputerRef(deps.prisma, computer);
@@ -738,12 +737,7 @@ export function computerRoutes(ctx: RouterContext) {
         }
         const computer = bot.computer;
         // Everyone in the Space can watch; only the person holding control can drive it.
-        const holder = holdsExpectedComputerControl(
-          computer,
-          bot.id,
-          context.actor,
-          input.controlLeaseId,
-        );
+        const holder = await holdsControlWithRight(deps, context.actor, bot, input.controlLeaseId);
         const interactive = holder && !input.viewOnly;
         const screenRef = await wakeableComputerRef(deps.prisma, computer);
         const screenCtx = computerContext(context.actor, bot.id, "screen");
@@ -845,12 +839,7 @@ export function computerRoutes(ctx: RouterContext) {
       heartbeat: authed.computer.heartbeat.handler(async ({ context, input }) => {
         const bot = await getComputerBot(deps, context.actor, input.botId);
         const computer = bot.computer;
-        const holder = holdsExpectedComputerControl(
-          computer,
-          bot.id,
-          context.actor,
-          input.controlLeaseId,
-        );
+        const holder = await holdsControlWithRight(deps, context.actor, bot, input.controlLeaseId);
         if (holder && computer?.controlLeaseId) {
           const renewed = await renewComputerControl(
             deps,

@@ -590,8 +590,8 @@ describePostgres("account import (PostgreSQL)", () => {
           nextRunAt: true,
           threadId: true,
           botId: true,
-          messageProvider: true,
-          eventFilters: true,
+          subscriptions: true,
+          watch: true,
         },
       }),
     ).toEqual({
@@ -601,24 +601,14 @@ describePostgres("account import (PostgreSQL)", () => {
       botId: child.id,
       // The chat trigger and the watch come over with their conditions; the webhook it had stays
       // behind with its own.
-      messageProvider: "slack",
-      eventFilters: { chat: { contains: ["invoice"] }, watch: { where: { status: ["urgent"] } } },
+      subscriptions: [{ kind: "chat", provider: "slack", contains: ["invoice"] }],
+      watch: expect.objectContaining({ filter: { where: { status: ["urgent"] } } }),
     });
     expect(await system.agentSkill.findFirstOrThrow({ where: { spaceId } })).toMatchObject({
       name: "triage",
       source: "user",
       allSpaces: false,
     });
-    const board = await system.board.findUniqueOrThrow({
-      where: { spaceId },
-      include: { tickets: { include: { comments: true } } },
-    });
-    expect(board.nextNumber).toBe(4);
-    expect(board.tickets[0]).toMatchObject({
-      assigneeBotId: child.id,
-      createdByUserId: userId,
-    });
-    expect(board.tickets[0]!.comments[0]).toMatchObject({ authorUserId: userId, body: "On it" });
   });
 
   it("keeps a private bot private, an archived one too, and an older archive's bot shared", async () => {
@@ -724,7 +714,7 @@ describePostgres("account import (PostgreSQL)", () => {
         botId: "src-bot-child",
         groupId: null,
         title: "Plan",
-        pinnedAt: null,
+        pinnedAt: at,
         currentVersion: 1,
         createdAt: at,
         updatedAt: at,
@@ -747,6 +737,9 @@ describePostgres("account import (PostgreSQL)", () => {
       where: { page: { spaceId: result.spaces[0]!.id } },
       select: { source: true, code: true },
     });
+    expect(
+      await system.sidebarPin.findFirstOrThrow({ where: { spaceId: result.spaces[0]!.id } }),
+    ).toMatchObject({ createdAt: new Date(at) });
     expect(saved.source).toBe(atLimit);
     expect(saved.code).not.toBe("");
 

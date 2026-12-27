@@ -57,23 +57,28 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
   read-only; Rakazo writes new facts to its own peers in the same workspace.
 - **Hindsight**: its cloud service, or your own server. Each bot keeps its own memory; with the
   Shared scope, bots also share one memory for the Space, including learned direct-chat turns.
-  Bots learn from their conversations (their
-  own chats, group chats, and messages between bots) unless you turn off **Learn from
-  conversations**. Learning uses bounded excerpts from recent human messages and replies,
-  for both direct and group chats. Saves and conversation submissions share a thirty-second budget
-  across DNS and both banks. Failed submissions retry with stable operation IDs, while cleanup
-  remains active for partially accepted writes. Each cleanup attempt has a ten-second deadline and deletes per-turn documents
-  in bounded parallel batches. Failed cleanup is retried up to twelve times through the existing
-  queue, using the captured connection identity. Cleanup remains best effort if publication fails
-  or the process stops before the retry is queued. If the configured connection cannot be loaded,
-  cleanup cannot capture a safe retry identity either. Outages or writes pending beyond the polling
-  window can leave gaps or stale memories. If a submission response is uncertain, cleanup checks
-  continue through the bounded window. Unchanged conversations require only a local generation
-  check without resolving credentials; a later refusal cannot prove an earlier attempt stored
-  nothing. Disconnecting or changing
-  the connection stops cleanup on the old service; it does not delete data there. Bots can't forget a
-  single memory here. Deleting a bot with its memories removes that bot's retained conversation
-  sessions, including groups it left. Other bots' independently learned copies remain.
+  **Learn from conversations** sends bounded excerpts of messages and replies from direct chats,
+  group chats and messages between bots. By default, each finished turn is sent as its own document,
+  which also works with banks that disable document text storage. Explicitly saved facts go
+  straight to memory. Attachments, approval cards and raw tool results stay out of these
+  submissions.
+
+  In **Settings → Memory → Edit → Advanced**, enable **Use Sessions** to keep messages in Hindsight
+  and extract memories in batches. [Sessions](https://hindsight.ai/oss/developer/sessions) needs
+  document text storage for extraction. If the endpoint returns 404 or 405, Rakazo falls back to
+  per-turn saves.
+
+  Turns are delivered right after a reply commits, with Graphile Worker backing up failed
+  deliveries up to 16 times. Clearing the chat, changing its memory scope, switching between
+  per-turn and session storage, or replacing the connection stops pending retries. If the provider
+  refuses credentials, retries stop.
+
+  Clearing a chat deletes its sessions and documents from both banks. Deleting a bot with its
+  memories also removes its retained chats, including groups it left. Other bots' copies remain.
+  Cleanup retries are tied to the original connection. A network outage, a late extraction or
+  changing the connection before cleanup finishes can leave stale data. Disconnecting does not
+  erase the old service. Bots can't forget an individual Hindsight fact.
+
   To let bots read memories another app keeps in the same Hindsight, list its banks
   under **Recall from banks**. Bots read those banks only through explicit recall and never write
   to them. Names beginning with `rakazo-` are reserved for Space isolation and cannot be imported.

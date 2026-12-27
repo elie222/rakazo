@@ -10,4 +10,5 @@ export type ExperimentCatalog = Readonly<Record<string, readonly [string, ...str
 export const EXPERIMENTS = {
   "onboarding-walkthrough": ["classic", "walkthrough"],
   "first-routine-offer": ["control", "offer"],
+  "paywall-layout": ["picker", "cards"],
 } as const satisfies ExperimentCatalog;

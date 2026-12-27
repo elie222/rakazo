@@ -369,11 +369,8 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
     botId: string,
     threadId: string,
   ) {
-    const task = await db.task.create({
-      data: { ...me, botId, threadId, prompt: "Connect OneCLI", status: "queued" },
-    });
     const run = await db.run.create({
-      data: { ...me, botId, threadId, taskId: task.id, trigger: "user", status: "queued" },
+      data: { ...me, botId, threadId, prompt: "Connect OneCLI", trigger: "user", status: "queued" },
     });
     await runAsSystem("background job run.continue", () =>
       handles.executor.continueRun(run.id, "test-worker"),

@@ -154,15 +154,12 @@ describePostgres("thread row before run rows for clear and control release (Post
 
   /** A run in this thread, paused to wait for control handback. */
   async function createWaitingTakeoverRun(): Promise<string> {
-    const task = await system.task.create({
-      data: { spaceId, botId, threadId, userId, prompt: "hand back control", status: "running" },
-    });
     const run = await system.run.create({
       data: {
         spaceId,
         botId,
         threadId,
-        taskId: task.id,
+        prompt: "hand back control",
         userId,
         status: "waiting_takeover",
         trigger: "user",

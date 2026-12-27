@@ -27,6 +27,7 @@ import {
   assertCanChangeLockedBot,
   BotCreationLockedError,
   cancelRunsInTransaction,
+  clearedPrimaryBot,
   computerScopeKey,
   createRepos,
   createThreadMessageInTransaction,
@@ -209,22 +210,12 @@ async function ensureSpawnRun(
         blocks: [{ kind: "text", text: input.prompt }],
         runId: input.sourceRunId,
       });
-      const task = await tx.task.create({
-        data: {
-          spaceId: input.spaceId,
-          botId: input.botId,
-          threadId: input.threadId,
-          userId: input.userId,
-          prompt: input.prompt,
-          status: "queued",
-        },
-      });
       return tx.run.create({
         data: {
           spaceId: input.spaceId,
           botId: input.botId,
           threadId: input.threadId,
-          taskId: task.id,
+          prompt: input.prompt,
           userId: input.userId,
           status: "queued",
           trigger: "spawn",
@@ -367,10 +358,7 @@ export async function archiveBot(
       where: { controlBotId: bot.id, controlLeaseId: { not: null } },
       select: { spaceId: true, controlLeaseId: true },
     });
-    await tx.computer.updateMany({
-      where: { controlBotId: bot.id },
-      data: RELEASED_CONTROL,
-    });
+    await tx.computer.updateMany({ where: { controlBotId: bot.id }, data: RELEASED_CONTROL });
     for (const { spaceId, controlLeaseId } of held) {
       await draftRecordingsOfLeaseInTransaction(tx, { spaceId, leaseId: controlLeaseId! });
     }
@@ -388,7 +376,7 @@ export async function archiveBot(
     if (options?.actor) await assertCanChangeLockedBot(tx, options.actor, bot.id, false, true);
     await tx.bot.update({
       where: { id: bot.id },
-      data: { archivedAt: bot.archivedAt ?? now, pinned: false },
+      data: { archivedAt: bot.archivedAt ?? now, pinned: false, ...clearedPrimaryBot },
     });
     return {
       cancelledRuns: cancelled,

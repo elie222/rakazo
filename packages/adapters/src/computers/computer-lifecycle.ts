@@ -11,7 +11,7 @@ import {
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
-import { anySignal, isAbortError } from "@rakazo/core";
+import { isAbortError } from "@rakazo/core";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import {
   computerServesBot,
@@ -34,13 +34,11 @@ import {
   isAbandonedLifecycleClaim,
   isLiveSuspending,
   keepBootClaim,
+  waitForSuspendToSettle,
+  withBootClaimRenewal,
 } from "./computer-execution-lease.js";
 import { computerOwnerLocale } from "./computer-owner-locale.js";
-import {
-  confirmedRunning,
-  waitForComputerReady,
-  waitForSuspendToSettle,
-} from "./computer-readiness.js";
+import { confirmedRunning, waitForComputerReady } from "./computer-readiness.js";
 import {
   ComputerRecoveryRequiredError,
   claimAutoRecovery,
@@ -51,6 +49,7 @@ import {
   needsOriginalDisk,
   needsWorkspaceRestore,
   provisionRollback,
+  readComputerDiskState,
   rollbackProvisionedComputer,
 } from "./computer-recovery.js";
 import type {
@@ -66,7 +65,11 @@ import {
   removeDeletedBotWorkspaces,
   restoreComputerWorkspace,
 } from "./computer-workspace.js";
-import { blockedHostSwitch, resolveComputerStartCapacity } from "./local-computer-capacity.js";
+import {
+  blockedHostSwitch,
+  localMemoryReservation,
+  resolveComputerStartCapacity,
+} from "./local-computer-capacity.js";
 import {
   assertComputerStartAllowance,
   sandboxAllowanceUsedUp,
@@ -102,7 +105,7 @@ export {
   screenLeaseIdForRun,
   waitForRunComputerLease,
 } from "./computer-execution-lease.js";
-export { ComputerRecoveryRequiredError } from "./computer-recovery.js";
+export { ComputerRecoveryRequiredError, recoverAbandonedBoot } from "./computer-recovery.js";
 export {
   type ComputerReplaceMode,
   ComputerSpaceDeletingError,
@@ -334,29 +337,8 @@ export async function provisionComputer(
   if (blocked && existing.state !== "booting") throw blocked.error;
   const provisionCapabilities = sandboxKindCapabilities(provisionKind);
   const autoRecovery = local?.autoRecovery !== false;
-  const previousLocalMemoryGb = blocked?.memoryGb ?? existing.localMemoryGb ?? null;
-  const memorySnapshot = (localMemoryGb: number | null) =>
-    local || previousLocalMemoryGb !== null ? { localMemoryGb } : {};
-  // A worker may have died while reconnecting, or cleanup may have failed on the last attempt.
-  // Restoring the workspace says nothing about whether the provider reused the VM.
-  const legacyMemoryGb = existing.kind === provisionKind ? local?.legacyMemoryGb : null;
-  const heldMemoryGb =
-    reconnecting || existing.state === "booting"
-      ? (previousLocalMemoryGb ?? legacyMemoryGb ?? null)
-      : existing.state === "error" || existing.state === "suspending"
-        ? previousLocalMemoryGb
-        : null;
-  const guestMemoryGb = (ref: ComputerRef) => {
-    // A machine keeps the memory it was created with, even one that was stopped and started again.
-    if (ref.memoryGb !== undefined) return Math.ceil(ref.memoryGb);
-    return heldMemoryGb !== null &&
-      !ref.fresh &&
-      !ref.started &&
-      ref.providerRef === existing.providerRef &&
-      ref.kind === existing.kind
-      ? heldMemoryGb
-      : (local?.requestedMemoryGb ?? null);
-  };
+  const { heldMemoryGb, claimLocalMemoryGb, memorySnapshot, guestMemoryGb } =
+    localMemoryReservation(existing, { provisionKind, local, reconnecting, blocked });
   // Reconnect can allocate a replacement too. Claim it before any provider call,
   // and compare the observed reference so a delayed caller cannot replace a winner.
   // An abandoned "booting" row is claimed only when no other live execution lease remains,
@@ -384,10 +366,6 @@ export async function provisionComputer(
   // worker that observed the same stamp could also claim and provision.
   const observedStamp = reclaimStamp ?? suspendStamp ?? existing.updatedAt;
   const claimStamp = new Date(Math.max(Date.now(), observedStamp.getTime() + 1));
-  // Keep a live or uncertain guest's larger allocation reserved until the provider resolves reuse.
-  const claimLocalMemoryGb = local
-    ? Math.max(heldMemoryGb ?? 0, local.requestedMemoryGb)
-    : heldMemoryGb;
   const claimed = await deps.prisma.computer.updateMany({
     where: {
       id: computerId,
@@ -415,32 +393,43 @@ export async function provisionComputer(
     ...previousRef,
     maintenanceId: existing.maintenanceId ?? null,
   };
-  const renewBootClaim = async () => {
-    const updatedAt = new Date(Math.max(Date.now(), bootClaim.updatedAt.getTime() + 1));
-    const renewed = await deps.prisma.computer.updateMany({
-      where: bootClaim,
-      data: { updatedAt },
-    });
-    if (!renewed.count || Date.now() - updatedAt.getTime() >= BOOT_CLAIM_STALE_MS / 2) return false;
-    bootClaim = { ...bootClaim, updatedAt };
-    return true;
+  let bootClaimWrite = Promise.resolve();
+  // Claim renewals and restore-pending marks both fence on bootClaim.updatedAt; serialize them so
+  // a provider callback cannot race a renewal advancing the stamp.
+  const serializeBootClaim = <T>(write: () => Promise<T>): Promise<T> => {
+    const next = bootClaimWrite.then(write, write);
+    bootClaimWrite = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
   };
-  // Image downloads and large restores can outlive the claim, so renew it while they run.
-  const holdingBootClaim = async <T>(lost: AbortController, work: (signal: AbortSignal) => T) => {
-    // Another start may have taken over while this one stalled; it must not touch that one's VM.
-    if (
-      Date.now() - bootClaim.updatedAt.getTime() > BOOT_CLAIM_STALE_MS / 2 &&
-      !(await renewBootClaim())
-    )
-      throw busy("boot_claim_lost");
-    const finished = new AbortController();
-    const renewing = keepBootClaim(renewBootClaim, finished.signal, lost);
-    try {
-      return await work(anySignal([context.signal, lost.signal]));
-    } finally {
-      finished.abort();
-      await renewing;
-    }
+  const renewBootClaim = () =>
+    serializeBootClaim(async () => {
+      const updatedAt = new Date(Math.max(Date.now(), bootClaim.updatedAt.getTime() + 1));
+      const renewed = await deps.prisma.computer.updateMany({
+        where: bootClaim,
+        data: { updatedAt },
+      });
+      if (!renewed.count || Date.now() - updatedAt.getTime() >= BOOT_CLAIM_STALE_MS / 2)
+        return false;
+      bootClaim = { ...bootClaim, updatedAt };
+      return true;
+    });
+  const whileHoldingBootClaim = <T>(
+    lostReason: string,
+    work: (signal: AbortSignal) => Promise<T>,
+  ) =>
+    withBootClaimRenewal(
+      renewBootClaim,
+      () => bootClaim.updatedAt,
+      context.signal,
+      () => busy(lostReason),
+      work,
+    );
+  const refreshDiskState = async () => {
+    if (existing.providerRef)
+      existing = { ...existing, ...(await readComputerDiskState(deps.prisma, computerId)) };
   };
   const signalReservation = () =>
     claimLocalMemoryGb !== null
@@ -450,14 +439,13 @@ export async function provisionComputer(
     await signalReservation();
     throw blocked.error;
   }
-  const resumeOnly = needsOriginalDisk(existing);
+  let resumeOnly = needsOriginalDisk(existing);
   // A start that died may have left an empty machine or an older disk under the stored reference.
-  const mayBeReplacement =
+  let mayBeReplacement =
     reclaimStamp !== null &&
     !resumeOnly &&
     !sandboxKindCapabilities(existing.kind).refNamesLatestDisk;
   let provisioned: ComputerRef | undefined;
-  let lostBootClaim = false;
   let activationMayHaveCommitted = false;
   let recoverySpent = false;
   let incomplete = mayBeReplacement;
@@ -467,6 +455,13 @@ export async function provisionComputer(
   let restoring = false;
   try {
     await signalReservation();
+    await refreshDiskState();
+    resumeOnly = needsOriginalDisk(existing);
+    mayBeReplacement =
+      reclaimStamp !== null &&
+      !resumeOnly &&
+      !sandboxKindCapabilities(existing.kind).refNamesLatestDisk;
+    incomplete = mayBeReplacement;
     // A stopped guest that starts again keeps its own size, which the provider reports below.
     const restartsGuest =
       checkingMemory &&
@@ -503,14 +498,20 @@ export async function provisionComputer(
     await mkdir(homePath, { recursive: true });
     await onProgress?.("recreating");
     const owner = await computerOwnerLocale(deps.prisma, existing.userId);
-    const updateClaim = async (data: { restorePending: true } | { localMemoryGb: number }) => {
-      const claimed = { ...data, updatedAt: bootClaim.updatedAt };
-      const claim = await deps.prisma.computer.updateMany({ where: bootClaim, data: claimed });
-      if (claim.count !== 1) throw busy("boot_claim_lost");
-    };
+    const updateClaim = (
+      data: { restorePending: true } | { localMemoryGb: number },
+      lostReason: string,
+    ) =>
+      serializeBootClaim(async () => {
+        const claim = await deps.prisma.computer.updateMany({
+          where: bootClaim,
+          data: { ...data, updatedAt: bootClaim.updatedAt },
+        });
+        if (claim.count !== 1) throw busy(lostReason);
+      });
     const markIncomplete = async () => {
       incomplete = true;
-      await updateClaim({ restorePending: true });
+      await updateClaim({ restorePending: true }, "restore_claim_lost");
     };
     const reserveRestart = async (guestGb: number | undefined) => {
       if (!local) return;
@@ -520,14 +521,15 @@ export async function provisionComputer(
       if (reconnecting && memoryGb <= (heldMemoryGb ?? 0)) return;
       checkingMemory = true;
       // Never lowered here: recovery may still replace the guest at the requested size.
-      if (memoryGb > (claimLocalMemoryGb ?? 0)) await updateClaim({ localMemoryGb: memoryGb });
+      if (memoryGb > (claimLocalMemoryGb ?? 0))
+        await updateClaim({ localMemoryGb: memoryGb }, "boot_claim_lost");
       await local.assertMemory(memoryGb);
       checkingMemory = false;
     };
     const provisionAt = (
-      signal: AbortSignal,
       startSize: ComputerSize | undefined,
       useTrial = trial,
+      provisionContext = context,
     ) =>
       getLogger().withContext(
         { "computer.id": computerId, "run.id": context.runId, previousState: existing.state },
@@ -570,44 +572,39 @@ export async function provisionComputer(
                 : {}),
               ...(local && { beforeLocalVmRestart: reserveRestart }),
             },
-            { ...context, signal },
+            provisionContext,
           ),
       );
-    const requestMachine = async (signal: AbortSignal) => {
+    const requestMachine = async (provisionContext: AdapterContext) => {
       const start = performance.now();
       try {
-        return await provisionAt(signal, size, trial);
+        return await provisionAt(size, trial, provisionContext);
       } catch (error) {
         // A provider that cannot move the computer to the plan's size starts it at the size it has.
         if (!(error instanceof SandboxSizeUnavailableError)) throw error;
         log.warn("computer.size_unavailable", { size, reason: error.reason });
-        return await provisionAt(signal, undefined, false);
+        return await provisionAt(undefined, false, provisionContext);
       } finally {
         timings.providerReadyMs += Math.round(performance.now() - start);
       }
     };
     const provision = async () => {
-      const lost = new AbortController();
-      const machine = await (local
-        ? holdingBootClaim(lost, requestMachine)
-        : requestMachine(context.signal)
-      ).catch((error) => {
-        if (!resumeOnly || !isSandboxGoneError(error)) throw error;
-        // A local VM that no longer runs holds no memory.
-        if (local) oldGuestInactive = true;
-        throw new ComputerRecoveryRequiredError();
+      const machine = await whileHoldingBootClaim("boot_claim_lost", async (signal) => {
+        try {
+          // Kept for a fenced rollback even if the claim turns out to be lost.
+          provisioned = await requestMachine({ ...context, signal });
+        } catch (error) {
+          if (!resumeOnly || !isSandboxGoneError(error)) throw error;
+          // A local VM that no longer runs holds no memory.
+          if (local) oldGuestInactive = true;
+          throw new ComputerRecoveryRequiredError();
+        }
+        if (provisioned.started && !provisioned.fresh) oldGuestInactive = false;
+        return provisioned;
       });
-      // Keep a returned machine for fenced rollback even if renewing its claim throws.
-      provisioned = machine;
-      if (machine.started && !machine.fresh) oldGuestInactive = false;
       // A slow provider may have returned the same guest a successor has already resumed.
-      if (
-        (lost.signal.aborted || isAbandonedLifecycleClaim(bootClaim.updatedAt)) &&
-        !(await renewBootClaim())
-      ) {
-        lostBootClaim = true;
+      if (isAbandonedLifecycleClaim(bootClaim.updatedAt) && !(await renewBootClaim()))
         throw busy("boot_claim_lost");
-      }
       return machine;
     };
     // A new machine under the stored name, or one that may be, is incomplete until restored. Mark
@@ -615,7 +612,9 @@ export async function provisionComputer(
     // the row marked; a failed start records the mark even if this write did not land.
     const markReplacement = async (next: ComputerRef) => {
       const same = next.kind === existing.kind && next.providerRef === existing.providerRef;
-      if (resumeOnly) {
+      const freshReplacement = !same || next.fresh;
+      if (freshReplacement) await refreshDiskState();
+      if (resumeOnly || (freshReplacement && needsOriginalDisk(existing))) {
         if (!same || (next.fresh && !(await homeIsMounted(deps.home, deps.sandbox, next, context))))
           throw new ComputerRecoveryRequiredError();
         return;
@@ -637,12 +636,12 @@ export async function provisionComputer(
       const restores = !resumeOnly && (incomplete || needsWorkspaceRestore(existing, current));
       if (restores) {
         await onProgress?.("restoring");
-        const lost = new AbortController();
-        const restoreStarted = performance.now();
-        try {
-          await holdingBootClaim(lost, (signal) => {
-            restoring = true;
-            return getLogger().withContext(
+        // A multi-gigabyte restore can outlive the initial boot claim.
+        await whileHoldingBootClaim("restore_claim_lost", async (signal) => {
+          restoring = true;
+          const restoreStarted = performance.now();
+          try {
+            await getLogger().withContext(
               { "computer.id": computerId, "run.id": context.runId },
               () =>
                 restoreComputerWorkspace(deps.home, deps.sandbox, existing.homeKey, current, {
@@ -650,12 +649,11 @@ export async function provisionComputer(
                   signal,
                 }),
             );
-          });
-          restoring = false;
-        } finally {
-          timings.restoreMs += Math.round(performance.now() - restoreStarted);
-        }
-        lost.signal.throwIfAborted();
+            restoring = false;
+          } finally {
+            timings.restoreMs += Math.round(performance.now() - restoreStarted);
+          }
+        });
       }
       await onProgress?.("reconnecting");
       await ensureComputerWorkspaceLayout(
@@ -877,7 +875,7 @@ export async function provisionComputer(
     if (rollback) {
       let renewed = false;
       try {
-        renewed = !lostBootClaim && (await renewBootClaim());
+        renewed = await renewBootClaim();
       } finally {
         if (!renewed && !activationMayHaveCommitted && local)
           await destroyLostClaimLocalVm(deps.sandbox, rollback, existing.providerRef, context);

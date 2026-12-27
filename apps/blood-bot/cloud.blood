@@ -1,0 +1,103 @@
+namespace bloodbot
+
+// Blood 0.0.23's tls package warns against production use. Only the opt-in
+// cloud path uses macOS curl for verified HTTPS. No shell, config files,
+// redirects, credentials in argv or inherited proxy/CA configuration.
+priv struct CloudCall {
+    child:std.sys.IoChild, flight:Flight
+    head:Vec<u8>=[], candidate:str=""
+}
+priv fn cloud_open(r:Request, token:str) -> Option<CloudCall> needs {std.sys.Process} {
+    for value in [token.clone(),r.space.clone()] {
+        if value.contains("\r") || value.contains("\n") || value.contains("\0") {return .None}
+    }
+    let cmd=std.sys.command("/usr/bin/curl")
+    cmd.env=.Some([])
+    for arg in ["-q","--silent","--proto","=https","--globoff","--http1.1","--no-buffer","--include","--connect-timeout","10","--max-time",if r.path.ends_with("/subscribe") {"0"} else {"90"},"-H","Origin: rakazo://","-H","Content-Type: application/json","-H","Expect:","--config","-","https://app.rakazo.com${r.path}"] {std.sys.arg(mut cmd,arg)}
+    let config=""
+    if !token.is_empty() {config.push("header = ${quote("Authorization: Bearer $token")}\n")}
+    if !r.space.is_empty() {config.push("header = ${quote("x-rakazo-space-id: ${r.space}")}\n")}
+    if r.path.ends_with("/subscribe") {config.push("header = \"Accept: text/event-stream\"\n")}
+    if r.path!="/api/auth/get-session" {config.push("data-raw = ${quote(r.body)}\n")}
+    let child=std.sys.spawn_io(cmd,std.sys.SpawnOptions.piped()) ?? {return .None}
+    let bytes=std.bytes.of_str(config)
+    if (try child.write_all(bytes.view_of())) is .Err(_) {child.abort();return .None}
+    child.close_stdin()
+    .Some(CloudCall {child:move child,flight:Flight {key:r.key.clone(),ticket:http.ReactorTicket {slot:0,gen:0}}})
+}
+
+priv fn cloud_read(mut call:CloudCall,mut events:Vec<Event>) -> str {
+    let buf=std.bytes.Bytes.with_capacity(4096)
+    for pass in 0..64u64 {
+        buf.clear()
+        let n=try call.child.read_stdout_within(mut buf,0)
+        if n is .Err(e) {return if e.kind is .TimedOut {"pending"} else {"failed"}}
+        if buf.len()==0 {return "done"}
+        let start=0u64
+        if call.flight.status==0 {
+            while start<buf.len() {
+                call.head.push(buf.view_of()[start])
+                start+=1
+                let len=call.head.len()
+                if len>65536 {return "failed"}
+                if len<4 || call.head[len-4]!=13 || call.head[len-3]!=10 || call.head[len-2]!=13 || call.head[len-1]!=10 {continue}
+                let header=std.bytes.to_str(call.head.view_of()) ?? {return "failed"}
+                let lines=header.split("\r\n")
+                let parts=lines[0].split(" ")
+                if parts.len()<2 {return "failed"}
+                let status=std.num.parse_u64(parts[1]) ?? {return "failed"}
+                call.head.clear()
+                if status<200 {continue}
+                call.flight.status=status
+                if call.flight.key.ends_with("/session") && status==200 {
+                    for line in lines {
+                        if line.lower().starts_with("set-auth-token:") {
+                            std.enc.push_percent_decode_lossy(mut call.candidate,line[15..line.len()].trim())
+                        }
+                    }
+                }
+                break
+            }
+        }
+        if start<buf.len() {
+            let end=buf.len()
+            let data=buf.into_vec().slice(start,end)
+            if !receive(mut call.flight,http.ClientBodyChunk {data:move data,done:false},mut events) {return "failed"}
+            buf=std.bytes.Bytes.with_capacity(4096)
+        }
+    }
+    "pending"
+}
+
+priv fn cloud_pump(mut calls:Vec<CloudCall>,mut token:str,mut s:State) needs {std.sys.Process} {
+    let old=std.mem.replace(mut calls,Vec.new_linear<CloudCall>())
+    for c in move old {
+        let key=c.flight.key.clone()
+        let stale=stale_request(s,key)
+        for r in s.out {if r.key==key {stale=true}}
+        if stale {c.child.abort();continue}
+        let state=cloud_read(mut c,mut s.pending)
+        if state=="pending" {calls.push_linear(move c);continue}
+        let status=c.flight.status
+        if state=="failed" {c.child.abort();status=0}
+        else {
+            let result=try c.child.wait()
+            if !(result is .Ok(.Code {code:0})) {status=0}
+        }
+        if key.ends_with("/session") && status==200 {
+            token=c.candidate.clone()
+            if token.is_empty() {status=401}
+        }
+        if key.ends_with("/live") || key.ends_with("/notices") {if status==200 {status=0}}
+        s.pending.push(Event {action:key.clone(),status,value:std.text.from_utf8(c.flight.bytes) ?? ""})
+    }
+    let batch=take_batch(mut s)
+    for r in batch {
+        let call=cloud_open(r,token)
+        if r.key=="bye" {token=""}
+        match move call {
+            .Some(c)=>calls.push_linear(move c)
+            .None=>s.pending.push(Event {action:r.key.clone(),status:0,value:""})
+        }
+    }
+}

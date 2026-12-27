@@ -57,7 +57,7 @@ jobs:
           node-version: 24
           check-latest: true
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --filter @rakazo/mobile... --filter rakazo
       - name: Verify mobile project
         if: inputs.ios_build_id == ''
         run: pnpm --filter @rakazo/mobile check

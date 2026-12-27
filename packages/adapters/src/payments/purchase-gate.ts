@@ -5,7 +5,11 @@ import type { RunContext } from "../runs/assembly/run-context.js";
 import { cardName } from "../tools/fleet/fleet-fields.js";
 
 /** The page tools a click that pays can go through. */
-export const PURCHASE_CHECKED_TOOLS: ReadonlySet<string> = new Set(["browser_act", "computer_act"]);
+export const PURCHASE_CHECKED_TOOLS: ReadonlySet<string> = new Set([
+  "browser_act",
+  "browser_run",
+  "computer_act",
+]);
 
 /**
  * The purchase a person approves: carried in the persisted request, so a replay presses exactly
@@ -134,6 +138,17 @@ const SUBMITTING_KEY = /^(return|kp_enter|enter|iso_enter|linefeed|space|kp_spac
 
 /** What a page tool call asks the browser about: its clicks, or a click or key on the screen. */
 function purchaseProbe(name: string, args: Record<string, unknown>) {
+  if (name === "browser_run") {
+    return {
+      desktop: true,
+      enter: true,
+      points: [],
+      unplaced: true,
+      unchecked: false,
+      presses: 1,
+      acts: 1,
+    };
+  }
   const actions = Array.isArray(args.actions) ? (args.actions as unknown[]) : [];
   if (name === "browser_act") {
     const steps = actions.map((raw) => {
@@ -142,10 +157,25 @@ function purchaseProbe(name: string, args: Record<string, unknown>) {
         kind: String(step.kind ?? ""),
         // As browser_act reads it, so the check looks at the element the click will press.
         ref: step.ref === undefined ? undefined : String(step.ref).trim(),
+        key: step.key === undefined ? undefined : String(step.key),
       };
     });
-    const presses = steps.filter((step) => step.kind === "click").length;
-    return presses ? { actions: steps, presses, acts: steps.length } : undefined;
+    const clicks = steps.filter((step) => step.kind === "click").length;
+    const enterPresses = steps.filter(
+      (step) =>
+        step.kind === "press" &&
+        String(step.key ?? "")
+          .split("+")
+          .some((part) => SUBMITTING_KEY.test(part.trim())),
+    ).length;
+    const presses = clicks + enterPresses;
+    if (!presses) return undefined;
+    return {
+      actions: steps.map(({ kind, ref }) => ({ kind, ...(ref !== undefined ? { ref } : {}) })),
+      ...(enterPresses ? { desktop: true, enter: true } : {}),
+      presses,
+      acts: steps.length,
+    };
   }
   const points: Array<{ x: number; y: number }> = [];
   let enter = false;

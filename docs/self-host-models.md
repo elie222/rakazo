@@ -492,6 +492,14 @@ support. Existing token limits still apply; effort is not a separate reasoning-t
 
 ## Prompt cache capabilities
 
+For an OpenAI-compatible gateway that routes by session, enable **Advanced → Send a stable
+session ID per chat** on the connection, or pass `cacheCapabilities: { scope: "connection",
+sessionAffinity: true }` to `models/connect`. This is off by default. Rakazo sends an opaque
+`X-Session-ID` with model requests and gives Pi the same ID for its cache keys. It stays
+stable across turns and history compaction, and varies by user, space, bot, chat, connection
+and server URL. A custom header of the same name takes precedence. The gateway decides
+whether to reuse an upstream account or cached tokens.
+
 The model connection API accepts `cacheCapabilities`, including `scope`,
 `retentionMs`, `minimumTokens`, and `retentionMode`. Declare a positive
 `retentionMs` only when the endpoint supports prefix reuse for that window.
@@ -545,6 +553,17 @@ free. A call that may have run without an answer keeps its hold for the credit
 reconciler to flag. Every call appears in Usage under the `services` provider.
 
 ## Image and video generation
+
+To use your own OpenAI-compatible server, open **Settings → Models → More models →
+Image model**. Choose **Enter image model ID…** under the connection, enter the exact
+image alias and save. This can be a model the server omits from its chat catalog.
+Adding a chat connection alone never routes pictures to it.
+
+The server must support `POST /images/generations` and, for editing, JSON requests to
+`POST /images/edits` with image data URLs. These requests use the connection's current
+server URL, key and custom headers. Linked output images are downloaded separately
+without those credentials. Choosing a model that can read images in chat does not
+give it image generation support.
 
 Bot media tools are disabled by default. Configure the worker (and API for inline
 execution) with a provider and its generic HTTP connection:

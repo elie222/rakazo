@@ -35,6 +35,26 @@ it.each([
   expect(close).toHaveBeenCalledOnce();
 });
 
+it.each([
+  ["text/csv", "text/csv"],
+  ["text/csv; charset=utf-8", "text/csv"],
+  ["text/tab-separated-values", "text/tab-separated-values"],
+  ["TEXT/TAB-SEPARATED-VALUES; charset=utf-8", "text/tab-separated-values"],
+])("opens %s as a table and says when it holds only the start", async (mimeType, normalized) => {
+  const whole = fileOf("a\n1", MIB);
+  expect(await computePreview(mimeType, whole.file)).toEqual({
+    kind: "table",
+    mimeType: normalized,
+    text: "a\n1",
+    cut: false,
+  });
+  const large = fileOf("a".repeat(2 * MIB), MIB);
+  expect(await computePreview(mimeType, large.file)).toMatchObject({
+    text: "a".repeat(100_000),
+    cut: true,
+  });
+});
+
 it("shows all of a text file that fits, however many bytes its characters take", async () => {
   const text = "語".repeat(100_000);
   const { file } = fileOf(text, MIB);

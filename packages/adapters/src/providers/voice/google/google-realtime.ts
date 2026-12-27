@@ -17,6 +17,8 @@ const REALTIME_URL =
 const DEFAULT_VOICE = "Aoede";
 const GEMINI_INPUT_RATE = 16_000;
 const GEMINI_OUTPUT_RATE = 24_000;
+// Current Live models ignore deprecated mediaChunks and need the dedicated audio field.
+const DEDICATED_AUDIO_MODELS = new Set(["models/gemini-4-live", "models/gemini-3.8-live"]);
 
 interface GeminiLiveServerMessage {
   usageMetadata?: unknown;
@@ -83,7 +85,9 @@ export function openGoogleRealtimeSession(
     );
   }
   const meter =
-    model === GOOGLE_REALTIME_MODEL ? googleLiveMeter(request.model || model) : undefined;
+    model === GOOGLE_REALTIME_MODEL || DEDICATED_AUDIO_MODELS.has(model)
+      ? googleLiveMeter(request.model || model)
+      : undefined;
   const url = new URL(options.url ?? REALTIME_URL);
   const format: RealtimeAudioFormat = request.audioFormat ?? "pcmu_8k";
   const log = getLogger();
@@ -275,16 +279,13 @@ export function openGoogleRealtimeSession(
       historySeeded: !!request.initialHistory,
       liveUsage: meter?.read,
       appendAudio: (payload, boundedReplay) => {
+        const audio = {
+          mimeType: `audio/pcm;rate=${GEMINI_INPUT_RATE}`,
+          data: encodeInboundForGemini(payload, format),
+        };
         return handle.send(
           {
-            realtimeInput: {
-              mediaChunks: [
-                {
-                  mimeType: `audio/pcm;rate=${GEMINI_INPUT_RATE}`,
-                  data: encodeInboundForGemini(payload, format),
-                },
-              ],
-            },
+            realtimeInput: DEDICATED_AUDIO_MODELS.has(model) ? { audio } : { mediaChunks: [audio] },
           },
           { dropIfBackedUp: !boundedReplay },
         );

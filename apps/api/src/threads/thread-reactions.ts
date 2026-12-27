@@ -229,22 +229,12 @@ async function startReactionTurn(
     select: { id: true },
   });
   if (recentReaction) return [];
-  const task = await tx.task.create({
-    data: {
-      spaceId: actor.spaceId,
-      botId,
-      threadId,
-      userId: actor.userId,
-      prompt: input.reaction,
-      status: "queued",
-    },
-  });
   const run = await tx.run.create({
     data: {
       spaceId: actor.spaceId,
       botId,
       threadId,
-      taskId: task.id,
+      prompt: input.reaction,
       userId: actor.userId,
       status: "queued",
       trigger: "reaction",

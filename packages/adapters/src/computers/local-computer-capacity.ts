@@ -1,5 +1,5 @@
 import { totalmem } from "node:os";
-import type { LocalComputerSizing } from "@rakazo/adapter-kit";
+import type { ComputerRef, LocalComputerSizing } from "@rakazo/adapter-kit";
 import { COMPUTER_HOST_SWITCH_ERROR, DEFAULT_LOCAL_COMPUTER_RESOURCES } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import {
@@ -90,6 +90,50 @@ export async function resolveComputerStartCapacity(
           localKinds: sandboxKindsWhere((capabilities) => capabilities.localResources === true),
           hostMemoryBytes: deps.hostMemoryBytes ?? totalmem(),
         }),
+    },
+  };
+}
+
+/** The memory one start keeps reserved for a local VM, before and after the provider answers. */
+export function localMemoryReservation(
+  existing: {
+    state: string;
+    kind: string;
+    providerRef: string | null;
+    localMemoryGb?: number | null;
+  },
+  start: ResolvedComputerStartCapacity & {
+    reconnecting: boolean;
+    blocked: ReturnType<typeof blockedHostSwitch>;
+  },
+) {
+  const { local, reconnecting } = start;
+  const previousLocalMemoryGb = start.blocked?.memoryGb ?? existing.localMemoryGb ?? null;
+  // A worker may have died while reconnecting, or cleanup may have failed on the last attempt.
+  // Restoring the workspace says nothing about whether the provider reused the VM.
+  const legacyMemoryGb = existing.kind === start.provisionKind ? local?.legacyMemoryGb : null;
+  const heldMemoryGb =
+    reconnecting || existing.state === "booting"
+      ? (previousLocalMemoryGb ?? legacyMemoryGb ?? null)
+      : existing.state === "error" || existing.state === "suspending"
+        ? previousLocalMemoryGb
+        : null;
+  return {
+    heldMemoryGb,
+    // Keep a live or uncertain guest's larger allocation reserved until the provider resolves reuse.
+    claimLocalMemoryGb: local ? Math.max(heldMemoryGb ?? 0, local.requestedMemoryGb) : heldMemoryGb,
+    memorySnapshot: (localMemoryGb: number | null) =>
+      local || previousLocalMemoryGb !== null ? { localMemoryGb } : {},
+    guestMemoryGb: (ref: ComputerRef) => {
+      // A machine keeps the memory it was created with, even one that was stopped and started again.
+      if (ref.memoryGb !== undefined) return Math.ceil(ref.memoryGb);
+      return heldMemoryGb !== null &&
+        !ref.fresh &&
+        !ref.started &&
+        ref.providerRef === existing.providerRef &&
+        ref.kind === existing.kind
+        ? heldMemoryGb
+        : (local?.requestedMemoryGb ?? null);
     },
   };
 }

@@ -44,7 +44,7 @@ function harness() {
   const realOwnCli = path.join(realpathSync(ownInstallRoot), "bin", "container");
   const vmDir = path.join(stackDir, "vm");
   const runtime = { ...fakeRuntime(), installRoot: ownInstallRoot, appRoot: vmDir };
-  const { children, spawn } = fakeProcesses(runtime);
+  const { children, spawn, forkNode } = fakeProcesses(runtime);
   let nextPort = 40000;
   const paused = (gate: Promise<void> | undefined, signal?: AbortSignal) => {
     if (gate === undefined) return Promise.resolve(true);
@@ -128,6 +128,7 @@ function harness() {
       runtime,
       run,
       spawn,
+      forkNode,
       allocatePort: async () => nextPort++,
       containerRuntime: (input) => resolveContainerRuntime(input, async () => ownCli),
     },

@@ -1,6 +1,8 @@
-import { globSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { createReadStream, createWriteStream, existsSync, globSync, statSync } from "node:fs";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import type { createApp } from "@rakazo/api/app";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import type { runAsSystem as RunAsSystem } from "@rakazo/db";
@@ -151,11 +153,7 @@ async function main() {
     balancedSpecsPromise.catch(() => undefined);
 
     const [adapters, db] = await Promise.all([import("@rakazo/adapters"), import("@rakazo/db")]);
-    await db.deployMigrations({
-      migrationUrl,
-      dbPackageDir: path.resolve("packages/db"),
-    });
-    await adapters.migrateJobQueue(migrationUrl);
+    await migrateOrRestoreSchema(migrationUrl, db, adapters);
     await db.provisionRuntimeRole(migrationUrl, databaseUrl);
 
     if (integration) {
@@ -401,6 +399,106 @@ async function waitForHealth(url: string, ms: number) {
     await new Promise((r) => setTimeout(r, 200));
   }
   throw new Error(`API health check failed for ${url}: ${last}`);
+}
+
+async function migrateOrRestoreSchema(
+  migrationUrl: string,
+  db: typeof import("@rakazo/db"),
+  adapters: typeof import("@rakazo/adapters"),
+) {
+  const schemaCachePath = process.env.CI_POSTGRES_SCHEMA_CACHE?.trim();
+  const containerName = process.env.CI_POSTGRES_CONTAINER?.trim();
+  const parsed = new URL(migrationUrl);
+  const pgUser = decodeURIComponent(parsed.username) || "postgres";
+  const pgDb = decodeURIComponent(parsed.pathname.replace(/^\//, "")) || "rakazo";
+
+  if (
+    schemaCachePath &&
+    containerName &&
+    existsSync(schemaCachePath) &&
+    statSync(schemaCachePath).size > 0
+  ) {
+    // Policies and grants in the dump reference the NOLOGIN runtime group role.
+    await execDocker(
+      [
+        "exec",
+        containerName,
+        "psql",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-q",
+        "-U",
+        pgUser,
+        "-d",
+        pgDb,
+        "-c",
+        `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${db.RUNTIME_ROLE}') THEN CREATE ROLE ${db.RUNTIME_ROLE} NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE; END IF; END $$;`,
+      ],
+      {},
+    );
+    await execDocker(
+      [
+        "exec",
+        "-i",
+        containerName,
+        "psql",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-q",
+        "-U",
+        pgUser,
+        "-d",
+        pgDb,
+      ],
+      { stdinPath: schemaCachePath },
+    );
+    console.log(`Restored migrated Postgres schema from ${schemaCachePath}`);
+    return;
+  }
+
+  await db.deployMigrations({
+    migrationUrl,
+    dbPackageDir: path.resolve("packages/db"),
+  });
+  await adapters.migrateJobQueue(migrationUrl);
+
+  if (schemaCachePath && containerName) {
+    const tmpPath = `${schemaCachePath}.${process.pid}.tmp`;
+    try {
+      await mkdir(path.dirname(schemaCachePath), { recursive: true });
+      await execDocker(["exec", containerName, "pg_dump", "--no-owner", "-U", pgUser, "-d", pgDb], {
+        stdoutPath: tmpPath,
+      });
+      await rename(tmpPath, schemaCachePath);
+    } catch (error) {
+      await rm(tmpPath, { force: true }).catch(() => undefined);
+      console.warn("Could not write Postgres schema cache:", error);
+    }
+  }
+}
+
+async function execDocker(
+  args: string[],
+  io: { stdinPath?: string; stdoutPath?: string },
+): Promise<void> {
+  const child = spawn("docker", args, {
+    stdio: [io.stdinPath ? "pipe" : "ignore", io.stdoutPath ? "pipe" : "inherit", "inherit"],
+  });
+  const ioTasks: Promise<void>[] = [];
+  if (io.stdinPath && child.stdin) {
+    ioTasks.push(pipeline(createReadStream(io.stdinPath), child.stdin));
+  }
+  if (io.stdoutPath && child.stdout) {
+    ioTasks.push(pipeline(child.stdout, createWriteStream(io.stdoutPath)));
+  }
+  const exited = new Promise<void>((resolve, reject) => {
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`docker ${args.join(" ")} exited with code ${code}`));
+    });
+  });
+  await Promise.all([exited, ...ioTasks]);
 }
 
 main().then(

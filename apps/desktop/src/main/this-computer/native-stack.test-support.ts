@@ -2,6 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { PassThrough } from "node:stream";
+import type { ForkNode, NodeProcess } from "@rakazo/core/node/node-process";
 import type { RunDockerResult } from "./docker-cli.js";
 import { USER_CONTAINER_CLI } from "./mac-runtime.js";
 import type { NativeStackDeps } from "./native-stack.js";
@@ -91,7 +92,10 @@ export function fakeRuntime() {
 
 type FakeRuntime = ReturnType<typeof fakeRuntime>;
 
-export function fakeProcesses(runtime: FakeRuntime) {
+export function fakeProcesses(
+  runtime: FakeRuntime,
+  onMigrate?: (args: string[], env: Record<string, string>) => void,
+) {
   const children: FakeChild[] = [];
   let nextPid = 1000;
   const spawn: SpawnProcess = (_command, args, options) => {
@@ -119,7 +123,23 @@ export function fakeProcesses(runtime: FakeRuntime) {
     }
     return child as unknown as ChildProcess;
   };
-  return { children, spawn };
+  /** The migration runs to completion; the API, worker and web server keep running. */
+  const forkNode: ForkNode = (script) => {
+    const args = [...(script.execArgv ?? []), script.file!, ...script.args];
+    const env = script.env as Record<string, string>;
+    if (!script.file?.endsWith("migrate-database.js"))
+      return spawn("node", args, { cwd: script.cwd, env }) as unknown as NodeProcess;
+    onMigrate?.(args, env);
+    const child = new FakeChild(nextPid++, args, env);
+    setImmediate(() => {
+      child.exitCode = 0;
+      child.stdout.end();
+      child.stderr.end();
+      child.emit("close", 0, null);
+    });
+    return child as unknown as NodeProcess;
+  };
+  return { children, spawn, forkNode };
 }
 
 export const dockerOk = (stdout = ""): RunDockerResult => ({ code: 0, stdout, stderr: "" });
@@ -177,6 +197,7 @@ export function nativeStackTestDeps(
     runtime: FakeRuntime;
     run: NativeStackDeps["run"];
     spawn: SpawnProcess;
+    forkNode: ForkNode;
     allocatePort: () => Promise<number>;
     containerRuntime?: ContainerRuntimeInstaller;
   },
@@ -188,7 +209,7 @@ export function nativeStackTestDeps(
     localWebUrl: "http://127.0.0.1:5173",
     imageTag: "v1.0.0",
     serverBundle: { version: "1.0.0", file: "/bundle.tar.xz" },
-    nodeBinary: "/Applications/Rakazo.app/Contents/MacOS/Rakazo",
+    forkNode: input.forkNode,
     env: { HOME: "/Users/someone" },
     uid: 501,
     run: input.run,
