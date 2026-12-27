@@ -6,7 +6,7 @@ test("Activity can find a failure before the same chat's latest success", async 
 }, testInfo) => {
   await signup(page, `activity-status-${Date.now()}@rakazo.test`, "password12", "Activity");
   await completeOnboarding(page);
-  const composer = page.getByPlaceholder("Message Chief");
+  const composer = page.getByPlaceholder("Message Rakazo");
   const send = page.getByRole("button", { name: "Send", exact: true });
   const earlier = "Which checks could fail this run?";
   const later = "Summarize the launch notes";
@@ -19,12 +19,12 @@ test("Activity can find a failure before the same chat's latest success", async 
 
   await page.getByRole("button", { name: "Activity", exact: true }).click();
   const aside = page.locator("aside").first();
-  const success = aside.getByRole("button", { name: "Chief, Done", exact: true });
+  const success = aside.getByRole("button", { name: "Rakazo, Done", exact: true });
   await expect(success).toContainText(later);
   await aside.getByTestId("sidebar-search-trigger").click();
   await aside.getByRole("button", { name: "Filters", exact: true }).click();
   await chooseOption(page.getByTestId("activity-status-filter"), "Failed");
-  await expect(aside.getByRole("button", { name: "Chief, Failed", exact: true })).toContainText(
+  await expect(aside.getByRole("button", { name: "Rakazo, Failed", exact: true })).toContainText(
     earlier,
   );
   await expect(success).toHaveCount(0);

@@ -662,11 +662,12 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     const attachments = inboundAttachments(message);
     const departures = isDirect ? undefined : platform.departures?.(message.raw);
     const rosterAt = isDirect ? undefined : (platform.rosterAt?.(message.raw) ?? undefined);
+    const senderUnverified = Boolean(platform.transport && !transportVerifiesSender(transport));
     const base: MessagingInboundMessage = {
       type: "message",
       provider: platform.provider,
       ...(transport ? { transport } : {}),
-      ...(transportVerifiesSender(transport) ? {} : { senderUnverified: true as const }),
+      ...(senderUnverified ? { senderUnverified: true as const } : {}),
       handle: message.id,
       ...(edited ? { editId: message.metadata.editedAt?.toISOString() ?? randomUUID() } : {}),
       ...(sentAt && !Number.isNaN(sentAt.getTime()) ? { sentAt } : {}),

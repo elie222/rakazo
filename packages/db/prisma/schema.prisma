@@ -1423,6 +1423,8 @@ model Bot {
   section           BotSection?       @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   archivedAt        DateTime?
   parentBotId       String?
+  primaryForUserId String? @unique
+  proactiveEnabled Boolean @default(false)
   spawnKey          String?
   memoryScope       String?
   parent            Bot?              @relation("BotChildren", fields: [parentBotId], references: [id], onDelete: SetNull)

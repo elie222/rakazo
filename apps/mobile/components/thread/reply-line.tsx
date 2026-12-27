@@ -17,7 +17,7 @@ export function ReplyLine({
   author,
   fallbackText,
   threadTarget,
-  onJump,
+  onViewReplies,
 }: {
   targetId?: string;
   quote?: string;
@@ -25,7 +25,7 @@ export function ReplyLine({
   author: string;
   fallbackText?: string;
   threadTarget?: MobileArtifactTarget;
-  onJump?: (id: string) => void;
+  onViewReplies?: () => void;
 }) {
   if (!targetId && quote == null) return null;
   if (isPageOriginReply({ replyQuote: quote, replyPreview: preview })) return null;
@@ -38,13 +38,9 @@ export function ReplyLine({
   return (
     <Pressable
       accessibilityRole={unavailable ? "text" : "button"}
-      onPress={
-        unavailable
-          ? undefined
-          : () => {
-              if (targetId) onJump?.(targetId);
-            }
-      }
+      accessibilityHint={!unavailable && onViewReplies ? t`View thread` : undefined}
+      hitSlop={5}
+      onPress={unavailable ? undefined : onViewReplies}
       style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 6 }}
     >
       {unavailable ? null : (
@@ -65,6 +61,14 @@ export function ReplyLine({
       >
         {unavailable ? t`Original message unavailable` : `${author}: ${text}`}
       </Text>
+      {!unavailable && onViewReplies ? (
+        <NativeSymbol
+          ios="chevron.forward"
+          android="chevron-forward"
+          size={12}
+          color={tokens.mutedForeground}
+        />
+      ) : null}
     </Pressable>
   );
 }

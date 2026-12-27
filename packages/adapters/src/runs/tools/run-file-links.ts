@@ -1,5 +1,5 @@
 import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
-import { writesGitControlFile } from "@rakazo/core";
+import { writesCommandControlFile } from "@rakazo/core";
 
 /**
  * Prints where a write to $1 lands once links are followed (the nearest existing part resolved,
@@ -32,14 +32,14 @@ while [ "$dir" != / ] && [ "$dir" != . ]; do
 done
 exit 0`;
 
-/** Whether writing `path` would land in git's config or hooks, however the path reaches them. */
-export async function writeReachesGitControlFile(
+/** Whether writing `path` would land in git config/hooks or a shell startup file. */
+export async function writeReachesCommandControlFile(
   sandbox: Pick<SandboxProvider, "execute">,
   computer: ComputerRef,
   path: string,
   context: AdapterContext,
 ): Promise<boolean> {
-  if (writesGitControlFile(path)) return true;
+  if (writesCommandControlFile(path)) return true;
   let stdout = "";
   let exitCode: number | undefined;
   for await (const event of sandbox.execute(
@@ -53,5 +53,5 @@ export async function writeReachesGitControlFile(
   // Unresolved, the write is judged on its path as written.
   if (exitCode !== 0) return false;
   const [target = "", marker] = stdout.split("\n");
-  return writesGitControlFile(target) || marker === "git";
+  return writesCommandControlFile(target) || marker === "git";
 }

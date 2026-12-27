@@ -1,7 +1,7 @@
 {
   "name": "@rakazo/desktop",
   "productName": "Rakazo",
-  "version": "0.44.1",
+  "version": "0.46.0",
   "author": {
     "name": "Rakazo"
   },
@@ -44,7 +44,7 @@
     "afterPack": "./scripts/verify-mac-helpers.cjs",
     "afterSign": "./scripts/verify-fuses.cjs",
     "electronFuses": {
-      "runAsNode": true,
+      "runAsNode": false,
       "enableNodeCliInspectArguments": false,
       "enableEmbeddedAsarIntegrityValidation": true,
       "onlyLoadAppFromAsar": true,

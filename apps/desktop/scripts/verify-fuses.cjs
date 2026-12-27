@@ -3,11 +3,10 @@ const path = require("node:path");
 const { FuseV1Options, getCurrentFuseWire } = require("@electron/fuses");
 const { inspectable } = require("./inspectable-unsigned-build.cjs");
 
-// Kept apart from `build.electronFuses` so removing that config fails the build.
-// RunAsNode stays on: the native stack runs the server on this binary as Node. The NODE_OPTIONS
+// Kept apart from `build.electronFuses` so removing that config fails the build. The NODE_OPTIONS
 // fuse also strips NODE_EXTRA_CA_CERTS, which host commands and the server must keep.
 const expected = (allowInspect) => ({
-  [FuseV1Options.RunAsNode]: true,
+  [FuseV1Options.RunAsNode]: false,
   [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: true,
   [FuseV1Options.EnableNodeCliInspectArguments]: allowInspect,
   [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: true,

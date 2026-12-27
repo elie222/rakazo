@@ -7,9 +7,7 @@ import {
   signup,
 } from "../helpers/helpers";
 
-test("a short reply thread shows one time separator and navigates to its parent", async ({
-  page,
-}, testInfo) => {
+test("a reply opens its thread and keeps the regular composer", async ({ page }, testInfo) => {
   await signup(page, `time-replies-${Date.now()}@rakazo.test`, "password12", "Reply Tester");
   await completeOnboarding(page);
   const botId = activeBotId(page);
@@ -60,8 +58,15 @@ test("a short reply thread shows one time separator and navigates to its parent"
   expect(bubbleBox.x + bubbleBox.width).toBeCloseTo(quoteBox.x + quoteBox.width, 0);
   await expect(transcript.getByTestId("time-separator")).toHaveCount(1);
   await expect(transcript.getByTestId("time-separator")).toContainText("Today");
-  await quote.click();
-  await expect(parent).toBeInViewport();
   await page.mouse.move(0, 0);
   await captureScreenshot(page, testInfo, "time-separator-sent-reply");
+  await quote.click();
+  const header = page.getByTestId("chat-header");
+  await expect(header.getByText("Thread", { exact: true })).toBeVisible();
+  await expect(parent).toBeInViewport();
+  await expect(transcript.getByTestId("reply-parent-preview")).toHaveCount(0);
+  await expect(composer).toBeVisible();
+  await captureScreenshot(page, testInfo, "message-focused-replies");
+  await header.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(quote).toBeVisible();
 });

@@ -234,6 +234,8 @@ export function siblingDeliverySql(
   )`;
 }
 
+type RoutineHistorySource = { routineId: string } | { personalPrefix: string };
+
 /**
  * Group turns use channel inputs and their own outputs, never private thread history.
  * `steeringMessages` is non-empty for a message still waiting for its own run, which the caller
@@ -250,7 +252,7 @@ export async function loadRunHistory(
    * the latest replies of the routine's earlier runs. Both reads start after the thread's
    * compaction cursor.
    */
-  routine?: { routineId: string; earlierResults: number; ownerMessages?: number },
+  routine?: RoutineHistorySource & { earlierResults: number; ownerMessages?: number },
   options?: {
     /**
      * Skip selecting and decrypting `toolHistory` (and its run-owner lookup) when the caller
@@ -335,7 +337,7 @@ export async function loadRunHistory(
           ).map((message) => ({ ...message, toolHistory: null as string | null }));
   const earlier = routine?.earlierResults
     ? await earlierRoutineResults(prisma, run, {
-        routineId: routine.routineId,
+        source: routine,
         limit: routine.earlierResults,
         includeToolHistory,
       })
@@ -482,8 +484,13 @@ export async function loadRunHistoryMessages(...args: Parameters<typeof loadRunH
 async function earlierRoutineResults(
   prisma: PrismaClient,
   run: { id: string; threadId: string; botId: string; userId: string },
-  earlier: { routineId: string; limit: number; includeToolHistory: boolean },
+  earlier: { source: RoutineHistorySource; limit: number; includeToolHistory: boolean },
 ) {
+  const source =
+    "routineId" in earlier.source
+      ? Prisma.sql`r."routineId" = ${earlier.source.routineId}`
+      : Prisma.sql`r.trigger = 'routine' AND r."botId" = ${run.botId}
+        AND starts_with(r."clientNonce", ${earlier.source.personalPrefix})`;
   const latest = await prisma.$queryRaw<Array<{ id: string }>>`
     SELECT last_reply.id FROM runs r
     CROSS JOIN LATERAL (
@@ -493,7 +500,7 @@ async function earlierRoutineResults(
       ORDER BY m.seq DESC
       LIMIT 1
     ) last_reply
-    WHERE r."routineId" = ${earlier.routineId} AND r."threadId" = ${run.threadId}
+    WHERE ${source} AND r."threadId" = ${run.threadId}
       AND r.id <> ${run.id} AND r.status = 'completed' AND r."userId" = ${run.userId}
     ORDER BY r."createdAt" DESC
     LIMIT ${earlier.limit}`;
