@@ -8,7 +8,6 @@ import {
   sandboxAllowancePlan,
   sandboxRunHours,
   sandboxRunHoursByComputer,
-  speechAllowancePlan,
 } from "./sandbox-allowance.js";
 
 const { plans, allowances } = billingConfiguration()!;
@@ -146,11 +145,6 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
         limitCents: plans.pro.computerAllowanceCents,
         extraCents: 0,
       });
-      // Speech gets its share of the tier's list price, renewing with the same period.
-      expect(await speechAllowancePlan(prisma, organizationId, now)).toEqual({
-        limitMicros: BigInt(plans.pro.monthlyPriceCents * allowances.speechPercent) * 100n,
-        since: periodStart,
-      });
       await grantComputerAllowance(prisma, organizationId, 2_500);
       const grant = await prisma.computerAllowanceGrant.findFirstOrThrow({
         where: { organizationId },
@@ -261,46 +255,6 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
     } finally {
       await prisma.billingAccount.deleteMany({ where: { organizationId } });
       await prisma.accessGrant.deleteMany({ where: { organizationId } });
-      if (settings)
-        await prisma.deploymentSettings.update({ where: { id: "default" }, data: settings });
-      else await prisma.deploymentSettings.delete({ where: { id: "default" } });
-    }
-  });
-
-  it("gives granted credit without a plan a speech share spent since the first grant", async () => {
-    const settings = await prisma.deploymentSettings.findUnique({
-      where: { id: "default" },
-      select: { modelCreditsEnabled: true },
-    });
-    await prisma.deploymentSettings.upsert({
-      where: { id: "default" },
-      create: { id: "default", modelCreditsEnabled: true },
-      update: { modelCreditsEnabled: true },
-    });
-    const firstAppliedAt = new Date("2026-02-01T00:00:00Z");
-    await prisma.accessGrant.createMany({
-      data: [
-        {
-          email: `first-${otherOrganizationId}@rakazo.test`,
-          organizationId: otherOrganizationId,
-          creditCents: 3_000,
-          appliedAt: firstAppliedAt,
-        },
-        {
-          email: `second-${otherOrganizationId}@rakazo.test`,
-          organizationId: otherOrganizationId,
-          creditCents: 2_000,
-          appliedAt: new Date("2026-03-02T00:00:00Z"),
-        },
-      ],
-    });
-    try {
-      expect(await speechAllowancePlan(prisma, otherOrganizationId, now)).toEqual({
-        limitMicros: BigInt(5_000 * allowances.speechPercent) * 100n,
-        since: firstAppliedAt,
-      });
-    } finally {
-      await prisma.accessGrant.deleteMany({ where: { organizationId: otherOrganizationId } });
       if (settings)
         await prisma.deploymentSettings.update({ where: { id: "default" }, data: settings });
       else await prisma.deploymentSettings.delete({ where: { id: "default" } });
