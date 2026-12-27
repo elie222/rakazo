@@ -58,7 +58,7 @@ async function messageMatch(
   textOnly: boolean,
 ): Promise<MessageMatch> {
   const literalPatterns = quoteForms(query).map((form) => `%${escapeJsonSearchWildcards(form)}%`);
-  const shownPattern = shownTextPattern(query);
+  const words = shownWords(query);
   const any = (predicates: Prisma.Sql[]) => Prisma.sql`(${Prisma.join(predicates, " OR ")})`;
   const plaintext = any(
     literalPatterns.map((pattern) => Prisma.sql`m.blocks::text ILIKE ${pattern}`),
@@ -75,12 +75,14 @@ async function messageMatch(
   const pairs = indexed(pairTokens);
   const plaintextRow = Prisma.sql`(${UNINDEXED_MESSAGE} AND ${plaintext})`;
   if (textOnly) {
-    const shown = Prisma.sql`m.blocks::text ILIKE ${shownPattern}`;
-    const sameRows = !prefixTokens.length && literalPatterns.every((p) => p === shownPattern);
+    const pattern = words.map((word) => [...word].join(WORD_FORMATTING)).join(".*");
+    const shown = Prisma.sql`m.blocks::text ~* ${pattern}`;
+    // One plain word is found as typed too, so a second read would only repeat it.
+    if (!prefixTokens.length && words[0] === query) return { sql: shown, ...CANDIDATES };
     return {
       sql: any([...prefixes, ...pairs, plaintextRow]),
       // The newest messages again, for text the index or the stored Markdown splits up.
-      also: sameRows ? undefined : any([INDEXED_MESSAGE, shown]),
+      also: any([INDEXED_MESSAGE, shown]),
       ...CANDIDATES,
     };
   }
@@ -95,15 +97,17 @@ async function messageMatch(
   };
 }
 
+/** Bold, italics, strikethrough and code can start or end inside a word; underscores cannot. */
+const WORD_FORMATTING = "[*~`]*";
+
 /**
- * The query's words in order, whatever Markdown or link target stands between them. Scripts
- * without letter case, such as Han, may not space their words, so each letter counts as one.
- * An accented letter is left open, as text may store the accent on its own.
+ * The query's words, which may have any Markdown or link target between them. Scripts without
+ * letter case, such as Han, may not space their words, so each letter counts as one. An accented
+ * letter is left out, as text may store the accent on its own.
  */
-function shownTextPattern(query: string): string {
+function shownWords(query: string): string[] {
   const plain = query.normalize("NFD").replace(/[\p{Lu}\p{Ll}]\p{M}+/gu, " ");
-  const words = plain.match(/[\p{Lu}\p{Ll}\p{N}]+|\p{L}\p{M}*/gu) ?? [];
-  return `%${words.join("%")}%`;
+  return plain.match(/[\p{Lu}\p{Ll}\p{N}]+|\p{L}\p{M}*/gu) ?? [];
 }
 
 interface MessageScope {

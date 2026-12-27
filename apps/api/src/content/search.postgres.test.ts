@@ -603,4 +603,52 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
       for (const kind of ["routine", "conversation"] as const)
         expect(await search('"', kind)).toEqual([]);
     }));
+
+  it("finds a word that is partly formatted, however many newer names only look like it", () =>
+    system(async () => {
+      // A space that never had a key searches the stored text alone.
+      const keyless = await off.prisma.space.create({
+        data: { id: `keyless-${suffix}`, organizationId, name: "Keyless" },
+      });
+      for (const [db, space] of [
+        [off, keyless.id],
+        [on, spaceId],
+      ] as const) {
+        const { prisma } = db;
+        const owner = { spaceId: space, userId };
+        const bot = await prisma.bot.create({ data: { ...owner, name: "Split", color: "ink" } });
+        const thread = await prisma.thread.create({ data: { ...owner, botId: bot.id } });
+        const write = (text: string) =>
+          createThreadMessage(prisma, {
+            threadId: thread.id,
+            role: "bot",
+            botId: bot.id,
+            blocks: [{ kind: "text", text }],
+          });
+        const plain = await write("a notebook");
+        const bold = await write("my note**book** here");
+        const struck = await write("a `pre`fix and ~~un~~tidy text");
+        const find = async (query: string) =>
+          (
+            await querySpaceSearch(prisma, { ...actor, spaceId: space }, query, undefined, {
+              botId: bot.id,
+            })
+          ).map((hit) => hit.messageId);
+        expect(await find("notebook")).toEqual([bold.id, plain.id]);
+        expect(await find("my notebook here")).toEqual([bold.id]);
+        expect(await find("prefix and untidy")).toEqual([struck.id]);
+        if (db === on) continue;
+        await prisma.message.createMany({
+          data: Array.from({ length: 501 }, (_, index) => ({
+            threadId: thread.id,
+            seq: 100 + index,
+            role: "bot",
+            botId: bot.id,
+            blocks: [{ kind: "text", text: "the note_book field" }],
+            createdAt: new Date(struck.createdAt.getTime() + index + 1),
+          })),
+        });
+        expect(await find("notebook")).toEqual([bold.id, plain.id]);
+      }
+    }));
 });
