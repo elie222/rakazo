@@ -34,6 +34,7 @@ const SpaceBotSchema = ListedBotSchema.pick({
   access: true,
   canEdit: true,
   canManageAccess: true,
+  isPrimary: true,
 });
 export type SpaceBot = z.infer<typeof SpaceBotSchema>;
 
