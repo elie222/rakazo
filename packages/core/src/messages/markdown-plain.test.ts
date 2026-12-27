@@ -598,8 +598,8 @@ describe("plainTextFromMarkdown on text made to be slow", () => {
     ["fences that only another kind closes", "~~~x\n```\n"],
   ])("reads %s in one pass", (_name, part) => {
     const source = `<${part.repeat(Math.ceil(95_000 / part.length))} TAIL_MARKER`;
-    for (const onScreen of [false, true])
-      expectLinearTime(() => plainTextFromMarkdown(source, { maxSource: Infinity, onScreen }));
+    for (const drawAddress of [undefined, (address: string) => address])
+      expectLinearTime(() => plainTextFromMarkdown(source, { maxSource: Infinity, drawAddress }));
   });
 
   it("reads links nested past any call stack", () => {

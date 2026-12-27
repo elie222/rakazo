@@ -1,4 +1,4 @@
-import { decodeHtmlEntities, linkLabel } from "@rakazo/contracts";
+import { decodeHtmlEntities } from "@rakazo/contracts";
 
 const PAYLOAD_MARK = "\uE000";
 /**
@@ -11,15 +11,15 @@ const MAX_PREVIEW_SOURCE = 4_096;
 /**
  * Markdown source → a single plain line for previews and notifications.
  * `maxSource` caps how much source is read; a caller that converts content the
- * user explicitly asked for, one line at a time, can raise it. `onScreen` gives the words a chat
- * draws: tags as typed, web addresses by their label, and no image descriptions.
+ * user explicitly asked for, one line at a time, can raise it. `drawAddress` gives the words
+ * a chat draws: web addresses as it returns them, tags as typed, and no image descriptions.
  */
 export function plainTextFromMarkdown(
   markdown: string,
   {
     maxSource = MAX_PREVIEW_SOURCE,
-    onScreen = false,
-  }: { maxSource?: number; onScreen?: boolean } = {},
+    drawAddress,
+  }: { maxSource?: number; drawAddress?: (address: string) => string } = {},
 ): string {
   // Fixed one-char tokens: literal mark characters are stashed first so tokens
   // never collide, and token length stays constant regardless of input — an
@@ -57,14 +57,14 @@ export function plainTextFromMarkdown(
   // Autolinks may contain stashed escapes; flatten only those literal payloads.
   const address = (url: string) => {
     const literal = restore(url);
-    return stash(onScreen ? linkLabel(literal, literal) : literal);
+    return stash(drawAddress ? drawAddress(literal) : literal);
   };
-  text = takeLinks(text, onScreen)
+  text = takeLinks(text, Boolean(drawAddress))
     .replace(/<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*)>/g, (_match, url: string) => address(url))
     .replace(/<([^<>\s]+)>/g, (match, email: string) =>
       isEmail(email) ? stash(restore(email)) : match,
     );
-  if (onScreen) text = text.replace(BARE_URL, address);
+  if (drawAddress) text = text.replace(BARE_URL, address);
   else text = stripHtmlTags(text);
   text = stripUnderscoreEmphasis(text);
   // Table rows keep only their cells; a separator row is pure syntax.
@@ -75,9 +75,10 @@ export function plainTextFromMarkdown(
   // Emphasis needs CommonMark flanking: the opener is followed by a non-space
   // and the closer is preceded by one, so `2 * y * 3` and `2 ** 3 ** 4` keep
   // their operators. A preview that is only an empty marker pair stays empty.
-  text = flattenTableRows(text, onScreen ? " " : ", ")
+  text = flattenTableRows(text, drawAddress ? " " : ", ")
     .replace(/^\s*(?:\*\*[ \t]*\*\*|\*[ \t]+\*)\s*$/, "")
-    .replace(/.+/g, stripBold)
+    // An opener that nothing closes takes the rest of its line, so later ones do not search it again.
+    .replace(/\*\*(?=\S)(?:(.*?\S)\*\*|.*)/g, (match, bold?: string) => bold ?? match)
     .replace(/(\*)(?=\S)([^*\n]*[^*\s])\1/g, "$2")
     .replace(/~~(.*?)~~/g, "$1");
   // Entities decode last, outside stashed code, so `&amp;` in code stays literal.
@@ -96,23 +97,6 @@ export const BARE_URL =
 function isEmail(text: string): boolean {
   const at = text.indexOf("@", 1);
   return at > 0 && text.lastIndexOf(".", text.length - 2) > at + 1;
-}
-
-/** Drops each `**` pair on a line. An opener without a closer ends the line's search. */
-function stripBold(line: string): string {
-  const opener = /\*\*(?=\S)/g;
-  const closer = /\S\*\*/g;
-  let out = "";
-  let from = 0;
-  for (let open = opener.exec(line); open; open = opener.exec(line)) {
-    closer.lastIndex = open.index + 2;
-    const close = closer.exec(line);
-    if (!close) break;
-    out += line.slice(from, open.index) + line.slice(open.index + 2, close.index + 1);
-    from = close.index + 3;
-    opener.lastIndex = from;
-  }
-  return out + line.slice(from);
 }
 
 const TABLE_ROW = /^\s*\|(.+)\|\s*$/;

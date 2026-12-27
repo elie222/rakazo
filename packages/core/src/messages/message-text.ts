@@ -64,8 +64,12 @@ function comparableLine(text: string): string {
   return text.normalize("NFC").replace(/\s+/g, " ");
 }
 
+function drawAddress(address: string): string {
+  return linkLabel(address, address);
+}
+
 function readMarkdown(text: string): string {
-  return plainTextFromMarkdown(text, { maxSource: Infinity, onScreen: true });
+  return plainTextFromMarkdown(text, { maxSource: Infinity, drawAddress });
 }
 
 /** A person's text as typed, with web addresses as their bubble shows them. */
@@ -78,7 +82,7 @@ function typedText(text: string): string {
         return host ? `${label} (${host})` : link;
       },
     )
-    .replace(BARE_URL, (address) => linkLabel(address, address));
+    .replace(BARE_URL, drawAddress);
 }
 
 /**
