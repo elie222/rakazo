@@ -12,7 +12,7 @@ import {
   codexComputeResidency,
   oauthCredentialAccountId,
 } from "../../../runtime/pi/models/model-auth-resolution.js";
-import { CHATGPT_LIVE_VOICES, openAIVoice } from "../../../voice/openai-voices.js";
+import { chatGptVoiceId } from "../../../voice/openai-voices.js";
 import type { RealtimeSocketHandle } from "../../../voice/realtime-ws.js";
 import { openRealtimeSocket } from "../../../voice/realtime-ws.js";
 import { VoiceProviderUnavailableError } from "../../../voice/voice-http.js";
@@ -222,7 +222,7 @@ async function openSession(
         session: {
           model,
           instructions: delegation.instructions,
-          audio: { output: { voice: openAIVoice(request.voiceId, CHATGPT_LIVE_VOICES, "cove") } },
+          audio: { output: { voice: chatGptVoiceId(request.voiceId) } },
           delegation: { type: "client" },
         },
       }),
