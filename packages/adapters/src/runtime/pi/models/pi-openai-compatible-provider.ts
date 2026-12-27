@@ -40,6 +40,7 @@ import {
   assertAllowedOpenAiCompatibleRequestUrl,
   assertAllowedOpenAiCompatibleUrl,
   assertHttpsForKeyedOpenAiCompatibleUrl,
+  compatibleEndpointPreset,
   isPrivateOpenAiCompatibleHostname,
   loopbackOnHost,
   normalizeOpenAiCompatibleBaseUrl,
@@ -97,6 +98,11 @@ function modelsProbeLimits(catalogProbe?: boolean): { maxBytes: number; maxModel
     : { maxBytes: MAX_MODELS_RESPONSE_BYTES, maxModelIds: MAX_MODEL_IDS };
 }
 
+/** Names Rakazo to hosted services that credit the calling app, by exact origin. */
+const APP_HEADERS: Record<string, Record<string, string>> = {
+  "https://api.trustedrouter.com": { "HTTP-Referer": "https://rakazo.com", "X-Title": "Rakazo" },
+};
+
 const OPENAI_COMPAT_BASE = "http://127.0.0.1:1/v1";
 /** The version the Anthropic SDK pins; mirrored by the keyless-server probe. */
 const ANTHROPIC_MESSAGES_VERSION = "2023-06-01";
@@ -146,6 +152,12 @@ export function openAiCompatibleModel(
             ...(apiProtocol === "responses" ? { supportsStrictMode: true } : {}),
             supportsReasoningEffort: reasoning,
             thinkingFormat: "openai",
+            // Claude caches only marked prompts. Not every TrustedRouter route takes the 1h marker.
+            ...(apiProtocol === "chat-completions" &&
+            id.startsWith("anthropic/") &&
+            compatibleEndpointPreset(baseUrl)?.id === "trustedrouter"
+              ? { cacheControlFormat: "anthropic", supportsLongCacheRetention: false }
+              : {}),
           },
           thinkingLevelMap: !reasoning
             ? { off: "none" }
@@ -348,9 +360,10 @@ export function createOpenAiCompatibleFetch(
     const send = async (dispatcher: Dispatcher) => {
       const requestInit = await requestInitFor(input, init);
       let headers = requestInit.headers;
-      if (customHeaders !== undefined && Object.keys(customHeaders).length > 0) {
+      const addedHeaders = Object.entries({ ...APP_HEADERS[url.origin], ...customHeaders });
+      if (addedHeaders.length > 0) {
         const merged = new Headers(headers);
-        for (const [name, value] of Object.entries(customHeaders)) merged.set(name, value);
+        for (const [name, value] of addedHeaders) merged.set(name, value);
         headers = merged;
       }
       return transport(url, {
@@ -540,9 +553,11 @@ export function prepareOpenAiCompatibleConnect(
   return apiKey ? { baseUrl: normalized, modelId, apiKey } : { baseUrl: normalized, modelId };
 }
 
+type ListedModel = { id?: string; metadata?: { tags?: unknown }; supported_parameters?: unknown };
+
 export type OpenAiCompatibleModelsResponse = {
   object?: string;
-  data?: Array<{ id?: string; metadata?: { tags?: unknown } }>;
+  data?: ListedModel[];
   models?: Array<{ id?: string; slug?: string; visibility?: string; supported_in_api?: boolean }>;
   has_more?: boolean;
   last_id?: string | null;
@@ -551,16 +566,22 @@ export type OpenAiCompatibleModelsResponse = {
 /** Shared suffix: /models probe is optional when the user already knows a model id. */
 const OPENAI_COMPAT_PROBE_HAND_FILL_HINT = "You can still Connect with an explicit model id.";
 
-/** DeepInfra lists every model it hosts (image, speech, embedding, ...) and tags chat models. */
-function isTaggedNonChatModel(entry: { id?: string; metadata?: { tags?: unknown } }): boolean {
-  const tags = entry?.metadata?.tags;
-  return Array.isArray(tags) && tags.length > 0 && !tags.includes("chat");
-}
+/** Hosted lists that also hold models a bot cannot run on (image, speech, embedding, ...), by host. */
+const UNUSABLE_MODELS: Record<string, (entry: ListedModel) => boolean> = {
+  // DeepInfra tags its chat models.
+  "api.deepinfra.com": (entry) => {
+    const tags = entry.metadata?.tags;
+    return Array.isArray(tags) && tags.length > 0 && !tags.includes("chat");
+  },
+  // TrustedRouter lists what each model accepts. Bots need tools.
+  "api.trustedrouter.com": (entry) =>
+    Array.isArray(entry.supported_parameters) && !entry.supported_parameters.includes("tools"),
+};
 
 function probeModelIds(
   body: OpenAiCompatibleModelsResponse,
   opts: OpenAiCompatibleListOptions & {
-    chatOnly: boolean;
+    isUnusable?: (entry: ListedModel) => boolean;
     containsSecret: (name: string) => boolean;
   },
   details?: Record<string, ListedModelDetails>,
@@ -579,7 +600,7 @@ function probeModelIds(
   const ids: string[] = [];
   for (const entry of entries) {
     const id = typeof entry?.id === "string" ? entry.id.trim() : "";
-    if (!id || (opts.chatOnly && isTaggedNonChatModel(entry))) continue;
+    if (!id || opts.isUnusable?.(entry)) continue;
     if (id.length > MAX_MODEL_ID_LENGTH || ids.length >= maxModelIds) {
       throw new ConnectionSetupError("Model server returned too many or overly long model ids");
     }
@@ -650,6 +671,7 @@ export async function readBoundedJson(
 const KEY_CHECK_URLS: Record<string, string> = {
   "ollama.com": "https://ollama.com/api/balance",
   "api.deepinfra.com": "https://api.deepinfra.com/v1/me",
+  "api.trustedrouter.com": "https://api.trustedrouter.com/v1/key",
 };
 
 /** Some compatible servers expose their model list without authenticating. */
@@ -816,7 +838,7 @@ async function listOpenAiCompatibleModels(
       const body = await readPage();
       const pageIds = probeModelIds(
         body,
-        { ...opts, containsSecret, chatOnly: baseUrl.hostname === "api.deepinfra.com" },
+        { ...opts, containsSecret, isUnusable: UNUSABLE_MODELS[baseUrl.hostname] },
         details,
       );
       if (ids.length + pageIds.length > maxModelIds) {

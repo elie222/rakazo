@@ -224,8 +224,9 @@ missing provider evidence into a zero-cost settlement.
 
 OpenRouter inference requests include the normal Rakazo user ID in `user`, `HTTP-Referer`
 (`https://rakazo.com`), and `X-OpenRouter-Title` (`Rakazo`). These values are sent only to OpenRouter's
-HTTPS inference endpoints, never to compatible custom hosts. Recovery uses the existing configured
-deployment credential; no Redis or external accounting service is required.
+HTTPS inference endpoints, never to compatible custom hosts. The one exception is TrustedRouter, whose
+API gets the same `HTTP-Referer` and `X-Title` (`Rakazo`), but no user ID. Recovery uses the existing
+configured deployment credential; no Redis or external accounting service is required.
 
 ## Stripe setup
 
