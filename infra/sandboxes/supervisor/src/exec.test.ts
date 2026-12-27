@@ -1,7 +1,8 @@
-import { Readable } from "node:stream";
+import { Duplex, Readable } from "node:stream";
+import { deferred } from "@rakazo/core/test-async";
 import type Docker from "dockerode";
 import { expect, it } from "vitest";
-import { runContainerCommand } from "./exec.js";
+import { runContainerCommand, runFileHelper, writeContainerFile } from "./exec.js";
 
 function frame(type: number, payload: string | Buffer) {
   const bytes = Buffer.from(payload);
@@ -65,3 +66,99 @@ it("retains complete large output for non-streaming callers", async () => {
   const result = await runContainerCommand(computer([frame(1, screenshot)]), ["test"]);
   expect(result.stdout).toBe(screenshot);
 });
+
+it("stops reading as soon as combined Docker output exceeds the budget", async () => {
+  const first = frame(1, "ok");
+  const second = frame(2, "☃");
+  const stream = new Readable({ read() {} });
+  const container = {
+    exec: async () => ({ start: async () => stream }),
+    stats: async () => ({}),
+  } as unknown as Docker.Container;
+  const result = runContainerCommand(container, ["test"], {
+    maxOutputBytes: first.length + second.length - 1,
+  });
+  stream.push(first);
+  stream.push(second);
+  await expect(result).rejects.toThrow("exceeds the byte limit");
+  expect(stream.destroyed).toBe(true);
+});
+
+it("closes a waiting file helper when the request is cancelled", async () => {
+  const controller = new AbortController();
+  const stream = new Readable({
+    read() {
+      controller.abort();
+    },
+  });
+  const container = {
+    exec: async () => ({ start: async () => stream }),
+    stats: async () => ({}),
+  } as unknown as Docker.Container;
+  await expect(runFileHelper(container, "pass", [], controller.signal)).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  expect(stream.destroyed).toBe(true);
+});
+
+it("finishes binary file input before reading the helper result", async () => {
+  const input: Buffer[] = [];
+  const stream = new Duplex({
+    read() {},
+    write(chunk, _encoding, done) {
+      input.push(chunk);
+      done();
+    },
+    final(done) {
+      this.push(null);
+      done();
+    },
+  });
+  const container = {
+    exec: async () => ({ start: async () => stream, inspect: async () => ({ ExitCode: 0 }) }),
+  } as unknown as Docker.Container;
+  const bytes = Buffer.from([0, 255, 42]);
+  await writeContainerFile(container, "/home/rakazo/file", bytes, new AbortController().signal);
+  expect(Buffer.concat(input)).toEqual(bytes);
+});
+
+it.each(["exec", "start", "inspect"])(
+  "cancels a file request stalled in Docker %s",
+  async (stage) => {
+    const controller = new AbortController();
+    const pending = deferred<void>();
+    const reached = deferred<void>();
+    const stream = Readable.from([]);
+    const wait = async (name: string) => {
+      if (name === stage) {
+        reached.resolve();
+        await pending.promise;
+      }
+    };
+    const container = {
+      exec: async () => {
+        await wait("exec");
+        return {
+          start: async () => {
+            await wait("start");
+            return stream;
+          },
+          inspect: async () => {
+            await wait("inspect");
+            return { ExitCode: 0 };
+          },
+        };
+      },
+      stats: async () => ({}),
+    } as unknown as Docker.Container;
+    const result = runFileHelper(container, "pass", [], controller.signal);
+    await reached.promise;
+    controller.abort();
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+    pending.resolve();
+    if (stage === "start") {
+      await new Promise<void>((resolve) => stream.once("close", resolve));
+      expect(stream.destroyed).toBe(true);
+    }
+  },
+);

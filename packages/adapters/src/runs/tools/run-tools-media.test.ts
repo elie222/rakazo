@@ -3,6 +3,7 @@ import { FakeMediaGenerationProvider } from "../../media/media-generation-provid
 import { IMAGE_EDITS_UNAVAILABLE } from "../../media/media-generation-tools.js";
 import { aiRecipient } from "../../models/ai-consent.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { fakePrisma } from "../executor/executor.test-support.js";
 import type { ToolCall } from "./run-tool-gate.js";
 import { attachedSourceImages, callMediaTool } from "./run-tools-files.js";
 
@@ -42,10 +43,15 @@ function setup(
     generated?: boolean;
     /** The run can use a computer. */
     computer?: boolean;
+    /** Organization is currently on a free trial (blocks hosted media). */
+    trial?: boolean;
+    /** Trigger for the run. */
+    trigger?: string;
   } = {},
 ) {
   const provider = new FakeMediaGenerationProvider();
   Object.assign(provider.capabilities, { imageEdits: options.imageEdits ?? true });
+  if (options.trial) Object.assign(provider.prices, { imageMicros: 50_000 });
   const rows: Record<string, { mimeType: string; storageKey: string; botId?: string }> = {
     original: { mimeType: "image/jpeg", storageKey: "key-original" },
     marked: { mimeType: "image/png", storageKey: "key-marked" },
@@ -60,6 +66,7 @@ function setup(
     id: string;
     threadId: string;
     runId?: string;
+    role?: string;
     blocks: unknown[];
   }[] = [
     {
@@ -95,23 +102,74 @@ function setup(
             : await picture(key);
   });
   const copyEarlierFiles = vi.fn();
+  const publishedBlocks: unknown[][] = [];
   const readFile = vi.fn(async (_computer: unknown, path: string) => {
     if (!path.endsWith("frame.png")) throw new Error("not found");
     return picture("key-marked");
   });
   const ctx = {
     deps: {
-      prisma: {
+      events: { notify: vi.fn(async () => {}) },
+      prisma: fakePrisma({
+        deploymentSettings: {
+          findUnique: vi.fn(async () => ({ modelCreditsEnabled: Boolean(options.trial) })),
+        },
+        space: {
+          findUnique: vi.fn(async () => ({ organizationId: "org-1" })),
+        },
+        organization: {
+          findUnique: vi.fn(async () => ({
+            billing: {
+              status: options.trial ? "trialing" : "active",
+              cancelAtPeriodEnd: false,
+              byokTier: "standard",
+              byokInterval: "month",
+              byokPriceCents: 2000,
+              creditAmountCents: null,
+              currentPeriodStartsAt: new Date(),
+              currentPeriodEndsAt: new Date(Date.now() + 7 * 86_400_000),
+            },
+          })),
+        },
+        mediaCharge: {
+          aggregate: vi.fn(async () => ({ _sum: { amountMicros: 0 } })),
+        },
+        thread: {
+          update: vi.fn(async () => ({ nextMessageSeq: 2, nextEventSeq: 2, spaceId: "space" })),
+        },
+        run: {
+          findUnique: vi.fn(async () => ({ status: "running" })),
+        },
         message: {
+          create: vi.fn(
+            async ({
+              data,
+            }: {
+              data: { threadId: string; runId?: string; role?: string; blocks: unknown[] };
+            }) => {
+              publishedBlocks.push(data.blocks);
+              const created = { id: `msg-${publishedBlocks.length}`, seq: 1, ...data };
+              messages.push(created);
+              return created;
+            },
+          ),
+          update: vi.fn(
+            async ({ where, data }: { where: { id: string }; data: { blocks: unknown[] } }) => {
+              const target = messages.find((message) => message.id === where.id);
+              if (target) target.blocks = data.blocks;
+              return target ?? { id: where.id, blocks: data.blocks };
+            },
+          ),
           findMany: vi.fn(
             async ({
               where,
             }: {
-              where: { threadId: string; runId?: string; id?: { in: string[] } };
+              where: { threadId: string; runId?: string; role?: string; id?: { in: string[] } };
             }) =>
               messages.filter(
                 (message) =>
                   message.threadId === where.threadId &&
+                  (!where.role || (message.role ?? "user") === where.role) &&
                   (where.id ? where.id.in.includes(message.id) : message.runId === where.runId),
               ),
           ),
@@ -122,6 +180,7 @@ function setup(
           ),
         },
         externalEffect: {
+          findMany: vi.fn(async () => []),
           findFirst: vi.fn(async () =>
             options.generated
               ? {
@@ -165,7 +224,7 @@ function setup(
             },
           ),
         },
-      },
+      }),
       artifacts: { get },
       sandbox: { readFile },
     },
@@ -178,8 +237,17 @@ function setup(
       userId: "owner",
       botId: "bot",
       threadId: "thread",
-      trigger: options.helper ? "helper" : "user",
+      trigger: options.trigger ?? (options.helper ? "helper" : "user"),
       sourceMessageId: options.helper ? "card" : "message",
+    },
+    state: {
+      lease: {
+        valid: true,
+        completed: false,
+        retainComputer: false,
+        renewedAt: 0,
+        handedBack: false,
+      },
     },
     thread: { id: "thread", groupId: null, historyCompactionGeneration: 0 },
     source: {},
@@ -212,6 +280,7 @@ function setup(
     get,
     readFile,
     copyEarlierFiles,
+    publishedBlocks,
     images: () => attachedSourceImages(ctx),
   };
 }
@@ -438,5 +507,25 @@ describe("generate_image on a computer", () => {
       artifactId: "generated",
     });
     expect(copyEarlierFiles).not.toHaveBeenCalled();
+  });
+});
+
+describe("trial media refusal card", () => {
+  it("posts one inline trial_upgrade card per interactive run when media is blocked on a trial", async () => {
+    const { call, publishedBlocks } = setup({ hosted: true, trial: true });
+    const first = await call({ prompt: "a cat" });
+    const second = await call({ prompt: "a dog" });
+    expect(first).toEqual({
+      error:
+        "Image and video generation is unavailable during a trial. It starts with the paid plan.",
+    });
+    expect(second).toEqual(first);
+    expect(publishedBlocks).toEqual([[{ kind: "trial_upgrade", feature: "media" }]]);
+  });
+
+  it("does not post a trial_upgrade card during unattended routine runs", async () => {
+    const { call, publishedBlocks } = setup({ hosted: true, trial: true, trigger: "routine" });
+    await call({ prompt: "a cat" });
+    expect(publishedBlocks).toEqual([]);
   });
 });

@@ -371,15 +371,17 @@ export function GroupSettings({
             {pages}
           </section>
         ) : null}
-        <Button
-          variant="destructive-secondary"
-          className="mt-4 w-full"
-          disabled={saving}
-          onClick={() => setConfirmingDelete(true)}
-        >
-          <Trash2 data-icon="inline-start" />
-          <Trans>Delete group</Trans>
-        </Button>
+        {(group.canDelete ?? true) ? (
+          <Button
+            variant="destructive-secondary"
+            className="mt-4 w-full"
+            disabled={saving}
+            onClick={() => setConfirmingDelete(true)}
+          >
+            <Trash2 data-icon="inline-start" />
+            <Trans>Delete group</Trans>
+          </Button>
+        ) : null}
         {confirmingDelete ? (
           <DeleteItemDialog
             item={group}

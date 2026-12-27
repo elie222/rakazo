@@ -304,4 +304,27 @@ export const HE_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "לא ניתן להתחבר אל {host}",
   "Reconnecting…": "מתחבר מחדש…",
   "Switch server": "החלפת שרת",
+  "Let bots on {host} use Calendar?": "לאפשר לבוטים ב-{host} להשתמש בלוח השנה?",
+  "They can read your events and add new ones.": "הם יוכלו לקרוא את האירועים שלך ולהוסיף חדשים.",
+  "Let bots on {host} use Reminders?": "לאפשר לבוטים ב-{host} להשתמש בתזכורות?",
+  "They can read your reminders, add new ones and mark them done.":
+    "הם יוכלו לקרוא את התזכורות שלך, להוסיף חדשות ולסמן אותן כבוצעו.",
+  "Let bots on {host} use Notes?": "לאפשר לבוטים ב-{host} להשתמש בפתקים?",
+  "They can read your notes and create new ones.": "הם יוכלו לקרוא את הפתקים שלך וליצור חדשים.",
+  "Let bots on {host} use Messages?": "לאפשר לבוטים ב-{host} להשתמש בהודעות?",
+  "They can read your texts. You approve each text before it is sent.":
+    "הם יוכלו לקרוא את ההודעות שלך. כל הודעה נשלחת רק אחרי אישור שלך.",
+  "Let bots on {host} use Contacts?": "לאפשר לבוטים ב-{host} להשתמש באנשי הקשר?",
+  "They can search your contacts.": "הם יוכלו לחפש באנשי הקשר שלך.",
+  "Let bots on {host} use Mail?": "לאפשר לבוטים ב-{host} להשתמש בדואר?",
+  "They can search and read your email and save drafts.":
+    "הם יוכלו לחפש ולקרוא את הדוא״ל שלך ולשמור טיוטות.",
+  "Let bots on {host} see this Mac’s location?":
+    "לאפשר לבוטים ב-{host} לראות את המיקום של ה-Mac הזה?",
+  "They can see where this Mac is.": "הם יוכלו לראות איפה ה-Mac הזה נמצא.",
+  "You can revoke access from the app menu.": "אפשר לבטל את הגישה מתפריט האפליקציה.",
+  "Send this text to {recipient}?": "לשלוח את ההודעה הזו אל {recipient}?",
+  "From a bot on {host}": "מבוט ב-{host}",
+  Send: "שליחה",
+  "Revoke Mac App Access": "ביטול הגישה ליישומי Mac",
 };

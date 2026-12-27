@@ -338,6 +338,7 @@ describe("the stored binding", () => {
         : options.page;
     const tx = {
       page: { findFirst: vi.fn(async () => page) },
+      spaceMember: { findFirst: vi.fn(async () => ({ userId: "owner" })) },
       pageVersion: {
         findUnique: vi.fn(async () =>
           options.source === null

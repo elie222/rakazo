@@ -48,6 +48,7 @@ export function useRoutineEditor({
   refreshThread,
   openGroup,
   setPanel,
+  onConnectApps,
   messagingIdentities,
   chatConnections,
   messagingProviders,
@@ -67,6 +68,7 @@ export function useRoutineEditor({
   refreshThread: (botId: string) => Promise<ThreadSnapshot>;
   openGroup: (groupId: string) => void;
   setPanel: (panel: Panel) => void;
+  onConnectApps?: () => void;
 }) {
   const { t } = useLingui();
   const [routineDraft, setRoutineDraft] = useState<RoutineDraftState>(emptyRoutineDraftState());
@@ -408,7 +410,6 @@ export function useRoutineEditor({
                 watch,
                 inChat: routineDraft.inChat,
                 sendToMessagingApp: routineDraft.sendToMessagingApp,
-                rememberItems: routineDraft.rememberItems,
                 endsAt: routineDraftEndsAt(routineDraft.endsOn, repeats, createTimezone),
                 ...routineModel,
               });
@@ -496,6 +497,7 @@ export function useRoutineEditor({
           }
           setPanel("settings");
         },
+        onConnectApps,
       } satisfies ComponentProps<typeof RoutineEditor>)
     : null;
   const deleteDialogProps = deleteRoutineTarget

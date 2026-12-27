@@ -5,7 +5,7 @@ import type {
   RoutineSubscription,
   RoutineSubscriptionKind,
 } from "@rakazo/contracts";
-import { ROUTINE_EVENT_WHOLE_FIELDS } from "@rakazo/contracts";
+import { appTriggerConfigHash, ROUTINE_EVENT_WHOLE_FIELDS } from "@rakazo/contracts";
 
 export type InboundRoutine = { name: string; prompt: string };
 
@@ -219,11 +219,20 @@ export function routinesMatchingAppTrigger<
   T extends { subscriptions: readonly RoutineSubscription[] },
 >(
   routines: Iterable<T>,
-  target: { provider: string; app: string; event: string; accountId: string },
+  target: {
+    provider: string;
+    app: string;
+    event: string;
+    accountId: string;
+    configHash?: string;
+  },
   event: RoutineEvent,
   max = INBOUND_ROUTINE_MAX,
 ): T[] {
-  const passes = eventReader(event);
+  const passes = eventReader(
+    event,
+    target.app === "github" ? ROUTINE_EVENT_WHOLE_FIELDS.git : undefined,
+  );
   const started: T[] = [];
   for (const routine of routines) {
     const matched = routine.subscriptions.some(
@@ -233,6 +242,8 @@ export function routinesMatchingAppTrigger<
         sub.app === target.app &&
         sub.event === target.event &&
         sub.accountId === target.accountId &&
+        (target.configHash === undefined ||
+          appTriggerConfigHash(sub.config) === target.configHash) &&
         passes({ contains: sub.contains, where: sub.where }),
     );
     if (matched) started.push(routine);

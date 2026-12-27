@@ -9,6 +9,7 @@ export const EXAMPLE_SCREEN_PROXY_SECRET_PLACEHOLDER =
 
 const DEV_MEETING_SIGNING_KEY = "test-only-meeting-signing-key-change-before-production";
 
+const EXAMPLE_AUTH_SECRET_PLACEHOLDER = "replace-with-32-plus-character-secret";
 const EXAMPLE_ENCRYPTION_KEY_PLACEHOLDER = "replace-with-64-random-hex-characters";
 
 const RUNTIME_SECRETS_ERROR =
@@ -50,7 +51,11 @@ export function resolveAuthSecret(env: NodeJS.ProcessEnv = process.env): string 
     throw new Error(RUNTIME_SECRETS_ERROR);
   }
   const normalized = value.trim();
-  if (!isDevSecretAllowed(env) && normalized === DEV_AUTH_SECRET_PLACEHOLDER) {
+  // Unlike the encryption key, replacing a published auth secret strands no stored data.
+  if (
+    !isDevSecretAllowed(env) &&
+    (normalized === DEV_AUTH_SECRET_PLACEHOLDER || normalized === EXAMPLE_AUTH_SECRET_PLACEHOLDER)
+  ) {
     throw new Error(RUNTIME_SECRETS_ERROR);
   }
   return value;

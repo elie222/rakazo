@@ -10,6 +10,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   AppTriggerRoutineSubscriptionSchema,
+  appTriggerConfigHash,
   McpRoutineEventSchema,
   RESTOCK_VARIANT_MAX,
   ROUTINE_EVENT_CONTAINS_MAX,
@@ -53,6 +54,7 @@ export type AppTriggerDraft = {
   app: string;
   event: string;
   accountId: string;
+  config?: Record<string, unknown>;
   contains?: string[];
   where?: RoutineEventWhere;
 };
@@ -116,19 +118,27 @@ export function subscriptionsFromDraft(
   const seenApps = new Set<string>();
   const appTriggers: Array<Extract<RoutineSubscription, { kind: "app" }>> = [];
   for (const item of draft.appTriggers) {
+    const cleanedConfig = item.config
+      ? Object.fromEntries(
+          Object.entries(item.config).filter(
+            ([, v]) => v !== undefined && v !== null && (typeof v !== "string" || v.trim() !== ""),
+          ),
+        )
+      : undefined;
     const parsed = AppTriggerRoutineSubscriptionSchema.safeParse({
       kind: "app",
       provider: item.provider,
       app: item.app,
       event: item.event,
       accountId: item.accountId,
+      ...(cleanedConfig && Object.keys(cleanedConfig).length > 0 ? { config: cleanedConfig } : {}),
       ...(item.contains?.length ? { contains: item.contains } : {}),
       ...(item.where && Object.keys(item.where).length ? { where: item.where } : {}),
     });
     if (!parsed.success) {
       return { error: t`Connect an account and choose an app event before saving.` };
     }
-    const key = `${parsed.data.provider}:${parsed.data.app}:${parsed.data.event}:${parsed.data.accountId}`;
+    const key = `${parsed.data.provider}:${parsed.data.app}:${parsed.data.event}:${parsed.data.accountId}:${appTriggerConfigHash(parsed.data.config)}`;
     if (seenApps.has(key)) {
       return { error: t`Each app event can only be added once.` };
     }
@@ -368,11 +378,12 @@ export function draftStateFromRoutine(routine: Routine): RoutineDraftState {
     }));
   const appTriggers: AppTriggerDraft[] = (routine.subscriptions ?? [])
     .filter((sub): sub is Extract<RoutineSubscription, { kind: "app" }> => sub.kind === "app")
-    .map(({ provider, app, event, accountId, contains, where }) => ({
+    .map(({ provider, app, event, accountId, config, contains, where }) => ({
       provider,
       app,
       event,
       accountId,
+      ...(config && Object.keys(config).length > 0 ? { config } : {}),
       ...(contains ? { contains } : {}),
       ...(where ? { where } : {}),
     }));

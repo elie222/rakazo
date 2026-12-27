@@ -20,6 +20,7 @@ import {
   memberComputerFor,
   needsOriginalDisk,
   RemoteDiskAgentHomeStore,
+  recoverAbandonedBoot,
   releaseComputerControlLease,
   releaseComputerExecutionLease,
   replaceComputer,
@@ -51,6 +52,7 @@ import {
   computerLeaseTopic,
   createRepos,
   IsolationError,
+  isSpaceOwner,
   PrivateChatComputerOffError,
   recordComputerRunEnd,
   runsOnComputer,
@@ -201,6 +203,9 @@ export async function computerStatus(
   if (await expireStaleComputerControl(deps, bot.computer)) {
     bot = await getComputerBot(deps, actor, botId);
   }
+  if (await recoverAbandonedBoot(deps, bot.computer)) {
+    bot = await getComputerBot(deps, actor, botId);
+  }
   // A member's computer that their first use has not made yet starts like the bot's own.
   const computer =
     bot.computer ??
@@ -243,13 +248,51 @@ export async function computerStatus(
     bot.computer?.controlLeaseId &&
     status.controlHolder !== "user" &&
     !revokeOnResume(bot.computer);
-  return repairWork || otherBotControls || revokePending
-    ? { ...status, repairBlocked: true }
-    : status;
+  return {
+    ...status,
+    ...(repairWork || otherBotControls || revokePending ? { repairBlocked: true } : {}),
+    canErase: await canEraseComputer(deps.prisma, actor, bot),
+    canControl: await mayChangeComputer(deps.prisma, actor, bot),
+  };
+}
+
+/** Only a Space owner may erase a Team Computer. */
+async function canEraseComputer(
+  prisma: PrismaClient,
+  actor: Actor,
+  bot: Awaited<ReturnType<typeof getComputerBot>>,
+): Promise<boolean> {
+  const { computer } = bot;
+  // Without a machine to replace, sign-ins and files outside the bot's folder would remain.
+  if (!computer || !sandboxKindCapabilities(computer.kind).inPlaceUpdate) return false;
+  return mayChangeComputer(prisma, actor, bot);
+}
+
+/**
+ * Whether this person may drive a computer's screen or terminal, reset or erase it, or restore an
+ * earlier version. A Team Computer holds every bot's files and sign-ins, so only a Space owner may.
+ */
+export async function mayChangeComputer(
+  prisma: PrismaClient,
+  actor: Actor,
+  bot: Awaited<ReturnType<typeof getComputerBot>>,
+): Promise<boolean> {
+  const { computer } = bot;
+  if (!computer) return false;
+  if (computer.scope === "team") return isSpaceOwner(prisma, actor);
+  // A member's computer for a private bot is their own, whoever may edit the bot.
+  if (computer.scope === "member") return true;
+  try {
+    await assertCanChangeBot(prisma, actor, bot);
+    return true;
+  } catch (error) {
+    if (error instanceof ClientError) return false;
+    throw error;
+  }
 }
 
 /** Whether this person holds this bot's user control, so they may drive its screen. */
-export function holdsComputerControl(
+function holdsComputerControl(
   computer: Parameters<typeof hasActiveComputerControl>[0] & {
     controlBotId: string | null;
     controlUserId: string | null;
@@ -277,7 +320,7 @@ class ComputerControlHeldError extends ClientError {
   }
 }
 
-export function holdsExpectedComputerControl(
+function holdsExpectedComputerControl(
   computer: Parameters<typeof holdsComputerControl>[0] | null | undefined,
   botId: string,
   actor: Actor,
@@ -324,6 +367,25 @@ export async function releaseComputerControl(
   );
   if (released) scheduleComputerSleep(deps.jobs, computer.id);
   return released;
+}
+
+/**
+ * Whether this person holds this bot's control and may still drive the computer. A lease taken
+ * before they lost the right ends here.
+ */
+export async function holdsControlWithRight(
+  deps: ControlDeps,
+  actor: Actor,
+  bot: Awaited<ReturnType<typeof getComputerBot>>,
+  expectedLeaseId?: string,
+): Promise<boolean> {
+  const { computer } = bot;
+  if (!computer || !holdsExpectedComputerControl(computer, bot.id, actor, expectedLeaseId))
+    return false;
+  if (await mayChangeComputer(deps.prisma, actor, bot)) return true;
+  await releaseComputerControl(deps, actor, computer, bot.id);
+  if (expectedLeaseId) throw new ComputerControlEndedError();
+  return false;
 }
 
 /**
@@ -417,10 +479,8 @@ export function assertComputerRepairTarget(computerId: string, expectedComputerI
 export async function runComputerReplace(
   deps: RouterDeps,
   context: { actor: Actor },
-  botId: string,
-  mode: "recover" | "reset" | "update",
-  operationId: string,
-  expectedComputerId?: string,
+  mode: "recover" | "reset" | "update" | "erase",
+  { botId, expectedComputerId }: { botId: string; expectedComputerId?: string },
 ): Promise<ComputerStatus> {
   const bot = await getComputerBot(deps, context.actor, botId);
   if (!bot.computer) throw new IsolationError();
@@ -432,6 +492,10 @@ export async function runComputerReplace(
       message: "Computer update is not available on this device",
     });
   }
+  if (mode === "erase" && !(await canEraseComputer(deps.prisma, context.actor, bot)))
+    throw new ClientError("FORBIDDEN", "You can't erase this computer.");
+  if (mode === "reset" && !(await mayChangeComputer(deps.prisma, context.actor, bot)))
+    throw new ClientError("FORBIDDEN", "You can't restore this computer.");
   const manualRunId = `${mode}:${randomUUID()}`;
   const lease = await acquireComputerExecutionLease(deps.prisma, {
     computerId: bot.computer.id,
@@ -444,7 +508,7 @@ export async function runComputerReplace(
       bot.computer.id,
       mode,
       {
-        ...computerContext(context.actor, bot.id, operationId),
+        ...computerContext(context.actor, bot.id, mode),
         screenLeaseId: screenLeaseIdForRun(lease, manualRunId),
       },
       "none",
@@ -647,10 +711,16 @@ export async function takeComputerControl(
       return null;
     return { leaseId, expiresAt: expiresAt.toISOString() };
   };
+  // Judged on the computer each step acts on: the bot may move to another computer meanwhile.
+  const assertMayDrive = async (current: Awaited<ReturnType<typeof getComputerBot>>) => {
+    if (!(await mayChangeComputer(deps.prisma, actor, current)))
+      throw new ClientError("FORBIDDEN", "You can't take control of this computer.");
+  };
   let bot = await getComputerBot(deps, actor, botId);
   if (!bot.computer?.providerRef || bot.computer.state !== "running") {
     throw new ORPCError("BAD_REQUEST", { message: "computer must be running" });
   }
+  await assertMayDrive(bot);
   assertNotAnotherPersonsControl(bot.computer, actor);
   assertCanTake(bot.computer);
   if (!existingLease && holdsComputerControl(bot.computer, bot.id, actor)) {
@@ -670,6 +740,7 @@ export async function takeComputerControl(
   if (!bot.computer?.providerRef || bot.computer.state !== "running") {
     throw new ORPCError("BAD_REQUEST", { message: "computer must be running" });
   }
+  await assertMayDrive(bot);
   const computerId = bot.computer.id;
   const leaseId = randomUUID();
   const expiresAt = controlLeaseExpiresAt();
