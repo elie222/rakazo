@@ -1,3 +1,5 @@
+import type { MessageBlock } from "@rakazo/contracts";
+import { productTextLines } from "@rakazo/core";
 import { neutralizeSpeakerLabels } from "./history-speakers.js";
 
 export const CODE_MODE_ACTIVITY = "[Code Mode ran tools. Source and intermediate results omitted.]";
@@ -17,8 +19,40 @@ export function systemNote(content: string): string {
   return `System note: ${neutralizeSpeakerLabels(content)}`;
 }
 
-export function sentImageNote(name: string): string {
-  return `You sent an image named ${JSON.stringify(name)}.`;
+/** Helpers can forward several cards together. Leave any message with authored text intact. */
+export function sentCardsNote(blocks: MessageBlock[]): string | undefined {
+  const notes: string[] = [];
+  for (const block of blocks) {
+    switch (block.kind) {
+      case "image":
+        notes.push(`You sent an image named ${JSON.stringify(block.name)}.`);
+        break;
+      case "page":
+        notes.push(
+          `You shared the page ${JSON.stringify(block.title)} (pageId ${JSON.stringify(block.pageId)}, version ${block.version}).`,
+        );
+        break;
+      case "file":
+        notes.push(
+          `You sent the file ${JSON.stringify(block.name)} (${JSON.stringify(block.mimeType)}, ${block.size} bytes).`,
+        );
+        break;
+      case "chart":
+        notes.push(`You showed the chart ${JSON.stringify(block.name)}.`);
+        break;
+      case "products":
+        notes.push(`You showed these products: ${JSON.stringify(productTextLines(block))}.`);
+        break;
+      case "app":
+        notes.push(
+          `${JSON.stringify(block.server)} showed the app for ${JSON.stringify(block.tool)}.`,
+        );
+        break;
+      default:
+        return undefined;
+    }
+  }
+  return notes.join("\n");
 }
 
 export function imageNotKeptNote(ended: string, quote: string): string {
