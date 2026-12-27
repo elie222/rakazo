@@ -119,7 +119,6 @@ async function copiedFolders(home: SkillCopyHome): Promise<Set<string>> {
  */
 async function readStamp(home: SkillCopyHome, folder: string) {
   const entries = await list(home, folder);
-  if (!entries.length) return NO_STAMP;
   const stamp = entries.find((entry) => path.posix.basename(entry.path) === STAMP_FILE);
   if (stamp?.kind !== "file" || stamp.size > MAX_STAMP_BYTES) return;
   const file = path.posix.join(folder, STAMP_FILE);

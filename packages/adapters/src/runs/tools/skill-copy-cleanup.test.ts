@@ -251,6 +251,15 @@ describe.skipIf(process.platform === "win32")("withdrawn skill files on a real c
     expect(many.length).toBeLessThan(1_000);
   });
 
+  it("names a link that is all a folder holds, though the listing leaves it out", async () => {
+    await rm(onDisk(folder()), { recursive: true });
+    await mkdir(onDisk(folder()));
+    await symlink(path.join(root, "missing"), onDisk(`${folder()}/gone.sh`));
+    expect(named(await nextRun())).toEqual(["gone.sh"]);
+    await rm(onDisk(`${folder()}/gone.sh`));
+    expect(await nextRun()).toBeUndefined();
+  });
+
   it("counts a folder it cannot look into as incomplete", async () => {
     const elsewhere = path.join(home.computer.providerRef, "elsewhere");
     await writeFile(onDisk(`${folder()}/.rakazo-skill`), "pending");
