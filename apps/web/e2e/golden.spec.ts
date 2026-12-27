@@ -430,7 +430,8 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     if (message.type() === "error") browserErrors.push(message.text());
   });
   page.on("requestfailed", (request) => {
-    // Leaving a page closes its live streams and can cancel a voice status read the shell starts again.
+    // Switching bots closes the previous thread stream. Leaving the page also closes
+    // notification streams and can cancel a voice status read the shell starts again.
     // Refetching can replace in-flight account and skill reads.
     const pathname = new URL(request.url()).pathname;
     // A replacement read of the same endpoint must succeed after navigation cancels a lookup.
@@ -445,7 +446,8 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
       return;
     }
     if (
-      (pathname === "/rpc/notifications/subscribe" ||
+      (pathname === "/rpc/threads/subscribe" ||
+        pathname === "/rpc/notifications/subscribe" ||
         pathname === "/rpc/notifications/subscribeCalls" ||
         pathname === "/rpc/me" ||
         pathname === "/rpc/agentSkills/list" ||
