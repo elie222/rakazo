@@ -33,9 +33,17 @@ describe("team chat startup helpers", () => {
         "bot-1",
       ),
     ).toBe(true);
-    expect(prefersTeamChatSurface(message(), "bot-1")).toBe(false);
+    // Slack DMs ride team chat too, each on its own DM thread.
+    expect(prefersTeamChatSurface(message(), "bot-1")).toBe(true);
+    expect(prefersTeamChatSurface(message(), undefined)).toBe(false);
     expect(
       prefersTeamChatSurface(message({ provider: "sendblue", workspaceId: undefined }), "bot-1"),
+    ).toBe(false);
+    expect(
+      prefersTeamChatSurface(
+        message({ provider: "telegram", workspaceId: undefined, isDirect: true }),
+        "bot-1",
+      ),
     ).toBe(false);
     expect(prefersTeamChatSurface(message({ isDirect: false }), undefined)).toBe(false);
   });
