@@ -77,7 +77,12 @@ type Files = (file: string) => { status?: number; body?: string | Buffer };
 /** The page in the app's own viewer shell and policy, with a stand-in for the app around it. */
 async function openMap(
   page: Page,
-  { map, lang = "en", files = () => ({}) }: { map: string; lang?: string; files?: Files },
+  {
+    map,
+    more = "",
+    lang = "en",
+    files = () => ({}),
+  }: { map: string; more?: string; lang?: string; files?: Files },
 ) {
   const asked: string[] = [];
   const outside: string[] = [];
@@ -87,7 +92,8 @@ async function openMap(
     code: pageViewerCode(
       `export default function Trip() {
         return <Page title="Saturday" lang="${lang}">${map}{Array.from({ length: 30 }, (_, line) => <Text key={line}>Line {line}</Text>)}</Page>;
-      }`,
+      }
+      ${more}`,
     ),
     theme: "light",
     errorTitle: "Error",
@@ -281,6 +287,25 @@ test("a reached limit is said, and what is drawn stays", async ({ page }) => {
   expect(await street(frame)).toBeGreaterThan(20);
   await expect(pins(frame)).toHaveCount(3);
   await expect(frame.locator(".rk-row")).toHaveCount(3);
+});
+
+test("an unreadable tile is said, and the map can change and go", async ({ page }) => {
+  const { frame } = await openMap(page, {
+    map: `<Places />`,
+    more: `function Places() {
+      const [step, setStep] = useState(0);
+      const places = ${PARKS}.slice(step);
+      return <><Button label="Next" onClick={() => setStep(step + 1)} />{step < 2 ? <PlaceMap markers={places} routes={[{ points: [[33.72, -116.4], [33.71, -116.38]] }]} /> : <Text>No map now</Text>}</>;
+    }`,
+    files: (file) => (file.startsWith("light/tile/") ? { body: "not a tile" } : {}),
+  });
+  await expect(pins(frame)).toHaveCount(3);
+  await expect(frame.locator(".rk-map-note")).toContainText("couldn't load fully");
+  await frame.getByRole("button", { name: "Next" }).click();
+  await expect(pins(frame)).toHaveCount(2);
+  await frame.getByRole("button", { name: "Next" }).click();
+  await expect(frame.getByText("No map now")).toBeVisible();
+  await expect(frame.getByText("Line 0")).toBeVisible();
 });
 
 test("a page's own worker reaches no network", async ({ page }) => {

@@ -50,7 +50,7 @@ instead.
 
 ```
 MAP_STYLE_URL=https://tiles.openfreemap.org/styles/liberty
-MAP_STYLE_DARK_URL=https://tiles.openfreemap.org/styles/dark
+MAP_STYLE_DARK_URL=https://tiles.openfreemap.org/styles/fiord
 ```
 
 It has no uptime guarantee; read its [terms](https://openfreemap.org/tos/), or serve a style

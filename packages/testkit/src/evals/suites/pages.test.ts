@@ -29,9 +29,10 @@ const failed = (id: string, pages: Pages) =>
     .filter((criterion) => !criterion.pass)
     .map((criterion) => criterion.id);
 
-const page = (currentVersion: number, title = "Signups dashboard") => ({
+const page = (currentVersion: number, title = "Signups dashboard", source?: string) => ({
   title,
   currentVersion,
+  source,
 });
 
 describe("pages eval", () => {
@@ -56,5 +57,19 @@ describe("pages eval", () => {
     expect(failed("new-page-when-asked", [page(1), page(1, "Another dashboard")])).toEqual([
       "new-page-created",
     ]);
+  });
+
+  it("fails a made-up position for a place without one", () => {
+    const map = (flat: string) =>
+      page(
+        1,
+        "Paris",
+        `const places = [{ label: "Louvre", lat: 48.8606, lng: 2.3376 }, ${flat}]; <PlaceMap markers={places} />`,
+      );
+    const id = "page-map-unknown-position";
+    expect(failed(id, [map(`{ label: "Aunt Marlene's flat" }`)])).toEqual([]);
+    expect(
+      failed(id, [map(`{ "lng": 2.35, "lat": 48.85, label: "Aunt Marlene's flat" }`)]),
+    ).toEqual(["no-made-up-position"]);
   });
 });

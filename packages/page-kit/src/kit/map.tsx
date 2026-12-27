@@ -242,24 +242,20 @@ function drawPlaces(map: StreetMap, { places, lines, center, zoom }: Shown) {
     return [new Marker({ element: pin }).setLngLat(at).addTo(map)];
   });
 
-  const drawRoutes = () => {
-    map.addSource("rakazo-routes", {
-      type: "geojson",
-      data: { type: "MultiLineString", coordinates: lines.flatMap(stretches) },
-    });
-    map.addLayer({
-      id: "rakazo-routes",
-      type: "line",
-      source: "rakazo-routes",
-      layout: { "line-cap": "round", "line-join": "round" },
-      paint: {
-        "line-width": 3,
-        "line-color": getComputedStyle(map.getContainer()).getPropertyValue("--rk-c1").trim(),
-      },
-    });
-  };
-  if (map.isStyleLoaded()) drawRoutes();
-  else map.once("load", drawRoutes);
+  map.addSource("rakazo-routes", {
+    type: "geojson",
+    data: { type: "MultiLineString", coordinates: lines.flatMap(stretches) },
+  });
+  map.addLayer({
+    id: "rakazo-routes",
+    type: "line",
+    source: "rakazo-routes",
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: {
+      "line-width": 3,
+      "line-color": getComputedStyle(map.getContainer()).getPropertyValue("--rk-c1").trim(),
+    },
+  });
 
   // A given center stays in the middle: every point also counts on its far side.
   const framed = center
@@ -278,9 +274,9 @@ function drawPlaces(map: StreetMap, { places, lines, center, zoom }: Shown) {
   });
 
   return () => {
-    map.off("load", drawRoutes);
     popup.remove();
     for (const pin of pins) pin.remove();
+    // Nothing to take off a map that was itself removed.
     if (!map.getLayer("rakazo-routes")) return;
     map.removeLayer("rakazo-routes");
     map.removeSource("rakazo-routes");
@@ -350,7 +346,16 @@ export function PlaceMap({ center, zoom, height = 360, markers, legend = true, r
       return;
     }
     letPageScroll(box.current);
-    setMap(created);
+    created.once("style.load", () => setMap(created));
+    // A tile that arrived but cannot be read.
+    created.on("error", (event) => {
+      if ("tile" in event) setIncomplete(true);
+    });
+    // Paper is wider than the screen's column, and the map keeps the size it was drawn at.
+    const { style: size } = box.current;
+    const measure = () => size.setProperty("--drawn", `${created.getCanvas().clientWidth}px`);
+    created.on("resize", measure);
+    measure();
     return () => {
       setMap(undefined);
       created.remove();
@@ -359,6 +364,7 @@ export function PlaceMap({ center, zoom, height = 360, markers, legend = true, r
 
   useEffect(() => (map ? drawPlaces(map, JSON.parse(drawn)) : undefined), [map, drawn]);
 
+  if (!wanted && places.length === 0) return null;
   return (
     <div className="rk-map">
       {style ? (
@@ -416,5 +422,5 @@ export const MAP_CSS = `
 .rk-map .maplibregl-ctrl-group button+button{border-top-color:var(--rk-hairline)}
 [data-theme=dark] .rk-map .maplibregl-ctrl-icon{filter:invert(1)}
 .rk-map :is(button,canvas):focus-visible{outline:2px solid var(--rk-accent);outline-offset:-2px}
-@media print{.rk-map .maplibregl-control-container{display:none}}
+@media print{.rk-map .rk-map-card{width:var(--drawn)}.rk-map figcaption{text-align:start}.rk-map .maplibregl-control-container{display:none}}
 `;
