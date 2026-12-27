@@ -11,6 +11,11 @@ import {
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { readPhoneCallLines } from "./phone-call-readers.js";
+import { TAKEN_OVER } from "./phone-call-recovery.js";
+
+export const NO_PENDING_HANGUP = { endReason: null, userHangupPending: false } as const;
+
+type CardDeps = { prisma: PrismaClient; events: Pick<ThreadEvents, "notify"> };
 
 export type PhoneCallBlock = Extract<MessageBlock, { kind: "phone_call" }>;
 
@@ -29,7 +34,7 @@ export function phoneCallBlock(blocks: readonly MessageBlock[]): PhoneCallBlock 
  * `afterEnd` says the change cannot reopen it.
  */
 export async function updatePhoneCallCard(
-  deps: { prisma: PrismaClient; events: Pick<ThreadEvents, "notify"> },
+  deps: CardDeps,
   call: { id: string; threadId: string },
   change: (block: PhoneCallBlock) => PhoneCallBlock | null,
   afterEnd = false,
@@ -45,7 +50,63 @@ export async function updatePhoneCallCard(
   return result.next;
 }
 
-/** Room only the user's messages may use, so a long call can still hear from them. */
+/** Moves the call and its card together. Returns false when the call no longer matched `from`. */
+export async function transitionPhoneCall(
+  deps: CardDeps,
+  call: { id: string; threadId: string; connectedAt?: Date | null },
+  {
+    from,
+    data,
+    card,
+    note,
+    alongside,
+  }: {
+    from: Prisma.PhoneCallWhereInput;
+    data: Prisma.PhoneCallUpdateManyMutationInput;
+    card: (block: PhoneCallBlock) => Partial<PhoneCallBlock> | null;
+    note?: string;
+    alongside?: (
+      tx: Prisma.TransactionClient,
+      shown: PhoneCallBlock | undefined,
+    ) => Promise<unknown>;
+  },
+): Promise<boolean> {
+  const changed = await runAsSystem("update a phone call and its card", () =>
+    deps.prisma.$transaction(async (tx) => {
+      // Thread before call, as finishing a call takes them.
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${call.threadId} FOR UPDATE`;
+      const moved = await tx.phoneCall.updateMany({
+        where: { ...from, id: call.id, threadId: call.threadId, ...NO_PENDING_HANGUP },
+        data,
+      });
+      if (!moved.count) return false as const;
+      let length = 0;
+      if (note) {
+        const atMs = call.connectedAt ? Math.max(0, Date.now() - call.connectedAt.getTime()) : 0;
+        ({ length } = await appendPhoneCallLines(
+          tx,
+          call.id,
+          [{ speaker: "note", text: note, atMs }],
+          "user",
+        ));
+      }
+      const shown = await changePhoneCallCard(tx, call, (block) => {
+        const patch = card(block);
+        return patch && { ...block, ...patch, lines: Math.max(block.lines, length) };
+      });
+      await alongside?.(tx, shown?.next);
+      return shown;
+    }, THREAD_LOCK_TRANSACTION_OPTIONS),
+  );
+  if (changed)
+    void bestEffort(
+      "notify a phone call card change",
+      deps.events.notify(call.threadId, changed.seq),
+    );
+  return changed !== false;
+}
+
+/** Room for user messages and takeover notes on long calls. */
 const USER_RESERVED_LINES = 50;
 
 /**
@@ -86,8 +147,8 @@ export async function changePhoneCallCard(
 
 /**
  * Appends lines to the call's transcript, keeping at most PHONE_CALL_MAX_LINES. Returns its
- * length and how many of the lines fit; user guidance stops when the call ends. The
- * transcript is sealed content, so it is read and written whole under the row lock.
+ * length and how many of the lines fit; user guidance stops when the call ends or the user takes
+ * it over. The transcript is sealed content, so it is read and written whole under the row lock.
  */
 export async function appendPhoneCallLines(
   tx: Prisma.TransactionClient,
@@ -109,7 +170,14 @@ export async function appendPhoneCallLines(
     },
   });
   if (!call) return { length: 0, added: 0 };
-  if (source === "user" && (call.status === "ended" || call.endReason || call.userHangupPending)) {
+  const guidance = lines.some((line) => line.speaker === "user");
+  if (
+    source === "user" &&
+    (call.status === "ended" ||
+      call.endReason ||
+      call.userHangupPending ||
+      (guidance && TAKEN_OVER.includes(call.status)))
+  ) {
     return { length: readPhoneCallLines(call).length, added: 0 };
   }
   // Check after taking the row lock. A queued batch may have outlived its media owner.
@@ -119,7 +187,8 @@ export async function appendPhoneCallLines(
   if (batchId && call.lastBatchId === batchId) return { length: current.length, added: 0 };
   const next = [...current];
   for (const line of lines) {
-    const room = PHONE_CALL_MAX_LINES - (line.speaker === "user" ? 0 : USER_RESERVED_LINES);
+    const reserved = line.speaker === "user" || (source === "user" && line.speaker === "note");
+    const room = PHONE_CALL_MAX_LINES - (reserved ? 0 : USER_RESERVED_LINES);
     if (next.length >= room) continue;
     // A user message can commit while the bridge buffers earlier speech. Preserve
     // user delivery order because the bridge consumes those messages by count.

@@ -54,8 +54,10 @@ const REFUSED_AREA_CODES = new Set([
  * numbers. The telephony account's own geographic permissions are the operator's backstop.
  */
 export function callableNumber(input: string): { number: string } | { error: string } {
-  const trimmed = input.trim();
-  if (/[^\d\s()+.-]/.test(trimmed)) return { error: "Give the phone number as digits only." };
+  // Contact apps wrap a copied number in invisible direction marks.
+  const trimmed = input.replace(/\p{Cf}/gu, "").trim();
+  if (/[^\d\s()+.\p{Dash}]/u.test(trimmed))
+    return { error: "Give the phone number as digits only." };
   let digits = trimmed.replace(/\D/g, "");
   if (trimmed.startsWith("+") && !digits.startsWith("1")) {
     return { error: "Only US and Canadian numbers can be called." };

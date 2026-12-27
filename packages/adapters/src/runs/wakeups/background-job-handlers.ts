@@ -79,6 +79,7 @@ import type { TeamChat } from "../../messaging/team-chat/team-chat.js";
 import type { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { pollPurchase } from "../../payments/purchase-poll.js";
 import type { PhoneCallService } from "../../phone-calls/phone-call-service.js";
+import { watchPhoneTakeover } from "../../phone-calls/phone-call-takeover.js";
 import { compactHistory } from "../../runtime/context/history-compaction.js";
 import { expireRunSecrets } from "../../secrets/run-secrets-expiry.js";
 import { retrySecretCleanup } from "../../secrets/secret-cleanup.js";
@@ -503,7 +504,9 @@ export function createBackgroundJobHandlers(deps: {
     "phone_call.wake": async ({ callId, threadId }) => {
       await phoneCalls().wakeAfterMedia(callId, threadId);
     },
-    "phone_call.recover": async ({ callId }) => phoneCalls().recover(callId, "recover"),
+    "phone_call.recover": async ({ callId, unopened }) =>
+      phoneCalls().recover(callId, "recover", unopened),
+    "phone_call.takeover": async (watch) => watchPhoneTakeover(phoneCalls(), watch),
     "phone_call.hangup": async ({ callId }) => phoneCalls().recover(callId, "hangup"),
     "call.expire": asOwner(
       thread,

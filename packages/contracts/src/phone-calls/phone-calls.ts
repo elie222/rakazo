@@ -56,6 +56,11 @@ const call = z.object({ callId: z.uuid() });
 
 export const PHONE_CALL_SAY_MAX_CHARS = 1000;
 
+export const PHONE_NUMBER_MAX_CHARS = 40;
+
+/** How often one call may ring the user's own phone; each ring is a second paid call. */
+export const PHONE_CALL_MAX_RINGS = 3;
+
 export const phoneCallsRpc = {
   phoneCalls: {
     /** The call's transcript so far; re-read when the card's `lines` count changes. */
@@ -66,5 +71,11 @@ export const phoneCallsRpc = {
     say: oc
       .input(call.extend({ text: z.string().trim().min(1).max(PHONE_CALL_SAY_MAX_CHARS) }))
       .output(z.void()),
+    /** Rings the user's own phone to join a live call in place of the AI. */
+    takeOver: oc
+      .input(call.extend({ phone: z.string().trim().min(1).max(PHONE_NUMBER_MAX_CHARS) }))
+      .output(z.void()),
+    /** Stops ringing the user's phone and brings the AI back to the call. */
+    stopRinging: oc.input(call).output(z.void()),
   },
 };

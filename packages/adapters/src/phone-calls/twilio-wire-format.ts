@@ -1,4 +1,9 @@
-import type { PhoneCallObservation, PhoneMediaCodec, PhoneMediaEvent } from "@rakazo/adapter-kit";
+import type {
+  PhoneCallObservation,
+  PhoneJoinStep,
+  PhoneMediaCodec,
+  PhoneMediaEvent,
+} from "@rakazo/adapter-kit";
 import { z } from "zod";
 
 /**
@@ -38,6 +43,13 @@ export function statusCallbackObservation(params: URLSearchParams) {
     observation(params.get("CallSid"), params.get("CallStatus"), params.get("CallDuration")) ??
     ("ignored" as const)
   );
+}
+
+/** The dial result carries DialCallStatus and a key press Digits; the first fetch has neither. */
+export function joinStep(params: URLSearchParams): PhoneJoinStep {
+  const dialed = params.get("DialCallStatus");
+  if (dialed) return dialed === "failed" ? "unreachable" : "finished";
+  return params.get("Digits") === "1" ? "accepted" : "answered";
 }
 
 const streamMessage = z.discriminatedUnion("event", [

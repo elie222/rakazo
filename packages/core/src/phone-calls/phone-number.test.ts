@@ -6,6 +6,8 @@ describe("callableNumber", () => {
     expect(callableNumber("(800) 555-0199")).toEqual({ number: "+18005550199" });
     expect(callableNumber("+1 416.555.0123")).toEqual({ number: "+14165550123" });
     expect(callableNumber("1-212-555-0100")).toEqual({ number: "+12125550100" });
+    expect(callableNumber("212\u2011555\u22120100")).toEqual({ number: "+12125550100" });
+    expect(callableNumber("\u202a+1 416 555 0123\u202c")).toEqual({ number: "+14165550123" });
   });
 
   it("refuses numbers outside the plan or incomplete", () => {

@@ -28,6 +28,7 @@ import {
   callableNumber,
   deadlineSignal,
   displayPhoneNumber,
+  retry,
   sliceWellFormed,
 } from "@rakazo/core";
 import type { HeldLease, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -48,31 +49,35 @@ import type { PhoneCallBlock } from "./phone-call-cards.js";
 import {
   appendPhoneCallLines,
   changePhoneCallCard,
+  NO_PENDING_HANGUP,
   phoneCallCardNonce,
+  transitionPhoneCall,
   updatePhoneCallCard,
 } from "./phone-call-cards.js";
-import { callIdFor, hashToken } from "./phone-call-identity.js";
+import { callIdFor, callToken, hashToken } from "./phone-call-identity.js";
 import { readPhoneCallLines } from "./phone-call-readers.js";
 import {
   ENDED_BY,
   hangUpProviderCall,
   mediaPending,
+  PHONE_CALL_MAX_UNOPENED,
   PHONE_MEDIA_TAIL_MS,
   phoneCallLeaseKey,
   phoneCallRecoverAt,
   publishPhoneCallId,
   recoverPhoneMedia,
+  redirectProviderCall,
   renewPhoneCallRecovery,
   settleLateHangup,
+  TAKEN_OVER,
 } from "./phone-call-recovery.js";
 import { createCallWake } from "./phone-call-wakes.js";
-
-const NO_PENDING_HANGUP = { endReason: null, userHangupPending: false } as const;
 
 export const PHONE_CALL_ROUTES = {
   media: "/api/phone-calls/media",
   status: "/api/phone-calls/events",
   inbound: "/api/phone-calls/inbound",
+  takeOver: "/api/phone-calls/events/take-over",
 } as const;
 
 /** What a caller to one of the deployment's numbers hears. */
@@ -170,7 +175,7 @@ export function placeCallCardSummary(
  * `PhoneCallBridge`; any process can place, observe, end or recover one.
  */
 export class PhoneCallService {
-  constructor(private readonly deps: PhoneCallServiceDeps) {}
+  constructor(readonly deps: PhoneCallServiceDeps) {}
 
   enabled(spaceId: string): boolean {
     return !this.deps.spaceIds || this.deps.spaceIds.has(spaceId);
@@ -229,11 +234,12 @@ export class PhoneCallService {
     if (refused) return refused;
     const line = await this.lineFor(run);
     if ("error" in line) return line;
-    const token = randomBytes(32).toString("base64url");
+    const token = callToken(callId);
     const maxSeconds = this.deps.limits.maxCallMinutes * 60;
     const block: PhoneCallBlock = {
       kind: "phone_call",
       callId,
+      ownerUserId: run.userId,
       to: input.to,
       toLabel: input.name,
       goal: input.goal,
@@ -300,7 +306,7 @@ export class PhoneCallService {
           // Settles the call if its status never arrives and no process takes its audio.
           await this.deps.jobs.enqueueIn(
             tx,
-            phoneCallRecoverJob(callId, new Date(Date.now() + (RING_SECONDS + 60) * 1000)),
+            phoneCallRecoverJob(callId, new Date(Date.now() + (RING_SECONDS + 60) * 1000), 1),
           );
           return { seq: event.seq, firstResponse: event.firstResponse };
         },
@@ -470,47 +476,30 @@ export class PhoneCallService {
     status: "connected" | "on_hold",
     lease: HeldLease,
   ): Promise<boolean> {
-    return this.transition(call, status === "connected" ? "on_hold" : "connected", status, lease);
+    return transitionPhoneCall(this.deps, call, {
+      from: { status: { in: ["connected", "on_hold"] } },
+      data: { status },
+      card: (block) => (block.status === status ? null : { status }),
+      alongside: (tx) => assertLeaseHeld(tx, lease),
+    });
   }
 
-  /** A late answer must never undo a hold or reset the connection time. */
-  async answered(call: { id: string; threadId: string }, at = new Date()): Promise<void> {
-    await this.transition(call, "dialing", "connected", at);
-  }
-
-  private async transition(
+  /**
+   * A late answer must never undo a hold or reset the connection time. The first stream opens once
+   * someone answers, so it counts as unopened unless that stream itself reports the answer.
+   */
+  async answered(
     call: { id: string; threadId: string },
-    from: "dialing" | "connected" | "on_hold",
-    status: "connected" | "on_hold",
-    source: Date | HeldLease,
-  ): Promise<boolean> {
-    const card = await runAsSystem("update a call's status", () =>
-      this.deps.prisma.$transaction(async (tx) => {
-        // Match finish and thread deletion: lock the thread before updating the call.
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${call.threadId} FOR UPDATE`;
-        const moved = await tx.phoneCall.updateMany({
-          where: {
-            id: call.id,
-            threadId: call.threadId,
-            status: from === "dialing" ? from : { in: [from, status] },
-            ...NO_PENDING_HANGUP,
-          },
-          data: { status, connectedAt: source instanceof Date ? source : undefined },
-        });
-        if (!moved.count) return false as const;
-        if (!(source instanceof Date)) await assertLeaseHeld(tx, source);
-        return changePhoneCallCard(tx, call, (block) =>
-          block.status === status ? null : { ...block, status },
-        );
-      }, THREAD_LOCK_TRANSACTION_OPTIONS),
-    );
-    if (card) {
-      void bestEffort(
-        "notify a phone call card change",
-        this.deps.events.notify(call.threadId, card.seq),
-      );
-    }
-    return card !== false;
+    at = new Date(),
+    unopened = 1,
+  ): Promise<void> {
+    await transitionPhoneCall(this.deps, call, {
+      from: { status: "dialing" },
+      data: { status: "connected", connectedAt: at },
+      card: () => ({ status: "connected" }),
+      alongside: (tx) =>
+        this.deps.jobs.enqueueIn(tx, phoneCallRecoverJob(call.id, phoneCallRecoverAt(), unopened)),
+    });
   }
 
   /** Records transcript lines, refreshes the card's count, and returns how many fit. */
@@ -755,18 +744,21 @@ export class PhoneCallService {
     callId: string,
     input:
       | { actor: PhoneCallActor }
-      | { lease: HeldLease; outcome?: string; reason?: "completed" | "failed" },
+      | { lease: HeldLease; outcome?: string; reason?: "completed" | "failed"; stream?: string },
   ) {
     const endReason = "actor" in input ? "ended_by_user" : (input.reason ?? "completed");
     return runAsSystem("record a phone hangup", () =>
       this.deps.prisma.$transaction(async (tx) => {
         if ("lease" in input) {
-          await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
+          const [row] = await tx.$queryRaw<{ stream: string }[]>`
+            SELECT "streamTokenHash" AS stream FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
           await assertLeaseHeld(tx, { key: phoneCallLeaseKey(callId), fence: input.lease.fence });
+          // A ring came and went since the caller looked, so the AI has a new stream.
+          if (input.stream && input.stream !== row?.stream) return;
           // A user may have requested hangup already. Keep their reason and the agent's summary.
           if (input.outcome) {
             await tx.phoneCall.updateMany({
-              where: { id: callId, status: { not: "ended" }, outcome: null },
+              where: { id: callId, status: { notIn: ["ended", ...TAKEN_OVER] }, outcome: null },
               data: { outcome: sliceWellFormed(input.outcome, 2000) },
             });
           }
@@ -777,7 +769,11 @@ export class PhoneCallService {
             status: { not: "ended" },
             ...("actor" in input
               ? { userId: input.actor.userId, spaceId: input.actor.spaceId }
-              : { userHangupPending: false, OR: [{ endReason: null }, { endReason }] }),
+              : {
+                  status: { notIn: ["ended", ...TAKEN_OVER] },
+                  userHangupPending: false,
+                  OR: [{ endReason: null }, { endReason }],
+                }),
           },
           // An older API can clear endReason when its own hangup attempt fails.
           data: { endReason, userHangupPending: "actor" in input },
@@ -827,7 +823,7 @@ export class PhoneCallService {
     if (!call) throw new ClientError("NOT_FOUND", "That call was not found.");
     return {
       callId: call.id,
-      status: call.status as PhoneCallStatus,
+      status: TAKEN_OVER.includes(call.status) ? "connected" : (call.status as PhoneCallStatus),
       lines: readPhoneCallLines(call),
     };
   }
@@ -883,6 +879,8 @@ export class PhoneCallService {
     );
     if (!call) throw new ClientError("NOT_FOUND", "That call was not found.");
     if (call.status === "ended") throw new ClientError("CONFLICT", "The call has ended.");
+    if (TAKEN_OVER.includes(call.status))
+      throw new ClientError("CONFLICT", "You took over this call, so the AI is not listening.");
     // The transcript clock starts at connection, even for guidance sent while ringing.
     const atMs = call.connectedAt ? Math.max(0, Date.now() - call.connectedAt.getTime()) : 0;
     const added = await this.addLines(call, [{ speaker: "user", text, atMs }], "user");
@@ -893,9 +891,10 @@ export class PhoneCallService {
 
   /**
    * Gives a call whose holder stopped renewing to a live process, or settles it if the provider
-   * says it is over. The token rotates, so the old holder's stream cannot come back.
+   * says it is over. The token rotates, so the old holder's stream cannot come back. Hangs up once
+   * nobody took up the call's audio `PHONE_CALL_MAX_UNOPENED` times.
    */
-  async recover(callId: string, task: "recover" | "hangup" = "recover"): Promise<void> {
+  async recover(callId: string, task: "recover" | "hangup" = "recover", unopened = 0) {
     const call = await runAsSystem("recover a phone call", () =>
       this.deps.prisma.phoneCall.findUnique({
         where: { id: callId },
@@ -904,6 +903,7 @@ export class PhoneCallService {
           threadId: true,
           status: true,
           externalId: true,
+          streamTokenHash: true,
           userHangupPending: true,
           endReason: true,
         },
@@ -935,7 +935,12 @@ export class PhoneCallService {
       await this.finish(callId, { reason: "failed", unplaced: true });
       return;
     }
-    const live = await this.deps.telephony.getCall(call.externalId, AbortSignal.timeout(15_000));
+    const { externalId, streamTokenHash: stream } = call;
+    // A killed worker keeps this job locked for longer than the call stays open.
+    await renewPhoneCallRecovery(this.deps, callId, unopened);
+    const signal = AbortSignal.timeout(15_000);
+    const look = () => this.deps.telephony.getCall(externalId, signal);
+    const live = await retry(look, { attempts: 3, signal });
     if (!live) {
       await this.finish(callId, { reason: "completed" });
       return;
@@ -947,18 +952,20 @@ export class PhoneCallService {
       });
       return;
     }
-    if (live.status === "ringing") {
-      await renewPhoneCallRecovery(this.deps, callId);
-      return;
-    }
-    const externalId = call.externalId;
-    await recoverPhoneMedia(this.deps, callId, (lease) =>
-      this.redirect(callId, externalId, { lease }),
-    );
+    if (live.status === "ringing") return;
+    let abandoned = false;
+    await recoverPhoneMedia(this.deps, callId, async (lease) => {
+      if (unopened < PHONE_CALL_MAX_UNOPENED)
+        return this.redirect(callId, externalId, { lease }, unopened + 1);
+      const outcome = "The call was ended because its voice connection was unavailable.";
+      const end = { lease, stream, outcome, reason: "failed" } as const;
+      abandoned = !!(await this.requestHangup(callId, end));
+    });
+    if (abandoned) await this.completeHangup(callId, externalId, "failed");
   }
 
   /** Points the call's audio back at this deployment under a fresh token. */
-  async redirect(callId: string, externalId: string, holder: MediaHolder) {
+  async redirect(callId: string, externalId: string, holder: MediaHolder, unopened = 0) {
     const token = randomBytes(32).toString("base64url");
     const rotated = await runAsSystem("rotate a call's media token", () =>
       this.deps.prisma.$transaction(async (tx) => {
@@ -966,13 +973,14 @@ export class PhoneCallService {
           where: {
             id: callId,
             externalId,
-            status: { not: "ended" },
+            status: { notIn: ["ended", ...TAKEN_OVER] },
             ...NO_PENDING_HANGUP,
           },
           data: { streamTokenHash: hashToken(token), handoverUntil: phoneCallRecoverAt() },
         });
         if (result.count) {
-          await this.deps.jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt()));
+          const backup = phoneCallRecoverJob(callId, phoneCallRecoverAt(), unopened);
+          await this.deps.jobs.enqueueIn(tx, backup);
           await assertLeaseHeld(tx, { key: phoneCallLeaseKey(callId), fence: holder.lease.fence });
           holder.lease.signal.throwIfAborted();
           holder.stopped?.throwIfAborted();
@@ -981,7 +989,8 @@ export class PhoneCallService {
       }),
     );
     if (!rotated || holder.stopped?.aborted) return false;
-    await this.deps.telephony.redirectCall(
+    await redirectProviderCall(
+      this.deps,
       externalId,
       { url: this.streamUrl(), parameters: { callId, token } },
       deadlineSignal(15_000, holder.lease.signal),

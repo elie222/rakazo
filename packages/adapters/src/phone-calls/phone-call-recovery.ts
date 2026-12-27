@@ -1,13 +1,19 @@
-import type { JobPublisher, PhoneCallObservation, TelephonyProvider } from "@rakazo/adapter-kit";
+import type {
+  JobPublisher,
+  PhoneCallObservation,
+  PhoneStreamTarget,
+  TelephonyProvider,
+} from "@rakazo/adapter-kit";
 import {
   phoneCallHangupJob,
   phoneCallHangupJobKey,
   phoneCallRecoverJob,
 } from "@rakazo/adapter-kit";
 import type { PhoneCallEndReason } from "@rakazo/contracts";
-import { retry } from "@rakazo/core";
+import { errorStatus, isRetryableError, retry } from "@rakazo/core";
 import type { HeldLease, PrismaClient } from "@rakazo/db";
 import { LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
+import { hashToken } from "./phone-call-identity.js";
 
 export const ENDED_BY: Record<
   Exclude<PhoneCallObservation["status"], "ringing" | "answered">,
@@ -20,11 +26,16 @@ export const ENDED_BY: Record<
   canceled: "failed",
 };
 
+/** Call statuses while the user's own phone rings and while they talk: the call agent is off. */
+export const TAKEN_OVER = ["ringing_user", "with_user"];
+
 /** How long a holder's lease outlives its last renewal; the recover job waits a little longer. */
 export const PHONE_CALL_LEASE_MS = 30_000;
 // Terminal callbacks and redirects can precede the last frames on the media socket.
 export const PHONE_MEDIA_TAIL_MS = 500;
 export const PHONE_CALL_RECOVERY_MS = PHONE_CALL_LEASE_MS + 15_000;
+/** After this many streams in a row that no process took up, nobody is left to carry the call. */
+export const PHONE_CALL_MAX_UNOPENED = 2;
 export function phoneCallRecoverAt(now = Date.now()): Date {
   return new Date(now + PHONE_CALL_RECOVERY_MS);
 }
@@ -38,9 +49,12 @@ export async function mediaPending(
   callId: string,
   ownFence = 0,
 ): Promise<boolean> {
-  const rows = await prisma.$queryRaw<unknown[]>`
+  const rows = await runAsSystem(
+    "look for a phone call's media",
+    () => prisma.$queryRaw<unknown[]>`
     SELECT 1 FROM "leases" WHERE "key" = ${phoneCallLeaseKey(callId)} AND "fence" <> ${ownFence} AND "expiresAt" > clock_timestamp()
-    UNION ALL SELECT 1 FROM phone_calls WHERE id = ${callId} AND "handoverUntil" > (clock_timestamp() AT TIME ZONE 'UTC')`;
+    UNION ALL SELECT 1 FROM phone_calls WHERE id = ${callId} AND "handoverUntil" > (clock_timestamp() AT TIME ZONE 'UTC')`,
+  );
   return rows.length > 0;
 }
 
@@ -48,7 +62,7 @@ export async function mediaPending(
 export async function recoverPhoneMedia(
   deps: { prisma: PrismaClient; jobs: JobPublisher },
   callId: string,
-  redirect: (lease: HeldLease) => Promise<boolean>,
+  redirect: (lease: HeldLease) => Promise<unknown>,
 ) {
   try {
     await withLease(
@@ -69,17 +83,22 @@ export async function recoverPhoneMedia(
   }
 }
 
-/** Serialize renewal with the hangup transaction that cancels the recovery job. */
+/**
+ * Serialize renewal with the hangup and takeover transactions that cancel the recovery job. During
+ * a takeover its own job watches the call.
+ */
 export function renewPhoneCallRecovery(
   { prisma, jobs }: { prisma: PrismaClient; jobs: JobPublisher },
   callId: string,
+  unopened = 0,
 ): Promise<boolean> {
   return runAsSystem("renew phone call recovery", () =>
     prisma.$transaction(async (tx) => {
       const [call] = await tx.$queryRaw<{ active: boolean }[]>`
-        SELECT (status <> 'ended' AND "endReason" IS NULL AND NOT "userHangupPending") AS active
+        SELECT (status <> ALL(${["ended", ...TAKEN_OVER]}) AND "endReason" IS NULL AND NOT "userHangupPending") AS active
         FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
-      if (call?.active) await jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt()));
+      if (call?.active)
+        await jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt(), unopened));
       return !!call;
     }),
   );
@@ -144,5 +163,33 @@ export async function hangUpProviderCall(telephony: TelephonyProvider, externalI
     attempts: 2,
     delayMs: 250,
     retryable: () => true,
+  });
+}
+
+/** Points the call at `stream`, asking again when the provider turned the request down. */
+export async function redirectProviderCall(
+  { prisma, telephony }: { prisma: PrismaClient; telephony: TelephonyProvider },
+  externalId: string,
+  stream: PhoneStreamTarget,
+  signal: AbortSignal,
+) {
+  const { callId, token = "" } = stream.parameters;
+  const awaited = () =>
+    runAsSystem("check that a call still waits for its stream", () =>
+      prisma.phoneCall.count({ where: { id: callId, streamTokenHash: hashToken(token) } }),
+    );
+  let asked = false;
+  const ask = async () => {
+    // A ring that started since the first request must not be cut off by the second.
+    if (asked && !(await awaited())) return;
+    asked = true;
+    await telephony.redirectCall(externalId, stream, signal);
+  };
+  await retry(ask, {
+    attempts: 2,
+    delayMs: 500,
+    // Without an answer the stream may be opening already.
+    retryable: (error) => errorStatus(error) !== undefined && isRetryableError(error),
+    signal,
   });
 }

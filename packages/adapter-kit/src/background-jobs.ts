@@ -1,6 +1,8 @@
 import { LifecycleEmailKind } from "@rakazo/contracts";
 import { z } from "zod";
 import type { DevSandboxTemplateTarget, UnreferencedMachine } from "./computers.js";
+import type { PhoneCallJobPayloads } from "./jobs/phone-calls.js";
+import { phoneCallJobSchemas } from "./jobs/phone-calls.js";
 import type { TransactionalEmail } from "./notifications.js";
 
 // Persisted by the seat_sync_backup migration. Existing jobs and leases must keep these keys.
@@ -8,7 +10,7 @@ export const SEAT_SYNC_TASK = "billing.sync-seats" as const;
 export const SEAT_JOB_PREFIX = `${SEAT_SYNC_TASK}:`;
 export const SEAT_LEASE_PREFIX = "billing-seats:";
 
-export interface BackgroundJobPayloads {
+export interface BackgroundJobPayloads extends PhoneCallJobPayloads {
   [SEAT_SYNC_TASK]: { organizationId: string };
   "run.continue": { runId: string };
   "page.revise": { requestId: string };
@@ -31,15 +33,6 @@ export interface BackgroundJobPayloads {
   "device.invocation-expire": { invocationId: string };
   /** Expire a call which rang out or a pickup which was never confirmed. */
   "call.expire": { threadId: string; callId: string; releaseAnswerKey?: string };
-  /**
-   * A placed phone call whose process stopped renewing its lease: point its audio at a live
-   * process, or settle it when the call already ended.
-   */
-  "phone_call.recover": { callId: string };
-  /** Retry termination independently of the media lease, which postpones recovery. */
-  "phone_call.hangup": { callId: string };
-  /** Wake the thread once the media holder finishes writing the final transcript. */
-  "phone_call.wake": { callId: string; threadId: string };
   "history.compact": { threadId: string; userId?: string };
   /** Retry a failed post-clear purge without relying on deleted thread/run rows. */
   "memory.purge-history": z.infer<typeof memoryPurge>;
@@ -334,9 +327,7 @@ const payloadSchemas = {
     callId: z.string().min(1),
     releaseAnswerKey: z.uuid().optional(),
   }),
-  "phone_call.recover": z.object({ callId: z.uuid() }),
-  "phone_call.hangup": z.object({ callId: z.uuid() }),
-  "phone_call.wake": z.object({ callId: z.uuid(), threadId: z.string().min(1) }),
+  ...phoneCallJobSchemas,
   // The member whose turn asked for it, who pays; older jobs name only the thread.
   "history.compact": z.object({
     threadId: z.string().min(1),

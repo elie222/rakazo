@@ -4,10 +4,13 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
+import { phoneCallRecoverJobKey } from "@rakazo/adapter-kit";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
+import { GraphileJobPublisher } from "../runs/wakeups/wakeup.js";
+import { USER_MISSED_NOTE } from "./call-agent.prompt.js";
 import {
   CALLER_NAME,
   fakeJobs,
@@ -15,7 +18,9 @@ import {
   postgresOnly,
 } from "./phone-call.test-support.js";
 import { PhoneCallBridge } from "./phone-call-bridge.js";
+import { hashToken } from "./phone-call-identity.js";
 import { phoneCallTopic } from "./phone-call-service.js";
+import { phoneTakeoverStep, stopRingingUser, takeOverPhoneCall } from "./phone-call-takeover.js";
 import { twilioMediaCodec } from "./twilio-wire-format.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
@@ -93,10 +98,11 @@ postgres("phone call bridge (PostgreSQL)", () => {
     const dialed = telephony.calls.get(externalId!)!;
     const sessions: FakeSession[] = [];
     const firstAudio = deferred();
+    const jobs = fakeJobs();
     const makeBridge = () =>
       new PhoneCallBridge({
         prisma: db.prisma,
-        jobs: fakeJobs(),
+        jobs,
         realtime,
         service: calls,
         openRealtime: async (_owner, request) => {
@@ -132,6 +138,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
       telephony,
       callId,
       externalId: externalId!,
+      jobs,
       bridge,
       makeBridge,
       socket,
@@ -140,6 +147,23 @@ postgres("phone call bridge (PostgreSQL)", () => {
       started,
       authenticated,
       realtime,
+    };
+  }
+
+  /**
+   * Puts the jobs of the service and the bridge on the real queue, where each replaces the call's
+   * recover job, and reads the count of unopened streams from it.
+   */
+  function countOnQueue({ calls, jobs, callId }: Awaited<ReturnType<typeof connect>>) {
+    const queue = new GraphileJobPublisher(db.pool);
+    for (const fake of [calls.deps.jobs, jobs])
+      vi.mocked(fake.enqueueIn).mockImplementation((tx, job) => queue.enqueueIn(tx, job));
+    return async () => {
+      const { rows } = await db.pool.query<{ unopened: number }>(
+        "select payload->'unopened' as unopened from graphile_worker._private_jobs where key = $1",
+        [phoneCallRecoverJobKey(callId)],
+      );
+      return rows[0]?.unopened;
     };
   }
 
@@ -235,6 +259,51 @@ postgres("phone call bridge (PostgreSQL)", () => {
     await vi.waitFor(() => expect(socket.closedWith).toBe(1000));
     expect(session.closed).toBe(true);
     await bridge.drain();
+  });
+
+  it("forgets the streams nobody took up once the agent is on the line", async () => {
+    const { started, jobs, callId, socket, bridge } = await connect();
+    await started();
+    expect(jobs.enqueueIn).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ payload: { callId, unopened: 0 } }),
+    );
+    socket.receive({ event: "stop" });
+    await bridge.drain();
+  });
+
+  it("does not count a stream whose server stops while the worker still holds the call", async () => {
+    const connected = await connect();
+    const { bridge, calls, socket, start, callId, externalId, telephony, authenticated } =
+      connected;
+    const unopened = countOnQueue(connected);
+    // The first stream never opened.
+    await calls.observe({ externalId, status: "answered" });
+    expect(await unopened()).toBe(1);
+    const redirect = vi.spyOn(telephony, "redirectCall");
+    redirect.mockImplementationOnce(async (_id, { parameters }) => {
+      start(parameters.token);
+      await vi.waitFor(() => expect(authenticated).toHaveBeenCalled());
+      socket.close();
+      await bridge.drain();
+      throw Object.assign(new Error("timed out"), { name: "TimeoutError" });
+    });
+    await expect(calls.recover(callId, "recover", await unopened())).rejects.toThrow("timed out");
+    await db.fixture(() =>
+      db.prisma.phoneCall.update({ where: { id: callId }, data: { handoverUntil: new Date(0) } }),
+    );
+    await calls.recover(callId, "recover", await unopened());
+    expect(redirect).toHaveBeenCalledTimes(2);
+    expect((await db.row(callId)).status).toBe("connected");
+  });
+
+  it("does not count the first stream when it opens before the answer is reported", async () => {
+    const connected = await connect();
+    const unopened = countOnQueue(connected);
+    await connected.started();
+    expect((await db.row(connected.callId)).status).toBe("connected");
+    expect(await unopened()).toBe(0);
+    await connected.bridge.drain();
   });
 
   it("sends keypad digits only to the phone network", async () => {
@@ -875,6 +944,175 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(sessions[1]?.audio).toEqual([GREETING]);
     expect((await db.row(callId)).wakePending).toBe(false);
   });
+
+  it.each(["ringing", "joined"])(
+    "restores the card when an older worker reconnects the AI while %s",
+    async (state) => {
+      const { bridge, calls, callId, externalId, makeBridge, sessions, run, socket, started } =
+        await connect();
+      const session = await started();
+      session.emit({ type: "tool_call", callId: "hold", name: "wait_on_hold", arguments: "{}" });
+      await vi.waitFor(async () => expect((await db.row(callId)).status).toBe("on_hold"));
+      await takeOverPhoneCall(calls, run, callId, "415 555 0123");
+      socket.receive({ event: "stop" });
+      await bridge.drain();
+      if (state === "joined")
+        await phoneTakeoverStep(calls, callId, "accepted", (await db.row(callId)).streamTokenHash);
+      const token = "replacement";
+      await db.fixture(() =>
+        db.prisma.phoneCall.update({
+          where: { id: callId },
+          data: { streamTokenHash: hashToken(token), handoverUntil: new Date(Date.now() + 45_000) },
+        }),
+      );
+      const next = makeBridge();
+      const replacement = new FakeSocket();
+      next.accept(replacement as unknown as WebSocket);
+      replacement.receive({
+        event: "start",
+        start: { streamSid: STREAM, callSid: externalId, customParameters: { callId, token } },
+      });
+      await vi.waitFor(() => expect(sessions).toHaveLength(2));
+      expect((await db.row(callId)).status).toBe("on_hold");
+      expect((await db.card(run, callId))?.takeover).toBeUndefined();
+      await calls.say(run, callId, "Please wait");
+      replacement.receive({ event: "stop" });
+      await next.drain();
+    },
+  );
+
+  it("resumes the agent with the conversation so far when the user misses a takeover", async () => {
+    const { bridge, calls, started, callId, externalId, makeBridge, sessions, run, socket } =
+      await connect();
+    const session = await started();
+    await takeOverPhoneCall(calls, run, callId, "415 555 0123");
+    session.emit({ type: "transcript", speaker: "party", text: "Who is joining?" });
+    // Dialing the user replaces the stream.
+    socket.receive({ event: "stop" });
+    await bridge.drain();
+    const { streamTokenHash: ring } = await db.row(callId);
+    const reply = await phoneTakeoverStep(calls, callId, "finished", ring);
+    if (typeof reply === "string" || !("url" in reply)) throw new Error("The AI was not resumed");
+    const next = makeBridge();
+    const replacement = new FakeSocket();
+    next.accept(replacement as unknown as WebSocket);
+    replacement.receive({
+      event: "start",
+      start: { streamSid: STREAM, callSid: externalId, customParameters: reply.parameters },
+    });
+    await vi.waitFor(() => expect(sessions).toHaveLength(2));
+    expect(sessions[1]?.request.instructions).toContain("Who is joining?");
+    expect(sessions[1]?.request.instructions).toContain(USER_MISSED_NOTE);
+    replacement.receive({ event: "stop" });
+    await next.drain();
+  });
+
+  it.each([
+    "its voice connection drops",
+    "it was deleted",
+    "it was deleted before anyone answered",
+    "it was deleted before the AI is back",
+  ])("hangs up itself when %s, as the call can outlive its stream", async (reason) => {
+    const { bridge, calls, telephony, callId, externalId, run, start, started, socket } =
+      await connect();
+    const remove = () => db.fixture(() => db.prisma.phoneCall.delete({ where: { id: callId } }));
+    if (reason === "it was deleted before anyone answered") {
+      await remove();
+      start();
+      await vi.waitFor(() => expect(telephony.calls.get(externalId)?.status).toBe("completed"));
+      await bridge.drain();
+      return;
+    }
+    const session = await started();
+    if (reason === "its voice connection drops") session.emit({ type: "closed", error: "lost" });
+    else if (reason === "it was deleted") {
+      await remove();
+      session.emit({ type: "tool_call", callId: "end", name: "end_call", arguments: "{}" });
+    } else {
+      await takeOverPhoneCall(calls, run, callId, "415 555 0123");
+      socket.receive({ event: "stop" });
+      await stopRingingUser(calls, run, callId);
+      await remove();
+      const customParameters = telephony.calls.get(externalId)!.stream.parameters;
+      const back = new FakeSocket();
+      bridge.accept(back as unknown as WebSocket);
+      back.receive({
+        event: "start",
+        start: { streamSid: STREAM, callSid: externalId, customParameters },
+      });
+    }
+    await vi.waitFor(() => expect(telephony.calls.get(externalId)?.status).toBe("completed"));
+    await bridge.drain();
+  });
+
+  it.each(["wait_on_hold", "person_answered", "end_call"])(
+    "keeps the agent on when it uses %s before a refused takeover",
+    async (name) => {
+      const { bridge, calls, started, callId, run, socket } = await connect();
+      const session = await started();
+      const ringing = deferred();
+      const refuse = deferred();
+      vi.spyOn(calls.telephony, "ringUser").mockImplementationOnce(async () => {
+        ringing.resolve();
+        await refuse.promise;
+        throw Object.assign(new Error("refused"), { status: 400 });
+      });
+      const taken = takeOverPhoneCall(calls, run, callId, "415 555 0123");
+      const refused = expect(taken).rejects.toMatchObject({ code: "CONFLICT" });
+      await ringing.promise;
+      const use = (id: string) =>
+        session.emit({ type: "tool_call", callId: id, name, arguments: "{}" });
+      use("early");
+      await vi.waitFor(() => expect(session.toolResults).toHaveLength(1));
+      expect(session.toolResults[0]?.output).toMatch(/again/);
+      expect(socket.closedWith).toBeUndefined();
+      refuse.resolve();
+      await refused;
+      use("retry");
+      await vi.waitFor(() => expect(session.toolResults).toHaveLength(2));
+      expect(session.toolResults[1]?.output).not.toMatch(/Could not/);
+      await bridge.drain();
+    },
+  );
+
+  it.each(["after the AI left", "while the AI leaves"])(
+    "keeps the call when its process stops and the ring is refused %s",
+    async (moment) => {
+      const { bridge, calls, telephony, callId, externalId, run, socket, started } =
+        await connect();
+      const session = await started();
+      const ringing = deferred();
+      const refuse = deferred();
+      vi.spyOn(calls.telephony, "ringUser").mockImplementationOnce(async () => {
+        ringing.resolve();
+        await refuse.promise;
+        throw Object.assign(new Error("refused"), { status: 400 });
+      });
+      const refused = expect(
+        takeOverPhoneCall(calls, run, callId, "415 555 0123"),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      await ringing.promise;
+      const redirects = () => telephony.calls.get(externalId)!.redirects;
+      const settle = async () => {
+        refuse.resolve();
+        await refused;
+      };
+      if (moment === "while the AI leaves")
+        session.close = async () => {
+          await settle();
+          expect(redirects()).toHaveLength(0);
+        };
+      await bridge.drain();
+      await settle();
+      expect(socket.closedWith).toBe(1000);
+      // The refused ring's job runs whenever a worker takes it.
+      await calls.recover(callId);
+      expect(redirects()).toHaveLength(1);
+      expect((await db.row(callId)).streamTokenHash).toBe(
+        hashToken(redirects()[0]!.parameters.token!),
+      );
+    },
+  );
 
   it("keeps the lease through the final transcript batch after redirect", async () => {
     const { run, bridge, calls, callId, socket, started } = await connect();

@@ -13,6 +13,7 @@ import type { PhoneCallLine } from "@rakazo/contracts";
 import { abortableDelay, retry } from "@rakazo/core";
 import type { HeldLease, PrismaClient } from "@rakazo/db";
 import {
+  assertLeaseHeld,
   LeaseHeldError,
   LeaseLostError,
   runAsSystem,
@@ -30,14 +31,17 @@ import {
   callAgentUserMessage,
 } from "./call-agent.prompt.js";
 import { CALL_AGENT_TOOLS } from "./call-agent.tool-definition.js";
-import { phoneCallTokenMatches } from "./phone-call-identity.js";
+import { transitionPhoneCall } from "./phone-call-cards.js";
+import { callToken, hashToken, phoneCallTokenMatches } from "./phone-call-identity.js";
 import { readPhoneCallFacts, readPhoneCallLines } from "./phone-call-readers.js";
 import {
   PHONE_CALL_LEASE_MS,
   PHONE_CALL_RECOVERY_MS,
   PHONE_MEDIA_TAIL_MS,
   phoneCallLeaseKey,
+  recoverPhoneMedia,
   renewPhoneCallRecovery,
+  TAKEN_OVER,
 } from "./phone-call-recovery.js";
 import type { PhoneCallService } from "./phone-call-service.js";
 import { PHONE_CALL_ROUTES, phoneCallTopic } from "./phone-call-service.js";
@@ -73,6 +77,7 @@ type MediaInput = {
   bufferMs: number;
   overflowBytes: number;
   stopMedia: () => void;
+  handoverFailed?: boolean;
   stopped: AbortSignal;
   ended: AbortSignal;
 };
@@ -225,25 +230,29 @@ export class PhoneCallBridge {
     const callId = start.parameters.callId ?? "";
     const token = start.parameters.token ?? "";
     const call = await this.load(callId);
+    const hangUp = () =>
+      bestEffort(
+        "hang up an ended or removed call",
+        this.deps.service.telephony.hangUp(start.callExternalId, AbortSignal.timeout(15_000)),
+      );
     if (!call || !phoneCallTokenMatches(token, call.streamTokenHash)) {
+      // Deleted before its stream opened.
+      if (!call && phoneCallTokenMatches(token, hashToken(callToken(callId)))) await hangUp();
       socket.close(1008, "unknown call");
       return;
     }
     if (call.status === "ended" && !call.wakePending) {
       // Ended, for example by the user, before the far end answered: nobody should stay on.
-      await bestEffort(
-        "hang up an ended call",
-        this.deps.service.telephony.hangUp(start.callExternalId, AbortSignal.timeout(15_000)),
-      );
+      await hangUp();
       socket.close(1000, "ended");
       return;
     }
     // A verified replacement may have to wait for the old holder's final transcript writes.
     if (call.handoverUntil) input.bufferMs = PHONE_CALL_RECOVERY_MS;
     authenticated?.();
-    const externalId = call.externalId ?? start.callExternalId;
-    // A call deleted with its Space, user or thread gets no signal, so each renewal checks.
-    let removed = false;
+    // A server took this stream up, so the count of streams nobody took up starts again. The call
+    // agent may still have to wait for the worker that asked for the stream.
+    await bestEffort("renew an opened call", renewPhoneCallRecovery(this.deps, call.id));
     let media: Promise<boolean> | undefined;
     const wake = () =>
       bestEffort(
@@ -265,10 +274,8 @@ export class PhoneCallBridge {
             phoneCallLeaseKey(call.id),
             {
               ttlMs: PHONE_CALL_LEASE_MS,
-              onRenew: async () => {
-                removed = !(await renewPhoneCallRecovery(this.deps, call.id));
-                return !removed;
-              },
+              // A call deleted with its Space, user or thread gets no signal.
+              onRenew: () => renewPhoneCallRecovery(this.deps, call.id),
             },
             (lease) => {
               media = this.carry(socket, start, call, input, lease);
@@ -283,6 +290,15 @@ export class PhoneCallBridge {
         },
       );
       if (redirected) return;
+      // A takeover still being requested refuses the handover. If its ring was refused before this
+      // process let go of the call, nothing else brings the AI back at once.
+      if (input.handoverFailed && !stopped.aborted)
+        await bestEffort(
+          "hand over a phone call left behind",
+          recoverPhoneMedia(this.deps, call.id, (lease) =>
+            this.deps.service.redirect(call.id, start.callExternalId, { lease }),
+          ),
+        );
       await wake();
     } catch (error) {
       // The provider hung up mid-call: the status callback settles it.
@@ -291,12 +307,9 @@ export class PhoneCallBridge {
       // Lease loss rejects withLease immediately. Drain must still join the session and its writes.
       if (media) await Promise.allSettled([media]);
       if (stopped.aborted && socket.readyState === socket.OPEN) socket.close(1000, "done");
-      if (removed) {
-        await bestEffort(
-          "hang up a removed call",
-          this.deps.service.telephony.hangUp(externalId, AbortSignal.timeout(15_000)),
-        );
-      }
+      // Nothing else ends a call that was deleted, and closing its stream may not.
+      if ((await bestEffort("look for a removed call", this.load(call.id))) === null)
+        await hangUp();
     }
   }
 
@@ -353,7 +366,7 @@ export class PhoneCallBridge {
     const { streamId } = start;
     // A terminal callback during placement or answer must wait for the opening audio.
     if (!initial.externalId) await this.deps.service.started(initial.id, start.callExternalId);
-    if (initial.status === "dialing") await this.deps.service.answered(initial);
+    if (initial.status === "dialing") await this.deps.service.answered(initial, new Date(), 0);
     const { listen, stopped } = input;
     const signal = AbortSignal.any([lease.signal, input.ended]);
     const call = await this.load(initial.id, initial.threadId);
@@ -362,7 +375,24 @@ export class PhoneCallBridge {
       socket.close(1000, "ended");
       return false;
     }
-    if (call.handoverUntil) {
+    if (TAKEN_OVER.includes(call.status)) {
+      // A recovery already running on an older worker can displace the person on the line.
+      const resumed = await transitionPhoneCall(this.deps.service.deps, call, {
+        from: { status: { in: TAKEN_OVER }, streamTokenHash: call.streamTokenHash },
+        data: { status: "connected", handoverUntil: null },
+        card: () => ({ takeover: undefined }),
+        alongside: async (tx, shown) => {
+          await assertLeaseHeld(tx, lease);
+          call.status = shown?.status === "on_hold" ? "on_hold" : "connected";
+          if (call.status === "on_hold")
+            await tx.phoneCall.update({ where: { id: call.id }, data: { status: call.status } });
+        },
+      });
+      if (!resumed) {
+        socket.close(1000, "ended");
+        return false;
+      }
+    } else if (call.handoverUntil) {
       await runAsSystem("accept replacement media under its lease", () =>
         this.deps.prisma.phoneCall.updateMany({
           where: { id: call.id, streamTokenHash: call.streamTokenHash },
@@ -385,12 +415,12 @@ export class PhoneCallBridge {
     const { service } = this.deps;
     const redirect = async () => {
       if (finishingMedia || stopped.aborted || lease.signal.aborted) return false;
-      return (
-        (await bestEffort(
-          "hand over a phone call",
-          service.redirect(call.id, externalId, { stopped, lease }),
-        )) === true
+      const moved = await bestEffort(
+        "hand over a phone call",
+        service.redirect(call.id, externalId, { stopped, lease }),
       );
+      input.handoverFailed = !moved;
+      return moved === true;
     };
     // A closed upgrade has no frames to replay. An open stream can still carry opening speech.
     if (this.draining && !stopped.aborted && input.ended.aborted) return redirect();
@@ -460,7 +490,7 @@ export class PhoneCallBridge {
     const muted = () => onHold || pendingHolds > 0;
     let statusWrite = Promise.resolve();
 
-    const toolCalls: Promise<void>[] = [];
+    const toolCalls: Promise<unknown>[] = [];
     let session: RealtimeVoiceSession | undefined;
     let heardAudio = false;
     let closing: Promise<unknown> | undefined;
@@ -582,9 +612,25 @@ export class PhoneCallBridge {
         case "closed":
           if (event.error)
             getLogger().warn("phone_call.session_closed", { callId: call.id, error: event.error });
+          // Nobody would speak on the line, and closing the stream may not end the call.
+          if (lifecycle.phase === "live")
+            toolCalls.push(bestEffort("end a call that lost its voice", endCall()));
           stop();
           return;
       }
+    };
+
+    const endCall = async () => {
+      if (await service.requestHangup(call.id, { lease }))
+        await service.completeHangup(call.id, externalId, "completed");
+    };
+
+    // A takeover refuses changes while the call goes on, so the agent stays and tries again.
+    const stopUnlessLive = async () => {
+      const row = await this.load(call.id);
+      if (row && row.status !== "ended" && !row.endReason)
+        throw new Error("The call is being taken over");
+      stop();
     };
 
     const handleTool = async (toolCallId: string, name: string, rawArgs: string) => {
@@ -614,7 +660,7 @@ export class PhoneCallBridge {
             try {
               if (!(await service.setStatus(call, hold ? "on_hold" : "connected", lease))) {
                 // Our own hangup intent rejects queued changes while the goodbye plays.
-                if (lifecycle.phase === "live") stop();
+                if (lifecycle.phase === "live") await stopUnlessLive();
                 return;
               }
               onHold = hold;
@@ -650,7 +696,8 @@ export class PhoneCallBridge {
           const outcome = typeof args.outcome === "string" ? args.outcome : undefined;
           lifecycle.phase = "requesting";
           try {
-            if (!(await service.requestHangup(call.id, { outcome, lease }))) return stop();
+            if (!(await service.requestHangup(call.id, { outcome, lease })))
+              return await stopUnlessLive();
           } catch (error) {
             if (!done.signal.aborted) {
               lifecycle.phase = "live";
@@ -727,12 +774,6 @@ export class PhoneCallBridge {
       const fresh = await this.load(call.id);
       if (!fresh || fresh.status === "ended" || fresh.endReason === "ended_by_user") {
         // Gone with its Space, or settled elsewhere: nobody should stay on the line.
-        if (!fresh && call.externalId) {
-          await bestEffort(
-            "hang up a removed call",
-            service.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000)),
-          );
-        }
         if (!fresh) stop();
         else await finishMedia(fresh);
         return;

@@ -1,11 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
 import { useSecondsSince } from "@rakazo/chat-ui/hooks";
-import { PHONE_CALL_SAY_MAX_CHARS } from "@rakazo/contracts";
+import { PHONE_CALL_SAY_MAX_CHARS, PHONE_NUMBER_MAX_CHARS } from "@rakazo/contracts";
 import { displayPhoneNumber } from "@rakazo/core";
 import type { PhoneCallBlock } from "@rakazo/i18n/phone-call";
-import { phoneCallLive, phoneCallSpeaker, phoneCallStatusLine } from "@rakazo/i18n/phone-call";
+import {
+  phoneCallLive,
+  phoneCallSpeaker,
+  phoneCallTakenOver,
+  phoneCallView,
+} from "@rakazo/i18n/phone-call";
 import { typeScale } from "@rakazo/ui-tokens";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -20,7 +25,8 @@ import { errorText } from "../../lib/api/user-error";
 import { native, useMobileTokens } from "../../lib/native/native";
 import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
-import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
+import { ThreadViewerContext, useThreadReadOnly } from "../../lib/thread/thread-read-only";
+import { useTextEditDialog } from "../bots/profile-edit-dialog";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 import { ThreadCard } from "./ThreadCard";
@@ -32,9 +38,17 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
   const readOnly = useThreadReadOnly();
   const live = phoneCallLive(block);
   const seconds = useSecondsSince(
-    block.status,
+    block.takeover === "joined" ? "joined" : block.status,
     block.status === "connected" || block.status === "on_hold",
   );
+  const { controls, transcript, canTakeOver, missed, question, status } = phoneCallView(
+    block,
+    useContext(ThreadViewerContext),
+    seconds,
+  );
+  const ringing = block.takeover === "ringing";
+  const available = canTakeOver && !readOnly;
+  const canAskAgain = useRef(available);
   const [open, setOpen] = useState(false);
   const end = useSave({
     save: (_, send) => send("phoneCalls/end", { callId: block.callId }),
@@ -42,7 +56,40 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
     closesScreen: true,
     onFailed: (error) => Alert.alert(t`Could not end the call`, errorText(error)),
   });
-  const question = live ? block.question?.trim() : undefined;
+  const takeOver = useSave({
+    save: (phone: string, send) =>
+      // The server waits up to 16 seconds for the phone network.
+      send("phoneCalls/takeOver", { callId: block.callId, phone }, { timeoutMs: 20_000 }),
+    onFailed: (error, phone) => {
+      const title = t`Could not take over the call`;
+      if (canAskAgain.current) askPhone(phone, errorText(error, title));
+      else Alert.alert(title, errorText(error));
+    },
+  });
+  useEffect(() => {
+    // A refused ring can still show on the card when the refusal arrives.
+    const ownRing = canAskAgain.current && ringing && takeOver.pending;
+    canAskAgain.current = available || ownRing;
+  }, [available, ringing, takeOver.pending]);
+  const phoneDialog = useTextEditDialog(
+    t`Your US or Canadian phone number`,
+    PHONE_NUMBER_MAX_CHARS,
+    t`Take over`,
+    {
+      keyboardType: "phone-pad",
+      autoComplete: "tel",
+      required: true,
+      available,
+    },
+  );
+  function askPhone(phone: string, message: string) {
+    phoneDialog.ask(phone, takeOver.run, message);
+  }
+  const stopRinging = useSave({
+    save: (_, send) =>
+      send("phoneCalls/stopRinging", { callId: block.callId }, { timeoutMs: 20_000 }),
+    onFailed: (error) => Alert.alert(t`Could not stop ringing`, errorText(error)),
+  });
   function confirmEnd() {
     Alert.alert(t`End this call?`, undefined, [
       { text: t`Cancel`, style: "cancel" },
@@ -67,20 +114,10 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
               {displayPhoneNumber(block.to)}
             </Text>
             <Text numberOfLines={1} style={[styles.status, { color: tokens.mutedForeground }]}>
-              {phoneCallStatusLine(block, seconds)}
+              {status}
             </Text>
           </View>
         </View>
-        {live && !readOnly ? (
-          <NativeActionButton
-            label={t`End call`}
-            prominence="secondary"
-            size="compact"
-            fill={false}
-            busy={end.pending}
-            onPress={confirmEnd}
-          />
-        ) : null}
       </View>
       <Text numberOfLines={2} style={[styles.secondary, { color: tokens.mutedForeground }]}>
         {block.goal}
@@ -93,12 +130,17 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
           <Text style={[styles.body, { color: tokens.foreground }]}>{question}</Text>
         </View>
       ) : null}
-      {live && !readOnly ? <PhoneCallSay callId={block.callId} /> : null}
+      {missed ? (
+        <Text style={[styles.secondary, { color: tokens.mutedForeground }]}>{missed}</Text>
+      ) : null}
+      {controls && !readOnly ? (
+        <PhoneCallSay callId={block.callId} hidden={phoneCallTakenOver(block)} />
+      ) : null}
       {!live && block.outcome ? (
         // The far end's words, summarized: plain text, never markup.
         <Text style={[styles.body, { color: tokens.foreground }]}>{block.outcome}</Text>
       ) : null}
-      {block.lines > 0 ? (
+      {transcript ? (
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
@@ -116,13 +158,47 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
           />
         </Pressable>
       ) : null}
-      {open && block.lines > 0 ? <PhoneCallTranscript block={block} /> : null}
+      {open && transcript ? <PhoneCallTranscript block={block} /> : null}
+      {controls && !readOnly ? (
+        <View style={styles.actions}>
+          {ringing || canTakeOver ? (
+            <NativeActionButton
+              label={ringing ? t`Stop ringing` : t`Take over`}
+              prominence="secondary"
+              size="compact"
+              fill={false}
+              // A ring can be stopped once the phone network has it, and until Stop is answered
+              // it could still end a new ring.
+              busy={takeOver.pending || stopRinging.pending}
+              onPress={() =>
+                ringing
+                  ? stopRinging.run()
+                  : askPhone(
+                      "",
+                      t`Your phone rings. Answer and press 1 to join in place of the AI.`,
+                    )
+              }
+            />
+          ) : null}
+          <NativeActionButton
+            label={t`End call`}
+            size="compact"
+            fill={false}
+            busy={end.pending}
+            onPress={confirmEnd}
+          />
+        </View>
+      ) : null}
+      {phoneDialog.dialog}
     </ThreadCard>
   );
 }
 
-/** A message to the AI on the call; it lands in the transcript as the user's line. */
-function PhoneCallSay({ callId }: { callId: string }) {
+/**
+ * A message to the AI on the call; it lands in the transcript as the user's line. `hidden` keeps
+ * what was typed for when the AI is back.
+ */
+function PhoneCallSay({ callId, hidden }: { callId: string; hidden: boolean }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const [text, setText] = useState("");
@@ -135,6 +211,7 @@ function PhoneCallSay({ callId }: { callId: string }) {
   function submit() {
     if (message) say.run(message);
   }
+  if (hidden) return null;
   return (
     <View style={styles.say}>
       <TextInput
@@ -217,6 +294,7 @@ const styles = StyleSheet.create({
   body: { ...typeScale.body, writingDirection: "auto" },
   question: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, gap: 2 },
   questionLabel: { ...typeScale.body, fontWeight: "600" },
+  actions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
   say: { flexDirection: "row", alignItems: "center", gap: 8 },
   sayInput: {
     flex: 1,

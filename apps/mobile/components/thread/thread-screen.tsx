@@ -92,6 +92,7 @@ import { useThreadMentionCatalog } from "../../lib/thread/thread-mention-catalog
 import { botDisplayName } from "../../lib/thread/thread-message-text";
 import { useThreadPaging } from "../../lib/thread/thread-paging";
 import { useThreadRead } from "../../lib/thread/thread-read";
+import { ThreadViewerContext } from "../../lib/thread/thread-read-only";
 import { useThreadSelection } from "../../lib/thread/thread-selection";
 import { threadGroupMembers } from "../../lib/thread/thread-snapshot";
 import { useThreadSync } from "../../lib/thread/thread-sync";
@@ -826,25 +827,27 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
           <ThreadColumnLayoutContext.Provider value={columnLayout}>
             <ComposerOfferContext value={composer.offerText}>
               <NewestPageCards.Provider value={newestPages}>
-                <ThreadMessageList
-                  scroll={scroll}
-                  pinnedListHandlers={paging.pinnedListHandlers}
-                  threadKey={threadKey}
-                  headerClearance={headerClearance}
-                  bottomInset={bottomInset}
-                  columnPadding={columnPadding}
-                  visibleMessages={visibleMessages}
-                  liveItems={liveItems}
-                  renderItem={renderItem}
-                  renderMessageRow={renderMessageRow}
-                  extraData={listExtraData}
-                  loadEarlierControl={loadEarlierControl}
-                  failedSendBubbles={failedSendBubbles}
-                  errorNotice={errorNotice}
-                  workingFooter={workingFooter}
-                  loadingNewer={paging.loadingNewer}
-                  showLatest={showLatest}
-                />
+                <ThreadViewerContext value={userId}>
+                  <ThreadMessageList
+                    scroll={scroll}
+                    pinnedListHandlers={paging.pinnedListHandlers}
+                    threadKey={threadKey}
+                    headerClearance={headerClearance}
+                    bottomInset={bottomInset}
+                    columnPadding={columnPadding}
+                    visibleMessages={visibleMessages}
+                    liveItems={liveItems}
+                    renderItem={renderItem}
+                    renderMessageRow={renderMessageRow}
+                    extraData={listExtraData}
+                    loadEarlierControl={loadEarlierControl}
+                    failedSendBubbles={failedSendBubbles}
+                    errorNotice={errorNotice}
+                    workingFooter={workingFooter}
+                    loadingNewer={paging.loadingNewer}
+                    showLatest={showLatest}
+                  />
+                </ThreadViewerContext>
               </NewestPageCards.Provider>
             </ComposerOfferContext>
           </ThreadColumnLayoutContext.Provider>

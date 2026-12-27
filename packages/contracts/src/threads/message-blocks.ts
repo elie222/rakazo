@@ -301,6 +301,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
      */
     kind: z.literal("phone_call"),
     callId: z.uuid(),
+    ownerUserId: z.string().optional(),
     /** E.164 number the call went to. */
     to: z.string(),
     /** Who the bot said the number belongs to. */
@@ -312,6 +313,10 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     outcome: z.string().optional(),
     /** What the call agent is waiting on the user for; their next message on the card answers it. */
     question: z.string().optional(),
+    /** The user's own phone is ringing, they are on the line, did not join or were not reached. */
+    takeover: z.enum(["ringing", "joined", "missed", "unreachable", "stopped"]).optional(),
+    /** How often the user's own phone was rung during this call; each ring is a paid call. */
+    takeoverRings: z.number().int().nonnegative().optional(),
     lines: z.number().int().nonnegative(),
     durationSeconds: z.number().int().nonnegative().optional(),
   }),

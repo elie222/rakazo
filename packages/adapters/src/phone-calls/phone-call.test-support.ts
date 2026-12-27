@@ -156,6 +156,9 @@ export function phoneCallFixture() {
     get prisma() {
       return prismaOf();
     },
+    get pool() {
+      return open().pool;
+    },
     fixture,
     telephony,
     seed,

@@ -1,3 +1,4 @@
+import type { BackgroundJob } from "@rakazo/adapter-kit";
 import { phoneCallRecoverJobKey, phoneCallWakeJobKey } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
@@ -422,6 +423,78 @@ postgres("phone calls (PostgreSQL)", () => {
     );
     await calls.wakeAfterMedia(id, run.threadId);
     expect(await wakes(run)).toHaveLength(1);
+  });
+
+  it("ends a call whose audio nobody takes up, and tells the card and the bot", async () => {
+    const { calls, jobs, telephony } = service();
+    const run = await seed();
+    const callId = await placed(calls, run);
+    const externalId = (await row(callId)).externalId!;
+    await calls.observe({ externalId, status: "answered" });
+    const dialed = telephony.calls.get(externalId)!;
+    // The provider turns one request down, which must not cost the call a stream.
+    vi.spyOn(telephony, "redirectCall").mockRejectedValueOnce(
+      Object.assign(new Error("busy"), { status: 503 }),
+    );
+    const runJob = async () => {
+      const [, job] = jobs.enqueueIn.mock.lastCall as unknown as [unknown, BackgroundJob];
+      if (job.name !== "phone_call.recover") throw new Error(`Unexpected job ${job.name}`);
+      await calls.recover(callId, "recover", job.payload.unopened);
+      await fixture(() =>
+        db.prisma.phoneCall.update({
+          where: { id: callId },
+          data: { handoverUntil: new Date(0) },
+        }),
+      );
+    };
+    await runJob();
+    expect(dialed).toMatchObject({ status: "answered", redirects: [expect.anything()] });
+    await runJob();
+    expect(dialed).toMatchObject({ status: "completed", redirects: [expect.anything()] });
+    expect(await row(callId)).toMatchObject({
+      status: "ended",
+      endReason: "failed",
+      outcome: expect.stringContaining("voice connection"),
+    });
+    expect(await card(run, callId)).toMatchObject({ status: "ended", endReason: "failed" });
+    expect(await wakes(run)).toHaveLength(1);
+  });
+
+  it("leaves the next try, with its count, to another worker while it looks at the call", async () => {
+    const { calls, jobs, telephony } = service();
+    const callId = await placed(calls, await seed());
+    const externalId = (await row(callId)).externalId!;
+    const looking = deferred();
+    jobs.enqueueIn.mockClear();
+    vi.spyOn(telephony, "getCall")
+      .mockRejectedValueOnce(Object.assign(new Error("busy"), { status: 503 }))
+      .mockImplementationOnce(() => {
+        looking.resolve();
+        return new Promise(() => undefined);
+      });
+    // This worker is killed here: nothing after the lookup runs.
+    void calls.recover(callId, "recover", 1);
+    await looking.promise;
+    const [, job] = jobs.enqueueIn.mock.lastCall as unknown as [unknown, BackgroundJob];
+    expect(job).toMatchObject({ name: "phone_call.recover", payload: { callId, unopened: 1 } });
+    await calls.recover(callId, "recover", 1);
+    expect(telephony.calls.get(externalId)?.redirects).toHaveLength(1);
+    expect(jobs.enqueueIn).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ payload: { callId, unopened: 2 } }),
+    );
+  });
+
+  it("leaves no job for a call that turns out to be over", async () => {
+    const { calls, jobs, telephony } = service();
+    const callId = await placed(calls, await seed());
+    telephony.calls.get((await row(callId)).externalId!)!.status = "completed";
+    await calls.recover(callId, "recover", 1);
+    expect((await row(callId)).status).toBe("ended");
+    expect(jobs.cancelIn).toHaveBeenCalledWith(expect.anything(), phoneCallRecoverJobKey(callId));
+    expect(jobs.cancelIn.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
+      jobs.enqueueIn.mock.invocationCallOrder.at(-1)!,
+    );
   });
 
   it("keeps the current stream token when redirect recovery cannot be saved", async () => {

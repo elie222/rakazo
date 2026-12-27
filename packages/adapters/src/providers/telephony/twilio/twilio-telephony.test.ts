@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { twilioMediaCodec } from "../../../phone-calls/twilio-wire-format.js";
-import { TwilioTelephonyProvider } from "./twilio-telephony.js";
+import { TwilioTelephonyProvider, twilioSignature } from "./twilio-telephony.js";
 
 const ACCOUNT = "AC00000000000000000000000000000000";
 const CALL = `CA${"a".repeat(32)}`;
@@ -82,7 +82,7 @@ describe("TwilioTelephonyProvider", () => {
       '<Response><Connect><Stream url="wss://rakazo.example/api/phone-calls/media">' +
         '<Parameter name="callId" value="call-1"/>' +
         '<Parameter name="token" value="a&amp;b&quot;&lt;c&gt;"/>' +
-        "</Stream></Connect></Response>",
+        '</Stream></Connect><Pause length="120"/></Response>',
     );
     expect(form.getAll("StatusCallbackEvent")).toEqual([
       "initiated",
@@ -116,6 +116,58 @@ describe("TwilioTelephonyProvider", () => {
     ]);
     expect(requests[0]!.form.get("Twiml")).toContain("<Connect><Stream");
     expect(Object.fromEntries(requests[1]!.form)).toEqual({ Status: "completed" });
+  });
+
+  it("rings the user into a live call and joins them only on a key press", async () => {
+    const { twilio, requests } = provider([
+      [200, { sid: CALL, status: "in-progress" }],
+      [400, { code: 21220 }],
+      [200, { sid: CALL, status: "in-progress" }],
+    ]);
+    const stepUrl = "https://rakazo.example/api/phone-calls/events/take-over?call=call-1";
+    const spoken = (text: string) => ({ text, language: "es-MX" });
+    const ring = {
+      from: "+15550001111",
+      to: "+15550002222",
+      introduction: spoken("Hold & wait"),
+      stepUrl,
+    };
+    await twilio.ringUser(CALL, ring, signal);
+    await expect(twilio.ringUser(CALL, ring, signal)).rejects.toMatchObject({ status: 400 });
+    expect(requests[0]).toMatchObject({ url: `${BASE}Calls/${CALL}.json`, method: "POST" });
+    // One failed answer at the end of a ring would otherwise end the call.
+    const retried = `${stepUrl}#rc=5&amp;rp=all`;
+    expect(requests[0]!.form.get("Twiml")).toBe(
+      '<Response><Say language="es-MX">Hold &amp; wait</Say>' +
+        `<Dial answerOnBridge="true" callerId="+15550001111" action="${retried}">` +
+        `<Number url="${retried}">+15550002222</Number></Dial></Response>`,
+    );
+
+    const read = (body: string, url = stepUrl) => {
+      const signature = twilioSignature("auth-token", stepUrl, new URLSearchParams(body));
+      return twilio.readJoinStep(url, body, new Headers({ "X-Twilio-Signature": signature }));
+    };
+    expect(read(`CallSid=${CALL}&CallStatus=in-progress`)).toBe("answered");
+    expect(read(`CallSid=${CALL}&Digits=1`)).toBe("accepted");
+    expect(read(`CallSid=${CALL}&Digits=2`)).toBe("answered");
+    // Twilio reports a screened voicemail as completed too.
+    expect(read(`CallSid=${CALL}&DialCallStatus=completed`)).toBe("finished");
+    expect(read(`CallSid=${CALL}&DialCallStatus=failed`)).toBe("unreachable");
+    expect(read("Digits=1", stepUrl.replace("call-1", "call-2"))).toBe("invalid");
+
+    expect(twilio.joinResponse({ ask: spoken("Press 1") }).body).toMatch(
+      /finishOnKey="".*<\/Gather><Hangup\/>/,
+    );
+    expect(twilio.joinResponse("join").body).not.toContain("Hangup");
+    expect(twilio.joinResponse("hang_up").body).toContain("<Hangup/>");
+    // The far end hears that the assistant is back before the stream resumes, and stays on the
+    // line if a newer ring refuses that stream.
+    const back = { ...stream, say: spoken("Back & ready") };
+    await twilio.redirectCall(CALL, back, signal);
+    expect(twilio.joinResponse(back).body).toContain(requests.at(-1)!.form.get("Twiml")!);
+    expect(requests.at(-1)!.form.get("Twiml")).toMatch(
+      /^<Response><Say language="es-MX">Back &amp; ready<\/Say><Connect><Stream .*<\/Connect><Pause length="120"\/><\/Response>$/,
+    );
   });
 
   it("treats hanging up an ended call as done", async () => {

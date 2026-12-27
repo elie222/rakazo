@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import type { Alert } from "react-native";
+import type { Alert, KeyboardTypeOptions } from "react-native";
 
 export function lengthLimitMessage(maxLength: number): string {
   return t`Use ${maxLength} characters or fewer`;
@@ -12,6 +12,7 @@ export function promptText(
     message?: string;
     value: string;
     saveLabel?: string;
+    keyboardType?: KeyboardTypeOptions;
     onSave: (value?: string) => void;
   },
 ) {
@@ -28,5 +29,6 @@ export function promptText(
     ],
     "plain-text",
     input.value,
+    ...(input.keyboardType ? [input.keyboardType] : []),
   );
 }
