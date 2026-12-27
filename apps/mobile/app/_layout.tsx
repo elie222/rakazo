@@ -66,6 +66,7 @@ import {
 } from "../lib/api/api";
 import { loadApiBase, subscribeConfirmedSpaceSwitch } from "../lib/api/api-server";
 import { installClientUpdates, watchForegroundUpdates } from "../lib/api/client-update";
+import { registerAccountCacheInvalidator } from "../lib/api/server-sessions";
 import {
   currentReadySessionGeneration,
   currentSessionGeneration,
@@ -89,6 +90,15 @@ import { loadComposerEnterToSendPreference } from "../lib/composer/composer-ente
 import { loadComposerModelPickerPreference } from "../lib/composer/composer-model-picker-preference";
 import { useDeviceRuntime } from "../lib/devices/device-runtime";
 import { bootstrapI18n, i18n, refreshDeviceDateFormat } from "../lib/i18n/i18n";
+import { registerInboxCacheDiskAdapter } from "../lib/inbox/inbox-cache";
+import {
+  clearAllCachedAccountInboxes,
+  forgetCachedAccountInbox,
+  forgetCachedServerInboxes,
+  hydrateParkedAccountInbox,
+  preloadStartupInbox,
+  writeCachedAccountInbox,
+} from "../lib/inbox/inbox-cache-disk";
 import { clearLastBot } from "../lib/inbox/last-bot";
 import { invalidateHomeBotsForSpace, publishHomeBots } from "../lib/inbox/publish-home-bots";
 import { clearSavedChats } from "../lib/inbox/saved-chats";
@@ -150,6 +160,15 @@ import { InboxPane } from "./index";
 capTextScaling();
 configureForegroundNotifications();
 registerSessionDiskCache(clearSavedChats);
+registerAccountCacheInvalidator({
+  forgetAccount: forgetCachedAccountInbox,
+  forgetServer: forgetCachedServerInboxes,
+  clearAll: clearAllCachedAccountInboxes,
+});
+registerInboxCacheDiskAdapter({
+  writeAccount: writeCachedAccountInbox,
+  hydrateParked: hydrateParkedAccountInbox,
+});
 registerSessionDiskCache(() => publishHomeBots(null));
 registerSessionDiskCache(clearPageWidgets);
 registerSessionDiskCache(clearQueries);
@@ -527,7 +546,12 @@ function LayoutContent() {
       .then(() =>
         Promise.all([
           Promise.all([
-            trackMobileStartup("server", loadApiBase()),
+            trackMobileStartup("server", loadApiBase()).then(() =>
+              bestEffort(
+                "preload local-first inbox cache",
+                trackMobileStartup("inboxCache", preloadStartupInbox()),
+              ),
+            ),
             trackMobileStartup("appearance", loadAppearancePreference()).finally(() =>
               setAppearanceReady(true),
             ),

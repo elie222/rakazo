@@ -1,4 +1,5 @@
 """Offline tests for the page browser: the agent-browser wrapper and the saved-login, card and pay-token steps."""
+import contextlib
 import importlib.machinery
 import importlib.util
 from io import StringIO
@@ -12,7 +13,7 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 from urllib.parse import urlsplit
 
 HERE = Path(__file__).parent
@@ -2865,6 +2866,93 @@ class EnhancedBrowserTest(unittest.TestCase):
         self.assertEqual(result["ok"], False)
         self.assertNotIn("fallback", result)
         self.assertIn("code is required", result["error"])
+
+    def test_run_playwright_script_rejects_syntax_error_before_running(self):
+        with patch.object(helper.subprocess, "run") as run_proc:
+            result = helper.run_playwright_script(9222, "def broken(:\n  pass")
+        run_proc.assert_not_called()
+        self.assertEqual((result["ok"], result["uncertain"]), (False, False))
+        self.assertTrue(result["error"].startswith("SyntaxError:"))
+
+    def run_script_in_tabs(self, tabs, target):
+        """The runner as it starts in its own process, with a fake Playwright that lists these tabs."""
+        class PlaywrightError(Exception): pass
+
+        class Page:
+            def __init__(self, target_id):
+                self.url, self.context = target_id, self
+
+            def new_cdp_session(self, page):
+                if page.url == "closing":
+                    raise PlaywrightError
+                return MagicMock(send=lambda _method: {"targetInfo": {"targetId": page.url}})
+
+            def set_default_timeout(self, _ms): pass
+            set_default_navigation_timeout = set_default_timeout
+
+        playwright = MagicMock(Error=PlaywrightError)
+        chromium = playwright.sync_playwright.return_value.__enter__.return_value.chromium
+        chromium.connect_over_cdp.return_value.contexts = [MagicMock(pages=[Page(tab) for tab in tabs])]
+
+        def run_proc(argv, **_kwargs):
+            out, err = StringIO(), ""
+            modules = {"playwright": MagicMock(), "playwright.sync_api": playwright}
+            with patch.dict(sys.modules, modules), patch.object(sys, "argv", ["-c", *argv[argv.index("-c") + 2:]]), \
+                    contextlib.redirect_stdout(out):
+                try:
+                    exec(argv[argv.index("-c") + 1], {})
+                except SystemExit as stopped:
+                    err = f"{stopped.code}\n"
+            return helper.subprocess.CompletedProcess(argv, 1 if err else 0, out.getvalue(), err)
+
+        with patch.object(helper, "Purchases", side_effect=OSError), \
+                patch.object(helper, "page_tabs", return_value=[]), \
+                patch.object(helper.subprocess, "run", side_effect=run_proc):
+            return helper.run_playwright_script(9222, "print(page.url)", target=target)
+
+    def test_run_playwright_script_uses_the_front_tab_and_not_the_first_one(self):
+        result = self.run_script_in_tabs(["blank", "closing", "front", "other"], "front")
+        self.assertEqual((result["ok"], result["output"]), (True, "front\n"))
+
+    def test_run_playwright_script_runs_nothing_when_its_tab_has_closed(self):
+        result = self.run_script_in_tabs(["blank", "other"], "front")
+        self.assertEqual((result["ok"], result["uncertain"]), (False, False))
+        self.assertEqual(result["error"], helper.RUN_TAB_CLOSED)
+        self.assertNotIn("output", result)
+
+    def test_safe_page_allows_common_read_and_wait_helpers_while_blocking_escapes(self):
+        for name in ("is_visible", "get_attribute", "inner_html", "input_value",
+                     "eval_on_selector", "eval_on_selector_all", "bring_to_front",
+                     "set_default_timeout", "expect_navigation", "wait_for_response"):
+            self.assertIn(f'"{name}"', helper.PLAYWRIGHT_RUNNER)
+        for blocked in ("context", "browser", "set_input_files", "frames", "main_frame", "expect_popup"):
+            self.assertNotIn(f'"{blocked}"', helper.PLAYWRIGHT_RUNNER)
+
+    def test_safe_page_goto_allows_same_site_and_blocks_cross_site_or_file(self):
+        ns = {}
+        runner_defs = helper.PLAYWRIGHT_RUNNER.split("CODE = ")[0]
+        exec(runner_defs.replace("from playwright.sync_api import Error, sync_playwright\n", ""), ns)
+        called = []
+
+        class FakePage:
+            url = "https://www.example.com/list"
+
+            def goto(self, url, *args, **kwargs):
+                called.append(url)
+                return "ok"
+
+        safe = ns["_SafePage"](FakePage())
+        self.assertEqual(safe.goto("https://example.com/item/1"), "ok")
+        self.assertEqual(safe.goto("/item/2"), "ok")
+        self.assertEqual(called, ["https://example.com/item/1", "https://www.example.com/item/2"])
+        for blocked_url in (
+            "https://other.test/exfil",
+            "https://other.test\\@www.example.com/",
+            "https://user@www.example.com/item",
+            "file:///etc/passwd",
+        ):
+            with self.assertRaises(ValueError):
+                safe.goto(blocked_url)
 
 
 if __name__ == "__main__":

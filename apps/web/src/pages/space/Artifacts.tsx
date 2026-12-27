@@ -57,7 +57,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
-import { VideoPreview } from "../../components/messages/ArtifactFileCard";
 import { PdfViewer } from "../../components/messages/PdfViewer";
 import { SandboxedHtmlViewer } from "../../components/messages/SandboxedHtmlViewer";
 import { TextArtifactPreview } from "../../components/messages/TextArtifactPreview";
@@ -924,6 +923,21 @@ function ArtifactPreview({
         </div>
       );
   }
+}
+
+function VideoPreview({ bytes, name }: { bytes: Uint8Array; name: string }) {
+  const src = useObjectUrl(bytes, "video/mp4");
+  return (
+    // biome-ignore lint/a11y/useMediaCaption: Attachment playback has no caption track supplied by the author.
+    <video
+      src={src ?? undefined}
+      controls
+      playsInline
+      preload="metadata"
+      aria-label={name}
+      className="h-full w-full object-contain"
+    />
+  );
 }
 
 function ImagePreview({

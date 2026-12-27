@@ -108,6 +108,7 @@ vi.mock("@expo/ui/swift-ui/modifiers", () => {
         "contentShape",
         "controlSize",
         "disabled",
+        "dynamicTypeSize",
         "font",
         "foregroundStyle",
         "frame",
@@ -316,6 +317,14 @@ describe("iOS action styling", () => {
     );
     expect(swiftButton.mock.lastCall?.[0].label).toBe("Take control");
     expect(swiftText).not.toHaveBeenCalled();
+  });
+
+  it("caps SwiftUI button text growth at xxxLarge to match capTextScaling", () => {
+    renderToStaticMarkup(<IosButton label="Ask a bot" prominence="secondary" onPress={() => {}} />);
+    expect(swiftButton.mock.lastCall?.[0].modifiers).toContainEqual({
+      name: "dynamicTypeSize",
+      value: { max: "xxxLarge" },
+    });
   });
 
   it("honours explicit fill on quiet actions", () => {

@@ -428,7 +428,11 @@ export function routinesRoutes(ctx: RouterContext) {
           ...routineNoticeTarget(row),
           change: "created",
           name: row.name,
-          routine: { webhookEnabled: row.webhookEnabled, active: row.active },
+          routine: {
+            webhookEnabled: row.webhookEnabled,
+            githubEnabled: row.githubEnabled,
+            active: row.active,
+          },
         });
         return await routineView(deps, context.actor, row, new Map([[bot.id, bot.userId]]));
       }),
@@ -771,7 +775,7 @@ export function routinesRoutes(ctx: RouterContext) {
               sendToMessagingApp: input.sendToMessagingApp,
               // Changing the prompt without this clears it (see the routines table's trigger).
               ...(computerPromptHash === undefined ? {} : { computerPromptHash }),
-              // compat-shim(after v0.42.0): dual-write canonical subscriptions alongside legacy columns.
+              // Dual-write: inbound matching still queries the legacy columns.
               ...(nextSubscriptions === undefined
                 ? {}
                 : { subscriptions: nextSubscriptions as Prisma.InputJsonValue }),
@@ -868,7 +872,11 @@ export function routinesRoutes(ctx: RouterContext) {
             ...routineNoticeTarget(existing),
             change: routineEditChange(existing, row),
             name: row.name,
-            routine: { webhookEnabled: row.webhookEnabled, active: row.active },
+            routine: {
+              webhookEnabled: row.webhookEnabled,
+              githubEnabled: row.githubEnabled,
+              active: row.active,
+            },
           });
         }
         if (

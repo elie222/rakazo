@@ -6,6 +6,8 @@ import {
   leaveThreadWindow,
   openThreadWindow,
   peerExchangeLines,
+  projectBotMentions,
+  projectMessageReactions,
   spaceAvailabilityGeneration,
   waitForSpaceChange,
 } from "@rakazo/core";
@@ -185,7 +187,12 @@ export async function applyThreadMessageJump(
   // A relay's dropped marker (e.g. a search hit) lands on its "Messaged X" receipt.
   const transcript = foldPeerReplies(page.messages, { includePeerReceipts: true });
   const receiptId = jumpTargetId(transcript, target.messageId);
-  const messageId = peerExchangeLines(transcript).lineOf.get(receiptId) ?? receiptId;
+  const lineId = peerExchangeLines(transcript).lineOf.get(receiptId) ?? receiptId;
+  // New bots are announced in the reply that follows, and a reaction sits beneath its message.
+  const messageId =
+    projectBotMentions(transcript.messages).foldedInto.get(lineId) ??
+    projectMessageReactions(transcript.messages).foldedInto.get(lineId) ??
+    lineId;
   const found = page.messages.find((message) => message.id === messageId);
   const targetInPage = Boolean(found);
   const opened = targetInPage ? openThreadWindow<MobileMessage, MobileSnapshot>(snap, page) : null;

@@ -332,6 +332,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     name: z.string().max(200),
     /** A webhook starts the routine: the creator's client can show its URL and the bot's key. */
     webhook: z.literal(true).optional(),
+    /** A Git webhook starts the routine: the creator's client can show its Git URL and secret. */
+    github: z.literal(true).optional(),
   }),
   /**
    * Marks a user message as what woke the bot (a webhook, an email, a chat message). Its text
@@ -440,6 +442,11 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     endpoint: z.string().nullable(),
     needsOAuth: z.boolean(),
     status: z.enum(["pending", "connected", "dismissed"]).default("pending"),
+  }),
+  z.object({
+    /** Inline prompt to end a free trial early when a trial-restricted feature is blocked. */
+    kind: z.literal("trial_upgrade"),
+    feature: z.enum(["media"]),
   }),
   z.object({
     kind: z.literal("import_setup"),

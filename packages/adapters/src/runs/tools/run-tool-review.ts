@@ -63,8 +63,14 @@ export async function reviewToolCall(
     // Older helpers and deleted origins cannot establish authorization from their brief.
     if (delegated && !userTask.trim()) return { decision: "ask", reason: undefined };
     const botDescription = redactSecrets(`${bot.name}\n${bot.description}`, ctx.secrets);
-    // A webhook or meeting can carry someone else's instructions. Only the owner's words can authorize a call.
-    const outsideRun = run.trigger === "webhook" || containsMeetingTranscript(ctx.task.prompt);
+    // A run not started by the owner (webhooks, shared-channel speakers, tickets, other bots, SMS
+    // or RCS that may be forged) or a
+    // meeting transcript can carry someone else's instructions. Only the owner's words can authorize a call.
+    const outsideRun =
+      run.trigger === "webhook" ||
+      Boolean(ctx.source.senderUnverified) ||
+      containsMeetingTranscript(ctx.task.prompt) ||
+      (!delegated && !ctx.source.ownerStartedRun && !PRODUCT_PROMPT_TRIGGERS.has(run.trigger));
     const ownerWords = outsideRun ? await ctx.trust.loadOwnerWords() : "";
     if (outsideRun && !ownerWords.trim()) return { reason: undefined, decision: "ask" };
     // A write that outlives the run (a routine, the bot's own instructions), or an action on the

@@ -117,6 +117,44 @@ const MODELS = [
       },
     ],
   },
+  {
+    name: "inbox-cache",
+    tla: "inbox-cache.tla",
+    cfg: "inbox-cache.cfg",
+    minDistinctStates: 1000,
+    mutations: [
+      {
+        name: "skip-sign-out-epoch-bump",
+        replace: ["SkipSignOutEpochBump = FALSE", "SkipSignOutEpochBump = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoSignedOutDataInMemory",
+      },
+      {
+        name: "skip-disk-write-epoch-guard",
+        replace: ["SkipDiskWriteEpochGuard = FALSE", "SkipDiskWriteEpochGuard = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoSignedOutDataOnDisk",
+      },
+      {
+        name: "allow-disk-overwrite-live",
+        replace: ["AllowDiskOverwriteLive = FALSE", "AllowDiskOverwriteLive = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleOverwrite",
+      },
+      {
+        name: "clear-cache-on-account-switch",
+        replace: ["ClearCacheOnAccountSwitch = FALSE", "ClearCacheOnAccountSwitch = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoRegressionToLoading",
+      },
+      {
+        name: "skip-background-revalidate",
+        replace: ["SkipBackgroundRevalidate = FALSE", "SkipBackgroundRevalidate = TRUE"],
+        expectedStatus: "liveness-violation",
+        expectedViolation: "EventuallyLive",
+      },
+    ],
+  },
 ];
 
 function applyMutation(configText, [from, to], mutationName) {

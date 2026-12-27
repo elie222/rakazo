@@ -387,6 +387,7 @@ describe("model settings", () => {
     };
     const deps = {
       prisma: {
+        secret: tx.secret,
         spacePolicy: { findUnique: async () => null },
         $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
         userModelCredential: {
@@ -419,10 +420,10 @@ describe("model settings", () => {
       },
     } as unknown as RouterDeps;
     const handler = appHandler(deps);
-    const call = (body: unknown) =>
+    const call = (body: unknown, action = "saveModelSettings") =>
       handle(
         handler,
-        new Request("http://127.0.0.1/rpc/models/saveModelSettings", {
+        new Request(`http://127.0.0.1/rpc/models/${action}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ json: body }),
@@ -431,6 +432,40 @@ describe("model settings", () => {
       );
     return { deps, tx, call, stored: () => JSON.parse(plaintext) as Record<string, unknown> };
   }
+
+  it("tests only an enabled model on the chosen connection and keeps provider errors private", async () => {
+    const { deps, call } = settingsDeps(
+      JSON.stringify({
+        kind: "openai_compatible",
+        baseUrl: "https://example.test/v1",
+        apiKey: "fixture-key",
+        headers: { "X-Project": "fixture" },
+        enabledModelIds: ["second"],
+        models: { second: { apiProtocol: "responses", reasoning: true, thinkingLevel: "high" } },
+      }),
+      "first",
+      "openai-compatible",
+    );
+    const send = vi.fn<typeof fetch>(async () =>
+      Response.json({ error: { message: "Invalid fixture-key" } }, { status: 401 }),
+    );
+    deps.modelConnectionFetch = send;
+    const test = (modelId: string, credentialId = "connection-1") =>
+      call({ credentialId, modelId }, "testCompatibleModel");
+    expect((await test("second", "missing")).status).toBe(404);
+    expect((await test("removed")).status).toBe(400);
+    expect(send).not.toHaveBeenCalled();
+    expect(await (await test("second")).json()).toEqual({ json: "auth" });
+    expect(send).toHaveBeenCalledOnce();
+    const [url, init] = send.mock.calls[0]!;
+    expect(String(url)).toBe("https://example.test/v1/responses");
+    expect(new Headers(init?.headers).get("x-project")).toBe("fixture");
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      model: "second",
+      reasoning: { effort: "high" },
+    });
+    expect(deps.secrets.put).not.toHaveBeenCalled();
+  });
 
   it("reports a secret store outage as unavailable and keeps settings it could not read", async () => {
     const { deps, call } = settingsDeps("sk-synthetic-key");

@@ -29,6 +29,7 @@ export {
 export { createAppTriggerService } from "../triggers/trigger-webhook.js";
 export {
   formatGithubEventPrompt,
+  GITHUB_WEBHOOK_MAX_BODY_BYTES,
   hasValidGithubSignature,
 } from "./github-webhook.js";
 export {

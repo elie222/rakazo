@@ -304,4 +304,26 @@ export const HI_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "{host} से कनेक्ट नहीं हो पा रहा",
   "Reconnecting…": "फिर से कनेक्ट हो रहा है…",
   "Switch server": "सर्वर बदलें",
+  "Let bots on {host} use Calendar?": "{host} पर बॉट्स को कैलेंडर इस्तेमाल करने दें?",
+  "They can read your events and add new ones.": "वे आपके इवेंट पढ़ सकते हैं और नए जोड़ सकते हैं।",
+  "Let bots on {host} use Reminders?": "{host} पर बॉट्स को रिमाइंडर इस्तेमाल करने दें?",
+  "They can read your reminders, add new ones and mark them done.":
+    "वे आपके रिमाइंडर पढ़ सकते हैं, नए जोड़ सकते हैं और उन्हें पूरा चिह्नित कर सकते हैं।",
+  "Let bots on {host} use Notes?": "{host} पर बॉट्स को नोट्स इस्तेमाल करने दें?",
+  "They can read your notes and create new ones.": "वे आपके नोट्स पढ़ सकते हैं और नए बना सकते हैं।",
+  "Let bots on {host} use Messages?": "{host} पर बॉट्स को संदेश इस्तेमाल करने दें?",
+  "They can read your texts. You approve each text before it is sent.":
+    "वे आपके संदेश पढ़ सकते हैं। हर संदेश भेजे जाने से पहले आप उसे मंज़ूरी देते हैं।",
+  "Let bots on {host} use Contacts?": "{host} पर बॉट्स को संपर्क इस्तेमाल करने दें?",
+  "They can search your contacts.": "वे आपके संपर्कों में खोज सकते हैं।",
+  "Let bots on {host} use Mail?": "{host} पर बॉट्स को मेल इस्तेमाल करने दें?",
+  "They can search and read your email and save drafts.":
+    "वे आपका ईमेल खोज और पढ़ सकते हैं और ड्राफ़्ट सहेज सकते हैं।",
+  "Let bots on {host} see this Mac’s location?": "{host} पर बॉट्स को इस Mac का स्थान देखने दें?",
+  "They can see where this Mac is.": "वे देख सकते हैं कि यह Mac कहाँ है।",
+  "You can revoke access from the app menu.": "आप ऐप मेनू से एक्सेस वापस ले सकते हैं।",
+  "Send this text to {recipient}?": "यह संदेश {recipient} को भेजें?",
+  "From a bot on {host}": "{host} पर एक बॉट से",
+  Send: "भेजें",
+  "Revoke Mac App Access": "Mac ऐप्स का एक्सेस वापस लें",
 };

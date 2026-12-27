@@ -16,7 +16,7 @@ import {
 } from "../../runtime/pi/pi-runtime-transcript.js";
 import { storeStepScreenshot } from "../../storage/thread-artifacts.js";
 import type { ReplyState, RunContext } from "../assembly/run-context.js";
-import { SECRET_TOOL, toolCompletionOutcome } from "./tool-completion-audit.js";
+import { isSecretTool, toolCompletionOutcome } from "./tool-completion-audit.js";
 
 /**
  * The most of one call's result, or of any one text in its arguments, kept for later turns. The
@@ -87,7 +87,7 @@ export function keptToolArguments(args: unknown, secrets: string[]): ToolStepCal
 // Re-read meeting transcripts through their access policy, including after deletion.
 const resultNeverKept = (completion: AgentToolCompletion) =>
   Boolean(completion.paused) ||
-  SECRET_TOOL.test(completion.name) ||
+  isSecretTool(completion.name) ||
   completion.name === READ_MEETING_TRANSCRIPT ||
   completion.name === READ_TOOL_RESULT;
 
@@ -172,7 +172,7 @@ export function keptTurnTranscript(transcript: string, secrets: string[]): strin
         ? redactKeptToolText(text, secrets)
         : redactSecrets(text, secrets),
     (name) => {
-      if (!SECRET_TOOL.test(name)) return true;
+      if (!isSecretTool(name)) return true;
       getLogger().info("model.turn_transcript_skipped", { reason: "restricted-tool" });
       return false;
     },
@@ -258,7 +258,7 @@ function screenshotOf(completion: AgentToolCompletion) {
   if (
     completion.paused ||
     completion.error !== undefined ||
-    SECRET_TOOL.test(completion.name) ||
+    isSecretTool(completion.name) ||
     PICTURE_READING_TOOLS.has(completion.name)
   )
     return undefined;

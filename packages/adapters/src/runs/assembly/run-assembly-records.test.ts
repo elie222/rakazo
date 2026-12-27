@@ -51,7 +51,7 @@ describe("connecting a run", () => {
     }
   });
 
-  it("defers connector discovery for bot_message runs unless a checkpoint needs direct tools", async () => {
+  it("defers connector discovery across triggers unless a checkpoint needs direct tools", async () => {
     const discoverTools = vi.fn(async (_ctx: { mcpDiscovery?: string }) => []);
     const run = async (trigger: string, checkpointNeedsDirectTools = false) => {
       await connectRun(
@@ -81,8 +81,10 @@ describe("connecting a run", () => {
     };
 
     expect(await run("bot_message")).toBe("deferred");
+    expect(await run("routine")).toBe("deferred");
+    expect(await run("webhook")).toBe("deferred");
     expect(await run("bot_message", true)).toBe("resume");
-    expect(await run("routine")).toBeUndefined();
+    expect(await run("routine", true)).toBe("resume");
   });
 });
 

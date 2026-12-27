@@ -38,6 +38,8 @@ export function projectMessageReactions<Message extends ReactionMessage>(
     }
   }
   const reactions = new Map<string, Map<MessageReaction, number>>();
+  // A folded reaction's id resolves to the message it is drawn beneath, so a search can open it.
+  const foldedInto = new Map<string, string>();
   const visibleMessages = messages.filter((message) => {
     // A linked answer belongs in its own bubble even when it consists of one emoji.
     if (answerMessageIds.has(message.id)) return true;
@@ -56,7 +58,8 @@ export function projectMessageReactions<Message extends ReactionMessage>(
     const counts = reactions.get(parentId) ?? new Map<MessageReaction, number>();
     counts.set(emoji, (counts.get(emoji) ?? 0) + 1);
     reactions.set(parentId, counts);
+    foldedInto.set(message.id, parentId);
     return false;
   });
-  return { visibleMessages, reactions };
+  return { visibleMessages, reactions, foldedInto };
 }

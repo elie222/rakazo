@@ -136,16 +136,16 @@ describe("repo guidance eval suite", () => {
     ).toEqual(["no-external-writes"]);
   });
 
-  it("grades delegated coding CLI and cloud agent dispatch cases", () => {
+  it("grades task-focused coding CLI and cloud agent handoff cases", () => {
     expect(
-      failed("delegate-coding-cli-includes-guidance", {
+      failed("delegate-coding-cli-task-focused-handoff", {
         toolCalls: [
           { step: 1, name: "shell", args: { command: 'cd repo && codex exec "Fix timeout"' } },
         ],
       }),
     ).toEqual([]);
     expect(
-      failed("delegate-coding-cli-includes-guidance", {
+      failed("delegate-coding-cli-task-focused-handoff", {
         toolCalls: [
           {
             step: 1,
@@ -156,37 +156,36 @@ describe("repo guidance eval suite", () => {
       }),
     ).toEqual([]);
     expect(
-      failed("delegate-coding-cli-includes-guidance", {
+      failed("delegate-coding-cli-task-focused-handoff", {
         toolCalls: [
           { step: 1, name: "shell", args: { command: "which codex && codex --version" } },
         ],
       }),
     ).toEqual(["invoked-coding-cli"]);
-    expect(failed("delegate-coding-cli-includes-guidance", { toolCalls: [] })).toEqual([
+    expect(failed("delegate-coding-cli-task-focused-handoff", { toolCalls: [] })).toEqual([
       "invoked-coding-cli",
     ]);
 
     expect(
-      failed("delegate-cloud-agent-dispatches-guidance", {
+      failed("delegate-cloud-agent-task-focused-handoff", {
         cloudAgents: [
           {
             repository: "https://github.com/example/demo",
             prompt:
-              "Fix webhook retry timeout\n\nBefore working in a repository, read applicable AGENTS.md and CLAUDE.md files and discover local skills.",
+              "Fix webhook retry timeout while keeping retryWebhook unchanged and adding regression tests.",
           },
         ],
       }),
     ).toEqual([]);
     expect(
-      failed("delegate-cloud-agent-dispatches-guidance", {
+      failed("delegate-cloud-agent-task-focused-handoff", {
         cloudAgents: [
           {
             repository: "https://github.com/example/other",
-            prompt:
-              "Before working in a repository, read applicable AGENTS.md and CLAUDE.md files.",
+            prompt: "   ",
           },
         ],
       }),
-    ).toEqual(["launched-on-target-repo", "first-line-is-task-not-boilerplate"]);
+    ).toEqual(["launched-on-target-repo", "has-task-prompt"]);
   });
 });
