@@ -35,7 +35,7 @@ import { unscopedConnectorToolName } from "../integrations/connector-tool-name.j
 import {
   BOT_EMAIL_SEND_RECIPIENTS_MAX,
   BOT_EMAIL_SUBJECT_MAX_CHARS,
-} from "../providers/mail/bot/index.js";
+} from "../providers/mail/bot/bot-mail-limits.js";
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
@@ -706,7 +706,7 @@ const SEND_EMAIL_OUTGOING_DRAFT: OutgoingDraftDescriptor = {
   },
 };
 
-function outgoingDraftForApproval(
+export function outgoingDraftForApproval(
   toolName: string,
   options: { outgoingDraft?: ConnectorTool["outgoingDraft"]; batch?: ToolBatch },
   args: Record<string, unknown>,

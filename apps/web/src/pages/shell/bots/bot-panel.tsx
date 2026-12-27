@@ -63,6 +63,7 @@ import { InstructionSettings } from "./instruction-settings";
 import { MeetingSpeechSettings } from "./meeting-speech-settings";
 import { MemorySuggestionsSection } from "./memory-suggestions-section";
 import { useMemberNotify } from "./use-member-notify";
+import { useSettingsFocus } from "./use-settings-focus";
 
 const ScratchpadSection = lazyComponent(() =>
   import("../../space/ScratchpadSection").then((module) => module.ScratchpadSection),
@@ -129,6 +130,8 @@ export function BotSettings({
     fleetManagement?: boolean;
     crossSpaceCommunication?: boolean;
     dailyCheckIns?: boolean;
+    isPrimary?: boolean;
+    proactiveEnabled?: boolean;
     replyMode?: ReplyMode;
     conversationMode?: ConversationMode;
     voiceId?: string | null;
@@ -144,17 +147,12 @@ export function BotSettings({
 }) {
   const { t } = useLingui();
   const ids = useId();
-  const modelRef = useRef<HTMLDivElement>(null);
-  const rulesRef = useRef<HTMLDivElement>(null);
-  // A link to the model or the approval rules opens Settings, then goes there once Settings is
-  // shown: a control inside a hidden section cannot take focus.
-  const focusPending = useRef(false);
-  useEffect(() => {
-    if ((focusModel || focusRules) && view === "settings") {
-      focusPending.current = true;
-      setSettingsOpen(true);
-    }
-  }, [view, focusModel, focusRules]);
+  const { modelRef, rulesRef, settingsOpen, setSettingsOpen } = useSettingsFocus({
+    botId: bot.id,
+    view,
+    focusModel,
+    focusRules,
+  });
   const [name, setName] = useState(bot.name);
   const savedNameRef = useRef(bot.name);
   const [description, setDescription] = useState(bot.description);
@@ -210,29 +208,7 @@ export function BotSettings({
     Object.entries(changed).some(([key, on]) => on !== changedBefore[key as keyof typeof changed])
   )
     setChangedBefore(changed);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
-  const queries = useSpaceQueries();
-  const rulesInput = { scope: { botId: bot.id } };
-  const rulesQuery = useQuery(
-    queries.approvalRules.list.queryOptions({ input: rulesInput, enabled: Boolean(focusRules) }),
-  );
-  // Until the rules load, too little may follow them to bring them to the top.
-  const rulesLoading = Boolean(focusRules) && rulesQuery.isPending;
-  useEffect(() => {
-    if (!settingsOpen || rulesLoading || !focusPending.current) return;
-    focusPending.current = false;
-    if (focusRules) {
-      // While the panel still slides open, its narrow width wraps everything above the rules.
-      const sliding = rulesRef.current?.closest("aside")?.getAnimations() ?? [];
-      void Promise.allSettled(sliding.map((animation) => animation.finished)).then(() =>
-        rulesRef.current?.scrollIntoView(),
-      );
-      return;
-    }
-    modelRef.current?.scrollIntoView?.({ block: "nearest" });
-    modelRef.current?.querySelector<HTMLElement>('[id$="-model"]')?.focus();
-  }, [settingsOpen, rulesLoading, view, focusModel, focusRules]);
   const [claimingEmail, setClaimingEmail] = useState(false);
   const [voiceId, setVoiceId] = useState(bot.voiceId ?? "");
   const [modelKey, setModelKey] = useState(botModelKey(bot));
@@ -255,6 +231,7 @@ export function BotSettings({
     if (pendingSavesRef.current === 0) setDisabledBuiltinTools(next);
   }, [bot.disabledBuiltinTools]);
   // Shared with the model and voice settings, so a revisit paints at once and refreshes behind.
+  const queries = useSpaceQueries();
   const refresh = { refetchOnMount: "always" } as const;
   const voices = useQuery({ ...queries.voice.voices.queryOptions({ input: {} }), ...refresh }).data;
   const credentialsQuery = useQuery({ ...queries.models.credentials.queryOptions(), ...refresh });
@@ -290,6 +267,8 @@ export function BotSettings({
         fleetManagement?: boolean;
         crossSpaceCommunication?: boolean;
         dailyCheckIns?: boolean;
+        isPrimary?: boolean;
+        proactiveEnabled?: boolean;
         replyMode?: ReplyMode;
         disabledBuiltinTools?: string[];
         baseDisabledBuiltinTools?: string[];
@@ -371,6 +350,8 @@ export function BotSettings({
       fleetManagement?: boolean;
       crossSpaceCommunication?: boolean;
       dailyCheckIns?: boolean;
+      isPrimary?: boolean;
+      proactiveEnabled?: boolean;
       replyMode?: ReplyMode;
       conversationMode?: ConversationMode;
       disabledBuiltinTools?: string[];
@@ -387,6 +368,13 @@ export function BotSettings({
       setError(null);
       if (patchOverrides?.crossSpaceCommunication !== undefined) {
         await onSave({ crossSpaceCommunication: patchOverrides.crossSpaceCommunication });
+        return;
+      }
+      if (
+        patchOverrides?.isPrimary !== undefined ||
+        patchOverrides?.proactiveEnabled !== undefined
+      ) {
+        await onSave(patchOverrides);
         return;
       }
       if (patchOverrides?.dailyCheckIns !== undefined) {
@@ -591,6 +579,8 @@ export function BotSettings({
     fleetManagement?: boolean;
     crossSpaceCommunication?: boolean;
     dailyCheckIns?: boolean;
+    isPrimary?: boolean;
+    proactiveEnabled?: boolean;
     replyMode?: ReplyMode;
     conversationMode?: ConversationMode;
     disabledBuiltinTools?: string[];
@@ -702,6 +692,7 @@ export function BotSettings({
         >
           <div className="flex justify-center pb-4">
             <AvatarStudioPopover
+              isPrimary={bot.isPrimary}
               value={color}
               name={name}
               identity={bot.id}
@@ -908,7 +899,12 @@ export function BotSettings({
                 void enqueueSave({ disabledBuiltinTools: next });
               }}
               dailyCheckIns={dailyCheckIns}
-              showDailyCheckIns={changed.dailyCheckIns}
+              canBePrimary={bot.canBePrimary}
+              isPrimary={bot.isPrimary}
+              proactiveEnabled={bot.proactiveEnabled}
+              onPrimaryChange={(isPrimary) => void enqueueSave({ isPrimary })}
+              onProactiveChange={(proactiveEnabled) => void enqueueSave({ proactiveEnabled })}
+              showDailyCheckIns={conversationMode === "shared" && changed.dailyCheckIns}
               onDailyCheckInsChange={(checked) => {
                 setDailyCheckIns(checked);
                 void enqueueSave({ dailyCheckIns: checked });
