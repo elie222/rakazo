@@ -82,7 +82,7 @@ priv fn open_chat(mut s: State, id: str) {
         // Losing a response and switching chats can both hide a committed send.
         // Keep the nonce tied to the complete request until acknowledgement.
         s.drafts.insert(s.bot.clone(), Draft {
-            text: if s.draft.is_empty() { s.sending.clone() } else { s.draft.clone() }
+            text: if s.draft.is_empty() { s.sending.clone() ?? "" } else { s.draft.clone() }
             nonce: s.nonce.clone(), request: s.sent_payload.clone()
             attachment: s.attachment.clone(), filename: s.filename.clone()
             mention: s.mention.clone(), reply: s.reply.clone(), quote_text: s.quote_text.clone()
@@ -99,7 +99,7 @@ priv fn open_chat(mut s: State, id: str) {
     s.work = Workspace {}
     s.bot = id.clone()
     s.connected = false
-    s.sending = ""
+    s.sending = .None
     s.nonce = draft.nonce.clone()
     s.sent_payload = draft.request.clone()
     s.attachment = draft.attachment.clone()
@@ -321,8 +321,8 @@ priv fn update(mut s: State, e: Event) -> bool {
             return false
         } else if action == "sent" {
             s.busy = false
-            if s.draft.clone().is_empty() { s.draft = s.sending.clone() }
-            s.sending = ""
+            if s.draft.clone().is_empty() { s.draft = s.sending.clone() ?? "" }
+            s.sending = .None
         }
         if !panel.is_empty() { s.work.loading = false }
         let detail = field(data, "message")
@@ -503,11 +503,11 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.selected = ""
     } else if action == "send" {
         let text = s.draft.clone().trim()
-        if s.busy || (text.is_empty() && s.attachment.is_empty()) || !s.sending.is_empty() || s.bot.is_empty() { return false }
+        if s.busy || (text.is_empty() && s.attachment.is_empty()) || s.sending is .Some(_) || s.bot.is_empty() { return false }
         s.error = ""
         s.busy = true
         s.scroll = 1
-        s.sending = text.clone()
+        s.sending = .Some(text.clone())
         s.draft = ""
         let extra = if s.attachment.is_empty() { "" } else { ",\"artifactIds\":[${quote(s.attachment)}]" }
         if !s.mention.is_empty() { extra.push(",\"mentions\":[${quote(s.mention)}]") }
@@ -524,7 +524,7 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.reply = ""
         s.attachment = ""
         s.filename = ""
-        s.sending = ""
+        s.sending = .None
         s.nonce = ""
         s.sent_payload = ""
         refresh(mut s)
