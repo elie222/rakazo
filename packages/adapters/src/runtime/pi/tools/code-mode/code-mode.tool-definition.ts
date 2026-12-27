@@ -1,7 +1,7 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 
 const scriptInstructions =
-  'Loop with await tools.call({name:"tool_name",arguments:{}}) one at a time (max 32). Extract before returning: only needed fields, never pages. No imports, network or files. Call interactive tools directly. Check completed actions before retrying.';
+  'Loop with await tools.call({name:"tool_name",arguments:{}}) one at a time (max 32). Extract before returning: only needed fields, never pages. No direct imports, network or files (use tools.call). Call interactive tools directly. Check completed actions before retrying.';
 
 export const codeModeTool: ConnectorTool = {
   name: "code_mode",
@@ -19,7 +19,7 @@ export const codeModeTool: ConnectorTool = {
 export const routineCodeModeTool: ConnectorTool = {
   ...codeModeTool,
   description:
-    "For recurring checks call code_mode first with save=true, before any exploration. Include setup reads inside for fresh state on replay. Never save secrets, fixed dates or one-offs. Do not repeat saved actions. For alerts only, the script must return await tools.finishQuietly({}) if all checks succeeded and nothing needs attention. " +
+    "For recurring checks (APIs or websites), call code_mode with save=true (after at most quick read-only browser_navigate/browser_snapshot). Include setup reads and browser_navigate before browser_run inside for fresh state on replay; throw if 0 expected items parse so layout changes trigger recovery. Never save secrets, fixed dates or one-offs. Do not repeat saved actions. For alerts only, return await tools.finishQuietly({}) if all checks succeeded and nothing needs attention. " +
     "Write a JS function body. " +
     scriptInstructions,
   inputSchema: {

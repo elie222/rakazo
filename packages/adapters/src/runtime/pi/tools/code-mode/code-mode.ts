@@ -87,7 +87,8 @@ export function codeModeAgentTool(
         ? "resumed"
         : save !== true
           ? "one_off"
-          : host.toolCallBudget.count !== 1 + (host.findToolCalls ?? 0)
+          : host.toolCallBudget.count !==
+              1 + (host.findToolCalls ?? 0) + (host.discoveryToolCalls ?? 0)
             ? "late"
             : undefined;
       let execution = "runner_error";

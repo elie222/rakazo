@@ -69,6 +69,8 @@ export interface ToolCallBudget {
   /** The model response that made the first refused call. */
   refusedInResponse?: number;
 }
+/** Read-only discovery tools discounted before a routine's first saved code_mode script. */
+const ROUTINE_DISCOVERY_TOOLS = new Set(["browser_navigate", "browser_snapshot", "skill_read"]);
 /** Calls left in the budget when results start telling the model to wrap up. */
 const TOOL_CALL_BUDGET_WARNING_AT = 3;
 /** Refused calls allowed within that one response before the turn stops anyway. */
@@ -621,6 +623,9 @@ function toAgentTool(
             const reported = markSoftFailure(result as AgentToolResult<unknown>);
             // The sandbox needs intact data without model-facing budget warnings.
             if (host.scriptExecution) return reported;
+            if (!tool.route && ROUTINE_DISCOVERY_TOOLS.has(tool.name)) {
+              host.discoveryToolCalls = (host.discoveryToolCalls ?? 0) + 1;
+            }
             const finished = keepToolResultWhole(tool.name, args)
               ? reported
               : boundAgentToolResult(reported);
@@ -758,6 +763,8 @@ export interface ToolHost {
   foundConnectorTools?: Map<string, string>;
   /** Read-only find_tool calls this turn; code_mode discounts them when checking if it ran first. */
   findToolCalls?: number;
+  /** Read-only discovery calls (e.g. browser_navigate, browser_snapshot, skill_read) before code_mode. */
+  discoveryToolCalls?: number;
   /** The latest message_user call, which the next one waits for. */
   messageOrder?: Promise<void>;
   /** The runtime warns the model of a nearly spent budget itself, outside tool results. */
