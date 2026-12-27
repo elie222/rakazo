@@ -87,6 +87,7 @@ const CODE = {
   "import-setup": "core/src/agent-import/setup",
   "tool-activity": "core/src/runs/tool-activity",
   "live-thread": "core/src/threads/live-thread",
+  "composer-slash": "core/src/composer/composer-slash",
   "attachment-mime": "core/src/messages/attachments",
   "avatar-art": "core/src/avatars/avatar-art",
   "app-catalog": "core/src/integrations/app-catalog",

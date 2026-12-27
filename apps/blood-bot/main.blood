@@ -10,6 +10,7 @@ priv struct Draft {
     reply: str = "", quote_text: str = ""
 }
 priv struct State {
+    side:SideChat=SideChat {}, side_drafts:Map<str,str>=Map.new()
     approval_modes:std.json.Value = .Null
     builtin_tools:std.json.Value = .Null, open_path:str=""
     access:Access=Access {}, origin:str="", server_input:str=""

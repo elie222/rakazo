@@ -179,8 +179,8 @@ export const areas = [
         name: "Side chats",
         web: ["panel:side-chat"],
         mobile: [],
-        exact: [],
-        status: "missing",
+        exact: ["src/thread/side-chat.contract"],
+        status: "done",
       },
       {
         id: "helper-panel",
