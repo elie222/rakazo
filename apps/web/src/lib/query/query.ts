@@ -10,6 +10,7 @@ import type { DataTag, QueryKey } from "@tanstack/react-query";
 import { QueryClient, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import { resetOptimisticUnread } from "../chat/optimistic-unread";
+import { notifyQueryUserChange } from "./query-user";
 import type { RpcClient } from "./rpc";
 import { createSpaceRpc, rpcForSpace, selectedSpaceId } from "./rpc";
 import { useBoundSpaceId } from "./space-rpc";
@@ -208,20 +209,6 @@ export function useSave<Input = void, Saved = unknown>(options: {
 }
 
 let cachedUserId: string | null | undefined;
-const userChangeListeners = new Set<(userId: string | null) => void>();
-
-/** Current signed-in user id tracked by the query cache. */
-export function getQueryUserId(): string | null {
-  return cachedUserId ?? null;
-}
-
-/** Subscribes to sign-in / sign-out / user-switch transitions without creating a static import cycle. */
-export function onQueryUserChange(listener: (userId: string | null) => void): () => void {
-  userChangeListeners.add(listener);
-  return () => {
-    userChangeListeners.delete(listener);
-  };
-}
 
 /** Forgets everything cached for another user, so sign-out or a switch never shows their data. */
 export function setQueryUser(userId: string | null): void {
@@ -231,8 +218,8 @@ export function setQueryUser(userId: string | null): void {
     resetOptimisticUnread();
   }
   cachedUserId = userId;
-  for (const listener of userChangeListeners) listener(userId);
-  if (!userId && userChangeListeners.size === 0) {
+  const notified = notifyQueryUserChange(userId);
+  if (!userId && notified === 0) {
     void import("../cache/local-cache").then(({ localCache }) => localCache.setUser(null));
   }
 }
