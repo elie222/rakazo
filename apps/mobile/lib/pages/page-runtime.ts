@@ -12,8 +12,12 @@ const pending = new Map<string, Promise<string>>();
  * `no-cache` asks, so a page never runs on a kit older than the server that checked it. Uses
  * that overlap share one request, and a failed request is retried next time.
  */
-export function loadPageRuntime(apiBase: string, fetcher: typeof fetch = fetch): Promise<string> {
-  const url = new URL(PAGE_RUNTIME_PATH, apiBase).href;
+export function loadPageRuntime(
+  apiBase: string,
+  fetcher: typeof fetch = fetch,
+  path = PAGE_RUNTIME_PATH,
+): Promise<string> {
+  const url = new URL(path, apiBase).href;
   let runtime = pending.get(url);
   if (!runtime) {
     const cached = runtimes.get(url);

@@ -7,15 +7,15 @@ const ICON_LIST = Object.entries(PAGE_ICON_GROUPS)
 /** Returned by save_page {"help": true}, so ordinary turns do not pay for it. */
 export const PAGE_KIT_GUIDE = `# Pages
 
-A page is JSX source whose default export is a React component. It renders in an isolated viewer in the user's light or dark theme and prints cleanly.
+A page is JSX source whose default export is a React component. It renders isolated in the user's light or dark theme and prints cleanly.
 
 ## Rules
-- Everything below is already in scope: React, Fragment, useState, useMemo, useEffect, useRef, useCallback, useReducer, the kit components and its helpers. Imports are optional; only "react" and "rakazo/page" (the kit) are allowed. No require, network or CSS files.
-- Exactly one \`export default\` (your top component). Helper components and data objects in the same file are fine.
+- Already in scope: React, Fragment, useState, useMemo, useEffect, useRef, useCallback, useReducer, the kit and its helpers. Imports are optional; only "react", "rakazo/page" (the kit) and, for what the kit cannot draw, "d3" and "three": see save_page {help: true, query: "libraries"}. No require, network or CSS files.
+- Exactly one \`export default\`, your top component; helper components and data objects beside it are fine.
 - Do not name your own component after a kit component (Page, Status, Table, Rows...): it replaces the kit's in the whole file, so using that kit component inside it renders itself forever, and the check refuses it. Call it StatusPage, BotTable and so on.
-- Gather data first and keep it in one object at the top. Write figures already formatted ("$12,400", "4.8%") and write plain characters, not HTML escapes ("<800ms", not "&lt;800ms").
+- Gather data first and keep it in one object at the top. Write figures already formatted ("$12,400", "4.8%") and plain characters, not HTML escapes ("<800ms", not "&lt;800ms").
 - Plain HTML and SVG elements (div, span, svg, path, rect, circle, text, linearGradient, animate...) with style={{...}} are allowed for custom visuals; take colours from useTheme() so they match both themes. script, style, iframe, object, embed and foreignObject are not allowed, and handlers are functions, never strings. Pictures go through kit components as "image:<name>" or data: URIs (see Media).
-- Save with save_page {title, source}. To change it later, pass the pageId you got back with edits [{find, replace}] (all apply or none do) or the whole new source; pass only pageId to read the current source. To refresh only the figures of a page that declares page-sources, such as from a routine, pass its pageId with data {sourceId: new snapshot}; asOf is set for you.
+- Save with save_page {title, source}. To change it, pass its pageId with edits [{find, replace}] (all apply or none do) or the whole source; pass only pageId to read the source. To refresh only the figures of a page that declares page-sources, such as from a routine, pass its pageId with data {sourceId: new snapshot}; asOf is set for you.
 
 ## Design rules
 - Show, don't narrate: pick the richest component that fits the data. Numbers become Metrics, trends a LineChart, comparisons Bars, shares a Pie, flows a Diagram, sequences Steps, options ProsCons, statuses toned Status pills. A paragraph is for the one thing a visual cannot say.
@@ -119,7 +119,7 @@ Dates are "YYYY-MM-DD"; times are hours as numbers (13.5 is 1:30 PM). Mark an ev
 - Avatar {name, size?, neutral?} and AvatarStack {people: [name or {name}], max?, label?}: initials in a circle; extra people fold into "+N".
 
 ### Helpers
-- useTheme(): the current theme as values for custom elements: {kind, bg {base, subtle, elevated}, text {primary, secondary, tertiary, accent, success, warning, danger, ...Deep}, fill, border, font, weight, radius, motion, dataviz {categorical, sequential, diverging, other, negative}}. It follows the reader's light or dark mode.
+- useTheme(): the current theme as values for custom elements: {kind, bg {base, subtle, elevated}, text {primary, secondary, tertiary, accent, success, warning, danger, ...Deep}, fill {accent, accentSubtle, ...}, border {weak, default, strong}, font, weight, radius, motion, dataviz {categorical, sequential, diverging, other, negative}}. It follows the reader's light or dark mode.
 - computeDAGLayout(nodes, edges, {direction?}): the Diagram's layout, for drawing your own flow.
 - usePageState(key, initial): useState the app keeps for each reader across reloads and devices, for notes, answers and choices. Give each a fixed key unique on the page (letters, digits, - _ . :; up to 64). Edits keep saved values: one replaces initial only while its type matches, so rename the key to start over. Up to 64 KB per reader; on a shared link it lasts until reload.
 - askBot(text): asks the page's bot in its chat, as the reader, and resolves with its reply's text (up to 2,000 characters in, 20,000 back). Call it from a click or key handler, once per click, and show a waiting state. It rejects where there is no chat, such as a shared page, so catch it.
@@ -207,4 +207,12 @@ export default function Expenses() {
     </Page>
   );
 }
+`;
+
+/** Returned on its own, for a page the kit cannot draw. */
+export const PAGE_LIBRARIES_GUIDE = `# Libraries
+When the kit cannot draw something (a force network, a treemap, a map, a 3D scene), import one of these instead of writing the layout or the 3D maths yourself. It makes the page heavier to open, so not for what a kit chart shows. Neither can load files or data from the network: write the data in the page. Put the figures the reader needs in text beside the drawing, and do not animate when matchMedia("(prefers-reduced-motion: reduce)").matches. Take colours from useTheme(): bg.base, text.primary, text.accent and the list dataviz.categorical.
+- import * as d3 from "d3": scales, shapes, map projections and layouts. Compute with d3 and let React draw the SVG, so comments and themes keep working; use d3.select only for axes and effects, in a useEffect on a ref.
+- import * as THREE from "three": 3D scenes, each in its own component inside a Section. Pass your own <canvas>, 100% wide with a set height, to WebGLRenderer in a useEffect that, on return, cancels its animation frame and calls renderer.dispose(). It cannot read the theme's see-through colours (text.secondary and tertiary, fill, border); use the others. There are no three.js add-ons.
+- WebGL written by hand must clear the canvas before each frame; three.js does it for you.
 `;

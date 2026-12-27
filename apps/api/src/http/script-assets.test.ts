@@ -1,4 +1,9 @@
-import { CHART_RUNTIME_PATH, PAGE_RUNTIME_PATH } from "@rakazo/core/page-viewer";
+import {
+  CHART_RUNTIME_PATH,
+  PAGE_LIBRARIES,
+  PAGE_RUNTIME_PATH,
+  pageLibraryPath,
+} from "@rakazo/core/page-viewer";
 import { buildPageRuntime } from "@rakazo/page-kit/runtime-build";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
@@ -31,6 +36,18 @@ describe("script asset routes", () => {
       'globalThis["mermaid"]',
     ],
     [PAGE_RUNTIME_PATH, "public, no-cache", /^"page-runtime-[\w-]{22}"$/, "RakazoPage"],
+    [
+      pageLibraryPath("d3"),
+      "public, no-cache",
+      /^"page-library-d3-[\w-]{22}"$/,
+      "RakazoPageLibraries.d3=",
+    ],
+    [
+      pageLibraryPath("three"),
+      "public, no-cache",
+      /^"page-library-three-[\w-]{22}"$/,
+      "RakazoPageLibraries.three=",
+    ],
     [CHART_RUNTIME_PATH, "public, no-cache", /^"chart-runtime-[\w-]{22}"$/, "chart-data"],
   ])("serves %s as a cacheable public script", async (path, cacheControl, etag, global) => {
     const response = await app.request(path);
@@ -43,12 +60,20 @@ describe("script asset routes", () => {
     expect(body).toContain(global);
   });
 
-  it("builds a page runtime that can be inlined in a script element", async () => {
+  it("keeps the libraries out of the page runtime", async () => {
     const body = await (await app.request(PAGE_RUNTIME_PATH)).text();
-    // The viewer inlines this text, so it must not end its own script element early.
-    expect(body).not.toMatch(/<\/script/i);
-    expect(body).not.toContain("<!--");
+    expect(body).not.toContain("RakazoPageLibraries.");
   });
+
+  it.each([PAGE_RUNTIME_PATH, ...PAGE_LIBRARIES.map(pageLibraryPath)])(
+    "builds %s so it can be inlined in a script element",
+    async (path) => {
+      const body = await (await app.request(path)).text();
+      // The viewer inlines this text, so it must not end its own script element early.
+      expect(body).not.toMatch(/<\/script/i);
+      expect(body).not.toContain("<!--");
+    },
+  );
 
   it("answers a revalidation without the body only when a tag matches", async () => {
     const etag = (await app.request(PAGE_RUNTIME_PATH)).headers.get("etag") ?? "";

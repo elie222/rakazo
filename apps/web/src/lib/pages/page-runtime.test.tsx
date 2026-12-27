@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
+import { PAGE_RUNTIME_PATH, pageLibrariesHeader, pageLibraryPath } from "@rakazo/core/page-viewer";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { queryClient } from "../query/query";
@@ -59,6 +60,78 @@ it("asks the server for the page runtime again each time a page opens", async ()
   await open();
   expect(shown).toContain("kit-v2");
   expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it("adds to the page the library a new version imports", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  vi.stubGlobal("fetch", async (path: string) => new Response(`/*from ${path}*/`));
+  let shown: string | null = null;
+  function Page({ code }: { code: string }) {
+    const [page] = useState(content);
+    shown = usePageDocument({ ...page, code }).document;
+    return null;
+  }
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const show = async (code: string) => {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Page code={code} />
+        </QueryClientProvider>,
+      ),
+    );
+    await act(flush);
+  };
+  await show("export default () => null;");
+  expect(shown).toContain(`/*from ${PAGE_RUNTIME_PATH}*/`);
+  expect(shown).not.toContain(pageLibraryPath("d3"));
+  await show(`${pageLibrariesHeader(["d3"])}export default () => null;`);
+  expect(shown).toContain(`/*from ${pageLibraryPath("d3")}*/\n/*from ${PAGE_RUNTIME_PATH}*/`);
+  await act(async () => root.unmount());
+});
+
+it("repairs every page on screen with one retry, whichever library it needs", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  const fetcher = vi.fn<typeof fetch>(async () => new Response("", { status: 503 }));
+  vi.stubGlobal("fetch", fetcher);
+  const defaults = queryClient.getDefaultOptions();
+  queryClient.setDefaultOptions({ queries: { ...defaults.queries, retry: false } });
+  const pages: ReturnType<typeof usePageDocument>[] = [];
+  function Page({ library, index }: { library: "d3" | "three"; index: number }) {
+    const [page] = useState(content);
+    pages[index] = usePageDocument({ ...page, code: pageLibrariesHeader([library]) });
+    return null;
+  }
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <Page library="d3" index={0} />
+        <Page library="three" index={1} />
+      </QueryClientProvider>,
+    ),
+  );
+  await act(flush);
+  expect(pages.map((page) => page.failed)).toEqual([true, true]);
+  fetcher.mockImplementation(async () => new Response("/*script*/"));
+  await act(async () => pages[0]!.retry());
+  await act(flush);
+  expect(pages.map((page) => [page.failed, page.document !== null])).toEqual([
+    [false, true],
+    [false, true],
+  ]);
+  queryClient.setDefaultOptions(defaults);
+  await act(async () => root.unmount());
 });
 
 it("rebuilds the review document when only its section changes", async () => {

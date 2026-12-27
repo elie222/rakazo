@@ -80,6 +80,8 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
     "public: reads a public GitHub repository anonymously, limited per address",
   "GET /api/v1/assets/mermaid.js": "public: a script that is the same for every caller",
   "GET /api/v1/assets/page-runtime.js": "public: a script that is the same for every caller",
+  "GET /api/v1/assets/page-library-d3.js": "public: a script that is the same for every caller",
+  "GET /api/v1/assets/page-library-three.js": "public: a script that is the same for every caller",
   "GET /api/v1/assets/chart-runtime.js": "public: a script that is the same for every caller",
   "GET /api/v1/openapi.json": "public: the API's description, the same for every caller",
   "GET /.well-known/apple-app-site-association":

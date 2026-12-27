@@ -6,7 +6,10 @@ import {
   pageSectionChoices,
 } from "@rakazo/core/page-review";
 import {
+  loadPageScripts,
+  PAGE_LIBRARIES,
   PAGE_RUNTIME_PATH,
+  pageLibraryPath,
   pageReviewSections,
   pageStateRequest,
   pageViewerDocument,
@@ -21,7 +24,12 @@ import { scrollablePagePreview } from "./page-preview-shell.ts";
 import { isGone } from "./pages.ts";
 
 const ERROR_TITLE = "This page couldn't be shown.";
-const { read: pageRuntime } = viewerRuntime(PAGE_RUNTIME_PATH, ERROR_TITLE);
+const pageScripts = new Map(
+  [PAGE_RUNTIME_PATH, ...PAGE_LIBRARIES.map(pageLibraryPath)].map((path) => [
+    path,
+    viewerRuntime(path, ERROR_TITLE),
+  ]),
+);
 
 async function pageImages(
   store: Store,
@@ -79,7 +87,7 @@ export async function drawPage(
   let retry = false;
   const file = await keepMadeFile(storage, `page-${page.pageId}`, `${drawn}.html`, async () => {
     const [kit, images] = await Promise.all([
-      pageRuntime(store),
+      loadPageScripts(page.code, (path) => pageScripts.get(path)!.read(store)),
       pageImages(store, page.pageId, page.version, page.images, options.space),
     ]);
     retry = images.retry;

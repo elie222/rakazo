@@ -1,3 +1,5 @@
+import { PAGE_LIBRARIES } from "@rakazo/core/page-viewer";
+
 /** The kit a page can use without importing it. Props only ever get added, never changed. */
 export const PAGE_KIT_COMPONENTS = [
   "Page",
@@ -119,6 +121,10 @@ export const PAGE_GLOBALS = [
   ...PAGE_KIT_COMPONENTS,
 ] as const;
 
-/** Modules a page may import from out of habit; both resolve to what is already in scope. */
+/** Modules a page may import: React and the kit, out of habit, and the libraries. */
 export const PAGE_KIT_MODULE = "rakazo/page";
-export const PAGE_MODULES: ReadonlySet<string> = new Set(["react", PAGE_KIT_MODULE]);
+export const PAGE_MODULES: ReadonlySet<string> = new Set([
+  "react",
+  PAGE_KIT_MODULE,
+  ...PAGE_LIBRARIES,
+]);

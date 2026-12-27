@@ -11,7 +11,11 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { promptSourceVersion } from "../packages/core/src/node/prompt-source-version.ts";
-import { buildChartRuntime, buildPageRuntime } from "../packages/page-kit/src/runtime-build.ts";
+import {
+  buildChartRuntime,
+  buildPageLibrary,
+  buildPageRuntime,
+} from "../packages/page-kit/src/runtime-build.ts";
 
 const builtins = new Set(builtinModules);
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
@@ -19,9 +23,14 @@ const promptVersion = promptSourceVersion(repoRoot);
 const isCli = Boolean(process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href);
 const cliArgs = isCli ? process.argv.slice(2) : [];
 const skipViewerRuntimes = isCli && cliArgs.includes("--no-viewer-runtimes");
-const [pageRuntime, chartRuntime] = skipViewerRuntimes
-  ? [null, null]
-  : await Promise.all([buildPageRuntime(), buildChartRuntime()]);
+const [pageRuntime, chartRuntime, d3, three] = skipViewerRuntimes
+  ? [null, null, null, null]
+  : await Promise.all([
+      buildPageRuntime(),
+      buildChartRuntime(),
+      buildPageLibrary("d3"),
+      buildPageLibrary("three"),
+    ]);
 
 /** esbuild options for bundling `entry` into `outfile`, shared with the lazy-vendor check. */
 export function serverBuildOptions(entry, outfile) {
@@ -38,6 +47,9 @@ export function serverBuildOptions(entry, outfile) {
     define: {
       __RAKAZO_PROMPT_SOURCE_VERSION__: JSON.stringify(promptVersion),
       ...(pageRuntime !== null ? { __RAKAZO_PAGE_RUNTIME__: JSON.stringify(pageRuntime) } : {}),
+      ...(d3 !== null && three !== null
+        ? { __RAKAZO_PAGE_LIBRARIES__: JSON.stringify({ d3, three }) }
+        : {}),
       ...(chartRuntime !== null ? { __RAKAZO_CHART_RUNTIME__: JSON.stringify(chartRuntime) } : {}),
     },
     // No "module" condition: resolve externals the way Node will.

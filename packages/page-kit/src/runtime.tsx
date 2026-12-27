@@ -1,4 +1,5 @@
 import type { PageSectionAnchor } from "@rakazo/contracts";
+import type { PageLibrary } from "@rakazo/core/page-viewer";
 import type { ComponentType } from "react";
 import * as React from "react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -37,15 +38,17 @@ type PageFactory = (exports: { default?: unknown }, ...globals: unknown[]) => vo
 declare global {
   interface Window {
     RakazoPage?: { mount: (boot: PageBoot) => void };
+    RakazoPageLibraries?: Partial<Record<PageLibrary, unknown>>;
     __rakazoPageFactory?: PageFactory;
   }
 }
 
 /**
  * The policy allows inline scripts but not eval, so the compiled page runs as an inline script
- * that hands back a factory taking the page's globals as arguments. An import of React or the
- * kit, which the check allows, compiles to a require of what is already in scope. The page runs
- * in an inner function, so its own `const Steps` replaces the kit's instead of failing to load.
+ * that hands back a factory taking the page's globals as arguments. An import the check allows
+ * compiles to a require of what is already loaded; an app from before libraries has none, so its
+ * reader is told to update. The page runs in an inner function, so its own `const Steps` replaces
+ * the kit's instead of failing to load.
  */
 function loadPage(code: string): ComponentType {
   const script = document.createElement("script");
@@ -59,10 +62,14 @@ function loadPage(code: string): ComponentType {
   const modules: Record<string, unknown> = {
     react: React,
     [PAGE_KIT_MODULE]: { ...kit, ...helpers },
+    ...window.RakazoPageLibraries,
   };
   factory(
     exports,
-    (name: string) => modules[name],
+    (name: string) => {
+      if (!modules[name]) throw new Error("Update Rakazo to see this page.");
+      return modules[name];
+    },
     React,
     React.Fragment,
     ...PAGE_HOOKS.map((name) => HOOKS[name]),
@@ -200,6 +207,27 @@ function reportSections(
   }).observe(host, { childList: true, characterData: true, subtree: true, attributes: true });
 }
 
+/**
+ * A browser forgets a WebGL drawing once it is on screen, which leaves a gap on paper, and runs
+ * only a few at once. So each one is kept for printing, and the host is told when the page has one
+ * and when the browser gave it up.
+ */
+function watchWebgl() {
+  const canvas = HTMLCanvasElement.prototype;
+  const getContext = canvas.getContext as (kind: string, options?: object) => RenderingContext;
+  canvas.getContext = function (this: HTMLCanvasElement, kind: string, options?: object) {
+    if (!kind.includes("webgl")) return getContext.call(this, kind, options);
+    const context = getContext.call(this, kind, { ...options, preserveDrawingBuffer: true });
+    if (context) {
+      window.parent?.postMessage({ type: "rakazo-page:webgl" }, "*");
+      this.addEventListener("webglcontextlost", () =>
+        window.parent?.postMessage({ type: "rakazo-page:webgl-lost" }, "*"),
+      );
+    }
+    return context;
+  } as typeof canvas.getContext;
+}
+
 function mount(boot: PageBoot) {
   document.documentElement.dataset.theme = boot.theme === "light" ? "light" : "dark";
   setPageImages(boot.images);
@@ -236,5 +264,6 @@ function mount(boot: PageBoot) {
 const style = document.createElement("style");
 style.textContent = PAGE_STYLES;
 document.head.append(style);
+watchWebgl();
 
 window.RakazoPage = { mount };

@@ -97,6 +97,58 @@ it("runs a page from when its card nears view until newer previews push it out",
   act(() => root.unmount());
 });
 
+it("stops a WebGL preview once it is out of view, and keeps an ordinary one", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const reports: ((inView: boolean) => void)[] = [];
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        reports.push((inView) => act(() => callback([{ isIntersecting: inView }])));
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const render = (scene: string) =>
+    act(async () =>
+      root.render(
+        [scene, "<p>notes</p>"].map((page, index) => (
+          <PageCard key={index} title={`Page ${index}`} document={page} onOpen={() => {}} />
+        )),
+      ),
+    );
+  await render("<p>scene</p>");
+  const frame = (index: number) =>
+    document.querySelectorAll('[data-testid="page-card"]')[index]!.querySelector("iframe");
+  const startWebgl = () =>
+    act(() => {
+      const source = frame(0)!.contentWindow;
+      window.dispatchEvent(
+        new MessageEvent("message", { data: { type: "rakazo-page:webgl" }, source }),
+      );
+    });
+  const pass = (index: number) => {
+    reports[index]!(true);
+    reports[index]!(false);
+  };
+  // The scene can start only after its card has already left.
+  pass(0);
+  pass(1);
+  expect(frame(0)).not.toBeNull();
+  startWebgl();
+  expect(frame(0)).toBeNull();
+  expect(frame(1)).not.toBeNull();
+  pass(0);
+  expect(frame(0)).toBeNull();
+  // A new version without a scene is an ordinary page again.
+  await render("<p>no scene</p>");
+  pass(0);
+  expect(frame(0)).not.toBeNull();
+  act(() => root.unmount());
+});
+
 it("stops pulsing once its page can't be read", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const none = class {

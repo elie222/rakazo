@@ -1,8 +1,18 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { CHART_RUNTIME_PATH, PAGE_RUNTIME_PATH } from "@rakazo/core/page-viewer";
-import { buildChartRuntime, buildPageRuntime } from "@rakazo/page-kit/runtime-build";
+import type { PageLibrary } from "@rakazo/core/page-viewer";
+import {
+  CHART_RUNTIME_PATH,
+  PAGE_LIBRARIES,
+  PAGE_RUNTIME_PATH,
+  pageLibraryPath,
+} from "@rakazo/core/page-viewer";
+import {
+  buildChartRuntime,
+  buildPageLibrary,
+  buildPageRuntime,
+} from "@rakazo/page-kit/runtime-build";
 import type { Hono } from "hono";
 import { matchesIfNoneMatch } from "./conditional-request.js";
 
@@ -42,6 +52,8 @@ const loadDiagramScript = cachedScript(async () => {
 // checked it.
 declare const __RAKAZO_PAGE_RUNTIME__: string;
 
+declare const __RAKAZO_PAGE_LIBRARIES__: Record<PageLibrary, string>;
+
 declare const __RAKAZO_CHART_RUNTIME__: string;
 
 function viewerScript(name: string, build: () => Promise<string>) {
@@ -55,6 +67,18 @@ function viewerScript(name: string, build: () => Promise<string>) {
 const loadPageRuntime = viewerScript("page-runtime", async () =>
   typeof __RAKAZO_PAGE_RUNTIME__ === "string" ? __RAKAZO_PAGE_RUNTIME__ : buildPageRuntime(),
 );
+const pageLibraryScripts = PAGE_LIBRARIES.map(
+  (name) =>
+    [
+      pageLibraryPath(name),
+      viewerScript(`page-library-${name}`, async () =>
+        // Built in together with the runtime; a string is what lets the bundle drop the bundler.
+        typeof __RAKAZO_PAGE_RUNTIME__ === "string"
+          ? __RAKAZO_PAGE_LIBRARIES__[name]
+          : buildPageLibrary(name),
+      ),
+    ] as const,
+);
 const loadChartRuntime = viewerScript("chart-runtime", async () =>
   typeof __RAKAZO_CHART_RUNTIME__ === "string" ? __RAKAZO_CHART_RUNTIME__ : buildChartRuntime(),
 );
@@ -64,6 +88,7 @@ export function mountScriptAssets(app: Hono) {
   for (const [path, load] of [
     [DIAGRAM_SCRIPT_PATH, loadDiagramScript],
     [PAGE_RUNTIME_PATH, loadPageRuntime],
+    ...pageLibraryScripts,
     [CHART_RUNTIME_PATH, loadChartRuntime],
   ] as const) {
     app.get(path, async (c) => {

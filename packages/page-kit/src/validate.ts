@@ -1,6 +1,7 @@
 /// <reference path="./sucrase-parser.d.ts" />
 import type { PageAbility } from "@rakazo/contracts";
 import { PAGE_ABILITIES, PAGE_SOURCE_MAX_BYTES, pageSourceBytes } from "@rakazo/contracts";
+import type { PageLibrary } from "@rakazo/core/page-viewer";
 // Sucrase's own parser, pinned with it, so the check reads the same tokens the compiler does.
 import { parse } from "sucrase/dist/parser/index.js";
 import { IdentifierRole } from "sucrase/dist/parser/tokenizer/index.js";
@@ -21,7 +22,7 @@ import {
 import { closeIconNames, isPageIcon } from "./icon-names.js";
 import { selfRenderingKitNames, selfRenderingMessage } from "./shadow.js";
 
-export { PAGE_KIT_GUIDE, PAGE_LISTS_GUIDE } from "./guide.prompt.js";
+export { PAGE_KIT_GUIDE, PAGE_LIBRARIES_GUIDE, PAGE_LISTS_GUIDE } from "./guide.prompt.js";
 
 const MAX_REPORTED_ERRORS = 20;
 
@@ -72,6 +73,11 @@ const REACT_HOOKS: ReadonlySet<string> = new Set([
 const HOOK_NAME = /^use[A-Z][A-Za-z0-9]*$/;
 
 const GIVEN: ReadonlySet<string> = new Set(PAGE_GLOBALS);
+/** The name each library is written under, as the guide imports it. */
+const LIBRARY_NAMES: ReadonlyMap<string, PageLibrary> = new Map([
+  ["d3", "d3"],
+  ["THREE", "three"],
+]);
 const DECLARATION_ROLES: ReadonlySet<IdentifierRole | null> = new Set([
   IdentifierRole.TopLevelDeclaration,
   IdentifierRole.FunctionScopedDeclaration,
@@ -108,6 +114,7 @@ export function checkPageSource(source: string): PageSourceCheck {
   const warnings: string[] = [];
   const declared = new Set<string>();
   const tags = new Map<string, number>();
+  const libraries = new Map<string, number>();
   let defaults = 0;
   const blocked = new Set<string>();
   let tag = "";
@@ -180,6 +187,13 @@ export function checkPageSource(source: string): PageSourceCheck {
         `line ${line}: require is not available; everything a page can use is already in scope.`,
       );
     } else if (
+      token.type === TokenType.name &&
+      token.identifierRole === IdentifierRole.Access &&
+      LIBRARY_NAMES.has(text) &&
+      !libraries.has(text)
+    ) {
+      libraries.set(text, line);
+    } else if (
       token.type === TokenType.jsxName &&
       token.identifierRole === IdentifierRole.Access &&
       !tags.has(text)
@@ -218,6 +232,12 @@ export function checkPageSource(source: string): PageSourceCheck {
   for (const icon of icons) {
     if (!icon.name || isPageIcon(icon.name) || declared.has(icon.tag)) continue;
     warnings.push(`line ${icon.line}: ${unknownIconMessage(icon.name)}`);
+  }
+  for (const [name, line] of libraries) {
+    if (declared.has(name)) continue;
+    errors.push(
+      `line ${line}: ${name} is not imported; add import * as ${name} from "${LIBRARY_NAMES.get(name)}".`,
+    );
   }
   for (const [name, line] of tags) {
     if (GIVEN.has(name) || declared.has(name)) continue;
@@ -345,7 +365,7 @@ function exportsOnlyDefault(tokens: Tokens, open: number, source: string): boole
   return false;
 }
 
-/** An import of React or the kit is allowed and changes nothing; anything else cannot load. */
+/** React and the kit are already in scope and a library loads when imported; nothing else can. */
 function importProblem(tokens: Tokens, start: number, source: string): string | undefined {
   const text = (index: number) => source.slice(tokens[index]!.start, tokens[index]!.end);
   let index = start + 1;
@@ -366,10 +386,11 @@ function importProblem(tokens: Tokens, start: number, source: string): string | 
   }
   const from = tokens[index]?.type === TokenType.string ? text(index).slice(1, -1) : undefined;
   if (from === undefined || !PAGE_MODULES.has(from)) {
-    return `only "react" and "${PAGE_KIT_MODULE}" can be imported, and neither is needed: the kit components, React and its hooks are already in scope.`;
+    return `only ${[...PAGE_MODULES].map((name) => `"${name}"`).join(", ")} can be imported; the kit components, React and its hooks are already in scope.`;
   }
+  if (from === "react") return undefined;
+  if (hasDefault) return `"${from}" has no default export; import by name or as a namespace.`;
   if (from !== PAGE_KIT_MODULE) return undefined;
-  if (hasDefault) return `"${PAGE_KIT_MODULE}" has no default export; import components by name.`;
   const unknown = names.filter(
     (name) =>
       name !== "as" &&

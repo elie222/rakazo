@@ -1,14 +1,19 @@
 // @vitest-environment jsdom
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { act, createElement, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import {
+  ThreadMediaViewportContext,
+  threadMediaViewport,
+} from "../thread/scroll/thread-media-viewport";
 
 const host = vi.hoisted(() => ({
   detail: null as unknown,
   runtimeFails: false,
   pressed: [] as unknown[],
   press: undefined as (() => void) | undefined,
+  post: undefined as ((message: string) => void) | undefined,
 }));
 
 vi.mock("react-native", () => ({
@@ -28,7 +33,8 @@ vi.mock("react-native", () => ({
     return createElement("div", {}, children);
   },
   Text: ({ children }: { children?: ReactNode }) => createElement("p", {}, children),
-  View: ({ children }: { children?: ReactNode }) => createElement("div", {}, children),
+  View: ({ children, ref }: { children?: ReactNode; ref?: Ref<HTMLDivElement> }) =>
+    createElement("div", { ref }, children),
   StyleSheet: { create: (styles: unknown) => styles },
 }));
 vi.mock("react-native-svg", () => ({
@@ -43,7 +49,10 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("@rakazo/chat-ui/native", () => ({ PageIcon: () => null }));
 vi.mock("../../components/media/sandboxed-html-preview", () => ({
-  SandboxedHtmlPreview: () => createElement("iframe"),
+  SandboxedHtmlPreview: ({ onMessage }: { onMessage: (message: string) => void }) => {
+    host.post = onMessage;
+    return createElement("iframe");
+  },
 }));
 vi.mock("../api/api", () => ({ currentApiBase: () => "https://app.example", rpc: vi.fn() }));
 vi.mock("../api/session", () => ({ registerSessionDiskCache: () => undefined }));
@@ -162,4 +171,65 @@ it("says a Page card is shared with the whole Space", async () => {
   const shown = await card();
   expect(shown.container.textContent).toContain("Everyone in this Space");
   await shown.unmount();
+});
+
+it("stops a WebGL preview while it is out of the chat's view, and keeps an ordinary one", async () => {
+  host.runtimeFails = false;
+  host.detail = { id: "page-1", title: "Plan", code: "code", currentVersion: 1 };
+  let top = 900;
+  const bounds = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(() => new DOMRect(0, top, 320, 180));
+  const viewport = threadMediaViewport(() => ({
+    getBoundingClientRect: () => new DOMRect(0, 100, 320, 500),
+  }));
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const scrollTo = async (next: number) => {
+    top = next;
+    await act(async () => viewport.refresh());
+  };
+  const running = () => container.querySelector("iframe") !== null;
+  try {
+    await act(async () =>
+      root.render(
+        createElement(
+          ThreadMediaViewportContext,
+          { value: viewport },
+          createElement(PageCard, {
+            block: { kind: "page", pageId: "page-1", version: 1, title: "Plan" },
+            messageId: "m1",
+          }),
+        ),
+      ),
+    );
+    await scrollTo(900);
+    expect(running()).toBe(true);
+
+    // It starts drawing below the view, so it stops without waiting for a scroll.
+    await act(async () => host.post?.(JSON.stringify({ type: "rakazo-page:webgl" })));
+    expect(running()).toBe(false);
+
+    await scrollTo(200);
+    expect(running()).toBe(true);
+
+    // The browser gave the drawing up: it starts afresh, once.
+    const shown = () => container.querySelector("iframe");
+    const lose = () =>
+      act(async () => host.post?.(JSON.stringify({ type: "rakazo-page:webgl-lost" })));
+    const first = shown();
+    await lose();
+    const second = shown();
+    expect(second).not.toBeNull();
+    expect(second).not.toBe(first);
+    await lose();
+    expect(shown()).toBe(second);
+
+    await scrollTo(-400);
+    expect(running()).toBe(false);
+  } finally {
+    act(() => root.unmount());
+    bounds.mockRestore();
+  }
 });

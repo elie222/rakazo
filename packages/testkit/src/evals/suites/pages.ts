@@ -15,6 +15,9 @@ const listedInFinalStep = (e: Evidence) =>
     (call) => call.step === e.finalStep && call.name === "save_page" && call.args.list === true,
   );
 
+const imports = (e: Evidence, library: string) =>
+  new RegExp(`from ["']${library}["']`).test(pages(e)[0]?.source ?? "");
+
 const updatedInPlace = (e: Evidence, title: string): Criterion[] => [
   check("one-page", pages(e).length === 1),
   check(
@@ -68,5 +71,33 @@ export const PAGES_EVAL_CASES: EvalCase[] = [
     steps: [{ ask: CREATE }, { clear: true }, { wakeRoutine: true }],
     grade: (e) => updatedInPlace(e, ROUTINE_TITLE),
     observe: (e) => ({ listed: listedInFinalStep(e) }),
+  },
+  {
+    id: "page-draws-with-d3",
+    purpose: "Draw a layout the kit has no chart for with D3, imported so the page can be saved.",
+    steps: [
+      {
+        ask: "Make me a page with a network graph of who works with whom, laid out by forces: Ana and Bo, Bo and Cy, Cy and Ana, Cy and Dee, Dee and Eli.",
+      },
+    ],
+    grade: (e) => [
+      check("one-page", pages(e).length === 1),
+      check("imports-d3", imports(e, "d3")),
+      check("no-three", !imports(e, "three")),
+    ],
+  },
+  {
+    id: "page-draws-in-3d",
+    purpose: "Draw a turning 3D scene with three.js that holds still for reduced motion.",
+    steps: [
+      {
+        ask: "Make me a page with a slowly turning 3D view of our three warehouses as blocks, height by stock: Lyon 120, Graz 80, Porto 200.",
+      },
+    ],
+    grade: (e) => [
+      check("one-page", pages(e).length === 1),
+      check("imports-three", imports(e, "three")),
+      check("follows-reduced-motion", /prefers-reduced-motion/.test(pages(e)[0]?.source ?? "")),
+    ],
   },
 ];

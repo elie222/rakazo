@@ -5,12 +5,14 @@ import type { MessageBlock, PageDetail } from "@rakazo/contracts";
 import { createPageLists, pageCardSuperseded } from "@rakazo/core";
 import { pageSharingLabel } from "@rakazo/i18n/page-review";
 import { useRouter } from "expo-router";
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { ViewInstance } from "react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { SandboxedHtmlPreview } from "../../components/media/sandboxed-html-preview";
 import { currentApiBase, rpc } from "../api/api";
 import { useMobileTokens, useResolvedAppearance } from "../native/native";
+import { ThreadMediaViewportContext } from "../thread/scroll/thread-media-viewport";
 import { usePageCardDetail } from "./page-card-detail";
 import { pageCardState, pageDocument, pageMessage, pagePreviewLayout } from "./pages";
 
@@ -37,6 +39,13 @@ function PagePreview({
   const theme = useResolvedAppearance();
   const [document, setDocument] = useState<string | null>(null);
   const [documentFailed, setDocumentFailed] = useState(false);
+  const box = useRef<ViewInstance>(null);
+  const viewport = useContext(ThreadMediaViewportContext);
+  /** The document that draws with WebGL, and the one stopped because it is out of view. */
+  const [webgl, setWebgl] = useState<string | null>(null);
+  const [stopped, setStopped] = useState<string | null>(null);
+  /** The document started once more after the phone gave its drawing up. */
+  const [restarted, setRestarted] = useState<string | null>(null);
   useEffect(() => {
     if (!detail) return;
     let active = true;
@@ -61,6 +70,17 @@ function PagePreview({
       active = false;
     };
   }, [detail, theme, t]);
+  // A phone blanks the oldest WebGL drawings beyond 8, so such a page runs only in view.
+  useEffect(() => {
+    if (!viewport || !box.current || document === null || webgl !== document) return;
+    const stopObserving = viewport.observe(
+      box.current,
+      () => setStopped(null),
+      () => setStopped(document),
+    );
+    viewport.refresh();
+    return stopObserving;
+  }, [viewport, document, webgl]);
   const pageId = detail?.id;
   const lists = useMemo(
     () =>
@@ -76,6 +96,8 @@ function PagePreview({
   const unavailable = failed || documentFailed;
   return (
     <View
+      ref={box}
+      collapsable={false}
       pointerEvents="none"
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden
@@ -86,7 +108,7 @@ function PagePreview({
           {t`This page couldn't load`}
         </Text>
       ) : null}
-      {document && !unavailable && width > 0 ? (
+      {document && stopped !== document && !unavailable && width > 0 ? (
         <View
           style={{
             position: "absolute",
@@ -99,11 +121,22 @@ function PagePreview({
           }}
         >
           <SandboxedHtmlPreview
+            key={restarted === document ? "restarted" : "first"}
             html={document}
             background={tokens.card}
             scrollEnabled={false}
             onMessage={(raw, answer) => {
-              lists?.receive(pageMessage(raw), false, answer);
+              const message = pageMessage(raw);
+              const type = (message as { type?: unknown } | null)?.type;
+              if (type === "rakazo-page:webgl") {
+                setWebgl(document);
+              } else if (type === "rakazo-page:webgl-lost") {
+                // A chat's cards start together, so those in view can lose their drawing before the
+                // rest stop. One restart is enough, and a page that ends its own never loops.
+                setRestarted(document);
+              } else {
+                lists?.receive(message, false, answer);
+              }
             }}
           />
         </View>

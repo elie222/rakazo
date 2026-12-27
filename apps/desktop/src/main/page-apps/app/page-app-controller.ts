@@ -6,6 +6,7 @@ import {
   createPageSourceFollower,
   deadlineSignal,
   followStream,
+  loadPageScripts,
   PAGE_LISTS_CHANGED,
   pageAskAnswer,
   pageCopyResult,
@@ -97,7 +98,7 @@ export function createPageAppController(api: PageAppApi, host: PageAppHost) {
   const mayOpenLink = createRateLimit(LINK_INTERVAL_MS);
   const mayCopy = createRateLimit(COPY_INTERVAL_MS);
   let view: PageAppView | null = null;
-  let runtime: string | null = null;
+  const scripts = new Map<string, string>();
   let shown: string | null = null;
   let frame = { id: 0, document: "" };
   let screen: PageAppScreen | null = null;
@@ -198,7 +199,11 @@ export function createPageAppController(api: PageAppApi, host: PageAppHost) {
     const stateChanged = canonical(next.page.readerState ?? {}) !== canonical(known);
     const pending = saving !== null || Object.keys(unsaved).length > 0;
     if (!force && key === shown && (!stateChanged || pending)) return;
-    if (force || runtime === null) runtime = await api.runtime();
+    const runtime = await loadPageScripts(next.page.code, async (path) => {
+      const text = (!force && scripts.get(path)) || (await api.runtime(path));
+      scripts.set(path, text);
+      return text;
+    });
     const document = pageViewerDocument({
       runtime,
       code: next.page.code,

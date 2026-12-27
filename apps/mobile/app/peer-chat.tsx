@@ -11,8 +11,8 @@ import {
 } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useRef } from "react";
-import type { ScrollViewInstance } from "react-native";
+import { useMemo, useRef } from "react";
+import type { ScrollViewInstance, ViewInstance } from "react-native";
 import {
   ActivityIndicator,
   Alert,
@@ -39,6 +39,11 @@ import { NewestPageCards, PageCard } from "../lib/pages/page-card";
 import { useChatOnScreen } from "../lib/pages/page-card-detail";
 import { queryClient, rpcQuery, taggedQueryKey } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
+import {
+  ThreadMediaViewportContext,
+  ThreadMediaViewportIdleCheck,
+  threadMediaViewport,
+} from "../lib/thread/scroll/thread-media-viewport";
 
 /** View-only bot-to-bot exchange, opened from a Messaged / Message from chip in a bot's chat. */
 export default function PeerChat() {
@@ -105,6 +110,8 @@ export default function PeerChat() {
         : { kind: "loading" };
   const scrollRef = useRef<ScrollViewInstance>(null);
   const userScrolled = useRef(false);
+  const screen = useRef<ViewInstance>(null);
+  const mediaViewport = useMemo(() => threadMediaViewport(() => screen.current), []);
 
   const chat = state.kind === "ready" ? state.chat : null;
   const newestPages = newestPageCards(
@@ -115,7 +122,8 @@ export default function PeerChat() {
   );
   const peerName = displayName(chat?.peerBotName ?? params.peerBotName, t`Bot`);
   return (
-    <View style={[styles.screen, sideInsets]}>
+    <View ref={screen} collapsable={false} style={[styles.screen, sideInsets]}>
+      <ThreadMediaViewportIdleCheck viewport={mediaViewport} />
       <Stack.Screen
         options={{
           ...glassHeaderOptions(""),
@@ -152,7 +160,11 @@ export default function PeerChat() {
         // Opens at the latest message like a chat; older ones are above.
         onContentSizeChange={() => {
           if (!userScrolled.current) scrollRef.current?.scrollToEnd({ animated: false });
+          mediaViewport.requestRefresh();
         }}
+        onLayout={mediaViewport.requestRefresh}
+        onScroll={mediaViewport.requestRefresh}
+        scrollEventThrottle={16}
         onScrollBeginDrag={() => {
           userScrolled.current = true;
         }}
@@ -209,7 +221,9 @@ export default function PeerChat() {
                   if (block.kind === "page")
                     return (
                       <NewestPageCards.Provider key={index} value={newestPages}>
-                        <PageCard block={block} messageId={item.messageId} />
+                        <ThreadMediaViewportContext value={mediaViewport}>
+                          <PageCard block={block} messageId={item.messageId} />
+                        </ThreadMediaViewportContext>
                       </NewestPageCards.Provider>
                     );
                   if (block.kind === "chart")

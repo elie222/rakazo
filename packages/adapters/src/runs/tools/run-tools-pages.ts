@@ -40,7 +40,12 @@ import {
   replaceSourceData,
 } from "@rakazo/page-kit/compile";
 import { isPageIcon } from "@rakazo/page-kit/icon-names";
-import { checkPageSource, PAGE_KIT_GUIDE, PAGE_LISTS_GUIDE } from "@rakazo/page-kit/validate";
+import {
+  checkPageSource,
+  PAGE_KIT_GUIDE,
+  PAGE_LIBRARIES_GUIDE,
+  PAGE_LISTS_GUIDE,
+} from "@rakazo/page-kit/validate";
 import { z } from "zod";
 import { MAX_APPROVAL_DETAIL_LENGTH } from "../../approvals/approval-ask.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
@@ -336,7 +341,10 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const { args } = call;
   if (args.help === true)
     return {
-      guide: `${PAGE_KIT_GUIDE}\n${PAGE_LISTS_GUIDE}`,
+      guide:
+        args.query === "libraries"
+          ? PAGE_LIBRARIES_GUIDE
+          : `${PAGE_KIT_GUIDE}\n${PAGE_LISTS_GUIDE}`,
     };
   if (args.list === true) return listPages(ctx, args);
   const pageId = argumentGiven(args.pageId) ? String(args.pageId) : undefined;

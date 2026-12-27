@@ -40,6 +40,38 @@ const HEX_COLOR = /^#[0-9a-f]{3,8}$/i;
 export const PAGE_RUNTIME_PATH = "/api/v1/assets/page-runtime.js";
 export const CHART_RUNTIME_PATH = "/api/v1/assets/chart-runtime.js";
 
+/** Libraries a page can import. */
+export const PAGE_LIBRARIES = ["d3", "three"] as const;
+export type PageLibrary = (typeof PAGE_LIBRARIES)[number];
+
+const LIBRARIES_HEADER = "/*page-libraries:";
+
+export const pageLibraryPath = (name: PageLibrary) => `/api/v1/assets/page-library-${name}.js`;
+
+/** Opens a page's compiled code with the libraries it imports, for `pageScriptPaths` to read. */
+export function pageLibrariesHeader(libraries: readonly PageLibrary[]): string {
+  return libraries.length ? `${LIBRARIES_HEADER}${libraries.join()}*/` : "";
+}
+
+/** The scripts a page's compiled code runs on: the libraries it imports, then the runtime. */
+export function pageScriptPaths(code: string): string[] {
+  const named = code.startsWith(LIBRARIES_HEADER)
+    ? code.slice(LIBRARIES_HEADER.length, code.indexOf("*/")).split(",")
+    : [];
+  return [
+    ...PAGE_LIBRARIES.filter((name) => named.includes(name)).map(pageLibraryPath),
+    PAGE_RUNTIME_PATH,
+  ];
+}
+
+/** Those scripts as the one text `pageViewerDocument` inlines. */
+export async function loadPageScripts(
+  code: string,
+  load: (path: string) => Promise<string>,
+): Promise<string> {
+  return (await Promise.all(pageScriptPaths(code).map(load))).join("\n");
+}
+
 export function chartViewerDocument(
   runtime: string,
   { spec, data }: Extract<MessageBlock, { kind: "chart" }>,

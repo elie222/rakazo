@@ -1,3 +1,4 @@
+/// <reference path="./sucrase-parser.d.ts" />
 import type { PageCollectionBinding, PageLiveBinding, PageWidgetLayout } from "@rakazo/contracts";
 import {
   PAGE_COLLECTIONS_MAX,
@@ -8,7 +9,10 @@ import {
   PageLiveBindingSchema,
   WidgetLayoutSchema,
 } from "@rakazo/contracts";
+import { PAGE_LIBRARIES, pageLibrariesHeader } from "@rakazo/core/page-viewer";
 import { transform } from "sucrase";
+import { parse } from "sucrase/dist/parser/index.js";
+import { TokenType } from "sucrase/dist/parser/tokenizer/types.js";
 
 export { widgetValues } from "./widget.js";
 
@@ -193,14 +197,30 @@ export function declaredSources(source: string): string {
   return `globalThis.__rakazoPageSources=${JSON.stringify(visible)};`;
 }
 
+/** The libraries a page's import statements name, read from the compiler's own tokens. */
+function importedLibraries(source: string) {
+  const { tokens } = parse(source, true, false, false);
+  const modules = new Set<string>();
+  let importing = false;
+  for (const token of tokens) {
+    if (token.type === TokenType._import) importing = true;
+    else if (importing && token.type === TokenType.string) {
+      modules.add(source.slice(token.start + 1, token.end - 1));
+      importing = false;
+    }
+  }
+  return PAGE_LIBRARIES.filter((name) => modules.has(name));
+}
+
 /**
  * The page as the viewer runs it, compiled here so the viewer ships without the compiler. Its
- * sources are declared on the first line, so error line numbers still match the source, and a
- * page that cannot compile becomes code that throws, which the viewer shows as the page's error.
+ * libraries and sources are declared on the first line, so error line numbers still match the
+ * source, and a page that cannot compile becomes code that throws, which the viewer shows as the
+ * page's error.
  */
 export function pageViewerCode(source: string, compiled?: string): string {
   try {
-    return `"use strict";${declaredSources(source)}${compiled ?? compilePageSource(source)}`;
+    return `${pageLibrariesHeader(importedLibraries(source))}"use strict";${declaredSources(source)}${compiled ?? compilePageSource(source)}`;
   } catch (error) {
     return `throw new Error(${JSON.stringify(error instanceof Error ? error.message : String(error))});`;
   }
