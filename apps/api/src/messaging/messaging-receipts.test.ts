@@ -17,6 +17,9 @@ function fakeMessaging() {
     acknowledge: vi.fn(
       async (_threadId: string, _handle: string, _context: AdapterContext) => undefined,
     ),
+    completeReceipt: vi.fn(
+      async (_threadId: string, _handle: string, _context: AdapterContext) => undefined,
+    ),
   };
 }
 
@@ -40,31 +43,55 @@ describe("createMessagingReceipts", () => {
     ).toEqual([["sendblue:dm-1", "h-1"]]);
   });
 
-  it("reacts only once the reply is a minute late", async () => {
+  it("reacts with eyes as soon as a Slack message is accepted", async () => {
     const messaging = fakeMessaging();
     createMessagingReceipts(messaging).acknowledge(SLACK_THREAD, SLACK_HANDLE, unhandled);
 
-    await vi.advanceTimersByTimeAsync(59_999);
-    expect(messaging.acknowledge.mock.calls).toEqual([]);
-    await vi.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(0);
     expect(
       messaging.acknowledge.mock.calls.map(([threadId, handle]) => [threadId, handle]),
     ).toEqual([[SLACK_THREAD, SLACK_HANDLE]]);
+    expect(messaging.completeReceipt).not.toHaveBeenCalled();
   });
 
-  it("does not react when the reply already went out", async () => {
+  it("swaps eyes for white_check_mark once the reply has gone out", async () => {
     const messaging = fakeMessaging();
-    const receipts = createMessagingReceipts(messaging);
-    receipts.acknowledge(SLACK_THREAD, SLACK_HANDLE, async () => true);
-    receipts.acknowledge("slack:C1:1700000000.000200", "1700000000.000200", unhandled);
+    let done = false;
+    createMessagingReceipts(messaging).acknowledge(SLACK_THREAD, SLACK_HANDLE, async () => done);
 
-    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(messaging.completeReceipt).not.toHaveBeenCalled();
+    done = true;
+    await vi.advanceTimersByTimeAsync(1_500);
     expect(
-      messaging.acknowledge.mock.calls.map(([threadId, handle]) => [threadId, handle]),
-    ).toEqual([["slack:C1:1700000000.000200", "1700000000.000200"]]);
+      messaging.completeReceipt.mock.calls.map(([threadId, handle]) => [threadId, handle]),
+    ).toEqual([[SLACK_THREAD, SLACK_HANDLE]]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(messaging.completeReceipt).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps delayed reactions on workspace-scoped Slack messages", async () => {
+  it("swaps right after the eyes when the reply already went out", async () => {
+    const messaging = fakeMessaging();
+    createMessagingReceipts(messaging).acknowledge(SLACK_THREAD, SLACK_HANDLE, async () => true);
+
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(messaging.acknowledge).toHaveBeenCalledTimes(1);
+    expect(messaging.completeReceipt).toHaveBeenCalledWith(
+      SLACK_THREAD,
+      SLACK_HANDLE,
+      expect.anything(),
+    );
+  });
+
+  it("does not watch typing receipts for completion", async () => {
+    const messaging = fakeMessaging();
+    createMessagingReceipts(messaging).acknowledge("sendblue:dm-1", "h-1", async () => true);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(messaging.completeReceipt).not.toHaveBeenCalled();
+  });
+
+  it("reacts on workspace-scoped Slack messages", async () => {
     const messaging = fakeMessaging();
     const threadId = "slack~installation-a:C1:1700000000.000100";
     const handle = "Ta:1700000000.000100";
@@ -85,8 +112,8 @@ describe("createMessagingReceipts", () => {
     );
     await vi.advanceTimersByTimeAsync(60_000);
     messaging.acknowledge.mockClear();
-    receipts.acknowledge("slack:C1:1700000000.000300", "1700000000.000300", unhandled);
     receipts.stop();
+    receipts.acknowledge("slack:C1:1700000000.000300", "1700000000.000300", unhandled);
     releaseCheck();
     receipts.acknowledge("sendblue:dm-1", "h-1", unhandled);
 
@@ -106,11 +133,9 @@ describe("createMessagingReceipts", () => {
     });
 
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(error.mock.calls.map(([, cause]) => (cause as Error).message)).toEqual([
-      "missing_scope",
-      "missing_scope",
-      "database unavailable",
-    ]);
+    const messages = error.mock.calls.map(([, cause]) => (cause as Error).message);
+    expect(messages.filter((message) => message === "missing_scope")).toHaveLength(3);
+    expect(messages).toContain("database unavailable");
   });
 
   it("sends nothing for platforms without a receipt", async () => {
@@ -126,7 +151,7 @@ describe("createMessagingReceipts", () => {
     ]);
   });
 
-  it("starts the send timeout when the delayed reaction goes out", async () => {
+  it("starts the send timeout when the reaction goes out", async () => {
     // Fake timers leave AbortSignal.timeout on the real clock, so route it
     // through the fake one to make an already-expired signal observable.
     vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
@@ -137,7 +162,9 @@ describe("createMessagingReceipts", () => {
     const messaging = fakeMessaging();
     createMessagingReceipts(messaging).acknowledge(SLACK_THREAD, SLACK_HANDLE, unhandled);
 
-    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.advanceTimersByTimeAsync(0);
     expect(messaging.acknowledge.mock.calls[0]![2].signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(messaging.acknowledge.mock.calls[0]![2].signal.aborted).toBe(true);
   });
 });

@@ -454,6 +454,21 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     await raceWithSignal(sends[receipt](), context.signal);
   }
 
+  async completeReceipt(threadId: string, handle: string, context: AdapterContext): Promise<void> {
+    const mounted = this.byProvider.get(providerOfThreadId(threadId));
+    if (mounted?.platform.capabilities.receipt !== "reaction") return;
+    await this.ensureInitialized();
+    const { platform } = mounted;
+    const adapterThreadId = toAdapterThreadId(mounted, threadId);
+    await raceWithSignal(
+      (async () => {
+        await platform.adapter.removeReaction(adapterThreadId, handle, "eyes");
+        await platform.adapter.addReaction(adapterThreadId, handle, "white_check_mark");
+      })(),
+      context.signal,
+    );
+  }
+
   async getMessageLink(
     threadId: string,
     handle: string,

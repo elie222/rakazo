@@ -92,6 +92,8 @@ function matches(row: object, where: Where = {}): boolean {
       return equal(value, condition);
     const operator = condition as Where;
     if ("in" in operator) return (operator.in as unknown[]).includes(value);
+    if ("startsWith" in operator)
+      return typeof value === "string" && value.startsWith(operator.startsWith as string);
     if ("not" in operator) return !equal(value, operator.not);
     return value !== null && typeof value === "object" && matches(value, operator);
   });

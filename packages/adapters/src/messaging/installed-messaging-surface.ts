@@ -171,6 +171,21 @@ export class InstalledMessagingSurface implements MessagingSurface {
     );
   }
 
+  async completeReceipt(threadId: string, handle: string, context: AdapterContext) {
+    const scoped = await this.resolve(threadId, context);
+    if (!scoped) {
+      await this.fallback?.completeReceipt?.(threadId, handle, context);
+      return;
+    }
+    await this.withSurface(scoped.installation, async (surface) => {
+      await surface.completeReceipt?.(
+        scoped.threadId,
+        unScopeHandle(scoped.installation, handle),
+        context,
+      );
+    });
+  }
+
   async fetchThreadHistory(
     threadId: string,
     options: { before: string; limit: number },

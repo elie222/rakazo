@@ -839,6 +839,11 @@ export interface MessagingSurface {
    */
   acknowledge(threadId: string, handle: string, context: AdapterContext): Promise<void>;
   /**
+   * Marks inbound message 'handle' as answered on platforms whose receipt is a reaction:
+   * swaps the busy reaction for a done one. Best-effort, like acknowledge.
+   */
+  completeReceipt?(threadId: string, handle: string, context: AdapterContext): Promise<void>;
+  /**
    * Up to `limit` messages posted in a thread before the `before` handle,
    * oldest first, normalized like inbound events. Absent when no platform can.
    */

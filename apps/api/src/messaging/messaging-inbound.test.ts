@@ -2374,6 +2374,11 @@ describe("inbound receipt", () => {
     deps.runs.get("run-1")!.messagingMirroredAt = new Date("2026-01-01T00:00:00Z");
     await expect(handled()).resolves.toBe(false);
     deps.runs.get("run-2")!.messagingMirroredAt = new Date("2026-01-01T00:00:00Z");
+    // Mirrored while still running is a run paused on its owner, not a finished one.
+    await expect(handled()).resolves.toBe(false);
+    deps.runs.get("run-2")!.status = "waiting_input";
+    await expect(handled()).resolves.toBe(false);
+    deps.runs.get("run-2")!.status = "completed";
     await expect(handled()).resolves.toBe(true);
   });
 
@@ -2389,6 +2394,7 @@ describe("inbound receipt", () => {
       sourceMessageId: "reply-1",
       status: "pending",
     });
+    deps.runs.get("run-1")!.status = "completed";
     deps.runs.get("run-1")!.messagingMirroredAt = new Date("2026-01-01T00:00:00Z");
     await expect(handled()).resolves.toBe(false);
 
