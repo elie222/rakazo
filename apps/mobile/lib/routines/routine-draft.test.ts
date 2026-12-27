@@ -282,6 +282,27 @@ describe("routineSaveRequest", () => {
     });
   });
 
+  it("keeps every trigger's description when another trigger is added", () => {
+    const subscriptions = [
+      { kind: "webhook" as const, description: "a complaint" },
+      { kind: "event" as const, topic: "server.note", description: "an outage" },
+    ];
+    const described = {
+      ...routine,
+      webhookEnabled: true,
+      eventFilters: { webhook: { description: "a complaint" } },
+      subscriptions,
+    };
+    const draft = { ...draftFromRoutine(described), messageProvider: "slack" };
+    expect(routineSaveRequest(draft, described, "bot-1", "UTC")).toEqual({
+      update: {
+        routineId: "routine-1",
+        expectedSubscriptions: subscriptions,
+        subscriptions: [subscriptions[0], { kind: "chat", provider: "slack" }, subscriptions[1]],
+      },
+    });
+  });
+
   it("asks for a name, an instruction and a trigger before saving", () => {
     const named = { ...emptyRoutineDraft(), name: "Inbox" };
     expect(routineSaveRequest(emptyRoutineDraft(), null, "bot-1", "UTC")).toEqual({

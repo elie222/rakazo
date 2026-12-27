@@ -109,7 +109,7 @@ export function subscriptionsFromDraft(
     }
     seen.add(parsed.data);
     const description = item.description?.trim() || undefined;
-    spaceEvents.push({ ...item, kind: "event", topic: parsed.data, description });
+    spaceEvents.push({ kind: "event", ...item, topic: parsed.data, description });
   }
   const seenApps = new Set<string>();
   const appTriggers: Array<Extract<RoutineSubscription, { kind: "app" }>> = [];

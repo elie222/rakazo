@@ -426,6 +426,35 @@ it("keeps the trigger snapshot from Edit when toggling returns a newer routine",
   });
 });
 
+it("sends a described routine's triggers only when they change", async () => {
+  const described = {
+    ...routine,
+    subscriptions: [
+      { kind: "event" as const, topic: "server.note", description: "an outage" },
+      {
+        kind: "app" as const,
+        provider: "mail",
+        app: "mail",
+        event: "received",
+        accountId: "account-1",
+        description: "a complaint",
+      },
+    ],
+  };
+  update.mockResolvedValue(described);
+  const save = async (change: object) => {
+    act(() => editor.editRoutine(described));
+    act(() => editor.editorProps!.onChange({ ...editor.editorProps!.draft, ...change }));
+    await act(async () => editor.editorProps!.onSave());
+    return update.mock.lastCall![0];
+  };
+  expect(await save({ name: "Renamed" })).not.toHaveProperty("subscriptions");
+  expect(await save({ spaceEvents: [{ topic: "server.note", description: "" }] })).toMatchObject({
+    expectedSubscriptions: described.subscriptions,
+    subscriptions: [{ kind: "event", topic: "server.note" }, described.subscriptions[1]],
+  });
+});
+
 it("sends the words that limit events only when they were edited", async () => {
   // Set in chat, where a phrase may hold the comma this field splits on.
   const chat = {
