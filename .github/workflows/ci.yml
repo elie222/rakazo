@@ -122,7 +122,7 @@ jobs:
           electron_config_cache: ${{ runner.temp }}/electron-cache
 
   # The unpacked Windows app with its RunAsNode fuse off: the native smoke test, then the server
-  # bundle, workspace cleanup and an owned command tree on an Electron with that fuse off too
+  # entrypoints, workspace cleanup and an owned command tree on an Electron with that fuse off too
   # (apps/desktop/scripts/utility-process-check.ts). The unsigned app is kept for testing by hand.
   windows-desktop-package:
     name: Desktop package (Windows)
@@ -148,16 +148,25 @@ jobs:
         env:
           RAKAZO_ALLOW_DEV_SECRETS: "1"
           RAKAZO_DESKTOP_RELEASE: "1"
-      # Windows' own tar, which reads drive-letter paths and xz.
-      - name: Server bundle
-        shell: pwsh
+      # The server bundle's entrypoints, built in place: the bundle itself packs pnpm's links, which
+      # are junctions on Windows, and the native stack that downloads it is macOS only.
+      - name: Server entrypoints
         run: |
-          node scripts/build-server-bundle.mjs "$env:RUNNER_TEMP/server-bundle"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/server" | Out-Null
-          $archive = Get-ChildItem "$env:RUNNER_TEMP/server-bundle/*.tar.xz" | Select-Object -First 1
-          tar -xJf $archive.FullName -C "$env:RUNNER_TEMP/server"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import { build } from "esbuild";
+            import { serverBuildOptions } from "./scripts/build-server.mjs";
+            const entrypoints = {
+              api: ["apps/api/src/index.ts", "apps/api/dist/index.js"],
+              worker: ["apps/worker/src/index.ts", "apps/worker/dist/index.js"],
+              web: ["apps/web/server/standalone-server.ts", "apps/web/dist-server/index.js"],
+              migrate: ["apps/api/src/cli/migrate-database.ts", "apps/api/dist/cli/migrate-database.js"],
+            };
+            for (const [source, output] of Object.values(entrypoints))
+              await build(serverBuildOptions(source, output));
+            const manifest = Object.fromEntries(Object.entries(entrypoints).map(([name, [, output]]) => [name, output]));
+            fs.writeFileSync("manifest.json", JSON.stringify({ version: "check", entrypoints: manifest }));
+          '
       - name: Package
         env:
           electron_config_cache: ${{ runner.temp }}/electron-cache
@@ -177,7 +186,7 @@ jobs:
           "$pgbin/initdb" -D "$RUNNER_TEMP/pgdata" -U postgres --auth=trust -E UTF8 --locale=C > /dev/null
           "$pgbin/pg_ctl" -D "$RUNNER_TEMP/pgdata" -o "-p 55432 -h 127.0.0.1" -l "$RUNNER_TEMP/pg.log" -w start
           "$pgbin/createdb" -h 127.0.0.1 -p 55432 -U postgres rakazo
-      - name: Server bundle on Electron with RunAsNode off
+      - name: Server on Electron with RunAsNode off
         working-directory: apps/desktop
         env:
           CHECK_OWNER_URL: postgres://postgres@127.0.0.1:55432/rakazo
@@ -198,7 +207,7 @@ jobs:
           cp dist/node-script.cjs out/utility-check/
           echo '{"name":"utility-check","main":"main.mjs","type":"module"}' > out/utility-check/package.json
           mkdir -p "$RUNNER_TEMP/check-work"
-          CHECK_SERVER_DIR="$RUNNER_TEMP/server/rakazo-server" CHECK_WORK_DIR="$RUNNER_TEMP/check-work" \
+          CHECK_SERVER_DIR="$GITHUB_WORKSPACE" CHECK_WORK_DIR="$RUNNER_TEMP/check-work" \
             "$RUNNER_TEMP/electron-check/electron.exe" out/utility-check
       - name: Upload the unsigned app
         if: ${{ !cancelled() }}

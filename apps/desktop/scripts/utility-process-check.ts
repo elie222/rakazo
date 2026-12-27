@@ -2,8 +2,9 @@
 // off: Electron's main process runs this file (bundled by the workflow), which starts the server
 // bundle's migrate, API, worker and web in utility processes, removes a workspace, and on Windows
 // kills an owned command tree. Exits 0 only when every step passed.
-// Env: CHECK_SERVER_DIR (the unpacked bundle's rakazo-server folder), CHECK_OWNER_URL (a database
-// owner login), CHECK_APP_URL (the runtime login migrate provisions), CHECK_WORK_DIR (scratch).
+// Env: CHECK_SERVER_DIR (an unpacked server bundle, or a checkout with its entrypoints built and a
+// manifest.json like the bundle's), CHECK_OWNER_URL (a database owner login), CHECK_APP_URL (the
+// runtime login migrate provisions), CHECK_WORK_DIR (scratch).
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { lstat, mkdir, readdir, writeFile } from "node:fs/promises";
