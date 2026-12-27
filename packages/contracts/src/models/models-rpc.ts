@@ -138,13 +138,22 @@ export const modelsRpc = {
       .output(ModelCredentialSchema),
     probeOpenAiCompatible: oc
       .input(
-        z.object({
-          baseUrl: z.string(),
-          credentialId: z.string().optional(),
-          headers: ModelHeadersSchema.optional(),
-          apiKey: z.string().optional(),
-          apiProtocol: ModelApiProtocolSchema.optional(),
-        }),
+        z
+          .object({
+            scope: z.literal("organization").optional(),
+            baseUrl: z.string(),
+            credentialId: z.string().optional(),
+            headers: ModelHeadersSchema.optional(),
+            apiKey: z.string().optional(),
+            apiProtocol: ModelApiProtocolSchema.optional(),
+          })
+          .refine(
+            (input) =>
+              input.scope !== "organization" ||
+              (input.credentialId === undefined &&
+                OrganizationModelConnectInputSchema.shape.apiKey.safeParse(input.apiKey).success),
+            "Use the organization's API key to list models.",
+          ),
       )
       .output(
         z.object({

@@ -91,7 +91,10 @@ import {
   throwIfAborted,
 } from "../models/model-credentials.js";
 import type { RouterContext } from "./context.js";
-import { organizationModelConnectionRoutes } from "./organization-model-connections.js";
+import {
+  organizationModelConnectionRoutes,
+  requireOrganizationModelAdmin,
+} from "./organization-model-connections.js";
 
 /** A secret store outage is answered as one the member waits out; any other failure is unchanged. */
 function secretStoreOutage(error: unknown): unknown {
@@ -368,12 +371,18 @@ export function modelsRoutes(ctx: RouterContext) {
       }),
       probeOpenAiCompatible: authed.models.probeOpenAiCompatible.handler(
         async ({ context, input }) => {
-          await requirePersonalModels(deps, context.actor);
+          const organization = input.scope === "organization";
+          if (organization) await requireOrganizationModelAdmin(deps, context.actor);
+          else await requirePersonalModels(deps, context.actor);
           assertModelProviderAllowed(OPENAI_COMPATIBLE_PROVIDER_ID);
           const preset = compatibleEndpointPreset(input.baseUrl);
           let apiKey = input.apiKey;
           let headers = input.headers;
-          if (!preset?.publicModels && (!apiKey?.trim() || headers === undefined)) {
+          if (
+            !organization &&
+            !preset?.publicModels &&
+            (!apiKey?.trim() || headers === undefined)
+          ) {
             try {
               const preferred = await findModelCredential(
                 deps.prisma,

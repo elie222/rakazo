@@ -1,13 +1,17 @@
 import { MenuView } from "@expo/ui/community/menu";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useListSearch } from "@rakazo/chat-ui/hooks";
 import { useOrganizationModelDraft } from "@rakazo/chat-ui/organization-model";
 import type { ModelApiProtocol, OrganizationModelConnectInput } from "@rakazo/contracts";
 import {
+  compatibleModelLabel,
   MAX_MODEL_CONNECTION_LABEL,
   MODEL_API_PROTOCOLS,
+  modelMenuLabels,
   ORGANIZATION_MODEL_API_KEY_MIN_LENGTH,
 } from "@rakazo/contracts";
+import { compatibleModelSearchText, MODEL_SEARCH_THRESHOLD, newClientId } from "@rakazo/core";
 import { modelApiKeyAdvice, organizationProviderChoices } from "@rakazo/i18n/model-provider";
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
@@ -19,11 +23,14 @@ import {
   SettingsInputRow,
   SettingsRow,
 } from "../../../components/settings/settings-group";
+import { ListSearchInput } from "../../../components/ui/list-search-input";
 import { LoadFailure } from "../../../components/ui/load-failure";
 import { MenuPicker } from "../../../components/ui/menu-picker";
+import { Checkmark } from "../../../components/ui/row-accessories";
 import { errorText } from "../../../lib/api/user-error";
 import { mobileTokens } from "../../../lib/appearance/appearance";
 import { useSideInsets } from "../../../lib/layout/side-insets";
+import { MODEL_CONNECT_TIMEOUT_MS } from "../../../lib/models/model-connection-request";
 import {
   native,
   useMobileTokens,
@@ -31,7 +38,7 @@ import {
   useThemedStyles,
 } from "../../../lib/native/native";
 import { useScreenHeader } from "../../../lib/navigation/screen-header";
-import { rpcQuery, useSave } from "../../../lib/query/query";
+import { queryClient, rpcQuery, useSave } from "../../../lib/query/query";
 import { useScreenQuery } from "../../../lib/query/screen-query";
 import { activeOrganization, useOrganizations } from "../../../lib/spaces/organizations";
 
@@ -93,8 +100,33 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
   const catalog = useScreenQuery(rpcQuery("models/list", undefined, spaceId));
   const view = query.data;
   const [adding, setAdding] = useState(false);
-  const { draft, compatible, input, shortKey, headerError, update, reset } =
-    useOrganizationModelDraft();
+  const {
+    draft,
+    compatible,
+    input,
+    shortKey,
+    headerError,
+    update,
+    reset,
+    probeModels,
+    probeLabels,
+    probing,
+    probeError,
+    discoverModels,
+    showPicker,
+    pickModel,
+  } = useOrganizationModelDraft(
+    (input) =>
+      queryClient.fetchQuery({
+        // Never put the key or routing headers in a query key or saved read.
+        queryKey: ["organization-model-probe", newClientId()],
+        queryFn: rpcQuery("models/probeOpenAiCompatible", input, spaceId, {
+          timeoutMs: MODEL_CONNECT_TIMEOUT_MS,
+        }).queryFn,
+        gcTime: 0,
+      }),
+    (error) => errorText(error, t`Could not list models. Enter a model ID manually.`),
+  );
   const { provider, apiProtocol, headerRows } = draft;
   const save = useSave({
     sensitive: true,
@@ -126,8 +158,6 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
   });
   const fields = [
     ...(compatible ? [{ key: "baseUrl" as const, label: t`Base URL` }] : []),
-    { key: "modelId" as const, label: t`Model ID` },
-    { key: "label" as const, label: t`Name` },
     { key: "apiKey" as const, label: t`API key` },
   ];
 
@@ -230,9 +260,6 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
               accessibilityLabel={label}
               placeholder={label}
               value={draft[key]}
-              maxLength={
-                key === "label" ? MAX_MODEL_CONNECTION_LABEL : key === "modelId" ? 512 : undefined
-              }
               secureTextEntry={key === "apiKey"}
               autoCapitalize="none"
               autoCorrect={false}
@@ -259,12 +286,173 @@ function OrganizationModels({ spaceId }: { spaceId: string }) {
           {t`Check for duplicate or reserved header names and invalid characters.`}
         </Text>
       ) : null}
+      {adding ? (
+        <SettingsGroup accessibilityLabel={t`Model`}>
+          {showPicker ? (
+            <DiscoveredModelPicker
+              models={probeModels}
+              labels={probeLabels}
+              value={draft.modelId}
+              disabled={save.pending}
+              onChange={pickModel}
+            />
+          ) : (
+            <SettingsInputRow
+              accessibilityLabel={t`Model ID`}
+              placeholder={t`Model ID`}
+              value={draft.modelId}
+              maxLength={512}
+              autoCapitalize="none"
+              autoCorrect={false}
+              editable={!save.pending}
+              onChangeText={(modelId) => update({ modelId, manual: true })}
+            />
+          )}
+          {!showPicker && probeModels.length ? (
+            <SettingsRow
+              title={t`Use a found model`}
+              tinted
+              disabled={save.pending}
+              accessibilityRole="button"
+              onPress={() => update({ modelId: "", manual: false })}
+            />
+          ) : null}
+          {probing ? (
+            <SettingsRow
+              title={t`Finding…`}
+              dimmed
+              trailing={<ActivityIndicator color={native.secondaryLabel} />}
+            />
+          ) : null}
+          {probeError ? (
+            <SettingsRow
+              title={t`Try again`}
+              detail={probeError}
+              tinted
+              disabled={save.pending}
+              accessibilityRole="button"
+              onPress={discoverModels}
+            />
+          ) : null}
+          <SettingsInputRow
+            accessibilityLabel={t`Name`}
+            placeholder={t`Name`}
+            value={draft.label}
+            maxLength={MAX_MODEL_CONNECTION_LABEL}
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!save.pending}
+            onChangeText={(label) => update({ label })}
+          />
+        </SettingsGroup>
+      ) : null}
       {save.error ? (
         <Text accessibilityRole="alert" style={styles.error}>
           {errorText(save.error, t`Could not save organization model`)}
         </Text>
       ) : null}
     </ScrollView>
+  );
+}
+
+function DiscoveredModelPicker({
+  models,
+  labels,
+  value,
+  disabled,
+  onChange,
+}: {
+  models: string[];
+  labels?: Record<string, string>;
+  value: string;
+  disabled: boolean;
+  onChange: (id: string) => void;
+}) {
+  const { t } = useLingui();
+  const manual = t`Other model…`;
+  const [limit, setLimit] = useState(0);
+  const names = modelMenuLabels(models, labels, manual);
+  const { query, setQuery, showSearch, visible } = useListSearch(models, {
+    text: (id) => compatibleModelSearchText(names, id),
+  });
+  const current = compatibleModelLabel(names, value) || t`Choose a model`;
+  if (!showSearch) {
+    return (
+      <MenuPicker
+        label={t`Model`}
+        placeholder={current}
+        value={value}
+        disabled={disabled}
+        choices={[
+          { key: " ", label: manual },
+          ...models.map((id) => ({ key: id, label: compatibleModelLabel(names, id) })),
+        ]}
+        onChange={(id) => onChange(id.trim())}
+      />
+    );
+  }
+
+  function close() {
+    setLimit(0);
+    setQuery("");
+  }
+
+  return (
+    <>
+      <SettingsRow
+        title={t`Model`}
+        value={current}
+        chevron={limit ? "down" : "right"}
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: limit > 0 }}
+        onPress={limit ? close : () => setLimit(MODEL_SEARCH_THRESHOLD)}
+      />
+      {limit ? (
+        <SettingsGroup>
+          <ListSearchInput
+            query={query}
+            setQuery={(next) => {
+              setLimit(MODEL_SEARCH_THRESHOLD);
+              setQuery(next);
+            }}
+            accessibilityLabel={t`Search models`}
+            style={{ marginHorizontal: 12, marginTop: 12, marginBottom: 4 }}
+          />
+          <SettingsRow
+            title={manual}
+            tinted
+            disabled={disabled}
+            accessibilityRole="button"
+            onPress={() => onChange("")}
+          />
+          {visible.slice(0, limit).map((id) => (
+            <SettingsRow
+              key={id}
+              title={compatibleModelLabel(names, id)}
+              trailing={id === value ? <Checkmark /> : undefined}
+              disabled={disabled}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: id === value }}
+              onPress={() => {
+                close();
+                onChange(id);
+              }}
+            />
+          ))}
+          {!visible.length ? <SettingsRow title={t`No matching models`} dimmed /> : null}
+          {visible.length > limit ? (
+            <SettingsRow
+              title={t`Show more`}
+              tinted
+              disabled={disabled}
+              accessibilityRole="button"
+              onPress={() => setLimit(limit + MODEL_SEARCH_THRESHOLD)}
+            />
+          ) : null}
+        </SettingsGroup>
+      ) : null}
+    </>
   );
 }
 

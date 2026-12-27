@@ -1,4 +1,5 @@
 import { validateModelAuthAvailability } from "@rakazo/adapters";
+import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import {
   accountPreferencesChangesScope,
@@ -19,6 +20,14 @@ class OrganizationModelConnectionNotFoundError extends ClientError {
   constructor() {
     super("NOT_FOUND", "Organization model connection not found");
   }
+}
+
+export async function requireOrganizationModelAdmin(deps: RouterContext["deps"], actor: Actor) {
+  const organizationId = await runAsSystem("authorize organization model connection setup", () =>
+    managedOrganizationId(deps.prisma, actor),
+  );
+  if (!organizationId) throw new OrganizationAdminRequiredError();
+  return organizationId;
 }
 
 export function organizationModelConnectionRoutes({ deps, authed, codexCatalog }: RouterContext) {
@@ -106,11 +115,7 @@ export function organizationModelConnectionRoutes({ deps, authed, codexCatalog }
       ),
     ),
     create: procedures.create.handler(async ({ context: { actor }, input, signal }) => {
-      const organizationId = await runAsSystem(
-        "authorize organization model connection setup",
-        () => managedOrganizationId(deps.prisma, actor),
-      );
-      if (!organizationId) throw new OrganizationAdminRequiredError();
+      const organizationId = await requireOrganizationModelAdmin(deps, actor);
 
       const { plaintext } = await verifyModelConnection(actor, input, signal, "organization");
       const authError = validateModelAuthAvailability(input.provider, input.modelId, plaintext);
