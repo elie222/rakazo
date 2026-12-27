@@ -96,19 +96,43 @@ export function useChatRead({
       if (readVisit.current.chat === `bot:${id}`) setMarkedUnread(null);
       const key: OptimisticUnreadKey = `bot:${id}`;
       const token = beginOptimisticRead(key);
-      endBotWake(id);
-      updateBotUnread(id, false);
+      let prior: { unread: boolean; snoozedUntil?: string | null } | undefined;
+      setBots((current) => {
+        const target = current.find((candidate) => candidate.id === id);
+        if (!target) return current;
+        prior = { unread: target.unread, snoozedUntil: target.snoozedUntil };
+        const nextSnooze = chatWoke(target, Date.now()) ? null : target.snoozedUntil;
+        if (!target.unread && nextSnooze === target.snoozedUntil) return current;
+        return current.map((candidate) =>
+          candidate.id === id
+            ? { ...candidate, unread: false, snoozedUntil: nextSnooze }
+            : candidate,
+        );
+      });
       try {
         const answer = await readInOrder(key, () => rpc.threads.markRead({ botId: id }));
         settleOptimisticRead(key, token);
         endBotWake(id);
         if (!manuallyUnread.current.has(id)) updateBotUnread(id, answer.unread ?? false);
       } catch (err) {
-        settleOptimisticRead(key, token);
+        if (settleOptimisticRead(key, token) && prior) {
+          const snapshotPrior = prior;
+          setBots((current) =>
+            current.map((candidate) =>
+              candidate.id === id
+                ? {
+                    ...candidate,
+                    unread: snapshotPrior.unread,
+                    snoozedUntil: snapshotPrior.snoozedUntil,
+                  }
+                : candidate,
+            ),
+          );
+        }
         throw err;
       }
     },
-    [readInOrder, rpc, updateBotUnread, endBotWake],
+    [readInOrder, rpc, setBots, updateBotUnread, endBotWake],
   );
   const markBotUnread = useCallback(
     async (id: string, messageId?: string) => {
@@ -139,7 +163,38 @@ export function useChatRead({
   const displayedSeq =
     snapshot && snapshot.threadId === chat?.threadId ? newestMessageSeq(snapshot.messages) : null;
   const woke = chat && chatWoke(chat, snoozeNow);
-  const optimisticOpenToken = useRef<{ key: OptimisticUnreadKey; token: number } | null>(null);
+  const optimisticOpenToken = useRef<{
+    key: OptimisticUnreadKey;
+    token: number;
+    group: boolean;
+    id: string;
+    priorUnread: boolean;
+    priorSnoozedUntil: string | null | undefined;
+  } | null>(null);
+  const restorePriorRead = (saved: {
+    group: boolean;
+    id: string;
+    priorUnread: boolean;
+    priorSnoozedUntil: string | null | undefined;
+  }) => {
+    if (saved.group) {
+      setGroups((current) =>
+        current.map((group) =>
+          group.id === saved.id
+            ? { ...group, unread: saved.priorUnread, snoozedUntil: saved.priorSnoozedUntil }
+            : group,
+        ),
+      );
+    } else {
+      setBots((current) =>
+        current.map((bot) =>
+          bot.id === saved.id
+            ? { ...bot, unread: saved.priorUnread, snoozedUntil: saved.priorSnoozedUntil }
+            : bot,
+        ),
+      );
+    }
+  };
   useEffect(() => {
     if (openChat && id) manuallyUnread.current.delete(id);
   }, [openChat, id]);
@@ -167,7 +222,14 @@ export function useChatRead({
     if (!chat?.unread && !woke) return;
     const key = openChat as OptimisticUnreadKey;
     const token = beginOptimisticRead(key);
-    optimisticOpenToken.current = { key, token };
+    optimisticOpenToken.current = {
+      key,
+      token,
+      group: Boolean(groupId),
+      id,
+      priorUnread: Boolean(chat?.unread),
+      priorSnoozedUntil: chat?.snoozedUntil,
+    };
     if (groupId) {
       setGroups((current) =>
         endWake(current, id).map((group) =>
@@ -182,11 +244,14 @@ export function useChatRead({
   useEffect(() => {
     applyOptimisticOpenRead();
     return () => {
-      // If the user left before markRead ever fired, release the uncommitted optimistic hold.
+      // If the user left before markRead ever fired, release the uncommitted optimistic hold
+      // and restore the prior unread/snooze state so the chat isn't silently marked read.
       const held = optimisticOpenToken.current;
       if (held && held.key === openChat) {
-        settleOptimisticRead(held.key, held.token);
         optimisticOpenToken.current = null;
+        if (settleOptimisticRead(held.key, held.token)) {
+          restorePriorRead(held);
+        }
       }
     };
   }, [openChat, id, woke]);
@@ -201,8 +266,15 @@ export function useChatRead({
     if (!wanted()) return;
     const key = openChat as OptimisticUnreadKey;
     const held = optimisticOpenToken.current;
-    const token = held?.key === key ? held.token : beginOptimisticRead(key);
-    if (held?.key === key) optimisticOpenToken.current = null;
+    const sameHeld = held?.key === key ? held : null;
+    const token = sameHeld ? sameHeld.token : beginOptimisticRead(key);
+    if (sameHeld) optimisticOpenToken.current = null;
+    const prior = sameHeld ?? {
+      group: Boolean(groupId),
+      id,
+      priorUnread: Boolean(chat?.unread),
+      priorSnoozedUntil: chat?.snoozedUntil,
+    };
     if (chat?.unread || woke) {
       if (groupId) {
         setGroups((current) =>
@@ -220,8 +292,11 @@ export function useChatRead({
       wanted() ? rpc.threads.markRead({ ...target, displayedSeq }) : Promise.resolve(null),
     )
       .then((answer) => {
-        settleOptimisticRead(key, token);
-        if (!answer) return;
+        const released = settleOptimisticRead(key, token);
+        if (!answer) {
+          if (released && !manuallyUnread.current.has(id)) restorePriorRead(prior);
+          return;
+        }
         captureReadBoundary(visit, answer.unreadAfterSeq);
         if (manuallyUnread.current.has(id)) return;
         const unread = answer.unread ?? false;
@@ -237,7 +312,9 @@ export function useChatRead({
         }
       })
       .catch(() => {
-        settleOptimisticRead(key, token);
+        if (settleOptimisticRead(key, token) && !manuallyUnread.current.has(id)) {
+          restorePriorRead(prior);
+        }
       });
   };
   useEffect(markVisibleRead, [openChat, id, displayedSeq, woke]);
@@ -276,17 +353,23 @@ export function useChatRead({
     const key: OptimisticUnreadKey = `group:${groupId}`;
     const hold = unread ? holdUnread(groupId) : undefined;
     let token: number | undefined;
+    let prior: { unread: boolean; snoozedUntil?: string | null } | undefined;
     if (unread) {
       clearOptimisticRead(key);
     } else {
       manuallyUnread.current.delete(groupId);
       if (readVisit.current.chat === key) setMarkedUnread(null);
       token = beginOptimisticRead(key);
-      setGroups((current) =>
-        endWake(current, groupId).map((group) =>
-          group.id === groupId && group.unread ? { ...group, unread: false } : group,
-        ),
-      );
+      setGroups((current) => {
+        const target = current.find((group) => group.id === groupId);
+        if (!target) return current;
+        prior = { unread: target.unread, snoozedUntil: target.snoozedUntil };
+        const nextSnooze = chatWoke(target, Date.now()) ? null : target.snoozedUntil;
+        if (!target.unread && nextSnooze === target.snoozedUntil) return current;
+        return current.map((group) =>
+          group.id === groupId ? { ...group, unread: false, snoozedUntil: nextSnooze } : group,
+        );
+      });
     }
     const request = readInOrder(key, () =>
       unread ? rpc.threads.markUnread({ groupId }) : rpc.threads.markRead({ groupId }),
@@ -301,7 +384,20 @@ export function useChatRead({
         );
       })
       .catch(() => {
-        if (token !== undefined) settleOptimisticRead(key, token);
+        if (token !== undefined && settleOptimisticRead(key, token) && prior) {
+          const snapshotPrior = prior;
+          setGroups((current) =>
+            current.map((group) =>
+              group.id === groupId
+                ? {
+                    ...group,
+                    unread: snapshotPrior.unread,
+                    snoozedUntil: snapshotPrior.snoozedUntil,
+                  }
+                : group,
+            ),
+          );
+        }
         // A failed Mark as Unread leaves the group as it was, readable again.
         hold?.release();
       });

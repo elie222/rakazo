@@ -31,6 +31,9 @@ function memoryBackend() {
         if (row.userScope === userScope) store.delete(key);
       }
     },
+    async clearAll() {
+      store.clear();
+    },
   };
   return { backend, store };
 }
@@ -123,6 +126,51 @@ describe("localCache", () => {
     expect(trimmed.messages).toHaveLength(MAX_CACHED_MESSAGES);
     expect(trimmed.messages[0]?.seq).toBe(16);
     expect(trimmed.olderCursor).toBe(16);
+  });
+
+  it("strips protected credential/answer/detail fields from secret ask blocks", () => {
+    const withSecret = {
+      ...thread("bot-secret", 1, 1),
+      messages: [
+        {
+          id: "m-1",
+          threadId: "thread-bot-secret",
+          seq: 1,
+          role: "bot",
+          blocks: [
+            {
+              kind: "ask",
+              id: "ask-1",
+              input: "secret",
+              prompt: "Enter API key",
+              credential: { origin: "https://secret.example", username: "admin" },
+              answer: "super-secret-value",
+              detail: "private detail",
+            },
+          ],
+          createdAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+    } as unknown as ThreadSnapshot;
+    const trimmed = trimThreadSnapshot(withSecret);
+    const block = trimmed.messages[0]?.blocks[0] as Record<string, unknown>;
+    expect(block.prompt).toBe("Enter API key");
+    expect(block.credential).toBeUndefined();
+    expect(block.answer).toBeUndefined();
+    expect(block.detail).toBeUndefined();
+  });
+
+  it("wipes persisted entries when a fresh signed-out page confirms setUser(null)", async () => {
+    const { backend, store } = memoryBackend();
+    const cache = createLocalCache(backend, { origin: () => "https://app.test" });
+    await cache.setUser("user-a");
+    await cache.persistThread("user-a", "space-1", { botId: "bot-1" }, thread("bot-1"));
+    expect(store.size).toBe(1);
+
+    // Fresh cache instance starts with activeUserId = null (e.g. session revoked while app closed).
+    const fresh = createLocalCache(backend, { origin: () => "https://app.test" });
+    await fresh.setUser(null);
+    expect(store.size).toBe(0);
   });
 
   it("evicts oldest threads beyond MAX_CACHED_THREADS", async () => {

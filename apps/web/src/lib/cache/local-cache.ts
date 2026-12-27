@@ -43,6 +43,7 @@ export type LocalCacheBackend = {
   put: (record: CachedRecord) => Promise<void>;
   deleteKeys: (keys: readonly string[]) => Promise<void>;
   deleteUserScope: (userScope: string) => Promise<void>;
+  clearAll: () => Promise<void>;
 };
 
 function currentOrigin(): string {
@@ -71,15 +72,29 @@ function bootstrapRecordKey(scope: string): string {
 
 /**
  * Keeps only the most recent messages for instant first-frame painting and offline reading,
- * preserving olderCursor so scrolling up fetches earlier history seamlessly.
+ * preserves olderCursor so scrolling up fetches earlier history seamlessly, and strips
+ * protected credential/answer/detail fields from secret ask blocks before persisting to disk.
  */
 export function trimThreadSnapshot(snapshot: ThreadSnapshot): ThreadSnapshot {
-  if (snapshot.messages.length <= MAX_CACHED_MESSAGES) return snapshot;
-  const kept = snapshot.messages.slice(-MAX_CACHED_MESSAGES);
-  const firstKeptSeq = kept[0]?.seq;
+  const trimmed =
+    snapshot.messages.length > MAX_CACHED_MESSAGES
+      ? snapshot.messages.slice(-MAX_CACHED_MESSAGES)
+      : snapshot.messages;
+  const sanitized = trimmed.map((message) => {
+    let blocksChanged = false;
+    const blocks = message.blocks.map((block) => {
+      if (block.kind !== "ask" || block.input !== "secret") return block;
+      blocksChanged = true;
+      const { credential: _credential, answer: _answer, detail: _detail, ...saved } = block;
+      return saved;
+    });
+    return blocksChanged ? { ...message, blocks } : message;
+  });
+  const firstKeptSeq =
+    snapshot.messages.length > MAX_CACHED_MESSAGES ? sanitized[0]?.seq : undefined;
   return {
     ...snapshot,
-    messages: kept,
+    messages: sanitized,
     olderCursor:
       typeof firstKeptSeq === "number"
         ? snapshot.olderCursor === null
@@ -186,6 +201,13 @@ function createIndexedDbBackend(): LocalCacheBackend {
       for (const key of keys) store.delete(key);
       await idbTransactionDone(tx);
     },
+    async clearAll() {
+      const db = await getDb();
+      if (!db) return;
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      tx.objectStore(STORE_NAME).clear();
+      await idbTransactionDone(tx);
+    },
   };
 }
 
@@ -214,8 +236,17 @@ export function createLocalCache(
     return epoch === authEpoch && activeUserId === userId;
   }
 
-  /** Bumps the auth epoch on sign-out or user switch and wipes the departing user's disk cache. */
+  /** Bumps the auth epoch on sign-out or user switch and wipes persisted disk entries. */
   function setUser(userId: string | null): Promise<void> {
+    if (userId === null) {
+      // Always wipe persisted entries when confirmed signed out, even on a fresh anonymous page
+      // after a session was revoked elsewhere while the app was closed.
+      activeUserId = null;
+      authEpoch += 1;
+      liveKeys.clear();
+      hydratedSpaces.clear();
+      return bestEffort("clear local cache on sign-out", backend.clearAll()).then(() => undefined);
+    }
     if (activeUserId === userId) return Promise.resolve();
     const previousUserId = activeUserId;
     activeUserId = userId;

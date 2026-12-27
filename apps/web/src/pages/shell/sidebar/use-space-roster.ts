@@ -599,16 +599,34 @@ export function useSpaceBootstrap({
     void localCache.persistBootstrap(userId ?? null, bootstrap.me.spaceId, bootstrap);
   }
   const hydratedSpaceRef = useRef<string | null>(null);
+  const hydrationDepsRef = useRef({
+    botId,
+    groupId,
+    rosterRefreshed: roster.rosterRefreshed,
+    seed,
+    commitSnapshot,
+    setCacheHydrated: roster.setCacheHydrated,
+  });
+  hydrationDepsRef.current = {
+    botId,
+    groupId,
+    rosterRefreshed: roster.rosterRefreshed,
+    seed,
+    commitSnapshot,
+    setCacheHydrated: roster.setCacheHydrated,
+  };
   useEffect(() => {
     const targetSpaceId = shellSpaceId ?? bootstrapMe?.spaceId ?? null;
     const hydrationKey = `${userId ?? ""}:${targetSpaceId ?? "__default__"}`;
     if (!userId || hydratedSpaceRef.current === hydrationKey) {
       return;
     }
-    hydratedSpaceRef.current = hydrationKey;
     let cancelled = false;
     void localCache.hydrateSpace(queryClient, userId, targetSpaceId).then((hydratedSpaceId) => {
-      if (cancelled || !hydratedSpaceId || roster.rosterRefreshed || seed) return;
+      if (cancelled) return;
+      hydratedSpaceRef.current = hydrationKey;
+      const latest = hydrationDepsRef.current;
+      if (!hydratedSpaceId || latest.rosterRefreshed || latest.seed) return;
       const cached = queryClient.getQueryData(spaceSeedKey(userId, hydratedSpaceId));
       if (cached) {
         setBots((current) =>
@@ -620,14 +638,14 @@ export function useSpaceBootstrap({
         setBotSections((current) => (current.length ? current : cached.botSections));
         setSpaces((current) => (current.length ? current : cached.spaces));
         setBootstrapMe((current) => current ?? cached.me);
-        roster.setCacheHydrated(true);
+        latest.setCacheHydrated(true);
       }
-      if (!snapshotRef.current && (botId || groupId)) {
-        const target = groupId ? { groupId } : { botId: botId! };
+      if (!snapshotRef.current && (latest.botId || latest.groupId)) {
+        const target = latest.groupId ? { groupId: latest.groupId } : { botId: latest.botId! };
         const cachedThread = queryClient.getQueryData(
           spaceQueries(userId, hydratedSpaceId).threads.get.queryKey({ input: target }),
         );
-        if (cachedThread) commitSnapshot(cachedThread);
+        if (cachedThread) latest.commitSnapshot(cachedThread);
       }
     });
     return () => {
@@ -637,17 +655,12 @@ export function useSpaceBootstrap({
     userId,
     shellSpaceId,
     bootstrapMe?.spaceId,
-    botId,
-    groupId,
-    roster.rosterRefreshed,
-    seed,
     setBots,
     setGroups,
     setBotSections,
     setSpaces,
     setBootstrapMe,
     snapshotRef,
-    commitSnapshot,
   ]);
   const seedStateRef = useRef<
     | (Omit<AppBootstrap, "thread" | "routines" | "me" | "firstBotDue"> & {
@@ -730,12 +743,12 @@ export function useSpaceBootstrap({
             !roster.savingBotOrderRef.current &&
             roster.pendingBotOrderRef.current === null
           ) {
-            setBots(bootstrap.bots);
+            setBots(applyOptimisticUnread("bot", bootstrap.bots));
           }
           setBotSections(bootstrap.botSections);
           setArchivedBots(bootstrap.archivedBots);
           setArchivedGroups(bootstrap.archivedGroups);
-          setGroups(groupList);
+          setGroups(applyOptimisticUnread("group", groupList));
           setSpaces((previous) =>
             roster.mergeOtherSpaceOrder(previous, bootstrap.spaces, otherSpaceEpochsAtStart),
           );

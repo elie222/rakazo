@@ -13,9 +13,11 @@ export function beginOptimisticRead(key: OptimisticUnreadKey): number {
   return token;
 }
 
-/** Releases an optimistic read hold if it is still the latest one for this chat. */
-export function settleOptimisticRead(key: OptimisticUnreadKey, token: number): void {
-  if (optimisticReads.get(key) === token) optimisticReads.delete(key);
+/** Releases an optimistic read hold if it is still the latest one for this chat. Returns true if released. */
+export function settleOptimisticRead(key: OptimisticUnreadKey, token: number): boolean {
+  if (optimisticReads.get(key) !== token) return false;
+  optimisticReads.delete(key);
+  return true;
 }
 
 /** Clears any active optimistic read for a chat (for instance when the user manually marks unread). */

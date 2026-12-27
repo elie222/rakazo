@@ -232,7 +232,7 @@ export function setQueryUser(userId: string | null): void {
   }
   cachedUserId = userId;
   for (const listener of userChangeListeners) listener(userId);
-  if (previous && !userId && userChangeListeners.size === 0) {
+  if (!userId && userChangeListeners.size === 0) {
     void import("../cache/local-cache").then(({ localCache }) => localCache.setUser(null));
   }
 }
