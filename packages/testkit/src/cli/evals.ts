@@ -1059,6 +1059,20 @@ async function main() {
                 toolLists,
                 ...(cloudAgentEmulator
                   ? {
+                      finishCloudAgent: (files) => {
+                        const id = [...cloudAgentEmulator.emulator.agents.keys()].at(-1);
+                        if (!id) return false;
+                        cloudAgentEmulator.emulator.complete(id, {
+                          report: `Done. Files:\n${Object.keys(files).join("\n")}`,
+                          artifacts: Object.fromEntries(
+                            Object.entries(files).map(([name, file]) => [
+                              `artifacts/${name}`,
+                              file,
+                            ]),
+                          ),
+                        });
+                        return true;
+                      },
                       cloudAgents: () =>
                         cloudAgentEmulator.emulator.requests
                           .filter(

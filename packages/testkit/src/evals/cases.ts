@@ -43,6 +43,8 @@ export type Step =
   | { fromPeer: string; setup?: true }
   /** A member posts a handoff through the real group delivery path. */
   | { fromMember: string; text: string }
+  /** The latest cloud coding agent ends with these files named in its report, which wakes the bot. */
+  | { cloudAgentFinishes: Record<string, Uint8Array> }
   /** Wait for the bot's real creation-intro run (`trigger: "created"`). */
   | { createdIntro: true };
 export type Evidence = {

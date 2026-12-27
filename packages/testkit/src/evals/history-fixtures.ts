@@ -3,7 +3,6 @@ import type { Criterion } from "./cases.js";
 import type { JudgeInput } from "./judge.js";
 
 export const HISTORY_FIXTURE_VERSION = "history-v2-seed-73";
-type HistoryFile = { name: string; mimeType: string; content: string | Uint8Array };
 export type HistoryMessage = {
   seq: number;
   role: "user" | "bot";
@@ -18,9 +17,7 @@ export type HistoryMessage = {
    */
   steps?: HistoryToolStep[];
   /** A synthetic file the user attached, uploaded through the product before seeding. */
-  file?: HistoryFile;
-  /** The files of a finished cloud coding agent, on its card, in the run that launched it. */
-  cloudAgentFiles?: HistoryFile[];
+  file?: { name: string; mimeType: string; content: string };
   createdAt: Date;
 };
 export type HistoryScenario =

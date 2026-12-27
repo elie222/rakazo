@@ -76,6 +76,8 @@ export type EvalApp = {
   toolCallObservations?: readonly ObservedToolCall[];
   toolLists?: readonly ObservedToolList[];
   cloudAgents?: () => NonNullable<Evidence["cloudAgents"]>;
+  /** Ends the latest cloud coding agent's run, or returns false when none was launched. */
+  finishCloudAgent?: (files: Record<string, Uint8Array>) => boolean;
   backgroundFailures?: () => Array<{ name: string; count: number }>;
   stop: () => Promise<void>;
 };
@@ -523,42 +525,29 @@ export async function runTrial(
       // Attachments go through the product's upload path so their bytes are stored as uploads are.
       const files = new Map<
         number,
-        Array<{
-          kind: "file" | "image";
-          artifactId: string;
-          name: string;
-          mimeType: string;
-          size: number;
-        }>
+        { kind: "file"; artifactId: string; name: string; mimeType: string; size: number }
       >();
       for (const m of scenario.history.messages) {
-        const blocks = [];
-        for (const file of [...(m.file ? [m.file] : []), ...(m.cloudAgentFiles ?? [])]) {
-          const artifact = await rpc<{ id: string; name: string; mimeType: string; size: number }>(
-            app,
-            cookie,
-            "artifacts/create",
-            {
-              botId,
-              name: file.name,
-              mimeType: file.mimeType,
-              contentBase64: Buffer.from(file.content).toString("base64"),
-            },
-          );
-          seededPaths[artifact.name] = attachmentComputerPath(artifact.id, artifact.mimeType);
-          blocks.push({
-            // A user's attachment stays a file; an agent's picture is shown as one.
-            kind:
-              m.cloudAgentFiles && artifact.mimeType.startsWith("image/")
-                ? ("image" as const)
-                : ("file" as const),
-            artifactId: artifact.id,
-            name: artifact.name,
-            mimeType: artifact.mimeType,
-            size: artifact.size,
-          });
-        }
-        files.set(m.seq, blocks);
+        if (!m.file) continue;
+        const artifact = await rpc<{ id: string; name: string; mimeType: string; size: number }>(
+          app,
+          cookie,
+          "artifacts/create",
+          {
+            botId,
+            name: m.file.name,
+            mimeType: m.file.mimeType,
+            contentBase64: Buffer.from(m.file.content).toString("base64"),
+          },
+        );
+        seededPaths[artifact.name] = attachmentComputerPath(artifact.id, artifact.mimeType);
+        files.set(m.seq, {
+          kind: "file",
+          artifactId: artifact.id,
+          name: artifact.name,
+          mimeType: artifact.mimeType,
+          size: artifact.size,
+        });
       }
       // A seeded step call that kept a screenshot names it `seed:screen-dark` or `seed:screen-light`;
       // the screenshot is uploaded as the product stores one, and the call refers to it.
@@ -590,17 +579,6 @@ export async function runTrial(
         }
         seededSteps.set(m.seq, steps);
       }
-      const launchRuns = new Map<number, string>();
-      for (const m of scenario.history.messages) {
-        if (!m.cloudAgentFiles) continue;
-        const { spaceId, userId } = actors[actors.length - 1]!;
-        const owner = { spaceId, userId, botId, threadId: thread.id, status: "completed" as const };
-        const task = await prisma.task.create({ data: { ...owner, prompt: "Synthetic launch" } });
-        const launch = await prisma.run.create({
-          data: { ...owner, taskId: task.id, trigger: "user", completedAt: m.createdAt },
-        });
-        launchRuns.set(m.seq, launch.id);
-      }
       // Direct synthetic fixture setup, never pay a model to author filler.
       for (let offset = 0; offset < scenario.history.messages.length; offset += 500) {
         await prisma.message.createMany({
@@ -610,18 +588,7 @@ export async function runTrial(
               // A reply that used tools stores its steps ahead of its text, as live replies do.
               ...(m.steps ? [{ kind: "steps", steps: seededSteps.get(m.seq) ?? m.steps }] : []),
               ...(m.text ? [{ kind: "text", text: m.text }] : []),
-              ...(m.cloudAgentFiles
-                ? [
-                    {
-                      kind: "cloud_agent",
-                      agentId: `synthetic-agent-${m.seq}`,
-                      title: "Synthetic coding task",
-                      status: "finished",
-                      url: "https://example.test/agent",
-                    },
-                  ]
-                : []),
-              ...(files.get(m.seq) ?? []),
+              ...(files.has(m.seq) ? [files.get(m.seq)!] : []),
               ...(m.subagentResult
                 ? [
                     {
@@ -643,7 +610,6 @@ export async function runTrial(
               ...(toolHistory ? { toolHistory: JSON.stringify(toolHistory) } : {}),
               createdAt: m.createdAt,
               ...(m.role === "bot" ? { botId: botAuthor(m.author) } : {}),
-              ...(launchRuns.has(m.seq) ? { runId: launchRuns.get(m.seq) } : {}),
             };
           }),
         });
@@ -861,6 +827,20 @@ export async function runTrial(
             where: { id: runId },
             select: { sourceMessageId: true },
           }));
+      } else if ("cloudAgentFinishes" in step) {
+        if (!handles.finishCloudAgent?.(step.cloudAgentFinishes))
+          throw new EvalFailure("agent", "No cloud coding agent was launched");
+        runId = await poll(
+          async () =>
+            (
+              await prisma.run.findFirst({
+                where: { botId, trigger: "cloud_agent", id: { notIn: runIds } },
+                orderBy: { createdAt: "desc" },
+                select: { id: true },
+              })
+            )?.id,
+          deadline,
+        );
       } else if ("createdIntro" in step) {
         runId = await poll(
           async () =>
