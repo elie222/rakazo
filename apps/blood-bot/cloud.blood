@@ -1,6 +1,6 @@
 namespace bloodbot
 
-// Blood 0.0.23's tls package warns against production use. Only the opt-in
+// Blood's tls package warns against production use. Only the opt-in
 // cloud path uses macOS curl for verified HTTPS. No shell, config files,
 // redirects, credentials in argv or inherited proxy/CA configuration.
 priv struct CloudCall {

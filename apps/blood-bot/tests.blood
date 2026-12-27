@@ -78,25 +78,117 @@ test "cleared history stays empty in every ordering of a page, snapshots and the
     }
 }
 
-test "an unacknowledged message keeps its nonce across a round trip to another chat" {
-    for lost in 0..2u64 {
-        let s = State { signed: true, connected: true, bot: "a", draft: "Book a room" }
-        let send = Event { action: "send", value: "", status: 0 }
-        let _ = update(mut s, send)
-        let first = s.nonce.clone()
-        if lost == 1 { let _ = update(mut s, Event { action:"0/sent", status:0, value:"" }) }
-        open_chat(mut s,"b")
-        assert s.nonce.is_empty()
-        open_chat(mut s,"a")
-        s.draft = "Book a room"
-        let _ = update(mut s, send)
-        assert s.nonce == first
-        let _ = update(mut s, Event { action:"2/sent", status:200, value:"{}" })
-        open_chat(mut s,"b")
-        open_chat(mut s,"a")
-        s.draft = "Book a room"
-        let _ = update(mut s, send)
-        assert s.nonce != first
+priv fn send_request(mut s: State) -> Request {
+    // Drain reads from earlier events without running the transport.
+    let _ = take_batch(mut s)
+    assert update(mut s, Event { action:"send", value:"", status:0 })
+    let batch = take_batch(mut s)
+    assert batch.len() == 1 && batch[0].path == "/rpc/threads/send"
+    batch[0].clone()
+}
+
+priv fn send_nonce(r: Request) -> str {
+    let body = std.json.Value.parse(r.body) ?? .Null
+    let nonce = field(get(body,"json"),"clientNonce")
+    assert !nonce.is_empty()
+    nonce
+}
+
+test "an idle snapshot cannot admit a second send while an attachment is in flight" {
+    let s = State { signed:true, connected:true, bot:"a", attachment:"file" }
+    let first = send_request(mut s)
+    let _ = update(mut s, Event { action:"0/snapshot", status:200, value:r#"{"json":{"cursor":1,"messages":[]}}"# })
+    s.draft = "next"
+    let _ = update(mut s, Event { action:"send", status:0, value:"" })
+    assert s.out.is_empty()
+    let _ = update(mut s, Event { action:first.key.clone(), status:0, value:"" })
+    assert s.draft == "next"
+    assert send_nonce(send_request(mut s)) != send_nonce(first)
+}
+
+test "retry identity follows the last unacknowledged payload in each chat" {
+    let groups = std.json.Value.parse(r#"[{"id":"a","members":[{"botId":"bot"}]}]"#)?
+    for outcome in ["lost", "lost-switch", "switch", "ack", "ack-switch"] {
+        for edit in ["none", "text", "attachment", "mention", "reply"] {
+            let s = State { signed:true, groups:groups.clone() }
+            let _ = update(mut s, Event { action:"bot:a", status:0, value:"" })
+            s.draft = "Book"
+            s.attachment = "file"
+            s.mention = "bot"
+            s.reply = "message"
+            let first = send_request(mut s)
+            let ack = outcome.starts_with("ack")
+            if outcome != "switch" {
+                let _ = update(mut s, Event { action:first.key.clone(), status:if ack {200} else {0}, value:"{}" })
+            }
+            if outcome.ends_with("switch") {
+                let _ = update(mut s, Event { action:"bot:b", status:0, value:"" })
+                s.draft = "Book"
+                let other = send_request(mut s)
+                assert send_nonce(other) != send_nonce(first)
+                let _ = update(mut s, Event { action:"bot:a", status:0, value:"" })
+            }
+            let _ = update(mut s, Event { action:"${s.generation}/snapshot", status:200, value:r#"{"json":{"cursor":1,"messages":[]}}"# })
+            if ack {
+                assert s.draft.is_empty() && s.attachment.is_empty() && s.mention.is_empty() && s.reply.is_empty()
+                s.draft = "Book"
+                s.attachment = "file"
+                s.mention = "bot"
+                s.reply = "message"
+            }
+            assert s.draft == "Book"
+            if edit == "text" { s.draft = "Cancel" }
+            if edit == "attachment" { let _ = update(mut s, Event { action:"remove", status:0, value:"" }) }
+            if edit == "mention" { let _ = update(mut s, Event { action:"untarget", status:0, value:"" }) }
+            if edit == "reply" { let _ = update(mut s, Event { action:"unquote", status:0, value:"" }) }
+            let second = send_request(mut s)
+            let reuse = !ack && edit == "none"
+            assert (send_nonce(first) == send_nonce(second)) == reuse
+            if edit == "none" { assert first.body.replace(send_nonce(first),send_nonce(second)) == second.body }
+
+            // A late success for the abandoned generation must not retire the current nonce.
+            if outcome == "switch" {
+                assert !update(mut s, Event { action:first.key.clone(), status:200, value:"{}" })
+            }
+            let _ = update(mut s, Event { action:second.key.clone(), status:0, value:"" })
+            assert send_request(mut s).body == second.body
+        }
+    }
+}
+
+priv struct PendingSend { text: str, nonce: str }
+
+// Treat every send as potentially committed. Only an unchanged, unacknowledged
+// retry in the same chat may reuse any identity seen in this history.
+test "a retry never revives a retired nonce" {
+    verify.property(seed: 494, trials: 100) { mut tape =>
+        let s = State { signed:true, bot:"a" }
+        let seen: Set<str> = Set.new()
+        let pending: Map<str, PendingSend> = Map.new()
+        for _ in 0..12u64 {
+            let text = if tape.pick(2) == 0 { "one" } else { "two" }
+            s.draft = text.clone()
+            let request = send_request(mut s)
+            let nonce = send_nonce(request)
+            let fresh = seen.insert(nonce.clone())
+            if pending.remove(s.bot) is .Some(previous) && previous.text == text {
+                if nonce != previous.nonce { return false }
+            } else if !fresh { return false }
+
+            // Acknowledged, response lost, or interrupted by a switch.
+            let outcome = tape.pick(3)
+            if outcome != 0 { pending.insert(s.bot.clone(), PendingSend { text, nonce }) }
+            if outcome != 2 {
+                let _ = update(mut s, Event { action:request.key.clone(), status:if outcome == 0 {200} else {0}, value:"{}" })
+            }
+            if outcome == 2 || tape.pick(2) == 0 {
+                let next = if s.bot == "a" { "bot:b" } else { "bot:a" }
+                let _ = update(mut s, Event { action:next, status:0, value:"" })
+            } else if outcome == 0 {
+                let _ = update(mut s, Event { action:"${s.generation}/snapshot", status:200, value:r#"{"json":{"cursor":1,"messages":[]}}"# })
+            }
+        }
+        true
     }
 }
 
