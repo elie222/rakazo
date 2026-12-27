@@ -5,6 +5,7 @@ import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   isUniqueViolation,
   memberHasModelAccess,
+  PROACTIVE_PREFIX,
   STRATEGIC_INITIATIVE_NONCE_PREFIX,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
@@ -15,7 +16,9 @@ import { proactivePrompt } from "./proactive.prompt.js";
 import { initiativePrompt } from "./strategic-initiative.prompt.js";
 
 const PROACTIVE_INTERVAL_MS = 4 * 60 * 60 * 1000;
-export const PROACTIVE_PREFIX = `${STRATEGIC_INITIATIVE_NONCE_PREFIX}:personal:`;
+
+export { isPersonalCheckIn, PROACTIVE_PREFIX } from "@rakazo/db";
+
 const STRATEGIC_INITIATIVE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 // A failed check-in usually means the bot's model setup is broken; retrying daily only repeats it.
 const FAILED_CHECK_IN_BACKOFF_MS = 7 * STRATEGIC_INITIATIVE_INTERVAL_MS;
@@ -262,10 +265,6 @@ export async function reconcileStrategicInitiatives(deps: {
     }
   }
   return queued;
-}
-
-export function isPersonalCheckIn(run: { trigger: string; clientNonce?: string | null }) {
-  return run.trigger === "routine" && !!run.clientNonce?.startsWith(PROACTIVE_PREFIX);
 }
 
 export async function reconcilePersonalCheckIns(deps: {

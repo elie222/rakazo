@@ -92,7 +92,7 @@ import { botUpdateData, expectedModelFor, ownMuteWrite } from "../bots/bot-updat
 import { botEmailRoutes } from "../email/bot-email-address.js";
 import type { RouterDeps } from "../router.js";
 import { restoreBotAndRoutines, resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
-import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
+import { changedBotSettings, proactiveSettingsChange } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
 import { botDetailsRoutes } from "./bot-details.js";
@@ -548,10 +548,13 @@ export function botsRoutes(ctx: RouterContext) {
             { botId: input.botId, spaceId: context.actor.spaceId, userId: context.actor.userId },
             ownMute.notify,
           );
+        const view = await repos.getBotView(context.actor, input.botId);
+        const change = proactiveSettingsChange(existing, view, context.actor.userId, input);
+        if (change) deps.analytics?.capture(context.actor.userId, change);
         for (const setting of changedBotSettings(before, input)) {
           deps.analytics?.capture(context.actor.userId, { name: "bot_setting_changed", setting });
         }
-        return repos.getBotView(context.actor, input.botId);
+        return view;
       }),
       getAccess: authed.bots.getAccess.handler(({ context, input }) =>
         getBotAccess(deps.prisma, context.actor, input.botId),

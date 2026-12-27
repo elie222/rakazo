@@ -806,8 +806,10 @@ function fixture({
     yield { type: "done" as const, text: "Done" };
   });
   const enqueue = vi.fn(async (_job: unknown) => undefined);
+  const capture = vi.fn();
   const executor = createRunExecutor(
     executorDeps({
+      analytics: { capture },
       deploymentModelKey: "fixture-model-key",
       prisma: transactionalPrisma,
       runtime: fakeRuntime(runtimeRun),
@@ -900,6 +902,7 @@ function fixture({
   return {
     prisma: transactionalPrisma,
     storedRun: run,
+    capture,
     executor,
     finalizeRun,
     runtimeRun,
@@ -1170,6 +1173,11 @@ describe("personal check-in", () => {
           }),
         ],
       }),
+    );
+    expect(f.capture).toHaveBeenCalledWith(
+      "user-1",
+      { name: "proactive_draft_requested" },
+      expect.objectContaining({ id: f.effects[0]!.id }),
     );
     f.effects[0]!.status = "approved";
     await f.run();

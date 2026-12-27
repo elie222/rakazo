@@ -25,6 +25,7 @@ function fixture(
   } = {},
 ) {
   const deps = {
+    analytics: { capture: vi.fn() },
     prisma: {
       bot: {
         findMany: vi.fn(async () => options.candidates ?? []),
@@ -64,6 +65,11 @@ describe("ensureFirstBot", () => {
         conversationMode: "private",
         spawnKey: FIRST_BOT_SPAWN_KEY,
       }),
+    );
+    expect(deps.analytics.capture).toHaveBeenCalledWith(
+      actor.userId,
+      { name: "primary_bot_created" },
+      { id: "chief-new", at: expect.any(Date) },
     );
     expect(deps.introduce).toHaveBeenCalledWith(actor, { id: "chief-new" });
     expect(deps.promptFocus).toHaveBeenCalledWith(actor, "chief-new");

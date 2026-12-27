@@ -95,6 +95,7 @@ export async function runModelTurn(
   });
   const identity = {
     "run.id": runId,
+    ...(isPersonalCheckIn(hold.run) && { "run.proactive": true }),
     "run.attempt_id": hold.attempt.id,
     "run.resumed": hold.current.startedAt != null,
     "run.dispatch_unix_ms": dispatch.dispatchedAt,

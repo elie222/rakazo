@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { ProductAnalytics } from "@rakazo/adapter-kit";
 import type { Actor, Bot } from "@rakazo/contracts";
 import { BOT_COLOR_LIST, FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
@@ -46,6 +47,7 @@ async function personalSpace(prisma: PrismaClient, actor: Actor) {
 type BotCreate = ReturnType<typeof rakazoInput>;
 
 export type FirstBotDeps = {
+  analytics?: ProductAnalytics;
   prisma: PrismaClient;
   /** Idempotent on spawnKey: a concurrent create of the same key returns the bot that won. */
   createBot: (actor: Actor, input: BotCreate) => Promise<Bot>;
@@ -95,6 +97,11 @@ async function createFirstBot(deps: FirstBotDeps, actor: Actor): Promise<string 
     if (error instanceof BotCreationLockedError) return null;
     throw error;
   }
+  deps.analytics?.capture(
+    actor.userId,
+    { name: "primary_bot_created" },
+    { id: bot.id, at: new Date() },
+  );
   // Each runs at most once per thread, and in this order: the focus card waits for an intro run
   // that is already committed, so a concurrent call cannot leave both openers. A bot that is
   // only found is left as it is, since whoever created it greets it.

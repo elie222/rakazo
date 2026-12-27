@@ -869,6 +869,12 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
   if (!paused) {
     throw new Error("Could not pause this run for approval; try sending again.");
   }
+  if (isPersonalCheckIn(run) && card.allowOutgoingDraft)
+    deps.analytics?.capture(
+      run.userId,
+      { name: "proactive_draft_requested" },
+      { id: applied!.effect.id, at: new Date() },
+    );
   await enqueueSteeringContinuation(deps, paused.continuationRunId);
   await reportBotMessageWait(deps, run, bot, `approve ${name}`, ctx.attempt.id);
   await notifyRun(deps, run, {
