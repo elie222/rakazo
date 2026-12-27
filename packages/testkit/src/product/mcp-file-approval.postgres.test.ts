@@ -419,7 +419,10 @@ describe.skipIf(!databaseAvailable)("a file a bot sends to an MCP tool", () => {
       for (const address of Object.values(reply).flat()) expect(card.detail).toContain(address);
       const [asked] = await chat.effects();
       const edited = {
-        ...{ kind: "email", to: "other@example.test", subject: "Other", body: "Other text" },
+        kind: "email",
+        to: "other@example.test",
+        subject: "Other",
+        body: "Other text",
       } as const;
       for (const always of [false, true])
         await expect(
@@ -442,7 +445,10 @@ describe.skipIf(!databaseAvailable)("a file a bot sends to an MCP tool", () => {
     ]);
     const card = await chat.card();
     expect(card.outgoingDraft?.values).toEqual({
-      ...{ kind: "email", to: "sam@example.test", subject: "", body: "Hello" },
+      kind: "email",
+      to: "sam@example.test",
+      subject: "",
+      body: "Hello",
     });
     const to = "sam@example.test, alex@example.test";
     const values = { kind: "email", to, subject: "Hi", body: "Hello both" } as const;
