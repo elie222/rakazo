@@ -5,6 +5,7 @@ import {
   asSystem,
   createDb,
   createThreadMessage,
+  Prisma,
   provisionMessagingIdentity,
   runAsSystem,
 } from "@rakazo/db";
@@ -159,5 +160,31 @@ describePostgres("web page watches (PostgreSQL)", () => {
     });
     expect(await alerts.notices()).toEqual([]);
     expect(await alerts.row()).toMatchObject({ active: false, watchState: null });
+  });
+
+  it.each([
+    ["finds nothing new", async () => HIDDEN],
+    ["finds a change", async () => SHOWN],
+    [
+      "fails",
+      async () => {
+        throw new Error("offline");
+      },
+    ],
+  ])("drops a check that %s when its page is replaced meanwhile", async (_name, respond) => {
+    const alerts = await watch();
+    await alerts.check(HIDDEN);
+    const watching = { kind: "webpage", url: "https://example.com/other" };
+    let edited: Awaited<ReturnType<typeof alerts.row>> | undefined;
+    await alerts.check(async () => {
+      edited = await system.routine.update({
+        where: { id: alerts.id },
+        data: { watch: watching, watchState: Prisma.DbNull },
+      });
+      return respond();
+    });
+    expect(await alerts.row()).toEqual(edited);
+    expect(await alerts.runs()).toBe(0);
+    expect(await alerts.notices()).toEqual([NOTICE]);
   });
 });
