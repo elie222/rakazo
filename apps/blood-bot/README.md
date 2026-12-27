@@ -8,6 +8,12 @@ Press **⌘K** to search chats, actions, Spaces and settings. The account menu o
 
 ![Blood Bot showing account approval settings and a tool rule](../../docs/screenshots/native/blood-approvals.png)
 
+## Side chats
+
+In a one-on-one chat, choose **Start side chat** in the header to ask a separate question about the latest message, or send `/btw` followed by your question. To ask about an earlier message, click it and choose **Start side chat here**. **Back to main chat** returns to the original conversation. Reopen the side chat under its starting message. If you leave before sending, **Continue side chat draft** brings back your question during the same session.
+
+![Reopening a side conversation from its original message](../../docs/screenshots/native/blood-side-chat.png)
+
 ## Account access
 
 Run `pnpm blood-bot:cloud` to choose Rakazo Cloud or enter your own server’s HTTPS origin. For an existing server on this Mac, you can use a loopback address such as `http://127.0.0.1:3100`. Check the displayed address before signing in. Sign out and choose **Change server** to switch.
@@ -43,6 +49,7 @@ pnpm blood-bot:dev
 Choose **Sign in with demo account**. The launcher starts a temporary database and a local API with scripted replies. Quitting discards the session.
 
 - `pnpm blood-bot:verify` runs the Blood tests and captures screenshots of the native client.
+- `pnpm blood-bot:verify --side-chat` checks draft recovery and reopens a saved question against a disposable API.
 - After building the verification app, `bash apps/blood-bot/local.sh --verify --choose-server` tests server selection against a disposable local API.
 - `pnpm blood-bot:showcase --never-ask` runs a scripted demo with simulated Gmail and a test computer.
 - `pnpm blood-bot:cloud` connects to a real Rakazo account. Actions can change data and incur charges. It starts signed out and uses macOS curl. HTTP is restricted to loopback.

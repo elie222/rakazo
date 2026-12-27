@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-interface AccessDriver {
+export interface AccessDriver {
   click(button: string, match: () => boolean): Promise<void>;
   has(label: string): boolean;
   shown(text: string): boolean;

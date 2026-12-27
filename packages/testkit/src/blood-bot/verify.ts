@@ -16,22 +16,12 @@ import { rpc } from "../screenshots/ios-screenshot-seed.js";
 import { verifyRegistration, verifyServer } from "./access.js";
 import { measureReopens, sampleClient } from "./benchmark.js";
 import { demoSteps, post, requests, seedWorkspace } from "./demo.js";
+import type { Frame } from "./screenshots.js";
 import { saveFrame, writeGallery } from "./screenshots.js";
+import { verifySideChat } from "./side-chat.js";
 import { solo } from "./solo.js";
 import { verifyWorkspace } from "./workspace.js";
 
-interface Frame {
-  rail: number;
-  connected: boolean;
-  name: string;
-  sequence: number;
-  transcript: string[];
-
-  labels: string[];
-  buttons: string[];
-  draft: string;
-  streams: string[];
-}
 const first =
   "The trail starts at the north entrance. Follow the river for two miles, then turn left at the stone bridge.";
 const last = "Pack water, a light jacket and a map. The ridge trail gets windy in the afternoon.";
@@ -50,9 +40,8 @@ export async function verify(
   await mkdir(dir, { recursive: true });
   const fixture = resolve(dir, "packing-list.txt");
   await writeFile(fixture, "Water, map, light jacket.\n");
-  const scout = (await rpc<{ id: string; name: string }[]>(apiUrl, headers, "bots/list")).find(
-    (bot) => bot.name === "Scout",
-  );
+  const bots = await rpc<{ id: string; name: string }[]>(apiUrl, headers, "bots/list");
+  const scout = bots.find((bot) => bot.name === "Scout");
   assert(scout || mailbox || showcase);
   const botId = scout?.id ?? "";
   const snapshot = () =>
@@ -174,9 +163,18 @@ export async function verify(
   try {
     console.log("Evidence", dir);
     const access = { click, has, shown, shot, send, wait };
-    if (chooseServer) {
-      const writerReady = () => frame.connected && inChat("three headlines");
-      await verifyServer(access, proxy.url, headers, writerReady);
+    if (chooseServer || process.argv.includes("--side-chat")) {
+      if (chooseServer) {
+        const writerReady = () => frame.connected && inChat("three headlines");
+        await verifyServer(access, proxy.url, headers, writerReady);
+      } else {
+        const writer = bots.find((bot) => bot.name === "Writer");
+        assert(writer);
+        await verifySideChat({ ...access, type, inChat, frame: () => frame }, steps, () =>
+          import("./question.js").then(({ seedQuestion }) => seedQuestion(prisma, writer.id)),
+        );
+        assertComplete();
+      }
       send({ quit: true });
       assert.equal((await exit)[0], 0);
       await writeGallery(dir, screenshots);

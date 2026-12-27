@@ -3,6 +3,18 @@ import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { PNG } from "pngjs";
 
+export interface Frame {
+  rail: number;
+  connected: boolean;
+  name: string;
+  sequence: number;
+  transcript: string[];
+  labels: string[];
+  buttons: string[];
+  draft: string;
+  streams: string[];
+}
+
 export async function saveFrame(dir: string, name: string, dimensions: number[]) {
   const bytes = await readFile(resolve(dir, "frame.bgra"));
   const [width, height] = dimensions;

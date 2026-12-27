@@ -10,6 +10,11 @@
       "development": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./composer-slash": {
+      "types": "./src/composer/composer-slash.ts",
+      "development": "./src/composer/composer-slash.ts",
+      "default": "./src/composer/composer-slash.ts"
+    },
     "./illustrated-avatar": {
       "types": "./src/avatars/illustrated-avatar.ts",
       "development": "./src/avatars/illustrated-avatar.ts",
