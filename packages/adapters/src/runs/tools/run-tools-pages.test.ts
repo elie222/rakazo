@@ -4,10 +4,12 @@ import {
   PAGE_SOURCE_MAX_BYTES,
   PAGE_TITLE_MAX_LENGTH,
 } from "@rakazo/contracts";
+import { PAGE_LIBRARIES_GUIDE } from "@rakazo/page-kit/validate";
 import sharp from "sharp";
 import type { Mock } from "vitest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TOOL_RESULT_TEXT_LIMIT } from "../../runtime/pi/pi-runtime-limits.js";
+import { serializeToolResult } from "../../runtime/pi/tools/pi-runtime-tool-result.js";
 import type { RunContext } from "../assembly/run-context.js";
 
 const publishMessage = vi.fn();
@@ -955,4 +957,30 @@ describe("refreshing a page's data", () => {
     expect(result).toMatchObject({ error: expect.stringMatching(error) });
     expect(tx.pageVersion.create).not.toHaveBeenCalled();
   });
+});
+
+it("keeps the page basics in the guide a bot receives, and hands out the library section whole", async () => {
+  const received = async (args: Record<string, unknown>) =>
+    serializeToolResult(
+      await pageTools.save_page!(context({}), call(args)),
+      undefined,
+      "save_page",
+      args,
+    );
+  // The guide is over the result limit, so its middle never arrives; these must stand before it.
+  const guide = await received({ help: true });
+  for (const basics of [
+    "lang?, palette?: [colour], sources?: [url]}: the page.",
+    "- PageHero {eyebrow?, eyebrowMark?}",
+    "PageMeta: a byline or date line.",
+    "- Section {heading?, id?, caption?, actions?, collapsible?, defaultOpen?}",
+    "- TableOfContents {items: [{label, id, depth?}], title?}: ",
+    "links that follow the reader's position",
+  ])
+    expect(guide).toContain(basics);
+  expect(guide).toContain('save_page {help: true, query: \\"libraries\\"}');
+  expect(guide).not.toContain("import * as THREE");
+  expect(await received({ help: true, query: "libraries" })).toBe(
+    JSON.stringify({ guide: PAGE_LIBRARIES_GUIDE }),
+  );
 });

@@ -299,7 +299,8 @@ export const conversationTools: ConnectorTool[] = [
         },
         query: {
           type: "string",
-          description: "When listing pages, search by part of the title.",
+          description:
+            'When listing pages, search by part of the title. With help, "libraries" returns how to use d3 and three.js.',
         },
         cursor: {
           type: "object",

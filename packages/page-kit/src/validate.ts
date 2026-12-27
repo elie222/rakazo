@@ -22,7 +22,7 @@ import {
 import { closeIconNames, isPageIcon } from "./icon-names.js";
 import { selfRenderingKitNames, selfRenderingMessage } from "./shadow.js";
 
-export { PAGE_KIT_GUIDE, PAGE_LISTS_GUIDE } from "./guide.prompt.js";
+export { PAGE_KIT_GUIDE, PAGE_LIBRARIES_GUIDE, PAGE_LISTS_GUIDE } from "./guide.prompt.js";
 
 const MAX_REPORTED_ERRORS = 20;
 

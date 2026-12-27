@@ -80,7 +80,7 @@ test("a page draws with D3 and three.js, and only such a page loads them", async
   const notes = await save("Weekly notes", plain);
   await expect(notes.getByText("Three notes this week.")).toBeVisible();
   expect([...scripts]).toEqual([PAGE_RUNTIME_PATH]);
-  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Close page" }).click();
 
   const report = await save("Orders and stock", drawn);
   await expect(report.locator("svg path[stroke]")).toHaveAttribute(
