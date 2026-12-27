@@ -241,6 +241,17 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
       }
     }));
 
+  it("finds a word and Chinese text that a mark runs through", () =>
+    system(async () => {
+      const text =
+        'By the [18](event:2026-12-18 "Dentist")th, 请在[周五下午](event:2026-12-18T15:00 "牙医")前往[海港路12号](address:海港路12号)。';
+      const message = await say(off.prisma, text);
+      for (const query of ["18th", "the 18th, 请", "周五下午前往", "请在周五", "往海港路12号。"])
+        expect(await messageIds(off.prisma, query), query).toEqual([message.id]);
+      for (const query of ["2026-12-18", "牙医", "18 th"])
+        expect(await messageIds(off.prisma, query), query).toEqual([]);
+    }));
+
   it("finds a word inside code shaped like a mark", () =>
     system(async () => {
       const text = "Use `[kind](event: MouseEvent)` or `[call](phone:dialNumber)` here.";

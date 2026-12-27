@@ -62,6 +62,7 @@ it.each([
   ["tel:+1%20415%20555%200100", "+1 415 555 0100", "+1%20415%20555%200100"],
   ["tel:+1415?body=Hi#2", "+1415?body=Hi#2", "+1415%3Fbody=Hi%232"],
   ["tel:+1%zz415", "+1%zz415", "+1%25zz415"],
+  ["tel:%E2%80%AE0010%E2%81%A6555514", "0010555514", "0010555514"],
 ])("reads the number in %s, and calls and texts what it shows", async (url, number, target) => {
   const menu = open(url);
   expect(menu.title).toBe(number);
@@ -122,6 +123,17 @@ it.each([
   await menu.press();
   const place = encodeURIComponent(menu.title);
   expect(menu.openURL.mock.calls).toEqual([[map + place], [way + place]]);
+});
+
+it("shows an address and an email in the order they are written, and keeps a lone percent sign", async () => {
+  const address = open("address:Fifth+%26+9th+100%,+\u202E%E2%81%A7Leeds");
+  expect(address.title).toBe("Fifth & 9th 100%, Leeds");
+  await address.press("Open in Maps");
+  expect(address.openURL).toHaveBeenCalledWith(
+    `https://maps.apple.com/?q=${encodeURIComponent(address.title)}`,
+  );
+  const email = open("mailto:%E2%80%AEana@example.test?cc=\u2067ben@example.test");
+  expect(email.title).toBe("ana@example.test, ben@example.test");
 });
 
 it("asks for calendar access only where the event editor needs it, and stops when refused", async () => {

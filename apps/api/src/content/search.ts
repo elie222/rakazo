@@ -36,23 +36,33 @@ const UNINDEXED_SCAN_LIMIT = 200;
  */
 const NOT_DELIVERY = Prisma.sql`NOT (m.blocks @> ${JSON.stringify([{ kind: "delivery" }])}::jsonb)`;
 
-/** A phone, address or date mark after its words, as JSONB text holds it (quotes escaped). */
-const MARK_TARGET = String.raw`\]\((?:phone:[^A-Za-z\s()"\\]|address:[^\s()"\\]|event:[0-9])(?:\\"(?:\\[^"]|[^"\\])*\\"|\([^()"\\]*\)| '(?:\\.|[^'"\\])*'|\\[^"]|[^()"\\])*\)`;
+/**
+ * A phone, address or date mark after its words, as JSONB text holds it (quotes escaped). The
+ * lookahead keeps the first character out of the main pattern, which is five times slower with it.
+ */
+const MARK_TARGET = String.raw`\]\((?=phone:[^A-Za-z\s()"\\]|address:[^\s()"\\]|event:[0-9])(?:\\"(?:\\[^"]|[^"\\])*\\"|\([^()"\\]*\)| '(?:\\.|[^'"\\])*'|\\[^"]|[^()"\\])*\)`;
+/** A mark that touches a letter, digit or other script, so the text around it may be one word. */
+const MARK_IN_WORD = String.raw`[^\x01-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]\[|\)[^\x01-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]`;
+const WORDS = /[\dA-Za-z\P{ASCII}]+/gu;
 
 /**
- * Matches a stored message on the words people see, so marks neither fill the row limit nor
- * split a phrase. Dropping every "[" and backslash along with the marks is far cheaper than pairing
- * brackets, and `matchesSearchQuery` still decides. OFFSET 0 keeps Postgres from casting the blocks twice.
+ * Matches a stored message on the words people see, so marks neither fill the row limit nor split
+ * a phrase. Messages without marks take a plain comparison. Taking marks out is slow, so it is
+ * left for messages that hold the query's longest word, or a mark inside a word. Dropping every
+ * "[" and backslash with them is cheaper than pairing brackets, and `matchesSearchQuery` decides.
  */
 function plaintextMatch(query: string): Prisma.Sql {
-  const holds = (text: string) => `%${escapeJsonSearchWildcards(text)}%`;
-  return Prisma.sql`(
-    SELECT CASE WHEN content LIKE '%](phone:%' OR content LIKE '%](event:%'
-        OR content LIKE '%](address:%'
-      THEN replace(replace(regexp_replace(content, ${MARK_TARGET}, '', 'g'), '[', ''), ${"\\\\"}, '')
-        ILIKE ${holds(query.replace(/[[\\]/g, ""))}
-      ELSE content ILIKE ${holds(query)} END
-    FROM (SELECT m.blocks::text AS content OFFSET 0) message)`;
+  const holds = (text: string) => Prisma.sql`ILIKE ${`%${escapeJsonSearchWildcards(text)}%`}`;
+  const stored = Prisma.sql`m.blocks::text`;
+  const word = (query.match(WORDS) ?? []).reduce((a, b) => (b.length > a.length ? b : a), "");
+  const marked = Prisma.sql`${stored} LIKE '%](%'
+    AND ${stored} LIKE ANY (ARRAY['%](phone:%', '%](event:%', '%](address:%'])`;
+  const shown = Prisma.sql`replace(replace(regexp_replace(${stored}, ${MARK_TARGET}, '', 'g'), '[', ''), ${"\\\\"}, '')
+    ${holds(query.replace(/[[\\]/g, ""))}`;
+  return Prisma.sql`(CASE
+    WHEN ${stored} ${holds(query)} THEN NOT (${marked}) OR ${shown}
+    WHEN ${marked} THEN (${stored} ${holds(word)} OR ${stored} ~ ${MARK_IN_WORD}) AND ${shown}
+    ELSE false END)`;
 }
 
 interface MessageMatch {

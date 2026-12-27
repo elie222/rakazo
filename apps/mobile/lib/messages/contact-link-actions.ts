@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { ContactLinkMenu } from "@rakazo/chat-ui/native";
+import { stripDirectionalControls } from "@rakazo/core";
 import { buildStartsAtIso } from "../calendar/calendar-event-draft";
 
 const HOUR_MS = 3_600_000;
@@ -109,13 +110,20 @@ export function contactLinkMenu(url: string, phone: Phone): ContactLinkMenu {
   };
 }
 
-/** The text a link holds, as written when its encoding is broken. */
+/**
+ * The text a link holds, with broken encoding as written. Direction characters go, so it reads in
+ * the order it is used.
+ */
 function decoded(value: string) {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
+  return stripDirectionalControls(
+    value.replace(/(?:%[\da-f]{2})+/gi, (encoded) => {
+      try {
+        return decodeURIComponent(encoded);
+      } catch {
+        return encoded;
+      }
+    }),
+  );
 }
 
 /** Opens the phone's event editor, asking for calendar access first where it needs that. */
@@ -136,9 +144,10 @@ export async function openEventEditor(
 function emailRecipients(value: string) {
   // The address reads as one more recipient field; in an email link a plus is a plus.
   const fields = new URLSearchParams(`to=${value.replace("?", "&").replaceAll("+", "%2B")}`);
-  return [...fields]
-    .flatMap(([name, to]) => (/^(?:to|cc|bcc)$/i.test(name) && to ? [to] : []))
-    .join(", ");
+  const recipients = [...fields].flatMap(([name, to]) =>
+    /^(?:to|cc|bcc)$/i.test(name) && to ? [to] : [],
+  );
+  return stripDirectionalControls(recipients.join(", "));
 }
 
 function newEvent(start: Date, day: string, allDay: boolean, os: string) {
