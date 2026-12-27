@@ -53,14 +53,16 @@ export class GooglePlayEmulator {
       accountId?: string;
       interval?: "month" | "year";
       trial?: boolean;
-      plan?: StorePlanGeneration;
+      plan?: StorePlanGeneration | "immediate";
     } = {},
   ) {
     const startTime = new Date(this.now()).toISOString();
     const basePlans =
-      input.plan === "unified"
-        ? GOOGLE_PLAY_OWN_KEY.unifiedBasePlans
-        : GOOGLE_PLAY_OWN_KEY.basePlans;
+      input.plan === "immediate"
+        ? GOOGLE_PLAY_OWN_KEY.immediateBasePlans
+        : input.plan === "unified"
+          ? GOOGLE_PLAY_OWN_KEY.unifiedBasePlans
+          : GOOGLE_PLAY_OWN_KEY.basePlans;
     this.subscriptions.set(token, {
       subscriptionState: "SUBSCRIPTION_STATE_ACTIVE",
       accountId: input.accountId,

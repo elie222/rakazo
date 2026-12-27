@@ -21,7 +21,7 @@ function context(commands: Record<string, MacHelperAnswer> = {}) {
           ? { ok: true, data: calendars }
           : { ok: false, error: "failed" }),
   );
-  return { helper } satisfies MacAppContext;
+  return { helper, confirmSend: async () => true } satisfies MacAppContext;
 }
 
 const create = (calendarId = "home"): CalendarOperation => ({

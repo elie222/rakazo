@@ -55,7 +55,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
   });
   afterAll(async () => {
     if (!db) return;
-    await prisma.cloudAgent.deleteMany({ where: { userId: { in: users } } });
+    await asSystem(prisma).cloudAgent.deleteMany({ where: { userId: { in: users } } });
     await prisma.organization.deleteMany({ where: { id: { in: users } } });
     await prisma.user.deleteMany({ where: { id: { in: users } } });
     await db.prisma.$disconnect();
@@ -161,7 +161,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       return result.id;
     };
     const state = (agentId: string) =>
-      prisma.cloudAgent.findUniqueOrThrow({ where: { id: agentId } });
+      asSystem(prisma).cloudAgent.findUniqueOrThrow({ where: { id: agentId } });
     const poll = (agentId: string) =>
       runAsSystem("cloud agent poll job", () => pollCloudAgent(deps, { agentId }));
     // Clearing a chat is an API request by its owner.
@@ -177,7 +177,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
     };
     // Age an ambiguous follow-up past the window in which a late acceptance could appear.
     const settle = (agentId: string) =>
-      prisma.cloudAgent.update({
+      asSystem(prisma).cloudAgent.update({
         where: { id: agentId },
         data: { followupDispatchedAt: new Date(Date.now() - 10 * 60_000) },
       });
@@ -319,7 +319,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
     const id = await h.launch();
     expect(h.wire.requests).toHaveLength(0);
     expect(await h.launch()).toBe(id);
-    expect(await prisma.cloudAgent.count({ where: { userId: h.id } })).toBe(1);
+    expect(await asSystem(prisma).cloudAgent.count({ where: { userId: h.id } })).toBe(1);
     await h.poll(id);
     await h.finish(id);
     expect(await h.state(id)).toMatchObject({
@@ -328,7 +328,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       nextPollAt: null,
     });
     expect(await h.wakes()).toHaveLength(1);
-    await prisma.cloudAgent.update({ where: { id }, data: { nextPollAt: new Date() } });
+    await asSystem(prisma).cloudAgent.update({ where: { id }, data: { nextPollAt: new Date() } });
     await h.poll(id);
     expect(await h.wakes()).toHaveLength(1);
   });
@@ -396,7 +396,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
         ),
       ),
     ).rejects.toBeInstanceOf(RunHistoryWriteError);
-    expect(await prisma.cloudAgent.count({ where: { userId: h.id } })).toBe(0);
+    expect(await asSystem(prisma).cloudAgent.count({ where: { userId: h.id } })).toBe(0);
     expect(h.wire.requests).toHaveLength(0);
   });
 
@@ -405,7 +405,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
     // A chat that is gone by the time the card is written fails the card transaction.
     h.run.threadId = "missing-thread";
     await expect(h.tool("launch", { prompt: "Task" })).rejects.toThrow();
-    expect(await prisma.cloudAgent.count({ where: { userId: h.id } })).toBe(0);
+    expect(await asSystem(prisma).cloudAgent.count({ where: { userId: h.id } })).toBe(0);
     expect(h.wire.requests).toHaveLength(0);
   });
 
@@ -1584,7 +1584,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
         );
       const first = await launch((await forActor())!);
       expect(
-        await prisma.cloudAgent.findFirst({ where: { operationKey: operationId } }),
+        await asSystem(prisma).cloudAgent.findFirst({ where: { operationKey: operationId } }),
       ).toMatchObject({
         providerKey: `mcp:${server.id}`,
       });

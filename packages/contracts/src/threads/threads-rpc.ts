@@ -22,7 +22,7 @@ import {
 import { MessageReactionSchema } from "./reactions.js";
 import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
-import { CartItemSchema, PinnedMessageSchema } from "./thread-message.js";
+import { CartItemSchema, PinnedMessageSchema, ThreadMessageSchema } from "./thread-message.js";
 import {
   chatTarget,
   threadSendInput,
@@ -155,6 +155,17 @@ export const threadsRpc = {
     diagnose: oc
       .input(chatTarget.safeExtend({ messageId: Id.optional(), expectedThreadId: Id.optional() }))
       .output(z.string().nullable()),
+    replies: oc
+      .input(
+        chatTarget.safeExtend({ messageId: Id, before: z.number().int().nonnegative().optional() }),
+      )
+      .output(
+        z.object({
+          messages: z.array(ThreadMessageSchema),
+          runIds: z.array(Id),
+          nextCursor: z.number().nullable(),
+        }),
+      ),
     pins: oc.input(chatTarget).output(z.array(PinnedMessageSchema)),
     createReplyPage: oc
       .input(chatTarget.safeExtend({ messageId: Id }))

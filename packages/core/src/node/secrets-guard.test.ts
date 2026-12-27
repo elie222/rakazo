@@ -50,6 +50,12 @@ describe("secrets-guard", () => {
       }),
     ).toThrow(/BETTER_AUTH_SECRET/);
     expect(() =>
+      resolveAuthSecret({
+        NODE_ENV: "production",
+        BETTER_AUTH_SECRET: "replace-with-32-plus-character-secret",
+      }),
+    ).toThrow(/BETTER_AUTH_SECRET/);
+    expect(() =>
       resolveEncryptionKey({
         NODE_ENV: "production",
         ENCRYPTION_KEY: DEV_ENCRYPTION_KEY_PLACEHOLDER,

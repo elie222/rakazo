@@ -313,4 +313,26 @@ export const AR_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "تعذّر الوصول إلى {host}",
   "Reconnecting…": "جارٍ إعادة الاتصال…",
   "Switch server": "تبديل الخادم",
+  "Let bots on {host} use Calendar?": "هل تسمح لبوتات {host} باستخدام التقويم؟",
+  "They can read your events and add new ones.": "يمكنها قراءة أحداثك وإضافة أحداث جديدة.",
+  "Let bots on {host} use Reminders?": "هل تسمح لبوتات {host} باستخدام التذكيرات؟",
+  "They can read your reminders, add new ones and mark them done.":
+    "يمكنها قراءة تذكيراتك وإضافة تذكيرات جديدة ووضع علامة عليها كمكتملة.",
+  "Let bots on {host} use Notes?": "هل تسمح لبوتات {host} باستخدام الملاحظات؟",
+  "They can read your notes and create new ones.": "يمكنها قراءة ملاحظاتك وإنشاء ملاحظات جديدة.",
+  "Let bots on {host} use Messages?": "هل تسمح لبوتات {host} باستخدام الرسائل؟",
+  "They can read your texts. You approve each text before it is sent.":
+    "يمكنها قراءة رسائلك. أنت توافق على كل رسالة قبل إرسالها.",
+  "Let bots on {host} use Contacts?": "هل تسمح لبوتات {host} باستخدام جهات الاتصال؟",
+  "They can search your contacts.": "يمكنها البحث في جهات اتصالك.",
+  "Let bots on {host} use Mail?": "هل تسمح لبوتات {host} باستخدام البريد؟",
+  "They can search and read your email and save drafts.":
+    "يمكنها البحث في بريدك الإلكتروني وقراءته وحفظ المسودات.",
+  "Let bots on {host} see this Mac’s location?": "هل تسمح لبوتات {host} برؤية موقع جهاز Mac هذا؟",
+  "They can see where this Mac is.": "يمكنها رؤية مكان جهاز Mac هذا.",
+  "You can revoke access from the app menu.": "يمكنك إلغاء الوصول من قائمة التطبيق.",
+  "Send this text to {recipient}?": "هل تريد إرسال هذه الرسالة إلى {recipient}؟",
+  "From a bot on {host}": "من بوت على {host}",
+  Send: "إرسال",
+  "Revoke Mac App Access": "إلغاء الوصول إلى تطبيقات Mac",
 };
