@@ -619,7 +619,10 @@ async function commitAnswerRunInput(
       ? {
           approval: {
             // The audit tells an every-site grant from one site's.
-            decision: approvalAnswer === "always" ? input.answer : approvalAnswer,
+            decision:
+              approvalAnswer === "always" && input.answer === ALLOW_ANY_SITE_ANSWER
+                ? input.answer
+                : approvalAnswer,
             effectKind: approvalEffect.kind,
             effectId: approvalEffect.id,
           },

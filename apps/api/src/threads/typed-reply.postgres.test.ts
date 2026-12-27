@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Actor, MessageBlock, OutgoingDraft } from "@rakazo/contracts";
-import { FIRST_BOT_SPAWN_KEY, outgoingDraftAnswer } from "@rakazo/contracts";
+import { ALLOW_ANY_SITE_ANSWER, FIRST_BOT_SPAWN_KEY, outgoingDraftAnswer } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   answerRunInput,
@@ -9,6 +9,7 @@ import {
   createDb,
   createPendingSteeringRun,
   createThreadMessage,
+  installSecurityEventStore,
   loadRunTurnCheckpoint,
   provisionMessagingIdentity,
   RUN_TURN_CHECKPOINT_KIND,
@@ -281,6 +282,19 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       blocks: [card],
     });
     return { run, task, message, attempt };
+  }
+  /** The audit's record of an answer that settles `effectId`. */
+  async function auditOf(effectId: string, answer: () => Promise<boolean>) {
+    installSecurityEventStore(system);
+    try {
+      await expect(answer()).resolves.toBe(true);
+    } finally {
+      installSecurityEventStore(undefined);
+    }
+    const event = await system.securityEvent.findFirstOrThrow({
+      where: { type: "approval.decided", metadata: { path: ["effectId"], equals: effectId } },
+    });
+    return event.metadata;
   }
   async function expectPending(fixture: Awaited<ReturnType<typeof waitingCard>>) {
     expect(await system.run.findUniqueOrThrow({ where: { id: fixture.run.id } })).toMatchObject({
@@ -1275,7 +1289,9 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       await expect(asked.answer(value)).resolves.toBe(false);
       await expectPending(asked.fixture);
     }
-    await expect(asked.answer(outgoingDraftAnswer(edited))).resolves.toBe(true);
+    const audit = await auditOf(asked.effectId, () => asked.answer(outgoingDraftAnswer(edited)));
+    expect(audit).toMatchObject({ decision: "allow", effectKind: "send_email" });
+    expect(JSON.stringify(audit)).not.toMatch(/Handoff|Before edits|example\.test/);
     expect(await saved()).toEqual({ recipients: [], rules: 0 });
 
     // An Ask the bot gets while a card waits stays, and the offer the card made still holds.
@@ -1305,6 +1321,124 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     expect(await system.botActionApprovalRule.findMany({ where: { botId } })).toMatchObject([
       { effect: "require_approval", matchValue: "send_email" },
     ]);
+  });
+
+  it("audits an Always email approval without the draft's text", async () => {
+    const values = {
+      kind: "email",
+      to: "sam@example.test",
+      subject: "Private subject",
+      body: "Private body",
+    } as const;
+    const effectId = randomUUID();
+    const fixture = await waitingCard({
+      kind: "ask",
+      text: "Mail",
+      status: "pending",
+      approvalEffectId: effectId,
+      outgoingDraft: {
+        source: "Mail",
+        keys: { to: "to", subject: "subject", body: "body" },
+        values,
+      },
+      actions: [
+        { id: "allow", label: "Send" },
+        { id: "always", label: "Send and allow recipients" },
+        { id: "deny", label: "Discard" },
+      ],
+    });
+    await system.externalEffect.create({
+      data: {
+        id: effectId,
+        spaceId: actor.spaceId,
+        runId: fixture.run.id,
+        idempotencyKey: effectId,
+        kind: "send_email",
+        status: "intended",
+        request: { to: values.to, subject: values.subject, body: values.body },
+      },
+    });
+    await system.botEmailAddress.create({ data: { name: `audit-${effectId}`, botId } });
+    installSecurityEventStore(system);
+    try {
+      await expect(
+        runAsTenant(actor, () =>
+          answerRunInput(prisma, {
+            spaceId: actor.spaceId,
+            threadId,
+            runId: fixture.run.id,
+            messageId: fixture.message.id,
+            answeredByUserId: actor.userId,
+            answer: outgoingDraftAnswer(values, { always: true }),
+          }),
+        ),
+      ).resolves.toBe(true);
+    } finally {
+      installSecurityEventStore(undefined);
+    }
+    const event = await system.securityEvent.findFirstOrThrow({
+      where: { type: "approval.decided", metadata: { path: ["effectId"], equals: effectId } },
+    });
+    expect(event.metadata).toMatchObject({ decision: "always", effectKind: "send_email" });
+    expect(JSON.stringify(event.metadata)).not.toContain("Private");
+  });
+
+  it.each([
+    [ALLOW_ANY_SITE_ANSWER, "that is granted", false],
+    ["allow", "a rule of the bot's own turns into one call", true],
+  ])("audits %s for an every-site answer %s", async (decision, _what, botAsks) => {
+    const effectId = randomUUID();
+    const fixture = await waitingCard({
+      kind: "ask",
+      text: "Open example.test?",
+      status: "pending",
+      approvalEffectId: effectId,
+      site: "example.test",
+      anySite: true,
+      actions: [
+        { id: "allow", label: "Allow once" },
+        { id: "always", label: "Always allow example.test" },
+        { id: "deny", label: "Deny" },
+      ],
+    });
+    await system.externalEffect.create({
+      data: {
+        id: effectId,
+        spaceId: actor.spaceId,
+        runId: fixture.run.id,
+        idempotencyKey: effectId,
+        kind: "web_fetch",
+        status: "intended",
+        request: { url: "https://example.test/page" },
+      },
+    });
+    const everySite = { matchKind: "site", matchValue: "*" };
+    if (botAsks)
+      await system.botActionApprovalRule.create({
+        data: {
+          ...everySite,
+          spaceId: actor.spaceId,
+          botId,
+          userId: actor.userId,
+          effect: "require_approval",
+        },
+      });
+    const audit = await auditOf(effectId, () =>
+      runAsTenant(actor, () =>
+        answerRunInput(prisma, {
+          spaceId: actor.spaceId,
+          threadId,
+          runId: fixture.run.id,
+          messageId: fixture.message.id,
+          answeredByUserId: actor.userId,
+          answer: ALLOW_ANY_SITE_ANSWER,
+        }),
+      ),
+    );
+    expect(audit).toMatchObject({ decision, effectKind: "web_fetch" });
+    expect(
+      await system.userActionApprovalRule.findMany({ where: { userId: actor.userId } }),
+    ).toMatchObject(botAsks ? [] : [{ ...everySite, effect: "always_allow" }]);
   });
 
   it.each(["secret", "login", "approval"] as const)(
