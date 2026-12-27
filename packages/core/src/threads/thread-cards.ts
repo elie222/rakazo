@@ -9,6 +9,7 @@ export {
   canReactToThreadMessage,
   encodeCardSecret,
   encodeContactSecret,
+  isValidOutgoingDraftValues,
   LoginSecretValue,
   loginCardFields,
   MESSAGE_REACTIONS,

@@ -39,8 +39,16 @@ export type OutgoingDraftDescriptor = {
 } & (
   | {
       kind: "email" | "message";
-      keys: { to: string; body: string; subject?: string };
+      keys: { to: string; body: string; subject?: string; cc?: string; bcc?: string };
       recipientAlias?: string;
+      /** True when the underlying tool accepts only one email in `keys.to`. */
+      singleRecipient?: true;
+      /** Extra sender limits enforced by both clients and the server before approving. */
+      limits?: {
+        requireBody?: true;
+        maxSubjectLength?: number;
+        maxRecipients?: number;
+      };
     }
   | {
       kind: "post";
