@@ -12,6 +12,8 @@ export type McpOAuthIssuerHint = {
   name: string;
   /** Console URL where a user can register a web OAuth client. */
   helpUrl: string;
+  /** Console URL for a one-step personal-use client (single account), when offered. */
+  personalHelpUrl?: string;
   /** Whether the authorization server requires a client secret for web clients. */
   requiresClientSecret: boolean;
   /** Registration is advertised but restricted to approved clients. */
@@ -44,6 +46,8 @@ const KNOWN_OAUTH_ISSUERS = new Map<string, McpOAuthIssuerHint>([
     {
       name: "Google",
       accountPicker: true,
+      personalHelpUrl:
+        "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true",
       helpUrl: "https://console.cloud.google.com/auth/clients/create",
       requiresClientSecret: true,
       defaultAuthorizationParams: "access_type=offline&prompt=consent",
