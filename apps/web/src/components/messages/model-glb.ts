@@ -10,7 +10,7 @@ export const FLOAT = 5126;
 const BYTES_IN = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, [FLOAT]: 4 };
 const INDEX_TYPES = [5121, 5123, 5125];
 
-export type Accessor = {
+type Accessor = {
   bufferView?: number;
   byteOffset?: number;
   componentType: keyof typeof BYTES_IN;
