@@ -398,6 +398,7 @@ export async function reserveCredits(
     userId?: string;
     spaceId?: string;
     botId?: string;
+    priceMultiple?: number;
     runId?: string;
     provider?: string;
     model?: string;
@@ -553,12 +554,12 @@ export async function reserveCredits(
           RETURNING id
         )
         INSERT INTO model_credit_entries (
-          id, "organizationId", source, "amountMicros", pending, "callId", kind,
+          id, "organizationId", source, "amountMicros", pending, "callId", kind, "priceMultiple",
           "userId", "spaceId", "botId", "runId", provider, model, usage,
           allocations, "fundedMicros", "reconciliationState", "nextReconcileAt", "createdAt"
         )
         SELECT
-          ${callId}, ${organizationId}, ${source}, ${-amountMicros}, true, ${callId}, ${kind},
+          ${callId}, ${organizationId}, ${source}, ${-amountMicros}, true, ${callId}, ${kind}, ${attribution?.priceMultiple ?? null},
           ${attribution?.userId ?? null}, ${attribution?.spaceId ?? null}, ${attribution?.botId ?? null}, ${attribution?.runId ?? null},
           ${attribution?.provider ?? null}, ${attribution?.model ?? null}, ${usageJson}::jsonb,
           ${allocationsJson}::jsonb, ${amountMicros}, 'pending', ${nextReconcileAt}, ${now}
@@ -682,7 +683,7 @@ export async function settleCreditsTx(
     const refund = difference - (unfunded > 0n ? unfunded : 0n);
     if (refund > 0n) allocations = await returnCreditLots(tx, allocations, refund, now);
   } else if (difference < 0n) {
-    allocations.push(...(await allocateCreditLots(tx, entry.organizationId, -difference, now)));
+    allocations.push(...(await allocateExtraCharge(tx, entry, -difference, now)));
   }
   await tx.billingEntry.update({
     where: { id: reservationId },
@@ -693,6 +694,53 @@ export async function settleCreditsTx(
     data: { balanceMicros: { increment: amountMicros - entry.amountMicros } },
   });
   await syncLotBalance(tx, entry.organizationId, withheldMicros);
+}
+
+/**
+ * Pays a charge above the hold as reservation does: included credits only up to what the kind's
+ * limit leaves in the entry's period, bought credits beyond. What neither pays stays unfunded.
+ */
+async function allocateExtraCharge(
+  tx: Prisma.TransactionClient,
+  entry: { organizationId: string; kind: string; createdAt: Date },
+  amountMicros: bigint,
+  now: Date,
+) {
+  const kind = entry.kind as BillingKind;
+  const billing = kindHasLimit(kind)
+    ? await tx.billingAccount.findUnique({ where: { organizationId: entry.organizationId } })
+    : null;
+  const room =
+    billing &&
+    (await includedKindRoom(
+      tx,
+      entry.organizationId,
+      kind,
+      {
+        billingStatus: billing.status,
+        billingByokTier: billing.byokTier,
+        billingByokInterval: billing.byokInterval,
+        billingByokPriceCents: billing.byokPriceCents,
+        billingCreditAmountCents: billing.creditAmountCents,
+        billingPeriodStartsAt: billing.currentPeriodStartsAt,
+        billingPeriodEndsAt: billing.currentPeriodEndsAt,
+      },
+      entry.createdAt,
+    ));
+  if (room == null) return allocateCreditLots(tx, entry.organizationId, amountMicros, now);
+  const included = await allocateCreditLots(
+    tx,
+    entry.organizationId,
+    room < amountMicros ? room : amountMicros,
+    now,
+    undefined,
+    "included",
+  );
+  const rest = amountMicros - allocatedMicros(included);
+  return [
+    ...included,
+    ...(await allocateCreditLots(tx, entry.organizationId, rest, now, undefined, "bought")),
+  ];
 }
 
 /** Unknown usage leaves a visible hold; no timeout can invent a zero-cost result. */

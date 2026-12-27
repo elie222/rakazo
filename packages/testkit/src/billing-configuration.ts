@@ -1,9 +1,16 @@
 import type { BillingConfiguration } from "@rakazo/contracts";
 
-const plan = (name: string, monthly: number, included: number, computer: number) => ({
+const plan = (
+  name: string,
+  monthly: number,
+  legacyMonthly: number,
+  included: number,
+  computer: number,
+) => ({
   name,
   monthlyPriceCents: monthly,
   annualPriceCents: monthly * 10,
+  legacyPriceCents: { month: legacyMonthly, year: (legacyMonthly * 96) / 10 },
   includedCreditCents: included,
   computerAllowanceCents: computer,
   limits: {},
@@ -24,11 +31,10 @@ export const TEST_BILLING_CONFIGURATION = {
   },
   plans: {
     trial: { includedCreditCents: 150, computerAllowanceCents: 60, limits: {} },
-    // Above the retired own-key prices, which must still read as older plans.
-    standard: { ...plan("Standard", 1800, 300, 600), computerSize: "standard" },
-    pro: { ...plan("Pro", 5500, 900, 1500), computerSize: "large" },
-    max: { ...plan("Max", 11000, 2100, 3000), computerSize: "xlarge" },
-    ultra: { ...plan("Ultra", 22000, 6000, 9000), computerSize: "xlarge" },
+    standard: { ...plan("Standard", 1800, 1500, 300, 600), computerSize: "standard" },
+    pro: { ...plan("Pro", 5500, 4900, 900, 1500), computerSize: "large" },
+    max: { ...plan("Max", 11000, 9900, 2100, 3000), computerSize: "xlarge" },
+    ultra: { ...plan("Ultra", 22000, 19900, 6000, 9000), computerSize: "xlarge" },
   },
   allowances: { mediaCents: 70, speechPercent: 10, creditPlanComputerPercent: 10 },
 } satisfies BillingConfiguration;

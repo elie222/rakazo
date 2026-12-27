@@ -83,6 +83,7 @@ describe("hosted model credit gate", () => {
       runId: "run-1",
       provider: "test-provider",
       model: "test-model",
+      priceMultiple: 1,
     });
   });
 });

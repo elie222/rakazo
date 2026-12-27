@@ -46,8 +46,13 @@ const paidPlan = z.strictObject({
   monthlyPriceCents: cents.positive(),
   /** Null offers the plan monthly only. */
   annualPriceCents: cents.positive().nullable(),
-  /** Granted each monthly window. */
-  includedCreditCents: cents,
+  /** Granted each monthly window; the tier's AI usage label is this over Standard's. */
+  includedCreditCents: cents.positive(),
+  /**
+   * Older own-key-only subscriptions at or below these prices get no included credits. Fixed
+   * rather than read from today's prices, so changing a price never reclassifies a subscriber.
+   */
+  legacyPriceCents: z.strictObject({ month: cents, year: cents }).optional(),
   /** The largest computer size the plan runs. */
   computerSize: ComputerSizeSchema,
   /** What the plan may spend on computers each month until computers are charged to the wallet. */
@@ -91,11 +96,5 @@ export const BillingConfigurationSchema = z
           message: units ? `Units are ${units.join(", ")}` : "This kind is priced by a multiple",
         });
     }
-    if (value.plans.standard.includedCreditCents <= 0)
-      ctx.addIssue({
-        code: "custom",
-        path: ["plans", "standard", "includedCreditCents"],
-        message: "Standard sets the usage other plans are compared to",
-      });
   });
 export type BillingConfiguration = z.infer<typeof BillingConfigurationSchema>;

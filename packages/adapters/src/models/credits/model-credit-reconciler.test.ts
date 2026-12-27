@@ -295,6 +295,18 @@ describe("model credit reconciler", () => {
     });
   });
 
+  it("charges at the multiple the hold was reserved at, not today's", async () => {
+    const reserved = { usage: stopped, providerRequestId: "gen-fixture", priceMultiple: 2 };
+    await reconcile(
+      reserved,
+      lookup(async () => ({ ...stopped, costUsd: 0.21 })),
+    );
+    expect(charged()).toMatchObject({ costUsd: 0.42 });
+    vi.mocked(recordUsage).mockReset();
+    await reconcile(reserved);
+    expect(charged()).toMatchObject({ costUsd: 0.08, costSource: "reconciled-estimate" });
+  });
+
   it("prices counted tokens at once when the provider offers no lookup", async () => {
     await reconcile({ usage: stopped, providerRequestId: "gen-fixture" });
     expect(charged()).toMatchObject({ costUsd: 0.04, costSource: "reconciled-estimate" });

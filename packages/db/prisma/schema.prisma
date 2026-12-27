@@ -3730,6 +3730,8 @@ model BillingEntry {
   callId                 String?            @unique
   /// What a charge paid for (`BillingKindSchema`); grants and purchases keep the default.
   kind                   String             @default("model")
+  /// The multiple on provider cost the hold was reserved at; recovery charges the same.
+  priceMultiple          Float?
   userId                 String?
   spaceId                String?
   /// Not a relation: billing history outlives the bot.

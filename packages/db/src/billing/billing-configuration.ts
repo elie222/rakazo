@@ -89,17 +89,17 @@ export function byokTierPriceCents(tier: ByokTier, interval: ByokInterval): numb
 }
 
 /**
- * Whether a subscribed price is a unified AI-included plan (as opposed to an older BYOK-only
- * subscription at a lower, retired rate).
+ * Whether a subscribed price is a unified AI-included plan rather than an older own-key-only
+ * subscription at or below the plan's legacy price.
  */
 export function isUnifiedPlanPrice(
   tier: ByokTier,
   interval: ByokInterval,
   amountCents: number | null | undefined,
 ): boolean {
-  if (!amountCents) return false;
-  const expected = byokTierPriceCents(tier, interval);
-  return expected !== null && amountCents >= expected;
+  const terms = byokTierTerms(tier);
+  if (!amountCents || !terms) return false;
+  return amountCents > (terms.legacyPriceCents?.[interval] ?? 0);
 }
 
 /** Whether a billing snapshot or database record belongs to a unified AI-included plan. */

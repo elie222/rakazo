@@ -1,7 +1,6 @@
 import type { AgentUsage, ModelUsageLookup, ProductAnalytics } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import {
-  customerPriceUsd,
   expireModelCredits,
   hasFinalModelCost,
   JsonColumnMismatchError,
@@ -17,7 +16,7 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import type { ModelCreditOffering } from "../../model-credits/offerings.js";
-import { atModelMultiple, offeringUsage } from "../../model-credits/offerings.js";
+import { offeringUsage } from "../../model-credits/offerings.js";
 import { PAID_SERVICE_USAGE_PROVIDER } from "../../payments/paid-service-tools.js";
 
 const tokens = z.number().nullable();
@@ -126,7 +125,7 @@ function fallbackUsage(
   usage: AgentUsage | null,
   heldMicros: bigint,
   stoppedByUser: boolean,
-  multiple: (costUsd: number) => number,
+  multiple: number,
 ): AgentUsage | null {
   const rates = usage?.pricingSnapshot;
   const rate = (key: string) => {
@@ -170,7 +169,7 @@ function fallbackUsage(
   )
     return null;
   const costUsd = Math.min(
-    knownCost ?? multiple(tokenCost / 1_000_000),
+    knownCost ?? (tokenCost / 1_000_000) * multiple,
     Math.max(0, Number(heldMicros)) / MICROS_PER_DOLLAR,
   );
   return {
@@ -240,6 +239,8 @@ export function createModelCreditReconciler(deps: {
             if (!call.callId || !call.userId || !call.spaceId || !call.provider || !call.model)
               throw new Error("Legacy reservation requires manual attribution");
             const receipt = storedUsage(call);
+            // The price the hold was reserved at; a later configuration never reprices it.
+            const multiple = call.priceMultiple ?? 1;
             let usage = receipt.usage;
             let reconciled = false;
             const tariff = storedTariff({ ...call, provider: call.provider, model: call.model });
@@ -263,7 +264,10 @@ export function createModelCreditReconciler(deps: {
                       })
                     : {
                         ...usage,
-                        ...(call.kind === "model" ? atModelMultiple(recovered) : recovered),
+                        ...recovered,
+                        ...(recovered.costUsd != null && {
+                          costUsd: recovered.costUsd * multiple,
+                        }),
                       };
                   reconciled = true;
                 } else reason = "provider has no usage for the request";
@@ -311,9 +315,7 @@ export function createModelCreditReconciler(deps: {
               !unfinishedPaidService &&
               (lastAttempt || (usage && !canLookUp))
             ) {
-              const fallback = fallbackUsage(usage, -call.amountMicros, stoppedByUser, (costUsd) =>
-                call.kind === "model" ? customerPriceUsd("model", costUsd) : costUsd,
-              );
+              const fallback = fallbackUsage(usage, -call.amountMicros, stoppedByUser, multiple);
               if (fallback) {
                 usage = fallback;
                 reconciled = true;

@@ -104,7 +104,7 @@ export async function hostedModelCreditObserver(
                   usageSource: "pending",
                 })!,
               }
-            : {}),
+            : { priceMultiple: customerPriceUsd("model", 1) }),
         },
       );
       if (offering?.price) snapshots.set(reservation, offering);
