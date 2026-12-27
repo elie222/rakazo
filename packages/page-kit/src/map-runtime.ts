@@ -1,4 +1,11 @@
-import { addProtocol, Map, Marker, NavigationControl, Popup, setWorkerUrl } from "maplibre-gl";
+import {
+  addProtocol,
+  Marker,
+  NavigationControl,
+  Popup,
+  Map as StreetMap,
+  setWorkerUrl,
+} from "maplibre-gl";
 
 // Set by the build: a page can load neither file by address.
 declare const __MAP_WORKER__: string;

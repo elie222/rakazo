@@ -143,6 +143,8 @@ async function openMap(
 const pins = (frame: FrameLocator) => frame.locator(".rk-map-pin");
 const left = async (frame: FrameLocator, pin = 0) => (await pins(frame).nth(pin).boundingBox())!.x;
 
+const apart = async (frame: FrameLocator) => (await left(frame, 1)) - (await left(frame, 0));
+
 /** How many red street pixels the map shows. */
 const street = (frame: FrameLocator) =>
   frame.locator("canvas.maplibregl-canvas").evaluate((canvas: HTMLCanvasElement) => {
@@ -210,6 +212,10 @@ test("one finger moves the map sideways and scrolls the page, two fingers zoom",
   const touch = await page.context().newCDPSession(page);
   const card = (await frame.locator(".rk-map-card").boundingBox())!;
   const at = { x: card.x + card.width / 2, y: card.y + card.height / 2 + 60 };
+  const frames = (count: number) =>
+    page.evaluate(async (left) => {
+      while (left--) await new Promise(requestAnimationFrame);
+    }, count);
   const swipe = async (from: { x: number; y: number }[], to: { x: number; y: number }[]) => {
     await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: from });
     for (let step = 1; step <= 10; step += 1) {
@@ -218,15 +224,15 @@ test("one finger moves the map sideways and scrolls the page, two fingers zoom",
         y: point.y + ((to[finger]!.y - point.y) * step) / 10,
       }));
       await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints });
-      await page.waitForTimeout(16);
+      await frames(1);
     }
-    await page.waitForTimeout(200);
+    // The fingers rest before they lift, so the map does not glide on.
+    await frames(15);
     await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   };
   const top = async () => (await frame.locator(".rk-map-card").boundingBox())!.y;
-  const apart = async () => (await left(frame, 1)) - (await left(frame, 0));
 
-  const [first, wide] = [await left(frame), await apart()];
+  const [first, wide] = [await left(frame), await apart(frame)];
   await swipe([at], [{ x: at.x + 80, y: at.y + 8 }]);
   await expect.poll(async () => (await left(frame)) - first).toBeGreaterThan(60);
   expect(await top()).toBeCloseTo(card.y, 0);
@@ -243,7 +249,7 @@ test("one finger moves the map sideways and scrolls the page, two fingers zoom",
       { x: middle + 80, y: at.y },
     ],
   );
-  await expect.poll(apart).toBeGreaterThan(wide * 1.5);
+  await expect.poll(() => apart(frame)).toBeGreaterThan(wide * 1.5);
   const grown = ((await left(frame, 0)) + (await left(frame, 1))) / 2;
   expect(Math.abs(grown - middle)).toBeLessThan(40);
 
@@ -280,8 +286,9 @@ test("a reached limit is said, and what is drawn stays", async ({ page }) => {
   await expect(frame.locator(".rk-map-note")).toHaveCount(0);
   limited = true;
   for (let step = 0; step < 2; step += 1) {
+    const wide = await apart(frame);
     await frame.getByRole("button", { name: "Zoom out" }).click();
-    await page.waitForTimeout(400);
+    await expect.poll(() => apart(frame)).toBeLessThan(wide * 0.51);
   }
   await expect(frame.locator(".rk-map-note")).toContainText("couldn't load fully");
   expect(await street(frame)).toBeGreaterThan(20);

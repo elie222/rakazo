@@ -1,4 +1,4 @@
-import { cancelResponseBody, deadlineSignal, isRecord, readResponseWithin } from "@rakazo/core";
+import { cancelResponseBody, deadlineSignal, readResponseWithin } from "@rakazo/core";
 import { PAGE_MAP_FILES_PATH } from "@rakazo/core/page-viewer";
 import { getLogger } from "@rakazo/logging";
 import type { Context, Hono } from "hono";
