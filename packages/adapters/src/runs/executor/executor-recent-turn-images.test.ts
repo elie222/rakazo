@@ -1,5 +1,6 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
+import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
@@ -40,6 +41,8 @@ type RunHooks = {
   };
   /** The newest user message points at this run, sends a picture and may wait for its own run. */
   pictureMessage?: { waiting: boolean };
+  /** The bot's earlier message holds these blocks instead of the person's picture. */
+  botMessage?: MessageBlock[];
 };
 
 function historyMessages(pictureMessage?: { waiting: boolean }): Array<{
@@ -226,7 +229,12 @@ async function runWithModel(
     message: {
       findMany: vi.fn(async (args: { where?: { threadId?: string } }) =>
         args.where?.threadId
-          ? (hooks?.group?.messages ?? historyMessages(hooks?.pictureMessage))
+          ? (hooks?.group?.messages ??
+            historyMessages(hooks?.pictureMessage).map((message) =>
+              hooks?.botMessage && message.id === "earlier"
+                ? { ...message, role: "bot", blocks: hooks.botMessage }
+                : message,
+            ))
           : [],
       ),
       findUnique: vi.fn(async () => null),
@@ -544,6 +552,33 @@ describe("recent turn images follow model vision", () => {
       'Files attached earlier in this conversation are also on your computer:\n- "shot.png" (image/png, 4 bytes): "attachments/art-1.png"',
     );
     expect(exportWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("puts a coding agent's files on the computer in a later turn, all but one too large", async () => {
+    const card = {
+      kind: "cloud_agent",
+      agentId: "agent",
+      title: "Logo",
+      status: "finished",
+      url: "",
+    } as const;
+    const video = { kind: "file", name: "demo.mp4", mimeType: "video/mp4" } as const;
+    const botMessage: MessageBlock[] = [
+      card,
+      { kind: "image", artifactId: "art-1", mimeType: "image/png", name: "shot.png" },
+      { ...video, artifactId: "art-2", size: ATTACHMENT_MAX_BYTES + 1 },
+    ];
+    const run = (hooks: RunHooks) =>
+      runWithModel(TEXT_ONLY_MODEL, undefined, false, false, true, hooks);
+    const { get, writeFile } = await run({ botMessage, useComputer: true });
+    expect(writeFile.mock.calls.map(([, file]) => file)).toEqual([
+      { path: "attachments/art-1.png", content: new Uint8Array([1, 2, 3, 4]) },
+    ]);
+    expect(get).toHaveBeenCalledTimes(1);
+
+    const idle = await run({ botMessage });
+    expect(idle.writeFile).not.toHaveBeenCalled();
+    expect(idle.request.prompt).not.toContain("shot.png");
   });
 
   it("lists and copies a file reply bound to a resumed routine", async () => {

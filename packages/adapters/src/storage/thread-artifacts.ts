@@ -351,6 +351,18 @@ export async function materializeRecentThreadFiles(
   );
 }
 
+/** Files on coding agents' cards that fit the computer, oldest first. `messages` are newest first. */
+export function cloudAgentCardFiles(
+  messages: ReadonlyArray<{ blocks: MessageBlock[] }>,
+  maxBytes = ATTACHMENT_MAX_BYTES,
+) {
+  return messages
+    .toReversed()
+    .filter(({ blocks }) => blocks[0]?.kind === "cloud_agent")
+    .flatMap(({ blocks }) => attachmentBlocks(blocks))
+    .filter((block) => block.kind === "image" || block.size <= maxBytes);
+}
+
 /** Earlier files waiting to be copied at once: one full history response; older listings give way. */
 export const EARLIER_FILES_PENDING = HISTORY_ATTACHMENTS_PER_RESPONSE;
 

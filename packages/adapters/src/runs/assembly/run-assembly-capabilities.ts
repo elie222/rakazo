@@ -55,6 +55,7 @@ import { backOffRoutineAfterAccountError } from "../../routines/routine-backoff.
 import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
 import { filterStrategicInitiativeTools } from "../../routines/strategic-initiative.js";
 import {
+  cloudAgentCardFiles,
   createEarlierFileQueue,
   listCurrentTurnFiles,
   listRecentThreadFiles,
@@ -282,6 +283,8 @@ export async function prepareRunComputer(
   };
   // Files from earlier messages that history tools surfaced this run.
   const earlierFiles = createEarlierFileQueue();
+  // An earlier turn can have read a card's file paths without using the computer.
+  earlierFiles.add(cloudAgentCardFiles(historyMessages, deps.maxUploadSizeBytes));
   let requestedAt: number;
   let provisionedAt: number;
   const runComputer = lazyRunComputer(
