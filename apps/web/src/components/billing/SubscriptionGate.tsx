@@ -112,30 +112,36 @@ export function SubscriptionGate({
 
   useEffect(() => {
     let active = true;
+    const read = latestRead.current;
     fetchAuthCapabilities()
-      .then(async (capabilities): Promise<GateState> => {
+      .then(async (capabilities): Promise<GateState | null> => {
         if (!capabilities.billing) return { kind: "open" };
         const me = await loadMe();
         if (!me.billingEnabled) return { kind: "open" };
+        if (active && capabilities.crispWebsiteId) {
+          setSupportChat({
+            crispWebsiteId: capabilities.crispWebsiteId,
+            email: me.email,
+            name: me.name,
+          });
+        }
         // Without a saved selection the server picked `me.spaceId`; naming it keeps billing on
         // it, so a deleted or left organization is rejected rather than resolved to another one.
-        const spaceId = selectedSpaceId() ?? me.spaceId;
-        tabSpaceId.current = spaceId;
-        const client = createSpaceRpc(spaceId);
-        const status = await loadBillingStatus(client);
-        if (active) {
-          if (capabilities.crispWebsiteId)
-            setSupportChat({
-              crispWebsiteId: capabilities.crispWebsiteId,
-              email: me.email,
-              name: me.name,
-            });
+        // A returning user can switch Spaces while this check is in flight, so keep following
+        // `tabSpaceId` until the status matches the Space currently open in this tab.
+        while (active) {
+          const spaceId = tabSpaceId.current ?? selectedSpaceId() ?? me.spaceId;
+          tabSpaceId.current = spaceId;
+          const client = createSpaceRpc(spaceId);
+          const status = await loadBillingStatus(client);
+          if (!active || read !== latestRead.current) return null;
+          if (tabSpaceId.current === spaceId) return gateFor(status, client, spaceId);
         }
-        return gateFor(status, client, spaceId);
+        return null;
       })
-      .catch((): GateState => ({ kind: "open" }))
+      .catch((): GateState | null => (read === latestRead.current ? { kind: "open" } : null))
       .then((next) => {
-        if (!active) return;
+        if (!active || !next || read !== latestRead.current) return;
         setCachedOpenGate(userId, next.kind === "open");
         setState(next);
       });
@@ -199,6 +205,7 @@ export function SubscriptionGate({
           checkout.current = null;
           if (plansOpen) setPlansOpen(false);
         }
+        setCachedOpenGate(userId, status.access);
         setState(gateFor(status, client, spaceId));
       })
       .catch(() => {
@@ -209,11 +216,14 @@ export function SubscriptionGate({
   useEventListener(billed ? document : null, "visibilitychange", () => recheck());
   // Another Space can belong to another organization with its own invite link and plan: the
   // previous one's link is dropped at once, and billing reloads for the new one.
+  // Listen from mount so returning users who switch Spaces while the initial check is pending
+  // update `tabSpaceId` before the stale Space's answer lands.
   // If the new Space's read fails, nothing of the previous one stays: the app opens without a
   // status, as on any failed lookup, since the API enforces access.
-  useEventListener<EventTarget, string>(billed ? window : null, SPACE_SELECTED_EVENT, () => {
+  useEventListener<EventTarget, string>(window, SPACE_SELECTED_EVENT, () => {
     checkout.current = null;
     tabSpaceId.current = selectedSpaceId();
+    if (!billed) return;
     setState((current) =>
       current.kind !== "loading" && current.status
         ? { ...current, status: { ...current.status, referral: null } }

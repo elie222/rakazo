@@ -34,6 +34,7 @@ import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-d
 import type { ChatTarget } from "../../../lib/query/query";
 import { useQueryUserId, useSpaceQueries } from "../../../lib/query/query";
 import { useSpaceRpc } from "../../../lib/query/space-rpc";
+import { useEventListener } from "../../../lib/use-event-listener";
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import { ChatMenu } from "../chat/chat-context-menu";
 import { useRedrawAtMidnight } from "../chat/use-redraw-at-midnight";
@@ -125,7 +126,24 @@ export function SidebarRoster({
   const queries = useSpaceQueries();
   const rpc = useSpaceRpc();
   const currentSpaceId = bootstrapMe?.spaceId ?? null;
-  const pointerOpenedRef = useRef<string | null>(null);
+  const pointerOpenedRef = useRef<{ key: string; target: EventTarget } | null>(null);
+  const clearPointerOpened = () => {
+    pointerOpenedRef.current = null;
+  };
+  useEventListener(window, "pointerup", (event) => {
+    const pending = pointerOpenedRef.current;
+    if (!pending) return;
+    if (
+      !(pending.target instanceof Node) ||
+      !(event.target instanceof Node) ||
+      !pending.target.contains(event.target)
+    ) {
+      pointerOpenedRef.current = null;
+    }
+  });
+  useEventListener(window, "pointercancel", clearPointerOpened);
+  useEventListener(window, "dragstart", clearPointerOpened);
+  useEventListener(window, "blur", clearPointerOpened);
   const currentSpaceUnreadTargets: Array<{ target: ChatTarget; spaceId: string; stamp: string }> =
     [];
   const crossSpaceUnreadTargets: Array<{ target: ChatTarget; spaceId: string; stamp: string }> = [];
@@ -480,7 +498,10 @@ export function SidebarRoster({
                                 item.kind === "bot"
                                   ? `/app/${item.chat.id}`
                                   : `/app/g/${item.chat.id}`;
-                              pointerOpenedRef.current = `${item.chat.spaceId}:${path}`;
+                              pointerOpenedRef.current = {
+                                key: `${item.chat.spaceId}:${path}`,
+                                target: event.currentTarget,
+                              };
                               openSpaceChat(item.chat.spaceId, path);
                               return;
                             }
@@ -503,14 +524,13 @@ export function SidebarRoster({
                                 : { groupId: item.chat.id },
                             )
                     }
-                    onClick={() => {
+                    onClick={(event) => {
                       const path =
                         item.kind === "bot" ? `/app/${item.chat.id}` : `/app/g/${item.chat.id}`;
                       const key = `${item.chat.spaceId}:${path}`;
-                      if (pointerOpenedRef.current === key) {
-                        pointerOpenedRef.current = null;
-                        return;
-                      }
+                      const suppressed = event.detail > 0 && pointerOpenedRef.current?.key === key;
+                      pointerOpenedRef.current = null;
+                      if (suppressed) return;
                       openSpaceChat(item.chat.spaceId, path);
                     }}
                     // Focus the row so closing the menu returns focus here.

@@ -157,13 +157,6 @@ body,
   color: var(--primary-foreground);
 }
 
-/* Skip layout and paint for offscreen transcript rows while keeping recent rows eager so initial
-   bottom-anchored scroll height stays exact. */
-.transcript-row-deferred {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 72px;
-}
-
 /* A reaction chip whose count changed (pages/shell/chat/message-reaction-chips.tsx). */
 @keyframes rk-reaction-bump {
   50% {

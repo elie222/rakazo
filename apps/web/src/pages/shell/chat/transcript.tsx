@@ -811,8 +811,7 @@ export const Transcript = memo(function Transcript({
               {t`Load earlier messages`}
             </Button>
           ) : null}
-          {shownItems.map((item, itemIndex) => {
-            const deferLayout = itemIndex < shownItems.length - 8;
+          {shownItems.map((item) => {
             if (item.kind === "voiceChat") {
               return (
                 <div key={item.key}>
@@ -853,7 +852,7 @@ export const Transcript = memo(function Transcript({
                 ) : null}
                 <div
                   data-message-id={message.id}
-                  className={`${peerReceipt ? "relative" : "group/message relative hover:z-[1]"}${deferLayout ? " transcript-row-deferred" : ""}`}
+                  className={peerReceipt ? "relative" : "group/message relative hover:z-[1]"}
                 >
                   <div
                     className={
