@@ -618,7 +618,11 @@ export async function gateToolCall(
         : undefined,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
-      Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&
+      Boolean(
+        name === "send_email" ||
+          connectorTool?.outgoingDraft ||
+          connectorTool?.batch?.outgoingDrafts,
+      ) &&
       ctx.source.ownerStartedRun &&
       !ctx.source.messagingChannelRun &&
       !ctx.thread.groupId,
