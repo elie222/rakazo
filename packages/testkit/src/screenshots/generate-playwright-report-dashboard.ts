@@ -226,7 +226,7 @@ async function readOptionalJson(filePath: string | undefined): Promise<unknown> 
   if (!filePath) return undefined;
   try {
     const info = await stat(filePath);
-    if (!info.isFile() || info.size > 1_000_000) {
+    if (!info.isFile() || info.size > 5_000_000) {
       console.warn("Ignoring an invalid or oversized Playwright baseline manifest.");
       return undefined;
     }
