@@ -13,7 +13,6 @@ import type {
 import { BillingCheckoutCompletedError, BillingCustomerNotFoundError } from "@rakazo/adapter-kit";
 import type { Experiments } from "@rakazo/adapters";
 import {
-  sandboxAllowance,
   sandboxDisplayedHourMicros,
   sandboxHoursLeft,
   sandboxKindCapabilities,
@@ -25,12 +24,7 @@ import type {
   ByokInterval,
   ByokTier,
 } from "@rakazo/contracts";
-import {
-  INVITED_TRIAL_WEEKS,
-  SANDBOX_SIZE_HOURLY_COST_MICROS,
-  TRIAL_DAYS,
-  usdToCredits,
-} from "@rakazo/contracts";
+import { INVITED_TRIAL_WEEKS, TRIAL_DAYS, usdToCredits } from "@rakazo/contracts";
 import { ClientError, retry } from "@rakazo/core";
 import type { BillingAccount, PrismaClient } from "@rakazo/db";
 import {
@@ -39,12 +33,14 @@ import {
   byokFreeUntil,
   byokPlanFree,
   byokTierPriceCents,
+  computerHourPriceMicros,
   createBillingAccount,
   creditAccount,
   ensureUnifiedPlanAllowance,
   evictReadCache,
   expireModelCredits,
   extendByokTrialCheckout,
+  fundableCreditMicros,
   hasBillingAccess,
   hasModelAccess,
   holdsUnspentCreditGrant,
@@ -110,7 +106,7 @@ export function createBillingService(deps: {
   provider: BillingProvider;
   stores?: StoreBillingProvider[];
   seatBackups?: boolean;
-  /** Prices computer time for the monthly allowance; without it none is shown. */
+  /** Prices computer time; without it no computer time is shown. */
   sandbox?: SandboxProvider;
   /** The deployment's hosted media provider; without one no media balance is shown. */
   mediaGeneration?: MediaGenerationProvider;
@@ -534,7 +530,6 @@ export function createBillingService(deps: {
   const changeByokPlan = createByokPlanChanger({
     prisma,
     provider,
-    sandbox: deps.sandbox,
     managedOrganization,
     sync,
   });
@@ -688,12 +683,15 @@ export function createBillingService(deps: {
         if (deps.managedModelsAvailable !== false) {
           await ensureUnifiedPlanAllowance(prisma, organizationId);
         }
-        const [credits, account, computerAllowance, mediaLimits, days, hadTrial, usage, amounts] =
+        const hourMicros = deps.sandbox
+          ? sandboxDisplayedHourMicros(deps.sandbox)
+          : (computerHourPriceMicros(undefined) ?? 0);
+        const [credits, account, computerFunds, mediaLimits, days, hadTrial, usage, amounts] =
           await Promise.all([
             unexpiredCreditAccount(prisma, organizationId),
             billingAccountForOrganization(prisma, organizationId),
-            deps.sandbox
-              ? sandboxAllowance({ prisma, sandbox: deps.sandbox }, organizationId)
+            deps.sandbox && hourMicros > 0
+              ? fundableCreditMicros(prisma, "computer", organizationId, actor.userId)
               : null,
             media && (media.prices.imageMicros > 0 || media.prices.videoMicros > 0)
               ? includedKindLimits(prisma, organizationId, ["image", "video"])
@@ -734,7 +732,6 @@ export function createBillingService(deps: {
             subscribed &&
               isUnifiedPlanPrice(subscribed.tier, subscribed.interval, subscribed.cents),
           );
-        const hourMicros = deps.sandbox && sandboxDisplayedHourMicros(deps.sandbox);
         const offers = byokTierOffers(Boolean(sized), hourMicros);
         const extraUsd = usage ? Number(usage.extraMicros) / MICROS_PER_DOLLAR : 0;
         const showPlanUsage =
@@ -808,14 +805,11 @@ export function createBillingService(deps: {
           currentPeriodEndsAt: account?.currentPeriodEndsAt?.toISOString() ?? null,
           cancelAtPeriodEnd: account?.cancelAtPeriodEnd ?? false,
           hasCustomer: Boolean(account),
+          // How long the credits this member may spend run a computer.
           computerHoursLeft:
-            computerAllowance &&
-            sandboxHoursLeft(
-              computerAllowance,
-              sized ? SANDBOX_SIZE_HOURLY_COST_MICROS.standard : hourMicros,
-            ),
+            computerFunds === null ? null : sandboxHoursLeft(Number(computerFunds), hourMicros),
           ...(sized && { standardComputerHours: true as const }),
-          computerHoursResetAt: computerAllowance?.resetsAt?.toISOString() ?? null,
+          computerHoursResetAt: null,
           ...(mediaLimit > 0n && {
             media: {
               // A cent is 10,000 micros; a part-spent cent shows as spent.

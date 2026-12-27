@@ -2686,6 +2686,13 @@ model ComputerRun {
   endedAt    DateTime?
   endReason  String?
   lastSeenAt DateTime?
+  /// What an hour costs on the credit ledger, fixed at start. Null when the run is not charged
+  /// there: its owner's own connection, a provider that does not bill, or an older release's run.
+  hourlyPriceMicros BigInt?
+  /// How far the run's ledger holds reach; it renews before then or stops.
+  heldUntil  DateTime?
+  /// When its holds were settled at its running time.
+  settledAt  DateTime?
 
   @@unique([computerId, startedAt])
   @@index([spaceId, userId, startedAt])

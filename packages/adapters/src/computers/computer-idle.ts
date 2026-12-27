@@ -53,7 +53,7 @@ import { lostComputerDiskUpdate } from "./computer-recovery.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import { checkpointComputerWorkspace, sleepDeferReason } from "./computer-workspace.js";
 import { LINUX_BACKGROUND_HOLDERS } from "./linux-background-holders.js";
-import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
+import { computerTimeUsedUp } from "./sandbox/sandbox-billing.js";
 import {
   isSandboxDamagedError,
   isSandboxGoneError,
@@ -343,7 +343,7 @@ export async function touchRunningComputer(
   const ref = toComputerRef(computer);
   if (
     activeLimitReached(deps.sandbox, ref, computer.runningSince) ||
-    (await sandboxAllowanceUsedUp(deps, computer))
+    (await computerTimeUsedUp(deps, computer))
   ) {
     scheduleComputerSleep(deps.jobs, computer.id, new Date(Date.now()));
     return;
@@ -374,12 +374,12 @@ export async function sleepComputerIfIdle(
   if (renewHold) {
     const until = computer.awakeUntil;
     if (computer.state !== "running" || !until || until.getTime() <= Date.now()) return;
-    if (!(await sandboxAllowanceUsedUp(deps, computer))) {
+    if (!(await computerTimeUsedUp(deps, computer))) {
       scheduleHoldRenewal(deps.jobs, computer.id, until);
       await sendHeldHeartbeat(deps.sandbox, toComputerRef(computer));
       return;
     }
-    // Exhausting the allowance is the only reason a renewal may initiate a stop.
+    // Running out of credit is the only reason a renewal may initiate a stop.
   }
 
   if (computer.controlBotId && computer.controlLeaseId && !hasActiveComputerControl(computer)) {
@@ -414,8 +414,7 @@ export async function sleepComputerIfIdle(
   // Executing leases and coding agents may outlive the passive viewer cap.
   const activeControl = hasActiveComputerControl(computer);
   const holder = computer;
-  const allowanceUsed =
-    !shuttingDown && (renewHold || (await sandboxAllowanceUsedUp(deps, computer)));
+  const allowanceUsed = !shuttingDown && (renewHold || (await computerTimeUsedUp(deps, computer)));
   const limitReached =
     !shuttingDown &&
     (allowanceUsed || activeLimitReached(deps.sandbox, ref, computer.runningSince));

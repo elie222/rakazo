@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { BillingStatus } from "@rakazo/contracts";
-import { SANDBOX_SIZE_HOURLY_COST_MICROS, sandboxAllowanceHours } from "@rakazo/contracts";
+import { sandboxAllowanceHours } from "@rakazo/contracts";
 import {
   captureScreenshot,
   completeOnboarding,
@@ -52,6 +52,8 @@ const tiers: NonNullable<BillingStatus["byokTiers"]> = [
 ];
 
 const COMPUTER_ALLOWANCE_CENTS = { standard: 750, pro: 2000, max: 4000, ultra: 12000 };
+/** A made-up price for a Standard computer hour. */
+const STANDARD_HOUR_MICROS = 50_000;
 
 test("an own-key trial can start a bot with starter credits", async ({ page }, testInfo) => {
   await page.route("**/api/auth/capabilities", async (route) => {
@@ -640,7 +642,7 @@ test("a cancelled yearly trial renews on a monthly plan", async ({ page }, testI
       computerSizeChoice: true,
       computerHours: sandboxAllowanceHours(
         COMPUTER_ALLOWANCE_CENTS[offer.tier],
-        SANDBOX_SIZE_HOURLY_COST_MICROS.standard,
+        STANDARD_HOUR_MICROS,
       ),
     })),
     funding: "byok",
@@ -745,7 +747,7 @@ test("move an own-key plan to a bigger tier", async ({ page }, testInfo) => {
       computerSizeChoice: true,
       computerHours: sandboxAllowanceHours(
         COMPUTER_ALLOWANCE_CENTS[offer.tier],
-        SANDBOX_SIZE_HOURLY_COST_MICROS.standard,
+        STANDARD_HOUR_MICROS,
       ),
     })),
     standardComputerHours: true,
