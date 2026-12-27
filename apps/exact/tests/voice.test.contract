@@ -341,3 +341,68 @@ test "The device voice picker keeps a selected voice when it hides other languag
   type "device-voice-choice" "fixture-spanish"
   tap "device-voice-all-languages"
   expect text "device-voice-choice" == "fixture-spanish"
+
+test "A call-only connection lists call models and refreshes voices after a model change"
+  answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[{"id":"call-fixture","name":"Studio Calls","description":"","transcribe":false,"realtime":true,"realtimeOnly":true,"modelConnectionOnly":true,"realtimeModels":[{"id":"fast","label":"Fast"},{"id":"natural","label":"Natural"}]},{"id":"speech-fixture","name":"Studio Speech","description":"","transcribe":false}]}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"call-fixture","hasKey":false,"isDefault":true,"voiceId":"warm","speechModel":"","transcribe":false}]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":false,"provider":"call-fixture","voiceId":"warm","realtime":true,"realtimeOnly":true}}
+  answer fetch "https://rakazo.test/rpc/voice/voices" with 200 {"json":[{"id":"warm","label":"Warm"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  expect text "voice-call-model" == "fast"
+  expect tree missing "voice-sample"
+  expect tree missing "voice-edit-connection"
+  expect tree has "voice-disconnect"
+  answer fetch "https://rakazo.test/rpc/voice/setRealtimeModel" with 200 {"json":{"id":"v1","provider":"call-fixture","hasKey":false,"isDefault":true,"voiceId":"clear","speechModel":"","transcribe":false,"realtimeModel":"natural"}}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"call-fixture","hasKey":false,"isDefault":true,"voiceId":"clear","speechModel":"","transcribe":false,"realtimeModel":"natural"}]}
+  answer fetch "https://rakazo.test/rpc/voice/voices" with 200 {"json":[{"id":"clear","label":"Clear"}]}
+  type "voice-call-model" "natural"
+  clock data
+  expect fetch "https://rakazo.test/rpc/voice/setRealtimeModel" body.json.scope == "account"
+  expect fetch "https://rakazo.test/rpc/voice/setRealtimeModel" body.json.provider == "call-fixture"
+  expect fetch "https://rakazo.test/rpc/voice/setRealtimeModel" body.json.realtimeModel == "natural"
+  expect text "voice-call-model" == "natural"
+  expect text "voice-choice" == "clear"
+  type "voice-provider" "speech-fixture"
+  clock data
+  expect tree missing "voice-call-model"
+  expect tree missing "voice-call-model-input"
+
+test "A custom Space call model can be retried after a refusal"
+  answer fetch "https://rakazo.test/rpc/spaceSettings/overrides" with 200 {"json":["voice"]}
+  answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[{"id":"call-fixture","name":"Studio Calls","description":"","transcribe":false,"realtime":true,"realtimeOnly":true,"modelConnectionOnly":true,"realtimeModels":[{"id":"fast","label":"Fast"},{"id":"natural","label":"Natural"}]},{"id":"speech-fixture","name":"Studio Speech","description":"","transcribe":false}]}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"call-fixture","hasKey":false,"isDefault":true,"voiceId":"warm","speechModel":"","transcribe":false}]}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":false,"provider":"call-fixture","voiceId":"warm","realtime":true,"realtimeOnly":true}}
+  answer fetch "https://rakazo.test/rpc/voice/voices" with 200 {"json":[{"id":"warm","label":"Warm"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/space/s1/voice"
+  clock data
+  clock settle
+  type "voice-call-model" ""
+  expect tree missing "voice-call-model-save"
+  type "voice-call-model-input" "  custom-chat  "
+  answer fetch "https://rakazo.test/rpc/voice/setRealtimeModel" with 409 {"json":{"message":"Choose another model"}}
+  tap "voice-call-model-save"
+  clock data
+  expect text "voice-save-error" == "Choose another model"
+  expect text "voice-call-model-input" == "  custom-chat  "
+  answer fetch "https://rakazo.test/rpc/voice/setRealtimeModel" with 200 {"json":{"id":"v1","provider":"call-fixture","hasKey":false,"isDefault":true,"voiceId":"clear","speechModel":"","transcribe":false,"realtimeModel":"custom-chat"}}
+  answer fetch "https://rakazo.test/rpc/voice/credentials" with 200 {"json":[{"id":"v1","provider":"call-fixture","hasKey":false,"isDefault":true,"voiceId":"clear","speechModel":"","transcribe":false,"realtimeModel":"custom-chat"}]}
+  answer fetch "https://rakazo.test/rpc/voice/voices" with 200 {"json":[{"id":"clear","label":"Clear"}]}
+  tap "voice-call-model-save"
+  clock data
+  expect fetch "https://rakazo.test/rpc/voice/setRealtimeModel" body.json.scope == "space"
+  expect fetch "https://rakazo.test/rpc/voice/setRealtimeModel" body.json.realtimeModel == "custom-chat"
+  expect text "voice-call-model-input" == "custom-chat"
+  expect tree missing "voice-call-model-save"
+  expect tree missing "voice-save-error"
