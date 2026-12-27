@@ -6,6 +6,7 @@ import {
   HemisphereLight,
   MeshStandardMaterial,
   PerspectiveCamera,
+  Plane,
   Raycaster,
   Scene,
   Sphere,
@@ -19,7 +20,15 @@ import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import type { ModelCut } from "./model-file";
-import { cutOutline, cutPlane, hitModel, modelBounds, modelParts, readModel } from "./model-file";
+import {
+  cutOutline,
+  cutPlane,
+  fitLights,
+  hitModel,
+  modelBounds,
+  modelParts,
+  readModel,
+} from "./model-file";
 
 const FIELD_OF_VIEW = 40;
 const HALF_VIEW = (FIELD_OF_VIEW * Math.PI) / 360;
@@ -47,8 +56,10 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
   const model = await readModel(bytes, mimeType);
   const parts = modelParts(model);
   const bounds = modelBounds(model, parts);
-  const { center, radius } = bounds.getBoundingSphere(new Sphere());
+  const ball = bounds.getBoundingSphere(new Sphere());
+  const { center, radius } = ball;
   if (!(radius > SMALLEST && radius < LARGEST)) throw new Error("Model has no size to show");
+  fitLights(model, ball);
 
   const renderer = new WebGLRenderer({ antialias: true, alpha: true });
   const canvas = renderer.domElement;
@@ -82,6 +93,9 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
   // Seen through the cut, the inside of a closed surface is what a solid's cut face covers, so
   // painting it flat fills the face without building one.
   const cutting = { value: false };
+  // Without a cut this stands far off, so that the first cut needs no programs of its own.
+  const nowhere = new Plane(new Vector3(0, 0, 1), radius * 1000);
+  const knife = nowhere.clone();
   const materials = new Set<Material>();
   model.traverse((part) => {
     const { material = [] } = part as { material?: Material | Material[] };
@@ -89,6 +103,7 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
   });
   for (const material of materials) {
     material.side = DoubleSide;
+    material.clippingPlanes = [knife];
     // Bare metal is black without surroundings to reflect.
     if (material instanceof MeshStandardMaterial) material.metalness = 0;
     material.onBeforeCompile = (shader) => {
@@ -148,6 +163,8 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
     controls.rotateUp(y * KEY_TURN);
   });
   resetView();
+  // The browser builds the programs beside the page, which can still be closed meanwhile.
+  await renderer.compileAsync(scene, camera);
   controls.addEventListener("change", draw);
   const resized = new ResizeObserver(resize);
   resized.observe(frame);
@@ -170,7 +187,7 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
     setCut(next: ModelCut | null) {
       cut = next && { ...next, at: next.at + (next.above ? -hair : hair) };
       cutting.value = Boolean(cut);
-      for (const material of materials) material.clippingPlanes = cut ? [cutPlane(cut)] : null;
+      knife.copy(cut ? cutPlane(cut) : nowhere);
       const lines = cut ? cutOutline(parts, cut) : [];
       outline.visible = lines.length > 0;
       if (lines.length) {

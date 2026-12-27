@@ -1,7 +1,6 @@
 import { i18n } from "@lingui/core";
 import { ph, t as translate } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import {
   artifactPreviewKind,
   isAttachmentAudioMimeType,
@@ -11,7 +10,6 @@ import { fileSizeParts } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
-  CopyTextFallback,
   cn,
   Dialog,
   DialogClose,
@@ -19,15 +17,12 @@ import {
   DialogTitle,
   Spinner,
 } from "@rakazo/ui-web";
-import { Box, Check, Code2, Copy, Download, FileText, Maximize, Play, X } from "lucide-react";
-import type { RefObject } from "react";
+import { Box, Code2, Download, FileText, Maximize, Play, X } from "lucide-react";
 import { Suspense, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { speechRate } from "../../lib/calls/speech-rate-preference";
-import { useCopyText } from "../../lib/copy-text";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
 import {
   downloadArtifact,
-  downloadArtifactBytes,
   downloadArtifactUrl,
   fetchArtifactBytes,
 } from "../../lib/pages/artifact-open";
@@ -39,24 +34,18 @@ import {
   windowChromeKind,
 } from "../../lib/platform/desktop";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
-import { errorText } from "../../lib/query/user-error";
 import { useNearViewport } from "../../lib/use-near-viewport";
 import { BuiCard } from "../ai/primitives";
 import { SpeechRateButton } from "../call/SpeechRateButton";
+import { ErrorBoundary, SectionLoadFailed } from "../ErrorBoundary";
 import { IconTooltip } from "../IconTooltip";
-import { Notice } from "../Notice";
-import { PdfViewer } from "./PdfViewer";
-import { SandboxedHtmlViewer } from "./SandboxedHtmlViewer";
+import { DownloadError } from "./DownloadError";
 
-const TextArtifactPreview = lazyComponent(() =>
-  import("./TextArtifactPreview").then((module) => module.TextArtifactPreview),
+const FilePreview = lazyComponent(() =>
+  import("./FilePreview").then((module) => module.FilePreview),
 );
 
-const ModelViewer = lazyComponent(() =>
-  import("./ModelViewer").then((module) => module.ModelViewer),
-);
-
-type ArtifactFileCardProps = {
+export type ArtifactFileCardProps = {
   target: ArtifactTarget;
   artifactId: string;
   name: string;
@@ -88,6 +77,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
   const previewButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewActions, setPreviewActions] = useState<HTMLElement | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
   async function startDownload(src?: string) {
@@ -207,186 +197,60 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
               : "h-[min(88vh,900px)] w-[min(960px,94vw)]",
           )}
         >
-          <FilePreview
-            {...props}
-            closeButtonRef={closeButton}
-            onClose={() => setPreviewOpen(false)}
-          />
-        </DialogContent>
-      </Dialog>
-    </>
-  );
-}
-
-function FilePreview({
-  target,
-  artifactId,
-  name,
-  mimeType,
-  threadId,
-  messageId,
-  onPinSent,
-  closeButtonRef,
-  onClose,
-}: ArtifactFileCardProps & {
-  closeButtonRef: RefObject<HTMLButtonElement | null>;
-  onClose: () => void;
-}) {
-  const { t } = useLingui();
-  const [downloadError, setDownloadError] = useState<string | null>(null);
-  const [state, setState] = useState<
-    | { status: "loading" }
-    | { status: "ready"; bytes: Uint8Array; text?: string }
-    | { status: "error"; message: string }
-  >({ status: "loading" });
-  const [copied, copy, copyFailed, resetCopy, copyFailedText] = useCopyText();
-  const targetBotId = "botId" in target ? target.botId : undefined;
-  const targetGroupId = "groupId" in target ? target.groupId : undefined;
-
-  useEffect(() => {
-    let cancelled = false;
-    const artifactTarget: ArtifactTarget =
-      targetBotId !== undefined ? { botId: targetBotId } : { groupId: targetGroupId! };
-    void fetchArtifactBytes(artifactTarget, artifactId)
-      .then((bytes) => {
-        if (cancelled) return;
-        if (!isTextPreview(mimeType)) {
-          setState({ status: "ready", bytes });
-          return;
-        }
-        try {
-          const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-          setState({ status: "ready", bytes, text });
-        } catch {
-          setState({ status: "error", message: t`This file is not valid UTF-8 text.` });
-        }
-      })
-      .catch((error) => {
-        if (cancelled) return;
-        setState({
-          status: "error",
-          message: errorText(error, t`Could not load this file.`),
-        });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [artifactId, targetBotId, targetGroupId, mimeType, t]);
-  const kind = artifactPreviewKind(mimeType);
-  const isModel = isAttachmentModelMimeType(mimeType);
-  const loadingPreview = (
-    <div className="absolute inset-0 grid place-items-center text-muted-foreground">
-      <Spinner aria-label={t`Loading preview…`} />
-    </div>
-  );
-
-  return (
-    <>
-      <header
-        className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-5"
-        style={
-          // A model fills the window, so its name starts after the macOS window controls.
-          isModel && windowChromeKind(desktopBridge()) === "darwin"
-            ? { paddingLeft: DARWIN_WINDOW_CONTROLS_WIDTH_PX + 20 }
-            : undefined
-        }
-      >
-        <DialogTitle className="min-w-0 flex-1 truncate text-body font-medium text-foreground">
-          {name}
-        </DialogTitle>
-        {state.status === "ready" &&
-        state.text !== undefined &&
-        (kind === "markdown" || kind === "text") ? (
-          <IconTooltip label={copied ? t`Copied` : t`Copy ${name}`}>
-            <Button
-              variant="ghost"
-              size="icon-lg"
-              className="rounded-full text-muted-foreground"
-              aria-label={copied ? t`Copied` : t`Copy ${name}`}
-              onClick={() => void copy(state.text!)}
-            >
-              {copied ? <Check /> : <Copy />}
-            </Button>
-          </IconTooltip>
-        ) : null}
-        <CopyTextFallback
-          open={copyFailed}
-          onOpenChange={resetCopy}
-          text={copyFailedText}
-          label={t`Copy ${name}`}
-        />
-        <IconTooltip label={t`Download ${name}`}>
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            className="rounded-full text-muted-foreground"
-            aria-label={t`Download ${name}`}
-            onClick={() =>
-              void (async () => {
-                setDownloadError(null);
-                try {
-                  if (state.status === "ready") downloadArtifactBytes(name, mimeType, state.bytes);
-                  else await downloadArtifact(target, artifactId, name);
-                } catch {
-                  setDownloadError(t`Could not download ${name}. Try again.`);
-                }
-              })()
+          <header
+            className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-5"
+            style={
+              // A model fills the window, so its name starts after the macOS window controls.
+              isModel && windowChromeKind(desktopBridge()) === "darwin"
+                ? { paddingLeft: DARWIN_WINDOW_CONTROLS_WIDTH_PX + 20 }
+                : undefined
             }
           >
-            <Download />
-          </Button>
-        </IconTooltip>
-        <DialogClose
-          ref={closeButtonRef}
-          aria-label={t`Close preview`}
-          render={
-            <Button variant="ghost" size="icon-lg" className="rounded-full text-muted-foreground" />
-          }
-        >
-          <X />
-        </DialogClose>
-      </header>
-      {downloadError ? (
-        <div className="shrink-0 px-5 pt-4">
-          <DownloadError message={downloadError} />
-        </div>
-      ) : null}
-      <div className="relative min-h-0 flex-1 overflow-y-auto">
-        {state.status === "loading" ? (
-          loadingPreview
-        ) : state.status === "error" ? (
-          <Notice tone="error" className="m-5">
-            {state.message}
-          </Notice>
-        ) : kind === "html" && state.text !== undefined ? (
-          <SandboxedHtmlViewer html={state.text} title={name} allowPrint onEscape={onClose} />
-        ) : kind === "pdf" ? (
-          <PdfViewer bytes={state.bytes} title={name} />
-        ) : isModel ? (
-          <Suspense fallback={loadingPreview}>
-            <ModelViewer
-              bytes={state.bytes}
-              mimeType={mimeType}
-              source={{ target, artifactId, threadId, messageId }}
-              onSent={() => {
-                onClose();
-                onPinSent?.();
-              }}
-            />
-          </Suspense>
-        ) : state.text !== undefined && kind === "text" ? (
-          <Suspense fallback={loadingPreview}>
-            <TextArtifactPreview text={state.text} name={name} />
-          </Suspense>
-        ) : state.text !== undefined ? (
-          <article
-            data-file-preview-body
-            className="mx-auto w-full max-w-[760px] px-8 py-10 text-body-lg leading-7 text-foreground sm:px-12 sm:py-12"
+            <DialogTitle className="min-w-0 flex-1 truncate text-body font-medium text-foreground">
+              {props.name}
+            </DialogTitle>
+            <span ref={setPreviewActions} className="contents" />
+            <DialogClose
+              ref={closeButton}
+              aria-label={t`Close preview`}
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-lg"
+                  className="rounded-full text-muted-foreground"
+                />
+              }
+            >
+              <X />
+            </DialogClose>
+          </header>
+          <ErrorBoundary
+            fallback={
+              <div className="grid flex-1 place-content-center justify-items-center gap-2">
+                <SectionLoadFailed />
+                {/* Browsers keep a failed import until the page is loaded again. */}
+                <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
+                  {t`Refresh`}
+                </Button>
+              </div>
+            }
           >
-            <ChatMarkdown>{state.text}</ChatMarkdown>
-          </article>
-        ) : null}
-      </div>
+            <Suspense
+              fallback={
+                <div className="grid flex-1 place-items-center text-muted-foreground">
+                  <Spinner aria-label={t`Loading preview…`} />
+                </div>
+              }
+            >
+              <FilePreview
+                {...props}
+                actions={previewActions}
+                onClose={() => setPreviewOpen(false)}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
@@ -632,14 +496,6 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
         <DownloadError message={t`Could not play that clip.`} />
       ) : null}
     </>
-  );
-}
-
-function DownloadError({ message }: { message: string }) {
-  return (
-    <div role="alert" className="mt-2 text-start text-body-sm text-destructive">
-      {message}
-    </div>
   );
 }
 

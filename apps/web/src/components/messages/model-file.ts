@@ -1,10 +1,12 @@
-import type { Material, Mesh, Object3D, Raycaster } from "three";
+import type { BufferAttribute, Material, Mesh, Object3D, Raycaster } from "three";
 import {
   Box3,
   BufferGeometry,
+  DirectionalLight,
   Float32BufferAttribute,
   Group,
   InstancedMesh,
+  Light,
   Line,
   LineBasicMaterial,
   LineSegments,
@@ -27,7 +29,8 @@ import type { GLTFParser } from "three/addons/loaders/GLTFLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
-import { keepShown, payForGlb } from "./model-glb";
+import { keepShown } from "./model-glb";
+import { payForGlb } from "./model-glb-cost";
 
 /** Parsing blocks the page, so a larger file is only offered as a download. */
 export const MODEL_PREVIEW_MAX_BYTES = 25 * 1024 * 1024;
@@ -39,10 +42,19 @@ const MAX_COST = 15_000_000;
 /** The OBJ loader keeps its numbers in plain lists before it packs them. */
 const OBJ_CORNER_COST = 3;
 const PIXELS_PER_CORNER = 25;
-/** A program the graphics card must build before the page goes on. */
-const KIND_COST = 150_000;
-/** Times a model's surface may cover its size squared. Sound files stay below 20. */
-const MOST_LAYERS = 2_000;
+/** A program the graphics card must build. Real files need up to 29, and 40 fit. */
+const KIND_COST = 375_000;
+/** Points a part goes over between the first and last it names, for each corner that costs as much. */
+const REACH_PER_CORNER = 50;
+/** Times a model's surface may cover its size squared. Sound files stay below 25. */
+const MOST_LAYERS = 400;
+/** How wide a line is painted, against the size of the model it belongs to. */
+const LINE_WIDTH = 1 / 200;
+
+/** Lights every spot of a model is reckoned with; past the strongest, more are hardly seen. */
+const MOST_LIGHTS = 8;
+/** How brightly a file's own lights may shine on a model together. */
+const BRIGHTEST = 2.4;
 
 /** The file is whole, but showing it could freeze the page. */
 export class ModelTooLargeError extends Error {}
@@ -140,22 +152,42 @@ function readObj(text: string, plain: Material, pay: (cost: number) => void): Ob
   return model;
 }
 
-/** How many programs a model needs: one for each mix of effects, pictures and kinds of points. */
-function countKinds(model: Object3D): number {
+/**
+ * Pays for what drawing a model takes beside its corners: a program for each mix of effects, pictures
+ * and kinds of points, and the points a part goes over on its way from the first it names to the last.
+ */
+function payToDraw(model: Object3D, pay: (cost: number) => void) {
   const kinds = new Set<string>();
+  const reaches = new Map<BufferAttribute, number>();
   model.traverse((part) => {
     if (!(part instanceof ThreeMesh || part instanceof Line || part instanceof Points)) return;
-    const { attributes, morphAttributes } = part.geometry;
+    const { index, attributes, morphAttributes } = part.geometry;
     // An effect is on or off, and a picture is there or not; how strong or which one is no matter.
     const looks = Object.entries<unknown>(part.material).map(([name, value]) => {
       if (value instanceof Texture) return name + value.channel;
       return typeof value === "number" ? value > 0 : value === true;
     });
     const points = [attributes, morphAttributes].map((lists) => Object.keys(lists).sort());
+    const copies = part instanceof InstancedMesh && `copies ${part.instanceColor !== null}`;
     const bends = part.morphTargetInfluences?.length;
-    kinds.add(`${part.type} ${part.material.type} ${points} ${bends} ${looks}`);
+    kinds.add(
+      `${part.type} ${part.material.type} ${points} ${attributes.color?.itemSize} ${copies} ${bends} ${looks}`,
+    );
+    if (!index) return;
+    let reach = reaches.get(index);
+    if (reach === undefined) {
+      let first = Infinity;
+      let last = 0;
+      for (const point of index.array) {
+        first = Math.min(first, point);
+        last = Math.max(last, point);
+      }
+      reach = last - first;
+      reaches.set(index, reach);
+    }
+    pay(reach / REACH_PER_CORNER);
   });
-  return kinds.size;
+  pay(kinds.size * KIND_COST);
 }
 
 /** Reads a model file. Nothing a file names outside itself is ever fetched. */
@@ -170,7 +202,7 @@ export async function readModel(bytes: Uint8Array, mimeType: string): Promise<Ob
     const loader = new GLTFLoader(manager);
     // The default reads embedded pictures with fetch, which the app's content policy refuses.
     loader.register((parser) => {
-      payForGlb(keepShown(parser.json), bytes.length, pay);
+      payForGlb(keepShown(parser.json, bytes.length), bytes.length, pay);
       parser.textureLoader = new TextureLoader(manager);
       return { name: "embedded-pictures" };
     });
@@ -181,7 +213,7 @@ export async function readModel(bytes: Uint8Array, mimeType: string): Promise<Ob
     };
     for (const texture of await Promise.all(Object.values(textureCache)))
       if (texture) pay((texture.image.width * texture.image.height) / PIXELS_PER_CORNER);
-    pay(countKinds(scene) * KIND_COST);
+    payToDraw(scene, pay);
     return scene;
   }
   const plain = new MeshStandardMaterial({ color: 0x8794ae, roughness: 0.8 });
@@ -251,14 +283,18 @@ export function modelBounds(model: Object3D, parts: ModelPart[]): Box3 {
   const triangle = new Triangle();
   const three = [triangle.a, triangle.b, triangle.c];
   let surface = 0;
+  let length = 0;
   const add = (part: Object3D, corners: Float32Array) => {
     const copies = part instanceof InstancedMesh ? part.count : 1;
     for (let copy = 0; copy < copies; copy += 1) {
       placeOf(part, copy, place);
-      for (let start = 0; start < corners.length; start += 3) {
-        const point = three[(start / 3) % 3]!;
-        bounds.expandByPoint(point.fromArray(corners, start).applyMatrix4(place));
-        if (point === triangle.c && part instanceof ThreeMesh) surface += triangle.getArea();
+      for (let corner = 0; corner * 3 < corners.length; corner += 1) {
+        const point = three[corner % 3]!;
+        bounds.expandByPoint(point.fromArray(corners, corner * 3).applyMatrix4(place));
+        if (part instanceof ThreeMesh) {
+          if (point === triangle.c) surface += triangle.getArea();
+        } else if (part instanceof LineSegments ? corner % 2 : part instanceof Line && corner)
+          length += point.distanceTo(three[(corner + 2) % 3]!);
       }
     }
   };
@@ -270,9 +306,30 @@ export function modelBounds(model: Object3D, parts: ModelPart[]): Box3 {
     add(part, numbers);
   });
   // Every layer of a surface is painted in full, so a small file can still take minutes to draw.
-  if (surface > MOST_LAYERS * bounds.getBoundingSphere(new Sphere()).radius ** 2)
+  const { radius } = bounds.getBoundingSphere(new Sphere());
+  if (surface + length * radius * LINE_WIDTH > MOST_LAYERS * radius ** 2)
     throw new ModelTooLargeError("Model covers itself too often");
   return bounds;
+}
+
+/**
+ * Fits the lights a file brings to the viewer's own. Files give them in the brightness of real lamps
+ * and suns, which would burn the model white, so all are dimmed alike until the model takes them.
+ */
+export function fitLights(model: Object3D, { center, radius }: Sphere) {
+  const lights: { light: Light; shine: number }[] = [];
+  model.traverse((part) => {
+    if (!(part instanceof Light)) return;
+    const away = Math.max(radius, part.getWorldPosition(new Vector3()).distanceTo(center));
+    const shine = part.intensity / (part instanceof DirectionalLight ? 1 : away ** 2);
+    lights.push({ light: part, shine });
+  });
+  lights.sort((one, other) => other.shine - one.shine);
+  const all = lights.reduce((sum, { shine }) => sum + shine, 0);
+  for (const [index, { light }] of lights.entries()) {
+    light.intensity *= Math.min(1, BRIGHTEST / all);
+    if (index >= MOST_LIGHTS) light.layers.disableAll();
+  }
 }
 
 export function cutPlane({ axis, at, above }: ModelCut): Plane {

@@ -12,6 +12,7 @@ vi.mock("three", async (original) => ({
     setPixelRatio() {}
     setSize() {}
     clear() {}
+    async compileAsync() {}
     render(scene: Scene) {
       scene.updateMatrixWorld();
     }

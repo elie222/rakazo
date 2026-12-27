@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
-import type { MeshStandardMaterial } from "three";
+import type { Light, MeshStandardMaterial } from "three";
 import {
   BoxGeometry,
   DoubleSide,
   InstancedMesh,
+  Layers,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
   Raycaster,
+  Sphere,
   Vector3,
 } from "three";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
@@ -15,6 +17,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   cutOutline,
   cutPlane,
+  fitLights,
   hitModel,
   MODEL_PREVIEW_MAX_BYTES,
   ModelTooLargeError,
@@ -30,7 +33,7 @@ afterEach(() => {
 });
 
 /** A GLB of one triangle, whose picture and, when asked, whose points live at outside addresses. */
-function glb(outsideBuffer: boolean, changes = {}) {
+function glb(outsideBuffer: boolean, changes = {}, more = new Uint8Array()) {
   const json = JSON.stringify({
     asset: { version: "2.0" },
     scene: 0,
@@ -50,7 +53,7 @@ function glb(outsideBuffer: boolean, changes = {}) {
         max: [1, 1, 0],
       },
     ],
-    bufferViews: [{ buffer: 0, byteLength: 36 }],
+    bufferViews: [{ buffer: 0, byteLength: 36 + more.length }],
     buffers: [
       { byteLength: 36, ...(outsideBuffer ? { uri: "https://tracker.example/points.bin" } : {}) },
     ],
@@ -58,14 +61,15 @@ function glb(outsideBuffer: boolean, changes = {}) {
   });
   const text = new TextEncoder().encode(json.padEnd(Math.ceil(json.length / 4) * 4));
   const points = new Uint8Array(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
-  const bytes = new Uint8Array(12 + 8 + text.length + 8 + points.length);
+  const bytes = new Uint8Array(12 + 8 + text.length + 8 + points.length + more.length);
   const header = new DataView(bytes.buffer);
   const words = [0x46546c67, 2, bytes.length, text.length, 0x4e4f534a];
   for (const [index, word] of words.entries()) header.setUint32(index * 4, word, true);
   bytes.set(text, 20);
-  header.setUint32(20 + text.length, points.length, true);
+  header.setUint32(20 + text.length, points.length + more.length, true);
   header.setUint32(24 + text.length, 0x004e4942, true);
   bytes.set(points, 28 + text.length);
+  bytes.set(more, 28 + text.length + points.length);
   return bytes;
 }
 
@@ -91,7 +95,7 @@ it("shows a GLB without fetching the outside picture it names", async () => {
   const asked = watchRequests();
   const model = await readModel(glb(false), "model/gltf-binary");
   expect(modelParts(model)[0]!.triangles).toHaveLength(9);
-  expect(asked).toEqual(["data:,"]);
+  expect(asked).toEqual([]);
 });
 
 it("refuses a GLB whose points are at an outside address, without fetching them", async () => {
@@ -112,18 +116,45 @@ const sparse = (count: number) => ({
   },
 });
 
+const manyBytes = new Uint8Array(1_000_000);
+const bytesRead = { bufferView: 0, componentType: 5121, type: "VEC3" };
 it.each([
   ["in one place", glb(false, { accessors: [sparse(10_000_000)] })],
   ["a little at a time", glb(false, { accessors: Array(200).fill(sparse(30_000)) })],
   [
     "by reading its points again and again",
+    glb(false, { accessors: Array(2_000).fill({ ...bytesRead, count: 300_000 }) }, manyBytes),
+  ],
+  [
+    "by reading points far apart",
+    glb(
+      false,
+      {
+        accessors: Array.from({ length: 900 }, (_, count) => ({ ...bytesRead, count })),
+        bufferViews: [{ buffer: 0, byteLength: manyBytes.length, byteStride: 1_000 }],
+      },
+      manyBytes,
+    ),
+  ],
+  [
+    "by filling in the same points again and again",
+    glb(
+      false,
+      {
+        accessors: Array(2_000).fill({
+          ...sparse(300_000),
+          sparse: { ...sparse(1).sparse, count: 300_000 },
+        }),
+      },
+      manyBytes,
+    ),
+  ],
+  [
+    "by naming one long picture again and again",
     glb(false, {
-      accessors: Array(2_000).fill({
-        bufferView: 0,
-        componentType: 5121,
-        count: 3_000,
-        type: "VEC3",
-      }),
+      images: [{ uri: `data:image/png,${"x".repeat(1_000_000)}` }],
+      samplers: Array(200).fill({}),
+      textures: Array.from({ length: 200 }, (_, sampler) => ({ sampler, source: 0 })),
     }),
   ],
 ])("refuses a small GLB that asks for much memory %s", async (_, bytes) => {
@@ -147,6 +178,8 @@ const EFFECTS = {
   KHR_materials_transmission: { transmissionFactor: 1 },
   KHR_materials_volume: { thicknessFactor: 1 },
 };
+/** Three corners of which the last is far down the list of points. */
+const reaching = new Uint8Array(new Uint32Array([0, 1, 299_999]).buffer);
 const corners = (count: number) => ({ componentType: 5121, count, type: "SCALAR" });
 it.each([
   [
@@ -241,9 +274,75 @@ it.each([
     }),
   ],
   [
+    "GLB whose colors and copies make kinds of their own",
+    "model/gltf-binary",
+    glb(false, {
+      ...inScene(
+        Array.from({ length: 64 }, (_, mesh) => ({
+          mesh,
+          ...(mesh & 1 && {
+            extensions: {
+              EXT_mesh_gpu_instancing: {
+                attributes: { TRANSLATION: 1, ...(mesh & 2 && { _COLOR_0: 1 }) },
+              },
+            },
+          }),
+        })),
+      ),
+      accessors: [threePoints, sparse(3), { ...sparse(3), type: "VEC4" }],
+      materials: Array.from({ length: 8 }, (_, kind) => ({
+        extensions: Object.fromEntries(
+          Object.entries(EFFECTS).filter((_, bit) => (kind >> bit) & 1),
+        ),
+      })),
+      meshes: Array.from({ length: 64 }, (_, one) => ({
+        primitives: [{ attributes: { POSITION: 0, COLOR_0: one & 4 ? 2 : 1 }, material: one >> 3 }],
+      })),
+    }),
+  ],
+  [
     "GLB with very many bones",
     "model/gltf-binary",
-    glb(false, { accessors: [threePoints], skins: [{ joints: Array(40_000).fill(0) }] }),
+    glb(false, {
+      accessors: [threePoints],
+      nodes: [{ mesh: 0, skin: 0 }],
+      skins: [{ joints: Array(40_000).fill(0) }],
+    }),
+  ],
+  [
+    "GLB with very many lights",
+    "model/gltf-binary",
+    glb(false, {
+      ...inScene(Array(20_000).fill({ extensions: { KHR_lights_punctual: { light: 0 } } })),
+      extensions: { KHR_lights_punctual: { lights: [{ type: "point" }] } },
+    }),
+  ],
+  [
+    "GLB whose parts each reach through one long list of points",
+    "model/gltf-binary",
+    glb(
+      false,
+      {
+        accessors: [
+          sparse(300_000),
+          { bufferView: 1, componentType: 5125, count: 3, type: "SCALAR" },
+        ],
+        bufferViews: [
+          { buffer: 0, byteLength: 36 },
+          { buffer: 0, byteOffset: 36, byteLength: 12 },
+        ],
+        meshes: [{ primitives: Array(3_000).fill({ attributes: { POSITION: 0 }, indices: 1 }) }],
+      },
+      reaching,
+    ),
+  ],
+  [
+    "GLB whose parts share a long list of small whole numbers",
+    "model/gltf-binary",
+    glb(false, {
+      accessors: [{ ...sparse(300_000), componentType: 5122 }, corners(3)],
+      meshes: [{ primitives: Array(3_000).fill({ attributes: { POSITION: 0 }, indices: 1 }) }],
+    }),
   ],
   ["OBJ with an endless face", "model/obj", `f${" 1 2 3".repeat(4_000_000)}\n`],
   ["OBJ with an endless line", "model/obj", `l${" 1".repeat(3_000_000)}\n`],
@@ -294,20 +393,18 @@ it("goes only over what is drawn when many parts share one long list of points",
   for (const { geometry } of meshesIn(model)) expect(geometry.boundingSphere!.radius).toBe(0);
 });
 
-it.each(["model/obj", "model/stl"])(
-  "refuses a surface drawn over itself (%s)",
-  async (mimeType) => {
-    const three = ["0 0 0", "1 0 0", "0 1 0"];
-    const text =
-      mimeType === "model/obj"
-        ? `v ${three.join("\nv ")}\n${"f 1 2 3\n".repeat(10_000)}`
-        : `solid\n${`vertex ${three.join("\nvertex ")}\n`.repeat(10_000)}`;
-    const model = await readModel(new TextEncoder().encode(text), mimeType);
-    expect(() => modelBounds(model, modelParts(model))).toThrow(ModelTooLargeError);
-  },
-);
+it.each([
+  ["model/obj", "f 1 2 3\n"],
+  ["model/obj", "l 1 2 3\n"],
+  ["model/stl", "vertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\n"],
+])("refuses a model drawn over itself (%s, %s)", async (mimeType, one) => {
+  const points = mimeType === "model/obj" ? "v 0 0 0\nv 1 0 0\nv 0 1 0\n" : "solid\n";
+  const text = points + one.repeat(100_000);
+  const model = await readModel(new TextEncoder().encode(text), mimeType);
+  expect(() => modelBounds(model, modelParts(model))).toThrow(ModelTooLargeError);
+});
 
-it("reads a GLB without its notes, names, lights, cameras and unknown extensions", async () => {
+it("reads a GLB without its notes, names, cameras and unknown extensions", async () => {
   const asked = watchRequests();
   const note = "x".repeat(10_000);
   const extra = { name: note, extras: { note }, extensions: { MADE_UP: { note } } };
@@ -326,7 +423,7 @@ it("reads a GLB without its notes, names, lights, cameras and unknown extensions
   const model = await readModel(bytes, "model/gltf-binary");
   const kinds = new Set<string>();
   model.traverse(({ type }) => kinds.add(type));
-  expect([...kinds]).toEqual(["Group", "Mesh"]);
+  expect([...kinds]).toEqual(["Group", "Mesh", "PointLight"]);
   expect(JSON.stringify(model.toJSON())).not.toContain(note);
   const [mesh] = meshesIn(model);
   expect(Object.keys(mesh!.geometry.attributes)).toEqual(["position"]);
@@ -334,7 +431,7 @@ it("reads a GLB without its notes, names, lights, cameras and unknown extensions
   expect(asked).toEqual([]);
 });
 
-it("opens only the kinds of picture a GLB may hold", async () => {
+it("never opens a drawing as a picture, whatever a GLB calls it", async () => {
   const asked = watchRequests();
   vi.stubGlobal("URL", {
     createObjectURL: (blob: Blob) => `blob:${blob.type}`,
@@ -344,10 +441,12 @@ it("opens only the kinds of picture a GLB may hold", async () => {
     { uri: " data:image/svg+xml,<svg/>" },
     { uri: "DATA:image/svg+xml,<svg/>" },
     { bufferView: 0, mimeType: "image/svg+xml" },
+    { bufferView: 1, mimeType: "image/svg+xml", uri: "data:image/png," },
+    { bufferView: 2, mimeType: "image/" },
     { uri: "data:image/webp;base64,", mimeType: "image/webp" },
-    { bufferView: 0, mimeType: "image/jpeg" },
   ];
   const bytes = glb(false, {
+    bufferViews: Array(3).fill({ buffer: 0, byteLength: 36 }),
     images,
     textures: images.map((_, source) => ({ source })),
     materials: images.map((_, index) => ({ emissiveTexture: { index } })),
@@ -357,9 +456,214 @@ it("opens only the kinds of picture a GLB may hold", async () => {
   });
   await readModel(bytes, "model/gltf-binary");
   expect(asked.filter((address) => address !== "data:,").sort()).toEqual([
-    "blob:image/jpeg",
+    ...Array(3).fill("blob:image/png"),
     "data:image/webp;base64,",
   ]);
+});
+
+it.each([
+  ["a list cut from before its start", { bufferViews: [{ buffer: 0, byteLength: -4 }] }],
+  ["a list that ends past the file", { bufferViews: [{ buffer: 0, byteLength: 9_000 }] }],
+  ["more points than their bytes", { accessors: [{ ...threePoints, count: 4 }] }],
+  ["half a point", { accessors: [{ ...threePoints, count: 2.5 }] }],
+  ["points of an unknown kind", { accessors: [{ ...threePoints, componentType: 5130 }] }],
+  ["points that are no points", { accessors: [{ ...threePoints, type: "SCALAR" }] }],
+  ["corners that are no whole numbers", drawnBy({ indices: 0 })],
+  ["a part that is not there", { nodes: [{ mesh: 7 }] }],
+  ["a node that is not there", { nodes: [{ mesh: 0, children: [1] }] }],
+  ["a place of three numbers and a word", { nodes: [{ mesh: 0, rotation: [0, 0, 0, "1"] }] }],
+  [
+    "fewer bends than points",
+    { accessors: [threePoints, sparse(2)], ...drawnBy({ targets: [{ POSITION: 1 }] }) },
+  ],
+])("refuses a GLB with %s", async (_, changes) => {
+  watchRequests();
+  const bytes = glb(false, { accessors: [threePoints], ...changes });
+  await expect(readModel(bytes, "model/gltf-binary")).rejects.toThrow("GLB holds wrong");
+});
+
+it("leaves out what is wrong with a material and keeps the rest of it", async () => {
+  const asked = watchRequests();
+  const bytes = glb(false, {
+    accessors: [threePoints],
+    materials: [
+      {
+        alphaMode: "MADE_UP",
+        emissiveFactor: [1, "1", 1],
+        emissiveTexture: { index: 9 },
+        extensions: { KHR_materials_clearcoat: { clearcoatFactor: null }, KHR_materials_ior: 2 },
+        normalTexture: "one",
+        pbrMetallicRoughness: { baseColorFactor: [1, 0, 0, 1], roughnessFactor: { of: 1 } },
+      },
+    ],
+  });
+  const [mesh] = meshesIn(await readModel(bytes, "model/gltf-binary"));
+  const { color, emissive, roughness } = mesh!.material as MeshStandardMaterial;
+  expect([color.getHex(), emissive.getHex(), roughness]).toEqual([0xff0000, 0, 1]);
+  expect(asked).toEqual([]);
+});
+
+/** A GLB with something of everything the viewer shows. */
+const everything = {
+  accessors: [
+    threePoints,
+    { ...sparse(3), normalized: false },
+    { ...sparse(3), type: "VEC4" },
+    { ...sparse(3), type: "VEC2" },
+    { bufferView: 1, componentType: 5121, count: 3, type: "SCALAR" },
+    { componentType: 5126, count: 2, type: "MAT4" },
+    { componentType: 5121, count: 3, type: "VEC4" },
+  ],
+  bufferViews: [
+    { buffer: 0, byteLength: 36, byteStride: 12 },
+    { buffer: 0, byteOffset: 32, byteLength: 4 },
+  ],
+  extensions: {
+    KHR_lights_punctual: { lights: [{ type: "spot", intensity: 5, spot: { outerConeAngle: 1 } }] },
+  },
+  images: [{ uri: "data:image/png," }, { bufferView: 1, mimeType: "image/jpeg" }],
+  materials: [
+    {
+      alphaMode: "MASK",
+      emissiveFactor: [0, 0, 0],
+      extensions: EFFECTS,
+      normalTexture: { index: 1, scale: 1, texCoord: 1 },
+      pbrMetallicRoughness: {
+        baseColorFactor: [1, 0, 0, 1],
+        baseColorTexture: { index: 0, extensions: { KHR_texture_transform: { offset: [0, 1] } } },
+      },
+    },
+  ],
+  meshes: [
+    {
+      primitives: [
+        {
+          attributes: {
+            COLOR_0: 2,
+            JOINTS_0: 6,
+            NORMAL: 1,
+            POSITION: 0,
+            TEXCOORD_0: 3,
+            WEIGHTS_0: 2,
+          },
+          indices: 4,
+          material: 0,
+          targets: [{ NORMAL: 1, POSITION: 1 }],
+        },
+        { attributes: { POSITION: 0 }, mode: 2 },
+      ],
+      weights: [0.5],
+    },
+    { primitives: [{ attributes: { POSITION: 1, COLOR_0: 1 }, material: 0, mode: 5 }] },
+  ],
+  nodes: [
+    { children: [1, 2], mesh: 0, skin: 0, translation: [1, 2, 3], weights: [1] },
+    { extensions: { KHR_lights_punctual: { light: 0 } }, matrix: new Matrix4().toArray() },
+    {
+      extensions: { EXT_mesh_gpu_instancing: { attributes: { ROTATION: 2, TRANSLATION: 1 } } },
+      mesh: 1,
+    },
+  ],
+  samplers: [{ magFilter: 9728, wrapS: 33071 }],
+  skins: [{ inverseBindMatrices: 5, joints: [1, 2] }],
+  textures: [{ sampler: 0, source: 0 }, { source: 1 }],
+};
+
+/** The same numbers from zero up to one each time, for the same seed. */
+function randomFrom(seed: number) {
+  let state = seed;
+  return () => {
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+    return state / 2 ** 32;
+  };
+}
+
+/** Makes one value anywhere in `json` wrong, or names it `times` over. */
+function breakOne(json: object, random: () => number, times: number) {
+  const pick = <T>(list: T[]) => list[Math.floor(random() * list.length)]!;
+  const places: [Record<string, unknown>, string][] = [];
+  const walk = (one: object) => {
+    for (const [name, value] of Object.entries(one)) {
+      places.push([one as Record<string, unknown>, name]);
+      if (typeof value === "object" && value) walk(value);
+    }
+  };
+  walk(json);
+  const [holder, name] = pick(places);
+  const value = holder[name];
+  pick([
+    () => delete holder[name],
+    () => (holder[name] = pick<unknown>([null, "1", {}, [], true, [value], { 0: value }])),
+    () => (holder[name] = pick([-1, 0, 0.5, 2, 5, 255, 65_536, 2 ** 31, 1e15, 1e300, -1e300])),
+    // Both of two choices, or a value where another belongs.
+    () => Object.assign(holder, structuredClone(pick(places)[0])),
+    () => (holder[name] = structuredClone(pick(places)[0])),
+    () => Array.isArray(holder) && holder.push(...Array(times).fill(value)),
+    () => (holder[name] = Array(times).fill(value)),
+  ])();
+}
+
+it("opens or refuses a GLB with any of its values wrong", async () => {
+  const asked = watchRequests();
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.stubGlobal("URL", { createObjectURL: () => "blob:", revokeObjectURL: () => {} });
+  const whole = await readModel(glb(false, everything), "model/gltf-binary");
+  expect(modelParts(whole)).toHaveLength(2);
+  const random = randomFrom(1);
+  let opened = 0;
+  const tries = 250;
+  for (let left = tries; left > 0; left -= 1) {
+    const json = structuredClone(everything);
+    for (const times of [1_000, 10, 10].slice(Math.floor(random() * 3)))
+      breakOne(json, random, times);
+    const read = async () => {
+      const model = await readModel(glb(false, json), "model/gltf-binary");
+      const parts = modelParts(model);
+      return { model, parts, bounds: modelBounds(model, parts) };
+    };
+    const shown = await read().catch(() => null);
+    if (!shown) continue;
+    opened += 1;
+    const { model, parts, bounds } = shown;
+    const cut = { axis: 0, at: bounds.getCenter(new Vector3()).x, above: true } as const;
+    cutOutline(parts, cut);
+    hitModel(model, new Raycaster(new Vector3(0, 0, 9), new Vector3(0, 0, -1)), cutPlane(cut));
+    const drawn = parts.reduce((sum, { triangles }) => sum + triangles.length / 3, 0);
+    expect(drawn).toBeLessThan(15_000_000);
+  }
+  // Were all refused, or none, the search would prove nothing.
+  expect(opened).toBeGreaterThan(tries / 10);
+  expect(opened).toBeLessThan(tries * 0.9);
+  expect(asked.filter((address) => !/^(?:data:image|blob:)/.test(address))).toEqual([]);
+});
+
+it("dims the lights of a GLB until the model takes them, and keeps the strongest", async () => {
+  watchRequests();
+  const shining = (kinds: object[]) =>
+    glb(false, {
+      ...inScene([
+        { mesh: 0 },
+        ...kinds.map((_, light) => ({ extensions: { KHR_lights_punctual: { light } } })),
+      ]),
+      accessors: [threePoints],
+      extensions: { KHR_lights_punctual: { lights: kinds } },
+    });
+  const lightsOf = async (kinds: object[]) => {
+    const model = await readModel(shining(kinds), "model/gltf-binary");
+    fitLights(model, modelBounds(model, modelParts(model)).getBoundingSphere(new Sphere()));
+    return model.getObjectsByProperty("isLight", true) as Light[];
+  };
+  const sun = { type: "directional", intensity: 90_000 };
+  const [bright, dim] = await lightsOf([sun, { ...sun, intensity: 30_000 }]);
+  expect(bright!.intensity).toBeLessThan(3);
+  expect(bright!.intensity / dim!.intensity).toBeCloseTo(3);
+  const [weak] = await lightsOf([{ ...sun, intensity: 0.5 }]);
+  expect(weak!.intensity).toBe(0.5);
+  const many = await lightsOf(
+    Array.from({ length: 300 }, (_, intensity) => ({ ...sun, intensity })),
+  );
+  const drawn = many.filter(({ layers }) => layers.test(new Layers()));
+  expect(drawn).toEqual(many.slice(-8));
 });
 
 it("leaves out animations and scenes that are never shown", async () => {
