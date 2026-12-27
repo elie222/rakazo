@@ -12,7 +12,7 @@ priv struct Draft {
 priv struct State {
     approval_modes:std.json.Value = .Null
     builtin_tools:std.json.Value = .Null, open_path:str=""
-    access:Access=Access {}
+    access:Access=Access {}, origin:str="", server_input:str=""
     cloud:bool=false, code:bool=false, signing:bool=false, checking:bool=false
     rail_offset:f32=0.0, rail_max:f32=0.0, rail_until:u64=0, rail_from:f32=0.0, rail_delta:f32=0.0
     questions: Questions = Questions {}
@@ -107,6 +107,7 @@ priv fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             s.draft=m.label.clone()
             if s.members.len()>0 && s.mention.is_empty() {s.mentioning=s.draft.ends_with("@")}
         }
+        "server-input" => s.server_input=m.label.clone()
         "signup-name" => s.access.name=m.label.clone()
         "email" => s.email = m.label.clone()
         "password" => s.password = edit_password(s.password, m.label)
@@ -156,7 +157,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     let _ = sh.set_min_size(760.0, 540.0)
     let cfg = http.ClientReactorConfig.default().with_allow_http(!cloud).with_allow_private_ips(!cloud)
     let s = State {cloud}
-    read_access(mut s)
+    if !cloud {read_access(mut s)}
     let resources = std.sys.Env.var("BLOOD_BOT_ASSETS") ?? ""
     let reactions=std.sys.Fs.read("$resources/reactions.json") ?? {return 5}
     s.reactions=std.json.Value.parse(std.bytes.to_str(reactions.view_of()) ?? "") ?? {return 5}
@@ -239,7 +240,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         if !s.open_path.is_empty() {
             let path=std.mem.take(mut s.open_path)
             if cloud && s.signed && (path.starts_with("/app/") || path.starts_with("/app?")) {
-                if (try ui.desktop.open_url("https://app.rakazo.com$path")) is .Err(_) {
+                if (try ui.desktop.open_url("${s.origin}$path")) is .Err(_) {
                     if s.settings.section.is_empty() {s.error="Couldn’t open the browser."}
                     else {s.settings.error="Couldn’t open the browser."}
                 }

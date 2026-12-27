@@ -297,6 +297,11 @@ component App
         send signedIn = signUp(serverText, name, email, password, page.platform)
       else if password != ""
         send signedIn = signIn(serverText, email, password)
+  action pairPhone(link: string, confirmed: string)
+    if page.platform == "ios" and not authBusy and not session.signedIn
+      authError = ""
+      sentEpoch = formEpoch
+      send signedIn = pairPhone(link, confirmed)
   action signInDemo
     if not authBusy
       sentEpoch = formEpoch
@@ -795,7 +800,7 @@ component App
               SignIn(entry=e, mode=authMode, sent=emailSent, chooser=chooser, codeStep=codeSent, server=serverText,
                 name=name, email=email, password=password, code=code, options=signInOptions, platform=page.platform,
                 busy=authBusy, error=authError, editServer=editServer, editName=editName, editEmail=editEmail,
-                editPassword=editPassword, editCode=editCode, submit=submitAuth, signInDemo=signInDemo,
+                editPassword=editPassword, editCode=editCode, submit=submitAuth, signInDemo=signInDemo, pairPhone=pairPhone,
                 switchMode=switchAuthMode, chooseEmail=chooseEmail, backToChooser=backToChooser)
             else if welcoming
               WelcomeScreen(entry=e, welcome=welcome, modelsRevision=modelsChanged, go=follow, answered=welcomeAnswered,

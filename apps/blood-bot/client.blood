@@ -246,7 +246,7 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.draft = ""
         s.email = ""
         s.name = ""
-        s = State { cloud:s.cloud, access:s.access.clone(), reactions:s.reactions.clone(), workspace_apps:s.workspace_apps.clone(), approval_modes:s.approval_modes.clone(), builtin_tools:s.builtin_tools.clone(), dark: s.dark, generation: s.generation+1, serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone() }
+        s = State { cloud:s.cloud, origin:s.origin.clone(), access:s.access.clone(), reactions:s.reactions.clone(), workspace_apps:s.workspace_apps.clone(), approval_modes:s.approval_modes.clone(), builtin_tools:s.builtin_tools.clone(), dark: s.dark, generation: s.generation+1, serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone() }
         s.out.push(Request { key: "bye", path: "/api/auth/sign-out", body: "{}", space: "" })
         return true
     }

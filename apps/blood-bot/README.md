@@ -10,7 +10,11 @@ Press **⌘K** to search chats, actions, Spaces and settings. The account menu o
 
 ## Account access
 
-Blood reads the server’s sign-in options at launch. Where available, choose **Create account**, **Send a sign-in code** or **Send password reset link**. Complete email verification and password resets in your browser. The local demo discards new accounts when it closes.
+Run `pnpm blood-bot:cloud` to choose Rakazo Cloud or enter your own server’s HTTPS origin. For an existing server on this Mac, you can use a loopback address such as `http://127.0.0.1:3100`. Check the displayed address before signing in. Sign out and choose **Change server** to switch.
+
+![Choosing a server in Blood Bot](../../docs/screenshots/native/blood-servers.png)
+
+Blood reads the selected server’s sign-in options. Where available, choose **Create account**, **Send a sign-in code** or **Send password reset link**. Complete email verification and password resets in your browser. The local demo discards new accounts when it closes.
 
 ![Creating an account on the local server](../../docs/screenshots/native/blood-register.png)
 
@@ -18,7 +22,7 @@ Blood reads the server’s sign-in options at launch. Where available, choose **
 
 The [asset generator](../../packages/core/scripts/blood-bot-assets.mts) runs on each build. It reads the shared workspace routes, reaction choices, tool names, permission rules and approval mode transitions alongside the avatars and icons. Templates come from the server so creation uses the version you reviewed.
 
-Blood still has gaps. Lists with text and checkbox fields support adding and editing records. Other lists are read-only. Calendar can browse 30-day periods and mark editable events done or planned. Mail supports folders, read status and archiving. Composing still requires the web app. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Electron’s local server, phone pairing, live calls and desktop control shortcuts are unavailable.
+Blood still has gaps. Lists with text and checkbox fields support adding and editing records. Other lists are read-only. Calendar can browse 30-day periods and mark editable events done or planned. Mail supports folders, read status and archiving. Composing still requires the web app. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Blood cannot yet start or stop Electron’s local server, pair phones, make live calls or use desktop control shortcuts.
 
 Run `blood test` from this directory for offline tests, including generated retry histories using Blood’s `verify` package.
 
@@ -35,8 +39,9 @@ pnpm blood-bot:dev
 Choose **Sign in with demo account**. The launcher starts a temporary database and a local API with scripted replies. Quitting discards the session.
 
 - `pnpm blood-bot:verify` runs the Blood tests and captures screenshots of the native client.
+- After building the verification app, `bash apps/blood-bot/local.sh --verify --choose-server` tests server selection against a disposable local API.
 - `pnpm blood-bot:showcase --never-ask` runs a scripted demo with simulated Gmail and a test computer.
-- `pnpm blood-bot:cloud` connects to a real Rakazo account. Actions can change data and incur charges. Cloud mode uses macOS curl for HTTPS and starts signed out.
+- `pnpm blood-bot:cloud` connects to a real Rakazo account. Actions can change data and incur charges. It starts signed out and uses macOS curl. HTTP is restricted to loopback.
 
 ## Benchmarks
 

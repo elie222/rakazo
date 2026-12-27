@@ -13,6 +13,7 @@ import type { ModelEmulatorStep } from "../model-emulator.js";
 import { startDelayProxy } from "../performance/delay-proxy.js";
 import { STREAM_END, STREAMED_REPLY, streamChunks } from "../performance/web-chat-fixture.js";
 import { rpc } from "../screenshots/ios-screenshot-seed.js";
+import { verifyRegistration, verifyServer } from "./access.js";
 import { measureReopens, sampleClient } from "./benchmark.js";
 import { demoSteps, post, requests, seedWorkspace } from "./demo.js";
 import { saveFrame, writeGallery } from "./screenshots.js";
@@ -83,11 +84,12 @@ export async function verify(
       }
     },
   });
+  const chooseServer = process.argv.includes("--choose-server");
   const start = performance.now();
   const child = spawn("apps/blood-bot/build/Verify.app/Contents/MacOS/BloodBot", [], {
     env: {
       PATH: process.env.PATH,
-      BLOOD_BOT_PORT: new URL(proxy.url).port,
+      ...(chooseServer ? { BLOOD_BOT_CLOUD: "1" } : { BLOOD_BOT_PORT: new URL(proxy.url).port }),
       BLOOD_BOT_ASSETS: "apps/blood-bot/build/Verify.app/Contents/Resources",
       BLOOD_BOT_OUTPUT: dir,
       BLOOD_BOT_FIXTURE: fixture,
@@ -171,6 +173,14 @@ export async function verify(
   const rss = () => sampleClient(child.pid).rssMiB;
   try {
     console.log("Evidence", dir);
+    const access = { click, has, shown, shot, send, wait };
+    if (chooseServer) {
+      await verifyServer(access, proxy.url, () => frame.connected && inChat("three headlines"));
+      send({ quit: true });
+      assert.equal((await exit)[0], 0);
+      await writeGallery(dir, screenshots);
+      return;
+    }
     await wait("sign in", () => has("Sign in with demo account"));
     if (mailbox) {
       await solo(apiUrl, headers, mailbox, {
@@ -971,18 +981,7 @@ export async function verify(
     await click("Account menu", () => has("Sign out"));
     await click("Sign out", () => has("Sign in with demo account"));
     assert(!frame.streams.some((key) => key.endsWith("/live") || key.endsWith("/notices")));
-    await click("Create account", () => has("Back to sign in"));
-    await shot("create-account");
-    for (const [field, text] of Object.entries({
-      name: "Reader",
-      email: "reader@example.test",
-      password: "local-example-only",
-    })) {
-      send({ field: `account-${field}`, text });
-      await wait("registration form", () => has("Create account"));
-    }
-    await click("Create account", () => shown("Create your first bot") && !has("Scout"));
-    await shot("new-account");
+    await verifyRegistration(access);
     send({ quit: true });
     const [code] = await exit;
     assert.equal(code, 0);

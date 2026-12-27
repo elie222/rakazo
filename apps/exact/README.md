@@ -6,6 +6,12 @@ TypeScript.
 One source builds a native iOS app, a native macOS app and a web app. It talks to the same API as
 the other clients.
 
+On iOS, choose **Pair with computer** on the sign-in screen, paste the pairing link from
+the desktop app and check the server before signing in. Use an HTTPS server address.
+Exact's network permissions block plain HTTP connections to another device.
+
+<img src="../../docs/screenshots/native/exact-pairing.png" alt="Confirming a pairing server on iPhone" width="240">
+
 This is a first version. It covers the core: sign in to a server (with email and a password or an emailed code, or a
 sign-in provider the server lists, or create an account there, or ask for a password reset email),
 a new account's welcome (the signup survey, a first model, then its first bot), opening invite,

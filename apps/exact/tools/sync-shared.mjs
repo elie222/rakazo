@@ -67,6 +67,7 @@ const SCOPE = "rakazo-shared";
 const TYPES_ONLY = { contracts: "contracts/src/index" };
 const CODE = {
   "network-host": "contracts/src/clients/network-host",
+  "phone-pairing": "contracts/src/clients/phone-pairing",
   computer: "contracts/src/computers/computer",
   "user-device-client": "core/src/devices/user-device-client",
   groups: "contracts/src/spaces/groups",
