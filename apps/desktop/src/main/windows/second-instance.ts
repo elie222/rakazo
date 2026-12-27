@@ -30,7 +30,7 @@ export function revealSecondInstanceWindow(win: BrowserWindow): void {
 
 /** Listen before Electron is ready so macOS can deliver cold-start links. */
 export function registerDeepLinkHandlers(
-  app: Pick<App, "on">,
+  app: Pick<App, "on"> & Partial<Pick<App, "relaunch">>,
   {
     initialArgv,
     isOpening,
@@ -51,6 +51,7 @@ export function registerDeepLinkHandlers(
 ) {
   let pending = extractDeepLinkFromArgv(initialArgv);
   let startupReady = false;
+  let relaunchScheduled = false;
   let ask = initialArgv.includes(POINT_ASK_ARGUMENT);
   let pointAsk: (() => void) | undefined;
 
@@ -94,7 +95,17 @@ export function registerDeepLinkHandlers(
   }
 
   function receive(link: ParsedDeepLink | null) {
-    if (desktop.quitting) return;
+    if (desktop.quitting) {
+      if (
+        !relaunchScheduled &&
+        !desktop.installingUpdate &&
+        !desktop.desktopUpdater?.isInstalling()
+      ) {
+        relaunchScheduled = true;
+        app.relaunch?.();
+      }
+      return;
+    }
     if (link?.pageServer) {
       pending = link;
       applyPending();
