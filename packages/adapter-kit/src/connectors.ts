@@ -39,8 +39,10 @@ export type OutgoingDraftDescriptor = {
 } & (
   | {
       kind: "email" | "message";
-      keys: { to: string; body: string; subject?: string };
+      keys: { to: string; body: string; subject?: string; cc?: string; bcc?: string };
       recipientAlias?: string;
+      /** True when the underlying tool accepts only one email in `keys.to`. */
+      singleRecipient?: true;
     }
   | {
       kind: "post";
