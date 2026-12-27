@@ -186,15 +186,36 @@ describe("reading a routine's saved script", () => {
       expect(await activity()).toBeNull();
     }
   });
-  it("shows a script naming a Google Sheet by its ID, not one holding a known token", async () => {
-    const sheet = "return { spreadsheet_id: '1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms' }";
-    const token = `return 'ghp_${"a1B2".repeat(10)}'`;
-    for (const code of [sheet, token]) {
-      const { result, activity } = read([{ code }]);
-      const expected = code === sheet ? code : null;
-      expect((await result())?.code).toBe(expected);
-      expect(await activity()).toBe(expected);
-    }
+  const token = `ghp_${"a1B2".repeat(10)}`;
+  it.each([
+    ["a Google Sheet ID", "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms", true],
+    ["a Notion ID", "1429989fe8ac4effbc8f57f56486db54", true],
+    ["a known token", token, false],
+    ["a known token in a Basic header", `Basic ${btoa(`bob:${token}`)}`, false],
+    ["a known token in hex", Buffer.from(token).toString("hex"), false],
+  ])("decides on both reads whether to show a script holding %s", async (_name, value, shown) => {
+    const code = `return '${value}'`;
+    const { result, activity } = read([{ code }]);
+    expect((await result())?.code).toBe(shown ? code : null);
+    expect(await activity()).toBe(shown ? code : null);
+  });
+  it("shows the runs without the script when a store hangs past the shared limit", async () => {
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    const { result, credentials, store } = read([{}]);
+    credentials.mockResolvedValue([item("login"), item("command")]);
+    store.load.mockImplementation(
+      (_ref: string, context: { signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          context.signal?.addEventListener("abort", () => reject(context.signal?.reason));
+        }),
+    );
+    const reading = result();
+    await vi.waitFor(() => expect(store.load).toHaveBeenCalled());
+    limit.abort(new DOMException("too slow", "TimeoutError"));
+    expect(await reading).toMatchObject({ code: null, replay: { replied: false } });
+    expect(timeout.mock.calls).toEqual([[5_000]]);
+    timeout.mockRestore();
   });
   it("stops asking an unreachable store after its first outage", async () => {
     const { result, credentials, store } = read([{}]);

@@ -14,6 +14,9 @@ type Owner = { spaceId: string; userId: string };
 type Script = { code: string; connectorTools?: Record<string, string> };
 export type ScriptStore = Pick<SecretStore, "load">;
 
+// The phone gives up on the whole routine history after 8 seconds.
+const VAULT_READ_LIMIT_MS = 5_000;
+
 /** The code with its quoted pieces joined and its character escapes read, as running it would. */
 function plainCode(code: string): string {
   return code
@@ -23,6 +26,16 @@ function plainCode(code: string): string {
       (_match, x, u, point, percent, char) =>
         char ?? String.fromCharCode(Number.parseInt(x ?? u ?? point ?? percent, 16)),
     );
+}
+
+/** The code as written, as running it would read it, and its base64 and hex pieces decoded. */
+function readingsOf(code: string): string[] {
+  const plain = plainCode(code);
+  const encoded = [...new Set(plain.match(/[\w+/-]{8,}/g))].map((text) => text.replace(/^0x/i, ""));
+  const decoded = (["base64", "hex"] as const).map((encoding) =>
+    encoded.map((text) => Buffer.from(text, encoding).toString()).join("\n"),
+  );
+  return [code, plain, ...decoded];
 }
 
 const lettersAndDigits = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -37,14 +50,7 @@ const longEnough = (value: string) => value.length >= MIN_REDACTED_HIDDEN_VALUE_
 export function secretFinder(secrets: string[]): (script: Script) => boolean {
   const bare = secrets.map(lettersAndDigits).filter(longEnough);
   return (script) => {
-    const plain = plainCode(script.code);
-    const encoded = [...new Set(plain.match(/[\w+/-]{8,}/g))].map((text) =>
-      text.replace(/^0x/i, ""),
-    );
-    const decoded = (["base64", "hex"] as const).map((encoding) =>
-      encoded.map((text) => Buffer.from(text, encoding).toString()).join("\n"),
-    );
-    const readings = [script.code, plain, ...decoded];
+    const readings = readingsOf(script.code);
     return (
       containsSecret([readings, script.connectorTools ?? null], secrets) ||
       containsSecret(readings.map(lettersAndDigits), bare)
@@ -56,13 +62,16 @@ export function secretFinder(secrets: string[]): (script: Script) => boolean {
  * The values every run of this owner hides, read as a run reads them: a damaged item is logged and
  * left out. Throws while the vault can't be reached, which a run starts without noticing when an
  * outside store keeps the values; after one outage the store is not asked for the other items.
+ * A store that needs longer than the limit for all of them counts as out of reach.
  */
 export async function savedSecrets(prisma: PrismaClient, store: ScriptStore, owner: Owner) {
+  const signal = AbortSignal.timeout(VAULT_READ_LIMIT_MS);
   let outage: unknown;
   const watched: ScriptStore = {
     load: async (ciphertext, context) => {
       if (outage) throw outage;
-      return store.load(ciphertext, context).catch((error: unknown) => {
+      const item = typeof context === "string" ? { recordId: context } : context;
+      return store.load(ciphertext, { ...item, signal }).catch((error: unknown) => {
         if (!isUnreadableVaultValue(error)) outage = error;
         throw error;
       });
@@ -85,7 +94,7 @@ export function scriptSource(load: () => Promise<string[]>) {
   let finder: Promise<ReturnType<typeof secretFinder> | undefined> | undefined;
   return async (code: string | null) => {
     if (!code) return null;
-    if ([code, plainCode(code)].some(looksLikeCredential)) return null;
+    if (readingsOf(code).some(looksLikeCredential)) return null;
     finder ??= bestEffort(
       "script.load_secrets",
       load().then((secrets) => secretFinder(secrets.filter(longEnough))),
