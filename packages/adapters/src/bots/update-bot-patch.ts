@@ -2,7 +2,9 @@ import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
   ComputerModeSchema,
+  canonicalBuiltinToolName,
   DisabledBuiltinToolsSchema,
+  isBuiltinToolName,
   UpdateBotInput,
 } from "@rakazo/contracts";
 import { argumentGiven } from "@rakazo/core";
@@ -118,6 +120,11 @@ export function parseBotSettingsPatch(
         ...new Set(disableTools.map((name) => (typeof name === "string" ? name.trim() : name))),
       ].filter((name) => !bot.disabledBuiltinTools.includes(name))
     : [];
+  for (const name of added) {
+    if (typeof name === "string" && !isBuiltinToolName(canonicalBuiltinToolName(name))) {
+      return { error: `disableTools: Unknown built-in tool: ${name}` };
+    }
+  }
   const given = (key: string) => (argumentGiven(args[key]) ? args[key] : undefined);
   const parsed = UpdateBotInput.safeParse({
     botId: bot.id,

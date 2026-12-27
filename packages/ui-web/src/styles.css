@@ -210,20 +210,14 @@
   0%,
   100% {
     transform: scale(1);
-    filter: brightness(1);
   }
   50% {
     transform: scale(1.07);
-    filter: brightness(1.12);
   }
 }
 
 .rakazo-bot-avatar-picture {
   box-shadow: 0 2px 5px rgb(0 0 0 / 0.5);
-}
-
-.rakazo-bot-avatar-ring-working {
-  filter: drop-shadow(0 0 4px var(--status-working));
 }
 
 .rakazo-bot-avatar[data-working="true"] .rakazo-bot-avatar-picture {

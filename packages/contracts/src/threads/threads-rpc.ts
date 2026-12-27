@@ -13,6 +13,7 @@ import { CalendarResponse } from "../personal-calendar/personal-calendar.js";
 import { botId } from "../rpc/inputs.js";
 import { SpaceChangeKind } from "../spaces/space.js";
 import { CodeModeActivity } from "./code-mode.js";
+import { DashboardListInputSchema, DashboardListOutputSchema } from "./dashboard.js";
 import { ProductEventSchema } from "./events.js";
 import {
   ExternalConversationAsksSchema,
@@ -22,7 +23,7 @@ import {
 import { MessageReactionSchema } from "./reactions.js";
 import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
-import { CartItemSchema, PinnedMessageSchema } from "./thread-message.js";
+import { CartItemSchema, PinnedMessageSchema, ThreadMessageSchema } from "./thread-message.js";
 import {
   chatTarget,
   threadSendInput,
@@ -73,6 +74,15 @@ const ANSWERS_OR_DISMISSES = "Send either an answer or a dismissal";
 
 const externalConversationTarget = z.object({ externalConversationId: Id });
 const cartTarget = chatTarget.safeExtend({ expectedThreadId: Id });
+
+export const NotificationResumeReason = z.enum([
+  "initial",
+  "no_checkpoint",
+  "query_error",
+  "query_fetching",
+  "query_error_and_fetching",
+]);
+export type NotificationResumeReason = z.infer<typeof NotificationResumeReason>;
 
 export const threadsRpc = {
   threads: {
@@ -146,6 +156,17 @@ export const threadsRpc = {
     diagnose: oc
       .input(chatTarget.safeExtend({ messageId: Id.optional(), expectedThreadId: Id.optional() }))
       .output(z.string().nullable()),
+    replies: oc
+      .input(
+        chatTarget.safeExtend({ messageId: Id, before: z.number().int().nonnegative().optional() }),
+      )
+      .output(
+        z.object({
+          messages: z.array(ThreadMessageSchema),
+          runIds: z.array(Id),
+          nextCursor: z.number().nullable(),
+        }),
+      ),
     pins: oc.input(chatTarget).output(z.array(PinnedMessageSchema)),
     createReplyPage: oc
       .input(chatTarget.safeExtend({ messageId: Id }))
@@ -318,26 +339,42 @@ export const threadsRpc = {
      * says `spaces.list` may have changed, `computerUpdates` that `computer.updates` may have,
      * `runs` that `runs.list` and `routines.history` may have, `routines` that `routines.list`
      * may have, and `organizations` that `organizations.list` and `organizations.members.list`
-     * may have; each is sent once when the stream opens.
+     * may have; each is sent on open unless a cursor covers it.
      */
-    subscribe: oc.input(z.object({ desktopAlerts: z.literal(true).optional() }).optional()).output(
-      eventIterator(
-        z.object({
-          type: z.enum([
-            "alert",
-            "roster",
-            ...SpaceChangeKind.options,
-            "organizations",
-            "heartbeat",
-          ]),
-          /** On a roster signal: the member's own state may have changed, not just shared data. */
-          own: z.boolean().optional(),
-          alert: ChatAlertSchema.optional(),
-          /** Only chat events contributed to this roster signal. */
-          chatOnly: z.literal(true).optional(),
-        }),
+    subscribe: oc
+      .input(
+        z
+          .object({
+            desktopAlerts: z.literal(true).optional(),
+            cursor: z.string().max(128).optional(),
+            resume: z
+              .object({
+                attempt: z.number().int().min(0).max(1_000_000).optional(),
+                reason: NotificationResumeReason.optional(),
+              })
+              .optional(),
+          })
+          .optional(),
+      )
+      .output(
+        eventIterator(
+          z.object({
+            type: z.enum([
+              "alert",
+              "roster",
+              ...SpaceChangeKind.options,
+              "organizations",
+              "heartbeat",
+            ]),
+            cursor: z.string().optional(),
+            /** On a roster signal: the member's own state may have changed, not just shared data. */
+            own: z.boolean().optional(),
+            alert: ChatAlertSchema.optional(),
+            /** Only chat events contributed to this roster signal. */
+            chatOnly: z.literal(true).optional(),
+          }),
+        ),
       ),
-    ),
     subscribeCalls: oc.output(
       eventIterator(
         z.object({
@@ -445,5 +482,9 @@ export const threadsRpc = {
           .refine(answersOrDismisses, ANSWERS_OR_DISMISSES),
       )
       .output(z.object({ ok: z.literal(true) })),
+  },
+  dashboard: {
+    /** Pending and recently resolved interactive approval/question cards across visible bots. */
+    list: oc.input(DashboardListInputSchema).output(DashboardListOutputSchema),
   },
 };

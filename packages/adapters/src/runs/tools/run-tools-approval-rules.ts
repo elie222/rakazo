@@ -34,7 +34,6 @@ import { z } from "zod";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import { isLazyCatalogControlRoute } from "../../tools/lazy-tool-catalog.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { isRunTainted } from "../assembly/run-context.js";
 import { isSubagentToolExecution } from "../lifecycle/run-effects.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 
@@ -248,8 +247,14 @@ export async function prepareApprovalRuleSuggestion(
     };
   const now = currentEffect(shown);
   const mode = preference ? approvalModeFromPreference(preference) : undefined;
-  // Never ask honours only blocks, so any other rule, or removing one, would change nothing.
-  if (mode === "never" && (effect ? !approvalRuleApplies(mode, effect) : now !== "deny"))
+  const awayMode = preference?.awayMode;
+  // Never ask honours only blocks, unless "When you're away" uses Auto or Ask.
+  if (
+    mode === "never" &&
+    (effect
+      ? !approvalRuleApplies(mode, effect, awayMode)
+      : now !== "deny" && !approvalRuleApplies(mode, "always_allow", awayMode))
+  )
     return {
       code: "approval_rule_never_ask",
       error:
@@ -259,13 +264,6 @@ export async function prepareApprovalRuleSuggestion(
     return {
       code: "approval_rule_unchanged",
       error: `Nothing to change for ${label}: ${NOW[now]}. Tell the user it is already set that way.`,
-    };
-  // A page, email or tool result could have asked for a looser rule; only the user can.
-  if (LOOSENESS[effect ?? "default"] > LOOSENESS[now] && (await isRunTainted(ctx)))
-    return {
-      code: "approval_rule_outside_content",
-      error:
-        "This conversation already holds tool results or outside content, so it cannot suggest loosening a rule. Tell the user they can change it in Settings → Approvals.",
     };
   const why = reason ? redactSecrets(reason, ctx.secrets).replace(/\s+/g, " ").trim() : "";
   return {
@@ -320,7 +318,10 @@ async function suggestApprovalRule(ctx: RunContext, call: ToolCall) {
       if (
         preference &&
         approvalModeFromPreference(preference) === "never" &&
-        (effect ? !approvalRuleApplies("never", effect) : currentEffect(current) !== "deny")
+        (effect
+          ? !approvalRuleApplies("never", effect, preference.awayMode)
+          : currentEffect(current) !== "deny" &&
+            !approvalRuleApplies("never", "always_allow", preference.awayMode))
       )
         throw new ApprovalRulesChangedError();
       if (effect)

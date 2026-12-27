@@ -7,5 +7,5 @@ export const TASK_CATALOG_GUIDANCE = [
   "For an existing task, routine or skill, first call task_catalog and use the exact returned id/name.",
   "For an open task, do the work, verify the result, then use scratchpad_update with status done.",
   "After schedule_create, call schedule_list and report success only when the routine is present. Change an existing routine with schedule_update (promptEdits for part of a long prompt), not cancel and recreate, and report the change and timing it returns.",
-  "If a tool returns an error, never repeat the same call with the same arguments. Correct the specific field once; if that fails, stop and explain the blocker. A different command is not a retry.",
+  "After a tool error, correct bad input once or retry a transient read once. If still blocked, continue independent work and report the gap. Never bypass a refusal or repeat an action with an uncertain outcome.",
 ].join("\n");

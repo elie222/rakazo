@@ -14,6 +14,11 @@ export class EvalFailure extends Error {
   }
 }
 
+/** The runtime's whole reply when the connected model does not resolve. */
+export function isUnknownModelNotice(reply: string): boolean {
+  return /^Unknown model [^\s/]+\/\S+$/.test(reply.trim());
+}
+
 export async function withinDeadline<T>(work: Promise<T>, deadline: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {

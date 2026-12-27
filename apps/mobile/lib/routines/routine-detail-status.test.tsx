@@ -237,7 +237,13 @@ it("adds a webhook, makes the bot's key on save, then saves the trigger", async 
   await press("Save");
   expect(state.saveBotRoutine).toHaveBeenCalledWith(
     "bot-1",
-    { update: { routineId: "routine-1", webhookEnabled: true } },
+    {
+      update: {
+        routineId: "routine-1",
+        expectedSubscriptions: [],
+        subscriptions: [{ kind: "webhook" }],
+      },
+    },
     { addsWebhook: true },
   );
 });
@@ -264,12 +270,18 @@ it("confirms before removing a chat app whose message filter would go with it", 
   await press("Save");
   expect(state.saveBotRoutine).toHaveBeenCalledWith(
     "bot-1",
-    { update: { routineId: "routine-1", messageProvider: null } },
+    {
+      update: {
+        routineId: "routine-1",
+        expectedSubscriptions: [{ kind: "chat", provider: "slack", contains: ["invoice"] }],
+        subscriptions: [],
+      },
+    },
     { addsWebhook: false },
   );
 });
 
-it("turns Use my computer off when a webhook is added, revoking its approval", async () => {
+it("keeps Use my computer on when a webhook is added", async () => {
   const approved = { ...routine, useComputer: true };
   state.useBotRoutines.mockReturnValue({ routines: [approved] });
   await act(async () => root.render(createElement(RoutineDetail)));
@@ -278,7 +290,13 @@ it("turns Use my computer off when a webhook is added, revoking its approval", a
   await press("Save");
   expect(state.saveBotRoutine).toHaveBeenCalledWith(
     "bot-1",
-    { update: { routineId: "routine-1", webhookEnabled: true, useComputer: false } },
+    {
+      update: {
+        routineId: "routine-1",
+        expectedSubscriptions: [],
+        subscriptions: [{ kind: "webhook" }],
+      },
+    },
     { addsWebhook: true },
   );
 });

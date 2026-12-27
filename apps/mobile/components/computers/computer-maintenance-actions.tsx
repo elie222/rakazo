@@ -104,6 +104,7 @@ export function useComputerMaintenanceRows(
   const pending = repair.pending;
 
   const action = computerRepairAction(computer);
+  if (action === "reset" && computer.canControl === false) return [];
 
   function run() {
     if (botId && !busy) repair.run({ botId, action });

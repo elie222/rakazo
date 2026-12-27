@@ -17,6 +17,7 @@ type Frame = {
   type: "alert" | "roster" | "organizations" | "heartbeat";
   alert?: ChatAlert;
   chatOnly?: boolean;
+  cursor?: string;
 };
 
 class FakeNotification {
@@ -200,13 +201,13 @@ describe("useBrowserNotifications chat alerts", () => {
     expect(FakeNotification.shown[0]?.options.silent).toBe(true);
   });
 
-  it("plays only desktop attention alerts after the preference changes", async () => {
+  it("plays desktop alerts for all kinds when notification sounds are enabled", async () => {
     vi.stubGlobal("rakazoDesktop", {});
     await open({ botId: "bot-a" });
     await open({ botId: "bot-a", notificationSounds: true });
     await send({ kind: "completion" });
     await send({ kind: "takeover" });
-    expect(FakeNotification.shown.map(({ options }) => options.silent)).toEqual([true, false]);
+    expect(FakeNotification.shown.map(({ options }) => options.silent)).toEqual([false, false]);
     expect(streams).toHaveLength(1);
   });
 
@@ -318,10 +319,15 @@ describe("useBrowserNotifications chat alerts", () => {
   it("reconnects after the stream drops", async () => {
     vi.useFakeTimers();
     await open({ botId: "bot-a" });
+    streams[0]!.push({ type: "heartbeat", cursor: "checkpoint" });
     streams[0]!.fail(new Error("network"));
     await flush();
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(streams).toHaveLength(2);
+    expect(subscribe).toHaveBeenLastCalledWith(
+      { cursor: "checkpoint", resume: { attempt: 1 } },
+      expect.anything(),
+    );
     await send({});
     expect(shown()).toHaveLength(1);
   });
@@ -721,7 +727,10 @@ describe("useBrowserNotifications desktop push", () => {
       },
     });
     await open({ botId: "bot-a" });
-    expect(subscribe).toHaveBeenLastCalledWith({ desktopAlerts: true }, expect.anything());
+    expect(subscribe).toHaveBeenLastCalledWith(
+      { desktopAlerts: true, cursor: "", resume: { attempt: 0, reason: "initial" } },
+      expect.anything(),
+    );
     expect(registerDesktopPush).toHaveBeenCalledWith({ token: "d".repeat(64) });
     // The Space travels with it: the shell switches Space when it is not its own.
     expect(openChat).toHaveBeenCalledWith({

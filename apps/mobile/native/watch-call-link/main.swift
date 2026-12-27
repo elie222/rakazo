@@ -22,7 +22,7 @@ final class FakeSocket: WatchCallSocket {
 
   func send(_ text: String) {
     let message = try! JSONSerialization.jsonObject(with: Data(text.utf8)) as! [String: Any]
-    let details = ["token", "seq", "payload", "received"].compactMap { message[$0].map { "\($0)" } }
+    let details = ["token", "seq", "payload", "received", "ms", "lateMs"].compactMap { message[$0].map { "\($0)" } }
     budget = min(256 * 1024, budget + (clock() - budgetAt) * 128 * 1024)
     budgetAt = clock()
     if Double(text.utf8.count) > budget { refused += 1 } else { budget -= Double(text.utf8.count) }
@@ -111,6 +111,17 @@ do {
   back.fail()
   call.newest.open()
   expect(call.newest.sent, ["return t 7", "audio 4 d", "audio 5 e", "alive 7"])
+}
+
+// Reports a gap the caller heard, but not over a connection that is being taken back.
+do {
+  let call = Call.ready()
+  call.link.reportGap(ms: 180, lateMs: 30)
+  expect(call.newest.sent, ["gap 180 30"])
+  call.newest.fail()
+  call.newest.open()
+  call.link.reportGap(ms: 90, lateMs: 90)
+  expect(call.newest.sent, ["return t 0", "alive 0"])
 }
 
 // Notices a silent connection in two seconds, and no sooner on a slow one.

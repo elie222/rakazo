@@ -88,3 +88,35 @@ export function serviceTarget(settings: Record<string, string>, defaultMode?: "c
   // Clients drop trailing slashes, so they name the same server.
   return `${mode ?? ""} ${settings.baseUrl?.trim().replace(/\/+$/, "") ?? ""}`;
 }
+
+export function withNoteIndex(definition: MemoryProviderDefinition): MemoryProviderDefinition {
+  return {
+    ...definition,
+    settings: {
+      ...definition.settings,
+      fields: [
+        ...definition.settings.fields,
+        {
+          key: "indexNotes",
+          kind: "toggle",
+          required: true,
+          default: "false",
+          advanced: true,
+          label: "Send new durable notes for search",
+          description: "The provider keeps copies even after you edit or delete notes in Rakazo.",
+        },
+      ],
+    },
+    async prepare(settings, credentials, options) {
+      const prepared = await definition.prepare(settings, credentials, options);
+      if (settings.indexNotes === "true") prepared.settings.indexNotes = "true";
+      return prepared;
+    },
+    create(settings, credentials, version) {
+      const provider = definition.create(settings, credentials, version);
+      return settings.indexNotes === "true"
+        ? Object.assign(provider, { indexNotes: true })
+        : provider;
+    },
+  };
+}

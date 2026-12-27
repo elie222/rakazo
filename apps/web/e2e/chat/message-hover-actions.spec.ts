@@ -351,6 +351,8 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
 
   await parentPreview.click();
   await expect(parentRow).toBeInViewport();
+  await page.getByTestId("chat-header").getByRole("button", { name: "Back", exact: true }).click();
+  await expect(parentPreview).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await botRow.scrollIntoViewIfNeeded();

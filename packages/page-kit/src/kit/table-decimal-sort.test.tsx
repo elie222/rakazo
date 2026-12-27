@@ -90,6 +90,34 @@ it("preserves sign, percent and magnitude suffixes with decimal commas", () => {
   expect(view.order()).toEqual(["negative", "fraction", "percent", "currency", "thousands"]);
 });
 
+it("sorts dot-grouped whole numbers as thousands where the comma is the decimal mark", () => {
+  const view = mount("de-DE", [
+    ["millions", "1.234.567"],
+    ["small", "20"],
+    ["currency", "€12.500"],
+    ["negative", "-1.500"],
+    ["thousands", "1.234"],
+    ["decimal", "999,5"],
+    ["english-decimal", "0.125"],
+    ["magnitude", "1.125k"],
+    ["percent", "3.125%"],
+    ["wrapped-number", { text: 1.234, tone: "danger" }],
+  ]);
+  view.sort();
+  expect(view.order()).toEqual([
+    "negative",
+    "english-decimal",
+    "wrapped-number",
+    "percent",
+    "small",
+    "decimal",
+    "magnitude",
+    "thousands",
+    "currency",
+    "millions",
+  ]);
+});
+
 it("keeps standard English numbers, text, and blank values in their previous order", () => {
   const view = mount("en-US", [
     ["grouped", "1,234"],

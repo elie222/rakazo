@@ -172,6 +172,8 @@ function RoutineShot() {
     webhookEnabled: false,
     githubEnabled: false,
     messageProvider: null,
+    spaceEvents: [],
+    appTriggers: [],
     emailSenders: null,
     eventContains: {},
     savedEventFilters: {},
