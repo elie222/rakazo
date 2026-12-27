@@ -63,7 +63,7 @@ Two things to know before you turn maps on:
 
 - A harmful page can pass a little text to the map server through the places it asks for. A page can
   hold what its reader typed or data read as that reader, so choose a map server you trust. One
-  reader's address can ask for 400 files a minute and 2,000 a day from each API process.
+  reader's address can ask for 400 files a minute and 10,000 a day from each API process.
 - Anyone who can reach your server can read map files without signing in, within the same limits.
   They count against your account at the map server.
 

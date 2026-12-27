@@ -9,10 +9,11 @@ import { throttleKey, windowCounter } from "./window-counter.js";
 const MINUTE_MS = 60_000;
 /**
  * Scrolling through a page with twenty maps reads some 310 files. A page chooses which tiles it
- * reads, so every tile can carry a few letters to the map server: no more than reading needs.
+ * reads, so every tile can carry a few letters to the map server: little more than reading needs.
+ * The day is for everyone behind one address, such as an office.
  */
 const FILES_PER_IP_PER_MINUTE = 400;
-const FILES_PER_IP_PER_DAY = 2000;
+const FILES_PER_IP_PER_DAY = 10_000;
 const TIMEOUT_MS = 10_000;
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 /** Tile addresses carry the version of the map data, which a source replaces as it updates. */

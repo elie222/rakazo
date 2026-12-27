@@ -202,8 +202,8 @@ describe("map files", () => {
       while ((await read("light")).status === 200) answered += 1;
       return answered;
     };
-    for (let minute = 0; minute < 5; minute += 1) expect(await fill(minute)).toBe(400);
-    expect(await fill(5)).toBe(0);
+    for (let minute = 0; minute < 25; minute += 1) expect(await fill(minute)).toBe(400);
+    expect(await fill(25)).toBe(0);
     expect((await read("light")).headers.get("retry-after")).toBe("86400");
     expect((await read("light", { "x-ip": "2.2.2.2" })).status).toBe(200);
     expect(await fill(24 * 60)).toBe(400);
