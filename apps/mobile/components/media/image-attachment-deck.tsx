@@ -23,15 +23,15 @@ const PEEK = 12;
 const LEAN = 5;
 const MAX_CARDS = 3;
 
-/**
- * The pictures of one message as a stack: the first card whole, the ones behind it peeking out at
- * an angle. Tapping the stack opens them in the viewer, which moves between them.
- */
 type DeckActionProps = Pick<
   PressableProps,
   "onLongPress" | "accessibilityActions" | "onAccessibilityAction"
 >;
 
+/**
+ * The pictures of one message as a stack: the first card whole, the ones behind it peeking out at
+ * an angle. Tapping the stack opens them in the viewer, which moves between them.
+ */
 export function ImageAttachmentDeck({
   threadTarget,
   images,
