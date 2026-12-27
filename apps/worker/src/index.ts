@@ -77,12 +77,12 @@ import {
 } from "@rakazo/core/node/sandbox-command";
 import { resolveEncryptionKey, resolveSupervisorToken } from "@rakazo/core/node/secrets-guard";
 import {
-  billingConfiguration,
   createDb,
   databaseCapacityBackoffMs,
   databaseOutage,
   migrateBoardsToCollections,
   parsePositiveInteger,
+  requireBillingConfiguration,
   runAsSystem,
 } from "@rakazo/db";
 import { bestEffort, SERVICE_NAMES } from "@rakazo/logging";
@@ -96,8 +96,6 @@ async function main() {
   const stopStallWatch = watchEventLoopStalls("worker.event_loop_stalled");
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) throw new Error("DATABASE_URL is required");
-  // Fails closed: an invalid billing configuration stops the worker before it charges anything.
-  billingConfiguration();
   if (sandboxCommandTimeoutExceedsMax(process.env))
     logger.warn("SANDBOX_COMMAND_TIMEOUT_MS is above the maximum; using the maximum", {
       maximumMs: MAX_SANDBOX_COMMAND_TIMEOUT_MS,
@@ -117,6 +115,12 @@ async function main() {
     keyProvider: contentKeyProviderFromEnv(),
   });
   const { pool } = created;
+  // Fails closed like the API, whose billing setting the worker reads: workers hold no billing keys.
+  const settings = await created.prisma.deploymentSettings.findUnique({
+    where: { id: "default" },
+    select: { modelCreditsEnabled: true },
+  });
+  requireBillingConfiguration(Boolean(settings?.modelCreditsEnabled));
   // Migrate legacy Kanban boards into Collections once on worker boot (where content keys / KMS
   // are available; the schema-only `migrate` container intentionally has no encryption keys).
   // Fail startup if the copy errors so the worker retries instead of letting a later deferred

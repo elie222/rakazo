@@ -13,9 +13,7 @@ The hosted computer is included in both paths, and monthly credits include the o
 The [billing configuration](#billing-configuration) sets the own-key plan's tiers: Standard, Pro,
 Max and Ultra, each with a monthly and yearly price, monthly included AI credits, a monthly computer
 allowance and a maximum computer size. New organizations start on Standard; existing subscribers
-keep the price they signed up at. Without a billing configuration the plan is free, the tiers are
-hidden, and paid own-key subscriptions end at their period end; a `null` yearly price offers that
-tier monthly only. Billing reads a plan's tier from its price's lookup key, which Rakazo creates as
+keep the price they signed up at. A `null` yearly price offers that tier monthly only. Billing reads a plan's tier from its price's lookup key, which Rakazo creates as
 `rakazo_byok_<tier>_<monthly|yearly>_<cents>` (Standard's keys name no tier), so keep those keys
 on any price you create by hand. Computers default to Standard and apply the organization's
 selection on the next start. Before selling a tier, make sure the sandbox account can run its
@@ -34,9 +32,11 @@ access on the server, so a lapsed organization's bots and routines stop until it
 
 ## Billing configuration
 
-`BILLING_CONFIGURATION` is deployment-owned JSON that sets prices and plans. It is optional: when
-absent, the deployment sells no plans and meters nothing beyond the credits an organization holds.
-An invalid or empty value stops the API and workers at start. Set the same value on both, never
+`BILLING_CONFIGURATION` is deployment-owned JSON that sets prices and plans. Billing requires it:
+with Stripe, an app store or the billing emulator configured but no configuration, the API refuses
+to start, and so do workers once the API has recorded that billing is on. A deployment with billing
+off ignores the plans and meters nothing beyond the credits an organization holds. An invalid or
+empty value stops the API and workers at start. Set the same value on both, never
 send it from a client, and keep it out of the repository: the example below uses made-up numbers.
 
 ```json

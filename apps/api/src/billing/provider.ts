@@ -1,6 +1,7 @@
 import type { BillingProvider } from "@rakazo/adapter-kit";
 import { BillingEmulator, configuredBillingProviders } from "@rakazo/adapters";
 import { isLocalhostOrLoopbackIp } from "@rakazo/contracts";
+import { requireBillingConfiguration } from "@rakazo/db";
 import type { AppEnv } from "../env.js";
 
 function localBillingProvider(env: AppEnv) {
@@ -13,5 +14,7 @@ function localBillingProvider(env: AppEnv) {
 
 export function billingProviders(env: AppEnv, billingOverride?: BillingProvider) {
   const { stores, web } = configuredBillingProviders(env);
-  return { stores, billingProvider: billingOverride ?? web ?? localBillingProvider(env) };
+  const billingProvider = billingOverride ?? web ?? localBillingProvider(env);
+  requireBillingConfiguration(Boolean(billingProvider || stores.length));
+  return { stores, billingProvider };
 }

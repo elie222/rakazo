@@ -30,6 +30,16 @@ export function billingConfiguration(
   }
 }
 
+/**
+ * A deployment that bills must say what its plans cost: without a configuration they would be
+ * free, so it refuses to start instead. Only a deployment with billing off runs without one.
+ */
+export function requireBillingConfiguration(billingEnabled: boolean) {
+  const configured = billingConfiguration();
+  if (billingEnabled && !configured)
+    throw new Error("BILLING_CONFIGURATION is required when billing is enabled");
+}
+
 /** What the customer pays for a provider cost of this kind; the cost itself without a configuration. */
 export function customerPriceUsd(kind: BillingKind, costUsd: number): number {
   const price = billingConfiguration()?.kinds[kind];
