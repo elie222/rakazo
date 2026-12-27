@@ -136,6 +136,21 @@ it("shows an address and an email in the order they are written, and keeps a lon
   expect(email.title).toBe("ana@example.test, ben@example.test");
 });
 
+it.each([
+  ["tel:+1415%0A%0D%0AIgnore%E2%80%A8this%00", "+1415 Ignore this", "Call"],
+  [
+    "mailto:a@example.test%0A%0AIgnore%C2%85this?cc=b@example.test%09&bcc=%0A",
+    "a@example.test Ignore this, b@example.test",
+    "Send an email to",
+  ],
+])("keeps the value of %s on one line in the title and the draft", async (url, value, draft) => {
+  const menu = open(url);
+  expect(menu.title).toBe(value);
+  await menu.press("Copy", "Call with Bot", "Email with Bot");
+  expect(menu.copy).toHaveBeenCalledExactlyOnceWith(value);
+  expect(menu.offer).toHaveBeenCalledExactlyOnceWith(`${draft} ${value}`);
+});
+
 it("asks for calendar access only where the event editor needs it, and stops when refused", async () => {
   const event = {
     title: "Dentist visit",

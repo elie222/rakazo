@@ -49,7 +49,8 @@ const WORDS = /[\dA-Za-z\P{ASCII}]+/gu;
  * Matches a stored message on the words people see, so marks neither fill the row limit nor split
  * a phrase. Messages without marks take a plain comparison. Taking marks out is slow, so it is
  * left for messages that hold the query's longest word, or a mark inside a word. Dropping every
- * "[" and backslash with them is cheaper than pairing brackets, and `matchesSearchQuery` decides.
+ * "[" and backslash with them is cheaper than pairing brackets. Marks written as code stay text, so
+ * a message that may hold code passes as stored. `matchesSearchQuery` decides.
  */
 function plaintextMatch(query: string): Prisma.Sql {
   const holds = (text: string) => Prisma.sql`ILIKE ${`%${escapeJsonSearchWildcards(text)}%`}`;
@@ -59,8 +60,9 @@ function plaintextMatch(query: string): Prisma.Sql {
     AND ${stored} LIKE ANY (ARRAY['%](phone:%', '%](event:%', '%](address:%'])`;
   const shown = Prisma.sql`replace(replace(regexp_replace(${stored}, ${MARK_TARGET}, '', 'g'), '[', ''), ${"\\\\"}, '')
     ${holds(query.replace(/[[\\]/g, ""))}`;
+  const code = Prisma.sql`${stored} LIKE ANY (ARRAY['%\`%', '%~~~%'])`;
   return Prisma.sql`(CASE
-    WHEN ${stored} ${holds(query)} THEN NOT (${marked}) OR ${shown}
+    WHEN ${stored} ${holds(query)} THEN NOT (${marked}) OR ${shown} OR ${code}
     WHEN ${marked} THEN (${stored} ${holds(word)} OR ${stored} ~ ${MARK_IN_WORD}) AND ${shown}
     ELSE false END)`;
 }

@@ -260,6 +260,17 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
         expect(await messageIds(off.prisma, word), word).toEqual([message.id]);
     }));
 
+  it("finds what a mark written as code points at", () =>
+    system(async () => {
+      const mark = '[day](event:2026-12-18 "Ceramics")';
+      const code = [`Write \`${mark}\`.`, `\`\`\`\n${mark}\n\`\`\``, `~~~\n${mark}\n~~~`];
+      const messages = [];
+      for (const text of code) messages.push((await say(off.prisma, text)).id);
+      await say(off.prisma, `See you ${mark}, not \`later\`.`);
+      for (const query of ["ceramics", '[day](event:2026-12-18 "Ceramics")'])
+        expect((await messageIds(off.prisma, query)).sort(), query).toEqual(messages.sort());
+    }));
+
   it("keeps the stored index small for an 84,000-character mixed run and finds its tail", () =>
     system(async () => {
       const dense = Array.from({ length: 12_000 }, (_, index) => `中${100_000 + index}`).join("");

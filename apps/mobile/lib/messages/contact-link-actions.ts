@@ -111,11 +111,18 @@ export function contactLinkMenu(url: string, phone: Phone): ContactLinkMenu {
 }
 
 /**
- * The text a link holds, with broken encoding as written. Direction characters go, so it reads in
- * the order it is used.
+ * One line, in the order it is used, so a link can neither turn its value around nor add
+ * paragraphs to a draft.
  */
+function oneLine(value: string) {
+  return stripDirectionalControls(value)
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ")
+    .trim();
+}
+
+/** The text a link holds, with broken encoding as written. */
 function decoded(value: string) {
-  return stripDirectionalControls(
+  return oneLine(
     value.replace(/(?:%[\da-f]{2})+/gi, (encoded) => {
       try {
         return decodeURIComponent(encoded);
@@ -144,10 +151,10 @@ export async function openEventEditor(
 function emailRecipients(value: string) {
   // The address reads as one more recipient field; in an email link a plus is a plus.
   const fields = new URLSearchParams(`to=${value.replace("?", "&").replaceAll("+", "%2B")}`);
-  const recipients = [...fields].flatMap(([name, to]) =>
-    /^(?:to|cc|bcc)$/i.test(name) && to ? [to] : [],
-  );
-  return stripDirectionalControls(recipients.join(", "));
+  return [...fields]
+    .flatMap(([name, to]) => (/^(?:to|cc|bcc)$/i.test(name) ? [oneLine(to)] : []))
+    .filter(Boolean)
+    .join(", ");
 }
 
 function newEvent(start: Date, day: string, allDay: boolean, os: string) {
