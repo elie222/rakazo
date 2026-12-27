@@ -2447,6 +2447,26 @@ it("saves a connection's response timeout and names the account's minutes in Def
   }
 });
 
+it.each([
+  { setup: { needsModel: false, starterCredits: true }, shown: true },
+  { setup: { needsModel: true }, shown: false },
+])("shows the account response timeout before a first connection: $shown", async (row) => {
+  vi.mocked(rpc.me).mockResolvedValue({
+    ...account("deepseek", "deepseek-chat"),
+    ...row.setup,
+  });
+  const view = await renderSettings();
+  try {
+    await vi.waitFor(() => expect(buttons(view.container, "Connect a model")).toHaveLength(1));
+    expect(view.container.querySelector('[data-testid="model-providers"]')).toBeNull();
+    expect(view.container.querySelector('[aria-label="Response timeout"]') !== null).toBe(
+      row.shown,
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
 it("hides the account response timeout in a Space's override view", async () => {
   const accountView = await renderSettings();
   try {

@@ -76,6 +76,7 @@ const { push, back, replace, params, rpcCalls, saved, pinnedTo, focus } = vi.hoi
     // A failed save either keeps the bot's own model or finds it already cleared elsewhere.
     failBotUpdates: {} as Record<string, "kept" | "changed elsewhere">,
     needsModel: false,
+    starterCredits: false,
     firstConnection: false,
     enabledModelIds: undefined as string[] | undefined,
     /** Procedures that answer with a failure. */
@@ -116,7 +117,8 @@ vi.mock("../api/api", () => ({
         spaceId: "space-fixture",
         defaultProvider: "openai-compatible",
         defaultModel: "model-fixture",
-        needsModel: saved.needsModel || saved.firstConnection,
+        needsModel: saved.needsModel || (saved.firstConnection && !saved.starterCredits),
+        starterCredits: saved.starterCredits,
         ...(saved.modelResponseTimeoutMinutes !== undefined
           ? { modelResponseTimeoutMinutes: saved.modelResponseTimeoutMinutes }
           : {}),
@@ -448,6 +450,7 @@ beforeEach(async () => {
   saved.roleSettings = { primary: null, backups: [] };
   saved.extraCredentials = [];
   saved.firstConnection = false;
+  saved.starterCredits = false;
   saved.organization = { connections: [], selectedId: null, canManage: false };
   saved.overrides = [];
   saved.modelResponseTimeoutMinutes = undefined;
@@ -967,6 +970,20 @@ it("saves the account response timeout and clears it with Default", async () => 
     saved.modelResponseTimeoutMinutes = undefined;
   }
 });
+
+it.each([true, false])(
+  "offers the account response timeout before a first connection only on starter credits: %s",
+  async (starterCredits) => {
+    saved.firstConnection = true;
+    saved.starterCredits = starterCredits;
+    saved.modelResponseTimeoutMinutes = null;
+    await remount(async () => {
+      await act(async () => root.render(createElement(Models)));
+    });
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Connect a model"));
+    expect(timeoutOption("10 minutes") !== undefined).toBe(starterCredits);
+  },
+);
 
 it("saves a model's own limits and capabilities from its Manage model screen", async () => {
   params.credentialId = "credential-fixture";

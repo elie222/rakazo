@@ -543,19 +543,20 @@ export function ModelSettingsOverlay({
           ) : null}
           {!firstConnection && promoteComputerModel ? computerModelSection : null}
           {scope === "space" || firstConnection ? null : (
-            <>
-              <ProvidersSection
-                credentials={credentials}
-                providers={allProviders}
-                name={connectionName}
-                disabled={busy}
-                onAdd={(next) => openConnection(next, null, null, "providers:add")}
-                onOpen={(entry) => openProvider(entry.id)}
-                panel={connectionAt === "providers:add" ? panelFor(true) : null}
-              />
-              <AccountResponseTimeoutRow value={me.modelResponseTimeoutMinutes ?? null} />
-            </>
+            <ProvidersSection
+              credentials={credentials}
+              providers={allProviders}
+              name={connectionName}
+              disabled={busy}
+              onAdd={(next) => openConnection(next, null, null, "providers:add")}
+              onOpen={(entry) => openProvider(entry.id)}
+              panel={connectionAt === "providers:add" ? panelFor(true) : null}
+            />
           )}
+          {/* Starter credits already run a model before the first connection. */}
+          {scope === "account" && (!firstConnection || me.starterCredits) ? (
+            <AccountResponseTimeoutRow value={me.modelResponseTimeoutMinutes ?? null} />
+          ) : null}
           {!firstConnection && hasMoreModels ? (
             <Disclosure
               open={moreModelsOpen}

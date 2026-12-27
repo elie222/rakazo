@@ -481,45 +481,46 @@ export default function Models() {
             {!firstConnection && !mainSeesImages ? computerModelSection : null}
             {/* Connections are the account's in every Space, so a Space's override lists only its models. */}
             {target.scope === "account" && !firstConnection ? (
-              <>
-                <ModelProviders
-                  catalog={catalog}
-                  credentials={credentials}
-                  onManage={manage}
-                  onAdd={addProvider}
-                  onRename={(credential, label) =>
-                    changeConnection(
-                      (send) => send("models/rename", { credentialId: credential.id, label }),
-                      t`Could not update name`,
-                    )
-                  }
-                  onDisconnect={(credential) =>
-                    changeConnection(
-                      (send) =>
-                        send("models/disconnect", {
-                          provider: credential.provider,
-                          credentialId: credential.id,
-                        }),
-                      t`Could not disconnect this provider`,
-                    )
-                  }
-                />
-                {me.modelResponseTimeoutMinutes !== undefined ? (
-                  <ResponseTimeoutRow
-                    value={me.modelResponseTimeoutMinutes}
-                    onChange={(responseTimeoutMinutes) =>
-                      changeConnection(
-                        (send) =>
-                          send("preferences/update", {
-                            modelResponseTimeoutMinutes: responseTimeoutMinutes,
-                          }),
-                        t`Could not save response timeout`,
-                      )
-                    }
-                    disabled={connectionChange.pending}
-                  />
-                ) : null}
-              </>
+              <ModelProviders
+                catalog={catalog}
+                credentials={credentials}
+                onManage={manage}
+                onAdd={addProvider}
+                onRename={(credential, label) =>
+                  changeConnection(
+                    (send) => send("models/rename", { credentialId: credential.id, label }),
+                    t`Could not update name`,
+                  )
+                }
+                onDisconnect={(credential) =>
+                  changeConnection(
+                    (send) =>
+                      send("models/disconnect", {
+                        provider: credential.provider,
+                        credentialId: credential.id,
+                      }),
+                    t`Could not disconnect this provider`,
+                  )
+                }
+              />
+            ) : null}
+            {/* Starter credits already run a model before the first connection. */}
+            {target.scope === "account" &&
+            (!firstConnection || me.starterCredits) &&
+            me.modelResponseTimeoutMinutes !== undefined ? (
+              <ResponseTimeoutRow
+                value={me.modelResponseTimeoutMinutes}
+                onChange={(responseTimeoutMinutes) =>
+                  changeConnection(
+                    (send) =>
+                      send("preferences/update", {
+                        modelResponseTimeoutMinutes: responseTimeoutMinutes,
+                      }),
+                    t`Could not save response timeout`,
+                  )
+                }
+                disabled={connectionChange.pending}
+              />
             ) : null}
             {!firstConnection && hasMoreModels ? (
               <>
