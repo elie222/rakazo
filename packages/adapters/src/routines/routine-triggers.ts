@@ -168,9 +168,8 @@ export function hasRoutineEvents(
 }
 
 /**
- * Dual-write payload keeping canonical `subscriptions` in sync with legacy per-source columns
- * during rolling deploys.
- * compat-shim(after v0.42.0)
+ * Dual-write payload keeping canonical `subscriptions` in sync with legacy per-source columns,
+ * which inbound matching still queries.
  */
 export function routineSubscriptionWriteData(events: RoutineEvents) {
   return {

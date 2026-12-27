@@ -81,6 +81,7 @@ describe("ComposioTriggerProvider", () => {
       loadAccounts: async () => [],
     });
     expect(missing).toEqual({ kind: "unauthorized" });
+    expect(client.verifyWebhook).not.toHaveBeenCalled();
 
     const invalid = await provider.verifyAndParseWebhook({
       rawBody: "{}",
@@ -281,7 +282,6 @@ describe("ComposioTriggerProvider", () => {
     expect(outcome.events).toHaveLength(1);
     expect(outcome.events[0]?.configHash).toBe("hash_web");
 
-    // Unknown trigger ID must be ignored rather than falling back to unrelated subscriptions.
     const unknown = await provider.verifyAndParseWebhook({
       rawBody: "{}",
       headers: new Headers({

@@ -105,7 +105,7 @@ const GRAPHICAL_COMPUTER_INSTRUCTION = `You have a persistent computer. ${DESKTO
 const FILE_TOOL_NAMES = ["list_files", "read_file", "write_file", "attach_file"] as const;
 
 export function builtinOffered(disabled: ReadonlySet<string> | undefined, name: string): boolean {
-  return !disabled?.has(name);
+  return !disabled?.has(name) && (name !== "browser_run" || !disabled?.has("shell"));
 }
 
 function englishList(items: readonly string[]): string {

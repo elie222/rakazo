@@ -6,8 +6,8 @@ Decide how much a bot can do without asking you first.
 
 The model has one rule set across chats, routines, and linked chat apps:
 
-1. **Read/local vs consequential**: pure reads and local sandbox work run freely; actions that change external state, send messages, run on your computer, cost money, or change standing instructions are consequential. Opening a URL with `web_fetch` or `browser_navigate` also counts because the address can contain private data.
-2. **Saved rules resolve first**: `Block` > `Ask` > `Always allow` > default. For batch calls, the strictest action wins; for URL-sending tools, a site rule beats a tool rule.
+1. **Read/local vs consequential**: pure reads and read-only shell commands (`ls`, `cat`, `grep`, `git status`, etc.) and pure DOM `browser_run` scripts run freely; actions that change external state, send messages, run destructive/network/mutating shell commands (`rm`, `curl`, `git push`, package installs, scripts), run on your computer, cost money, or change standing instructions are consequential. Writing a file into git's config or hooks (`.git/config`, `.git/hooks/`, `~/.gitconfig`) is consequential too, because those files name programs that later git commands run; read-only shell commands also run with git's file-system monitor program switched off. Catastrophic shell commands (`rm -rf /`, `mkfs`, fork bombs) are always blocked. Opening a URL with `web_fetch` or `browser_navigate` also counts because the address can contain private data.
+2. **Saved rules resolve first**: `Block` > `Ask` > `Always allow` > default. For batch calls, the strictest action wins; for URL-sending tools, a site rule beats a tool rule; for shell commands, a command rule (such as `Shell · git push`) beats a tool rule. Broad shell wrappers (`bash`, `sh`, `python`, `node`, `sudo`) cannot be saved as standing `Always allow` command rules. An `Always allow` command rule covers the bot's own computer only; the same command on your computer still asks.
 3. **Mode decides the rest**:
    - **Ask**: asks you before any consequential action not covered by **Always allow**.
    - **Auto**: an approval model checks consequential actions against what you asked for; actions that fit run automatically, off-task or unexpected ones ask you.
@@ -25,6 +25,7 @@ Open **Settings → Approvals** and pick a **Mode**:
 - **Ask**: asks before consequential actions unless you saved an **Always allow** rule.
 - **Auto**: lets your **Approval model** (set in **Settings → Models**, see [Models](./models.md)) pass on-task consequential actions and ask on off-task ones. Falls back to asking if no approval model is configured.
 - **Never ask**: runs everything without asking, subject only to **Block** rules, your spending limit, and suggested rule changes.
+- **When you're away** (shown in **Auto** and **Never ask**): sets a separate, equal-or-stricter mode for routines, webhooks, and messages from others. Switching from **Ask** or **Auto** to **Never ask** keeps your stricter away mode until you explicitly change it.
 
 > [!TIP]
 > Start with **Ask** or **Auto**. As you approve the same action again and again, choose

@@ -1820,6 +1820,123 @@ describe("BoatSandboxProvider", () => {
     }
   });
 
+  it("reports a read-only Boat sandbox filesystem (EROFS) as damaged and re-checks on next prepare", async () => {
+    let readOnly = false;
+    const original = FakeBoatApi.prototype.command;
+    const command = vi.spyOn(FakeBoatApi.prototype, "command").mockImplementation(function (
+      this: FakeBoatApi,
+      ...args
+    ) {
+      if (readOnly) {
+        return Promise.reject(
+          boatError(
+            400,
+            "sandbox_direct_failed",
+            "EROFS: read-only file system, open '/home/user/.ascii/processes/tmp-123.log'",
+          ),
+        );
+      }
+      return original.apply(this, args);
+    });
+
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    readOnly = true;
+    command.mockClear();
+
+    await expect(
+      drain(provider.execute(computer, { argv: ["ls"] }, context)),
+    ).rejects.toBeInstanceOf(SandboxDamagedError);
+    await expect(provider.prepare(computer, context)).rejects.toBeInstanceOf(SandboxDamagedError);
+    expect(command).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a read-only Boat workspace during prepare as damaged", async () => {
+    const original = FakeBoatApi.prototype.command;
+    vi.spyOn(FakeBoatApi.prototype, "command").mockImplementation(function (
+      this: FakeBoatApi,
+      request,
+    ) {
+      if (request.commandRequest.command.includes(".rakazo-command-env")) {
+        return Promise.resolve({
+          ok: true,
+          type: "command.finished",
+          success: false,
+          stdout: "",
+          stdoutTruncated: false,
+          stderr:
+            "chmod: changing permissions of '/home/user/.rakazo-command-env': Read-only file system\n",
+          exitCode: 1,
+          timedOut: false,
+        });
+      }
+      return original.call(this, request);
+    });
+
+    const { provider, computer } = await boat();
+    await expect(provider.prepare(computer, context)).rejects.toBeInstanceOf(SandboxDamagedError);
+  });
+
+  it("reports a read-only Boat filesystem during desktop tool prepare as damaged", async () => {
+    const original = FakeBoatApi.prototype.command;
+    let calls = 0;
+    vi.spyOn(FakeBoatApi.prototype, "command").mockImplementation(function (
+      this: FakeBoatApi,
+      request,
+    ) {
+      calls += 1;
+      if (calls === 2) {
+        return Promise.resolve({
+          ok: true,
+          type: "command.finished",
+          success: false,
+          stdout: "",
+          stdoutTruncated: false,
+          stderr: "mkdir: cannot create directory '/tmp/rakazo': Read-only file system\n",
+          exitCode: 1,
+          timedOut: false,
+        });
+      }
+      return original.call(this, request);
+    });
+
+    const { provider, computer } = await boat();
+    await expect(provider.prepare(computer, context)).rejects.toBeInstanceOf(SandboxDamagedError);
+  });
+
+  it("reports a read-only Boat filesystem during env file write as damaged and re-checks on next prepare", async () => {
+    let readOnly = false;
+    const originalWriteFile = FakeBoatApi.prototype.writeFile;
+    vi.spyOn(FakeBoatApi.prototype, "writeFile").mockImplementation(function (
+      this: FakeBoatApi,
+      request,
+    ) {
+      if (readOnly) {
+        return Promise.reject(
+          boatError(
+            400,
+            "sandbox_direct_failed",
+            "EROFS: read-only file system, open '/home/user/.rakazo-command-env/env'",
+          ),
+        );
+      }
+      return originalWriteFile.call(this, request);
+    });
+    const command = vi.spyOn(FakeBoatApi.prototype, "command");
+
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    readOnly = true;
+    command.mockClear();
+
+    await expect(
+      drain(provider.execute(computer, { argv: ["ls"], env: { FOO: "bar" } }, context)),
+    ).rejects.toBeInstanceOf(SandboxDamagedError);
+    readOnly = false;
+    await provider.prepare(computer, context);
+    expect(command).toHaveBeenCalled();
+  });
+
   it.each(["cancelled", "data_expired"])(
     "records the final state before replacing a %s sandbox",
     async (reason) => {

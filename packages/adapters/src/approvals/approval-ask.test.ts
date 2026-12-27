@@ -133,7 +133,7 @@ describe("buildApprovalAskBlock", () => {
     expect(block).toHaveProperty("detail", expect.not.stringContaining("private-name"));
   });
 
-  it("offers only the new addresses for this bot and respects once-only policy", () => {
+  it("offers editable draft for built-in send_email with new recipients and respects once-only policy", () => {
     const emailPreview = {
       blocked: ["copy@example.test"],
       to: ["owner@example.test"],
@@ -141,17 +141,57 @@ describe("buildApprovalAskBlock", () => {
       subject: "Report",
       text: "Done",
     };
-    const card = (onceOnly: boolean) =>
-      buildApprovalAskBlock("effect", "send_email", {}, [], { emailPreview, onceOnly });
-    expect(card(false)).toMatchObject({
+    const args = {
+      to: ["owner@example.test"],
+      cc: ["copy@example.test"],
+      subject: "Report",
+      text: "Done",
+    };
+    const fallbackCard = (onceOnly: boolean) =>
+      buildApprovalAskBlock("effect", "send_email", args, [], { emailPreview, onceOnly });
+    expect(fallbackCard(false)).toMatchObject({
       emailRecipients: emailPreview.blocked,
+      emailEnvelope: { to: emailPreview.to, cc: emailPreview.cc },
       actions: [
         { id: "allow" },
         { id: "always", label: "Allow recipients for this bot" },
         { id: "deny" },
       ],
     });
-    expect(card(true)).toMatchObject({ actions: [{ id: "allow" }, { id: "deny" }] });
+    expect(fallbackCard(true)).toMatchObject({ actions: [{ id: "allow" }, { id: "deny" }] });
+
+    const draftCard = (onceOnly: boolean) =>
+      buildApprovalAskBlock("effect", "send_email", args, [], {
+        emailPreview,
+        onceOnly,
+        allowOutgoingDraft: true,
+      });
+    expect(draftCard(false)).toMatchObject({
+      emailRecipients: emailPreview.blocked,
+      outgoingDraft: {
+        source: "Email",
+        keys: { to: "to", cc: "cc", subject: "subject", body: "text" },
+        values: {
+          kind: "email",
+          to: "owner@example.test",
+          cc: "copy@example.test",
+          subject: "Report",
+          body: "Done",
+        },
+      },
+      actions: [
+        { id: "allow", label: "Send" },
+        { id: "always", label: "Allow recipients for this bot" },
+        { id: "deny", label: "Discard" },
+      ],
+    });
+    expect(draftCard(true)).toMatchObject({
+      outgoingDraft: expect.objectContaining({ source: "Email" }),
+      actions: [
+        { id: "allow", label: "Send" },
+        { id: "deny", label: "Discard" },
+      ],
+    });
   });
   it("previews a subject-only email with the recipient alias", () => {
     const outgoingDraft = {
@@ -179,12 +219,12 @@ describe("buildApprovalAskBlock", () => {
     ).not.toHaveProperty("outgoingDraft");
   });
 
-  it("previews array-recipient Gmail MCP replies and falls back on hidden fields", () => {
+  it("previews array-recipient, cc, and omitted-subject Gmail MCP replies and falls back on hidden fields", () => {
     const outgoingDraft = {
       kind: "email" as const,
       source: "Gmail",
-      keys: { to: "to", subject: "subject", body: "body" },
-      defaults: { cc: [] as const, bcc: [] as const, attachments: [] as const },
+      keys: { to: "to", cc: "cc", bcc: "bcc", subject: "subject", body: "body" },
+      defaults: { attachments: [] as const },
       preservedKeys: ["replyThreadId", "includeSignature"],
     };
     const options = { outgoingDraft, allowOutgoingDraft: true };
@@ -193,10 +233,10 @@ describe("buildApprovalAskBlock", () => {
         "effect",
         "mcp__gmail__send_message",
         {
-          to: ["sam@example.test"],
+          to: ["sam@example.test", "alex@example.test"],
+          cc: ["copy@example.test"],
           subject: "Re: Intro",
           body: "Book here",
-          cc: [],
           bcc: [],
           attachments: [],
           replyThreadId: "thread-42",
@@ -208,36 +248,37 @@ describe("buildApprovalAskBlock", () => {
     ).toMatchObject({
       outgoingDraft: {
         source: "Gmail",
-        keys: { to: "to", subject: "subject", body: "body" },
+        keys: { to: "to", cc: "cc", bcc: "bcc", subject: "subject", body: "body" },
         values: {
           kind: "email",
-          to: "sam@example.test",
+          to: "sam@example.test, alex@example.test",
+          cc: "copy@example.test",
           subject: "Re: Intro",
           body: "Book here",
         },
       },
     });
-    const withFiles = (files: string[]) =>
+    // Omitted subject on a reply still produces an editable draft.
+    expect(
       buildApprovalAskBlock(
         "effect",
-        "mcp__mail__send_message",
-        { to: "a@example.test", subject: "Hi", body: "Hello" },
+        "mcp__gmail__send_message",
+        { to: ["sam@example.test"], body: "Book here", replyThreadId: "thread-42" },
         [],
-        {
-          ...options,
-          files: files.map((path) => ({
-            ...{ path, place: path, field: "body", name: path },
-            ...{ size: 1, hash: "h" },
-          })),
+        options,
+      ),
+    ).toMatchObject({
+      outgoingDraft: {
+        values: {
+          kind: "email",
+          to: "sam@example.test",
+          subject: "",
+          body: "Book here",
         },
-      );
-    expect(withFiles([])).toHaveProperty("outgoingDraft");
-    expect(withFiles(["Hello"])).not.toHaveProperty("outgoingDraft");
-    // Omitted subject, multiple recipients, non-empty cc, draftId, or htmlBody stay on the full card.
+      },
+    });
+    // draftId or htmlBody stay on the full card so uneditable content isn't hidden.
     for (const extra of [
-      { to: ["sam@example.test"], body: "Book here", replyThreadId: "thread-42" },
-      { to: ["a@example.test", "b@example.test"], subject: "Hi", body: "Hello" },
-      { to: ["a@example.test"], cc: ["b@example.test"], subject: "Hi", body: "Hello" },
       { to: ["a@example.test"], subject: "Hi", body: "Hello", draftId: "draft-1" },
       { to: ["a@example.test"], subject: "Hi", body: "Hello", htmlBody: "<p>Hi</p>" },
     ]) {
@@ -245,6 +286,43 @@ describe("buildApprovalAskBlock", () => {
         buildApprovalAskBlock("effect", "mcp__gmail__send_message", extra, [], options),
       ).not.toHaveProperty("outgoingDraft");
     }
+  });
+
+  it.each([
+    ["one recipient", { to: "sam@example.test", subject: "Hi" }],
+    ["several recipients", { to: ["sam@example.test", "alex@example.test"], subject: "Hi" }],
+    ["Cc", { to: ["sam@example.test"], cc: ["copy@example.test"], subject: "Hi" }],
+    ["Bcc", { to: ["sam@example.test"], bcc: "blind@example.test", subject: "Hi" }],
+    ["a reply without a subject", { to: ["sam@example.test"], replyThreadId: "thread-42" }],
+  ])("keeps an email that sends a file on the full card: %s", (_, envelope) => {
+    const path = "docs/letter.txt";
+    const card = (files: string[]) =>
+      buildApprovalAskBlock("effect", "mcp__mail__send_email", { ...envelope, body: path }, [], {
+        outgoingDraft: {
+          kind: "email",
+          source: "Mail",
+          keys: { to: "to", cc: "cc", bcc: "bcc", subject: "subject", body: "body" },
+          preservedKeys: ["replyThreadId"],
+        },
+        allowOutgoingDraft: true,
+        connectorCall: {
+          tool: "mcp__mail__send_email",
+          args: {},
+          executionId: "call",
+          fileArguments: files.map(() => "body"),
+        },
+        files: files.map((place) => ({
+          ...{ path: place, place, field: "body", name: "letter.txt" },
+          ...{ size: 5, hash: "h" },
+        })),
+      });
+    expect(card([])).toHaveProperty("outgoingDraft");
+    const full = card([path]);
+    expect(full).not.toHaveProperty("outgoingDraft");
+    expect(full).toMatchObject({ actions: [{ id: "allow" }, { id: "always" }, { id: "deny" }] });
+    const { detail } = full as { detail: string };
+    expect(detail).toContain(`File: ${path} (TXT, 5 B)`);
+    for (const value of Object.values(envelope).flat()) expect(detail).toContain(value);
   });
 
   it("drafts a public post or reply with no recipient and keeps other post options on the full card", () => {

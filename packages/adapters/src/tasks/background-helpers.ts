@@ -127,7 +127,10 @@ export async function startBackgroundHelper(
       error: SUBAGENT_DELEGATION_UNAVAILABLE,
     };
   }
-  if (ctx.source?.nonOwnerMessagingRun && (input.modelProvider || input.modelId)) {
+  if (
+    ctx.source?.nonOwnerMessagingRun &&
+    (input.modelProvider || input.modelId || input.thinkingLevel)
+  ) {
     return { error: HELPER_MODEL_OVERRIDE_UNAVAILABLE };
   }
   if (Boolean(input.modelProvider) !== Boolean(input.modelId)) {

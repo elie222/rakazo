@@ -1,3 +1,5 @@
+import { neutralizeSpeakerLabels } from "./history-speakers.js";
+
 export const CODE_MODE_ACTIVITY = "[Code Mode ran tools. Source and intermediate results omitted.]";
 
 /** Frames the message a reply or reaction points at as quoted data. */
@@ -10,6 +12,14 @@ export function replyTargetNote(emoji: string | null, quote: string, commented =
 
 /** Stands in for the opening turn when the window starts on a bot message (Bedrock needs a user first). */
 export const CONVERSATION_START = "[Conversation start]";
+
+export function systemNote(content: string): string {
+  return `System note: ${neutralizeSpeakerLabels(content)}`;
+}
+
+export function sentImageNote(name: string): string {
+  return `You sent an image named ${JSON.stringify(name)}.`;
+}
 
 export function imageNotKeptNote(ended: string, quote: string): string {
   return quote

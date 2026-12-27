@@ -348,7 +348,7 @@ async function dispatchTimedTool(
       ),
     );
   }
-  if (ctx.tools.disabled.has(name)) {
+  if (ctx.tools.disabled.has(name) || (name === "browser_run" && ctx.tools.disabled.has("shell"))) {
     return refuse(refusal("tool_disabled", "This tool is disabled for this bot."));
   }
   // Only offered tools reach the model, but a runtime can still emit any name, and a connector

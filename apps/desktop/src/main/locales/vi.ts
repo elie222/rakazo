@@ -307,4 +307,30 @@ export const VI_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "Không thể kết nối tới {host}",
   "Reconnecting…": "Đang kết nối lại…",
   "Switch server": "Đổi máy chủ",
+  "Let bots on {host} use Calendar?": "Cho phép bot trên {host} dùng Lịch?",
+  "They can read your events and add new ones.":
+    "Bot có thể đọc sự kiện của bạn và thêm sự kiện mới.",
+  "Let bots on {host} use Reminders?": "Cho phép bot trên {host} dùng Lời nhắc?",
+  "They can read your reminders, add new ones and mark them done.":
+    "Bot có thể đọc lời nhắc của bạn, thêm lời nhắc mới và đánh dấu đã xong.",
+  "Let bots on {host} use Notes?": "Cho phép bot trên {host} dùng Ghi chú?",
+  "They can read your notes and create new ones.":
+    "Bot có thể đọc ghi chú của bạn và tạo ghi chú mới.",
+  "Let bots on {host} use Messages?": "Cho phép bot trên {host} dùng Tin nhắn?",
+  "They can read your texts. You approve each text before it is sent.":
+    "Bot có thể đọc tin nhắn của bạn. Bạn duyệt từng tin nhắn trước khi gửi.",
+  "Let bots on {host} use Contacts?": "Cho phép bot trên {host} dùng Danh bạ?",
+  "They can search your contacts.": "Bot có thể tìm trong danh bạ của bạn.",
+  "Let bots on {host} use Mail?": "Cho phép bot trên {host} dùng Mail?",
+  "They can search and read your email and save drafts.":
+    "Bot có thể tìm và đọc email của bạn và lưu bản nháp.",
+  "Let bots on {host} see this Mac’s location?":
+    "Cho phép bot trên {host} xem vị trí của máy Mac này?",
+  "They can see where this Mac is.": "Bot có thể thấy máy Mac này đang ở đâu.",
+  "You can revoke access from the app menu.":
+    "Bạn có thể thu hồi quyền truy cập trong menu ứng dụng.",
+  "Send this text to {recipient}?": "Gửi tin nhắn này đến {recipient}?",
+  "From a bot on {host}": "Từ một bot trên {host}",
+  Send: "Gửi",
+  "Revoke Mac App Access": "Thu hồi quyền truy cập ứng dụng Mac",
 };

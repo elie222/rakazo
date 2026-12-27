@@ -365,6 +365,7 @@ it("shows the Space's approval mode and rules right here once approvals are cust
     "Approvals",
     "Vault",
     "Approvals: Never ask",
+    "When you’re away: Never ask",
     "Rules: 1",
   ]);
 
@@ -395,7 +396,7 @@ it("holds the Approvals switch while the Space's mode is saving", async () => {
   await act(async () => ask.click());
   expect(state.rpc).toHaveBeenCalledWith(
     "autoReview/set",
-    { scope: "space", mode: "ask" },
+    { scope: "space", mode: "ask", awayMode: "ask" },
     spaceContext,
   );
   expect(control("Customize Approvals")?.disabled).toBe(true);

@@ -42,6 +42,8 @@ jobs:
           filter: blob:none
           sparse-checkout: .github
       - id: areas
+        env:
+          HEAD_REF: ${{ github.head_ref }}
         run: bash .github/scripts/changed-areas.sh >> "$GITHUB_OUTPUT"
 
   # A marketing-site or docs change builds only the site.
@@ -143,6 +145,8 @@ jobs:
           node "$policy/scripts/checks/pr-metadata.mjs" --size-only
       - id: areas
         if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
         run: bash .github/scripts/changed-areas.sh >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-workspace
         with:
@@ -222,6 +226,8 @@ jobs:
           fetch-depth: 2
       - id: areas
         if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
         run: bash .github/scripts/changed-areas.sh >> "$GITHUB_OUTPUT"
       - id: unit
         env:
@@ -285,6 +291,8 @@ jobs:
           fetch-depth: 2
       - id: areas
         if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
         run: bash .github/scripts/changed-areas.sh >> "$GITHUB_OUTPUT"
       - id: unit
         env:
@@ -339,10 +347,10 @@ jobs:
           test "${{ needs.unit-tests-shard.result }}" = success &&
           test "${{ needs.unit-tests-processes.result }}" = success
 
-  # Main runs Postgres journeys before deployment.
+  # Main runs Postgres journeys before deployment, and so does a release pull request.
   test-integration-shard:
     name: Postgres journeys (${{ matrix.shard }}/4)
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/v')
     runs-on: ${{ inputs.runner }}
     strategy:
       fail-fast: false

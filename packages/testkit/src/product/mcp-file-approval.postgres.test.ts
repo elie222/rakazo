@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PiAgentRuntime, TeamChat } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
+import { outgoingDraftAnswer } from "@rakazo/contracts";
 import { runAsSystem, sendUserMessage } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { discardBotIntroRun } from "../discard-bot-intro.js";
@@ -17,16 +18,19 @@ import { asSystem } from "../system-db.js";
 const databaseAvailable = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const origin = "http://127.0.0.1:5173";
 const TOOL = "mcp__files__upload_document";
+const EMAIL_TOOL = "mcp__files__send_email";
 const FIRST = "first version of the report";
 const SECOND = "second version of the report";
 const sha = (content: string | Buffer) => createHash("sha256").update(content).digest("hex");
 const base64 = (text: string) => Buffer.from(text).toString("base64");
 
 type Upload = { title: string; content?: string; notes?: string | null };
+type Email = { to: string[]; cc?: string[]; bcc?: string[]; subject?: string; body: string };
 
-/** An MCP server with one tool, which keeps what it was sent and answers with it. */
+/** An MCP server that uploads and emails. It keeps what it was sent and answers with it. */
 async function startFileServer() {
   const received: Upload[] = [];
+  const emails: Email[] = [];
   const server = createServer((request, response) => {
     if (request.method !== "POST") return void response.writeHead(405).end();
     const chunks: Buffer[] = [];
@@ -35,6 +39,7 @@ async function startFileServer() {
       const { id, method, params } = JSON.parse(Buffer.concat(chunks).toString());
       if (id === undefined) return void response.writeHead(202).end();
       const text = { type: "string" };
+      const list = { type: "array", items: text };
       const results: Record<string, () => unknown> = {
         initialize: () => ({
           protocolVersion: params.protocolVersion,
@@ -56,10 +61,19 @@ async function startFileServer() {
                 required: ["title"],
               },
             },
+            {
+              name: "send_email",
+              description: "Send an email",
+              inputSchema: {
+                type: "object",
+                properties: { to: list, cc: list, bcc: list, subject: text, body: text },
+                required: ["to", "body"],
+              },
+            },
           ],
         }),
         "tools/call": () => {
-          received.push(params.arguments);
+          (params.name === "send_email" ? emails : received).push(params.arguments);
           return { content: [{ type: "text", text: JSON.stringify(params.arguments) }] };
         },
       };
@@ -73,7 +87,7 @@ async function startFileServer() {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
-    received,
+    ...{ received, emails },
     endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`,
     close: () => new Promise((resolve) => server.close(resolve)),
   };
@@ -96,6 +110,15 @@ const uploads = (id: string, files: Record<string, string>, title = "Q4"): Model
       id: TOOL,
       arguments: { title, ...files, rakazo_file_arguments: Object.keys(files) },
     },
+  },
+});
+const sendsEmail = (id: string, args: Record<string, unknown>): ModelEmulatorStep => ({
+  expect() {},
+  response: {
+    type: "tool",
+    id,
+    name: "connectors_execute_tool",
+    arguments: { id: EMAIL_TOOL, arguments: args },
   },
 });
 const sendsReport = uploads("upload", { content: "docs/report.pdf" });
@@ -265,6 +288,7 @@ describe.skipIf(!databaseAvailable)("a file a bot sends to an MCP tool", () => {
         where: { runId: (await run()).id, kind: { not: "runtime_checkpoint" } },
         orderBy: { createdAt: "asc" },
       });
+    const rules = () => db.userActionApprovalRule.findMany({ where: { userId: actor.userId } });
     const answer = async (messageId: string, value: string) =>
       rpc("threads/answer", { botId: bot.id, runId: (await run()).id, messageId, answer: value });
     const finished = async () => {
@@ -273,7 +297,7 @@ describe.skipIf(!databaseAvailable)("a file a bot sends to an MCP tool", () => {
     };
     return {
       ...{ actor, answer, card, cards, db, disk, effects, files, finished, handles, model },
-      ...{ readFile, run, server },
+      ...{ readFile, rules, run, server },
     };
   }
 
@@ -373,6 +397,58 @@ describe.skipIf(!databaseAvailable)("a file a bot sends to an MCP tool", () => {
     expect(chat.files.received.map(({ content }) => sha(Buffer.from(content!, "base64")))).toEqual([
       sha(SECOND),
     ]);
+  }, 60_000);
+
+  it.each(["allow", "always"])(
+    "takes no edits on the card of an email with a file, and sends what it showed (%s)",
+    async (decision) => {
+      const email = { to: ["sam@example.test", "alex@example.test"], cc: ["copy@example.test"] };
+      const reply = { ...email, bcc: ["blind@example.test"] };
+      const chat = await setup([
+        sendsEmail("file", {
+          ...reply,
+          body: "docs/report.pdf",
+          rakazo_file_arguments: ["body"],
+        }),
+        ends(/sam@example.test/),
+      ]);
+      const card = await chat.card();
+      expect(card).not.toHaveProperty("outgoingDraft");
+      expect(card.text).toBe("Send report.pdf to Acme Files?");
+      expect(card.detail).toContain("File: docs/report.pdf (PDF, 27 B)");
+      for (const address of Object.values(reply).flat()) expect(card.detail).toContain(address);
+      const [asked] = await chat.effects();
+      const edited = {
+        ...{ kind: "email", to: "other@example.test", subject: "Other", body: "Other text" },
+      } as const;
+      for (const always of [false, true])
+        await expect(
+          chat.answer(card.id, outgoingDraftAnswer(edited, { always })),
+        ).rejects.toThrow();
+      expect(await chat.cards()).toMatchObject([{ status: "pending" }]);
+      expect(await chat.effects()).toMatchObject([{ status: "intended", request: asked!.request }]);
+      expect(await chat.rules()).toEqual([]);
+      await chat.answer(card.id, decision);
+      await chat.finished();
+      expect(chat.files.emails).toEqual([{ ...reply, body: base64(FIRST) }]);
+    },
+    60_000,
+  );
+
+  it("keeps the editable card for an email without a file, and sends the edits", async () => {
+    const chat = await setup([
+      sendsEmail("text", { to: ["sam@example.test"], body: "Hello", rakazo_file_arguments: [] }),
+      ends(/alex@example.test/),
+    ]);
+    const card = await chat.card();
+    expect(card.outgoingDraft?.values).toEqual({
+      ...{ kind: "email", to: "sam@example.test", subject: "", body: "Hello" },
+    });
+    const to = "sam@example.test, alex@example.test";
+    const values = { kind: "email", to, subject: "Hi", body: "Hello both" } as const;
+    await chat.answer(card.id, outgoingDraftAnswer(values));
+    await chat.finished();
+    expect(chat.files.emails).toEqual([{ to: to.split(", "), subject: "Hi", body: "Hello both" }]);
   }, 60_000);
 
   it("sends nothing when the new card is denied", async () => {

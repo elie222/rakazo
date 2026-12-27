@@ -328,4 +328,27 @@ export const PL_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "Nie można połączyć z {host}",
   "Reconnecting…": "Ponowne łączenie…",
   "Switch server": "Zmień serwer",
+  "Let bots on {host} use Calendar?": "Pozwolić botom na {host} używać Kalendarza?",
+  "They can read your events and add new ones.": "Mogą czytać Twoje wydarzenia i dodawać nowe.",
+  "Let bots on {host} use Reminders?": "Pozwolić botom na {host} używać Przypomnień?",
+  "They can read your reminders, add new ones and mark them done.":
+    "Mogą czytać Twoje przypomnienia, dodawać nowe i oznaczać je jako wykonane.",
+  "Let bots on {host} use Notes?": "Pozwolić botom na {host} używać Notatek?",
+  "They can read your notes and create new ones.": "Mogą czytać Twoje notatki i tworzyć nowe.",
+  "Let bots on {host} use Messages?": "Pozwolić botom na {host} używać Wiadomości?",
+  "They can read your texts. You approve each text before it is sent.":
+    "Mogą czytać Twoje wiadomości. Każdą wiadomość zatwierdzasz przed wysłaniem.",
+  "Let bots on {host} use Contacts?": "Pozwolić botom na {host} używać Kontaktów?",
+  "They can search your contacts.": "Mogą przeszukiwać Twoje kontakty.",
+  "Let bots on {host} use Mail?": "Pozwolić botom na {host} używać Maila?",
+  "They can search and read your email and save drafts.":
+    "Mogą przeszukiwać i czytać Twoją pocztę oraz zapisywać wersje robocze.",
+  "Let bots on {host} see this Mac’s location?":
+    "Pozwolić botom na {host} widzieć lokalizację tego Maca?",
+  "They can see where this Mac is.": "Mogą widzieć, gdzie jest ten Mac.",
+  "You can revoke access from the app menu.": "Dostęp możesz odebrać w menu aplikacji.",
+  "Send this text to {recipient}?": "Wysłać tę wiadomość do {recipient}?",
+  "From a bot on {host}": "Od bota na {host}",
+  Send: "Wyślij",
+  "Revoke Mac App Access": "Odbierz dostęp do aplikacji Maca",
 };

@@ -80,6 +80,7 @@ vi.mock("react-native", () => ({
   ScrollView: element("div"),
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: element("p"),
+  useWindowDimensions: () => ({ fontScale: 1, width: 390, height: 844 }),
   View: element("div"),
 }));
 vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: element("div") }));

@@ -29,6 +29,13 @@ const mocks = vi.hoisted(() => ({
   openURL: vi.fn(),
   /** Null in a build made before in-app purchases. */
   storefront: null as string | null,
+  endTrialOffer: null as {
+    productId: string;
+    offerToken: string;
+    price: string;
+    trial: boolean;
+  } | null,
+  endStoreTrial: vi.fn(),
 }));
 vi.mock("../platform/app-version", () => ({ analyticsAppVersion: () => undefined }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
@@ -39,6 +46,8 @@ vi.mock("./store-purchase", () => ({
       initConnection: async () => true,
       getStorefront: async () => mocks.storefront,
     },
+  storeEndTrialOffer: async () => mocks.endTrialOffer,
+  endStoreTrial: (...args: unknown[]) => mocks.endStoreTrial(...args),
 }));
 vi.mock("./referral", () => ({ rememberReferral: vi.fn(), forgetReferrals: vi.fn() }));
 vi.mock("../settings/settings-sheet", () => ({ openFromSettingsSheet: vi.fn() }));
@@ -139,6 +148,8 @@ beforeEach(() => {
   mocks.locale = "en-US";
   mocks.platform.OS = "ios";
   mocks.storefront = null;
+  mocks.endTrialOffer = null;
+  mocks.endStoreTrial.mockReset();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -414,6 +425,56 @@ it("opens chats after sign-in even when access was checked before the token was 
   await change({ generation: 2, ready: 2 }, "test");
   await act(async () => root.render(<ProtectedRoute route="thread" />));
   expect(mocks.replace).not.toHaveBeenCalled();
+});
+
+it("lets Android Google Play trial owners end their trial early with the localized Play price", async () => {
+  mocks.platform.OS = "android";
+  mocks.endTrialOffer = {
+    productId: "own_key",
+    offerToken: "now-m",
+    price: "$20.00",
+    trial: false,
+  };
+  const activeNext = { ...status, state: "active", storeManaged: true, byokPriceCents: 2000 };
+  mocks.endStoreTrial.mockResolvedValue(activeNext);
+  mocks.rpc.mockResolvedValue({
+    ...status,
+    state: "trialing",
+    funding: "byok",
+    storeManaged: true,
+    byokInterval: "month",
+    byokPriceCents: 1500,
+    computerHoursLeft: 10,
+  });
+  await render();
+  expect(button("Start plan now")).toBeTruthy();
+  await act(async () => button("Start plan now").click());
+  const [, message, actions] = mocks.alert.mock.calls[0]!;
+  expect(message).toContain("$20.00");
+  await act(async () => actions[1].onPress());
+  expect(mocks.endStoreTrial).toHaveBeenCalledWith(mocks.endTrialOffer, expect.any(Function));
+  expect(sent("billing/endTrial")).toHaveLength(0);
+});
+
+it("keeps Start plan now hidden for iOS App Store trials", async () => {
+  mocks.platform.OS = "ios";
+  mocks.endTrialOffer = {
+    productId: "own_key",
+    offerToken: "now-m",
+    price: "$20.00",
+    trial: false,
+  };
+  mocks.rpc.mockResolvedValue({
+    ...status,
+    state: "trialing",
+    funding: "byok",
+    storeManaged: true,
+    byokInterval: "month",
+    byokPriceCents: 1500,
+    computerHoursLeft: 10,
+  });
+  await render();
+  expect(() => button("Start plan now")).toThrow();
 });
 
 it.each([true, false])(

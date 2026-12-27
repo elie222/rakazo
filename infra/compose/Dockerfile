@@ -95,8 +95,9 @@ COPY --link --from=deps /app /app
 COPY --link --from=build /app /app
 COPY --from=denoland/deno:bin-2.9.9@sha256:74bca2de49326b26819757c96ba4f88a1dc38e4e63e02793a34891a5f5e704b9 /deno /usr/local/bin/deno
 RUN install -d -m 750 -o node -g node /data /app/apps/web/node_modules/.vite-temp /app/apps/web/asset-archive /run/ingress
-# Last root step, so a cached earlier layer cannot be the filesystem that ships.
-RUN /tmp/apt-security.sh --check && rm -f /tmp/apt-security.sh
+# Last root step, so a cached earlier layer cannot be the filesystem that ships. Also checks
+# the final rootfs for credentials before any layer is pushed to a registry.
+RUN /tmp/apt-security.sh --check && rm -f /tmp/apt-security.sh && bash infra/compose/check-image.sh /
 ARG GIT_SHA
 ENV NODE_ENV=production
 ENV EMAIL_COPY_DIR=/app/email-copy

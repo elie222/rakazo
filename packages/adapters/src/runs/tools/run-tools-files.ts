@@ -59,6 +59,7 @@ import {
   readMediaJobSource,
 } from "../../media/media-sources.js";
 import { hostedMediaPrice } from "../../media/media-usage.js";
+import { MEDIA_REFUSALS } from "../../media/media-usage.prompt.js";
 import { mediaDelivery, scheduleMediaPoll } from "../../media/media-video-poll.js";
 import { attachWorkspaceFileToThread } from "../../storage/thread-artifacts.js";
 import type { RunWorkspace } from "../../tools/workspace-file-tools.js";
@@ -72,6 +73,7 @@ import { conversationGroupId } from "../assembly/run-context.js";
 import {
   persistMessageInTransaction,
   publishMessage,
+  publishOrReplaceRunBlock,
   runLeaseFor,
 } from "../assembly/run-messages.js";
 import { textContentArg } from "../turn/tool-text.js";
@@ -378,7 +380,10 @@ async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boo
       undefined,
       pictureIds.length,
     );
-    if (admitted && "error" in admitted) return { error: admitted.error };
+    if (admitted && "error" in admitted) {
+      if (admitted.error === MEDIA_REFUSALS.trial) await postTrialUpgradeCard(ctx);
+      return { error: admitted.error };
+    }
     try {
       images = named
         ? await namedSourceImages(ctx, call, named)
@@ -408,6 +413,8 @@ async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boo
       operationId: executionId,
     }),
   });
+  if (result && "error" in result && result.error === MEDIA_REFUSALS.trial)
+    await postTrialUpgradeCard(ctx);
   // The run may end before the video does, so a background poll posts it when it is ready.
   if (
     result &&
@@ -418,6 +425,19 @@ async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boo
   )
     await scheduleMediaPoll(deps.jobs, result.jobId);
   return result;
+}
+
+async function postTrialUpgradeCard(ctx: RunContext) {
+  if (ctx.run.trigger === "routine") return;
+  await bestEffort(
+    "post trial upgrade card",
+    publishOrReplaceRunBlock(
+      ctx.deps,
+      ctx.run,
+      { kind: "trial_upgrade", feature: "media" },
+      (existing) => existing.kind === "trial_upgrade" && existing.feature === "media",
+    ),
+  );
 }
 
 async function generateMedia(ctx: RunContext, call: ToolCall) {
