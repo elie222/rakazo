@@ -8,7 +8,7 @@ import type {
   MessageBlock,
 } from "@rakazo/contracts";
 import { DASHBOARD_CARD_KINDS, GROUP_MEMBER_MIN } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   businessVisibleWhere,
   memberVisibleWhere,
@@ -170,14 +170,6 @@ const MESSAGE_SELECT = {
   runId: true,
   createdAt: true,
   blocks: true,
-  run: {
-    select: {
-      status: true,
-      trigger: true,
-      userId: true,
-      bot: { select: { id: true, name: true, color: true } },
-    },
-  },
   thread: {
     select: {
       botId: true,
@@ -188,7 +180,15 @@ const MESSAGE_SELECT = {
       memberBot: { select: { id: true, name: true, color: true } },
     },
   },
-} as const;
+} as const satisfies Prisma.MessageSelect;
+
+const RUN_SELECT = {
+  id: true,
+  status: true,
+  trigger: true,
+  userId: true,
+  bot: { select: { id: true, name: true, color: true } },
+} as const satisfies Prisma.RunSelect;
 
 export async function listDashboardCards(
   prisma: PrismaClient,
@@ -294,11 +294,24 @@ export async function listDashboardCards(
     select: MESSAGE_SELECT,
   });
 
+  const runIds = [
+    ...new Set(messages.flatMap((message) => (message.runId ? [message.runId] : []))),
+  ];
+  const runs =
+    runIds.length === 0
+      ? []
+      : await prisma.run.findMany({
+          where: { id: { in: runIds } },
+          select: RUN_SELECT,
+        });
+  const runById = new Map(runs.map((run) => [run.id, run]));
+
   let pendingCount = 0;
   const items: DashboardCardItem[] = [];
   const botsById = new Map<string, string>();
   for (const message of messages) {
-    const cards = extractDashboardCardsFromMessage(message, actor.userId);
+    const run = message.runId ? (runById.get(message.runId) ?? null) : null;
+    const cards = extractDashboardCardsFromMessage({ ...message, run }, actor.userId);
     for (const card of cards) {
       if (card.status === "pending") pendingCount += 1;
       if (card.status !== statusFilter) continue;
