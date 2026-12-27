@@ -1038,7 +1038,7 @@ describe("a schedule_update that needs an approval preview", () => {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
-    eventFilters: {},
+    subscriptions: [],
   };
   /** A watch has no schedule: it checks for changes every so many minutes. */
   const watching = {
@@ -1347,7 +1347,7 @@ describe("a schedule_update that needs an approval preview", () => {
     ],
     [
       "a one-time retime that keeps the routine's events",
-      () => ({ ...weekly, webhookEnabled: true }),
+      () => ({ ...weekly, subscriptions: [{ kind: "webhook" }] }),
       { routineId: "routine-1", runAt: "2027-01-01T09:00:00" },
       "A one-time schedule takes no events; remove them with on {} first.",
     ],

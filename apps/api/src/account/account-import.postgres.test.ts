@@ -590,8 +590,8 @@ describePostgres("account import (PostgreSQL)", () => {
           nextRunAt: true,
           threadId: true,
           botId: true,
-          messageProvider: true,
-          eventFilters: true,
+          subscriptions: true,
+          watch: true,
         },
       }),
     ).toEqual({
@@ -601,8 +601,8 @@ describePostgres("account import (PostgreSQL)", () => {
       botId: child.id,
       // The chat trigger and the watch come over with their conditions; the webhook it had stays
       // behind with its own.
-      messageProvider: "slack",
-      eventFilters: { chat: { contains: ["invoice"] }, watch: { where: { status: ["urgent"] } } },
+      subscriptions: [{ kind: "chat", provider: "slack", contains: ["invoice"] }],
+      watch: expect.objectContaining({ filter: { where: { status: ["urgent"] } } }),
     });
     expect(await system.agentSkill.findFirstOrThrow({ where: { spaceId } })).toMatchObject({
       name: "triage",

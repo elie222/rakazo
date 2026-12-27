@@ -661,7 +661,7 @@ function fixture({
         githubEnabled: false,
         messageProvider: null,
         emailSenders: null,
-        eventFilters: {},
+        subscriptions: [],
       })),
       findUnique: vi.fn(async (query?: { where: { userId?: string } }) =>
         routineId &&
