@@ -350,6 +350,7 @@ export async function askPageBot(
   page: { id: string; botId: string | null; groupId: string | null },
   text: string,
   signal?: AbortSignal,
+  leavePage?: () => Promise<void>,
 ): Promise<string | null> {
   const chat = pageAskChat(page);
   if (!chat || signal?.aborted) return null;
@@ -360,7 +361,10 @@ export async function askPageBot(
         uses: ASK_USES,
         status: () => rpc.aiConsent.status({ ...chat, uses: ASK_USES }, { signal }),
         // A page that closes takes its unanswered prompt with it.
-        prompt: (recipient, privacyUrl) => promptDataConsent(recipient, privacyUrl, signal),
+        prompt: async (recipient, privacyUrl) => {
+          await leavePage?.();
+          return promptDataConsent(recipient, privacyUrl, signal);
+        },
         // An accepted grant can also be serving another open page.
         allow: (input) => rpc.aiConsent.allow(input),
       });

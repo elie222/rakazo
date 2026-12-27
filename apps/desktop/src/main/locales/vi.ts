@@ -39,6 +39,7 @@ export const VI_MESSAGES: Record<string, string> = {
   "Zoom In": "Phóng to",
   "Zoom Out": "Thu nhỏ",
   "Toggle Full Screen": "Bật/tắt toàn màn hình",
+  "Press Esc to exit full screen": "Nhấn Esc để thoát toàn màn hình",
   Window: "Cửa sổ",
   Minimize: "Thu nhỏ cửa sổ",
   Zoom: "Phóng to cửa sổ",

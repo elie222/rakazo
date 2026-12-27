@@ -39,6 +39,7 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Zoom In": "放大",
   "Zoom Out": "缩小",
   "Toggle Full Screen": "切换全屏",
+  "Press Esc to exit full screen": "按 Esc 退出全屏",
   Window: "窗口",
   Minimize: "最小化",
   Zoom: "缩放",

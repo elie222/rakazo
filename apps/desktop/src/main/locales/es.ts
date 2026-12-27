@@ -40,6 +40,7 @@ export const ES_MESSAGES: Record<string, string> = {
   "Zoom In": "Ampliar",
   "Zoom Out": "Reducir",
   "Toggle Full Screen": "Pantalla completa",
+  "Press Esc to exit full screen": "Pulsa Esc para salir de la pantalla completa",
   Window: "Ventana",
   Minimize: "Minimizar",
   Zoom: "Zoom",

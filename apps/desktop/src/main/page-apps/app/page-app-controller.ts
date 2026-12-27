@@ -230,6 +230,7 @@ export function createPageAppController(api: PageAppApi, host: PageAppHost) {
       frame: `${FRAME_ORIGIN}/${frame.id}`,
       title: host.name,
       gestureKey,
+      exitHint: t("Press Esc to exit full screen"),
       lang: desktopLocale(),
     });
   }

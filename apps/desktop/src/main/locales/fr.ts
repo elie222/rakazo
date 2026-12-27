@@ -39,6 +39,7 @@ export const FR_MESSAGES: Record<string, string> = {
   "Zoom In": "Zoom avant",
   "Zoom Out": "Zoom arrière",
   "Toggle Full Screen": "Plein écran",
+  "Press Esc to exit full screen": "Appuyez sur Échap pour quitter le plein écran",
   Window: "Fenêtre",
   Minimize: "Placer dans le Dock",
   Zoom: "Réduire/agrandir",

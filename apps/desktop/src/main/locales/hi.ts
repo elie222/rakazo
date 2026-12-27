@@ -39,6 +39,7 @@ export const HI_MESSAGES: Record<string, string> = {
   "Zoom In": "ज़ूम इन करें",
   "Zoom Out": "ज़ूम आउट करें",
   "Toggle Full Screen": "फ़ुल स्क्रीन चालू/बंद करें",
+  "Press Esc to exit full screen": "पूर्ण स्क्रीन से बाहर निकलने के लिए Esc दबाएँ",
   Window: "विंडो",
   Minimize: "छोटा करें",
   Zoom: "ज़ूम करें",

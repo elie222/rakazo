@@ -60,7 +60,7 @@ export function PageView({
   /** Takes a page's reply text into the docked composer. */
   onReply?: (text: unknown) => void;
   /** Sends a page's question to its bot and resolves with the answer. */
-  onAsk?: (text: string) => Promise<string | null>;
+  onAsk?: ComponentProps<typeof PageDrawing>["onAsk"];
   routineVersion?: number;
   onRunRoutine?: (id: string) => void;
   /** Reads one of the page's live sources as the person viewing it. */

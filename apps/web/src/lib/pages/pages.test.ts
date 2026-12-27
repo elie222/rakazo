@@ -111,6 +111,25 @@ describe("page questions", () => {
     expect(ask).toHaveBeenCalledOnce();
   });
 
+  it("takes the person out of the page only for a question that asks for consent", async () => {
+    const recipient = { key: "model", use: "model", allowed: false };
+    const status = async () => ({ scope: "space", version: "v1", recipients: [recipient] });
+    const ask = async () => [{ kind: "answer", text: "ok" }];
+    const rpc = { aiConsent: { status, allow: async () => undefined }, pages: { ask } } as never;
+    const page = { id: "p1", botId: "b1", groupId: null };
+    const leavePage = vi.fn(async () => expect(pendingVoiceConsent()).toBeNull());
+
+    const asked = askPageBot(rpc, page, "one", undefined, leavePage);
+    await flush();
+    expect(leavePage).toHaveBeenCalledOnce();
+    pendingVoiceConsent()!.finish(true);
+    expect(await asked).toBe("ok");
+
+    recipient.allowed = true;
+    expect(await askPageBot(rpc, page, "two", undefined, leavePage)).toBe("ok");
+    expect(leavePage).toHaveBeenCalledOnce();
+  });
+
   it("skips consent and ask RPCs when askPageBot receives an already-aborted signal", async () => {
     const status = vi.fn();
     const ask = vi.fn();

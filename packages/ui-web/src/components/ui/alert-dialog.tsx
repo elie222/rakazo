@@ -3,9 +3,30 @@ import { Button } from "@rakazo/ui-web/components/ui/button";
 
 import { cn, stateClassName } from "@rakazo/ui-web/lib/utils";
 import type * as React from "react";
+import { useEffect, useSyncExternalStore } from "react";
+import { leaveFullscreen } from "../../leave-fullscreen";
 
-function AlertDialog({ ...props }: AlertDialogPrimitive.Root.Props) {
-  return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />;
+function onFullscreenChange(listener: () => void) {
+  document.addEventListener("fullscreenchange", listener);
+  return () => document.removeEventListener("fullscreenchange", listener);
+}
+
+/**
+ * Whatever fills the screen would cover the dialog and keep the focus, so an open dialog ends
+ * fullscreen, shows once it has ended, and does the same when something enters it again.
+ */
+function AlertDialog({ open, ...props }: AlertDialogPrimitive.Root.Props) {
+  const covered = useSyncExternalStore(
+    onFullscreenChange,
+    () => Boolean(document.fullscreenElement),
+    () => false,
+  );
+  useEffect(() => {
+    if (!open) return;
+    void leaveFullscreen();
+    return onFullscreenChange(() => void leaveFullscreen());
+  }, [open]);
+  return <AlertDialogPrimitive.Root data-slot="alert-dialog" open={open && !covered} {...props} />;
 }
 
 function AlertDialogTrigger({ ...props }: AlertDialogPrimitive.Trigger.Props) {

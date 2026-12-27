@@ -11,7 +11,7 @@ export const FRAME_ORIGIN = `${PAGE_APP_SCHEME}://frame`;
 export type PageAppScreen = {
   lang: string;
 } /** `gestureKey` is known only to the frame's guard, which reports the person's clicks and keys. */ & (
-  | { frame: string; title: string; gestureKey: string }
+  | { frame: string; title: string; gestureKey: string; exitHint: string }
   | { message: string }
 );
 

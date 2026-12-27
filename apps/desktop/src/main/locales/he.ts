@@ -39,6 +39,7 @@ export const HE_MESSAGES: Record<string, string> = {
   "Zoom In": "הגדלת תצוגה",
   "Zoom Out": "הקטנת תצוגה",
   "Toggle Full Screen": "מסך מלא",
+  "Press Esc to exit full screen": "יש להקיש על Esc כדי לצאת ממסך מלא",
   Window: "חלון",
   Minimize: "מזעור",
   Zoom: "הגדלה/הקטנה",
