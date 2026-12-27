@@ -8,6 +8,7 @@ import sharp from "sharp";
 import type { Mock } from "vitest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TOOL_RESULT_TEXT_LIMIT } from "../../runtime/pi/pi-runtime-limits.js";
+import { serializeToolResult } from "../../runtime/pi/tools/pi-runtime-tool-result.js";
 import type { RunContext } from "../assembly/run-context.js";
 
 const publishMessage = vi.fn();
@@ -70,6 +71,15 @@ const request = (args: Record<string, unknown>, nextApprovedTool?: string) =>
 
 describe("save_page", () => {
   beforeEach(() => publishMessage.mockReset());
+
+  it("names the map and the page basics in the part of the guide that reaches a bot", async () => {
+    const args = { help: true };
+    const guide = await pageTools.save_page!(context({}), call(args));
+    // The guide is over the result limit, so its middle is cut on the way.
+    const received = serializeToolResult(guide, undefined, "save_page", args);
+    expect(received).toContain("PlaceMap {markers: [{label, lat?, lng?");
+    expect(received).toContain("links that follow the reader's position");
+  });
 
   it("keeps a saved page when its chat card cannot be posted, and says how to link it", async () => {
     publishMessage.mockRejectedValueOnce(new Error("run was cancelled"));
