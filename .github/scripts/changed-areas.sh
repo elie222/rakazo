@@ -112,6 +112,11 @@ while IFS= read -r file; do
       packages/adapters/src/storage/workspace-save-*)
       native=true
       ;;
+    # What the desktop app's native stack runs from the server bundle (the Windows package check).
+    packages/db/src/database/deferred-migrations.ts | apps/api/src/cli/migrate-database.ts | \
+      scripts/build-server.mjs | scripts/build-server-bundle.mjs)
+      native=true
+      ;;
     infra/compose/*) compose=true ;;
   esac
   case "$file" in

@@ -71,6 +71,16 @@ await build({
   },
 });
 
+// What a utility process runs for `forkNode({ code })`; see src/main/system/utility-process.ts.
+await build({
+  absWorkingDir: root,
+  entryPoints: ["src/main/system/node-script.ts"],
+  outfile: path.join(root, "dist", "node-script.cjs"),
+  platform: "node",
+  format: "cjs",
+  target: "node24",
+});
+
 // The entry Electron starts: turns on the compile cache, then loads the bundle above.
 await build({
   absWorkingDir: root,

@@ -367,10 +367,66 @@ describe("gateToolCall: write_file to git's config or hooks", () => {
       ".git/modules/lib/config",
       "/home/user/.gitconfig",
       "lib/.git",
+      ".bash_profile",
+      "/home/rakazo/.bashrc",
+      ".profile",
+      ".zshrc",
     ]) {
       expect(await gateWrite(path)).toEqual(["ask"]);
     }
     expect(await gateWrite(".git/config", { rule: "always_allow" })).toEqual(["allow"]);
     expect(await gateWrite(".git/config", { neverAsk: true })).toEqual(["allow"]);
+  });
+});
+
+describe("gateToolCall: shell cmd alias", () => {
+  beforeEach(() => {
+    plans.length = 0;
+  });
+
+  function gateShell(args: Record<string, unknown>) {
+    const executionId = JSON.stringify(["pi-tool", "main", "call-shell"]);
+    const request: ToolRequest = {
+      name: "shell",
+      args,
+      executionId,
+      connectorCall: { tool: "shell", args, executionId, route: undefined },
+      effectRequest: args,
+      resolvedTool: undefined,
+      catalogRemapped: false,
+      nextApprovedTool: undefined,
+      approvedEffectKey: undefined,
+      replayEffectToolName: "shell",
+      fleetSummary: undefined,
+      heldForApproval: false,
+      purchase: undefined,
+      cardUse: undefined,
+      loginUse: undefined,
+    };
+    const ctx = {
+      deps: { prisma: {} },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: "user" },
+      runId: "run-1",
+      bot: { id: "bot-1", name: "Helper" },
+      thread: { id: "thread-1" },
+      context: { signal: new AbortController().signal },
+      source: { ownerStartedRun: true },
+      tools: { connector: new Map(), connectedPlugins: [] },
+      state: { effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] } },
+      trust: {
+        loadApprovalRules: async () => [],
+        loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
+      },
+    };
+    return gateToolCall(ctx as never, request, undefined);
+  }
+
+  it("classifies args.cmd the same as args.command for hard blocks and approvals", async () => {
+    const blocked = await gateShell({ cmd: "rm -rf /" });
+    expect(blocked).toMatchObject({ result: { error: expect.stringContaining("blocked") } });
+    expect(plans).toEqual([]);
+
+    await expect(gateShell({ cmd: "curl https://example.com" })).rejects.toThrow("asks the user");
+    expect(plans).toEqual(["ask"]);
   });
 });
