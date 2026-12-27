@@ -1,4 +1,5 @@
 import type { ThreadMessage } from "@rakazo/contracts";
+import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { describe, expect, it } from "vitest";
 import {
   copyableMessagesText,
@@ -193,5 +194,15 @@ describe("findShownText", () => {
 
   it("joins an accent stored apart from its letter", () => {
     expect(finds(text("Mu\u0308nchen"), "m\u00fcnchen")).toBe(true);
+  });
+
+  it.each([
+    ["a table", "| a | b |\n| - | - |\n", "| c | d |\n"],
+    ["marks inside words", "", "a*b*c "],
+    ["quotes in quotes", "", ">"],
+  ])("reads a long message of %s in one pass", (_name, head, part) => {
+    const long = text(`${head}${part.repeat(95_000 / part.length)} walrus`);
+    for (const role of ["bot", "user"])
+      expectLinearTime(() => expect(finds(long, "walrus", role)).toBe(true));
   });
 });

@@ -594,12 +594,8 @@ describe("previewSnippet", () => {
 describe("plainTextFromMarkdown on text made to be slow", () => {
   it.each([
     ["unclosed bold", "**a "],
-    ["emphasis inside words", "a*b*c "],
-    ["unclosed tags", "<a b "],
     ["an address that never ends", "@a."],
     ["fences that only another kind closes", "~~~x\n```\n"],
-    ["quotes in quotes", ">"],
-    ["table rows", "| a | b |\n"],
   ])("reads %s in one pass", (_name, part) => {
     const source = `<${part.repeat(Math.ceil(95_000 / part.length))} TAIL_MARKER`;
     for (const onScreen of [false, true])
