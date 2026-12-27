@@ -58,7 +58,7 @@ send it from a client, and keep it out of the repository: the example below uses
     "trial": {
       "includedCreditCents": 150,
       "computerAllowanceCents": 60,
-      "limits": { "video": 50 }
+      "limits": { "image": 0, "video": 0 }
     },
     "standard": {
       "name": "Standard",
@@ -68,7 +68,7 @@ send it from a client, and keep it out of the repository: the example below uses
       "includedCreditCents": 300,
       "computerSize": "standard",
       "computerAllowanceCents": 600,
-      "limits": {}
+      "limits": { "image": 70, "video": 70 }
     },
     "pro": {
       "name": "Pro",
@@ -101,15 +101,16 @@ send it from a client, and keep it out of the repository: the example below uses
       "limits": {}
     }
   },
-  "allowances": { "mediaCents": 70, "speechPercent": 10, "creditPlanComputerPercent": 10 }
+  "allowances": { "speechPercent": 10, "creditPlanComputerPercent": 10 }
 }
 ```
 
 - **`kinds`** prices every kind of spend: the customer pays the provider's cost times `multiple`.
   A model offering with its own token prices in [`MODEL_CREDIT_OFFERINGS`](./deployment/model-credit-offerings.md)
   charges those instead. `computer` (per hour by size), `meeting` and `telephony` (per minute) may
-  give `unitPricesUsd` instead, for use without a provider-reported cost. Today models and paid
-  services are charged to the credit balance; the other kinds keep their separate allowances.
+  give `unitPricesUsd` instead, for use without a provider-reported cost. Today models, paid
+  services, images and video are charged to the credit balance; the other kinds keep their
+  separate allowances.
 - **`plans`** sets each own-key tier and the trial. `includedCreditCents` is granted each monthly
   window on a paid tier, and once when an own-key plan starts on the trial. The "3× AI usage" label
   each tier shows is its included credits over Standard's. `legacyPriceCents` marks older
@@ -119,9 +120,10 @@ send it from a client, and keep it out of the repository: the example below uses
 - **`limits`** caps, in cents per monthly window, how much of a plan's included credits one kind
   may spend. Beyond the limit that kind is paid from bought credits, or refused when there are none.
   Bought credits are never limited by kind. Only a limited kind adds a check to its reservations.
+  A limit of 0 keeps a kind off a plan's included credits, as the example does for media on the trial.
 - **`allowances`** are the separate balances kept until their kinds are charged to the credit
-  balance: hosted image and video per paid plan, speech as a percent of the plan's monthly price,
-  and computers on a monthly credit plan as a percent of its amount.
+  balance: speech as a percent of the plan's monthly price, and computers on a monthly credit plan
+  as a percent of its amount.
 
 ## Existing seat subscriptions
 
@@ -266,12 +268,11 @@ Clear the field and choose **Remove budget** to restore unlimited access. Owners
 budgets. Admins can edit anyone except themselves and the owner. The limit belongs to the
 membership and is removed if the membership is deleted.
 
-The server checks each attributed hosted model or paid service reservation against settled
+The server checks each attributed hosted model, paid service, image or video reservation against settled
 charges and holds from the same UTC month, including activity before the limit was set.
 Settlement replaces the hold in the original reservation month. A final cost above the hold
 can put a member over budget. Lowering a limit leaves existing work in place. Personal keys,
-subscriptions, computer time, separate media charges and purchases outside the credit wallet
-are outside this limit. Reopen Members to refresh usage.
+subscriptions, computer time and purchases outside the credit wallet are outside this limit. Reopen Members to refresh usage.
 
 ## Android subscriptions
 

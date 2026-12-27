@@ -342,6 +342,40 @@ type BillingSnapshot = {
   billingPeriodEndsAt: Date | null;
 };
 
+function billingSnapshot(
+  billing: {
+    status: string | null;
+    byokTier: string | null;
+    byokInterval: string | null;
+    byokPriceCents: number | null;
+    creditAmountCents: number | null;
+    currentPeriodStartsAt: Date | null;
+    currentPeriodEndsAt: Date | null;
+  } | null,
+): BillingSnapshot | null {
+  return (
+    billing && {
+      billingStatus: billing.status,
+      billingByokTier: billing.byokTier,
+      billingByokInterval: billing.byokInterval,
+      billingByokPriceCents: billing.byokPriceCents,
+      billingCreditAmountCents: billing.creditAmountCents,
+      billingPeriodStartsAt: billing.currentPeriodStartsAt,
+      billingPeriodEndsAt: billing.currentPeriodEndsAt,
+    }
+  );
+}
+
+function kindLimitCents(state: BillingSnapshot, kind: BillingKind) {
+  return limitingPlan({
+    status: state.billingStatus,
+    byokTier: state.billingByokTier,
+    byokInterval: state.billingByokInterval,
+    byokPriceCents: state.billingByokPriceCents,
+    creditAmountCents: state.billingCreditAmountCents,
+  })?.limits[kind];
+}
+
 /**
  * How much more of the plan's included credits this kind may spend this period, or null when
  * the plan does not limit it. The period is the plan's monthly window, else the calendar month.
@@ -353,13 +387,7 @@ async function includedKindRoom(
   state: BillingSnapshot,
   now: Date,
 ): Promise<bigint | null> {
-  const limitCents = limitingPlan({
-    status: state.billingStatus,
-    byokTier: state.billingByokTier,
-    byokInterval: state.billingByokInterval,
-    byokPriceCents: state.billingByokPriceCents,
-    creditAmountCents: state.billingCreditAmountCents,
-  })?.limits[kind];
+  const limitCents = kindLimitCents(state, kind);
   if (limitCents === undefined) return null;
   const since =
     (state.billingPeriodStartsAt &&
@@ -381,6 +409,31 @@ async function includedKindRoom(
       AND e.source LIKE 'call:%' AND ${INCLUDED_LOT_ID_SQL(Prisma.sql`a->>'lotId'`)}`;
   const room = BigInt(limitCents) * 10_000n - BigInt(row?.spent ?? 0n);
   return room > 0n ? room : 0n;
+}
+
+/**
+ * Each limited kind's monthly limit on the organization's included credits and what is left of
+ * it, in micros; kinds the plan does not limit are left out.
+ */
+export async function includedKindLimits(
+  prisma: PrismaClient,
+  organizationId: string,
+  kinds: readonly BillingKind[],
+  now = new Date(),
+): Promise<Array<{ kind: BillingKind; limitMicros: bigint; leftMicros: bigint }>> {
+  if (!kinds.some(kindHasLimit)) return [];
+  const state = billingSnapshot(
+    await prisma.billingAccount.findUnique({ where: { organizationId } }),
+  );
+  if (!state) return [];
+  const limits = [];
+  for (const kind of kinds) {
+    const limitCents = kindLimitCents(state, kind);
+    const left = await includedKindRoom(prisma, organizationId, kind, state, now);
+    if (limitCents !== undefined && left !== null)
+      limits.push({ kind, limitMicros: BigInt(limitCents) * 10_000n, leftMicros: left });
+  }
+  return limits;
 }
 
 /**
@@ -708,25 +761,12 @@ async function allocateExtraCharge(
 ) {
   const kind = entry.kind as BillingKind;
   const billing = kindHasLimit(kind)
-    ? await tx.billingAccount.findUnique({ where: { organizationId: entry.organizationId } })
+    ? billingSnapshot(
+        await tx.billingAccount.findUnique({ where: { organizationId: entry.organizationId } }),
+      )
     : null;
   const room =
-    billing &&
-    (await includedKindRoom(
-      tx,
-      entry.organizationId,
-      kind,
-      {
-        billingStatus: billing.status,
-        billingByokTier: billing.byokTier,
-        billingByokInterval: billing.byokInterval,
-        billingByokPriceCents: billing.byokPriceCents,
-        billingCreditAmountCents: billing.creditAmountCents,
-        billingPeriodStartsAt: billing.currentPeriodStartsAt,
-        billingPeriodEndsAt: billing.currentPeriodEndsAt,
-      },
-      entry.createdAt,
-    ));
+    billing && (await includedKindRoom(tx, entry.organizationId, kind, billing, entry.createdAt));
   if (room == null) return allocateCreditLots(tx, entry.organizationId, amountMicros, now);
   const included = await allocateCreditLots(
     tx,

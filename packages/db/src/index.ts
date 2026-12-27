@@ -16,6 +16,7 @@ export * from "./artifacts/page-shares.js";
 export * from "./billing/billing.js";
 export * from "./billing/billing-configuration.js";
 export * from "./billing/media-charges.js";
+export * from "./billing/media-holds.js";
 export * from "./billing/model-credit-cap.js";
 export * from "./billing/model-credit-grant.js";
 export * from "./billing/model-credits.js";

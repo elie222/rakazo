@@ -1,7 +1,6 @@
 import { withReadCache } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { resolveRunMediaSources } from "../../media/media-sources.js";
-import { hostedMediaWithinAllowance } from "../../media/media-usage.js";
 import { isMeetingChat, recentChatMeetings } from "../../meetings/meeting-chat.js";
 import { recentMeetingContext } from "../../meetings/meeting-chat.prompt.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
@@ -69,9 +68,9 @@ async function assemble(services: RunExecutorServices, hold: RunHold, timing: As
       : Promise.resolve([]),
     hold.deps.artifacts
       ? timing.measure("media", () =>
-          hostedMediaWithinAllowance(hold.deps.prisma, services.mediaGeneration).then(
-            (mediaGeneration) =>
-              resolveRunMediaSources({ ...hold.deps, mediaGeneration }, hold.run),
+          resolveRunMediaSources(
+            { ...hold.deps, mediaGeneration: services.mediaGeneration },
+            hold.run,
           ),
         )
       : Promise.resolve({}),

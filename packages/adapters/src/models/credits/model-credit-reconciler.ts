@@ -15,6 +15,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
+import { reconcileMediaHold } from "../../media/media-video-poll.js";
 import type { ModelCreditOffering } from "../../model-credits/offerings.js";
 import { offeringUsage } from "../../model-credits/offerings.js";
 import { PAID_SERVICE_USAGE_PROVIDER } from "../../payments/paid-service-tools.js";
@@ -228,6 +229,29 @@ export function createModelCreditReconciler(deps: {
             },
           });
           if (!claimed.count) return;
+          if (
+            (call.kind === "image" || call.kind === "video") &&
+            call.callId?.startsWith("media:")
+          ) {
+            let retryAt: Date | null;
+            try {
+              retryAt = await reconcileMediaHold(prisma, call.callId.slice("media:".length), now);
+            } catch (error) {
+              getLogger().warn("Media credit hold could not be reconciled", {
+                callId: call.callId,
+                reason: error instanceof Error ? error.message : String(error),
+              });
+              retryAt = new Date(
+                now.getTime() + Math.min(3_600_000, 30_000 * 2 ** call.reconciliationAttempts),
+              );
+            }
+            if (retryAt)
+              await prisma.billingEntry.updateMany({
+                where: { id: call.id, reconciliationState: "pending" },
+                data: { nextReconcileAt: retryAt },
+              });
+            return;
+          }
           let complete = false;
           let canLookUp = false;
           // Why this attempt could not settle the hold, for whoever reviews it.
