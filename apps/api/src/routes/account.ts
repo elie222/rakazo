@@ -888,6 +888,8 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
       await fallbackReviewModel({ prisma: deps.prisma, secretStore: deps.secrets }, actor, {
         requested: scope === "account" ? "account" : undefined,
         excludeProvider,
+        codexCatalog: deps.codexCatalog,
+        allowPrivateEndpoint: deps.env?.mcpAllowPrivateEndpoint,
       }).catch((error: unknown) => {
         if (error instanceof SecretStoreUnavailableError) return null;
         throw error;

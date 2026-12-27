@@ -33,12 +33,14 @@ import {
   cheapestModelCreditOffering,
   modelCreditOfferings,
 } from "../model-credits/offerings.js";
+import type { CodexLiveCatalog } from "../runtime/pi/models/pi-codex-catalog.js";
+import type { CatalogReads } from "../runtime/pi/models/pi-live-catalog.js";
 import type { SavedDeploymentModel } from "./deployment-model.js";
 import { adminDeploymentModel } from "./deployment-model.js";
 import { modelProviderAllowed, modelProviderAllowlist } from "./model-provider-allowlist.js";
 import { modelProviderDefinition } from "./model-provider-registry.js";
 import type { ConnectedModelResolution, ModelChoice, ModelCredential } from "./model-selection.js";
-import { findConnectedModelCredential } from "./model-selection.js";
+import { findConnectedModelCredential, hasReadyModelCredential } from "./model-selection.js";
 
 export const ORGANIZATION_MODEL_CONNECTION_PREFIX = "organization:";
 
@@ -188,16 +190,29 @@ async function mainProviderReviewModel(
 
 /**
  * A member's own fallback reviewer when no explicit approval model or deployment reviewer runs:
- * first the main provider's review model, then any connected decision-model host with one.
+ * first the main provider's review model, then any connected, ready decision-model host with one.
  */
 export async function fallbackReviewModel(
   deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> },
   scope: { userId: string; spaceId: string },
-  options: { requested?: SettingsScope; excludeProvider?: string } = {},
+  options: {
+    requested?: SettingsScope;
+    excludeProvider?: string;
+    codexCatalog?: CodexLiveCatalog;
+    allowPrivateEndpoint?: boolean;
+  } = {},
 ): Promise<ModelRoleChoice | null> {
   const allowlist = modelProviderAllowlist();
+  const reads: CatalogReads = new Map();
+  const ready = (choice: ModelRoleChoice) =>
+    hasReadyModelCredential(deps.prisma, deps.secretStore, scope, choice.provider, choice.modelId, {
+      credentialId: choice.credentialId,
+      reads,
+      codexCatalog: options.codexCatalog,
+      allowPrivateEndpoint: options.allowPrivateEndpoint,
+    });
   const main = await mainProviderReviewModel(deps, scope, options.requested);
-  if (main && modelProviderAllowed(allowlist, main.provider)) return main;
+  if (main && modelProviderAllowed(allowlist, main.provider) && (await ready(main))) return main;
   const excluded = options.excludeProvider ? canonicalPiProviderId(options.excludeProvider) : null;
   for (const provider of DECISION_HOSTS) {
     if (provider === excluded || !modelProviderAllowed(allowlist, provider)) continue;
@@ -209,8 +224,11 @@ export async function fallbackReviewModel(
       scope,
       provider,
       modelId,
+      { reads },
     );
-    if (credential) return { provider, modelId, credentialId: credential.id };
+    if (!credential) continue;
+    const choice: ModelRoleChoice = { provider, modelId, credentialId: credential.id };
+    if (await ready(choice)) return choice;
   }
   return null;
 }

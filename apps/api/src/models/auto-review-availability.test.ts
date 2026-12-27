@@ -64,10 +64,11 @@ describe("auto review availability with connected decision hosts", () => {
   });
 
   it.each(["retired", "missing", "unreadable"])(
-    "omits an OpenCode Zen approval fallback with %s authentication",
+    "omits an OpenCode Zen approval fallback and disables Auto with %s authentication",
     async (state) => {
       clearApprovalEnvironment();
       const { call, prisma, deps } = setup({ credentialProvider: "opencode" });
+      withAutoReviewPreferences(prisma);
       if (state === "retired") {
         vi.mocked(deps.secrets.load).mockResolvedValue(
           serializeModelSecret({ kind: "oauth", reconnectRequired: true }),
@@ -78,9 +79,81 @@ describe("auto review availability with connected decision hosts", () => {
         vi.mocked(deps.secrets.load).mockRejectedValue(new Error("Unreadable fixture"));
       }
 
-      const { response } = await call("models/role", { role: "approval" });
-      expect(response.status).toBe(200);
-      expect((await response.json()).json.deploymentPrimary).toBeNull();
+      const role = await call("models/role", { role: "approval" });
+      expect(role.response.status).toBe(200);
+      expect((await role.response.json()).json.deploymentPrimary).toBeNull();
+
+      const autoReview = await call("autoReview/get", {});
+      expect(autoReview.response.status).toBe(200);
+      expect((await autoReview.response.json()).json.checkerAvailable).toBe(false);
     },
   );
+
+  it("skips a broken decision host connection and uses a working OpenCode Zen connection", async () => {
+    clearApprovalEnvironment();
+    const { call, prisma, deps } = setup({ credentialProvider: "opencode" });
+    withAutoReviewPreferences(prisma);
+    const brokenGo = {
+      id: "credential-go",
+      userId: "user-one",
+      provider: "opencode-go",
+      label: "broken-go",
+      secretId: "secret-go",
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+      userPreferences: [],
+    };
+    const workingZen = {
+      id: "credential-zen",
+      userId: "user-one",
+      provider: "opencode",
+      label: "working-zen",
+      secretId: "secret-zen",
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+      userPreferences: [],
+    };
+    const all = [brokenGo, workingZen];
+    vi.mocked(prisma.userModelCredential.findMany).mockImplementation((async ({
+      where,
+    }: {
+      where: { provider?: string | { in: string[] } };
+    }) =>
+      all.filter(
+        (row) =>
+          !where.provider ||
+          (typeof where.provider === "string"
+            ? where.provider === row.provider
+            : where.provider.in.includes(row.provider)),
+      )) as never);
+    vi.mocked(prisma.userModelCredential.findFirst).mockImplementation(
+      (async ({ where }: { where: { id?: string; provider?: string } }) =>
+        all.find(
+          (row) =>
+            (!where.id || row.id === where.id) &&
+            (!where.provider || row.provider === where.provider),
+        ) ?? null) as never,
+    );
+    vi.mocked(prisma.secret.findFirst).mockImplementation((async ({
+      where,
+    }: {
+      where: { id: string };
+    }) =>
+      where.id === "secret-go"
+        ? null
+        : { id: where.id, ciphertext: "fixture-ciphertext" }) as never);
+    vi.mocked(deps.secrets.load).mockResolvedValue("fake-api-key-for-offline-tests");
+
+    const role = await call("models/role", { role: "approval" });
+    expect(role.response.status).toBe(200);
+    expect((await role.response.json()).json.deploymentPrimary).toEqual({
+      provider: "opencode",
+      modelId: "jev-1.16",
+      credentialId: "credential-zen",
+    });
+
+    const autoReview = await call("autoReview/get", {});
+    expect(autoReview.response.status).toBe(200);
+    expect((await autoReview.response.json()).json.checkerAvailable).toBe(true);
+  });
 });

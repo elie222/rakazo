@@ -408,27 +408,16 @@ export function createRouterContext(deps: RouterDeps) {
           ));
         // Runs then check with the main provider's small model or a connected decision host.
         if (!ready) {
-          const fallback = await fallbackReviewModel(
+          deploymentPrimary = await fallbackReviewModel(
             { prisma: deps.prisma, secretStore: deps.secrets },
             actor,
-            { requested: scope, excludeProvider: deploymentPrimary?.provider },
+            {
+              requested: scope,
+              excludeProvider: deploymentPrimary?.provider,
+              codexCatalog,
+              allowPrivateEndpoint: deps.env.mcpAllowPrivateEndpoint,
+            },
           );
-          deploymentPrimary =
-            fallback &&
-            (await hasReadyModelCredential(
-              deps.prisma,
-              deps.secrets,
-              actor,
-              fallback.provider,
-              fallback.modelId,
-              {
-                credentialId: fallback.credentialId,
-                codexCatalog,
-                allowPrivateEndpoint: deps.env.mcpAllowPrivateEndpoint,
-              },
-            ))
-              ? fallback
-              : null;
         }
       } catch (error) {
         if (!(error instanceof SecretStoreUnavailableError)) throw error;

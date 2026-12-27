@@ -251,8 +251,9 @@ describe("model roles", () => {
   });
 
   it("checks actions with the main provider's small model only when the deployment's reviewer cannot run", async () => {
-    const client = (connected: string[], backups: RoleRow[] = []) =>
-      ({
+    const client = (connected: string[], backups: RoleRow[] = []) => {
+      const credentials = connected.map((provider) => credential(provider, null));
+      return {
         ...roleClient([
           {
             role: "main",
@@ -267,15 +268,28 @@ describe("model roles", () => {
         userModelPreference: { findMany: vi.fn(async () => []) },
         userModelCredential: {
           findMany: vi.fn(async ({ where }: { where: { provider?: string } }) =>
-            connected
-              .filter((provider) => !where.provider || where.provider === provider)
-              .map((provider) => credential(provider, null)),
+            credentials.filter((row) => !where.provider || where.provider === row.provider),
           ),
+          findFirst: vi.fn(async ({ where }: { where: { id?: string; provider?: string } }) => {
+            const match = credentials.find(
+              (row) =>
+                (!where.id || row.id === where.id) &&
+                (!where.provider || row.provider === where.provider),
+            );
+            return match ? { ...match, userPreferences: [] } : null;
+          }),
         },
-      }) as unknown as PrismaClient;
+        secret: {
+          findFirst: vi.fn(async ({ where }: { where: { id: string } }) => ({
+            id: where.id,
+            ciphertext: where.id,
+          })),
+        },
+      } as unknown as PrismaClient;
+    };
     const deps = (connected: string[], backups?: RoleRow[]) => ({
       prisma: client(connected, backups),
-      secretStore: { load: async () => "" },
+      secretStore: { load: async () => "fake-api-key" },
     });
     await expect(
       effectiveApprovalModel(deps(["openai-codex"]), scope, { env: {} }),
@@ -309,6 +323,7 @@ describe("model roles", () => {
   it.each(["opencode", "opencode-go"] as const)(
     "uses %s decision model when %s is the main provider",
     async (provider) => {
+      const row = credential(provider, null);
       const prisma = {
         ...roleClient([
           {
@@ -323,15 +338,31 @@ describe("model roles", () => {
         userModelPreference: { findMany: vi.fn(async () => []) },
         userModelCredential: {
           findMany: vi.fn(async ({ where }: { where: { provider?: string } }) =>
-            !where.provider || where.provider === provider ? [credential(provider, null)] : [],
+            !where.provider || where.provider === provider ? [row] : [],
           ),
+          findFirst: vi.fn(async ({ where }: { where: { id?: string; provider?: string } }) =>
+            (!where.id || where.id === row.id) &&
+            (!where.provider || where.provider === row.provider)
+              ? { ...row, userPreferences: [] }
+              : null,
+          ),
+        },
+        secret: {
+          findFirst: vi.fn(async ({ where }: { where: { id: string } }) => ({
+            id: where.id,
+            ciphertext: where.id,
+          })),
         },
       } as unknown as PrismaClient;
 
       await expect(
-        effectiveApprovalModel({ prisma, secretStore: { load: async () => "" } }, scope, {
-          env: {},
-        }),
+        effectiveApprovalModel(
+          { prisma, secretStore: { load: async () => "fake-api-key" } },
+          scope,
+          {
+            env: {},
+          },
+        ),
       ).resolves.toEqual({
         primary: { provider, modelId: "jev-1.16", credentialId: `credential-${provider}` },
         backups: [],
@@ -340,22 +371,46 @@ describe("model roles", () => {
     },
   );
 
-  it("falls back to a connected decision host when no main review model applies and respects the allowlist", async () => {
-    const makeDeps = (rows: RoleRow[], connected: string[]) => ({
-      prisma: {
-        ...roleClient(rows),
-        spaceMember: { findUnique: vi.fn(async () => null) },
-        userModelPreference: { findMany: vi.fn(async () => []) },
-        userModelCredential: {
-          findMany: vi.fn(async ({ where }: { where: { provider?: string } }) =>
-            connected
-              .filter((provider) => !where.provider || where.provider === provider)
-              .map((provider) => credential(provider, null)),
-          ),
+  it("falls back to a connected decision host when no main review model applies, skips broken hosts, and respects the allowlist", async () => {
+    const makeDeps = (
+      rows: RoleRow[],
+      connected: string[],
+      brokenSecrets: ReadonlySet<string> = new Set(),
+    ) => {
+      const credentials = connected.map((provider) => credential(provider, null));
+      return {
+        prisma: {
+          ...roleClient(rows),
+          spaceMember: { findUnique: vi.fn(async () => null) },
+          userModelPreference: { findMany: vi.fn(async () => []) },
+          userModelCredential: {
+            findMany: vi.fn(async ({ where }: { where: { provider?: string } }) =>
+              credentials.filter((row) => !where.provider || where.provider === row.provider),
+            ),
+            findFirst: vi.fn(async ({ where }: { where: { id?: string; provider?: string } }) => {
+              const match = credentials.find(
+                (row) =>
+                  (!where.id || row.id === where.id) &&
+                  (!where.provider || row.provider === where.provider),
+              );
+              return match ? { ...match, userPreferences: [] } : null;
+            }),
+          },
+          secret: {
+            findFirst: vi.fn(async ({ where }: { where: { id: string } }) => ({
+              id: where.id,
+              ciphertext: where.id,
+            })),
+          },
+        } as unknown as PrismaClient,
+        secretStore: {
+          load: async (ciphertext: string) => {
+            if (brokenSecrets.has(ciphertext)) throw new Error("Unreadable secret");
+            return "fake-api-key";
+          },
         },
-      } as unknown as PrismaClient,
-      secretStore: { load: async () => "" },
-    });
+      };
+    };
 
     // No main model chosen, OpenCode Zen connected.
     await expect(
@@ -381,6 +436,19 @@ describe("model roles", () => {
           ],
           ["google", "opencode"],
         ),
+        scope,
+        { env: {} },
+      ),
+    ).resolves.toEqual({
+      primary: { provider: "opencode", modelId: "jev-1.16", credentialId: "credential-opencode" },
+      backups: [],
+      primarySource: "member",
+    });
+
+    // An unreadable earlier decision host is skipped in favor of a working one.
+    await expect(
+      effectiveApprovalModel(
+        makeDeps([], ["opencode-go", "opencode"], new Set(["secret-opencode-go"])),
         scope,
         { env: {} },
       ),
