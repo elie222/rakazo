@@ -127,7 +127,7 @@ describePostgres("chat history retention (PostgreSQL)", () => {
       const source = JSON.stringify({ key: "key", code: "return 1" });
       const info = { generation: 0, replay: false, quiet: false, writtenBy: run.id };
       await system.run.update({
-        where: { id: run.id },
+        where: { taskId: run.taskId },
         data: { routineScript: source, routineScriptInfo: info },
       });
       if (action === "clear") await clearThread(system, { spaceId, threadId, botId });
@@ -167,7 +167,7 @@ describePostgres("chat history retention (PostgreSQL)", () => {
     const saved = async (days: number) => {
       const run = await startRun("completed");
       await system.run.update({
-        where: { id: run.id },
+        where: { taskId: run.taskId },
         data: { routineScript: "script", createdAt: daysAgo(days) },
       });
       return run.id;
