@@ -74,15 +74,25 @@ function straightQuotes(text: string): string {
   return text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
 }
 
-/** The query as typed, with straight quotes, and with the curly ones a phone keyboard types. */
-export function quoteForms(query: string): string[] {
+/**
+ * A query with quotes as a Postgres pattern in which each one matches its straight and its curly
+ * forms, or nothing for a query without any. JSON text escapes a straight double quote, but not a
+ * curly one.
+ */
+export function quotePattern(query: string, stored: "text" | "json"): string | undefined {
   const straight = straightQuotes(query);
-  const curly = straight
-    .replace(/(?<=[^\s([{])'/g, "’")
-    .replace(/'/g, "‘")
-    .replace(/(?<=[^\s([{‘])"/g, "”")
-    .replace(/"/g, "“");
-  return [...new Set([query, straight, curly])];
+  if (!/['"]/.test(straight)) return;
+  const written = (part: string) =>
+    (stored === "json" ? JSON.stringify(part).slice(1, -1) : part).replace(
+      /[\\^$.*+?()[\]{}|]/g,
+      "\\$&",
+    );
+  return straight
+    .split(/(['"])/)
+    .map((part) =>
+      part === "'" ? "['‘’]" : part === '"' ? `(?:${written(part)}|[“”])` : written(part),
+    )
+    .join("");
 }
 
 /** Lowercase and with straight quotes, at the same offsets. */

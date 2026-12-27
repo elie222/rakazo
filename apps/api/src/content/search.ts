@@ -9,7 +9,7 @@ import {
   findShownText,
   matchesSearchQuery,
   plainTextFromMarkdown,
-  quoteForms,
+  quotePattern,
   snippetAroundMatch,
   TEXTLESS_BLOCK_KINDS,
 } from "@rakazo/core";
@@ -60,11 +60,13 @@ async function messageMatch(
   query: string,
   kind: SearchHit["kind"] | undefined,
 ): Promise<MessageMatch> {
-  const literalPatterns = quoteForms(query).map((form) => `%${escapeJsonSearchWildcards(form)}%`);
+  const quoted = quotePattern(query, "json");
   const words = shownWords(query);
   const any = (predicates: Prisma.Sql[]) => Prisma.sql`(${Prisma.join(predicates, " OR ")})`;
   const typed = (text: Prisma.Sql) =>
-    any(literalPatterns.map((pattern) => Prisma.sql`${text} ILIKE ${pattern}`));
+    quoted
+      ? Prisma.sql`${text} ~* ${quoted}`
+      : Prisma.sql`${text} ILIKE ${`%${escapeJsonSearchWildcards(query)}%`}`;
   const plaintext = typed(Prisma.sql`m.blocks::text`);
   const encryption = contentEncryptionOf(prisma);
   const tokens = async (domain: "prefix" | "han-pair") =>
@@ -203,6 +205,24 @@ async function* messagePages(
   }
 }
 
+/** How the names and prompts in a space write a query with quotes, for filters that take no pattern. */
+async function nameSpellings(
+  prisma: PrismaClient,
+  spaceId: string,
+  pattern: string,
+): Promise<string[]> {
+  const rows = await prisma.$queryRaw<Array<{ spelling: string }>>(Prisma.sql`
+    SELECT DISTINCT lower(substring(words FROM ${`(?i)${pattern}`})) AS spelling
+    FROM (
+      SELECT unnest(ARRAY[name, description]) AS words FROM bots WHERE "spaceId" = ${spaceId}
+      UNION ALL SELECT name FROM chat_groups WHERE "spaceId" = ${spaceId}
+      UNION ALL SELECT name FROM artifacts WHERE "spaceId" = ${spaceId}
+      UNION ALL SELECT unnest(ARRAY[name, prompt]) FROM routines WHERE "spaceId" = ${spaceId}
+    ) named
+    WHERE words ~* ${pattern}`);
+  return rows.map(({ spelling }) => spelling);
+}
+
 async function findArtifactMessages(
   prisma: PrismaClient,
   actor: Actor,
@@ -263,12 +283,13 @@ export async function querySpaceSearch(
   // The database side has to match the text the user typed, the way
   // `matchesSearchQuery` does in memory: a `%` or `_` would otherwise widen
   // the match, and a `\` would swallow the character after it.
-  const forms = quoteForms(query).map(escapeSearchWildcards);
+  const quoted = textOnly ? undefined : quotePattern(query, "text");
+  const spellings = quoted && (await nameSpellings(prisma, actor.spaceId, quoted));
   const having = (field: "name" | "description" | "prompt") => {
-    const filter = (contains: string) => ({
-      [field]: { contains, mode: "insensitive" as const },
+    const filter = (text: string) => ({
+      [field]: { contains: escapeSearchWildcards(text), mode: "insensitive" as const },
     });
-    return forms.length > 1 ? { OR: forms.map(filter) } : filter(escapeSearchWildcards(query));
+    return spellings ? { OR: spellings.map(filter) } : filter(query);
   };
 
   const conversationHits: SearchHit[] = [];

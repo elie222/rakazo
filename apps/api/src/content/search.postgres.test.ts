@@ -604,6 +604,63 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
         expect(await search('"', kind)).toEqual([]);
     }));
 
+  it("reads each quote alike by itself, in text and in names, however many only look alike", () =>
+    system(async () => {
+      const queries = [
+        `Don't forget the "big rake" (50%)`,
+        "Don’t forget the “big rake” (50%)",
+        `Don't forget the “big rake" (50%)`,
+      ];
+      for (const [index, db] of [off, on].entries()) {
+        const { prisma } = db;
+        const space = await prisma.space.create({
+          data: { id: `quotes-${index}-${suffix}`, organizationId, name: "Quotes" },
+        });
+        const owner = { spaceId: space.id, userId };
+        const bot = (name: string) => prisma.bot.create({ data: { ...owner, name, color: "ink" } });
+        const { id: botId } = await bot("Gardener");
+        const thread = await prisma.thread.create({ data: { ...owner, botId } });
+        const write = async (text: string) => {
+          const blocks: MessageBlock[] = [{ kind: "text", text }];
+          return createThreadMessage(prisma, { threadId: thread.id, role: "bot", botId, blocks });
+        };
+        const routine = (name: string) =>
+          prisma.routine.create({
+            data: { ...owner, botId, name, prompt: "Check", crons: ["0 9 * * *"], timezone: "UTC" },
+          });
+        const messages: string[] = [];
+        const named: string[] = [];
+        const routines: string[] = [];
+        for (const name of queries) {
+          messages.unshift((await write(name)).id);
+          named.push((await bot(name)).id);
+          routines.push((await routine(name)).id);
+        }
+        for (let copy = 0; copy < 30; copy++) {
+          const near = "Don_t forget the *big rake* (50%)";
+          await write(near);
+          await bot(near);
+          await routine(near);
+        }
+        const find = (
+          query: string,
+          filter: { kind?: "conversation" | "routine"; botId?: string },
+        ) => querySpaceSearch(prisma, { ...actor, spaceId: space.id }, query, undefined, filter);
+        for (const query of queries) {
+          expect((await find(query, { botId })).map((hit) => hit.messageId)).toEqual(messages);
+          const everything = await find(query, {});
+          expect(
+            everything.filter((hit) => hit.kind === "message").map((hit) => hit.messageId),
+          ).toEqual(messages);
+          const bots = await find(query, { kind: "conversation" });
+          expect(bots.map((hit) => hit.botId).sort()).toEqual(named.sort());
+          const reminders = await find(query, { kind: "routine" });
+          expect(reminders.map((hit) => hit.routineId).sort()).toEqual(routines.sort());
+        }
+        expect(await find('"kind"', {})).toEqual([]);
+      }
+    }));
+
   it("finds a word that is partly formatted, however many newer names only look like it", () =>
     system(async () => {
       // A space that never had a key searches the stored text alone.
