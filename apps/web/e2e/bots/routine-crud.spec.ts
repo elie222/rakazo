@@ -6,6 +6,7 @@ import {
   captureScreenshot,
   chooseOption,
   completeOnboarding,
+  createBotFromPicker,
   openBotPanel,
   refocus,
   rpc,
@@ -329,6 +330,8 @@ test("an email trigger claims the bot's address and saves who can start it", asy
   const stamp = Date.now();
   await signup(page, `routine-email-${stamp}@rakazo.test`, "password12", "Routine Email");
   await completeOnboarding(page);
+  // The onboarding bot is named Rakazo, a reserved address, so it gets no suggestion.
+  await createBotFromPicker(page, { name: "Triage Helper" });
   const botId = activeBotId(page);
   await openBotPanel(page);
 
@@ -339,7 +342,7 @@ test("an email trigger claims the bot's address and saves who can start it", asy
   await page.getByRole("menuitem", { name: "Email" }).click();
 
   const name = page.getByRole("textbox", { name: "Email address" });
-  await expect(name).not.toHaveValue("");
+  await expect(name).toHaveValue("triage-helper");
   await name.fill("postmaster");
   await page.getByRole("button", { name: "Claim" }).click();
   await expect(page.getByRole("alert")).toHaveText("That address isn't available");
