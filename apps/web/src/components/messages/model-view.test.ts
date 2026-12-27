@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 /** Told how many shapes of the model each drawing shows. */
 const rendered = vi.hoisted(() => vi.fn());
+/** Told how solid the background is each time the canvas is cleared. */
+const cleared = vi.hoisted(() => vi.fn());
 // Drawing needs a graphics card, which tests do not have.
 vi.mock("three", async (original) => ({
   ...(await original<typeof import("three")>()),
@@ -13,7 +15,13 @@ vi.mock("three", async (original) => ({
     domElement = document.createElement("canvas");
     setPixelRatio() {}
     setSize() {}
-    clear() {}
+    clearAlpha = 1;
+    setClearAlpha(alpha: number) {
+      this.clearAlpha = alpha;
+    }
+    clear() {
+      cleared(this.clearAlpha);
+    }
     async compileAsync() {}
     getContext() {
       return { readPixels() {} };
@@ -171,6 +179,12 @@ it("turns the model with the arrow keys, and moves it with Shift, the way they p
 it("never writes a place as minus zero", async () => {
   const view = await open(new BoxGeometry(10, 10, 34));
   expect(view.format(-0.0001)).toBe("0.00");
+});
+
+it("shows the page behind the model from the first drawing on", async () => {
+  cleared.mockReset();
+  await open(new BoxGeometry(10, 10, 10));
+  expect(cleared.mock.calls).toEqual([[0]]);
 });
 
 it("draws each kind of shape alone when there are many, and stops once it is closed", async () => {

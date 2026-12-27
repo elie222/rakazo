@@ -127,6 +127,8 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.localClippingEnabled = true;
   renderer.autoClear = false;
+  // Until its first drawing three.js clears to black, whatever `alpha` says.
+  renderer.setClearAlpha(0);
   canvas.tabIndex = 0;
   canvas.setAttribute("role", "application");
   canvas.className =
