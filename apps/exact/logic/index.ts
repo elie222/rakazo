@@ -7,6 +7,7 @@ import { mcpSignInSources } from "./apps/mcp-sign-in.ts";
 import { ownedSources } from "./apps/owned.ts";
 import { pluginSources } from "./apps/plugins.ts";
 import { toolPermissionSources } from "./apps/tool-permissions.ts";
+import { serverHeaderSources } from "./auth/server-headers.ts";
 import { sessionSources } from "./auth/session.ts";
 import { billingSources } from "./billing/billing.ts";
 import { referralSources } from "./billing/referral.ts";
@@ -125,6 +126,7 @@ export const grants = [
   "secret.keep voice-call.auto-language",
   "secret.keep device-voice.bots",
   "secret.keep session.server",
+  "secret.keep session.server-headers",
   "secret.keep session.profile",
   "secret.keep session.space",
   "secret.keep session.chats",
@@ -139,6 +141,7 @@ installConsoleLogger("exact");
 const sources: Sources = {
   appIconChoices,
   ...sessionSources,
+  ...serverHeaderSources,
   ...billingSources,
   ...walletSources,
   ...referralSources,

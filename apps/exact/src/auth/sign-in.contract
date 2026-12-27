@@ -3,7 +3,7 @@
 // lists sign-in providers offers them first (`chooser`), with email one choice among them; one
 // that offers emailed codes takes a blank password as asking for one (`codeStep` once it is sent).
 use openBrowser, BrowserResult from "@exact/in-app-browser"
-use SignInOptions, ProviderStart from "./shapes.contract"
+use SignInOptions, ProviderStart, ServerHeaderRow from "./shapes.contract"
 use PrimaryButton, SecondaryButton, TextButton from "../ui/buttons.contract"
 use TextField, FieldFrame, FieldLabel from "../ui/fields.contract"
 
@@ -21,6 +21,18 @@ component SignIn
     code: string
     options: SignInOptions
     platform: string
+    headers: ServerHeaderRow[]
+    headerEdited: bool
+    headersReady: bool
+    headerError: string
+    headerProblem: bool
+    headerProblemRow: number
+    headerProblemText: string
+    addHeader: action
+    removeHeader: action
+    editHeaderName: action
+    editHeaderValue: action
+    saveHeaders: action
     busy: bool
     error: string
     editServer: action
@@ -100,7 +112,11 @@ component SignIn
               if shownError != ""
                 text shownError role="alert" color="destructive" font="-exact-subheadline" margin="12px 2px 0"
                   testId="sign-in-error"
-              ServerField(server=server, edit=editServer)
+              ServerField(server=server, edit=editServer, headers=headers, headerEdited=headerEdited,
+                headersReady=headersReady, headerError=headerError, headerProblem=headerProblem,
+                headerProblemRow=headerProblemRow, headerProblemText=headerProblemText, busy=busy,
+                addHeader=addHeader, removeHeader=removeHeader, editHeaderName=editHeaderName,
+                editHeaderValue=editHeaderValue, saveHeaders=saveHeaders)
             else
               if options.providers.length + options.secondary.length > 0 and mode != "forgot"
                 row margin="-8px 0 12px"
@@ -141,14 +157,32 @@ component SignIn
                   else
                     TextButton(label="Back to sign in", enabled=(not busy), press=switchMode("in"),
                       testId="back-to-sign-in")
-              ServerField(server=server, edit=editServer)
+              ServerField(server=server, edit=editServer, headers=headers, headerEdited=headerEdited,
+                headersReady=headersReady, headerError=headerError, headerProblem=headerProblem,
+                headerProblemRow=headerProblemRow, headerProblemText=headerProblemText, busy=busy,
+                addHeader=addHeader, removeHeader=removeHeader, editHeaderName=editHeaderName,
+                editHeaderValue=editHeaderValue, saveHeaders=saveHeaders)
 
-// The server the form signs in to. Read when the field is left, not on each key: the address is
-// asked what it offers.
+// The server the form signs in to and the headers a request to it carries, such as an access
+// proxy's service token. The address is read when the field is left, not on each key: it is asked
+// what it offers.
 component ServerField
   props
     server: string
+    headers: ServerHeaderRow[]
+    headerEdited: bool
+    headersReady: bool
+    headerError: string
+    headerProblem: bool
+    headerProblemRow: number
+    headerProblemText: string
+    busy: bool
     edit: action
+    addHeader: action
+    removeHeader: action
+    editHeaderName: action
+    editHeaderValue: action
+    saveHeaders: action
   view
     box height=22 flex-shrink=0
     FieldLabel(label="Server")
@@ -156,3 +190,38 @@ component ServerField
       input type="url" value=server change=edit placeholder="https://" aria-label="Server"
         autocapitalize="none" autocorrect="off" spellcheck=false flex=1 min-width=0 border="none"
         outline="none" background-color="transparent" color="foreground" testId="server"
+    column gap=8 margin="16px 0 0"
+      row align-items="center" gap=8
+        column flex=1 gap=2
+          text "Access proxy headers" font="-exact-subheadline" color="foreground"
+          if headers.length == 0
+            text "Add the headers the proxy asks for." font="-exact-footnote" color="muted-foreground"
+              testId="server-headers-empty"
+          if not headerEdited and headers.length > 0
+            text "Saved" font="-exact-footnote" color="muted-foreground" testId="server-headers-saved"
+        if headerEdited
+          TextButton(label="Save headers", enabled=(not busy and headersReady), press=saveHeaders,
+            testId="server-headers-save")
+      for h, i in headers key=i
+        column gap=6 testId=`server-header-${i}`
+          TextField(value=h.name, label="Header name", placeholder="Header name", kind="text", align="start",
+            limit=256, focus=false, disabled=busy, edit=editHeaderName(i), submit=saveHeaders,
+            testId=`server-header-name-${i}`)
+          TextField(value=h.value, label="Header value", placeholder="Header value", kind="password", align="start",
+            limit=1024, focus=false, disabled=busy, edit=editHeaderValue(i), submit=saveHeaders,
+            testId=`server-header-value-${i}`)
+          if headerProblem and headerProblemRow == i
+            text headerProblemText role="alert" color="destructive" font="-exact-footnote" margin="0 2px"
+              testId=`server-header-error-${i}`
+          row justify-content="flex-end"
+            TextButton(label="Remove header", enabled=(not busy), press=removeHeader(i),
+              testId=`server-header-remove-${i}`)
+      if headerProblem and headerProblemRow < 0
+        text headerProblemText role="alert" color="destructive" font="-exact-subheadline" margin="0 2px"
+          testId="server-headers-error"
+      if headerError != ""
+        text headerError role="alert" color="destructive" font="-exact-subheadline" margin="0 2px"
+          testId="server-headers-save-error"
+      if headers.length < 8
+        row
+          TextButton(label="Add header", enabled=(not busy), press=addHeader, testId="server-header-add")
