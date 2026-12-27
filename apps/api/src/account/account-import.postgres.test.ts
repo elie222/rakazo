@@ -714,7 +714,7 @@ describePostgres("account import (PostgreSQL)", () => {
         botId: "src-bot-child",
         groupId: null,
         title: "Plan",
-        pinnedAt: null,
+        pinnedAt: at,
         currentVersion: 1,
         createdAt: at,
         updatedAt: at,
@@ -737,6 +737,9 @@ describePostgres("account import (PostgreSQL)", () => {
       where: { page: { spaceId: result.spaces[0]!.id } },
       select: { source: true, code: true },
     });
+    expect(
+      await system.sidebarPin.findFirstOrThrow({ where: { spaceId: result.spaces[0]!.id } }),
+    ).toMatchObject({ createdAt: new Date(at) });
     expect(saved.source).toBe(atLimit);
     expect(saved.code).not.toBe("");
 

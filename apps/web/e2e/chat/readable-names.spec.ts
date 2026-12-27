@@ -3,6 +3,7 @@ import { createDb } from "../../../../packages/db/src/index";
 import {
   captureScreenshot,
   completeOnboarding,
+  createSpaceBot,
   openUserSettings,
   rpc,
   signup,
@@ -20,10 +21,10 @@ test("legacy opaque names never appear in navigation, account, chats or Activity
     description: "",
     computerMode: "team",
   });
-  const bots = await rpc<Array<{ id: string }>>(page, "bots/list", {});
+  const partnerId = await createSpaceBot(page, "Partner");
   const group = await rpc<{ id: string }>(page, "groups/create", {
     name: "Team",
-    botIds: bots.map((item) => item.id),
+    botIds: [bot.id, partnerId],
   });
   const me = await rpc<{ spaceId: string }>(page, "me", {});
   // Reproduce old stored data directly. New writes normalize these values.

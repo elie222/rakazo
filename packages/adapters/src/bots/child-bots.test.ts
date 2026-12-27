@@ -390,7 +390,12 @@ describe("spawned bot archival", () => {
     });
     expect(botUpdate).toHaveBeenCalledWith({
       where: { id: "self-1" },
-      data: { archivedAt: expect.any(Date), pinned: false },
+      data: {
+        archivedAt: expect.any(Date),
+        pinned: false,
+        primaryForUserId: null,
+        proactiveEnabled: false,
+      },
     });
   });
 
@@ -500,7 +505,12 @@ describe("spawned bot archival", () => {
       });
       expect(botUpdate).toHaveBeenCalledWith({
         where: { id: "target-1" },
-        data: { archivedAt: expect.any(Date), pinned: false },
+        data: {
+          archivedAt: expect.any(Date),
+          pinned: false,
+          primaryForUserId: null,
+          proactiveEnabled: false,
+        },
       });
     });
   });
@@ -2832,7 +2842,12 @@ describe("archiveBot", () => {
     });
     expect(updateBot).toHaveBeenCalledWith({
       where: { id: "bot-1" },
-      data: { archivedAt: expect.any(Date), pinned: false },
+      data: {
+        archivedAt: expect.any(Date),
+        pinned: false,
+        primaryForUserId: null,
+        proactiveEnabled: false,
+      },
     });
     const sql = groupCleanup.$queryRaw.mock.calls.map(([strings]) => String(strings)).join(" ");
     expect(sql).not.toContain("chat_group");
