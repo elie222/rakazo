@@ -57,6 +57,7 @@ const SSH_SETTINGS = new Set([
   "loglevel",
   "passwordauthentication",
   "preferredauthentications",
+  "pubkeyauthentication",
   "serveraliveinterval",
   "serveralivecountmax",
   "stricthostkeychecking",
@@ -79,13 +80,15 @@ function isRemoteHost(value: string): boolean {
 
 /**
  * The command with the remote command of each plain `ssh [options] host ...` blanked out. Only
- * words the local shell passes to ssh unexpanded are blanked; anything unusual (comments, new
- * lines, other options, a local-looking host, ssh output fed to a pipe or substitution) leaves the
- * command as is. An ssh config alias for this machine is not looked into, like the rest of this
- * check.
+ * words the local shell passes to ssh unexpanded are blanked; anything unusual (comments,
+ * here-documents, continued lines, other options, a local-looking host, ssh output fed to a pipe
+ * or substitution) leaves the command as is. An ssh config alias for this machine is not looked
+ * into, like the rest of this check.
  */
 function withoutSshRemoteCommands(command: string): string {
-  if (/[#\r\n]/.test(command) || usesOutputLocally(command)) return command;
+  // A here-document's lines are input, not commands, so its quotes cannot be paired up here.
+  const hereDocument = command.includes("\n") && command.includes("<<");
+  if (/[#\r]|\\\n/.test(command) || hereDocument || usesOutputLocally(command)) return command;
   const words = shellWords(command);
   if (!words) return command;
   let result = command;
