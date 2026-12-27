@@ -579,6 +579,25 @@ it("keeps the replaced screen over its successor until that one connects", async
   expect(frames[0]!.dataset.src).toContain("/control/");
 });
 
+it("calls a screen ready only while its own frame is connected", async () => {
+  screenAnswer = () => ({ url: proxied("view", "v1") });
+  await read();
+  await report("connected");
+  expect(state.screenReady).toBe(true);
+  // Taking control brings a new frame, which has to connect first.
+  screenAnswer = () => ({ url: proxied("control", "c1") });
+  await read();
+  expect(state.screenReady).toBe(false);
+  const [held, live] = [...container.querySelectorAll("iframe")];
+  await reportFrom(held!, "connected");
+  await reportFrom(live!, "connecting");
+  expect(state.screenReady).toBe(false);
+  await reportFrom(live!, "connected");
+  expect(state.screenReady).toBe(true);
+  await reportFrom(live!, "disconnected");
+  expect(state.screenReady).toBe(false);
+});
+
 it("lets this tab's own take or release skip one matching live event", () => {
   state.expectOwnControlEvent("bot-1", "computer.takeover.granted");
   expect(state.isOwnControlEvent("bot-2", "computer.takeover.granted")).toBe(false);

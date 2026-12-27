@@ -47,6 +47,8 @@ type ComputerOverlayProps = {
   /** Changes to load the screen again in a new frame. */
   screenFrameKey?: string;
   heldScreen?: { url: string; key: string } | null;
+  /** Whether the live frame reports a connected screen, which is when it can take a paste. */
+  screenReady: boolean;
   screenFrameRef: (frame: HTMLIFrameElement | null) => void;
   computerScreenError: ReactNode;
   computerBooting: ReactNode;
@@ -77,6 +79,7 @@ export function ComputerOverlay({
   embeddedScreenUrl,
   screenFrameKey,
   heldScreen,
+  screenReady,
   screenFrameRef,
   computerScreenError,
   computerBooting,
@@ -207,6 +210,7 @@ export function ComputerOverlay({
                 size="sm"
                 className={screenHasTouchPaste ? "pointer-coarse:hidden" : undefined}
                 data-testid="computer-paste"
+                disabled={!screenReady}
                 onClick={() => void paste()}
               >
                 <Trans>Paste</Trans>

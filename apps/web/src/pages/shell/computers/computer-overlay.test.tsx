@@ -71,6 +71,7 @@ async function render(
     error?: string;
     ownMachine?: boolean;
     screenUrl?: string;
+    screenReady?: boolean;
   } = {},
 ) {
   await act(async () => {
@@ -91,6 +92,7 @@ async function render(
         booting={false}
         sendError={null}
         embeddedScreenUrl={options.screenUrl ?? null}
+        screenReady={options.screenReady ?? false}
         screenFrameRef={() => undefined}
         computerScreenError={options.error ?? null}
         computerBooting={null}
@@ -179,6 +181,11 @@ it("pastes this device's clipboard into a screen the user controls", async () =>
   await render("running", vi.fn(), { screenUrl });
   expect(button()).toBeNull();
   await render("running", vi.fn(), { screenUrl, hasControl: true });
+  // A screen that is still connecting drops the text, so there is nothing to press yet.
+  expect(button()?.disabled).toBe(true);
+  await act(async () => button()?.click());
+  expect(readText).not.toHaveBeenCalled();
+  await render("running", vi.fn(), { screenUrl, hasControl: true, screenReady: true });
   const post = vi.spyOn(container.querySelector("iframe")!.contentWindow!, "postMessage");
   await act(async () => button()?.click());
   expect(post).toHaveBeenCalledWith({ rakazoScreenPaste: "secret" }, "*");
