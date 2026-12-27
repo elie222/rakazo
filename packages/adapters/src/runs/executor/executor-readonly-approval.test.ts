@@ -1150,6 +1150,26 @@ describe("personal check-in", () => {
     }
   });
 
+  it("cannot create, change, list or stop a web page watch", async () => {
+    const f = check({ builtin: true });
+    const watch = { kind: "webpage", url: "https://example.test/news" };
+    const calls = [
+      { name: "schedule_create", args: { name: "News", prompt: "Tell me", watch } },
+      { name: "schedule_update", args: { routineId: "routine-1", everyMinutes: 5 } },
+      { name: "schedule_list", args: {} },
+      { name: "schedule_cancel", args: { routineId: "routine-1" } },
+    ];
+    f.setCalls(calls.map((call) => ({ ...call, executionId: call.name })));
+    await f.run();
+    for (const { name } of calls) expect(f.offeredTools()).not.toContain(name);
+    expect(f.results).toEqual(
+      calls.map(() => ({
+        error: "Only connected app reads and draft previews are available.",
+      })),
+    );
+    expect(f.effects).toEqual([]);
+  });
+
   it("requires an editable approval before sending even under Never ask", async () => {
     const name = "demo_send_mail";
     const f = check({
@@ -3843,20 +3863,23 @@ describe("HTTP watch creation approval", () => {
     });
   });
 
-  it("asks a person before a web page watch fetches a page, despite allow rules", async () => {
-    const f = fixture({
-      name: "schedule_create",
-      builtin: true,
-      autoReview: true,
-      rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "schedule_create" }],
-    });
-    const watch = { kind: "webpage", url: "https://example.test/news" };
-    f.setCalls([{ args: { name: "News", prompt: "Tell me", watch }, executionId: "call-1" }]);
-    await f.run();
-    expect(isApprovalPausedResult(f.results[0])).toBe(true);
-    expect(reviewMock).not.toHaveBeenCalled();
-    expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
-  });
+  it.each([false, true])(
+    "asks a person before a web page watch fetches a page, despite allow rules (Auto: %s)",
+    async (autoReview) => {
+      const f = fixture({
+        name: "schedule_create",
+        builtin: true,
+        autoReview,
+        rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "schedule_create" }],
+      });
+      const watch = { kind: "webpage", url: "https://example.test/news" };
+      f.setCalls([{ args: { name: "News", prompt: "Tell me", watch }, executionId: "call-1" }]);
+      await f.run();
+      expect(isApprovalPausedResult(f.results[0])).toBe(true);
+      expect(reviewMock).not.toHaveBeenCalled();
+      expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
+    },
+  );
 
   it("reviews a new HTTP-watch destination in a webhook run through Auto Review", async () => {
     reviewMock.mockResolvedValue({ decision: "ask", reason: "New site", model: "mock" });
