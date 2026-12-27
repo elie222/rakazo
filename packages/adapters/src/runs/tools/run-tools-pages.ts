@@ -374,6 +374,16 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const current = currentVersion?.source ?? "";
   const previousImages = currentVersion ? pageVersionImages(currentVersion, "reject") : {};
 
+  const isReadOnlyPageLookup =
+    Boolean(page) &&
+    !changes &&
+    !title &&
+    !hasImages &&
+    Object.keys(appIcon).length === 0 &&
+    pin === undefined;
+  if (ctx.source?.nonOwnerMessagingRun && !isReadOnlyPageLookup) {
+    return { error: "Only the owner can edit or create pages.", unchanged: true };
+  }
   if (
     page &&
     !changes &&
@@ -423,17 +433,12 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     }
     return { pageId: page.id, ...appIcon, ...(pin === undefined ? {} : { pinned: pin }) };
   }
-  if (
-    page &&
-    !changes &&
-    !title &&
-    !hasImages &&
-    !Object.keys(appIcon).length &&
-    pin === undefined
-  ) {
-    const readerState = await runAsSystem("read the user's saved page values", () =>
-      readPageState(deps.prisma, page.id, ctx.run.userId),
-    );
+  if (page && isReadOnlyPageLookup) {
+    const readerState = ctx.source?.nonOwnerMessagingRun
+      ? {}
+      : await runAsSystem("read the user's saved page values", () =>
+          readPageState(deps.prisma, page.id, ctx.run.userId),
+        );
     recordOutsideText(ctx, current);
     if (Object.keys(readerState).length) recordOutsideText(ctx, readerState);
     return {
@@ -445,9 +450,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       ...(Object.keys(readerState).length ? { readerState } : {}),
       ...(Object.keys(previousImages).length ? { images: Object.keys(previousImages) } : {}),
     };
-  }
-  if (ctx.source?.nonOwnerMessagingRun) {
-    return { error: "Only the owner can edit or create pages.", unchanged: true };
   }
   if (!page && changes && !hasSource)
     return { error: "edits and data need the pageId of the page to change." };
