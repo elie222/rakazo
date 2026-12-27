@@ -106,7 +106,7 @@ description, the others wait for its check too. One turned off while its event i
 not start, and one whose description is edited meanwhile goes by the new description.
 
 The check uses the bot's model, or the one set with `TEAM_CHAT_JUDGE_PROVIDER` and
-`TEAM_CHAT_JUDGE_MODEL`. Each event costs one small model call per described routine. The check has 20
+`TEAM_CHAT_JUDGE_MODEL`. Each event costs one small model call per description. The check has 20
 seconds, but only 4 for a webhook, whose sender is waiting and may otherwise give up and send it
 again. Nobody waits for the check of a Space event, such as a saved record, or of a connected-app
 event. If Rakazo stops during a check, the event is checked again afterwards. Only an event that

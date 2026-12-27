@@ -152,8 +152,22 @@ async function checkArrival<T extends { id: string; name: string }>(
     ),
     verdicts: new Map(),
   };
-  await judge(deps.eventJudge, arrival, arrival.routines.matched, check);
+  await currentRoutines(deps, arrival, check);
   return check;
+}
+
+/** The event's routines as they are now, once every description they have is answered. */
+async function currentRoutines<T extends { id: string; name: string }>(
+  deps: RoutineEventCheckDeps,
+  arrival: RoutineArrival<T, unknown>,
+  check: EventCheck,
+): Promise<DescribedRoutine<T>[]> {
+  const waiting = new Set(arrival.routines.matched.map(({ id }) => id));
+  let current: DescribedRoutine<T>[];
+  do {
+    current = (await arrival.routines.again()).filter(({ id }) => waiting.has(id));
+  } while (await judge(deps.eventJudge, arrival, current, check));
+  return current;
 }
 
 async function startChecked<T extends { id: string; name: string }, R>(
@@ -161,14 +175,9 @@ async function startChecked<T extends { id: string; name: string }, R>(
   arrival: RoutineArrival<T, R>,
   check: EventCheck | undefined,
 ): Promise<ArrivalOutcome<R>> {
-  const { matched, again } = arrival.routines;
   // Sent again after it started its routines: the same delivery only wakes their run.
-  if (!check) return startOnce(arrival, matched);
-  const waiting = new Set(matched.map(({ id }) => id));
-  let current: DescribedRoutine<T>[];
-  do {
-    current = (await again()).filter(({ id }) => waiting.has(id));
-  } while (await judge(deps.eventJudge, arrival, current, check));
+  if (!check) return startOnce(arrival, arrival.routines.matched);
+  const current = await currentRoutines(deps, arrival, check);
   const { verdicts } = check;
   const starting = current.filter(
     ({ description }) => !description || verdicts.get(description) !== false,
@@ -189,13 +198,17 @@ async function judge<T extends { id: string; name: string }>(
   { signal, verdicts }: EventCheck,
 ): Promise<boolean> {
   if (routines.filter(({ description }) => !description).length >= maxOf(arrival)) return false;
-  const open = routines.filter(({ description }) => description && !verdicts.has(description));
-  if (!open.length) return false;
+  const open = new Set(
+    routines.flatMap(({ description }) =>
+      description && !verdicts.has(description) ? [description] : [],
+    ),
+  );
+  if (!open.size) return false;
   const { bot } = arrival;
   const { source, payload } = arrival.event;
   const event = JSON.stringify(payload);
   await Promise.all(
-    open.map(async ({ id, description = "" }) => {
+    Array.from(open, async (description) => {
       const fits =
         eventJudge && event.length <= EVENT_MAX_CHARS
           ? await bestEffort(
@@ -203,10 +216,13 @@ async function judge<T extends { id: string; name: string }>(
               withAbort(eventJudge.fits({ bot, description, event, signal }), signal),
             )
           : undefined;
+      const routineIds = routines
+        .filter((row) => row.description === description)
+        .map(({ id }) => id);
       if (fits === undefined)
-        getLogger().warn("routine event started unchecked", { source, routineId: id });
+        getLogger().warn("routine event started unchecked", { source, routineIds });
       if (fits === false)
-        getLogger().info("routine event did not fit its description", { source, routineId: id });
+        getLogger().info("routine event did not fit its description", { source, routineIds });
       verdicts.set(description, fits);
     }),
   );

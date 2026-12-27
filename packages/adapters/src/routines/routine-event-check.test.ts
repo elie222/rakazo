@@ -14,7 +14,7 @@ async function send(
   matched: Row[],
   options: {
     fits?: RoutineEventJudge["fits"];
-    /** What each further look finds; the last one stays. */
+    /** What each look after the first finds; the last one stays. */
     again?: Row[][];
     /** The event already started its routines. */
     delivered?: boolean;
@@ -24,7 +24,7 @@ async function send(
   } = {},
 ) {
   const fits = vi.fn(options.fits ?? (async () => true));
-  const looks = [...(options.again ?? [matched])];
+  const looks = [matched, ...(options.again ?? [])];
   const start = vi.fn(async (_batch: RoutineBatch<Row>) => "run");
   const outcome = await startRoutinesForEvent(
     {
@@ -100,6 +100,14 @@ describe("startRoutinesForEvent", () => {
       "three",
     ]);
     expect(batches).toEqual([{ routines: edits[2] }]);
+  });
+
+  it("asks once for routines with the same description, and one answer counts for all", async () => {
+    const same: Row = { ...complaints, id: "same", name: "Same words" };
+    const answers = [false, undefined];
+    const { fits, batches } = await send([complaints, same], { fits: async () => answers.shift() });
+    expect(fits).toHaveBeenCalledOnce();
+    expect(batches).toEqual([]);
   });
 
   it("gives an edited description only the time its event has left, then starts it unchecked", async () => {
@@ -210,6 +218,44 @@ describe("startRoutinesForEvent", () => {
     answers[2]!.resolve(true);
     await all;
     expect(started).toEqual([0, 1, 2]);
+  });
+
+  it("judges an edited description for the events of a big save side by side, before their turn", async () => {
+    const answers = Array.from({ length: 24 }, () => deferred<boolean>());
+    const asked: string[] = [];
+    let row = complaints;
+    const start = vi.fn(async () => undefined);
+    const all = startRoutinesForEvents(
+      {
+        prisma: { space: { findUnique: async () => ({ pausedAt: null }) } } as never,
+        eventJudge: {
+          fits: async ({ description, event }) => {
+            const { index } = JSON.parse(event);
+            asked.push(`${description} ${index}`);
+            return description === complaints.description && answers[index]!.promise;
+          },
+        },
+      },
+      answers.map((_, index) => ({
+        bot,
+        event: { source: "space_event" as const, payload: { index } },
+        routines: { matched: [complaints], again: async () => [row] },
+        start,
+      })),
+    );
+    await vi.waitFor(() => expect(asked).toHaveLength(8));
+    row = { ...complaints, description: refunds.description };
+    for (const { resolve } of answers.slice(1)) resolve(true);
+    // The first event has no answer yet, so none of the others has had its turn.
+    await vi.waitFor(() =>
+      expect(asked.slice(8)).toEqual(
+        Array.from({ length: 7 }, (_, index) => `${refunds.description} ${index + 1}`),
+      ),
+    );
+    answers[0]!.resolve(true);
+    await all;
+    expect(asked).toHaveLength(8 + 24);
+    expect(start).not.toHaveBeenCalled();
   });
 
   it("lets an event's own words decide only whether a routine starts", async () => {
