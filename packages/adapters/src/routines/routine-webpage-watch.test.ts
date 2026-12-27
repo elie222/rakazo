@@ -459,7 +459,7 @@ describe("web page checks", () => {
 describe("web page watch ticks", () => {
   const scheduledAt = new Date(Date.now() - 1_000);
 
-  async function tick(http: ReturnType<typeof serve>) {
+  async function tick(http: ReturnType<typeof serve>, watchState?: unknown) {
     const { state } = await check("<p>No alerts</p>");
     const updateMany = vi.fn(async (_args: { data: Record<string, unknown> }) => ({ count: 1 }));
     const deps = {
@@ -474,7 +474,7 @@ describe("web page watch ticks", () => {
       botId: "bot-1",
       name: "Alerts",
       watch: { kind: "webpage", url: URL_WITH_TOKEN },
-      watchState: state,
+      watchState: watchState ?? state,
     };
     const target = { threadId: "thread-1", botId: "bot-1" };
     return {
@@ -501,6 +501,21 @@ describe("web page watch ticks", () => {
       fingerprint: state.fingerprint,
       pageText: "No alerts",
     });
+  });
+
+  it("checks less often while a page keeps failing, then compares with its last text", async () => {
+    let saved: { checkedAt: string } | undefined;
+    for (const minutes of [15, 30, 60]) {
+      const { updateMany } = await tick(serve("busy", { status: 503 }), saved);
+      const data = updateMany.mock.calls[0]![0].data as {
+        nextRunAt: Date;
+        watchState: { checkedAt: string };
+      };
+      saved = data.watchState;
+      expect(data.nextRunAt.getTime() - Date.parse(saved.checkedAt)).toBe(minutes * 60_000);
+    }
+    const { result } = await tick(serve("<p>Alert</p>"), saved);
+    expect(result.run && result.note).toContain("Added:\n- Alert\nRemoved:\n- No alerts");
   });
 });
 
