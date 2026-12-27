@@ -108,3 +108,86 @@ test "An existing API-key connection remains editable when a provider offers bro
   clock settle
   type "computer-provider-field-key" "fixture-replacement-key"
   expect enabled "computer-provider-save"
+
+test "Existing phones can still be disconnected when pairing is disabled" on macos
+  size 1280x900
+  answer fetch "https://rakazo.test/api/auth/phone-pairing/list" with 200 {"sessions":[{"sessionId":"p1","deviceName":"Studio phone","createdAt":"2026-01-02T12:00:00Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-settings"
+  clock settle
+  session settings
+  clock data
+  clock settle
+  tap "settings-computers"
+  clock data
+  clock settle
+  expect tree missing "phone-copy"
+  tap "disconnect-phone-0"
+  clock settle
+  expect tree has "phone-disconnect-confirm"
+  answer fetch "https://rakazo.test/api/auth/phone-pairing/revoke" method POST with 200 {"revoked":1}
+  answer fetch "https://rakazo.test/api/auth/phone-pairing/list" with 200 {"sessions":[]}
+  tap "phone-disconnect-confirm"
+  clock data
+  clock settle
+  expect tree missing "disconnect-phone-0"
+
+test "A pairing link needs confirmation and a refused request never exposes the server reply" on macos
+  size 1280x900
+  answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth":true,"passwordReset":false,"resetUrl":null,"demoAccount":null,"phonePairing":true}
+  answer fetch "https://rakazo.test/api/auth/phone-pairing/list" with 200 {"sessions":[{"sessionId":"p1","deviceName":"Studio phone","createdAt":"2026-01-02T12:00:00Z"}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-settings"
+  clock settle
+  session settings
+  clock data
+  clock settle
+  tap "settings-computers"
+  clock data
+  clock settle
+  tap "phone-copy"
+  clock settle
+  tap "phone-copy-cancel"
+  clock settle
+  expect tree missing "phone-action-error"
+  expect tree missing "phone-link-copied"
+  answer fetch "https://rakazo.test/api/auth/phone-pairing/create" method POST with 403 {"message":"Private server details"}
+  tap "phone-copy"
+  clock settle
+  tap "phone-copy-confirm"
+  clock data
+  clock settle
+  expect text "phone-action-error" == "Could not copy a pairing link. Try again."
+
+test "Unused links can be revoked even when no phone is currently connected" on macos
+  size 1280x900
+  answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth":true,"passwordReset":false,"resetUrl":null,"demoAccount":null,"phonePairing":true}
+  answer fetch "https://rakazo.test/api/auth/phone-pairing/list" with 200 {"sessions":[]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-settings"
+  clock settle
+  session settings
+  clock data
+  clock settle
+  tap "settings-computers"
+  clock data
+  clock settle
+  tap "phone-disconnect-all"
+  clock settle
+  answer fetch "https://rakazo.test/api/auth/phone-pairing/revoke" method POST with 403 {}
+  tap "phone-disconnect-confirm"
+  clock data
+  clock settle
+  expect text "phone-action-error" == "Could not disconnect all phones. Try again."

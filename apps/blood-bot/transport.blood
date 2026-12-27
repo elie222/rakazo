@@ -7,8 +7,12 @@ priv struct Flight {
 }
 priv struct Reader { ticket: http.ReactorTicket, body: http.BodyHandle }
 
+priv fn auth_get(path:str)->bool {
+    path=="/api/auth/capabilities" || path=="/api/auth/phone-pairing/list"
+}
+
 priv fn prepare(r: Request, base: str, token: str, cfg: http.ClientReactorConfig) -> http.PreparedOpen fails { http.InvalidHeader, http.ClientError } {
-    let req = if r.path=="/api/auth/capabilities" {http.ClientRequest.get("$base${r.path}")} else {http.ClientRequest.post("$base${r.path}").with_json_body(r.body)}
+    let req = if auth_get(r.path) {http.ClientRequest.get("$base${r.path}")} else {http.ClientRequest.post("$base${r.path}").with_json_body(r.body)}
     req=req.with_header("Origin","rakazo://")?
     if r.path=="/api/auth/sign-up/email" {req=req.with_header("x-rakazo-signup-surface","desktop")?}
     if !token.is_empty() { req = req.with_bearer(token)? }

@@ -22,7 +22,11 @@ Blood reads the selected server’s sign-in options. Where available, choose **C
 
 The [asset generator](../../packages/core/scripts/blood-bot-assets.mts) runs on each build. It reads the shared workspace routes, reaction choices, tool names, permission rules and approval mode transitions alongside the avatars and icons. Templates come from the server so creation uses the version you reviewed.
 
-Blood still has gaps. Lists with text and checkbox fields support adding and editing records. Other lists are read-only. Calendar can browse 30-day periods and mark editable events done or planned. Mail supports folders, read status and archiving. Composing still requires the web app. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Blood cannot yet start or stop Electron’s local server, pair phones, make live calls or use desktop control shortcuts.
+In **Settings → Computers**, review paired phones or sign one out. **Revoke all** also cancels unused links. **Pair phone** appears when the server allows pairing and uses a non-loopback HTTPS address. Copy the link only to your own phone. It works once, expires in five minutes and requires the phone to reach the server. Blood does not configure network access.
+
+![Managing a paired phone in Blood Bot](../../docs/screenshots/native/blood-phones.png)
+
+Blood still has gaps. Lists with text and checkbox fields support adding and editing records. Other lists are read-only. Calendar can browse 30-day periods and mark editable events done or planned. Mail supports folders, read status and archiving. Composing still requires the web app. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Blood cannot yet start or stop Electron’s local server, make live calls or use desktop control shortcuts.
 
 Run `blood test` from this directory for offline tests, including generated retry histories using Blood’s `verify` package.
 
