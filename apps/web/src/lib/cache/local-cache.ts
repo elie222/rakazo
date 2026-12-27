@@ -2,7 +2,7 @@ import type { AppBootstrap, ThreadSnapshot } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { QueryClient } from "@tanstack/react-query";
 import type { ChatTarget } from "../query/query";
-import { spaceQueries, spaceSeedKey } from "../query/query";
+import { getQueryUserId, onQueryUserChange, spaceQueries, spaceSeedKey } from "../query/query";
 
 const DB_NAME = "rakazo-local-cache";
 const DB_VERSION = 1;
@@ -378,3 +378,7 @@ export function createLocalCache(
 }
 
 export const localCache = createLocalCache(createIndexedDbBackend());
+void localCache.setUser(getQueryUserId());
+onQueryUserChange((userId) => {
+  void localCache.setUser(userId);
+});
