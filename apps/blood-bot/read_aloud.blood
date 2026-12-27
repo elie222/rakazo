@@ -113,7 +113,13 @@ priv fn reading_response(mut s:State,e:Event)->bool {
         s.reading.recipient=recipient.clone()
         return true
     }
-    let args="\"botId\":${quote(s.reading.bot)},\"text\":${quote(s.reading.text)}"
+    // The server may summarize through a model when preparation has a bot ID.
+    // Only the speech provider was approved. Apply the bot ID at synthesis.
+    let args="\"text\":${quote(s.reading.text)}"
+    let bot=s.bots.at(bot_index(s,s.reading.bot)) ?? .Null
+    if field(bot,"id")==s.reading.bot && !field(bot,"voiceId").is_empty() {
+        args.push(",\"voiceId\":${get(bot,"voiceId").encode()}")
+    }
     reading_request(mut s,"prepare","/rpc/voice/prepare",args)
     true
 }
@@ -281,6 +287,7 @@ test "automatic speech skips history, partial replies, background messages and d
 
 test "speech waits for consent and prepared clips, discarding superseded audio" {
     let s=State {signed:true,bot:"a",space:"space"}
+    s.bots=std.json.Value.parse(r#"[{"id":"a","voiceId":"clear"}]"#)?
     s.rows.push(std.json.Value.parse(r#"{"role":"bot","id":"m","blocks":[{"kind":"text","text":"Hello."}]}"#)?)
     assert read_message(mut s,"m")
     assert s.out[0].path=="/rpc/aiConsent/status" && !s.out[0].body.contains("Hello")
@@ -291,9 +298,12 @@ test "speech waits for consent and prepared clips, discarding superseded audio" 
     assert s.out[1].path=="/rpc/aiConsent/allow" && s.out[1].body.contains("voice:key")
     assert reading_response(mut s,Event {action:s.out[1].key.clone(),value:pending.replace("false","true"),status:200})
     assert s.out[2].path=="/rpc/voice/prepare" && s.out[2].body.contains("Hello.")
+    let input=get(std.json.Value.parse(s.out[2].body)?,"json")
+    assert get(input,"botId").is_null() && field(input,"voiceId")=="clear"
     let prepared=r#"{"json":{"ready":true,"utterances":["One","Two"]}}"#
     assert reading_response(mut s,Event {action:s.out[2].key.clone(),value:prepared,status:200})
     assert s.out[3].path=="/api/voice/speak" && s.out[3].space=="space" && s.out[3].body.contains("One")
+    assert field(std.json.Value.parse(s.out[3].body)?,"botId")=="a"
     let clip=Event {action:s.out[3].key.clone(),value:"YQ==",status:200}
     assert reading_response(mut s,clip)
     assert reading_finished(mut s,s.reading.session,true)
