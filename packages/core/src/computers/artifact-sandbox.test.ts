@@ -154,7 +154,7 @@ describe("pageViewerDocument live sources", () => {
 
   it("keeps the sandbox policy as it was", () => {
     expect(SANDBOXED_ARTIFACT_CSP).toBe(
-      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'",
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; font-src data:; worker-src blob:; form-action 'none'; base-uri 'none'",
     );
   });
 });

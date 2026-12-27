@@ -41,21 +41,23 @@ and [Flights](https://docs.parallel.ai/flight-search/flight-search-quickstart) A
 
 ## Maps in pages
 
-A [page](./pages.md) can show places on a street map. The server draws each picture from vector
-tiles, so readers never contact the tile server and no account is needed. Set `MAP_TILES_URL` on the
-API to a [TileJSON](https://github.com/mapbox/tilejson-spec) URL whose tiles use the
-[OpenMapTiles schema](https://openmaptiles.org/schema/) and are numbered XYZ, then restart it. Without it, pages list the
-places instead.
+A [page](./pages.md) can show places on a street map. Set `MAP_STYLE_URL` on the API to a
+[MapLibre style](https://maplibre.org/maplibre-style-spec/) address, and `MAP_STYLE_DARK_URL` to a
+second style for dark pages if you have one, then restart it. Without them, pages list the places
+instead.
 
-[OpenFreeMap](https://openfreemap.org/) is one free public source:
+[OpenFreeMap](https://openfreemap.org/) is one free public source without an account:
 
 ```
-MAP_TILES_URL=https://tiles.openfreemap.org/planet
+MAP_STYLE_URL=https://tiles.openfreemap.org/styles/liberty
+MAP_STYLE_DARK_URL=https://tiles.openfreemap.org/styles/dark
 ```
 
-It has no key or uptime guarantee; read its [terms](https://openfreemap.org/tos/), or serve tiles
-yourself. The credit under each map is the source's TileJSON `attribution`. Names are drawn only in
-their Latin form. The server keeps no tiles or pictures.
+It has no uptime guarantee; read its [terms](https://openfreemap.org/tos/), or serve a style
+yourself. The style's tiles, fonts and signs must come from the same origin as the style. Readers
+load them through Rakazo, never from the map server, which sees only the server's address and which
+parts of the world are shown. The addresses, and any key in them, stay on the server. The credit
+under each map is the one its sources name.
 
 ## Self-hosted memory
 

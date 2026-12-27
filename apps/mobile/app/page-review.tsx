@@ -20,6 +20,7 @@ import { errorText } from "../lib/api/user-error";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { usePageLists } from "../lib/pages/page-lists";
+import { answerPageMap } from "../lib/pages/page-map";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
 import { PageReviewComments } from "../lib/pages/page-review-comments";
 import { usePageReviewSignals } from "../lib/pages/page-review-reads";
@@ -207,11 +208,14 @@ function Review({ pageId }: { pageId: string }) {
             onMessage={
               draftId
                 ? (raw, answer) => {
-                    lists?.receive(pageMessage(raw), tappedAt.current !== null, answer);
+                    const message = pageMessage(raw);
+                    if (lists?.receive(message, tappedAt.current !== null, answer)) return;
+                    answerPageMap(message, answer);
                   }
                 : (raw, answer) => {
                     const message = pageMessage(raw);
                     if (lists?.receive(message, tappedAt.current !== null, answer)) return;
+                    if (answerPageMap(message, answer)) return;
                     const selection = pageSelectionRequest(message);
                     if (
                       selection &&

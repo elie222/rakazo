@@ -249,7 +249,10 @@ export function pageMapRequest(data: unknown): { id: string; path: string } | nu
 }
 
 /** The file's bytes, as base64 where the host's bridge carries text only; `off` without maps. */
-export function pageMapAnswer(id: string, result: { body: ArrayBuffer | string } | { off: boolean }) {
+export function pageMapAnswer(
+  id: string,
+  result: { body: ArrayBuffer | string } | { off: boolean },
+) {
   return { type: "rakazo-page:map-answer", id, ...result };
 }
 

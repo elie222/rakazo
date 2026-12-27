@@ -2,6 +2,7 @@ import { cancelResponseBody, deadlineSignal, isRecord, readResponseWithin } from
 import { PAGE_MAP_FILES_PATH } from "@rakazo/core/page-viewer";
 import { getLogger } from "@rakazo/logging";
 import type { Context, Hono } from "hono";
+import { compress } from "hono/compress";
 import { loadMapRuntime, sendScript } from "./script-assets.js";
 import { throttleKey, windowCounter } from "./window-counter.js";
 
@@ -95,7 +96,9 @@ async function loadStyle(
   }
   const layers: { layout?: Record<string, unknown> }[] = style.layers;
   const listedSigns: { id: string; url: string }[] =
-    typeof style.sprite === "string" ? [{ id: "default", url: style.sprite }] : (style.sprite ?? []);
+    typeof style.sprite === "string"
+      ? [{ id: "default", url: style.sprite }]
+      : (style.sprite ?? []);
   for (const { id, url } of listedSigns) signs.set(id, new URL(url, address).href);
   const glyphs = typeof style.glyphs === "string" ? style.glyphs : undefined;
   return {
@@ -189,7 +192,8 @@ export function mountMapFiles(
     return loaded;
   }
 
-  app.get(PAGE_MAP_FILES_PATH, async (c) => {
+  // Tiles arrive unpacked and the library is large, so everything is packed again here.
+  app.get(PAGE_MAP_FILES_PATH, compress({ contentTypeFilter: () => true }), async (c) => {
     if (files(throttleKey(clientIp(c))) > FILES_PER_IP_PER_MINUTE) {
       return c.json({ error: "Too many requests" }, 429, { ...HEADERS, "retry-after": "60" });
     }

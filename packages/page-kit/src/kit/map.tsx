@@ -13,8 +13,8 @@ import { Legend } from "./text.js";
 type LatLng = [number, number];
 type LngLat = [number, number];
 type Marker = {
-  lat: number;
-  lng: number;
+  lat?: number;
+  lng?: number;
   label?: string;
   number?: number;
   category?: string;
@@ -316,7 +316,8 @@ export function PlaceMap({ center, zoom, height = 360, markers, legend = true, r
     center: isPoint(center) ? center : undefined,
     zoom,
   };
-  const wanted = !!shown.center || places.some((place) => place.point) || shown.lines.flat().length > 0;
+  const wanted =
+    !!shown.center || places.some((place) => place.point) || shown.lines.flat().length > 0;
   const drawn = JSON.stringify(shown);
 
   useEffect(() => {
@@ -396,7 +397,7 @@ export const MAP_CSS = `
 .rk-map figcaption{margin-top:.25rem;text-align:end;font-size:.75rem;line-height:1rem;color:var(--rk-tertiary)}
 .rk-map-note{margin:0;font-size:.8125rem;line-height:1.25rem;color:var(--rk-secondary)}
 .rk-map .rk-map-card{border-radius:12px;background:var(--rk-fill);direction:ltr;isolation:isolate;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.rk-map .rk-map-card .maplibregl-canvas-container,.rk-map .rk-map-card .maplibregl-canvas-container .maplibregl-canvas{touch-action:pan-y}
+.rk-map .rk-map-card .maplibregl-canvas-container.maplibregl-interactive,.rk-map .rk-map-card .maplibregl-canvas-container.maplibregl-interactive .maplibregl-canvas{touch-action:pan-y}
 .rk-map-pin{display:flex;align-items:center;justify-content:center;min-width:28px;height:28px;padding:0 4px;border:2px solid var(--card);border-radius:999px;font:600 .8125rem/1 var(--rk-font);box-shadow:var(--rk-card-shadow);cursor:pointer}
 .rk-map-pin:hover,.rk-map-pin:focus-visible{z-index:1}
 .rk-map-pin[aria-expanded=true]{border-color:var(--foreground)}

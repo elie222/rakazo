@@ -120,10 +120,13 @@ export function checkPageSource(source: string): PageSourceCheck {
   let tag = "";
   const icons: { name: string; line: number; tag: string }[] = [];
   let inPlaceMap = false;
+  const elsewhere: string[] = [];
   const checkCoordinate = (name: "lat" | "lng", value: number, line: number) => {
     const limit = name === "lat" ? PAGE_MAP_MAX_LATITUDE : 180;
     if (Math.abs(value) > limit)
-      errors.push(`line ${line}: ${name} ${value} must be between -${limit} and ${limit}.`);
+      (inPlaceMap ? errors : elsewhere).push(
+        `line ${line}: ${name} ${value} must be between -${limit} and ${limit}.`,
+      );
   };
   const valueEnd = (after: number) => {
     let end = after + 1;
@@ -139,17 +142,14 @@ export function checkPageSource(source: string): PageSourceCheck {
     const iconOf =
       token.type === TokenType.string ? iconTarget(tokens, index, source, tag) : undefined;
     if (iconOf !== undefined) icons.push({ name: text.slice(1, -1), line, tag: iconOf });
-    // Only coordinates written inside a PlaceMap tag are a map's.
     if (token.type === TokenType.jsxTagEnd) inPlaceMap = false;
-    if (inPlaceMap) {
-      if ((text === "lat" || text === "lng") && tokens[index + 1]?.type === TokenType.colon) {
-        checkCoordinate(text, literal(index + 1), line);
-      } else if (text === "center" && tokens[index + 3]?.type === TokenType.bracketL) {
-        const lat = literal(index + 3);
-        checkCoordinate("lat", lat, line);
-        // Only after a written latitude is the next comma known to be the array's own.
-        if (!Number.isNaN(lat)) checkCoordinate("lng", literal(valueEnd(index + 3)), line);
-      }
+    if ((text === "lat" || text === "lng") && tokens[index + 1]?.type === TokenType.colon) {
+      checkCoordinate(text, literal(index + 1), line);
+    } else if (inPlaceMap && text === "center" && tokens[index + 3]?.type === TokenType.bracketL) {
+      const lat = literal(index + 3);
+      checkCoordinate("lat", lat, line);
+      // Only after a written latitude is the next comma known to be the array's own.
+      if (!Number.isNaN(lat)) checkCoordinate("lng", literal(valueEnd(index + 3)), line);
     }
     if (
       token.type === TokenType.string &&
@@ -252,6 +252,12 @@ export function checkPageSource(source: string): PageSourceCheck {
   for (const icon of icons) {
     if (!icon.name || isPageIcon(icon.name) || declared.has(icon.tag)) continue;
     warnings.push(`line ${icon.line}: ${unknownIconMessage(icon.name)}`);
+  }
+  // The page may keep such numbers for something else, so this only points at them.
+  if (tags.has("PlaceMap")) {
+    warnings.push(
+      ...elsewhere.map((problem) => `${problem} PlaceMap lists that place without a pin.`),
+    );
   }
   for (const [name, line] of tags) {
     if (GIVEN.has(name) || declared.has(name)) continue;

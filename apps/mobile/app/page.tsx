@@ -48,6 +48,7 @@ import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { HEADER_CONTROL_SIZE } from "../lib/native/native-controls";
 import { askPageBot } from "../lib/pages/page-ask";
 import { usePageLists } from "../lib/pages/page-lists";
+import { answerPageMap } from "../lib/pages/page-map";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
 import { usePageRoutineAction } from "../lib/pages/page-routine-action";
 import { createPageSourceReader } from "../lib/pages/page-source";
@@ -230,6 +231,7 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
       // Keys pressed in the page are not seen here, so a list change needs a tap on the page
       // since it opened rather than one just now.
       if (lists?.receive(message, tappedAt.current !== null, answer)) return;
+      if (answerPageMap(message, answer)) return;
       const source = pageSourceRequest(message);
       if (source) {
         // Reads need no tap, and only this screen's own page is read: the page names the source.
