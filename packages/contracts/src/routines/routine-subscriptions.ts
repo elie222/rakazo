@@ -351,10 +351,7 @@ export function subscriptionsFromLegacyRoutine(input: {
   return subscriptions;
 }
 
-/**
- * Project canonical subscriptions back to legacy columns + `eventFilters`, which inbound matching
- * still queries.
- */
+/** Compatibility view for clients and archives that use per-source fields. */
 export function legacyRoutineFromSubscriptions(
   subscriptions: readonly RoutineSubscription[],
   watchFilter?: RoutineEventFilter,
@@ -417,17 +414,32 @@ export function hasNonLegacySubscriptions(
   return Boolean(subscriptions?.some(isNonLegacySubscription));
 }
 
-/**
- * Merge persisted non-legacy subscriptions (Space events, app triggers) with legacy-column-derived
- * subscriptions.
- */
-export function mergeSubscriptionsWithLegacy(
-  storedSubscriptions: readonly RoutineSubscription[],
-  legacy: Parameters<typeof subscriptionsFromLegacyRoutine>[0],
-): RoutineSubscription[] {
+/** Translate an older client's partial edit without removing events it cannot express. */
+export function patchLegacySubscriptions(
+  stored: readonly RoutineSubscription[],
+  patch: Partial<Parameters<typeof subscriptionsFromLegacyRoutine>[0]>,
+): RoutineSubscription[] | undefined {
+  if (
+    patch.webhookEnabled === undefined &&
+    patch.githubEnabled === undefined &&
+    patch.emailSenders === undefined &&
+    patch.messageProvider === undefined &&
+    patch.eventFilters === undefined
+  )
+    return undefined;
+  const before = legacyRoutineFromSubscriptions(stored);
+  const messageProvider =
+    patch.messageProvider === undefined ? before.messageProvider : patch.messageProvider;
+  if (messageProvider !== before.messageProvider) delete before.eventFilters.chat;
   return [
-    ...subscriptionsFromLegacyRoutine(legacy),
-    ...storedSubscriptions.filter(isNonLegacySubscription),
+    ...subscriptionsFromLegacyRoutine({
+      webhookEnabled: patch.webhookEnabled ?? before.webhookEnabled,
+      githubEnabled: patch.githubEnabled ?? before.githubEnabled,
+      emailSenders: patch.emailSenders === undefined ? before.emailSenders : patch.emailSenders,
+      messageProvider,
+      eventFilters: patch.eventFilters ?? before.eventFilters,
+    }),
+    ...stored.filter(isNonLegacySubscription),
   ];
 }
 
