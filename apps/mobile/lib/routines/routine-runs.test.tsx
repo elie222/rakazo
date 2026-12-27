@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { RoutineHistory } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
-import { act, createElement, useEffect } from "react";
+import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { rpc } from "../api/api";
@@ -15,10 +15,6 @@ vi.mock("../api/api", () => ({
   captureApiRequestContext: async () => ({}),
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
-vi.mock("expo-router", () => ({
-  useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
-  useIsFocused: () => true,
-}));
 vi.mock("../api/roster-signals", () => ({ useSpaceChanges: () => {} }));
 
 afterEach(() => {

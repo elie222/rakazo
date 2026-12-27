@@ -402,11 +402,10 @@ function clearThreadOnce(prisma: PrismaClient, input: ClearThreadInput) {
       data: { historyCompactionSummary: null, historyCompactionGeneration: { increment: 1 } },
     });
     // nextMessageSeq is not reset, so mark every deleted message as already compacted.
-    const next = thread.nextMessageSeq;
     await tx.thread.update({
       where: { id: input.threadId },
       data: {
-        historyCompactedUpToSeq: next > 0 ? next - 1 : undefined,
+        historyCompactedUpToSeq: thread.nextMessageSeq > 0 ? thread.nextMessageSeq - 1 : undefined,
         historyCompactionSummary: null,
         historyCompactionGeneration: { increment: 1 },
       },
@@ -837,7 +836,7 @@ async function finalizeRunOnce(
 } | null> {
   await loadSpaceContentKeys(prisma, input.spaceId);
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    const locked = await tx.$queryRaw<Array<{ historyCompactionGeneration: number }>>`
+    const [locked] = await tx.$queryRaw<Array<{ historyCompactionGeneration: number }>>`
       SELECT "historyCompactionGeneration" FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
     let writableRun: Awaited<ReturnType<typeof assertRunCanWriteHistory>>;
     try {
@@ -891,17 +890,14 @@ async function finalizeRunOnce(
     });
     if (attempt.count !== 1) throw new Error("Active run attempt was not available to finalize");
 
-    const script = input.outcome === "completed" ? input.routineScript : undefined;
-    const current =
-      script && script.info.generation === locked[0]?.historyCompactionGeneration
-        ? script
-        : undefined;
+    const saved = input.outcome === "completed" ? input.routineScript : undefined;
+    const kept = saved?.info.generation === locked?.historyCompactionGeneration ? saved : undefined;
     const task = await tx.task.updateMany({
       where: { id: input.taskId, ...scope },
       data: {
         status: input.outcome,
-        routineScript: current?.source,
-        routineScriptInfo: current?.info,
+        routineScript: kept?.source,
+        routineScriptInfo: kept?.info,
       },
     });
     if (task.count !== 1) throw new Error("Run task was not available to finalize");
