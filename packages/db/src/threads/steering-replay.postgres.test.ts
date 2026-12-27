@@ -67,15 +67,22 @@ describePostgres("steering after a run ends without completing (PostgreSQL)", ()
       },
       data: { status: "cancelled" },
     });
-    const task = await system.task.create({
-      data: { spaceId, botId, threadId, userId, prompt: "collect documents", status },
-    });
+    const task = {
+      id: crypto.randomUUID(),
+      spaceId,
+      botId,
+      threadId,
+      userId,
+      prompt: "collect documents",
+      status,
+    };
     const run = await system.run.create({
       data: {
         spaceId,
         botId,
         threadId,
         taskId: task.id,
+        prompt: task.prompt,
         userId,
         status: "running",
         trigger: "user",
@@ -180,7 +187,7 @@ describePostgres("steering after a run ends without completing (PostgreSQL)", ()
           botId,
           threadId,
           userId,
-          taskId: parent.taskId,
+          prompt: "helper",
           status: "completed",
           trigger: "helper",
           delegatedFromRunId: parent.id,
@@ -192,7 +199,7 @@ describePostgres("steering after a run ends without completing (PostgreSQL)", ()
           botId,
           threadId,
           userId,
-          taskId: parent.taskId,
+          prompt: "helper",
           status: "running",
           trigger: "helper_result",
           delegatedFromRunId: helper.id,
@@ -623,14 +630,14 @@ describePostgres("steering after a run ends without completing (PostgreSQL)", ()
     );
     const continuation = await system.run.findUniqueOrThrow({
       where: { id: (result as { continuationRunId: string }).continuationRunId },
-      include: { task: true },
+      omit: { prompt: false },
     });
     expect(continuation).toMatchObject({
       userId: partnerId,
       trigger: "follow_up",
       sourceMessageId: partnerSend.messageId,
     });
-    expect(continuation.task.userId).toBe(partnerId);
+    expect(continuation.userId).toBe(partnerId);
   });
 
   it("continues each sender's pending messages in a run of their own", async () => {

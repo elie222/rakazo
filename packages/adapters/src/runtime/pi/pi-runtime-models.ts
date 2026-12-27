@@ -16,6 +16,7 @@ import {
 } from "@rakazo/contracts";
 import { DEFAULT_OPENROUTER_MODEL_ID } from "../../models/deployment-model.js";
 import { withDataRetention } from "../../models/endpoints/data-retention.js";
+import { withCyberAccessProgram } from "../../models/endpoints/daybreak.js";
 import { withVertexRouting } from "../../models/endpoints/google-vertex-routing.js";
 import type { turnMedia } from "../../models/endpoints/turn-media.js";
 import { piBuiltinModels } from "./models/pi-builtin-models.js";
@@ -154,6 +155,7 @@ export function resolveRuntimeModel(modelConfig: AgentRunRequest["model"]): {
         (provider === "openrouter" ? process.env.OPENROUTER_API_KEY : undefined));
   if (model) model = withVertexRouting(model, modelConfig);
   if (model) model = withDataRetention(model, modelConfig);
+  if (model) model = withCyberAccessProgram(model, modelConfig);
   return { provider, modelId, models, model, hasCardCeiling, apiKey, credentials };
 }
 

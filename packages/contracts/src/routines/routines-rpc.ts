@@ -16,9 +16,10 @@ import {
   RoutineEmailSendersSchema,
   RoutineEventFiltersSchema,
   RoutineSchema,
+  RoutineWatchSettingsSchema,
 } from "./routine.js";
 import { RoutineSubscriptionsSchema } from "./routine-subscriptions.js";
-import { McpRoutineEventTypeSchema, RoutineWatchSchema } from "./routine-watch.js";
+import { McpRoutineEventTypeSchema } from "./routine-watch.js";
 
 export const routinesRpc = {
   routines: {
@@ -78,6 +79,8 @@ export const routinesRpc = {
             eventFilters: RoutineEventFiltersSchema.optional(),
             /** Replaces all event subscriptions; `[]` clears event triggers. */
             subscriptions: RoutineSubscriptionsSchema.optional(),
+            /** The editor's original list, checked before replacing subscriptions. */
+            expectedSubscriptions: RoutineSubscriptionsSchema.optional(),
             /** Null clears the routine's own model and runs it on the bot's. */
             modelProvider: z.string().trim().min(1).max(80).nullable().optional(),
             modelId: z.string().trim().min(1).max(200).nullable().optional(),
@@ -85,7 +88,7 @@ export const routinesRpc = {
             /** ISO datetime to arm a never-run one-shot. */
             runAt: IsoDate.optional(),
             /** Null removes the change trigger. */
-            watch: RoutineWatchSchema.nullable().optional(),
+            watch: RoutineWatchSettingsSchema.nullable().optional(),
             endsAt: IsoDate.nullable().optional(),
           })
           .superRefine((value, ctx) => {

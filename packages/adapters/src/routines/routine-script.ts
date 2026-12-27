@@ -57,9 +57,9 @@ export async function prepareRoutineScript(
       createdAt: { lt: run.createdAt },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { status: true, task: { select: { routineScript: true } } },
+    select: { status: true, routineScript: true },
   });
-  const raw = previous?.status === "completed" && previous.task.routineScript;
+  const raw = previous?.status === "completed" && previous.routineScript;
   let code: string | undefined;
   let connectorTools: Record<string, string> | undefined;
   if (raw) {

@@ -6,13 +6,14 @@ import type {
 } from "@rakazo/adapter-kit";
 import { lifecycleEmailJob } from "@rakazo/adapter-kit";
 import type { LifecycleEmailKind } from "@rakazo/contracts";
-import { ActorSchema, isUnifiedPlanSubscription } from "@rakazo/contracts";
+import { ActorSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   claimProductEmail,
   grantModelCredit,
   hasBillingAccess,
   isOwnerRole,
+  isUnifiedPlanSubscription,
   modelCreditGrantId,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";

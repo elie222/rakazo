@@ -19,14 +19,9 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   CATALOG_APPROVAL_TOOL,
   connectionToolRuleValue,
-  meetingSummaryInstruction,
 } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
-import {
-  expandSkillReferencesInPrompt,
-  inboundRoutineBlock,
-  meetingTranscriptMessage,
-} from "@rakazo/core";
+import { expandSkillReferencesInPrompt, inboundRoutineBlock } from "@rakazo/core";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
 import { createPendingSteeringRun, sendUserMessage } from "@rakazo/db";
@@ -44,12 +39,7 @@ import type { UserDeviceGateway } from "../../computers/host/user-device-protoco
 import { executorApprovalFields } from "../../providers/integration/executor/executor-approval.js";
 import { FakeWebProvider } from "../../providers/web/fake/fake-web.js";
 import { routineComputerFingerprint } from "../../routines/routine-owner-computer.js";
-import {
-  ROUTINE_WATCH_NOTE_START,
-  routineMcpEventNote,
-  routineRestockNote,
-  routineWatchNote,
-} from "../../routines/routine-watch.prompt.js";
+import { ROUTINE_WATCH_NOTE_START, routineWatchNote } from "../../routines/routine-watch.prompt.js";
 import { LocalArtifactStore } from "../../storage/artifacts.js";
 import { fleetTools } from "../../tools/builtin-fleet.tool-definition.js";
 import type * as FleetToolsModule from "../../tools/fleet-tools.js";
@@ -152,6 +142,7 @@ function fixture({
   routineRow,
   batch,
   readOnlyVetted,
+  outgoingDraft,
   declaredReads,
   browser,
   artifacts,
@@ -165,6 +156,7 @@ function fixture({
 }: {
   /** The connector registry marked the tool's read as vetted by its provider. */
   readOnlyVetted?: boolean;
+  outgoingDraft?: ConnectorTool["outgoingDraft"];
   /** Batch actions the tool's provider declares read-only. */
   declaredReads?: string[];
   /**
@@ -249,12 +241,23 @@ function fixture({
     description: "Read an item",
     readOnly,
     readOnlyVetted,
+    outgoingDraft,
     ...(toolDiscovery ? { toolDiscovery } : {}),
     batch,
-    inputSchema: {
-      type: "object",
-      properties: { id: { type: "string" } },
-    },
+    inputSchema: outgoingDraft
+      ? {
+          type: "object",
+          properties: {
+            to: { type: "string" },
+            subject: { type: "string" },
+            body: { type: "string" },
+          },
+          required: ["to", "body"],
+        }
+      : {
+          type: "object",
+          properties: { id: { type: "string" } },
+        },
     route: route ?? { connectorId: "demo", resourceId: "resource-1", toolName: name },
   };
   const effects: Effect[] = [];
@@ -456,8 +459,24 @@ function fixture({
           where?: { trigger?: { in?: string[] } };
         }): Promise<{ id: string } | null> => null,
       ),
-      findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => run),
+      findUnique: vi.fn(async () => ({
+        ...run,
+        prompt: taskPrompt,
+        routinePromptLength,
+        routinePromptPluginFree,
+        routinePromptSnapshot,
+      })),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt
+          ? {
+              id: run.taskId,
+              prompt: taskPrompt,
+              routinePromptLength,
+              routinePromptPluginFree,
+              routinePromptSnapshot,
+            }
+          : run,
+      ),
       updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         Object.assign(run, data);
         return { count: 1 };
@@ -540,22 +559,7 @@ function fixture({
         ...data,
       })),
     },
-    task: {
-      findUniqueOrThrow: vi.fn(async () => ({
-        id: run.taskId,
-        prompt: taskPrompt,
-        routinePromptLength,
-        routinePromptPluginFree,
-        routinePromptSnapshot,
-      })),
-      findUnique: vi.fn(async () => ({
-        id: run.taskId,
-        prompt: taskPrompt,
-        routinePromptLength,
-        routinePromptPluginFree,
-        routinePromptSnapshot,
-      })),
-    },
+
     connection: {
       findMany: vi.fn(async () =>
         connectedApps.map((provider) => ({
@@ -573,7 +577,7 @@ function fixture({
       findMany: vi.fn(async () => (reviewCredential ? [reviewCredential] : [])),
       findFirst: vi.fn(async () => reviewCredential),
     },
-    aiDataDecline: { findMany: vi.fn(async () => []) },
+    aiDataDecision: { findMany: vi.fn(async () => []) },
     userModelRoleChoice: {
       findMany: vi.fn(async ({ where }: { where: { OR?: unknown; role: string } }) =>
         approvalRole && where.role === "approval" && !(hidePersonalReviewer && where.OR)
@@ -592,7 +596,7 @@ function fixture({
       createMany: vi.fn(async () => ({ count: 1 })),
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
-    modelCreditEntry: { findUnique: vi.fn(async () => null), count: vi.fn(async () => 0) },
+    billingEntry: { findUnique: vi.fn(async () => null), count: vi.fn(async () => 0) },
     deploymentSettings: {
       findUnique: vi.fn(async () => ({
         defaultModelProvider: "openrouter",
@@ -658,7 +662,7 @@ function fixture({
         githubEnabled: false,
         messageProvider: null,
         emailSenders: null,
-        eventFilters: {},
+        subscriptions: [],
       })),
       findUnique: vi.fn(async (query?: { where: { userId?: string } }) =>
         routineId &&
@@ -681,13 +685,21 @@ function fixture({
       deleteMany: vi.fn(async () => ({ count: 0 })),
     },
     actionAutoReviewPreference: {
-      findUnique: vi.fn(async () =>
-        confirmationsOverride && savedPreference ? { enabled: autoReview, skipApprovals } : null,
+      findUnique: vi.fn<
+        () => Promise<{ enabled: boolean; skipApprovals: boolean; awayMode?: string | null } | null>
+      >(async () =>
+        confirmationsOverride && savedPreference
+          ? { enabled: autoReview, skipApprovals, awayMode: null }
+          : null,
       ),
     },
     userActionAutoReviewPreference: {
-      findUnique: vi.fn(async () =>
-        confirmationsOverride || !savedPreference ? null : { enabled: autoReview, skipApprovals },
+      findUnique: vi.fn<
+        () => Promise<{ enabled: boolean; skipApprovals: boolean; awayMode?: string | null } | null>
+      >(async () =>
+        confirmationsOverride || !savedPreference
+          ? null
+          : { enabled: autoReview, skipApprovals, awayMode: null },
       ),
     },
     steeringMessage: {
@@ -795,8 +807,10 @@ function fixture({
     yield { type: "done" as const, text: "Done" };
   });
   const enqueue = vi.fn(async (_job: unknown) => undefined);
+  const capture = vi.fn();
   const executor = createRunExecutor(
     executorDeps({
+      analytics: { capture },
       deploymentModelKey: "fixture-model-key",
       prisma: transactionalPrisma,
       runtime: fakeRuntime(runtimeRun),
@@ -889,6 +903,7 @@ function fixture({
   return {
     prisma: transactionalPrisma,
     storedRun: run,
+    capture,
     executor,
     finalizeRun,
     runtimeRun,
@@ -961,21 +976,16 @@ function fixture({
           update: vi.fn(async () => inboundMessage),
         },
         event: { create: vi.fn(async ({ data }: { data: object }) => ({ ...data, seq: 1 })) },
-        task: {
-          create: vi.fn(async ({ data }: { data: { prompt: string } }) => {
-            taskPrompt = data.prompt;
-            return { id: "task-1" };
-          }),
-        },
         run: {
           findMany: vi.fn(async () =>
             busyTrigger ? [{ id: "busy-1", taskId: "busy-task", trigger: busyTrigger }] : [],
           ),
           findUnique: vi.fn(async () => ({ status: "running" })),
           findFirst: vi.fn(async () => null),
-          create: vi.fn(async ({ data }: { data: Partial<typeof run> }) =>
-            Object.assign(run, data),
-          ),
+          create: vi.fn(async ({ data }: { data: Partial<typeof run> & { prompt: string } }) => {
+            taskPrompt = data.prompt;
+            return Object.assign(run, data);
+          }),
         },
         steeringMessage: {
           create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
@@ -1024,6 +1034,152 @@ function askDetail(f: ReturnType<typeof fixture>): string {
   const calls = f.pauseRunForInput.mock.calls as unknown as [{ blocks: { detail?: string }[] }][];
   return calls[0]?.[0].blocks[0]?.detail ?? "";
 }
+
+describe("personal check-in", () => {
+  function check(options: Parameters<typeof fixture>[0], member = "user-1", enabled = true) {
+    const f = fixture({
+      connectedApps: ["gmail", "files"],
+      route: {
+        connectorId: "composio",
+        connectionId: "conn-gmail",
+        toolName: options?.name ?? "demo_get_item",
+      },
+      ...options,
+      trigger: "routine",
+      skipApprovals: true,
+    });
+    Object.assign(f.prisma.spaceMember, { findMany: async () => [] });
+    const original = f.prisma.bot.findUniqueOrThrow.getMockImplementation()!;
+    f.prisma.bot.findUniqueOrThrow.mockImplementation(async () => ({
+      ...(await original()),
+      conversationMode: "private",
+      proactiveEnabled: enabled,
+      primaryForUserId: "user-1",
+    }));
+    Object.assign(f.storedRun, { clientNonce: "strategic-initiative:personal:bot-1:42" });
+    f.prisma.thread.findUniqueOrThrow.mockResolvedValue({
+      id: "thread-1",
+      groupId: null,
+      memberUserId: member,
+      memberBotId: "bot-1",
+    } as never);
+    return f;
+  }
+
+  it("shows the previous alert and the owner's dismissal to the next personal check", async () => {
+    const f = check({ readOnlyVetted: true });
+    f.prisma.message.findMany.mockResolvedValue(
+      [
+        { id: "dismissal", seq: 2, role: "user", authorUserId: "user-1", text: "I rebooked it." },
+        { id: "alert", seq: 1, role: "bot", botId: "bot-1", text: "Flight 25 is cancelled." },
+      ].map(({ text, ...row }) => ({
+        ...row,
+        steeringMessages: [],
+        blocks: [{ kind: "text", text }],
+      })) as never,
+    );
+    f.setCalls([]);
+    await f.run();
+    expect(f.runtimeRun.mock.calls[0]?.[0].history).toMatchObject([
+      { role: "assistant", content: "Flight 25 is cancelled." },
+      { role: "user", content: "I rebooked it." },
+    ]);
+    expect(f.offeredTools()).not.toContain("search_history");
+    expect(f.offeredTools()).not.toContain("read_history");
+  });
+
+  it("reads a vetted connector only for the owner", async () => {
+    for (const user of ["user-1", "other"]) {
+      const f = check({ readOnlyVetted: true }, user);
+      if (user === "user-1") await f.run();
+      else {
+        await f.executor.continueRun(f.storedRun.id, "worker-1");
+        expect(f.runtimeRun).not.toHaveBeenCalled();
+      }
+      expect(f.execute).toHaveBeenCalledTimes(user === "user-1" ? 1 : 0);
+    }
+  });
+
+  it("drops access if checks were disabled while queued", async () => {
+    const f = check({ readOnlyVetted: true }, "user-1", false);
+    await f.executor.continueRun(f.storedRun.id, "worker-1");
+    expect(f.runtimeRun).not.toHaveBeenCalled();
+    expect(f.execute).not.toHaveBeenCalled();
+  });
+
+  it("allows vetted reads on other personal apps", async () => {
+    const f = check({
+      route: { connectorId: "composio", connectionId: "conn-files", toolName: "demo_get_item" },
+      readOnlyVetted: true,
+    });
+    await f.run();
+    expect(f.execute).toHaveBeenCalledOnce();
+  });
+
+  it("restricts a shared connector batch to the selected apps", async () => {
+    const name = "COMPOSIO_MULTI_EXECUTE_TOOL";
+    for (const actions of [["GMAIL_FETCH_EMAILS"], ["GMAIL_FETCH_EMAILS", "SLACK_LIST"]]) {
+      const f = check({
+        name,
+        route: { connectorId: "composio", toolName: name },
+        batch: { items: "tools", action: "tool_slug", arguments: "arguments" },
+        declaredReads: actions,
+      });
+      f.setCalls([
+        {
+          name,
+          args: { tools: actions.map((tool_slug) => ({ tool_slug, arguments: {} })) },
+          executionId: "read",
+        },
+      ]);
+      await f.run();
+      expect(f.execute).toHaveBeenCalledTimes(actions.length === 1 ? 1 : 0);
+    }
+  });
+
+  it("refuses an unvetted read or arbitrary write even under Never ask", async () => {
+    for (const readOnly of [true, false]) {
+      const f = check({ readOnly });
+      await f.run();
+      expect(f.execute).not.toHaveBeenCalled();
+      expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    }
+  });
+
+  it("requires an editable approval before sending even under Never ask", async () => {
+    const name = "demo_send_mail";
+    const f = check({
+      name,
+      readOnly: false,
+      outgoingDraft: {
+        kind: "email",
+        source: "Mail",
+        keys: { to: "to", body: "body", subject: "subject" },
+      },
+    });
+    const args = { to: "recipient@example.test", body: "Thursday works.", subject: "Interview" };
+    f.setCalls([{ name, args, executionId: "reply" }]);
+    await f.run();
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(f.pauseRunForInput).toHaveBeenCalledWith(
+      expect.objectContaining({
+        blocks: [
+          expect.objectContaining({
+            outgoingDraft: expect.objectContaining({ values: expect.objectContaining(args) }),
+          }),
+        ],
+      }),
+    );
+    expect(f.capture).toHaveBeenCalledWith(
+      "user-1",
+      { name: "proactive_draft_requested" },
+      expect.objectContaining({ id: f.effects[0]!.id }),
+    );
+    f.effects[0]!.status = "approved";
+    await f.run();
+    expect(f.execute).toHaveBeenCalledTimes(1);
+  });
+});
 
 it("offers and runs a direct installed tool named like a built-in under its prefix", async () => {
   const route = { connectorId: "installed", resourceId: "resource-1", toolName: "read_email" };
@@ -6431,5 +6587,57 @@ describe("suggest_approval_rule", () => {
     const f = fixture({ name: "suggest_approval_rule", builtin: true, trigger });
     await f.run();
     expect(f.offeredTools()).not.toContain("suggest_approval_rule");
+  });
+});
+
+describe("When you're away approval mode", () => {
+  it("runs a consequential shell command in a direct chat under Never ask while pausing a routine when awayMode is Ask", async () => {
+    const direct = fixture({
+      name: "shell",
+      builtin: true,
+      skipApprovals: true,
+      trigger: "user",
+    });
+    direct.prisma.userActionAutoReviewPreference.findUnique.mockResolvedValue({
+      enabled: false,
+      skipApprovals: true,
+      awayMode: "ask",
+    });
+    direct.setCalls([{ name: "shell", args: { command: "rm tmp.txt" }, executionId: "call-1" }]);
+    await direct.run(true);
+    expect(direct.pauseRunForInput).not.toHaveBeenCalled();
+
+    const away = fixture({
+      name: "shell",
+      builtin: true,
+      skipApprovals: true,
+      trigger: "routine",
+    });
+    away.prisma.userActionAutoReviewPreference.findUnique.mockResolvedValue({
+      enabled: false,
+      skipApprovals: true,
+      awayMode: "ask",
+    });
+    away.setCalls([{ name: "shell", args: { command: "rm tmp.txt" }, executionId: "call-1" }]);
+    await away.run();
+    expect(away.pauseRunForInput).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies awayMode after a direct chat claims a handed-over routine mid-turn", async () => {
+    const handed = fixture({
+      name: "shell",
+      builtin: true,
+      skipApprovals: true,
+      trigger: "user",
+    });
+    handed.claimedOutsideSteering(true);
+    handed.prisma.userActionAutoReviewPreference.findUnique.mockResolvedValue({
+      enabled: false,
+      skipApprovals: true,
+      awayMode: "ask",
+    });
+    handed.setCalls([{ name: "shell", args: { command: "rm tmp.txt" }, executionId: "call-1" }]);
+    await handed.run();
+    expect(handed.pauseRunForInput).toHaveBeenCalledTimes(1);
   });
 });

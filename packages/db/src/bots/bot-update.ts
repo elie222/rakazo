@@ -1,6 +1,7 @@
 import type { Actor } from "@rakazo/contracts";
-import { displayName } from "@rakazo/core";
+import { ClientError, displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { personalOrganizationSlug } from "../account/bootstrap-user.js";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystemInTransaction } from "../database/row-security.js";
 import { refuseLockedModelChange } from "../spaces/space-policy.js";
@@ -30,6 +31,8 @@ export async function commitBotUpdate(
     threadId: string;
     botId: string;
     data: Omit<Prisma.BotUncheckedUpdateInput, "instructions"> & { instructions?: string };
+    isPrimary?: boolean;
+    proactiveEnabled?: boolean;
     emitBotUpdated: boolean;
     expectedInstructions?: string;
     expectedDisabledBuiltinTools?: string[];
@@ -108,6 +111,8 @@ export async function commitBotUpdate(
       : {}),
   };
   if (
+    options.isPrimary === undefined &&
+    options.proactiveEnabled === undefined &&
     !options.emitBotUpdated &&
     options.data.conversationMode === undefined &&
     options.data.instructions === undefined &&
@@ -171,6 +176,16 @@ export async function commitBotUpdate(
       Array.isArray(lockedThreads) && lockedThreads.length > 0
         ? [...new Set(lockedThreads.map((row) => row.id))]
         : [options.threadId];
+    if (options.isPrimary !== undefined || options.proactiveEnabled !== undefined) {
+      const userId = options.actor?.userId;
+      if (
+        !userId ||
+        data.conversationMode !== undefined ||
+        (options.isPrimary !== undefined && options.proactiveEnabled !== undefined)
+      )
+        throw new ClientError("BAD_REQUEST", "Change one assistant setting at a time.");
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`primary:${userId}`}, 0))::text`;
+    }
     if (options.actor)
       await assertCanChangeLockedBot(
         tx,
@@ -178,6 +193,46 @@ export async function commitBotUpdate(
         options.botId,
         data.conversationMode !== undefined,
       );
+    if (options.isPrimary !== undefined || options.proactiveEnabled !== undefined) {
+      const userId = options.actor!.userId;
+      const primary = await tx.bot.findFirst({
+        where: {
+          id: options.botId,
+          spaceId: options.spaceId,
+          userId,
+          archivedAt: null,
+          conversationMode: "private",
+          space: {
+            isDefault: true,
+            createdByUserId: userId,
+            organization: { slug: personalOrganizationSlug(userId) },
+          },
+        },
+        select: { primaryForUserId: true },
+      });
+      if (!primary || (!options.isPrimary && primary.primaryForUserId !== userId))
+        throw new ClientError(
+          "CONFLICT",
+          "Choose a private primary bot in your personal space first.",
+        );
+      if (options.isPrimary !== undefined) {
+        if (options.isPrimary)
+          await tx.bot.updateMany({
+            where: {
+              primaryForUserId: userId,
+              spaceId: options.spaceId,
+              id: { not: options.botId },
+            },
+            data: clearedPrimaryBot,
+          });
+        data.primaryForUserId = options.isPrimary ? userId : null;
+        if (!options.isPrimary || primary.primaryForUserId !== userId)
+          data.proactiveEnabled = false;
+      } else data.proactiveEnabled = options.proactiveEnabled;
+    }
+    if (data.conversationMode === "shared") {
+      Object.assign(data, clearedPrimaryBot);
+    }
     let afterModeSwitch: (() => Promise<void>) | undefined;
     if (data.conversationMode !== undefined) {
       await assertBotIdleForModeSwitch(tx, options.botId);
@@ -346,3 +401,5 @@ export function botProfileLabelsChanged(input: {
     input.avatarSet !== undefined
   );
 }
+
+export const clearedPrimaryBot = { primaryForUserId: null, proactiveEnabled: false } as const;

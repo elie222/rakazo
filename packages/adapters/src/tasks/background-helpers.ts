@@ -214,22 +214,12 @@ export async function startBackgroundHelper(
       },
       select: { id: true },
     });
-    const task = await tx.task.create({
-      data: {
-        spaceId: run.spaceId,
-        botId: bot.id,
-        threadId: helperThread.id,
-        userId: run.userId,
-        prompt: helperPrompt(input),
-        status: "queued",
-      },
-    });
     const helperRun = await tx.run.create({
       data: {
         spaceId: run.spaceId,
         botId: bot.id,
         threadId: helperThread.id,
-        taskId: task.id,
+        prompt: helperPrompt(input),
         userId: run.userId,
         status: "queued",
         trigger: BACKGROUND_HELPER_TRIGGER,
@@ -419,22 +409,12 @@ export async function returnHelperOutcome(
       }),
     ]);
     if (!member || !bot) return settle();
-    const task = await tx.task.create({
-      data: {
-        spaceId: run.spaceId,
-        botId: run.botId,
-        threadId: card.threadId,
-        userId: run.userId,
-        prompt: resultPrompt(helper.name, outcome.status, result),
-        status: "queued",
-      },
-    });
     const wake = await tx.run.create({
       data: {
         spaceId: run.spaceId,
         botId: run.botId,
         threadId: card.threadId,
-        taskId: task.id,
+        prompt: resultPrompt(helper.name, outcome.status, result),
         userId: run.userId,
         status: "queued",
         trigger: HELPER_RESULT_TRIGGER,

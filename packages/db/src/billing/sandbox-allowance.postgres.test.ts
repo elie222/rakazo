@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsTenant } from "../database/row-security.js";
+import { billingConfiguration } from "./billing-configuration.js";
 import { chargeMedia, mediaChargedMicros } from "./media-charges.js";
 import {
   grantComputerAllowance,
@@ -11,6 +12,10 @@ import {
   sandboxRunHoursByComputer,
   speechAllowancePlan,
 } from "./sandbox-allowance.js";
+
+const { plans, allowances } = billingConfiguration()!;
+/** The computer share of the $50 of credit the tests grant without a plan. */
+const grantShare = (5_000 * allowances.creditPlanComputerPercent) / 100;
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
@@ -140,17 +145,17 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
     });
     try {
       expect(await sandboxAllowancePlan(prisma, organizationId, now)).toMatchObject({
-        limitCents: 2_000,
+        limitCents: plans.pro.computerAllowanceCents,
         extraCents: 0,
       });
-      // Speech gets a fifth of the tier's list price, renewing with the same period.
+      // Speech gets its share of the tier's list price, renewing with the same period.
       expect(await speechAllowancePlan(prisma, organizationId, now)).toEqual({
-        limitMicros: 10_000_000n,
+        limitMicros: BigInt(plans.pro.monthlyPriceCents * allowances.speechPercent) * 100n,
         since: periodStart,
       });
-      // Media gets its own dollar balance on the same period, apart from computer hours.
+      // Media gets its own balance on the same period, apart from computer hours.
       expect(await mediaAllowancePlan(prisma, organizationId, now)).toEqual({
-        limitMicros: 1_000_000,
+        limitMicros: allowances.mediaCents * 10_000,
         since: periodStart,
         trial: false,
       });
@@ -164,7 +169,10 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
         data: { createdAt: new Date("2026-03-09T00:00:00.000Z") },
       });
       const during = await sandboxAllowancePlan(prisma, organizationId, now);
-      expect(during).toMatchObject({ limitCents: 4_500, extraCents: 2_500 });
+      expect(during).toMatchObject({
+        limitCents: plans.pro.computerAllowanceCents + 2_500,
+        extraCents: 2_500,
+      });
       expect(
         await prisma.billingAuditEvent.findUnique({
           where: { source: `computer-allowance:${grant.id}` },
@@ -184,7 +192,7 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
         organizationId,
         new Date("2026-04-10T00:00:00.000Z"),
       );
-      expect(next).toMatchObject({ limitCents: 2_000, extraCents: 0 });
+      expect(next).toMatchObject({ limitCents: plans.pro.computerAllowanceCents, extraCents: 0 });
 
       // An operator can still give a cancelled trial hours; the period renews nothing for it.
       await prisma.billingAccount.update({
@@ -229,7 +237,7 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
       });
       expect(
         await sandboxAllowancePlan(prisma, organizationId, new Date("2026-08-05T00:00:00Z")),
-      ).toMatchObject({ limitCents: 1_000 + 300, extraCents: 300 });
+      ).toMatchObject({ limitCents: grantShare + 300, extraCents: 300 });
 
       // A plan that stopped mid-period still has a future end; a grant after it stopped counts.
       await prisma.billingAccount.update({
@@ -244,7 +252,7 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
       });
       expect(
         await sandboxAllowancePlan(prisma, organizationId, new Date("2026-08-12T00:00:00Z")),
-      ).toMatchObject({ limitCents: 1_000 + 500, extraCents: 500 });
+      ).toMatchObject({ limitCents: grantShare + 500, extraCents: 500 });
 
       // A lapsed yearly plan renewed monthly, so only grants from its last month still count.
       await prisma.billingAccount.update({
@@ -257,7 +265,7 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
       });
       expect(
         await sandboxAllowancePlan(prisma, organizationId, new Date("2026-08-25T00:00:00Z")),
-      ).toMatchObject({ limitCents: 1_000, extraCents: 0 });
+      ).toMatchObject({ limitCents: grantShare, extraCents: 0 });
     } finally {
       await prisma.billingAccount.deleteMany({ where: { organizationId } });
       await prisma.accessGrant.deleteMany({ where: { organizationId } });
@@ -296,7 +304,7 @@ describePostgres("computer allowance hours (PostgreSQL)", () => {
     });
     try {
       expect(await speechAllowancePlan(prisma, otherOrganizationId, now)).toEqual({
-        limitMicros: 10_000_000n,
+        limitMicros: BigInt(5_000 * allowances.speechPercent) * 100n,
         since: firstAppliedAt,
       });
     } finally {

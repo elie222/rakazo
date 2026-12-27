@@ -312,8 +312,15 @@ describeIntegration("bot templates", () => {
           prompt: "Send the week's digest with @Weekly digest.",
           crons: ["0 16 * * 5"],
         },
-        // Started by the owner's own webhook, so it has no schedule to share.
-        { ...owner, botId: bot.id, name: "On push", prompt: "Summarize it.", crons: [] },
+        // A recurring schedule must not make a routine tied to the owner's events shareable.
+        {
+          ...owner,
+          botId: bot.id,
+          name: "On push",
+          prompt: "Summarize it.",
+          crons: ["0 9 * * *"],
+          subscriptions: [{ kind: "webhook" }],
+        },
       ],
     });
 

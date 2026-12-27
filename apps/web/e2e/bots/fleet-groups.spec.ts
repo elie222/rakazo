@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 import {
-  activeBotId,
   captureScreenshot,
   completeOnboarding,
+  createNamedBot,
   rpc,
   signup,
 } from "../helpers/helpers";
@@ -13,8 +13,8 @@ test("a group a bot creates after approval appears in the sidebar without a relo
   await signup(page, `bot-management-groups-${Date.now()}@rakazo.test`, "password12", "Bot Groups");
   await completeOnboarding(page);
   await page.waitForURL(/\/app\/[^/]+$/);
-  const chiefId = activeBotId(page);
-  await rpc(page, "bots/update", { botId: chiefId, fleetManagement: true });
+  const botId = await createNamedBot(page, "Coordinator");
+  await rpc(page, "bots/update", { botId, fleetManagement: true });
   // Creating a group runs without a card by default; this rule keeps the card this test shows.
   await rpc(page, "approvalRules/set", {
     effect: "require_approval",
@@ -26,7 +26,7 @@ test("a group a bot creates after approval appears in the sidebar without a relo
   }
 
   const sidebar = page.locator("aside").first();
-  const composer = page.getByPlaceholder("Message Chief");
+  const composer = page.getByPlaceholder("Message Coordinator");
   await expect(composer).toBeEnabled();
   await composer.fill("create a group named Crew with Alpha, Beta");
   await page.keyboard.press("Enter");
@@ -72,9 +72,9 @@ test(
     );
     await completeOnboarding(page);
     await page.waitForURL(/\/app\/[^/]+$/);
-    const chiefId = activeBotId(page);
-    await rpc(page, "bots/update", { botId: chiefId, fleetManagement: true });
-    const composer = page.getByPlaceholder("Message Chief");
+    const botId = await createNamedBot(page, "Coordinator");
+    await rpc(page, "bots/update", { botId, fleetManagement: true });
+    const composer = page.getByPlaceholder("Message Coordinator");
     await composer.fill("spawn a bot named Scout to research venues");
     await page.keyboard.press("Enter");
     await expect(page.locator("[data-roster-bot-name]").filter({ hasText: /^Scout$/ })).toBeVisible(
@@ -145,9 +145,9 @@ test("the instruction rewrite approval says what approving does, and approving a
   );
   await completeOnboarding(page);
   await page.waitForURL(/\/app\/[^/]+$/);
-  const chiefId = activeBotId(page);
-  await rpc(page, "bots/update", { botId: chiefId, fleetManagement: true });
-  const composer = page.getByPlaceholder("Message Chief");
+  const botId = await createNamedBot(page, "Coordinator");
+  await rpc(page, "bots/update", { botId, fleetManagement: true });
+  const composer = page.getByPlaceholder("Message Coordinator");
   await composer.fill("spawn a bot named Scout to research venues");
   await page.keyboard.press("Enter");
   await expect(page.locator("[data-roster-bot-name]").filter({ hasText: /^Scout$/ })).toBeVisible({
@@ -171,13 +171,12 @@ test("the instruction rewrite approval says what approving does, and approving a
     timeout: 30_000,
   });
   await expect(card.getByText("Plan the offsite", { exact: false })).toBeVisible();
-  // The button names the action: approving applies the new instructions at once.
-  const apply = card.getByRole("button", { name: "Apply now", exact: true });
-  await expect(apply).toBeVisible();
-  await expect(card.getByRole("button", { name: "Allow once", exact: true })).toHaveCount(0);
+  const allow = card.getByRole("button", { name: "Allow once", exact: true });
+  await expect(allow).toBeVisible();
+  await expect(card.getByRole("button", { name: "Deny", exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "fleet-child-instructions-approval");
 
-  await apply.click();
+  await allow.click();
   await expect
     .poll(
       async () =>

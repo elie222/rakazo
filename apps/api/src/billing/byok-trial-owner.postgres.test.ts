@@ -19,6 +19,7 @@ import {
   FREE_MONTH_DAYS,
   keepOrganizationTrialUse,
   ownerHadTrial,
+  trialTerms,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { deleteOrganization } from "../account/account-deletion.js";
@@ -148,7 +149,7 @@ dbTests("own-key trial across organizations", () => {
     expect(granted).toHaveLength(1);
     await expect(billing.status(granted[0]!.actor)).resolves.toMatchObject({
       access: true,
-      balanceUsd: 2,
+      balanceUsd: trialTerms()!.includedCreditCents / 100,
       state: "trialing",
     });
     const { actor, token } = purchases.find((purchase) => purchase !== granted[0])!;
