@@ -13,8 +13,6 @@ import type {
 import { BillingCheckoutCompletedError, BillingCustomerNotFoundError } from "@rakazo/adapter-kit";
 import type { Experiments } from "@rakazo/adapters";
 import {
-  mediaBalance,
-  mediaWithinAllowance,
   sandboxAllowance,
   sandboxDisplayedHourMicros,
   sandboxHoursLeft,
@@ -50,6 +48,7 @@ import {
   hasBillingAccess,
   hasModelAccess,
   holdsUnspentCreditGrant,
+  includedKindLimits,
   isUnifiedPlanPrice,
   MICROS_PER_DOLLAR,
   monthlyCreditUsage,
@@ -686,28 +685,27 @@ export function createBillingService(deps: {
           );
         const sized = supportsComputerSizing();
         const media = deps.mediaGeneration;
-        const fits = media && mediaWithinAllowance(media);
         if (deps.managedModelsAvailable !== false) {
           await ensureUnifiedPlanAllowance(prisma, organizationId);
         }
-        const [credits, account, computerAllowance, mediaLeft, days, hadTrial, usage, amounts] =
+        const [credits, account, computerAllowance, mediaLimits, days, hadTrial, usage, amounts] =
           await Promise.all([
             unexpiredCreditAccount(prisma, organizationId),
             billingAccountForOrganization(prisma, organizationId),
             deps.sandbox
               ? sandboxAllowance({ prisma, sandbox: deps.sandbox }, organizationId)
               : null,
-            media &&
-            ((fits?.images && media.prices.imageMicros > 0) ||
-              (fits?.video && media.prices.videoMicros > 0))
-              ? mediaBalance(prisma, organizationId)
-              : null,
+            media && (media.prices.imageMicros > 0 || media.prices.videoMicros > 0)
+              ? includedKindLimits(prisma, organizationId, ["image", "video"])
+              : [],
             trialDays(organizationId),
             organizationOwnerHadTrial(prisma, organizationId, "byok"),
             monthlyCreditUsage(prisma, organizationId),
             creditAmountsFor(prisma, organizationId),
           ]);
         const now = new Date();
+        const mediaLimit = mediaLimits.reduce((sum, limit) => sum + limit.limitMicros, 0n);
+        const mediaLeft = mediaLimits.reduce((sum, limit) => sum + limit.leftMicros, 0n);
         const subscriptionStatus = account?.status ?? null;
         const canChange = isOwner && !account?.storePurchaseToken;
         const buyableStores =
@@ -818,14 +816,11 @@ export function createBillingService(deps: {
             ),
           ...(sized && { standardComputerHours: true as const }),
           computerHoursResetAt: computerAllowance?.resetsAt?.toISOString() ?? null,
-          ...(mediaLeft?.limitMicros && {
+          ...(mediaLimit > 0n && {
             media: {
               // A cent is 10,000 micros; a part-spent cent shows as spent.
-              leftCents: Math.max(
-                0,
-                Math.floor((mediaLeft.limitMicros - mediaLeft.usedMicros) / 10_000),
-              ),
-              limitCents: mediaLeft.limitMicros / 10_000,
+              leftCents: Number(mediaLeft / 10_000n),
+              limitCents: Number(mediaLimit / 10_000n),
             },
           }),
           referral: await referrals.status(organizationId, isOwner),

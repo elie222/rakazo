@@ -8,7 +8,7 @@ import { mediaPollJob } from "@rakazo/adapter-kit";
 import type { MediaJobStatus } from "@rakazo/core";
 import { mediaJobStatusSources } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { chargeMedia } from "@rakazo/db";
+import { chargeMedia, releaseMediaHold, settleMediaHold } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { persistMessageInTransaction } from "../runs/assembly/run-messages.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -31,6 +31,8 @@ const ERROR_GRACE_MS = 15 * 60_000;
 /** Longer than the widest poll interval, so a job left this long lost its scheduled poll. */
 const STALLED_MS = 10 * 60_000;
 const PENDING_STATUSES: MediaJobStatus[] = ["media_pending", "media_polling"];
+/** A submission still in flight holds its price this long, so a crashed turn frees it. */
+const SUBMISSION_HOLD_MS = 10 * 60_000;
 /** Images share the job kind but finish within their turn; only videos are polled. */
 const VIDEO_JOB = { kind: MEDIA_JOB_KIND, request: { path: ["tool"], equals: "generate_video" } };
 
@@ -86,6 +88,7 @@ export function mediaDelivery(
       job: {
         id: string;
         result: { provider: string; jobId?: string };
+        hold?: { costMicros: number };
         charge?: StoredMediaCharge;
         spend?: OwnKeyMediaSpend;
       },
@@ -120,6 +123,7 @@ export function mediaDelivery(
               },
             });
             if (!checkpointed.count) throw new Error("Media attachment was already checkpointed");
+            if (job.hold) await settleMediaHold(tx, job.id, job.hold.costMicros);
             if (job.charge) await chargeMedia(tx, { ...job.charge, source: `media:${job.id}` });
             if (job.spend) await recordOwnKeyMediaSpend(tx, run, job.id, job.spend);
           },
@@ -238,9 +242,12 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
     (threadGeneration === undefined && expired) ||
     !(await recipientRemains(deps.prisma, run, threadGeneration))
   ) {
-    await deps.prisma.externalEffect.updateMany({
-      where: { id: job.id, status: { in: PENDING_STATUSES } },
-      data: { status: "media_failed" },
+    await deps.prisma.$transaction(async (tx) => {
+      const closed = await tx.externalEffect.updateMany({
+        where: { id: job.id, status: { in: PENDING_STATUSES } },
+        data: { status: "media_failed" },
+      });
+      if (closed.count) await releaseMediaHold(tx, job.id);
     });
     return;
   }
@@ -269,7 +276,10 @@ export async function pollMediaVideo(deps: MediaVideoDeps, payload: { jobId: str
         },
         data: { status: "media_failed" },
       });
-      if (failed.count) await onSettled(tx, "failed");
+      if (failed.count) {
+        await releaseMediaHold(tx, job.id);
+        await onSettled(tx, "failed");
+      }
       return failed.count > 0;
     });
   if (!source || !provider || lost) {
@@ -390,4 +400,44 @@ export async function reconcileMediaVideos(
     if (page.length < pageSize) return;
     after = page.at(-1)?.id;
   }
+}
+
+/**
+ * Settles the credit hold of a media job that stopped without settling it, or says when to look
+ * again. A job with stored output is charged its held price; one that ended without output, or
+ * outlived its submission or poll deadline, is released, and is still charged if it finishes later.
+ */
+export async function reconcileMediaHold(
+  prisma: PrismaClient,
+  jobId: string,
+  now = new Date(),
+): Promise<Date | null> {
+  const job = await prisma.externalEffect.findUnique({
+    where: { id: jobId },
+    select: { status: true, createdAt: true, request: true, result: true },
+  });
+  const stored = Boolean(
+    job &&
+      (job.status === "media_completed" ||
+        (job.result as { artifactId?: unknown } | null)?.artifactId),
+  );
+  if (
+    job &&
+    !stored &&
+    (job.status === "media_submitting" || PENDING_STATUSES.includes(job.status as MediaJobStatus))
+  ) {
+    const until =
+      job.createdAt.getTime() +
+      (job.status === "media_submitting"
+        ? SUBMISSION_HOLD_MS
+        : MEDIA_POLL_DEADLINE_MS + ERROR_GRACE_MS);
+    if (until > now.getTime()) return new Date(until);
+  }
+  const heldMicros = (job?.request as { heldMicros?: unknown } | undefined)?.heldMicros;
+  await prisma.$transaction((tx) =>
+    stored && typeof heldMicros === "number"
+      ? settleMediaHold(tx, jobId, heldMicros, true)
+      : releaseMediaHold(tx, jobId),
+  );
+  return null;
 }

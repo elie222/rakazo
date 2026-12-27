@@ -222,27 +222,6 @@ export async function speechAllowancePlan(
   return { limitMicros: share(planCents), since };
 }
 
-/**
- * What the organization may spend on hosted image and video generation this period, in micros,
- * and when the period began. A live paid plan or named own-key grant includes media.
- * A deployment without model-credit billing or a billing configuration never meters media (null).
- */
-export async function mediaAllowancePlan(
-  prisma: Pick<PrismaClient, "deploymentSettings" | "organization">,
-  organizationId: string,
-  now = new Date(),
-): Promise<{ limitMicros: number; since: Date; trial: boolean } | null> {
-  const plan = await allowanceInputs(prisma, organizationId, now);
-  if (!plan) return null;
-  const { billing, free, live, since, allowances } = plan;
-  const trial = billing?.status === "trialing";
-  const ended = billing?.currentPeriodEndsAt != null && billing.currentPeriodEndsAt <= now;
-  const paid =
-    live && !ended && !trial && Boolean(byokTierOf(null, billing) || billing?.creditAmountCents);
-  // One cent is 10,000 micros.
-  return { limitMicros: paid || free ? allowances.mediaCents * 10_000 : 0, since, trial };
-}
-
 async function grantedAllowanceCents(
   prisma: Pick<PrismaClient, "computerAllowanceGrant">,
   organizationId: string,

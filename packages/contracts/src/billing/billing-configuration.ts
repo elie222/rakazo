@@ -77,8 +77,11 @@ export const BillingConfigurationSchema = z
     }),
     /** Separate allowances that stay until their kinds are charged to the wallet. */
     allowances: z.strictObject({
-      /** What a paid plan may spend each month on hosted image and video generation. */
-      mediaCents: cents,
+      /**
+       * compat-shim(after v0.46.0): the previous release's separate media allowance. Ignored;
+       * images and video spend included credits up to the plans' `image` and `video` limits.
+       */
+      mediaCents: cents.optional(),
       /** The share of a plan's monthly price an organization may spend on included speech. */
       speechPercent: z.number().int().min(0).max(100),
       /** The share of a monthly credit plan an organization may also spend on computers. */

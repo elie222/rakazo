@@ -158,7 +158,6 @@
   "packages/adapters/src/computers/host/host-computer-runner.ts:HostComputerSink",
   "packages/adapters/src/computers/host/user-device-emulator.ts:USER_DEVICE_EMULATOR_OUTPUT",
   "packages/adapters/src/computers/host/user-device-protocol.ts:UserComputerSummary",
-  "packages/adapters/src/computers/sandbox/sandbox-test-support.ts:fakeDeadlineSignals",
   "packages/adapters/src/computers/sandbox/shell-command-stream.ts:RunningShellCommand",
   "packages/adapters/src/computers/sandbox/shell-command-stream.ts:SHELL_STREAM_IDLE_MS",
   "packages/adapters/src/computers/sandbox/shell-command-stream.ts:ShellCommandResult",
