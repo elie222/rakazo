@@ -258,7 +258,10 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
             let _ = sh.set_theme(if dark { .Dark } else { .Light })
         }
         if !s.copy.is_empty() {
-            if !sh.clipboard_write(s.copy) { s.error = "Couldn’t copy the message." }
+            if !sh.clipboard_write(s.copy) {
+                if s.copy.starts_with("rakazo://pair?") {s.settings.phones.notice="";s.settings.error="Couldn’t copy the pairing link."}
+                else {s.error="Couldn’t copy the message."}
+            }
             s.copy = ""
         }
         // Coalesce a fast chat switch with its snapshot to avoid flashing a blank transcript.

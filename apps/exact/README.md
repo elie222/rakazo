@@ -6,6 +6,13 @@ TypeScript.
 One source builds a native iOS app, a native macOS app and a web app. It talks to the same API as
 the other clients.
 
+On macOS, **Settings → Computers** lists paired phones and lets you disconnect them.
+If the server allows pairing and has an HTTPS address your phone can reach, choose
+**Copy pairing link**. Only paste the link on your own phone. It signs you in once and expires
+in five minutes. **Disconnect all and cancel links** also invalidates unused links.
+
+<img src="../../docs/screenshots/native/exact-phones.png" alt="Managing paired phones in Exact for Mac" width="360">
+
 On iOS, choose **Pair with computer** on the sign-in screen, paste the pairing link from
 the desktop app and check the server before signing in. Use an HTTPS server address.
 Exact's network permissions block plain HTTP connections to another device.

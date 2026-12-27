@@ -2,6 +2,7 @@ namespace bloodbot
 
 priv struct Settings {
     section: str = "", query: str = "", name: str = "", error: str = ""
+    phones:Phones=Phones {}
     review: std.json.Value = .Null
     editor: SettingsEditor = SettingsEditor {}
     styles:bool=false
@@ -18,7 +19,7 @@ priv fn settings_pages() -> Vec<SettingsPage> {
         SettingsPage { title: "Approvals", symbol: "checkmark.shield", path: "approvalRules/list", description: "When bots check with you before acting." },
         SettingsPage { title: "Vault", symbol: "key", path: "vault/list", description: "Logins and keys your bots can use." },
         SettingsPage { title: "Wallet", symbol: "wallet.bifold", path: "paymentWallet/status", description: "Where your bots pay from." },
-        SettingsPage { title: "Computers", symbol: "desktopcomputer", keywords: "sandbox" },
+        SettingsPage { title: "Computers", symbol: "desktopcomputer", keywords: "sandbox paired phones" },
         SettingsPage { title: "Organization", symbol: "building.2", path: "organizations/list" },
         SettingsPage { title: "Spaces", symbol: "square.3.layers.3d", description: "Spaces keep work apart. Bots, chats, memory and computers never cross between them." },
         SettingsPage { title: "Skills", symbol: "book", path: "agentSkills/list", keywords: "instructions" },
@@ -81,6 +82,7 @@ priv fn settings_action(mut s: State, key: str, data: std.json.Value) -> bool {
         return true
     }
     if s.settings.section.is_empty() { return false }
+    if s.settings.section=="Computers" && key.starts_with("phone-") {return phone_action(mut s,key)}
     if s.settings.section=="Approvals" {
         if key=="notices" && field(data,"type")=="preferences" && s.settings.editor.pending.is_empty() {
             rpc(mut s,"pref:review","autoReview/get",r#""scope":"account""#)
@@ -115,7 +117,9 @@ priv fn settings_action(mut s: State, key: str, data: std.json.Value) -> bool {
             s.settings.editing = false
             s.settings.error = ""
             s.settings.details = .Null
-            if title=="Approvals" {
+            s.settings.phones=Phones {}
+            if title=="Computers" {phone_request(mut s,"list","")}
+            else if title=="Approvals" {
                 s.settings.review=.Null
                 rpc(mut s,"pref:review","autoReview/get",r#""scope":"account""#)
                 rpc(mut s,"pref:$title",page.path,r#""scope":"account""#)
@@ -381,6 +385,7 @@ priv fn settings_details(mut v: ui.View<Msg>, s: State, t: Theme) {
         return
     }
     if section == "Computers" {
+        phones_view(mut v,s,t)
         let group = settings_group(mut v,t,"Cloud computer")
         setting_info(mut v,t,"Provider",field(s.settings.me,"sandboxProvider"))
         v.end(move group)

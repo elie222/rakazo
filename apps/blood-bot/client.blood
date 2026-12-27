@@ -24,7 +24,7 @@ priv fn chat_at(s: State, i: u64) -> std.json.Value {
 }
 
 priv fn account_action(key: str) -> bool {
-    key.ends_with("/pref:me") || key.ends_with("/pref:save") || key.ends_with("/pref:name")
+    key.contains("/phones-") || key.ends_with("/pref:me") || key.ends_with("/pref:save") || key.ends_with("/pref:name")
 }
 
 priv fn rpc(mut s: State, action: str, path: str, args: str) {
@@ -250,6 +250,7 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.out.push(Request { key: "bye", path: "/api/auth/sign-out", body: "{}", space: "" })
         return true
     }
+    if action.starts_with("phones-") {return phone_response(mut s,action,e)}
     if action.starts_with("takeover-") {return takeover_action(mut s,action,data,e.status)}
     if action == "bye" { return false }
     if action == "reconnect" {

@@ -21,7 +21,7 @@ priv fn cloud_open(r:Request, token:str,origin:str) -> Option<CloudCall> needs {
     if !r.space.is_empty() {config.push("header = ${quote("x-rakazo-space-id: ${r.space}")}\n")}
     if r.path.ends_with("/subscribe") {config.push("header = \"Accept: text/event-stream\"\n")}
     if r.path=="/api/auth/sign-up/email" {config.push("header = \"x-rakazo-signup-surface: desktop\"\n")}
-    if r.path!="/api/auth/capabilities" {config.push("data-raw = ${quote(r.body)}\n")}
+    if !auth_get(r.path) {config.push("data-raw = ${quote(r.body)}\n")}
     let child=std.sys.spawn_io(cmd,std.sys.SpawnOptions.piped()) ?? {return .None}
     let bytes=std.bytes.of_str(config)
     if (try child.write_all(bytes.view_of())) is .Err(_) {child.abort();return .None}

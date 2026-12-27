@@ -175,7 +175,8 @@ export async function verify(
     console.log("Evidence", dir);
     const access = { click, has, shown, shot, send, wait };
     if (chooseServer) {
-      await verifyServer(access, proxy.url, () => frame.connected && inChat("three headlines"));
+      const writerReady = () => frame.connected && inChat("three headlines");
+      await verifyServer(access, proxy.url, headers, writerReady);
       send({ quit: true });
       assert.equal((await exit)[0], 0);
       await writeGallery(dir, screenshots);

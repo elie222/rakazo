@@ -1,9 +1,10 @@
-use Reply, Session from "../shapes.contract"
+use Page, Reply, Session from "../shapes.contract"
 use ComputerSizeView, PairedComputers, PairedComputer from "./shapes.contract"
 use SettingsPage, SettingsSection, SettingsError from "../ui/settings.contract"
 use TextButton from "../ui/buttons.contract"
 use NextIcon from "../ui/icons.contract"
 use ComputerSizeSetting from "./size.contract"
+use PhoneSettings from "./phones.contract"
 use ComputerProviderScope, ComputerProviderSetting from "./provider.contract"
 
 component ComputersPane
@@ -15,6 +16,7 @@ component ComputersPane
     go: action
   inject
     dialogScope: string
+  resource page = exactPage() as shape Page
   resource cloud = computerSize("") with revision as shape ComputerSizeView else empty()
   resource paired = pairedComputers() with revision as shape PairedComputers else empty()
   mutation removed as shape Reply then afterRemove
@@ -46,6 +48,8 @@ component ComputersPane
       if cloud.available
         ComputerSizeSetting(cloud=cloud, loading=pending(cloud), billing=billing, go=go, saved=rereadSize)
       ComputerProviderSetting(scope=ComputerProviderScope(server=session.server, email=session.email), revision=revision)
+      if page.platform == "macos"
+        PhoneSettings(scope=ComputerProviderScope(server=session.server, email=session.email), revision=revision)
       if kept.length > 0
         SettingsSection(title=(cloud.available ? "Paired computers" : ""))
           for device, i in kept key=device.id

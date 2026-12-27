@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+
 interface AccessDriver {
   click(button: string, match: () => boolean): Promise<void>;
   has(label: string): boolean;
@@ -25,6 +27,7 @@ export async function verifyRegistration({ click, has, shown, shot, send, wait }
 export async function verifyServer(
   { click, has, shown, shot, send, wait }: AccessDriver,
   local: string,
+  headers: Record<string, string>,
   connected: () => boolean,
 ) {
   await wait("server picker", () => has("Connect") && has("Rakazo Cloud"));
@@ -44,7 +47,48 @@ export async function verifyServer(
   await click("Sign in", () => has("Writer"));
   await click("Writer", connected);
   await shot("server-chats");
+  const phone = await pairFixture(origin, headers);
+  assert.equal(await phone(), 200);
+  await click("Account menu", () => has("Settings"));
+  await click("Settings", () => has("Computers"));
+  await click("Computers", () => shown("Trail phone") && has("Sign out phone"));
+  await shot("paired-phones");
+  await click("Sign out phone", () => has("Confirm sign out"));
+  await shot("confirm-phone");
+  await click("Confirm sign out", () => shown("No paired phones"));
+  assert.equal(await phone(), 401);
+  await shot("revoked-phone");
+  await click("Close settings", () => !has("Close settings"));
   await click("Account menu", () => has("Sign out"));
   await click("Sign out", () => has("Change server") && !has("Scout"));
   await click("Change server", () => has("Connect") && !has("Sign in"));
+}
+
+async function pairFixture(origin: string, headers: Record<string, string>) {
+  const url = `${origin}/api/auth/phone-pairing/`;
+  const common = { "content-type": "application/json", origin: "rakazo://" };
+  const create = await fetch(`${url}create`, {
+    method: "POST",
+    headers: { ...common, ...headers },
+    body: "{}",
+  });
+  assert.equal(create.status, 200);
+  const { code } = (await create.json()) as { code: string };
+  const exchange = await fetch(`${url}exchange`, {
+    method: "POST",
+    headers: common,
+    body: JSON.stringify({ code, deviceName: "Trail phone" }),
+  });
+  assert.equal(exchange.status, 200);
+  const token = exchange.headers.get("set-auth-token");
+  assert(token);
+  return async () => {
+    const response = await fetch(`${origin}/rpc/me`, {
+      method: "POST",
+      headers: { ...common, authorization: `Bearer ${token}` },
+      body: '{"json":{}}',
+    });
+    await response.body?.cancel();
+    return response.status;
+  };
 }

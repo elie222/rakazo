@@ -65,6 +65,7 @@ const handles = await createApp({
   sandboxProvider: sandbox,
   wakeupDriver: "memory",
   signupsEnabled: "true",
+  desktopPhonePairing: process.argv.includes("--choose-server"),
   composio: new ComposioConnector({
     client: new FakeComposioClient(
       // The showcase supplies Gmail through the local MCP emulator.

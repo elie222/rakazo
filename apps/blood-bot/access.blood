@@ -1,7 +1,7 @@
 namespace bloodbot
 
 priv struct Access {
-    password:bool=false, register:bool=false, otp:bool=false, reset:str=""
+    password:bool=false, pairing:bool=false, register:bool=false, otp:bool=false, reset:str=""
     creating:bool=false, name:str=""
 }
 
@@ -21,6 +21,7 @@ priv fn access_action(mut s:State,action:str,prefix:str,e:Event)->bool {
         s.access=Access {}
         if !(get(options,"passwordAuth").as_bool() ?? false) {s.error="This server requires browser sign-in.";return true}
         s.access.password=true
+        s.access.pairing=get(options,"phonePairing").as_bool() ?? false
         s.access.register=get(options,"registrationOpen").as_bool() ?? true
         s.access.otp=get(options,"emailCode").as_bool() ?? false
         if get(options,"passwordReset").as_bool() ?? false {s.access.reset=field(options,"resetUrl")}

@@ -41,9 +41,9 @@ export const areas = [
         name: "Pair a phone with a desktop-hosted server",
         web: ["components/computers/PhonePairingSettings.tsx"],
         mobile: ["pair"],
-        exact: ["src/auth/sign-in.contract"],
+        exact: ["src/auth/sign-in.contract", "src/computers/phones.contract"],
         status: "partial",
-        gap: "Exact on iOS accepts pasted HTTPS pairing links. Local HTTP access, opening links directly, and managing paired phones from the Mac still require other clients.",
+        gap: "Exact for Mac copies links on HTTPS servers that allow pairing and disconnects phones. Exact for iOS accepts pasted HTTPS links. Hosting, LAN HTTP, QR codes and opening links directly still require other clients.",
       },
       {
         id: "sign-in-other",
