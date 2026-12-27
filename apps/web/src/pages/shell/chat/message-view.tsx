@@ -850,6 +850,9 @@ export const MessageView = memo(function MessageView({
             );
           }
           if (block.kind === "ask") {
+            const openApprovalSettings =
+              onOpenApprovalSettings &&
+              (() => onOpenApprovalSettings(block.botRule && message.botId));
             return (
               <div
                 key={i}
@@ -867,6 +870,7 @@ export const MessageView = memo(function MessageView({
                         answer,
                       })
                     }
+                    onOpenApprovalSettings={openApprovalSettings}
                   />
                 ) : (
                   <AskCard
@@ -880,10 +884,7 @@ export const MessageView = memo(function MessageView({
                     onDismiss={() => onAnswer(message, "", undefined, true)}
                     rpc={rpc}
                     onOpenAgentImport={onOpenAgentImport}
-                    onOpenApprovalSettings={
-                      onOpenApprovalSettings &&
-                      (() => onOpenApprovalSettings(block.botRule && message.botId))
-                    }
+                    onOpenApprovalSettings={openApprovalSettings}
                   />
                 )}
                 {i === hoverAnchorIndex ? hoverActions : null}

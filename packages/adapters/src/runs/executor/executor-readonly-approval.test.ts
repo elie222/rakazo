@@ -6141,6 +6141,56 @@ describe("one bot's own rules", () => {
     },
   );
 
+  it("asks about every email it has an Ask for, without offering to save recipients", async () => {
+    const tool = { matchKind: "tool", matchValue: "send_email" } as const;
+    const ask = { ...tool, effect: "require_approval" } as const;
+    const allow = { ...tool, effect: "always_allow" } as const;
+    const cardFor = async (
+      allowedRecipients: string[],
+      botRules: ActionApprovalRule[],
+      rules: ActionApprovalRule[] = [],
+    ) => {
+      const f = fixture({ name: "send_email", builtin: true, inbox: true, botRules, rules });
+      Object.assign(f.prisma.user, {
+        findUnique: async () => ({
+          email: "owner@example.test",
+          emailVerified: true,
+          botEmailDailyLimit: 10,
+          botEmailOwnerApprovals: true,
+          botEmailAllowedRecipients: [],
+        }),
+      });
+      f.prisma.botEmailAddress.findUnique.mockResolvedValue({
+        name: "assistant",
+        allowedRecipients,
+        bot: { spaceId: "space-1", userId: "user-1" },
+      } as never);
+      f.setCalls([{ args: { to: ["new@example.test"], text: "Done" }, executionId: "send" }]);
+      await f.run();
+      return f.pauseRunForInput.mock.calls.length ? card(f) : undefined;
+    };
+    const actions = (offered: boolean) =>
+      ["allow", ...(offered ? ["always"] : []), "deny"].map((id) =>
+        expect.objectContaining({ id }),
+      );
+    expect(await cardFor([], [ask])).toMatchObject({
+      outgoingDraft: { source: "Email" },
+      emailRecipients: ["new@example.test"],
+      botRule: true,
+      actions: actions(false),
+    });
+    // Neither saved recipients nor the account's Allow switch the bot's Ask off.
+    expect(await cardFor(["new@example.test"], [], [allow])).toBeUndefined();
+    expect(await cardFor(["new@example.test"], [ask], [allow])).toMatchObject({
+      outgoingDraft: { source: "Email" },
+      botRule: true,
+      actions: actions(false),
+    });
+    const plain = await cardFor([], []);
+    expect(plain).toMatchObject({ outgoingDraft: { source: "Email" }, actions: actions(true) });
+    expect(plain).not.toHaveProperty("botRule");
+  });
+
   const command = (matchValue: string, effect: ActionApprovalRule["effect"]) =>
     ({ matchKind: "command", matchValue, effect }) as ActionApprovalRule;
   const shellTool = (effect: ActionApprovalRule["effect"]) =>

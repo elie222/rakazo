@@ -1198,6 +1198,115 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     },
   );
 
+  it("saves edited recipients only from an email card that offers it, and never a rule", async () => {
+    const address = { name: `mail-${randomUUID().slice(0, 8)}`, botId };
+    await system.botEmailAddress.create({ data: address });
+    await system.user.update({
+      where: { id: actor.userId },
+      data: { botEmailOwnerApprovals: true },
+    });
+    const request = { to: ["sam@example.test"], subject: "Handoff", text: "Before edits" };
+    const values = {
+      kind: "email",
+      to: "sam@example.test",
+      subject: "Handoff",
+      body: "Before edits",
+    } as const;
+    const edited = { ...values, to: "taylor@example.test", cc: "kim@example.test" };
+    const waitingEmail = async (offered: boolean) => {
+      const effectId = randomUUID();
+      const fixture = await waitingCard({
+        kind: "ask",
+        text: "Email",
+        status: "pending",
+        approvalEffectId: effectId,
+        emailRecipients: ["sam@example.test"],
+        outgoingDraft: {
+          source: "Email",
+          keys: { to: "to", cc: "cc", subject: "subject", body: "text" },
+          values,
+        },
+        ...(offered ? {} : { botRule: true as const }),
+        actions: [
+          { id: "allow", label: "Send" },
+          ...(offered ? [{ id: "always", label: "Allow recipients for this bot" }] : []),
+          { id: "deny", label: "Discard" },
+        ],
+      });
+      await system.externalEffect.create({
+        data: {
+          id: effectId,
+          spaceId: actor.spaceId,
+          runId: fixture.run.id,
+          idempotencyKey: effectId,
+          kind: "send_email",
+          status: "intended",
+          request,
+        },
+      });
+      const answer = (value: string) =>
+        runAsTenant(actor, () =>
+          answerRunInput(prisma, {
+            spaceId: actor.spaceId,
+            threadId,
+            runId: fixture.run.id,
+            messageId: fixture.message.id,
+            answeredByUserId: actor.userId,
+            answer: value,
+          }),
+        );
+      return { fixture, effectId, answer };
+    };
+    const saved = async () => ({
+      recipients: (await system.botEmailAddress.findUniqueOrThrow({ where: { botId } }))
+        .allowedRecipients,
+      rules:
+        (await system.userActionApprovalRule.count({ where: { userId: actor.userId } })) +
+        (await system.actionApprovalRule.count({ where: { spaceId: actor.spaceId } })),
+    });
+
+    // The bot's own Ask made this card, so it never offered to save anything.
+    const asked = await waitingEmail(false);
+    for (const value of [
+      "always",
+      outgoingDraftAnswer(values, { always: true }),
+      outgoingDraftAnswer(edited, { always: true }),
+    ]) {
+      await expect(asked.answer(value)).resolves.toBe(false);
+      await expectPending(asked.fixture);
+    }
+    await expect(asked.answer(outgoingDraftAnswer(edited))).resolves.toBe(true);
+    expect(await saved()).toEqual({ recipients: [], rules: 0 });
+
+    // An Ask the bot gets while a card waits stays, and the offer the card made still holds.
+    const waiting = await waitingEmail(true);
+    await system.botActionApprovalRule.create({
+      data: {
+        spaceId: actor.spaceId,
+        botId,
+        userId: actor.userId,
+        effect: "require_approval",
+        matchKind: "tool",
+        matchValue: "send_email",
+      },
+    });
+    await expect(waiting.answer("always")).resolves.toBe(false);
+    await expect(waiting.answer(outgoingDraftAnswer(edited, { always: true }))).resolves.toBe(true);
+    expect(await saved()).toEqual({
+      recipients: ["taylor@example.test", "kim@example.test"],
+      rules: 0,
+    });
+    await expect(
+      system.externalEffect.findUniqueOrThrow({ where: { id: waiting.effectId } }),
+    ).resolves.toMatchObject({
+      status: "approved",
+      approvedEmailRecipients: ["taylor@example.test", "kim@example.test"],
+    });
+    expect(await system.botActionApprovalRule.findMany({ where: { botId } })).toMatchObject([
+      { effect: "require_approval", matchValue: "send_email" },
+    ]);
+  });
+
   it.each(["secret", "login", "approval"] as const)(
     "leaves a %s card and its run pending",
     async (kind) => {

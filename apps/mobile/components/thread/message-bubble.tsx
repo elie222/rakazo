@@ -528,6 +528,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
             {askBlock.outgoingDraft ? (
               <OutgoingDraftCard
                 block={askBlock}
+                bot={{ id: cardBotId, name: speaker }}
                 messageId={message.id}
                 runId={message.runId}
                 target={artifactTarget}
