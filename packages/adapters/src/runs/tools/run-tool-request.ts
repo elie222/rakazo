@@ -62,9 +62,11 @@ import { fleetPrepareDeps } from "../turn/run-model.js";
 import { refusal } from "../turn/tool-refusal.js";
 import { prepareOwnBotUpdate } from "./own-bot-update-request.js";
 import {
+  BUILTIN_AGENT_TOOL_NAMES,
   dispatchToolName,
   FLEET_WRITE_TOOL_NAMES_SET,
   NON_OWNER_CHAT_ALLOWED_TOOLS,
+  NON_OWNER_CHAT_KNOWLEDGE_TOOLS,
 } from "./run-tool-selection.js";
 import {
   prepareApprovalRuleSuggestion,
@@ -447,11 +449,18 @@ export async function prepareToolRequest(
       return refusal("screenshot_with_path", "Choose either a workspace path or a screenshot.");
     }
   }
-  if (ctx.source?.nonOwnerMessagingRun && !NON_OWNER_CHAT_ALLOWED_TOOLS.has(name)) {
-    return refusal(
-      "shared_channel_tool_unavailable",
-      "This tool is unavailable after a shared-channel message.",
-    );
+  if (ctx.source?.nonOwnerMessagingRun) {
+    const access = ctx.source.teamChatAccess ?? "channel";
+    const allowed =
+      NON_OWNER_CHAT_ALLOWED_TOOLS.has(name) ||
+      (access !== "channel" && NON_OWNER_CHAT_KNOWLEDGE_TOOLS.has(name)) ||
+      (access === "knowledge_and_apps" && !BUILTIN_AGENT_TOOL_NAMES.has(name));
+    if (!allowed) {
+      return refusal(
+        "shared_channel_tool_unavailable",
+        "This tool is unavailable after a shared-channel message.",
+      );
+    }
   }
   if (
     (SCHEDULE_TOOL_NAMES.has(name) || SKILL_TOOL_NAMES.has(name) || name === "remove_mcp_server") &&

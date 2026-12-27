@@ -562,8 +562,15 @@ export async function resolveRunCapabilities(
   const { deps, run, runId } = hold;
   const { pinnedTurnModels, savedComputerMode, resolveCheckpointModel, storedTurnCheckpoint } =
     parts.saved;
-  const { bot, messagingChannelRun, nonOwnerChatRun, conversationRun, conversationThread, origin } =
-    parts.records;
+  const {
+    bot,
+    messagingChannelRun,
+    nonOwnerChatRun,
+    teamChatAccess,
+    conversationRun,
+    conversationThread,
+    origin,
+  } = parts.records;
   const { people } = parts.thread;
   const { credential, resolved, runModelId, runModelProvider, scripted, thinkingLevel } =
     parts.model;
@@ -616,7 +623,7 @@ export async function resolveRunCapabilities(
       messagingChannelRun
         ? messagingChannelPrivacyBlock()
         : nonOwnerChatRun
-          ? nonOwnerChatPrivacyBlock()
+          ? nonOwnerChatPrivacyBlock(teamChatAccess)
           : null,
     ]
       .filter(Boolean)
@@ -758,6 +765,7 @@ export async function selectRunTools(
     conversationRun,
     nonOwnerMessagingRun,
     nonOwnerChatRun,
+    teamChatAccess,
     sourceBlocks,
     task,
     conversationThread,
@@ -877,6 +885,7 @@ export async function selectRunTools(
       cloudAgentCleanupEnabled,
       paymentWalletEnabled,
       messagingChannelRun: nonOwnerChatRun,
+      teamChatAccess: nonOwnerMessagingRun ? teamChatAccess : undefined,
       voiceCall,
       disabledBuiltinTools: bot.disabledBuiltinTools,
       fleetManagement: bot.fleetManagement,
@@ -944,9 +953,9 @@ export async function selectRunTools(
   }
   const initialOutsideText = replayOutsideText(recordedHistory, newestHistoryResults(history));
   // The creation intro only asks what the bot is for (see selectBuiltinToolsForRun),
-  // and non-owner chat runs never reach the owner's connected apps.
+  // and non-owner chat runs reach connected apps only when the room's policy allows them.
   const tools =
-    run.trigger === "created" || nonOwnerMessagingRun
+    run.trigger === "created" || (nonOwnerMessagingRun && teamChatAccess !== "knowledge_and_apps")
       ? strategicBuiltins
       : [...strategicBuiltins, ...strategicConnectorTools];
   const unavailableToolReasons = unavailableBuiltinToolReasons(

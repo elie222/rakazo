@@ -55,6 +55,7 @@ async function teamChatRun(input: {
   senders: Sender[];
   ownerAddress?: string | null;
   linkedAddresses?: string[];
+  teamChatAccess?: "channel" | "knowledge" | "knowledge_and_apps";
   sharedChannel?: boolean;
   delegated?: "helper" | "helper_result";
   attachment?: boolean;
@@ -325,6 +326,7 @@ async function teamChatRun(input: {
         workspaceId: "T1",
         userId: run.userId,
         botId: run.botId,
+        teamChatAccess: input.teamChatAccess ?? "channel",
       })),
     },
     externalMessage: {
@@ -464,6 +466,34 @@ describe("team chat runs from people other than the owner", () => {
     });
     expect(result.sawOwnerState).toBe(false);
     expect(result.tools).not.toContain("remember");
+  });
+
+  it("shares knowledge and optionally connected apps when the room policy opts in", async () => {
+    const knowledge = await teamChatRun({
+      senders: [{ senderId: "T1:U-COWORKER" }],
+      ownerAddress: "T1:U-OWNER",
+      teamChatAccess: "knowledge",
+    });
+    expect(knowledge.sawOwnerState).toBe(true);
+    expect(knowledge.discoverToolsCalls).toBe(0);
+    expect(knowledge.tools).toContain("save_page");
+    expect(knowledge.tools).toContain("scratchpad_list");
+    expect(knowledge.tools).not.toContain("gmail_get_message");
+    expect(knowledge.tools).not.toContain("read_file");
+    expect(knowledge.tools).not.toContain("update_bot");
+
+    const withApps = await teamChatRun({
+      senders: [{ senderId: "T1:U-COWORKER" }],
+      ownerAddress: "T1:U-OWNER",
+      teamChatAccess: "knowledge_and_apps",
+    });
+    expect(withApps.sawOwnerState).toBe(true);
+    expect(withApps.discoverToolsCalls).toBe(1);
+    expect(withApps.tools).toContain("gmail_get_message");
+    expect(withApps.tools).toContain("save_page");
+    expect(withApps.tools).not.toContain("read_file");
+    expect(withApps.tools).not.toContain("update_bot");
+    expect(withApps.tools).not.toContain("list_secrets");
   });
 });
 

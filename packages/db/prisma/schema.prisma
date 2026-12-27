@@ -3639,6 +3639,7 @@ model ExternalConversation {
   participantNames         String[]          @default([])
   teamChatAmbientEnabled   Boolean?
   teamChatRules            String?
+  teamChatAccess           String            @default("channel")
   automatedSenderPolicies  Json              @default("{}")
   spaceId                  String
   space                    Space             @relation(fields: [spaceId], references: [id], onDelete: Cascade)

@@ -423,7 +423,14 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     }
     return { pageId: page.id, ...appIcon, ...(pin === undefined ? {} : { pinned: pin }) };
   }
-  if (page && !changes && !title && !hasImages) {
+  if (
+    page &&
+    !changes &&
+    !title &&
+    !hasImages &&
+    !Object.keys(appIcon).length &&
+    pin === undefined
+  ) {
     const readerState = await runAsSystem("read the user's saved page values", () =>
       readPageState(deps.prisma, page.id, ctx.run.userId),
     );
@@ -438,6 +445,9 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       ...(Object.keys(readerState).length ? { readerState } : {}),
       ...(Object.keys(previousImages).length ? { images: Object.keys(previousImages) } : {}),
     };
+  }
+  if (ctx.source?.nonOwnerMessagingRun) {
+    return { error: "Only the owner can edit or create pages.", unchanged: true };
   }
   if (!page && changes && !hasSource)
     return { error: "edits and data need the pageId of the page to change." };
