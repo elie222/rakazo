@@ -251,7 +251,7 @@ function pageWorkClause(
   if (tools.length === 0) return undefined;
   const names = englishList(tools);
   const runHint = builtinOffered(disabled, "browser_run")
-    ? " Prefer browser_run for multi-page, infinite-scroll, or batched extraction tasks."
+    ? " Prefer browser_run (after browser_navigate) for multi-page, infinite-scroll, or batched extraction tasks."
     : "";
   const takeover = builtinOffered(disabled, "request_takeover")
     ? ", otherwise request_takeover"
