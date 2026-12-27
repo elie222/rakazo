@@ -100,6 +100,7 @@ function formatAttachmentSkip(item: { name: string; reason: string }): string {
     return t`${name} (max ${ph({ count: maxMatch[1] ?? "" })} attachments)`;
   }
   if (item.reason === "could not read") return t`${name} (could not read)`;
+  if (item.reason === "chat still loading") return t`${ph({ name })} (chat still loading)`;
   return `${name} (${item.reason})`;
 }
 

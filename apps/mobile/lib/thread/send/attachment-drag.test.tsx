@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useAttachmentDrag } from "./attachment-drag";
 
 let root: Root;
+let container: HTMLElement;
 let drag: ReturnType<typeof useAttachmentDrag>;
 const onMove = vi.fn();
 let rowTop = 500;
@@ -23,13 +24,17 @@ function Probe({ ids }: { ids: string[] }) {
     onMove,
     row,
   );
-  return null;
+  return drag.drawn.map(({ key }) => <i key={key} id={key} />);
 }
 function render(ids: string[]) {
   act(() => root.render(<Probe ids={ids} />));
   measure();
 }
-const order = () => drag.files.map(({ id }) => id);
+/** The files as they look, with the dragged one in the room kept for it. */
+const order = () =>
+  drag.drawn
+    .filter(({ file }) => !file || file.id !== drag.held?.id)
+    .map(({ file }) => file?.id ?? drag.held!.id);
 
 /** Lays the files out in one line, "wide" three times as wide as the others. */
 function measure() {
@@ -48,7 +53,8 @@ function move(x: number) {
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   onMove.mockClear();
-  root = createRoot(document.createElement("div"));
+  container = document.createElement("div");
+  root = createRoot(container);
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -70,6 +76,27 @@ it("makes room while a file is dragged and moves it once, at the drop", () => {
   expect(onMove).not.toHaveBeenCalled();
   act(() => drag.end(true, 390, 0));
   expect(onMove).toHaveBeenCalledExactlyOnceWith("a", "c");
+});
+
+it("takes no file out of the view tree until the drop", () => {
+  render(["a", "b", "c"]);
+  const views = new MutationObserver(() => {});
+  views.observe(container, { childList: true });
+  act(() => void drag.start(50, 20));
+  for (const [x, look] of [
+    [100, "bac"],
+    [200, "bca"],
+    [100, "bac"],
+    [0, "abc"],
+    [200, "bca"],
+  ] as const) {
+    move(x);
+    expect(order().join("")).toBe(look);
+  }
+  const moved = views
+    .takeRecords()
+    .flatMap(({ removedNodes }) => [...removedNodes].map((node) => (node as Element).id));
+  expect(moved.filter((id) => ["a", "b", "c"].includes(id))).toEqual([]);
 });
 
 it("keeps the dragged file in place on screen when the row grows upward", () => {

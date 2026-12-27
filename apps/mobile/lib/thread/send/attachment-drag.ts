@@ -26,7 +26,12 @@ export function moveAttachment<T extends { id: string }>(
   return next;
 }
 
-/** The order to show while a file is dragged. The list itself changes once, at the drop. */
+/**
+ * What to draw while a file is dragged. No file changes places among the drawn ones, because iOS can
+ * end a touch on a view that is taken out and put back. The dragged file leaves the row's flow, and a
+ * room of its size, new at every place, holds the place it would take. The list itself changes once,
+ * at the drop.
+ */
 export function useAttachmentDrag<T extends { id: string }>(
   attachments: readonly T[],
   onMove: (id: string, targetId: string) => void,
@@ -86,8 +91,15 @@ export function useAttachmentDrag<T extends { id: string }>(
     if (dropped && last?.ids === ids && last.targetId !== last.id) onMove(last.id, last.targetId);
   }
   const from = drag?.places.find(({ id }) => id === drag.id);
+  const drawn: { key: string; file?: T }[] = attachments.map((file) => ({ key: file.id, file }));
+  if (drag) {
+    const order = moveAttachment(attachments, drag.id, drag.targetId);
+    const next = order[order.findIndex(({ id }) => id === drag.id) + 1]?.id;
+    const at = next ? drawn.findIndex(({ key }) => key === next) : drawn.length;
+    drawn.splice(at, 0, { key: `room before ${next}` });
+  }
   return {
-    files: drag ? moveAttachment(attachments, drag.id, drag.targetId) : attachments,
+    drawn,
     /** Where the dragged file was picked up, which stays put on screen when the row moves. */
     held: from && { ...from, y: from.y + firstTop.current - top },
     measured: (id: string, frame: LayoutRectangle) => frames.current.set(id, frame),

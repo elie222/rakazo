@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
+import { generateMessageId } from "@lingui/message-utils/generateMessageId";
 import { deferred } from "@rakazo/core/test-async";
 import { act, Suspense, startTransition, use, useLayoutEffect } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { files as disk, failing } from "../../composer/composer-disk.test-support";
 import {
   releaseIncomingShareFiles,
@@ -284,6 +286,17 @@ it("drops the notice about kept text once the message empties, but not one about
   await act(async () => attachments.attachFrom("file"));
   act(() => attachments.messageEmptied());
   expect(attachments.attachmentNotice).toContain("Skipped");
+});
+
+it("says in the person's language why an early paste was kept", () => {
+  i18n.load("de", {
+    [generateMessageId("{name} (chat still loading)")]: [["name"], " (Chat lädt noch)"],
+  });
+  i18n.activate("de");
+  onTestFinished(() => i18n.activate("en"));
+  act(() => root.render(<Probe botId="bot-a" />));
+  act(() => attachments.keepEarlyPaste());
+  expect(attachments.attachmentNotice).toContain("pasted-text.txt (Chat lädt noch)");
 });
 
 it("keeps the notice about an early paste when the bot's chat has loaded, not in another chat", () => {

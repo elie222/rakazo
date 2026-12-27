@@ -4,7 +4,12 @@ import { replyAttachment } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { useContext, useEffect, useRef, useState } from "react";
-import type { AccessibilityActionEvent, ScrollViewInstance, ViewInstance } from "react-native";
+import type {
+  AccessibilityActionEvent,
+  LayoutRectangle,
+  ScrollViewInstance,
+  ViewInstance,
+} from "react-native";
 import {
   I18nManager,
   Image,
@@ -261,7 +266,7 @@ export function ThreadComposerDock({
 
 /**
  * The draft's files. After a hold, a copy of the file follows the finger while the others make room
- * around its own, hidden one. The list itself changes once, at the drop.
+ * where it would land. The list itself changes once, at the drop.
  */
 function AttachmentRow({
   attachments,
@@ -275,7 +280,9 @@ function AttachmentRow({
   const finger = useSharedValue({ x: 0, y: 0 });
   const rowWidth = useRef(0);
   const row = useRef<ViewInstance>(null);
-  const { files, held, measured, start, move, end } = useAttachmentDrag(attachments, onMove, row);
+  /** Where the room for the dragged file is. */
+  const [room, setRoom] = useState<LayoutRectangle | null>(null);
+  const { drawn, held, measured, start, move, end } = useAttachmentDrag(attachments, onMove, row);
   function pickUp(x: number, y: number) {
     if (start(x, y)) hapticImpact();
   }
@@ -296,7 +303,17 @@ function AttachmentRow({
   const following = useAnimatedStyle(() => ({
     transform: [{ translateX: finger.value.x }, { translateY: finger.value.y }],
   }));
-  const dragged = files.find(({ id }) => id === held?.id);
+  const dragged = attachments.find(({ id }) => id === held?.id);
+  function neighbours(file: PendingAttachment): [string | undefined, string | undefined] {
+    const index = attachments.indexOf(file);
+    return [attachments[index - 1]?.id, attachments[index + 1]?.id];
+  }
+  const placedAt = ({ x, y, width }: LayoutRectangle) =>
+    ({
+      position: "absolute",
+      top: y,
+      start: I18nManager.isRTL ? rowWidth.current - x - width : x,
+    }) as const;
   return (
     <GestureDetector gesture={pan}>
       <View
@@ -314,35 +331,36 @@ function AttachmentRow({
           zIndex: 1,
         }}
       >
-        {files.map((attachment, index) => (
-          <Animated.View
-            key={attachment.id}
-            layout={LinearTransition}
-            onLayout={(event) => measured(attachment.id, event.nativeEvent.layout)}
-            style={{ opacity: attachment === dragged ? 0 : 1 }}
-          >
-            <PendingAttachmentChip
-              attachment={attachment}
-              neighbours={[files[index - 1]?.id, files[index + 1]?.id]}
-              onMove={(targetId) => onMove(attachment.id, targetId)}
-              onRemove={() => onRemove(attachment.id)}
+        {drawn.map(({ key, file }) =>
+          file ? (
+            <Animated.View
+              key={key}
+              layout={LinearTransition}
+              onLayout={(event) => measured(file.id, event.nativeEvent.layout)}
+              // Waits unseen over its room, so it is already in place at the drop.
+              style={file === dragged && [placedAt(room ?? held!), { opacity: 0 }]}
+            >
+              <PendingAttachmentChip
+                attachment={file}
+                neighbours={neighbours(file)}
+                onMove={(targetId) => onMove(file.id, targetId)}
+                onRemove={() => onRemove(file.id)}
+              />
+            </Animated.View>
+          ) : (
+            <View
+              key={key}
+              onLayout={(event) => setRoom(event.nativeEvent.layout)}
+              style={{ width: held?.width, height: held?.height }}
             />
-          </Animated.View>
-        ))}
+          ),
+        )}
         {dragged && held ? (
           <Animated.View
             pointerEvents="none"
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
-            style={[
-              {
-                position: "absolute",
-                top: held.y,
-                start: I18nManager.isRTL ? rowWidth.current - held.x - held.width : held.x,
-                opacity: 0.8,
-              },
-              following,
-            ]}
+            style={[placedAt(held), { opacity: 0.8 }, following]}
           >
             <PendingAttachmentChip
               attachment={dragged}
