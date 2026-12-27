@@ -240,7 +240,7 @@ test("messaging settings show linked chat apps, channels, connections, and team 
   await page.getByRole("option", { name: "Bot knowledge", exact: true }).click();
   await expect(
     conversationSettings.getByText(
-      "People in this room can read Chief’s memory, skills, and pages.",
+      "People in this room can read Rakazo’s memory, skills, and pages.",
     ),
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "messaging-team-conversation-settings-knowledge");
