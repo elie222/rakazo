@@ -18,13 +18,13 @@ Nothing else differs between kinds. A kind is a label on the entry (`model`, `pa
 
 Today the same job is done four ways:
 
-| Spend | Paid from | Recorded in | Overspend guard |
-|---|---|---|---|
-| Model calls, paid services | Credit wallet | `model_credit_entries` | Reserve, then settle |
-| Speech | 20% of the plan price | `speech_costs` | Its own reserve under a per-organization lock |
-| Images and video | A $1.00 monthly allowance | `media_charges`, plus prices read from job rows | None: running jobs are summed across Spaces |
-| Computers | A per-tier allowance | Derived from `computer_runs` times | Checked at start |
-| Meeting bots, telephony, web search | Not billed | — | Meeting bots: 20 per Space per day |
+| Spend                               | Paid from                 | Recorded in                                     | Overspend guard                               |
+| ----------------------------------- | ------------------------- | ----------------------------------------------- | --------------------------------------------- |
+| Model calls, paid services          | Credit wallet             | `model_credit_entries`                          | Reserve, then settle                          |
+| Speech                              | 20% of the plan price     | `speech_costs`                                  | Its own reserve under a per-organization lock |
+| Images and video                    | A $1.00 monthly allowance | `media_charges`, plus prices read from job rows | None: running jobs are summed across Spaces   |
+| Computers                           | A per-tier allowance      | Derived from `computer_runs` times              | Checked at start                              |
+| Meeting bots, telephony, web search | Not billed                | —                                               | Meeting bots: 20 per Space per day            |
 
 Each balance can pay for one thing only, so a user with computer time left is refused an image. Plan amounts, shares and allowances are constants in `packages/contracts`, so changing a price needs a release. Media billing reads `external_effects` across Spaces, which keeps that table out of row-level security. Member budgets cover only the credit wallet.
 
