@@ -347,6 +347,56 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
     }
   });
 
+  it.each([false, true])(
+    "discards a stale MCP poll after a filter-only edit (matching event: %s)",
+    async (matched) => {
+      const nextRunAt = new Date(Date.now() - 60_000);
+      const watch = { kind: "mcp", mcpEvent: { serverId: "server-1", name: "build.completed" } };
+      const routine = await system.routine.create({
+        data: {
+          ...identity,
+          name: "Build",
+          prompt: "Check",
+          crons: [],
+          active: true,
+          watch,
+          nextRunAt,
+        },
+      });
+      const where = { id: routine.id };
+      const replacement = { ...watch, filter: { contains: ["urgent"] } };
+      const executor = createRunExecutor({
+        prisma: system,
+        mcpEvents: {
+          poll: async () => {
+            await system.routine.update({ where, data: { watch: replacement } });
+            return {
+              revision: 1,
+              cursor: "next",
+              truncated: false,
+              nextPollMs: 0,
+              events: matched
+                ? [{ eventId: "one", timestamp: nextRunAt.toISOString(), data: "{}" }]
+                : [],
+            };
+          },
+          stillAuthorized: async () => true,
+        },
+      } as unknown as Parameters<typeof createRunExecutor>[0]);
+      try {
+        await executor.wakeRoutine(routine.id, nextRunAt.toISOString());
+        expect(await system.routine.findUniqueOrThrow({ where })).toMatchObject({
+          nextRunAt,
+          watch: replacement,
+          watchState: null,
+        });
+        expect(await system.run.count({ where: { routineId: routine.id } })).toBe(0);
+      } finally {
+        await system.routine.delete({ where });
+      }
+    },
+  );
+
   it("leaves the MCP wakeup retryable when access changes during a poll", async () => {
     const due = new Date(Date.now() - 60_000);
     const routine = await system.routine.create({
@@ -394,7 +444,7 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
         create({}),
         create({ active: true, nextRunAt: new Date(Date.now() + 60 * 60_000) }),
         create({ crons: ["0 9 * * *"] }),
-        create({ webhookEnabled: true }),
+        create({ subscriptions: [{ kind: "webhook" }] }),
         create({}),
         create({ lastRunAt: null }),
         create({ crons: ["0 9 * * *"], active: true, endsAt: new Date(Date.now() - 60_000) }),

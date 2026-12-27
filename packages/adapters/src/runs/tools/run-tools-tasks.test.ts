@@ -57,7 +57,7 @@ function groupRun() {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
-    eventFilters: {},
+    subscriptions: [],
   });
   const findMany = vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
     matches(where).map(saved),
