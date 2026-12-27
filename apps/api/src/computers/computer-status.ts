@@ -1,6 +1,8 @@
 import {
   currentSaveLimit,
   DISK_WARNING_PERCENT,
+  desktopScreenDisplay,
+  desktopScreenStream,
   diskUsedPercent,
   holdsUserControl,
   sandboxKindCapabilities,
@@ -175,7 +177,11 @@ export function toComputerStatus(
       : {}),
     ...(forceRestartUnavailable ? { forceRestartUnavailable: true } : {}),
     terminalAvailable: capabilities.terminal,
-    ...(capabilities.runsOnUserMachine ? { runsOnUserMachine: true } : {}),
+    // A desktop computer with an X11 display and live stream exposes its screen like any other.
+    ...(capabilities.runsOnUserMachine &&
+    !(kind === "desktop" && desktopScreenDisplay() && desktopScreenStream())
+      ? { runsOnUserMachine: true }
+      : {}),
     ...(inventory && inventory.revision === computer?.homeStorageRevision
       ? { backup: ComputerBackupSchema.parse(inventory) }
       : {}),
