@@ -78,14 +78,12 @@ export function SettingsCard({ children }: { children: ReactNode }) {
 export function SwitchRow({
   id,
   label,
-  detail,
   checked,
   disabled,
   onChange,
 }: {
   id: string;
   label: ReactNode;
-  detail?: ReactNode;
   checked: boolean;
   disabled?: boolean;
   onChange: (checked: boolean) => void;
@@ -93,12 +91,7 @@ export function SwitchRow({
   return (
     <Field orientation="horizontal" className="min-h-12 justify-between gap-3">
       <FieldLabel htmlFor={id} className="cursor-pointer font-normal text-foreground">
-        <span>
-          {label}
-          {detail ? (
-            <span className="mt-1 block text-body-sm text-muted-foreground">{detail}</span>
-          ) : null}
-        </span>
+        {label}
       </FieldLabel>
       <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />
     </Field>
@@ -421,12 +414,6 @@ export function PermissionsGroup({
           <SwitchRow
             id={`${ids}-proactivity`}
             label={<Trans>Proactive suggestions</Trans>}
-            detail={
-              <Trans>
-                Reviews this chat and personal apps. Up to 4 checks a day use credits or your
-                provider. Pauses after 7 days without a message.
-              </Trans>
-            }
             checked={proactiveEnabled ?? false}
             disabled={disabled}
             onChange={onProactiveChange}

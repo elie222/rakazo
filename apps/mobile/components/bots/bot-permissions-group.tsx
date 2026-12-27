@@ -54,7 +54,6 @@ export function BotPermissionsGroup({
       {assistant.primary.value ? (
         <SettingsSwitch
           label={t`Proactive suggestions`}
-          detail={t`Reviews this chat and personal apps. Up to 4 checks a day use credits or your provider. Pauses after 7 days without a message.`}
           value={assistant.proactive.value}
           disabled={disabled || assistant.pending}
           onChange={assistant.proactive.set}
