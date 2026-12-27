@@ -34,7 +34,14 @@ describe("routineSaveRequest", () => {
     const ending = { ...routine, endsAt: "2031-11-30T17:00:00.000Z" };
     const draft = draftFromRoutine(ending);
     expect(routineSaveRequest({ ...draft, emailSenders: "owner" }, ending, "bot-1", "UTC")).toEqual(
-      { update: { routineId: ending.id, emailSenders: "owner", endsAt: null } },
+      {
+        update: {
+          routineId: ending.id,
+          expectedSubscriptions: [],
+          subscriptions: [{ kind: "email", senders: "owner" }],
+          endsAt: null,
+        },
+      },
     );
   });
 
@@ -140,8 +147,8 @@ describe("routineSaveRequest", () => {
         name: "Inbox (copy)",
         active: false,
         crons: [],
-        webhookEnabled: true,
-        eventFilters: { webhook: { contains: ["invoice"] } },
+        subscriptions: [{ kind: "webhook", contains: ["invoice"] }],
+
         inChat: true,
         notify: false,
       }),
@@ -170,8 +177,7 @@ describe("routineSaveRequest", () => {
       create: expect.objectContaining({
         name: "Inbox (copy)",
         crons: ["0 9 * * *"],
-        webhookEnabled: false,
-        githubEnabled: false,
+        subscriptions: [],
       }),
     });
     expect(
@@ -200,6 +206,7 @@ describe("routineSaveRequest", () => {
         prompt: "Summarize.",
         crons: ["0 9 * * *"],
         timezone: "Asia/Tokyo",
+        subscriptions: [],
         active: true,
         notify: true,
       },
@@ -223,7 +230,7 @@ describe("routineSaveRequest", () => {
         timezone: "UTC",
         active: true,
         notify: true,
-        webhookEnabled: true,
+        subscriptions: [{ kind: "webhook" }],
       },
     });
   });
@@ -247,7 +254,7 @@ describe("routineSaveRequest", () => {
         timezone: "UTC",
         active: true,
         notify: true,
-        messageProvider: "teams",
+        subscriptions: [{ kind: "chat", provider: "teams" }],
       },
     });
   });
@@ -256,11 +263,23 @@ describe("routineSaveRequest", () => {
     const opened = draftFromRoutine(routine);
     expect(
       routineSaveRequest({ ...opened, messageProvider: "slack" }, routine, "bot-1", "UTC"),
-    ).toEqual({ update: { routineId: "routine-1", messageProvider: "slack" } });
+    ).toEqual({
+      update: {
+        routineId: "routine-1",
+        expectedSubscriptions: [],
+        subscriptions: [{ kind: "chat", provider: "slack" }],
+      },
+    });
     const chatted = { ...routine, messageProvider: "slack" };
     expect(
       routineSaveRequest({ ...opened, messageProvider: null }, chatted, "bot-1", "UTC"),
-    ).toEqual({ update: { routineId: "routine-1", messageProvider: null } });
+    ).toEqual({
+      update: {
+        routineId: "routine-1",
+        expectedSubscriptions: [{ kind: "chat", provider: "slack" }],
+        subscriptions: [],
+      },
+    });
   });
 
   it("asks for a name, an instruction and a trigger before saving", () => {
@@ -304,13 +323,17 @@ describe("routineSaveRequest", () => {
       emailSenders: "owner" as const,
     };
     expect(routineSaveRequest(draft, null, "bot-1", "UTC")).toMatchObject({
-      create: { crons: [], emailSenders: "owner" },
+      create: { crons: [], subscriptions: [{ kind: "email", senders: "owner" }] },
     });
 
     const mailed = { ...routine, crons: [], emailSenders: "owner" as const };
     const widened = { ...draftFromRoutine(mailed), emailSenders: "domain" as const };
     expect(routineSaveRequest(widened, mailed, "bot-1", "UTC")).toEqual({
-      update: { routineId: "routine-1", emailSenders: "domain" },
+      update: {
+        routineId: "routine-1",
+        expectedSubscriptions: [{ kind: "email", senders: "owner" }],
+        subscriptions: [{ kind: "email", senders: "domain" }],
+      },
     });
     const removed = { ...draftFromRoutine(mailed), emailSenders: null };
     expect(routineSaveRequest(removed, mailed, "bot-1", "UTC")).toEqual({ error: "trigger" });
@@ -321,7 +344,13 @@ describe("routineSaveRequest", () => {
     const opened = draftFromRoutine(hooked);
     expect(
       routineSaveRequest({ ...opened, webhookEnabled: false }, hooked, "bot-1", "UTC"),
-    ).toEqual({ update: { routineId: "routine-1", webhookEnabled: false } });
+    ).toEqual({
+      update: {
+        routineId: "routine-1",
+        expectedSubscriptions: [{ kind: "webhook" }, { kind: "git" }],
+        subscriptions: [{ kind: "git" }],
+      },
+    });
     expect(
       routineSaveRequest(
         { ...opened, webhookEnabled: false, githubEnabled: false },
@@ -378,9 +407,15 @@ describe("chat app swaps", () => {
     };
     const copied = { ...draftFromRoutine(chatted), messageProvider: "teams" };
     const request = routineSaveRequest(copied, null, "bot-1", "UTC", chatted);
-    expect(request).toMatchObject({ create: { messageProvider: "teams" } });
-    expect("create" in request && request.create.eventFilters).toEqual({});
+    expect(request).toMatchObject({
+      create: { subscriptions: [{ kind: "chat", provider: "teams" }] },
+    });
+    expect("create" in request && request.create.subscriptions).toEqual([
+      { kind: "chat", provider: "teams" },
+    ]);
     const kept = routineSaveRequest(draftFromRoutine(chatted), null, "bot-1", "UTC", chatted);
-    expect(kept).toMatchObject({ create: { eventFilters: chatted.eventFilters } });
+    expect(kept).toMatchObject({
+      create: { subscriptions: [{ kind: "chat", provider: "slack", where: { from: ["U123"] } }] },
+    });
   });
 });

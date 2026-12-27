@@ -32,7 +32,7 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
     content: `# Memory\n\n${retiredContent}\n`,
   });
   const savedFact = `Printing jobs go to Clyde ${stamp}`;
-  const setupComposer = page.getByRole("combobox", { name: "Message Chief" });
+  const setupComposer = page.getByRole("combobox", { name: "Message Rakazo" });
   await setupComposer.fill(`save shared memory with: ${savedFact}`);
   await setupComposer.press("Enter");
   await expect
@@ -121,7 +121,7 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   expect(exported).toBe(latestMarker);
   expect(exported).not.toContain(retiredContent);
   expect(exported).not.toContain(marker);
-  expect(exported).not.toContain("# Chief");
+  expect(exported).not.toContain("# Rakazo");
   // Exporting must not hide why Save stays disabled.
   const conflictNotice = spaceDocs.getByText(
     "Document changed. Reopen to edit the latest version.",
@@ -160,7 +160,7 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   });
   await rpc(page, "memory/update", {
     documentId: seededDocs[0]!.id,
-    content: "# Chief\n\nA remembered preference.\n",
+    content: "# Rakazo\n\nA remembered preference.\n",
   });
   await openBotSettings(page);
   const settings = page.getByTestId("bot-settings");
@@ -170,9 +170,9 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   await expect(botMemoryRow).toBeVisible();
   await botMemoryRow.click();
   const botDocEditor = botMemory.locator("textarea");
-  await expect(botDocEditor).toHaveValue(/# Chief/);
+  await expect(botDocEditor).toHaveValue(/# Rakazo/);
   const botMarker = `Bot memory e2e ${stamp}`;
-  await botDocEditor.fill(`# Chief\n\n${botMarker}\n`);
+  await botDocEditor.fill(`# Rakazo\n\n${botMarker}\n`);
   await botMemory.getByRole("button", { name: "Save", exact: true }).scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "80-knowledge-bot-memory");
   const botMemorySaved = page.waitForResponse(
@@ -185,7 +185,7 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
       botId: activeBotId(page),
       scope: "bot",
     }),
-  ).toContainEqual(expect.objectContaining({ content: `# Chief\n\n${botMarker}\n`, revision: 3 }));
+  ).toContainEqual(expect.objectContaining({ content: `# Rakazo\n\n${botMarker}\n`, revision: 3 }));
   await botMemoryRow.click();
   await expect(botDocEditor).toHaveValue(new RegExp(botMarker));
   await botMemory.getByRole("button", { name: "Cancel", exact: true }).click();

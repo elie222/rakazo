@@ -739,7 +739,7 @@ test("imports bots from their Rakazo exports", async ({ page, browser }, testInf
   await choice.getByRole("checkbox", { name: "Garden team" }).click();
   await expect(other.getByRole("button", { name: "Export 1 bot" })).toBeVisible();
   await choice.getByRole("checkbox", { name: "Garden team" }).click();
-  await choice.getByRole("checkbox", { name: "Chief" }).click();
+  await choice.getByRole("checkbox", { name: "Rakazo" }).click();
   await expect(choice.getByRole("checkbox", { name: "Juniper" })).toBeChecked();
   await captureScreenshot(other, testInfo, "export-bots");
   const [download] = await Promise.all([

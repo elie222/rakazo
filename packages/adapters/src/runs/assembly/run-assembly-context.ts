@@ -24,6 +24,7 @@ import {
   formatCompactedSummary,
   formatRecalledMemory,
 } from "../../runtime/context/history-compaction.prompt.js";
+import { codeModeRuntime } from "../../runtime/pi/tools/code-mode/code-mode.js";
 import { inferScript } from "../../runtime/scripted-runtime.js";
 import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
 import { runningHelpersPrompt } from "../../tasks/background-helpers.prompt.js";
@@ -572,6 +573,7 @@ export async function buildTurnPrompt(
       routine?.name,
       parts.records.historyReach === "recent",
       routine ? routineEnded(routine) : false,
+      Boolean(codeModeRuntime(run.botId)),
     );
     if (routine && lateSince)
       lateRoutineNote = lateRoutineRunInstruction(lateSince, executionStartedAt, routine.timezone);

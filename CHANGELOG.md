@@ -6,6 +6,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-27
+
+### Security
+
+- Shell, `browser_run` and `write_file` approvals now check exactly what runs. Hidden second commands, unlisted script attributes, flags that start programs or print secrets, and shell startup files no longer skip approval. An **Always allow** rule saved for the bot's own computer no longer applies to the owner's computer. See [approvals](docs/approvals.md).
+- Writes to git's config or hooks now go through approvals, and read-only shell commands run with git's file-system monitor turned off.
+- SMS, RCS and unknown carrier transports no longer prove who sent a message. Texts from the owner's linked number over these transports run under the **When you're away** approval mode, don't count as the owner's permission for Auto Review, and can't answer invites, redeem link codes or remove a bot with LEAVE. iMessage is unchanged, and STOP still works everywhere.
+- A link code sent from a chat that isn't linked yet now links only after the person there replies YES, so a shared link can't take over someone else's chat address.
+- On a Team Computer, only a Space owner can take control of the screen, open its terminal, reset it, or restore an earlier version. Plain members can still watch it and recover a broken computer.
+- Only a group's creator or a Space owner can delete a group or clear its history, and restoring an archived group no longer brings back bots the caller couldn't restore themselves.
+- A page shared by someone who left the Space or was deactivated stops opening for everyone else, and a reviewer's revision can no longer add abilities or live data sources to a page.
+- GitHub `check_suite` and `check_run` routines no longer wake on fork pull requests from a branch with a watched name.
+- Twelve more Space-owned tables are protected by Postgres row-level security.
+- **Desktop:** The app ignores debugger flags, checks its app archive against the signed hash, and can no longer be started as a Node interpreter.
+- **macOS:** The desktop app asks before a server's bots use Mail, Notes, Messages, Contacts, Calendar, Reminders or location, and confirms every text before it is sent. Access can be taken back.
+- **Mobile:** Single sign-on returns a one-time code instead of the session, so another app can't capture the sign-in.
+
+### Added
+
+- **When you're away** approval mode: choose a separate, equal or stricter approval level for routines, webhooks, bot messages and messages from other people. See [approvals](docs/approvals.md).
+- Organization admins can add custom HTTP headers to OpenAI-compatible model connections.
+- **Test model** checks whether a saved model on an OpenAI-compatible connection supports tools.
+- Settings → Voice → Self-hosted can use a saved OpenAI-compatible connection for speech.
+- ChatGPT Live can be connected in Voice settings without an OpenAI API key, GPT Live on ChatGPT sign-ins defaults to GPT Live 1.2, and realtime voice providers accept any call model ID.
+- ChatGPT connections support Daybreak, with a **Daybreak** toggle for accounts that have it.
+- Open a reply preview to read its conversation as a thread and keep chatting there.
+- Email approval cards are editable for every email, including connected Gmail, Outlook and other email apps, with **Cc**, **Bcc** and several **To** recipients.
+- Trial users who hit the media generation limit get a **Start plan now** card in chat.
+- **Android:** Google Play trial subscribers can tap **Start plan now** in Billing to start their paid plan right away.
+
+### Fixed
+
+- `browser_run` scripts now run in the tab the bot sees.
+- Computers whose filesystem turns read-only during setup are now treated as damaged and recover automatically.
+- **macOS:** Updates delete old bot computer images and download only the Apple silicon image, which frees many gigabytes on Macs without Docker.
+
+### Self-host upgrade notes
+
+- The source-checkout Compose stack (`infra/compose/docker-compose.yml`) now always runs with `NODE_ENV=production`. Placeholder secrets from `.env.example` cause a startup error, so set real secrets first.
+- The server refuses to start outside development when `BETTER_AUTH_SECRET` is still the example value from `.env.example`.
+
 ## [0.45.0] - 2026-12-27
 
 ### Security

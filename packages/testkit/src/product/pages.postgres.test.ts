@@ -21,6 +21,7 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import {
+  MAX_SIDEBAR_PINS,
   PAGE_APP_API_PATH,
   PAGE_APP_TOKEN_PREFIX,
   SHARED_PAGE_PATH_PREFIX,
@@ -687,7 +688,7 @@ describePages("pages", () => {
     await rpc(app, owner, "aiConsent/revoke", { key: null });
     expect((await ask(owner)).status).toBe(403);
     await allow(reviewer);
-    const stored = await db().aiDataConsent.findFirstOrThrow({ where: { userId: reviewerId } });
+    const stored = await db().aiDataDecision.findFirstOrThrow({ where: { userId: reviewerId } });
     expect(stored.spaceId).not.toBe(
       (await db().page.findUniqueOrThrow({ where: { id: pageId } })).spaceId,
     );
@@ -976,6 +977,30 @@ describePages("pages", () => {
     ).toBe(400);
   });
 
+  it("rolls back a page save when the requested sidebar pin would exceed capacity", async () => {
+    const cookie = await signup(app, `page-capacity-${stamp}@rakazo.test`, "Page Owner");
+    const bot = await createBot(app, cookie, "Builder");
+    const scope = await db().bot.findUniqueOrThrow({
+      where: { id: bot.id },
+      select: { spaceId: true, userId: true },
+    });
+    const pages = await db().page.createManyAndReturn({
+      data: Array.from({ length: MAX_SIDEBAR_PINS }, (_, i) => ({ ...scope, title: String(i) })),
+      select: { id: true },
+    });
+    await db().sidebarPin.createMany({
+      data: pages.map(({ id }, i) => ({ ...scope, pageId: id, position: i + 1 })),
+    });
+    await sendAndWait(app, cookie, bot.id, {
+      text: `call save_page with ${JSON.stringify({ title: "Overflow", source: page("Overflow"), pin: true })}`,
+    });
+    expect(await db().page.count({ where: scope })).toBe(MAX_SIDEBAR_PINS);
+    expect(await db().sidebarPin.count({ where: scope })).toBe(MAX_SIDEBAR_PINS);
+    expect(await lastResult(bot.id)).toMatchObject({
+      error: expect.stringContaining("sidebar pins"),
+    });
+  });
+
   it("saves, edits and guards pages through the bot's save_page", async () => {
     const cookie = await signup(app, `pages-${stamp}@rakazo.test`, "Page Owner");
     const bot = await createBot(app, cookie, "Reporter");
@@ -992,10 +1017,14 @@ describePages("pages", () => {
     ]);
     expect(await db().page.count({ where: { userId: (await me(app, cookie)).id } })).toBe(0);
 
-    await save({ title: "Weekly KPIs", source: page("First") });
+    await save({ title: "Weekly KPIs", source: page("First"), pin: true });
     const created = (await lastResult(bot.id)) as { pageId: string; version: number };
     expect(created).toMatchObject({ version: 1, title: "Weekly KPIs" });
     const { pageId } = created;
+
+    expect(await db().sidebarPin.count({ where: { pageId } })).toBe(1);
+    await save({ pageId, pin: false });
+    expect(await db().sidebarPin.count({ where: { pageId } })).toBe(0);
 
     // Edits apply together into one version, or not at all.
     await save({
