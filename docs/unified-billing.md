@@ -53,15 +53,20 @@ A limit caps how much of a plan's included credits one kind may spend in a perio
 
 Only kinds with a limit pay for the check: one indexed sum over the ledger by organization, kind and period, inside the reserve transaction.
 
-### Holds that outlast one reservation
+### Actions of unknown length
 
-Spend priced by time (computers, meeting bots) reserves an hour at a time and reserves again before the hold runs out. A refused reservation stops it, with the notice the computer allowance gives today. The reconciler settles a run that stopped without reporting, from its last known end time.
+Live voice, phone calls, meeting bots and computers do not know their cost up front. They follow the same rule by capping their length: the reservation is the smaller of what the organization can fund right now (wallet, kind limit, member budget) and the kind's longest hold, and that amount divided by the price per second is the action's time limit. Live voice already works this way (`maxDurationSeconds` in `apps/api/src/calls/app-live-voice.ts`).
 
-The meeting count cap stays as an abuse limit, separate from billing.
+- Before it starts, the person sees how long they have, for example "About 10 minutes available".
+- While it runs, a countdown appears near the end, and the action ends cleanly at the limit rather than being cut off.
+- Shortly before a hold runs out, it reserves again. When the wallet has more (a top-up, a new period), the limit moves out; when it does not, the countdown carries on.
+- Settlement charges the exact duration. The reconciler settles one that stopped without reporting, from its last known end time.
+
+The longest hold (for example 30 minutes) keeps one long call from holding the whole wallet while chat waits. The meeting count cap stays as an abuse limit, separate from billing.
 
 ### Reading balances
 
-The usage page shows one credit balance, spend this period by kind, and each limited kind's remaining limit. Member budgets read the same ledger, so they cover every kind.
+The usage page shows one credit balance, spend this period by kind, and each limited kind's remaining limit. Member budgets read the same ledger, so they cover every kind. The time available and the countdown come from the server with the reservation, so web, desktop and mobile show the same figure.
 
 ## Performance
 
@@ -85,7 +90,7 @@ Each step is its own pull request. Schema changes only add, the previous release
 1. Ledger and configuration: add `kind` and `botId`, rename the Prisma model, load the billing configuration with today's amounts and a multiple of 1 for new kinds, and route credit reservations through it. No behaviour change.
 2. Media onto the ledger, then row-level security on `external_effects`.
 3. Speech onto the ledger.
-4. Computers onto the ledger with hourly holds.
+4. Computers onto the ledger with time-limited holds.
 5. Meeting bots, telephony and web search, as decided.
 
 Moving a kind from its separate allowance to the shared wallet is a visible change for customers. Each step ships with the matching plan amounts set in production.
