@@ -460,6 +460,43 @@ postgres("phone calls (PostgreSQL)", () => {
     expect(await wakes(run)).toHaveLength(1);
   });
 
+  it("leaves the next try, with its count, to another worker while it looks at the call", async () => {
+    const { calls, jobs, telephony } = service();
+    const callId = await placed(calls, await seed());
+    const externalId = (await row(callId)).externalId!;
+    const looking = deferred();
+    jobs.enqueueIn.mockClear();
+    vi.spyOn(telephony, "getCall")
+      .mockRejectedValueOnce(Object.assign(new Error("busy"), { status: 503 }))
+      .mockImplementationOnce(() => {
+        looking.resolve();
+        return new Promise(() => undefined);
+      });
+    // This worker is killed here: nothing after the lookup runs.
+    void calls.recover(callId, "recover", 1);
+    await looking.promise;
+    const [, job] = jobs.enqueueIn.mock.lastCall as unknown as [unknown, BackgroundJob];
+    expect(job).toMatchObject({ name: "phone_call.recover", payload: { callId, unopened: 1 } });
+    await calls.recover(callId, "recover", 1);
+    expect(telephony.calls.get(externalId)?.redirects).toHaveLength(1);
+    expect(jobs.enqueueIn).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ payload: { callId, unopened: 2 } }),
+    );
+  });
+
+  it("leaves no job for a call that turns out to be over", async () => {
+    const { calls, jobs, telephony } = service();
+    const callId = await placed(calls, await seed());
+    telephony.calls.get((await row(callId)).externalId!)!.status = "completed";
+    await calls.recover(callId, "recover", 1);
+    expect((await row(callId)).status).toBe("ended");
+    expect(jobs.cancelIn).toHaveBeenCalledWith(expect.anything(), phoneCallRecoverJobKey(callId));
+    expect(jobs.cancelIn.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
+      jobs.enqueueIn.mock.invocationCallOrder.at(-1)!,
+    );
+  });
+
   it("keeps the current stream token when redirect recovery cannot be saved", async () => {
     const { calls, jobs, telephony } = service();
     const callId = await placed(calls, await seed());

@@ -423,6 +423,19 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     expect(await card(run, callId)).toMatchObject({ takeover: "ringing", takeoverRings: 1 });
   });
 
+  it("does not cut off a new ring when the provider first refused the AI's return", async () => {
+    const { run, calls, callId, dialed, takeOver } = await connected();
+    await takeOver();
+    vi.spyOn(calls.telephony, "redirectCall").mockImplementationOnce(async () => {
+      await takeOver();
+      throw Object.assign(new Error("busy"), { status: 503 });
+    });
+    await stopRingingUser(calls, run, callId);
+    expect(dialed.rang).toHaveLength(2);
+    expect(dialed.redirects).toEqual([]);
+    expect((await row(callId)).status).toBe("ringing_user");
+  });
+
   it("rings nobody while the AI's audio moves to a new stream", async () => {
     const { callId, dialed, takeOver } = await connected();
     const moving = (handoverUntil: Date) =>

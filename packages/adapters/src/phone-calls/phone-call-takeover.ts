@@ -243,7 +243,7 @@ async function endRing(
   const back = await closeRing(service, callId, ring, takeover);
   if (!back) return false;
   const signal = AbortSignal.timeout(PROVIDER_MS);
-  await redirectProviderCall(service.telephony, externalId, back, signal);
+  await redirectProviderCall(service.deps, externalId, back, signal);
   return true;
 }
 

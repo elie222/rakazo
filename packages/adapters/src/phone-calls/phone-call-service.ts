@@ -28,6 +28,7 @@ import {
   callableNumber,
   deadlineSignal,
   displayPhoneNumber,
+  retry,
   sliceWellFormed,
 } from "@rakazo/core";
 import type { HeldLease, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -934,7 +935,12 @@ export class PhoneCallService {
       await this.finish(callId, { reason: "failed", unplaced: true });
       return;
     }
-    const live = await this.deps.telephony.getCall(call.externalId, AbortSignal.timeout(15_000));
+    const { externalId, streamTokenHash: stream } = call;
+    // A killed worker keeps this job locked for longer than the call stays open.
+    await renewPhoneCallRecovery(this.deps, callId, unopened);
+    const signal = AbortSignal.timeout(15_000);
+    const look = () => this.deps.telephony.getCall(externalId, signal);
+    const live = await retry(look, { attempts: 3, signal });
     if (!live) {
       await this.finish(callId, { reason: "completed" });
       return;
@@ -946,11 +952,7 @@ export class PhoneCallService {
       });
       return;
     }
-    if (live.status === "ringing") {
-      await renewPhoneCallRecovery(this.deps, callId);
-      return;
-    }
-    const { externalId, streamTokenHash: stream } = call;
+    if (live.status === "ringing") return;
     let abandoned = false;
     await recoverPhoneMedia(this.deps, callId, async (lease) => {
       if (unopened < PHONE_CALL_MAX_UNOPENED)
@@ -988,7 +990,7 @@ export class PhoneCallService {
     );
     if (!rotated || holder.stopped?.aborted) return false;
     await redirectProviderCall(
-      this.deps.telephony,
+      this.deps,
       externalId,
       { url: this.streamUrl(), parameters: { callId, token } },
       deadlineSignal(15_000, holder.lease.signal),

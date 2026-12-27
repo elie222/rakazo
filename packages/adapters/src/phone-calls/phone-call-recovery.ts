@@ -13,6 +13,7 @@ import type { PhoneCallEndReason } from "@rakazo/contracts";
 import { errorStatus, isRetryableError, retry } from "@rakazo/core";
 import type { HeldLease, PrismaClient } from "@rakazo/db";
 import { LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
+import { hashToken } from "./phone-call-identity.js";
 
 export const ENDED_BY: Record<
   Exclude<PhoneCallObservation["status"], "ringing" | "answered">,
@@ -89,13 +90,15 @@ export async function recoverPhoneMedia(
 export function renewPhoneCallRecovery(
   { prisma, jobs }: { prisma: PrismaClient; jobs: JobPublisher },
   callId: string,
+  unopened = 0,
 ): Promise<boolean> {
   return runAsSystem("renew phone call recovery", () =>
     prisma.$transaction(async (tx) => {
       const [call] = await tx.$queryRaw<{ active: boolean }[]>`
         SELECT (status <> ALL(${["ended", ...TAKEN_OVER]}) AND "endReason" IS NULL AND NOT "userHangupPending") AS active
         FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
-      if (call?.active) await jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt()));
+      if (call?.active)
+        await jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt(), unopened));
       return !!call;
     }),
   );
@@ -165,12 +168,24 @@ export async function hangUpProviderCall(telephony: TelephonyProvider, externalI
 
 /** Points the call at `stream`, asking again when the provider turned the request down. */
 export async function redirectProviderCall(
-  telephony: TelephonyProvider,
+  { prisma, telephony }: { prisma: PrismaClient; telephony: TelephonyProvider },
   externalId: string,
   stream: PhoneStreamTarget,
   signal: AbortSignal,
 ) {
-  await retry(() => telephony.redirectCall(externalId, stream, signal), {
+  const { callId, token = "" } = stream.parameters;
+  const awaited = () =>
+    runAsSystem("check that a call still waits for its stream", () =>
+      prisma.phoneCall.count({ where: { id: callId, streamTokenHash: hashToken(token) } }),
+    );
+  let asked = false;
+  const ask = async () => {
+    // A ring that started since the first request must not be cut off by the second.
+    if (asked && !(await awaited())) return;
+    asked = true;
+    await telephony.redirectCall(externalId, stream, signal);
+  };
+  await retry(ask, {
     attempts: 2,
     delayMs: 500,
     // Without an answer the stream may be opening already.
