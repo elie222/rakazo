@@ -296,22 +296,12 @@ describePostgres("computer stop (PostgreSQL)", () => {
     botId: string;
     threadId: string;
   }) {
-    const task = await system.task.create({
-      data: {
-        spaceId: input.spaceId,
-        botId: input.botId,
-        threadId: input.threadId,
-        userId: input.userId,
-        prompt: "Restart fixture",
-        status: "running",
-      },
-    });
     return system.run.create({
       data: {
         spaceId: input.spaceId,
         botId: input.botId,
         threadId: input.threadId,
-        taskId: task.id,
+        prompt: "Restart fixture",
         userId: input.userId,
         status: "running",
         trigger: "message",
@@ -647,22 +637,12 @@ describePostgres("computer stop (PostgreSQL)", () => {
           ? { spaceId: id, userId: id, memberBotId: other.id, memberUserId: id }
           : { spaceId: id, userId: id, botId: other.id },
     });
-    const task = await system.task.create({
-      data: {
-        spaceId: id,
-        botId: other.id,
-        threadId: thread.id,
-        userId: id,
-        prompt: "Hi",
-        status: "running",
-      },
-    });
     await system.run.create({
       data: {
         spaceId: id,
         botId: other.id,
         threadId: thread.id,
-        taskId: task.id,
+        prompt: "Hi",
         userId: id,
         status: "running",
         trigger: "message",

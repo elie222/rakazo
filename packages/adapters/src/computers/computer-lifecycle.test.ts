@@ -3549,9 +3549,9 @@ describe("computer execution leases", () => {
         updateManyAndReturn: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
           where.id.in.map((id) => ({ id })),
         ),
+        updateMany: vi.fn(async () => ({ count: 0 })),
       },
       attempt: { updateMany: vi.fn() },
-      task: { updateMany: vi.fn(async () => ({ count: 0 })) },
       secret: { deleteMany: vi.fn() },
       computerExecutionLease: {
         updateMany: vi.fn().mockImplementation(async ({ data }) => {

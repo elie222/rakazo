@@ -131,9 +131,10 @@ describe.skipIf(!enabled)("Run now (API, PostgreSQL)", () => {
       const createdAt = new Date(Date.UTC(2025, 0, ++tick));
       const id = `${routineId}-${tick}`;
       const common = { threadId: chat, spaceId, botId, userId, status: "completed", createdAt };
-      const task = await system.task.create({
+      return system.run.create({
         data: {
           ...common,
+          id,
           prompt: PROMPT,
           routineScript: JSON.stringify({ code: "return 1", key: "key" }),
           routineScriptInfo: {
@@ -142,13 +143,6 @@ describe.skipIf(!enabled)("Run now (API, PostgreSQL)", () => {
             replay: Boolean(writer),
             quiet: false,
           },
-        },
-      });
-      return system.run.create({
-        data: {
-          ...common,
-          id,
-          taskId: task.id,
           routineId,
           trigger: "routine",
           clientNonce: `routine-timer:${routineId}:${createdAt.toISOString()}`,
@@ -277,9 +271,8 @@ describe.skipIf(!enabled)("Run now (API, PostgreSQL)", () => {
 
   it("does not return a scheduled run or another member's", async () => {
     const work = { spaceId, botId, threadId, userId: ada, status: "running" };
-    const task = await system.task.create({ data: { ...work, prompt: PROMPT } });
     const scheduled = await system.run.create({
-      data: { ...work, taskId: task.id, trigger: "routine", routineId },
+      data: { ...work, prompt: PROMPT, trigger: "routine", routineId },
     });
     const bobs = await runNow(bob);
     const mine = await runNow();

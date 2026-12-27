@@ -24,7 +24,7 @@ describe("history tool arguments", () => {
       deps: {
         prisma: {
           message: { findFirst: read },
-          run: { findFirst: async () => ({ task: { codeModeActivity: JSON.stringify([entry]) } }) },
+          run: { findFirst: async () => ({ codeModeActivity: JSON.stringify([entry]) }) },
         },
       },
       secrets: [],
@@ -76,7 +76,7 @@ describe("history tool arguments", () => {
         prisma: {
           vaultCredential: { findMany: vault },
           message: { findFirst: async () => ({ runId: "r" }) },
-          run: { findFirst: async () => ({ task: { codeModeActivity: JSON.stringify(entries) } }) },
+          run: { findFirst: async () => ({ codeModeActivity: JSON.stringify(entries) }) },
         },
       },
       secrets: ["p+4 word"],

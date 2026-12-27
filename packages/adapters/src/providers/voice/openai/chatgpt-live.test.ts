@@ -205,6 +205,11 @@ it("speaks with ChatGPT's default voice when the chosen one belongs to another m
   expect(call!.body).toMatchObject({ session: { audio: { output: { voice: "cove" } } } });
 });
 
+it("asks for a voice by the id ChatGPT lists it under", async () => {
+  await open({ voiceId: "arbor" });
+  expect(call!.body).toMatchObject({ session: { audio: { output: { voice: "fathom" } } } });
+});
+
 it("is not ready before the audio connection is", async () => {
   let connect: (() => void) | undefined;
   let ready = false;

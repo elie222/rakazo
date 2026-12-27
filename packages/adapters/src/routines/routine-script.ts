@@ -63,7 +63,7 @@ export async function readRoutineScript(
       status: true,
       createdAt: true,
       startedAt: true,
-      task: { select: { routineScriptInfo: true } },
+      routineScriptInfo: true,
     },
   });
   const [latest] = runs;
@@ -86,25 +86,23 @@ export async function readRoutineScript(
     select: {
       routine: { select: { prompt: true } },
       thread: { select: { historyCompactionGeneration: true } },
-      task: { select: { prompt: true, routinePromptLength: true, routineScript: true } },
+      prompt: true,
+      routinePromptLength: true,
+      routineScript: true,
+      codeModeActivity: true,
     },
   });
   if (
-    !current?.task.routineScript ||
-    current.task.prompt.slice(0, current.task.routinePromptLength ?? undefined) !==
-      current.routine?.prompt
+    !current?.routineScript ||
+    current.prompt.slice(0, current.routinePromptLength ?? undefined) !== current.routine?.prompt
   )
     return;
-  const saved = parseSavedScript(current.task.routineScript);
-  const info = RoutineScriptInfo.safeParse(latest.task.routineScriptInfo).data;
+  const saved = parseSavedScript(current.routineScript);
+  const info = RoutineScriptInfo.safeParse(latest.routineScriptInfo).data;
   if (!saved || (info?.generation ?? 0) !== current.thread.historyCompactionGeneration) return;
   let replay = info?.replay;
   if (!info && latest.createdAt.getTime() >= Date.now() - SCRIPT_RETENTION_MS) {
-    const legacy = await prisma.task.findFirst({
-      where: { spaceId, userId, threadId: latest.threadId, runs: { some: { id: latest.id } } },
-      select: { codeModeActivity: true },
-    });
-    replay = parseCodeModeActivity(legacy?.codeModeActivity ?? null).some(
+    replay = parseCodeModeActivity(current.codeModeActivity).some(
       (entry) => entry.runId === latest.id && entry.replay && entry.source === saved.code,
     );
   }
@@ -117,7 +115,7 @@ export async function readRoutineScript(
   const writtenBy = info?.writtenBy;
   const replays = writtenBy
     ? runs.flatMap((run) => {
-        const record = RoutineScriptInfo.safeParse(run.task.routineScriptInfo).data;
+        const record = RoutineScriptInfo.safeParse(run.routineScriptInfo).data;
         return run.threadId === latest.threadId &&
           run.status === "completed" &&
           run.id !== writtenBy &&
@@ -206,9 +204,9 @@ export async function prepareRoutineScript(
       createdAt: { lt: run.createdAt },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { status: true, task: { select: { routineScript: true, routineScriptInfo: true } } },
+    select: { status: true, routineScript: true, routineScriptInfo: true },
   });
-  const raw = previous?.status === "completed" && previous.task.routineScript;
+  const raw = previous?.status === "completed" && previous.routineScript;
   let code: string | undefined;
   let writtenBy: string | undefined;
   let connectorTools: Record<string, string> | undefined;
@@ -216,7 +214,7 @@ export async function prepareRoutineScript(
     const saved = parseSavedScript(raw);
     if (saved?.key === key && !secretFinder(ctx.secrets)(saved)) {
       ({ code, connectorTools } = saved);
-      writtenBy = RoutineScriptInfo.safeParse(previous.task.routineScriptInfo).data?.writtenBy;
+      writtenBy = RoutineScriptInfo.safeParse(previous.routineScriptInfo).data?.writtenBy;
     }
   }
   return {

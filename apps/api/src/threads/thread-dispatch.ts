@@ -826,26 +826,16 @@ export async function sendThreadMessage(
           runs.push(active);
           continue;
         }
-        const task = await tx.task.create({
-          data: {
-            spaceId: actor.spaceId,
-            botId,
-            threadId: target.threadId,
-            userId: actor.userId,
-            prompt: buildSendPrompt(
-              picked ? picked.ownText : input.text,
-              artifacts,
-              connectorNames,
-            ),
-            status: "queued",
-          },
-        });
         const run = await tx.run.create({
           data: {
             spaceId: actor.spaceId,
             botId,
             threadId: target.threadId,
-            taskId: task.id,
+            prompt: buildSendPrompt(
+              picked ? picked.ownText : input.text,
+              artifacts,
+              connectorNames,
+            ),
             userId: actor.userId,
             status: "queued",
             trigger: "user",

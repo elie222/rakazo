@@ -572,25 +572,14 @@ export async function sendUserMessage(
         holdingRuns.find((run) => isConversationalRun(run.trigger)) ??
         holdingRuns[0] ??
         null;
-      let task = null;
       let run = null;
       if (createRun && !busy) {
-        task = await tx.task.create({
-          data: {
-            spaceId: input.spaceId,
-            botId: input.botId,
-            threadId: input.threadId,
-            userId: input.userId,
-            prompt: input.prompt,
-            status: "queued",
-          },
-        });
         run = await tx.run.create({
           data: {
             spaceId: input.spaceId,
             botId: input.botId,
             threadId: input.threadId,
-            taskId: task.id,
+            prompt: input.prompt,
             userId: input.userId,
             status: "queued",
             trigger: input.trigger,
@@ -668,7 +657,7 @@ export async function sendUserMessage(
           callId: callIdFromClientNonce(message.clientNonce),
         },
       });
-      return { message, task, run, busy, event };
+      return { message, run, busy, event };
     }, THREAD_LOCK_TRANSACTION_OPTIONS);
   const committed = await commit().catch(async (error) => {
     const winner = await replay();
@@ -689,7 +678,7 @@ export async function sendUserMessage(
   return {
     messageId: committed.message.id,
     seq: committed.message.seq,
-    taskId: committed.task?.id ?? null,
+    taskId: committed.run?.taskId ?? null,
     runId: committed.run?.id ?? committed.busy?.id ?? null,
   };
 }
@@ -848,6 +837,8 @@ async function finalizeRunOnce(
     const now = new Date();
     const { spaceId, threadId, botId } = input;
     const scope = { spaceId, threadId, botId };
+    const saved = input.outcome === "completed" ? input.routineScript : undefined;
+    const kept = saved?.info.generation === locked?.historyCompactionGeneration ? saved : undefined;
     const terminal = await tx.run.updateMany({
       where: {
         id: input.runId,
@@ -859,6 +850,8 @@ async function finalizeRunOnce(
       },
       data: {
         status: input.outcome,
+        routineScript: kept?.source,
+        routineScriptInfo: kept?.info,
         error: input.outcome === "failed" ? input.error : null,
         completedAt: now,
         leaseOwner: null,
@@ -889,18 +882,6 @@ async function finalizeRunOnce(
       },
     });
     if (attempt.count !== 1) throw new Error("Active run attempt was not available to finalize");
-
-    const saved = input.outcome === "completed" ? input.routineScript : undefined;
-    const kept = saved?.info.generation === locked?.historyCompactionGeneration ? saved : undefined;
-    const task = await tx.task.updateMany({
-      where: { id: input.taskId, ...scope },
-      data: {
-        status: input.outcome,
-        routineScript: kept?.source,
-        routineScriptInfo: kept?.info,
-      },
-    });
-    if (task.count !== 1) throw new Error("Run task was not available to finalize");
 
     const retryable =
       input.outcome === "failed" && (await settleFailedRunSteering(tx, input, writableRun?.userId));

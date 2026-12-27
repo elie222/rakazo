@@ -26,11 +26,9 @@ function read(saved: Saved[], usage: Record<string, [number, number, number]> = 
       status,
       createdAt: at,
       startedAt: at,
-      task: {
-        routineScriptInfo: writtenBy
-          ? { writtenBy, generation: 0, replay: writtenBy !== `run-${i}`, quiet }
-          : null,
-      },
+      routineScriptInfo: writtenBy
+        ? { writtenBy, generation: 0, replay: writtenBy !== `run-${i}`, quiet }
+        : null,
     })),
   );
   const findFirst = vi.fn().mockImplementation(({ where }) =>
@@ -39,7 +37,9 @@ function read(saved: Saved[], usage: Record<string, [number, number, number]> = 
       : {
           thread: { historyCompactionGeneration: 0 },
           routine: { prompt: "daily" },
-          task: { prompt: "daily", routineScript: JSON.stringify({ key: "key", code }) },
+          prompt: "daily",
+          routineScript: JSON.stringify({ key: "key", code }),
+          codeModeActivity: JSON.stringify([entry]),
         },
   );
   const vault = vi.fn().mockResolvedValue([]);
@@ -57,7 +57,6 @@ function read(saved: Saved[], usage: Record<string, [number, number, number]> = 
   const prisma = {
     run: { findMany, findFirst },
     message: { findFirst: message },
-    task: { findFirst: async () => ({ codeModeActivity: JSON.stringify([entry]) }) },
     spaceSettingOverride: { findUnique: async () => null },
     vaultCredential: { findMany: vault },
     $queryRaw: async () =>
@@ -74,7 +73,7 @@ function read(saved: Saved[], usage: Record<string, [number, number, number]> = 
     result: () => readRoutineScript(prisma, owner, routine),
     activity: async () => {
       message.mockResolvedValueOnce({ runId: "run-0" });
-      findFirst.mockResolvedValueOnce({ task: { codeModeActivity: JSON.stringify([entry]) } });
+      findFirst.mockResolvedValueOnce({ codeModeActivity: JSON.stringify([entry]) });
       return (await visibleCodeModeActivity(prisma, owner, "message", "thread"))[0]?.source;
     },
   };
@@ -190,7 +189,8 @@ describe("a script holding a value its run hides", () => {
           run: {
             findFirst: async () => ({
               status: "completed",
-              task: { routineScript: saved, routineScriptInfo: null },
+              routineScript: saved,
+              routineScriptInfo: null,
             }),
           },
         },

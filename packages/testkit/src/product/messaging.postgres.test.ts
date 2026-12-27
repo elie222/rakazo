@@ -260,22 +260,12 @@ describeMessaging("messaging surface journeys", () => {
 
     // The owner started a turn in the app; it is still queued when the text arrives.
     const thread = await prisma.thread.findFirstOrThrow({ where: { botId: identity.botId } });
-    const task = await prisma.task.create({
-      data: {
-        spaceId: identity.spaceId,
-        botId: identity.botId,
-        threadId: thread.id,
-        userId: identity.userId,
-        prompt: "Plan the offsite",
-        status: "queued",
-      },
-    });
     const appRun = await prisma.run.create({
       data: {
         spaceId: identity.spaceId,
         botId: identity.botId,
         threadId: thread.id,
-        taskId: task.id,
+        prompt: "Plan the offsite",
         userId: identity.userId,
         status: "queued",
         trigger: "user",

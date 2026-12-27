@@ -144,8 +144,8 @@ export async function holdRunForChat(deps: ExecutorDeps, run: ChatWaitingRun): P
   if (!(await chatBusy())) return;
   const waitEnds = new Date(run.createdAt.getTime() + CHAT_WAIT_MS);
   if (run.trigger === "routine" && now >= waitEnds) {
-    const task = await deps.prisma.task.findUnique({
-      where: { id: run.taskId },
+    const task = await deps.prisma.run.findUnique({
+      where: { taskId: run.taskId },
       select: {
         prompt: true,
         spaceId: true,

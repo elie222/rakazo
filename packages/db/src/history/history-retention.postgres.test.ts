@@ -31,7 +31,7 @@ describePostgres("chat history retention (PostgreSQL)", () => {
     await system.message.deleteMany({ where: { threadId } });
     await system.prunedMessageNonce.deleteMany({ where: { threadId } });
     await system.run.deleteMany({ where: { threadId } });
-    await system.task.deleteMany({ where: { threadId } });
+    await system.run.deleteMany({ where: { threadId } });
     await system.message.createMany({
       data: ages.map((age, seq) => ({
         id: `${threadId}-m${seq}`,
@@ -66,11 +66,8 @@ describePostgres("chat history retention (PostgreSQL)", () => {
   }
 
   async function startRun(status: string) {
-    const task = await system.task.create({
-      data: { spaceId, botId, threadId, userId, prompt: "work", status },
-    });
     return system.run.create({
-      data: { spaceId, botId, threadId, taskId: task.id, userId, status, trigger: "user" },
+      data: { spaceId, botId, threadId, prompt: "work", userId, status, trigger: "user" },
     });
   }
 
@@ -129,18 +126,18 @@ describePostgres("chat history retention (PostgreSQL)", () => {
       const run = await startRun("completed");
       const source = JSON.stringify({ key: "key", code: "return 1" });
       const info = { generation: 0, replay: false, quiet: false, writtenBy: run.id };
-      await system.task.update({
-        where: { id: run.taskId },
+      await system.run.update({
+        where: { id: run.id },
         data: { routineScript: source, routineScriptInfo: info },
       });
       if (action === "clear") await clearThread(system, { spaceId, threadId, botId });
       else await prune();
       const stored = (id: string) =>
-        system.task.findUniqueOrThrow({
+        system.run.findUniqueOrThrow({
           where: { id },
           select: { routineScript: true, routineScriptInfo: true },
         });
-      expect(await stored(run.taskId)).toEqual({ routineScript: null, routineScriptInfo: null });
+      expect(await stored(run.id)).toEqual({ routineScript: null, routineScriptInfo: null });
       const late = await startRun("running");
       const lease = { leaseFence: 1, leaseOwner: "worker" };
       await system.run.update({ where: { id: late.id }, data: lease });
@@ -161,7 +158,7 @@ describePostgres("chat history retention (PostgreSQL)", () => {
           routineScript: { source, info },
         }),
       ).not.toBe(false);
-      expect(await stored(late.taskId)).toEqual({ routineScript: null, routineScriptInfo: null });
+      expect(await stored(late.id)).toEqual({ routineScript: null, routineScriptInfo: null });
     },
   );
 
@@ -169,13 +166,13 @@ describePostgres("chat history retention (PostgreSQL)", () => {
     await seed([], null);
     const saved = async (days: number) => {
       const run = await startRun("completed");
-      await system.task.update({
-        where: { id: run.taskId },
+      await system.run.update({
+        where: { id: run.id },
         data: { routineScript: "script", createdAt: daysAgo(days) },
       });
-      return run.taskId;
+      return run.id;
     };
-    const tasks = [await saved(90), await saved(1)];
+    const runs = [await saved(90), await saved(1)];
     await system.event.create({
       data: {
         spaceId,
@@ -189,11 +186,11 @@ describePostgres("chat history retention (PostgreSQL)", () => {
     });
     await prune();
     const scripts = await Promise.all(
-      tasks.map((id) =>
-        system.task.findUniqueOrThrow({ where: { id }, select: { routineScript: true } }),
+      runs.map((id) =>
+        system.run.findUniqueOrThrow({ where: { id }, select: { routineScript: true } }),
       ),
     );
-    expect(scripts.map((task) => task.routineScript)).toEqual([null, "script"]);
+    expect(scripts.map((run) => run.routineScript)).toEqual([null, "script"]);
   });
 
   it("deletes an older message that sits behind a newer one only up to the first recent message", async () => {

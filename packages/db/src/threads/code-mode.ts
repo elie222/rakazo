@@ -19,10 +19,9 @@ export function retireRoutineScripts(
   threadIds: string[],
   before?: Date,
 ) {
-  return tx.task.updateMany({
+  return tx.run.updateMany({
     where: {
-      // Through its runs, which are indexed by chat; tasks are not.
-      runs: { some: { threadId: { in: threadIds } } },
+      threadId: { in: threadIds },
       routineScript: { not: null },
       createdAt: { lt: before },
     },
@@ -46,23 +45,25 @@ export function codeModeRecorder(
 ) {
   const { taskId, userId, spaceId, threadId, id: runId } = run;
   const where = {
-    id: taskId,
+    id: runId,
+    taskId,
     userId,
     spaceId,
     threadId,
-    runs: { some: { id: runId, leaseOwner, leaseFence } },
+    leaseOwner,
+    leaseFence,
   };
   let items: z.infer<typeof records> | undefined;
   return async (entry: CodeModeActivity) => {
     if (!contentEncryptionOf(prisma)?.ring.encryptWrites) return;
     if (!items) {
-      const task = await prisma.task.findFirst({ where, select: { codeModeActivity: true } });
+      const task = await prisma.run.findFirst({ where, select: { codeModeActivity: true } });
       if (!task) return;
       items = parseCodeModeActivity(task.codeModeActivity);
     }
     items = [...items, { ...entry, runId }].slice(-32);
     // Matches nothing once another worker took the run over; that worker records its own calls.
-    await prisma.task.updateMany({ where, data: { codeModeActivity: JSON.stringify(items) } });
+    await prisma.run.updateMany({ where, data: { codeModeActivity: JSON.stringify(items) } });
   };
 }
 
@@ -85,11 +86,11 @@ export async function readCodeModeActivity(
       spaceId,
       userId,
       threadId,
-      task: { createdAt: { gte: new Date(Date.now() - SCRIPT_RETENTION_MS) } },
+      createdAt: { gte: new Date(Date.now() - SCRIPT_RETENTION_MS) },
     },
-    select: { task: { select: { codeModeActivity: true } } },
+    select: { codeModeActivity: true },
   });
-  return parseCodeModeActivity(run?.task.codeModeActivity ?? null)
+  return parseCodeModeActivity(run?.codeModeActivity ?? null)
     .filter((record) => record.runId === message.runId)
     .map(({ runId, ...entry }) => entry);
 }

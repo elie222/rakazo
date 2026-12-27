@@ -20,7 +20,10 @@ function database(fixture: Fixture = {}) {
   let pending = { messageSeqs: fixture.messageSeqs ?? [], eventIds: fixture.eventIds ?? [] };
   const tx = {
     $queryRaw: vi.fn(async () => (thread ? [thread] : [])),
-    run: { findFirst: vi.fn(async () => null) },
+    run: {
+      findFirst: vi.fn(async () => null),
+      updateMany: vi.fn(async () => ({ count: 0 })),
+    },
     message: {
       findFirst: vi.fn(async () =>
         fixture.firstKeptSeq === undefined ? null : { seq: fixture.firstKeptSeq },
@@ -48,7 +51,6 @@ function database(fixture: Fixture = {}) {
       }),
     },
     thread: { update: vi.fn(async () => ({})) },
-    task: { updateMany: vi.fn(async () => ({ count: 0 })) },
     prunedMessageNonce: { createMany: vi.fn(async () => ({ count: 0 })) },
   };
   tx.message.deleteMany.mockImplementation(async () => {

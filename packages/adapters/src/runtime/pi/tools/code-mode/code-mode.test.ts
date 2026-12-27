@@ -110,10 +110,8 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
           run: {
             findFirst: async () => ({
               status: "completed",
-              task: {
-                routineScript: fromOldWorker ?? state.routineScript?.source,
-                routineScriptInfo: fromOldWorker ? null : state.routineScript?.info,
-              },
+              routineScript: fromOldWorker ?? state.routineScript?.source,
+              routineScriptInfo: fromOldWorker ? null : state.routineScript?.info,
             }),
           },
         },
@@ -224,10 +222,8 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
           run: {
             findFirst: async () => ({
               status: "completed",
-              task: {
-                routineScript: state.routineScript?.source,
-                routineScriptInfo: state.routineScript?.info,
-              },
+              routineScript: state.routineScript?.source,
+              routineScriptInfo: state.routineScript?.info,
             }),
           },
         },

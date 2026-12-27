@@ -104,6 +104,8 @@ export const VoiceStatusSchema = z.object({
   configured: z.boolean(),
   included: z.enum(["active", "available"]).optional(),
   ready: z.boolean(),
+  /** False when the provider only holds live calls, so it cannot read a reply aloud. */
+  synthesize: z.boolean().optional(),
   transcribe: z.boolean(),
   /** True when the configured provider supports native live speech-to-speech sessions. */
   realtime: z.boolean().optional(),

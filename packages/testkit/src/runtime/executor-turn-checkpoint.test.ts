@@ -35,6 +35,7 @@ function fixture(
     botId: "fixture-bot",
     threadId: "fixture-thread",
     taskId: "fixture-task",
+    prompt: "Read evidence then complete the fixture.",
     spaceId: "fixture-space",
     userId: "fixture-owner",
     status: "queued",
@@ -44,7 +45,6 @@ function fixture(
     checkpoint: null,
     sourceMessageId: null as string | null,
   };
-  const task = { id: run.taskId, prompt: "Read evidence then complete the fixture." };
   const replyBlocks = [
     {
       kind: "image",
@@ -156,7 +156,6 @@ function fixture(
           return { count: 1 };
         },
       },
-      task: { findUniqueOrThrow: async () => task, updateMany: async () => ({ count: 1 }) },
       bot: {
         ...empty,
         update: async () => ({}),
@@ -387,7 +386,6 @@ function fixture(
     executor,
     prisma,
     run,
-    task,
     effects,
     finalizeRun,
     pauseRunForInput,
@@ -601,7 +599,7 @@ describe("executor paused transcript", () => {
               (call: { type: string }) => call.type === "toolCall",
             ).arguments = { content: "different-content" };
             checkpoint.result = JSON.stringify(saved);
-            state.task.prompt = "Write different-content instead.";
+            state.run.prompt = "Write different-content instead.";
             state.run.status = "queued";
             await state.executor.continueRun(state.run.id, "fixture-worker");
           }
@@ -1086,7 +1084,7 @@ describe("executor paused transcript", () => {
           if (effect.status === "intended") effect.status = "approved";
         state.run.status = "queued";
         if (pause === "request_takeover") state.run.checkpoint = "takeover" as never;
-        state.task.prompt = "Two";
+        state.run.prompt = "Two";
         await state.executor.continueRun(state.run.id, "fixture-worker");
         model.assertComplete();
         expect(model.requests).toHaveLength(3);
