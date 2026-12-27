@@ -60,6 +60,7 @@ priv fn drive(mut d: Driver, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut s: Sta
         else if field(data,"field")=="group" {ui.key("window").child("root").child("organize").child("name")}
         else if field(data,"field")=="organization" {ui.key("window").child("organize-shade").child("dialog").child("content").child("name")}
         else if field(data,"field")=="apps" {ui.key("window").child("integrations").child("center").child("panel").child("search")}
+        else if field(data,"field")=="event-title" {ui.key("window").child("workspace").child("dialog").child("items").child("title")}
         else if field(data,"field")=="name" {ui.key("window").child("shade").child("dialog").child("content").child("name")}
         else { ui.key("window").child("root").child("chat").child("bottom").child("composer").child("message") }
         if w.rect_of(id) is .Some(rect) {

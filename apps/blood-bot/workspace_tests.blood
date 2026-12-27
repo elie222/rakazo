@@ -64,3 +64,58 @@ test "calendar pages stay contiguous and only editable records can change status
     assert app_browser_action(mut s,"calendar-status:1",.Null)
     assert s.out[2].body==r#"{"json":{"recordId":"task","status":"planned"}}"#
 }
+
+test "calendar form creates all-day entries through the last visible local day" {
+    provide {std.sys.Clock.Fixed} {
+        let s=State {space:"shared"}
+        s.browser.app=std.json.Value.parse(r#"{"id":"calendar"}"#)?
+        assert calendar_action(mut s,"calendar-new")
+        assert calendar_action(mut s,"calendar-day")
+        calendar_input(mut s,"calendar-field-title","  Trip  ")
+        calendar_input(mut s,"calendar-field-start","2028-02-29")
+        calendar_input(mut s,"calendar-field-end","2028-02-28")
+        assert calendar_action(mut s,"calendar-save")
+        assert !s.error.is_empty() && s.out.is_empty()
+        calendar_input(mut s,"calendar-field-end","2028-03-01")
+        assert calendar_action(mut s,"calendar-save")
+        assert !calendar_action(mut s,"calendar-save")
+        assert s.out[0].space=="shared" && s.out[0].path=="/rpc/calendar/createEntry"
+        let sent=get(std.json.Value.parse(s.out[0].body)?,"json")
+        assert field(sent,"title")=="Trip" && get(sent,"notes").is_null()
+        assert field(sent,"startsAt")=="2028-02-29T00:00:00Z"
+        assert field(sent,"endsAt")=="2028-03-02T00:00:00Z"
+        let key=s.browser.saving.clone()
+        assert app_browser_action(mut s,key,sent)
+        assert !s.browser.calendar.active
+        assert s.out[1].path=="/rpc/calendar/range"
+        assert s.browser.start==std.time.parse_rfc3339("2028-02-29T00:00:00Z")?.ns
+    }
+}
+
+test "calendar form preserves exact timed starts and retains drafts through failed updates" {
+    provide {std.sys.Clock.Fixed} {
+        let s=State {signed:true}
+        s.browser.app=std.json.Value.parse(r#"{"id":"calendar"}"#)?
+        s.browser.rows=std.json.Value.parse(r#"[{"editable":false,"recordId":"locked"},{"editable":true,"recordId":"entry","title":"Walk","startsAt":"2028-04-01T18:30:45.123Z","endsAt":"2028-04-01T19:30:00Z","notes":"Bring water","status":"planned"}]"#)?
+        assert !calendar_action(mut s,"calendar-edit:0")
+        assert calendar_action(mut s,"calendar-edit:1")
+        assert s.browser.calendar.start=="2028-04-01 18:30"
+        calendar_input(mut s,"calendar-field-title","Hike")
+        calendar_input(mut s,"calendar-field-end","")
+        assert calendar_action(mut s,"calendar-done")
+        assert calendar_action(mut s,"calendar-save")
+        assert s.out[0].path=="/rpc/calendar/updateEntry"
+        let sent=get(std.json.Value.parse(s.out[0].body)?,"json")
+        assert field(sent,"startsAt")=="2028-04-01T18:30:45.123Z"
+        assert get(sent,"endsAt").is_null() && field(sent,"status")=="done"
+        assert field(sent,"recordId")=="entry" && field(sent,"notes")=="Bring water"
+        let reply=Event {action:s.out[0].key.clone(),status:500,value:""}
+        assert update(mut s,reply)
+        assert s.browser.calendar.title=="Hike" && s.browser.saving.is_empty()
+        s.browser.rows=std.json.Value.parse("[]")?
+        assert calendar_action(mut s,"calendar-save")
+        assert !s.error.is_empty() && s.out.len()==1
+        assert calendar_action(mut s,"calendar-cancel")
+        assert !s.browser.calendar.active
+    }
+}

@@ -6,6 +6,7 @@ priv struct AppBrowser {
     cursor:str="", next:str="", bots_only:bool=false
     start:i64=0, period:str=""
     form:RecordForm=RecordForm {}
+    calendar:CalendarForm=CalendarForm {}
     folder:str="inbox", saving:str=""
     pending:str="", failed:bool=false, resolved:bool=false
 }
@@ -69,9 +70,17 @@ priv fn app_browser_action(mut s:State,key:str,data:std.json.Value)->bool {
         if !s.browser.saving.is_empty() {
             if key!=s.browser.saving {return false}
             s.browser.saving=""
+            if s.browser.calendar.active {
+                s.browser.calendar=CalendarForm {}
+                if (try std.time.parse_rfc3339(field(data,"startsAt"))) is .Ok(start) {
+                    if start.ns<s.browser.start || start.ns>=s.browser.start+CALENDAR_SPAN {s.browser.start=start.ns}
+                }
+                s.browser.rows=.Null
+            }
             read_workspace(mut s)
             return true
         }
+        if s.browser.calendar.active && key.starts_with("calendar-") {return false}
         if key.starts_with("calendar-status:") {
             let i=std.num.parse_u64(std.text.strip_prefix(key,"calendar-status:") ?? "") ?? {return false}
             let entry=s.browser.rows.at(i) ?? {return false}
@@ -248,7 +257,10 @@ priv fn workspace_row(mut v:ui.View<Msg>,t:Theme,b:AppBrowser,i:u64) {
     if !title.is_empty() {v.text_box("title",title,.Fill,.Hug,v.style(ui.Style {font:ui.Font.sized(15.0,1),color:.Some(t.ink)}))}
     if !detail.is_empty() {detail_text(mut v,t,"body",detail)}
     if key=="calendar" && (get(item,"editable").as_bool() ?? false) && !field(item,"recordId").is_empty() && b.saving.is_empty() {
+        let bar=v.open_row("actions",ui.Box {align:.Center,gap:8.0})
+        icon(mut v,t,"calendar-edit:$i","Edit ${field(item,"title")}","pencil",false)
         dialog_button(mut v,t,"calendar-status:$i",if field(item,"status")=="done" {"Mark planned"} else {"Mark done"},true)
+        v.end(move bar)
     }
     v.end(move card)
 }
@@ -264,12 +276,13 @@ priv fn app_browser_view(mut v:ui.View<Msg>,s:State,t:Theme) {
     let header=v.open_row("header",ui.Box {align:.Center,gap:8.0})
     if !b.selected.is_null() && !b.form.active {icon(mut v,t,"workspace-back","Back","chevron.left",false)}
     let id=field(b.app,"id")
-    let title=if b.selected.is_null() {field(b.app,"name")} else if id=="mail" {field(b.selected,"subject")} else {field(b.selected,"name")}
+    let title=if b.calendar.active {if b.calendar.original.is_null() {"New event"} else {"Edit event"}} else if b.selected.is_null() {field(b.app,"name")} else if id=="mail" {field(b.selected,"subject")} else {field(b.selected,"name")}
     text(mut v,"title",elide(mut v,title,395.0,18.0),18.0,1,t.ink)
     v.space()
     if id=="artifacts" && b.selected.is_null() {dialog_button(mut v,t,"artifact-filter",if b.bots_only {"Show all files"} else {"Bots only"},true)}
     if id=="collections" && !b.form.active && simple_list(b.selected) {dialog_button(mut v,t,"record-new","New record",true)}
-    if id=="calendar" {
+    if id=="calendar" && !b.calendar.active {
+        icon(mut v,t,"calendar-new","New event","plus",false)
         dialog_button(mut v,t,"calendar-today","Today",true)
         icon(mut v,t,"calendar-prev","Previous 30 days","chevron.left",false)
         text(mut v,"period",b.period,14.0,0,t.muted)
@@ -297,7 +310,8 @@ priv fn app_browser_view(mut v:ui.View<Msg>,s:State,t:Theme) {
     }
     let list=v.open_scroll("items",ui.Box {h:.Fill,gap:8.0})
     if !s.error.is_empty() {detail_text(mut v,t,"error",s.error)}
-    if b.form.active {record_form(mut v,b,t)}
+    if b.calendar.active {calendar_form(mut v,s,t)}
+    else if b.form.active {record_form(mut v,b,t)}
     else if b.failed {button(mut v,t,"workspace-retry","Try again",false)}
     else if b.rows.is_null() {detail_text(mut v,t,"loading","Loading…")}
     else if b.rows.len()==0 {detail_text(mut v,t,"empty",match id {"artifacts"=>"No files","mail"=>"No messages","dashboard"=>"No requests","calendar"=>"No events in this period",_=>if b.selected.is_null() {"No lists"} else {"No records"}})}

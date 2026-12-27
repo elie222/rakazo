@@ -73,6 +73,7 @@ priv fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         return move c
     }
     if m.key=="remote-text" {s.work.remote.text=m.label.clone();return move c}
+    if m.key.starts_with("calendar-field-") {calendar_input(mut s,m.key,m.label);return move c}
     if m.key.starts_with("record-line:") {
         let i=std.num.parse_u64(std.text.strip_prefix(m.key,"record-line:") ?? "") ?? {return move c}
         if i<s.browser.form.values.len() && s.browser.form.saving.is_empty() && field(get(s.browser.selected,"fields").at(i) ?? .Null,"type")=="text" {s.browser.form.values[i]=m.label.clone()}
@@ -238,7 +239,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         let old_color=s.creation.color
         for event in events {
             if event.action.ends_with("/list") {roster=true}
-            if update(mut s, event) { changed = true }
+            if (event.action.starts_with("calendar-") && calendar_action(mut s,event.action)) || update(mut s, event) { changed = true }
             if event.action.starts_with("actions:") && s.menu=="chat" {
                 let id=ui.key("window").child("root").child("sidebar").child("list").child("bot:${s.chat_menu.id}")
                 if w.rect_of(id) is .Some(rect) {s.chat_menu.top=rect.y}

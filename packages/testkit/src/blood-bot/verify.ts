@@ -412,7 +412,7 @@ export async function verify(
       await click("Close panel", () => !has("Close panel"));
       await click("Account menu", () => has("Sign out"));
       await shot(`08-account${suffix}`);
-      await verifyWorkspace({ click, has, shown, shot }, suffix);
+      await verifyWorkspace(access, suffix);
       await click("Account menu", () => has("Sign out"));
       await click("Settings", () => has("Close settings") && shown("demo@example.test"));
       await shot(`09-settings${suffix}`);
