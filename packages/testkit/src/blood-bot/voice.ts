@@ -34,6 +34,24 @@ export async function verifyVoice(
   await click("Back", () => has("Account"));
   await click("Account", () => has("Scripted"));
   await click("Scripted", () => has("Disconnect"));
+  await click("Close settings", () => has("Writer"));
+  await click("Writer", () => shown("three headlines") && has("Message options"));
+  const read = async () => {
+    await click("Message options", () => has("Read aloud"));
+    await click("Read aloud", () => has("Stop reading") && shown("Reading aloud"));
+  };
+  await read();
+  await shot("read-aloud");
+  await click("Stop reading", () => !has("Stop reading"));
+  await read();
+  await click("Dictate", () => !has("Stop reading") && has("Cancel dictation"));
+  await click("Cancel dictation", () => has("Dictate"));
+  await read();
+  await click("Scout", () => !has("Stop reading") && has("Account menu"));
+  await click("Account menu", () => has("Settings"));
+  await click("Settings", () => has("Voice"));
+  await click("Voice", () => has("Scripted"));
+  await click("Scripted", () => has("Disconnect"));
   await click("Disconnect", () => has("Cancel"));
   await shot("voice-disconnect");
   await click("Cancel", () => has("Choose voice"));

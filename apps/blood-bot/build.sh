@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 root=$(cd ../.. && pwd)
+reader="$PWD/ReadAloud.swift"
 assets=$root/packages/core/scripts/blood-bot-assets.mts
 bundle="$PWD/build/Blood Bot.app/Contents"
 if [[ ${1:-} == --verify ]]; then
@@ -24,6 +25,8 @@ xcrun swiftc -O -swift-version 5 "$speech"/*.swift \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$speech/Info.plist" \
   -o "$helper"
 codesign --force --sign - "$helper"
+xcrun swiftc -O -swift-version 5 "$reader" -o "$bundle/MacOS/rakazo-read-aloud"
+codesign --force --sign - "$bundle/MacOS/rakazo-read-aloud"
 blood build -o "$bundle/MacOS/BloodBot"
 codesign --force --sign - "${bundle%/Contents}"
 codesign --verify --strict --deep "${bundle%/Contents}"

@@ -92,7 +92,7 @@ priv fn cloud_pump(mut calls:Vec<CloudCall>,mut token:str,mut s:State) needs {st
             if token.is_empty() {status=202}
         }
         if key.ends_with("/live") || key.ends_with("/notices") {if status==200 {status=0}}
-        s.pending.push(Event {action:key.clone(),status,value:std.text.from_utf8(c.flight.bytes) ?? ""})
+        s.pending.push(Event {action:key.clone(),status,value:response_value(c.flight)})
     }
     let batch=take_batch(mut s)
     for r in batch {

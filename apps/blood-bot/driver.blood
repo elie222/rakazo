@@ -8,3 +8,7 @@ priv fn driver_close(mut d: Driver) {}
 priv fn driver_speech(mut s:State,mut speech:Vec<SpeechChild>)->bool needs {std.sys.Fs,std.sys.Process} {
     speech_pump(mut s,mut speech)
 }
+
+priv fn driver_reading(mut s:State,mut speakers:Vec<Speaker>)->bool needs {std.sys.Fs,std.sys.Process} {
+    speaker_pump(mut s,mut speakers)
+}
