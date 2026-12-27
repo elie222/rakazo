@@ -16,6 +16,108 @@ const dir = path.dirname(fileURLToPath(import.meta.url));
  */
 const MODELS = [
   {
+    name: "ai-consent",
+    tla: "ai-consent.tla",
+    cfg: "ai-consent.cfg",
+    minDistinctStates: 3000,
+    mutations: [
+      {
+        name: "grant-wins",
+        replace: ["GrantWins = FALSE", "GrantWins = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoInventedPermission",
+      },
+      {
+        name: "reset-on-revoke",
+        replace: ["ResetOnRevoke = FALSE", "ResetOnRevoke = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleApproval",
+      },
+      {
+        name: "ignore-disclosure",
+        replace: ["IgnoreDisclosure = FALSE", "IgnoreDisclosure = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleApproval",
+      },
+      {
+        name: "publish-stale-copy",
+        replace: ["PublishStaleCopy = FALSE", "PublishStaleCopy = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "PreserveDecision",
+      },
+      {
+        name: "legacy-revoke-after-switch",
+        replace: ["LegacyRevokeAfterSwitch = FALSE", "LegacyRevokeAfterSwitch = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "PreserveDecision",
+      },
+      {
+        name: "skip-revision",
+        replace: ["SkipRevision = FALSE", "SkipRevision = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleApproval",
+      },
+      {
+        name: "read-old-grant",
+        replace: ["ReadOldGrant = FALSE", "ReadOldGrant = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoInventedPermission",
+      },
+    ],
+  },
+  {
+    name: "routine-tick",
+    tla: "routine-tick.tla",
+    cfg: "routine-tick.cfg",
+    minDistinctStates: 56,
+    mutations: [
+      {
+        name: "skip-watch-comparison",
+        replace: ["SkipWatch = FALSE", "SkipWatch = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleCommit",
+      },
+      {
+        name: "skip-occurrence-comparison",
+        replace: ["SkipDue = FALSE", "SkipDue = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "SingleClaim",
+      },
+      {
+        name: "ignore-concurrent-edit",
+        replace: ["SkipVersion = FALSE", "SkipVersion = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleEdit",
+      },
+    ],
+  },
+  {
+    name: "routine-lifecycle",
+    tla: "routine-lifecycle.tla",
+    cfg: "routine-lifecycle.cfg",
+    minDistinctStates: 25,
+    mutations: [
+      {
+        name: "exclude-only-space-events",
+        replace: ["EventOnlyGuard = FALSE", "EventOnlyGuard = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoDeletionWithSubscriptions",
+      },
+      {
+        name: "skip-active-run-guard",
+        replace: ["SkipRunGuard = FALSE", "SkipRunGuard = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoDeletionWithActiveRuns",
+      },
+      {
+        name: "skip-cron-guard",
+        replace: ["SkipCronGuard = FALSE", "SkipCronGuard = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "PreserveRescheduledRoutine",
+      },
+    ],
+  },
+  {
     name: "outbox",
     tla: "outbox.tla",
     cfg: "outbox.cfg",

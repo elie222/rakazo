@@ -4,7 +4,7 @@ import {
   activeBotId,
   captureScreenshot,
   completeOnboarding,
-  createNamedBot,
+  createSpaceBot,
   rpc,
   signup,
 } from "../helpers/helpers";
@@ -67,8 +67,8 @@ test("one group sign-in resolves both bots' requests", async ({ page }, testInfo
   await page.setViewportSize({ width: 1280, height: 900 });
   await signup(page, `group-connect-${Date.now()}@rakazo.test`, "password12", "Sample");
   await completeOnboarding(page);
-  const firstBotId = activeBotId(page);
-  const peerId = await createNamedBot(page, "Assistant");
+  const firstBotId = await createSpaceBot(page, "Planner");
+  const peerId = await createSpaceBot(page, "Assistant");
   const group = await rpc<{ id: string }>(page, "groups/create", {
     name: "Team",
     botIds: [firstBotId, peerId],
