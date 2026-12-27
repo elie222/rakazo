@@ -59,7 +59,7 @@ describe.skipIf(process.platform === "win32")("withdrawn skill files on a real c
         },
       } as never,
     };
-    await put(`${folder()}/.keep`, "");
+    await put(`${folder()}/.rakazo-skill`, JSON.stringify({ files: [] }));
     await save({});
   });
 
@@ -78,6 +78,24 @@ describe.skipIf(process.platform === "win32")("withdrawn skill files on a real c
       () => true,
       () => false,
     );
+  const readSkill = () => {
+    const ctx = {
+      deps: home,
+      bot: { id: "bot1" },
+      context,
+      computer: {
+        mode: "dedicated",
+        get: async () => home.computer,
+        checkpoint: { markDirty: () => {} },
+      },
+    } as unknown as RunContext;
+    return installSkillOnComputer(ctx, { name: "skill_read" } as ToolCall, stored);
+  };
+  /** What a later run or another process does before a command. */
+  const nextRun = () => {
+    home = { ...home, computer: { ...home.computer } };
+    return refreshSkillCopies(home);
+  };
   /** Changes the stored skill, then does what comes before a command. */
   async function save(change: Partial<typeof stored>) {
     changes += 1;
@@ -151,6 +169,8 @@ describe.skipIf(process.platform === "win32")("withdrawn skill files on a real c
     ["a link nowhere", (list) => rm(list).then(() => symlink("/nowhere/list", list))],
     ["naming a NUL", (list) => writeFile(list, JSON.stringify({ files: ["a\0b"] }))],
     ["no list", (list) => writeFile(list, '{"files":')],
+    ["pending, from an earlier release", (list) => writeFile(list, "pending")],
+    ["a fingerprint, from an earlier release", (list) => writeFile(list, "a".repeat(64))],
     ...(process.getuid?.() === 0
       ? []
       : ([
@@ -158,46 +178,55 @@ describe.skipIf(process.platform === "win32")("withdrawn skill files on a real c
           ["an unreadable folder", (list) => rm(list).then(() => mkdir(list, 0))],
         ] as typeof unusable)),
   ];
-  it.each(unusable)("replaces a list that is %s, tells once, deletes nothing", async (_, spoil) => {
-    await put(`${folder()}/scripts/own.sh`, "own");
-    const list = onDisk(`${folder()}/.rakazo-skill`);
-    await spoil(list);
-    const inode = (await lstat(list)).ino;
-    expect(await save({ files: { "scripts/b.sh": "b" } })).toContain("these skills: Pulse.");
-    const texts = ["scripts/own.sh", "scripts/a.sh", "scripts/b.sh"].map((file) =>
-      readFile(onDisk(`${folder()}/${file}`), "utf8"),
-    );
-    expect(await Promise.all(texts)).toEqual(["own", "a", "b"]);
-    expect(JSON.parse(await readFile(list, "utf8")).files).toEqual(["scripts/b.sh", "SKILL.md"]);
-    const names = await readdir(onDisk(folder()));
-    const aside = names.filter((name) => name.startsWith(".rakazo-skill-"));
-    expect(aside).toHaveLength(1);
-    expect((await lstat(onDisk(`${folder()}/${aside[0]}`))).ino).toBe(inode);
-    expect(await refreshSkillCopies(home)).toBeUndefined();
-    expect(await save({ files: {} })).toBeUndefined();
-    expect(await exists(onDisk(`${folder()}/scripts/b.sh`))).toBe(false);
+  it.each(unusable)(
+    "replaces a list that is %s, deletes nothing and keeps telling",
+    async (_, spoil) => {
+      await put(`${folder()}/scripts/own.sh`, "own");
+      const list = onDisk(`${folder()}/.rakazo-skill`);
+      await spoil(list);
+      const inode = (await lstat(list)).ino;
+      expect(await save({ files: { "scripts/b.sh": "b" } })).toContain("these skills: Pulse.");
+      const texts = ["scripts/own.sh", "scripts/a.sh", "scripts/b.sh"].map((file) =>
+        readFile(onDisk(`${folder()}/${file}`), "utf8"),
+      );
+      expect(await Promise.all(texts)).toEqual(["own", "a", "b"]);
+      expect(JSON.parse(await readFile(list, "utf8")).files).toEqual(["scripts/b.sh", "SKILL.md"]);
+      const names = await readdir(onDisk(folder()));
+      const aside = names.filter((name) => name.startsWith(".rakazo-skill-"));
+      expect(aside).toHaveLength(1);
+      expect((await lstat(onDisk(`${folder()}/${aside[0]}`))).ino).toBe(inode);
+      expect(await refreshSkillCopies(home)).toBeUndefined();
+      // As after a quiet routine check, which drops what it was told.
+      expect(await nextRun()).toContain("these skills: Pulse.");
+      expect((await readSkill()).notice).toContain("these skills: Pulse.");
+      expect(await save({ files: {} })).toContain("these skills: Pulse.");
+      expect(await exists(onDisk(`${folder()}/scripts/b.sh`))).toBe(false);
+      expect(await exists(onDisk(`${folder()}/scripts/a.sh`))).toBe(true);
+      expect((await readdir(onDisk(folder()))).filter((name) => aside.includes(name))).toEqual(
+        aside,
+      );
+    },
+  );
+
+  it("tells about a folder without a list, until the bot deletes it and reads the skill", async () => {
+    await rm(onDisk(`${folder()}/.rakazo-skill`));
+    expect((await readSkill()).notice).toContain("these skills: Pulse.");
+    expect((await readSkill()).notice).toContain("these skills: Pulse.");
+    await rm(onDisk(folder()), { recursive: true });
+    expect((await readSkill()).notice).toBeUndefined();
+    expect(await nextRun()).toBeUndefined();
   });
 
-  it("tells about a replaced list when the skill is read", async () => {
-    await writeFile(onDisk(`${folder()}/.rakazo-skill`), "broken");
-    const ctx = {
-      deps: home,
-      bot: { id: "bot1" },
-      context,
-      computer: {
-        mode: "dedicated",
-        get: async () => home.computer,
-        checkpoint: { markDirty: () => {} },
-      },
-    } as unknown as RunContext;
-    const call = { name: "skill_read" } as ToolCall;
-    expect((await installSkillOnComputer(ctx, call, stored)).notice).toContain("Pulse");
-    expect((await installSkillOnComputer(ctx, call, stored)).notice).toBeUndefined();
-  });
-
-  it("takes a copy of an earlier release without a notice", async () => {
-    await writeFile(onDisk(`${folder()}/.rakazo-skill`), "a".repeat(64));
-    expect(await save({ content: "Changed." })).toBeUndefined();
+  it("remembers unlisted files when a copy is cut short", async () => {
+    await writeFile(onDisk(`${folder()}/.rakazo-skill`), "pending");
+    const write = sandbox.writeFile.bind(sandbox);
+    vi.spyOn(sandbox, "writeFile").mockImplementationOnce(async () => {
+      throw new Error("timeout");
+    });
+    expect(await save({ files: {} })).toContain("these skills: Pulse.");
+    vi.mocked(sandbox.writeFile).mockImplementation(write);
+    expect(await nextRun()).toContain("these skills: Pulse.");
+    expect(await nextRun()).toContain("these skills: Pulse.");
   });
 
   it.skipIf(process.getuid?.() === 0)("names the skill whose file cannot be removed", async () => {

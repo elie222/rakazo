@@ -11,5 +11,5 @@ export function shellCwdMissingError(cwd: string, home: string): string {
 /** Added to a tool result when copied skills may be old or hold files of an earlier version. */
 export function skillCopiesOutdatedNotice(names: string[]): string {
   const which = names.length ? `these skills: ${names.join(", ")}` : "the skills in ./.skills";
-  return `Could not fully update the copies on this computer of ${which}. They may be out of date or still hold scripts that were rolled back or removed. Read a skill again and run only the files it lists.`;
+  return `Could not fully update the copies on this computer of ${which}. They may be out of date or still hold scripts that were rolled back or removed. Run only the files a skill lists when read. For a clean copy, move files worth keeping out of its folder in ./.skills, delete the folder and read the skill again.`;
 }

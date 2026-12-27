@@ -29,11 +29,11 @@ const StampSchema = z.object({
   version: z.string().optional(),
   // No file name holds a NUL, and no command can be given one.
   files: z.array(z.string().refine((name) => !name.includes("\0"))),
+  /** The folder may hold files of an earlier version that no list names. */
+  incomplete: z.boolean().optional(),
 });
 const NO_STAMP: z.infer<typeof StampSchema> = { files: [] };
 const MAX_STAMP_BYTES = 64 * 1024;
-/** What an earlier release wrote, which did not list its files. */
-const UNLISTED_STAMP = /^(pending|[0-9a-f]{64})$/;
 const WRITES_AT_ONCE = 8;
 
 function folderTag(skillId: string): string {
@@ -110,15 +110,14 @@ async function copiedFolders(home: SkillCopyHome): Promise<Set<string>> {
 }
 
 /**
- * Reads a folder's stamp, or returns undefined when what the bot left there can never serve as one.
- * A read that only failed this time throws.
+ * Reads a folder's stamp, or returns undefined when nothing there lists the files: no stamp, one
+ * from a release that listed none, or one the bot broke. A read that only failed this time throws.
  */
 async function readStamp(home: SkillCopyHome, folder: string) {
-  const stamp = (await list(home, folder)).find(
-    (entry) => path.posix.basename(entry.path) === STAMP_FILE,
-  );
-  if (!stamp) return NO_STAMP;
-  if (stamp.kind !== "file" || stamp.size > MAX_STAMP_BYTES) return;
+  const entries = await list(home, folder);
+  if (!entries.length) return NO_STAMP;
+  const stamp = entries.find((entry) => path.posix.basename(entry.path) === STAMP_FILE);
+  if (stamp?.kind !== "file" || stamp.size > MAX_STAMP_BYTES) return;
   const file = path.posix.join(folder, STAMP_FILE);
   let text: string;
   try {
@@ -130,7 +129,6 @@ async function readStamp(home: SkillCopyHome, folder: string) {
     if (await isBlocked(home, file)) return;
     throw error;
   }
-  if (UNLISTED_STAMP.test(text.trim())) return NO_STAMP;
   try {
     return StampSchema.parse(JSON.parse(text));
   } catch {
@@ -140,7 +138,7 @@ async function readStamp(home: SkillCopyHome, folder: string) {
 
 /**
  * Makes a folder hold the skill's files, removing those an earlier copy put there and no others.
- * Returns whether it could tell which those were.
+ * Returns whether no unlisted file of an earlier copy can be left, which the stamp remembers.
  */
 async function writeCopy(
   home: SkillCopyHome,
@@ -151,7 +149,7 @@ async function writeCopy(
   const files: Record<string, string> = { ...skill.files, "SKILL.md": skill.content };
   const version = skillFingerprint(skill);
   const installed = copied ? await readStamp(home, folder) : NO_STAMP;
-  if (installed?.version === version) return true;
+  if (installed?.version === version) return !installed.incomplete;
   const write = (file: string, text: string) =>
     home.sandbox.writeFile(
       home.computer,
@@ -165,25 +163,24 @@ async function writeCopy(
   const names = Object.keys(files);
   home.onWrite?.();
   if (!installed) await setStampAside(home, folder);
-  let complete = installed !== undefined;
+  const incomplete = !installed || installed.incomplete;
   const listed = installed?.files ?? [];
   // Without a version, a copy cut short is redone, and still knows every file it may hold.
   const held = [...new Set([...listed, ...names])];
-  const writeHeld = () => write(STAMP_FILE, JSON.stringify({ files: held }));
+  const writeHeld = () => write(STAMP_FILE, JSON.stringify({ files: held, incomplete }));
   try {
     await writeHeld();
   } catch (error) {
     // Some computers leave a link out of the listing, so only the write meets it.
     if (!(await isBlocked(home, path.posix.join(folder, STAMP_FILE)))) throw error;
     await setStampAside(home, folder);
-    complete = false;
     await writeHeld();
   }
   const withdrawn = listed.filter((file) => !Object.hasOwn(files, file));
   if (withdrawn.length) await removeFiles(home, folder, withdrawn);
   await mapConcurrent(names, WRITES_AT_ONCE, (file) => write(file, files[file]!));
-  await write(STAMP_FILE, JSON.stringify({ version, files: names }));
-  return complete;
+  await write(STAMP_FILE, JSON.stringify({ version, files: names, incomplete }));
+  return !incomplete;
 }
 
 /** Runs a command in the bot's home and returns its output. A command that fails throws. */
@@ -225,7 +222,7 @@ catch { if ($_.Exception.InnerException -is [UnauthorizedAccessException]) { 'bl
   return answer.trim() === "blocked";
 }
 
-/** Renames what is in the stamp's place, so nothing the bot put there is lost. */
+/** Renames whatever is in the stamp's place, so nothing the bot put there is lost. */
 async function setStampAside(home: SkillCopyHome, folder: string) {
   const aside = `${STAMP_FILE}-${randomUUID().slice(0, 8)}`;
   await runInHome(
@@ -233,7 +230,7 @@ async function setStampAside(home: SkillCopyHome, folder: string) {
     [
       "sh",
       "-c",
-      '[ -L "$1" ] || [ -L "$2" ] || mv "$2/$3" "$2/$4"',
+      '[ -L "$1" ] || [ -L "$2" ] || ! { [ -e "$2/$3" ] || [ -L "$2/$3" ]; } || mv "$2/$3" "$2/$4"',
       "sh",
       SKILLS_FOLDER,
       folder,
@@ -243,7 +240,9 @@ async function setStampAside(home: SkillCopyHome, folder: string) {
     `$ErrorActionPreference = 'Stop'
 ${TEST_LINK}
 if (-not (Test-Link (Get-Item -Force -LiteralPath ${psLiteral(SKILLS_FOLDER)})) -and -not (Test-Link (Get-Item -Force -LiteralPath ${psLiteral(folder)}))) {
-  Rename-Item -Force -LiteralPath ${psLiteral(`${folder}/${STAMP_FILE}`)} -NewName ${psLiteral(aside)}
+  Get-ChildItem -Force -LiteralPath ${psLiteral(folder)} |
+    Where-Object { $_.Name -eq ${psLiteral(STAMP_FILE)} } |
+    Rename-Item -Force -NewName ${psLiteral(aside)}
 }`,
   );
 }
