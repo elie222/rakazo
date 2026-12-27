@@ -1,6 +1,7 @@
 {
   "ios": {
     "NSCameraUsageDescription": "Rakazo gebruikt de camera zodat je foto's kunt toevoegen aan een bericht aan een bot.",
+    "NSAlarmKitUsageDescription": "Rakazo stelt de wekkers en timers in waar je je bots om vraagt.",
     "NSPhotoLibraryUsageDescription": "Rakazo gebruikt je fotobibliotheek zodat je afbeeldingen kunt toevoegen aan een bericht aan een bot.",
     "NSPhotoLibraryAddUsageDescription": "Rakazo bewaart foto's en video's die je uit Artefacten downloadt in je fotobibliotheek.",
     "NSLocalNetworkUsageDescription": "Rakazo maakt verbinding met een zelfgehoste Rakazo-server op je lokale netwerk.",

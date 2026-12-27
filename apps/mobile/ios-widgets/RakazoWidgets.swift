@@ -10,6 +10,9 @@ struct RakazoWidgets: WidgetBundle {
     PageWidget()
     VoiceMessageLiveActivity()
     WorkLiveActivity()
+    if #available(iOS 26.1, *) {
+      TimerLiveActivity()
+    }
   }
 }
 

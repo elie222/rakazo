@@ -1,6 +1,7 @@
 {
   "ios": {
     "NSCameraUsageDescription": "Rakazo はボットへのメッセージに写真を添付するためにカメラを使用します。",
+    "NSAlarmKitUsageDescription": "Rakazo は、ボットに頼んだアラームとタイマーを設定します。",
     "NSPhotoLibraryUsageDescription": "Rakazo はボットへのメッセージに画像を添付するために写真ライブラリを使用します。",
     "NSPhotoLibraryAddUsageDescription": "Rakazo は成果物からダウンロードした写真やビデオを写真ライブラリに保存します。",
     "NSLocalNetworkUsageDescription": "Rakazo はローカルネットワーク上のセルフホストの Rakazo サーバーに接続します。",

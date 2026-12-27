@@ -54,6 +54,18 @@ const errors = {
       "The Mac did not respond in time. Ask the owner to open this chat in the desktop app on their Mac and send a new message to try again.",
     uncertain: "The text may have been sent. Read that chat before sending it again.",
   },
+  alarms: {
+    denied: "The owner has not allowed Rakazo to set alarms. They can allow it in iPhone Settings.",
+    cancelled: "The owner cancelled this on their phone.",
+    unavailable:
+      "No alarm or timer with that id, name and time or length is set on this phone, or alarms are unavailable. Check list_alarms.",
+    unsupported:
+      "This phone cannot do that. Alarms and timers need iOS 26.1 or later, or an Android Clock app. Only an iPhone can list or cancel them.",
+    expired:
+      "The phone did not answer in time. Tell the owner so, and do not ask again in this turn. To try again, they can update the Rakazo app if it is old, open this chat in it and send a new message.",
+    uncertain:
+      "The change may have been made. Before trying again, use list_alarms on an iPhone or ask the owner to check their Clock app on Android.",
+  },
 };
 export function macAppFailure(
   operation: NativeDeviceOperation,
@@ -61,6 +73,10 @@ export function macAppFailure(
 ) {
   const app = nativeDeviceApp(operation);
   return app ? errors[app][status] : "Unavailable";
+}
+
+export function alarmDay(ringsOn: string) {
+  return `By the phone's clock this rings on ${ringsOn}. Tell the owner that date, even if you expected another: the phone can be in another time zone, or the time passed before they approved.`;
 }
 
 export const LOCATION_INPUT_UNAVAILABLE =

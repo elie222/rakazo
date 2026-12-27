@@ -15,6 +15,7 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   HELPER_RESULT_TRIGGER,
   isTerminal,
+  serveNativeRequests,
   splitToolHistory,
 } from "@rakazo/core";
 import type { createDb } from "@rakazo/db";
@@ -139,6 +140,7 @@ export async function runTrial(
   // The harness observes product state outside any request or job.
   let db: EvalApp["prisma"] | undefined;
   let cookie = "";
+  const phone = scenario.phone && { answers: scenario.phone, key: randomUUID(), bearer: "" };
   let botId = "";
   let peer: { id: string; name: string } | undefined;
   let group: { id: string; threadId: string; memberIds: Map<string, string> } | undefined;
@@ -277,6 +279,7 @@ export async function runTrial(
       });
       if (!signup.ok) throw new EvalFailure("harness", `Fixture signup failed (${signup.status})`);
       cookie = sessionCookieHeader(signup);
+      if (phone) phone.bearer = signup.headers.get("set-auth-token") ?? "";
       const runsCreatedIntro = scenario.steps.some((step) => "createdIntro" in step);
       if (runsCreatedIntro && scenario.privateChat)
         throw new EvalFailure("harness", "A createdIntro case cannot use privateChat");
@@ -807,7 +810,12 @@ export async function runTrial(
                 text: step.ask,
                 ...(step.unaddressed ? {} : { mentions: [{ kind: "bot", id: botId }] }),
               }
-            : { botId, text: step.ask },
+            : {
+                botId,
+                text: step.ask,
+                ...(phone ? { nativeCalendarDeviceKey: phone.key } : {}),
+              },
+          phone?.bearer,
         );
         runId = sent.runId;
         if (step.unaddressed && chatGroup)
@@ -1015,6 +1023,7 @@ export async function runTrial(
       ).createdAt.getTime();
       let seenToolCount = result.toolCalls;
       const terminal = await poll(async () => {
+        if (phone) await answerFromPhone(app, botId, phone);
         const [run, toolCount] = await Promise.all([
           prisma.run.findUnique({ where: { id: runId }, select: { status: true, error: true } }),
           countCurrentTools().then((count) => count + clearedToolCount),
@@ -1687,10 +1696,42 @@ export async function runTrial(
   return result;
 }
 
-async function rpc<T>(app: App, cookie: string, proc: string, body: unknown = {}): Promise<T> {
+/** Serves the phone's requests the way the app does, with the case's scripted answers. */
+async function answerFromPhone(
+  app: App,
+  botId: string,
+  phone: { answers: NonNullable<EvalCase["phone"]>; key: string; bearer: string },
+) {
+  const call = <T>(proc: string, body: object) =>
+    rpc<T>(app, "", `threads/${proc}`, body, phone.bearer);
+  await serveNativeRequests({
+    deviceKey: phone.key,
+    current: () => true,
+    pending: () => call("nativeCalendarPending", { botId, deviceKey: phone.key }),
+    prepare: async ({ operation }) => phone.answers[operation.action] ?? { status: "unavailable" },
+    claim: (ids) => call("nativeCalendarClaim", ids),
+    report: (input) => call("nativeCalendarResult", input),
+    failed: (error) => {
+      throw error;
+    },
+  });
+}
+
+async function rpc<T>(
+  app: App,
+  cookie: string,
+  proc: string,
+  body: unknown = {},
+  phoneBearer?: string,
+): Promise<T> {
   const res = await app.request(`/rpc/${proc}`, {
     method: "POST",
-    headers: { "content-type": "application/json", cookie, origin: "http://127.0.0.1:5173" },
+    headers: {
+      "content-type": "application/json",
+      ...(phoneBearer
+        ? { authorization: `Bearer ${phoneBearer}`, origin: "rakazo://" }
+        : { cookie, origin: "http://127.0.0.1:5173" }),
+    },
     body: JSON.stringify({ json: body }),
     signal: AbortSignal.timeout(15_000),
   });

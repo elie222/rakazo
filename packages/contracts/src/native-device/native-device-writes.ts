@@ -11,4 +11,7 @@ export const NATIVE_DEVICE_WRITES: ReadonlySet<NativeDeviceOperation["action"]> 
   "create_note",
   "draft_mac_mail",
   "send_mac_message",
+  "set_alarm",
+  "start_timer",
+  "cancel_alarm",
 ]);

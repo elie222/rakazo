@@ -1,6 +1,7 @@
 {
   "ios": {
     "NSCameraUsageDescription": "Rakazo korzysta z aparatu, aby umożliwić dołączanie zdjęć do wiadomości do bota.",
+    "NSAlarmKitUsageDescription": "Rakazo ustawia alarmy i minutniki, o które prosisz swoje boty.",
     "NSPhotoLibraryUsageDescription": "Rakazo korzysta z biblioteki zdjęć, aby umożliwić dołączanie obrazów do wiadomości do bota.",
     "NSPhotoLibraryAddUsageDescription": "Rakazo zapisuje zdjęcia i filmy pobrane z Artefaktów w bibliotece zdjęć.",
     "NSLocalNetworkUsageDescription": "Rakazo łączy się z własnym serwerem Rakazo w Twojej sieci lokalnej.",

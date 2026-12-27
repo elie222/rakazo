@@ -1,6 +1,7 @@
 {
   "ios": {
     "NSCameraUsageDescription": "Rakazo menggunakan kamera agar Anda dapat melampirkan foto ke pesan untuk bot.",
+    "NSAlarmKitUsageDescription": "Rakazo menyetel alarm dan timer yang Anda minta dari bot Anda.",
     "NSPhotoLibraryUsageDescription": "Rakazo menggunakan perpustakaan foto Anda agar Anda dapat melampirkan gambar ke pesan untuk bot.",
     "NSPhotoLibraryAddUsageDescription": "Rakazo menyimpan foto dan video yang Anda unduh dari Artefak ke perpustakaan foto Anda.",
     "NSLocalNetworkUsageDescription": "Rakazo terhubung ke server Rakazo yang di-host sendiri di jaringan lokal Anda.",

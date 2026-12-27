@@ -20,6 +20,7 @@ const WIDGET_FILES = [
   "WorkLiveActivity.swift",
   "VoiceMessageActivity.swift",
   "WorkActivityAttributes.swift",
+  "TimerLiveActivity.swift",
 ];
 
 /**

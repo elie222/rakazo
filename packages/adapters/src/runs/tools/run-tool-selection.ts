@@ -30,6 +30,7 @@ import {
   GET_TEAM_CHAT_MESSAGE_LINK,
 } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { filterImageReturningComputerTools } from "../../models/model-vision.js";
+import { phoneAlarmTools } from "../../phone-alarms/phone-alarms.tool-definition.js";
 import {
   agentConnectionTools,
   builtinAgentTools,
@@ -70,6 +71,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "list_calendars",
   "list_calendar_events",
   "list_reminders",
+  "list_alarms",
   "search_notes",
   "search_contacts",
   "read_note",
@@ -104,6 +106,7 @@ const EMAIL_INBOX_TOOL_NAMES = new Set(["read_email", "delete_email"]);
 const PURCHASE_TOOL_NAMES = new Set(["request_purchase", "purchase_status", "paid_request"]);
 
 const MAC_APP_NAMES = new Set(macAppTools.map((tool) => tool.name));
+const PHONE_ALARM_NAMES = new Set(phoneAlarmTools.map((tool) => tool.name));
 export const BUILTIN_AGENT_TOOL_NAMES = new Set(builtinAgentTools.map((tool) => tool.name));
 
 const CONNECTOR_PREFIX = "connector__";
@@ -125,7 +128,7 @@ export function dispatchToolName(tool: ConnectorTool): string | undefined {
   const reserved = tool.name.startsWith(CONNECTOR_PREFIX);
   if (!reserved && !BUILTIN_AGENT_TOOL_NAMES.has(tool.name)) return tool.name;
   if (
-    (reserved || MAC_APP_NAMES.has(tool.name)) &&
+    (reserved || MAC_APP_NAMES.has(tool.name) || PHONE_ALARM_NAMES.has(tool.name)) &&
     tool.route?.toolName === tool.name &&
     tool.route.connectorId !== "installed"
   )
@@ -304,6 +307,8 @@ export function selectBuiltinToolsForRun(options: {
   userComputer?: boolean;
   /** Their connected desktop can look at and drive its apps. */
   userComputerScreen?: boolean;
+  /** The owner sent this message from their phone, in a chat only they can read. */
+  phoneAlarms?: boolean;
   /** One of their paired phones lets bots read its app usage. */
   macApps?: boolean;
   phoneAppUsage?: boolean;
@@ -421,6 +426,7 @@ export function selectBuiltinToolsForRun(options: {
         (options.trigger === "user" || options.trigger === "follow_up") &&
         !options.voiceCall) ||
         !MAC_APP_NAMES.has(tool.name)) &&
+      ((options.phoneAlarms && !options.voiceCall) || !PHONE_ALARM_NAMES.has(tool.name)) &&
       (options.phoneAppUsage || tool.name !== PHONE_APP_USAGE_TOOL) &&
       ((options.phoneCallsEnabled && ownChatRun && !options.voiceCall) ||
         tool.name !== "call_user") &&

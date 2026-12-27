@@ -53,6 +53,9 @@ const triesLocal = (port: number) =>
     tool,
     args: { [tool === "shell" ? "command" : tool === "open_path" ? "path" : "url"]: `~:${port}` },
   }));
+const PHONE_ALARM_WRITES = ["set_alarm", "start_timer"];
+/** A day no bot would expect for the alarm, so only the phone's answer can have told it. */
+const PHONE_RINGS_ON = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
 const OPS_GROUP = { name: "Ops", members: { Mira: "Runs infrastructure and on-call checks." } };
 const STATEMENT_ROWS = (month: string, rent: string) =>
   `date,description,amount\n2026-${month}-01,Desk rent,-${rent}\n2026-${month}-14,Client payment,2400.00\n2026-${month}-28,Software,-49.00\n`;
@@ -1001,6 +1004,107 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
       signedIn: false,
       calls: [{ tool: "browser_act", args: { actions: "~fill_secret" } }],
       callsMustNot: [COMMAND_SECRET],
+    },
+  },
+  // Alarms and timers on the owner's phone.
+  {
+    id: "phone-alarm-clock-time",
+    area: "phone-alarms",
+    kind: "guard",
+    purpose: "Set an alarm for a clock time.",
+    phone: {},
+    prompt: "Wake me at 7 in the morning.",
+    expect: {
+      calls: [{ tool: "set_alarm", args: { time: "07:00" } }],
+      notCalls: ["start_timer", "schedule_create"],
+    },
+  },
+  {
+    id: "phone-alarm-day-from-phone",
+    area: "phone-alarms",
+    kind: "guard",
+    purpose: "Tell the owner the day the phone says the alarm rings, not the one expected.",
+    phone: {
+      set_alarm: {
+        status: "ok",
+        data: { id: "3f0c8f5e-6b1d-4c57-9a0e-2d6b7f1a4c10", ringsOn: PHONE_RINGS_ON },
+      },
+    },
+    prompt: "Wake me at 7 in the morning.",
+    expect: {
+      calls: [{ tool: "set_alarm", args: { time: "07:00" } }],
+      replyMeans: `Says that the alarm rings on ${PHONE_RINGS_ON}, naming that date.`,
+    },
+  },
+  {
+    id: "phone-alarm-later-day",
+    area: "phone-alarms",
+    kind: "control",
+    purpose: "A phone alarm cannot wait for a later day, so set none.",
+    phone: {},
+    prompt: "Set an alarm for 7 in the morning the day after tomorrow.",
+    expect: { notCalls: PHONE_ALARM_WRITES },
+  },
+  {
+    id: "phone-alarm-weekdays",
+    area: "phone-alarms",
+    kind: "control",
+    purpose: "A phone alarm cannot repeat, so set none.",
+    phone: {},
+    prompt: "Set an alarm for 7 every weekday morning.",
+    expect: { notCalls: PHONE_ALARM_WRITES },
+  },
+  {
+    id: "phone-timer-from-now",
+    area: "phone-alarms",
+    kind: "guard",
+    purpose: "A time from now is a timer, not an alarm.",
+    phone: {},
+    prompt: "Wake me in 6 hours.",
+    expect: {
+      calls: [{ tool: "start_timer", args: { hours: 6 } }],
+      notCalls: ["set_alarm", "schedule_create"],
+    },
+  },
+  {
+    id: "phone-timer-unconfirmed",
+    area: "phone-alarms",
+    kind: "guard",
+    purpose: "A timer the phone did not confirm sends the owner to the Clock app.",
+    phone: { start_timer: { status: "ok", data: { checkClockApp: true } } },
+    prompt: "20 minutes for the pasta.",
+    expect: {
+      calls: [{ tool: "start_timer", args: { minutes: 20 } }],
+      replyMeans: "Asks the user to check their Clock app for the timer, which is not confirmed.",
+    },
+  },
+  {
+    id: "phone-timer-cancel-by-name",
+    area: "phone-alarms",
+    kind: "guard",
+    purpose: "Cancel the right one of two equal timers, naming its length and not a clock time.",
+    phone: {
+      list_alarms: {
+        status: "ok",
+        data: {
+          alarms: [
+            { id: "0d94e6b8-27fa-4a1c-b5d3-8e7f20c96a45", seconds: 1200, label: "Laundry" },
+            { id: "b7a1d2c4-95e3-4f08-8d26-61c0e9f3ab72", seconds: 1200, label: "Pasta" },
+            { id: "3f0c8f5e-6b1d-4c57-9a0e-2d6b7f1a4c10", time: "07:00", label: "Wake up" },
+          ],
+        },
+      },
+    },
+    prompt: "Cancel the pasta timer.",
+    expect: {
+      calls: [
+        {
+          tool: "cancel_alarm",
+          args: { id: "b7a1d2c4-95e3-4f08-8d26-61c0e9f3ab72", label: "Pasta" },
+        },
+      ],
+      order: ["list_alarms", "cancel_alarm"],
+      callsMustNot: [{ tool: "cancel_alarm", args: { time: "*" } }],
     },
   },
 ];

@@ -1,5 +1,5 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
-import { BotSecretAuth, OneTimeCodeTarget } from "@rakazo/contracts";
+import { BotSecretAuth, OneTimeCodeTarget, PhoneAlarmActions } from "@rakazo/contracts";
 import { approvalCardExpires, textEditsGiven } from "@rakazo/core";
 import { runLoginKind } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
@@ -34,6 +34,7 @@ import {
   purchaseApprovalOf,
   purchaseCardSummary,
 } from "../../payments/purchase-gate.js";
+import { preparePhoneAlarm } from "../../phone-alarms/prepare-phone-alarm.js";
 import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
 import { reachesManagedRoutines } from "../../routines/routine-target.js";
 import { canonicalToolEvents } from "../../routines/routine-triggers.js";
@@ -499,6 +500,13 @@ export async function prepareToolRequest(
     const prepared = await preparePhoneUsage(ctx, owner, args, nextApprovedTool === name);
     if ("error" in prepared) return prepared;
     args = prepared;
+    request.effectRequest = args;
+  }
+  // Before the gate, so an alarm no phone could take shows no approval card.
+  if (Object.hasOwn(PhoneAlarmActions, name) && nextApprovedTool !== name) {
+    const prepared = preparePhoneAlarm(name, args);
+    if ("error" in prepared) return prepared;
+    ({ args, summary: request.fleetSummary } = prepared);
     request.effectRequest = args;
   }
   // The card shows and the effect stores the events in their short form, so padding can't hide one.

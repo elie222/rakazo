@@ -119,6 +119,7 @@ describe("withAppIntents prebuild", () => {
       "WorkLiveActivity.swift",
       "VoiceMessageActivity.swift",
       "WorkActivityAttributes.swift",
+      "TimerLiveActivity.swift",
     ]);
     // An existing widget target still gets every source, in its own group and build phase.
     expect(added.slice(3).every((input) => input.targetUuid === "widget-target")).toBe(true);

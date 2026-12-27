@@ -1554,3 +1554,84 @@ describe("a schedule_update that needs an approval preview", () => {
     expect(updateMany).not.toHaveBeenCalled();
   });
 });
+
+describe("prepareToolRequest: phone alarms", () => {
+  const id = "0b7e4c1a-52f3-4e0b-9c55-3d2a1f6e8b90";
+  function prepare(name: string, args: Record<string, unknown>, approved = false) {
+    const request = {
+      name,
+      args,
+      effectRequest: args,
+      nextApprovedTool: approved ? name : undefined,
+    } as ToolRequest;
+    const ctx = { deps: {}, run: { userId: "user-1", trigger: "user" }, bot: {}, state: {} };
+    return { request, refused: prepareToolRequest(ctx as never, request) };
+  }
+
+  it.each([
+    [
+      "set_alarm",
+      { time: "07:00", label: " Wake up " },
+      "Set an alarm for 07:00?",
+      "Wake up\nRings once, the next time your phone's clock shows 07:00.",
+    ],
+    [
+      "start_timer",
+      { minutes: 90, label: "Roast" },
+      "Start a timer for 1 hour 30 minutes?",
+      "Roast",
+    ],
+    [
+      "cancel_alarm",
+      { id, seconds: 1200, label: "Pasta" },
+      "Cancel the timer for 20 minutes?",
+      "Pasta",
+    ],
+    ["cancel_alarm", { id, time: "07:00" }, "Cancel the alarm for 07:00?", undefined],
+  ])("asks about %s in the owner's words, without an id", async (name, args, text, detail) => {
+    const { request, refused } = prepare(name, args);
+    await expect(refused).resolves.toBeUndefined();
+    expect(request.effectRequest).toBe(request.args);
+    const card = buildApprovalAskBlock("effect-1", name, request.args, [], {
+      summary: request.fleetSummary,
+    });
+    expect(card).toMatchObject({ text, ...(detail ? { detail } : {}) });
+  });
+
+  it.each([
+    ["set_alarm", { time: "7:00", label: "Wake up" }, "Write time as 24-hour HH:MM."],
+    [
+      "start_timer",
+      { label: "Pasta" },
+      "A timer needs hours, minutes or seconds, 24 hours at most in total.",
+    ],
+    [
+      "cancel_alarm",
+      { id, label: "Pasta" },
+      "Pass the alarm's time, or the timer's hours, minutes or seconds.",
+    ],
+    [
+      "cancel_alarm",
+      { id, time: "07:00", minutes: 20 },
+      "Pass the alarm's time, or the timer's hours, minutes or seconds.",
+    ],
+  ])("refuses %s before anyone is asked when no phone could take it", async (name, args, error) => {
+    await expect(prepare(name, args).refused).resolves.toEqual({ error });
+  });
+
+  it("leaves an approved alarm as it is", async () => {
+    const args = { time: "07:00", label: "Wake up" };
+    const { request, refused } = prepare("set_alarm", args, true);
+    await expect(refused).resolves.toBeUndefined();
+    expect(request.args).toBe(args);
+  });
+
+  it("hides nothing from another app's tool of the same name", async () => {
+    const { request, refused } = prepare("connector__cancel_alarm", { id, alarm: "Wake up" });
+    await expect(refused).resolves.toBeUndefined();
+    expect(request.fleetSummary).toBeUndefined();
+    expect(buildApprovalAskBlock("effect-1", request.name, request.args, [])).toMatchObject({
+      detail: `ID: ${id}\nAlarm: Wake up`,
+    });
+  });
+});

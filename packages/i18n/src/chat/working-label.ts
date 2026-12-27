@@ -31,6 +31,11 @@ export function workingFallback(
     case "shell":
     case "user_computer_shell":
       return t`Last step · Command`;
+    case "set_alarm":
+    case "start_timer":
+    case "list_alarms":
+    case "cancel_alarm":
+      return t`Last step · Alarms and timers`;
     default:
       return t`Putting it together`;
   }

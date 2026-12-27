@@ -49,7 +49,7 @@ import {
 } from "../../models/model-selection.js";
 import { modelAcceptsImageInput } from "../../models/model-vision.js";
 import { paymentWalletConnected } from "../../payments/payment-wallets.js";
-import { macAppsAvailable } from "../../personal-calendar/native-calendar.js";
+import { privateRunDevice } from "../../personal-calendar/native-calendar.js";
 import { phoneCallToolAccess } from "../../phone-calls/phone-call-tool-access.js";
 import { backOffRoutineAfterAccountError } from "../../routines/routine-backoff.js";
 import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
@@ -759,7 +759,7 @@ export async function selectRunTools(
     teammates,
     otherGroups,
     sandbox,
-    macApps,
+    device,
     phoneAccess,
     teamChatCapabilities,
     createBotsAllowed,
@@ -797,14 +797,15 @@ export async function selectRunTools(
     computerAvailable
       ? devSandboxAvailability(deps.sandbox, run.userId, parts.capabilities.computerKind)
       : undefined,
-    macAppsAvailable(deps.prisma, run, sourceMessage?.nativeCalendarDeviceDigest),
+    privateRunDevice(deps.prisma, run, sourceMessage?.nativeCalendarDeviceDigest),
     phoneCallToolAccess(deps, run, parts),
     teamChatRunCapabilities(deps, run, conversationThread),
     mayCreateBots(deps.prisma, run, parts.records.policy),
   ]);
   const builtins = [
     ...selectBuiltinToolsForRun({
-      macApps,
+      macApps: device === "mac",
+      phoneAlarms: device === "phone",
       calendarEnabled,
       ...phoneAccess,
       historyRetrievalEnabled: contextStrategy !== "current" && !unknownChannelSourceId,

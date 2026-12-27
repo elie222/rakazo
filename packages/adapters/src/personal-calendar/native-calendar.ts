@@ -20,6 +20,7 @@ import {
   NativeDeviceResults,
   NotesResults,
   nativeDeviceApp,
+  PhoneAlarmResults,
 } from "@rakazo/contracts";
 import { deadlineSignal, sanitizeJsonValue } from "@rakazo/core";
 import type { SealedBoxKey } from "@rakazo/core/node/sealed-box";
@@ -83,7 +84,7 @@ function privateDeviceRun(userId: string): Prisma.RunWhereInput {
         sourceMessage: {
           role: "user",
           authorUserId: userId,
-          nativeCalendarDeviceDigest: { startsWith: MAC_DEVICE_PREFIX },
+          nativeCalendarDeviceDigest: { not: null },
         },
       },
     ],
@@ -107,18 +108,18 @@ function privateDeviceRun(userId: string): Prisma.RunWhereInput {
   };
 }
 
-export async function macAppsAvailable(
+/** The owner's own device this private run was started from, if any. */
+export async function privateRunDevice(
   store: Pick<Store, "run">,
   run: { id: string; userId: string },
   digest?: string | null,
 ) {
-  if (!digest?.startsWith(MAC_DEVICE_PREFIX)) return false;
-  return Boolean(
-    await store.run.findFirst({
-      where: { id: run.id, ...privateDeviceRun(run.userId) },
-      select: { id: true },
-    }),
-  );
+  if (!digest) return;
+  const found = await store.run.findFirst({
+    where: { id: run.id, ...privateDeviceRun(run.userId) },
+    select: { id: true },
+  });
+  if (found) return digest.startsWith(MAC_DEVICE_PREFIX) ? "mac" : "phone";
 }
 
 function originatingRun(session: Device, threadId?: string): Prisma.RunWhereInput {
@@ -350,7 +351,16 @@ function matchesNativeTarget(operation: Operation, data: unknown) {
     case "search_mac_mail":
     case "draft_mac_mail":
     case "get_current_location":
+    case "set_alarm":
+    case "start_timer":
+    case "list_alarms":
       return true;
+    // The phone ignores letter case in an id, so this does too.
+    case "cancel_alarm":
+      return (
+        PhoneAlarmResults.cancel_alarm.parse(data).id.toLowerCase() ===
+        operation.input.id.toLowerCase()
+      );
     case "read_mac_messages": {
       const { chat } = operation.input;
       const { messages } = MacMessagesResults.read_mac_messages.parse(data);
@@ -407,7 +417,8 @@ export async function requestNativeCalendar(
   const sessionId = owner?.sourceMessage?.nativeCalendarSessionId;
   const deviceDigest = owner?.sourceMessage?.nativeCalendarDeviceDigest;
   const app = nativeDeviceApp(operation);
-  if (app && !deviceDigest?.startsWith(MAC_DEVICE_PREFIX)) return { status: "unsupported" };
+  const mac = Boolean(deviceDigest?.startsWith(MAC_DEVICE_PREFIX));
+  if (app && mac === (app === "alarms")) return { status: "unsupported" };
   if (!sessionId || !deviceDigest || !events.publishSpaceChange || !events.followSpaceChanges)
     return { status: "unavailable" };
   const live = await runAsSystem("verify the originating calendar session", () =>

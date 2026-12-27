@@ -1146,6 +1146,40 @@ describe("personal check-in", () => {
     }
   });
 
+  it("neither offers nor runs phone alarms, which the owner's own message from a phone gets", async () => {
+    const id = "3b241101-e2bb-4255-8caf-4136c566a962";
+    const alarms = [
+      { name: "set_alarm", args: { time: "07:00", label: "Wake up" } },
+      { name: "start_timer", args: { minutes: 5, label: "Tea" } },
+      { name: "list_alarms", args: {} },
+      { name: "cancel_alarm", args: { id, time: "07:00" } },
+    ];
+    const names = alarms.map(({ name }) => name);
+    const fromPhone = (f: ReturnType<typeof fixture>) => {
+      f.prisma.run.findFirst.mockResolvedValue({ id: "run-1" });
+      f.prisma.message.findUnique.mockResolvedValue({
+        role: "user",
+        blocks: [{ kind: "text", text: "Wake me at seven" }],
+        nativeCalendarDeviceDigest: "phone-1",
+      } as never);
+      return f;
+    };
+
+    const own = fromPhone(fixture({ sourceRole: "user" }));
+    own.setCalls([]);
+    await own.run();
+    expect(own.offeredTools()).toEqual(expect.arrayContaining(names));
+
+    const f = fromPhone(check({ sourceRole: "user" }));
+    f.setCalls(alarms.map((call) => ({ ...call, executionId: call.name })));
+    await f.run();
+    expect(f.offeredTools().filter((name) => names.includes(name))).toEqual([]);
+    expect(f.results).toEqual(
+      names.map(() => ({ error: "Only connected app reads and draft previews are available." })),
+    );
+    expect(f.effects).toEqual([]);
+  });
+
   it("requires an editable approval before sending even under Never ask", async () => {
     const name = "demo_send_mail";
     const f = check({

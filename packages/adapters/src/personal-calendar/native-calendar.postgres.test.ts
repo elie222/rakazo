@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { CalendarOperation, LocationOperation, NotesOperation } from "@rakazo/contracts";
+import type {
+  CalendarOperation,
+  LocationOperation,
+  NotesOperation,
+  PhoneAlarmOperation,
+} from "@rakazo/contracts";
 import { NATIVE_CALENDAR_WINDOW_MS } from "@rakazo/contracts";
 import { toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import {
@@ -21,6 +26,7 @@ import {
   nativeCalendarScope,
   nativeWriteReceipt,
   pendingNativeCalendar,
+  privateRunDevice,
   pruneExpiredNativeCalendarRequests,
   requestNativeCalendar,
 } from "./native-calendar.js";
@@ -377,6 +383,76 @@ describe.skipIf(!url)("native device execution", () => {
       await settled;
     }
   }, 20_000);
+
+  it.each([
+    ["the alarm asked for, in either letter case", (id: string) => id.toUpperCase(), true],
+    ["another alarm", () => randomUUID(), false],
+  ])(
+    "sends alarms to the phone that asked, never to a Mac: %s",
+    async (_, answer, accepted) => {
+      const deps = { prisma: db.prisma, events };
+      const id = randomUUID();
+      const answered = answer(id);
+      const cancel: PhoneAlarmOperation = {
+        action: "cancel_alarm",
+        input: { id, time: "07:00", label: "Wake up" },
+      };
+      const mac = await run("user", sessionId, macDigest);
+      const phone = await run();
+      const origin = {
+        userId: identity.userId,
+        spaceId: identity.spaceId,
+        sessionId,
+        deviceDigest,
+      };
+      await runAsTenant(identity, async () => {
+        expect(await privateRunDevice(db.prisma, mac, macDigest)).toBe("mac");
+        expect(await privateRunDevice(db.prisma, phone, null)).toBeUndefined();
+        expect(await privateRunDevice(db.prisma, phone, deviceDigest)).toBe("phone");
+        const followUp = await run("follow_up");
+        expect(await privateRunDevice(db.prisma, followUp, deviceDigest)).toBe("phone");
+        expect(
+          await requestNativeCalendar(deps, mac, lease, cancel, new AbortController().signal),
+        ).toEqual({ status: "unsupported" });
+      });
+
+      const signal = new AbortController();
+      const result = runAsTenant(identity, () =>
+        requestNativeCalendar(deps, phone, lease, cancel, signal.signal),
+      );
+      const settled = Promise.allSettled([result]);
+      try {
+        const pending = await vi.waitFor(
+          async () => {
+            const rows = await runAsTenant(origin, () =>
+              pendingNativeCalendar(db.prisma, origin, identity.botId),
+            );
+            const row = rows.find((row) => row.runId === phone.id);
+            expect(row?.operation).toEqual(cancel);
+            return row!;
+          },
+          { timeout: 8_000 },
+        );
+        const target = { id: pending.id, runId: phone.id, threadId: identity.threadId };
+        await runAsTenant(origin, async () => {
+          expect(await claimNativeCalendar(db.prisma, origin, target)).toBeTruthy();
+          expect(
+            await finishNativeCalendar(deps, origin, target, {
+              status: "ok",
+              data: { id: answered },
+            }),
+          ).toBe(accepted);
+        });
+        await expect(result).resolves.toEqual(
+          accepted ? { status: "ok", data: { id: answered } } : { status: "uncertain" },
+        );
+      } finally {
+        signal.abort();
+        await settled;
+      }
+    },
+    20_000,
+  );
 
   it("keeps no copy of a location once the run has it", async () => {
     const deps = { prisma: db.prisma, events };
