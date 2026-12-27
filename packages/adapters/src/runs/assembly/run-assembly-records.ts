@@ -65,7 +65,7 @@ import {
 import { routineTimerScheduledFor } from "../../routines/routine-coalescing.js";
 import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
 import { routineTaskInstructions } from "../../routines/routine-watch.js";
-import { isPersonalCheckIn } from "../../routines/strategic-initiative.js";
+import { isPersonalCheckIn, PROACTIVE_PREFIX } from "../../routines/strategic-initiative.js";
 import {
   LEGACY_HISTORY_WINDOW_SIZE,
   MAX_COMPACTED_SUMMARY_CHARS,
@@ -189,15 +189,17 @@ export const ROUTINE_EARLIER_RESULTS = 2;
 
 /**
  * How much of the chat a run reads. A routine that runs in its chat reads all of it; one that runs
- * alongside reads its latest messages and its own earlier results. A creation intro and a check-in
- * read none.
+ * alongside and personal checks read recent owner turns and earlier results. Creation intros
+ * and other check-ins read none.
  */
 export function runHistoryReach(run: {
   trigger: string;
+  clientNonce?: string | null;
   routine?: { inChat: boolean } | null;
 }): HistoryReach {
   if (run.trigger === "created") return "none";
   if (run.trigger !== "routine") return "all";
+  if (isPersonalCheckIn(run)) return "recent";
   if (!run.routine) return "none";
   return run.routine.inChat ? "all" : "recent";
 }
@@ -281,15 +283,20 @@ export async function loadRunRecords(
         : unknownChannelSourceId
           ? { sourceMessageId: unknownChannelSourceId }
           : undefined;
-  const historyRoutine =
-    run.trigger === "routine" && run.routineId
-      ? {
-          routineId: run.routineId,
-          // Keep recent owner decisions visible even when scheduled reports fill the window.
-          ownerMessages: historyReach === "recent" ? ROUTINE_RECENT_MESSAGES : 0,
-          earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
-        }
+  const personalCheck = isPersonalCheckIn(run);
+  const historySource = personalCheck
+    ? { personalPrefix: PROACTIVE_PREFIX }
+    : run.trigger === "routine" && run.routineId
+      ? { routineId: run.routineId }
       : undefined;
+  const historyRoutine = historySource
+    ? {
+        ...historySource,
+        // Keep recent owner decisions visible even when scheduled reports fill the window.
+        ownerMessages: historyReach === "recent" ? ROUTINE_RECENT_MESSAGES : 0,
+        earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
+      }
+    : undefined;
   const messagesPromise = threadPromise.then((loadedThread) =>
     parts.timing.measure("history_load", () =>
       measureContentRead(parts.timing.historyRead, async () => {
@@ -502,7 +509,6 @@ export async function loadRunRecords(
       : Promise.resolve(null),
     privateMemberOfRun(deps.prisma, run, thread),
   ]);
-  const personalCheck = isPersonalCheckIn(run);
   const memberComputer =
     privateMemberUserId && !personalCheck
       ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)

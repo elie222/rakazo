@@ -1078,6 +1078,28 @@ describe("personal check-in", () => {
     return f;
   }
 
+  it("shows the previous alert and the owner's dismissal to the next personal check", async () => {
+    const f = check({ readOnlyVetted: true });
+    f.prisma.message.findMany.mockResolvedValue(
+      [
+        { id: "dismissal", seq: 2, role: "user", authorUserId: "user-1", text: "I rebooked it." },
+        { id: "alert", seq: 1, role: "bot", botId: "bot-1", text: "Flight 25 is cancelled." },
+      ].map(({ text, ...row }) => ({
+        ...row,
+        steeringMessages: [],
+        blocks: [{ kind: "text", text }],
+      })) as never,
+    );
+    f.setCalls([]);
+    await f.run();
+    expect(f.runtimeRun.mock.calls[0]?.[0].history).toMatchObject([
+      { role: "assistant", content: "Flight 25 is cancelled." },
+      { role: "user", content: "I rebooked it." },
+    ]);
+    expect(f.offeredTools()).not.toContain("search_history");
+    expect(f.offeredTools()).not.toContain("read_history");
+  });
+
   it("reads a vetted connector only for the owner", async () => {
     for (const user of ["user-1", "other"]) {
       const f = check({ readOnlyVetted: true }, user);

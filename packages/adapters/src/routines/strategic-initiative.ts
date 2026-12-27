@@ -20,7 +20,7 @@ import { proactivePrompt } from "./proactive.prompt.js";
 import { initiativePrompt } from "./strategic-initiative.prompt.js";
 
 const PROACTIVE_INTERVAL_MS = 4 * 60 * 60 * 1000;
-const PROACTIVE_PREFIX = `${STRATEGIC_INITIATIVE_NONCE_PREFIX}:personal:`;
+export const PROACTIVE_PREFIX = `${STRATEGIC_INITIATIVE_NONCE_PREFIX}:personal:`;
 const STRATEGIC_INITIATIVE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 // A failed check-in usually means the bot's model setup is broken; retrying daily only repeats it.
 const FAILED_CHECK_IN_BACKOFF_MS = 7 * STRATEGIC_INITIATIVE_INTERVAL_MS;
