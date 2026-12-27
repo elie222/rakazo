@@ -127,6 +127,7 @@ async function failRun(scenario: Scenario) {
         if (scenario.routineGone && select?.name) return null;
         return {
           name: "Inbox sweep",
+          subscriptions: [],
           crons: scenario.oneShot
             ? ["@once"]
             : scenario.resumeAfterScheduleEdit && runtimeRun.mock.calls.length === 0
@@ -203,7 +204,7 @@ async function failRun(scenario: Scenario) {
     connection: { findMany: vi.fn(async () => []) },
     userModelPreference: { findFirst: vi.fn(async () => null) },
     spaceSettingOverride: { findUnique: vi.fn(async () => null) },
-    aiDataDecline: { findMany: vi.fn(async () => []) },
+    aiDataDecision: { findMany: vi.fn(async () => []) },
     userModelRoleChoice: {
       findMany: vi.fn(async ({ where }: { where: { role: string } }) =>
         where.role !== "main"
@@ -1312,6 +1313,7 @@ describe("a one-time routine after its run", () => {
         active: false,
         nextRunAt: null,
         lastRunAt: { not: null },
+        subscriptions: { equals: [] },
       }),
     });
     expect(publishSpaceChange).toHaveBeenCalledWith("space-1", "routines");

@@ -186,6 +186,7 @@ export function CommandPalette({
                   className="items-center gap-3 rounded-xl! px-2.5 py-2.5"
                 >
                   <BotAvatar
+                    isPrimary={bot.isPrimary}
                     avatarSet={bot.avatarSet}
                     color={bot.color}
                     identity={bot.id}

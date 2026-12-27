@@ -16,6 +16,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
+      - run: pnpm db:generate
+        env:
+          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
       - run: pnpm test:topology
       - name: Replay computer tools against real Chromium without inference
         run: pnpm test:computer-replay --image=rakazo/computer:topology

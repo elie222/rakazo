@@ -5,6 +5,7 @@ test("an outgoing email can be reviewed and edited before sending", async ({ pag
   await page.goto("/e2e/fixtures/gallery.html?embed&scenario=approvals&theme=dark");
   const draft = page.getByTestId("outgoing-draft-card");
   await expect(draft.getByRole("textbox", { name: "To" })).toHaveValue("sam@example.test");
+  await expect(draft.getByRole("textbox", { name: "Cc" })).toHaveValue("alex@example.test");
   await expect(draft.getByRole("textbox", { name: "Subject" })).toHaveValue("Friday handoff");
   await expect(draft.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   await draft.scrollIntoViewIfNeeded();

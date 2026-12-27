@@ -9,6 +9,7 @@ import {
   createDb,
   createPendingSteeringRun,
   createThreadMessage,
+  installSecurityEventStore,
   loadRunTurnCheckpoint,
   provisionMessagingIdentity,
   RUN_TURN_CHECKPOINT_KIND,
@@ -1197,6 +1198,66 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       });
     },
   );
+
+  it("audits an Always email approval without the draft's text", async () => {
+    const values = {
+      kind: "email",
+      to: "sam@example.test",
+      subject: "Private subject",
+      body: "Private body",
+    } as const;
+    const effectId = randomUUID();
+    const fixture = await waitingCard({
+      kind: "ask",
+      text: "Mail",
+      status: "pending",
+      approvalEffectId: effectId,
+      outgoingDraft: {
+        source: "Mail",
+        keys: { to: "to", subject: "subject", body: "body" },
+        values,
+      },
+      actions: [
+        { id: "allow", label: "Send" },
+        { id: "always", label: "Send and allow recipients" },
+        { id: "deny", label: "Discard" },
+      ],
+    });
+    await system.externalEffect.create({
+      data: {
+        id: effectId,
+        spaceId: actor.spaceId,
+        runId: fixture.run.id,
+        idempotencyKey: effectId,
+        kind: "send_email",
+        status: "intended",
+        request: { to: values.to, subject: values.subject, body: values.body },
+      },
+    });
+    await system.botEmailAddress.create({ data: { name: `audit-${effectId}`, botId } });
+    installSecurityEventStore(system);
+    try {
+      await expect(
+        runAsTenant(actor, () =>
+          answerRunInput(prisma, {
+            spaceId: actor.spaceId,
+            threadId,
+            runId: fixture.run.id,
+            messageId: fixture.message.id,
+            answeredByUserId: actor.userId,
+            answer: outgoingDraftAnswer(values, { always: true }),
+          }),
+        ),
+      ).resolves.toBe(true);
+    } finally {
+      installSecurityEventStore(undefined);
+    }
+    const event = await system.securityEvent.findFirstOrThrow({
+      where: { type: "approval.decided", metadata: { path: ["effectId"], equals: effectId } },
+    });
+    expect(event.metadata).toMatchObject({ decision: "always", effectKind: "send_email" });
+    expect(JSON.stringify(event.metadata)).not.toContain("Private");
+  });
 
   it.each(["secret", "login", "approval"] as const)(
     "leaves a %s card and its run pending",

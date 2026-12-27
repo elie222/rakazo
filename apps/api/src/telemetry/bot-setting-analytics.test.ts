@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changedBotSettings } from "./bot-setting-analytics.js";
+import { changedBotSettings, proactiveSettingsChange } from "./bot-setting-analytics.js";
 
 const bot = {
   id: "bot-1",
@@ -56,4 +56,24 @@ describe("changedBotSettings", () => {
   it("leaves sidebar organization out", () => {
     expect(changedBotSettings(bot, { botId: bot.id, pinned: true, sectionId: null })).toEqual([]);
   });
+});
+
+it("tracks primary selection separately from consent and ignores unchanged saves", () => {
+  const picked = { primaryForUserId: "owner", proactiveEnabled: false };
+  const on = { isPrimary: true, proactiveEnabled: true };
+  const input = { botId: bot.id, proactiveEnabled: true };
+  expect(
+    proactiveSettingsChange({}, { isPrimary: true }, "owner", { botId: bot.id, isPrimary: true }),
+  ).toEqual({ name: "proactive_settings_changed", primary: true, enabled: false });
+  expect(proactiveSettingsChange(picked, on, "owner", input)).toEqual({
+    name: "proactive_settings_changed",
+    primary: true,
+    enabled: true,
+  });
+  expect(
+    proactiveSettingsChange({ ...picked, proactiveEnabled: true }, on, "owner", input),
+  ).toBeUndefined();
+  expect(
+    proactiveSettingsChange(picked, on, "owner", { botId: bot.id, color: bot.color }),
+  ).toBeUndefined();
 });

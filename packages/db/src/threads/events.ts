@@ -818,11 +818,11 @@ export async function finalizeRun(
     "thread.id": input.threadId,
     "bot.id": input.botId,
   });
-  void captureRunAnalytics(prisma, analytics, input.runId, `run.${input.outcome}`);
-  return {
-    continuationRunId: committed.continuationRunId,
-    ...(committed.messageId ? { messageId: committed.messageId } : {}),
-  };
+  const outcome = `run.${input.outcome}` as const;
+  const posted = Boolean(committed.messageId);
+  void captureRunAnalytics(prisma, analytics, input.runId, outcome, posted);
+  const { continuationRunId, messageId } = committed;
+  return { continuationRunId, ...(messageId ? { messageId } : {}) };
 }
 
 // Snapshot reads can hold the thread lock for 15s, longer than Prisma's default timeout.

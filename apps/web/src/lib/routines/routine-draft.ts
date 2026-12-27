@@ -255,17 +255,20 @@ export function emptyWatchDraft(): RoutineWatchDraft {
 
 function watchDraftFromRoutine(watch: RoutineWatch | null): RoutineWatchDraft | null {
   if (!watch) return null;
+  const event = watch.kind === "mcp" ? watch.mcpEvent : undefined;
   return {
     kind: watch.kind,
-    paths: (watch.paths ?? []).join("\n"),
-    command: watch.command ?? "",
-    url: watch.url ?? "",
+    paths: watch.kind === "files" ? watch.paths.join("\n") : "",
+    command: watch.kind === "command" ? watch.command : "",
+    url: "url" in watch ? watch.url : "",
     variant: watch.variant ?? "",
-    tool: watch.tool ?? "",
-    mcpServerId: watch.mcpEvent?.serverId ?? "",
-    mcpEventName: watch.mcpEvent?.name ?? "",
-    args: JSON.stringify(watch.mcpEvent?.arguments ?? watch.args ?? {}),
-    track: (watch.track ?? []).join(", "),
+    tool: watch.kind === "tool" ? watch.tool : "",
+    mcpServerId: event?.serverId ?? "",
+    mcpEventName: event?.name ?? "",
+    args: JSON.stringify(
+      event?.arguments ?? (watch.kind === "tool" ? watch.args : undefined) ?? {},
+    ),
+    track: watch.track?.join(", ") ?? "",
     everyMinutes: watch.everyMinutes,
     loud: watch.loud,
   };
@@ -275,7 +278,7 @@ function watchDraftFromRoutine(watch: RoutineWatch | null): RoutineWatchDraft | 
 export function watchFromDraft(
   draft: RoutineWatchDraft,
 ): { watch: RoutineWatchInput } | { error: string } {
-  const base = { kind: draft.kind, everyMinutes: draft.everyMinutes, loud: draft.loud };
+  const base = { everyMinutes: draft.everyMinutes, loud: draft.loud };
   const fields = draft.track
     .split(",")
     .map((field) => field.trim())
@@ -287,16 +290,16 @@ export function watchFromDraft(
       .map((path) => path.trim())
       .filter(Boolean);
     if (!paths.length) return { error: t`Add a file or folder to watch` };
-    return { watch: { ...base, paths } };
+    return { watch: { ...base, kind: "files", paths } };
   }
   if (draft.kind === "command") {
     if (!draft.command.trim()) return { error: t`Add a command to run` };
-    return { watch: { ...base, command: draft.command.trim(), ...track } };
+    return { watch: { ...base, kind: "command", command: draft.command.trim(), ...track } };
   }
   if (draft.kind === "http") {
     const parsed = RoutineWatchSchema.safeParse({ kind: "http", url: draft.url.trim() });
-    if (!parsed.success) return { error: t`Enter an HTTPS URL` };
-    return { watch: { ...base, url: parsed.data.url, ...track } };
+    if (!parsed.success || parsed.data.kind !== "http") return { error: t`Enter an HTTPS URL` };
+    return { watch: { ...base, kind: "http", url: parsed.data.url, ...track } };
   }
   if (draft.kind === "restock") {
     const variant = draft.variant.trim();
@@ -312,7 +315,8 @@ export function watchFromDraft(
     return {
       watch: {
         ...base,
-        url: parsed.data.url,
+        kind: "restock",
+        url: draft.url.trim(),
         ...(variant ? { variant: parsed.data.variant } : {}),
       },
     };
@@ -341,10 +345,16 @@ export function watchFromDraft(
       arguments: args,
     });
     if (!parsed.success) return { error: t`Check the MCP event arguments` };
-    return { watch: { ...base, loud: false, mcpEvent: parsed.data } };
+    return { watch: { ...base, kind: "mcp", loud: false, mcpEvent: parsed.data } };
   }
   return {
-    watch: { ...base, tool: draft.tool.trim(), args: args as Record<string, unknown>, ...track },
+    watch: {
+      ...base,
+      kind: "tool",
+      tool: draft.tool.trim(),
+      args: args as Record<string, unknown>,
+      ...track,
+    },
   };
 }
 
