@@ -61,18 +61,29 @@ END $$;
 CREATE TRIGGER project_ai_decision AFTER INSERT OR UPDATE ON ai_data_decisions
   FOR EACH ROW EXECUTE FUNCTION project_ai_decision();
 
--- Only legacy withdrawal directly deletes grants. Even a zero-row DELETE must
--- invalidate open prompts. A statement trigger cannot distinguish one key from
--- all keys, so either withdrawal conservatively expires the member's prompts.
-CREATE FUNCTION reset_legacy_ai_prompts() RETURNS trigger LANGUAGE plpgsql AS $$
+-- Space transfers import only canonical decisions with replication role replica.
+ALTER TABLE ai_data_decisions ENABLE ALWAYS TRIGGER project_ai_decision;
+
+-- Take the same membership lock as upgraded writers before touching legacy rows.
+-- Only withdrawal directly deletes grants. A statement trigger cannot distinguish
+-- one key from all keys, so even a zero-row withdrawal expires pending prompts.
+CREATE FUNCTION lock_legacy_ai_member() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  space_id TEXT := NULLIF(current_setting('app.space_id', true), '');
+  user_id TEXT := NULLIF(current_setting('app.user_id', true), '');
 BEGIN
-  UPDATE space_members SET "aiConsentReset" = "aiConsentReset" + 1
-    WHERE "spaceId" = NULLIF(current_setting('app.space_id', true), '')
-      AND "userId" = NULLIF(current_setting('app.user_id', true), '');
+  IF TG_TABLE_NAME = 'ai_data_consents' AND TG_OP = 'DELETE' THEN
+    UPDATE space_members SET "aiConsentReset" = "aiConsentReset" + 1
+      WHERE "spaceId" = space_id AND "userId" = user_id;
+  ELSE
+    PERFORM 1 FROM space_members WHERE "spaceId" = space_id AND "userId" = user_id FOR NO KEY UPDATE;
+  END IF;
   RETURN NULL;
 END $$;
-CREATE TRIGGER reset_legacy_ai_prompts BEFORE DELETE ON ai_data_consents
-  FOR EACH STATEMENT WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION reset_legacy_ai_prompts();
+CREATE TRIGGER lock_ai_grant BEFORE INSERT OR UPDATE OR DELETE ON ai_data_consents
+  FOR EACH STATEMENT WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION lock_legacy_ai_member();
+CREATE TRIGGER lock_ai_decline BEFORE INSERT OR UPDATE OR DELETE ON ai_data_declines
+  FOR EACH STATEMENT WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION lock_legacy_ai_member();
 
 CREATE FUNCTION import_ai_decision() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE

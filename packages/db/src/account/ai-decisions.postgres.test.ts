@@ -41,6 +41,20 @@ describePostgres("AI decision migration", () => {
         (await client.query('SELECT "aiConsentReset" FROM space_members')).rows[0].aiConsentReset;
       const keys = async (sql: string) =>
         (await client.query(sql)).rows.map((row) => row.recipientKey);
+      // A statement touching no rows can only take this lock before row triggers.
+      const other = new Client({ connectionString: url });
+      await other.connect();
+      try {
+        for (const table of ["ai_data_consents", "ai_data_declines"]) {
+          await client.query(`BEGIN; UPDATE ${table} SET version = version WHERE false`);
+          await expect(
+            other.query(`SELECT 1 FROM ${schema}.space_members FOR NO KEY UPDATE NOWAIT`),
+          ).rejects.toMatchObject({ code: "55P03" });
+          await client.query("ROLLBACK");
+        }
+      } finally {
+        await other.end();
+      }
       expect(await keys("SELECT * FROM ai_data_consents")).toEqual(["current"]);
       expect(await keys("SELECT * FROM ai_data_declines")).toEqual(["both"]);
       await client.query("INSERT INTO ai_data_declines VALUES ('u','s','current','2026-11-12')");
@@ -64,6 +78,17 @@ describePostgres("AI decision migration", () => {
       await expect(
         client.query("INSERT INTO ai_data_consents VALUES ('u','s','unanswered','2026-11-12')"),
       ).rejects.toThrow("sharing changed");
+      // Space imports disable ordinary triggers and supply only canonical rows.
+      await client.query(`
+        BEGIN;
+        SET LOCAL session_replication_role = replica;
+        INSERT INTO ai_data_decisions VALUES
+          ('u','s','voice','2026-11-12','ALLOWED',7),
+          ('u','s','helper','2026-11-12','DECLINED',8);
+        COMMIT;
+      `);
+      expect(await keys("SELECT * FROM ai_data_consents")).toEqual(["voice"]);
+      expect(await keys("SELECT * FROM ai_data_declines")).toEqual(["helper"]);
       await migrate("20270319000001_drop_ai_data_legacy");
       expect(
         await keys(
