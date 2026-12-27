@@ -13,7 +13,7 @@ import { PageViewHost } from "../components/pages/PageViewHost";
 import { authClient } from "../lib/auth/auth";
 import { toolActivityPreference } from "../lib/chat/tool-activity-preference";
 import { composerEnterToSendPreference } from "../lib/composer/composer-enter-to-send-pref";
-import { PagesProvider, usePagesForChat } from "../lib/pages/pages";
+import { usePagesForChat } from "../lib/pages/pages";
 import { desktopBridge } from "../lib/platform/desktop";
 import { useDesktopMacApps } from "../lib/platform/desktop-mac-apps";
 import { usePreloadRecoveryState } from "../lib/platform/preload-recovery";
@@ -22,8 +22,6 @@ import { chatPreferencesQuery, useChatPreferences } from "../lib/preferences/cha
 import { queryClient, spaceQueries } from "../lib/query/query";
 import type { RpcClient } from "../lib/query/rpc";
 import { createSpaceRpc, rpcForSpace, selectedSpaceId } from "../lib/query/rpc";
-import { SpaceRpcProvider } from "../lib/query/space-rpc";
-import { InboundOriginProvider } from "../lib/routines/inbound-url";
 import { useRailSpaceSwitch } from "./shell/app-rail";
 import type { CreateBotDialogInput } from "./shell/bots/create-bot-dialog";
 import { createBotInSpace } from "./shell/bots/create-bot-in-space";
@@ -52,6 +50,7 @@ import { HostComputerPrompt } from "./shell/host-computer-prompt";
 import { usePointAsk } from "./shell/point-ask/use-point-ask";
 import { KeyboardShortcuts, ShellDialogs, useShellDialogs } from "./shell/shell-dialogs";
 import { AppOverlays, ComputerOverlay, SettingsOverlays } from "./shell/shell-overlays";
+import { ShellProviders } from "./shell/shell-providers";
 import { isApplePlatform } from "./shell/shell-shortcuts";
 import { useSideChats } from "./shell/side-chat/use-side-chats";
 import { ShellSidePanel } from "./shell/side-panel";
@@ -994,11 +993,5 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     </BotsSidebarLayout>
   );
 
-  return (
-    <SpaceRpcProvider spaceId={openSpaceId}>
-      <InboundOriginProvider value={bootstrapMe?.inboundOrigin}>
-        <PagesProvider value={pages}>{shell}</PagesProvider>
-      </InboundOriginProvider>
-    </SpaceRpcProvider>
-  );
+  return <ShellProviders spaceId={openSpaceId} origin={bootstrapMe?.inboundOrigin} pages={pages}>{shell}</ShellProviders>;
 }
