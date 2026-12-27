@@ -90,7 +90,7 @@ describeMessaging("messaging surface journeys", () => {
         where: {
           threadId_clientNonce: {
             threadId: thread.id,
-            clientNonce: `messaging:sendblue:${handle}`,
+            clientNonce: `messaging-verified:sendblue:${handle}`,
           },
         },
       }),
@@ -185,7 +185,7 @@ describeMessaging("messaging surface journeys", () => {
         role: "user",
       },
     });
-    expect(userMessage?.clientNonce).toBe(`messaging:sendblue:${dmHandle}`);
+    expect(userMessage?.clientNonce).toBe(`messaging-verified:sendblue:${dmHandle}`);
   });
 
   it("returns an independent subagent's result to the DM that requested it", async () => {
@@ -576,7 +576,10 @@ describeMessaging("messaging surface journeys", () => {
     await waitForDatabase(async () =>
       Boolean(
         await prisma.message.findFirst({
-          where: { threadId: thread.id, clientNonce: `messaging:sendblue:stop-media-${stamp}` },
+          where: {
+            threadId: thread.id,
+            clientNonce: `messaging-verified:sendblue:stop-media-${stamp}`,
+          },
         }),
       ),
     );

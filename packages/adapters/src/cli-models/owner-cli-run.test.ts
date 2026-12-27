@@ -95,9 +95,18 @@ it("requires a verified sender even when direct messaging records the owner as a
     ...run.sourceMessage,
     clientNonce: messagingMessageClientNonce("chat", "event"),
   };
-  const origin = { ...run, trigger: "messaging", threadId: request.threadId, sourceMessage };
+  const origin = {
+    ...run,
+    status: "queued",
+    modelPinned: false,
+    trigger: "messaging",
+    threadId: request.threadId,
+    sourceMessage,
+  };
   const db = { run: { findFirst: async () => origin } } as unknown as PrismaClient;
   expect(await ownerCliRun(db, request, run.userId)).toBe(true);
+  sourceMessage.clientNonce = "messaging:chat:event";
+  expect(await ownerCliRun(db, request, run.userId)).toBe(false);
   sourceMessage.clientNonce = messagingMessageClientNonce("chat", "event", true);
   expect(await ownerCliRun(db, request, run.userId)).toBe(false);
 });

@@ -278,7 +278,7 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
     // the chat that was current then: a mode switch since moves the chat, not the message. A
     // delivery here under the message's nonce is the send's own replay.
     const messageNonce = messagingMessageClientNonce(provider, handle, payload.senderUnverified);
-    const replayNonces = messagingMessageReplayNonces(provider, handle, payload.senderUnverified);
+    const replayNonces = messagingMessageReplayNonces(provider, handle);
     const landed = await deps.prisma.message.findFirst({
       where: {
         clientNonce: {

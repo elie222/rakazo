@@ -1,26 +1,24 @@
 /** Marks a chat-app message whose transport cannot prove the sender (SMS, RCS). */
 export const UNVERIFIED_SENDER_NONCE_PREFIX = "messaging-unverified:";
 
+const LEGACY_SENDER_NONCE_PREFIX = "messaging:";
+
 /** The user message one inbound chat-app message becomes, so a second delivery of it is a no-op. */
 export function messagingMessageClientNonce(
   provider: string,
   handle: string,
   senderUnverified = false,
 ): string {
-  return `${senderUnverified ? UNVERIFIED_SENDER_NONCE_PREFIX : "messaging:"}${provider}:${handle}`;
+  return `${senderUnverified ? UNVERIFIED_SENDER_NONCE_PREFIX : "messaging-verified:"}${provider}:${handle}`;
 }
 
-/**
- * Nonces the same message may already be stored under. compat-shim(after v0.45.0): the previous
- * release stored SMS and RCS messages under the plain key, so a provider retry across the
- * deploy must find them there.
- */
-export function messagingMessageReplayNonces(
-  provider: string,
-  handle: string,
-  senderUnverified = false,
-): string[] {
-  return senderUnverified ? [messagingMessageClientNonce(provider, handle)] : [];
+/** Older releases used the same key for verified chat and unverified SMS/RCS. */
+export function messagingMessageReplayNonces(provider: string, handle: string): string[] {
+  return [`${LEGACY_SENDER_NONCE_PREFIX}${provider}:${handle}`];
+}
+
+export function hasAmbiguousSenderNonce(clientNonce: string | null | undefined): boolean {
+  return Boolean(clientNonce?.startsWith(LEGACY_SENDER_NONCE_PREFIX));
 }
 
 /** The message came over a transport that cannot prove its sender, so its run is not direct owner chat. */

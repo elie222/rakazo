@@ -669,7 +669,8 @@ describe("createMessagingInboundHandler DM routing", () => {
       blocks: [{ kind: "text", text: "hello bot" }],
       prompt: "hello bot",
       trigger: "messaging",
-      clientNonce: "messaging:sendblue:handle-1",
+      clientNonce: "messaging-verified:sendblue:handle-1",
+      replayClientNonces: ["messaging:sendblue:handle-1"],
       claim: expect.any(Function),
     });
     expect(deps.enqueue).toHaveBeenCalledWith(
@@ -1351,7 +1352,7 @@ describe("createMessagingInboundHandler DM routing", () => {
         blocks: [
           { kind: "image", artifactId: "artifact-1", mimeType: "image/jpeg", name: "photo.jpg" },
         ],
-        clientNonce: "messaging:sendblue:handle-1",
+        clientNonce: "messaging-verified:sendblue:handle-1",
       }),
     );
   });
@@ -1375,7 +1376,7 @@ describe("createMessagingInboundHandler DM routing", () => {
       deps.sendUserMessage.mock.calls.map(
         ([input]) => (input as { clientNonce: string }).clientNonce,
       ),
-    ).toEqual(["messaging:sendblue:handle-1", "messaging:sendblue:handle-2"]);
+    ).toEqual(["messaging-verified:sendblue:handle-1", "messaging-verified:sendblue:handle-2"]);
   });
 
   it("downloads a queued message's files while the one ahead of it is still downloading", async () => {
@@ -1404,7 +1405,7 @@ describe("createMessagingInboundHandler DM routing", () => {
       deps.sendUserMessage.mock.calls.map(
         ([input]) => (input as { clientNonce: string }).clientNonce,
       ),
-    ).toEqual(["messaging:sendblue:handle-1", "messaging:sendblue:handle-2"]);
+    ).toEqual(["messaging-verified:sendblue:handle-1", "messaging-verified:sendblue:handle-2"]);
     // Its time was its own, so it arrived rather than being marked as failed.
     expect(deps.sendUserMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -1470,7 +1471,7 @@ describe("createMessagingInboundHandler DM routing", () => {
     // Plain text from a sender with nothing pending is delivered at once, with no backup job.
     await handle({ ...dmEvent, handle: "handle-2" });
     expect(deps.sendUserMessage).toHaveBeenLastCalledWith(
-      expect.objectContaining({ clientNonce: "messaging:sendblue:handle-2" }),
+      expect.objectContaining({ clientNonce: "messaging-verified:sendblue:handle-2" }),
     );
     expect(deps.enqueueIn).toHaveBeenCalledOnce();
   });
@@ -1823,7 +1824,7 @@ describe("createMessagingInboundHandler DM routing", () => {
     );
     await createMessagingInboundHandler(deps)(dmEvent);
     expect(deps.sendUserMessage).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ clientNonce: "messaging:sendblue:handle-1" }),
+      expect.objectContaining({ clientNonce: "messaging-verified:sendblue:handle-1" }),
     );
     expect(handedOff(deps)).toEqual([]);
   });
@@ -1862,7 +1863,7 @@ describe("createMessagingInboundHandler DM routing", () => {
     await flush();
     await handle({ ...dmEvent, handle: "handle-3" });
     expect(deps.sendUserMessage).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ clientNonce: "messaging:sendblue:handle-3" }),
+      expect.objectContaining({ clientNonce: "messaging-verified:sendblue:handle-3" }),
     );
   });
 
@@ -1915,7 +1916,7 @@ describe("createMessagingInboundHandler DM routing", () => {
     await flush();
     await handle({ ...dmEvent, handle: "handle-3" });
     expect(deps.sendUserMessage).toHaveBeenLastCalledWith(
-      expect.objectContaining({ clientNonce: "messaging:sendblue:handle-3" }),
+      expect.objectContaining({ clientNonce: "messaging-verified:sendblue:handle-3" }),
     );
   });
 
@@ -2024,7 +2025,7 @@ describe("createMessagingInboundHandler DM routing", () => {
         threadId: "thread-new",
         botId: "bot-new",
         userId: "user-new",
-        clientNonce: "messaging:sendblue:handle-1",
+        clientNonce: "messaging-verified:sendblue:handle-1",
       }),
     );
   });
@@ -2997,7 +2998,10 @@ describe("createMessagingInboundHandler owner commands", () => {
     await settled(deps);
     // The file reaches the chat, as plain history: no turn, no routine.
     expect(deps.sendUserMessage).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ clientNonce: "messaging:sendblue:handle-1", createRun: false }),
+      expect.objectContaining({
+        clientNonce: "messaging-verified:sendblue:handle-1",
+        createRun: false,
+      }),
     );
     expect(deps.enqueue).not.toHaveBeenCalled();
 

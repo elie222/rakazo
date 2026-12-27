@@ -6,6 +6,7 @@ import {
   handoffToGroupBot,
   MessagingTeamChatEmulator,
   messageBot,
+  messagingMessageClientNonce,
 } from "@rakazo/adapters";
 import type { MessageBlock, ModelConnectInput, ReplyMode, RunStatus } from "@rakazo/contracts";
 import { encodeLoginSecret } from "@rakazo/contracts";
@@ -940,7 +941,7 @@ export async function runTrial(
                   botId,
                   sourceMessage: {
                     is: {
-                      clientNonce: `messaging:${inbound.provider}:${inbound.handle}`,
+                      clientNonce: messagingMessageClientNonce(inbound.provider, inbound.handle),
                     },
                   },
                 },

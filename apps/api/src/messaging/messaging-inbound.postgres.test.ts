@@ -409,7 +409,7 @@ describe.skipIf(!enabled)("connection requests whose send failed (PostgreSQL)", 
       }),
     );
     return system.message.findFirst({
-      where: { clientNonce: `messaging:telegram:${handle}` },
+      where: { clientNonce: `messaging-verified:telegram:${handle}` },
       select: { threadId: true, blocks: true },
     });
   }
@@ -566,7 +566,7 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
       }),
     ).toEqual([
       {
-        clientNonce: `messaging:test:${handle}`,
+        clientNonce: `messaging-verified:test:${handle}`,
         blocks: [
           {
             kind: "text",
@@ -628,7 +628,7 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
 
     expect(
       await system.message.findMany({
-        where: { threadId: identity.threadId, clientNonce: `messaging:test:${handle}` },
+        where: { threadId: identity.threadId, clientNonce: `messaging-verified:test:${handle}` },
         select: { blocks: true },
       }),
     ).toEqual([
@@ -689,7 +689,7 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
 
     expect(
       await system.message.findMany({
-        where: { threadId: identity.threadId, clientNonce: `messaging:test:${handle}` },
+        where: { threadId: identity.threadId, clientNonce: `messaging-verified:test:${handle}` },
         select: { blocks: true },
       }),
     ).toEqual([
@@ -749,7 +749,7 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
 
     expect(
       await system.message.findMany({
-        where: { threadId: identity.threadId, clientNonce: `messaging:test:${handle}` },
+        where: { threadId: identity.threadId, clientNonce: `messaging-verified:test:${handle}` },
         select: { blocks: true, runId: true },
       }),
     ).toEqual([{ blocks: [{ kind: "text", text: "here is the clip" }], runId: null }]);
@@ -798,9 +798,9 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
       ),
     );
 
-    expect(await system.message.count({ where: { clientNonce: `messaging:test:${handle}` } })).toBe(
-      0,
-    );
+    expect(
+      await system.message.count({ where: { clientNonce: `messaging-verified:test:${handle}` } }),
+    ).toBe(0);
   });
 
   it("settle job keeps a file stored for the private chat out of the shared one it moved to", async () => {
@@ -836,7 +836,7 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
 
     expect(
       await system.message.findMany({
-        where: { threadId: identity.threadId, clientNonce: `messaging:test:${handle}` },
+        where: { threadId: identity.threadId, clientNonce: `messaging-verified:test:${handle}` },
         select: { blocks: true },
       }),
     ).toEqual([
@@ -868,9 +868,9 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
       ),
     );
 
-    expect(await system.message.count({ where: { clientNonce: `messaging:test:${handle}` } })).toBe(
-      0,
-    );
+    expect(
+      await system.message.count({ where: { clientNonce: `messaging-verified:test:${handle}` } }),
+    ).toBe(0);
     expect(record).not.toHaveBeenCalled();
   });
 
@@ -942,7 +942,7 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
       expect((await row(keys[0]!))?.run_at.getTime()).toBe(queuedAt.getTime());
       expect(
         await system.message.count({
-          where: { threadId: identity.threadId, clientNonce: `messaging:test:${later}` },
+          where: { threadId: identity.threadId, clientNonce: `messaging-verified:test:${later}` },
         }),
       ).toBe(0);
     } finally {
@@ -1122,7 +1122,7 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
       expect(due).toBeLessThanOrEqual(Date.now());
       expect(
         await system.message.count({
-          where: { threadId: identity.threadId, clientNonce: `messaging:test:${ahead}` },
+          where: { threadId: identity.threadId, clientNonce: `messaging-verified:test:${ahead}` },
         }),
       ).toBe(1);
     } finally {
