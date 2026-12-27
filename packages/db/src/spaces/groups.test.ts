@@ -94,7 +94,6 @@ describe("archiveGroup", () => {
   let findManyComputers: ReturnType<typeof vi.fn>;
   let runUpdateMany: ReturnType<typeof vi.fn>;
   let attemptUpdateMany: ReturnType<typeof vi.fn>;
-  let taskUpdateMany: ReturnType<typeof vi.fn>;
   let leaseUpdateMany: ReturnType<typeof vi.fn>;
   let leaseFindMany: ReturnType<typeof vi.fn>;
   let computerUpdateMany: ReturnType<typeof vi.fn>;
@@ -127,7 +126,6 @@ describe("archiveGroup", () => {
       where.id.in.map((id) => ({ id })),
     );
     attemptUpdateMany = vi.fn();
-    taskUpdateMany = vi.fn();
     // computer-1 is a Team computer: bot-2's lease there belongs to a run outside this group.
     // run-1 and run-stale expired without reclaim, so their runId still names the screen.
     // run-reclaimed has no lease row, so nothing is left to resume for it.
@@ -196,7 +194,6 @@ describe("archiveGroup", () => {
       chatGroup: { findFirst, update: groupUpdate },
       run: { findMany: findManyRuns, updateManyAndReturn: runUpdateMany },
       attempt: { updateMany: attemptUpdateMany },
-      task: { updateMany: taskUpdateMany },
       secret: { findMany: vi.fn().mockResolvedValue([]), deleteMany: vi.fn() },
       computerExecutionLease: { findMany: leaseFindMany, updateMany: leaseUpdateMany },
       computer: { findMany: findManyComputers, updateMany: computerUpdateMany },

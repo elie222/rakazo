@@ -112,7 +112,14 @@ async function teamChatRun(input: {
     run: {
       findFirst: vi.fn(async () => original),
       findUnique: vi.fn(async () => run),
-      findUniqueOrThrow: vi.fn(async () => run),
+      findUniqueOrThrow: vi.fn(async (args?: { select?: { prompt?: boolean } }) =>
+        args?.select?.prompt
+          ? {
+              id: run.taskId,
+              prompt: "Use @Private recipe and @Rakazo and @Grill Me",
+            }
+          : run,
+      ),
       // The earlier reply's run: started under the conversation's (owner's) user, as all are.
       findMany: vi.fn(async () => [{ id: "run-0", userId: run.userId }]),
       updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
@@ -248,12 +255,7 @@ async function teamChatRun(input: {
       create: vi.fn(async ({ data }: { data: object }) => ({ id: "message-1", ...data })),
     },
     event: { create: vi.fn(async () => ({ seq: 1 })) },
-    task: {
-      findUniqueOrThrow: vi.fn(async () => ({
-        id: run.taskId,
-        prompt: "Use @Private recipe and @Rakazo and @Grill Me",
-      })),
-    },
+
     connection: { findMany: vi.fn(async () => []) },
     userModelPreference: { findFirst: vi.fn(async () => null) },
     userModelRoleChoice: { findMany: vi.fn(async () => []) },

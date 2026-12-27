@@ -109,7 +109,13 @@ describe("parking a run until its bot's computer is released", () => {
     const updateMany = vi.fn(async () => ({ count: 1 })).mockResolvedValueOnce({ count: 0 });
     const enqueue = vi.fn(async () => undefined);
     return {
-      deps: { prisma: { run: { updateMany } }, jobs: { enqueue } } as unknown as ExecutorDeps,
+      deps: {
+        prisma: {
+          $transaction: async (fn: (tx: unknown) => unknown) =>
+            fn({ run: { updateMany }, attempt: { updateMany: vi.fn() } }),
+        },
+        jobs: { enqueue },
+      } as unknown as ExecutorDeps,
       updateMany,
       enqueue,
     };
@@ -198,6 +204,7 @@ describe("requeueing an interrupted run", () => {
       $queryRaw: vi.fn(async (strings: TemplateStringsArray) =>
         strings.join("").includes("FROM bots") ? [bot] : [{ id: "thread-1" }],
       ),
+      attempt: { updateMany: vi.fn() },
       run: { updateMany, findUnique: vi.fn(async () => row) },
       thread: { update: vi.fn(async () => ({ nextEventSeq: 1 })) },
       event: { create: vi.fn(async () => ({ seq: 1 })) },
@@ -442,6 +449,7 @@ describe("retrying a run whose setup failed", () => {
     }));
     const deps = {
       prisma: {
+        $transaction: async (fn: (tx: unknown) => unknown) => fn(deps.prisma),
         run: { updateMany: requeueRun },
         attempt: { update: recordAttempt, findMany: priorAttempts },
         bot: { findUnique: vi.fn(options.findBot ?? (async () => ({ name: "Chief" }))) },

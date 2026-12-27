@@ -206,22 +206,12 @@ async function ensureSpawnRun(
         blocks: [{ kind: "text", text: input.prompt }],
         runId: input.sourceRunId,
       });
-      const task = await tx.task.create({
-        data: {
-          spaceId: input.spaceId,
-          botId: input.botId,
-          threadId: input.threadId,
-          userId: input.userId,
-          prompt: input.prompt,
-          status: "queued",
-        },
-      });
       return tx.run.create({
         data: {
           spaceId: input.spaceId,
           botId: input.botId,
           threadId: input.threadId,
-          taskId: task.id,
+          prompt: input.prompt,
           userId: input.userId,
           status: "queued",
           trigger: "spawn",

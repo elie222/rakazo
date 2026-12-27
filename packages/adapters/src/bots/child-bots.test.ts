@@ -260,7 +260,6 @@ describe("spawned bot archival", () => {
           ...noGroupMemberships(),
           $queryRaw: botQuery([{ userId: "user-1", conversationMode: "shared" }]),
           run: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-          task: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           routine: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           computer: {
@@ -334,7 +333,6 @@ describe("spawned bot archival", () => {
             updateMany: updateRuns,
             findMany: vi.fn().mockResolvedValue([]),
           },
-          task: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
           attempt: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
           externalEffect: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
           message: { findMany: vi.fn().mockResolvedValue([]) },
@@ -801,7 +799,6 @@ describe("destroyBot", () => {
         updateManyAndReturn: vi.fn().mockResolvedValue([{ id: "run-1" }]),
       },
       attempt: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-      task: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       externalEffect: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       message: { findMany: vi.fn(async () => []) },
       secret: { findMany: vi.fn().mockResolvedValue([]), deleteMany: deleteSecrets },
@@ -873,7 +870,6 @@ describe("destroyBot", () => {
       // finished-run ended after the read, so the conditional cancel leaves it out.
       const cancelRuns = vi.fn().mockResolvedValue([{ id: "group-run" }]);
       const cancelAttempts = vi.fn().mockResolvedValue({ count: 1 });
-      const cancelTasks = vi.fn().mockResolvedValue({ count: 1 });
       const deleteExecutionLeases = vi.fn().mockResolvedValue({ count: 1 });
       const expireExecutionLeases = vi.fn().mockResolvedValue({ count: 1 });
       const updateComputers = vi.fn().mockResolvedValue({ count: 1 });
@@ -948,7 +944,6 @@ describe("destroyBot", () => {
             updateManyAndReturn: cancelRuns,
           },
           attempt: { updateMany: cancelAttempts },
-          task: { updateMany: cancelTasks },
           secret: { findMany: vi.fn().mockResolvedValue([]), deleteMany: vi.fn() },
           chatGroupMember: { deleteMany: deleteMemberships },
           artifact: {
@@ -1034,10 +1029,6 @@ describe("destroyBot", () => {
       expect(cancelAttempts).toHaveBeenCalledWith({
         where: { runId: { in: ["group-run"] }, status: "running" },
         data: { status: "cancelled", finishedAt: expect.any(Date) },
-      });
-      expect(cancelTasks).toHaveBeenCalledWith({
-        where: { id: { in: ["group-task"] } },
-        data: { status: "cancelled" },
       });
       expect(expireExecutionLeases).toHaveBeenCalledWith({
         where: { runId: { in: ["group-run"] } },
@@ -2686,7 +2677,6 @@ describe("archiveBot", () => {
         for (const run of matched) Object.assign(run, data);
         return matched.map(({ id }) => ({ id }));
       });
-      const updateTask = vi.fn().mockResolvedValue({ count: 1 });
       const updateAttempt = vi.fn().mockResolvedValue({ count: 1 });
       const clearCheckpoints = vi.fn().mockResolvedValue({ count: 1 });
       const tx = {
@@ -2696,7 +2686,6 @@ describe("archiveBot", () => {
           updateManyAndReturn: updateRuns,
           findMany: vi.fn(async ({ where }) => runs.filter((run) => where.id.in.includes(run.id))),
         },
-        task: { updateMany: updateTask },
         attempt: { updateMany: updateAttempt },
         externalEffect: { deleteMany: clearCheckpoints },
         message: { findMany: vi.fn().mockResolvedValue([]) },
@@ -2739,10 +2728,6 @@ describe("archiveBot", () => {
       expect(finished.status).toBe(terminalStatus);
       expect(finished.completedAt).toBe(endedAt);
       expect(active.status).toBe("cancelled");
-      expect(updateTask).toHaveBeenCalledExactlyOnceWith({
-        where: { id: { in: ["active-task"] } },
-        data: { status: "cancelled" },
-      });
       expect(updateAttempt).toHaveBeenCalledExactlyOnceWith({
         where: { runId: { in: ["active-run"] }, status: "running" },
         data: { status: "cancelled", finishedAt: expect.any(Date) },
@@ -2784,7 +2769,6 @@ describe("archiveBot", () => {
             .mockResolvedValue([{ id: "run-1", userId: "user-1", spaceId: "workspace-1" }]),
         },
         attempt: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
-        task: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
         secret: { findMany: vi.fn().mockResolvedValue([]), deleteMany: deleteSecrets },
         routine: { updateMany: disableRoutines },
         computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
@@ -2874,7 +2858,6 @@ describe("archiveBot", () => {
       callback({
         ...noGroupMemberships(),
         run: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-        task: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
         routine: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
         computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
         computer: {
@@ -2946,7 +2929,6 @@ describe("archiveBot", () => {
       callback({
         ...noGroupMemberships(),
         run: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-        task: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
         routine: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
         computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
         computer: {
@@ -3068,7 +3050,6 @@ describe("archiveBot", () => {
           ...noGroupMemberships(),
           $queryRaw: botQuery([{ userId: "user-1", conversationMode: "shared" }]),
           run: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-          task: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           routine: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           computer: {

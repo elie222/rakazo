@@ -386,7 +386,15 @@ export async function loadRunRecords(
     run.trigger === "bot_message"
       ? loadBotMessageContext(deps.prisma, run.sourceMessageId)
       : Promise.resolve(undefined),
-    deps.prisma.task.findUniqueOrThrow({ where: { id: run.taskId } }),
+    deps.prisma.run.findUniqueOrThrow({
+      where: { id: run.id },
+      select: {
+        prompt: true,
+        routinePromptLength: true,
+        routinePromptSnapshot: true,
+        routinePromptPluginFree: true,
+      },
+    }),
     loadRunCatalog(deps.prisma, run),
     pinnedTurnModels
       ? Promise.resolve({ main: null, mainRole: undefined })

@@ -176,13 +176,17 @@ describeWithDatabase("API authorization and resource isolation", () => {
       threadId: thread.id,
       userId: actor.userId,
     };
-    const task = await db.task.create({
-      data: { ...target, status: "running", prompt: "Prepare the report." },
-    });
+    const task = {
+      id: crypto.randomUUID(),
+      ...target,
+      status: "running",
+      prompt: "Prepare the report.",
+    };
     const run = await db.run.create({
       data: {
         ...target,
         taskId: task.id,
+        prompt: task.prompt,
         routineId: routine.id,
         trigger: "routine",
         status: "running",
@@ -206,7 +210,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       status: "cancelled",
       completedAt: expect.any(Date),
     });
-    await expect(db.task.findUnique({ where: { id: task.id } })).resolves.toMatchObject({
+    await expect(db.run.findUnique({ where: { taskId: task.id } })).resolves.toMatchObject({
       status: "cancelled",
     });
     await expect(db.attempt.findUnique({ where: { id: attempt.id } })).resolves.toMatchObject({
@@ -274,22 +278,13 @@ describeWithDatabase("API authorization and resource isolation", () => {
     // a key shaped like the owner's. That run must not become the owner's receipt.
     const later = `routine-keys-legacy-${stamp}`;
     const peerThread = await db.thread.findUniqueOrThrow({ where: { botId: peerBot.id } });
-    const task = await db.task.create({
-      data: {
-        spaceId: space.id,
-        botId: peerBot.id,
-        threadId: peerThread.id,
-        userId: peerActor.userId,
-        prompt: "Peer routine",
-        status: "queued",
-      },
-    });
+
     await db.run.create({
       data: {
         spaceId: space.id,
         botId: peerBot.id,
         threadId: peerThread.id,
-        taskId: task.id,
+        prompt: "Peer routine",
         userId: peerActor.userId,
         status: "queued",
         trigger: "routine",
@@ -1245,23 +1240,13 @@ describeWithDatabase("API authorization and resource isolation", () => {
     const ownerThread = await db.thread.findUniqueOrThrow({
       where: { botId: ownerBot.id },
     });
-    const ownerTask = await asSystem(handles.prisma).task.create({
-      data: {
-        spaceId: ownerActor.spaceId,
-        userId: ownerActor.userId,
-        botId: ownerBot.id,
-        threadId: ownerThread.id,
-        prompt: "owner prompt",
-        status: "waiting_input",
-      },
-    });
     const ownerRun = await asSystem(handles.prisma).run.create({
       data: {
         spaceId: ownerActor.spaceId,
         userId: ownerActor.userId,
         botId: ownerBot.id,
         threadId: ownerThread.id,
-        taskId: ownerTask.id,
+        prompt: "owner prompt",
         status: "waiting_input",
         trigger: "user",
       },
