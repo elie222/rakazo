@@ -178,10 +178,10 @@ export function DashboardPage() {
               }}
               className="grid w-full grid-cols-2"
             >
-              <ToggleGroupItem value="pending" className="text-xs">
+              <ToggleGroupItem value="pending" className="text-meta">
                 {pendingCount > 0 ? t`Pending (${pendingCount})` : t`Pending`}
               </ToggleGroupItem>
-              <ToggleGroupItem value="resolved" className="text-xs">
+              <ToggleGroupItem value="resolved" className="text-meta">
                 <Trans>Resolved</Trans>
               </ToggleGroupItem>
             </ToggleGroup>
@@ -244,12 +244,12 @@ export function DashboardPage() {
                             />
                             <span className="truncate">{item.botName}</span>
                           </span>
-                          <span className="shrink-0 text-xs text-muted-foreground">
+                          <span className="shrink-0 text-meta text-muted-foreground">
                             {formatDashboardCardAge(item.createdAt)}
                           </span>
                         </div>
                         <p className="line-clamp-2 text-body text-foreground">{item.title}</p>
-                        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <div className="flex items-center gap-1.5 text-meta text-muted-foreground">
                           <span>{dashboardTriggerLabel(item.trigger)}</span>
                           <span aria-hidden="true">/</span>
                           <span>{dashboardKindLabel(item.kind)}</span>
@@ -409,7 +409,7 @@ function DashboardDetailPane({
               <span className="truncate text-body font-semibold text-foreground">
                 {item.groupName ?? item.botName}
               </span>
-              <span className="shrink-0 text-xs text-muted-foreground">
+              <span className="shrink-0 text-meta text-muted-foreground">
                 {dashboardTriggerLabel(item.trigger)}
               </span>
             </div>
