@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - ChatGPT Live can be connected in Voice settings without an OpenAI API key, GPT Live on ChatGPT sign-ins defaults to GPT Live 1.2, and realtime voice providers accept any call model ID.
 - ChatGPT connections support Daybreak, with a **Daybreak** toggle for accounts that have it.
 - Open a reply preview to read its conversation as a thread and keep chatting there.
+- Email approval cards are editable for every email, including connected Gmail, Outlook and other email apps, with **Cc**, **Bcc** and several **To** recipients.
 - Trial users who hit the media generation limit get a **Start plan now** card in chat.
 - **Android:** Google Play trial subscribers can tap **Start plan now** in Billing to start their paid plan right away.
 
