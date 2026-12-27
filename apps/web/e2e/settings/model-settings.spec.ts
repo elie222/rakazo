@@ -310,6 +310,11 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
       LOCAL_MODEL_ID,
     );
     await captureScreenshot(page, testInfo, "openai-compatible-connected");
+    let modelTests = 0;
+    await page.route("**/rpc/models/testCompatibleModel", (route) => {
+      modelTests++;
+      return route.fulfill({ json: { json: "tool" } });
+    });
     // A model's own settings open from its row: this endpoint's model thinks.
     await page
       .getByTestId("model-role-main")
@@ -319,11 +324,24 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
     await page.getByRole("menuitem", { name: "Manage model", exact: true }).click();
     const modelSettings = page.getByTestId("model-settings-page");
     await expect(modelSettings).toContainText(LOCAL_MODEL_ID);
+    const testModel = modelSettings.getByRole("button", { name: "Test model", exact: true });
+    await testModel.click();
+    const confirmation = page.getByRole("alertdialog", { name: "Test model?" });
+    await expect(confirmation).toBeVisible();
+    await captureScreenshot(page, testInfo, "model-test-confirmation");
+    await confirmation.getByRole("button", { name: "Cancel" }).click();
+    await expect(confirmation).toBeHidden();
+    expect(modelTests).toBe(0);
+    await testModel.click();
+    await confirmation.getByRole("button", { name: "Test model", exact: true }).click();
+    await expect(modelSettings).toContainText("The model returned a valid tool call.");
+    expect(modelTests).toBe(1);
     await chooseOption(
       modelSettings.getByRole("combobox", { name: "Thinking", exact: true }),
       "Max",
     );
     await modelSettings.getByLabel("Context limit").fill("200000");
+    await expect(testModel).toBeHidden();
     await modelSettings.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
     await captureScreenshot(page, testInfo, "model-settings-page");
