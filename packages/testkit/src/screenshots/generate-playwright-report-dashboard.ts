@@ -17,7 +17,7 @@ import { MAX_PNG_SCREENSHOT_BYTES, validatePngScreenshot } from "./png-validatio
 
 const [historyPath, historyEntryPath, testResultsPath, galleryPath, baselineManifestPath] =
   process.argv.slice(2);
-const MAX_ARTIFACT_ENTRIES = 2_000;
+const MAX_ARTIFACT_ENTRIES = 6_000;
 const MAX_ARTIFACT_DEPTH = 12;
 
 if (!historyPath || !historyEntryPath || !testResultsPath || !galleryPath) {
