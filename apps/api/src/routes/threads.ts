@@ -64,6 +64,7 @@ import {
   canReadThreadBlocks,
   createThreadRunClassifier,
   loadMessagePage,
+  loadReplyChain,
   loadWaitingAskMessages,
   shouldForwardBackgroundThreadEvent,
   shouldForwardPeerThreadEvent,
@@ -296,6 +297,12 @@ export function threadsRoutes(ctx: RouterContext) {
         return report && revision && /^[0-9a-f]{7,40}$/.test(revision)
           ? `${report}\nRevision: ${revision.slice(0, 12)}`
           : report;
+      }),
+      replies: authed.threads.replies.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input, {
+          includeArchived: true,
+        });
+        return loadReplyChain(deps.prisma, threadId, input.messageId, input.before);
       }),
       pins: authed.threads.pins.handler(async ({ context, input }) => {
         const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input, {

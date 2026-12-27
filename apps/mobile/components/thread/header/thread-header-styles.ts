@@ -25,6 +25,7 @@ export function createThreadHeaderStyles() {
       ...typeScale.cardTitle,
       color: tokens.foreground,
     },
+    replies: { ...typeScale.footnote, color: tokens.mutedForeground },
     headerActions: {
       flexDirection: "row",
       alignItems: "center",

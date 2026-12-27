@@ -1,0 +1,288 @@
+namespace bloodbot
+
+priv fn bubble(mut v: ui.View<Msg>, t: Theme, key: str, body: str, user: bool, max: f32, id: str) {
+    if body.is_empty() { return }
+    let font = ui.Font.sized(15.0, ui.FACE_REGULAR)
+    let wide = body.len()>90 || body.contains("\n")
+    let width = if wide { max } else { std.num.min(max, v.measure_text(body, font)+36.0) }
+    let row = v.open_row(key, ui.Box { justify: if user { .End } else { .Start } })
+    let b = v.open_col("bubble", ui.Box { w: .Fixed(width), pad: ui.Insets.xy(16.0, 12.0), style: fill(mut v, if user { t.user } else { t.raised }, 19.0) })
+    if !id.is_empty() { v.on_click(click("options:$id", "Message options")) }
+    if !user && (body.contains("|") && body.contains("\n") || body.starts_with("## ") || body.starts_with("### ") || body.starts_with("# ") || body.contains("\n#") || body.contains("\n- ") || body.starts_with("- ") || body.contains("```") || body.starts_with("> ")) {
+        formatted(mut v, t, body,width-32.0)
+    } else { v.text_box("content", body, .Fill, .Hug, v.style(ui.Style { font, color: .Some(t.ink) })) }
+    v.end(move b)
+    v.end(move row)
+}
+
+priv fn choices(mut v: ui.View<Msg>, t: Theme, s: State, row: std.json.Value, block: std.json.Value, max:f32) {
+    let run = field(row, "runId")
+    let actions = get(block, "actions")
+    let live=s.waiting.contains(run) && field(block,"status")!="answered" && !(get(block,"expired").as_bool() ?? false)
+    if !live || actions.len()==0 || field(block,"input")=="secret" {
+        bubble(mut v,t,"request",field(block,"text"),false,max,field(row,"id"))
+        if !live {
+            let answer=field(block,"answer")
+            for i in 0..actions.len() {
+                let choice=actions.at(i) ?? .Null
+                if !answer.is_empty() && field(choice,"id")==answer {
+                    let label=if field(block,"approvalEffectId").is_empty() {field(choice,"label")} else {match answer {
+                        "allow" => "Allowed once"
+                        "always" => "Always allowed"
+                        "deny" => "Denied"
+                        _ => field(choice,"label")
+                    }}
+                    text(mut v,"decision",label,13.0,1,t.muted)
+                    break
+                }
+            }
+            return
+        }
+    }
+    if field(block, "input") == "secret" {
+        text(mut v, "private", "Open Rakazo to provide a secret.", 13.0, 0, t.muted)
+        return
+    }
+    if actions.len()==0 {return}
+    let width=std.num.min(460.0f32,max)
+    let panel = v.open_col("options", ui.Box { w: .Fixed(width), gap: 10.0, pad: ui.Insets.xy(16.0, 14.0), style: fill(mut v, t.raised, 18.0) })
+    card_text(mut v,"question",field(block,"text"),t.ink,true)
+    let detail = approval_detail(field(block, "detail"))
+    if !detail.is_empty() { v.text_box("detail", detail, .Fill, .Hug, v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(13.0, 0) })) }
+    let effect = field(block, "approvalEffectId")
+    let extra = if effect.is_empty() { "" } else { ",\"approvalEffectId\":${quote(effect)}" }
+    let id = field(row, "id")
+    let multiple = get(block, "multiple").as_bool() ?? false
+    let used=0.0f32
+    for k in 0..actions.len() {
+        used+=v.measure_text(field(actions.at(k) ?? .Null,"label"),ui.Font.sized(14.0,1))+34.0
+    }
+    let inline=(!multiple && !effect.is_empty() && used<width-32.0)
+    let buttons=if inline {v.open_row("controls",ui.Box {gap:8.0,justify:.End})} else {v.open_col("controls",ui.Box {gap:6.0})}
+    let picked: Vec<str> = []
+    for k in 0..actions.len() {
+        let choice = actions.at(k) ?? .Null
+        let answer = field(choice, "id")
+        if multiple {
+            let key = "$id-$answer"
+            let selected = s.picks.lookup(key) ?? false
+            let label = field(choice, "label")
+            if selected { picked.push(answer.clone()) }
+            button(mut v, t, "toggle:$key", if selected { "✓  $label" } else { label.clone() }, false)
+            continue
+        }
+        let args = "${target(s)},\"runId\":${quote(run)},\"messageId\":${quote(id)},\"answer\":${quote(answer)}$extra"
+        if inline {card_button(mut v,t,"choice:$args",field(choice,"label"),k==0)}
+        else {button(mut v, t, "choice:$args", field(choice, "label"), k == 0)}
+    }
+    if !picked.is_empty() {
+        let args = "${target(s)},\"runId\":${quote(run)},\"messageId\":${quote(id)},\"answer\":{\"selectedIds\":${std.json.encode(picked)}}$extra"
+        button(mut v, t, "choice:$args", "Submit choices", true)
+    }
+    v.end(move buttons)
+    v.end(move panel)
+}
+
+priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
+    let list = v.open_scroll("history", ui.Box { h: .Fill, gap: 12.0, pad: ui.Insets {left:pad+4.0,right:pad+4.0,top:104.0,bottom:if s.members.len()>0 || !s.reply.is_empty() || !s.attachment.is_empty() {132.0} else {94.0}} })
+    if !s.older.is_empty() { button(mut v, t, "older", "Earlier messages", false) }
+    if s.rows.is_empty() && !s.busy && s.guide.steps.len()==0 {
+        let blank = v.open_col("empty", ui.Box { h: .Fixed(v.height()-192.0), align: .Center, justify: .Center, gap: 14.0 })
+        avatar(mut v, s, s.index, 66.0)
+        text(mut v, "hint", "Message ${s.title}", 22.0, 2, t.ink)
+        v.end(move blank)
+    }
+    if !s.rows.is_empty() {
+        let date = v.open_row("date", ui.Box { justify: .Center })
+        text(mut v, "time", s.date, 12.0, 0, t.muted)
+        v.end(move date)
+    }
+    for i in 0..s.rows.len() {
+        let row = s.rows[i]
+        let blocks = get(row, "blocks")
+        let user = field(row, "role") == "user"
+        let item = v.open_col_ix(i, ui.Box { gap: 7.0 })
+        if !user && s.members.len()>0 {
+            let sender = field(row, "botId")
+            for k in 0..s.members.len() {
+                let member = s.members.at(k) ?? .Null
+                if field(member, "botId") != sender { continue }
+                let who = v.open_row("author", ui.Box { align: .Center, gap: 6.0 })
+                avatar(mut v, s, bot_index(s, sender), 22.0)
+                text(mut v, "name", field(member, "name"), 13.0, 1, speaker_color(s,bot_index(s,sender)))
+                v.end(move who)
+            }
+        }
+        let parent = field(get(row, "replyPreview"), "text")
+        if !parent.is_empty() {
+            let quote = v.open_row("quote", ui.Box { justify: if user { .End } else { .Start } })
+            text(mut v, "source", elide(mut v, "↳ $parent", max, 13.0), 13.0, 0, t.muted)
+            v.end(move quote)
+        }
+        for j in 0..blocks.len() {
+            let block = blocks.at(j) ?? .Null
+            let kind = field(block, "kind")
+            if kind=="steps" && !s.settings.activity {continue}
+            let part = v.open_col_ix(j, ui.Box { gap: 7.0 })
+            if kind == "file" || kind == "image" {
+                let file = v.open_row("file", ui.Box { justify: if user { .End } else { .Start } })
+                let holder = v.open_col("holder", ui.Box { w: .Fixed(240.0) })
+                button(mut v, t, "file:${field(block,"artifactId")}", field(block, "name"), false)
+                v.end(move holder)
+                v.end(move file)
+            } else if kind == "steps" {
+
+                let steps = get(block, "steps")
+                for k in 0..steps.len() {
+                    let step = steps.at(k) ?? .Null
+                    let line = v.open_row_ix(k, ui.Box { gap: 6.0, align: .Center })
+                    v.system_symbol("tool", "hammer", 14.0, 12.0, 1, .Color { color: t.muted })
+                    text(mut v, "title", field(step, "label"), 13.0, 1, t.muted)
+                    v.end(move line)
+                }
+            } else if !user && kind=="computer" {
+                computer_card(mut v,s,t,row,block,max)
+            } else if !user && kind=="tool_question" {
+                question_card(mut v,s,t,row,block,max)
+            } else if kind=="ask" {
+                choices(mut v,t,s,row,block,max)
+            } else if !user && (kind=="mcp_approval" || kind=="app_connect") {
+                connection_card(mut v,s,t,row,block,std.num.max(max,190.0f32))
+            } else {
+                bubble(mut v, t, "text", field(block, "text"), user, max, field(row, "id"))
+            }
+            v.end(move part)
+        }
+        if !s.selected.is_empty() && s.selected == field(row, "id") {
+            let tools = v.open_row("tools", ui.Box { gap: 6.0, justify: if user { .End } else { .Start } })
+            icon(mut v, t, "reply", "Reply", "arrowshape.turn.up.left", false)
+            icon(mut v, t, "copy", "Copy", "doc.on.doc", false)
+            v.end(move tools)
+        }
+        v.end(move item)
+    }
+    if s.busy {
+        let visible=false
+        if s.settings.stream {
+            for reply in s.replies {
+                if reply.text.is_empty() {continue}
+                bubble(mut v,t,"stream:${reply.run}",reply.text,false,max,"")
+                visible=true
+            }
+        }
+        if !visible {text(mut v,"working","Working…",14.0,0,t.muted)}
+    }
+    if !s.failed.is_empty() {
+        text(mut v, "error", "Couldn’t finish this reply.", 14.0, 0, t.muted)
+        if s.retryable { button(mut v, t, "retry", "Retry reply", false) }
+    }
+    v.end(move list)
+}
+
+priv fn chat(mut v: ui.View<Msg>, s: State, t: Theme) {
+    let side=rail_visible(s,v.width())
+    let width=v.width()-(if side {rail_width(v.width())} else {0.0})-(if s.inspector.open || s.organize.mode=="group" {panel_width(v.width())} else {0.0})
+    let pad=std.num.max(24.0f32,(width-860.0)/2.0)
+    let body=v.open_stack("chat",ui.Box {h:.Fill})
+    if s.work.panel.is_empty() || s.work.panel=="apps" {history(mut v,s,t,(width-2.0*pad)*(if width<480.0 {0.65} else {0.82}),pad)}
+    else {
+        let area=v.open_col("work",ui.Box {h:.Fill,pad:ui.Insets {top:62.0,bottom:90.0,left:pad,right:pad}})
+        workspace(mut v,s,t,width-2.0*pad)
+        v.end(move area)
+    }
+    let head=v.open_row("head",ui.Box {align:.Center,justify:.Center,pad:ui.Insets.xy(12.0,8.0)})
+    let badge=v.open_row("badge",ui.Box {w:.Hug,h:.Fixed(36.0),align:.Center,gap:8.0,pad:ui.Insets {left:8.0,right:16.0,top:0.0,bottom:0.0},style:glass(mut v,s.dark,18.0)})
+    v.on_click(click("inspector","Chat details"))
+    chat_face(mut v,s,s.index,24.0)
+    text(mut v,"name",elide(mut v,s.title,width-160.0,15.0),15.0,1,t.ink)
+    v.end(move badge)
+    v.end(move head)
+    let actions=v.open_row("actions",ui.Box {pad:ui.Insets.xy(20.0,8.0)})
+    if !side {glass_icon(mut v,s,t,"sidebar","Show sidebar","sidebar.left")}
+    v.space()
+    if s.members.len()==0 && !s.inspector.open {glass_icon(mut v,s,t,"computer","Open computer","desktopcomputer")}
+    v.end(move actions)
+    let bottom=v.open_col("bottom",ui.Box {h:.Fill,justify:.End,pad:ui.Insets.xy(pad,24.0),gap:8.0})
+    if !s.error.is_empty() { text(mut v, "error", s.error, 13.0, 0, ui.Color.srgb(212, 70, 68, 1.0)) }
+    if !s.attachment.is_empty() {
+        let info = v.open_row("attachment", ui.Box { align: .Center, gap: 8.0 })
+        icon(mut v, t, "remove", "Remove file", "xmark", false)
+        text(mut v, "file", s.filename, 13.0, 1, t.muted)
+        v.end(move info)
+    }
+    if !s.reply.is_empty() {
+        let context = v.open_row("reply", ui.Box { align: .Center, gap: 6.0 })
+        icon(mut v, t, "unquote", "Cancel reply", "xmark", false)
+        text(mut v, "quote", elide(mut v, "Replying to  ·  ${s.quote_text}", width-2.0*pad-48.0, 13.0), 13.0, 1, t.muted)
+        v.end(move context)
+    }
+    if s.members.len()>0 && (s.mentioning || !s.mention.is_empty()) {
+        let people = v.open_row("members", ui.Box { align: .Center, gap: 6.0 })
+        let used = 0.0f32
+        for j in 0..s.members.len() {
+            let member = s.members.at(j) ?? .Null
+            let id = field(member, "botId")
+            let name = field(member, "name")
+            let sel = s.mention == id
+            if !s.mention.is_empty() && !sel { continue }
+            let size = std.num.min(160.0f32, v.measure_text(name, ui.Font.sized(13.0, 1))+58.0)
+            if used+size>width-2.0*pad { break }
+            used += size+6.0
+            let chip = v.open_row_ix(j, ui.Box { w: .Fixed(size), h: .Fixed(30.0), align: .Center, justify: .Center, gap: 5.0, style: fill(mut v, if sel { t.active } else { t.raised }, 15.0) })
+            v.on_click(if sel { click("untarget", "Clear mention") } else { click("mention:$id", "@$name") })
+            avatar(mut v, s, bot_index(s, id), 19.0)
+            text(mut v, "bot", elide(mut v, "@$name", size-38.0, 13.0), 13.0, 1, t.ink)
+            if sel { text(mut v, "x", "×", 13.0, 1, t.muted) }
+            v.end(move chip)
+        }
+        v.end(move people)
+    }
+    let composer = v.open_row("composer", ui.Box { h: .Fixed(52.0), align: .Center, pad: ui.Insets.xy(9.0, 6.0), gap: 6.0, style: glass(mut v,s.dark,26.0) })
+    let add=v.open_row("pick",ui.Box {w:.Fixed(32.0),h:.Fixed(32.0),align:.Center,justify:.Center,style:v.style(ui.Style {bg:.Some(t.raised),radius:16.0,border_w:1.0,border:.Some(t.ink.with_alpha(0.11)),hover_bg:.Some(t.active)})})
+    v.on_click(click("attach","Attach file"))
+    glyph(mut v,s,t,"plus")
+    v.end(move add)
+    v.field("message","Message ${s.title}",s.draft,ui.FieldSpec {style:v.style(ui.Style {font:ui.Font.sized(15.0,0),bg:.Some(ui.Color.srgb(0,0,0,0.0)),color:.Some(if s.draft.is_empty() {t.muted} else {t.ink}),pad:ui.Insets.xy(8.0,6.0)})},|move x:str| {Msg {key:"draft",label:move x}})
+    v.on_key(.Enter,ui.Mods {cmd:!s.settings.send_enter},click("send","Send"))
+    if s.members.len()>0 && s.mention.is_empty() {icon(mut v,t,"mentions","Mention a bot","at",false)}
+    if s.busy { icon(mut v, t, "stop", "Stop", "stop.fill", true) }
+    else { icon(mut v, t, "send", "Send", "arrow.up", !s.draft.is_empty() || !s.attachment.is_empty()) }
+    v.end(move composer)
+    v.end(move bottom)
+    v.end(move body)
+}
+
+// Keep the original message intact for quoting and copying.
+priv fn formatted(mut v: ui.View<Msg>, t: Theme, body: str,width:f32) {
+    let code = false
+    let lines = body.split("\n")
+    let next=0u64
+    for i in 0..lines.len() {
+        if i<next {continue}
+        let line = lines[i].clone()
+        if line.starts_with("```") { code = !code; continue }
+        if !code && parse_table(lines,i) is .Some(tab) {
+            let block=v.open_col_ix(i,ui.Box {})
+            draw_table(mut v,t,tab,width)
+            v.end(move block)
+            next=tab.next
+            continue
+        }
+        let pt = 15.0f32
+        let face = 0u8
+        let ink = t.ink
+        if code { face = ui.FACE_MONO; pt = 13.0 }
+        else if line.starts_with("# ") || line.starts_with("## ") || line.starts_with("### ") {
+            let at = if line.starts_with("# ") { 2u64 } else if line.starts_with("## ") { 3u64 } else { 4u64 }
+            line = line[at..line.len()].clone()
+            face = 2
+            pt = 17.0
+        } else if line.starts_with("- ") { line = "•  ${line[2..line.len()]}" }
+        else if line.starts_with("> ") { ink = t.muted; line = "│  ${line[2..line.len()]}" }
+        let part = v.open_col_ix(i, ui.Box { pad: ui.Insets.xy(0.0, if line.is_empty() { 4.0 } else { 2.0 }) })
+        if !line.is_empty() {
+            v.text_box("line", line, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(pt, face), color: .Some(ink) }))
+        }
+        v.end(move part)
+    }
+}
