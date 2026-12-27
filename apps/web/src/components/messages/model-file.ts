@@ -41,7 +41,7 @@ export const MODEL_PREVIEW_MAX_BYTES = 25 * 1024 * 1024;
 const MAX_COST = 15_000_000;
 /** The OBJ loader keeps its numbers in plain lists before it packs them. */
 const OBJ_CORNER_COST = 3;
-const PIXELS_PER_CORNER = 25;
+const PIXELS_PER_CORNER = 15;
 /** A program the graphics card must build. Real files need up to 29, and 40 fit. */
 const KIND_COST = 375_000;
 /** Points a part goes over between the first and last it names, for each corner that costs as much. */

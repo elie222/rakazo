@@ -10,6 +10,7 @@ import {
   Raycaster,
   Scene,
   Sphere,
+  Texture,
   Vector2,
   Vector3,
   WebGLRenderer,
@@ -54,11 +55,11 @@ const ARROWS: Record<string, [number, number] | undefined> = {
 export type ModelView = Awaited<ReturnType<typeof openModelView>>;
 
 /**
- * Has the graphics card build the programs of a scene. Without a card each can take a moment, on its
- * first use only, so one shape of each kind is drawn alone, one pixel large, and the page answers in
- * between: it can be closed meanwhile.
+ * Hands the graphics card a model bit by bit: each picture, then a shape of each kind, drawn one pixel
+ * large, for the card builds a program when it is first used. Without a card this takes a while, so
+ * the page answers in between and the viewer can be closed.
  */
-async function buildPrograms(
+async function prepare(
   renderer: WebGLRenderer,
   model: Object3D,
   scene: Scene,
@@ -67,22 +68,38 @@ async function buildPrograms(
 ) {
   await renderer.compileAsync(scene, camera);
   const shapes: Object3D[] = [];
-  model.traverse((part) => isShape(part) && shapes.push(part));
+  // Textures of one picture share what the card is given.
+  const pictures = new Map<unknown, Texture>();
+  model.traverse((part) => {
+    if (!isShape(part)) return;
+    shapes.push(part);
+    for (const value of Object.values(part.material))
+      if (value instanceof Texture) pictures.set(value.source, value);
+  });
   const kinds = shapesByKind(model);
   // What stands behind glass is drawn once more, with programs of its own.
   const glass = kinds.filter(({ material }) => "transmission" in material && material.transmission);
+  const steps = [
+    ...[...pictures.values()].map((picture) => () => renderer.initTexture(picture)),
+    ...kinds.map((kind) => () => {
+      const shown = [kind, ...glass.slice(0, 1)];
+      for (const shape of shown) shape.layers.enable(0);
+      renderer.render(scene, camera);
+      for (const shape of shown) shape.layers.disable(0);
+    }),
+  ];
   const gl = renderer.getContext();
   renderer.setSize(1, 1, false);
   for (const shape of shapes) shape.layers.disable(0);
-  for (const kind of kinds) {
-    if (!frame.isConnected) break;
-    const shown = [kind, ...glass.slice(0, 1)];
-    for (const shape of shown) shape.layers.enable(0);
-    renderer.render(scene, camera);
+  let answered = performance.now();
+  for (const step of steps) {
+    step();
     // Asking for a pixel waits until the graphics card is done.
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-    for (const shape of shown) shape.layers.disable(0);
+    if (performance.now() - answered < 50) continue;
     await new Promise((resolve) => setTimeout(resolve));
+    if (!frame.isConnected) break;
+    answered = performance.now();
   }
   for (const shape of shapes) shape.layers.enable(0);
 }
@@ -201,7 +218,7 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
     controls.rotateUp(y * KEY_TURN);
   });
   resetView();
-  await buildPrograms(renderer, model, scene, camera, frame);
+  await prepare(renderer, model, scene, camera, frame);
   controls.addEventListener("change", draw);
   const resized = new ResizeObserver(resize);
   resized.observe(frame);

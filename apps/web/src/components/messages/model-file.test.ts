@@ -358,7 +358,7 @@ it("counts the pictures of a GLB by their size, whatever they are packed into", 
   vi.spyOn(HTMLImageElement.prototype, "src", "set").mockImplementation(function (
     this: HTMLImageElement,
   ) {
-    this.width = this.height = 16_384;
+    this.width = this.height = 8_192;
     queueMicrotask(() => this.dispatchEvent(new Event("load")));
   });
   const withPictures = (count: number) =>
@@ -377,8 +377,8 @@ it("counts the pictures of a GLB by their size, whatever they are packed into", 
         },
       ],
     });
-  await expect(readModel(withPictures(1), "model/gltf-binary")).resolves.toBeDefined();
-  await expect(readModel(withPictures(2), "model/gltf-binary")).rejects.toThrow(ModelTooLargeError);
+  await expect(readModel(withPictures(3), "model/gltf-binary")).resolves.toBeDefined();
+  await expect(readModel(withPictures(4), "model/gltf-binary")).rejects.toThrow(ModelTooLargeError);
 });
 
 it("goes only over what is drawn when many parts share one long list of points", async () => {

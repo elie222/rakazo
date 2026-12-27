@@ -180,6 +180,9 @@ it("draws each kind of shape alone before the whole model, and stops once it is 
   rendered.mockReset();
   await openBoth();
   expect(rendered.mock.calls.flat()).toEqual([1, 1, 2]);
+  // Each drawing now takes long enough for the page to answer in between.
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => (now += 1_000));
   rendered.mockReset().mockImplementation(() => frame.remove());
   await openBoth();
   expect(rendered.mock.calls.flat()).toEqual([1, 2]);
