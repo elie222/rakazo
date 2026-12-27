@@ -101,6 +101,8 @@ test("a retrying computer can be closed and keeps booting without a stale error 
   await held[0]!.fulfill({ response });
   await expect(preview.locator("iframe")).toHaveAttribute("src", screenUrl);
   await expect(close).toHaveCount(0);
+  // A thread refetch still inside the handler would otherwise read a response the closing page disposed.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("the preview shows progress while a running computer's screen connects", async ({

@@ -39,6 +39,8 @@ jobs:
           filter: blob:none
           sparse-checkout: .github
       - id: areas
+        env:
+          HEAD_REF: ${{ github.head_ref }}
         run: bash .github/scripts/changed-areas.sh >> "$GITHUB_OUTPUT"
 
   # Pull requests run these on Depot (.depot/workflows/ci.yml calls the same file), which leaves

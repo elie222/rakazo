@@ -3,8 +3,10 @@ import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  archiveCollection,
   asSystem,
   createDb,
+  pageChangesScope,
   provisionMessagingIdentity,
   runAsSystem,
   runAsTenant,
@@ -13,9 +15,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { getPageSummary, listChatPagePins, pinPage } from "./pages.js";
 import {
   listSidebarPins,
-  pinSidebarPage,
+  pinSidebarTarget,
   reorderSidebarPins,
-  unpinSidebarPage,
+  unpinSidebarTarget,
 } from "./sidebar-pins.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -109,7 +111,7 @@ describe.skipIf(!enabled)("sidebar pins (PostgreSQL)", () => {
         pinned: true,
         chatPinned: true,
       });
-      await unpinSidebarPage(prisma, actor, page.id);
+      await unpinSidebarTarget(prisma, actor, { pageId: page.id });
       expect(await chat()).toEqual([page]);
       await pinPage(prisma, actor, page.id, true);
       await pinPage(prisma, actor, page.id, false, undefined, "chat");
@@ -126,11 +128,13 @@ describe.skipIf(!enabled)("sidebar pins (PostgreSQL)", () => {
     const events = { publishSpaceChange } as never;
 
     await runAsTenant({ spaceId: owner.spaceId, userId: owner.userId }, async () => {
-      const pinA = await pinSidebarPage(prisma, actor, pageA.id, events);
-      const pinB = await pinSidebarPage(prisma, actor, pageB.id, events);
+      const pinA = await pinSidebarTarget(prisma, actor, { pageId: pageA.id }, events);
+      const pinB = await pinSidebarTarget(prisma, actor, { pageId: pageB.id }, events);
+      publishSpaceChange.mockClear();
       // Idempotent pin returns existing row without duplicating.
-      const pinAAgain = await pinSidebarPage(prisma, actor, pageA.id, events);
+      const pinAAgain = await pinSidebarTarget(prisma, actor, { pageId: pageA.id }, events);
       expect(pinAAgain.id).toBe(pinA.id);
+      expect(publishSpaceChange).not.toHaveBeenCalled();
 
       const listed = await listSidebarPins(prisma, actor);
       expect(listed.map((p) => p.page?.title)).toEqual(["Roadmap", "Metrics"]);
@@ -145,18 +149,91 @@ describe.skipIf(!enabled)("sidebar pins (PostgreSQL)", () => {
       );
 
       // Unpin removes the row.
-      await unpinSidebarPage(prisma, actor, pageA.id, events);
+      await unpinSidebarTarget(prisma, actor, { pageId: pageA.id }, events);
       const afterUnpin = await listSidebarPins(prisma, actor);
       expect(afterUnpin.map((p) => p.page?.title)).toEqual(["Metrics"]);
       expect((await getPageSummary(prisma, actor, pageA.id)).pinned).toBe(false);
 
-      // Legacy pinPage also syncs SidebarPin.
+      // Both APIs read and write the same ordered list.
       expect((await pinPage(prisma, actor, pageA.id, true, events)).pinned).toBe(true);
-      const afterLegacyPin = await listSidebarPins(prisma, actor);
-      expect(afterLegacyPin.map((p) => p.page?.title)).toEqual(["Metrics", "Roadmap"]);
+      const afterPagePin = await listSidebarPins(prisma, actor);
+      expect(afterPagePin.map((p) => p.page?.title)).toEqual(["Metrics", "Roadmap"]);
     });
 
     expect(publishSpaceChange).toHaveBeenCalledWith(owner.spaceId, "pins");
+  });
+
+  it("serializes mixed appends and keeps omitted slots during a partial reorder", async () => {
+    const actor = actorFor(owner, "owner@rakazo.test");
+    const a = await createPage(owner, "A");
+    const b = await createPage(owner, "B");
+    const collection = await system.collection.create({
+      data: { spaceId: owner.spaceId, name: "Projects", fields: [], views: [] },
+    });
+    await runAsTenant({ spaceId: owner.spaceId, userId: owner.userId }, async () => {
+      const [first, middle, last] = await Promise.all([
+        pinSidebarTarget(prisma, actor, { pageId: a.id }),
+        pinSidebarTarget(prisma, actor, { collectionId: collection.id }),
+        pinSidebarTarget(prisma, actor, { pageId: b.id }),
+      ]);
+      expect(new Set([first.position, middle.position, last.position]).size).toBe(3);
+      await reorderSidebarPins(prisma, actor, [first.id, middle.id, last.id]);
+      const rows = await reorderSidebarPins(prisma, actor, [last.id, first.id]);
+      expect(rows.map((p) => p.id)).toEqual([last.id, middle.id, first.id]);
+      expect(new Set(rows.map((p) => p.position)).size).toBe(3);
+      await archiveCollection(prisma, actor, collection.id);
+      expect(await prisma.sidebarPin.count({ where: { collectionId: collection.id } })).toBe(0);
+      await expect(
+        pinSidebarTarget(prisma, actor, { collectionId: collection.id }),
+      ).rejects.toMatchObject({ kind: "NOT_FOUND" });
+    });
+  });
+
+  it("shares the final slot across page and collection writers and allows retries at capacity", async () => {
+    const actor = actorFor(owner, "owner@rakazo.test");
+    const scope = { spaceId: owner.spaceId, userId: owner.userId };
+    const pages = await system.page.createManyAndReturn({
+      data: Array.from({ length: 199 }, (_, i) => ({ ...scope, title: String(i) })),
+      select: { id: true },
+    });
+    await system.sidebarPin.createMany({
+      data: pages.map(({ id }, i) => ({ ...scope, pageId: id, position: (i + 1) * 1024 })),
+    });
+    const page = await createPage(owner, "Last");
+    const collection = await system.collection.create({
+      data: { spaceId: owner.spaceId, name: "Last", fields: [], views: [] },
+    });
+    await runAsTenant(scope, async () => {
+      const results = await Promise.allSettled([
+        pinPage(prisma, actor, page.id, true),
+        pinSidebarTarget(prisma, actor, { collectionId: collection.id }),
+      ]);
+      expect(results.filter((r) => r.status === "rejected")).toMatchObject([
+        { reason: { kind: "BAD_REQUEST" } },
+      ]);
+      expect(await prisma.sidebarPin.count({ where: scope })).toBe(200);
+      await pinSidebarTarget(prisma, actor, { pageId: pages[0]!.id });
+    });
+  });
+
+  it("signals the owner once when both page APIs pin the same page", async () => {
+    const actor = actorFor(owner, "owner@rakazo.test");
+    const page = await createPage(owner, "Shared");
+    const publishSpaceChange = vi.fn(async () => {});
+    const events = { publishSpaceChange } as never;
+    await runAsTenant({ spaceId: owner.spaceId, userId: owner.userId }, async () => {
+      await Promise.all([
+        pinPage(prisma, actor, page.id, true, events),
+        pinSidebarTarget(prisma, actor, { pageId: page.id }, events),
+      ]);
+      expect(publishSpaceChange).toHaveBeenCalledTimes(2);
+      expect(publishSpaceChange).toHaveBeenCalledWith(owner.spaceId, "pins");
+      expect(publishSpaceChange).toHaveBeenCalledWith(pageChangesScope(owner.userId), "pages");
+      await unpinSidebarTarget(prisma, actor, { pageId: page.id }, events);
+      publishSpaceChange.mockClear();
+      await pinPage(prisma, actor, page.id, false, events);
+      expect(publishSpaceChange).not.toHaveBeenCalled();
+    });
   });
 
   it("enforces space and user isolation via RLS and access checks", async () => {
@@ -165,22 +242,36 @@ describe.skipIf(!enabled)("sidebar pins (PostgreSQL)", () => {
     const ownerPage = await createPage(owner, "Private plan");
 
     const pin = await runAsTenant({ spaceId: owner.spaceId, userId: owner.userId }, () =>
-      pinSidebarPage(prisma, ownerActor, ownerPage.id),
+      pinSidebarTarget(prisma, ownerActor, { pageId: ownerPage.id }),
     );
 
     await runAsTenant({ spaceId: outsider.spaceId, userId: outsider.userId }, async () => {
       // RLS hides owner's pins from outsider.
       expect(await listSidebarPins(prisma, outsiderActor)).toEqual([]);
       // Outsider cannot pin owner's page.
-      await expect(pinSidebarPage(prisma, outsiderActor, ownerPage.id)).rejects.toMatchObject({
+      await expect(
+        pinSidebarTarget(prisma, outsiderActor, { pageId: ownerPage.id }),
+      ).rejects.toMatchObject({
         kind: "NOT_FOUND",
       });
+      const privateCollection = await system.collection.create({
+        data: {
+          spaceId: outsider.spaceId,
+          name: "Private",
+          memberUserId: owner.userId,
+          fields: [],
+          views: [],
+        },
+      });
+      await expect(
+        pinSidebarTarget(prisma, outsiderActor, { collectionId: privateCollection.id }),
+      ).rejects.toMatchObject({ kind: "NOT_FOUND" });
       // Outsider cannot reorder owner's pin.
       await expect(reorderSidebarPins(prisma, outsiderActor, [pin.id])).rejects.toMatchObject({
         kind: "BAD_REQUEST",
       });
       // Outsider unpinning owner's page does not affect owner's pin.
-      await unpinSidebarPage(prisma, outsiderActor, ownerPage.id);
+      await unpinSidebarTarget(prisma, outsiderActor, { pageId: ownerPage.id });
     });
 
     const stillPinned = await runAsTenant({ spaceId: owner.spaceId, userId: owner.userId }, () =>
