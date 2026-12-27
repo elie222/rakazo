@@ -117,6 +117,8 @@ export async function preloadTopChats({
 
 type UnreadPreloadTarget = {
   target: ChatTarget;
+  /** Optional Space id when warming an unread chat in another Space. */
+  spaceId?: string;
   /** Changes when new activity arrives in this chat (e.g. updatedAt + preview), triggering a background refresh. */
   stamp: string;
 };
@@ -158,7 +160,7 @@ export function useChatPreload({
   const unreadSignature = unreadTargets
     .map(
       (entry) =>
-        `${"groupId" in entry.target ? entry.target.groupId : entry.target.botId}:${entry.stamp}`,
+        `${entry.spaceId ?? spaceId ?? ""}:${"groupId" in entry.target ? entry.target.groupId : entry.target.botId}:${entry.stamp}`,
     )
     .join("|");
   const unreadRef = useRef(unreadTargets);
@@ -167,17 +169,23 @@ export function useChatPreload({
     if (!ready || !spaceId || unreadRef.current.length === 0) return;
     const abort = new AbortController();
     void (async () => {
-      for (const { target, stamp } of unreadRef.current) {
+      for (const { target, spaceId: entrySpaceId, stamp } of unreadRef.current) {
         if (abort.signal.aborted) return;
-        const key = `${spaceId}:${"groupId" in target ? `g:${target.groupId}` : `b:${target.botId}`}`;
+        const targetSpaceId = entrySpaceId ?? spaceId;
+        const key = `${targetSpaceId}:${"groupId" in target ? `g:${target.groupId}` : `b:${target.botId}`}`;
         if (warmedUnreadRef.current.get(key) === stamp) continue;
-        const snap = await prefetchThread(queries, rpc, target, abort.signal, { force: true });
+        const targetQueries =
+          targetSpaceId === spaceId ? queries : spaceQueries(userId ?? null, targetSpaceId);
+        const targetRpc = targetSpaceId === spaceId ? rpc : rpcForSpace(targetSpaceId);
+        const snap = await prefetchThread(targetQueries, targetRpc, target, abort.signal, {
+          force: true,
+        });
         if (abort.signal.aborted) return;
         if (snap) warmedUnreadRef.current.set(key, stamp);
       }
     })();
     return () => abort.abort();
-  }, [ready, spaceId, unreadSignature, queries, rpc]);
+  }, [ready, spaceId, userId, unreadSignature, queries, rpc]);
 
   return useCallback(
     (chatSpaceId: string, target: ChatTarget) => {
