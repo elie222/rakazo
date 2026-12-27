@@ -310,6 +310,55 @@ it.each([
     }),
   ],
   [
+    "GLB that names a part with many bones again and again",
+    "model/gltf-binary",
+    glb(false, {
+      accessors: [threePoints, { ...sparse(3), type: "VEC4" }],
+      ...drawnBy({ attributes: { POSITION: 0, JOINTS_0: 1, WEIGHTS_0: 1 } }),
+      nodes: [{ mesh: 0, skin: 0 }, {}],
+      scenes: [{ nodes: Array(60).fill(0) }],
+      skins: [{ joints: Array(30_000).fill(1) }],
+    }),
+  ],
+  [
+    "GLB that names a node of many children again and again",
+    "model/gltf-binary",
+    glb(false, {
+      accessors: [threePoints],
+      nodes: [{ children: Array(100_000).fill(1) }, { mesh: 0 }],
+      scenes: [{ nodes: Array(1_400).fill(0) }],
+    }),
+  ],
+  [
+    "GLB with very many blend shapes",
+    "model/gltf-binary",
+    glb(false, {
+      accessors: [threePoints],
+      ...drawnBy({ targets: Array(200_000).fill({ POSITION: 0 }) }),
+    }),
+  ],
+  [
+    "GLB whose copies each keep a wide row of colors",
+    "model/gltf-binary",
+    glb(
+      false,
+      {
+        ...inScene(
+          Array(200).fill({
+            mesh: 0,
+            extensions: { EXT_mesh_gpu_instancing: { attributes: { _COLOR_0: 1 } } },
+          }),
+        ),
+        accessors: [threePoints, { ...threePoints, bufferView: 1, count: 2 }],
+        bufferViews: [
+          { buffer: 0, byteLength: 36 },
+          { buffer: 0, byteLength: manyBytes.length, byteStride: manyBytes.length / 2 },
+        ],
+      },
+      manyBytes,
+    ),
+  ],
+  [
     "GLB with very many lights",
     "model/gltf-binary",
     glb(false, {
@@ -476,10 +525,35 @@ it.each([
     "fewer bends than points",
     { accessors: [threePoints, sparse(2)], ...drawnBy({ targets: [{ POSITION: 1 }] }) },
   ],
+  [
+    "more bends than points",
+    { accessors: [threePoints, sparse(4)], ...drawnBy({ targets: [{ POSITION: 1 }] }) },
+  ],
+  [
+    "more bone weights than points",
+    {
+      accessors: [threePoints, { ...sparse(4), type: "VEC4" }],
+      ...drawnBy({ attributes: { POSITION: 0, WEIGHTS_0: 1 } }),
+    },
+  ],
+  [
+    "a sparse list over rows wider than its points",
+    {
+      accessors: [{ ...sparse(2), bufferView: 0 }],
+      bufferViews: [{ buffer: 0, byteLength: 36, byteStride: 16 }],
+    },
+  ],
 ])("refuses a GLB with %s", async (_, changes) => {
   watchRequests();
   const bytes = glb(false, { accessors: [threePoints], ...changes });
   await expect(readModel(bytes, "model/gltf-binary")).rejects.toThrow("GLB holds wrong");
+});
+
+it("leaves out a picture whose address has many commas", async () => {
+  const asked = watchRequests();
+  const uri = `data:image/png,${",".repeat(1_000)}\n`;
+  await readModel(glb(false, { images: [{ uri }] }), "model/gltf-binary");
+  expect(asked).toEqual([]);
 });
 
 it("leaves out what is wrong with a material and keeps the rest of it", async () => {

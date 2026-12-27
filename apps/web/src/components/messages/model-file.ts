@@ -334,7 +334,8 @@ export function fitLights(model: Object3D, { center, radius }: Sphere) {
   const lights: { light: Light; shine: number }[] = [];
   model.traverse((part) => {
     if (!(part instanceof Light)) return;
-    const away = Math.max(radius, part.getWorldPosition(new Vector3()).distanceTo(center));
+    const place = new Vector3().setFromMatrixPosition(part.matrixWorld);
+    const away = Math.max(radius, place.distanceTo(center));
     const shine = part.intensity / (part instanceof DirectionalLight ? 1 : away ** 2);
     lights.push({ light: part, shine });
   });

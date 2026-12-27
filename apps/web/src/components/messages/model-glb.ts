@@ -1,8 +1,11 @@
 /** Ways of packing a GLB that are not read here. */
 const DRACO = "KHR_draco_mesh_compression";
 const PACKED = ["EXT_meshopt_compression", "KHR_meshopt_compression", "KHR_texture_basisu"];
-/** The pictures a GLB may hold. A drawing (SVG) is a program of its own, however small it is. */
-const PICTURE = /^data:image\/(?:png|jpe?g|webp|avif)[;,]/i;
+/**
+ * The pictures a GLB may hold. A drawing (SVG) is a program of its own, however small it is. An
+ * address has one comma; the loader looks at all that follows a comma again for each further one.
+ */
+const PICTURE = /^data:image\/(?:png|jpe?g|webp|avif)(?:;[^,]*)?,[^,]*$/i;
 export const LIGHTS = "KHR_lights_punctual";
 export const COPIES = "EXT_mesh_gpu_instancing";
 export const NUMBERS_IN = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
@@ -243,6 +246,8 @@ function readShown(json: Lists, size: number) {
     if (!one || (one.sparse?.count ?? 0) > one.count) return undefined;
     if (one.bufferView === undefined) return one;
     const { byteLength, byteStride } = bufferViews[one.bufferView]!;
+    // The loader reads a sparse list over wider rows wrongly: all in a row becomes part of the list.
+    if (one.sparse && byteStride && byteStride !== bytesOf(one)) return undefined;
     const offset = one.byteOffset ?? 0;
     // The loader copies whole rows, from the one the first number stands in.
     const from = byteStride ? offset - (offset % byteStride) : offset;
@@ -303,7 +308,8 @@ function readShown(json: Lists, size: number) {
     if (!one) return undefined;
     const points = accessors[one.attributes.POSITION!]!.count;
     const lists = [one.attributes, ...(one.targets ?? [])];
-    return lists.every((list) => countsOf(list).every((count) => count >= points))
+    // The loader goes over whole lists, so a longer one would cost more than the points it is for.
+    return lists.every((list) => countsOf(list).every((count) => count === points))
       ? one
       : undefined;
   };
