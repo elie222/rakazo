@@ -8,8 +8,11 @@ export type SettlePayload = BackgroundJobPayloads["messaging.inbound_settle"];
 const SETTLE_JOB_MARGIN_MS = 60_000;
 
 /** When a message's backup job is due: once its settle budget from `receivedAt` is spent. */
-export function settleJobDueAt(receivedAt: number): Date {
-  return new Date(receivedAt + DIRECT_MESSAGE_SETTLE_BUDGET_MS + SETTLE_JOB_MARGIN_MS);
+export function settleJobDueAt(
+  receivedAt: number,
+  budgetMs = DIRECT_MESSAGE_SETTLE_BUDGET_MS,
+): Date {
+  return new Date(receivedAt + budgetMs + SETTLE_JOB_MARGIN_MS);
 }
 
 /** Records the message's backup job. */

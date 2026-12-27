@@ -369,6 +369,7 @@ export function createRunRuntime(
         jobs: deps.jobs,
         isInstallationActive: isMessagingInstallationActive,
         judge,
+        eventJudge: judge,
       })
     : undefined;
   const executor = createRunExecutor({

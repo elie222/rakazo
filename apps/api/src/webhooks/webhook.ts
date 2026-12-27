@@ -1,18 +1,21 @@
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { AppTriggerService } from "@rakazo/adapters";
-import { startRoutinesForEvent, storedRoutinesStartedBy } from "@rakazo/adapters";
+import {
+  deliverWebhookEvent,
+  findInboundRoutines,
+  formatWebhookPrompt,
+  startRoutinesForEvent,
+  storedRoutinesStartedBy,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 import { spacePaused } from "@rakazo/db";
 import type { Hono } from "hono";
 import { readBoundedBytes } from "../http/http-body.js";
-import { formatWebhookPrompt } from "../messaging/inbound-delivery.prompt.js";
 import { mountAppTriggerWebhookRoutes } from "../triggers/trigger-webhook.js";
 import { mountGithubWebhookRoute } from "./github-webhook.js";
 import type { WebhookDeps, WebhookSecretCache } from "./webhook-inbound.js";
 import {
-  deliverWebhookEvent,
-  findInboundRoutines,
   loadWebhookTarget,
   parseWebhookPayload,
   readableWebhookPayload,
@@ -22,10 +25,7 @@ import {
 } from "./webhook-inbound.js";
 import { hasValidWebhookSignature, hasWebhookSignature } from "./webhook-signature.js";
 
-export {
-  formatUntrustedDeliveryPayload,
-  formatWebhookPrompt,
-} from "../messaging/inbound-delivery.prompt.js";
+export { formatUntrustedDeliveryPayload, formatWebhookPrompt } from "@rakazo/adapters";
 export { createAppTriggerService } from "../triggers/trigger-webhook.js";
 export {
   formatGithubEventPrompt,
@@ -138,12 +138,13 @@ export function mountWebhookHttpRoutes(
           ...batch,
           prompt: formatWebhookPrompt(payload),
           source: "webhook",
+          idempotencyKey,
           ownerChat: true,
         }),
     });
     return webhookDeliveryResponse(
       c,
-      delivery.then(({ started }) => started[0] ?? { ok: true, ignored: true }),
+      delivery.then(({ started }) => started ?? { ok: true, ignored: true }),
     );
   });
 

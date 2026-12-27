@@ -13,8 +13,14 @@ import {
   sanitizeMessagingLabel,
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { accountDeactivated, Prisma, SpaceDeletionInProgressError } from "@rakazo/db";
+import {
+  accountDeactivated,
+  Prisma,
+  SendClaimLostError,
+  SpaceDeletionInProgressError,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import type { RoutineEventJudge } from "../../routines/routine-event-check.js";
 import { openJobText, sealJobText } from "../../runs/wakeups/job-text.js";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
 import {
@@ -26,6 +32,7 @@ import {
   inboundDeliveryClientNonce,
   messagingWakeIdempotencyKey,
 } from "../../webhooks/inbound-delivery.js";
+import { routinesTookMessage, wakeMessageRoutines } from "../message-routines.js";
 import type { MessagingDelivery } from "../messaging-delivery.js";
 import type { OutboundRow } from "../messaging-outbound-queue.js";
 import { messagingMessageClientNonce, messagingMessageReplayNonces } from "./message-nonce.js";
@@ -152,9 +159,10 @@ export async function sealSettleText(
 }
 
 /**
- * The backup for a direct message whose files were still downloading when its process stopped:
- * posts the message with the files that were stored, marks every other one with why it is
- * missing, wakes the bot unless a stop quieted the message, and tells the sender once. A message
+ * The backup for a direct message whose files were still downloading, or whose routines were still
+ * being checked, when its process stopped: takes the files that were stored, marks every other one
+ * with why it is missing, hands the message to the routines that take it or else to the bot, which
+ * wakes unless a stop quieted the message, and tells the sender once. A message
  * that already landed, here or through a message routine, is left as it is. Then the sender's
  * jobs that waited only for it are due now.
  */
@@ -172,7 +180,9 @@ export async function settleInboundMessage(deps: SettleDeps, payload: Payload): 
 type SettleDeps = {
   prisma: PrismaClient;
   events: Pick<ThreadEvents, "sendUserMessage">;
-  jobs: Pick<JobPublisher, "enqueue"> & Pick<JobQueueOrder, "releaseFollowersIn">;
+  jobs: Pick<JobPublisher, "enqueue" | "enqueueIn" | "cancelIn"> &
+    Pick<JobQueueOrder, "releaseFollowersIn">;
+  eventJudge?: RoutineEventJudge;
   delivery: Pick<MessagingDelivery, "record">;
   /** The upload limit the direct path refuses larger files by. */
   maxUploadSizeBytes?: number;
@@ -182,7 +192,14 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
   const { provider, handle } = payload;
   const identity = await deps.prisma.messagingIdentity.findUnique({
     where: { id: payload.identityId },
-    select: { id: true, userId: true, spaceId: true, botId: true },
+    select: {
+      id: true,
+      userId: true,
+      spaceId: true,
+      botId: true,
+      address: true,
+      displayName: true,
+    },
   });
   // Unlinked since, or the person was deactivated: nobody to deliver to.
   if (!identity || (await accountDeactivated(deps.prisma, identity.userId))) return;
@@ -245,6 +262,13 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
       return [unavailableFileLine(attachment.name, reason)];
     });
 
+    const tellMissing = async () => {
+      if (missing.length === 0) return;
+      await deps.delivery.record({ identityId: identity.id }, [
+        filesNotReceivedReply(identity.id, provider, handle),
+      ]);
+    };
+
     // Already landed, from a message routine under its own nonce or from an earlier delivery in
     // the chat that was current then: a mode switch since moves the chat, not the message. A
     // delivery here under the message's nonce is the send's own replay.
@@ -276,7 +300,32 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
     if (!landed) {
       const quiet = await stoppedSince(deps.prisma, identity.id, payload.receivedAt);
       const body = [text, ...missing].filter(Boolean).join("\n");
+      const target = {
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        botId: identity.botId,
+        threadId: thread.id,
+      };
+      const event = {
+        provider,
+        handle,
+        isDirect: true,
+        from: identity.address,
+        fromLabel: identity.displayName,
+        channelName: null,
+        content: text,
+        mediaUrl: null,
+        attachments: payload.attachments,
+      };
       try {
+        const woken =
+          !quiet &&
+          (await wakeMessageRoutines(deps, target, event, {
+            artifacts,
+            unavailable: missing,
+            replyNonces: [messageNonce, ...replayNonces],
+          }));
+        if (woken) return tellMissing();
         const sent = await deps.events.sendUserMessage({
           spaceId: identity.spaceId,
           threadId: thread.id,
@@ -294,20 +343,14 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
           // A stop sent after it: the message joins the chat and starts no turn.
           ...(quiet ? { createRun: false } : {}),
           claim: async (tx) => {
-            if (
-              !(await isLinkedChat(tx, {
-                threadId: thread.id,
-                botId: identity.botId,
-                userId: identity.userId,
-                spaceId: identity.spaceId,
-              }))
-            )
-              throw new OwnerChatMovedError();
-            return true;
+            if (!(await isLinkedChat(tx, target))) throw new OwnerChatMovedError();
+            return !(await routinesTookMessage(tx, target, event));
           },
         });
         if (sent.runId && !quiet) await wakeRun(deps.jobs, sent.runId);
       } catch (error) {
+        // Routines took it meanwhile, from another delivery of it.
+        if (error instanceof SendClaimLostError) return tellMissing();
         if (error instanceof OwnerChatMovedError && allowRetry) {
           const moved = await linkedChatThread(deps.prisma, identity);
           if (moved && moved.id !== thread.id) {
@@ -321,11 +364,7 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
         return;
       }
     }
-    if (missing.length > 0) {
-      await deps.delivery.record({ identityId: identity.id }, [
-        filesNotReceivedReply(identity.id, provider, handle),
-      ]);
-    }
+    await tellMissing();
   };
   await deliver(initialThread, true);
 }

@@ -1,6 +1,6 @@
 import type { MessagingInboundMessage } from "@rakazo/adapter-kit";
 import type { OutboundLane } from "@rakazo/adapters";
-import { isLinkedChat, linkedChatThread, wakeRun } from "@rakazo/adapters";
+import { linkedChatThread, receiveChannelMessage, routineMessage } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
 import { displayName, sanitizeMessagingLabel } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -8,12 +8,10 @@ import {
   accountDeactivated,
   createThreadMessage,
   isSharedBotIdentity,
-  SendClaimLostError,
   spacePaused,
 } from "@rakazo/db";
 import { allowsDirectSignup, droppedWhileDeleting } from "./intake/direct-intake.js";
 import type { IdentityRow, MessagingInboundDeps } from "./messaging-inbound.js";
-import { wakeMessageRoutines } from "./messaging-routine-wakes.js";
 
 /**
  * How far a roster's platform time may run ahead of the server's clock and still count
@@ -258,27 +256,13 @@ export async function handleChannelEvent(
     };
     // One member's Space being deleted must not keep the message from the others.
     try {
-      if (await wakeMessageRoutines(deps, target, event)) continue;
-      // Group runs carry only text; a bare photo would start an empty prompt.
-      if (!event.content.trim()) continue;
-
-      const sent = await deps.events.sendUserMessage({
-        spaceId: identity.spaceId,
-        threadId: thread.id,
-        botId: identity.botId,
-        userId: identity.userId,
-        blocks: [block],
-        prompt,
-        trigger: "messaging",
-        clientNonce: `messaging:${event.provider}:${event.handle}`,
-        // Read again under the bot's lock: a switch to private chats since then keeps it out.
-        claim: (tx) => isLinkedChat(tx, target),
+      await receiveChannelMessage(deps, {
+        target,
+        event: routineMessage(event),
+        // Group runs carry only text; a bare photo would start an empty prompt.
+        ...(event.content.trim() ? { turn: { block, prompt } } : {}),
       });
-      if (sent.runId) {
-        await wakeRun(deps.jobs, sent.runId);
-      }
     } catch (error) {
-      if (error instanceof SendClaimLostError) continue;
       droppedWhileDeleting(error);
     }
   }

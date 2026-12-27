@@ -25,22 +25,20 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
+import type { RoutineEventJudge } from "../../routines/routine-event-check.js";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
-import {
-  inboundDeliveryClientNonce,
-  messagingWakeIdempotencyKey,
-} from "../../webhooks/inbound-delivery.js";
 import { unavailableFileLine } from "../intake/settle-inbound.js";
 import { mentionEditFileKey, teamChatAttachmentNonce, transcriptFiles } from "./team-chat-files.js";
 import type { TeamChatEngagementJudge } from "./team-chat-judge.js";
+import { routineWoken, wakeTeamChatRoutines } from "./team-chat-routines.js";
 
 /** A received message's run starts at once; its backup job takes over after this. */
 export const TEAM_CHAT_ENGAGE_BACKUP_MS = 60_000;
 
 /**
- * How long routine routing owns a message. Past it, with no routine woken, the message's job
- * answers it with the agent. A routine and the agent can never both take it: each claims the
- * message in the transaction that starts its run.
+ * How long the process that received a message has to route it to routines. Past it, the message's
+ * job routes it again. A routine and the agent can never both take it: each claims the message in
+ * the transaction that starts its run.
  */
 export const TEAM_CHAT_ROUTING_MS = 2 * 60_000;
 
@@ -57,6 +55,8 @@ export interface TeamChatDeps {
   events: Pick<ThreadEvents, "sendUserMessage">;
   jobs: Pick<JobPublisher, "enqueue" | "enqueueIn" | "cancel" | "cancelIn">;
   judge?: TeamChatEngagementJudge;
+  /** Checks a message against the description of a routine it would start. */
+  eventJudge?: RoutineEventJudge;
   /** Whether a connected workspace still has the bot installed; unknown ids count as gone. */
   isInstallationActive?: (installationId: string) => Promise<boolean>;
   ambientDebounceMs?: number;
@@ -74,7 +74,7 @@ type Conversation = {
   thread: { id: string } | null;
 };
 
-type TeamChatMessage = {
+export type TeamChatMessage = {
   id: string;
   providerEventId: string;
   kind: string;
@@ -365,7 +365,7 @@ export class TeamChat {
     if (!thread) throw new Error("Team chat conversation has no Rakazo thread");
     // A routine the previous release woke without claiming the message already answers it. Rows
     // it left stay in the database, so this goes only with a migration that settles them.
-    if (await this.routineWoken(message)) {
+    if (await routineWoken(this.deps.prisma, message)) {
       await this.settle(message.id, from, {
         status: "ignored",
         engagementReason: "message_routine_wake",
@@ -476,7 +476,7 @@ export class TeamChat {
 
   /**
    * A message's backup job: the process that received it could not finish, or routine routing
-   * ran out of time without waking a routine.
+   * ran out of time.
    */
   async engageJob(externalMessageId: string): Promise<void> {
     await runAsSystem("answer a team-chat message", async () => {
@@ -500,8 +500,23 @@ export class TeamChat {
       // The previous release's queueing claim, left by a process that stopped mid-way. Rows in this
       // status stay in the database, so this goes only with a migration that settles them.
       else if (message.status === "queueing") await this.startAgentRun(message.id, ["queueing"]);
-      else if (message.status === "deferred") await this.routeToAgent(message.id, message.kind);
+      else if (message.status === "deferred") await this.routeDeferred(message);
     });
+  }
+
+  /** Routes a message as the process that stopped would have: to its routines, or else the agent. */
+  private async routeDeferred(message: TeamChatMessage): Promise<void> {
+    try {
+      const files = await this.storedFiles(message);
+      // One the previous release woke is the agent path's to settle.
+      const woken =
+        !(await routineWoken(this.deps.prisma, message)) &&
+        (await wakeTeamChatRoutines(this.deps, message, files));
+      if (!woken) await this.routeToAgent(message.id, message.kind);
+    } catch (error) {
+      if (!(error instanceof SpaceDeletionInProgressError)) throw error;
+      await this.drop(message.id, ["deferred"]);
+    }
   }
 
   /**
@@ -871,28 +886,6 @@ export class TeamChat {
     const installationId = /^[^~:]+~([^:]+):/.exec(conversation.conversationId)?.[1];
     if (!installationId) return true;
     return (await this.deps.isInstallationActive?.(installationId)) ?? false;
-  }
-
-  private async routineWoken(message: TeamChatMessage): Promise<boolean> {
-    const threadId = message.externalConversation.thread?.id;
-    if (!threadId) return false;
-    const wake = await this.deps.prisma.message.findUnique({
-      where: {
-        threadId_clientNonce: {
-          threadId,
-          clientNonce: inboundDeliveryClientNonce(
-            "messaging",
-            message.externalConversation.botId,
-            messagingWakeIdempotencyKey(
-              message.externalConversation.provider,
-              message.providerEventId,
-            ),
-          ),
-        },
-      },
-      select: { id: true },
-    });
-    return wake !== null;
   }
 
   /** Moves a message on from one of `from`, and removes its backup job once it has. */

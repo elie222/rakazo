@@ -1,28 +1,18 @@
-import type { NormalizedAppTriggerEvent } from "@rakazo/adapter-kit";
-import type { RoutineBatch } from "@rakazo/adapters";
 import {
   AppTriggerService,
   configuredAppTriggerRegistry,
-  formatAppTriggerPrompt,
-  linkedChatThread,
-  startRoutinesForEvents,
+  receiveAppEvents,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { RoutineSubscriptionsSchema } from "@rakazo/contracts";
-import { ClientError, routinesByBot, routinesMatchingAppTrigger } from "@rakazo/core";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  accountDeactivated,
-  runAsTenant,
-  SpaceDeletionInProgressError,
-  spacePaused,
-} from "@rakazo/db";
+import { runAsTenant, SpaceDeletionInProgressError } from "@rakazo/db";
 import type { Hono } from "hono";
 import { z } from "zod";
 import { clientErrorStatus } from "../client-error-status.js";
 import { readBoundedBody } from "../http/http-body.js";
 import type { WebhookDeps } from "../webhooks/webhook-inbound.js";
-import { deliverWebhookEvent, WEBHOOK_MAX_BODY_BYTES } from "../webhooks/webhook-inbound.js";
+import { WEBHOOK_MAX_BODY_BYTES } from "../webhooks/webhook-inbound.js";
 
 type AppTriggerWebhookDeps = Pick<WebhookDeps, "prisma" | "events" | "jobs" | "eventJudge"> & {
   appTriggers: AppTriggerService;
@@ -51,80 +41,6 @@ export function createAppTriggerService(
   });
 }
 
-/** The routines one connected-app event may start, for each bot that has any. */
-async function appEventArrivals(deps: AppTriggerWebhookDeps, event: NormalizedAppTriggerEvent) {
-  if (await accountDeactivated(deps.prisma, event.userId)) return [];
-  if (await spacePaused(deps.prisma, event.spaceId)) return [];
-
-  const matching = async (botId?: string) => {
-    const rows = await deps.prisma.routine.findMany({
-      where: {
-        spaceId: event.spaceId,
-        userId: event.userId,
-        ...(botId ? { botId } : {}),
-        active: true,
-        bot: { userId: event.userId, archivedAt: null },
-        subscriptions: { array_contains: [{ kind: "app" }] },
-      },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: {
-        id: true,
-        botId: true,
-        memberUserId: true,
-        name: true,
-        prompt: true,
-        subscriptions: true,
-        modelProvider: true,
-        modelId: true,
-        thinkingLevel: true,
-      },
-    });
-    const parsed = rows.flatMap((row) => {
-      const subs = RoutineSubscriptionsSchema.safeParse(row.subscriptions);
-      return subs.success ? [{ ...row, subscriptions: subs.data }] : [];
-    });
-    return routinesMatchingAppTrigger(
-      parsed,
-      {
-        provider: event.provider,
-        app: event.app,
-        event: event.event,
-        accountId: event.accountId,
-        ...(event.configHash !== undefined ? { configHash: event.configHash } : {}),
-      },
-      { text: event.summaryText, field: (name: string) => event.fields[name] },
-    );
-  };
-  const byBot = routinesByBot(await matching());
-  const prompt = formatAppTriggerPrompt(event);
-
-  return [...byBot].map(([botId, matched]) => {
-    const bot = { id: botId, spaceId: event.spaceId, userId: event.userId };
-    return {
-      bot,
-      event: {
-        source: "app_trigger" as const,
-        key: event.idempotencyKey,
-        payload: { app: event.app, event: event.event, data: event.payload },
-      },
-      routines: { matched, again: () => matching(botId) },
-      start: async (batch: RoutineBatch<(typeof matched)[number]>) => {
-        const chat = await linkedChatThread(deps.prisma, {
-          botId,
-          spaceId: event.spaceId,
-          userId: event.userId,
-        });
-        if (!chat) return;
-        await deliverWebhookEvent(
-          deps,
-          { bot, threadId: chat.id, memberUserId: chat.memberUserId },
-          { ...batch, prompt, source: "app_trigger", ownerChat: true },
-        );
-      },
-    };
-  });
-}
-
 export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookDeps) {
   app.post("/api/v1/triggers/webhook/:provider", async (c) => {
     const provider = c.req.param("provider")?.trim();
@@ -137,11 +53,7 @@ export function mountAppTriggerWebhookRoutes(app: Hono, deps: AppTriggerWebhookD
         provider,
         body,
         c.req.raw.headers,
-        async (events) => {
-          const arrivals = [];
-          for (const event of events) arrivals.push(...(await appEventArrivals(deps, event)));
-          await startRoutinesForEvents(deps, arrivals);
-        },
+        (events) => receiveAppEvents(deps, events),
       );
 
       if (outcome === "not_found") return c.json({ error: "Not found" }, 404);

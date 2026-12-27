@@ -1,5 +1,3 @@
-import type { BackgroundJobPayloads } from "@rakazo/adapter-kit";
-import { spaceEventCheckJob, spaceEventCheckJobKey } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
   RoutineSubscriptionsSchema,
@@ -25,17 +23,12 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
 import { currentBotMessageHop } from "../messaging/bot-messages.js";
 import { inboundRoutineModelPin } from "../models/model-selection.js";
+import { checkInBackground } from "../routines/event-check-job.js";
 import type { RoutineArrival, RoutineBatch } from "../routines/routine-event-check.js";
-import {
-  eventCheckBudgetMs,
-  needsEventCheck,
-  startRoutinesForEvents,
-} from "../routines/routine-event-check.js";
+import { needsEventCheck, startRoutinesForEvents } from "../routines/routine-event-check.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
-import { openJobText, sealJobText } from "../runs/wakeups/job-text.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import {
   isOwnerChat,
@@ -66,7 +59,7 @@ type SpaceEventDeps = Pick<ExecutorDeps, "prisma" | "jobs" | "events" | "eventJu
 
 type EmitSpaceEventResult = { ok: true; topic: string } | { ok: false; error: string };
 
-type SpaceEventSender = {
+export type SpaceEventSender = {
   spaceId: string;
   botId?: string | null;
   botName: string;
@@ -80,6 +73,8 @@ type SpaceEventInput = {
   deliveryKey: string;
   secrets: readonly string[];
 };
+
+export type StoredSpaceEvent = Omit<SpaceEventInput, "secrets">;
 
 type SpaceEventRoutine = {
   id: string;
@@ -111,14 +106,9 @@ export async function emitSpaceEvent(
   return result;
 }
 
-/** Past the checks' own time, so the backup never races a process still at work on them. */
-const CHECK_JOB_MARGIN_MS = 60_000;
-
 /**
- * Starts the routines of one sender's events. Whoever caused them never waits for a check: when one
- * is due, a sealed backup job is recorded before anything starts, the work runs right here after the
- * return, and the job goes once it is done. After a stopped process the job repeats the events under
- * their own keys, so no routine starts twice.
+ * Starts the routines of one sender's events. Whoever caused them never waits for a check; the
+ * events are then repeated under their own keys if the process stops.
  */
 async function startSpaceEvents(
   deps: SpaceEventDeps,
@@ -128,53 +118,42 @@ async function startSpaceEvents(
   // A refused event, such as one that holds a secret, has no arrivals and is never stored.
   const events = prepared.filter(({ arrivals }) => arrivals.length);
   const arrivals = events.flatMap((event) => event.arrivals);
+  const start = () => startRoutinesForEvents(deps, arrivals);
   const checks = arrivals.filter(needsEventCheck).length;
   if (!checks) {
-    await startRoutinesForEvents(deps, arrivals);
+    await start();
     return;
   }
-  const { spaceId, userId } = sender;
-  const key = events[0]!.input.deliveryKey;
-  const saved: SavedSpaceEvents = {
-    sender,
-    events: events.map(({ input: { topic, data, deliveryKey } }) => ({ topic, data, deliveryKey })),
-  };
-  const place = { key: spaceEventCheckJobKey(key), owner: userId };
-  const text = await sealJobText(deps.prisma, spaceId, place, JSON.stringify(saved));
-  const job = (dueAt: number) =>
-    spaceEventCheckJob({ spaceId, userId, key, text }, new Date(dueAt));
-  await deps.jobs.enqueue(
-    job(Date.now() + eventCheckBudgetMs("space_event", checks) + CHECK_JOB_MARGIN_MS),
-  );
-  void bestEffort(
-    "start space event routines",
-    startRoutinesForEvents(deps, arrivals).then(
-      () => deps.jobs.cancel(place.key),
-      async (error: unknown) => {
-        await deps.jobs.enqueue(job(Date.now()));
-        throw error;
+  await checkInBackground(
+    deps,
+    {
+      owner: sender,
+      key: events[0]!.input.deliveryKey,
+      stored: {
+        kind: "space_event",
+        sender,
+        events: events.map(({ input: { topic, data, deliveryKey } }) => ({
+          topic,
+          data,
+          deliveryKey,
+        })),
       },
-    ),
+      checks,
+    },
+    start,
   );
 }
 
-type SavedSpaceEvents = { sender: SpaceEventSender; events: Omit<SpaceEventInput, "secrets">[] };
-
-/** The backup for Space events a stopped process left undone. */
+/** Repeats Space events a stopped process left undone. */
 export async function repeatSpaceEvents(
   deps: SpaceEventDeps,
-  { spaceId, userId, key, text }: BackgroundJobPayloads["space_event.check"],
+  sender: SpaceEventSender,
+  events: readonly StoredSpaceEvent[],
 ): Promise<void> {
-  // A deleted Space took the key of its events with it.
-  if (!(await deps.prisma.space.count({ where: { id: spaceId } }))) return;
-  const place = { key: spaceEventCheckJobKey(key), owner: userId };
-  const saved = JSON.parse(
-    await openJobText(deps.prisma, spaceId, place, text),
-  ) as SavedSpaceEvents;
   const arrivals: PreparedSpaceEvent["arrivals"] = [];
-  for (const event of saved.events) {
-    // Only events that passed the search for secrets are saved.
-    const prepared = await prepareSpaceEvent(deps, saved.sender, { ...event, secrets: [] });
+  for (const event of events) {
+    // Only events that passed the search for secrets are stored.
+    const prepared = await prepareSpaceEvent(deps, sender, { ...event, secrets: [] });
     arrivals.push(...prepared.arrivals);
   }
   await startRoutinesForEvents(deps, arrivals);
@@ -259,7 +238,7 @@ async function prepareSpaceEvent(
     if (!chat) continue;
 
     const deliver = async (
-      { routines, idempotencyKey, note }: RoutineBatch<SpaceEventRoutine>,
+      { routines, note }: RoutineBatch<SpaceEventRoutine>,
       threadId: string,
       memberUserId: string | null,
     ) => {
@@ -278,14 +257,10 @@ async function prepareSpaceEvent(
         eventPayloadPrompt,
       ].join("\n");
       const blocks: MessageBlock[] = [
-        { kind: "delivery", hop: nextHop, routineIds: eligible.map(({ id }) => id) },
+        { kind: "delivery", hop: nextHop },
         { kind: "text", text: promptText },
       ];
-      const clientNonce = inboundDeliveryClientNonce(
-        "space_event",
-        targetBotId,
-        idempotencyKey ?? eventKey,
-      );
+      const clientNonce = inboundDeliveryClientNonce("space_event", targetBotId, eventKey);
       const pin = inboundRoutineModelPin(eligible);
       const privateOnly = eligible.some((routine) => routine.memberUserId != null);
 

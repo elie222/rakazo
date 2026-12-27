@@ -2174,11 +2174,11 @@ describe("createMessagingInboundHandler DM routing", () => {
     const slack = { ...dmEvent, provider: "slack", from: "U123" };
 
     await handle({ ...slack, handle: "Ev-dm-1", content: "Lunch on Friday?" });
-    expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(deps.sendUserMessage).toHaveBeenCalledTimes(1));
     expect(deps.sendUserMessage.mock.calls[0]?.[0]?.prompt).not.toContain("Run routine");
 
     await handle({ ...slack, handle: "Ev-dm-2", content: "My order never came" });
-    expect(deps.sendUserMessage).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(deps.sendUserMessage).toHaveBeenCalledTimes(2));
     expect(deps.sendUserMessage.mock.calls[1]?.[0]).toMatchObject({
       trigger: "webhook",
       prompt: expect.stringContaining('Run routine "Complaints":\nFile it'),

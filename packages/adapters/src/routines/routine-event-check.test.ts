@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import { eventDeliveryKey, inboundDeliveryClientNonce } from "../webhooks/inbound-delivery.js";
 import type { RoutineBatch, RoutineEventJudge } from "./routine-event-check.js";
 import { startRoutinesForEvent, startRoutinesForEvents } from "./routine-event-check.js";
 
@@ -10,45 +9,24 @@ const plain: Row = { id: "plain", name: "Every event" };
 const complaints: Row = { id: "complaints", name: "Complaints", description: "a complaint" };
 const refunds: Row = { id: "refunds", name: "Refunds", description: "a refund request" };
 
-/** The stored deliveries of "delivery-1", by the number each one took. */
-const stored = (...deliveries: Array<string[] | undefined>) =>
-  new Map(
-    deliveries.map((routineIds, index) => [
-      inboundDeliveryClientNonce("webhook", bot.id, eventDeliveryKey("delivery-1", index)),
-      { id: `message-${index}`, blocks: [{ kind: "delivery", routineIds }] },
-    ]),
-  );
-
 async function send(
   matched: Row[],
   options: {
     fits?: RoutineEventJudge["fits"];
     again?: Row[];
-    delivered?: ReturnType<typeof stored>;
-    /** Another process whose delivery takes the first number a moment earlier. */
-    beaten?: string[];
+    /** The event already started its routines. */
+    delivered?: boolean;
     pausedAt?: Date | null;
     payload?: Record<string, unknown>;
     max?: number;
   } = {},
 ) {
   const fits = vi.fn(options.fits ?? (async () => true));
-  const messages = options.delivered ?? new Map();
-  const start = vi.fn(async ({ routines, idempotencyKey }: RoutineBatch<Row>) => {
-    const nonce = inboundDeliveryClientNonce("webhook", bot.id, idempotencyKey!);
-    const routineIds =
-      (start.mock.calls.length === 1 && options.beaten) || routines.map(({ id }) => id);
-    if (!messages.has(nonce))
-      messages.set(nonce, { id: nonce, blocks: [{ kind: "delivery", routineIds }] });
-    return "run";
-  });
+  const start = vi.fn(async (_batch: RoutineBatch<Row>) => "run");
   const outcome = await startRoutinesForEvent(
     {
       prisma: {
-        message: {
-          findFirst: async ({ where }: { where: { clientNonce: string } }) =>
-            messages.get(where.clientNonce) ?? null,
-        },
+        message: { findFirst: async () => (options.delivered ? { id: "message-1" } : null) },
         space: { findUnique: async () => ({ pausedAt: options.pausedAt ?? null }) },
       } as never,
       eventJudge: { fits },
@@ -77,41 +55,22 @@ describe("startRoutinesForEvent", () => {
     ]);
     expect((await send([complaints], { again: [] })).batches).toEqual([]);
     const paused = await send([plain, complaints], { pausedAt: new Date() });
-    expect(ids(paused.batches)).toEqual([["plain"]]);
+    expect(paused.batches).toEqual([]);
     expect(paused.outcome.paused).toBe(true);
   });
 
-  it("neither checks nor starts a routine again that had the event, only its new neighbour", async () => {
-    const repeat = await send([complaints], {
-      delivered: stored(["complaints"]),
-      fits: async () => false,
+  it("starts all of an event's routines in one delivery, after its check", async () => {
+    const { batches, outcome } = await send([complaints, plain, refunds], {
+      fits: async ({ description }) => description === refunds.description,
     });
-    expect(repeat.fits).not.toHaveBeenCalled();
-    expect(repeat.batches).toEqual([{ routines: [complaints], idempotencyKey: "delivery-1" }]);
-
-    const joined = await send([complaints, refunds], { delivered: stored(["complaints"]) });
-    expect(joined.fits).toHaveBeenCalledOnce();
-    expect(joined.batches).toEqual([
-      { routines: [complaints], idempotencyKey: "delivery-1" },
-      { routines: [refunds], idempotencyKey: eventDeliveryKey("delivery-1", 1) },
-    ]);
+    expect(batches).toEqual([{ routines: [plain, refunds] }]);
+    expect(outcome.started).toBe("run");
   });
 
-  it("takes a delivery that names no routines as one every routine had", async () => {
-    const { fits, batches } = await send([plain, complaints], { delivered: stored(undefined) });
+  it("does not check an event again that already started its routines", async () => {
+    const { fits, batches } = await send([complaints], { delivered: true });
     expect(fits).not.toHaveBeenCalled();
-    expect(batches.map(({ idempotencyKey }) => idempotencyKey)).toEqual([
-      "delivery-1",
-      "delivery-1",
-    ]);
-  });
-
-  it("still starts a routine when another delivery takes its number at the same moment", async () => {
-    const { batches } = await send([plain], { beaten: ["other"] });
-    expect(batches).toEqual([
-      { routines: [plain], idempotencyKey: "delivery-1" },
-      { routines: [plain], idempotencyKey: eventDeliveryKey("delivery-1", 1) },
-    ]);
+    expect(batches).toEqual([{ routines: [complaints] }]);
   });
 
   it("applies its limit after the check, so routines that do not fit crowd out none that does", async () => {
@@ -122,7 +81,7 @@ describe("startRoutinesForEvent", () => {
     expect(ids(batches)).toEqual([["refunds"]]);
   });
 
-  it("checks no routine for an event that already started as many as it may", async () => {
+  it("checks no routine when those without a description already are as many as may start", async () => {
     const { fits, batches } = await send([plain, complaints], { max: 1 });
     expect(ids(batches)).toEqual([["plain"]]);
     expect(fits).not.toHaveBeenCalled();
@@ -148,7 +107,7 @@ describe("startRoutinesForEvent", () => {
       event: { source: "space_event" as const, payload: { index } },
       routines: { matched: [plain, complaints], again: async () => [plain, complaints] },
       start: async ({ routines }: RoutineBatch<Row>) => {
-        started.push(`${routines[0]?.id} ${index}`);
+        started.push(`${routines.map(({ id }) => id).join("+")} ${index}`);
       },
     }));
     const fits = async ({ event }: { event: string }) => {
@@ -161,9 +120,7 @@ describe("startRoutinesForEvent", () => {
     const prisma = { space: { findUnique: async () => ({ pausedAt: null }) } };
     await startRoutinesForEvents({ prisma: prisma as never, eventJudge: { fits } }, arrivals);
     expect(most).toBe(8);
-    expect(started).toEqual(
-      ["plain", "complaints"].flatMap((id) => arrivals.map((_, index) => `${id} ${index}`)),
-    );
+    expect(started).toEqual(arrivals.map((_, index) => `plain+complaints ${index}`));
   });
 
   it("lets an event's own words decide only whether a routine starts", async () => {
@@ -180,7 +137,7 @@ describe("startRoutinesForEvent", () => {
       "a complaint",
       "a refund request",
     ]);
-    expect(batches).toEqual([{ routines: [complaints], idempotencyKey: "delivery-1" }]);
+    expect(batches).toEqual([{ routines: [complaints] }]);
     expect((await send([complaints], { payload, fits: async () => false })).batches).toEqual([]);
   });
 });

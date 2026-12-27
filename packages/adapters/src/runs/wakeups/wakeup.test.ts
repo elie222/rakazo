@@ -43,7 +43,7 @@ function handlers(): BackgroundJobHandlers {
     "memory.purge-history": vi.fn(async () => undefined),
     "messaging.send": vi.fn(async () => undefined),
     "messaging.inbound_settle": vi.fn(async () => undefined),
-    "space_event.check": vi.fn(async () => undefined),
+    "routine_event.check": vi.fn(async () => undefined),
     "messaging.reply": vi.fn(async () => undefined),
     "messaging.deliver": vi.fn(async () => undefined),
     "messaging.progress": vi.fn(async () => undefined),

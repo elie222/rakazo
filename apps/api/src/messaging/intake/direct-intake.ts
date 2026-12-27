@@ -4,16 +4,21 @@ import {
   messagingInboundSettleJobKey,
   messagingInboundSettleQueue,
 } from "@rakazo/adapter-kit";
+import type { MessageRoutines } from "@rakazo/adapters";
 import {
+  eventCheckBudgetMs,
   filesNotReceivedReply,
   inboundArrivalTime,
   isLinkedChat,
   linkedChatThread,
   MESSAGING_DM_OUTBOUND_CAP,
+  messageRoutines,
   messagingAttachmentClientNonce,
   messagingMessageClientNonce,
   messagingMessageReplayNonces,
+  needsEventCheck,
   OwnerChatMovedError,
+  routinesTookMessage,
   sealSettleText,
   stoppedSince,
   wakeRun,
@@ -28,6 +33,7 @@ import type { ProvisionedMessagingIdentity } from "@rakazo/db";
 import {
   accountDeactivated,
   advanceLastInboundAt,
+  SendClaimLostError,
   SpaceDeletionInProgressError,
   spacePaused,
 } from "@rakazo/db";
@@ -336,11 +342,13 @@ async function prepareDirectEvent(
     existing && !behind
       ? await followQueuedJobs(deps, intake, arrival.sender, existing.id, event)
       : false;
-  if (attachments.length === 0 && !behind && !intake.handedOff.has(arrival.sender)) {
+  const alone = attachments.length === 0 && !behind && !intake.handedOff.has(arrival.sender);
+  const matched = alone ? await messageRoutines(deps.prisma, ids, event) : [];
+  if (alone && !needsEventCheck({ routines: { matched } })) {
     return {
       inline: true,
       run: async () => {
-        await deliverDirectMessage(deps, ids, event, text, NO_MEDIA, false);
+        await deliverDirectMessage(deps, ids, event, text, NO_MEDIA, false, matched);
         // A redelivery of a message that once went to its backup job: that job has nothing left
         // to do, and must not hold the sender's next messages back. The message is posted
         // already, so a failure here must not fail its webhook; the job then runs as recorded.
@@ -391,7 +399,8 @@ async function prepareDirectEvent(
           ...(size !== undefined && Number.isSafeInteger(size) && size >= 0 ? { size } : {}),
         })),
     };
-    const dueAt = settleJobDueAt(receivedAt);
+    // One that waits only for its routines' check settles within that check's time.
+    const dueAt = settleJobDueAt(receivedAt, alone ? eventCheckBudgetMs() : undefined);
     try {
       await deps.prisma.$transaction((tx) => recordSettleJob(deps.jobs, tx, payload, dueAt));
     } finally {
@@ -669,7 +678,18 @@ async function deliverDirectMessage(
   stored: StoredMedia,
   /** An owner's "stop" came after it: it joins the chat but starts nothing. */
   quiet: boolean,
+  matched?: MessageRoutines,
 ): Promise<string[]> {
+  const clientNonce = messagingMessageClientNonce(
+    event.provider,
+    event.handle,
+    event.senderUnverified,
+  );
+  const replayClientNonces = messagingMessageReplayNonces(
+    event.provider,
+    event.handle,
+    event.senderUnverified,
+  );
   // Message-trigger routines own the delivery when configured. Do not also
   // start a normal messaging continue for the same inbound handle.
   if (
@@ -677,6 +697,8 @@ async function deliverDirectMessage(
     (await wakeMessageRoutines(deps, ids, event, {
       artifacts: stored.artifacts,
       unavailable: stored.unavailable,
+      matched,
+      replyNonces: [clientNonce, ...replayClientNonces],
     }))
   )
     return stored.unavailable;
@@ -696,23 +718,19 @@ async function deliverDirectMessage(
       ],
       prompt: promptTextForAttachments(body, stored.artifacts),
       trigger: "messaging",
-      clientNonce: messagingMessageClientNonce(
-        event.provider,
-        event.handle,
-        event.senderUnverified,
-      ),
-      ...(event.senderUnverified
-        ? { replayClientNonces: messagingMessageReplayNonces(event.provider, event.handle, true) }
-        : {}),
+      clientNonce,
+      ...(event.senderUnverified ? { replayClientNonces } : {}),
       ...(quiet ? { createRun: false } : {}),
       claim: async (tx) => {
         if (!(await isLinkedChat(tx, { ...owner, threadId }))) throw new OwnerChatMovedError();
-        return true;
+        return !(await routinesTookMessage(tx, { ...owner, threadId }, event));
       },
     });
   // Recheck inside the send transaction: if the bot switched between shared and private chats
   // after prepareDirectEvent resolved ids.threadId, never write into the stale chat.
   const sent = await send(ids.threadId).catch(async (error: unknown) => {
+    // Routines took it meanwhile, from another delivery of it.
+    if (error instanceof SendClaimLostError) return null;
     if (!(error instanceof OwnerChatMovedError)) throw error;
     // Artifacts were stored for the old chat's visibility; let retry/settlement handle media safely.
     if (stored.artifacts.length > 0) throw error;
@@ -720,7 +738,7 @@ async function deliverDirectMessage(
     if (!moved || moved.id === ids.threadId) throw error;
     return send(moved.id);
   });
-  if (sent.runId) {
+  if (sent?.runId) {
     const runId = sent.runId;
     deps.acknowledge?.(event.threadId, event.handle, async () => {
       const run = await deps.prisma.run.findUnique({

@@ -60,7 +60,6 @@ import {
   deviceInvocationDue,
   expireDeviceInvocation,
 } from "../../devices/execution/device-invocations.js";
-import { repeatSpaceEvents } from "../../events/space-events.js";
 import { retryConnectionCleanup } from "../../integrations/connection-cleanup.js";
 import type { ConnectorRegistry } from "../../integrations/connector-registry.js";
 import { pollMediaVideo } from "../../media/media-video-poll.js";
@@ -91,6 +90,7 @@ import {
   workspaceSaveTarget,
 } from "../assembly/run-computer.js";
 import type { createRunExecutor } from "../executor/executor.js";
+import { repeatEventCheck } from "./repeat-event-check.js";
 
 type Tenant = { spaceId: string; userId: string };
 
@@ -315,9 +315,9 @@ export function createBackgroundJobHandlers(deps: {
       if (!delivery) throw new Error("inbound message settling has no messaging delivery");
       await settleInboundMessage({ ...deps, delivery }, payload);
     }),
-    "space_event.check": spaceWork(
-      async (payload: BackgroundJobPayloads["space_event.check"]) => payload,
-      (payload) => repeatSpaceEvents(deps, payload),
+    "routine_event.check": spaceWork(
+      async (payload: BackgroundJobPayloads["routine_event.check"]) => payload,
+      (payload) => repeatEventCheck(deps, payload),
     ),
     "secret.cleanup": async (cleanup) => {
       await retrySecretCleanup(cleanupDeps, cleanup);

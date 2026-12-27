@@ -95,10 +95,10 @@ export interface BackgroundJobPayloads {
     senderUnverified?: true;
   };
   /**
-   * Backup for checking one sender's Space events against routines' descriptions. `key` is the
-   * first event's delivery key; `text` holds the events, sealed under their Space's key.
+   * Backup for events whose sender was answered before they were checked against routines'
+   * descriptions. `text` holds the events, sealed under their Space's key.
    */
-  "space_event.check": { spaceId: string; userId: string; key: string; text: string };
+  "routine_event.check": { spaceId: string; userId: string; key: string; text: string };
   /** Backup for recording and sending what an ended run said where its turn came from. */
   "messaging.reply": { runId: string };
   /**
@@ -389,7 +389,7 @@ const payloadSchemas = {
     follower: z.boolean().optional(),
     senderUnverified: z.literal(true).optional(),
   }),
-  "space_event.check": z.object({
+  "routine_event.check": z.object({
     spaceId: z.string().min(1),
     userId: z.string().min(1),
     key: z.string().min(1),

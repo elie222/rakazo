@@ -3,6 +3,8 @@ import { createRouterClient } from "@orpc/server";
 import { routineJobKey } from "@rakazo/adapter-kit";
 import {
   cancelScheduleFromTool,
+  deliverWebhookEvent,
+  inboundRoutineOwnerWhere,
   loadUserIncomingCalls,
   MAX_ACTIVE_ROUTINES_PER_BOT,
   scheduleCreateError,
@@ -39,7 +41,6 @@ import {
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { createRoutineTestRun, routineTestTarget } from "../routines/routines.js";
-import { deliverWebhookEvent, inboundRoutineOwnerWhere } from "../webhooks/webhook-inbound.js";
 import { requireBotThread } from "./bot-thread.js";
 
 // The runtime login applies row-level security as a deployment does; the owner login seeds.

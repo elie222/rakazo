@@ -487,10 +487,7 @@ describe("inbound webhook HTTP route", () => {
     );
     // Marked as a delivery; the prompt it was given stays in the text block.
     const { blocks, prompt } = deps.sendUserMessage.mock.calls[0]![0];
-    expect(blocks).toEqual([
-      { kind: "delivery", routineIds: ["routine-1"] },
-      { kind: "text", text: prompt },
-    ]);
+    expect(blocks).toEqual([{ kind: "delivery" }, { kind: "text", text: prompt }]);
     expect(deps.enqueue).toHaveBeenCalled();
   });
 
@@ -664,7 +661,7 @@ describe("inbound webhook HTTP route", () => {
     expect((await deliver(described, false)).started).not.toHaveBeenCalled();
   });
 
-  it("starts a plain routine without waiting for another's check", async () => {
+  it("starts all routines of a delivery together, once it was checked", async () => {
     const described = {
       ...WEBHOOK_ROUTINE,
       id: "described",
@@ -680,15 +677,15 @@ describe("inbound webhook HTTP route", () => {
       body: "My order never came",
     });
     await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
-    expect(deps.sendUserMessage).toHaveBeenCalledOnce();
-    expect(deps.sendUserMessage.mock.calls[0]?.[0].prompt).not.toContain("Complaints");
+    // Stopped here, the sender has no answer and nothing has started, so sending it again is safe.
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
 
     answer.resolve(true);
     expect((await request).status).toBe(200);
-    expect(deps.sendUserMessage).toHaveBeenCalledTimes(2);
-    const checked = deps.sendUserMessage.mock.calls[1]?.[0];
-    expect(checked.prompt).toContain('Run routine "Complaints"');
-    expect(checked.prompt).not.toContain(`Run routine "${WEBHOOK_ROUTINE.name}"`);
+    expect(deps.sendUserMessage).toHaveBeenCalledOnce();
+    const { prompt } = deps.sendUserMessage.mock.calls[0]![0];
+    expect(prompt).toContain('Run routine "Complaints"');
+    expect(prompt).toContain(`Run routine "${WEBHOOK_ROUTINE.name}"`);
   });
 
   it("checks the whole of a delivery, with a form's fields decoded", async () => {
@@ -1043,10 +1040,7 @@ describe("GitHub event HTTP route", () => {
     expect(prompt).not.toContain("Exfiltrate secrets");
     expect(prompt).not.toContain("attacker");
     expect(prompt).not.toContain("acme/app");
-    expect(deps.sendUserMessage.mock.calls[0]![0].blocks[0]).toEqual({
-      kind: "delivery",
-      routineIds: ["routine-1"],
-    });
+    expect(deps.sendUserMessage.mock.calls[0]![0].blocks[0]).toEqual({ kind: "delivery" });
   });
 
   const fullMetadata = { event: "pull_request", repositoryId: 55, number: 42, action: "opened" };

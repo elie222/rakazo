@@ -91,8 +91,11 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     notify: vi.fn(async () => undefined),
   };
 
-  function teamChat(judge?: ConstructorParameters<typeof TeamChat>[0]["judge"]) {
-    return new TeamChat({ prisma: system, events, jobs, judge, ambientDebounceMs: 0 });
+  function teamChat(
+    judge?: ConstructorParameters<typeof TeamChat>[0]["judge"],
+    eventJudge?: ConstructorParameters<typeof TeamChat>[0]["eventJudge"],
+  ) {
+    return new TeamChat({ prisma: system, events, jobs, judge, eventJudge, ambientDebounceMs: 0 });
   }
 
   function bridge(
@@ -321,6 +324,81 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       }
     } finally {
       await system.routine.delete({ where: { id: routine.id } });
+    }
+  });
+
+  it("gives a message to its routines when the process checking it stopped", async () => {
+    const names = ["Plain desk", "Described desk"];
+    for (const name of names)
+      await system.routine.create({
+        data: {
+          spaceId: identity.spaceId,
+          botId: identity.botId,
+          userId: identity.userId,
+          name,
+          prompt: "Handle release requests.",
+          crons: [],
+          active: true,
+          messageProvider: "slack",
+          eventFilters:
+            name === "Described desk" ? { chat: { description: "asks about a release" } } : {},
+        },
+      });
+    try {
+      const inbound = message({ conversationKey: `channel:check-${randomUUID()}` });
+      const received = await runAsSystem("teamchat routing", () =>
+        bridge().receive(inbound, { defer: true }),
+      );
+      const event = {
+        type: "message",
+        provider: "slack",
+        handle: inbound.eventId,
+        threadId: inbound.conversationId,
+        isDirect: false,
+        from: inbound.senderId,
+        fromLabel: inbound.senderName,
+        channelName: null,
+        participants: [],
+        content: inbound.content,
+        mediaUrl: null,
+      } satisfies MessagingInboundMessage;
+      const started = async () =>
+        (
+          await system.message.findMany({
+            where: {
+              threadId: received.threadId,
+              blocks: { array_contains: [{ kind: "delivery" }] },
+            },
+          })
+        ).map(({ blocks }) => names.filter((name) => JSON.stringify(blocks).includes(name)));
+      const answer = held<boolean>();
+      const fits = vi.fn(() => answer.promise);
+      const checking = runAsSystem("teamchat check", () =>
+        wakeMessageRoutines(
+          { prisma: system, events, jobs, eventJudge: { fits } },
+          received,
+          event,
+          { deliveryProvider: "slack", externalMessageId: received.externalMessageId },
+        ),
+      );
+      await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
+      expect(await job(teamChatEngageJobKey(received.externalMessageId))).toBeDefined();
+
+      // As another process would, once the job is due.
+      await teamChat(undefined, { fits: async () => true }).engageJob(received.externalMessageId);
+      expect(await started()).toEqual([names]);
+
+      answer.resolve(true);
+      expect(await checking).toBe(true);
+      expect(await started()).toEqual([names]);
+      const settled = await row(received.externalMessageId);
+      expect({ status: settled.status, run: settled.runId }).toEqual({
+        status: "ignored",
+        run: null,
+      });
+      expect(await job(teamChatEngageJobKey(received.externalMessageId))).toBeUndefined();
+    } finally {
+      await system.routine.deleteMany({ where: { botId: identity.botId, name: { in: names } } });
     }
   });
 

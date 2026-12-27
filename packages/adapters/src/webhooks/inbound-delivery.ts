@@ -20,8 +20,3 @@ export function inboundDeliveryClientNonce(
 ): string {
   return `${source}:${botId}:${createHash("sha256").update(idempotencyKey).digest("base64url")}`;
 }
-
-/** Idempotency key of an event's deliveries: its own for the first, then numbered from 1. */
-export function eventDeliveryKey(idempotencyKey: string, index: number): string {
-  return index ? `${idempotencyKey}\0${index}` : idempotencyKey;
-}

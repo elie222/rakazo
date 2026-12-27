@@ -2,7 +2,13 @@ import { randomUUID } from "node:crypto";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { BackgroundJob, SecretStore } from "@rakazo/adapter-kit";
 import type { InboundEmail } from "@rakazo/adapters";
-import { emitCollectionRecordChanges, emitSpaceEvent, repeatSpaceEvents } from "@rakazo/adapters";
+import {
+  emitCollectionRecordChanges,
+  emitSpaceEvent,
+  receiveAppEvents,
+  receiveChannelMessage,
+  repeatEventCheck,
+} from "@rakazo/adapters";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
@@ -34,6 +40,13 @@ const image: MessageBlock[] = [
 const TEXT_ONLY = { modelProvider: "openrouter", modelId: "deepseek/deepseek-v4-pro" };
 const CUSTOM_MODEL = "custom-vision-model";
 const WEBHOOK_TOKEN = "caller-scoping-webhook-token";
+const appSource = {
+  provider: "mail",
+  app: "mail",
+  event: "message.received",
+  accountId: "account-1",
+} as const;
+type MessageTarget = { spaceId: string; userId: string; botId: string; threadId: string };
 
 describePostgres("caller and tenant scoping (PostgreSQL)", () => {
   // The runtime login enforces row-level security; the owner login bypasses it, as an
@@ -227,7 +240,7 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
       prisma: runtime.prisma,
       secrets: { load: async () => WEBHOOK_TOKEN } as unknown as SecretStore,
       events: { sendUserMessage } as unknown as WebhookDeps["events"],
-      jobs: { enqueue: vi.fn() },
+      jobs: { enqueue: vi.fn(), cancel: vi.fn() },
     });
 
     const response = await app.request(`/api/v1/bots/${target.id}/webhook`, {
@@ -277,7 +290,7 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
       prisma: runtime.prisma,
       secrets: { load: async () => WEBHOOK_TOKEN } as unknown as SecretStore,
       events: { sendUserMessage },
-      jobs: { enqueue: vi.fn() },
+      jobs: { enqueue: vi.fn(), cancel: vi.fn() },
       eventJudge: { fits: async () => true },
     });
     const deliver = () =>
@@ -306,46 +319,29 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     };
   }
 
-  it("answers a failed described start with an error, and a retry starts each routine once", async () => {
-    const { deliver, sendUserMessage, started } = await webhookBot("plain", "described");
-    sendUserMessage.mock
-      .mockImplementationOnce(sendUserMessage.real)
-      .mockRejectedValueOnce(new Error("database unavailable"));
+  it("answers a failed start with an error, and a retry starts each routine once", async () => {
+    const { deliver, describe, sendUserMessage, started } = await webhookBot("plain", "described");
+    sendUserMessage.mock.mockRejectedValueOnce(new Error("database unavailable"));
 
     expect((await deliver()).status).toBe(500);
-    expect(await started()).toEqual(["plain"]);
-    expect((await deliver()).status).toBe(200);
-    expect(await started()).toEqual(["described", "plain"]);
-    expect((await deliver()).status).toBe(200);
-    expect(await started()).toEqual(["described", "plain"]);
+    expect(await started()).toEqual([]);
+    // Losing its description before the webhook is sent again costs a routine nothing.
+    await describe(null);
+    for (let sending = 0; sending < 2; sending += 1) {
+      expect((await deliver()).status).toBe(200);
+      expect(await started()).toEqual(["described", "plain"]);
+    }
   });
 
-  it("starts a described routine once when a plain one is added before the webhook is sent again", async () => {
-    const { add, deliver, started } = await webhookBot("described");
-    expect((await deliver()).status).toBe(200);
-    expect(await started()).toEqual(["described"]);
-    await add("plain");
-    expect((await deliver()).status).toBe(200);
-    expect(await started()).toEqual(["described", "plain"]);
-  });
-
-  it("starts a routine once when its description is removed or added before the webhook is sent again", async () => {
-    const { deliver, describe, started } = await webhookBot("described", "plain");
+  it("starts nothing more when routines change before a delivered webhook is sent again", async () => {
+    const { add, deliver, describe, started } = await webhookBot("described", "plain");
     expect((await deliver()).status).toBe(200);
     for (const description of [null, "a customer complaint"]) {
       await describe(description);
       expect((await deliver()).status).toBe(200);
       expect(await started()).toEqual(["described", "plain"]);
     }
-  });
-
-  it("starts a routine whose own start failed, though its description is gone when the webhook is sent again", async () => {
-    const { deliver, describe, sendUserMessage, started } = await webhookBot("plain", "described");
-    sendUserMessage.mock
-      .mockImplementationOnce(sendUserMessage.real)
-      .mockRejectedValueOnce(new Error("database unavailable"));
-    expect((await deliver()).status).toBe(500);
-    await describe(null);
+    await add("late");
     expect((await deliver()).status).toBe(200);
     expect(await started()).toEqual(["described", "plain"]);
   });
@@ -431,7 +427,7 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
         prisma: runtime.prisma,
         secrets: { load: async () => WEBHOOK_TOKEN } as unknown as SecretStore,
         events: createThreadEvents(runtime.prisma),
-        jobs: { enqueue: vi.fn() },
+        jobs: { enqueue: vi.fn(), cancel: vi.fn() },
         eventJudge: { fits: async () => true },
       };
       const appEvent = {
@@ -491,8 +487,9 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
           .sort();
 
       expect((await send(app, target.id)).status).toBe(200);
+      // A connected-app event is answered before its check.
+      await vi.waitFor(async () => expect(await started()).toHaveLength(5));
       const first = await started();
-      expect(first).toHaveLength(5);
       expect(first.slice(2)).toEqual(["plain1", "plain2", "plain3"]);
       if (send === ways["webhook without a key"].send) return;
 
@@ -563,9 +560,9 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     };
     const fits = vi.fn(async (_question: { event: string }) => true);
     const repeat = (job: BackgroundJob) => {
-      if (job.name !== "space_event.check") throw new Error("no backup job");
+      if (job.name !== "routine_event.check") throw new Error("no backup job");
       const deps = { prisma: runtime.prisma, events: {}, jobs, eventJudge: { fits } };
-      return repeatSpaceEvents(deps as never, job.payload);
+      return repeatEventCheck(deps as never, job.payload);
     };
     return { fits, jobs, repeat, save, setDescribed, spaceId, started };
   }
@@ -582,7 +579,7 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
       const job = jobs.enqueue.mock.calls[0]![0];
       expect(job.availableAt!.getTime()).toBeGreaterThan(Date.now() + 60_000);
       await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
-      expect(await started()).toEqual(["plain"]);
+      expect(await started()).toEqual([]);
 
       // As another process would, once the job is due.
       await repeat(job);
@@ -593,6 +590,103 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
       expect(await started()).toEqual(["described", "plain"]);
     });
   });
+
+  it.each([
+    [
+      "a connected app",
+      { subscriptions: [{ kind: "app", ...appSource }] },
+      { subscriptions: [{ kind: "app", ...appSource, description: "a customer complaint" }] },
+      (deps: object, target: MessageTarget) =>
+        receiveAppEvents(deps as never, [
+          {
+            ...appSource,
+            spaceId: target.spaceId,
+            userId: target.userId,
+            idempotencyKey: `app-${target.botId}`,
+            summaryText: "My order never came",
+            fields: {},
+            payload: { text: "My order never came" },
+          },
+        ]),
+    ],
+    [
+      "a group chat",
+      { messageProvider: "sendblue" },
+      { messageProvider: "sendblue", eventFilters: { chat: { description: "a complaint" } } },
+      (deps: object, target: MessageTarget) =>
+        receiveChannelMessage(deps as never, {
+          target,
+          event: {
+            provider: "sendblue",
+            handle: `group-${target.botId}`,
+            isDirect: false,
+            from: "+155500000001",
+            fromLabel: "Ada",
+            channelName: "Orders",
+            content: "My order never came",
+            mediaUrl: null,
+          },
+          turn: { block: { kind: "text", text: "My order never came" }, prompt: "[Ada] …" },
+        }),
+    ],
+  ] as const)(
+    "repeats an event from %s that a stopped process was still checking, and starts it once",
+    async (_kind, plain, described, receive) => {
+      const { id: botId } = await bot(shared, userA);
+      const { id: threadId } = await system.thread.findUniqueOrThrow({ where: { botId } });
+      for (const [name, asks] of [
+        ["plain", plain],
+        ["described", described],
+      ] as const)
+        await system.routine.create({
+          data: {
+            botId,
+            spaceId: shared,
+            userId: userA,
+            name,
+            prompt: name,
+            crons: [],
+            active: true,
+            ...asks,
+          },
+        });
+      const messages = async () =>
+        (await system.message.findMany({ where: { threadId }, select: { blocks: true } })).map(
+          ({ blocks }) =>
+            [...JSON.stringify(blocks).matchAll(/Run routine \\"(\w+)/g)]
+              .map(([, name]) => name)
+              .sort(),
+        );
+      const jobs = {
+        enqueue: vi.fn(async (_job: BackgroundJob) => undefined),
+        cancel: vi.fn(async (_key: string) => undefined),
+      };
+      const deps = { prisma: runtime.prisma, events: createThreadEvents(runtime.prisma), jobs };
+      const answer = deferred<boolean>();
+      const fits = vi.fn(() => answer.promise);
+      await runAsTenant({ spaceId: shared, userId: userA }, async () => {
+        await receive(
+          { ...deps, eventJudge: { fits } },
+          { spaceId: shared, userId: userA, botId, threadId },
+        );
+        await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
+        expect(await messages()).toEqual([]);
+
+        const job = jobs.enqueue.mock.calls[0]![0];
+        if (job.name !== "routine_event.check") throw new Error("no backup job");
+        await repeatEventCheck(
+          { ...deps, eventJudge: { fits: async () => true } } as never,
+          job.payload,
+        );
+        expect(await messages()).toEqual([["described", "plain"]]);
+
+        // The first process was only slow: nothing starts twice, and the bot stays out of it.
+        answer.resolve(false);
+        await vi.waitFor(() => expect(jobs.cancel).toHaveBeenCalledWith(job.replaceKey));
+        expect(await messages()).toEqual([["described", "plain"]]);
+      });
+    },
+  );
 
   it("stores the backup job before it starts anything, and the job starts all a stopped process left", async () => {
     const { repeat, save, setDescribed, spaceId, started } = await spaceEventBot();
@@ -648,7 +742,7 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
       "900 chairs",
     ]);
     const messages = await system.message.findMany({ where: { thread: { spaceId } } });
-    expect(messages).toHaveLength(2);
+    expect(messages).toHaveLength(1);
     expect(JSON.stringify(messages)).not.toContain(secretValue);
   });
 
@@ -657,7 +751,7 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     await system.space.delete({ where: { id: spaceId } });
     const payload = { spaceId, userId: userA, key: "save", text: "sealed with the Space's key" };
     await runAsTenant({ spaceId, userId: userA }, () =>
-      expect(repeat({ name: "space_event.check", payload })).resolves.toBeUndefined(),
+      expect(repeat({ name: "routine_event.check", payload })).resolves.toBeUndefined(),
     );
   });
 

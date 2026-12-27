@@ -1,18 +1,18 @@
 import type { BackgroundJob, BackgroundJobPayloads } from "../background-jobs.js";
 
-export function spaceEventCheckJobKey(key: string): string {
-  return `space_event.check:${key}`;
+export function routineEventCheckJobKey(key: string): string {
+  return `routine_event.check:${key}`;
 }
 
-export function spaceEventCheckJob(
-  payload: BackgroundJobPayloads["space_event.check"],
+export function routineEventCheckJob(
+  payload: BackgroundJobPayloads["routine_event.check"],
   availableAt: Date,
 ): BackgroundJob {
   return {
-    name: "space_event.check",
+    name: "routine_event.check",
     payload,
     availableAt,
-    replaceKey: spaceEventCheckJobKey(payload.key),
+    replaceKey: routineEventCheckJobKey(payload.key),
     maxAttempts: 5,
   };
 }

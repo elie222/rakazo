@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { MessagingInboundMessage, MessagingSurface } from "@rakazo/adapter-kit";
+import type { BackgroundJob, MessagingInboundMessage, MessagingSurface } from "@rakazo/adapter-kit";
 import { messagingInboundSettleJob, messagingInboundSettleJobKey } from "@rakazo/adapter-kit";
 import {
   GraphileJobPublisher,
@@ -801,6 +801,89 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
     expect(await system.message.count({ where: { clientNonce: `messaging:test:${handle}` } })).toBe(
       0,
     );
+  });
+
+  it("settle job gives a message to its routines when the process checking it stopped", async () => {
+    const names = ["Plain desk", "Described desk"];
+    for (const name of names)
+      await system.routine.create({
+        data: {
+          spaceId: identity.spaceId,
+          botId: identity.botId,
+          userId: identity.userId,
+          name,
+          prompt: "Handle complaints.",
+          crons: [],
+          active: true,
+          messageProvider: "test",
+          eventFilters: name === "Described desk" ? { chat: { description: "a complaint" } } : {},
+        },
+      });
+    try {
+      const handle = `in-${randomUUID()}`;
+      const { address } = await system.messagingIdentity.findUniqueOrThrow({
+        where: { id: identity.id },
+      });
+      const recorded: BackgroundJob[] = [];
+      const checking = {
+        ...jobs,
+        enqueueIn: vi.fn(async (_tx: unknown, job: BackgroundJob) => {
+          recorded.push(job);
+        }),
+        cancelIn: vi.fn(async () => undefined),
+      };
+      const answer = deferred<boolean>();
+      const fits = vi.fn(() => answer.promise);
+      const deps = { prisma: db.prisma, events: createThreadEvents(db.prisma) };
+      const inbound = createMessagingInboundHandler({
+        ...deps,
+        jobs: checking,
+        eventJudge: { fits },
+        delivery: { recordIn: vi.fn(), send: vi.fn(async () => undefined) },
+        sandbox: {} as never,
+        provision: vi.fn(),
+        openSignup: false,
+      });
+      await runAsSystem("test inbound", () =>
+        inbound({
+          type: "message",
+          provider: "test",
+          handle,
+          threadId: `test:${address}`,
+          isDirect: true,
+          from: address,
+          fromLabel: null,
+          channelName: null,
+          participants: [],
+          content: `order ${handle} never came`,
+          mediaUrl: null,
+        }),
+      );
+      await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
+      const landed = async () =>
+        (await system.message.findMany({ where: { threadId: identity.threadId } }))
+          .map(({ blocks }) => JSON.stringify(blocks))
+          .filter((blocks) => blocks.includes(`order ${handle} never came`))
+          .map((blocks) => names.filter((name) => blocks.includes(name)));
+      expect(await landed()).toEqual([]);
+
+      const [backup] = recorded;
+      if (backup?.name !== "messaging.inbound_settle") throw new Error("no backup job");
+      await runAsTenant(identity, () =>
+        settleInboundMessage(
+          { ...deps, jobs, eventJudge: { fits: async () => true }, delivery: { record: vi.fn() } },
+          backup.payload,
+        ),
+      );
+      expect(await landed()).toEqual([names]);
+
+      // The first process was only slow: nothing starts twice, and the bot stays out of it.
+      answer.resolve(false);
+      await vi.waitFor(() => expect(checking.cancelIn).toHaveBeenCalled());
+      expect(await landed()).toEqual([names]);
+    } finally {
+      await system.routine.deleteMany({ where: { botId: identity.botId, name: { in: names } } });
+    }
   });
 
   it("settle job keeps a file stored for the private chat out of the shared one it moved to", async () => {

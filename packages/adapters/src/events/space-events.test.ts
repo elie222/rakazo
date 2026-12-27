@@ -132,7 +132,7 @@ describe("emitSpaceEvent", () => {
     });
     await vi.waitFor(() => expect(deps.jobs.cancel).toHaveBeenCalledOnce());
     expect(vi.mocked(deps.jobs.enqueue).mock.calls.map(([job]) => job.name)).toEqual([
-      "space_event.check",
+      "routine_event.check",
     ]);
   });
 

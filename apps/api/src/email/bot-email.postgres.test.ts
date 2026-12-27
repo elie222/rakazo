@@ -206,7 +206,7 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
     expect(saved).toMatchObject([{ verified: true, subject: "Hello", spaceId: owner.spaceId }]);
   });
 
-  it("checks mail against a routine's description, after starting routines without one", async () => {
+  it("checks mail against a routine's description before it starts any routine", async () => {
     const owner = await signup(`mary-${suffix}@example.test`);
     const target = await bot(owner);
     const helper = name("support");
@@ -291,7 +291,7 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
     expect(sendUserMessage).toHaveBeenCalledOnce();
     await system.routine.update({ where: { id: routine.id }, data: { active: true } });
 
-    // A routine without a description starts before another's check, in its own delivery.
+    // Beside a routine without a description, both start in one delivery once the check is over.
     await system.routine.create({
       data: {
         spaceId: owner.spaceId,
@@ -305,27 +305,24 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
       },
     });
     fits.mockImplementation(async () => {
-      expect(sendUserMessage).toHaveBeenCalledTimes(2);
+      expect(sendUserMessage).toHaveBeenCalledOnce();
       return undefined;
     });
     await deliver("both", "Refund please");
-    const [plain, checked] = sendUserMessage.mock.calls
-      .slice(1)
-      .map(([sent]) => sent as { prompt: string; clientNonce: string });
-    expect(plain?.prompt).toMatch(/^Run routine "every mail"/);
-    expect(plain?.prompt).not.toContain("gave no answer");
-    expect(checked?.prompt).toMatch(
-      /^Run routine "complaints".*gave no answer.*"complaints": a customer complaint/s,
+    expect(sendUserMessage).toHaveBeenCalledTimes(2);
+    const { prompt } = sendUserMessage.mock.calls[1]![0];
+    expect(prompt).toMatch(
+      /^Run routine "every mail".*Run routine "complaints".*gave no answer.*"complaints": a customer complaint/s,
     );
-    expect(checked?.clientNonce).not.toBe(plain?.clientNonce);
+    expect(prompt).not.toContain('- "every mail"');
 
-    // A pause that lands during the check leaves the mail with the relay for the described one.
+    // A pause that lands during the check leaves the mail with the relay for all of them.
     fits.mockImplementation(async () => {
       await system.space.update({ where: { id: owner.spaceId }, data: { pausedAt: new Date() } });
       return true;
     });
     expect(await deliver("paused", "Refund again")).toEqual({ retry: true });
-    expect(sendUserMessage).toHaveBeenCalledTimes(4);
+    expect(sendUserMessage).toHaveBeenCalledTimes(2);
   });
 
   it.each(["current", "previous"])("restores %s-parser mail on redelivery", async (parser) => {

@@ -1,6 +1,9 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import {
+  deliverWebhookEvent,
+  findInboundRoutines,
+  githubEventMetadataPrompt,
   githubPayloadEvent,
   githubWorkflowValues,
   isForkCiRun,
@@ -11,11 +14,8 @@ import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { spacePaused } from "@rakazo/db";
 import type { Hono } from "hono";
 import { readBoundedBytes } from "../http/http-body.js";
-import { githubEventMetadataPrompt } from "../messaging/inbound-delivery.prompt.js";
 import type { WebhookDeps, WebhookSecretCache } from "./webhook-inbound.js";
 import {
-  deliverWebhookEvent,
-  findInboundRoutines,
   loadWebhookTarget,
   parseWebhookPayload,
   webhookDeliveryResponse,

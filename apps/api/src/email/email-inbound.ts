@@ -1,9 +1,13 @@
 import { createHash } from "node:crypto";
-import type { MessagingInboundAttachment } from "@rakazo/adapter-kit";
+import type { JobPublisher, MessagingInboundAttachment } from "@rakazo/adapter-kit";
 import type { InboundEmail, RoutineBatch } from "@rakazo/adapters";
 import {
+  deliverWebhookEvent,
+  findInboundRoutines,
+  formatRoutineEmailPrompt,
   INBOUND_EMAIL_MAX_BYTES,
   ownerChatThreadId,
+  ownerEmailPrompt,
   readInboundEmail,
   resolveInboundThread,
   startRoutinesForEvent,
@@ -30,16 +34,12 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Hono } from "hono";
 import { cancelBody, readBoundedBytes } from "../http/http-body.js";
-import {
-  formatRoutineEmailPrompt,
-  ownerEmailPrompt,
-} from "../messaging/inbound-delivery.prompt.js";
 import type { WebhookDeps } from "../webhooks/webhook-inbound.js";
-import { deliverWebhookEvent, findInboundRoutines } from "../webhooks/webhook-inbound.js";
 
 export const INBOUND_EMAIL_PATH = "/api/v1/email/inbound";
 
-export type EmailInboundDeps = Pick<WebhookDeps, "prisma" | "jobs" | "eventJudge"> & {
+export type EmailInboundDeps = Pick<WebhookDeps, "prisma" | "eventJudge"> & {
+  jobs: Pick<JobPublisher, "enqueue">;
   events: WebhookDeps["events"] &
     Pick<ThreadEvents, "notify"> &
     Partial<Pick<ThreadEvents, "publishSpaceChange">>;
@@ -240,11 +240,10 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
     return saved;
   };
 
-  let saved: Awaited<ReturnType<typeof save>> | undefined;
-  const start = async (batch: Pick<RoutineBatch<(typeof waiting)[number]>, "routines">) => {
+  const start = async (batch: RoutineBatch<(typeof waiting)[number]>) => {
     // Reading the mail takes a while; a pause that landed meanwhile still defers it.
     if (await spacePaused(deps.prisma, bot.spaceId)) return paused();
-    saved ??= await save(true);
+    const saved = await save(true);
     if (!saved) return ignored("inbox full");
     const artifacts = saved.files.flatMap((file) =>
       file.artifactId
@@ -271,8 +270,8 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
         memberUserId: isPrivateBot(bot) ? bot.userId : null,
       },
       {
-        idempotencyKey: email.key,
         ...batch,
+        idempotencyKey: email.key,
         prompt: batch.routines.length
           ? formatRoutineEmailPrompt(payload)
           : ownerEmailPrompt(payload),
@@ -293,7 +292,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   };
   if (ownerMessage) return start({ routines: [] });
 
-  const outcome = await startRoutinesForEvent(deps, {
+  const { started, paused: pausedMeanwhile } = await startRoutinesForEvent(deps, {
     bot,
     event: {
       source: "email",
@@ -312,13 +311,8 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
     routines: { matched: matching(waiting), again: async () => matching(await candidates()) },
     start,
   });
-  const held = outcome.started.find((result) => "retry" in result);
-  if (held) return held;
-  if (outcome.paused) return paused();
-  const [first] = outcome.started;
-  if (first) return first;
-
-  if (await spacePaused(deps.prisma, bot.spaceId)) return paused();
+  if (started) return started;
+  if (pausedMeanwhile || (await spacePaused(deps.prisma, bot.spaceId))) return paused();
   if (!(await save(false))) return ignored("inbox full");
   // Mail a routine was waiting for, but without what it asks for: it starts nothing at all, or a
   // mailbox rule that forwards everything would still start the bot on every message.

@@ -101,17 +101,18 @@ GitHub as a connected app take no description. Each event that passes the trigge
 is then checked against the description with one small model call before anything starts. An event
 that does not fit starts nothing: a chat message gets the bot's usual reply, and a change is recorded
 as checked. An email is judged by its sender, recipients, date, subject, text and the name, type and
-size of its attachments. Routines without a description start at once, before the check. One turned
-off while its event is being checked does not start.
+size of its attachments. All routines of an event start together, so when one of them has a
+description, the others wait for its check too. One turned off while its event is being checked does
+not start.
 
 The check uses the bot's model, or the one set with `TEAM_CHAT_JUDGE_PROVIDER` and
 `TEAM_CHAT_JUDGE_MODEL`. Each event costs one small model call per described routine. The check has 20
-seconds, but only 4 for a webhook or a connected-app event, whose sender is waiting and may otherwise
-give up and send it again. Nobody waits for the check of a Space event, such as a saved record. Only
-an event that clearly does not fit is turned down: if the check fails, runs out of time or cannot
-tell, the routine runs. After a check with no
-answer, the run is asked to judge the event itself and to tell you that the check failed. If that
-happens often, set a faster model for the check.
+seconds, but only 4 for a webhook, whose sender is waiting and may otherwise give up and send it
+again. Nobody waits for the check of a Space event, such as a saved record, or of a connected-app
+event. If Rakazo stops during a check, the event is checked again afterwards. Only an event that
+clearly does not fit is turned down: if the check fails, runs out of time or cannot tell, the
+routine runs. After a check with no answer, the run is asked to judge the event itself and to tell
+you that the check failed. If that happens often, set a faster model for the check.
 
 A trigger can also ask for fields: tell the bot, for example "only Git events for pull request 7
 whose CI failed" or "only webhooks whose `data.object.status` is `past_due`". Every field named

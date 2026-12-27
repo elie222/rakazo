@@ -37,15 +37,14 @@ export async function fittingChange(
     start: async (batch) => batch,
   });
   if (paused) throw new StaleWatch();
-  const [batch] = started;
-  if (!batch) {
+  if (!started) {
     return {
       ...outcome,
       changed: false,
       state: { ...outcome.state, outcome: "unchanged", detail: NO_FITTING_CHANGE },
     };
   }
-  const note = batch.note ?? (changes.length > 1 ? severalChangesNote(description) : undefined);
+  const note = started.note ?? (changes.length > 1 ? severalChangesNote(description) : undefined);
   return { ...outcome, ...(note ? { note: `\n\n${note}` } : {}) };
 }
 

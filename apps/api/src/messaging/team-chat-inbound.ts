@@ -14,15 +14,15 @@ import type { TeamChatBridge } from "./team-chat-bridge.js";
  * Routes one TeamChat delivery: a sender who may wake message routines gets them first, with the
  * message deferred until routing settles, and the bridge's own agent only when no routine took
  * it. A routine and the agent each claim the message in the transaction that starts their run,
- * so only one of them answers. Should this process stop mid-way, the message's job hands it to
- * the agent once routing's time is up.
+ * so only one of them answers. Should this process stop mid-way, the message's job routes it
+ * again once routing's time is up.
  */
 export function createTeamChatInboundHandler(
   inboundDeps: MessagingInboundDeps,
   inbound: (event: MessagingInboundMessage) => Promise<void>,
   teamChat: Pick<TeamChat, "routeToAgent" | "drop">,
 ) {
-  return async (bridge: TeamChatBridge, event: Parameters<typeof wakeMessageRoutines>[2]) => {
+  return async (bridge: TeamChatBridge, event: MessagingInboundMessage) => {
     if (await bridge.paused()) {
       getLogger().info("messaging inbound dropped", { reason: "space paused" });
       return;

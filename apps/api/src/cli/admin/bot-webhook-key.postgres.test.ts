@@ -49,7 +49,10 @@ dbTests("operator admin bot webhook-key command", { timeout: 120_000 }, () => {
       prisma: system,
       secrets,
       events: { sendUserMessage: () => Promise.reject(new Error("no routine should run")) },
-      jobs: { enqueue: () => Promise.reject(new Error("no job should be queued")) },
+      jobs: {
+        enqueue: () => Promise.reject(new Error("no job should be queued")),
+        cancel: async () => {},
+      },
     });
     const deliver = (key: string) =>
       app.request(`/api/v1/bots/${bot.id}/webhook`, {
