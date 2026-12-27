@@ -1,13 +1,14 @@
 import type { Agent, AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { JsonValue, Message } from "@earendil-works/pi-ai";
 import { validateToolArguments } from "@earendil-works/pi-ai";
-import type { AgentSteeringMessage } from "@rakazo/adapter-kit";
+import type { AgentRunRequest, AgentSteeringMessage } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
 import {
   isTerminatingReplyResult,
   terminatingReplyText,
   uncertainEffectResult,
 } from "../../approvals/approval-effect.js";
+import { isRunningShellCommand } from "../../computers/sandbox/shell-command-stream.js";
 import {
   midTaskMessageFromPrompt,
   midTaskMessagePrompt,
@@ -17,6 +18,7 @@ import {
   isAnsweredOnResumeResult,
 } from "../../runs/turn/answered-on-resume.js";
 import { runToolCallIds } from "../../runs/turn/tool-call-ids.js";
+import { toolCompletionOutcome } from "../../runs/turn/tool-completion-audit.js";
 import {
   restoreTurnCheckpoint,
   unresolvedTurnCheckpointCalls,
@@ -243,8 +245,9 @@ export async function preparePiTurn(
       const script = request.routineScript;
       const tool = script?.code && getTools().find((t) => t.name === "code_mode");
       if (!tool || !script?.code) {
-        currentPrompt = prompt;
-        await agent.prompt(prompt, images?.length ? images : undefined);
+        const note = request.liveMemory?.take();
+        currentPrompt = note ? `${prompt}\n\n${note}` : prompt;
+        await agent.prompt(currentPrompt, images?.length ? images : undefined);
         return;
       }
       const args = { code: script.code, save: true };
@@ -521,4 +524,27 @@ export async function preparePiTurn(
       return restoringCalls;
     },
   };
+}
+
+export function appendLiveMemory(
+  live: AgentRunRequest["liveMemory"],
+  results: Extract<Message, { role: "toolResult" }>[],
+) {
+  if (live) {
+    live.afterTools(
+      results
+        .filter((result) => !isRunningShellCommand(result.details))
+        .map((result) => ({
+          id: result.toolCallId,
+          name: result.toolName,
+          failed: result.isError || toolCompletionOutcome({ result }) === "failed",
+          text: () =>
+            result.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"),
+        })),
+    );
+    // Append only to the new result, before it becomes part of signed history.
+    const last = results.at(-1);
+    const note = live.take();
+    if (last && note) last.content = [...last.content, { type: "text", text: note }];
+  }
 }

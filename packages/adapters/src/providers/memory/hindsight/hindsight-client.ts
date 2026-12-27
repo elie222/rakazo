@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { LiveMemoryNote } from "@rakazo/adapter-kit";
 import { memoryHttpRequest } from "../../../memory/memory-http.js";
 import type { LocalServiceConnection } from "../../../network/local-service-endpoint.js";
 import { fetchLocalService } from "../../../network/local-service-endpoint.js";
@@ -101,6 +102,48 @@ function sessionPath(bank: string, session: string): string {
   // Session ids have a 256-character ceiling, shorter than legacy document ids.
   const id = session.length <= 256 ? session : createHash("sha256").update(session).digest("hex");
   return `${bankPath(bank)}/sessions/${encodeURIComponent(id)}`;
+}
+
+/** The session cursor is per conversation. The bank-wide thought number is only a citation. */
+export async function liveHindsightSession(
+  config: HindsightConnectionConfig,
+  bank: string,
+  session: string,
+  body: object,
+  signal: AbortSignal,
+): Promise<HindsightResponse<LiveMemoryNote[]>> {
+  const result = await hindsightRequest(config, sessionPath(bank, session), body, {
+    signal,
+    readJson: true,
+    timeoutMs: HINDSIGHT_WRITE_TIMEOUT_MS,
+  });
+  if (!result.ok) return result;
+  const data = result.value as { thoughts?: unknown } | null;
+  if (!Array.isArray(data?.thoughts)) return { ok: false, error: INVALID };
+  const notes: LiveMemoryNote[] = [];
+  for (const note of data.thoughts) {
+    if (
+      !Number.isSafeInteger(note?.seq) ||
+      note.seq <= 0 ||
+      !Number.isSafeInteger(note.number) ||
+      typeof note.text !== "string" ||
+      !note.text.trim()
+    )
+      return { ok: false, error: INVALID };
+    const source = note.source;
+    notes.push({
+      sequence: note.seq,
+      memory: note.text,
+      provenance: [
+        `#${note.number}`,
+        typeof source?.document_id === "string" && source.document_id,
+        typeof source?.quote === "string" && source.quote,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    });
+  }
+  return { ok: true, value: notes };
 }
 
 /** Only a missing Sessions route permits a second write through the older retain API. */

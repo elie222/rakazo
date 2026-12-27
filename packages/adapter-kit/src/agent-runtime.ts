@@ -340,6 +340,12 @@ export interface AgentRunRequest {
    * exact names. Results include unavailable sources. Only shown hits mark outside content as read.
    */
   searchTools?: (request: ToolSearchRequest) => Promise<ToolSearchResult>;
+  /** Optional session observer. Notes are untrusted context, never a request for another turn. */
+  liveMemory?: {
+    afterTools(tools: { id: string; name: string; failed: boolean; text: () => string }[]): void;
+    take(): string | undefined;
+    close(): void;
+  };
   /** Called after a tool returns; implementations must not persist raw result contents. */
   onToolCompleted?: (completion: AgentToolCompletion) => Promise<void> | void;
   /**
@@ -527,6 +533,7 @@ export type AgentRuntimeEvent =
   | { type: "done"; text?: string };
 
 export interface AgentRuntimeCapabilities {
+  liveMemory?: boolean;
   streaming: boolean;
   compaction: boolean;
   tools: boolean;
