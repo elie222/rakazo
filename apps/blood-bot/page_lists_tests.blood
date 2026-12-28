@@ -1,0 +1,64 @@
+namespace bloodbot
+
+test "list IPC pins the current page, workspace and session and accepts only its list operations" {
+    let s=State {signed:true,space:"studio",generation:4}
+    s.inspector.open=true
+    s.inspector.detail=PanelDetail {title:"Page",item:std.json.Value.parse(r#"{"id":"page"}"#)?}
+    let old=std.json.Value.parse(r#"{"id":"page","code":"draw()","version":1,"currentVersion":2}"#)?
+    assert page_received(mut s,"inspect-review:preview:1",old)
+    let read=std.json.Value.parse(r#"{"id":1,"input":{"sourceId":"tasks","cursor":"next","path":"elsewhere"}}"#)?
+    assert !page_list_call(mut s,read)
+    let current=std.json.Value.parse(r#"{"id":"page","code":"draw()","version":2,"currentVersion":2}"#)?
+    assert page_received(mut s,"inspect-review:preview:2",current)
+    let write=std.json.Value.parse(r#"{"id":2,"input":{"sourceId":"tasks","change":{"kind":"update","recordId":"a","values":{"done":true}}}}"#)?
+    assert !page_list_call(mut s,std.json.Value.parse(r#"{"id":1,"input":{"sourceId":"tasks","pageId":"other"}}"#)?)
+    assert page_list_call(mut s,read)
+    assert !page_list_call(mut s,read)
+    assert s.out.len()==2 && s.out[0].path=="/rpc/pages/readCollection" && s.out[0].space=="studio"
+    assert s.out[0].body==r#"{"json":{"pageId":"page","sourceId":"tasks","cursor":"next"}}"#
+    assert s.out[1].path=="/rpc/pages/followCollections"
+    assert !page_list_call(mut s,std.json.Value.parse(r#"{"id":2,"input":{"sourceId":"tasks","change":{"kind":"publish"}}}"#)?)
+    assert page_list_call(mut s,write)
+    assert !page_list_call(mut s,write)
+    assert s.out.len()==3 && s.out[2].path=="/rpc/pages/writeCollection"
+    let _=update(mut s,Event {action:s.out[0].key.clone(),status:200,value:r#"{"json":{"records":[]},"extra":"private"}"#})
+    let _=update(mut s,Event {action:s.out[2].key.clone(),status:403,value:r#"{"json":{"error":"private"}}"#})
+    assert s.inspector.detail.review.preview.answers[0]=="{\"id\":1,\"result\":{\"records\":[]}}\n"
+    assert s.inspector.detail.review.preview.answers[1]=="{\"id\":2,\"result\":null}\n"
+    s.space="other"
+    assert !page_lists_active(s)
+    s.space="studio"
+    s.inspector.detail.item=std.json.Value.parse(r#"{"id":"other"}"#)?
+    assert !page_lists_active(s)
+    assert take_batch(mut s).is_empty()
+}
+
+test "split reader messages subscribe once, refresh on a tick and expire with the reader" {
+    let s=State {signed:true}
+    s.inspector.open=true
+    s.inspector.detail=PanelDetail {title:"Page",item:std.json.Value.parse(r#"{"id":"page"}"#)?}
+    let current=std.json.Value.parse(r#"{"id":"page","code":"draw()","version":2,"currentVersion":2}"#)?
+    assert page_received(mut s,"inspect-review:preview:1",current)
+    let line:Vec<u8>=[]
+    assert page_feed(mut s,mut line,std.bytes.of_str("{\"id\":1,").view_of())
+    assert s.out.is_empty()
+    assert page_feed(mut s,mut line,std.bytes.of_str("\"input\":{\"sourceId\":\"tasks\"}}\n{\"id\":2,\"input\":{\"sourceId\":\"other\"}}\n").view_of())
+    assert s.out.len()==3 && streaming_path(s.out[1].path)
+    let key=s.out[1].key.clone()
+    let f=Flight {key:key.clone(),ticket:http.ReactorTicket {slot:0,gen:1},status:200}
+    let inbox:Vec<Event>=[]
+    let bytes:Vec<u8>=[]
+    bytes.push_str("data: {\"json\":{\"type\":\"tick\"}}\n\n")
+    assert receive(mut f,http.ClientBodyChunk {data:move bytes,done:false},mut inbox)
+    assert inbox.len()==1
+    let _=update(mut s,inbox[0])
+    assert s.inspector.detail.review.preview.changed
+    let _=update(mut s,Event {action:key.clone(),status:0,value:""})
+    assert s.timers.len()==1
+    assert !page_feed(mut s,mut line,std.bytes.of_str("bad json\n").view_of())
+    assert !page_feed(mut s,mut line,std.bytes.of_str("{\"closed\":true}\n").view_of())
+    assert stale_request(s,key)
+    let _=update(mut s,Event {action:s.timers[0].key.clone(),status:0,value:""})
+    let _=update(mut s,inbox[0])
+    assert !s.inspector.detail.review.preview.changed && s.out.len()==3
+}

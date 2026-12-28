@@ -89,7 +89,13 @@ export { formatFileSize } from "../primitives/format-file-size.js";
 export { formatCompactDuration } from "../routines/routine-runs.js";
 export { isApprovalAskBlock } from "../runs/action-approval.js";
 export { normalizeRunError } from "../runs/run-error.js";
-export { canRetryRun, HELPER_LABELS, helperCardState, isRunWorking } from "../runs/run-state.js";
+export {
+  canRetryRun,
+  HELPER_LABELS,
+  helperCardState,
+  isRunningHelperCard,
+  isRunWorking,
+} from "../runs/run-state.js";
 export {
   isPendingTakeoverComputer,
   takeoverComputerSettledState,

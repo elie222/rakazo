@@ -258,6 +258,7 @@ priv fn update(mut s: State, e: Event) -> bool {
     if e.status==0 && (action.starts_with("call-") || (action=="dismiss" && s.call.session!=0)) {return call_action(mut s,action)}
     if action.starts_with("speak:") && e.status!=401 {return reading_response(mut s,e)}
     let data = get(std.json.Value.parse(e.value) ?? .Null, "json")
+    if action.starts_with("page-list:") && e.status!=401 {return page_list_result(mut s,action,e.status,data)}
     if s.signed && e.status!=401 && remote_action(mut s,action,data,e.status) {return true}
     if action == "sidebar" { s.sidebar = !s.sidebar; return true }
     if action == "search" {s.sidebar=true; s.activity=Activity {}; s.search = !s.search; s.query = ""; return true }

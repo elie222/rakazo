@@ -252,10 +252,3 @@ export function peerRow(line: PeerLabel, avatar: Row["avatar"]): CardRow {
     avatar,
   };
 }
-
-/** Whether a helper card can be stopped from here: a background helper's saved card. */
-export function helperStoppable(message: LiveThreadMessage, kind: string): boolean {
-  return (
-    kind === "bot" && !message.id.startsWith("subagent:") && !message.id.startsWith("progress:")
-  );
-}
