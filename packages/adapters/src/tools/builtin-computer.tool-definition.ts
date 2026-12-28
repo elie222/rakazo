@@ -259,7 +259,7 @@ export const computerTools: ConnectorTool[] = [
   {
     name: "browser_run",
     description:
-      "Run a Python Playwright script in this bot's live logged-in Chrome (`page` and `json` are pre-bound; default action timeout is 5s, navigation timeout 15s). Open new sites with browser_navigate first (page.goto stays on the current site). `page` covers this tab only: page.context, frames, on, route and request are not available; reach iframes with page.frame_locator, read a same-site API URL with page.goto, and open other pages with browser_navigate. Use this for multi-page, infinite-scroll or structured extraction in one call instead of many browser_act turns. Print results to stdout. Do not use for checkout/payments, saved logins, payment cards, or bypassing CAPTCHAs (use browser_act or request_takeover).",
+      "Run a Python Playwright script in this bot's live logged-in Chrome (`page` and `json` are pre-bound; default action timeout is 10s, navigation timeout 15s). Open new sites with browser_navigate first (page.goto stays on the current site). `page` covers this tab only: page.context, frames, on, route and request are not available; reach iframes with page.frame_locator, read a same-site API URL with page.goto, and open other pages with browser_navigate. Use this for multi-page, infinite-scroll or structured extraction in one call instead of many browser_act turns. Print results to stdout. Do not use for checkout/payments, saved logins, payment cards, or bypassing CAPTCHAs (use browser_act or request_takeover).",
     inputSchema: {
       type: "object",
       properties: {
@@ -271,7 +271,7 @@ export const computerTools: ConnectorTool[] = [
           type: "integer",
           minimum: 1000,
           maximum: 60000,
-          description: "Optional script timeout in ms (default 25000, max 60000).",
+          description: "Optional script timeout in ms (default 35000, max 60000).",
         },
       },
       required: ["code"],
