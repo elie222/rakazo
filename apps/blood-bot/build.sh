@@ -41,6 +41,9 @@ codesign --force --sign - "$helper"
 xcrun swiftc -O -swift-version 5 "$reader" -o "$bundle/MacOS/rakazo-read-aloud"
 codesign --force --sign - "$bundle/MacOS/rakazo-read-aloud"
 (cd "$root" && pnpm exec tsx packages/page-kit/scripts/blood-page.mts "$bundle/Resources/page.json")
+if [[ ${1:-} == --verify || ${1:-} == --verify-host ]]; then
+  (cd "$root" && pnpm exec tsx packages/page-kit/scripts/verify-blood-lists.mts "$bundle/Resources/page.json")
+fi
 xcrun swiftc -O -swift-version 5 "$page" "$page_lists" -o "$bundle/MacOS/rakazo-page"
 codesign --force --sign - "$bundle/MacOS/rakazo-page"
 xcrun swiftc -O -swift-version 5 "${audio_sources[@]}" "$audio/main.swift" \

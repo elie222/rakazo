@@ -1,7 +1,7 @@
 namespace bloodbot
 
 priv struct PagePreview {
-    page_id:str="", generation:u64=0, space:str="", sequence:u64=0, sources:Set<str>=Set.new()
+    page_id:str="", generation:u64=0, space:str="", sequence:u64=0
     lists:bool=false, following:bool=false, changed:bool=false, answers:Vec<str>=[]
     session:u64=0, payload:str="", request:str="", reviewed:str="", version:u64=0
     code:str="", state:std.json.Value=.Null, images:std.json.Value=.Null, loaded:Vec<str>=[]

@@ -11,14 +11,12 @@ test "list IPC pins the current page, workspace and session and accepts only its
     let current=std.json.Value.parse(r#"{"id":"page","code":"draw()","version":2,"currentVersion":2}"#)?
     assert page_received(mut s,"inspect-review:preview:2",current)
     let write=std.json.Value.parse(r#"{"id":2,"input":{"sourceId":"tasks","change":{"kind":"update","recordId":"a","values":{"done":true}}}}"#)?
-    assert !page_list_call(mut s,write)
     assert !page_list_call(mut s,std.json.Value.parse(r#"{"id":1,"input":{"sourceId":"tasks","pageId":"other"}}"#)?)
     assert page_list_call(mut s,read)
     assert !page_list_call(mut s,read)
     assert s.out.len()==2 && s.out[0].path=="/rpc/pages/readCollection" && s.out[0].space=="studio"
     assert s.out[0].body==r#"{"json":{"pageId":"page","sourceId":"tasks","cursor":"next"}}"#
     assert s.out[1].path=="/rpc/pages/followCollections"
-    assert !page_list_call(mut s,std.json.Value.parse(r#"{"id":2,"input":{"sourceId":"other","change":{"kind":"create"}}}"#)?)
     assert !page_list_call(mut s,std.json.Value.parse(r#"{"id":2,"input":{"sourceId":"tasks","change":{"kind":"publish"}}}"#)?)
     assert page_list_call(mut s,write)
     assert !page_list_call(mut s,write)

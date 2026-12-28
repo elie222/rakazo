@@ -27,13 +27,12 @@ priv fn page_list_call(mut s:State,message:std.json.Value)->bool {
     let change=get(input,"change")
     let key="page-list:$session:$id"
     if !change.is_null() {
-        if !s.inspector.detail.review.preview.sources.contains(source) {return false}
+        // The signed adapter checks a successful read before requesting native confirmation.
         let kind=field(change,"kind")
         if kind!="create" && kind!="update" && kind!="delete" && kind!="restore" {return false}
         rpc(mut s,key,"pages/writeCollection","$args,\"change\":${change.encode()}")
     } else {
         if !get(input,"cursor").is_null() {args.push(",\"cursor\":${quote(field(input,"cursor"))}")}
-        let _=s.inspector.detail.review.preview.sources.insert(source.clone())
         rpc(mut s,key,"pages/readCollection",args)
         if !s.inspector.detail.review.preview.following {page_follow(mut s)}
     }

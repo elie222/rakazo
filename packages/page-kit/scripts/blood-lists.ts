@@ -1,4 +1,5 @@
 // Runs only in the host document, in WebKit's isolated client world.
+
 import type {
   PageCollectionRead,
   PageCollectionWrite,
@@ -6,6 +7,7 @@ import type {
   ReadPageCollectionInput,
   WritePageCollectionInput,
 } from "@rakazo/contracts";
+import { PAGE_COLLECTIONS_MAX } from "@rakazo/contracts";
 import {
   collectionRecordTitle,
   createPageLists,
@@ -40,6 +42,7 @@ async function send<T>(
 async function read(input: PageAppCollectionReadBody) {
   const result = await send<PageCollectionRead>(input);
   const prior = sources.get(input.sourceId);
+  if (!prior && sources.size >= PAGE_COLLECTIONS_MAX) throw new Error("List unavailable");
   const records = input.cursor && prior ? prior.records : new Map<string, PageRecord>();
   for (const record of result.records) records.set(record.id, record);
   sources.set(input.sourceId, {
