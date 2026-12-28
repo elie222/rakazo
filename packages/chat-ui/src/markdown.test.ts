@@ -414,6 +414,20 @@ describe("withMentions", () => {
     expect(withMentions(["- first step"], [planner])).toEqual([`${added}\n\n- first step`]);
   });
 
+  it("does not link a bot inside another mentioned bot's longer name", () => {
+    const lead = { id: "bot-2", name: "Planner Lead" };
+    const trip = { id: "bot-3", name: "Trip Planner" };
+    const leadLink = "[Planner Lead](rakazo-mention:bot-2)";
+    const tripLink = "[Trip Planner](rakazo-mention:bot-3)";
+    const text = "Planner Lead and Trip Planner are ready. Ask Planner Lead or Planner.";
+    const linked = `${leadLink} and ${tripLink} are ready. Ask Planner Lead or ${link}.`;
+    expect(withMentions([text], [planner, lead, trip])).toEqual([linked]);
+    expect(withMentions([text], [trip, lead, planner])).toEqual([linked]);
+    expect(withMentions(["Planner Lead is ready."], [planner, lead])).toEqual([
+      `${added} ${leadLink} is ready.`,
+    ]);
+  });
+
   it("leaves code, links, and longer words alone", () => {
     const text =
       "`Planner` [Planner](https://example.test) Planners\n\n```\nPlanner\n```\n\n    Planner\n\nPlanner is ready.";
