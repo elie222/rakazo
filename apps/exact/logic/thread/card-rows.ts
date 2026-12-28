@@ -3,6 +3,7 @@ import { isImportSetupVerifiable } from "@rakazo/core/import-setup";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import {
   cloudAgentHttpsUrl,
+  HELPER_LABELS,
   helperCardState,
   isPendingTakeoverComputer,
   outgoingDraftPresentation,
@@ -122,13 +123,14 @@ export function helperRow(
 ): CardRow {
   const { stopped, failed, body } = helperCardState(block);
   const running = block.status === "running";
+  const state = running ? "running" : stopped ? "stopped" : failed ? "failed" : "done";
   return {
     kind: "helper",
     text: block.name,
     detail: block.task,
     body,
-    state: running ? "running" : stopped ? "stopped" : failed ? "failed" : "done",
-    note: running ? "Running" : stopped ? "Stopped" : failed ? "Failed" : "Completed",
+    state,
+    note: HELPER_LABELS[state],
     options: running && stoppable ? [option(STOP, "Stop")] : [],
   };
 }

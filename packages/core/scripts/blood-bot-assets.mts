@@ -54,6 +54,13 @@ import {
   toolAllowsStandingApproval,
 } from "../src/runs/action-approval.ts";
 
+import { HELPER_LABELS, LIVE_HELPER_PREFIX, STOPPED_HELPER_RESULT } from "../src/runs/run-state.ts";
+
+await writeFile(
+  `${process.argv[2]}/helpers.json`,
+  JSON.stringify({ ...HELPER_LABELS, prefix: LIVE_HELPER_PREFIX, marker: STOPPED_HELPER_RESULT }),
+);
+
 const initial = defaultCronPreset();
 const schedules = CRON_FREQS.map((freq) => {
   const label = CRON_FREQ_LABELS[freq];
