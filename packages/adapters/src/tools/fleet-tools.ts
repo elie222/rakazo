@@ -358,7 +358,7 @@ async function prepareChildInstructions(
   const instructions = text(args.instructions) ? (args.instructions as string) : undefined;
   const expectedVersion = text(args.expected_version);
   if (instructions === undefined) return refuse("instructions is required.");
-  if (!expectedVersion) return refuse("Pass expected_version from list_fleet.");
+  if (!expectedVersion) return refuse("Pass expected_version from list_bots.");
   if (instructions.length > BOT_INSTRUCTIONS_MAX_LENGTH) {
     return refuse(`instructions must be at most ${BOT_INSTRUCTIONS_MAX_LENGTH} characters.`);
   }
@@ -398,7 +398,7 @@ async function prepareChildInstructions(
   };
 }
 
-const CHILD_CHANGED = "child changed; read it again with list_fleet";
+const CHILD_CHANGED = "child changed; read it again with list_bots";
 
 /** Replace the approved child's instructions, checking ownership and the version again. */
 export async function setChildInstructions(

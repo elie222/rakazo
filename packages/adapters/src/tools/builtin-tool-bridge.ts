@@ -56,7 +56,7 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "connect_app",
   "run_subagent",
   "message_bot",
-  "list_fleet",
+  "list_bots",
   "skill_read",
   "remember",
   "save_memory",
