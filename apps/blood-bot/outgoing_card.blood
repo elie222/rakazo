@@ -1,0 +1,65 @@
+namespace bloodbot
+
+priv fn outgoing_field(mut v:ui.View<Msg>,t:Theme,key:str,label:str,value:str,edit:bool) {
+    if !edit && value.is_empty() {return}
+    let row=v.open_col(key,ui.Box {gap:4.0})
+    text(mut v,"label",label,13.0,1,t.muted)
+    if edit {v.field("value",label,value,spec(mut v,t),|move x:str| {Msg {key:"outgoing-field:$key",label:move x}})}
+    else {card_text(mut v,"value",value,t.ink,false)}
+    v.end(move row)
+}
+
+priv fn outgoing_card(mut v:ui.View<Msg>,s:State,t:Theme,row:std.json.Value,block:std.json.Value,j:u64,max:f32) {
+    let draft=get(block,"outgoingDraft")
+    let stored=get(draft,"values")
+    let source=field(draft,"source")
+    let key="${field(row,"id")}:$j"
+    let d=s.questions.draft
+    let open=outgoing_open(s,row,block)
+    let active=open && d.key==key && field(row,"runId")==d.run && d.block==block.encode()
+    let edit=active && d.editing
+    let values=if active {std.json.Value.parse(outgoing_values(d,draft)) ?? stored.clone()} else {stored.clone()}
+    let kind=field(values,"kind")
+    let reply=kind=="post" && !field(values,"replyTo").is_empty()
+    let card=v.open_col("outgoing",ui.Box {w:.Fixed(std.num.min(460.0,max)),gap:10.0,pad:ui.Insets.xy(16.0,14.0),style:fill(mut v,t.raised,18.0)})
+    card_text(mut v,"source",if reply {"$source reply"} else {"$source draft"},t.ink,true)
+    if reply && !field(draft,"replyLink").is_empty() {card_text(mut v,"reply",field(draft,"replyLink"),t.muted,false)}
+    if open && !field(block,"detail").is_empty() {card_text(mut v,"detail",field(block,"detail"),t.muted,false)}
+    if kind!="post" {outgoing_field(mut v,t,"to","To",if edit {d.to} else {field(values,"to")},edit)}
+    if kind=="email" {
+        let keys=get(draft,"keys")
+        outgoing_field(mut v,t,"cc","Cc",field(values,"cc"),edit && !field(keys,"cc").is_empty())
+        outgoing_field(mut v,t,"bcc","Bcc",field(values,"bcc"),edit && !field(keys,"bcc").is_empty())
+        outgoing_field(mut v,t,"subject","Subject",field(values,"subject"),edit)
+    }
+    if edit {
+        text(mut v,"message","Message",13.0,1,t.muted)
+        editor_lines(mut v,t,d.lines,"outgoing")
+        card_button(mut v,t,"outgoing-add","Add line",false)
+    } else {
+        let body=field(values,"body")
+        if !body.is_empty() {v.text_box("body",body,.Fill,.Hug,v.style(ui.Style {font:ui.Font.sized(15.0,0),color:.Some(t.ink)}))}
+    }
+    if active && !d.error.is_empty() {card_text(mut v,"error",d.error,t.muted,false)}
+    if !open {
+        let decision=if get(block,"expired").as_bool() ?? false {"Expired"} else if field(block,"answer")=="deny" {"Discarded"} else if !field(block,"answer").is_empty() {"Approved"} else if field(block,"status")=="pending" && s.waiting.contains(field(row,"runId")) {"Waiting for a response"} else {"No longer active"}
+        text(mut v,"state",decision,13.0,1,t.muted)
+    } else if active && (d.checking!=0 || d.saving!=0 || !d.decision.is_empty()) {
+        text(mut v,"status",if d.decision.is_empty() {"Submitting…"} else {d.decision},13.0,1,t.muted)
+    } else if !active && !d.key.is_empty() && key!=d.key && d.decision.is_empty() && !outgoing_find(s,d.key).is_null() {
+        card_text(mut v,"busy","Finish the other draft first.",t.muted,false)
+    } else {
+        let controls=v.open_row("controls",ui.Box {gap:6.0,align:.Center})
+        if edit {
+            card_button(mut v,t,"outgoing-review:$key","Review",true)
+            card_button(mut v,t,"outgoing-reset:$key","Cancel edits",false)
+        } else {
+            if outgoing_has(block,"allow") {card_button(mut v,t,"outgoing-send:$key",if kind=="post" {"Post"} else if kind=="email" {"Send email"} else {"Send message"},true)}
+            card_button(mut v,t,"outgoing-edit:$key","Edit",false)
+            if outgoing_has(block,"deny") {card_button(mut v,t,"outgoing-discard:$key","Discard",false)}
+        }
+        v.end(move controls)
+        if !edit && outgoing_has(block,"always") {card_button(mut v,t,"outgoing-always:$key","Allow recipients for this bot",false)}
+    }
+    v.end(move card)
+}

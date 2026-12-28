@@ -91,6 +91,7 @@ priv fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         else if m.key.starts_with("call-") || m.key=="dismiss" {s.pending.push(Event {action:m.key.clone(),value:"",status:0})}
         return move c
     }
+    if m.key.starts_with("outgoing-line:") || m.key.starts_with("outgoing-field:") {outgoing_input(mut s.questions.draft,m.key,m.label);return move c}
     if m.key.starts_with("tool-edit:") {
         s.questions.values.insert(std.text.strip_prefix(m.key,"tool-edit:") ?? "",m.label.clone())
         return move c
@@ -243,7 +244,8 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     let speakers=Vec.new_linear<Speaker>()
     let pickers=Vec.new_linear<RegionPicker>()
     let region_texture=ui.ImageId.none()
-    let times=Vec.new_linear<TimeJob>()
+    let times=Vec.new_linear<LocalJob>()
+    let drafts=Vec.new_linear<LocalJob>()
     let forms=Vec.new_linear<CallPipe>()
     let menus=Vec.new_linear<CallPipe>()
     let pipes=Vec.new_linear<CallPipe>()
@@ -316,6 +318,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         }
         if s.dictation.active && !s.reading.id.is_empty() {s.reading=Reading {};changed=true}
         if region_pump(mut s,mut pickers,mut sh,mut region_texture) {changed=true}
+        if outgoing_pump(mut s,mut drafts) {changed=true}
         if routine_time_pump(mut s,mut times) {changed=true}
         if driver_reading(mut s,mut speakers) {changed=true}
         if menu_chat_pump(mut s,mut menus,base,token,gained_focus) {changed=true}
@@ -404,6 +407,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     for c in move pickers {region_close(move c)}
     for c in move hosts {host_shutdown(move c)}
     for c in move speakers {c.child.abort()}
+    for job in move drafts {job.child.abort()}
     for job in move times {job.child.abort()}
     for c in move forms {c.child.close_stdin();c.child.abort()}
     for c in move menus {c.child.close_stdin();c.child.abort()}
