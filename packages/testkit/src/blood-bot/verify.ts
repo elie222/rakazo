@@ -15,6 +15,7 @@ import { STREAM_END, STREAMED_REPLY, streamChunks } from "../performance/web-cha
 import { rpc } from "../screenshots/ios-screenshot-seed.js";
 import { verifyRegistration, verifyServer } from "./access.js";
 import { measureReopens, sampleClient } from "./benchmark.js";
+import { verifyChatDetails } from "./chat-details.js";
 import { demoSteps, post, requests, seedWorkspace } from "./demo.js";
 import { verifyDictation } from "./dictation.js";
 import { emptyFrame, saveFrame, writeGallery } from "./screenshots.js";
@@ -359,6 +360,7 @@ export async function verify(
     assert(frame.streams.some((key) => key.endsWith("/live")));
     if (!has("Dismiss checklist")) await wait("onboarding", () => has("Dismiss checklist"));
     await seedWorkspace(apiUrl, headers);
+    await rpc(apiUrl, headers, "preferences/update", { timezone: "America/New_York" });
     await shot("00-start");
     await click("Dismiss checklist", () => !has("Dismiss checklist"));
     await shot("02-empty");
@@ -404,19 +406,7 @@ export async function verify(
       await click("Close templates", () => !has("Close templates"));
       await newBot(suffix);
       await click("Cancel", () => !has("Create bot"));
-      await click("Chat details", () => has("Bot settings") && has("New routine") && has("Wake"));
-      await shot(`05-right${suffix}`);
-      await click("Shared with you", () => shown("No shared pages"));
-      await shot(`shared-pages${suffix}`);
-      await click("Back", () => has("Bot settings"));
-      await click("Bot settings", () => shown("Own computer"));
-      await shot(`06-bot-settings${suffix}`);
-      await click("Instructions", () => has("Back") && has("Save"));
-      await shot(`instructions${suffix}`);
-      await click("Back", () => has("More actions"));
-      await click("More actions", () => has("Export"));
-      await shot(`07-actions${suffix}`);
-      await click("Close panel", () => !has("Close panel"));
+      await verifyChatDetails(access, suffix);
       await click("Account menu", () => has("Sign out"));
       await shot(`08-account${suffix}`);
       await verifyWorkspace(access, suffix);

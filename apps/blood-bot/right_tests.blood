@@ -56,11 +56,13 @@ test "a group save protects against concurrent membership changes and preserves 
     assert get(body,"name").is_null()
 }
 
-test "the routine editor refuses invalid times and stores an explicit UTC schedule" {
+test "the routine editor saves the account zone shown when the form opened" {
     let s = State { signed:true,bot:"one" }
     assert inspector_action(mut s,"inspector",.Null)
     s.out.clear()
+    s.settings.me=std.json.Value.parse(r#"{"timezone":"America/New_York"}"#)?
     assert inspector_action(mut s,"inspect-new",.Null)
+    s.settings.me=std.json.Value.parse(r#"{"timezone":"Asia/Tokyo"}"#)?
     inspector_input(mut s,"inspect-edit-task","Morning brief")
     inspector_input(mut s,"inspect-edit-prompt","Summarize the new messages.")
     for bad in ["09:60","24:01","-1:00","12","1:2"] {
@@ -75,7 +77,13 @@ test "the routine editor refuses invalid times and stores an explicit UTC schedu
     assert s.out.len()==1
     let body = get(std.json.Value.parse(s.out[0].body)?,"json")
     assert get(body,"crons").encode()==r#"["5 8 * * 1-5"]"#
-    assert field(body,"timezone")=="UTC"
+    assert field(body,"timezone")=="America/New_York"
+}
+
+test "Mac routine schedules preserve regional time zones and fall back when unavailable" {
+    assert mac_zone("/var/db/timezone/zoneinfo/America/Argentina/Buenos_Aires")=="America/Argentina/Buenos_Aires"
+    assert mac_zone("/usr/share/zoneinfo/Asia/Kathmandu")=="Asia/Kathmandu"
+    assert mac_zone("")=="UTC"
 }
 
 test "notification edits preserve model and computer preferences and wait for a server response" {

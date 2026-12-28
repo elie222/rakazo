@@ -46,6 +46,12 @@ Open **Calendar** from the account menu. Use **New event** or the pencil beside 
 
 ![Editing a Calendar event in Blood](../../docs/screenshots/native/blood-calendar-edit.png)
 
+## Routines
+
+Open **Chat details → New routine** to schedule a task. The time uses your account time zone, then the Mac’s time zone if the account has none. Check the zone beside **Time** before saving. If neither is available, the form shows UTC.
+
+![Scheduling a routine in Blood](../../docs/screenshots/native/blood-routine-zone.png)
+
 ## Side chats
 
 In a one-on-one chat, choose **Start side chat** in the header to ask a separate question about the latest message, or send `/btw` followed by your question. To ask about an earlier message, click it and choose **Start side chat here**. **Back to main chat** returns to the original conversation. Reopen the side chat under its starting message. If you leave before sending, **Continue side chat draft** brings back your question during the same session.
