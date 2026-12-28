@@ -313,12 +313,14 @@ export function CalendarPage() {
                 </div>
               ))}
             </div>
-            <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6 divide-x divide-y divide-border overflow-y-auto">
+            <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-[repeat(6,minmax(min-content,1fr))] divide-x divide-y divide-border overflow-y-auto">
               {range.days.map((day) => {
                 const key = localDateKey(day);
                 const inMonth = day.getMonth() === anchor.getMonth();
                 const isToday = key === todayKey;
                 const dayEntries = entriesByDay.get(key) ?? [];
+                const hidden = dayEntries.length - 4;
+                const date = i18n.date(day, { weekday: "long", month: "long", day: "numeric" });
                 return (
                   <div
                     key={key}
@@ -346,10 +348,18 @@ export function CalendarPage() {
                           <span className="truncate">{entry.title}</span>
                         </button>
                       ))}
-                      {dayEntries.length > 4 ? (
-                        <span className="px-1 text-caption text-muted-foreground">
-                          +{dayEntries.length - 4}
-                        </span>
+                      {hidden > 0 ? (
+                        <button
+                          type="button"
+                          aria-label={t`+${hidden}: show all entries on ${date}`}
+                          onClick={() => {
+                            setAnchor(day);
+                            setMode("agenda");
+                          }}
+                          className="rounded-sm px-1.5 py-0.5 text-start text-caption text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        >
+                          +{hidden}
+                        </button>
                       ) : null}
                     </div>
                   </div>
