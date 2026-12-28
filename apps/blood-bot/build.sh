@@ -6,6 +6,7 @@ reader="$PWD/ReadAloud.swift"
 assets=$root/packages/core/scripts/blood-bot-assets.mts
 audio="$PWD/live-audio"
 page="$PWD/PageReader.swift"
+page_lists="$PWD/PageLists.swift"
 mobile="$root/apps/mobile/modules/rakazo-live-audio/ios"
 audio_sources=("$mobile/LiveSpeechPlayer.swift" "$mobile/PCM16.swift" "$audio/LiveAudio.swift")
 bundle="$PWD/build/Blood Bot.app/Contents"
@@ -35,7 +36,7 @@ codesign --force --sign - "$helper"
 xcrun swiftc -O -swift-version 5 "$reader" -o "$bundle/MacOS/rakazo-read-aloud"
 codesign --force --sign - "$bundle/MacOS/rakazo-read-aloud"
 (cd "$root" && pnpm exec tsx packages/page-kit/scripts/blood-page.mts "$bundle/Resources/page.json")
-xcrun swiftc -O -swift-version 5 "$page" -o "$bundle/MacOS/rakazo-page"
+xcrun swiftc -O -swift-version 5 "$page" "$page_lists" -o "$bundle/MacOS/rakazo-page"
 codesign --force --sign - "$bundle/MacOS/rakazo-page"
 xcrun swiftc -O -swift-version 5 "${audio_sources[@]}" "$audio/main.swift" \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$audio/Info.plist" \

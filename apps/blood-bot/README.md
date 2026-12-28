@@ -66,7 +66,9 @@ Blood reads the selected server’s sign-in options. Where available, choose **C
 
 ## Pages
 
-Open a page from **Chat details** and choose **Read page**. The Mac reader shows the saved page, including its images. Changes inside this preview stay in the window. Open the browser for live lists and page actions.
+Open a page from **Chat details** and choose **Read page**. The Mac reader shows the saved page, including its images. The published version can read linked lists and refresh them when records change. Review each proposed change in the Mac confirmation sheet. Cancelling leaves the list unchanged. Drafts and older versions stay disconnected. Use the browser for other page actions and edits that cannot fit in the confirmation sheet.
+
+![A published page with a live list](../../docs/screenshots/native/blood-page-live.png)
 
 Use **Ask for revision** on a comment to request a draft. The owner can choose **Preview draft** and close the preview to reveal **Publish draft**. Publishing requires confirmation.
 
@@ -81,7 +83,7 @@ In **Settings → Computers**, review paired phones or sign one out. **Revoke al
 
 ![Managing a paired phone in Blood Bot](../../docs/screenshots/native/blood-phones.png)
 
-Blood still has gaps. Cloud mode opens the web app for live page interactions, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Desktop control shortcuts still require Electron.
+Blood still has gaps. Cloud mode opens the web app for other page actions, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Desktop control shortcuts still require Electron.
 
 Run `blood test` from this directory for offline tests, including generated retry histories using Blood’s `verify` package.
 
