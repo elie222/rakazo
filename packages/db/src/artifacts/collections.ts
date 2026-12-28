@@ -573,8 +573,9 @@ export async function pageCollectionRecords(
     const records = await readAfter(searchWhere, cursor, batchSize);
     for (const record of records) {
       if (!recordMatchesQuery(record, rawQuery)) continue;
-      if (items.length === limit) return { items, nextCursor: recordCursor(items[limit - 1]!) };
       items.push(record);
+      // Stops here rather than reading on to learn whether another match exists.
+      if (items.length === limit) return { items, nextCursor: recordCursor(record) };
     }
     if (records.length < batchSize) return { items, nextCursor: null };
     scanned += records.length;

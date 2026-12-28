@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { CollectionRecordCursor } from "@rakazo/contracts";
 import { ListCollectionRecordsInput } from "@rakazo/contracts";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { provisionMessagingIdentity } from "../messaging/messaging.js";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
@@ -452,6 +452,14 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
     const second = await search(first.nextCursor!);
     expect(second.items.map((item) => item.values.title)).toEqual(["Jane Smith"]);
     expect(second.nextCursor).toBeNull();
+
+    const reads = vi.spyOn(prisma.collectionRecord, "findMany");
+    const listed = await runAsTenant(actor, () =>
+      listCollectionRecords(prisma, actor, { collectionId, query: "smith jane", limit: 200 }),
+    );
+    expect(listed).toHaveLength(200);
+    expect(reads).toHaveBeenCalledTimes(1);
+    reads.mockRestore();
   });
 
   it("projects dated records and calendar entries into calendar range", async () => {
