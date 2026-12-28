@@ -47,6 +47,7 @@ priv fn server_origin(input:str)->str {
 
 priv fn server_action(mut s:State,key:str)->bool {
     if !s.cloud || s.signed || s.signing {return false}
+    if !s.host.phase.is_empty() {return false}
     if key=="change-server" {
         s.generation+=1
         s.access=Access {}
@@ -72,14 +73,17 @@ priv fn server_action(mut s:State,key:str)->bool {
 priv fn server_picker(mut v:ui.View<Msg>,s:State,t:Theme) {
     let root=v.open_col("servers",ui.Box {h:.Fill,align:.Center,justify:.Center,gap:16.0})
     avatar(mut v,s,1,66.0)
+    if !s.host.phase.is_empty() {hosting_view(mut v,s,t);v.end(move root);return}
     text(mut v,"title","Choose a server",26.0,2,t.ink)
     let box=v.open_col("form",ui.Box {w:.Fixed(340.0),gap:12.0})
     button(mut v,t,"use-cloud","Rakazo Cloud",true)
+    if !s.host.bundle.is_empty() {button(mut v,t,"host-confirm","Host on this Mac",false)}
     text(mut v,"label","Your server address",14.0,1,t.ink)
     v.field("origin","https://server.example",s.server_input,spec(mut v,t),|move x:str| {Msg {key:"server-input",label:move x}})
     v.on_key(.Enter,ui.Mods {},click("use-server","Connect"))
     button(mut v,t,"use-server","Connect",false)
     if !s.error.is_empty() {detail_text(mut v,t,"error",s.error)}
     v.end(move box)
+    if !s.host.bundle.is_empty() {icon(mut v,t,"theme","Switch appearance",if s.dark {"sun.max"} else {"moon"},false)}
     v.end(move root)
 }

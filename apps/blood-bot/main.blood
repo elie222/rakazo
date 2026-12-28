@@ -10,6 +10,7 @@ priv struct Draft {
     reply: str = "", quote_text: str = ""
 }
 priv struct State {
+    host:Hosting=Hosting {}
     mail_drafts:Map<str,MailDraft>=Map.new()
     reading:Reading=Reading {}, last_spoken:str="", focused:bool=false
     call:LiveCall=LiveCall {}
@@ -156,8 +157,10 @@ priv fn files(mut s: State, fixture: str) needs { std.sys.Fs, ui.desktop.Host } 
 }
 
 priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys.Process, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio, std.sys.Fs } {
-    let port = std.num.parse_u64(std.sys.Env.var("BLOOD_BOT_PORT") ?? "") ?? 0
-    let cloud = (std.sys.Env.var("BLOOD_BOT_CLOUD") ?? "") == "1"
+    let bundle=app_bundle()
+    let input_port=std.sys.Env.var("BLOOD_BOT_PORT") ?? ""
+    let port = std.num.parse_u64(input_port) ?? 0
+    let cloud = (std.sys.Env.var("BLOOD_BOT_CLOUD") ?? (if input_port.is_empty() {"1"} else {"0"})) == "1"
     if cloud && port!=0 || !cloud && (port==0 || port>65535) {return 2}
     let base = "http://127.0.0.1:$port"
     let sh = ui.Window.open(1120.0, 740.0, "Blood Bot", .Light, .Standard {})
@@ -166,8 +169,9 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     let _ = sh.set_min_size(760.0, 540.0)
     let cfg = http.ClientReactorConfig.default().with_allow_http(!cloud).with_allow_private_ips(!cloud)
     let s = State {cloud}
+    if cloud {s.host.bundle=host_bundle(bundle)}
     if !cloud {read_access(mut s)}
-    let resources = std.sys.Env.var("BLOOD_BOT_ASSETS") ?? ""
+    let resources = std.sys.Env.var("BLOOD_BOT_ASSETS") ?? "$bundle/Contents/Resources"
     let reactions=std.sys.Fs.read("$resources/reactions.json") ?? {return 5}
     s.reactions=std.json.Value.parse(std.bytes.to_str(reactions.view_of()) ?? "") ?? {return 5}
     let apps=std.sys.Fs.read("$resources/workspace.json") ?? {return 5}
@@ -203,6 +207,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         if pixels.len()==9216 {s.symbols.insert("mark-$name",sh.upload_image(pixels.view_of(),48,48))}
     }
     let core = http.ClientReactorCore.open(cfg) ?? { return 4 }
+    let hosts=Vec.new_linear<std.sys.IoChild>()
     let speakers=Vec.new_linear<Speaker>()
     let pipes=Vec.new_linear<CallPipe>()
     let speech=Vec.new_linear<SpeechChild>()
@@ -235,10 +240,11 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
             }
         }
         if !drive(mut driver, mut sh, mut w, mut s, mut into) { break }
+        let host_changed=host_pump(mut s,mut hosts,mut token)
         pump(mut core, mut readers, mut active, mut token, base, mut web, mut s)
         let events = std.mem.take(mut s.pending)
         if !events.is_empty() || s.next_wake>0 {s.wall=std.sys.Clock.wall().ns}
-        let changed = s.next_wake>0 && s.wall>=s.next_wake
+        let changed = host_changed || s.next_wake>0 && s.wall>=s.next_wake
         let roster=false
         let picking_before=s.creating
         let old_color=s.creation.color
@@ -329,6 +335,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         wait = if !s.out.is_empty() || !s.pending.is_empty() || core.has_events() { 0 } else if !active.is_empty() && (!s.connected || active.len()>2) { 1 } else if !pipes.is_empty() || w.wants_frame() || s.busy { 6 } else { 32 }
     }
     for reader in move readers { let _ = core.submit_close(move reader.body, true, std.sys.Clock.now()) }
+    for c in move hosts {host_shutdown(move c)}
     for c in move speakers {c.child.abort()}
     for c in move pipes {c.child.abort()}
     for c in move speech {c.child.abort()}

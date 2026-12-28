@@ -13,6 +13,7 @@ priv fn read_access(mut s:State) {
 
 priv fn access_action(mut s:State,action:str,prefix:str,e:Event)->bool {
     if server_action(mut s,action) {return true}
+    if !s.host.phase.is_empty() && driver_host_script()!="host.cjs" && (action=="retry-access" || (action=="signin" && !s.access.creating)) {return false}
     if action=="retry-access" && !s.checking && !s.signing {read_access(mut s);return true}
     if action=="probe" {
         s.checking=false
@@ -22,7 +23,7 @@ priv fn access_action(mut s:State,action:str,prefix:str,e:Event)->bool {
         if !(get(options,"passwordAuth").as_bool() ?? false) {s.error="This server requires browser sign-in.";return true}
         s.access.password=true
         s.access.pairing=get(options,"phonePairing").as_bool() ?? false
-        s.access.register=get(options,"registrationOpen").as_bool() ?? true
+        s.access.register=if s.host.phase=="running" {s.host.registration} else {get(options,"registrationOpen").as_bool() ?? true}
         s.access.otp=get(options,"emailCode").as_bool() ?? false
         if get(options,"passwordReset").as_bool() ?? false {s.access.reset=field(options,"resetUrl")}
         return true
@@ -33,6 +34,7 @@ priv fn access_action(mut s:State,action:str,prefix:str,e:Event)->bool {
         return true
     }
     if action=="signup" && s.access.register && !s.signing && !s.checking {
+        s.host.notice=""
         s.access.creating=true
         s.password=""
         s.error=""
@@ -66,6 +68,8 @@ priv fn access_action(mut s:State,action:str,prefix:str,e:Event)->bool {
         if !s.access.password || (action=="demo" && (s.cloud || s.access.creating || s.code)) || s.signing || s.signed || s.checking {return false}
         if s.access.creating && (!s.email.contains("@") || s.access.name.trim().is_empty() || s.password.is_empty()) {s.error="Enter your name, email and password.";return true}
         if s.cloud && s.password.is_empty() {s.error=if s.code {"Enter the six-digit code."} else if s.access.otp {"Enter your password or use an email code."} else {"Enter your password."};return true}
+        if !s.host.phase.is_empty() && s.access.creating {return host_signup(mut s)}
+        s.host.notice=""
         s.signing=true
         s.error=""
         let email = if action == "demo" { "demo@example.test" } else { s.email.trim() }
@@ -136,7 +140,10 @@ priv fn login(mut v: ui.View<Msg>, s: State, t: Theme) {
             if !s.access.reset.is_empty() {button(mut v,t,"forgot","Send password reset link",false)}
         }
     }
-    if s.cloud && !s.signing {button(mut v,t,"change-server","Change server",false)}
+    if s.host.phase=="running" && !s.signing {
+        if !s.host.notice.is_empty() {detail_text(mut v,t,"notice",s.host.notice)}
+        button(mut v,t,"host-stop","Stop server",false)
+    } else if s.cloud && !s.signing {button(mut v,t,"change-server","Change server",false)}
     if !s.error.is_empty() { text(mut v, "error", s.error, 13.0, 0, t.muted) }
     v.end(move form)
     icon(mut v, t, "theme", "Switch appearance", if s.dark { "sun.max" } else { "moon" }, false)

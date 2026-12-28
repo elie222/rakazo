@@ -21,3 +21,6 @@ priv fn driver_call_rpc(mut s:State,path:str,args:str) {
 priv fn driver_call(mut s:State,mut pipes:Vec<CallPipe>,base:str,token:str)->bool needs {std.sys.Process,std.sys.Fs} {
     call_pump(mut s,mut pipes,base,token)
 }
+
+priv fn driver_host_script()->str {"host.cjs"}
+priv fn driver_host_access(mut s:State) {read_access(mut s)}

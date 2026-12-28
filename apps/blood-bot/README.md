@@ -54,7 +54,7 @@ In a one-on-one chat, choose **Start side chat** in the header to ask a separate
 
 ## Account access
 
-Run `pnpm blood-bot:cloud` to choose Rakazo Cloud or enter your own server’s HTTPS origin. For an existing server on this Mac, you can use a loopback address such as `http://127.0.0.1:3100`. Check the displayed address before signing in. Sign out and choose **Change server** to switch.
+Open **Blood Bot.app** or run `pnpm blood-bot:cloud` to choose Rakazo Cloud or enter your own server’s HTTPS origin. For an existing server on this Mac, you can use a loopback address such as `http://127.0.0.1:3100`. Check the displayed address before signing in. Sign out and choose **Change server** to switch.
 
 ![Choosing a server in Blood Bot](../../docs/screenshots/native/blood-servers.png)
 
@@ -70,9 +70,15 @@ In **Settings → Computers**, review paired phones or sign one out. **Revoke al
 
 ![Managing a paired phone in Blood Bot](../../docs/screenshots/native/blood-phones.png)
 
-Blood still has gaps. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Blood cannot yet start or stop Electron’s local server or use desktop control shortcuts.
+Blood still has gaps. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Desktop control shortcuts still require Electron.
 
 Run `blood test` from this directory for offline tests, including generated retry histories using Blood’s `verify` package.
+
+## Host on this Mac
+
+On Apple silicon with macOS 26 or later, **Host on this Mac** uses the same managed server directory and saved network settings as Electron. Quit any other app hosting that server first. Confirm **Start server** to download the runtime. **Stop local server…** signs you out after confirmation. Quitting also stops the server.
+
+Build with the matching [release descriptor](../desktop/src/main/this-computer/companion/README.md) and `bash apps/blood-bot/build.sh --with-host`. Without the signed helper and resources the server picker still supports existing servers. To exercise registration and shutdown without starting real services, run `bash apps/blood-bot/build.sh --verify-host` then `pnpm exec tsx packages/testkit/src/blood-bot/verify-host.ts`.
 
 ## Run locally
 
