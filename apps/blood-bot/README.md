@@ -24,6 +24,12 @@ Blood builds the same macOS speech helper as Electron. Allow microphone and spee
 
 ![Blood dictation with simulated speech](../../docs/screenshots/native/blood-dictation.png)
 
+## Lists
+
+Choose **Lists** from the account menu. Open a list to add a record or click an existing record to edit it. Blood supports text, numbers, dates, checkboxes, single and multiple selections, email addresses, phone numbers and URLs. Editing a record preserves relationships and calendar fields.
+
+![Editing a list record in Blood](../../docs/screenshots/native/blood-list-fields.png)
+
 ## Calendar
 
 Open **Calendar** from the account menu. Use **New event** or the pencil beside an editable entry. Use the trash button and confirm **Delete event** to remove an entry. Times use the Mac’s local time zone. For all-day events, the last day is included. Navigate in 30-day periods or choose **Today** to return.
@@ -54,7 +60,7 @@ In **Settings → Computers**, review paired phones or sign one out. **Revoke al
 
 ![Managing a paired phone in Blood Bot](../../docs/screenshots/native/blood-phones.png)
 
-Blood still has gaps. Lists with text and checkbox fields support adding and editing records. Other lists are read-only. Mail supports folders, read status and archiving. Composing still requires the web app. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Blood cannot yet start or stop Electron’s local server, make live calls or use desktop control shortcuts.
+Blood still has gaps. Mail supports folders, read status and archiving. Composing still requires the web app. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Blood cannot yet start or stop Electron’s local server, make live calls or use desktop control shortcuts.
 
 Run `blood test` from this directory for offline tests, including generated retry histories using Blood’s `verify` package.
 

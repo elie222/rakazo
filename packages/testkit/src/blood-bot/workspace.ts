@@ -10,10 +10,24 @@ export async function verifyWorkspace(
   if (!suffix) {
     await click("Edit Light jacket", () => has("No"));
     await click("No", () => has("Yes"));
+    await click("Choose Bag", () => has("Day pack"));
+    await click("Day pack", () => has("Choose Weather"));
+    await click("Choose Weather", () => has("Cold") && has("Rain"));
+    await click("Cold", () => has("Apply choices"));
+    await click("Rain", () => has("Apply choices"));
+    await shot("record-options");
+    await click("Apply choices", () => shown("Cold, Rain"));
     await shot("edit-record");
     await click("Save record", () => has("Edit Light jacket") && !shown("Packed: No"));
     await click("Back", () => has("Trail checklist"));
-    await click("Trail checklist", () => has("Edit Light jacket") && !shown("Packed: No"));
+    await click(
+      "Trail checklist",
+      () =>
+        has("Edit Light jacket") &&
+        !shown("Packed: No") &&
+        shown("Bag: Day pack") &&
+        shown("Weather: Cold, Rain"),
+    );
   }
   await click("Close workspace", () => !has("Close workspace"));
   if (suffix) return;
