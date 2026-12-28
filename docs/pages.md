@@ -119,3 +119,6 @@ who posted the comment can resolve or reopen it.
 Use **Ask bot to revise** on an open comment on the latest revision to request a draft. The
 bot receives the page and that comment. The page owner can preview and publish the draft as
 a new revision. Posting a comment alone leaves the bot idle.
+
+The page owner can also ask the bot in chat, for example "Go through the open comments on my launch
+plan". The bot reads up to 40 open comments on the latest revision. It can't resolve them.
