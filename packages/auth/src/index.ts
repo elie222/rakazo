@@ -84,7 +84,6 @@ import { encryptStoredOAuthTokens, openIdToken, sealIdToken } from "./token-stor
 import { CODE_SIGN_IN_PATH, SEND_SIGN_IN_CODE_PATH, unprovenAddress } from "./unproven-address.js";
 
 export { hashPassword, verifyPassword } from "better-auth/crypto";
-export { agentImportEmail } from "./agent-import-email.js";
 export type { VerifiedApiKey } from "./api-keys.js";
 export { API_KEY_PREFIX, API_KEY_RATE_LIMIT } from "./api-keys.js";
 export { checkBreachedPassword } from "./breached-password.js";
@@ -99,8 +98,8 @@ export {
 export { emailCopyAvailable } from "./email-copy/deployment-copy.js";
 export type { HomeDeletionReason } from "./home-deletion-email.js";
 export { homeDeletionEmail } from "./home-deletion-email.js";
+export { agentImportEmail, modelCreditEmail, noteEmail } from "./lifecycle-emails.js";
 export { MOBILE_PASSKEY_SIGN_IN_PATH } from "./mobile-passkey.js";
-export { modelCreditEmail } from "./model-connection-email.js";
 export type { OidcConfig } from "./oidc.js";
 export { oidcAuthorizationParams } from "./oidc.js";
 export {
