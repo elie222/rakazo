@@ -153,7 +153,7 @@ const BUILTIN_TOOL_ACTIVITY: Record<BuiltinToolName, ActivityFormatter> = {
   create_space: (r, d) => `Creating space: ${d(r.name)}`,
   spawn_bot: "Creating a bot",
   update_bot: "Updating bot settings",
-  list_fleet: "Checking your bots",
+  list_bots: "Checking your bots",
   create_group: (r, d) => `Creating group: ${d(r.name)}`,
   update_group: (r, d) => `Updating group: ${d(r.group_name ?? r.name)}`,
   organize_bot: "Organizing the sidebar",

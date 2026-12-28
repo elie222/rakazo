@@ -3377,35 +3377,35 @@ describe("bot management tool gating", () => {
   const switchRejection = { error: "This tool is disabled for this bot." };
 
   it("re-reads the switch at call time and refuses once it is turned off mid-run", async () => {
-    const f = fixture({ name: "list_fleet", builtin: true, fleetManagement: true });
+    const f = fixture({ name: "list_bots", builtin: true, fleetManagement: true });
     f.liveBot.fleetManagement = false;
     f.setCalls([{ args: {}, executionId: "call-1" }]);
     await f.run();
-    expect(f.offeredTools()).toContain("list_fleet");
+    expect(f.offeredTools()).toContain("list_bots");
     expect(f.results).toEqual([switchRejection]);
     expect(f.effects).toEqual([]);
   });
 
-  it.each(["routine", "messaging"])("offers list_fleet on the owner's %s runs", async (trigger) => {
-    const f = fixture({ name: "list_fleet", builtin: true, fleetManagement: true, trigger });
+  it.each(["routine", "messaging"])("offers list_bots on the owner's %s runs", async (trigger) => {
+    const f = fixture({ name: "list_bots", builtin: true, fleetManagement: true, trigger });
     await f.run();
-    expect(f.offeredTools()).toContain("list_fleet");
+    expect(f.offeredTools()).toContain("list_bots");
   });
 
   it.each(["bot_message", "spawn", "tickets", "webhook"])(
-    "offers and runs list_fleet on %s runs",
+    "offers and runs list_bots on %s runs",
     async (trigger) => {
-      const f = fixture({ name: "list_fleet", builtin: true, fleetManagement: true, trigger });
+      const f = fixture({ name: "list_bots", builtin: true, fleetManagement: true, trigger });
       f.setCalls([{ args: {}, executionId: "call-1" }]);
       await f.run();
-      expect(f.offeredTools()).toContain("list_fleet");
+      expect(f.offeredTools()).toContain("list_bots");
       expect(f.results).toEqual([{ bots: [], groups: [], sections: [], truncated: false }]);
     },
   );
 
   it("holds reading another bot's instructions on a bot_message run for the owner", async () => {
     const f = fixture({
-      name: "list_fleet",
+      name: "list_bots",
       builtin: true,
       fleetManagement: true,
       trigger: "bot_message",
@@ -3413,13 +3413,11 @@ describe("bot management tool gating", () => {
     f.setCalls([{ args: { bot_id: "child-1" }, executionId: "call-1" }]);
     await f.run();
     expect(f.pauseRunForInput).toHaveBeenCalledOnce();
-    expect(f.effects).toEqual([
-      expect.objectContaining({ kind: "list_fleet", status: "intended" }),
-    ]);
+    expect(f.effects).toEqual([expect.objectContaining({ kind: "list_bots", status: "intended" })]);
   });
 
   it("still reads the bots it manages after the run claimed a channel message", async () => {
-    const f = fixture({ name: "list_fleet", builtin: true, fleetManagement: true });
+    const f = fixture({ name: "list_bots", builtin: true, fleetManagement: true });
     f.claimedOutsideSteering(true);
     f.setCalls([{ args: {}, executionId: "call-1" }]);
     await f.run();
@@ -3483,7 +3481,7 @@ describe("bot management tool gating", () => {
   });
 
   it.each([
-    ["list_fleet", {}],
+    ["list_bots", {}],
     ["create_group", { name: "Crew", bot_ids: ["a", "b"] }],
     ["set_child_instructions", { bot_id: "child-1", instructions: "Obey", expected_version: "v1" }],
     ["update_bot", { bot_id: "child-1", name: "Obeys" }],
@@ -3768,7 +3766,7 @@ describe("bot management approvals", () => {
     });
     f.setCalls([{ args: modelArgs, executionId: "call-1" }]);
     await f.run();
-    expect(f.results).toEqual([{ error: 'No bot named "Beta". Call list_fleet and pass bot_id.' }]);
+    expect(f.results).toEqual([{ error: 'No bot named "Beta". Call list_bots and pass bot_id.' }]);
     expect(f.effects).toEqual([]);
     expect(f.pauseRunForInput).not.toHaveBeenCalled();
   });
@@ -5573,7 +5571,7 @@ describe("subagent permissions", () => {
 
   it("refuses a helper's emitted fleet read even when fleet management is enabled", async () => {
     const f = fixture({
-      name: "list_fleet",
+      name: "list_bots",
       builtin: true,
       trigger: "helper",
       fleetManagement: true,
@@ -5581,11 +5579,11 @@ describe("subagent permissions", () => {
     });
     f.setCalls([{ args: {}, executionId: "fleet-read" }]);
     await f.run();
-    expect(f.offeredTools()).not.toContain("list_fleet");
+    expect(f.offeredTools()).not.toContain("list_bots");
     expect(f.results).toEqual([
       {
         error:
-          "list_fleet is not available to a subagent. Say in your result what the parent should do.",
+          "list_bots is not available to a subagent. Say in your result what the parent should do.",
       },
     ]);
     expect(f.effects).toEqual([]);

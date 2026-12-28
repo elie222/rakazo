@@ -522,7 +522,7 @@ export async function prepareToolRequest(
     name === "archive_bot" ||
     (name === "update_bot" && argumentGiven(args.bot_id)) ||
     (managedRoutines && name !== "schedule_list");
-  if (fleetWrite || name === "list_fleet" || managedRoutines) {
+  if (fleetWrite || name === "list_bots" || managedRoutines) {
     if (isSubagentToolExecution(executionId))
       return refusal("helper_bot_management", "Helpers cannot use bot management tools.");
     // The run-start snapshot is not enough: the owner can turn the switch off mid-run.
@@ -556,7 +556,7 @@ export async function prepareToolRequest(
     // is watching may answer a bot from another Space.
     const readsPrivateText =
       unattended &&
-      ((name === "list_fleet" && argumentGiven(args.bot_id)) || name === "schedule_list");
+      ((name === "list_bots" && argumentGiven(args.bot_id)) || name === "schedule_list");
     if (readsPrivateText || (fleetWrite && unattended)) {
       request.heldForApproval = true;
     }
