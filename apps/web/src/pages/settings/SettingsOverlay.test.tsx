@@ -116,8 +116,9 @@ vi.mock("./OrganizationSettingsPanel", () => ({
     </div>
   ),
 }));
-const { cloudComputerSize, pairedPhones } = vi.hoisted(() => ({
+const { cloudComputerSize, localComputerSize, pairedPhones } = vi.hoisted(() => ({
   cloudComputerSize: { current: false },
+  localComputerSize: { current: false },
   pairedPhones: { current: [] as { deviceId: string; name: string }[] },
 }));
 vi.mock("../../components/computers/CloudComputerSizes", () => ({
@@ -126,6 +127,10 @@ vi.mock("../../components/computers/CloudComputerSizes", () => ({
     data: cloudComputerSize.current ? { savedSize: "standard" } : null,
     isError: false,
   }),
+}));
+vi.mock("../../components/computers/LocalComputerSize", () => ({
+  LocalComputerSize: () => <div data-testid="local-computers" />,
+  useLocalComputerSize: () => ({ data: localComputerSize.current ? {} : null }),
 }));
 vi.mock("../../components/computers/ComputerDeviceSettings", () => ({
   ComputerDeviceSettings: () => <div data-testid="computer-devices" />,
@@ -399,6 +404,18 @@ it("offers Computers once the account has a cloud computer, with its size and pa
   } finally {
     cloudComputerSize.current = false;
     await some.cleanup();
+  }
+});
+
+it("offers Computers when the host offers a local computer size", async () => {
+  localComputerSize.current = true;
+  const shown = await render({ section: "computer" });
+  try {
+    expect(shown.container.querySelector('[data-testid="settings-nav-computer"]')).not.toBeNull();
+    expect(shown.container.querySelector('[data-testid="local-computers"]')).not.toBeNull();
+  } finally {
+    localComputerSize.current = false;
+    await shown.cleanup();
   }
 });
 

@@ -15,6 +15,8 @@ import {
   ComputerSizeSettingSchema,
   ComputerStatusSchema,
   ComputerUpdateSchema,
+  LocalComputerSizeSchema,
+  LocalComputerSizeSettingSchema,
 } from "./computer.js";
 import { ComputerCommandSchema } from "./computer-command.js";
 
@@ -54,6 +56,14 @@ export const computersRpc = {
             .refine((input) => input.scope === "space" || input.size !== null),
         )
         .output(z.object({ ok: z.literal(true) })),
+    },
+  },
+  /** The size of the account's bots' VMs on this machine; null where it has none. */
+  localComputers: {
+    size: {
+      get: oc.output(LocalComputerSizeSettingSchema.nullable()),
+      /** Changes only the values it is given. */
+      set: oc.input(LocalComputerSizeSchema.partial()).output(z.object({ ok: z.literal(true) })),
     },
   },
   computer: {

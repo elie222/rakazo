@@ -233,6 +233,30 @@ export const ComputerSizeSettingSchema = z.object({
 });
 export type ComputerSizeSetting = z.infer<typeof ComputerSizeSettingSchema>;
 
+/** Memory and CPUs an account chose for its bots' VMs on this machine; null is its default. */
+export const LocalComputerSizeSchema = z.object({
+  memoryGb: z.number().int().positive().nullable(),
+  cpus: z.number().int().positive().nullable(),
+});
+export type LocalComputerSize = z.infer<typeof LocalComputerSizeSchema>;
+
+/** What this machine offers, and what applies while nothing is chosen, when that is known. */
+const LocalComputerSizeOptionsSchema = z.object({
+  memoryGb: z.array(z.number().int().positive()),
+  cpus: z.array(z.number().int().positive()),
+  defaults: z.object({
+    memoryGb: z.number().positive().nullable(),
+    cpus: z.number().int().positive().nullable(),
+  }),
+});
+export type LocalComputerSizeOptions = z.infer<typeof LocalComputerSizeOptionsSchema>;
+
+export const LocalComputerSizeSettingSchema = z.object({
+  saved: LocalComputerSizeSchema,
+  options: LocalComputerSizeOptionsSchema,
+});
+export type LocalComputerSizeSetting = z.infer<typeof LocalComputerSizeSettingSchema>;
+
 /** Record a confirmed size without overriding the read's plan limits. */
 export function applySavedComputerSize(
   setting: ComputerSizeSetting | null | undefined,

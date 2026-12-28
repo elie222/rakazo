@@ -208,7 +208,7 @@ export async function provisionComputer(
     }
   }
   const homePath = resolveAgentHomePath(deps.home, existing.homeKey, deps.dataDir ?? "./data");
-  const { size, trial, browser } = await planComputerStart(deps.prisma, computerId);
+  const { size, trial, browser, localSize } = await planComputerStart(deps.prisma, computerId);
 
   let observedStopped = false;
   // Re-provisioning a live computer enters booting and revokes its screen URLs.
@@ -531,6 +531,7 @@ export async function provisionComputer(
                 ? { beginWorkspaceRestore: markIncomplete }
                 : {}),
               size: startSize,
+              localSize,
               ...(useTrial ? { trial: true } : {}),
               ...owner,
             },

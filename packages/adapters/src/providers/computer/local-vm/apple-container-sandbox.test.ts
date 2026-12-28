@@ -118,6 +118,38 @@ describe("AppleContainerSandboxProvider", () => {
     ]);
   });
 
+  it.concurrent("starts a new VM at the chosen size, and at the default where none is chosen", async () => {
+    const fake = fakeCli();
+    await fake.provider.provision(
+      { botId: "bot-a", homePath: "/unused", localSize: { memoryGb: 4, cpus: null } },
+      context,
+    );
+    const sizeOf = (argv: string[]) => argv.slice(argv.indexOf("--cpus")).slice(0, 4);
+    const { argv } = fake.calls().find((call) => call.argv[0] === "run")!;
+    expect(sizeOf(argv)).toEqual(["--cpus", "2", "--memory", "4g"]);
+    const cpusOnly = fake.provider.runArgs("rakazo-1", "bot-a", { memoryGb: null, cpus: 6 });
+    expect(sizeOf(cpusOnly)).toEqual(["--cpus", "6", "--memory", "2g"]);
+  });
+
+  it.concurrent("offers less memory than the Mac has and no more CPUs", () => {
+    const sizes = (options: ConstructorParameters<typeof AppleContainerSandboxProvider>[0]) =>
+      new AppleContainerSandboxProvider(options).describe().capabilities.localSizes;
+    const host = { memoryBytes: 8 * 1024 ** 3, cpus: 4 };
+    expect(sizes({ host })).toEqual({
+      memoryGb: [2, 4, 6],
+      cpus: [1, 2, 4],
+      defaults: { memoryGb: 2, cpus: 2 },
+    });
+    expect(sizes({ host, memory: "1536m", cpus: "3" })?.defaults).toEqual({
+      memoryGb: 1.5,
+      cpus: 3,
+    });
+    expect(sizes({ host, memory: "many", cpus: "many" })?.defaults).toEqual({
+      memoryGb: null,
+      cpus: null,
+    });
+  });
+
   it.concurrent("renders a firewall that only lets the gateway serve DNS and reach the screens", () => {
     const rules = localVmFirewall("192.168.70.1");
     expect(rules).toContain("ip daddr 192.168.70.1 meta l4proto { tcp, udp } th dport 53 accept");
@@ -525,6 +557,22 @@ describe("AppleContainerSandboxProvider", () => {
         ),
       ).rejects.toBeInstanceOf(SandboxMemoryFullError);
       expect(lifecycleCalls(fake.calls())).toEqual([]);
+    });
+
+    it.concurrent("counts the size chosen for the computer, not the default", async () => {
+      const fake = fakeCli(
+        { "rakazo-other": { botId: "bot-b", memoryInBytes: 2 * GiB } },
+        false,
+        {},
+        { hostMemoryBytes: 8 * GiB },
+      );
+      const start = (memoryGb: number | null) =>
+        fake.provider.provision(
+          { botId: "bot-a", homePath: "/unused", localSize: { memoryGb, cpus: null } },
+          context,
+        );
+      await expect(start(6)).rejects.toBeInstanceOf(SandboxMemoryFullError);
+      await expect(start(null)).resolves.toMatchObject({ fresh: true });
     });
 
     it("refuses to start a stopped VM when other bot computers leave no room", async () => {

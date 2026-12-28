@@ -1,6 +1,6 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { billingConfiguration, planComputerSize } from "@rakazo/db";
+import { billingConfiguration, planComputerSize, planComputerStart } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { sandboxHourlyPriceMicros, sandboxHoursLeft } from "./sandbox-billing.js";
 
@@ -99,5 +99,32 @@ describe("plan computer size", () => {
     expect(await sizeFor("byok", { status: "trialing", byokTier: null })).toBe("standard");
     expect(await sizeFor("byok", null)).toBe("standard");
     expect(await sizeFor(null, null)).toBe("standard");
+  });
+
+  it("plans the memory and CPUs the owner chose for computers on their Mac", async () => {
+    const start = async (owner: Record<string, unknown> | null) =>
+      (
+        await planComputerStart(
+          {
+            user: { findUnique: vi.fn().mockResolvedValue(owner) },
+            computer: {
+              findUnique: vi.fn().mockResolvedValue({
+                size: "standard",
+                userId: "owner",
+                space: {
+                  computerSize: "large",
+                  organization: { modelCredits: null, billing: null },
+                },
+              }),
+            },
+          } as unknown as PrismaClient,
+          "computer",
+        )
+      ).localSize;
+    expect(await start({ localComputerMemoryGb: 8, localComputerCpus: 4 })).toEqual({
+      memoryGb: 8,
+      cpus: 4,
+    });
+    expect(await start(null)).toEqual({ memoryGb: null, cpus: null });
   });
 });
