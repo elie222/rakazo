@@ -223,6 +223,7 @@ type TagAttributes = {
   rel?: string;
   href?: string;
   type?: string;
+  encoding?: string;
 };
 
 const RAW_TEXT_ELEMENTS = new Set([
@@ -548,6 +549,8 @@ function recordAttribute(attrs: TagAttributes | undefined, name: string, rawValu
     if (attrs.href === undefined) attrs.href = decodeHtmlEntities(rawValue);
   } else if (name === "type") {
     if (attrs.type === undefined) attrs.type = decodeHtmlEntities(rawValue);
+  } else if (name === "encoding") {
+    if (attrs.encoding === undefined) attrs.encoding = decodeHtmlEntities(rawValue);
   }
 }
 

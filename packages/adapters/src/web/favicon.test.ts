@@ -300,11 +300,12 @@ describe("icon candidates", () => {
       ),
     ).toEqual(["https://example.test/real.png"]);
 
-    // Inside SVG HTML integration points, HTML parsing rules apply so `<style/>` opens raw text.
+    // Inside SVG/MathML HTML integration points, HTML parsing rules apply so `<style/>` opens raw text.
     expect(
       iconCandidates(
         `<svg><foreignObject><style/><link rel="icon" href="/fake.png"></style></foreignObject></svg>
          <svg><desc><style/><link rel="icon" href="/fake-desc.png"></style></desc></svg>
+         <math><annotation-xml encoding="text/html"><style/><link rel="icon" href="/fake-math.png"></style></annotation-xml></math>
          <svg><foreignObject><svg><title/></svg></foreignObject></svg>
          <link rel="icon" href="/real.png">`,
         "https://example.test/",
