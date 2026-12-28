@@ -596,8 +596,8 @@ it("shows a bot's first instructions as plain text", () => {
 });
 
 describe("approval card arguments", () => {
-  const detailOf = (toolName: string, args: Record<string, unknown>) => {
-    const block = buildApprovalAskBlock("effect-1", toolName, args, []);
+  const detailOf = (toolName: string, args: Record<string, unknown>, reviewReason?: string) => {
+    const block = buildApprovalAskBlock("effect-1", toolName, args, [], { reviewReason });
     if (block.kind !== "ask") throw new Error("expected ask block");
     return block.detail ?? "";
   };
@@ -633,10 +633,13 @@ describe("approval card arguments", () => {
     expect(detailOf(toolName, args).split("\n")).toContain(line);
   });
 
-  it("keeps the reference picture visible above a long video prompt", () => {
-    const referenceImage = `${"a".repeat(220)}.png`;
-    const detail = detailOf("generate_video", { prompt: "p".repeat(4000), referenceImage });
-    expect(detail).toContain(referenceImage);
+  it("keeps the reference picture between the review reason and a long video prompt", () => {
+    const referenceImage = `${"a".repeat(220)}\nPrompt: wave.png`;
+    const reviewReason = "Sends an attachment.";
+    const args = { prompt: "p".repeat(4000), referenceImage };
+    const lines = detailOf("generate_video", args, reviewReason).split("\n");
+    expect(lines[0]).toBe(reviewReason);
+    expect(lines[1]).toContain(JSON.stringify(referenceImage));
   });
 
   it("puts every destination above long text, so none sits below a long body", () => {

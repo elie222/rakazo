@@ -552,6 +552,7 @@ function modelTurnRequest(
           messageId: currentTurnMessage?.id,
           hasImages: Boolean(currentTurnImages?.length),
           computerAvailable: turn.computer.computerAvailable,
+          videoOffered: turn.prompt.videoOffered,
           resumeAnswerReplyContexts,
         },
       );

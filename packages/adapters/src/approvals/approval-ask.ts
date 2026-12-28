@@ -497,10 +497,9 @@ function formatApprovalDetail(
     ]);
     lines.push(...rest.first, ...rest.last);
   } else if (toolName === "generate_video" && typeof args.referenceImage === "string") {
-    // The prompt alone can fill the card. Show the attachment before any long text.
+    // Keep the filename on its own line before a long prompt can fill the card.
     const { referenceImage, ...rest } = args;
-    const picture = shown({ referenceImage });
-    lines.unshift(...picture.first, ...picture.last);
+    lines.push(`Reference image: ${JSON.stringify(redactSecrets(referenceImage, secrets))}`);
     const { first, last } = shown(rest);
     lines.push(...first, ...last);
   } else {
