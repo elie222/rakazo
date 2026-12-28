@@ -42,6 +42,7 @@ priv fn clear_history(mut s: State) {
     region_discard(mut s)
     s.previewing = false
     s.takeover=Takeover {}
+    s.chart=ChartView {}
     s.peer=Peer {}
     s.exchanges=Exchanges {}
     s.undo=ChatUndo {}
@@ -314,6 +315,7 @@ priv fn update(mut s: State, e: Event) -> bool {
     if action.starts_with("draft-saved:") && a.starts_with(prefix) {return outgoing_saved(mut s,action,e.status)}
     if action.starts_with("undo:") && e.status==0 && !a.starts_with(prefix) {return undo_start(mut s,std.text.strip_prefix(action,"undo:") ?? "")}
     if action.starts_with("undone:") && a.starts_with(prefix) {return undo_result(mut s,std.text.strip_prefix(action,"undone:") ?? "",e.status,data)}
+    if action.starts_with("chart:") && e.status==0 && !a.starts_with(prefix) {return chart_open(mut s,action)}
     if action.starts_with("peer-") {return peer_action(mut s,action,data,e.status)}
     if action=="send" && !s.peer.id.is_empty() {return false}
     if action=="region-remove" && s.sending is .None {s.point=Region {};return true}

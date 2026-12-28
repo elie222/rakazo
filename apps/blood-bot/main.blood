@@ -22,6 +22,7 @@ priv struct State {
     call:LiveCall=LiveCall {}, chat_id:str=""
     dictation:Dictation=Dictation {}, voice_policy:std.json.Value=.Null
     side:SideChat=SideChat {}, side_drafts:Map<str,str>=Map.new()
+    chart:ChartView=ChartView {}
     peer:Peer=Peer {}, exchanges:Exchanges=Exchanges {}
     undo:ChatUndo=ChatUndo {}
     approval_modes:std.json.Value = .Null
@@ -241,6 +242,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     }
     let core = http.ClientReactorCore.open(cfg) ?? { return 4 }
     let hosts=Vec.new_linear<std.sys.IoChild>()
+    let charts=Vec.new_linear<PageWindow>()
     let windows=Vec.new_linear<PageWindow>()
     let speakers=Vec.new_linear<Speaker>()
     let pickers=Vec.new_linear<RegionPicker>()
@@ -330,6 +332,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         if protected_pump(mut s,mut forms) {changed=true}
         if driver_call(mut s,mut pipes,base,token) {changed=true}
         if driver_speech(mut s,mut speech) {changed=true}
+        if chart_windows(mut s,mut charts) {changed=true}
         if page_windows(mut s,mut windows) {changed=true}
         if s.external.confirmed {
             let href=std.mem.take(mut s.external.href)
@@ -420,6 +423,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     for c in move menus {c.child.close_stdin();c.child.abort()}
     for c in move pipes {c.child.abort()}
     for c in move speech {c.child.abort()}
+    for c in move charts {c.child.abort()}
     for c in move windows {c.child.abort()}
     for call in move web {call.child.abort()}
     core.shutdown()
