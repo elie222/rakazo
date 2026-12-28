@@ -70,11 +70,11 @@ turned into a revision the bot drafts, previewed and published. Account settings
 shared with you. Artifacts, from Account settings or a bot's settings, lists the Space's files,
 searched and filtered by bot, by who made them and by date; a file shows as a picture, a video, a
 PDF, Markdown, text or HTML in a sandboxed frame, switches between its versions, and is copied,
-saved (shared on a phone) or deleted. Activity also opens Lists to read records. With the corresponding
+saved (shared on a phone) or deleted. Activity also opens Lists to create, edit or archive records. With the corresponding
 Labs enabled, its picker opens Dashboard to review pending and resolved requests in their chats,
 Mail to read inbox conversations, and Calendar to browse 30-day windows, create or edit events,
-change status and confirm deletion. Use the browser for the month grid, source links and editing
-Lists or Mail. A bot’s settings can submit a template for admin review or
+change status and confirm deletion. Use the browser for the month grid, source links, list creation,
+field setup, relations, record history and editing Mail. A bot’s settings can submit a template for admin review or
 stop sharing it. A run's alert shows as the system's notification unless its
 chat is open in front, and opens that chat when tapped. The app's icon counts the unread chats of
 every Space that are not snoozed. A `rakazo-exact://` link in the web's shape (`/app/<bot>`,

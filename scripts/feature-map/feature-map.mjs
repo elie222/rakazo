@@ -564,9 +564,9 @@ export const areas = [
         name: "Lists and records",
         web: ["/app/board", "/app/collections", "/app/collections/:collectionId"],
         mobile: ["collections/index"],
-        exact: ["src/inbox/workspace.contract"],
+        exact: ["src/inbox/workspace.contract", "src/inbox/list-records.contract"],
         status: "partial",
-        gap: "Read lists and records from Activity. Creating and editing lists and records opens the web app.",
+        gap: "Create, edit, and delete records in Workspace. List creation, field configuration, relations and history still require the web app.",
       },
       {
         id: "dashboard",

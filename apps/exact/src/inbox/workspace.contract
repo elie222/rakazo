@@ -1,3 +1,4 @@
+use ListRecords from "./list-records.contract"
 use SettingsPage, SettingsSection, SettingsButton, SettingsError, NavRow from "../ui/settings.contract"
 
 shape WorkspaceApp
@@ -48,7 +49,9 @@ component WorkspaceView
         box flex=1
         for app in apps key=app.id
           SettingsButton(label="Open in browser", kind="secondary", enabled=true, press=openWeb(app.url), testId="workspace-browser")
-      if id != ""
+      if id != "" and selected == "collections"
+        ListRecords(spaceId=spaceId, listId=id, revision=revision)
+      else if id != ""
         WorkspaceDetails(spaceId=spaceId, selected=selected, id=id, mailbox=mailbox, revision=revision)
       else if pending(rows) and not current(rows)
         progress aria-label="Loading"
