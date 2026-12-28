@@ -6,6 +6,7 @@ priv struct RecordDetail {
     target:RecordTarget=RecordTarget {}
     serial:u64=0, space:str="", failed:bool=false
     schema:std.json.Value=.Null, row:std.json.Value=.Null
+    offset:u64=0
     links:std.json.Value=.Null, entries:std.json.Value=.Null
 }
 
@@ -37,8 +38,16 @@ priv fn read_record(mut s:State,target:RecordTarget) {
     let args="$list,\"recordId\":${quote(target.id)}"
     rpc(mut s,"$tag:schema","collections/get",list)
     rpc(mut s,"$tag:rows","collections/records/list","$args,\"limit\":500")
-    rpc(mut s,"$tag:links","collections/records/relations",args)
+    read_links(mut s,0)
     rpc(mut s,"$tag:entries","collections/records/activities",args)
+}
+
+priv fn read_links(mut s:State,offset:u64) {
+    let target=s.browser.detail.target
+    let args="\"collectionId\":${quote(target.list)},\"recordId\":${quote(target.id)}"
+    s.browser.detail.offset=offset
+    s.browser.detail.links=.Null
+    rpc(mut s,"record-read:${s.browser.detail.serial}:links","collections/records/relations","$args,\"page\":{\"limit\":21,\"offset\":$offset}")
 }
 
 priv fn record_response(mut s:State,key:str,data:std.json.Value,status:u64)->bool {
@@ -65,7 +74,7 @@ priv fn record_response(mut s:State,key:str,data:std.json.Value,status:u64)->boo
                 return true
             }
         }
-        if part=="links" && data.is_array() {s.browser.detail.links=data.clone();return true}
+        if part=="links" && data.is_array() && data.len()<=21 {s.browser.detail.links=data.clone();return true}
         if part=="entries" && data.is_array() {
             let valid=for i in 0..std.num.min(data.len(),10u64) {
                 if field(data.at(i) ?? .Null,"recordId")!=d.target.id {break false}
@@ -107,7 +116,17 @@ priv fn detail_action(mut s:State,key:str)->bool {
     }
     if key=="record-retry" && d.failed {read_record(mut s,d.target.clone());return true}
     if !detail_ready(d) {return false}
+    if key=="record-next:${d.serial}" || key=="record-prev:${d.serial}" {
+        let next=key.starts_with("record-next:")
+        if (next && d.links.len()<=20) || (!next && d.offset<20) {return false}
+        let offset=if next {d.offset+20} else {d.offset-20}
+        s.serial+=1
+        s.browser.detail.serial=s.serial
+        read_links(mut s,offset)
+        return true
+    }
     let index=std.num.parse_u64(std.text.strip_prefix(key,"record-follow:${d.serial}:") ?? "") ?? {return false}
+    if index>=20 {return false}
     let link=d.links.at(index) ?? {return false}
     let list=field(link,"collectionId")
     let id=field(link,"recordId")
@@ -138,7 +157,7 @@ priv fn record_detail_view(mut v:ui.View<Msg>,b:AppBrowser,t:Theme) {
     if !info.details.is_empty() {detail_text(mut v,t,"details",info.details)}
     if d.links.len()>0 {
         let links=settings_group(mut v,t,"Linked records")
-        for i in 0..d.links.len() {
+        for i in 0..std.num.min(d.links.len(),20u64) {
             let link=d.links.at(i) ?? .Null
             let name=field(link,"title")
             let list=field(link,"collectionName")
@@ -152,6 +171,13 @@ priv fn record_detail_view(mut v:ui.View<Msg>,b:AppBrowser,t:Theme) {
             v.end(move row)
         }
         v.end(move links)
+    }
+    if d.offset>0 || d.links.len()>20 {
+        let controls=v.open_row("pages",ui.Box {gap:8.0})
+        if d.offset>0 {dialog_button(mut v,t,"record-prev:${d.serial}","Previous links",true)}
+        v.space()
+        if d.links.len()>20 {dialog_button(mut v,t,"record-next:${d.serial}","Next links",true)}
+        v.end(move controls)
     }
     if d.entries.len()>0 {
         let activity=settings_group(mut v,t,"Activity")
