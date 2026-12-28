@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AdapterContext, ConnectorTool } from "@rakazo/adapter-kit";
 import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@rakazo/adapter-kit";
 import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
@@ -255,6 +256,11 @@ export class T3CodeConnections implements UserCloudAgents {
     };
     return {
       key: `${USER_CLOUD_AGENT_KEY_PREFIX}${server.id}`,
+      grant: token?.trim()
+        ? createHash("sha256")
+            .update(JSON.stringify([server.id, token.trim()]))
+            .digest("hex")
+        : undefined,
       baseUrl: server.endpoint!,
       personal: server.userId === actor.userId && !server.organizationId,
       spaceId: actor.spaceId,
