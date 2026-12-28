@@ -455,6 +455,28 @@ it("keeps the error on screen while it tries again", async () => {
   }
 });
 
+it("keeps the billing error on screen while it tries again", async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.rpc.mockImplementation(async (method: string) => {
+      if (method === "me") return { billingEnabled: true };
+      throw new TypeError("Network request failed");
+    });
+    await act(async () => root.render(<ProtectedRoute />));
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+    const pending = deferred<typeof status>();
+    mocks.rpc.mockReturnValue(pending.promise);
+    await act(async () => button("Try again").click());
+    expect(container.textContent).toContain("Could not reach the server");
+    expect(button("Try again").disabled).toBe(true);
+
+    await act(async () => pending.resolve(status));
+    expect(container.textContent).toBe("chat");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("opens self-hosted chats without requesting billing", async () => {
   mocks.rpc.mockResolvedValue({ billingEnabled: false });
   await act(async () => root.render(<ProtectedRoute />));
