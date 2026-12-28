@@ -1,3 +1,4 @@
+use LocalHost, SignInReply from "./shapes.contract"
 use Reply from "../shapes.contract"
 
 members App
@@ -11,3 +12,27 @@ members App
     if failure != ""
       notice = failure
       noticed = noticed + 1
+
+  resource local = localHost() as shape LocalHost else empty()
+  mutation hostChanged as shape Reply refreshes local
+  mutation hostRegistered as shape SignInReply then afterRegistration
+  state registeredHere = false
+  action changeHost(start: bool)
+    if not authBusy and not session.signedIn
+      registeredHere = false
+      password = ""
+      code = ""
+      email = ""
+      name = ""
+      editServer("")
+      send hostChanged = manageHost(start)
+  action afterRegistration
+    password = ""
+    let failure = match hostRegistered { case some(r) => r.error, case none => "Couldn’t create an account." }
+    let verify = match hostRegistered { case some(r) => r.checkEmail, case none => false }
+    authError = failure
+    if failure == ""
+      emailSent = verify
+      if not verify
+        authMode = "in"
+        registeredHere = true
