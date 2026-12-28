@@ -1,5 +1,4 @@
 import { enabledWorkspaceApps } from "@rakazo/contracts/labs";
-import { collectionRecordTitleSource, formatFieldValue } from "@rakazo/core/record-format";
 import type { Sources } from "../../app.contract.d.ts";
 import { rpc, serverBase } from "../api/client.ts";
 import { LAB_COPY } from "../settings/general.ts";
@@ -52,24 +51,6 @@ export const workspaceSources: Pick<
         body: message.text,
       }));
     }
-    if (selected !== "collections") return [];
-    const [{ fields }, records] = await Promise.all([
-      rpc(store, "collections/get", { collectionId: id }, { space }),
-      rpc(store, "collections/records/list", { collectionId: id }, { space }),
-    ]);
-    return records.map((record) => {
-      const title = collectionRecordTitleSource(fields, record);
-      return {
-        id: record.id,
-        title: title?.title ?? "Untitled",
-        body: fields
-          .flatMap((field) => {
-            if (field.id === title?.fieldId || field.type === "relation") return [];
-            const value = formatFieldValue(field, record.values[field.id], "Yes", "No");
-            return value ? [`${field.name}: ${value}`] : [];
-          })
-          .join("\n"),
-      };
-    });
+    return [];
   },
 };
