@@ -216,6 +216,39 @@ describe("recovering shortened connector results", () => {
     expect(executeTool).toHaveBeenCalledTimes(1);
   });
 
+  it("reads the parts of a long page and its comments that the first read left out", async () => {
+    const rows = Array.from({ length: 500 }, (_, index) => `<Text>Row ${index} of the plan</Text>`);
+    const comment = `${"Reword this. ".repeat(150)}Use Monday here. ${"Thanks. ".repeat(150)}`;
+    const savePage = { name: "save_page", description: "Save a page", inputSchema: {} };
+    const host = hostFor(async () => ({
+      pageId: "page-1",
+      source: rows.join("\n"),
+      openComments: [{ section: "Launch", text: comment, byOwner: false }],
+    }));
+    const tools = toAgentTools([savePage], host);
+    const result = await tools
+      .find((tool) => tool.name === "use_tool")!
+      .execute("original", { name: savePage.name, arguments: { pageId: "page-1" } });
+    const preview = firstText(result.content);
+    expect(preview).not.toContain("Row 250 of");
+    expect(preview).not.toContain("Use Monday here.");
+
+    const id = /read_tool_result, id "([^"]+)"/.exec(preview)?.[1];
+    expect(id).toBeDefined();
+    const read = tools.find((tool) => tool.name === READ_TOOL_RESULT)!;
+    let text = "";
+    for (let offset: number | undefined = 0; offset !== undefined; ) {
+      const page = await read.execute(`read-${offset}`, { id, offset });
+      const part = JSON.parse(firstText(page.content));
+      text += part.text;
+      offset = part.nextOffset;
+    }
+    expect(JSON.parse(text)).toMatchObject({
+      source: rows.join("\n"),
+      openComments: [{ text: comment }],
+    });
+  });
+
   it("rejects a result ID from another attempt of the same run", async () => {
     const executeTool = vi.fn(async () => ({ body: "A long comment. ".repeat(2_000) }));
     const source = toAgentTools([connector], hostFor(executeTool));
