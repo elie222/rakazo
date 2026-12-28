@@ -11,8 +11,11 @@ priv fn auth_get(path:str)->bool {
     path=="/api/auth/capabilities" || path=="/api/auth/phone-pairing/list"
 }
 
-priv fn prepare(r: Request, base: str, token: str, cfg: http.ClientReactorConfig) -> http.PreparedOpen fails { http.InvalidHeader, http.ClientError } {
-    let req = if auth_get(r.path) {http.ClientRequest.get("$base${r.path}")} else {http.ClientRequest.post("$base${r.path}").with_json_body(r.body)}
+priv fn prepare(r: Request, move png:Vec<u8>, base: str, token: str, cfg: http.ClientReactorConfig) -> http.PreparedOpen fails { http.InvalidHeader, http.ClientError } {
+    let req = if !r.point.is_empty() {
+        http.ClientRequest.post("$base${r.path}").with_bytes_body(move png)
+            .with_header("Content-Type","application/octet-stream")?.with_header("x-rakazo-file-name","screen-region.png")?
+    } else if auth_get(r.path) {http.ClientRequest.get("$base${r.path}")} else {http.ClientRequest.post("$base${r.path}").with_json_body(r.body)}
     req=req.with_header("Origin","rakazo://")?
     if r.path=="/api/auth/sign-up/email" {req=req.with_header("x-rakazo-signup-surface","desktop")?}
     if !token.is_empty() { req = req.with_bearer(token)? }
@@ -66,7 +69,7 @@ priv fn read_next(mut core: http.ClientReactorCore, mut readers: Vec<Reader>, mo
 // Active-flight cancellation cannot see two requests queued during the same frame.
 priv fn take_batch(mut s: State) -> Vec<Request> {
     let batch = std.mem.take(mut s.out)
-    batch.retain {r => !r.key.contains("/speak:") || !stale_request(s,r.key)}
+    batch.retain {r => (!r.key.contains("/speak:") && !r.key.contains("/region:")) || !stale_request(s,r.key)}
     if batch.len() > 1 {
         let seen: Set<str> = Set.new()
         batch.retain { r =>
@@ -80,12 +83,13 @@ priv fn take_batch(mut s: State) -> Vec<Request> {
 
 // Account requests survive chat switches, but never cross a sign-out.
 priv fn stale_request(s: State, key: str) -> bool {
+    if key.contains("/region:") {return !region_current(s) || key!="${s.generation}/${s.point.pending}"}
     if key.contains("/speak:") {return s.reading.id.is_empty() || key!=s.reading.request}
     if account_action(key) {return !s.signed || !key.starts_with("${s.account}/")}
     key!="bye" && !key.starts_with("${s.generation}/")
 }
 
-priv fn pump(mut core: http.ClientReactorCore, mut readers: Vec<Reader>, mut active: Vec<Flight>, mut token: str, base: str, mut web:Vec<CloudCall>, mut s: State) needs { std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+priv fn pump(mut core: http.ClientReactorCore, mut readers: Vec<Reader>, mut active: Vec<Flight>, mut token: str, base: str, mut web:Vec<CloudCall>, mut s: State) needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
     if s.cloud {cloud_pump(mut web,mut token,mut s);return}
     let now = s.now
     let i = active.len()
@@ -107,7 +111,11 @@ priv fn pump(mut core: http.ClientReactorCore, mut readers: Vec<Reader>, mut act
     }
     let requests = take_batch(mut s)
     for r in requests {
-        let req: Option<http.PreparedOpen> = try prepare(r, base, token, core.config())
+        let png:Vec<u8>=if r.point.is_empty() {[]} else {
+            let file=std.sys.Fs.read_regular_bounded(r.point,17825792) ?? {s.pending.push(Event {action:r.key.clone(),status:0,value:""});continue}
+            file.into_vec()
+        }
+        let req: Option<http.PreparedOpen> = try prepare(r, move png, base, token, core.config())
         if r.key == "bye" { token = "" }
         match move req {
             .Some(prep) => {

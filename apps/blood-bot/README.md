@@ -8,6 +8,13 @@ Press **⌘K** to search chats, actions, Spaces and settings. The account menu o
 
 ![Blood Bot showing account approval settings and a tool rule](../../docs/screenshots/native/blood-approvals.png)
 
+## Point and Ask
+
+In a private bot chat, choose **Select screen region** beside the message field. Drag over one area or press Escape to cancel. Review the preview and choose **Send** to upload it with your question. Removing the preview or switching chats discards the local selection.
+
+![Reviewing a region in Blood](../../docs/screenshots/native/blood-region.png)
+![The sent region in a private conversation](../../docs/screenshots/native/blood-region-sent.png)
+
 ## Voice and dictation
 
 In a direct bot chat, choose **Start call**. Review any voice sharing requests before allowing microphone access. You can mute, type during the call or end it without changing your chat draft. If realtime voice is unavailable and speech synthesis is configured, choose **Start turn-based call**. Mac dictation may send audio to Apple. Pausing sends your words to the chat. Wait for playback to finish before speaking again. Approval and secret requests return you to chat. Screen sharing is unavailable.
@@ -141,6 +148,7 @@ Choose **Sign in with demo account**. The launcher starts a temporary database a
 - `pnpm blood-bot:verify --incoming-call` exercises decline, answer, a muted reply and both appearances of the call transcript.
 - `pnpm blood-bot:verify --turn-call` checks two consecutive calls, dictated turns, playback and draft recovery with scripted audio.
 - `pnpm blood-bot:verify --voice` checks account and Space defaults, silent read-aloud controls and disconnect confirmation against a disposable API.
+- `pnpm blood-bot:verify --region` checks preview, cancellation and explicit send with a synthetic image in place of the macOS picker.
 - `pnpm blood-bot:verify --routine-edit` checks one-time scheduling and changing or clearing a recurring end date with disposable routines.
 - `pnpm blood-bot:verify --side-chat` checks draft recovery and reopens a saved question against a disposable API.
 - After building the verification app, `bash apps/blood-bot/local.sh --verify --choose-server` tests server selection against a disposable local API.
