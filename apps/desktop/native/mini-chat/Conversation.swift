@@ -36,6 +36,10 @@ final class Conversation {
   }
   var showsTranscript: Bool { stage == .chat || (stage.visible && !fitsPreview) }
 
+  // The last page stays mounted after the panel closes, and its neighbors stay
+  // mounted beside it. Only the page on screen may run a repeating animation.
+  func isReading(_ key: ConversationKey) -> Bool { showsTranscript && active.key == key }
+
   private(set) var error: String?
   private(set) var loadingOlder = false
   private(set) var olderError: String?

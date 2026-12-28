@@ -93,9 +93,12 @@ final class MiniChat: NSObject, NSApplicationDelegate {
 
   private func receive(_ update: Update) {
     if chat == nil, case .roster(let bots, let labels) = update.event, !bots.isEmpty {
-      chat = Conversation(session: update.session, bots: bots, labels: labels, emit: Self.emit)
-      chat?.onStageChange = { [weak self] stage in self?.refresh(stage) }
-      chat?.onReturnToTray = { [weak self] in self?.restoreTray() }
+      let chat = Conversation(session: update.session, bots: bots, labels: labels, emit: Self.emit)
+      chat.onStageChange = { [weak self] stage in self?.refresh(stage) }
+      chat.onReturnToTray = { [weak self] in self?.restoreTray() }
+      self.chat = chat
+      // Building the panel takes several frames. Do it before the first click.
+      place(under: Anchor(x: 0, y: 0, width: 0, height: 0), chat: chat)
       return
     }
     guard let chat, chat.session == update.session else { return }
@@ -142,6 +145,10 @@ final class MiniChat: NSObject, NSApplicationDelegate {
     menuHeight = max(NSStatusBar.system.thickness, frame.maxY - screen.visibleFrame.maxY)
     chat.availableHeight = max(320, screen.visibleFrame.height - 54)
     let height = chat.panelHeight + menuHeight + 54
+    let target = NSRect(
+      x: center - MenuFlight.panelWidth / 2, y: frame.maxY - height,
+      width: MenuFlight.panelWidth, height: height)
+    if panel.frame != target { panel.setFrame(target, display: true) }
     let view = MiniView(
       chat: chat, menuBar: menuBar, menuHeight: menuHeight, iconOffset: x - center,
       iconCenterY: frame.maxY - anchor.midY)
@@ -157,10 +164,9 @@ final class MiniChat: NSObject, NSApplicationDelegate {
       host.safeAreaRegions = []
       panel.contentView = host
     }
-    let target = NSRect(
-      x: center - MenuFlight.panelWidth / 2, y: frame.maxY - height,
-      width: MenuFlight.panelWidth, height: height)
-    if panel.frame != target { panel.setFrame(target, display: true) }
+    // Settle the new geometry now, or the opening animation would also move the
+    // panel over from its previous layout.
+    panel.contentView?.layoutSubtreeIfNeeded()
   }
 
   // Ordering a window or setting an Electron tray image does not mean it has
