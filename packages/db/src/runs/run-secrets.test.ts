@@ -46,14 +46,18 @@ describe("clearEndedRunState", () => {
     });
   });
 
-  it("denies only effects behind an unanswered approval card", async () => {
+  it("denies only effects behind an unanswered approval card and settles open cards", async () => {
     const prisma = {
       externalEffect: { deleteMany: vi.fn(), updateMany: vi.fn(async () => ({ count: 1 })) },
       message: {
         findMany: vi.fn(async () => [
-          { blocks: [{ kind: "text", text: "Sending now" }, card("effect-open", "pending")] },
-          { blocks: [card("effect-answered", "answered")] },
+          {
+            id: "msg-open",
+            blocks: [{ kind: "text", text: "Sending now" }, card("effect-open", "pending")],
+          },
+          { id: "msg-answered", blocks: [card("effect-answered", "answered")] },
         ]),
+        update: vi.fn(async () => ({})),
       },
       run: { findMany: vi.fn(async () => []) },
       secret: { deleteMany: vi.fn() },
@@ -69,6 +73,16 @@ describe("clearEndedRunState", () => {
       },
       data: { status: "denied" },
     });
+    expect(prisma.message.update).toHaveBeenCalledOnce();
+    expect(prisma.message.update).toHaveBeenCalledWith({
+      where: { id: "msg-open" },
+      data: {
+        blocks: [
+          { kind: "text", text: "Sending now" },
+          { ...card("effect-open", "pending"), status: "answered", expired: true },
+        ],
+      },
+    });
   });
 
   it("finds an open card when another block in its message does not parse", async () => {
@@ -81,6 +95,7 @@ describe("clearEndedRunState", () => {
             blocks: [card("effect-open", "pending"), { kind: "block_from_an_earlier_release" }],
           },
         ]),
+        update: vi.fn(async () => ({})),
       },
       run: { findMany: vi.fn(async () => []) },
       secret: { deleteMany: vi.fn() },

@@ -8,6 +8,7 @@ import type {
   MessageBlock,
 } from "@rakazo/contracts";
 import { DASHBOARD_CARD_KINDS, GROUP_MEMBER_MIN } from "@rakazo/contracts";
+import { resolveInteractiveCardState } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   businessVisibleWhere,
@@ -63,64 +64,53 @@ function classifyDashboardBlock(
     nowMs: number;
   },
 ): ClassifiedBlock | null {
+  const state = resolveInteractiveCardState(block, {
+    runId: context.runId,
+    runStatus: context.runStatus,
+    nowMs: context.nowMs,
+  });
+  if (!state) return null;
+  if (block.kind === "choice" && state === "dismissed") return null;
+
+  const status: DashboardCardStatus = state === "pending" ? "pending" : "resolved";
+  const ownsRun = !context.runUserId || context.runUserId === context.viewerUserId;
+
   switch (block.kind) {
-    case "ask": {
-      const awaitingInput = Boolean(context.runId) && context.runStatus === "waiting_input";
-      const resolved =
-        block.status === "answered" ||
-        Boolean(block.expired) ||
-        Boolean(block.dismissed) ||
-        !awaitingInput;
-      const status: DashboardCardStatus = resolved ? "resolved" : "pending";
-      const canAnswer =
-        status === "pending" && (!context.runUserId || context.runUserId === context.viewerUserId);
-      return { kind: "ask", status, title: block.text, canAnswer };
-    }
-    case "choice": {
-      if (block.answerId === "_dismissed") return null;
-      const status: DashboardCardStatus = block.answerId ? "resolved" : "pending";
+    case "ask":
+      return {
+        kind: "ask",
+        status,
+        title: block.text,
+        canAnswer: status === "pending" && ownsRun,
+      };
+    case "choice":
       return {
         kind: "choice",
         status,
         title: block.question,
         canAnswer: status === "pending",
       };
-    }
-    case "mcp_approval": {
-      const status: DashboardCardStatus = block.status === "pending" ? "pending" : "resolved";
+    case "mcp_approval":
       return {
         kind: "mcp_approval",
         status,
         title: block.name,
         canAnswer: status === "pending",
       };
-    }
-    case "app_connect": {
-      const status: DashboardCardStatus = block.status === "pending" ? "pending" : "resolved";
+    case "app_connect":
       return {
         kind: "app_connect",
         status,
         title: block.name,
         canAnswer: status === "pending",
       };
-    }
-    case "tool_question": {
-      const expiresAtMs = Date.parse(block.expiresAt);
-      const expiredByTime = Number.isFinite(expiresAtMs) && expiresAtMs <= context.nowMs;
-      const runActive =
-        Boolean(context.runId) &&
-        (context.runStatus === "running" || context.runStatus === "waiting_input");
-      const resolved = block.status !== "pending" || expiredByTime || !runActive;
-      const status: DashboardCardStatus = resolved ? "resolved" : "pending";
-      const canAnswer =
-        status === "pending" && (!context.runUserId || context.runUserId === context.viewerUserId);
+    case "tool_question":
       return {
         kind: "tool_question",
         status,
         title: block.question.message,
-        canAnswer,
+        canAnswer: status === "pending" && ownsRun,
       };
-    }
     default:
       return null;
   }
