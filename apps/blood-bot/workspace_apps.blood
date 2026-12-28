@@ -1,6 +1,7 @@
 namespace bloodbot
 
 priv struct AppBrowser {
+    mail:MailComposer=MailComposer {}
     app:std.json.Value=.Null, selected:std.json.Value=.Null, rows:std.json.Value=.Null
     dates:Map<str,str>=Map.new()
     cursor:str="", next:str="", bots_only:bool=false
@@ -59,6 +60,7 @@ priv fn app_browser_action(mut s:State,key:str,data:std.json.Value)->bool {
         if !workspace_enabled(s,id) {return false}
         s.menu=""
         s.error=""
+        park_mail(mut s)
         s.browser=AppBrowser {app:app.clone(),start:s.wall}
         read_workspace(mut s)
         return true
@@ -101,6 +103,8 @@ priv fn app_browser_action(mut s:State,key:str,data:std.json.Value)->bool {
         }
     }
     if id=="mail" {
+        if key.starts_with("mail-") && key!="mail-read" && key!="mail-archive" && !key.starts_with("mail-saved:") {return compose_action(mut s,key)}
+        if !s.browser.mail.key.is_empty() && key!="notices" && key!=s.browser.pending {return false}
         if !s.browser.saving.is_empty() {
             if key!=s.browser.saving {return false}
             s.browser.saving=""
@@ -259,11 +263,12 @@ priv fn app_browser_view(mut v:ui.View<Msg>,s:State,t:Theme) {
     let box=v.open_col("dialog",ui.Box {w:.Fixed(620.0),h:.Fixed(v.height()-80.0),gap:12.0,pad:ui.Insets.all(20.0),style:fill(mut v,t.bg,18.0)})
     v.describe_dialog()
     v.on_click(click("inside",""))
+    if !b.mail.key.is_empty() {mail_form(mut v,t,b.mail);v.end(move box);v.end(move layer);return}
     let header=v.open_row("header",ui.Box {align:.Center,gap:8.0})
     if !b.selected.is_null() && !b.form.active {icon(mut v,t,"workspace-back","Back","chevron.left",false)}
     let id=field(b.app,"id")
     let title=if b.calendar.active {if b.calendar.original.is_null() {"New event"} else {"Edit event"}} else if b.selected.is_null() {field(b.app,"name")} else if id=="mail" {field(b.selected,"subject")} else {field(b.selected,"name")}
-    text(mut v,"title",elide(mut v,title,395.0,18.0),18.0,1,t.ink)
+    text(mut v,"title",elide(mut v,title,if id=="mail" {300.0} else {395.0},18.0),18.0,1,t.ink)
     v.space()
     if id=="artifacts" && b.selected.is_null() {dialog_button(mut v,t,"artifact-filter",if b.bots_only {"Show all files"} else {"Bots only"},true)}
     if id=="collections" && !b.form.active && editable_list(b.selected) {dialog_button(mut v,t,"record-new","New record",true)}
@@ -273,6 +278,11 @@ priv fn app_browser_view(mut v:ui.View<Msg>,s:State,t:Theme) {
         icon(mut v,t,"calendar-prev","Previous 30 days","chevron.left",false)
         text(mut v,"period",b.period,14.0,0,t.muted)
         icon(mut v,t,"calendar-next","Next 30 days","chevron.right",false)
+    }
+    if id=="mail" && b.saving.is_empty() {
+        if s.mail_drafts.lookup(mail_key(s)) is .Some(_) {dialog_button(mut v,t,"mail-compose","Continue draft",true)}
+        else if b.selected.is_null() {dialog_button(mut v,t,"mail-compose","Compose",true)}
+        else if b.rows.len()>0 && !mail_target(b.rows).to.is_empty() {dialog_button(mut v,t,"mail-compose","Reply",true)}
     }
     if id=="dashboard" {dialog_button(mut v,t,"workspace-toggle",if b.resolved {"Show pending"} else {"Show resolved"},true)}
     if s.cloud {icon(mut v,t,"workspace-web","Open in browser","arrow.up.right.square",false)}

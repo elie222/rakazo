@@ -58,5 +58,35 @@ export async function verifyWorkspace(
   await click("Mail", () => has("Unread") && has("Sent"));
   await click("Sent", () => has("Inbox") && shown("No messages"));
   await shot("mail-folders");
+  await click("Compose", () => has("Review email"));
+  for (const [field, text] of Object.entries({
+    to: "trails@example.test",
+    cc: "friends@example.test",
+    subject: "Saturday hike",
+    body: "Can we meet at the trailhead at nine?",
+  })) {
+    send({ field: `mail-${field}`, text });
+    await wait(field, () => shown(text));
+  }
+  await shot("mail-compose");
+  await click("Review email", () => has("Send email") && shown("friends@example.test"));
+  await shot("mail-review");
+  await click("Back to draft", () => has("Keep draft") && has("Review email"));
+  await click("Keep draft", () => has("Continue draft"));
+  await click("Continue draft", () => has("Review email") && shown("Saturday hike"));
+  await click("Discard", () => has("Discard draft"));
+  await click("Discard draft", () => has("Compose"));
+  await click("Compose", () => has("Review email") && !shown("Saturday hike"));
+  for (const [field, text] of Object.entries({
+    to: "demo@example.test",
+    subject: "Route confirmed",
+    body: "Meet at the north trailhead.",
+  })) {
+    send({ field: `mail-${field}`, text });
+    await wait(field, () => shown(text));
+  }
+  await click("Review email", () => has("Send email"));
+  await click("Send email", () => has("Compose") && shown("Route confirmed"));
+  await shot("mail-sent");
   await click("Close workspace", () => !has("Close workspace"));
 }
