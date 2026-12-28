@@ -50,7 +50,6 @@ apps/api/*
 apps/chrome/*
 apps/cli/*
 apps/desktop/*
-apps/exact/*
 apps/web/*
 apps/worker/*
 apps/www/*
