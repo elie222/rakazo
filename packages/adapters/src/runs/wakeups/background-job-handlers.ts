@@ -588,6 +588,7 @@ export function createBackgroundJobHandlers(deps: {
         },
         payload.threadId,
         payload.userId,
+        ...(payload.keepRecent !== undefined ? [{ keepRecent: payload.keepRecent }] : []),
       );
     }),
     "memory.purge-history": asOwner(

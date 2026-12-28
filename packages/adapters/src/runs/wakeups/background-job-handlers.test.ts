@@ -200,6 +200,24 @@ describe("createBackgroundJobHandlers", () => {
       "thread-1",
       "user-1",
     );
+
+    vi.mocked(compactHistory).mockClear();
+    await handlers["history.compact"]({ threadId: "thread-1", userId: "user-1", keepRecent: 20 });
+
+    expect(compactHistory).toHaveBeenCalledWith(
+      {
+        prisma,
+        runtime,
+        jobs,
+        memoryProviders,
+        deploymentModelKey: "openrouter-key",
+        deploymentModelConfigured: true,
+        resolveModel,
+      },
+      "thread-1",
+      "user-1",
+      { keepRecent: 20 },
+    );
   });
 
   it.each([undefined, "retrieval", "snapshots", "cache-aware"] as const)(

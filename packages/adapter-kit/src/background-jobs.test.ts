@@ -4,9 +4,6 @@ import {
   connectionCleanupJob,
   connectionCleanupJobKey,
   dispatchBackgroundJob,
-  HISTORY_COMPACT_MAX_ATTEMPTS,
-  historyCompactJob,
-  historyCompactJobKey,
   MACHINE_CLEANUP_MAX_ATTEMPTS,
   MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS,
   MESSAGING_INBOUND_SETTLE_MAX_ATTEMPTS,
@@ -24,6 +21,11 @@ import {
   teamChatAmbientJob,
   teamChatEngageJob,
 } from "./background-jobs.js";
+import {
+  HISTORY_COMPACT_MAX_ATTEMPTS,
+  historyCompactJob,
+  historyCompactJobKey,
+} from "./jobs/history-compaction.js";
 
 function handlers(): BackgroundJobHandlers {
   return {
@@ -400,6 +402,15 @@ describe("historyCompactJob", () => {
 
   it("caps attempts below the queue default so a stuck thread cannot storm", () => {
     expect(HISTORY_COMPACT_MAX_ATTEMPTS).toBeLessThan(25);
+  });
+
+  it("includes keepRecent in the payload only when provided", () => {
+    expect(historyCompactJob("thread-1", "user-1", 20)).toEqual({
+      name: "history.compact",
+      payload: { threadId: "thread-1", userId: "user-1", keepRecent: 20 },
+      replaceKey: historyCompactJobKey("thread-1"),
+      maxAttempts: HISTORY_COMPACT_MAX_ATTEMPTS,
+    });
   });
 
   it("keys different threads differently", () => {

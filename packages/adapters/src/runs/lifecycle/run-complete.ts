@@ -24,9 +24,8 @@ import { clearRoutineBackoff } from "../../routines/routine-backoff.js";
 import { deleteSpentRoutine } from "../../routines/routine-end.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import {
-  COMPACTION_BATCH_SIZE,
-  HISTORY_WINDOW_SIZE,
-  shouldEnqueueCompaction,
+  COMPACTION_SIZE_KEEP_RECENT,
+  compactionTriggerForThread,
 } from "../../runtime/context/history-compaction.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
 import { handbackSaveTarget, replySaveTimeout } from "../assembly/run-computer.js";
@@ -484,6 +483,7 @@ async function finalReply(ctx: RunContext) {
 async function enqueueHistoryCompaction(ctx: RunContext) {
   const { deps, run, thread } = ctx;
   try {
+    if ((deps.contextStrategy ?? DEFAULT_CONTEXT_STRATEGY) !== "current") return;
     const updatedThread = await deps.prisma.thread.findUniqueOrThrow({
       where: { id: thread.id },
       select: {
@@ -491,17 +491,26 @@ async function enqueueHistoryCompaction(ctx: RunContext) {
         historyCompactedUpToSeq: true,
       },
     });
-    if (
-      (deps.contextStrategy ?? DEFAULT_CONTEXT_STRATEGY) === "current" &&
-      shouldEnqueueCompaction(
-        updatedThread.nextMessageSeq,
-        updatedThread.historyCompactedUpToSeq,
-        HISTORY_WINDOW_SIZE,
-        COMPACTION_BATCH_SIZE,
-      )
-    ) {
-      await deps.jobs.enqueue(historyCompactJob(thread.id, run.userId));
-    }
+    const trigger = await compactionTriggerForThread(deps.prisma, {
+      id: thread.id,
+      nextMessageSeq: updatedThread.nextMessageSeq,
+      historyCompactedUpToSeq: updatedThread.historyCompactedUpToSeq,
+    });
+    if (!trigger.enqueue) return;
+    getLogger().info("history.compact enqueued", {
+      "thread.id": thread.id,
+      "history.compact.trigger": trigger.reason,
+      ...(trigger.reason === "size"
+        ? { "history.compact.effective_chars": trigger.effectiveChars }
+        : {}),
+    });
+    await deps.jobs.enqueue(
+      historyCompactJob(
+        thread.id,
+        run.userId,
+        trigger.reason === "size" ? COMPACTION_SIZE_KEEP_RECENT : undefined,
+      ),
+    );
   } catch (error) {
     getLogger().error("history.compact enqueue failed", error);
   }

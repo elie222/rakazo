@@ -47,13 +47,96 @@ export function shouldEnqueueCompaction(
 export function nextCompactionBatchRange(
   historyCompactedUpToSeq: number | null,
   batchSize: number,
+  bounds?: { nextMessageSeq: number; keepRecent: number },
 ): { fromSeqExclusive: number; take: number } {
-  return { fromSeqExclusive: historyCompactedUpToSeq ?? NOTHING_COMPACTED, take: batchSize };
+  const fromSeqExclusive = historyCompactedUpToSeq ?? NOTHING_COMPACTED;
+  if (!bounds || bounds.keepRecent <= 0) {
+    return { fromSeqExclusive, take: batchSize };
+  }
+  const availableBeforeTail = Math.max(
+    0,
+    bounds.nextMessageSeq - fromSeqExclusive - 1 - bounds.keepRecent,
+  );
+  return { fromSeqExclusive, take: Math.min(batchSize, availableBeforeTail) };
 }
 
 export const COMPACTION_BATCH_SIZE = 50;
 export const HISTORY_WINDOW_SIZE = 50;
 export const LEGACY_HISTORY_WINDOW_SIZE = 200;
+/**
+ * Size trigger for tool-heavy threads on the `current` strategy. Each row's `toolHistory`
+ * contribution is capped so one oversized tool result cannot trigger compaction alone.
+ */
+export const COMPACTION_SIZE_TRIGGER_CHARS = 80_000;
+const COMPACTION_TOOL_HISTORY_ROW_CAP_CHARS = 20_000;
+/** Keep recent turns verbatim when size triggers compaction before the count threshold. */
+export const COMPACTION_SIZE_KEEP_RECENT = 20;
+
+type CompactionTrigger =
+  | { enqueue: true; reason: "count" }
+  | { enqueue: true; reason: "size"; effectiveChars: number }
+  | { enqueue: false; effectiveChars?: number };
+
+/**
+ * Estimates the stored size of uncompacted messages in `[fromSeqExclusive + 1, toSeqExclusive)`
+ * without decrypting hidden tool history. When content encryption is enabled, base64url overhead
+ * makes this slightly conservative (triggers slightly earlier), which is acceptable for a budget.
+ */
+async function uncompactedEffectiveChars(
+  prisma: PrismaClient,
+  threadId: string,
+  fromSeqExclusive: number,
+  toSeqExclusive: number,
+  toolHistoryRowCapChars = COMPACTION_TOOL_HISTORY_ROW_CAP_CHARS,
+): Promise<number> {
+  if (toSeqExclusive <= fromSeqExclusive + 1) return 0;
+  const [row] = await prisma.$queryRaw<Array<{ effectiveChars: bigint | number | null }>>`
+    SELECT COALESCE(
+      SUM(
+        length("blocks"::text) +
+        LEAST(COALESCE(length("toolHistory"), 0), ${toolHistoryRowCapChars})
+      ),
+      0
+    )::bigint AS "effectiveChars"
+    FROM "messages"
+    WHERE "threadId" = ${threadId}
+      AND "seq" > ${fromSeqExclusive}
+      AND "seq" < ${toSeqExclusive}
+  `;
+  return Number(row?.effectiveChars ?? 0);
+}
+
+export async function compactionTriggerForThread(
+  prisma: PrismaClient,
+  thread: { id: string; nextMessageSeq: number; historyCompactedUpToSeq: number | null },
+  keepRecent = COMPACTION_SIZE_KEEP_RECENT,
+): Promise<CompactionTrigger> {
+  if (
+    shouldEnqueueCompaction(
+      thread.nextMessageSeq,
+      thread.historyCompactedUpToSeq,
+      HISTORY_WINDOW_SIZE,
+      COMPACTION_BATCH_SIZE,
+    )
+  ) {
+    return { enqueue: true, reason: "count" };
+  }
+  const fromSeqExclusive = thread.historyCompactedUpToSeq ?? NOTHING_COMPACTED;
+  const toSeqExclusive = thread.nextMessageSeq - keepRecent;
+  if (toSeqExclusive <= fromSeqExclusive + 1) {
+    return { enqueue: false };
+  }
+  const effectiveChars = await uncompactedEffectiveChars(
+    prisma,
+    thread.id,
+    fromSeqExclusive,
+    toSeqExclusive,
+  );
+  if (effectiveChars >= COMPACTION_SIZE_TRIGGER_CHARS) {
+    return { enqueue: true, reason: "size", effectiveChars };
+  }
+  return { enqueue: false, effectiveChars };
+}
 
 export type CompactedHistoryMessage = {
   id?: string;
@@ -226,6 +309,7 @@ export async function compactHistory(
   deps: CompactHistoryDeps,
   threadId: string,
   requesterId?: string,
+  options?: { keepRecent?: number },
 ): Promise<void> {
   const thread = await deps.prisma.thread.findUniqueOrThrow({ where: { id: threadId } });
   const anchor = thread.sideChatOfMessageId
@@ -318,7 +402,14 @@ export async function compactHistory(
   }
 
   if (!bootstrappingLocalSummary) {
-    const range = nextCompactionBatchRange(previousCursor, COMPACTION_BATCH_SIZE);
+    const range = nextCompactionBatchRange(
+      previousCursor,
+      COMPACTION_BATCH_SIZE,
+      options?.keepRecent !== undefined
+        ? { nextMessageSeq: thread.nextMessageSeq, keepRecent: options.keepRecent }
+        : undefined,
+    );
+    if (range.take === 0) return;
     fromSeqExclusive = range.fromSeqExclusive;
     batch = await deps.prisma.message.findMany({
       where: { threadId, seq: { gt: range.fromSeqExclusive } },
@@ -631,14 +722,19 @@ export async function compactHistory(
   // Drain a pre-existing backlog at queue speed rather than one batch per completed run, which
   // for a thread that accumulated thousands of messages before semantic memory was enabled would
   // otherwise leave most of that history in neither the verbatim window nor the external store.
-  if (
-    shouldEnqueueCompaction(
-      latest.nextMessageSeq,
-      latest.historyCompactedUpToSeq,
-      HISTORY_WINDOW_SIZE,
-      COMPACTION_BATCH_SIZE,
-    )
-  ) {
-    await deps.jobs.enqueue(historyCompactJob(threadId, requesterId));
+  const keepRecent = options?.keepRecent ?? COMPACTION_SIZE_KEEP_RECENT;
+  const trigger = await compactionTriggerForThread(
+    deps.prisma,
+    {
+      id: threadId,
+      nextMessageSeq: latest.nextMessageSeq,
+      historyCompactedUpToSeq: latest.historyCompactedUpToSeq,
+    },
+    keepRecent,
+  );
+  if (trigger.enqueue) {
+    await deps.jobs.enqueue(
+      historyCompactJob(threadId, requesterId, trigger.reason === "size" ? keepRecent : undefined),
+    );
   }
 }
