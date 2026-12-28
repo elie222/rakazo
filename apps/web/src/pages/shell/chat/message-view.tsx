@@ -74,7 +74,6 @@ import { replyRendered } from "../../../lib/platform/reply-timing";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { AvatarDownloadMenu } from "../bots/avatar-download-menu";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
-import { ImportSetupCard } from "../bots/import-setup-card";
 import { PointSourceCard } from "../point-ask/point-ask-lazy";
 import { PointPanelContext } from "../point-ask/point-panel-context";
 import { QuoteWells, ReplyLine } from "./chat-context";
@@ -94,6 +93,10 @@ import { MessageHoverActions } from "./message-hover-actions";
 import { ReplyText, replyTextRun } from "./reply-text";
 import { RoutineEventRow } from "./routine-event-row";
 import { TrialUpgradeCard } from "./trial-upgrade-card";
+
+const ImportSetupCard = lazyComponent(() =>
+  import("../bots/import-setup-card").then((module) => module.ImportSetupCard),
+);
 
 const ProductMessage = lazyComponent(() =>
   import("./product-message").then((module) => module.ProductMessage),
@@ -687,11 +690,15 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "import_setup") {
             return (
               <div key={i} className="flex justify-start">
-                <ImportSetupCard
-                  botId={"botId" in artifactTarget ? artifactTarget.botId : message.botId}
-                  block={block}
-                  onOpen={onOpenImportSetup}
-                />
+                <ErrorBoundary fallback={<SectionLoadFailed />}>
+                  <Suspense fallback={null}>
+                    <ImportSetupCard
+                      botId={"botId" in artifactTarget ? artifactTarget.botId : message.botId}
+                      block={block}
+                      onOpen={onOpenImportSetup}
+                    />
+                  </Suspense>
+                </ErrorBoundary>
               </div>
             );
           }
