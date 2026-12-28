@@ -519,7 +519,7 @@ test "Field edits keep option keys, colors, links and existing record values"
   answer fetch "https://rakazo.test/rpc/collections/update" with 200 {"json":{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Title","type":"text","primary":true,"required":true},{"id":"stage","name":"Project stage","type":"select","options":[{"id":"active","label":"In review","color":"blue"},{"id":"done","label":"Complete"}],"required":true},{"id":"owner","name":"Owner","type":"relation","targetCollectionId":"people"}],"updatedAt":"2026-04-22T09:00:00.000Z"}}
   tap "schema-save"
   clock data
-  expect fetch "https://rakazo.test/rpc/collections/update" body.json == {"collectionId":"projects","fields":[{"id":"title","name":"Title","type":"text","primary":true,"required":true},{"id":"stage","name":"Project stage","type":"select","options":[{"id":"active","label":"In review","color":"blue"},{"id":"done","label":"Complete"}],"required":true},{"id":"owner","name":"Owner","type":"relation","targetCollectionId":"people"}]}
+  expect fetch "https://rakazo.test/rpc/collections/update" body.json == {"collectionId":"projects","expectedUpdatedAt":"2026-04-22T09:00:00.000Z","fields":[{"id":"title","name":"Title","type":"text","primary":true,"required":true},{"id":"stage","name":"Project stage","type":"select","options":[{"id":"active","label":"In review","color":"blue"},{"id":"done","label":"Complete"}],"required":true},{"id":"owner","name":"Owner","type":"relation","targetCollectionId":"people"}]}
   expect fetch "https://rakazo.test/rpc/collections/records/save" times == 0
   tap "schema-done"
   tap "record-edit-launch"
