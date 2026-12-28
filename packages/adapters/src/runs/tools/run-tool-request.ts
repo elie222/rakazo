@@ -430,6 +430,7 @@ function archivesItself(
 export async function prepareToolRequest(
   ctx: RunContext,
   request: ToolRequest,
+  localTool = false,
 ): Promise<PrepareRefusal | undefined> {
   const { deps, run, bot } = ctx;
   const { name, executionId, nextApprovedTool } = request;
@@ -501,18 +502,6 @@ export async function prepareToolRequest(
     args = prepared;
     request.effectRequest = args;
   }
-  // The card shows and the effect stores the events in their short form, so padding can't hide one.
-  if ((name === "schedule_create" || name === "schedule_update") && "on" in args) {
-    const events = canonicalToolEvents(args.on);
-    if ("error" in events) return refusal("schedule_events_invalid", events.error);
-    if (events.on) args = { ...args, on: events.on };
-  }
-  // Before the gate, so a routine that cannot be saved shows no approval card. An approved
-  // replay goes on to the handler, which checks again.
-  if (name === "schedule_create" && nextApprovedTool !== name) {
-    const refused = await scheduleCreateRefusal(ctx, args);
-    if (refused) return refusal("schedule_create_refused", refused.error);
-  }
   // A bot passing its own id is working on its own routines, which need no bot management. A
   // name may be shared, so it goes through the lookup below.
   if (reachesManagedRoutines(name, args) && String(args.bot_id ?? "").trim() === bot.id) {
@@ -548,6 +537,9 @@ export async function prepareToolRequest(
     const unattended = !ctx.source.ownerStartedRun && approvalCardExpires(run.trigger);
     if (!ctx.source.ownerStartedRun && !unattended)
       return refusal("run_not_owner_started", "Bot management tools need a run you started.");
+    if (localTool && !ctx.tools.offered.some((tool) => tool.name === name)) {
+      return refusal("tool_unavailable", `${name} is not available in this run.`);
+    }
     // Reading another bot's instructions or routine prompts waits in unattended runs: a run nobody
     // is watching may answer a bot from another Space.
     const readsPrivateText =
@@ -571,6 +563,23 @@ export async function prepareToolRequest(
       const { bot_id: _id, bot_name: _name, ...rest } = args;
       args = target.id === bot.id ? rest : { ...rest, bot_id: target.id, bot_name: target.name };
     }
+  } else if (localTool && !ctx.tools.offered.some((tool) => tool.name === name)) {
+    // Every local handler must be explicitly offered to this run by selectRunTools; a runtime
+    // emitting an unoffered local tool name cannot reach tool-specific lookups, approval cards,
+    // or handlers.
+    return refusal("tool_unavailable", `${name} is not available in this run.`);
+  }
+  // The card shows and the effect stores the events in their short form, so padding can't hide one.
+  if ((name === "schedule_create" || name === "schedule_update") && "on" in args) {
+    const events = canonicalToolEvents(args.on);
+    if ("error" in events) return refusal("schedule_events_invalid", events.error);
+    if (events.on) args = { ...args, on: events.on };
+  }
+  // Before the gate, so a routine that cannot be saved shows no approval card. An approved
+  // replay goes on to the handler, which checks again.
+  if (name === "schedule_create" && nextApprovedTool !== name) {
+    const refused = await scheduleCreateRefusal(ctx, args);
+    if (refused) return refusal("schedule_create_refused", refused.error);
   }
   // Only a persisted approval may supply the before-values the save checks against.
   if (name === "schedule_update" && nextApprovedTool !== name) {

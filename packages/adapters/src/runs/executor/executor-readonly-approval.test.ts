@@ -6124,23 +6124,12 @@ it("does not blame the webhook on cards every run shows", async () => {
     builtin: true,
     trigger: "webhook",
   });
-  connection.prisma.bot.findUnique.mockResolvedValue({ name: "Other bot" } as never);
-  Object.assign(connection.prisma, {
-    agentConnection: {
-      findFirst: vi.fn(async () => ({
-        id: "connection-1",
-        requestVersion: 1,
-        requesterBotId: "bot-other",
-      })),
-    },
-    messagingIdentity: {
-      findUnique: vi.fn(async () => ({ address: "fake", provider: "telegram" })),
-    },
-  });
   connection.setCalls([{ args: { accept: true }, executionId: "call-1" }]);
   await connection.run();
-  expect(connection.pauseRunForInput).toHaveBeenCalledOnce();
-  expect(askDetail(connection)).toBe("Telegram: fake");
+  expect(connection.pauseRunForInput).not.toHaveBeenCalled();
+  expect(connection.results).toEqual([
+    { error: "respond_agent_connection is not available in this run." },
+  ]);
 });
 
 describe("Auto Review of targets only outside content named", () => {
