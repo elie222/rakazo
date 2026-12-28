@@ -369,9 +369,11 @@ describe("Infisical lifecycle and REST", () => {
     await store.start();
     const controller = new AbortController();
     fake.gate = () =>
-      new Promise((resolve) => {
-        controller.signal.addEventListener("abort", () => resolve(), { once: true });
-      });
+      controller.signal.aborted
+        ? Promise.resolve()
+        : new Promise((resolve) => {
+            controller.signal.addEventListener("abort", () => resolve(), { once: true });
+          });
     const pending = store.put("value", { ...secretTestContext, signal: controller.signal });
     await Promise.resolve();
     await Promise.resolve();
@@ -511,9 +513,11 @@ describe("Infisical lifecycle and REST", () => {
     const survived = store.put("survived", secretTestContext);
     await loginStarted.promise;
     controller.abort();
-    await expect(cancelled).rejects.toThrow();
+    // Release the shared login gate so cancelled's best-effort cleanup finishes immediately
+    // instead of waiting on its 2s cleanup timeout while login is held open.
     fake.gate = undefined;
     gate.resolve();
+    await expect(cancelled).rejects.toThrow();
     try {
       const record = await survived;
       expect(fake.logins).toBe(1);

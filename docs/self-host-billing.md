@@ -10,12 +10,10 @@ monthly model credits in USD: $10, $20, $50, $100, $200, or $500. One-time top-u
 amounts. Monthly credits expire at the end of their service period; one-time top-ups do not expire.
 The hosted computer is included in both paths, and monthly credits include the own-key plan.
 
-`BYOK_TIERS` in `@rakazo/contracts` sets the own-key plan's tiers: Standard, Pro, Max and Ultra, each with
-a monthly and yearly price, a monthly computer allowance and a maximum computer size. New organizations
-start on Standard; existing subscribers keep the price they signed up at. A `null` Standard monthly
-price makes the plan free, hides the other tiers, and ends paid own-key subscriptions at their
-period end; a `null` yearly price offers that tier monthly only, and a `null` monthly price on another
-tier hides it. Billing reads a plan's tier from its price's lookup key, which Rakazo creates as
+The [billing configuration](#billing-configuration) sets the own-key plan's tiers: Standard, Pro,
+Max and Ultra, each with a monthly and yearly price, monthly included credits and a maximum computer
+size. New organizations start on Standard; existing subscribers
+keep the price they signed up at. A `null` yearly price offers that tier monthly only. Billing reads a plan's tier from its price's lookup key, which Rakazo creates as
 `rakazo_byok_<tier>_<monthly|yearly>_<cents>` (Standard's keys name no tier), so keep those keys
 on any price you create by hand. Computers default to Standard and apply the organization's
 selection on the next start. Before selling a tier, make sure the sandbox account can run its
@@ -24,13 +22,126 @@ larger sizes. If a computer cannot resize, it starts at its current size.
 Subscribers can change tier from Billing at the same interval, and monthly subscribers can switch
 to yearly, which charges the yearly price less the unused part of the month. A tier change charges
 the prorated difference now, and a downgrade credits the unused difference to the next invoice.
-A downgrade is refused while this period's computer use is above the smaller tier's allowance.
 Both are offered only to a paid-up plan that is not cancelling and has no monthly credits; the
 yearly switch also only when it saves money. Billing reads a plan's period and tier from its price
 on every sync, so a switch made in the Stripe billing portal also shows correctly. Portal plan
 switching skips those checks and allows both directions, including yearly back to monthly with its
 own proration, so enable it only if that is acceptable; the yearly price exists after the first yearly checkout or switch. Runs check
 access on the server, so a lapsed organization's bots and routines stop until it subscribes.
+
+## Billing configuration
+
+`BILLING_CONFIGURATION` is deployment-owned JSON that sets prices and plans. Billing requires it:
+with Stripe, an app store or the billing emulator configured but no configuration, the API refuses
+to start, and so do workers once the API has recorded that billing is on. A deployment with billing
+off ignores the plans and meters nothing beyond the credits an organization holds. An invalid or
+empty value stops the API and workers at start. Set the same value on both, never
+send it from a client, and keep it out of the repository: the example below uses made-up numbers.
+
+```json
+{
+  "kinds": {
+    "model": { "multiple": 1 },
+    "paid_service": { "multiple": 1.5 },
+    "speech": { "multiple": 1, "longestHoldMinutes": 10 },
+    "image": { "multiple": 1 },
+    "video": { "multiple": 1 },
+    "computer": {
+      "unitPricesUsd": { "standard-hour": 0.1, "large-hour": 0.2, "xlarge-hour": 0.4 },
+      "longestHoldMinutes": 60
+    },
+    "meeting": { "unitPricesUsd": { "minute": 0.01 } },
+    "telephony": { "multiple": 1 },
+    "web_search": { "multiple": 1 }
+  },
+  "plans": {
+    "trial": {
+      "includedCreditCents": 150,
+      "limits": { "image": 0, "video": 0, "speech": 30, "computer": 60 }
+    },
+    "standard": {
+      "name": "Standard",
+      "monthlyPriceCents": 1800,
+      "annualPriceCents": 18000,
+      "legacyPriceCents": { "month": 1200, "year": 12000 },
+      "includedCreditCents": 300,
+      "computerSize": "standard",
+      "limits": { "image": 70, "video": 70, "computer": 600 }
+    },
+    "pro": {
+      "name": "Pro",
+      "monthlyPriceCents": 5500,
+      "annualPriceCents": 55000,
+      "legacyPriceCents": null,
+      "includedCreditCents": 900,
+      "computerSize": "large",
+      "limits": {}
+    },
+    "max": {
+      "name": "Max",
+      "monthlyPriceCents": 11000,
+      "annualPriceCents": null,
+      "legacyPriceCents": null,
+      "includedCreditCents": 2100,
+      "computerSize": "xlarge",
+      "limits": {}
+    },
+    "ultra": {
+      "name": "Ultra",
+      "monthlyPriceCents": 22000,
+      "annualPriceCents": 220000,
+      "legacyPriceCents": { "month": 15000, "year": 150000 },
+      "includedCreditCents": 6000,
+      "computerSize": "xlarge",
+      "limits": {}
+    }
+  }
+}
+```
+
+- **`kinds`** prices every kind of spend: the customer pays the provider's cost times `multiple`.
+  A model offering with its own token prices in [`MODEL_CREDIT_OFFERINGS`](./deployment/model-credit-offerings.md)
+  charges those instead. `computer` must give `unitPricesUsd` per hour for every size, since no
+  provider reports what computer time costs; a provider that cannot confirm its size is charged
+  the largest size's price, and a small dev sandbox half a Standard hour. `meeting` and
+  `telephony` (per minute) may give `unitPricesUsd` too; with a `multiple` they are charged the
+  provider's list price per minute that its adapter declares. `longestHoldMinutes` bounds one
+  hold for an action of unknown length, such as a call, a meeting bot or a running computer,
+  which reserves again before it runs out (60 by default). Every kind is charged to the credit
+  balance.
+- **`plans`** sets each own-key tier and the trial. `includedCreditCents` is granted each monthly
+  window on a paid tier, and once when an own-key plan starts on the trial. The "3× AI usage" label
+  each tier shows is its included credits over Standard's. `legacyPriceCents` marks older
+  own-key-only subscriptions: one at or below that price gets no included credits. It is
+  required on every paid tier; `null` says the tier has no older subscriptions. Changing
+  a plan's sale price never changes which subscribers get included credits.
+  `GET /api/v1/billing/plans` publishes, without a session, each tier's name, prices, included
+  credits, computer size and the computer hours its `computer` limit buys, for a pricing page.
+- **`limits`** caps, in cents per monthly window, how much of a plan's included credits one kind
+  may spend. Beyond the limit that kind is paid from bought credits, or refused when there are none.
+  Bought credits are never limited by kind. Only a limited kind adds a check to its reservations.
+  A limit of 0 keeps a kind off a plan's included credits, as the example does for media on the trial.
+- **Deprecated keys:** `allowances` (`mediaCents`, `speechPercent`, `creditPlanComputerPercent`)
+  and each plan's `computerAllowanceCents` set the former separate balances. They are still
+  accepted and ignored, so an existing configuration stays valid; remove them when convenient.
+  Use `limits` instead.
+
+Hosted computer time holds what the organization can fund, up to `longestHoldMinutes`, when the
+computer starts, and that is its time limit. A computer starts only when a few minutes can be
+funded. Shortly before the hold runs out it reserves again; when nothing more can be funded, the
+computer is saved and stopped with the same note an exhausted allowance gave. Each stretch is
+charged its exact running time when it stops. Computers on a person's own provider account, and
+host computers, are recorded for usage only.
+
+Meeting bots and phone calls work the same way. A bot is sent, or a call placed, only when two
+minutes can be funded; its hold starts when the bot is sent (or a calendar bot starts joining) or
+the call is dialed, and renews before it runs out. When nothing more can be funded, the bot leaves the meeting and says why, and the
+call hangs up with the time limit as its reason. A bot is charged from when its hold started to
+when it left, a call only for the time it was answered. A bot the previous release sent is charged from
+when this release first sees it. Hosted web search holds its provider's list price per search
+before it is sent and settles at what the provider charged, which is nothing when the search
+fails or a free fallback answers it. Emulators, SearXNG, keyless search, and Parallel or Keenable
+without an API key cost the deployment nothing and are never charged.
 
 ## Existing seat subscriptions
 
@@ -101,19 +212,6 @@ row and sum their indexed journal. Automatic assignment and timed caps are not e
 Deploy the API and worker changes before relying on enforcement; the previous release ignores
 the new nullable setting while a rolling deployment finishes.
 
-## Extra computer allowance
-
-An operator can give an organization extra computer allowance, in US dollars, for its current
-period only. It adds to whatever its plan includes, is recorded in the billing journal, and does
-not carry into the next period. From the API container, run:
-
-```sh
-node dist/cli/computer-allowance.js grant <organization-id> 10
-node dist/cli/computer-allowance.js status <organization-id>
-```
-
-Both print the period's allowance, the extra granted, and when it resets. Billing shows the hours left.
-
 ## Accounting
 
 Postgres owns accounting. `billing_audit_events` is an append-only journal enforced by database
@@ -175,12 +273,12 @@ Clear the field and choose **Remove budget** to restore unlimited access. Owners
 budgets. Admins can edit anyone except themselves and the owner. The limit belongs to the
 membership and is removed if the membership is deleted.
 
-The server checks each attributed hosted model or paid service reservation against settled
+The server checks each attributed hosted model, paid service, speech, image, video or computer reservation against settled
 charges and holds from the same UTC month, including activity before the limit was set.
 Settlement replaces the hold in the original reservation month. A final cost above the hold
 can put a member over budget. Lowering a limit leaves existing work in place. Personal keys,
-subscriptions, computer time, separate media charges and purchases outside the credit wallet
-are outside this limit. Reopen Members to refresh usage.
+subscriptions and purchases outside the credit wallet are outside this limit. A computer's time
+counts against its owner's limit. Reopen Members to refresh usage.
 
 ## Android subscriptions
 

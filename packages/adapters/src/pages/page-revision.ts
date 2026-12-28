@@ -26,7 +26,11 @@ import {
   withLease,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { pageCollectionBindings, pageLiveBindings } from "@rakazo/page-kit/compile";
+import {
+  authoredViewerCode,
+  pageCollectionBindings,
+  pageLiveBindings,
+} from "@rakazo/page-kit/compile";
 import { checkPageSource, pageAbilities } from "@rakazo/page-kit/validate";
 import { aiRecipient } from "../models/ai-consent.js";
 import { stableStringify } from "../routines/routine-watch-reading.js";
@@ -322,7 +326,7 @@ async function generateDraft(
   if (
     !checked.ok ||
     containsSecret(
-      [draftSource, checked.code],
+      [draftSource, authoredViewerCode(checked.code)],
       [model.apiKey ?? "", ...Object.values(model.headers ?? {})].filter(Boolean),
     )
   )

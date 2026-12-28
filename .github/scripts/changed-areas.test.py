@@ -65,7 +65,7 @@ def vitest_config_files(config):
     return sorted(paths)
 
 
-AREAS = ("web", "e2e", "www", "native", "compose", "all_packages", "computer_lifecycle")
+AREAS = ("web", "e2e", "www", "native", "compose", "all_packages", "computer_lifecycle", "database_models")
 EVERY_SHARD = "[1,2,3,4]"
 
 
@@ -87,8 +87,11 @@ class ChangedAreasTests(unittest.TestCase):
             ("docs/getting-started.md", expect("www", unit="[1]")),
             ("apps/www/src/page.astro", expect("www", unit="[1]")),
             ("apps/www/package.json", expect(*EVERY_BROWSER_AREA, "all_packages")),
-            ("apps/exact/app.forma", expect("web")),
             ("apps/worker/src/index.ts", expect("web", "computer_lifecycle")),
+            ("apps/api/src/account/ai-decisions.ts", expect(*PRODUCT, "database_models")),
+            ("packages/adapters/src/runs/wakeups/run-wakeup.postgres.test.ts", expect("database_models")),
+            ("packages/db/src/threads/events.ts", expect(*PRODUCT, "database_models")),
+            ("scripts/formal-models/run-lease.tla", expect(*PRODUCT, "all_packages", "database_models")),
             ("apps/api/src/app.ts", expect(*PRODUCT, "computer_lifecycle")),
             ("apps/api/src/http/run-drain.postgres.test.ts", expect("computer_lifecycle")),
             ("packages/adapters/src/runs/lifecycle/run-drain.postgres.test.ts", expect("computer_lifecycle")),

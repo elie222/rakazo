@@ -50,7 +50,6 @@ apps/api/*
 apps/chrome/*
 apps/cli/*
 apps/desktop/*
-apps/exact/*
 apps/web/*
 apps/worker/*
 apps/www/*
@@ -62,13 +61,13 @@ packages/memory/*
 packages/page-kit/*
 packages/testkit/*
 infra/*
-!infra/updater/
+!infra/updater
 infra/updater/*
-!infra/sandboxes/
+!infra/sandboxes
 infra/sandboxes/*
-!infra/sandboxes/protected-browser/
+!infra/sandboxes/protected-browser
 infra/sandboxes/protected-browser/*
-!infra/sandboxes/supervisor/
+!infra/sandboxes/supervisor
 infra/sandboxes/supervisor/*
 !apps/*/package.json
 !packages/*/package.json

@@ -151,4 +151,120 @@ describe("the cloud agent card a poll keeps current", () => {
     expect(launched.prompt).not.toContain("CLAUDE.md");
     expect(launched.prompt).not.toContain("local skills");
   });
+
+  describe("launch grant replay protection", () => {
+    function setupPoll(overrides: Partial<CloudAgent>, grant?: string) {
+      const pending = {
+        ...agent,
+        status: "running",
+        launchRequest: { prompt: "Fix the build" },
+        ...overrides,
+      } as unknown as CloudAgent;
+      const launch = vi.fn(async () => ({
+        id: "remote-1",
+        title: "Fix the build",
+        status: "running" as const,
+        url: "https://agents.example.test/remote-1",
+        latestRunId: "run-1",
+      }));
+      const found = { id: "found" };
+      const tx = {
+        thread: {
+          updateMany: vi.fn(async () => ({ count: 1 })),
+          update: vi.fn(async () => ({ nextEventSeq: 1 })),
+        },
+        message: {
+          findFirst: vi.fn(async () => ({ id: "message-1", blocks: [current] })),
+          update: vi.fn(async () => ({})),
+        },
+        spaceMember: { findUnique: vi.fn(async () => found) },
+        bot: { findFirst: vi.fn(async () => found) },
+        cloudAgent: {
+          findUnique: vi.fn(async () => pending),
+          findUniqueOrThrow: vi.fn(async () => ({ ...pending, remoteId: "remote-1" })),
+          updateMany: vi.fn(async () => ({ count: 1 })),
+        },
+        event: { create: vi.fn(async () => ({ seq: 1 })) },
+        $queryRaw: vi.fn(async () => [{ fence: 1n }]),
+      };
+      const prisma = {
+        ...tx,
+        $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+      };
+      const run = () =>
+        pollCloudAgent(
+          {
+            prisma,
+            jobs: { enqueue: vi.fn(async () => undefined) },
+            events: { notify: vi.fn(async () => undefined) },
+            cloudAgent: {
+              key: "deployment",
+              spaceId: "space-1",
+              ...(grant !== undefined ? { grant } : {}),
+              provider: { launch },
+            },
+          } as unknown as CloudAgentDeps,
+          { agentId: pending.id },
+        );
+      return { run, launch, tx };
+    }
+
+    it("records the connection grant alongside launchDispatched before calling launch", async () => {
+      const { run, launch, tx } = setupPoll({ launchDispatched: false }, "grant-1");
+
+      await run();
+
+      expect(launch).toHaveBeenCalledTimes(1);
+      expect(tx.cloudAgent.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ launchDispatched: true, launchGrant: "grant-1" }),
+        }),
+      );
+    });
+
+    it("replays launch when launchDispatched is true and the grant still matches", async () => {
+      const { run, launch } = setupPoll(
+        { launchDispatched: true, launchGrant: "grant-1" } as unknown as Partial<CloudAgent>,
+        "grant-1",
+      );
+
+      await run();
+
+      expect(launch).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["changed grant", { launchDispatched: true, launchGrant: "grant-1" }, "grant-2"],
+      ["legacy row without launchGrant", { launchDispatched: true, launchGrant: null }, "grant-2"],
+      [
+        "changed grant while cancelRequested",
+        { launchDispatched: true, launchGrant: "grant-1", cancelRequested: true },
+        "grant-2",
+      ],
+    ])("fails closed to expired without replaying launch (%s)", async (_case, overrides, grant) => {
+      const { run, launch, tx } = setupPoll(overrides as unknown as Partial<CloudAgent>, grant);
+
+      await run();
+
+      expect(launch).not.toHaveBeenCalled();
+      expect(tx.cloudAgent.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: "expired",
+            cancelRequested: false,
+            launchRequest: {},
+            nextPollAt: null,
+          }),
+        }),
+      );
+    });
+
+    it("continues replaying launch for providers that do not supply a grant", async () => {
+      const { run, launch } = setupPoll({ launchDispatched: true });
+
+      await run();
+
+      expect(launch).toHaveBeenCalledTimes(1);
+    });
+  });
 });

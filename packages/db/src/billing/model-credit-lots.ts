@@ -5,7 +5,7 @@ import {
   readJsonColumn,
   reportJsonColumnOnce,
 } from "../database/json-column.js";
-import type { Prisma } from "../generated/prisma/client.js";
+import { Prisma } from "../generated/prisma/client.js";
 
 type Tx = Prisma.TransactionClient;
 const CreditAllocations = z
@@ -81,7 +81,7 @@ export async function prepareCreditLots(
         call.createdAt,
         call.createdAt,
       );
-      await tx.modelCreditEntry.update({
+      await tx.billingEntry.update({
         where: { id: call.id },
         data: { allocations, fundedMicros: allocatedMicros(allocations) },
       });
@@ -118,7 +118,7 @@ export async function prepareCreditLots(
       continue;
     }
     const allocations = await returnCreditLots(tx, stored, excess, now);
-    await tx.modelCreditEntry.update({
+    await tx.billingEntry.update({
       where: { id: call.id },
       data: { allocations, fundedMicros: allocatedMicros(allocations) },
     });
@@ -202,7 +202,7 @@ async function coverDisputeDebt(tx: Tx, organizationId: string, repaid: CreditAl
       gap -= used;
     }
     if (taken.length)
-      await tx.modelCreditEntry.update({
+      await tx.billingEntry.update({
         where: { id: purchase.id },
         data: { allocations: [...stored, ...taken] },
       });
@@ -237,11 +237,11 @@ export async function resizeCreditLot(tx: Tx, id: string, amountMicros: bigint, 
 export async function setExpiredCredits(tx: Tx, lotId: string, expiredMicros: bigint) {
   const lot = await tx.modelCreditLot.findUniqueOrThrow({ where: { id: lotId } });
   const source = `expiry:${lotId}`;
-  const existing = await tx.modelCreditEntry.findUnique({ where: { source } });
+  const existing = await tx.billingEntry.findUnique({ where: { source } });
   const amountMicros = -expiredMicros;
   const delta = amountMicros - (existing?.amountMicros ?? 0n);
   if (delta === 0n) return;
-  await tx.modelCreditEntry.upsert({
+  await tx.billingEntry.upsert({
     where: { source },
     create: { source, organizationId: lot.organizationId, amountMicros },
     update: { amountMicros },
@@ -266,13 +266,26 @@ export async function expireCreditLots(tx: Tx, organizationId: string, now: Date
   }
 }
 
-/** Spend expiring credits first, preserving purchased top-ups. Undefined time also covers legacy debits. */
+/** A plan's monthly allowance and the trial's starter credit: the funds kind limits cap. */
+const INCLUDED_LOTS = {
+  OR: [{ id: { startsWith: "plan:" } }, { id: { startsWith: "grant:" } }],
+} satisfies Prisma.ModelCreditLotWhereInput;
+
+/** SQL twin of `INCLUDED_LOTS`, for a lot id in a stored allocation. */
+export const INCLUDED_LOT_ID_SQL = (lotId: Prisma.Sql) =>
+  Prisma.sql`(${lotId} LIKE 'plan:%' OR ${lotId} LIKE 'grant:%')`;
+
+/**
+ * Spend expiring credits first, preserving purchased top-ups. Undefined time also covers legacy
+ * debits. `funding` draws only on included or only on bought credits.
+ */
 export async function allocateCreditLots(
   tx: Tx,
   organizationId: string,
   amount: bigint,
   now: Date | undefined,
   createdBefore?: Date,
+  funding?: "included" | "bought",
 ): Promise<CreditAllocation[]> {
   const allocations: CreditAllocation[] = [];
   while (amount > 0n) {
@@ -282,6 +295,8 @@ export async function allocateCreditLots(
         availableMicros: { gt: 0n },
         ...(createdBefore ? { createdAt: { lte: createdBefore } } : {}),
         ...(now ? { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] } : {}),
+        ...(funding === "included" ? { AND: [INCLUDED_LOTS] } : {}),
+        ...(funding === "bought" ? { NOT: INCLUDED_LOTS } : {}),
       },
       orderBy: [{ expiresAt: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }, { id: "asc" }],
       take: 32,
@@ -340,7 +355,7 @@ export async function returnCreditLots(
  * the lots that had repaid that much of the debt get it back, each keeping its own expiry.
  */
 async function returnDisputeRepayment(tx: Tx, lotId: string, amount: bigint, now: Date) {
-  const purchase = await tx.modelCreditEntry.findUnique({ where: { id: lotId } });
+  const purchase = await tx.billingEntry.findUnique({ where: { id: lotId } });
   if (!purchase?.source.startsWith("purchase:")) return;
   let stored: CreditAllocation[];
   try {
@@ -356,7 +371,7 @@ async function returnDisputeRepayment(tx: Tx, lotId: string, amount: bigint, now
   const storedMicros = allocatedMicros(stored);
   const remaining = await returnCreditLots(tx, stored, amount, now);
   if (allocatedMicros(remaining) !== storedMicros)
-    await tx.modelCreditEntry.update({
+    await tx.billingEntry.update({
       where: { id: purchase.id },
       data: { allocations: remaining },
     });

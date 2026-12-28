@@ -27,7 +27,7 @@ import {
   renewComputerExecutionLease,
 } from "../../computers/computer-lifecycle.js";
 import { runComputerTarget } from "../../computers/member-computers.js";
-import { sandboxAllowanceUsedUp } from "../../computers/sandbox/sandbox-allowance.js";
+import { billedComputerTimeLeft } from "../../computers/sandbox/sandbox-billing.js";
 import { lateRoutineRunDueAt } from "../../routines/routine-lateness.js";
 import type {
   RunComputerUseState,
@@ -376,6 +376,8 @@ export interface RunHold extends RunClaim {
   pauseComputerLeaseRenewal: () => Promise<void>;
   /** Every value redacted from what the run shows or stores. Grows during setup and the turn. */
   secrets: string[];
+  /** Setup starts live recall before the runtime can take responsibility for closing it. */
+  closeLiveMemory?: () => void;
   /** Replaced when a takeover is released while the turn is being assembled. */
   takeover: TakeoverContinuePlan;
   /** Empty until assembly opens the run's abort signal; a lost lease aborts whatever is there. */
@@ -421,7 +423,8 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
   const settleHelpers = () => settleRunningHelpers(deps, run, runningHelpers);
 
   const renewProvider = async (ref: ComputerRef) => {
-    if (await sandboxAllowanceUsedUp(deps, { ...ref, spaceId: run.spaceId })) return;
+    // Out of credit, the computer is left to stop on its own check.
+    if ((await billedComputerTimeLeft(deps, ref))?.usedUp) return;
     if (
       lease.valid &&
       !lease.completed &&
@@ -507,6 +510,7 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
 }
 
 export async function releaseRunHold(hold: RunHold, endRunConnectorState: (runId: string) => void) {
+  hold.closeLiveMemory?.();
   const {
     deps,
     run,

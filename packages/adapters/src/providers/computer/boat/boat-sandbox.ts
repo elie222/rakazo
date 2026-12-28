@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import type { SavedSnapshot } from "@boatdev/sdk";
 import type {
@@ -278,35 +278,46 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       }
     }
 
-    const create = (from?: string) =>
-      this.client.create(
-        {
-          createSandboxRequest: {
-            ttlSeconds: BOAT_TTL_SECONDS,
-            noEnv: true,
-            env: {
-              RAKAZO_BOT_ID: request.botId,
-              RAKAZO_SANDBOX: "computer",
-            },
-            ...(from ? { from } : {}),
-            ...(type ? { type } : {}),
-          },
-        },
+    const template = await this.computerSnapshot(context.signal);
+    const allocation = (await request.beginCreate?.({ template })) ?? { template, key: undefined };
+    const create = ({ template: snapshot, key: nonce }: { template?: string; key?: string }) => {
+      const createSandboxRequest = {
+        ttlSeconds: BOAT_TTL_SECONDS,
+        noEnv: true,
+        env: { RAKAZO_BOT_ID: request.botId, RAKAZO_SANDBOX: "computer" },
+        ...(snapshot ? { from: snapshot } : {}),
+        ...(type ? { type } : {}),
+      };
+      // Boat rejects a reused key with a changed body, including the plain-sandbox fallback.
+      const idempotencyKey = nonce
+        ? createHash("sha256")
+            .update(nonce)
+            .update(JSON.stringify(createSandboxRequest))
+            .digest("hex")
+        : undefined;
+      return this.client.create(
+        { createSandboxRequest, idempotencyKey },
         { signal: context.signal },
       );
-    const from = await this.computerSnapshot(context.signal);
+    };
     let created: Awaited<ReturnType<typeof create>>;
     try {
-      created = await create(from);
+      created = await create(allocation);
     } catch (error) {
-      if (!from || !(error instanceof BoatApiError) || error.code !== "snapshot_not_found") {
+      if (
+        !allocation.template ||
+        !(error instanceof BoatApiError) ||
+        error.code !== "snapshot_not_found"
+      ) {
         throw boatSizeError(error);
       }
       // Removed from the account since this process saw it; rebuild it and install as before.
       this.baseSnapshot.lost();
-      created = await create().catch((failure: unknown) => {
-        throw boatSizeError(failure);
-      });
+      created = await create((await request.beginCreate?.({ afterRefusal: true })) ?? {}).catch(
+        (failure: unknown) => {
+          throw boatSizeError(failure);
+        },
+      );
     }
     getLogger().info("sandbox.deadline", {
       provider: "boat",

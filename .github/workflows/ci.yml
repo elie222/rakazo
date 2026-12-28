@@ -86,11 +86,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-26, windows-latest]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - name: Menu bar chat state transitions
+        if: runner.os == 'macOS'
+        working-directory: apps/desktop/native
+        run: |
+          swiftc -swift-version 6 mini-chat/{Composer,Conversation,MenuFlight,PanelSwipe,Protocol}.swift tests/mini-chat/main.swift -o "$RUNNER_TEMP/menu-chat-tests"
+          "$RUNNER_TEMP/menu-chat-tests"
       - name: Windows pnpm launcher test
         if: runner.os == 'Windows'
         run: node --test scripts/pnpm.test.mjs

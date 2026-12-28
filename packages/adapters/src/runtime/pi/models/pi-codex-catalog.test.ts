@@ -7,6 +7,7 @@ import { listAvailablePiCatalog } from "./pi-catalog-availability.js";
 import type { CodexCatalogModel, CodexCatalogSpaceAuth } from "./pi-codex-catalog.js";
 import {
   applyCodexLiveCatalog,
+  CHATGPT_CODEX_UNSUPPORTED_ACCOUNT_ERROR,
   CODEX_MODELS_ENDPOINT,
   CodexCatalogCache,
   codexLiveCatalogsForSpace,
@@ -72,8 +73,14 @@ function authPrisma(options: { secrets?: Array<{ id: string; ciphertext: string 
   } as unknown as PrismaClient;
 }
 
+function oauthJwt(claims: Record<string, unknown>) {
+  const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
+  return `${header}.${payload}.sig`;
+}
+
 describe("resolveCodexOAuthDefaultModel", () => {
-  const oauthSecret = () => parseModelSecret(oauthPlaintext());
+  const oauthSecret = (access = ACCESS_TOKEN) => parseModelSecret(oauthPlaintext(access));
   const catalog = (models: CodexCatalogModel[]) => ({
     read: vi.fn(async () => models),
   });
@@ -120,6 +127,89 @@ describe("resolveCodexOAuthDefaultModel", () => {
     );
 
     expect(result).toBe(LUNA);
+  });
+
+  it("refuses sign-in when the live Codex catalog is explicitly empty or denied", async () => {
+    const emptyCache = new CodexCatalogCache({
+      enabled: true,
+      fetch: vi.fn<typeof fetch>(async () => okResponse(catalogPayload([]))),
+    });
+    await expect(
+      resolveCodexOAuthDefaultModel(emptyCache, "user-test", oauthSecret(), LUNA),
+    ).rejects.toThrow(CHATGPT_CODEX_UNSUPPORTED_ACCOUNT_ERROR);
+
+    const deniedJson403 = new CodexCatalogCache({
+      enabled: true,
+      fetch: vi.fn<typeof fetch>(
+        async () =>
+          new Response(JSON.stringify({ detail: "forbidden" }), {
+            status: 403,
+            headers: { "content-type": "application/json" },
+          }),
+      ),
+    });
+    await expect(
+      resolveCodexOAuthDefaultModel(deniedJson403, "user-test", oauthSecret(), LUNA),
+    ).rejects.toThrow(CHATGPT_CODEX_UNSUPPORTED_ACCOUNT_ERROR);
+
+    const denied402 = new CodexCatalogCache({
+      enabled: true,
+      fetch: vi.fn<typeof fetch>(async () => new Response("payment required", { status: 402 })),
+    });
+    await expect(
+      resolveCodexOAuthDefaultModel(denied402, "user-test", oauthSecret(), LUNA),
+    ).rejects.toThrow(CHATGPT_CODEX_UNSUPPORTED_ACCOUNT_ERROR);
+  });
+
+  it("fails open on HTML 403 or server errors for paid/unknown plans, but refuses free plans without a live model", async () => {
+    const html403 = new CodexCatalogCache({
+      enabled: true,
+      fetch: vi.fn<typeof fetch>(
+        async () =>
+          new Response("<html>challenge</html>", {
+            status: 403,
+            headers: { "content-type": "text/html" },
+          }),
+      ),
+    });
+    const plusJwt = oauthJwt({ "https://api.openai.com/auth": { chatgpt_plan_type: "plus" } });
+    await expect(
+      resolveCodexOAuthDefaultModel(html403, "user-test", oauthSecret(plusJwt), LUNA),
+    ).resolves.toBe(LUNA);
+
+    const freeJwt = oauthJwt({ "https://api.openai.com/auth": { chatgpt_plan_type: "free" } });
+    await expect(
+      resolveCodexOAuthDefaultModel(html403, "user-test", oauthSecret(freeJwt), LUNA),
+    ).rejects.toThrow(CHATGPT_CODEX_UNSUPPORTED_ACCOUNT_ERROR);
+
+    // A free account IS allowed if OpenAI's live catalog explicitly returns a supported model.
+    const freeWithLuna = new CodexCatalogCache({
+      enabled: true,
+      fetch: vi.fn<typeof fetch>(async () =>
+        okResponse(catalogPayload([{ slug: LUNA, visibility: "list", supported_in_api: true }])),
+      ),
+    });
+    await expect(
+      resolveCodexOAuthDefaultModel(freeWithLuna, "user-test", oauthSecret(freeJwt), "gpt-6.2-sol"),
+    ).resolves.toBe(LUNA);
+  });
+
+  it("seeds the live cache on probe so a follow-up read avoids a duplicate fetch", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      okResponse(catalogPayload([{ slug: LUNA, visibility: "list", supported_in_api: true }])),
+    );
+    const cache = new CodexCatalogCache({ enabled: true, fetch: fetchImpl });
+    const secret = oauthSecret();
+
+    await expect(
+      resolveCodexOAuthDefaultModel(cache, "user-test", secret, "gpt-6.2-sol"),
+    ).resolves.toBe(LUNA);
+    const cached = await cache.read("user-test", {
+      accountId: ACCOUNT_ID,
+      accessToken: async () => ACCESS_TOKEN,
+    });
+    expect(cached?.map((m) => m.slug)).toEqual([LUNA]);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });
 
