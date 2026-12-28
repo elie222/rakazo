@@ -118,6 +118,7 @@ vi.mock("../../components/native/native-action-button", () => ({
     </button>
   ),
 }));
+vi.mock("../../components/ui/app-mark", () => ({ AppMark: () => null }));
 vi.mock("../native/native", () => ({
   useMobileTokens: () => tokensForAppearance("light"),
 }));

@@ -173,7 +173,7 @@ function BotProfileScreen() {
       </SettingsGroup>
       <BotEmailGroup botId={botId} botName={name} />
       {bot ? (
-        <SettingsGroup footer={t`Get notified when this Bot finishes or needs input`}>
+        <SettingsGroup footer={t`Get notified when this bot finishes or needs input`}>
           <SettingsSwitch
             key="notifications"
             label={t`Notifications`}
