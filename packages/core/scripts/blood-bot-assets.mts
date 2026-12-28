@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import {
   ApprovalModeSchema,
   BOT_COLOR_LIST,
+  BOT_EMAIL_SEND_RECIPIENTS_MAX,
   BUILTIN_TOOL_NAMES,
   CollectionFieldSchema,
   CreateCollectionInput,
@@ -169,6 +170,7 @@ await writeFile(
               name: folder.charAt(0).toUpperCase() + folder.slice(1),
             }))
           : undefined,
+      maxRecipients: id === "mail" ? BOT_EMAIL_SEND_RECIPIENTS_MAX : undefined,
     })),
     { id: "artifacts", name: "Artifacts", webPath: "/app/artifacts" },
   ]),
