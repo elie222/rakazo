@@ -12,6 +12,7 @@ import {
   nativeCalendarScope,
   PushSessionEndedError,
   validateCreditOfferingChoice,
+  WorkActivityReader,
 } from "@rakazo/adapters";
 import type { ActionApprovalRule, Actor, Me, SettingsScope } from "@rakazo/contracts";
 import { SpaceChangeKind, toggleStoredLab } from "@rakazo/contracts";
@@ -125,6 +126,9 @@ export function accountRoutes(ctx: RouterContext) {
     revision: deps.env?.releaseCheckEnabled ? deps.env.gitSha : undefined,
   });
   const voiceCatalogCache = createVoiceCatalogCache();
+  // One reader keeps each run's last activity line. A new reader on every request would
+  // lose that line once a long streamed reply pushed the step past the newest 500 events.
+  const workReader = new WorkActivityReader(deps.prisma);
   const preferencesChanged = (userId: string) =>
     deps.events.publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences");
 
@@ -709,6 +713,10 @@ export function accountRoutes(ctx: RouterContext) {
           return { following: following ?? false };
         },
       ),
+      workActivity: authed.notifications.workActivity.handler(async ({ context }) => {
+        if (!context.sessionId) throw new ORPCError("UNAUTHORIZED");
+        return workReader.state(context.actor.userId);
+      }),
       registerWorkActivityStarts: authed.notifications.registerWorkActivityStarts.handler(
         async ({ context, input }) => {
           // The phone stops getting cards with the session that registered it.

@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { WorkActivityPushProvider } from "./work-activity.js";
-import { WORK_ACTIVITY_ROWS, WorkActivities } from "./work-activity.js";
+import { WORK_ACTIVITY_ROWS, WorkActivities, WorkActivityReader } from "./work-activity.js";
 
 type Run = {
   id: string;
@@ -721,6 +721,34 @@ describe("live status card of the user's bots at work", () => {
       run("2");
       await activities.sync("user-1");
       await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    });
+
+    it("keeps the last activity line after a long streamed reply", async () => {
+      const { prisma, events } = setup();
+      events.push({
+        runId: "1",
+        type: "thread.progress",
+        seq: 1,
+        payload: { activity: true, text: "Reading" },
+      });
+      const reader = new WorkActivityReader(prisma);
+      await expect(reader.state("user-1")).resolves.toMatchObject({
+        rows: [expect.objectContaining({ line: "Reading" })],
+      });
+      for (let seq = 2; seq <= 502; seq += 1) {
+        events.push({
+          runId: "1",
+          type: "thread.progress",
+          seq,
+          payload: { streaming: true, text: "token" },
+        });
+      }
+      await expect(reader.state("user-1")).resolves.toMatchObject({
+        rows: [expect.objectContaining({ line: "Reading" })],
+      });
+      await expect(new WorkActivityReader(prisma).state("user-1")).resolves.toMatchObject({
+        rows: [expect.objectContaining({ line: "" })],
+      });
     });
 
     it("moves to a replacement session and to the account signed in last", async () => {

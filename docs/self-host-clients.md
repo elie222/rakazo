@@ -141,10 +141,12 @@ The APNs key must allow call pushes to each bundle you use. Sign the Exact iPhon
 an APNs-enabled provisioning profile. Its call push grant enables the VoIP background mode.
 
 Live Activities use the same APNs credentials for work-card updates. Self-hosters using the
-App Store build do not get Live Activities: sending updates requires APNs credentials authorized
-for the store bundle identifier, which self-hosters do not have. To enable them, build and sign
-your own iOS app and configure the secrets above for its bundle identifier. Without server
-support, the app skips starting the work card.
+App Store build cannot receive those pushes: sending updates requires APNs credentials authorized
+for the store bundle identifier, which self-hosters do not have. The app still shows the work
+card, starts it when you send, and updates it while the app is running. After updates stop, the
+card marks itself out of date; it ends when the work finishes and the app sees that, or the next
+time the app opens. Cards started from another device still need APNs. To get push updates, build
+and sign your own iOS app and configure the secrets above for its bundle identifier.
 
 The adapter uses the `<bundle identifier>.voip` topic. Keep keys on the server; never put
 them in the app or repository. Enable Push Notifications and Background Modes (Voice over
