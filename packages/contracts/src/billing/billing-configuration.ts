@@ -44,8 +44,8 @@ const trialPlan = z.strictObject({
   /** The one-time credit an own-key plan starts with. */
   includedCreditCents: cents,
   /**
-   * compat-shim(after v0.46.0): the previous release's separate computer allowance. Ignored;
-   * computers spend included credits up to the plan's `computer` limit.
+   * @deprecated Ignored, and accepted so existing configurations stay valid. Computers spend
+   * included credits up to the plan's `computer` limit.
    */
   computerAllowanceCents: cents.optional(),
   limits: limits.default({}),
@@ -66,8 +66,8 @@ const paidPlan = z.strictObject({
   /** The largest computer size the plan runs. */
   computerSize: ComputerSizeSchema,
   /**
-   * compat-shim(after v0.46.0): the previous release's separate computer allowance. Ignored;
-   * computers spend included credits up to the plan's `computer` limit.
+   * @deprecated Ignored, and accepted so existing configurations stay valid. Computers spend
+   * included credits up to the plan's `computer` limit.
    */
   computerAllowanceCents: cents.optional(),
   limits: limits.default({}),
@@ -87,20 +87,20 @@ export const BillingConfigurationSchema = z
       max: paidPlan,
       ultra: paidPlan,
     }),
-    /** compat-shim(after v0.46.0): the previous release's separate allowances, all ignored. */
+    /**
+     * @deprecated The former separate allowances, all ignored, and accepted so existing
+     * configurations stay valid.
+     */
     allowances: z
       .strictObject({
         /**
-         * compat-shim(after v0.46.0): the previous release's separate media allowance. Ignored;
-         * images and video spend included credits up to the plans' `image` and `video` limits.
+         * @deprecated Ignored. Images and video spend included credits up to the plans' `image`
+         * and `video` limits.
          */
         mediaCents: cents.optional(),
-        /**
-         * compat-shim(after v0.46.0): the previous release's separate speech allowance. Ignored;
-         * speech spends included credits up to the plans' `speech` limit.
-         */
+        /** @deprecated Ignored. Speech spends included credits up to the plans' `speech` limit. */
         speechPercent: z.number().int().min(0).max(100).optional(),
-        /** compat-shim(after v0.46.0): computers on a monthly credit plan spend its credits. */
+        /** @deprecated Ignored. Computers on a monthly credit plan spend its credits. */
         creditPlanComputerPercent: z.number().int().min(0).max(100).optional(),
       })
       .optional(),
