@@ -110,14 +110,14 @@ function CreateShot() {
     let frame = 0;
     // The dialog renders in a portal, so wait for it before filling it in.
     const fillWhenOpen = () => {
-      const name = document.querySelector<HTMLInputElement>('input[placeholder="Name your Bot"]');
+      const name = document.querySelector<HTMLInputElement>('input[placeholder="Name your bot"]');
       if (!name) {
         frame = requestAnimationFrame(fillWhenOpen);
         return;
       }
       fill(name, "Inbox");
       document.querySelector<HTMLButtonElement>('button[aria-label="Shape 1"]')?.click();
-      document.querySelector<HTMLButtonElement>('button[aria-label="Color #A97EFE"]')?.click();
+      document.querySelector<HTMLButtonElement>('button[aria-label="Executive Violet"]')?.click();
       setReady(true);
     };
     fillWhenOpen();

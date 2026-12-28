@@ -119,6 +119,7 @@ export interface ScheduleToolDeps {
   codexCatalog?: CodexLiveCatalog;
   mcpAllowPrivateEndpoint?: boolean;
   billingEnabled?: boolean;
+  deploymentModelConfigured?: boolean;
   analytics?: ProductAnalytics;
 }
 

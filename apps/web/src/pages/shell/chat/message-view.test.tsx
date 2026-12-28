@@ -470,10 +470,14 @@ it("stops a background helper from its saved running card, never a turn's live o
     );
   renderView("bot", [], { message: helper("subagent:live"), rpc: spaceRpc as never });
   expect(stopButton()).toBeUndefined();
-  renderView("bot", [], { message: helper("card-1"), rpc: spaceRpc as never });
+  renderView("bot", [], {
+    message: helper("card-1"),
+    artifactTarget: { groupId: "group" },
+    rpc: spaceRpc as never,
+  });
   act(() => stopButton()?.click());
   expect(spaceRpc.threads.stopHelper).toHaveBeenCalledExactlyOnceWith({
-    botId: "bot-1",
+    groupId: "group",
     messageId: "card-1",
   });
 });

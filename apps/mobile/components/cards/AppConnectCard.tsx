@@ -26,6 +26,7 @@ import { openExternalUrl } from "../../lib/platform/open-url";
 import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
+import { connectionInputStyle } from "../integrations/integrations-styles";
 import { McpOAuthClientSetup } from "../integrations/mcp-oauth-client-setup";
 import { PluginIcon } from "../integrations/plugin-icon";
 import { NativeActionButton } from "../native/native-action-button";
@@ -50,13 +51,6 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   tokenForm: { gap: 8 },
-  tokenInput: {
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    ...typeScale.body,
-  },
 });
 
 export function AppConnectCard({
@@ -281,7 +275,7 @@ export function AppConnectCard({
     view.showAuthorize && !readOnly && threadId && canAuthorize && !oauthSetupServer;
   const choosing = !adding && existing;
   const multiple = !adding && connected.length > 1;
-  const nameLabel = existing ? t`Account name (optional)` : t`Account name`;
+  const inputStyle = connectionInputStyle(tokens);
 
   function primaryAction() {
     if (busy) return { label: view.actionLabel };
@@ -294,7 +288,7 @@ export function AppConnectCard({
       }
       return { label: t`Use connected account` };
     }
-    if (adding) return { label: t`Add account` };
+    if (adding) return { label: t`Continue to sign in` };
     if (block.organizationConnectionId) return { label: t`Reconnect` };
     if (block.accountParentId) return { label: t`Sign in` };
     return { label: view.actionLabel, accessibilityLabel: t`Connect ${ph({ name: block.name })}` };
@@ -327,13 +321,15 @@ export function AppConnectCard({
             {accountTitle ?? view.title}
           </Text>
           <Text style={{ color: tokens.mutedForeground, ...typeScale.secondary }}>
-            {block.organizationConnectionId
-              ? t`Organization`
-              : actionable && !adding && connected.length
-                ? (!multiple && choosing && choosing.label) || t`Choose an account`
-                : actionable && adding
-                  ? t`Add another account`
-                  : view.description}
+            {oauthSetupServer
+              ? t`OAuth setup`
+              : block.organizationConnectionId
+                ? t`Organization`
+                : actionable && !adding && connected.length
+                  ? (!multiple && choosing && choosing.label) || t`Choose an account`
+                  : actionable && adding
+                    ? t`Add another account`
+                    : view.description}
           </Text>
         </View>
         {!view.showAuthorize ? (
@@ -354,22 +350,16 @@ export function AppConnectCard({
         ) : (
           <>
             {adding ? (
-              <>
-                <Text style={{ color: tokens.mutedForeground, ...typeScale.secondary }}>
-                  {nameLabel}
-                </Text>
-                <TextInput
-                  accessibilityLabel={nameLabel}
-                  maxLength={60}
-                  value={accountName ?? ""}
-                  editable={!busy}
-                  onChangeText={setAccountName}
-                  style={[
-                    styles.tokenInput,
-                    { borderColor: tokens.border, color: tokens.foreground },
-                  ]}
-                />
-              </>
+              <TextInput
+                accessibilityLabel={existing ? t`Nickname (optional)` : t`Nickname`}
+                placeholder={t`Nickname, e.g. Work`}
+                placeholderTextColor={native.secondaryLabel}
+                maxLength={60}
+                value={accountName ?? ""}
+                editable={!busy}
+                onChangeText={setAccountName}
+                style={inputStyle}
+              />
             ) : null}
             {!adding && (multiple || !existing)
               ? connected.map((row) => (
@@ -396,7 +386,8 @@ export function AppConnectCard({
             {showAccountActions && canAdd ? (
               <NativeActionButton
                 fill
-                prominence={multiple ? "quiet" : "secondary"}
+                prominence="secondary"
+                icon={adding ? undefined : { ios: "plus", android: "add" }}
                 disabled={busy}
                 label={
                   adding ? t`Cancel` : connected.length ? t`Add another account` : t`Add account`
@@ -476,8 +467,8 @@ export function AppConnectCard({
               editable={!busy}
               accessibilityLabel={t`Server URL`}
               placeholder={preset?.urlPlaceholder ?? t`https://example.com/mcp`}
-              placeholderTextColor={native.tertiaryLabel}
-              style={[styles.tokenInput, { borderColor: tokens.border, color: tokens.foreground }]}
+              placeholderTextColor={native.secondaryLabel}
+              style={inputStyle}
             />
           ) : null}
           {needsToken ? (
@@ -495,8 +486,8 @@ export function AppConnectCard({
                     ? t`Personal access token`
                     : t`Bearer token`
               }
-              placeholderTextColor={native.tertiaryLabel}
-              style={[styles.tokenInput, { borderColor: tokens.border, color: tokens.foreground }]}
+              placeholderTextColor={native.secondaryLabel}
+              style={inputStyle}
             />
           ) : null}
           {preset?.connectHint ? (

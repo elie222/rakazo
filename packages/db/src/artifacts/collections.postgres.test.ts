@@ -267,6 +267,30 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
     expect(revived.archivedAt).toBeNull();
     expect(revived.values.name).toBe("Admiral Grace Hopper");
 
+    const second = await runAsTenant(ownerActor, () =>
+      saveCollectionRecord(prisma, ownerActor, {
+        collectionId: people.id,
+        values: { name: "Another contact" },
+        relations: { org: [org.id] },
+      }),
+    );
+    const page = (offset: number) =>
+      runAsTenant(ownerActor, () =>
+        listCollectionRecordRelations(prisma, ownerActor, orgs.id, org.id, { limit: 1, offset }),
+      );
+    const firstPage = await page(0);
+    const secondPage = await page(1);
+    expect(firstPage).toHaveLength(1);
+    expect(secondPage).toHaveLength(1);
+    expect([firstPage[0]!.recordId, secondPage[0]!.recordId].sort()).toEqual(
+      [person.id, second.id].sort(),
+    );
+    expect(await page(2)).toEqual([]);
+    await runAsTenant(ownerActor, () =>
+      archiveCollectionRecord(prisma, ownerActor, people.id, firstPage[0]!.recordId, true),
+    );
+    expect(await page(0)).toEqual(secondPage);
+
     // Deleting the target record cascades the relation row.
     await system.collectionRecord.delete({ where: { id: org.id } });
     expect(
@@ -301,6 +325,10 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
     expect(await read(input)).toMatchObject([{ id: recordId }]);
     expect(await read({ ...input, query: "Publish" })).toEqual([]);
     expect(await read({ ...input, collectionId: wrongList.id })).toEqual([]);
+    const { id: accentedId } = await save("Résumé".normalize("NFD"));
+    expect(
+      await read(ListCollectionRecordsInput.parse({ collectionId, query: "résumé" })),
+    ).toMatchObject([{ id: accentedId }]);
     await expect(
       runAsTenant(other, () => listCollectionRecords(prisma, other, input)),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });

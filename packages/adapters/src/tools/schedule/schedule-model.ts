@@ -5,7 +5,15 @@ import {
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { assertCanChangeBot, IsolationError } from "@rakazo/db";
+import {
+  deploymentCliModels,
+  personalCliAccessCheck,
+} from "../../cli-models/personal-cli-connections.js";
 import { resolveModelChoice } from "../../models/model-choice.js";
+import {
+  modelProviderAllowed,
+  modelProviderAllowlist,
+} from "../../models/model-provider-allowlist.js";
 import type { ModelChoice } from "../../models/model-selection.js";
 import { assertRoutineModelChoice, routineModelPatch } from "../../routines/routine-model.js";
 import { isScheduleValueProvided } from "../schedule-timing.js";
@@ -31,7 +39,12 @@ export function scheduleModelView(row: ModelChoice) {
 
 export type ScheduleModelDeps = Pick<
   ScheduleToolDeps,
-  "prisma" | "secretStore" | "billingEnabled" | "codexCatalog" | "mcpAllowPrivateEndpoint"
+  | "prisma"
+  | "secretStore"
+  | "billingEnabled"
+  | "deploymentModelConfigured"
+  | "codexCatalog"
+  | "mcpAllowPrivateEndpoint"
 >;
 
 export async function scheduleBotError(
@@ -71,9 +84,16 @@ export async function scheduleModelPatch(
     fields.modelId = null;
   } else if (model) {
     if (!deps.secretStore) return { error: "Model connections are unavailable." };
+    const cli = deps.deploymentModelConfigured && !deps.billingEnabled ? deploymentCliModels() : [];
     const chosen = await resolveModelChoice({ ...deps, secretStore: deps.secretStore }, input, {
       model,
       preferredProvider: existing?.modelProvider,
+      deploymentModels:
+        cli.length &&
+        modelProviderAllowed(modelProviderAllowlist(), cli[0]!.provider) &&
+        !(await personalCliAccessCheck(deps)())
+          ? cli
+          : undefined,
     });
     if (!chosen.ok) return { error: chosen.error };
     fields.modelProvider = chosen.provider;
@@ -83,7 +103,15 @@ export async function scheduleModelPatch(
     const { patch, validate } = routineModelPatch(fields, existing);
     if (validate || (model && patch.modelId)) {
       if (!deps.secretStore) return { error: "Model connections are unavailable." };
-      await assertRoutineModelChoice({ ...deps, secretStore: deps.secretStore }, input, patch);
+      await assertRoutineModelChoice(
+        {
+          ...deps,
+          secretStore: deps.secretStore,
+          deployment: deps.deploymentModelConfigured ? undefined : null,
+        },
+        input,
+        patch,
+      );
     }
     return { patch };
   } catch (error) {

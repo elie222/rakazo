@@ -15,16 +15,16 @@ const scheduleModelUse =
   "Override model by connected name or provider/id with optional thinkingLevel. Use default to clear either.";
 
 const scheduleCreateProperties = {
-  name: { type: "string", description: "Short label shown in Routines." },
+  name: { type: "string", description: "Short routine name." },
   prompt: {
     type: "string",
     description:
       "Write standalone steps: data, actions, report. Prefer named connected tools, otherwise specify browser steps. Keep all standing preferences and swap/skip rules. Make temporary decisions conditional, e.g. skip an item only if out of stock.",
   },
-  timezone: { type: "string", description: "IANA timezone (default: the user's timezone)." },
+  timezone: { type: "string", description: "IANA zone, defaults to the user's." },
   sendToMessagingApp: {
     type: "boolean",
-    description: "Also send final replies to the owner's linked messaging app (default on).",
+    description: "Also reply in the owner's linked messaging app (default on).",
   },
   inChat: {
     type: "boolean",

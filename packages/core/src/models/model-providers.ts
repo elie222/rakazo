@@ -451,7 +451,7 @@ export function connectedModelChoices(
     byConnection?: boolean;
     /** Saved pins add picker rows without changing automatic routing. */
     legacyModels?: ReadonlyMap<string, string[]>;
-    /** Routine pins require a connection even when the deployment offers the model. */
+    /** Routine pins require a personal connection or a signed-in deployment CLI. */
     connectedOnly?: boolean;
   } = {},
 ): ConnectedModelChoice[] {
@@ -587,13 +587,11 @@ export function connectedModelChoices(
       label: withConnectionName(choice.modelLabel ?? choice.modelId, providerLabel),
     };
   });
-  if (!options.connectedOnly) {
-    connected.push(
-      ...catalogChoices(catalog.filter((entry) => entry.managed && !entry.placeholder)).filter(
-        unique,
-      ),
-    );
-  }
+  const managed = catalog.filter(
+    (entry) =>
+      entry.managed && !entry.placeholder && (!options.connectedOnly || entry.auth === "cli"),
+  );
+  connected.push(...catalogChoices(managed).filter(unique));
   // Reserve actual catalog headings before filtering so a search never renumbers a server.
   const fixed: string[] = [];
   const custom = new Map<string, string>();

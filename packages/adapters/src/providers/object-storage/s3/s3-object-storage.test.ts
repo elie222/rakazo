@@ -461,7 +461,8 @@ describe("S3ObjectStorage outages", () => {
 });
 
 describe("S3ObjectStorage timeouts", () => {
-  const IDLE_MS = 1000;
+  const IDLE_MS = 150;
+  const BUSY_BYTES = 18;
   const slow = createServer((req, res) => {
     req.resume();
     const key = new URL(req.url ?? "/", "http://fake").pathname.split("/").slice(2).join("/");
@@ -477,26 +478,25 @@ describe("S3ObjectStorage timeouts", () => {
       return;
     }
     if (key === "large" || key === "late-headers") {
-      // The SDK arms its own socket timeout when headers take longer than 3 s.
       setTimeout(
         () => {
           res.writeHead(200, { "content-length": String(LARGE_BYTES) });
           res.end(Buffer.alloc(LARGE_BYTES, 1));
         },
-        key === "large" ? 0 : 3_500,
+        key === "large" ? 0 : 100,
       );
       return;
     }
-    // Busy but healthy: a byte every 100 ms, longer than the idle limit in total.
-    res.writeHead(200, { "content-length": "35" });
+    // Busy but healthy: a byte every 30 ms, longer than 3x the idle limit in total.
+    res.writeHead(200, { "content-length": String(BUSY_BYTES) });
     let sent = 0;
     const tick = setInterval(() => {
       res.write("x");
-      if (++sent === 35) {
+      if (++sent === BUSY_BYTES) {
         clearInterval(tick);
         res.end();
       }
-    }, 100);
+    }, 30);
     res.on("close", () => clearInterval(tick));
   });
   const LARGE_BYTES = 8 * 1024 * 1024;
@@ -584,17 +584,17 @@ describe("S3ObjectStorage timeouts", () => {
   });
 
   it("keeps a read whose headers were slow and whose reader then pauses", async () => {
-    // Headers after 3.5 s make the SDK arm a socket timeout of its own (here 6 s, armed for the
-    // 3 s left); the idle limit is longer than the wait for headers and shorter than the pause.
-    const late = slowClient({ ...objectStorageRequestHandler(4_000), socketTimeout: 6_000 });
-    await expect(read("late-headers", 5_000, late)).resolves.toBe(LARGE_BYTES);
+    // socketTimeout < 6 s makes @smithy/node-http-handler arm its own socket timeout immediately;
+    // the idle limit is longer than the wait for headers and shorter than the reader pause.
+    const late = slowClient({ ...objectStorageRequestHandler(250), socketTimeout: 400 });
+    await expect(read("late-headers", 600, late)).resolves.toBe(LARGE_BYTES);
   }, 20_000);
 
   it("does not fail a request for waiting on a busy socket pool", async () => {
-    // Fifty reads take every pooled socket for 3.5 s, over three idle periods; the next waits.
+    // Fifty reads take every pooled socket for ~540 ms, over three idle periods; the next waits.
     const busy = Array.from({ length: 50 }, (_, index) => read(`busy-${index}`));
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await expect(read("queued")).resolves.toBe(35);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await expect(read("queued")).resolves.toBe(BUSY_BYTES);
     await expect(Promise.all(busy)).resolves.toHaveLength(50);
   });
 });

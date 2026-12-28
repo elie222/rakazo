@@ -4217,6 +4217,40 @@ describe("createRunExecutor", () => {
     });
   });
 
+  it("keeps a routine on a deployment CLI without a personal credential", async () => {
+    vi.stubEnv("PI_DEFAULT_PROVIDER", "claude-code");
+    vi.stubEnv("PI_DEFAULT_MODEL", "fixture-cli");
+    vi.stubEnv("PI_DEFAULT_CREDENTIALS", "host");
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const count = vi.fn(async () => 1);
+    const { finalizeRun, append } = await continuePinnedRoutineRun(
+      compatibleSecret(),
+      "fixture-cli",
+      {
+        executor: { deploymentModelConfigured: true, billingEnabled: false },
+        prisma: (base) => ({
+          user: { ...base.user, count },
+          run: {
+            ...base.run,
+            updateMany,
+            findUnique: async () => ({
+              ...(await base.run.findUnique()),
+              modelProvider: "claude-code",
+            }),
+          },
+        }),
+      },
+    );
+    expect(count).toHaveBeenCalled();
+    expect(finalizeRun).not.toHaveBeenCalled();
+    expect(append).toHaveBeenCalledWith(expect.objectContaining({ type: "run.started" }));
+    expect(updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ modelPinned: false }),
+      }),
+    );
+  });
+
   it("records the bot default without the routine's old effort when its model is no longer enabled", async () => {
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const { finalizeRun } = await continuePinnedRoutineRun(

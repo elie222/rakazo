@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
-import type { ModelCatalogEntry } from "@rakazo/contracts";
+import type { ModelCatalogEntry, ThinkingLevel } from "@rakazo/contracts";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { resolveDeploymentModel } from "../models/deployment-model.js";
 import {
   assertModelProviderAllowed,
   modelProviderAllowed,
@@ -9,32 +10,73 @@ import {
 } from "../models/model-provider-allowlist.js";
 import type { ModelProviderDefinition } from "../models/model-provider-registry.js";
 import { modelProviderDefinition } from "../models/model-provider-registry.js";
+import type { StoredModelSecret } from "../models/model-secret.js";
+import {
+  CLAUDE_CODE_PROVIDER_ID,
+  claudeCodeCatalogEntries,
+  probeClaudeCode,
+} from "../providers/cli-model/claude-code/provider.js";
 import type { AcpAgentDescriptor } from "../runtime/acp/acp-agent.js";
 import type { ProbedCliModels } from "../runtime/acp/acp-probe.js";
 import { probeAcpAgent, raceAbort } from "../runtime/acp/acp-probe.js";
 import { agentCli, connectableAgentClis } from "./agent-clis.js";
 import { personalCliAccessCheck } from "./personal-access.js";
 
+type PersonalCliDescriptor = {
+  id: string;
+  label: string;
+  acceptsImages?: boolean;
+};
+
+const claudeCodeCliDescriptor: PersonalCliDescriptor = {
+  id: CLAUDE_CODE_PROVIDER_ID,
+  label: "Claude Code",
+  acceptsImages: true,
+};
+
 type PersonalCliConnectionInfo = {
-  descriptor: AcpAgentDescriptor;
+  descriptor: PersonalCliDescriptor;
   connection: NonNullable<ModelProviderDefinition["cliConnection"]>;
+  acp?: AcpAgentDescriptor;
 };
 
 export type PersonalCliHostCheck = () => boolean;
 export type PersonalCliProber = (
-  descriptor: AcpAgentDescriptor,
+  descriptor: PersonalCliDescriptor,
   options?: { signal?: AbortSignal },
 ) => Promise<ProbedCliModels>;
 
+export { CLAUDE_CODE_PROVIDER_ID, claudeCodeCatalogEntries, personalCliAccessCheck };
+
 /**
- * Returns the agent CLI descriptor and settings metadata when `provider` is offered as a personal
- * local CLI connection in Settings → Models.
+ * Whether `provider` runs the whole bot loop over ACP (and therefore can only be used as the main
+ * model, not as a backup or approval model).
+ */
+export function isAcpPersonalCli(provider: string): boolean {
+  return agentCli(provider) !== undefined;
+}
+
+/**
+ * Returns the CLI descriptor and settings metadata when `provider` is offered as a personal local
+ * CLI connection in Settings → Models.
  */
 export function connectablePersonalCli(provider: string): PersonalCliConnectionInfo | undefined {
-  const descriptor = agentCli(provider);
   const connection = modelProviderDefinition(provider)?.cliConnection;
-  if (!descriptor || !connection) return undefined;
-  return { descriptor, connection };
+  if (!connection) return undefined;
+  const acp = agentCli(provider);
+  if (acp) return { descriptor: acp, connection, acp };
+  if (provider === CLAUDE_CODE_PROVIDER_ID) {
+    return { descriptor: claudeCodeCliDescriptor, connection };
+  }
+  return undefined;
+}
+
+function connectablePersonalClis(): readonly PersonalCliDescriptor[] {
+  const list: PersonalCliDescriptor[] = [...connectableAgentClis()];
+  if (modelProviderDefinition(CLAUDE_CODE_PROVIDER_ID)?.cliConnection) {
+    list.push(claudeCodeCliDescriptor);
+  }
+  return list;
 }
 
 /**
@@ -49,7 +91,7 @@ export function isPersonalCliHostEligible(): boolean {
   );
 }
 
-export function personalCliHostRefusal(descriptor: Pick<AcpAgentDescriptor, "label">): string {
+export function personalCliHostRefusal(descriptor: Pick<PersonalCliDescriptor, "label">): string {
   return `${descriptor.label} is only available on a personal local install running directly on this computer.`;
 }
 
@@ -70,7 +112,7 @@ export async function personalCliCatalogEntries(deps: {
   const allowlist = modelProviderAllowlist();
   const hostEligible = deps.hostEligible ?? isPersonalCliHostEligible;
   const entries: ModelCatalogEntry[] = [];
-  for (const descriptor of connectableAgentClis()) {
+  for (const descriptor of connectablePersonalClis()) {
     const info = connectablePersonalCli(descriptor.id);
     if (!info) continue;
     if (!modelProviderAllowed(allowlist, descriptor.id)) continue;
@@ -101,6 +143,108 @@ type InFlightProbe = {
 };
 
 const inFlightPersonalCliProbes = new Map<string, InFlightProbe>();
+
+/** The operator's CLI is a connection even when there is no per-user credential row. */
+export function deploymentCliModels(deployment?: { provider: string; model: string } | null) {
+  if (deployment === undefined) {
+    const configured = resolveDeploymentModel();
+    if (!configured.hostCredentials) return [];
+    deployment = configured;
+  }
+  return deployment?.provider === CLAUDE_CODE_PROVIDER_ID
+    ? claudeCodeCatalogEntries(deployment.model)
+    : [];
+}
+
+/**
+ * Validates a model chosen on a deployment running with host-authenticated Claude Code CLI
+ * credentials (no personal connection row needed), or returns `null` when that deployment mode
+ * does not apply.
+ */
+export async function validateDeploymentClaudeCodeModel(
+  deps: {
+    prisma: PrismaClient;
+    hostedProvider?: string;
+    deployment?: { provider: string; model: string } | null;
+  },
+  input: {
+    provider: string;
+    model: string;
+    credentialId?: string | null;
+    thinkingLevel?: string | null;
+  },
+): Promise<
+  | { ok: true; provider: string; model: string; thinkingLevel: string | null }
+  | { ok: false; error: string }
+  | null
+> {
+  if (input.credentialId || deps.hostedProvider || input.provider !== CLAUDE_CODE_PROVIDER_ID) {
+    return null;
+  }
+  const models = deploymentCliModels(deps.deployment);
+  if (!models.length) return null;
+  const refusal = await personalCliAccessCheck({ prisma: deps.prisma, billingEnabled: false })();
+  if (refusal) return { ok: false, error: refusal };
+  const entry = models.find((item) => item.id === input.model);
+  if (!entry) return { ok: false, error: "Choose a model offered by that provider" };
+  if (
+    input.thinkingLevel &&
+    entry.thinkingLevels &&
+    !entry.thinkingLevels.some((level) => level === input.thinkingLevel)
+  ) {
+    return { ok: false, error: "Unsupported thinking level" };
+  }
+  return {
+    ok: true,
+    provider: input.provider,
+    model: input.model,
+    thinkingLevel: input.thinkingLevel ?? null,
+  };
+}
+
+/**
+ * Thinking levels probed for `modelId` on a personal CLI connection: the model's own levels when
+ * probed, `"off"` when the model was probed and offered none, and undefined when the model was
+ * not probed (or the connection predates probing).
+ */
+export function cliThinkingLevels(
+  secret: StoredModelSecret | undefined,
+  modelId: string,
+): ThinkingLevel[] | undefined {
+  if (secret?.kind !== "cli" || !secret.modelThinkingLevels) return undefined;
+  const key = modelId.trim();
+  if (!Object.hasOwn(secret.modelThinkingLevels, key)) return undefined;
+  const levels = secret.modelThinkingLevels[key] ?? [];
+  return levels.length > 0 ? [...levels] : ["off"];
+}
+
+/** Allowed thinking levels for a model when no personal credential is stored. */
+export function missingCredentialThinkingLevels(
+  provider: string,
+  modelId: string,
+  credentialId: string | null | undefined,
+  isPersonalCli: boolean,
+): string[] | undefined {
+  if (!credentialId && provider === CLAUDE_CODE_PROVIDER_ID) {
+    const models = deploymentCliModels();
+    if (models.length) return models.find((entry) => entry.id === modelId)?.thinkingLevels;
+  }
+  return isPersonalCli ? undefined : ["off"];
+}
+
+/** Returns a user-facing refusal message if a personal CLI provider is unavailable, else undefined. */
+export async function personalCliAvailabilityError(
+  provider: string,
+  deps: { prisma: PrismaClient; billingEnabled?: boolean; hostEligible?: PersonalCliHostCheck },
+): Promise<string | undefined> {
+  try {
+    await assertPersonalCliAvailable(provider, deps);
+    return undefined;
+  } catch (error) {
+    if (error instanceof ConnectionSetupError) return error.message;
+    throw error;
+  }
+}
 
 /**
  * Verifies that `provider` is an eligible personal local CLI on this install (allowed by the
@@ -152,7 +296,10 @@ export async function probePersonalCliModels(
   let entry = inFlightPersonalCliProbes.get(info.descriptor.id);
   if (!entry) {
     const controller = new AbortController();
-    const promise = probeAcpAgent(info.descriptor, { signal: controller.signal }).finally(() => {
+    const runProbe = info.acp
+      ? probeAcpAgent(info.acp, { signal: controller.signal })
+      : probeClaudeCode({ signal: controller.signal });
+    const promise = runProbe.finally(() => {
       if (inFlightPersonalCliProbes.get(info.descriptor.id)?.promise === promise) {
         inFlightPersonalCliProbes.delete(info.descriptor.id);
       }

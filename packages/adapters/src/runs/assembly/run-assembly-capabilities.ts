@@ -131,6 +131,7 @@ export async function startTurnModel(
   const pinError =
     !pinnedTurnModels &&
     (modelPinned || modelLocked) &&
+    !parts.records.routineDeployment &&
     !(
       billingEnabled &&
       (modelChoice.modelProvider === runDeployment?.provider ||
@@ -153,7 +154,11 @@ export async function startTurnModel(
         override: modelChoice,
         overrideCredential,
         main,
-        hostedProvider: billingEnabled ? resolveDeploymentModel().provider : undefined,
+        hostedProvider: parts.records.routineDeployment
+          ? runDeployment?.provider
+          : billingEnabled
+            ? resolveDeploymentModel().provider
+            : undefined,
         defaults,
       });
   const selectedProvider = selected.provider ?? runtimeFallback?.provider;

@@ -244,6 +244,9 @@ export async function assertRoutineModel(
       prisma: deps.prisma,
       secretStore: deps.secrets,
       codexCatalog,
+      deployment: deps.env?.deploymentModelConfigured
+        ? { provider: deps.env.defaultProvider, model: deps.env.defaultModel }
+        : null,
       mcpAllowPrivateEndpoint: deps.env?.mcpAllowPrivateEndpoint,
       billingEnabled: deps.billing?.modelCreditsEnabled,
       ...deps.personalCli,

@@ -147,3 +147,19 @@ it("refuses unconnected models, unsupported levels, another member's edits and S
   expect(await update({ model: "large" })).toHaveProperty("error");
   expect(updateMany).not.toHaveBeenCalled();
 });
+
+it("resolves schedules on a signed-in deployment CLI only while it belongs to one account", async () => {
+  vi.stubEnv("PI_DEFAULT_PROVIDER", "claude-code");
+  vi.stubEnv("PI_DEFAULT_MODEL", "fixture-cli");
+  vi.stubEnv("PI_DEFAULT_CREDENTIALS", "host");
+  const { deps, create, rows, update } = fixture();
+  deps.billingEnabled = false;
+  deps.deploymentModelConfigured = true;
+  const count = vi.fn(async () => 1);
+  Object.assign(deps.prisma, { user: { count } });
+  const model = "claude-code/fixture-cli";
+  expect(await create({ model, thinkingLevel: undefined })).toMatchObject({ ok: true });
+  expect(rows[0]).toMatchObject({ modelProvider: "claude-code", modelId: "fixture-cli" });
+  count.mockResolvedValue(2);
+  expect(await update({ model })).toHaveProperty("error");
+});

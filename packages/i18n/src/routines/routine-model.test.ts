@@ -84,3 +84,27 @@ it("uses main-role thinking before model settings, only on that model and for it
     routineModels({ ...context, bot: current }).display({ ...bot, modelId: "gone" }).thinking,
   ).toBe("Off");
 });
+
+it("offers a managed CLI without a personal key and keeps other managed models out of routine choices", () => {
+  const entry = {
+    provider: "local-cli",
+    id: "model",
+    label: "Local",
+    managed: true,
+    billing: "",
+    auth: "cli" as const,
+  };
+  const models = routineModels({
+    credentials: [],
+    catalog: [
+      { ...entry, thinkingLevels: ["low", "high"] },
+      { ...entry, provider: "hosted", auth: "api-key" },
+    ],
+  });
+  const picker = models.picker("local-cli::model");
+  expect(picker.models.map((row) => row.key)).toEqual(["", "local-cli::model"]);
+  expect(picker.thinking.map((row) => row.key)).toEqual(["", "low", "high"]);
+  expect(
+    models.display({ modelProvider: entry.provider, modelId: entry.id, thinkingLevel: "high" }),
+  ).toMatchObject({ name: "Local", thinking: "High", fallback: false });
+});

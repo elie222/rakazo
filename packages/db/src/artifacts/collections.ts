@@ -20,7 +20,7 @@ import {
   CollectionViewSchema,
   PageIconColorSchema,
 } from "@rakazo/contracts";
-import { ClientError, parseRecordValues } from "@rakazo/core";
+import { ClientError, matchesSearchQuery, parseRecordValues } from "@rakazo/core";
 import * as z from "zod";
 import { readJsonColumn } from "../database/json-column.js";
 import { isRecordNotFound, isUniqueViolation } from "../database/prisma-errors.js";
@@ -488,17 +488,11 @@ export async function ensureSystemCollection(
   }
 }
 
-function recordMatchesQuery(record: CollectionRecord, queryLower: string): boolean {
-  for (const val of Object.values(record.values)) {
-    if (typeof val === "string" && val.toLowerCase().includes(queryLower)) return true;
-    if (
-      Array.isArray(val) &&
-      val.some((item) => typeof item === "string" && item.toLowerCase().includes(queryLower))
-    ) {
-      return true;
-    }
-  }
-  return record.keys.some((k) => k.value.toLowerCase().includes(queryLower));
+function recordMatchesQuery(record: CollectionRecord, query: string): boolean {
+  const values = Object.values(record.values)
+    .flat()
+    .filter((value) => typeof value === "string");
+  return matchesSearchQuery(query, ...values, ...record.keys.map((key) => key.value));
 }
 
 const MAX_RECORD_SEARCH_SCAN = 2000;
@@ -550,7 +544,6 @@ export async function listCollectionRecords(
         }
       : baseWhere;
 
-  const queryLower = rawQuery.toLowerCase();
   const matched: CollectionRecord[] = [];
   let cursorId: string | undefined;
   let scanned = 0;
@@ -575,7 +568,7 @@ export async function listCollectionRecords(
 
     for (const row of rows) {
       const record = toCollectionRecordDto(row);
-      if (recordMatchesQuery(record, queryLower)) {
+      if (recordMatchesQuery(record, rawQuery)) {
         matched.push(record);
         if (matched.length >= limit) break;
       }
@@ -865,6 +858,7 @@ export async function listCollectionRecordRelations(
   actor: CollectionActor,
   collectionId: string,
   recordId: string,
+  page?: { limit: number; offset: number },
 ): Promise<CollectionRecordRelationLink[]> {
   await requireVisibleCollection(prisma, actor, collectionId);
   const record = await prisma.collectionRecord.findFirst({
@@ -873,85 +867,58 @@ export async function listCollectionRecordRelations(
   });
   if (!record) throw new ClientError("NOT_FOUND", "Record not found");
 
+  // Filter before pagination so hidden and archived records never occupy a slot.
+  const visible = {
+    spaceId: actor.spaceId,
+    archivedAt: null,
+    collection: { ...collectionVisibilityWhere(actor), archivedAt: null },
+  };
+  const select = {
+    id: true,
+    values: true,
+    collection: { select: { id: true, name: true, fields: true } },
+  } as const;
+  const from = { spaceId: actor.spaceId, fromRecordId: record.id, toRecord: visible };
+  // Pages cross from outgoing to incoming links in that order.
+  const outgoingCount = page?.offset
+    ? await prisma.collectionRecordRelation.count({ where: from })
+    : 0;
   const [outgoing, incoming] = await Promise.all([
     prisma.collectionRecordRelation.findMany({
-      where: { spaceId: actor.spaceId, fromRecordId: record.id },
-      include: {
-        toRecord: {
-          include: {
-            collection: {
-              select: {
-                id: true,
-                name: true,
-                fields: true,
-                archivedAt: true,
-                memberUserId: true,
-              },
-            },
-          },
-        },
-      },
+      where: from,
+      orderBy: [{ fieldId: "asc" }, { toRecordId: "asc" }],
+      skip: page?.offset,
+      take: page?.limit,
+      select: { fieldId: true, toRecord: { select } },
     }),
     prisma.collectionRecordRelation.findMany({
-      where: { spaceId: actor.spaceId, toRecordId: record.id },
-      include: {
-        fromRecord: {
-          include: {
-            collection: {
-              select: {
-                id: true,
-                name: true,
-                fields: true,
-                archivedAt: true,
-                memberUserId: true,
-              },
-            },
-          },
-        },
-      },
+      where: { spaceId: actor.spaceId, toRecordId: record.id, fromRecord: visible },
+      orderBy: [{ fromRecordId: "asc" }, { fieldId: "asc" }],
+      skip: page ? Math.max(0, page.offset - outgoingCount) : undefined,
+      take: page?.limit,
+      select: { fieldId: true, fromRecord: { select } },
     }),
   ]);
-
   const links: CollectionRecordRelationLink[] = [];
-  for (const rel of outgoing) {
-    const target = rel.toRecord;
-    if (
-      target.archivedAt ||
-      target.collection.archivedAt ||
-      (target.collection.memberUserId !== null &&
-        (actor.spaceOnly || target.collection.memberUserId !== actor.userId))
-    ) {
-      continue;
-    }
-    const targetFields = readCollectionFields(target.collection.id, target.collection.fields);
+  function append(
+    fieldId: string,
+    direction: "outgoing" | "incoming",
+    target: (typeof outgoing)[number]["toRecord"],
+  ) {
+    const fields = readCollectionFields(target.collection.id, target.collection.fields);
     links.push({
-      fieldId: rel.fieldId,
-      direction: "outgoing",
+      fieldId,
+      direction,
       recordId: target.id,
       collectionId: target.collection.id,
       collectionName: target.collection.name,
-      title: recordDisplayTitle(targetFields, readRecordValues(target.id, target.values)),
+      title: recordDisplayTitle(fields, readRecordValues(target.id, target.values)),
     });
   }
+  for (const rel of outgoing) append(rel.fieldId, "outgoing", rel.toRecord);
   for (const rel of incoming) {
-    const source = rel.fromRecord;
-    if (
-      source.archivedAt ||
-      source.collection.archivedAt ||
-      (source.collection.memberUserId !== null &&
-        (actor.spaceOnly || source.collection.memberUserId !== actor.userId))
-    ) {
-      continue;
-    }
-    const sourceFields = readCollectionFields(source.collection.id, source.collection.fields);
-    links.push({
-      fieldId: rel.fieldId,
-      direction: "incoming",
-      recordId: source.id,
-      collectionId: source.collection.id,
-      collectionName: source.collection.name,
-      title: recordDisplayTitle(sourceFields, readRecordValues(source.id, source.values)),
-    });
+    if (page && links.length >= page.limit) break;
+    append(rel.fieldId, "incoming", rel.fromRecord);
   }
   return links;
 }

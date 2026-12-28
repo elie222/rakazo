@@ -231,6 +231,54 @@ it("drops silence while the socket is backed up and resumes when it drains", asy
   expect(sent("session.input_audio.append")).toHaveLength(1);
 });
 
+it("emits speech_started and holds bot audio when the caller interrupts, then resumes once the bot goes quiet or no words follow", async () => {
+  const session = await open();
+  // Alternating ±4000 PCM16 at 24 kHz is strong mid-band speech well above the 300 Hz rumble filter.
+  const speechChunk = (() => {
+    const buffer = Buffer.alloc(480); // 10 ms at 24 kHz PCM16
+    for (let i = 0; i < buffer.length / 2; i++) {
+      buffer.writeInt16LE(i % 2 === 0 ? 4_000 : -4_000, i * 2);
+    }
+    return buffer.toString("base64");
+  })();
+  const quiet = pcm(0);
+  const loud = pcm(4_000);
+  const audio = (delta: string) => ({ type: "session.output_audio.delta", delta });
+
+  // Bot is speaking audibly.
+  await deliver(audio(loud));
+  expect(events.filter((event) => event.type === "audio")).toHaveLength(1);
+  events.length = 0;
+
+  // Sustained caller speech (~130 ms) triggers speech_started once and holds subsequent bot audio.
+  for (let i = 0; i < 15; i++) session.appendAudio(speechChunk);
+  expect(events).toEqual([{ type: "speech_started" }]);
+  events.length = 0;
+
+  await deliver(audio(loud));
+  expect(events).toEqual([]);
+
+  // If no caller words arrive for 1.5 s of silence, resume playback.
+  for (let i = 0; i < 160; i++) session.appendAudio(quiet);
+  await deliver(audio(loud));
+  expect(events).toHaveLength(1);
+  expect(events[0]?.type).toBe("audio");
+  events.length = 0;
+
+  // Interrupt again, confirm words arrived, and verify playback resumes once the model goes quiet.
+  for (let i = 0; i < 15; i++) session.appendAudio(speechChunk);
+  expect(events).toEqual([{ type: "speech_started" }]);
+  events.length = 0;
+  await deliver(heard("Wait"));
+  for (let i = 0; i < 200; i++) session.appendAudio(quiet);
+  await deliver(audio(loud));
+  expect(events).toEqual([]);
+
+  const silence = Array.from({ length: 45 }, () => audio(quiet));
+  await deliver(...silence, audio(loud));
+  expect(events.some((event) => event.type === "audio")).toBe(true);
+});
+
 it("plays speech with its soft start and inner pauses, but not the silence around it", async () => {
   await open();
   const [quiet, soft, loud, pause] = [pcm(0), pcm(90), pcm(4_000), pcm(1)];

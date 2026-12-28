@@ -3,11 +3,17 @@ import { canonicalPiProviderId } from "@rakazo/contracts";
 import { ClientError, modelPickerThinkingLevels } from "@rakazo/core";
 import { ModelLockedError, readSpacePolicy } from "@rakazo/db";
 import {
-  assertPersonalCliAvailable,
   connectablePersonalCli,
+  personalCliAvailabilityError,
+  validateDeploymentClaudeCodeModel,
 } from "../cli-models/personal-cli-connections.js";
 import { modelCredentialDto } from "../models/model-connect.js";
-import { assertModelProviderAllowed } from "../models/model-provider-allowlist.js";
+import {
+  assertModelProviderAllowed,
+  MODEL_PROVIDER_NOT_ALLOWED_ERROR,
+  modelProviderAllowed,
+  modelProviderAllowlist,
+} from "../models/model-provider-allowlist.js";
 import type { BotModelChangeDeps, ModelChoice } from "../models/model-selection.js";
 import { readyModelConnection } from "../models/model-selection.js";
 import { connectionModelSettings } from "../models/model-settings.js";
@@ -17,8 +23,9 @@ import { listPiCatalog } from "../runtime/pi/models/pi-models.js";
 import { CHATGPT_OAUTH_PROVIDER } from "../runtime/pi/models/pi-oauth.js";
 
 type RoutineModelDeps = Pick<BotModelChangeDeps, "prisma" | "secretStore" | "codexCatalog"> &
-  Pick<Parameters<typeof assertPersonalCliAvailable>[1], "billingEnabled" | "hostEligible"> & {
+  Pick<Parameters<typeof personalCliAvailabilityError>[1], "billingEnabled" | "hostEligible"> & {
     mcpAllowPrivateEndpoint?: boolean;
+    deployment?: { provider: string; model: string } | null;
   };
 
 /** A partial edit keeps the other half of the model, but effort belongs to that exact model. */
@@ -53,6 +60,35 @@ export function routineModelPatch(input: Partial<ModelChoice>, existing?: ModelC
   };
 }
 
+/** Deployment CLI pins are served without a personal credential, including on retries. */
+export async function routineModelConnection(
+  deps: RoutineModelDeps,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  provider: string,
+  modelId: string,
+  thinkingLevel?: string | null,
+) {
+  if (!modelProviderAllowed(modelProviderAllowlist(), provider)) {
+    return { error: MODEL_PROVIDER_NOT_ALLOWED_ERROR };
+  }
+  if (connectablePersonalCli(provider)) {
+    if (!deps.billingEnabled) {
+      const host = await validateDeploymentClaudeCodeModel(deps, {
+        provider,
+        model: modelId,
+        thinkingLevel,
+      });
+      if (host) return host.ok ? { deployment: true, credential: null } : { error: host.error };
+    }
+    const error = await personalCliAvailabilityError(provider, deps);
+    if (error) return { error };
+  }
+  return readyModelConnection(deps.prisma, deps.secretStore, actor, provider, modelId, {
+    codexCatalog: deps.codexCatalog,
+    allowPrivateEndpoint: deps.mcpAllowPrivateEndpoint,
+  });
+}
+
 /** Both human and tool edits run on the routine owner's own connected models. */
 export async function assertRoutineModelChoice(
   deps: RoutineModelDeps,
@@ -64,18 +100,8 @@ export async function assertRoutineModelChoice(
   const provider = canonicalPiProviderId(choice.modelProvider);
   assertModelProviderAllowed(provider);
   if ((await readSpacePolicy(deps.prisma, actor.spaceId)).model) throw new ModelLockedError();
-  if (connectablePersonalCli(provider)) await assertPersonalCliAvailable(provider, deps);
-  const connection = await readyModelConnection(
-    deps.prisma,
-    deps.secretStore,
-    actor,
-    provider,
-    modelId,
-    {
-      codexCatalog: deps.codexCatalog,
-      allowPrivateEndpoint: deps.mcpAllowPrivateEndpoint,
-    },
-  );
+  const connection = await routineModelConnection(deps, actor, provider, modelId, thinkingLevel);
+  if ("deployment" in connection) return;
   if (!connection.credential) throw new ClientError("BAD_REQUEST", connection.error);
   if (!thinkingLevel) return;
   const { credential, secret } = connection;

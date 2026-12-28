@@ -1,4 +1,4 @@
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, ModelCatalogEntry } from "@rakazo/contracts";
 import { canonicalPiProviderId } from "@rakazo/contracts";
 import { connectedModelChoices as pickerModelChoices } from "@rakazo/core";
 import { listAvailablePiCatalog } from "../runtime/pi/models/pi-catalog-availability.js";
@@ -145,12 +145,23 @@ export function matchModelChoice(
 export async function resolveModelChoice(
   deps: Pick<BotModelChangeDeps, "prisma" | "secretStore" | "hostedProvider">,
   scope: Pick<Actor, "userId" | "spaceId">,
-  input: { model: string; provider?: string; preferredProvider?: string | null },
+  input: {
+    model: string;
+    provider?: string;
+    preferredProvider?: string | null;
+    deploymentModels?: ModelCatalogEntry[];
+  },
 ): Promise<ModelChoiceResult> {
   const provider = input.provider ? canonicalPiProviderId(input.provider) : undefined;
-  const connected = (await connectedModelChoices(deps, scope)).filter(
-    (choice) => !provider || choice.provider === provider,
-  );
+  const choices = await connectedModelChoices(deps, scope);
+  if (input.deploymentModels?.length) {
+    const listed = new Set(choices.map(choiceKey));
+    for (const entry of input.deploymentModels) {
+      if (!listed.has(choiceKey(entry)))
+        choices.push({ ...entry, providerName: entry.providerName ?? entry.provider });
+    }
+  }
+  const connected = choices.filter((choice) => !provider || choice.provider === provider);
   const { match, ranked } = matchModelChoice(
     connected,
     input.model,

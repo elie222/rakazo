@@ -32,6 +32,39 @@ describe("a routine's model pin", () => {
     expect(deps.prisma.userModelCredential.findFirst).not.toHaveBeenCalled();
   });
 
+  it("validates the server CLI catalog without a personal key and enforces access and Space policy", async () => {
+    const provider = "claude-code";
+    const modelId = "fixture-cli";
+    const deps = {
+      env: { deploymentModelConfigured: true, defaultProvider: provider, defaultModel: modelId },
+      prisma: {
+        spacePolicy: { findUnique: vi.fn(async () => null) },
+        user: { count: vi.fn(async () => 1) },
+      },
+      billing: { modelCreditsEnabled: false },
+      personalCli: { hostEligible: () => false },
+    };
+    const check = (id = modelId) =>
+      assertRoutineModel(
+        deps as unknown as RouterDeps,
+        actor,
+        { modelProvider: provider, modelId: id },
+        {} as never,
+      );
+    await expect(check()).resolves.toBeUndefined();
+    await expect(check("missing")).rejects.toThrow(/offered/);
+    deps.billing.modelCreditsEnabled = true;
+    await expect(check()).rejects.toThrow(/bill for model usage/);
+    deps.billing.modelCreditsEnabled = false;
+    deps.prisma.user.count.mockResolvedValueOnce(2);
+    await expect(check()).rejects.toThrow(/one account/);
+    deps.prisma.spacePolicy.findUnique.mockResolvedValueOnce({
+      modelProvider: "example",
+      modelId: "locked",
+    } as never);
+    await expect(check()).rejects.toMatchObject({ name: "ModelLockedError" });
+  });
+
   it("leaves a routine without its own pin alone", async () => {
     process.env.RAKAZO_MODEL_PROVIDER_ALLOWLIST = "openrouter";
     const deps = {

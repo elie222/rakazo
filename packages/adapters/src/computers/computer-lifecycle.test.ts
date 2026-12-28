@@ -14,6 +14,7 @@ import {
   machineCleanupJobKey,
   SandboxAllowanceUsedError,
   SandboxDamagedError,
+  SandboxMemoryFullError,
   SandboxSizeUnavailableError,
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
@@ -2972,6 +2973,23 @@ describe("Team Computer wake", () => {
     const sizes = vi.mocked(harness.sandbox.provision).mock.calls.map(([request]) => request.size);
     expect(sizes).toEqual(["standard", undefined]);
     expect(activation(harness)?.state).toBe("running");
+  });
+
+  it("leaves a refused computer stopped and rethrows", async () => {
+    const harness = wakeHarness("stopped");
+    const stop = vi.fn();
+    const destroy = vi.fn();
+    Object.assign(harness.sandbox, { stop, destroy });
+    vi.mocked(harness.sandbox.provision).mockRejectedValueOnce(new SandboxMemoryFullError());
+
+    await expect(boot(harness)).rejects.toBeInstanceOf(SandboxMemoryFullError);
+
+    expect(activation(harness)).toBeUndefined();
+    expect(vi.mocked(harness.prisma.computer.updateMany).mock.calls.at(-1)?.[0].data).toEqual({
+      state: "stopped",
+    });
+    expect(stop).not.toHaveBeenCalled();
+    expect(destroy).not.toHaveBeenCalled();
   });
 
   it("starts the active-lifetime clock when a stopped computer starts", async () => {
