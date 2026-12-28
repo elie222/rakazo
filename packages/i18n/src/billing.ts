@@ -213,7 +213,7 @@ export function kindUsageRows(usage: NonNullable<BillingStatus["kindUsage"]>, lo
   return usage.map(({ kind, usedUsd, limit }) => ({
     kind,
     label: billingKindLabel(kind),
-    used: formatCredits(usdToCredits(usedUsd), locale),
+    used: t`${ph({ credits: formatCredits(usdToCredits(usedUsd), locale) })} used`,
     limit: limit && {
       leftPercent:
         limit.limitUsd > 0
