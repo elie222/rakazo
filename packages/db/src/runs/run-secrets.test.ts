@@ -1,3 +1,4 @@
+import { TAKEOVER_COMPUTER_PENDING_STATE, takeoverComputerSettledState } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { clearEndedRunState } from "./run-secrets.js";
@@ -108,6 +109,42 @@ describe("clearEndedRunState", () => {
         status: { in: ["intended"] },
       },
       data: { status: "denied" },
+    });
+  });
+
+  it("settles pending computer takeover cards when a run is cancelled", async () => {
+    const prisma = {
+      externalEffect: { deleteMany: vi.fn(), updateMany: vi.fn() },
+      message: {
+        findMany: vi.fn(async () => [
+          {
+            id: "msg-takeover",
+            blocks: [
+              {
+                kind: "computer",
+                state: TAKEOVER_COMPUTER_PENDING_STATE,
+                text: "Sign in to continue",
+              },
+            ],
+          },
+        ]),
+        update: vi.fn(async () => ({})),
+      },
+      run: { findMany: vi.fn(async () => []) },
+      secret: { deleteMany: vi.fn() },
+    };
+    await clearEndedRunState(prisma as unknown as PrismaClient, ["run-1"]);
+    expect(prisma.message.update).toHaveBeenCalledWith({
+      where: { id: "msg-takeover" },
+      data: {
+        blocks: [
+          {
+            kind: "computer",
+            state: takeoverComputerSettledState("expired"),
+            text: "Sign in to continue",
+          },
+        ],
+      },
     });
   });
 

@@ -1,4 +1,8 @@
-import { approvalEffectStatusSources } from "@rakazo/core";
+import {
+  approvalEffectStatusSources,
+  isPendingTakeoverComputer,
+  takeoverComputerSettledState,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { changeMessageBlocks, readMessageBlocks } from "../threads/message-blocks.js";
 import { clearRunTurnCheckpoints } from "./run-turn-checkpoint.js";
@@ -103,6 +107,9 @@ export async function clearEndedRunState(
       }
       if (block.kind === "tool_question" && block.status === "pending") {
         return { ...block, status: "expired" };
+      }
+      if (isPendingTakeoverComputer(block)) {
+        return { ...block, state: takeoverComputerSettledState("expired") };
       }
       return block;
     });
