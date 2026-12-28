@@ -252,7 +252,7 @@ describe.skipIf(!databaseUrl)("meeting bot credits in PostgreSQL", () => {
         await prisma.meetingSession.findFirstOrThrow({ where: { spaceId: owner.spaceId } }),
       ).toMatchObject({
         status: "failed",
-        error: "The bot left when the credits for meetings ran out. Add credits in Billing.",
+        error: "Out of credits for meetings. Add credits in Billing.",
       });
     } finally {
       await runAsSystem("clean calendar billing fixture", async () => {

@@ -64,7 +64,7 @@ const errors = {
   capture: "The bot didn’t receive permission to capture the meeting.",
   transcript: "The meeting transcript couldn’t be created.",
   join: "The bot couldn’t join the meeting.",
-  credits: "The bot left when the credits for meetings ran out. Add credits in Billing.",
+  credits: "Out of credits for meetings. Add credits in Billing.",
 };
 
 function workJob(sessionId: string, action: JobAction, availableAt = new Date()): Job {
