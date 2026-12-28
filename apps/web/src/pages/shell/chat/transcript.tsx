@@ -74,6 +74,7 @@ import { isHandoff, messageFrame } from "./message-frame";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
+import { focusJumpRow, useJumpFocusCleanup } from "./use-jump-focus";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 import { useReplySwipe } from "./use-reply-swipe";
 
@@ -139,7 +140,7 @@ export const Transcript = memo(function Transcript({
   floatingHeader?: boolean;
   /** The chat is in its narrower place beside the fullscreen computer. */
   besideComputer?: boolean;
-  scrollRequest: { messageId: string; nonce: number } | null;
+  scrollRequest: { messageId: string; nonce: number; focus?: boolean } | null;
   onScrollRequestHandled: () => void;
   /** Changes when you send: the view moves to the end and follows the reply. */
   followRequest: number;
@@ -565,6 +566,7 @@ export const Transcript = memo(function Transcript({
     setJumpScroll(null);
   }, []);
   useTimeout(endJumpScroll, jumpScroll === null ? null : 2_000, jumpScroll);
+  useJumpFocusCleanup();
   // A jump scroll must win over follow-the-tail: unfollow inside the commit
   // that mounts the row so a live commit cannot cancel the animation, keep
   // retrying while the pinned window is still rendering, and suppress the
@@ -574,7 +576,7 @@ export const Transcript = memo(function Transcript({
   const scrollToRequestedMessage = useCallback(() => {
     if (!scrollRequest || scrolledJump.current === scrollRequest.nonce) return;
     const element = scrollRef.current;
-    const row = element?.querySelector(
+    const row = element?.querySelector<HTMLElement>(
       `[data-message-id="${CSS.escape(exchanges.lineOf.get(scrollRequest.messageId) ?? scrollRequest.messageId)}"]`,
     );
     if (!element || !row) return;
@@ -588,6 +590,7 @@ export const Transcript = memo(function Transcript({
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // Streaming layout updates can interrupt a smooth jump before it reaches the row.
     row.scrollIntoView({ behavior: "auto", block: "center" });
+    if (scrollRequest.focus) focusJumpRow(row);
     row.animate(
       reducedMotion
         ? [{ backgroundColor: "var(--muted)" }, { backgroundColor: "var(--muted)" }]

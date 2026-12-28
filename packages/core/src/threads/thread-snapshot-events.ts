@@ -58,6 +58,7 @@ export type LiveThreadSnapshot = ThreadHistory<LiveThreadMessage> & {
   messages: LiveThreadMessage[];
   run: LiveThreadRun | null;
   activeRuns?: LiveThreadRun[];
+  openRequests?: LiveThreadMessage[];
   latestTerminal?: ThreadSnapshot["latestTerminal"];
   members?: { botId: string; status?: string }[];
 };
@@ -149,7 +150,12 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
   }
 
   if (event.type === "thread.cleared") {
-    const { skippedImageIds: _skips, latestTerminal: _terminal, ...rest } = prev;
+    const {
+      skippedImageIds: _skips,
+      latestTerminal: _terminal,
+      openRequests: _requests,
+      ...rest
+    } = prev;
     return { ...rest, cursor, messages: [], olderCursor: null, run: null, activeRuns: [] };
   }
   if (event.type === "run.started") {
@@ -496,6 +502,10 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       cursor,
       messages,
       activeRuns,
+      // An answer settles the request even while its card is outside the loaded messages.
+      ...(prev.openRequests && {
+        openRequests: prev.openRequests.map((message) => (message.id === id ? next : message)),
+      }),
       run: settledHelper && prev.run?.id === requestRunId ? (activeRuns?.[0] ?? null) : prev.run,
     };
   }

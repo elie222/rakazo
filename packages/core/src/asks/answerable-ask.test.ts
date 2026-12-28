@@ -2,9 +2,97 @@ import { describe, expect, it } from "vitest";
 import {
   answerableAskMessageIds,
   dismissableAskMessageIds,
+  pendingAskRequests,
   resolveAskChoice,
   selectedAskActionLabel,
 } from "./answerable-ask.js";
+
+describe("pendingAskRequests", () => {
+  it("lists only this person's open requests, oldest first, as plain lines", () => {
+    const snapshot = {
+      activeRuns: [
+        { id: "paused", status: "waiting_input", userId: "me" },
+        { id: "working", status: "running", userId: "me" },
+        { id: "theirs", status: "waiting_input", userId: "them" },
+      ],
+      messages: [
+        { id: "reply", runId: "paused", blocks: [{ kind: "text", text: "Looking." }] },
+        {
+          id: "address",
+          runId: "paused",
+          blocks: [{ kind: "ask", status: "pending", text: "Which **delivery address**?" }],
+        },
+        {
+          id: "done",
+          runId: "paused",
+          blocks: [{ kind: "ask", status: "answered", text: "Which size?" }],
+        },
+        {
+          id: "form",
+          runId: "working",
+          blocks: [
+            { kind: "tool_question", status: "pending", question: { message: "Pick a date" } },
+          ],
+        },
+        {
+          id: "other",
+          runId: "theirs",
+          blocks: [{ kind: "ask", status: "pending", text: "Their question" }],
+        },
+      ],
+    };
+    expect(pendingAskRequests(snapshot, "me")).toEqual([
+      { messageId: "address", text: "Which delivery address?" },
+      { messageId: "form", text: "Pick a date" },
+    ]);
+    expect(pendingAskRequests(null, "me")).toEqual([]);
+  });
+
+  it("lists only the open takeover of a run that paused again, with its reason", () => {
+    const snapshot = {
+      activeRuns: [{ id: "paused", status: "waiting_takeover", userId: "me" }],
+      messages: [
+        {
+          id: "settled",
+          runId: "paused",
+          blocks: [{ kind: "computer", state: "Done", text: "Sign in to the shop" }],
+        },
+        {
+          id: "open",
+          runId: "paused",
+          blocks: [{ kind: "computer", state: "Needs you", text: "Enter the **code** you got" }],
+        },
+      ],
+    };
+
+    expect(pendingAskRequests(snapshot, "me")).toEqual([
+      { messageId: "open", text: "Enter the code you got" },
+    ]);
+  });
+
+  it("keeps a tool question's literal text", () => {
+    const snapshot = {
+      activeRuns: [{ id: "working", status: "running", userId: "me" }],
+      messages: [
+        {
+          id: "form",
+          runId: "working",
+          blocks: [
+            {
+              kind: "tool_question",
+              status: "pending",
+              question: { message: "Choose <default> or\n  <custom> **now**" },
+            },
+          ],
+        },
+      ],
+    };
+
+    expect(pendingAskRequests(snapshot, "me")).toEqual([
+      { messageId: "form", text: "Choose <default> or <custom> **now**" },
+    ]);
+  });
+});
 
 describe("answerableAskMessageIds", () => {
   it("offers a computer request only to its waiting run's member", () => {

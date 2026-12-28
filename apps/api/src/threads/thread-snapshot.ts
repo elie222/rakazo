@@ -18,7 +18,7 @@ import {
 } from "@rakazo/db";
 import { resolveComputerWork, toComputerStatus } from "../computers/computer-status.js";
 import { THREAD_INITIAL_PAGE_SIZE } from "../routes/shared.js";
-import { loadMessagePage } from "./thread-message-pages.js";
+import { loadMessagePage, loadOpenRequests } from "./thread-message-pages.js";
 import { findRetryableReplySource } from "./thread-retry.js";
 import type { ThreadTarget } from "./thread-target.js";
 
@@ -152,13 +152,15 @@ export async function threadSnapshot(
         const liveRuns = activeRuns.filter((run) => run.trigger !== "bot_message");
         const [liveEvents, helperQuestionRuns] = await Promise.all([
           loadLiveEvents(tx, target.threadId, liveRuns),
-          loadPendingToolQuestionHelperRuns(tx, target.threadId, messagePage.messages, activeRuns),
+          loadPendingToolQuestionHelperRuns(tx, target.threadId, activeRuns),
         ]);
+        const runs = [...activeRuns, ...helperQuestionRuns];
         return {
           messagePage,
           last,
           run: currentRun ? await mapRunWithRetryEligibility(tx, currentRun, viewerId) : null,
-          activeRuns: [...activeRuns, ...helperQuestionRuns],
+          activeRuns: runs,
+          openRequests: await loadOpenRequests(tx, target.threadId, runs, viewerId),
           liveEvents,
           shared,
           computer,
@@ -179,6 +181,7 @@ export async function threadSnapshot(
       olderCursor: core.messagePage.olderCursor,
       run: core.run,
       activeRuns: core.activeRuns.map(mapRun),
+      openRequests: core.openRequests,
       computer: toComputerStatus(target.botId, computer, core.work, core.shared, viewerId),
     };
   }
@@ -233,13 +236,19 @@ export async function threadSnapshot(
       ]);
       const [liveEvents, helperQuestionRuns] = await Promise.all([
         loadLiveEvents(tx, target.threadId, activeRuns),
-        loadPendingToolQuestionHelperRuns(tx, target.threadId, messagePage.messages, activeRuns),
+        loadPendingToolQuestionHelperRuns(tx, target.threadId, activeRuns),
       ]);
       return {
         messagePage,
         last,
         activeRuns,
         helperQuestionRuns,
+        openRequests: await loadOpenRequests(
+          tx,
+          target.threadId,
+          [...activeRuns, ...helperQuestionRuns],
+          viewerId,
+        ),
         latestTerminal: terminalRun && {
           id: terminalRun.id,
           createdAt: terminalRun.createdAt.toISOString(),
@@ -276,35 +285,35 @@ export async function threadSnapshot(
     run: groupRunHeadline(primaryActiveRuns, core.failedRun),
     latestTerminal: core.latestTerminal,
     activeRuns,
+    openRequests: core.openRequests,
   };
 }
 
 /**
  * Running background helpers that posted a pending tool_question card in this thread. Included in
  * activeRuns so the card is answerable, without promoting the helper to the thread's primary run.
+ * Found from the stored cards, not the loaded page, so an older card still counts.
  */
-function loadPendingToolQuestionHelperRuns(
+async function loadPendingToolQuestionHelperRuns(
   tx: Prisma.TransactionClient,
   threadId: string,
-  messages: ThreadSnapshot["messages"],
   activeRuns: readonly { id: string }[],
 ) {
-  const known = new Set(activeRuns.map((run) => run.id));
-  const missingIds = [
-    ...new Set(
-      messages.flatMap((message) =>
-        message.runId &&
-        !known.has(message.runId) &&
-        message.blocks.some((block) => block.kind === "tool_question" && block.status === "pending")
-          ? [message.runId]
-          : [],
-      ),
-    ),
-  ];
-  if (missingIds.length === 0) return Promise.resolve([]);
+  const cards = await tx.message.findMany({
+    where: {
+      threadId,
+      role: "bot",
+      runId: { not: null, notIn: activeRuns.map((run) => run.id) },
+      blocks: { array_contains: [{ kind: "tool_question", status: "pending" }] },
+    },
+    select: { runId: true },
+    distinct: ["runId"],
+  });
+  const runIds = cards.flatMap((card) => (card.runId ? [card.runId] : []));
+  if (runIds.length === 0) return [];
   return tx.run.findMany({
     where: {
-      id: { in: missingIds },
+      id: { in: runIds },
       trigger: BACKGROUND_HELPER_TRIGGER,
       status: "running",
       sourceMessage: { threadId },

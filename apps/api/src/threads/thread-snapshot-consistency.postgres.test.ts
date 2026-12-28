@@ -348,4 +348,94 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
       controlLeaseId: leaseId,
     });
   }, 20_000);
+
+  it("sends the viewer's unanswered request after it leaves the loaded page", async () => {
+    await runAsTenant(actor, async () => {
+      const { threadId } = await resolveThreadTarget(prisma, actor, { groupId });
+      const scope = { spaceId, userId, botId, threadId };
+      const run = await prisma.run.create({
+        data: { ...scope, prompt: "Plan a sample trip", status: "waiting_input", trigger: "user" },
+      });
+      const last = await prisma.message.aggregate({ where: { threadId }, _max: { seq: true } });
+      const seq = (last._max.seq ?? 0) + 1;
+      const ask = (status: string) => [{ kind: "ask", text: "Which city?", status }];
+      const row = { threadId, botId, role: "bot", runId: run.id };
+      await prisma.message.create({ data: { ...row, seq, blocks: ask("answered") } });
+      const open = await prisma.message.create({
+        data: { ...row, seq: seq + 1, blocks: ask("pending") },
+      });
+      await prisma.message.createMany({
+        data: Array.from({ length: 60 }, (_, index) => ({
+          threadId,
+          role: "user",
+          seq: seq + 2 + index,
+          blocks: [{ kind: "text", text: `Note ${index}` }],
+        })),
+      });
+
+      const target = await resolveThreadTarget(prisma, actor, { groupId });
+      const snapshot = await threadSnapshot({ prisma }, target, userId);
+      expect(snapshot.messages.map((message) => message.id)).not.toContain(open.id);
+      expect(snapshot.openRequests?.map((message) => message.id)).toEqual([open.id]);
+      const other = await threadSnapshot({ prisma }, target, "another-member");
+      expect(other.openRequests).toEqual([]);
+    });
+  });
+
+  it("sends a running helper's tool question after it leaves the loaded page", async () => {
+    await runAsTenant(actor, async () => {
+      const { threadId } = await resolveThreadTarget(prisma, actor, { groupId });
+      const last = await prisma.message.aggregate({ where: { threadId }, _max: { seq: true } });
+      const seq = (last._max.seq ?? 0) + 1;
+      const source = await prisma.message.create({
+        data: { threadId, role: "user", seq, blocks: [{ kind: "text", text: "Check the plan" }] },
+      });
+      const helperThread = await prisma.thread.create({
+        data: { spaceId, userId, helperBotId: botId },
+      });
+      const helper = await prisma.run.create({
+        data: {
+          spaceId,
+          userId,
+          botId,
+          threadId: helperThread.id,
+          prompt: "Check the plan",
+          status: "running",
+          trigger: "helper",
+          sourceMessageId: source.id,
+        },
+      });
+      const question = await prisma.message.create({
+        data: {
+          threadId,
+          botId,
+          role: "bot",
+          runId: helper.id,
+          seq: seq + 1,
+          blocks: [
+            {
+              kind: "tool_question",
+              question: { source: "Gateway", message: "Approve?", fields: [] },
+              status: "pending",
+              expiresAt: new Date(Date.now() + 60_000).toISOString(),
+              publicKey: "key",
+            },
+          ],
+        },
+      });
+      await prisma.message.createMany({
+        data: Array.from({ length: 60 }, (_, index) => ({
+          threadId,
+          role: "user",
+          seq: seq + 2 + index,
+          blocks: [{ kind: "text", text: `Note ${index}` }],
+        })),
+      });
+
+      const target = await resolveThreadTarget(prisma, actor, { groupId });
+      const snapshot = await threadSnapshot({ prisma }, target, userId);
+      expect(snapshot.messages.map((message) => message.id)).not.toContain(question.id);
+      expect(snapshot.openRequests?.map((message) => message.id)).toContain(question.id);
+    });
+  });
 });

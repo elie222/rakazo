@@ -70,6 +70,21 @@ describe("thread event reduction", () => {
     expect(answered?.run?.id).toBe("parent-1");
   });
 
+  it("settles an open request whose card is outside the loaded messages", () => {
+    const ask = (status: "pending" | "answered") => [
+      { kind: "ask" as const, text: "Which city?", status },
+    ];
+    const answered = reduceThreadSnapshot(
+      { ...snapshot([]), openRequests: [message("older", ask("pending"), 2)] },
+      {
+        type: "thread.message.updated",
+        runId: "run-1",
+        payload: { messageId: "older", role: "bot", blocks: ask("answered") },
+      },
+    );
+    expect(answered?.openRequests?.[0]?.blocks).toEqual(ask("answered"));
+  });
+
   it("shows a committed direct send as queued before its snapshot refresh returns", () => {
     const initial = snapshot([message("user-1", [{ kind: "text", text: "Continue" }], 4)]);
 

@@ -1,10 +1,21 @@
+import { plainTextFromMarkdown } from "../messages/markdown-plain.js";
 import { isSecretAskBlock } from "../runs/action-approval.js";
+import { TAKEOVER_COMPUTER_PENDING_STATE } from "../threads/thread-message-updates.js";
 
 type AskSnapshot = {
   messages: readonly {
     id: string;
     runId?: string | null;
-    blocks: readonly { kind: string; status?: string; input?: string; approvalEffectId?: string }[];
+    blocks: readonly {
+      kind: string;
+      status?: string;
+      /** A computer card's state: a settled takeover keeps its card in the chat. */
+      state?: string;
+      input?: string;
+      approvalEffectId?: string;
+      text?: string;
+      question?: string | { message: string };
+    }[];
   }[];
   run?: { id: string; status: string; userId?: string } | null;
   activeRuns?: readonly { id: string; status: string; userId?: string }[];
@@ -41,6 +52,35 @@ export function answerableAskMessageIds(
     }
   }
   return answerable;
+}
+
+/**
+ * The requests this person can answer, oldest first, each with its card's question as one plain
+ * line. The composer lists them so a card that scrolled away is still easy to find.
+ */
+export function pendingAskRequests(
+  snapshot: AskSnapshot | null,
+  userId?: string,
+): { messageId: string; text: string }[] {
+  const answerable = answerableAskMessageIds(snapshot, userId);
+  if (!snapshot || answerable.size === 0) return [];
+  return snapshot.messages.flatMap((message) => {
+    if (!answerable.has(message.id)) return [];
+    const block = message.blocks.find(
+      (candidate) =>
+        (candidate.kind === "ask" && candidate.status !== "answered") ||
+        (candidate.kind === "tool_question" && candidate.status === "pending") ||
+        (candidate.kind === "computer" && candidate.state === TAKEOVER_COMPUTER_PENDING_STATE),
+    );
+    if (!block) return [];
+    if (block.kind !== "tool_question") {
+      return [{ messageId: message.id, text: plainTextFromMarkdown(block.text ?? "") }];
+    }
+    // A tool question's message is literal text, as its card shows it, not Markdown.
+    const question = block.question;
+    const literal = typeof question === "object" ? (question.message ?? "") : "";
+    return [{ messageId: message.id, text: literal.replace(/\s+/g, " ").trim() }];
+  });
 }
 
 /** Secret requests can only be dismissed by the user of their run. */
