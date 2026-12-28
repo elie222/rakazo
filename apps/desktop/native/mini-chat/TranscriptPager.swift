@@ -20,6 +20,7 @@ struct TranscriptPager: View {
         TranscriptPage(
           chat: chat, bot: bot, movingBubble: active && flight.movingBubble,
           followLatest: !active && !departing,
+          composerGrowth: active ? flight.composerGrowth : chat.growth(for: bot.key),
           send: active ? send : .settled
         )
         .frame(width: MenuFlight.transcriptWidth, height: flight.chatHeight)
@@ -68,6 +69,7 @@ private struct TranscriptPage: View {
   let bot: Bot
   let movingBubble: Bool
   let followLatest: Bool
+  let composerGrowth: CGFloat
   let send: SendFlight
   @State private var excerptHeight: CGFloat?
 
@@ -86,7 +88,7 @@ private struct TranscriptPage: View {
       } else {
         TranscriptView(
           chat: chat, thread: thread,
-          rows: rows, send: send,
+          rows: rows, send: send, composerGrowth: composerGrowth,
           movingID: movingBubble ? chat.preview(for: bot).message?.id : nil,
           excerptHeight: excerptHeight, followLatest: followLatest
         )

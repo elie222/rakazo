@@ -185,7 +185,7 @@ it("bounds inline pictures, keeps file names and omits hidden triggers", () => {
       images: images.slice(0, 10).map((image) => image.artifactId),
       outgoing: false,
     },
-    { id: "m6", text: "notes.txt", outgoing: false },
+    { id: "m6", text: "", files: ["notes.txt"], outgoing: false },
   ]);
   expect(page.displayedSeq).toBe(6);
 });

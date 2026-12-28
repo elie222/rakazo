@@ -8,6 +8,9 @@ struct BubbleBounds: PreferenceKey {
     var composer: SwiftUI.Anchor<CGRect>?
     var field: SwiftUI.Anchor<CGRect>?
     var outgoing: SwiftUI.Anchor<CGRect>?
+    // Attachments in the composer, and where they land in the sent message.
+    var tiles: [String: SwiftUI.Anchor<CGRect>] = [:]
+    var landed: [String: SwiftUI.Anchor<CGRect>] = [:]
   }
 
   static var defaultValue: Value { Value() }
@@ -18,6 +21,8 @@ struct BubbleBounds: PreferenceKey {
     value.composer = next.composer ?? value.composer
     value.field = next.field ?? value.field
     value.outgoing = next.outgoing ?? value.outgoing
+    value.tiles.merge(next.tiles) { $1 }
+    value.landed.merge(next.landed) { $1 }
   }
 }
 
@@ -115,8 +120,12 @@ private struct PreviewPage: View {
           }
           if let message {
             ForEach(message.attachments(in: bot.key), id: \.self) { key in
-              MessageImage(chat: chat, key: key, active: !chat.showsTranscript)
+              MessageImage(
+                chat: chat, key: key, active: !chat.showsTranscript, alignment: alignment)
                 .opacity(flight.summary)
+            }
+            ForEach(Array((message.files ?? []).enumerated()), id: \.offset) { _, name in
+              FileTile(name: name).opacity(flight.summary)
             }
           }
           if !text.isEmpty {

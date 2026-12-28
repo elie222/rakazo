@@ -1,9 +1,11 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 private final class ChatPanel: NSPanel {
   override var canBecomeKey: Bool { true }
   override var canBecomeMain: Bool { false }
+  var pasteAttachments: (() -> Bool)?
 
   // The avatar crosses the boundary between the menu bar and the desktop.
   override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
@@ -18,7 +20,9 @@ private final class ChatPanel: NSPanel {
       case "a": action = #selector(NSText.selectAll(_:))
       case "c": action = #selector(NSText.copy(_:))
       case "x": action = #selector(NSText.cut(_:))
-      case "v": action = #selector(NSText.paste(_:))
+      case "v":
+        if pasteAttachments?() == true { return true }
+        action = #selector(NSText.paste(_:))
       default: action = nil
       }
       if let action, firstResponder?.tryToPerform(action, with: self) == true { return true }
@@ -52,6 +56,7 @@ final class MiniChat: NSObject, NSApplicationDelegate {
   private var wheelEnd: Task<Void, Never>?
   private var consumeMomentum = false
   private var monitors: [Any] = []
+  private var picker: NSOpenPanel?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     panel.backgroundColor = .clear
@@ -64,6 +69,7 @@ final class MiniChat: NSObject, NSApplicationDelegate {
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
     panel.acceptsMouseMovedEvents = true
     panel.isMovable = false
+    panel.pasteAttachments = { [weak self] in self?.paste() == true }
     NotificationCenter.default.addObserver(
       self, selector: #selector(screenChanged(_:)),
       name: NSApplication.didChangeScreenParametersNotification, object: nil)
@@ -85,17 +91,32 @@ final class MiniChat: NSObject, NSApplicationDelegate {
     }
   }
 
+  // An attachment overfills the pipe many times. Never hold up a frame for the reader.
+  private static let output = DispatchQueue(label: "output", qos: .userInitiated)
+
   private static func emit(_ action: Action) {
-    guard var data = try? JSONEncoder().encode(action) else { return }
-    data.append(0x0a)
-    do { try FileHandle.standardOutput.write(contentsOf: data) } catch { NSApp.terminate(nil) }
+    output.async {
+      guard var data = try? JSONEncoder().encode(action) else { return }
+      data.append(0x0a)
+      do {
+        try FileHandle.standardOutput.write(contentsOf: data)
+      } catch {
+        DispatchQueue.main.async { NSApp.terminate(nil) }
+      }
+    }
   }
 
   private func receive(_ update: Update) {
-    if chat == nil, case .roster(let bots, let labels) = update.event, !bots.isEmpty {
-      let chat = Conversation(session: update.session, bots: bots, labels: labels, emit: Self.emit)
+    if chat == nil, case .roster(let bots, let labels, let rules) = update.event, !bots.isEmpty {
+      let chat = Conversation(
+        session: update.session, bots: bots, labels: labels, rules: rules, emit: Self.emit)
       chat.onStageChange = { [weak self] stage in self?.refresh(stage) }
       chat.onReturnToTray = { [weak self] in self?.restoreTray() }
+      chat.onPickFiles = { [weak self] in self?.pickFiles() }
+      chat.onFocus = { [weak self] in
+        // Focus selects the whole draft, and the next key would replace it.
+        (self?.panel.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
+      }
       self.chat = chat
       // Building the panel takes several frames. Do it before the first click.
       place(under: Anchor(x: 0, y: 0, width: 0, height: 0), chat: chat)
@@ -103,11 +124,13 @@ final class MiniChat: NSObject, NSApplicationDelegate {
     }
     guard let chat, chat.session == update.session else { return }
     switch update.event {
-    case .roster(let bots, let labels):
-      chat.roster(bots, labels: labels)
+    case .roster(let bots, let labels, let rules):
+      chat.roster(bots, labels: labels, rules: rules)
     case .toggle(let bounds):
       if chat.stage != .chat { place(under: bounds, chat: chat) }
       chat.toggle()
+      // Clicking the icon asks for the chat, so typing goes to it. A preview never takes focus.
+      if chat.stage == .chat { panel.makeKey() }
     case .restored(let nonce):
       guard pendingRestore == nonce, chat.stage == .hidden else { return }
       pendingRestore = nil
@@ -125,8 +148,11 @@ final class MiniChat: NSObject, NSApplicationDelegate {
       chat.receiveImage(key, data: data)
     case .sent(let id, let nonce, let seq):
       chat.sent(botId: id, nonce: nonce, seq: seq)
-    case .error(let id, let nonce, let message, let older):
-      chat.failed(botId: id, nonce: nonce, message: message, older: older)
+    case .uploaded(let nonce, let artifactId):
+      chat.uploaded(nonce: nonce, artifactId: artifactId)
+    case .error(let id, let nonce, let message, let older, let imageRefused):
+      chat.failed(
+        botId: id, nonce: nonce, message: message, older: older, imageRefused: imageRefused)
     }
   }
 
@@ -225,6 +251,7 @@ final class MiniChat: NSObject, NSApplicationDelegate {
     paintLink = nil
     if stage == .hidden {
       panel.ignoresMouseEvents = true
+      picker?.cancel(nil)
       wheelEnd?.cancel()
       for monitor in monitors { NSEvent.removeMonitor(monitor) }
       monitors.removeAll()
@@ -286,18 +313,70 @@ final class MiniChat: NSObject, NSApplicationDelegate {
         chat?.dismiss()
         return true
       }
+      // Return sends. Hold Shift for a new line, as in the main window.
+      if panel.isKeyWindow, [36, 76].contains(event.keyCode), event.modifierFlags.contains(.shift),
+        let editor = panel.firstResponder as? NSTextView, !editor.hasMarkedText()
+      {
+        editor.insertNewlineIgnoringFieldEditor(nil)
+        return true
+      }
     case .scrollWheel:
       if let chat, event.window === panel { return scroll(event, chat: chat) }
     default:
       if event.window === panel && bubble.contains(NSEvent.mouseLocation) {
         panel.makeKey()
         chat?.engageTranscript(
-          focus: NSEvent.mouseLocation.y < bubble.minY + MenuFlight.composerInset)
-      } else if !anchor.contains(NSEvent.mouseLocation) {
+          focus: NSEvent.mouseLocation.y < bubble.minY + (chat?.flight.composerInset ?? 0))
+      } else if picker == nil, !anchor.contains(NSEvent.mouseLocation) {
         chat?.dismiss()
       }
     }
     return false
+  }
+
+  private func paste() -> Bool {
+    guard let chat else { return false }
+    let key = chat.active.key
+    guard chat.canAttach(key) else { return false }
+    let board = NSPasteboard.general
+    let files =
+      board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+      as? [URL] ?? []
+    if !files.isEmpty {
+      chat.attach(files.map(AttachmentSource.file), to: key)
+      return true
+    }
+    // Office apps add a picture of copied text. The text is what people mean to paste.
+    guard board.availableType(from: [.string]) == nil,
+      let type = board.availableType(from: [.png, .init(UTType.jpeg.identifier), .tiff]),
+      let picture = board.data(forType: type)
+    else { return false }
+    chat.attach([.picture(picture)], to: key)
+    return true
+  }
+
+  private func pickFiles() {
+    guard picker == nil, let chat else { return }
+    let key = chat.active.key
+    let picker = NSOpenPanel()
+    picker.allowsMultipleSelection = true
+    picker.allowedContentTypes = chat.rules.contentTypes
+    picker.level = panel.level
+    self.picker = picker
+    // The file list needs an active app. Give that role back once it closes.
+    let previous = NSWorkspace.shared.frontmostApplication
+    NSApp.activate()
+    picker.begin { [weak self] response in
+      guard let self else { return }
+      self.picker = nil
+      if let previous, NSApp.isActive {
+        NSApp.yieldActivation(to: previous)
+        previous.activate(from: .current)
+      }
+      guard chat.stage != .hidden else { return }
+      panel.makeKey()
+      if response == .OK { chat.attach(picker.urls.map(AttachmentSource.file), to: key) }
+    }
   }
 
   private func scroll(_ event: NSEvent, chat: Conversation) -> Bool {
@@ -314,19 +393,20 @@ final class MiniChat: NSObject, NSApplicationDelegate {
     let bounds = bubble
     guard swipe.tracking || bounds.contains(point) else { return false }
     let y = bounds.maxY - point.y
+    let flight = chat.flight
     // Controls follow the finger. History keeps NSScrollView's configured direction.
     let region: PanelSwipe.Region
     if chat.showsTranscript {
       if y < MenuFlight.chatHeader {
         region = .header
-      } else if y < bounds.height - MenuFlight.chatFooter
+      } else if y < bounds.height - flight.footer
         && abs(point.x - bounds.midX) < MenuFlight.transcriptWidth / 2
       {
         region = .history
       } else {
         region = .background
       }
-    } else if y >= MenuFlight.previewHeader && y < bounds.height - MenuFlight.composerInset {
+    } else if y >= MenuFlight.previewHeader && y < bounds.height - flight.composerInset {
       region = .preview
     } else {
       region = .background

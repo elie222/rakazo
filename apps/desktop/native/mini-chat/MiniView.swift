@@ -37,12 +37,13 @@ private struct MiniPanel: View, Animatable {
         TimelineView(.animation(paused: departure == nil)) { tick in
           let send =
             departure.map { SendFlight(elapsed: tick.date.timeIntervalSince($0.start)) } ?? .settled
-          contents(send)
+          let flight = flight.releasing(departure, at: send)
+          contents(send, flight: flight)
+            .modifier(SheetArrival(flight: flight, top: top, iconOffset: origin.x))
             .onChange(of: send.progress == 1 ? departure?.nonce : nil) { _, done in
               if let done, chat.departure?.nonce == done { chat.finishSend() }
             }
         }
-        .modifier(SheetArrival(flight: flight, top: top, iconOffset: origin.x))
         .allowsHitTesting(chat.stage.visible)
       }
       .overlay(alignment: .top) {
@@ -55,7 +56,7 @@ private struct MiniPanel: View, Animatable {
       }
   }
 
-  private func contents(_ send: SendFlight) -> some View {
+  private func contents(_ send: SendFlight, flight: MenuFlight) -> some View {
     ZStack(alignment: .top) {
       ZStack(alignment: .top) {
         Color.clear
@@ -75,19 +76,23 @@ private struct MiniPanel: View, Animatable {
       .overlayPreferenceValue(BubbleBounds.self) { bounds in
         TravelingBubble(chat: chat, flight: flight, bounds: bounds)
       }
-      ReplyBar(chat: chat, send: send)
+      let composerHeight = MenuFlight.composerHeight + flight.composerGrowth
+      ReplyBar(chat: chat, send: send, height: composerHeight)
         .animation(chat.reduceMotion ? nil : .easeOut(duration: 0.16), value: chat.thread?.key)
-        .frame(width: flight.width - 20, height: MenuFlight.composerHeight)
+        .frame(width: flight.width - 20, height: composerHeight)
         .transformAnchorPreference(key: BubbleBounds.self, value: .bounds) { $0.composer = $1 }
-        .offset(y: flight.composerTop)
+        // Switching bots fades between composers of different heights. Keep their
+        // lower edges together.
+        .frame(height: MenuFlight.maxHeight, alignment: .bottom)
+        .offset(y: flight.composerTop + composerHeight - MenuFlight.maxHeight)
         .opacity(flight.composer)
         .allowsHitTesting(chat.stage.subscribed)
         .disabled(!chat.stage.subscribed)
         .accessibilityHidden(!chat.stage.subscribed)
     }
     .overlayPreferenceValue(BubbleBounds.self) { bounds in
-      if let text = chat.departure?.message.text {
-        SendBubble(flight: send, bounds: bounds, text: text, top: flight.bubbleTop)
+      if let departure = chat.departure {
+        SendBubble(flight: send, bounds: bounds, departure: departure, top: flight.bubbleTop)
       }
     }
   }
