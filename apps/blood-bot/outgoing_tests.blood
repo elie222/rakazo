@@ -1,0 +1,39 @@
+namespace bloodbot
+
+test "only a current draft owner can discard, once, in the original side chat" {
+    let s=State {signed:true,bot:"writer",space:"home"}
+    s.settings.me=std.json.Value.parse(r#"{"userId":"me"}"#)?
+    s.side.id="side"
+    s.rows.push(std.json.Value.parse(r#"{"id":"m","runId":"r","role":"bot","blocks":[{"kind":"ask","approvalEffectId":"effect","status":"pending","actions":[{"id":"deny"},{"id":"allow"}],"outgoingDraft":{"source":"Mail","values":{"kind":"email","to":"a@example.test","body":"First\n\nLast","subject":"Hello"}}}]}"#)?)
+    s.waiting.insert("r")
+    s.questions.owners.insert("r","other")
+    assert !outgoing_action(mut s,"outgoing-discard:m:0")
+    s.questions.owners.insert("r","me")
+    assert outgoing_action(mut s,"outgoing-edit:m:0")
+    assert !outgoing_action(mut s,"outgoing-send:m:0")
+    outgoing_input(mut s.questions.draft,"outgoing-line:0","Updated")
+    assert outgoing_action(mut s,"outgoing-review:m:0")
+    let values=std.json.Value.parse(outgoing_values(s.questions.draft,.Null))?
+    assert field(values,"body")=="Updated\n\nLast"
+    assert !outgoing_action(mut s,"outgoing-always:m:0")
+    s.questions.draft.block="older snapshot"
+    assert !outgoing_action(mut s,"outgoing-send:m:0")
+    assert s.questions.draft.key.is_empty() && s.out.is_empty()
+    assert outgoing_action(mut s,"outgoing-discard:m:0")
+    assert !outgoing_action(mut s,"outgoing-discard:m:0")
+    let args=get(std.json.Value.parse(s.out[0].body)?,"json")
+    assert field(args,"sideThreadId")=="side" && field(args,"answer")=="deny" && field(args,"approvalEffectId")=="effect"
+    s.waiting=Set.new()
+    assert !outgoing_action(mut s,"outgoing-send:m:0")
+}
+
+test "only supported copy fields are submitted and public reply targets stay fixed" {
+    let d=Outgoing {kind:"email",to:"a@example.test",cc:"copy@example.test",bcc:"private@example.test",lines:["Hello"]}
+    let draft=std.json.Value.parse(r#"{"keys":{"cc":"cc"}}"#)?
+    let values=std.json.Value.parse(outgoing_values(d,draft))?
+    assert field(values,"cc")==d.cc && get(values,"bcc").is_null()
+    d.kind="post"
+    let post=std.json.Value.parse(r#"{"values":{"replyTo":"original"}}"#)?
+    let edited=std.json.Value.parse(outgoing_values(d,post))?
+    assert field(edited,"replyTo")=="original" && get(edited,"to").is_null()
+}

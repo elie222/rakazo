@@ -55,6 +55,7 @@ bash "$root/apps/desktop/scripts/bundle-menu-chat.sh" "$bundle"
 xcrun swiftc -O -swift-version 5 "$root/apps/blood-bot/ProtectedInput.swift" -o "$bundle/MacOS/rakazo-protected-input"
 codesign --force --sign - "$bundle/MacOS/rakazo-protected-input"
 (cd "$root" && pnpm exec esbuild packages/core/scripts/blood-protected-input.mts --platform=node --conditions=development --bundle --outfile="$bundle/Resources/protected-input.cjs")
+(cd "$root" && pnpm exec esbuild packages/core/scripts/blood-draft.mts --bundle --platform=node --conditions=development --target=node24 --outfile="$bundle/Resources/draft.cjs")
 (cd "$root" && pnpm exec esbuild packages/core/scripts/blood-bot-routine-time.mts --bundle --platform=node --target=node24 --outfile="$bundle/Resources/routine-time.cjs")
 node "$root/apps/desktop/scripts/build-native-call.mjs" "$bundle/Resources/live-call.cjs"
 # An ordinary client can build without a release descriptor. Never keep an old

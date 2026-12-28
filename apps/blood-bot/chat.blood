@@ -182,6 +182,8 @@ priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
                 computer_card(mut v,s,t,row,block,max)
             } else if !user && kind=="tool_question" {
                 question_card(mut v,s,t,row,block,max)
+            } else if !user && kind=="ask" && !get(block,"outgoingDraft").is_null() {
+                outgoing_card(mut v,s,t,row,block,j,max)
             } else if kind=="ask" {
                 if !undo_card(mut v,s,t,row,block,j,max) {choices(mut v,t,s,row,block,max)}
             } else if !user && (kind=="mcp_approval" || kind=="app_connect") {
