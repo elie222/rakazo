@@ -252,6 +252,7 @@ it("still bounds a hosted provider's wait for response headers", async () => {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const { port } = server.address() as AddressInfo;
+  vi.resetModules();
   const { reliableModelStream } = await import("./pi-runtime-stream.js");
   const model: Model<Api> = {
     provider: "openai",
