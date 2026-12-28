@@ -109,16 +109,19 @@ export function tokenizeShell(input: string): TokenizedShell {
   const inspectArithmetic = (expr: ArithmeticExpression | undefined, source: string): boolean => {
     if (!expr) return false;
     switch (expr.type) {
-      case "ArithmeticBinary":
-        return inspectArithmetic(expr.left, source) || inspectArithmetic(expr.right, source);
+      case "ArithmeticBinary": {
+        const left = inspectArithmetic(expr.left, source);
+        const right = inspectArithmetic(expr.right, source);
+        return left || right;
+      }
       case "ArithmeticUnary":
         return inspectArithmetic(expr.operand, source);
-      case "ArithmeticTernary":
-        return (
-          inspectArithmetic(expr.test, source) ||
-          inspectArithmetic(expr.consequent, source) ||
-          inspectArithmetic(expr.alternate, source)
-        );
+      case "ArithmeticTernary": {
+        const test = inspectArithmetic(expr.test, source);
+        const consequent = inspectArithmetic(expr.consequent, source);
+        const alternate = inspectArithmetic(expr.alternate, source);
+        return test || consequent || alternate;
+      }
       case "ArithmeticGroup":
         return inspectArithmetic(expr.expression, source);
       case "ArithmeticWord":

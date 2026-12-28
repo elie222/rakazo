@@ -172,6 +172,8 @@ describe("classifyShellCommand", () => {
     "(rm -rf /)",
     'echo "${x:-$(rm -rf /)}"',
     'echo "$(( $(rm -rf /) + 1 ))"',
+    'echo "$(( $(true) + $(rm -rf /) ))"',
+    'echo "$(( $(true) ? 1 : $(rm -rf /) ))"',
     "cat <(rm -rf /)",
     "cat <<EOF\n$(rm -rf /)\nEOF",
   ])("hard-blocks catastrophic command: %s", (command) => {
