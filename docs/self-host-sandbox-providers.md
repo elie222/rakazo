@@ -212,6 +212,11 @@ save are lost. The home, temporary files and caches all count, except a mounted 
 the bot at 85% of the limit and you at 90%, whether the limit comes from this setting or from the
 namespace's `LimitRange`.
 
+When a node stops answering, Kubernetes removes its computers one minute after marking the node lost.
+The next start uses another node and the last saved files. A computer with a mounted home waits for its
+node instead: if the node is gone for good, first make sure it is powered off, then run
+`kubectl delete node <name>`.
+
 ### Mounted home (optional)
 
 A bot can finish its reply while its computer is still saving a large workspace. Without a
