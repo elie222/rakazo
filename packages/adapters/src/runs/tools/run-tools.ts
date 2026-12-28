@@ -129,7 +129,9 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
         await ctx.trust.receivedOutsideMessage(),
       );
       if (refused) return call.finish({ error: refused });
-      return call.finish(await readUsage(ctx.deps.prisma, ctx.fleetRun, input.data));
+      return call.finish(
+        await readUsage(ctx.deps.prisma, ctx.deps.secretStore, ctx.fleetRun, input.data),
+      );
     },
   ],
   ...macAppTools.map(({ name }) => [name, macAppTool] as const),
