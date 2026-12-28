@@ -136,6 +136,7 @@ priv fn open_thread(mut s:State,id:str,side:str) {
     s.browser=AppBrowser {}
     s.pins=.Null
     s.reacting=false
+    s.handoff = ""
     s.members = .Null
     s.mentioning=false
     s.mention = draft.mention.clone()
@@ -233,7 +234,14 @@ priv fn progress(mut s: State, event: std.json.Value) {
 }
 
 priv fn reset_session(mut s:State) {
-    s = State { schedules:s.schedules.clone(), helper_labels:s.helper_labels.clone(), host:s.host.clone(), voice_policy:s.voice_policy.clone(), cloud:s.cloud, origin:s.origin.clone(), access:s.access.clone(), reactions:s.reactions.clone(), workspace_apps:s.workspace_apps.clone(), approval_modes:s.approval_modes.clone(), builtin_tools:s.builtin_tools.clone(), dark: s.dark, generation: s.generation+1, serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone() }
+    s = State {
+        event_labels:s.event_labels.clone(), meeting_labels:s.meeting_labels.clone(), schedules:s.schedules.clone()
+        helper_labels:s.helper_labels.clone(), host:s.host.clone(), voice_policy:s.voice_policy.clone()
+        cloud:s.cloud, origin:s.origin.clone(), access:s.access.clone()
+        reactions:s.reactions.clone(), workspace_apps:s.workspace_apps.clone(), approval_modes:s.approval_modes.clone()
+        builtin_tools:s.builtin_tools.clone(), dark: s.dark, generation: s.generation+1
+        serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone()
+    }
 }
 
 priv fn update(mut s: State, e: Event) -> bool {
@@ -577,6 +585,12 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.mention = ""
     } else if action == "unquote" {
         s.reply = ""
+    } else if action.starts_with("handoff:") {
+        s.handoff=if action==s.handoff {""} else {action.clone()}
+    } else if action.starts_with("child:") {
+        let id=std.text.strip_prefix(action,"child:") ?? ""
+        if !active_child(s,id) {return false}
+        open_chat(mut s,id)
     } else if action.starts_with("options:") {
         let id = std.text.strip_prefix(action, "options:") ?? ""
         s.reacting=false

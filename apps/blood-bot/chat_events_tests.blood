@@ -1,0 +1,26 @@
+namespace bloodbot
+
+test "child links require an active bot in the current roster, including after a roster refresh" {
+    let s=State {}
+    s.bots=std.json.Value.parse(r#"[{"id":"first"},{"id":"old","archivedAt":"yesterday"}]"#)?
+    assert active_child(s,"first")
+    assert !active_child(s,"unknown")
+    assert !active_child(s,"old")
+    s.bots=.Null
+    assert !update(mut s,Event {action:"child:first",value:"",status:0})
+    assert s.bot.is_empty()
+}
+
+test "handoffs identify current members without exposing departed bot ids" {
+    let people=std.json.Value.parse(r#"[{"botId":"a","name":"Scout"},{"botId":"b","name":"Writer"}]"#)?
+    assert handoff_name(people,"b")=="Writer"
+    assert handoff_name(people,"removed")=="Bot"
+}
+
+test "generated labels survive sign out and do not reinterpret names" {
+    let s=State {}
+    s.event_labels=std.json.Value.parse(r#"{"routine_event":{"ended":["Before "," after"]}}"#)?
+    reset_session(mut s)
+    let block=std.json.Value.parse(r#"{"kind":"routine_event","change":"ended","name":"$& {name}"}"#)?
+    assert event_label(s.event_labels,block)=="Before $& {name} after"
+}

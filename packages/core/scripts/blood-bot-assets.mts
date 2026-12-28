@@ -39,6 +39,7 @@ import { illustratedAvatar } from "../src/avatars/illustrated-avatar.ts";
 import { CALL_CLIENT_NONCE_PREFIX } from "../src/calls/call-nonce.ts";
 import { ENDPOINT_SILENCE_MS } from "../src/calls/voice-timing.ts";
 import { humanizeToolName } from "../src/integrations/app-catalog.ts";
+import { CHAT_EVENTS } from "../src/messages/chat-events.ts";
 import {
   CRON_FREQ_LABELS,
   CRON_FREQS,
@@ -83,6 +84,7 @@ const schedules = CRON_FREQS.map((freq) => {
 });
 await writeFile(`${process.argv[2]}/schedules.json`, JSON.stringify(schedules));
 
+await writeFile(`${process.argv[2]}/chat-events.json`, JSON.stringify(CHAT_EVENTS));
 await writeFile(`${process.argv[2]}/reactions.json`, JSON.stringify(MESSAGE_REACTIONS));
 
 // Blood can reuse an existing connection without asking for a secret. Evaluate

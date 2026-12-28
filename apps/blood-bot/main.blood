@@ -23,6 +23,7 @@ priv struct State {
     side:SideChat=SideChat {}, side_drafts:Map<str,str>=Map.new()
     undo:ChatUndo=ChatUndo {}
     approval_modes:std.json.Value = .Null
+    event_labels:std.json.Value=.Null, handoff:str=""
     meeting_labels:std.json.Value=.Null
     builtin_tools:std.json.Value = .Null, open_path:str=""
     recovery:Recovery=Recovery {}
@@ -205,6 +206,8 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     s.approval_modes=std.json.Value.parse(std.bytes.to_str(modes.view_of()) ?? "") ?? {return 5}
     let voice=std.sys.Fs.read("$resources/voice.json") ?? {return 5}
     s.voice_policy=std.json.Value.parse(std.bytes.to_str(voice.view_of()) ?? "") ?? {return 5}
+    let events=std.sys.Fs.read("$resources/chat-events.json") ?? {return 5}
+    s.event_labels=std.json.Value.parse(std.bytes.to_str(events.view_of()) ?? "") ?? {return 5}
     let meetings=std.sys.Fs.read("$resources/meetings.json") ?? {return 5}
     s.meeting_labels=std.json.Value.parse(std.bytes.to_str(meetings.view_of()) ?? "") ?? {return 5}
     let tools=std.sys.Fs.read("$resources/tools.json") ?? {return 5}
