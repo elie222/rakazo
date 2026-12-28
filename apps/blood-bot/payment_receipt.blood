@@ -1,16 +1,34 @@
 namespace bloodbot
 
+// Alternating inclusive starts and exclusive ends of letter/number ranges.
+priv fn receipt_word(edges:std.json.Value,code:u64)->bool {
+    let lo=0u64
+    let hi=edges.len()
+    while lo<hi {
+        let mid=lo+(hi-lo)/2
+        let edge=(edges.at(mid) ?? .Null).as_u64() ?? {return false}
+        if edge<=code {lo=mid+1} else {hi=mid}
+    }
+    lo%2==1
+}
+
 // A merchant line must not look like a total supplied by the card.
 priv fn receipt_item(name:str,labels:std.json.Value)->bool {
-    let value=name.trim().lower()
+    let start=0u64
+    while start<name.len() {
+        let ch=std.text.decode_char(name,start)
+        // Match JavaScript trimStart, including BOM but excluding NEXT LINE.
+        if ch.c!=65279 && (!std.text.is_whitespace(ch.c) || ch.c==133) {break}
+        start+=ch.len
+    }
+    let value=name[start..name.len()].lower()
     if value.is_empty() {return false}
     for label in [field(labels,"total"),field(labels,"buttonAmount")] {
         let prefix=label.lower()
         if prefix.is_empty() || !value.starts_with(prefix) {continue}
         if value.len()==prefix.len() {return false}
-        let bytes:[u8]=value
-        let next=bytes[prefix.len()]
-        if !(next>=97 && next<=122 || next>=48 && next<=57) {return false}
+        let next=std.text.decode_char(value,prefix.len()).c
+        if !receipt_word(get(labels,"wordEdges"),next.to_u64()) {return false}
     }
     true
 }
@@ -51,7 +69,7 @@ priv fn payment_receipt(mut v:ui.View<Msg>,t:Theme,labels:std.json.Value,receipt
 }
 
 test "merchant items cannot stand in for generated receipt labels" {
-    let labels=std.json.Value.parse(r#"{"total":"Total","buttonAmount":"On the button"}"#)?
-    for name in ["TOTAL"," total due","On the button: pay","Total—order"] {assert !receipt_item(name,labels)}
-    for name in ["Totally Oats","Total2","Gift"] {assert receipt_item(name,labels)}
+    let labels=std.json.Value.parse(r#"{"total":"Total","buttonAmount":"On the button","wordEdges":[48,58,97,123,233,234,19968,40960]}"#)?
+    for name in ["TOTAL"," total due","On the button: pay","Total—order","　Total due","Totalः"] {assert !receipt_item(name,labels)}
+    for name in ["Totally Oats","Total2","Totalé","Total茶","Gift"] {assert receipt_item(name,labels)}
 }

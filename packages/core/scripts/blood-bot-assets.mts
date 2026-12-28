@@ -48,6 +48,7 @@ import {
 } from "../src/routines/schedule.ts";
 import {
   awayModeChoices,
+  continuesReceiptName,
   effectiveAwayMode,
   NATIVE_RECEIPT_LABELS,
   nextAwayModeForModeChange,
@@ -225,7 +226,14 @@ await writeFile(`${process.argv[2]}/tools.json`, JSON.stringify(tools));
 // Keep the native picker and its background-run defaults on the same policy as the web.
 const modes = ApprovalModeSchema.options;
 const approvals = new Map<string, object>();
-approvals.set("receipt", NATIVE_RECEIPT_LABELS);
+// Blood's Alphabetic property includes combining marks. Generate the same
+// letter/number boundaries used by receiptItems, once per build.
+const wordEdges: number[] = [];
+for (let code = 0; code <= 0x10ffff; code++) {
+  const inWord = continuesReceiptName(String.fromCodePoint(code));
+  if (inWord !== (wordEdges.length % 2 === 1)) wordEdges.push(code);
+}
+approvals.set("receipt", { ...NATIVE_RECEIPT_LABELS, wordEdges });
 for (const mode of modes) {
   for (const stored of [...modes, undefined]) {
     for (const available of [false, true]) {
