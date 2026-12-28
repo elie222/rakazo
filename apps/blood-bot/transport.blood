@@ -8,7 +8,7 @@ priv struct Flight {
 priv struct Reader { ticket: http.ReactorTicket, body: http.BodyHandle }
 
 priv fn auth_get(path:str)->bool {
-    path=="/api/auth/capabilities" || path=="/api/auth/phone-pairing/list"
+    path=="/api/auth/capabilities" || path=="/api/auth/phone-pairing/list" || path.starts_with("/api/auth/verify-email?token=")
 }
 
 priv fn prepare(r: Request, move png:Vec<u8>, base: str, token: str, cfg: http.ClientReactorConfig) -> http.PreparedOpen fails { http.InvalidHeader, http.ClientError } {
