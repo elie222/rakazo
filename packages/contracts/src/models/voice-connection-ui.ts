@@ -174,6 +174,21 @@ export function savedVoiceTranscriptionVocabulary(
   }
 }
 
+/**
+ * The request for a provider's voices. Only a provider that marks its standard voices is asked
+ * to filter, so every other provider keeps one request and one cached list.
+ */
+export function voiceListInput(
+  catalog: VoiceCatalogEntry[],
+  provider: string,
+  scope: "account" | "space",
+  standardOnly: boolean,
+) {
+  const filters =
+    standardOnly && catalog.some((entry) => entry.id === provider && entry.standardVoices);
+  return { provider, scope, ...(filters ? { standardOnly: true } : {}) };
+}
+
 export const INCLUDED_VOICE = "included";
 
 /** The active connection can differ from the provider whose setup form is open. */

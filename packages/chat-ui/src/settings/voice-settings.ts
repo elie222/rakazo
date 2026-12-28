@@ -5,6 +5,7 @@ import type {
   VoiceModelInfo,
 } from "@rakazo/contracts";
 import { OPENAI_COMPATIBLE_PROVIDER_ID, remainingVoiceDraftEdits } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 function speechConnection(credential?: VoiceCredential) {
@@ -82,13 +83,36 @@ export function useVoiceDraft(credential?: VoiceCredential) {
   };
 }
 
-export function useVoiceChoices(voices: VoiceInfo[], provider: string, voiceId: string) {
+/**
+ * The listed voices, with a saved voice missing from them first. `lookup` finds that voice's
+ * name; it is asked once per voice, and a failure leaves the id as the label.
+ */
+export function useVoiceChoices(
+  voices: VoiceInfo[],
+  provider: string,
+  voiceId: string,
+  lookup?: () => Promise<VoiceInfo>,
+) {
   const [resolvedVoices, setResolvedVoices] = useState<Record<string, VoiceInfo>>({});
+  const lookedUp = useRef(new Set<string>());
+  const key = `${provider}:${voiceId}`;
+  const unnamed =
+    Boolean(voiceId) &&
+    voices.length > 0 &&
+    !voices.some((voice) => voice.id === voiceId) &&
+    !resolvedVoices[key];
+  useEffect(() => {
+    if (!lookup || !unnamed || lookedUp.current.has(key)) return;
+    lookedUp.current.add(key);
+    void bestEffort("look up the saved voice", lookup()).then((voice) => {
+      if (voice) setResolvedVoices((current) => ({ ...current, [key]: voice }));
+    });
+  }, [lookup, unnamed, key]);
   const choices = useMemo(() => {
     if (!voiceId || voices.some((voice) => voice.id === voiceId)) return voices;
-    const resolved = resolvedVoices[`${provider}:${voiceId}`];
+    const resolved = resolvedVoices[key];
     return [resolved ?? { id: voiceId, label: voiceId }, ...voices];
-  }, [voices, voiceId, resolvedVoices, provider]);
+  }, [voices, voiceId, resolvedVoices, key]);
   function rememberVoice(voice: VoiceInfo) {
     setResolvedVoices((current) => ({ ...current, [`${provider}:${voice.id}`]: voice }));
   }
