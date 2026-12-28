@@ -256,6 +256,8 @@ priv fn update(mut s: State, e: Event) -> bool {
         if !s.signed && !s.recovery.step.is_empty() && !s.signing {recovery_step(mut s,"");return true}
         if s.dictation.active {return dictation_action(mut s,"dictation-cancel")}
         if s.creation.saving && s.creating { return false }
+        if !s.browser.form.saving.is_empty() {return false}
+        if s.browser.form.moving {return record_action(mut s,"record-back")}
         if !s.browser.detail.saving.is_empty() {return false}
         if s.browser.detail.confirming {return detail_action(mut s,"dismiss")}
         if !s.browser.editor.page.is_empty() {return list_action(mut s,"list-cancel",.Null)}
