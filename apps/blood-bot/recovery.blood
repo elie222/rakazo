@@ -1,0 +1,172 @@
+namespace bloodbot
+
+// Held only for the current signed-out screen, separate from server capabilities.
+priv struct Recovery {step:str="",link:str="",confirm:str="",notice:str=""}
+
+priv fn recovery_step(mut s:State,step:str) {
+    s.recovery=Recovery {step:step.clone()}
+    s.access.creating=false
+    s.access.name=""
+    s.code=false
+    s.password=""
+    s.error=""
+    s.host.notice=""
+}
+
+priv fn verification_prompt(mut s:State) {
+    recovery_step(mut s,"verify")
+    if s.access.reset.is_empty() && !s.access.otp {
+        recovery_step(mut s,"")
+        s.error="Verify your email before signing in."
+    }
+}
+
+// Accept the original email link or the same server's reset landing page.
+// Never navigate to a pasted URL or forward a supplied callback destination.
+priv fn recovery_token(origin:str,raw:str,verify:bool)->str {
+    if origin.is_empty() || server_origin(origin)!=origin || raw.len()>4096 {return ""}
+    let link=raw.trim()
+    let token=""
+    if !verify && link.starts_with("$origin/api/auth/reset-password/") {
+        let parts=(std.text.strip_prefix(link,"$origin/api/auth/reset-password/") ?? "").split("?")
+        if parts.len()>2 || (parts.len()==2 && !parts[1].starts_with("callbackURL=")) {return ""}
+        token=parts[0].clone()
+    } else {
+        let path=if verify {"/api/auth/verify-email"} else {"/reset-password"}
+        let parts=(std.text.strip_prefix(link,"$origin$path?token=") ?? "").split("&")
+        if parts.len()>2 || (parts.len()==2 && !parts[1].starts_with("callbackURL=")) {return ""}
+        token=parts[0].clone()
+    }
+    if token.len()>2048 {return ""}
+    let bytes:[u8]=token
+    for i in 0..token.len() {
+        let b=bytes[i]
+        if (b>=65 && b<=90) || (b>=97 && b<=122) || (b>=48 && b<=57) || b==45 || b==95 || b==46 {continue}
+        return ""
+    }
+    token
+}
+
+priv fn recovery_action(mut s:State,key:str,prefix:str,e:Event)->bool {
+    let step=s.recovery.step
+    let verify=step=="verify"
+    if s.signing {
+        let ok=e.status==200 && (get(std.json.Value.parse(e.value) ?? .Null,"status").as_bool() ?? false)
+        if key=="reset-sent" && step=="request" {
+            s.signing=false
+            if e.status==200 {recovery_step(mut s,"reset")}
+            else {s.error="Couldn’t request a reset link. Try again."}
+        } else if key=="verified" && verify {
+            s.signing=false
+            recovery_step(mut s,if ok {"verified"} else {"verify"})
+            if !ok {s.error="Couldn’t verify this link. Request a new one."}
+        } else if key=="resent" && verify {
+            s.signing=false
+            if ok {s.recovery.notice="Check your email for a new link."}
+            else {s.error="Couldn’t send a link. Try again later."}
+        } else if key=="updated" && step=="password" {
+            s.signing=false
+            let code=field(std.json.Value.parse(e.value) ?? .Null,"code")
+            if ok {recovery_step(mut s,"updated")}
+            else if code=="INVALID_TOKEN" {
+                recovery_step(mut s,"reset")
+                s.error="This link is invalid or expired. Request a new one."
+            } else {s.error="Couldn’t update your password. Try a different password or request a new link."}
+        } else {return false}
+        return true
+    }
+    if key=="change-email" {recovery_step(mut s,"");return true}
+    if !s.access.password || s.checking {return false}
+    if key=="forgot-form" && !s.access.reset.is_empty() {recovery_step(mut s,"request");return true}
+    if key=="reset-link" && step=="request" {recovery_step(mut s,"reset");return true}
+    if key=="forgot" && !s.access.reset.is_empty() && (step=="request" || step.is_empty()) {
+        if !s.email.contains("@") {s.error="Enter your email address.";return true}
+        recovery_step(mut s,"request")
+        s.signing=true
+        let body="\"email\":${quote(s.email.trim())},\"redirectTo\":${quote(s.access.reset)}"
+        s.out.push(Request {key:"${prefix}reset-sent",path:"/api/auth/request-password-reset",body:"{$body}",space:""})
+        return true
+    }
+    if key=="resend" && verify && s.email.contains("@") {
+        recovery_step(mut s,"verify")
+        s.signing=true
+        s.out.push(Request {key:"${prefix}resent",path:"/api/auth/send-verification-email",body:"{\"email\":${quote(s.email.trim())}}",space:""})
+        return true
+    }
+    if key=="use-link" && (verify || step=="reset") {
+        let token=recovery_token(s.origin,s.recovery.link,verify)
+        s.recovery.link=""
+        s.recovery.notice=""
+        if token.is_empty() {s.error="Paste the original email link for this server.";return true}
+        if verify {
+            s.signing=true
+            s.error=""
+            s.out.push(Request {key:"${prefix}verified",path:"/api/auth/verify-email?token=$token",body:"",space:""})
+        } else {
+            recovery_step(mut s,"password")
+            s.recovery.link=token.clone()
+        }
+        return true
+    }
+    if key=="set-password" && step=="password" && !s.recovery.link.is_empty() {
+        if s.password.is_empty() {s.error="Enter a new password.";return true}
+        if s.password!=s.recovery.confirm {s.error="Passwords do not match.";return true}
+        let body="{\"token\":${quote(s.recovery.link)},\"newPassword\":${quote(s.password)}}"
+        s.password=""
+        s.recovery.confirm=""
+        s.error=""
+        s.signing=true
+        s.out.push(Request {key:"${prefix}updated",path:"/api/auth/reset-password",body,space:""})
+        return true
+    }
+    false
+}
+
+priv fn masked(value:str)->str {
+    let mask=""
+    for i in 0..std.text.char_count(value) {mask.push("•")}
+    mask
+}
+
+priv fn recovery_title(step:str)->str {
+    match step {
+        "verify" => "Verify your email"
+        "request" => "Reset your password"
+        "reset" => "Use a reset link"
+        "password" => "Choose a new password"
+        "updated" => "Password updated"
+        "verified" => "Email verified"
+        _ => "Blood Bot"
+    }
+}
+
+priv fn recovery_view(mut v:ui.View<Msg>,s:State,t:Theme) {
+    let step=s.recovery.step
+    if step=="updated" || step=="verified" {
+        button(mut v,t,"change-email","Back to sign in",true)
+        return
+    }
+    if step=="request" {
+        v.field("email","Email",s.email,spec(mut v,t),|move x:str| {Msg {key:"email",label:move x}})
+        v.on_key(.Enter,ui.Mods {},click("forgot","Send password reset link"))
+        button(mut v,t,"forgot","Send password reset link",true)
+        button(mut v,t,"reset-link","I have a reset link",false)
+    } else if step=="password" {
+        v.field("password","New password",masked(s.password),spec(mut v,t),|move x:str| {Msg {key:"password",label:move x}})
+        v.field("confirm","Confirm password",masked(s.recovery.confirm),spec(mut v,t),|move x:str| {Msg {key:"confirm",label:move x}})
+        v.on_key(.Enter,ui.Mods {},click("set-password","Reset password"))
+        button(mut v,t,"set-password","Reset password",true)
+        button(mut v,t,"forgot-form","Request a new link",false)
+    } else {
+        let verify=step=="verify"
+        if !s.email.is_empty() {text(mut v,"email",elide(mut v,s.email,310.0,14.0),14.0,0,t.ink)}
+        detail_text(mut v,t,"hint",if s.recovery.notice.is_empty() {"Open the link in your email or paste it here."} else {s.recovery.notice})
+        v.field("link",if verify {"Verification link"} else {"Password reset link"},masked(s.recovery.link),spec(mut v,t),|move x:str| {Msg {key:"email-link",label:move x}})
+        let label=if verify {"Verify email"} else {"Continue"}
+        v.on_key(.Enter,ui.Mods {},click("use-link",label))
+        button(mut v,t,"use-link",label,true)
+        if verify {button(mut v,t,"resend","Resend verification email",false)}
+        else {button(mut v,t,"forgot-form","Request a new link",false)}
+    }
+    button(mut v,t,"change-email","Back to sign in",false)
+}

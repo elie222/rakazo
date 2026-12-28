@@ -4,6 +4,10 @@
 
 The macOS app uses Blood’s native UI and Metal. It talks to the same Rakazo API as the other clients. You can create bots, chat, connect apps and take control of a bot’s remote computer.
 
+Open a helper in chat to see its task, progress and report. **Stop helper** stops that background task while the chat keeps running.
+
+![A running helper in Blood](../../docs/screenshots/native/blood-helper.png)
+
 Press **⌘K** to search chats, actions, Spaces and settings. The account menu opens Lists, Artifacts and archived chats, plus Dashboard, Mail and Calendar when enabled in Labs. Hover over a chat for its menu. Click a message to reply, copy, pin or react.
 
 ![Blood Bot showing account approval settings and a tool rule](../../docs/screenshots/native/blood-approvals.png)
@@ -54,7 +58,15 @@ Open a record to follow **Linked records** and see the ten most recent entries u
 ![Creating a list in Blood](../../docs/screenshots/native/blood-new-list.png)
 ![Editing a field in Blood](../../docs/screenshots/native/blood-schema.png)
 
-Open a list to add a record or click an existing record to edit it. Blood supports text, numbers, dates, checkboxes, single and multiple selections, email addresses, phone numbers and URLs. Editing a record preserves relationships and calendar fields.
+Choose **Board** on a list with a single-choice field. The board uses the saved grouping field or the first single-choice field. Choose the arrows on a card to move it. Search hides empty columns.
+
+![Packing checklist grouped by status](../../docs/screenshots/native/blood-board.png)
+
+Search within a list or add a record. To undo a deletion, choose **Show deleted**, open the deleted record and choose **Restore record**.
+
+![Searching list records](../../docs/screenshots/native/blood-record-search.png)
+
+Blood supports text, numbers, dates, checkboxes, single and multiple selections, email addresses, phone numbers and URLs. Editing a record preserves relationships and calendar fields.
 
 ![Editing a list record in Blood](../../docs/screenshots/native/blood-list-fields.png)
 
@@ -100,13 +112,18 @@ Open **Blood Bot.app** or run `pnpm blood-bot:cloud` to choose Rakazo Cloud or e
 
 ![Choosing a server in Blood Bot](../../docs/screenshots/native/blood-servers.png)
 
-Blood reads the selected server’s sign-in options. Where available, choose **Create account**, **Send a sign-in code** or **Send password reset link**. Complete email verification and password resets in your browser. The local demo discards new accounts when it closes.
+Blood reads the selected server’s sign-in options. Where available, choose **Create account**, **Send a sign-in code** or **Forgot password?**. To verify your email or reset your password in Blood, copy the original link from your email and paste it into the form for the same server. You can also open the link in your browser. The local demo discards new accounts when it closes.
+
+![Email verification](../../docs/screenshots/native/blood-verify-email.png)
+![Password reset](../../docs/screenshots/native/blood-reset-password.png)
 
 ![Creating an account on the local server](../../docs/screenshots/native/blood-register.png)
 
 ## Pages
 
-Open a page from **Chat details** and choose **Read page**. The Mac reader shows the saved page, including its images. Changes inside this preview stay in the window. Open the browser for live lists and page actions.
+Open a page from **Chat details** and choose **Read page**. The Mac reader shows the saved page, including its images. The published version can read linked lists and refresh them when records change. Review each proposed change in the Mac confirmation sheet. Cancelling leaves the list unchanged. Drafts and older versions stay disconnected. Use the browser for other page actions and edits that cannot fit in the confirmation sheet.
+
+![A published page with a live list](../../docs/screenshots/native/blood-page-live.png)
 
 Use **Ask for revision** on a comment to request a draft. The owner can choose **Preview draft** and close the preview to reveal **Publish draft**. Publishing requires confirmation.
 
@@ -121,7 +138,7 @@ In **Settings → Computers**, review paired phones or sign one out. **Revoke al
 
 ![Managing a paired phone in Blood Bot](../../docs/screenshots/native/blood-phones.png)
 
-Blood still has gaps. Cloud mode opens the web app for live page interactions, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Desktop control shortcuts still require Electron.
+Blood still has gaps. Cloud mode opens the web app for other page actions and provider sign-in. The browser uses its own session. The disposable local demo does not send you to a cloud account. Desktop control shortcuts still require Electron.
 
 Run `blood test` from this directory for offline tests, including generated retry histories using Blood’s `verify` package.
 
@@ -151,6 +168,7 @@ Choose **Sign in with demo account**. The launcher starts a temporary database a
 - `pnpm blood-bot:verify --region` checks preview, cancellation and explicit send with a synthetic image in place of the macOS picker.
 - `pnpm blood-bot:verify --routine-edit` checks one-time scheduling and changing or clearing a recurring end date with disposable routines.
 - `pnpm blood-bot:verify --side-chat` checks draft recovery and reopens a saved question against a disposable API.
+- `bash apps/blood-bot/local.sh --verify --recovery` uses the verification app and an in-memory mailbox to test registration, email verification, password reset and sign-in.
 - After building the verification app, `bash apps/blood-bot/local.sh --verify --choose-server` tests server selection against a disposable local API.
 - `pnpm blood-bot:showcase --never-ask` runs a scripted demo with simulated Gmail and a test computer.
 - `pnpm blood-bot:cloud` connects to a real Rakazo account. Actions can change data and incur charges. It starts signed out and uses macOS curl. HTTP is restricted to loopback.
@@ -181,3 +199,15 @@ To include [Exact](../exact/), follow its setup instructions, leave port 3100 fr
 export EXACT_MAC_BIN="$(find "$PWD/apps/exact/target/clients" -path '*/MacOS/Rakazo Exact' -type f -print -quit)"
 pnpm blood-bot:benchmark --exact
 ```
+
+## Protected requests
+
+For a login, code, card or contact request, choose **Provide securely**. Review the destination in the Mac dialog before submitting. For a login, turn off **Save to Vault** to use it once. **Cancel** closes the dialog and leaves the request open. **Dismiss request** declines it. Changing chats closes the dialog.
+
+![Protected chat request](../../docs/screenshots/native/blood-secure-request.png)
+
+## Menu bar chat
+
+On Apple silicon with macOS 26 or later, turn on **Menu bar chat for this Space** in **Settings → General**. Click the menu bar icon to read and reply to a bot. Message previews are optional and start off. Signing out or switching Spaces turns both settings off.
+
+![Menu bar chat with a sample conversation](../../docs/screenshots/native/menu-chat.png)

@@ -1,0 +1,39 @@
+namespace bloodbot
+
+test "stop targets the saved helper’s group once and never stops the chat" {
+    let s=State {signed:true,space:"team",bot:"group",busy:true}
+    s.members=std.json.Value.parse(r#"[{"botId":"writer"}]"#)?
+    s.helper_labels=std.json.Value.parse(r#"{"prefix":"subagent:","marker":"stopped"}"#)?
+    s.rows.push(std.json.Value.parse(r#"{"id":"saved","botId":"writer","role":"bot","blocks":[{"kind":"subagent","status":"running"}]}"#)?)
+    s.rows.push(std.json.Value.parse(r#"{"id":"subagent:a","botId":"writer","role":"bot","blocks":[{"kind":"subagent","status":"running"}]}"#)?)
+    s.rows.push(std.json.Value.parse(r#"{"id":"done","botId":"writer","role":"bot","blocks":[{"kind":"subagent","status":"completed"}]}"#)?)
+    assert !helper_action(mut s,"helper-stop:done",0,.Null)
+    assert !helper_action(mut s,"helper-stop:subagent:a",0,.Null)
+    assert helper_action(mut s,"helper-stop:saved",0,.Null)
+    assert !helper_action(mut s,"helper-stop:saved",0,.Null)
+    assert s.out.len()==1 && s.out[0].path=="/rpc/threads/stopHelper" && s.out[0].space=="team"
+    assert s.out[0].body==r#"{"json":{"groupId":"group","messageId":"saved"}}"#
+    assert helper_action(mut s,"helper-stopped:saved",403,.Null)
+    assert s.busy && !s.error.is_empty() && s.out[1].path=="/rpc/threads/get"
+    assert helper_action(mut s,"helper-stop:saved",0,.Null)
+    clear_history(mut s)
+    assert !helper_action(mut s,"helper-stopped:saved",200,.Null)
+}
+
+test "only a failed helper with the shared stop marker is stopped" {
+    let labels=std.json.Value.parse(r#"{"marker":"cancelled"}"#)?
+    assert helper_status(labels,std.json.Value.parse(r#"{"status":"failed","result":"cancelled"}"#)?)=="stopped"
+    assert helper_status(labels,std.json.Value.parse(r#"{"status":"completed","result":"cancelled"}"#)?)=="done"
+    assert helper_status(labels,std.json.Value.parse(r#"{"status":"failed","result":"timeout"}"#)?)=="failed"
+}
+
+test "a side helper can only be stopped in the active conversation after the snapshot arrives" {
+    let s=State {signed:true,space:"team",bot:"writer",previewing:true}
+    s.side.id="notes"
+    s.helper_labels=std.json.Value.parse(r#"{"prefix":"subagent:"}"#)?
+    s.rows.push(std.json.Value.parse(r#"{"id":"card","botId":"writer","role":"bot","blocks":[{"kind":"subagent","status":"running"}]}"#)?)
+    assert !helper_action(mut s,"helper-stop:card",0,.Null)
+    s.previewing=false
+    assert helper_action(mut s,"helper-stop:card",0,.Null)
+    assert s.out[0].body==r#"{"json":{"botId":"writer","sideThreadId":"notes","messageId":"card"}}"#
+}

@@ -1,0 +1,26 @@
+namespace bloodbot
+
+test "skip a single owned image in a side chat and retain its acknowledgment across page updates" {
+    let s=State {signed:true,bot:"a",space:"space"}
+    s.side.id="side"
+    s.settings.me=std.json.Value.parse(r#"{"userId":"me"}"#)?
+    s.rows.push(std.json.Value.parse(r#"{"id":"m","author":{"id":"me"},"role":"user","blocks":[{"kind":"image","artifactId":"one"},{"kind":"image","artifactId":"two"},{"kind":"file","artifactId":"file"},{"kind":"image","artifactId":"old","skipModel":true}]}"#)?)
+    s.rows.push(std.json.Value.parse(r#"{"id":"n","author":{"id":"other"},"role":"user","blocks":[{"kind":"image","artifactId":"one"}]}"#)?)
+    assert !skip_image(mut s,skip_key("m","old"))
+    assert !skip_image(mut s,skip_key("m","file"))
+    assert !skip_image(mut s,skip_key("n","one"))
+    let key=skip_key("m","one")
+    assert update(mut s,Event {action:"image-skip:$key",status:0,value:""})
+    assert !skip_image(mut s,key)
+    assert s.out.len()==1 && s.out[0].space=="space" && s.out[0].path=="/rpc/threads/skipImage"
+    assert s.out[0].body==r#"{"json":{"botId":"a","sideThreadId":"side","messageId":"m","artifactId":"one"}}"#
+    assert update(mut s,Event {action:s.out[0].key.clone(),status:403,value:""})
+    assert !s.error.is_empty() && skip_image(mut s,key)
+    assert update(mut s,Event {action:s.out[1].key.clone(),status:200,value:r#"{"json":{"ok":true}}"#})
+    assert s.skips.saved.contains(key) && !skip_image(mut s,key)
+    assert !s.skips.saved.contains(skip_key("m","two"))
+    assert update(mut s,Event {action:"0/live",status:200,value:r#"{"json":{"seq":10,"type":"thread.message.updated","payload":{"role":"user","messageId":"m","blocks":[{"kind":"image","artifactId":"two","skipModel":true}]}}}"#})
+    assert !skip_image(mut s,skip_key("m","two"))
+    clear_history(mut s)
+    assert !s.skips.saved.contains(key)
+}

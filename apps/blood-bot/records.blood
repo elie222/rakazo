@@ -2,7 +2,7 @@ namespace bloodbot
 
 priv struct RecordCell {text:str="", items:Vec<str>=[], dirty:bool=false}
 priv struct RecordForm {
-    active:bool=false, id:str="", cells:Vec<RecordCell>=[], saving:str="", picker:Option<u64>=.None
+    moving:bool=false, active:bool=false, id:str="", cells:Vec<RecordCell>=[], saving:str="", picker:Option<u64>=.None
 }
 
 // Relations and calendar columns live outside the values patch.
@@ -107,13 +107,14 @@ priv fn record_action(mut s:State,key:str)->bool {
     }
     let columns=get(s.browser.selected,"fields")
     if !s.browser.form.active {
+        if key.starts_with("record-move:") {return board_move(mut s,key)}
         if key!="record-new" && !key.starts_with("record-edit:") {return false}
         if !editable_list(s.browser.selected) {return false}
         let row=std.json.Value.Null
         if key!="record-new" {
             let i=std.num.parse_u64(std.text.strip_prefix(key,"record-edit:") ?? "") ?? {return false}
             row=(s.browser.rows.at(i) ?? {return false}).clone()
-            if field(row,"id").is_empty() {return false}
+            if field(row,"id").is_empty() || !get(row,"archivedAt").is_null() {return false}
         }
         let cells:Vec<RecordCell>=[]
         for i in 0..columns.len() {
@@ -125,7 +126,13 @@ priv fn record_action(mut s:State,key:str)->bool {
         return true
     }
     if key=="record-cancel" {s.browser.form=RecordForm {};s.error="";return true}
-    if s.browser.form.picker is .Some(i) {return record_pick(mut s.browser,key,i)}
+    if s.browser.form.picker is .Some(i) {
+        if !s.browser.form.moving {return record_pick(mut s.browser,key,i)}
+        if key=="record-back" {s.browser.form=RecordForm {};return true}
+        if !record_pick(mut s.browser,key,i) {return false}
+        s.browser.form.picker=.Some(i)
+        return record_save(mut s)
+    }
     if key=="record-save" {return record_save(mut s)}
     let parts=key.split(":")
     if parts.len()<2 {return false}
@@ -227,6 +234,7 @@ priv fn record_picker(mut v:ui.View<Msg>,t:Theme,col:std.json.Value,cell:RecordC
 
 priv fn record_form(mut v:ui.View<Msg>,b:AppBrowser,t:Theme) {
     let columns=get(b.selected,"fields")
+    if b.form.moving && !b.form.saving.is_empty() {detail_text(mut v,t,"saving","Saving…");return}
     if b.form.picker is .Some(i) {record_picker(mut v,t,columns.at(i) ?? .Null,b.form.cells[i]);return}
     for i in 0..columns.len() {
         let col=columns.at(i) ?? .Null

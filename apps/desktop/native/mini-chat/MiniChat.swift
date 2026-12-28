@@ -40,6 +40,14 @@ final class MiniChat: NSObject, NSApplicationDelegate {
   private let panel = ChatPanel(
     contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
     backing: .buffered, defer: false)
+  #if NATIVE_MENU_CHAT
+  private var statusItem: ChatStatusItem?
+  private var covered = false {
+    didSet { statusItem?.cover(covered) }
+  }
+  #else
+  private var covered = false
+  #endif
   private let menuBar = MenuBarAppearance()
   private var chat: Conversation?
   private var anchor = NSRect.zero
@@ -47,7 +55,6 @@ final class MiniChat: NSObject, NSApplicationDelegate {
   private var hideTask: Task<Void, Never>?
   private var paintLink: CADisplayLink?
   private var firstTick = false
-  private var covered = false
   private var pendingRestore: String?
   private var wheelEnd: Task<Void, Never>?
   private var consumeMomentum = false
@@ -85,7 +92,7 @@ final class MiniChat: NSObject, NSApplicationDelegate {
     }
   }
 
-  private static func emit(_ action: Action) {
+  private static func emit(_ action: some Encodable) {
     guard var data = try? JSONEncoder().encode(action) else { return }
     data.append(0x0a)
     do { try FileHandle.standardOutput.write(contentsOf: data) } catch { NSApp.terminate(nil) }
@@ -97,6 +104,9 @@ final class MiniChat: NSObject, NSApplicationDelegate {
       chat.onStageChange = { [weak self] stage in self?.refresh(stage) }
       chat.onReturnToTray = { [weak self] in self?.restoreTray() }
       self.chat = chat
+      #if NATIVE_MENU_CHAT
+      statusItem = ChatStatusItem(session: update.session, emit: Self.emit)
+      #endif
       // Building the panel takes several frames. Do it before the first click.
       place(under: Anchor(x: 0, y: 0, width: 0, height: 0), chat: chat)
       return

@@ -42,10 +42,13 @@ priv fn clear_history(mut s: State) {
     region_discard(mut s)
     s.previewing = false
     s.takeover=Takeover {}
+    s.undo=ChatUndo {}
     s.reading=Reading {}
     s.last_spoken=""
+    s.helpers=Helpers {}
     s.rows.clear()
     s.summary=ReactionSummary {}
+    s.skips=ImageSkips {}
     s.older = ""
     s.replies.clear()
     s.failed = ""
@@ -133,6 +136,7 @@ priv fn open_thread(mut s:State,id:str,side:str) {
     s.browser=AppBrowser {}
     s.pins=.Null
     s.reacting=false
+    s.handoff = ""
     s.members = .Null
     s.mentioning=false
     s.mention = draft.mention.clone()
@@ -230,7 +234,14 @@ priv fn progress(mut s: State, event: std.json.Value) {
 }
 
 priv fn reset_session(mut s:State) {
-    s = State { schedules:s.schedules.clone(), host:s.host.clone(), voice_policy:s.voice_policy.clone(), cloud:s.cloud, origin:s.origin.clone(), access:s.access.clone(), reactions:s.reactions.clone(), workspace_apps:s.workspace_apps.clone(), approval_modes:s.approval_modes.clone(), builtin_tools:s.builtin_tools.clone(), dark: s.dark, generation: s.generation+1, serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone() }
+    s = State {
+        event_labels:s.event_labels.clone(), meeting_labels:s.meeting_labels.clone(), schedules:s.schedules.clone()
+        helper_labels:s.helper_labels.clone(), host:s.host.clone(), voice_policy:s.voice_policy.clone()
+        cloud:s.cloud, origin:s.origin.clone(), access:s.access.clone()
+        reactions:s.reactions.clone(), workspace_apps:s.workspace_apps.clone(), approval_modes:s.approval_modes.clone()
+        builtin_tools:s.builtin_tools.clone(), dark: s.dark, generation: s.generation+1
+        serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone()
+    }
 }
 
 priv fn update(mut s: State, e: Event) -> bool {
@@ -248,12 +259,18 @@ priv fn update(mut s: State, e: Event) -> bool {
     if e.status==0 && (action.starts_with("call-") || (action=="dismiss" && s.call.session!=0)) {return call_action(mut s,action)}
     if action.starts_with("speak:") && e.status!=401 {return reading_response(mut s,e)}
     let data = get(std.json.Value.parse(e.value) ?? .Null, "json")
+    if action.starts_with("page-list:") && e.status!=401 {return page_list_result(mut s,action,e.status,data)}
     if s.signed && e.status!=401 && remote_action(mut s,action,data,e.status) {return true}
     if action == "sidebar" { s.sidebar = !s.sidebar; return true }
     if action == "search" {s.sidebar=true; s.activity=Activity {}; s.search = !s.search; s.query = ""; return true }
     if action == "dismiss" {
+        if !s.signed && !s.recovery.step.is_empty() && !s.signing {recovery_step(mut s,"");return true}
         if s.dictation.active {return dictation_action(mut s,"dictation-cancel")}
         if s.creation.saving && s.creating { return false }
+        if !s.browser.form.saving.is_empty() {return false}
+        if s.browser.form.moving {return record_action(mut s,"record-back")}
+        if !s.browser.detail.saving.is_empty() {return false}
+        if s.browser.detail.confirming {return detail_action(mut s,"dismiss")}
         if !s.browser.editor.page.is_empty() {return list_action(mut s,"list-cancel",.Null)}
         if s.browser.calendar.active {
             if !s.browser.saving.is_empty() {return false}
@@ -274,7 +291,7 @@ priv fn update(mut s: State, e: Event) -> bool {
     if action == "theme" { s.menu="";s.dark = !s.dark; return true }
     if action == "focus" {
         if s.signed {
-            if !s.browser.app.is_null() {read_workspace(mut s)}
+            if !s.browser.app.is_null() && !s.browser.detail.confirming {read_workspace(mut s)}
             activity_read(mut s)
             read_side_chats(mut s)
             rpc(mut s,"pref:me","me","")
@@ -289,16 +306,29 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.out.push(Request { key: "bye", path: "/api/auth/sign-out", body: "{}", space: "" })
         return true
     }
+    if action.starts_with("undo:") && e.status==0 && !a.starts_with(prefix) {return undo_start(mut s,std.text.strip_prefix(action,"undo:") ?? "")}
+    if action.starts_with("undone:") && a.starts_with(prefix) {return undo_result(mut s,std.text.strip_prefix(action,"undone:") ?? "",e.status,data)}
     if action=="region-remove" && s.sending is .None {s.point=Region {};return true}
     if action.starts_with("region:") {return region_result(mut s,action,e)}
+    if action.starts_with("helper-") {return helper_action(mut s,action,e.status,data)}
     if action=="read-aloud" || action=="allow-reading" || action=="stop-reading" {return reading_action(mut s,action)}
     if action=="dictate" || action.starts_with("dictation-") {return dictation_action(mut s,action)}
     if action=="send" && s.dictation.active {return false}
+    if action.starts_with("protected:") && e.status==0 && !a.starts_with(prefix) {return protected_start(mut s,std.text.strip_prefix(action,"protected:") ?? "")}
+    if action.starts_with("protected-saved:") && a.starts_with(prefix) {return protected_saved(mut s,action,e.status)}
     if action.starts_with("side-") {return side_action(mut s,action,data,e.status)}
     if action.starts_with("phones-") {return phone_response(mut s,action,e)}
     if action.starts_with("takeover-") {return takeover_action(mut s,action,data,e.status)}
+    if action.starts_with("record-archived:") {return record_archive_result(mut s,action,data,e.status)}
     if action.starts_with("record-read:") {return record_response(mut s,action,data,e.status)}
     if action.starts_with("mail-boxes:") || action.starts_with("mail-sent:") {return mail_result(mut s,action,data,e.status)}
+    if action.starts_with("image-skip:") && !a.starts_with(prefix) {
+        return skip_image(mut s,std.text.strip_prefix(action,"image-skip:") ?? "")
+    }
+    if action.starts_with("image-saved:") && a.starts_with(prefix) {
+        let ok=e.status==200 && (get(data,"ok").as_bool() ?? false)
+        return image_saved(mut s,std.text.strip_prefix(action,"image-saved:") ?? "",ok)
+    }
     if action == "bye" { return false }
     if action == "reconnect" {
         if !s.connected { refresh(mut s) }
@@ -555,6 +585,12 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.mention = ""
     } else if action == "unquote" {
         s.reply = ""
+    } else if action.starts_with("handoff:") {
+        s.handoff=if action==s.handoff {""} else {action.clone()}
+    } else if action.starts_with("child:") {
+        let id=std.text.strip_prefix(action,"child:") ?? ""
+        if !active_child(s,id) {return false}
+        open_chat(mut s,id)
     } else if action.starts_with("options:") {
         let id = std.text.strip_prefix(action, "options:") ?? ""
         s.reacting=false
@@ -609,6 +645,11 @@ priv fn update(mut s: State, e: Event) -> bool {
             s.call.turn.sent=false
             return call_finish(mut s,"")
         }
+        if kind=="thread.message.updated" && field(get(data,"payload"),"role")=="user" {
+            track_skips(mut s,get(data,"payload"))
+            refresh(mut s)
+            return true
+        }
         if kind == "thread.progress" { progress(mut s, data) }
         else if kind == "run.started" { s.busy = true }
         else if kind == "thread.message.created" {
@@ -627,7 +668,7 @@ priv fn update(mut s: State, e: Event) -> bool {
             refresh(mut s)
             rpc(mut s, "list", "spaces/list", "")
         }
-        else if kind.starts_with("run.") || kind.starts_with("thread.message.") || kind=="computer.takeover.requested" || kind=="computer.takeover.released" {
+        else if kind=="thread.subagent" || kind.starts_with("run.") || kind.starts_with("thread.message.") || kind=="computer.takeover.requested" || kind=="computer.takeover.released" {
             refresh(mut s)
             if kind == "run.completed" || kind == "run.cancelled" || kind == "run.failed" { rpc(mut s, "list", "spaces/list", "") }
             return false
@@ -671,6 +712,6 @@ priv fn track_run(mut s:State,active:std.json.Value) {
     let id=field(active,"id")
     let phase=field(active,"status")
     if phase=="waiting_input" {let _=s.waiting.insert(id.clone())}
-    if phase=="running" {s.questions.owners.insert(id,field(active,"userId"))}
+    if phase=="running" || phase=="waiting_input" {s.questions.owners.insert(id,field(active,"userId"))}
     if phase=="running" || phase=="queued" || phase=="leased" {s.busy=true}
 }

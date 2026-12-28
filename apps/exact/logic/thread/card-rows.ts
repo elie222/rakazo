@@ -3,6 +3,7 @@ import { isImportSetupVerifiable } from "@rakazo/core/import-setup";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import {
   cloudAgentHttpsUrl,
+  HELPER_LABELS,
   helperCardState,
   isPendingTakeoverComputer,
   outgoingDraftPresentation,
@@ -122,13 +123,14 @@ export function helperRow(
 ): CardRow {
   const { stopped, failed, body } = helperCardState(block);
   const running = block.status === "running";
+  const state = running ? "running" : stopped ? "stopped" : failed ? "failed" : "done";
   return {
     kind: "helper",
     text: block.name,
     detail: block.task,
     body,
-    state: running ? "running" : stopped ? "stopped" : failed ? "failed" : "done",
-    note: running ? "Running" : stopped ? "Stopped" : failed ? "Failed" : "Completed",
+    state,
+    note: HELPER_LABELS[state],
     options: running && stoppable ? [option(STOP, "Stop")] : [],
   };
 }
@@ -249,38 +251,4 @@ export function peerRow(line: PeerLabel, avatar: Row["avatar"]): CardRow {
     body: peer,
     avatar,
   };
-}
-
-const ROUTINE_CHANGE: Record<string, (name: string) => string> = {
-  created: (name) => `Created routine "${name}"`,
-  updated: (name) => `Updated routine "${name}"`,
-  enabled: (name) => `Enabled routine "${name}"`,
-  disabled: (name) => `Disabled routine "${name}"`,
-  deleted: (name) => `Deleted routine "${name}"`,
-  ended: (name) => `Routine "${name}" ended`,
-};
-
-/** The one line a block that only reports something reads as, "" for one that reads as nothing. */
-export function eventLine(block: MessageBlock, memberName: (botId: string) => string): string {
-  switch (block.kind) {
-    case "routine_event":
-      return ROUTINE_CHANGE[block.change]?.(block.name) ?? "";
-    case "child_bot":
-      return block.status === "archived"
-        ? `${block.name} archived`
-        : block.status === "deleted"
-          ? `${block.name} deleted`
-          : block.name;
-    case "handoff":
-      return `${memberName(block.toBotId)} ← ${memberName(block.fromBotId)}: ${block.text}`;
-    default:
-      return "";
-  }
-}
-
-/** Whether a helper card can be stopped from here: a background helper's saved card. */
-export function helperStoppable(message: LiveThreadMessage, kind: string): boolean {
-  return (
-    kind === "bot" && !message.id.startsWith("subagent:") && !message.id.startsWith("progress:")
-  );
 }

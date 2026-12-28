@@ -1,0 +1,57 @@
+namespace bloodbot
+
+priv fn protected_fixture()->State {
+    let s=State {signed:true,bot:"writer",space:"home",connected:true,draft:"Ordinary draft"}
+    s.settings.me=std.json.Value.parse(r#"{"userId":"alice"}"#) ?? .Null
+    let _=update(mut s,Event {action:"0/snapshot",status:200,value:r#"{"json":{"threadId":"thread","cursor":5,"activeRuns":[{"id":"run","status":"waiting_input","userId":"alice"}],"messages":[{"id":"request","role":"bot","runId":"run","blocks":[{"kind":"ask","input":"secret","text":"Sign in","status":"pending"}]}]}}"#})
+    s.out.clear()
+    move s
+}
+
+test "only the waiting owner can answer the current protected request" {
+    let s=protected_fixture()
+    s.settings.me=std.json.Value.parse(r#"{"userId":"bob"}"#)?
+    assert !protected_start(mut s,"request")
+    s.settings.me=std.json.Value.parse(r#"{"userId":"alice"}"#)?
+    assert update(mut s,Event {action:"protected:request",status:0,value:""})
+    assert !protected_start(mut s,"request")
+    s.space="other"
+    assert !protected_result(mut s,r#"{"type":"answer","payload":{"answer":"fixture"}}"#)
+    s.space="home"
+    s.side.id="another"
+    assert !protected_current(s)
+    s.side.id=""
+    s.rows[0]=std.json.Value.parse(r#"{"id":"request","role":"bot","runId":"run","blocks":[{"kind":"ask","input":"secret","text":"Different site","status":"pending"}]}"#)?
+    assert !protected_current(s)
+    assert s.out.is_empty()
+}
+
+test "a one-use login never enters a draft, retry or error" {
+    let s=protected_fixture()
+    assert protected_start(mut s,"request")
+    assert protected_result(mut s,r#"{"type":"answer","payload":{"answer":"","fields":[{"label":"Password","value":"fixture","hidden":true}],"remember":false,"botId":"wrong"}}"#)
+    assert s.out.len()==1 && s.out[0].path=="/rpc/threads/answer" && s.out[0].space=="home"
+    let body=get(std.json.Value.parse(s.out[0].body)?,"json")
+    assert field(body,"botId")=="writer" && field(body,"messageId")=="request" && field(body,"runId")=="run"
+    assert get(body,"remember").as_bool()==.Some(false) && get(body,"fields").len()==1
+    assert !protected_result(mut s,r#"{"type":"answer","payload":{"answer":"fixture"}}"#)
+    let key=s.out[0].key.clone()
+    assert !key.contains("fixture")
+    s.out.clear()
+    assert update(mut s,Event {action:key,status:400,value:r#"{"json":{"message":"fixture"}}"#})
+    assert !s.error.is_empty() && !s.error.contains("fixture")
+    assert s.draft=="Ordinary draft" && s.sent_payload.is_empty()
+    assert s.out.len()==1 && s.out[0].path=="/rpc/threads/get"
+}
+
+test "cancelling a protected form differs from dismissing its request" {
+    let s=protected_fixture()
+    assert protected_start(mut s,"request")
+    assert protected_result(mut s,r#"{"type":"cancel"}"#)
+    assert s.out.is_empty()
+    assert protected_start(mut s,"request")
+    assert protected_result(mut s,r#"{"type":"answer","payload":{"answer":"","dismiss":true}}"#)
+    assert s.out.len()==1 && s.out[0].body.contains(r#""dismiss":true"#)
+    reset_session(mut s)
+    assert s.questions.form.id.is_empty() && s.out.is_empty()
+}

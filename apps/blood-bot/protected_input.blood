@@ -1,0 +1,118 @@
+namespace bloodbot
+
+// Keep only the public question in view state. The dialog never receives a bearer.
+priv struct ProtectedForm {
+    id:str="",run:str="",session:u64=0,scope:str="",block:str="",saving:bool=false,unavailable:bool=false
+}
+
+priv fn protected_owned(s:State,row:std.json.Value,block:std.json.Value)->bool {
+    let run=field(row,"runId")
+    let owner=s.questions.owners.lookup(run) ?? ""
+    s.signed && !s.previewing && !owner.is_empty() && owner==field(s.settings.me,"userId") &&
+        field(row,"role")=="bot" && s.waiting.contains(run) && field(block,"kind")=="ask" &&
+        field(block,"input")=="secret" && field(block,"approvalEffectId").is_empty() &&
+        field(block,"status")!="answered" && !(get(block,"expired").as_bool() ?? false)
+}
+
+priv fn protected_question(s:State,id:str)->ProtectedForm {
+    if id.is_empty() || s.bot.is_empty() || s.space.is_empty() || s.call.session!=0 || s.dictation.active {return ProtectedForm {}}
+    for row in s.rows {
+        if field(row,"id")!=id {continue}
+        let blocks=get(row,"blocks")
+        for i in 0..blocks.len() {
+            let block=blocks.at(i) ?? .Null
+            if !protected_owned(s,row,block) {continue}
+            let parts:Vec<str>=[s.origin.clone(),s.space.clone(),s.chat_id.clone(),thread_target(s),field(s.settings.me,"userId"),"${s.account}","${s.generation}"]
+            return ProtectedForm {id:id.clone(),run:field(row,"runId"),scope:std.json.encode(parts),block:block.encode()}
+        }
+    }
+    ProtectedForm {}
+}
+
+priv fn protected_start(mut s:State,id:str)->bool {
+    if !s.questions.form.id.is_empty() {return false}
+    let form=protected_question(s,id)
+    if form.id.is_empty() {return false}
+    s.serial+=1
+    form.session=s.serial
+    s.questions.form=move form
+    s.error=""
+    true
+}
+
+priv fn protected_current(s:State)->bool {
+    let current=protected_question(s,s.questions.form.id)
+    !current.id.is_empty() && current.run==s.questions.form.run && current.scope==s.questions.form.scope && current.block==s.questions.form.block
+}
+
+priv fn protected_failed(mut s:State)->bool {
+    s.questions.form=ProtectedForm {unavailable:true}
+    s.error="Couldn’t complete secure input. Try again."
+    true
+}
+
+priv fn protected_result(mut s:State,line:str)->bool {
+    if s.questions.form.saving || !protected_current(s) {return false}
+    let event=std.json.Value.parse(line) ?? {return protected_failed(mut s)}
+    if field(event,"type")=="cancel" {s.questions.form=ProtectedForm {};return true}
+    let payload=get(event,"payload")
+    let answer=get(payload,"answer").as_str() ?? {return protected_failed(mut s)}
+    if field(event,"type")!="answer" {return protected_failed(mut s)}
+    let args="${thread_target(s)},\"runId\":${quote(s.questions.form.run)},\"messageId\":${quote(s.questions.form.id)},\"answer\":${quote(answer)}"
+    let fields=get(payload,"fields")
+    if get(payload,"dismiss").as_bool() ?? false {
+        if !answer.is_empty() || !fields.is_null() {return protected_failed(mut s)}
+        args.push(",\"dismiss\":true")
+    } else if fields.is_array() && fields.len()>0 && answer.is_empty() {
+        args.push(",\"fields\":${fields.encode()}")
+        if !(get(payload,"remember").as_bool() ?? true) {args.push(",\"remember\":false")}
+    } else if answer.is_empty() || !fields.is_null() {return protected_failed(mut s)}
+    s.questions.form.saving=true
+    rpc(mut s,"protected-saved:${s.questions.form.session}","threads/answer",args)
+    true
+}
+
+priv fn protected_saved(mut s:State,key:str,status:u64)->bool {
+    if !s.questions.form.saving || key!="protected-saved:${s.questions.form.session}" {return false}
+    s.questions.form=ProtectedForm {}
+    if status<200 || status>=300 {s.error="Couldn’t submit this answer."}
+    refresh(mut s)
+    true
+}
+
+priv fn protected_read(mut s:State,mut c:CallPipe)->bool {
+    let buf=std.bytes.Bytes.with_capacity(4096)
+    let result=try c.child.read_stdout_within(mut buf,0)
+    if result is .Err(err) {
+        if err.kind is .TimedOut {return false}
+        return protected_failed(mut s)
+    }
+    if buf.len()==0 {return protected_failed(mut s)}
+    for byte in buf.view_of() {
+        if byte==10 {return protected_result(mut s,std.text.from_utf8(c.line) ?? "")}
+        if c.line.len()>=65536 {return protected_failed(mut s)}
+        c.line.push(byte)
+    }
+    false
+}
+
+priv fn protected_pump(mut s:State,mut pipes:Vec<CallPipe>)->bool needs {std.sys.Process,std.sys.Fs} {
+    if s.questions.form.id.is_empty() && pipes.is_empty() {return false}
+    let changed=false
+    if !s.questions.form.saving && !protected_current(s) {
+        s.questions.form=ProtectedForm {}
+        changed=true
+    }
+    let old=std.mem.replace(mut pipes,Vec.new_linear<CallPipe>())
+    for c in move old {
+        if c.session==s.questions.form.session && !protected_read(mut s,mut c) {pipes.push_linear(move c)}
+        else {c.child.close_stdin();c.child.abort();changed=true}
+    }
+    if pipes.is_empty() && !s.questions.form.id.is_empty() && !s.questions.form.saving {
+        if verified_native_bundle(app_bundle()).is_empty() {return protected_failed(mut s)}
+        let .Some(c)=call_launch(s.questions.form.session,false,"protected-input.cjs") else {return protected_failed(mut s)}
+        if !call_write(mut c,"{\"block\":${s.questions.form.block}}") {c.child.abort();return protected_failed(mut s)}
+        pipes.push_linear(move c)
+    }
+    changed
+}

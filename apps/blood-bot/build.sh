@@ -7,6 +7,7 @@ picker="$PWD/RegionPicker.swift"
 assets=$root/packages/core/scripts/blood-bot-assets.mts
 audio="$PWD/live-audio"
 page="$PWD/PageReader.swift"
+page_lists="$PWD/PageLists.swift"
 mobile="$root/apps/mobile/modules/rakazo-live-audio/ios"
 audio_sources=("$mobile/LiveSpeechPlayer.swift" "$mobile/PCM16.swift" "$audio/LiveAudio.swift")
 bundle="$PWD/build/Blood Bot.app/Contents"
@@ -40,13 +41,20 @@ codesign --force --sign - "$helper"
 xcrun swiftc -O -swift-version 5 "$reader" -o "$bundle/MacOS/rakazo-read-aloud"
 codesign --force --sign - "$bundle/MacOS/rakazo-read-aloud"
 (cd "$root" && pnpm exec tsx packages/page-kit/scripts/blood-page.mts "$bundle/Resources/page.json")
-xcrun swiftc -O -swift-version 5 "$page" -o "$bundle/MacOS/rakazo-page"
+if [[ ${1:-} == --verify || ${1:-} == --verify-host ]]; then
+  (cd "$root" && pnpm exec tsx packages/page-kit/scripts/verify-blood-lists.mts "$bundle/Resources/page.json")
+fi
+xcrun swiftc -O -swift-version 5 "$page" "$page_lists" -o "$bundle/MacOS/rakazo-page"
 codesign --force --sign - "$bundle/MacOS/rakazo-page"
 xcrun swiftc -O -swift-version 5 "${audio_sources[@]}" "$audio/main.swift" \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$audio/Info.plist" \
   -o "$bundle/MacOS/rakazo-live-audio"
 codesign --force --sign - "$bundle/MacOS/rakazo-live-audio"
 bash "$root/apps/blood-bot/bundle-node.sh" "$bundle"
+bash "$root/apps/desktop/scripts/bundle-menu-chat.sh" "$bundle"
+xcrun swiftc -O -swift-version 5 "$root/apps/blood-bot/ProtectedInput.swift" -o "$bundle/MacOS/rakazo-protected-input"
+codesign --force --sign - "$bundle/MacOS/rakazo-protected-input"
+(cd "$root" && pnpm exec esbuild packages/core/scripts/blood-protected-input.mts --platform=node --conditions=development --bundle --outfile="$bundle/Resources/protected-input.cjs")
 (cd "$root" && pnpm exec esbuild packages/core/scripts/blood-bot-routine-time.mts --bundle --platform=node --target=node24 --outfile="$bundle/Resources/routine-time.cjs")
 node "$root/apps/desktop/scripts/build-native-call.mjs" "$bundle/Resources/live-call.cjs"
 # An ordinary client can build without a release descriptor. Never keep an old
@@ -64,3 +72,6 @@ fi
 blood build -o "$bundle/MacOS/BloodBot"
 codesign --force --sign - "${bundle%/Contents}"
 codesign --verify --strict --deep "${bundle%/Contents}"
+if [[ ${1:-} == --verify || ${1:-} == --verify-host ]]; then
+  "$bundle/MacOS/rakazo-node" "$root/apps/blood-bot/tests/protected-caller.cjs" "$bundle/MacOS/rakazo-protected-input"
+fi
