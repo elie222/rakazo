@@ -1,0 +1,30 @@
+namespace bloodbot
+
+test "meetings discard stale responses and require explicit Space sharing" {
+    let s=State {signed:true,bot:"one"}
+    s.inspector.open=true
+    assert !meeting_action(mut s,"inspect-meetings",.Null)
+    s.inspector.profile=std.json.Value.parse(r#"{"meetingsEnabled":true}"#)?
+    assert meeting_action(mut s,"inspect-meetings",.Null)
+    let first=s.inspector.detail.meetings.pending.clone()
+    let rows=std.json.Value.parse(r#"{"enabled":true,"meetings":[{"id":"m","transcriptAvailable":true}]}"#)?
+    assert meeting_action(mut s,first,rows)
+    assert meeting_action(mut s,"inspect-meeting-open:0",.Null)
+    let old=s.inspector.detail.meetings.pending.clone()
+    assert meeting_action(mut s,"inspect-back",.Null)
+    let transcript=std.json.Value.parse(r#"{"turns":[],"artifactAvailable":false}"#)?
+    assert !meeting_action(mut s,old,transcript)
+    assert s.inspector.detail.meetings.transcript.is_null()
+    let fresh=s.inspector.detail.meetings.pending.clone()
+    assert meeting_action(mut s,fresh,rows)
+    assert meeting_action(mut s,"inspect-meeting-open:0",.Null)
+    let request=s.inspector.detail.meetings.pending.clone()
+    assert meeting_action(mut s,request,transcript)
+    let before=s.out.len()
+    assert meeting_action(mut s,"inspect-meeting-share",.Null)
+    assert s.out.len()==before
+    assert meeting_action(mut s,"inspect-meeting-share",.Null)
+    assert s.out[before].path=="/rpc/meetings/shareTranscript"
+    assert !meeting_action(mut s,"inspect-meeting-delete",.Null)
+    assert meeting_offset(3723000)=="1:02:03"
+}

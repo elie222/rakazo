@@ -25,6 +25,7 @@ fi
 mkdir -p "$bundle/MacOS" "$bundle/Resources"
 (cd "$root" && pnpm exec tsx "$assets" "$bundle/Resources")
 cp Info.plist "$bundle/"
+(cd "$root" && pnpm exec tsx packages/i18n/scripts/blood-meetings.mts "$bundle/Resources")
 speech="$root/apps/desktop/native/speech"
 helper="$bundle/MacOS/rakazo-speech"
 xcrun swiftc -O -swift-version 5 "$speech"/*.swift \
