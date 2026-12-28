@@ -22,6 +22,7 @@ import {
   decisionModelCatalog,
   deploymentModelRole,
   deploymentPaysForReview,
+  fallbackReviewModel,
   findConnectedModelCredential,
   hasHostedModelCredits,
   hasReadyModelCredential,
@@ -32,7 +33,6 @@ import {
   listAvailablePiCatalog,
   McpOAuthBroker,
   McpOAuthDefaultClientSettings,
-  mainProviderReviewModel,
   memberHoldsUnspentCreditGrant,
   modelCredentialAuthKindsForSpace,
   modelCreditOfferings,
@@ -430,13 +430,19 @@ export function createRouterContext(deps: RouterDeps) {
             deploymentPrimary.modelId,
             { codexCatalog, allowPrivateEndpoint: deps.env.mcpAllowPrivateEndpoint },
           ));
-        // Runs then check with the main provider's small model (effectiveApprovalModel).
-        if (!ready)
-          deploymentPrimary = await mainProviderReviewModel(
+        // Runs then check with the main provider's small model or a connected decision host.
+        if (!ready) {
+          deploymentPrimary = await fallbackReviewModel(
             { prisma: deps.prisma, secretStore: deps.secrets },
             actor,
-            scope,
+            {
+              requested: scope,
+              excludeProvider: deploymentPrimary?.provider,
+              codexCatalog,
+              allowPrivateEndpoint: deps.env.mcpAllowPrivateEndpoint,
+            },
           );
+        }
       } catch (error) {
         if (!(error instanceof SecretStoreUnavailableError)) throw error;
         await bestEffort("read approval model default", Promise.reject(error));
