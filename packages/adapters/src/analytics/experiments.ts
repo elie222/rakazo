@@ -56,7 +56,8 @@ export function addExperimentTags(
 ): ProductAnalytics | undefined {
   const walkthrough = experiments.running("onboarding-walkthrough");
   const routineOffer = experiments.running("first-routine-offer");
-  if (!analytics || (!walkthrough && !routineOffer)) return analytics;
+  const liveMemory = experiments.running("native-live-memory");
+  if (!analytics || (!walkthrough && !routineOffer && !liveMemory)) return analytics;
   return {
     ...analytics,
     capture(userId, event, identity, tags) {
@@ -66,6 +67,13 @@ export function addExperimentTags(
       }
       if (routineOffer && firstRoutineOfferEvents.has(event.name)) {
         extra = { ...extra, ...experiments.tags("first-routine-offer", userId) };
+      }
+      if (
+        liveMemory &&
+        (event.name === "run_completed" || event.name === "run_failed") &&
+        event.trigger === "user"
+      ) {
+        extra = { ...extra, ...experiments.tags("native-live-memory", userId) };
       }
       analytics.capture(userId, event, identity, extra ? { ...tags, ...extra } : tags);
     },

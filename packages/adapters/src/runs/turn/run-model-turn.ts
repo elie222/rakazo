@@ -17,6 +17,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
+import { nativeLiveMemory } from "../../memory/native-live-memory.js";
 import { prepareRoutineScript } from "../../routines/routine-script.js";
 import {
   isPersonalCheckIn,
@@ -203,7 +204,6 @@ function modelTurnRequest(
     currentRunRequiresImageInput,
     currentTurnImages,
     currentTurnMessage,
-    liveMemory,
     emptyResponseText,
     groupReplyOptional,
     memoryDocuments,
@@ -265,6 +265,10 @@ function modelTurnRequest(
     taskPrompt,
   ).text;
   const redactedMemoryContext = memoryText ? redactSecrets(memoryText, runSecrets) : undefined;
+  const liveMemory =
+    turn.turnContext.useNativeLiveMemory && redactedMemoryContext
+      ? nativeLiveMemory(memoryDocuments, redactedMemoryContext, runSecrets, context.signal)
+      : turn.turnContext.liveMemory;
   const redactedScratchpadContext = scratchpadContext
     ? redactSecrets(scratchpadContext, runSecrets)
     : undefined;

@@ -24,7 +24,7 @@ export function memoryQueryTokens(query: string): string[] {
 }
 
 // Weight rare terms more heavily. Keep the source order as a recency tiebreaker.
-function rankedMatches<T extends { fact: string }>(rows: T[], query: string) {
+export function rankedMatches<T extends { fact: string }>(rows: T[], query: string) {
   const terms = new Set(memoryQueryTokens(query));
   const frequency = new Map<string, number>();
   const matching = rows.map((row, index) => {
