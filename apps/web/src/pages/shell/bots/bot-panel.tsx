@@ -6,6 +6,7 @@ import type {
   ConversationMode,
   ModelCatalogEntry,
   ReplyMode,
+  ResponseStyle,
   ThinkingLevel,
 } from "@rakazo/contracts";
 import {
@@ -35,6 +36,7 @@ import { ComputerAwake } from "../../../components/computers/ComputerAwake";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
 import { ErrorBoundary, lazyOverlay, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { PagesList } from "../../../components/pages/PagesList";
+import { ResponseStyleSelect } from "../../../components/ResponseStyleSelect";
 import { botProfilePatch } from "../../../lib/bots/bot-profile-patch";
 import { offerComposerText } from "../../../lib/composer/composer-draft";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
@@ -129,6 +131,7 @@ export function BotSettings({
     isPrimary?: boolean;
     proactiveEnabled?: boolean;
     replyMode?: ReplyMode;
+    responseStyle?: ResponseStyle | null;
     conversationMode?: ConversationMode;
     voiceId?: string | null;
     modelProvider?: string | null;
@@ -277,6 +280,7 @@ export function BotSettings({
         isPrimary?: boolean;
         proactiveEnabled?: boolean;
         replyMode?: ReplyMode;
+        responseStyle?: ResponseStyle | null;
         disabledBuiltinTools?: string[];
         baseDisabledBuiltinTools?: string[];
       },
@@ -360,6 +364,7 @@ export function BotSettings({
       isPrimary?: boolean;
       proactiveEnabled?: boolean;
       replyMode?: ReplyMode;
+      responseStyle?: ResponseStyle | null;
       conversationMode?: ConversationMode;
       disabledBuiltinTools?: string[];
       baseDisabledBuiltinTools?: string[];
@@ -390,6 +395,10 @@ export function BotSettings({
       }
       if (patchOverrides?.fleetManagement !== undefined) {
         await onSave({ fleetManagement: patchOverrides.fleetManagement });
+        return;
+      }
+      if (patchOverrides?.responseStyle !== undefined) {
+        await onSave({ responseStyle: patchOverrides.responseStyle });
         return;
       }
       if (patchOverrides?.replyMode !== undefined) {
@@ -589,6 +598,7 @@ export function BotSettings({
     isPrimary?: boolean;
     proactiveEnabled?: boolean;
     replyMode?: ReplyMode;
+    responseStyle?: ResponseStyle | null;
     conversationMode?: ConversationMode;
     disabledBuiltinTools?: string[];
   }) {
@@ -873,6 +883,17 @@ export function BotSettings({
                   onVoiceIdChange={setVoiceId}
                 />
               ) : null}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-body">
+                  <Trans>Response style</Trans>
+                </span>
+                <ResponseStyleSelect
+                  scope="bot"
+                  value={bot.responseStyle ?? null}
+                  disabled={saving || !canEdit}
+                  onChange={(responseStyle) => void enqueueSave({ responseStyle })}
+                />
+              </div>
               <SwitchRow
                 id={`${ids}-brief-updates`}
                 label={<Trans>Reply in short texts</Trans>}

@@ -376,6 +376,7 @@ export function botsRoutes(ctx: RouterContext) {
           computerMode: source.computer?.scope === "dedicated" ? "dedicated" : "team",
           ...carriedBotModelPin(source),
           disabledBuiltinTools: source.disabledBuiltinTools,
+          responseStyle: source.responseStyle,
           replyMode: source.replyMode,
           conversationMode: conversationModeOf(source),
         });
@@ -509,6 +510,7 @@ export function botsRoutes(ctx: RouterContext) {
               input.dailyCheckIns !== undefined ||
               input.speakInInternalMeetings !== undefined ||
               input.speakInExternalMeetings !== undefined ||
+              input.responseStyle !== undefined ||
               input.replyMode !== undefined ||
               modeChange,
             expectedInstructions: input.expectedInstructions,

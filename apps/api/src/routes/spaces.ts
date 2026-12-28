@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { sandboxKindCapabilities } from "@rakazo/adapters";
 import { spaceInvitationEmail } from "@rakazo/auth";
 import type { Actor, SpaceNavigation } from "@rakazo/contracts";
+import { ResponseStyleSchema } from "@rakazo/contracts";
 
 import { ClientError, linuxComputerBrowsers } from "@rakazo/core";
 import type { createGroupRepos, createRepos, PrismaClient } from "@rakazo/db";
@@ -108,6 +109,24 @@ export function spacesRoutes(ctx: RouterContext) {
   }
   return {
     spaceSettings: {
+      responseStyle: authed.spaceSettings.responseStyle.handler(async ({ context: { actor } }) => {
+        const space = await deps.prisma.space.findUniqueOrThrow({
+          where: { id: actor.spaceId },
+          select: { responseStyle: true },
+        });
+        return ResponseStyleSchema.safeParse(space.responseStyle).data ?? "normal";
+      }),
+      setResponseStyle: authed.spaceSettings.setResponseStyle.handler(
+        async ({ context: { actor }, input }) => {
+          await requireSpaceOwner(deps.prisma, actor);
+          await deps.prisma.space.update({
+            where: { id: actor.spaceId },
+            data: { responseStyle: input.style },
+          });
+          await deps.events.publishSpaceChange?.(actor.spaceId, "preferences");
+          return input.style;
+        },
+      ),
       browser: authed.spaceSettings.browser.handler(async ({ context: { actor } }) => {
         if (!(await isSpaceOwner(deps.prisma, actor))) return null;
         const choices = await browserChoices(actor);

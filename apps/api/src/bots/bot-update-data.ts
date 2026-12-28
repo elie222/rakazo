@@ -44,6 +44,7 @@ export function botUpdateData(
       : {}),
     ...(input.dailyCheckIns !== undefined ? { dailyCheckIns: input.dailyCheckIns } : {}),
     ...(input.fleetManagement !== undefined ? { fleetManagement: input.fleetManagement } : {}),
+    ...(input.responseStyle !== undefined ? { responseStyle: input.responseStyle } : {}),
     ...(input.replyMode !== undefined ? { replyMode: input.replyMode } : {}),
     ...(resolved.conversationMode !== undefined
       ? { conversationMode: resolved.conversationMode }

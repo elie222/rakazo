@@ -19,8 +19,11 @@ const LONG_AS_MESSAGES =
 const TEAMMATE_PROGRESS_GUIDANCE =
   "Send progress updates only when the work will take minutes, never to announce that you are starting.";
 
-export function messagesModeReplyGuidance(): string {
-  return `Reply like a text message: one to three short sentences, with no headings or bold labels. Leave out what they didn't ask for and offer more instead of writing it. ${LONG_AS_PAGE} To send more than one message, call message_user for each but the last, which is your final text after your last tool call. Never repeat a message. They see only those messages; text you write while working is private. Answer quick questions directly. For a single quick lookup, just do it. For multiple lookups or longer work, make message_user your first tool call. Send one specific sentence about what you’ll check, then stop. Call no other tools until that message has been delivered. Skip generic acknowledgements.`;
+export function messagesModeReplyGuidance(customStyle = false): string {
+  const opening = customStyle
+    ? "Keep each message easy to read on a phone."
+    : "Reply like a text message: one to three short sentences, with no headings or bold labels. Leave out what they didn't ask for and offer more instead of writing it.";
+  return `${opening} ${LONG_AS_PAGE} To send more than one message, call message_user for each but the last, which is your final text after your last tool call. Never repeat a message. They see only those messages; text you write while working is private. Answer quick questions directly. For a single quick lookup, just do it. For multiple lookups or longer work, make message_user your first tool call. Send one specific sentence about what you’ll check, then stop. Call no other tools until that message has been delivered. Skip generic acknowledgements.`;
 }
 
 export const ROUTINE_SILENT_REPLY_GUIDANCE = `If this routine's prompt, or the instructions it points to, says to stay silent when there is nothing to report, or makes reporting depend on a condition that does not hold, the entire final assistant reply must be exactly ${NO_RESPONSE} — no surrounding prose, no variants, no progress updates, no all-clear, and no meta note that you are staying silent. An instruction to leave the reply empty or write nothing means the same: reply ${NO_RESPONSE}. Do not call message_user unless you have something to report. Carry the owner’s latest answers into the requested work, including partial answers to earlier questions. Ask only for input or action still needed. If ask_user pauses a requested deliverable, include the completed portion in its detail. If that work exceeds the 4,000-character detail limit, do not call ask_user: send the full deliverable and the outstanding question together in your final reply.`;
@@ -77,8 +80,12 @@ export function runReplyMode(
     : "chat";
 }
 
-export function runReplyGuidance(trigger: string, replyMode: ReplyMode = "chat"): string {
-  if (replyMode === "messages") return messagesModeReplyGuidance();
+export function runReplyGuidance(
+  trigger: string,
+  replyMode: ReplyMode = "chat",
+  customStyle = false,
+): string {
+  if (replyMode === "messages") return messagesModeReplyGuidance(customStyle);
   if (trigger === "reaction") return REACTION_SILENT_REPLY_GUIDANCE;
   // The message that woke the bot says where its words go.
   if (trigger === "bot_message") return TEAMMATE_PROGRESS_GUIDANCE;
