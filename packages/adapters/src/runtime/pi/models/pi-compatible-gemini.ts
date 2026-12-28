@@ -1,12 +1,12 @@
 import type { Api, Model, Provider, StreamOptions } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai";
 import { googleProvider } from "@earendil-works/pi-ai/providers/google";
-import { ConnectionSetupError } from "@rakazo/contracts";
+import { ConnectionSetupError, trimTrailingSlashes } from "@rakazo/contracts";
 import { applyPiModelCompatibility } from "./pi-model-compat.js";
 
 /** Pi expects the version in the base URL. Keep gateway prefixes and explicit versions. */
 export function geminiBaseUrl(baseUrl: string): string {
-  return baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "/v1beta");
+  return trimTrailingSlashes(baseUrl).replace(/\/v1$/, "/v1beta");
 }
 
 let google: Provider | undefined;

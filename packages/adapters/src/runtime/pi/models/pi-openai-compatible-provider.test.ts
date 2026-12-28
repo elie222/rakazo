@@ -2270,7 +2270,7 @@ describe("compatible gateway transport", () => {
       async (url) => {
         const input = {
           provider: OPENAI_COMPATIBLE_PROVIDER_ID,
-          baseUrl: url.replace("/v1", "/gateway/v1"),
+          baseUrl: url.replace("/v1", "/gateway/v1///"),
           modelId: "models/group/flash",
           apiProtocol: "google-generative-ai",
           apiKey: "fake-key",
