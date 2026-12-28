@@ -10,20 +10,31 @@ struct TranscriptView: View {
   let followLatest: Bool
   @State private var arrived = false
   @State private var releasing: Date?
+  // The first mounted message. Scrolling up moves it back through the history.
+  @State private var firstID: String?
+  @State private var position = ScrollPosition(edge: .bottom)
+
+  private struct Top: Equatable {
+    let id: String?
+    let older: Bool
+  }
 
   private struct Viewport: Equatable {
-    let firstID: String?
+    let top: Top
     let height: CGFloat
-    let atBottom: Bool
+    let space: CGFloat
+    let offset: CGFloat
+
+    var atBottom: Bool { offset + space >= height - 1 }
   }
 
   var body: some View {
-    ScrollViewReader { proxy in transcript(proxy) }
-  }
-
-  private func transcript(_ proxy: ScrollViewProxy) -> some View {
     let messages = rows.messages
-    let firstID = messages.first?.id
+    let latestPage = rows.start(before: messages.count)
+    let start = min(latestPage, messages.firstIndex { $0.id == firstID } ?? latestPage)
+    let top = Top(
+      id: messages[start...].first?.id,
+      older: start == 0 && thread.hasMore && chat.thread?.key == thread.key)
     let bottomInset = MenuFlight.chatFooter + 1
     let sending = rows.sendingID
     let leaveRoom =
@@ -31,8 +42,10 @@ struct TranscriptView: View {
     let viewportHeight = sending == nil ? 0 : chat.flight.transcriptHeight
     let typingSpace = sending != nil && chat.departure?.wasRunning == false ? send.rise : 1
     return ScrollView {
-      LazyVStack(spacing: 0) {
-        if thread.hasMore && chat.thread?.key == thread.key {
+      // A lazy stack guesses the heights it has not measured. Each correction
+      // moves the page, so mount fewer rows instead and lay all of them out.
+      VStack(spacing: 0) {
+        if top.older {
           if let failure = chat.olderError {
             Text(verbatim: failure).font(.callout).foregroundStyle(.secondary).padding(.bottom, 10)
           }
@@ -42,7 +55,7 @@ struct TranscriptView: View {
           .disabled(chat.loadingOlder)
           .padding(.bottom, 10)
         }
-        ForEach(messages) { message in
+        ForEach(messages[start...]) { message in
           let latest = message.id == messages.last?.id
           let departing = sending == message.id
           let start =
@@ -97,66 +110,70 @@ struct TranscriptView: View {
             if visible { chat.read(thread) }
           }
           .id(chat.stage == .chat && chat.thread?.key == thread.key ? thread.displayedSeq : nil)
-          .id(thread.key)
       }
       .padding(.top, MenuFlight.chatHeader + 12)
     }
     .contentMargins(.top, MenuFlight.chatHeader, for: .scrollIndicators)
     .contentMargins(.bottom, MenuFlight.chatFooter, for: .scrollIndicators)
     .onAppear {
+      firstID = top.id
       withAnimation(chat.reduceMotion ? nil : .easeOut(duration: 0.16)) { arrived = true }
     }
+    .scrollPosition($position)
     .defaultScrollAnchor(.bottom, for: .initialOffset)
     .defaultScrollAnchor(.bottom, for: .alignment)
-    .defaultScrollAnchor(
-      sending != nil || chat.stage.isNotification ? .bottom : nil, for: .sizeChanges
-    )
+    .defaultScrollAnchor(chat.swipe.atBottom(thread.key) ? .bottom : nil, for: .sizeChanges)
     .transformEnvironment(\.verticalScrollIndicatorVisibility) {
       if releasing != nil { $0 = .never }
     }
     .onChange(of: rows.awaitingEcho) { _, sending in
-      if sending { returnToLatest(proxy) }
+      if sending { returnToLatest() }
     }
     .onChange(of: followLatest) { _, follow in
-      if follow { returnToLatest(proxy) }
+      if follow { returnToLatest() }
     }
     // A fast reversal can select the page before its exit animation finishes.
     .onChange(of: chat.stage == .chat && chat.active.key == thread.key) { _, selected in
-      if selected { returnToLatest(proxy) }
+      if selected { returnToLatest() }
+      if chat.swipe.atBottom(thread.key) { firstID = messages[latestPage...].first?.id }
     }
     .onDisappear { chat.swipe.setAtBottom(true, for: thread.key) }
     .onScrollGeometryChange(for: Viewport.self) { geometry in
       Viewport(
-        firstID: firstID, height: geometry.contentSize.height,
-        atBottom:
-          geometry.visibleRect.maxY >= geometry.contentSize.height - 1)
+        top: top, height: geometry.contentSize.height, space: geometry.containerSize.height,
+        offset: geometry.visibleRect.minY)
     } action: { previous, current in
-      chat.swipe.setAtBottom(current.atBottom, for: thread.key)
-      guard chat.active.key == thread.key else {
-        if followLatest { returnToLatest(proxy) }
+      let resized = previous.height != current.height || previous.space != current.space
+      if current.atBottom {
+        chat.swipe.setAtBottom(true, for: thread.key)
+      } else if position.isPositionedByUser && !resized && chat.isReading(thread.key) {
+        chat.swipe.setAtBottom(false, for: thread.key)
+      } else if chat.swipe.atBottom(thread.key) {
+        // Only the reader leaves the end. Scaling the sheet as it arrives also
+        // shifts the page a little.
+        returnToLatest()
         return
+      } else if previous.top != current.top {
+        // Keep the reader's place when earlier messages arrive above it. The
+        // page moves one layout later, so look for more only after that.
+        let offset = max(0, current.offset + current.height - previous.height)
+        if abs(offset - current.offset) > 1 {
+          position.scrollTo(y: offset)
+          return
+        }
       }
-      // A passive preview has no user scroll position to preserve. Its first
-      // snapshot may arrive while the sheet is still scaling into place.
-      if chat.stage.isNotification {
-        returnToLatest(proxy)
-        return
-      }
-      // Anchor to the user's visible message while paging. Follow a growing reply
-      // even when streaming changes its height without changing its ID.
-      if previous.atBottom && !current.atBottom && current.height > previous.height,
-        previous.firstID == current.firstID, !chat.loadingOlder
+      if start > 0 && current.offset < current.space && chat.stage == .chat
+        && chat.active.key == thread.key
       {
-        proxy.scrollTo(thread.key, anchor: .bottom)
+        firstID = messages[rows.start(before: start)].id
       }
     }
   }
 
-  private func returnToLatest(_ proxy: ScrollViewProxy) {
-    guard !chat.swipe.atBottom(thread.key) else { return }
-    withTransaction(Transaction(animation: nil)) { proxy.scrollTo(thread.key, anchor: .bottom) }
+  private func returnToLatest() {
+    chat.swipe.setAtBottom(true, for: thread.key)
+    withTransaction(Transaction(animation: nil)) { position.scrollTo(edge: .bottom) }
   }
-
 }
 
 private struct MessageRow: View {
