@@ -13,6 +13,11 @@ interface UpdaterEnvironment {
   version: string;
   disabled?: boolean;
   /**
+   * When false, skip automatic checks, downloads, and quit-time installs while keeping manual
+   * check/download/install available. Overridden by `disabled: true`. Defaults to true.
+   */
+  automaticUpdates?: boolean;
+  /**
    * Keeps quit-time installs off when the platform's updater runs silently in the background
    * after exit (e.g. Windows NSIS killing a relaunch that happens mid-install).
    */
@@ -362,6 +367,7 @@ export class DesktopUpdateController {
   private checkWasRequested = false;
   private installStarted = false;
   private quitInstallSettled: (() => void) | null = null;
+  private automaticUpdates: boolean;
   private readonly listeners = new Set<(state: DesktopUpdateState) => void>();
 
   constructor(
@@ -371,7 +377,30 @@ export class DesktopUpdateController {
     private readonly onInstallFailure?: () => void,
     private readonly verifyDownload?: DownloadVerifier,
   ) {
+    this.automaticUpdates = environment.disabled !== true && (environment.automaticUpdates ?? true);
     this.current = initialUpdateState(environment);
+  }
+
+  automaticUpdatesEnabled() {
+    return this.automaticUpdates;
+  }
+
+  /** Toggle automatic checks, downloads, and quit-time installs (`disabled: true` always wins). */
+  setAutomaticUpdates(enabled: boolean) {
+    const next = this.environment.disabled !== true && enabled;
+    this.automaticUpdates = next;
+    if (this.loadedUpdater !== null) {
+      this.loadedUpdater.autoInstallOnAppQuit = this.autoInstallAllowed();
+    }
+  }
+
+  private autoInstallAllowed() {
+    return (
+      this.automaticUpdates &&
+      this.environment.installOnQuit !== false &&
+      this.verifyDownload === undefined &&
+      this.environment.installedVersion === undefined
+    );
   }
 
   state() {
@@ -421,10 +450,7 @@ export class DesktopUpdateController {
         updater.autoDownload = false;
         // The updater would install on quit before an async verifier could finish, without
         // checking whether the app on disk was replaced, or silently in the background on Windows.
-        updater.autoInstallOnAppQuit =
-          this.environment.installOnQuit !== false &&
-          this.verifyDownload === undefined &&
-          this.environment.installedVersion === undefined;
+        updater.autoInstallOnAppQuit = this.autoInstallAllowed();
         updater.allowPrerelease = false;
         updater.allowDowngrade = false;
         updater.disableWebInstaller = true;
@@ -440,7 +466,7 @@ export class DesktopUpdateController {
             return;
           }
           this.push({ type: "available", version });
-          void this.download();
+          if (this.automaticUpdates) void this.download();
         });
         updater.on("update-not-available", () => this.push({ type: "not-available" }));
         updater.on("download-progress", (payload) => {
@@ -507,6 +533,7 @@ export class DesktopUpdateController {
   }
 
   private async runCheck(userInitiated: boolean) {
+    if (!userInitiated && !this.automaticUpdates) return this.current;
     const checkOptions = {
       userInitiated,
       environmentSupportsUpdates: updaterSupport(this.environment).supported,
@@ -628,6 +655,7 @@ export class DesktopUpdateController {
    * app itself once it is, and the promise settles if staging fails or takes too long.
    */
   installBeforeQuit(): Promise<void> | null {
+    if (!this.automaticUpdates) return null;
     const updater = this.loadedUpdater;
     if (this.environment.installedVersion === undefined || updater === null) return null;
     // One attempt per quit: a failed staging lets the app quit instead of trying again.
@@ -654,6 +682,7 @@ export class DesktopUpdateController {
 
   /** Stands in for the updater's own install-on-quit once a verifier has passed the download. */
   installOnQuit() {
+    if (!this.automaticUpdates) return;
     const updater = this.loadedUpdater;
     if (this.verifyDownload === undefined || updater === null) return;
     if (this.installStarted || this.current.phase !== "ready") return;

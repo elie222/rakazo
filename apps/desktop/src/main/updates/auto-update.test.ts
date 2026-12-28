@@ -1019,4 +1019,59 @@ describe("DesktopUpdateController", () => {
     expect(controller.isInstalling()).toBe(true);
     expect(fake.updater.quitAndInstall).toHaveBeenCalledTimes(1);
   });
+
+  it("skips automatic checks, downloads, and quit-time installs when automaticUpdates is false while keeping manual updates working", async () => {
+    let fake: ReturnType<typeof fakeUpdater>;
+    fake = fakeUpdater({
+      checkForUpdates: vi.fn(async () => {
+        fake.emit("checking-for-update");
+        fake.emit("update-available", { version: "0.2.0" });
+      }),
+      downloadUpdate: vi.fn(async () => {
+        fake.emit("update-downloaded", { version: "0.2.0" });
+      }),
+    });
+    const controller = new DesktopUpdateController(
+      { ...packaged, automaticUpdates: false },
+      async () => fake.updater,
+      clock,
+    );
+    expect(controller.automaticUpdatesEnabled()).toBe(false);
+    // Automatic check is ignored.
+    await controller.check(false);
+    expect(fake.updater.checkForUpdates).not.toHaveBeenCalled();
+    // Manual check finds the update without starting an automatic download.
+    await controller.check(true);
+    expect(fake.updater.checkForUpdates).toHaveBeenCalledTimes(1);
+    expect(fake.updater.autoInstallOnAppQuit).toBe(false);
+    expect(controller.state().phase).toBe("available");
+    expect(fake.updater.downloadUpdate).not.toHaveBeenCalled();
+    // Explicit download and install still work.
+    await controller.download();
+    expect(controller.state().phase).toBe("ready");
+    controller.installOnQuit();
+    expect(controller.installBeforeQuit()).toBeNull();
+    expect(fake.updater.quitAndInstall).not.toHaveBeenCalled();
+    await controller.install();
+    expect(fake.updater.quitAndInstall).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets disabled override setAutomaticUpdates(true) and updates autoInstallOnAppQuit dynamically", async () => {
+    const fake = fakeUpdater();
+    const disabledController = new DesktopUpdateController(
+      { ...packaged, disabled: true },
+      async () => fake.updater,
+      clock,
+    );
+    disabledController.setAutomaticUpdates(true);
+    expect(disabledController.automaticUpdatesEnabled()).toBe(false);
+
+    const controller = new DesktopUpdateController(packaged, async () => fake.updater, clock);
+    await controller.check(true);
+    expect(fake.updater.autoInstallOnAppQuit).toBe(true);
+    controller.setAutomaticUpdates(false);
+    expect(fake.updater.autoInstallOnAppQuit).toBe(false);
+    controller.setAutomaticUpdates(true);
+    expect(fake.updater.autoInstallOnAppQuit).toBe(true);
+  });
 });
