@@ -45,7 +45,7 @@ Open a record to follow **Linked records** and see the ten most recent entries u
 ![Creating a list in Blood](../../docs/screenshots/native/blood-new-list.png)
 ![Editing a field in Blood](../../docs/screenshots/native/blood-schema.png)
 
-Search within a list or add a record. To undo a deletion, choose **Show deleted**, open the deleted record and choose **Restore**.
+Search within a list or add a record. To undo a deletion, choose **Show deleted**, open the deleted record and choose **Restore record**.
 
 ![Searching list records](../../docs/screenshots/native/blood-record-search.png)
 
