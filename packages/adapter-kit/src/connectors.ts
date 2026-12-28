@@ -117,6 +117,11 @@ export interface ConnectorApp {
   html: string;
   csp: { connectDomains?: string[]; resourceDomains?: string[] };
   prefersBorder?: boolean;
+  /**
+   * The call's result as the server sent it. Text that only repeats the structured part is null
+   * until the card is built, because JSON escaping could hide a secret in it from redaction.
+   */
+  result: unknown;
 }
 
 export type ConnectorEvent =
