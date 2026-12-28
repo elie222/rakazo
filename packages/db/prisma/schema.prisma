@@ -1419,6 +1419,9 @@ model Bot {
   helperThreads     Thread[]          @relation("BotHelperThreads")
   computerId        String?
   computer          Computer?         @relation(fields: [computerId], references: [id], onDelete: SetNull)
+  /// Memory (GiB) and CPUs this bot's own computer starts with; null follows its owner's account.
+  localComputerMemoryGb Int?
+  localComputerCpus Int?
   computerSwitching Boolean           @default(false)
   browserEgress     Json?
   voiceId           String?

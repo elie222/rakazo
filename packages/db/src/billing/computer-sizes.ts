@@ -90,6 +90,8 @@ export async function planComputerStart(
     select: {
       size: true,
       userId: true,
+      scope: true,
+      bots: { select: { localComputerMemoryGb: true, localComputerCpus: true } },
       space: {
         select: {
           computerSize: true,
@@ -110,11 +112,12 @@ export async function planComputerStart(
     ownerSize: owner?.computerSize,
   });
   const browser = computer.space.computerBrowser;
+  const bot = computer.scope === "dedicated" ? computer.bots[0] : undefined;
   return {
     ...(browser ? { browser: ComputerBrowserSchema.safeParse(browser).data } : {}),
     localSize: {
-      memoryGb: owner?.localComputerMemoryGb ?? null,
-      cpus: owner?.localComputerCpus ?? null,
+      memoryGb: bot?.localComputerMemoryGb ?? owner?.localComputerMemoryGb ?? null,
+      cpus: bot?.localComputerCpus ?? owner?.localComputerCpus ?? null,
     },
     size: effectiveComputerSize(chosen, allowedComputerSizes(computer.space.organization)),
     trial: computer.space.organization?.billing?.status === "trialing",

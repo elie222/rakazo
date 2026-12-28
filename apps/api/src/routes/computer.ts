@@ -101,6 +101,7 @@ import {
 import { restartComputer } from "../computers/computer-force-restart.js";
 import { scrollPoint } from "../computers/computer-input.js";
 import { hydrateComputerBrowserSync } from "./browser-sync.js";
+import { computerLocalSizeRoutes } from "./computer-local-size.js";
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
 
@@ -286,6 +287,7 @@ export function computerRoutes(ctx: RouterContext) {
       keepAwake: authed.computer.keepAwake.handler(({ context, input }) =>
         setComputerWake(deps, context.actor, input),
       ),
+      localSize: computerLocalSizeRoutes(ctx),
       stop: authed.computer.stop.handler(async ({ context, input }) => {
         const bot = await getComputerBot(deps, context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();

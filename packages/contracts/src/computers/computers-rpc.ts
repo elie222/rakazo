@@ -72,6 +72,12 @@ export const computersRpc = {
     keepAwake: oc
       .input(botId.extend({ computerId: Id, hours: z.literal(AWAKE_HOURS) }))
       .output(ComputerStatusSchema),
+    localSize: {
+      get: oc.input(botId).output(LocalComputerSizeSettingSchema.nullable()),
+      set: oc
+        .input(botId.extend(LocalComputerSizeSchema.partial().shape))
+        .output(z.object({ ok: z.literal(true) })),
+    },
     stop: oc.input(botId).output(ComputerStatusSchema),
     recover: oc.input(repairTarget).output(ComputerUpdateSchema),
     reset: oc.input(repairTarget).output(ComputerStatusSchema),

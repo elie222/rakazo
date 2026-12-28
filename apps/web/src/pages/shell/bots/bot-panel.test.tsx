@@ -18,9 +18,11 @@ vi.mock("../../../lib/query/rpc", () => {
     computer: {
       status: vi.fn(async () => ({ state: "stopped" })),
       homeVersions: vi.fn(async () => []),
+      localSize: { get: vi.fn(async () => null), set: vi.fn(async () => ({ ok: true })) },
     },
     bots: {
       get: vi.fn(),
+      getAccess: vi.fn(),
       update: vi.fn(),
       browserEgress: vi.fn(async () => ({ available: false, setting: null })),
       clearBrowserEgress: vi.fn(async () => null),
@@ -338,6 +340,7 @@ beforeEach(() => {
   onExport.mockReset().mockResolvedValue(undefined);
   vi.mocked(rpc.bots.update).mockReset();
   vi.mocked(rpc.bots.get).mockReset().mockResolvedValue(bot());
+  vi.mocked(rpc.computer.localSize.get).mockReset().mockResolvedValue(null);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -628,13 +631,31 @@ describe("BotSettings model autosave", () => {
 
   it("saves Own computer at once and puts back a refused change", async () => {
     await render();
+    await openSettings();
     const toggle = () => container.querySelector<HTMLButtonElement>('button[id$="-own-computer"]')!;
     await act(async () => toggle().click());
+    expect(rpc.computer.localSize.get).not.toHaveBeenCalled();
     expect(onSave.mock.lastCall?.[0]).toMatchObject({ computerMode: "dedicated" });
     onSave.mockRejectedValueOnce(new Error("offline"));
     await act(async () => toggle().click());
     expect(onSave.mock.lastCall?.[0]).toMatchObject({ computerMode: "team" });
     expect(toggle().getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("shows bot computer size for a saved own computer once settings are open", async () => {
+    vi.mocked(rpc.computer.localSize.get).mockResolvedValue({
+      saved: { memoryGb: null, cpus: null },
+      options: { memoryGb: [2, 4], cpus: [1, 2], defaults: { memoryGb: 2, cpus: 2 } },
+    });
+    await render("Billing", { computerMode: "dedicated" });
+    const memory = () => container.querySelector('[aria-label="Computer memory"]');
+    expect(memory()).toBeNull();
+    await openSettings();
+    await act(flush);
+    expect(memory()).not.toBeNull();
+    // Private chats run on each member's computer, not on the bot's own.
+    await render("Billing", { computerMode: "dedicated", conversationMode: "private" });
+    expect(memory()).toBeNull();
   });
 });
 

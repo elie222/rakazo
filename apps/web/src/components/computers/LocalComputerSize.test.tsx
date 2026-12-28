@@ -2,16 +2,20 @@
 import { i18n } from "@lingui/core";
 import type { LocalComputerSize as LocalComputerSizeValue } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
+import type { QueryKey } from "@tanstack/react-query";
 import { notifyManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { LocalComputerSize } from "./LocalComputerSize";
+import { computerUpdates } from "../../lib/computers/computer-updates";
+import { spaceQueries } from "../../lib/query/query";
+import { BotComputerSize, LocalComputerSize } from "./LocalComputerSize";
 
 const localComputers = vi.hoisted(() => ({ size: { get: vi.fn(), set: vi.fn() } }));
+const computer = vi.hoisted(() => ({ localSize: { get: vi.fn(), set: vi.fn() } }));
 vi.mock("../../lib/query/rpc", () => {
-  const rpc = { localComputers };
+  const rpc = { localComputers, computer, bots: { getAccess: vi.fn() } };
   return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };
 });
 const toastError = vi.hoisted(() => vi.fn());
@@ -30,6 +34,9 @@ vi.mock("@rakazo/ui-web", () => ({
     size?: string;
     variant?: string;
   }) => <button {...props} />,
+  cn: (...names: unknown[]) => names.filter(Boolean).join(" "),
+  Field: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  FieldLabel: ({ children }: { children: ReactNode }) => <span>{children}</span>,
   OptionSelect: ({
     value,
     options,
@@ -91,17 +98,15 @@ afterEach(async () => {
   vi.resetAllMocks();
 });
 
-async function render() {
+async function render(screen = <LocalComputerSize />) {
   await act(async () => {
-    root.render(
-      <QueryClientProvider client={client}>
-        <LocalComputerSize />
-      </QueryClientProvider>,
-    );
+    root.render(<QueryClientProvider client={client}>{screen}</QueryClientProvider>);
   });
   await act(flush);
 }
-function select(label: "Memory per computer" | "CPUs per computer") {
+function select(
+  label: "Memory per computer" | "CPUs per computer" | "Computer memory" | "Computer CPUs",
+) {
   const control = host.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`);
   if (!control) throw new Error(`Missing ${label}`);
   return control;
@@ -172,4 +177,31 @@ it("goes back to the saved size when a save fails", async () => {
   expect(shown("Memory per computer")).toBe("Default (2 GB)");
   expect(toastError).toHaveBeenCalledOnce();
   expect(host.querySelector('[role="status"]')).toBeNull();
+});
+
+const bot = { id: "bot-1", computerMode: "dedicated", conversationMode: "shared" } as const;
+const access: QueryKey = spaceQueries(null, null).bots.getAccess.queryKey({
+  input: { botId: "bot-1" },
+});
+
+it("shows the size another editor of the bot just saved", async () => {
+  computer.localSize.get.mockResolvedValueOnce({ saved, options });
+  await render(<BotComputerSize bot={bot} />);
+  client.setQueryData(access, {});
+  computer.localSize.get.mockResolvedValueOnce({ saved: { memoryGb: 4, cpus: null }, options });
+  await act(async () => computerUpdates.signalled());
+  await act(flush);
+  expect(shown("Computer memory")).toBe("4 GB");
+  expect(client.getQueryState(access)?.isInvalidated).toBe(true);
+});
+
+it("saves a bot's own computer size for that bot", async () => {
+  computer.localSize.get.mockResolvedValue({ saved, options });
+  computer.localSize.set.mockResolvedValue({ ok: true });
+  await render(<BotComputerSize bot={bot} />);
+  client.setQueryData(access, {});
+  await choose("Computer memory", "4");
+  expect(client.getQueryState(access)?.isInvalidated).toBe(true);
+  expect(computer.localSize.set).toHaveBeenCalledWith({ botId: "bot-1", memoryGb: 4 });
+  expect(localComputers.size.set).not.toHaveBeenCalled();
 });

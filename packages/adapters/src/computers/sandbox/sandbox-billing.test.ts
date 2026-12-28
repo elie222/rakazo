@@ -101,8 +101,11 @@ describe("plan computer size", () => {
     expect(await sizeFor(null, null)).toBe("standard");
   });
 
-  it("plans the memory and CPUs the owner chose for computers on their Mac", async () => {
-    const start = async (owner: Record<string, unknown> | null) =>
+  it("plans the memory and CPUs chosen for a computer on the Mac, its bot's before its owner's", async () => {
+    const start = async (
+      owner: Record<string, unknown> | null,
+      computer: { scope: string; bots: Record<string, unknown>[] } = { scope: "team", bots: [] },
+    ) =>
       (
         await planComputerStart(
           {
@@ -115,6 +118,7 @@ describe("plan computer size", () => {
                   computerSize: "large",
                   organization: { modelCredits: null, billing: null },
                 },
+                ...computer,
               }),
             },
           } as unknown as PrismaClient,
@@ -126,5 +130,10 @@ describe("plan computer size", () => {
       cpus: 4,
     });
     expect(await start(null)).toEqual({ memoryGb: null, cpus: null });
+
+    const owner = { localComputerMemoryGb: 8, localComputerCpus: 4 };
+    const bots = [{ localComputerMemoryGb: 2, localComputerCpus: null }];
+    expect(await start(owner, { scope: "dedicated", bots })).toEqual({ memoryGb: 2, cpus: 4 });
+    expect(await start(owner, { scope: "team", bots })).toEqual({ memoryGb: 8, cpus: 4 });
   });
 });
