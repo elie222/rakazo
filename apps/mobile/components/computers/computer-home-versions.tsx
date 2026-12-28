@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Alert, View } from "react-native";
 import { selectedSpaceId } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
+import { useDateLocale } from "../../lib/i18n/i18n";
 import { native } from "../../lib/native/native";
 import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
@@ -17,7 +18,8 @@ import { MenuPickerMenu } from "../ui/menu-picker";
  * The computer gets the chosen copy on its next start.
  */
 export function useComputerHomeVersionRows(botId: string | undefined): ReactElement[] {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
+  const dateLocale = useDateLocale();
   // The bot's own Space, the one selected when its settings opened, whatever is selected later.
   const [spaceId] = useState(() => selectedSpaceId() ?? undefined);
   const read = rpcQuery("computer/homeVersions", { botId: botId ?? "" }, spaceId);
@@ -33,7 +35,7 @@ export function useComputerHomeVersionRows(botId: string | undefined): ReactElem
   if (!botId) return [];
   if (versions.error)
     return [<SettingsRow key="restore-failed" dimmed title={t`Could not load earlier versions`} />];
-  const choices = homeVersionChoices(versions.data ?? [], i18n.locale);
+  const choices = homeVersionChoices(versions.data ?? [], dateLocale);
   if (!choices.length) return [];
   const error = restore.error ? errorText(restore.error, t`Could not restore files`) : null;
 

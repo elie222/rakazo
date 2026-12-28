@@ -34,6 +34,7 @@ import {
   View,
 } from "react-native";
 import { ComposerOfferContext } from "../../lib/composer/composer-offer";
+import { useDateLocale } from "../../lib/i18n/i18n";
 import { useMobileTokens } from "../../lib/native/native";
 import { ThreadColumnLayoutContext } from "../../lib/thread/scroll/thread-column";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
@@ -351,10 +352,11 @@ function ProductLink({
 }
 
 function ProductMeta({ item, tokens }: { item: ProductItem; tokens: ColorTokens }) {
-  const { i18n, t } = useLingui();
+  const { t } = useLingui();
+  const dateLocale = useDateLocale();
   const { rating, reviews } = item;
   if (rating === undefined && reviews === undefined) return null;
-  const number = new Intl.NumberFormat(i18n.locale, { maximumFractionDigits: 1 });
+  const number = new Intl.NumberFormat(dateLocale, { maximumFractionDigits: 1 });
   const style = [styles.detail, { color: tokens.mutedForeground }];
   return (
     <View style={styles.meta}>
