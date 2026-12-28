@@ -2,6 +2,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { isImportSetupVerifiable } from "@rakazo/core/import-setup";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import {
+  CLOUD_STATUS,
   cloudAgentHttpsUrl,
   HELPER_LABELS,
   helperCardState,
@@ -27,6 +28,7 @@ export const CONNECT = "connect";
 export const APPROVE = "approve";
 export const NOT_NOW = "not-now";
 export const SEND = "send";
+export const ALWAYS = "always";
 export const DISCARD = "deny";
 export { DISMISSED_CHOICE as CLOSE_CHOICE } from "./ask-rows.ts";
 
@@ -70,7 +72,7 @@ const valueField = (key: string, label: string, kind: string, value: string): Fi
 export function draftRow(block: AskBlock, canAnswer: boolean): CardRow | null {
   const draft = block.outgoingDraft;
   if (!draft) return null;
-  const { status, shown, isPost, isReply } = outgoingDraftPresentation(
+  const { status, shown, isPost, isReply, hasAlways } = outgoingDraftPresentation(
     block,
     draft.values,
     draft.values,
@@ -84,7 +86,10 @@ export function draftRow(block: AskBlock, canAnswer: boolean): CardRow | null {
     state: open ? "open" : status,
     link: isPost ? (draft.replyLink ?? "") : "",
     options: open
-      ? [option(SEND, block.actions?.find(({ id }) => id === "allow")?.label ?? "Send")]
+      ? [
+          option(SEND, block.actions?.find(({ id }) => id === "allow")?.label ?? "Send"),
+          ...(hasAlways ? [option(ALWAYS, "Send and allow recipients for this bot")] : []),
+        ]
       : [],
     note: open
       ? ""
@@ -99,7 +104,17 @@ export function draftRow(block: AskBlock, canAnswer: boolean): CardRow | null {
       ...(shown.kind === "post"
         ? []
         : [valueField("to", "To", shown.kind === "email" ? "email" : "text", shown.to)]),
-      ...(shown.kind === "email" ? [valueField("subject", "Subject", "text", shown.subject)] : []),
+      ...(shown.kind === "email"
+        ? [
+            ...((open ? draft.keys.cc : shown.cc)
+              ? [valueField("cc", "Cc", "email", shown.cc ?? "")]
+              : []),
+            ...((open ? draft.keys.bcc : shown.bcc)
+              ? [valueField("bcc", "Bcc", "email", shown.bcc ?? "")]
+              : []),
+            valueField("subject", "Subject", "text", shown.subject),
+          ]
+        : []),
       valueField("body", "Message", "body", shown.body),
     ],
   };
@@ -134,14 +149,6 @@ export function helperRow(
     options: running && stoppable ? [option(STOP, "Stop")] : [],
   };
 }
-
-const CLOUD_STATUS: Record<string, string> = {
-  running: "running",
-  finished: "finished",
-  cancelled: "cancelled",
-  expired: "expired",
-  failed: "failed",
-};
 
 /** A cloud coding agent's card, which opens its pull request or its own page. */
 export function cloudRow(block: Extract<MessageBlock, { kind: "cloud_agent" }>): CardRow {
@@ -251,31 +258,4 @@ export function peerRow(line: PeerLabel, avatar: Row["avatar"]): CardRow {
     body: peer,
     avatar,
   };
-}
-
-const ROUTINE_CHANGE: Record<string, (name: string) => string> = {
-  created: (name) => `Created routine "${name}"`,
-  updated: (name) => `Updated routine "${name}"`,
-  enabled: (name) => `Enabled routine "${name}"`,
-  disabled: (name) => `Disabled routine "${name}"`,
-  deleted: (name) => `Deleted routine "${name}"`,
-  ended: (name) => `Routine "${name}" ended`,
-};
-
-/** The one line a block that only reports something reads as, "" for one that reads as nothing. */
-export function eventLine(block: MessageBlock, memberName: (botId: string) => string): string {
-  switch (block.kind) {
-    case "routine_event":
-      return ROUTINE_CHANGE[block.change]?.(block.name) ?? "";
-    case "child_bot":
-      return block.status === "archived"
-        ? `${block.name} archived`
-        : block.status === "deleted"
-          ? `${block.name} deleted`
-          : block.name;
-    case "handoff":
-      return `${memberName(block.toBotId)} ← ${memberName(block.fromBotId)}: ${block.text}`;
-    default:
-      return "";
-  }
 }

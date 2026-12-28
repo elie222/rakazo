@@ -1,6 +1,7 @@
 namespace bloodbot
 
 priv struct Questions {
+    draft:Outgoing=Outgoing {}
     form:ProtectedForm=ProtectedForm {}
     owners: Map<str,str> = Map.new()
     values: Map<str,str> = Map.new()

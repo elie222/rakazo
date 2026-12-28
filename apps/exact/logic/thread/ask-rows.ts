@@ -1,5 +1,9 @@
 import type { AskReceipt, MessageBlock } from "@rakazo/contracts";
-import { ALWAYS_ALLOW_BATCH_LABEL, receiptItems } from "@rakazo/core/action-approval";
+import {
+  ALWAYS_ALLOW_BATCH_LABEL,
+  NATIVE_RECEIPT_LABELS,
+  receiptItems,
+} from "@rakazo/core/action-approval";
 import {
   askOptionLetter,
   isApprovalAskBlock,
@@ -29,14 +33,20 @@ type AskRow = Pick<
 
 function paymentReceipt(receipt: AskReceipt): NonNullable<AskRow["receipt"]> {
   return {
-    items: receiptItems(receipt.items, ["Total", "On the button"]),
+    items: receiptItems(receipt.items, [
+      NATIVE_RECEIPT_LABELS.total,
+      NATIVE_RECEIPT_LABELS.buttonAmount,
+    ]),
     more: receipt.more ? `${receipt.more.count}${receipt.more.atLeast ? "+" : ""} more` : "",
     total: receipt.total ?? "",
     amount: receipt.amount ?? "",
-    amountLabel: receipt.amountSource === "button" ? "On the button" : "Total",
+    amountLabel:
+      receipt.amountSource === "button"
+        ? NATIVE_RECEIPT_LABELS.buttonAmount
+        : NATIVE_RECEIPT_LABELS.total,
     source: receipt.button
-      ? `Button “${receipt.button}” · Unverified page text`
-      : "Unverified page text",
+      ? `Button “${receipt.button}” · ${NATIVE_RECEIPT_LABELS.source}`
+      : NATIVE_RECEIPT_LABELS.source,
   };
 }
 

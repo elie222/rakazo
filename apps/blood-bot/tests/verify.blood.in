@@ -60,6 +60,11 @@ priv fn drive(mut d: Driver, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut s: Sta
         w.input_with(mut s,.Wheel {x:140.0,y:300.0,dy:dy.to_f32()},draw,on)
     } else if get(data, "text").as_str() is .Some(value) {
         let id = if field(data, "field") == "search" { ui.key("window").child("root").child("sidebar").child("top").child("filter") }
+        else if field(data,"field").starts_with("outgoing-") {
+            let form=ui.key("window").child("root").child("chat").child("history").index(get(data,"row").as_u64() ?? 1).index(0).child("outgoing")
+            let key=std.text.strip_prefix(field(data,"field"),"outgoing-") ?? ""
+            if key=="body" {form.child("lines").index(0).child("line")} else {form.child(key).child("value")}
+        }
         else if field(data,"field").starts_with("mail-") {
             let form=ui.key("window").child("workspace").child("dialog").child("fields")
             let key=std.text.strip_prefix(field(data,"field"),"mail-") ?? ""

@@ -325,6 +325,10 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
     expect(await read(input)).toMatchObject([{ id: recordId }]);
     expect(await read({ ...input, query: "Publish" })).toEqual([]);
     expect(await read({ ...input, collectionId: wrongList.id })).toEqual([]);
+    const { id: accentedId } = await save("Résumé".normalize("NFD"));
+    expect(
+      await read(ListCollectionRecordsInput.parse({ collectionId, query: "résumé" })),
+    ).toMatchObject([{ id: accentedId }]);
     await expect(
       runAsTenant(other, () => listCollectionRecords(prisma, other, input)),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });

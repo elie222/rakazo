@@ -1,0 +1,154 @@
+namespace bloodbot
+
+priv struct Outgoing {
+    key:str="",id:str="",run:str="",block:str="",kind:str=""
+    to:str="",cc:str="",bcc:str="",subject:str="",lines:Vec<str>=[]
+    editing:bool=false,always:bool=false,checking:u64=0,saving:u64=0,error:str="",decision:str=""
+}
+
+priv fn outgoing_open(s:State,row:std.json.Value,block:std.json.Value)->bool {
+    let run=field(row,"runId")
+    let owner=s.questions.owners.lookup(run) ?? ""
+    s.signed && !s.previewing && !owner.is_empty() && owner==field(s.settings.me,"userId") &&
+        field(row,"role")=="bot" && !field(row,"id").is_empty() && field(block,"kind")=="ask" &&
+        field(block,"status")=="pending" && s.waiting.contains(run) && !(get(block,"expired").as_bool() ?? false) &&
+        !field(block,"approvalEffectId").is_empty() && !get(block,"outgoingDraft").is_null()
+}
+
+priv fn outgoing_find(s:State,key:str)->std.json.Value {
+    for row in s.rows {
+        let id=field(row,"id")
+        if !key.starts_with("$id:") {continue}
+        let blocks=get(row,"blocks")
+        for j in 0..blocks.len() {
+            let block=blocks.at(j) ?? .Null
+            if key=="$id:$j" && outgoing_open(s,row,block) {return row.clone()}
+        }
+    }
+    .Null
+}
+
+priv fn outgoing_block(row:std.json.Value,key:str)->std.json.Value {
+    let index=std.num.parse_u64(std.text.strip_prefix(key,"${field(row,"id")}:") ?? "") ?? {return .Null}
+    get(row,"blocks").at(index) ?? .Null
+}
+
+priv fn outgoing_has(block:std.json.Value,action:str)->bool {
+    let choices=get(block,"actions")
+    for i in 0..choices.len() {
+        if field(choices.at(i) ?? .Null,"id")==action {return true}
+    }
+    false
+}
+
+priv fn outgoing_values(d:Outgoing,draft:std.json.Value)->str {
+    let values="\"kind\":${quote(d.kind)},\"body\":${quote(std.text.join(d.lines,"\n"))}"
+    if d.kind!="post" {values.push(",\"to\":${quote(d.to.trim())}")}
+    if d.kind=="email" {
+        values.push(",\"subject\":${quote(d.subject)}")
+        let keys=get(draft,"keys")
+        if !field(keys,"cc").is_empty() {values.push(",\"cc\":${quote(d.cc)}")}
+        if !field(keys,"bcc").is_empty() {values.push(",\"bcc\":${quote(d.bcc)}")}
+    }
+    let reply=field(get(draft,"values"),"replyTo")
+    if d.kind=="post" && !reply.is_empty() {values.push(",\"replyTo\":${quote(reply)}")}
+    "{$values}"
+}
+
+priv fn outgoing_input(mut d:Outgoing,key:str,value:str) {
+    if !d.editing {return}
+    if key=="outgoing-field:to" {d.to=value.clone()}
+    else if key=="outgoing-field:cc" {d.cc=value.clone()}
+    else if key=="outgoing-field:bcc" {d.bcc=value.clone()}
+    else if key=="outgoing-field:subject" {d.subject=value.clone()}
+    else {
+        let i=std.num.parse_u64(std.text.strip_prefix(key,"outgoing-line:") ?? "") ?? {return}
+        if i<d.lines.len() {d.lines[i]=value.clone()}
+    }
+}
+
+priv fn outgoing_submit(mut s:State,block:std.json.Value,answer:str) {
+    let d=s.questions.draft.clone()
+    s.serial+=1
+    s.questions.draft.saving=s.serial
+    s.questions.draft.checking=0
+    let args="${thread_target(s)},\"runId\":${quote(d.run)},\"messageId\":${quote(d.id)},\"approvalEffectId\":${quote(field(block,"approvalEffectId"))},\"answer\":${quote(answer)}"
+    rpc(mut s,"draft-saved:${s.serial}","threads/answer",args)
+}
+
+priv fn outgoing_action(mut s:State,action:str)->bool {
+    let d=s.questions.draft
+    if d.saving!=0 || d.checking!=0 {return false}
+    if action=="outgoing-add" && d.editing {s.questions.draft.lines.push("");return true}
+    if action.starts_with("outgoing-remove:") && d.editing {
+        let i=std.num.parse_u64(std.text.strip_prefix(action,"outgoing-remove:") ?? "") ?? {return false}
+        if d.lines.len()<=1 || i>=d.lines.len() {return false}
+        let _=s.questions.draft.lines.remove(i) ?? ""
+        return true
+    }
+    let parts=action.split(":")
+    if parts.len()!=3 {return false}
+    let key="${parts[1]}:${parts[2]}"
+    let row=outgoing_find(s,key)
+    if row.is_null() {return false}
+    let block=outgoing_block(row,key)
+    let draft=get(block,"outgoingDraft")
+    let values=get(draft,"values")
+    if d.key==key && (d.block!=block.encode() || d.run!=field(row,"runId")) {
+        s.questions.draft=Outgoing {}
+        return false
+    }
+    if d.key!=key {
+        if !d.key.is_empty() && !outgoing_find(s,d.key).is_null() && key!=d.key && d.decision.is_empty() {return false}
+        s.questions.draft=Outgoing {key:key.clone(),id:field(row,"id"),run:field(row,"runId"),block:block.encode(),kind:field(values,"kind"),to:field(values,"to"),cc:field(values,"cc"),bcc:field(values,"bcc"),subject:field(values,"subject"),lines:field(values,"body").split("\n")}
+    }
+    if !s.questions.draft.decision.is_empty() {return false}
+    s.questions.draft.error=""
+    let op=parts[0]
+    if op=="outgoing-edit" {s.questions.draft.editing=true;return true}
+    if op=="outgoing-review" {s.questions.draft.editing=false;return true}
+    if op=="outgoing-reset" {s.questions.draft=Outgoing {};return true}
+    if s.questions.draft.editing {return false}
+    if op=="outgoing-discard" && outgoing_has(block,"deny") {outgoing_submit(mut s,block,"deny");return true}
+    let always=op=="outgoing-always"
+    if !always && op!="outgoing-send" {return false}
+    if !outgoing_has(block,if always {"always"} else {"allow"}) {return false}
+    s.serial+=1
+    s.questions.draft.always=always
+    s.questions.draft.checking=s.serial
+    true
+}
+
+priv fn outgoing_pump(mut s:State,mut jobs:Vec<LocalJob>)->bool needs {std.sys.Fs,std.sys.Process} {
+    let d=s.questions.draft
+    if d.checking==0 && jobs.is_empty() {return false}
+    let row=outgoing_find(s,d.key)
+    let block=outgoing_block(row,d.key)
+    if row.is_null() || field(row,"runId")!=d.run || block.encode()!=d.block {
+        let _=local_result(s,mut jobs,0,"draft","",0)
+        s.questions.draft=Outgoing {}
+        return true
+    }
+    let input=""
+    if jobs.is_empty() {
+        let draft=get(block,"outgoingDraft")
+        input="{\"draft\":${draft.encode()},\"values\":${outgoing_values(d,draft)},\"always\":${d.always}}"
+    }
+    let .Some(result)=local_result(s,mut jobs,d.checking,"draft",input,262144) else {return false}
+    let answer=field(result,"answer")
+    if answer.is_empty() {
+        s.questions.draft.checking=0
+        s.questions.draft.error=if result.is_null() {"Couldn’t check the draft."} else {"Check the message and recipient details."}
+    } else {outgoing_submit(mut s,block,answer)}
+    true
+}
+
+priv fn outgoing_saved(mut s:State,key:str,status:u64)->bool {
+    let d=s.questions.draft
+    if d.saving==0 || key!="draft-saved:${d.saving}" {return false}
+    s.questions.draft.saving=0
+    if status>=200 && status<300 {s.questions.draft.decision="Submitted"}
+    else {s.questions.draft.error="Couldn’t confirm the decision. Check the chat before trying again."}
+    refresh(mut s)
+    true
+}

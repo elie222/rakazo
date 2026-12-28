@@ -13,6 +13,7 @@
   "packages/adapters/src/computers/computer-idle.test.ts",
   "packages/adapters/src/computers/host/host-computer.test.ts",
   "packages/adapters/src/computers/screens/linux-desktop.focus.test.ts",
+  "packages/adapters/src/computers/screens/linux-desktop.prepare.test.ts",
   "packages/adapters/src/credential-providers/example-gateway.test.ts",
   "packages/adapters/src/credential-providers/vaultwarden-gateway.test.ts",
   "packages/adapters/src/credential-proxy/credential-proxy-shell.test.ts",

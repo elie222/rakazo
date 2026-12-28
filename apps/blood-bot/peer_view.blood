@@ -1,0 +1,59 @@
+namespace bloodbot
+
+priv fn exchange_chip(mut v:ui.View<Msg>,s:State,t:Theme,row:std.json.Value,b:std.json.Value,max:f32) {
+    let line=get(s.exchanges.lines,field(row,"id"))
+    let id=peer_id(b)
+    let count=get(line,"count").as_i64() ?? 1
+    let name=if line.is_null() {peer_name(b)} else {field(line,"peerBotName")}
+    let label=if count>1 {"$count messages with $name"} else if field(b,"kind")=="bot_message_sent" {"Messaged $name"} else {"Message from $name"}
+    let chip=v.open_row("exchange",ui.Box {w:.Hug,align:.Center,gap:7.0,pad:ui.Insets.xy(11.0,7.0),style:fill(mut v,t.raised,16.0)})
+    let open= !s.previewing && s.members.len()==0 && s.side.id.is_empty() && s.call.session==0 && !s.dictation.active
+    if open {v.on_click(click("peer-open:$id",label))}
+    if active_child(s,id) {avatar(mut v,s,bot_index(s,id),20.0)}
+    text(mut v,"name",elide(mut v,label,max-56.0,13.0),13.0,1,t.ink)
+    if open {v.system_symbol("open","chevron.right",11.0,10.0,1,.Color {color:t.muted})}
+    v.end(move chip)
+}
+
+priv fn peer_view(mut v:ui.View<Msg>,s:State,t:Theme,width:f32,pad:f32) {
+    let p=s.peer
+    let root=v.open_col("peer",ui.Box {h:.Fill,gap:10.0})
+    let head=v.open_row("head",ui.Box {align:.Center,gap:10.0,pad:ui.Insets.xy(pad,14.0)})
+    icon(mut v,t,"peer-close","Back to chat","arrow.left",false)
+    text(mut v,"title",elide(mut v,"${s.title} and ${p.name}",width-2.0*pad-56.0,16.0),16.0,2,t.ink)
+    v.end(move head)
+    let list=v.open_scroll("messages",ui.Box {h:.Fill,gap:14.0,pad:ui.Insets.xy(pad,14.0)})
+    if p.failed {
+        text(mut v,"error","Couldn’t load the conversation.",14.0,0,t.muted)
+        card_button(mut v,t,"peer-open:${p.id}","Try again",false)
+    } else if p.messages.is_null() {text(mut v,"loading","Loading messages…",14.0,0,t.muted)}
+    else if p.messages.len()==0 {text(mut v,"empty","No messages",14.0,0,t.muted)}
+    for i in 0..p.messages.len() {
+        let m=p.messages.at(i) ?? .Null
+        let sent=field(m,"direction")=="sent"
+        let item=v.open_col_ix(i,ui.Box {gap:5.0})
+        let who=v.open_row("who",ui.Box {justify:if sent {.End} else {.Start}})
+        text(mut v,"author",if sent {s.title} else {p.name},13.0,1,t.muted)
+        v.end(move who)
+        bubble(mut v,t,"body",field(m,"text"),sent,(width-2.0*pad)*0.8,"")
+        let blocks=get(m,"blocks")
+        for j in 0..blocks.len() {
+            let b=blocks.at(j) ?? .Null
+            let kind=field(b,"kind")
+            if kind=="text" {continue}
+            let part=v.open_col_ix(j,ui.Box {gap:4.0})
+            if kind=="file" || kind=="image" {card_button(mut v,t,"file:${field(b,"artifactId")}",field(b,"name"),false)}
+            else if kind=="page" && !s.inspector.saving && s.inspector.detail.title.is_empty() {card_button(mut v,t,"peer-page:${field(b,"pageId")}",field(b,"title"),false)}
+            else if kind=="page" {card_text(mut v,"page",field(b,"title"),t.ink,true)}
+            else if kind=="chart" {chart_button(mut v,t,b,field(m,"messageId"),j)}
+            else if kind=="products" {
+                let items=get(b,"items")
+                for k in 0..items.len() {card_text(mut v,"product:$k",field(items.at(k) ?? .Null,"title"),t.ink,true)}
+            }
+            v.end(move part)
+        }
+        v.end(move item)
+    }
+    v.end(move list)
+    v.end(move root)
+}

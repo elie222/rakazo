@@ -1,0 +1,54 @@
+namespace bloodbot
+
+priv fn active_child(s:State,id:str)->bool {
+    let bot=s.bots.at(bot_index(s,id)) ?? .Null
+    !id.is_empty() && field(bot,"id")==id && get(bot,"archivedAt").is_null()
+}
+
+priv fn event_label(labels:std.json.Value,block:std.json.Value)->str {
+    let kind=field(block,"kind")
+    let status=field(block,if kind=="routine_event" {"change"} else {"status"})
+    let parts=get(get(labels,kind),status)
+    let before=(parts.at(0) ?? .Null).as_str() ?? ""
+    let after=(parts.at(1) ?? .Null).as_str() ?? ""
+    "$before${field(block,"name")}$after"
+}
+
+priv fn chat_event(mut v:ui.View<Msg>,s:State,t:Theme,block:std.json.Value) {
+    let child=field(block,"kind")=="child_bot"
+    let id=field(block,"botId")
+    let link=child && field(block,"status")=="created" && active_child(s,id)
+    let line=event_label(s.event_labels,block)
+    let row=v.open_row("event",ui.Box {align:.Center,gap:7.0})
+    if link {
+        v.on_click(click("child:$id","Open $line"))
+        avatar(mut v,s,bot_index(s,id),22.0)
+    } else {
+        v.system_symbol("kind",if child {"person"} else {"clock"},14.0,12.0,1,.Color {color:t.muted})
+    }
+    card_text(mut v,"label",line,if link {t.ink} else {t.muted},link)
+    if link {v.system_symbol("open","chevron.right",12.0,10.0,1,.Color {color:t.muted})}
+    v.end(move row)
+}
+
+priv fn handoff_name(members:std.json.Value,id:str)->str {
+    for i in 0..members.len() {
+        let member=members.at(i) ?? .Null
+        let name=field(member,"name")
+        if !id.is_empty() && field(member,"botId")==id && !name.is_empty() {return name}
+    }
+    "Bot"
+}
+
+priv fn handoff_row(mut v:ui.View<Msg>,s:State,t:Theme,block:std.json.Value,key:str,max:f32) {
+    let sender=handoff_name(s.members,field(block,"fromBotId"))
+    let recipient=handoff_name(s.members,field(block,"toBotId"))
+    let label="$sender messaged $recipient"
+    let expanded=s.handoff==key
+    let row=v.open_row("handoff",ui.Box {align:.Center,gap:6.0})
+    v.on_click(click(key,label))
+    v.system_symbol("toggle",if expanded {"chevron.down"} else {"chevron.right"},12.0,10.0,1,.Color {color:t.muted})
+    card_text(mut v,"label",label,t.muted,false)
+    v.end(move row)
+    if expanded {bubble(mut v,t,"body",field(block,"text"),false,max,"")}
+}

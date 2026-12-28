@@ -26,8 +26,7 @@ import {
 import { pluginCategoryLabel } from "@rakazo/i18n/plugin-catalog";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { AddCustomForm, AddCustomMenu } from "../../components/integrations/add-custom-integration";
 import {
   ConnectedApps,
@@ -61,6 +60,7 @@ import {
   installedPluginParams,
   managedPluginParams,
 } from "../../lib/integrations/plugin-marketplace";
+import { useContentBottomInset } from "../../lib/layout/content-bottom-inset";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { useThemedStyles } from "../../lib/native/native";
 import { useHeaderSearch, useScreenHeader } from "../../lib/navigation/screen-header";
@@ -71,6 +71,7 @@ import { activeOrganization, useOrganizations } from "../../lib/spaces/organizat
 
 export default function Integrations() {
   const sideInsets = useSideInsets();
+  const contentBottomInset = useContentBottomInset();
   const router = useRouter();
   // A merged brand's plugin page sends people back here to manage the app's accounts.
   const { app: appToOpen } = useLocalSearchParams<{ app?: string }>();
@@ -449,10 +450,13 @@ export default function Integrations() {
   });
 
   return (
-    <SafeAreaView edges={["bottom"]} style={styles.screen}>
+    <View style={styles.screen}>
       <ScrollView
         style={sideInsets}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: contentBottomInset + (Platform.OS === "ios" ? 76 : 20) },
+        ]}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
       >
@@ -693,42 +697,46 @@ export default function Integrations() {
                   />
                 ) : null}
 
-                <PluginSection
-                  pluginsState={pluginsState}
-                  catalogReady={catalogReady}
-                  onRetry={refresh}
-                  filtering={filtering}
-                  pluginMatches={pluginMatches}
-                  brandMatches={brandMatches}
-                  pluginCount={pluginCount}
-                  onShowMore={() => setPluginCount((count) => count + PLUGIN_PAGE_SIZE)}
-                  plugins={plugins}
-                  categories={categories}
-                  categoryLabel={pluginCategoryLabel}
-                  onViewCategory={(name) => {
-                    setCategory(name);
-                    setPluginCount(PLUGIN_PAGE_SIZE);
-                  }}
-                  installedSources={installedSources}
-                  columns={catalogColumns}
-                  onOpenPlugin={openPlugin}
-                  renderAppTile={(item) => renderCatalogTile(item, item.name)}
-                />
-                {pluginsState !== "loading" ? (
-                  <NativeActionButton
-                    fill={false}
-                    label={t`Submit a plugin`}
-                    onPress={() => void openExternalUrl(SUBMIT_PLUGIN_URL)}
-                    prominence="quiet"
-                    size="compact"
-                    variant="text"
-                  />
+                {catalogReady || catalogError ? (
+                  <>
+                    <PluginSection
+                      pluginsState={pluginsState}
+                      catalogReady={catalogReady}
+                      onRetry={refresh}
+                      filtering={filtering}
+                      pluginMatches={pluginMatches}
+                      brandMatches={brandMatches}
+                      pluginCount={pluginCount}
+                      onShowMore={() => setPluginCount((count) => count + PLUGIN_PAGE_SIZE)}
+                      plugins={plugins}
+                      categories={categories}
+                      categoryLabel={pluginCategoryLabel}
+                      onViewCategory={(name) => {
+                        setCategory(name);
+                        setPluginCount(PLUGIN_PAGE_SIZE);
+                      }}
+                      installedSources={installedSources}
+                      columns={catalogColumns}
+                      onOpenPlugin={openPlugin}
+                      renderAppTile={(item) => renderCatalogTile(item, item.name)}
+                    />
+                    {pluginsState !== "loading" ? (
+                      <NativeActionButton
+                        fill={false}
+                        label={t`Submit a plugin`}
+                        onPress={() => void openExternalUrl(SUBMIT_PLUGIN_URL)}
+                        prominence="quiet"
+                        size="compact"
+                        variant="text"
+                      />
+                    ) : null}
+                  </>
                 ) : null}
               </>
             )}
           </>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }

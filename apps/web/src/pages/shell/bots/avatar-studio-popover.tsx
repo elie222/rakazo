@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
-import { parseWardrobe } from "@rakazo/contracts";
+import { BOT_COLOR_LIST, parseWardrobe } from "@rakazo/contracts";
 import {
   botLookState,
   botLookWithColor,
@@ -11,7 +11,6 @@ import {
 import { wardrobeChoices } from "@rakazo/core/illustrated-avatar";
 import { avatarLabel, wardrobeSummaryLabel } from "@rakazo/i18n/avatar-label";
 import {
-  BOT_COLORS,
   BotAvatar,
   Dialog,
   DialogContent,
@@ -125,6 +124,9 @@ export function BotLookPicker({
               <BotShapePreview
                 key={key}
                 shapeIndex={index}
+                label={
+                  organicIdentities ? t`Shape ${index + 1 + organicIdentities.length}` : undefined
+                }
                 color={currentColor}
                 selected={shapeIndex === index}
                 onClick={() => onChange(botLookWithShape(currentColor, index))}
@@ -141,21 +143,21 @@ export function BotLookPicker({
           </div>
         )}
         <div className="grid grid-cols-6 place-items-center gap-2">
-          {BOT_COLORS.map((color) => {
-            const selected = currentColor.toLowerCase() === color.toLowerCase() && !photo;
+          {BOT_COLOR_LIST.map((color) => {
+            const selected = currentColor.toLowerCase() === color.hex.toLowerCase() && !photo;
             return (
               <button
-                key={color}
+                key={color.hex}
                 type="button"
-                onClick={() => onChange(botLookWithColor(value, color))}
-                aria-label={t`Color ${color}`}
+                onClick={() => onChange(botLookWithColor(value, color.hex))}
+                aria-label={color.name}
                 aria-pressed={selected}
                 className={`size-6 rounded-full border transition-transform hover:scale-110 active:scale-95 focus-visible:ring-2 focus-visible:ring-ring ${
                   selected
                     ? "scale-105 border-transparent ring-2 ring-foreground ring-offset-2 ring-offset-popover"
                     : "border-border"
                 }`}
-                style={{ backgroundColor: color }}
+                style={{ backgroundColor: color.hex }}
               />
             );
           })}

@@ -61,8 +61,13 @@ priv fn choices(mut v: ui.View<Msg>, t: Theme, s: State, row: std.json.Value, bl
     let width=std.num.min(460.0f32,max)
     let panel = v.open_col("options", ui.Box { w: .Fixed(width), gap: 10.0, pad: ui.Insets.xy(16.0, 14.0), style: fill(mut v, t.raised, 18.0) })
     card_text(mut v,"question",field(block,"text"),t.ink,true)
-    let detail = approval_detail(field(block, "detail"))
-    if !detail.is_empty() { v.text_box("detail", detail, .Fill, .Hug, v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(13.0, 0) })) }
+    let receipt=get(block,"receipt")
+    if !receipt.is_null() {
+        payment_receipt(mut v,t,get(s.approval_modes,"receipt"),receipt,width-32.0)
+    } else {
+        let detail = approval_detail(field(block,"detail"))
+        if !detail.is_empty() {card_text(mut v,"detail",detail,t.muted,false)}
+    }
     let effect = field(block, "approvalEffectId")
     let extra = if effect.is_empty() { "" } else { ",\"approvalEffectId\":${quote(effect)}" }
     let id = field(row, "id")
@@ -114,7 +119,7 @@ priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
     let calls=if s.call.session==0 {call_cards(s.rows,s.wall)} else {CallCards {}}
     for i in 0..s.rows.len() {
         let row = s.rows[i]
-        if s.summary.hidden.contains(field(row,"id")) {continue}
+        if s.summary.hidden.contains(field(row,"id")) || s.exchanges.hidden.contains(field(row,"id")) {continue}
         let blocks = get(row, "blocks")
         let user = field(row, "role") == "user"
         let item = v.open_col_ix(i, ui.Box { gap: 7.0 })
@@ -162,6 +167,14 @@ priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
                 if user && kind=="image" {image_control(mut v,s,t,row,block)}
                 v.end(move holder)
                 v.end(move file)
+            } else if !user && (kind=="routine_event" || kind=="child_bot") {
+                chat_event(mut v,s,t,block)
+            } else if kind=="chart" && field(row,"role")=="bot" {
+                chart_button(mut v,t,block,field(row,"id"),j)
+            } else if peer_receipt(block) {
+                exchange_chip(mut v,s,t,row,block,max)
+            } else if !user && kind=="handoff" {
+                handoff_row(mut v,s,t,block,"handoff:${field(row,"id")}:$j",max)
             } else if kind == "steps" {
 
                 let steps = get(block, "steps")
@@ -174,12 +187,16 @@ priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
                 }
             } else if !user && kind=="subagent" {
                 helper_card(mut v,s,t,row,block,max)
+            } else if !user && kind=="cloud_agent" {
+                cloud_agent_card(mut v,s,t,row,block,j,max)
             } else if !user && kind=="computer" {
                 computer_card(mut v,s,t,row,block,max)
             } else if !user && kind=="tool_question" {
                 question_card(mut v,s,t,row,block,max)
+            } else if !user && kind=="ask" && !get(block,"outgoingDraft").is_null() {
+                outgoing_card(mut v,s,t,row,block,j,max)
             } else if kind=="ask" {
-                choices(mut v,t,s,row,block,max)
+                if !undo_card(mut v,s,t,row,block,j,max) {choices(mut v,t,s,row,block,max)}
             } else if !user && (kind=="mcp_approval" || kind=="app_connect") {
                 connection_card(mut v,s,t,row,block,std.num.max(max,190.0f32))
             } else {
@@ -237,6 +254,7 @@ priv fn chat(mut v: ui.View<Msg>, s: State, t: Theme) {
     let side=rail_visible(s,v.width())
     let width=v.width()-(if side {rail_width(v.width())} else {0.0})-(if s.inspector.open || s.organize.mode=="group" {panel_width(v.width())} else {0.0})
     let pad=std.num.max(24.0f32,(width-860.0)/2.0)
+    if !s.peer.id.is_empty() {peer_view(mut v,s,t,width,pad);return}
     let body=v.open_stack("chat",ui.Box {h:.Fill})
     if s.work.panel.is_empty() || s.work.panel=="apps" {history(mut v,s,t,(width-2.0*pad)*(if width<480.0 {0.65} else {0.82}),pad)}
     else {

@@ -6,7 +6,7 @@ import { Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
 import { SUBMIT, secretAnswer, secretRefusal } from "./ask-forms.ts";
 import { askRow } from "./ask-rows.ts";
 import { draftAnswer } from "./card-actions.ts";
-import { DISCARD, draftRow, SEND } from "./card-rows.ts";
+import { ALWAYS, DISCARD, draftRow, SEND } from "./card-rows.ts";
 import { blankRow, blockRowId } from "./thread-rows.ts";
 
 type AskBlock = Extract<MessageBlock, { kind: "ask" }>;
@@ -119,7 +119,10 @@ export const conversationRequestSources: Pick<
         return;
       }
       if (block.outgoingDraft) {
-        if (view.card.state !== "open" || (optionId !== SEND && optionId !== DISCARD))
+        if (
+          view.card.state !== "open" ||
+          (optionId !== SEND && optionId !== ALWAYS && optionId !== DISCARD)
+        )
           throw new Refusal("This draft is no longer waiting for a decision.");
         await send(draftAnswer(block, optionId, values));
         return;

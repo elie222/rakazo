@@ -4,6 +4,7 @@
  * run), answer its questions, act on its messages (copy, reply, react) and name a bot from its
  * composer the way every client does, without loading the rest of core.
  */
+
 export {
   artifactPreviewKind,
   canReactToThreadMessage,
@@ -49,7 +50,7 @@ export {
   appOAuthRequest,
   MCP_PRESET_CONNECTOR_ID,
 } from "../integrations/app-connect.js";
-export { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
+export { CLOUD_STATUS, cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
 export { secretAnswerRefusal, siteHost } from "../integrations/vault.js";
 export type { ArtifactDateFilter, CalendarDay } from "../messages/attachments.js";
 export {
@@ -59,6 +60,7 @@ export {
   matchesArtifactDateFilter,
   matchesArtifactQuery,
 } from "../messages/attachments.js";
+export { eventLine } from "../messages/chat-events.js";
 export { previewSnippet } from "../messages/markdown-plain.js";
 export { projectMessageReactions } from "../messages/message-reactions.js";
 export {

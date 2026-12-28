@@ -1,0 +1,77 @@
+namespace bloodbot
+
+priv struct ExternalLink { key:str="", href:str="", confirmed:bool=false }
+
+// Show the same authority the browser will receive. Reject credentials,
+// control characters and ambiguous host spellings before presenting a link.
+priv fn external_origin(href:str)->str {
+    if href.len()>4096 {return ""}
+    let rest=std.text.strip_prefix(href,"https://") ?? {return ""}
+    if rest.is_empty() {return ""}
+    let bytes:[u8]=rest
+    for i in 0..rest.len() {
+        let b=bytes[i]
+        if b<=32 || b>=127 || b==92 {return ""}
+    }
+    let host=rest.split("/")[0].split("?")[0].split("#")[0]
+    if host.is_empty() {return ""}
+    server_origin("https://$host")
+}
+
+priv fn agent_link(block:std.json.Value)->str {
+    let pr=field(block,"prUrl")
+    if !external_origin(pr).is_empty() {return pr}
+    let page=field(block,"url")
+    if !external_origin(page).is_empty() {return page}
+    ""
+}
+
+priv fn external_action(mut s:State,action:str)->bool {
+    if action=="external-cancel" {s.external=ExternalLink {};return true}
+    let confirm=action=="external-open"
+    let key=if confirm {s.external.key.clone()} else {std.text.strip_prefix(action,"external-review:") ?? {return false}}
+    if key.is_empty() || s.previewing {return false}
+    for row in s.rows {
+        let id=field(row,"id")
+        if id.is_empty() || field(row,"role")=="user" || !key.starts_with("$id:") {continue}
+        let blocks=get(row,"blocks")
+        for j in 0..blocks.len() {
+            let block=blocks.at(j) ?? .Null
+            if key!="$id:$j" || field(block,"kind")!="cloud_agent" {continue}
+            let href=agent_link(block)
+            if href.is_empty() || (confirm && href!=s.external.href) {break}
+            s.external=ExternalLink {key:key.clone(),href:move href,confirmed:confirm}
+            return true
+        }
+    }
+    s.external=ExternalLink {}
+    false
+}
+
+priv fn cloud_agent_card(mut v:ui.View<Msg>,s:State,t:Theme,row:std.json.Value,block:std.json.Value,j:u64,max:f32) {
+    let id=field(row,"id")
+    let key="$id:$j"
+    let href=agent_link(block)
+    let link=!href.is_empty() && !id.is_empty() && !s.previewing
+    let review=link && s.external.key==key && s.external.href==href
+    let labels=get(s.helper_labels,"cloud")
+    let status=field(labels,field(block,"status"))
+    let title=field(block,"title")
+    let detail=if link && href==field(block,"prUrl") {"Pull request"} else {field(block,"branch")}
+    let card=v.open_col("cloud-agent",ui.Box {w:.Fixed(std.num.min(max,410.0)),gap:8.0,pad:ui.Insets.xy(16.0,14.0),style:fill(mut v,t.raised,16.0)})
+    if link && !review {v.on_click(click("external-review:$key","Review link"))}
+    let header=v.open_row("header",ui.Box {gap:12.0,align:.Center})
+    card_text(mut v,"title",if title.is_empty() {"Cloud agent"} else {title},t.ink,true)
+    text(mut v,"status",if status.is_empty() {field(labels,"failed")} else {status},13.0,0,t.muted)
+    if link && !review {v.system_symbol("external","arrow.up.right",14.0,12.0,1,.Color {color:t.muted})}
+    v.end(move header)
+    if !detail.is_empty() {card_text(mut v,"detail",detail,t.muted,false)}
+    if review {
+        card_text(mut v,"destination",href,t.ink,false)
+        let actions=v.open_row("actions",ui.Box {gap:8.0})
+        button(mut v,t,"external-cancel","Cancel",false)
+        button(mut v,t,"external-open","Open in browser",true)
+        v.end(move actions)
+    }
+    v.end(move card)
+}

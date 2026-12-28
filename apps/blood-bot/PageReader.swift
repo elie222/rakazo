@@ -11,6 +11,12 @@ private struct Page: Decodable {
     let lists: Bool
 }
 
+private struct ChartTemplate: Decodable {
+    let light: String
+    let dark: String
+    let suffix: String
+}
+
 private struct Template: Decodable {
     let prefix: String
     let suffix: String
@@ -25,32 +31,54 @@ private final class Reader: NSObject, WKNavigationDelegate, WKUIDelegate, NSWind
     private let lists = PageLists()
     private var loaded = false
 
+    private func argument(_ boot: [String: Any]) throws -> String {
+        return String(decoding: try JSONSerialization.data(withJSONObject: boot), as: UTF8.self)
+            .replacingOccurrences(of: "<", with: "\\u003c")
+    }
+
     func open() throws {
         guard let line = readLine(), let path = Bundle.main.executableURL else { exit(1) }
         let data = Data(line.utf8)
-        let page = try JSONDecoder().decode(Page.self, from: data)
-        let resource = path.deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Resources/page.json")
-        let template = try JSONDecoder().decode(Template.self, from: Data(contentsOf: resource))
-        var boot: [String: Any] = template.boot
-        boot["code"] = page.code
-        boot["images"] = page.images
-        boot["theme"] = page.dark ? "dark" : "light"
-        if !page.draft, let input = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            boot["state"] = input["state"] as? [String: Any]
+        let resources = path.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources")
+        guard let input = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { exit(1) }
+        let html: String
+        let listScript: String?
+        if let chart = input["chart"] as? [String: Any] {
+            guard let spec = chart["spec"] as? [String: Any], let rows = chart["data"] as? [Any] else { exit(1) }
+            let template = try JSONDecoder().decode(ChartTemplate.self,
+                from: Data(contentsOf: resources.appendingPathComponent("chart.json")))
+            let dark = input["dark"] as? Bool == true
+            html = (dark ? template.dark : template.light) + (try argument(["spec": spec, "data": rows])) + template.suffix
+            listScript = nil
+            window.title = chart["name"] as? String ?? "Chart"
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        } else {
+            let page = try JSONDecoder().decode(Page.self, from: data)
+            let resource = resources.appendingPathComponent("page.json")
+            let template = try JSONDecoder().decode(Template.self, from: Data(contentsOf: resource))
+            var boot: [String: Any] = template.boot
+            boot["code"] = page.code
+            boot["images"] = page.images
+            boot["theme"] = page.dark ? "dark" : "light"
+            if !page.draft {
+                boot["state"] = input["state"] as? [String: Any]
+            }
+            let live = page.lists && !page.draft
+            let prefix = live ? template.prefix : template.prefix.replacingOccurrences(of: "<html data-lists>", with: "<html>")
+            html = prefix + (try argument(boot)) + template.suffix
+            listScript = live ? template.lists : nil
+            window.title = (page.draft ? "Draft — " : "") + page.title
+            window.subtitle = live ? "Only confirmed list changes are saved" : "Preview · Changes in this window aren’t saved"
         }
-        let argument = String(decoding: try JSONSerialization.data(withJSONObject: boot), as: UTF8.self)
-            .replacingOccurrences(of: "<", with: "\\u003c")
-        let live = page.lists && !page.draft
-        let prefix = live ? template.prefix : template.prefix.replacingOccurrences(of: "<html data-lists>", with: "<html>")
-        let document = (prefix + argument + template.suffix)
+        let document = html
             .replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "\"", with: "&quot;")
             .replacingOccurrences(of: "<", with: "&lt;")
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
-        if live { lists.install(template.lists, in: config) }
+        if let listScript { lists.install(listScript, in: config) }
         let view = WKWebView(frame: window.contentView!.bounds, configuration: config)
         view.unregisterDraggedTypes()
         view.navigationDelegate = self
@@ -58,9 +86,7 @@ private final class Reader: NSObject, WKNavigationDelegate, WKUIDelegate, NSWind
         window.contentView = view
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.title = (page.draft ? "Draft — " : "") + page.title
-        if live { lists.listen(view) }
-        window.subtitle = live ? "Only confirmed list changes are saved" : "Preview · Changes in this window aren’t saved"
+        if listScript != nil { lists.listen(view) }
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

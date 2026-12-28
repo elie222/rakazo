@@ -23,6 +23,7 @@ type Props = {
   ogImageAlt?: string;
   /** Path or absolute URL. Defaults to the shared homepage image. */
   ogImage?: string;
+  ogImageSize?: { width: number; height: number };
   article?: ArticleMeta;
   /** False on the not-found page: noindex, and no canonical URL. */
   index?: boolean;
@@ -37,6 +38,7 @@ const {
   skipLabel = "Skip to content",
   ogImageAlt = "Rakazo. AI teammates you actually own. Your keys, your model, your machine.",
   ogImage = "/og-image.png",
+  ogImageSize = { width: 1200, height: 630 },
   article,
   index = true,
 } = Astro.props;
@@ -93,8 +95,8 @@ const englishVersion = versions.find((version) => version.locale === DEFAULT_LOC
       )
     }
     <meta property="og:image" content={socialImage} />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
+    <meta property="og:image:width" content={String(ogImageSize.width)} />
+    <meta property="og:image:height" content={String(ogImageSize.height)} />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:alt" content={ogImageAlt} />
     <meta name="twitter:card" content="summary_large_image" />

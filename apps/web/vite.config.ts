@@ -6,7 +6,6 @@ import {
   COMPUTER_SCREEN_RUNTIME_PATH,
   contentSecurityPolicyFor,
 } from "@rakazo/contracts/content-security-policy";
-import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
@@ -73,8 +72,7 @@ export default defineConfig(({ command, mode }) => {
         },
       },
       react(),
-      babel({ plugins: ["@lingui/babel-plugin-lingui-macro"] }),
-      lingui(),
+      lingui({ macroTransform: true }),
       tailwindcss(),
       rakazoPwa(buildId),
       {

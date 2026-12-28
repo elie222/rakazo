@@ -42,9 +42,14 @@ priv fn clear_history(mut s: State) {
     region_discard(mut s)
     s.previewing = false
     s.takeover=Takeover {}
+    s.chart=ChartView {}
+    s.peer=Peer {}
+    s.exchanges=Exchanges {}
+    s.undo=ChatUndo {}
     s.reading=Reading {}
     s.last_spoken=""
     s.helpers=Helpers {}
+    s.external=ExternalLink {}
     s.rows.clear()
     s.summary=ReactionSummary {}
     s.skips=ImageSkips {}
@@ -78,7 +83,7 @@ priv fn switch_history(mut s: State, id: str) {
         if s.recent[i].id != id { continue }
         let entry = s.recent.remove(i) ?? { return }
         s.rows = entry.rows
-        s.summary=reaction_summary(s.rows,s.reactions)
+        s.summary=reaction_summary(s.rows,s.reactions);exchange_update(mut s)
         s.previewing = true
         return
     }
@@ -135,6 +140,7 @@ priv fn open_thread(mut s:State,id:str,side:str) {
     s.browser=AppBrowser {}
     s.pins=.Null
     s.reacting=false
+    s.handoff = ""
     s.members = .Null
     s.mentioning=false
     s.mention = draft.mention.clone()
@@ -209,7 +215,7 @@ priv fn apply_page(mut s: State, data: std.json.Value, older: bool) {
         s.scroll = 2
     }
     s.rows = move rows
-    s.summary=reaction_summary(s.rows,s.reactions)
+    s.summary=reaction_summary(s.rows,s.reactions);exchange_update(mut s)
     if keep_cursor { return }
     let cursor = get(data, "olderCursor")
     s.older = if cursor.is_null() { "" } else { cursor.encode() }
@@ -232,7 +238,14 @@ priv fn progress(mut s: State, event: std.json.Value) {
 }
 
 priv fn reset_session(mut s:State) {
-    s = State { schedules:s.schedules.clone(), helper_labels:s.helper_labels.clone(), host:s.host.clone(), voice_policy:s.voice_policy.clone(), cloud:s.cloud, origin:s.origin.clone(), access:s.access.clone(), reactions:s.reactions.clone(), workspace_apps:s.workspace_apps.clone(), approval_modes:s.approval_modes.clone(), builtin_tools:s.builtin_tools.clone(), dark: s.dark, generation: s.generation+1, serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone() }
+    s = State {
+        event_labels:s.event_labels.clone(), meeting_labels:s.meeting_labels.clone(), schedules:s.schedules.clone()
+        helper_labels:s.helper_labels.clone(), host:s.host.clone(), voice_policy:s.voice_policy.clone()
+        cloud:s.cloud, origin:s.origin.clone(), access:s.access.clone()
+        reactions:s.reactions.clone(), workspace_apps:s.workspace_apps.clone(), approval_modes:s.approval_modes.clone()
+        builtin_tools:s.builtin_tools.clone(), dark: s.dark, generation: s.generation+1
+        serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone()
+    }
 }
 
 priv fn update(mut s: State, e: Event) -> bool {
@@ -256,6 +269,7 @@ priv fn update(mut s: State, e: Event) -> bool {
     if action == "search" {s.sidebar=true; s.activity=Activity {}; s.search = !s.search; s.query = ""; return true }
     if action == "dismiss" {
         if !s.signed && !s.recovery.step.is_empty() && !s.signing {recovery_step(mut s,"");return true}
+        if !s.peer.id.is_empty() {s.peer=Peer {};return true}
         if s.dictation.active {return dictation_action(mut s,"dictation-cancel")}
         if s.creation.saving && s.creating { return false }
         if !s.browser.form.saving.is_empty() {return false}
@@ -297,8 +311,16 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.out.push(Request { key: "bye", path: "/api/auth/sign-out", body: "{}", space: "" })
         return true
     }
+    if action.starts_with("outgoing-") && e.status==0 && !a.starts_with(prefix) {return outgoing_action(mut s,action)}
+    if action.starts_with("draft-saved:") && a.starts_with(prefix) {return outgoing_saved(mut s,action,e.status)}
+    if action.starts_with("undo:") && e.status==0 && !a.starts_with(prefix) {return undo_start(mut s,std.text.strip_prefix(action,"undo:") ?? "")}
+    if action.starts_with("undone:") && a.starts_with(prefix) {return undo_result(mut s,std.text.strip_prefix(action,"undone:") ?? "",e.status,data)}
+    if action.starts_with("chart:") && e.status==0 && !a.starts_with(prefix) {return chart_open(mut s,action)}
+    if action.starts_with("peer-") {return peer_action(mut s,action,data,e.status)}
+    if action=="send" && !s.peer.id.is_empty() {return false}
     if action=="region-remove" && s.sending is .None {s.point=Region {};return true}
     if action.starts_with("region:") {return region_result(mut s,action,e)}
+    if action.starts_with("external-") && e.status==0 && !a.starts_with(prefix) {return external_action(mut s,action)}
     if action.starts_with("helper-") {return helper_action(mut s,action,e.status,data)}
     if action=="read-aloud" || action=="allow-reading" || action=="stop-reading" {return reading_action(mut s,action)}
     if action=="dictate" || action.starts_with("dictation-") {return dictation_action(mut s,action)}
@@ -574,6 +596,12 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.mention = ""
     } else if action == "unquote" {
         s.reply = ""
+    } else if action.starts_with("handoff:") {
+        s.handoff=if action==s.handoff {""} else {action.clone()}
+    } else if action.starts_with("child:") {
+        let id=std.text.strip_prefix(action,"child:") ?? ""
+        if !active_child(s,id) {return false}
+        open_chat(mut s,id)
     } else if action.starts_with("options:") {
         let id = std.text.strip_prefix(action, "options:") ?? ""
         s.reacting=false
@@ -642,7 +670,7 @@ priv fn update(mut s: State, e: Event) -> bool {
                 s.replies.retain { r => !run.is_empty() && r.run!=run }
             }
             s.rows.push(payload)
-            s.summary=reaction_summary(s.rows,s.reactions)
+            s.summary=reaction_summary(s.rows,s.reactions);exchange_update(mut s)
             refresh(mut s)
         }
         else if kind == "thread.cleared" {
