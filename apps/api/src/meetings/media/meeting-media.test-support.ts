@@ -28,6 +28,7 @@ export function createMeetingMediaEmulator(publicOrigin: string) {
     },
     botId: "emulator-bot",
     botName: "Atlas",
+    avatar: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"/>')}`,
     voice: true,
     admitted: true,
   };

@@ -50,6 +50,20 @@ describe("meeting media bridge", () => {
     expect(recorded.subarray(44)).toEqual(meetingTone(MEETING_SAMPLE_RATE / 2));
   });
 
+  it("shows the bot's own avatar to the meeting, only with the session grant", async () => {
+    const { app, headers } = fixture();
+    const page = await app.request(MEETING_MEDIA_PATH);
+    expect(page.headers.get("content-security-policy")).toContain("img-src 'self' blob:;");
+    const avatar = await app.request(`${MEETING_MEDIA_PATH}/avatar`, {
+      headers: { authorization: headers.authorization },
+    });
+    expect(avatar.status).toBe(200);
+    expect(avatar.headers.get("content-type")).toBe("image/svg+xml");
+    expect(avatar.headers.get("content-security-policy")).toContain("sandbox");
+    expect(await avatar.text()).toBe('<svg xmlns="http://www.w3.org/2000/svg"/>');
+    expect((await app.request(`${MEETING_MEDIA_PATH}/avatar`)).status).toBe(401);
+  });
+
   it("refuses missing, expired, tampered and differently scoped session grants", async () => {
     const { emulator, app, session, headers } = fixture();
     const [id, expiry, mode, signature] = headers.authorization.slice(7).split(".");

@@ -1,4 +1,5 @@
 import type { configuredMeetingMedia } from "@rakazo/adapters/meeting-media";
+import { notificationAvatarSource } from "@rakazo/core";
 import { memberHasModelAccess, runAsSystem, runAsTenant } from "@rakazo/db";
 import { createMeetingMedia, meetingVoiceReady } from "./meeting-media.js";
 
@@ -50,7 +51,13 @@ export function appMeetingMedia(
             botId: true,
             scheduledFor: true,
             bot: {
-              select: { name: true, speakInInternalMeetings: true, speakInExternalMeetings: true },
+              select: {
+                name: true,
+                color: true,
+                avatarSet: true,
+                speakInInternalMeetings: true,
+                speakInExternalMeetings: true,
+              },
             },
             status: true,
           },
@@ -83,6 +90,7 @@ export function appMeetingMedia(
         actor,
         botId: session.botId,
         botName: session.bot.name,
+        avatar: notificationAvatarSource({ id: session.botId, ...session.bot }),
         admitted: session.status === "joined",
         voice: session.voice,
       };

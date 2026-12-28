@@ -23,6 +23,7 @@ export const meetingTileStyles = `
 body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: Canvas; color: CanvasText; }
 main { display: grid; justify-items: center; gap: 1.5rem; width: min(90vw, 42rem); text-align: center; }
 img { width: clamp(3rem, 15vw, 6rem); height: auto; }
+img.avatar { width: clamp(6rem, 30vw, 12rem); aspect-ratio: 1; object-fit: cover; border-radius: 50%; }
 h1 { margin: 0; font-size: clamp(1.25rem, 5vw, 2.5rem); font-weight: 600; overflow-wrap: anywhere; }
 h1:empty { display: none; }
 `;
@@ -179,12 +180,27 @@ function close() {
   });
 }
 
+// The bot's own face replaces the brand mark; the mark stays if it cannot load.
+async function showAvatar(botName) {
+  try {
+    const response = await fetch(base + "/avatar", { headers, credentials: "omit" });
+    if (!response.ok || closed) return;
+    const image = document.querySelector("main img");
+    image.src = URL.createObjectURL(await response.blob());
+    image.alt = botName;
+    image.classList.add("avatar");
+  } catch {
+    console.warn("Meeting avatar could not load");
+  }
+}
+
 async function start() {
   if (!grant) return;
   const response = await fetch(base + "/session", { headers, credentials: "omit" });
   if (!response.ok || closed) return;
   const session = await response.json();
   document.querySelector("h1").textContent = session.botName + " · Rakazo";
+  void showAvatar(session.botName);
   if (!session.voice) return;
 
   step = "microphone";
