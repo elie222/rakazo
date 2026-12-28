@@ -370,6 +370,12 @@ describePostgres("row-level security (PostgreSQL)", () => {
         }),
       );
       keep(
+        "attempt",
+        await o.attempt.create({
+          data: { runId: ids.run![0]!, fence: 1, status: "setup_failed", error: tag },
+        }),
+      );
+      keep(
         "externalEffect",
         await o.externalEffect.create({
           data: {
