@@ -723,8 +723,9 @@ export const areas = [
         name: "Live settings",
         web: ["settings:live"],
         mobile: [],
-        exact: [],
-        status: "missing",
+        exact: ["src/settings/point-ask.contract", "src/thread/point-ask.contract"],
+        status: "partial",
+        gap: "Exact for Mac offers a shortcut, a menu bar button and a region preview in private bot chats. Live window sharing and hands-free control still require Electron.",
       },
       {
         id: "send-feedback",

@@ -1,0 +1,49 @@
+use PointSettings from "../settings/point-ask.contract"
+
+shape PointSelection
+  path: string
+  error: string
+
+members ThreadPane
+  state pointPath = ""
+  state pointOwner = ""
+  resource point = pointSettings() with page.hasFocus as shape PointSettings else empty()
+  mutation pickedPoint as shape PointSelection then receivePoint
+  derive pointAllowed = page.platform == "macos" and kind == "bot" and activeThreadKey == chatKey and parentThread != "" and inboxBots.filter(bot => bot.id == id and bot.privateChat).length > 0
+  derive pointTarget = `${parentKey}:${parentThread}:${visit}`
+  derive hasPoint = pointAllowed and pointPath != "" and pointOwner == pointTarget
+  derive attachmentLimit = hasPoint ? 3 : 4
+  task triggeredPoint when pointAllowed and point.ticket != "" key=point.ticket
+    change(startPoint)
+  action startPoint
+    if point.ticket != ""
+      pickPoint(point.ticket)
+  action pickPoint(ticket: string)
+    if pointAllowed and canAttach and pointPath == "" and draftRestored
+      pointOwner = pointTarget
+      attachmentError = ""
+      send pickedPoint = pickScreenRegion(id, parentThread, ticket)
+  action receivePoint
+    match pickedPoint
+      case some(result)
+        if pointAllowed and pointOwner == pointTarget and attachedPaths.length < 4
+          pointPath = result.path
+          attachmentError = result.error
+          if result.path != ""
+            changeDraft()
+            focus("composer")
+        else if result.path != ""
+          send releasedFiles = releaseComposerFiles([result.path])
+      case none
+        attachmentError = "Couldn’t select part of the screen."
+  task pointMoved when pointPath != "" and not hasPoint and not pending(sent) key=pointPath
+    after(1, discardStalePoint)
+  action discardStalePoint
+    if not hasPoint
+      discardPoint()
+  action discardPoint
+    if pointPath != "" and not pending(sent)
+      send releasedFiles = releaseComposerFiles([pointPath])
+      pointPath = ""
+      pointOwner = ""
+      changeDraft()

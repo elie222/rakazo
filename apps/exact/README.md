@@ -253,3 +253,17 @@ Choose **Host on this Mac** on the sign-in screen and confirm **Start server**.
 Sign out and choose **Stop server**, or quit Exact. An ordinary build without the companion
 still connects to existing servers. For a fixture-only check, run
 `bash tools/test-local-host.sh` and `bun exact.mjs test macos tests/local-host.test.contract`.
+
+### Point and Ask on Mac
+
+In a private bot chat, select **Point and Ask** beside the composer and drag
+over a region. Click the preview to review the selection, remove it, or send
+it with your question. No image is uploaded until you send. Under **Settings
+→ Point and Ask**, choose a keyboard shortcut, add a menu bar button, or turn
+on local dictation when available. Both shortcuts use the open private chat.
+
+This version shares one selected region per message. It does not stream the
+screen or grant a bot access to click or type on this Mac.
+
+![Review a screen region before sending](../../docs/screenshots/native/exact-region.png)
+![Point and Ask on Mac](../../docs/screenshots/native/exact-region-settings.png)
