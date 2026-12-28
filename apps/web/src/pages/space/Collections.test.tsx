@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { Collection } from "@rakazo/contracts";
+import type { Collection, CollectionRecord } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
     archive: vi.fn(),
     records: {
       list: vi.fn(),
+      page: vi.fn(),
       save: vi.fn(),
       archive: vi.fn(),
       relations: vi.fn(),
@@ -93,6 +94,19 @@ const record = {
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
 };
+const olderRecord = { ...record, id: "rec-2", values: { title: "Older deal", status: "open" } };
+const cursor = { id: record.id, updatedAt: record.updatedAt };
+
+/** What the server holds: read by id through `list`, and through `page` one entry at a time. */
+function serveRecords(...pages: CollectionRecord[][]) {
+  api.collections.records.list.mockImplementation(async ({ recordId }) =>
+    pages.flat().filter((item) => item.id === recordId),
+  );
+  api.collections.records.page.mockImplementation(async (input) => ({
+    items: pages[input.cursor ? 1 : 0],
+    nextCursor: !input.cursor && pages.length > 1 ? cursor : null,
+  }));
+}
 
 function mount(initialEntry = "/app/collections/col-1") {
   const container = document.createElement("div");
@@ -173,7 +187,7 @@ beforeEach(() => {
   );
   api.bots.list.mockResolvedValue([]);
   api.collections.list.mockResolvedValue([collection]);
-  api.collections.records.list.mockResolvedValue([record]);
+  serveRecords([record]);
   api.collections.records.relations.mockResolvedValue([]);
   api.collections.records.activities.mockResolvedValue([]);
   api.collections.archive.mockResolvedValue({
@@ -357,7 +371,7 @@ it("deletes a record from the record detail sheet after confirmation", async () 
   const dialog = document.body.querySelector('[role="alertdialog"]');
   expect(dialog?.textContent).toContain("Delete record?");
 
-  api.collections.records.list.mockResolvedValue([]);
+  serveRecords([]);
   const confirm = Array.from(dialog!.querySelectorAll("button")).find(
     (el) => el.textContent?.trim() === "Delete",
   );
@@ -487,9 +501,7 @@ it("shows a date saved with a time in the record edit form as the viewer's day",
       fields: [...collection.fields, { id: "due", name: "Due", type: "date" as const }],
     },
   ]);
-  api.collections.records.list.mockResolvedValue([
-    { ...record, values: { ...record.values, due: "2026-12-01T20:00:00.000Z" } },
-  ]);
+  serveRecords([{ ...record, values: { ...record.values, due: "2026-12-01T20:00:00.000Z" } }]);
   const view = mount();
   const card = await waitForElement(() =>
     Array.from(view.container.querySelectorAll("button")).find((el) =>
@@ -553,9 +565,11 @@ it("opens a linked record outside the current list search", async () => {
       fields: [...collection.fields, { id: "related", name: "Related", type: "relation" }],
     },
   ]);
-  api.collections.records.list.mockImplementation(async ({ query }) =>
-    query ? [record] : [record, other],
-  );
+  serveRecords([record, other]);
+  api.collections.records.page.mockImplementation(async ({ query }) => ({
+    items: query ? [record] : [record, other],
+    nextCursor: null,
+  }));
   api.collections.records.relations.mockResolvedValue([
     {
       direction: "outgoing",
@@ -580,7 +594,7 @@ it("opens a linked record outside the current list search", async () => {
     });
     await act(async () => {
       await vi.waitFor(() =>
-        expect(api.collections.records.list.mock.lastCall?.[0].query).toBe("Acme"),
+        expect(api.collections.records.page.mock.lastCall?.[0].query).toBe("Acme"),
       );
     });
     const card = await waitForElement(() =>
@@ -599,4 +613,71 @@ it("opens a linked record outside the current list search", async () => {
   } finally {
     view.unmount();
   }
+});
+
+const waitForText = (view: ReturnType<typeof mount>, text: string) =>
+  act(() => vi.waitFor(() => expect(view.container.textContent).toContain(text)));
+const buttonNamed = (view: ReturnType<typeof mount>, name: string) =>
+  waitForElement(() =>
+    Array.from(view.container.querySelectorAll("button")).find((el) => el.textContent === name),
+  );
+
+it("loads more records into the table and keeps them through a live refresh", async () => {
+  const signal = deferred<void>();
+  api.notifications.subscribe.mockReturnValue(
+    (async function* () {
+      await signal.promise;
+      yield { type: "collections" };
+      await new Promise(() => {});
+    })(),
+  );
+  api.collections.list.mockResolvedValue([
+    { ...collection, views: [{ id: "table", name: "Table", type: "table" }] },
+  ]);
+  serveRecords([record], [olderRecord]);
+  const view = mount();
+  const loadMore = await buttonNamed(view, "Load more");
+  expect(view.container.textContent).not.toContain("Older deal");
+  act(() => loadMore.click());
+  await waitForText(view, "Older deal");
+  expect(view.container.textContent).toContain("Follow up with Acme");
+  expect(view.container.textContent).not.toContain("Load more");
+
+  serveRecords(
+    [{ ...record, values: { title: "Acme signed" } }],
+    [{ ...olderRecord, values: { title: "Older deal signed" } }],
+  );
+  await act(async () => signal.resolve());
+  await waitForText(view, "Acme signed");
+  await waitForText(view, "Older deal signed");
+});
+
+it("fills the board with the remaining records, retrying a page that failed", async () => {
+  serveRecords([record], [olderRecord]);
+  const serve = api.collections.records.page.getMockImplementation()!;
+  api.collections.records.page.mockImplementation(async (input) => {
+    if (input.cursor) throw new Error("offline");
+    return serve(input);
+  });
+  const view = mount();
+  const retry = await buttonNamed(view, "Try again");
+  expect(view.container.textContent).toContain("Could not load records.");
+  expect(view.container.textContent).toContain("Follow up with Acme");
+
+  api.collections.records.page.mockImplementation(serve);
+  act(() => retry.click());
+  await waitForText(view, "Older deal");
+  expect(view.container.textContent).toContain("Follow up with Acme");
+  expect(view.container.textContent).not.toContain("Could not load records.");
+});
+
+it("opens a linked record that is not among the loaded ones", async () => {
+  api.collections.list.mockResolvedValue([
+    { ...collection, views: [{ id: "table", name: "Table", type: "table" }] },
+  ]);
+  serveRecords([record], [olderRecord]);
+  const view = mount("/app/collections/col-1?record=rec-2");
+  const sheet = await waitForElement(() => document.querySelector("[role=dialog]"));
+  expect(sheet.textContent).toContain("Older deal");
+  expect(view.container.textContent).not.toContain("Older deal");
 });
