@@ -716,6 +716,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     pinnedIds: pins.ids,
     botId,
     groupId,
+    sideThreadId,
     inGroup,
     readOnly,
     onCall,

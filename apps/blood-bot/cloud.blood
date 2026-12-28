@@ -15,12 +15,12 @@ priv fn cloud_open(r:Request, token:str,origin:str) -> Option<CloudCall> needs {
     let protocol=if origin.starts_with("https://") {"=https"} else {"=http"}
     let cmd=std.sys.command("/usr/bin/curl")
     cmd.env=.Some([])
-    for arg in ["-q","--silent","--proto",protocol,"--globoff","--http1.1","--no-buffer","--include","--connect-timeout","10","--max-time",if r.path.ends_with("/subscribe") {"0"} else {"90"},"-H","Origin: rakazo://","-H",if r.point.is_empty() {"Content-Type: application/json"} else {"Content-Type: application/octet-stream"},"-H","Expect:","--config","-"] {std.sys.arg(mut cmd,arg)}
+    for arg in ["-q","--silent","--proto",protocol,"--globoff","--http1.1","--no-buffer","--include","--connect-timeout","10","--max-time",if streaming_path(r.path) {"0"} else {"90"},"-H","Origin: rakazo://","-H",if r.point.is_empty() {"Content-Type: application/json"} else {"Content-Type: application/octet-stream"},"-H","Expect:","--config","-"] {std.sys.arg(mut cmd,arg)}
     // An email verification URL contains a one-time token. Keep it on stdin.
     let config="url = ${quote("$origin${r.path}")}\n"
     if !token.is_empty() {config.push("header = ${quote("Authorization: Bearer $token")}\n")}
     if !r.space.is_empty() {config.push("header = ${quote("x-rakazo-space-id: ${r.space}")}\n")}
-    if r.path.ends_with("/subscribe") {config.push("header = \"Accept: text/event-stream\"\n")}
+    if streaming_path(r.path) {config.push("header = \"Accept: text/event-stream\"\n")}
     if r.path=="/api/auth/sign-up/email" {config.push("header = \"x-rakazo-signup-surface: desktop\"\n")}
     if !r.point.is_empty() {
         config.push("header = \"x-rakazo-file-name: screen-region.png\"\ndata-binary = ${quote("@${r.point}")}\n")
@@ -94,7 +94,7 @@ priv fn cloud_pump(mut calls:Vec<CloudCall>,mut token:str,mut s:State) needs {st
             token=c.candidate.clone()
             if token.is_empty() {status=202}
         }
-        if key.ends_with("/live") || key.ends_with("/notices") {if status==200 {status=0}}
+        if streaming_key(key) {if status==200 {status=0}}
         s.pending.push(Event {action:key.clone(),status,value:response_value(c.flight)})
     }
     let batch=take_batch(mut s)
