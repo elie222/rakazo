@@ -4,6 +4,7 @@
   "scripts": {
     "parity": "node ../../scripts/feature-map/parity.mjs",
     "build:web": "bun exact.mjs web-build --out dist",
+    "test:web": "node --test tools/test-web.test.mjs && bun tools/test-web.mjs",
     "start": "bun exact.mjs serve dist",
     "shared": "bun tools/sync-shared.mjs && bun tools/link-packages.mjs",
     "tokens": "bun tools/sync-tokens.mjs"
