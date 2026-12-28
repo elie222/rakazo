@@ -22,6 +22,13 @@ priv fn choices(mut v: ui.View<Msg>, t: Theme, s: State, row: std.json.Value, bl
     if !live || actions.len()==0 || field(block,"input")=="secret" {
         bubble(mut v,t,"request",field(block,"text"),false,max,field(row,"id"))
         if !live {
+            if field(block,"input")=="secret" {
+                if field(block,"status")=="answered" {
+                    let receipt=if get(block,"dismissed").as_bool() ?? false {"Dismissed"} else if !get(block,"oneTimeCode").is_null() || !(get(block,"remembered").as_bool() ?? true) {"Sent"} else {"Saved"}
+                    text(mut v,"decision",receipt,13.0,1,t.muted)
+                }
+                return
+            }
             let answer=field(block,"answer")
             for i in 0..actions.len() {
                 let choice=actions.at(i) ?? .Null
@@ -40,8 +47,14 @@ priv fn choices(mut v: ui.View<Msg>, t: Theme, s: State, row: std.json.Value, bl
         }
     }
     if field(block, "input") == "secret" {
-        if s.cloud {button(mut v,t,"open-chat-web","Provide securely in browser",false)}
-        else {text(mut v, "private", "Open Rakazo to provide a secret.", 13.0, 0, t.muted)}
+        let id=field(row,"id")
+        if !protected_owned(s,row,block) {text(mut v,"waiting","Waiting for a response",13.0,0,t.muted)}
+        else if s.questions.form.id==id {
+            text(mut v,"progress",if s.questions.form.saving {"Sending…"} else {"Waiting for secure input…"},13.0,0,t.muted)
+        } else if s.questions.form.id.is_empty() {
+            card_button(mut v,t,"protected:$id","Provide securely",true)
+            if s.cloud && s.questions.form.unavailable {card_button(mut v,t,"open-chat-web","Provide securely in browser",false)}
+        }
         return
     }
     if actions.len()==0 {return}

@@ -1,5 +1,5 @@
 import path from "node:path";
-import { privatePipe } from "../private-pipe.js";
+import { privatePipe } from "@rakazo/core/node/node-process";
 import { nativeMenuChat } from "./native.js";
 import { startMiniChat } from "./panel.js";
 

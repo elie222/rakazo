@@ -97,7 +97,7 @@ In **Settings → Computers**, review paired phones or sign one out. **Revoke al
 
 ![Managing a paired phone in Blood Bot](../../docs/screenshots/native/blood-phones.png)
 
-Blood still has gaps. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Desktop control shortcuts still require Electron.
+Blood still has gaps. Cloud mode opens the web app for page rendering and provider sign-in. The browser uses its own session. The disposable local demo does not send you to a cloud account. Desktop control shortcuts still require Electron.
 
 Run `blood test` from this directory for offline tests, including generated retry histories using Blood’s `verify` package.
 
@@ -156,6 +156,12 @@ To include [Exact](../exact/), follow its setup instructions, leave port 3100 fr
 export EXACT_MAC_BIN="$(find "$PWD/apps/exact/target/clients" -path '*/MacOS/Rakazo Exact' -type f -print -quit)"
 pnpm blood-bot:benchmark --exact
 ```
+
+## Protected requests
+
+For a login, code, card or contact request, choose **Provide securely**. Review the destination in the Mac dialog before submitting. For a login, turn off **Save to Vault** to use it once. **Cancel** closes the dialog and leaves the request open. **Dismiss request** declines it. Changing chats closes the dialog.
+
+![Protected chat request](../../docs/screenshots/native/blood-secure-request.png)
 
 ## Menu bar chat
 

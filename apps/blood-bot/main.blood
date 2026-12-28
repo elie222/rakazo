@@ -223,6 +223,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     let hosts=Vec.new_linear<std.sys.IoChild>()
     let speakers=Vec.new_linear<Speaker>()
     let times=Vec.new_linear<TimeJob>()
+    let forms=Vec.new_linear<CallPipe>()
     let menus=Vec.new_linear<CallPipe>()
     let pipes=Vec.new_linear<CallPipe>()
     let speech=Vec.new_linear<SpeechChild>()
@@ -291,6 +292,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         if routine_time_pump(mut s,mut times) {changed=true}
         if driver_reading(mut s,mut speakers) {changed=true}
         if menu_chat_pump(mut s,mut menus,base,token,gained_focus) {changed=true}
+        if protected_pump(mut s,mut forms) {changed=true}
         if driver_call(mut s,mut pipes,base,token) {changed=true}
         if driver_speech(mut s,mut speech) {changed=true}
         if !s.open_path.is_empty() {
@@ -367,6 +369,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     for c in move hosts {host_shutdown(move c)}
     for c in move speakers {c.child.abort()}
     for job in move times {job.child.abort()}
+    for c in move forms {c.child.close_stdin();c.child.abort()}
     for c in move menus {c.child.close_stdin();c.child.abort()}
     for c in move pipes {c.child.abort()}
     for c in move speech {c.child.abort()}
