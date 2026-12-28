@@ -41,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - When a reply names several new bots, a bot whose name is part of a longer name (such as "Planner" and "Planner Lead") now links correctly.
 - Two concurrent page or list pins can no longer take the same position or go over the pin limit.
 - A Boat computer whose create reply was lost is recovered instead of a second machine being allocated.
+- After a live voice or phone call, the bot's follow-up run starts right away instead of waiting for the backup retry.
 - **Self-host:** Scheduled and manual `main` image builds no longer move the `latest` tag. Only stable releases do.
 - **Self-host:** The web server retries a refused API connection up to three times before returning 502, which reduces failures while API processes restart.
 - **Self-host:** On Kubernetes, a bot computer on a node that disappears now starts on another node with its last saved files. See [Kubernetes](docs/self-host-kubernetes.md).
