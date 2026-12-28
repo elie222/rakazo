@@ -1,6 +1,10 @@
 import { getLogger } from "@rakazo/logging";
 import type { ComputerTime } from "../billing/computer-holds.js";
-import { holdComputerRun, settleComputerRuns } from "../billing/computer-holds.js";
+import {
+  computerTimeLeft,
+  holdComputerRun,
+  settleComputerRuns,
+} from "../billing/computer-holds.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
 
 /**
@@ -94,13 +98,17 @@ export async function recordComputerRunStart(
   }
   await recordComputerRunSeen(prisma, { id: computer.id, runningSince: startedAt });
   await settleEndedRuns(prisma, computer.id);
-  if (!started || !computer.hourlyPriceMicros || computer.ownConnection) return null;
+  if (!computer.hourlyPriceMicros || computer.ownConnection) return null;
   try {
-    return await holdComputerRun(
-      prisma,
-      { computerId: computer.id, startedAt },
-      computer.hourlyPriceMicros,
-    );
+    // A reconnect within a stretch an older release started, or whose first hold failed, takes
+    // it over from now.
+    return started
+      ? await holdComputerRun(
+          prisma,
+          { computerId: computer.id, startedAt },
+          computer.hourlyPriceMicros,
+        )
+      : await computerTimeLeft(prisma, computer.id, new Date(), computer.hourlyPriceMicros);
   } catch (error) {
     // Unheld, the next check finds no time left and stops it.
     getLogger().error("computer.run_hold_failed", error, { "computer.id": computer.id });

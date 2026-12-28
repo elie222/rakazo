@@ -1,3 +1,4 @@
+import { DevSandboxSizeSchema } from "@rakazo/contracts";
 import {
   ClientError,
   MODEL_CREDIT_CAP_REACHED_ERROR,
@@ -5,7 +6,11 @@ import {
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
-import { billingConfiguration, longestHoldSeconds } from "./billing-configuration.js";
+import {
+  billingConfiguration,
+  computerHourPriceMicros,
+  longestHoldSeconds,
+} from "./billing-configuration.js";
 import {
   fundableCreditMicros,
   MICROS_PER_DOLLAR,
@@ -110,7 +115,7 @@ export async function computerStartFunded(
 /**
  * Holds the next stretch of a run, from where its holds end: the time it already ran past them
  * plus up to the longest hold, as much as can be funded. Concurrent renewals reserve the same
- * call, so only one counts. Returns how far the run's holds reach.
+ * call and only one moves the hold, by what that call reserved. Returns how far the holds reach.
  */
 async function extendHold(
   prisma: PrismaClient,
@@ -119,6 +124,7 @@ async function extendHold(
   now: Date,
 ): Promise<Date> {
   const hourMicros = Number(run.hourlyPriceMicros);
+  const callId = holdCallId(run, run.heldUntil);
   const overdue = Math.max(0, Math.ceil((now.getTime() - run.heldUntil.getTime()) / 1000));
   const longest = (longestHoldSeconds("computer") ?? DEFAULT_LONGEST_HOLD_SECONDS) + overdue;
   const seconds = Math.min(
@@ -133,7 +139,7 @@ async function extendHold(
       organizationId,
       (seconds * hourMicros) / 3600 / MICROS_PER_DOLLAR,
       {
-        callId: holdCallId(run, run.heldUntil),
+        callId,
         userId: run.userId ?? undefined,
         spaceId: run.spaceId ?? undefined,
         provider: run.kind,
@@ -145,7 +151,15 @@ async function extendHold(
     if (isRefusal(error)) return run.heldUntil;
     throw error;
   }
-  const heldUntil = new Date(run.heldUntil.getTime() + seconds * 1000);
+  // A concurrent renewal from the same point may have reserved less under this call first: the
+  // hold reaches only as far as what was actually reserved.
+  const entry = await prisma.billingEntry.findUnique({
+    where: { id: callId },
+    select: { amountMicros: true, pending: true },
+  });
+  if (!entry?.pending) return run.heldUntil;
+  const reserved = Math.floor((Number(-entry.amountMicros) * 3600) / hourMicros);
+  const heldUntil = new Date(run.heldUntil.getTime() + reserved * 1000);
   const moved = await prisma.computerRun.updateMany({
     where: { computerId: run.computerId, startedAt: run.startedAt, heldUntil: run.heldUntil },
     data: { heldUntil },
@@ -170,15 +184,16 @@ function timeLeft(heldUntil: Date, now: Date): ComputerTime {
 }
 
 /**
- * Charges a run that just started to the credit ledger at `hourMicros` an hour: it holds as much
- * as can be funded, up to the longest hold, and its time limit is where the hold ends. Null when
- * the run is not charged; a run the previous release started is never taken over.
+ * Charges a run to the credit ledger at `hourMicros` an hour from `from`: it holds as much as can
+ * be funded, up to the longest hold, and its time limit is where the hold ends. Null when the run
+ * is not charged there or is charged already.
  */
 export async function holdComputerRun(
   prisma: PrismaClient,
   run: RunKey,
   hourMicros: number,
   now = new Date(),
+  from = run.startedAt,
 ): Promise<ComputerTime | null> {
   if (hourMicros <= 0) return null;
   return runAsSystem("hold a computer run's time on the credit ledger", async () => {
@@ -190,8 +205,8 @@ export async function holdComputerRun(
     const organizationId = await chargedOrganization(prisma, row?.spaceId ?? null);
     if (!organizationId) return null;
     const claimed = await prisma.computerRun.updateMany({
-      where: { ...key, endedAt: null, hourlyPriceMicros: null },
-      data: { hourlyPriceMicros: BigInt(hourMicros), heldUntil: run.startedAt },
+      where: { ...key, endedAt: null, hourlyPriceMicros: null, ownConnection: false },
+      data: { hourlyPriceMicros: BigInt(hourMicros), billedFrom: from, heldUntil: from },
     });
     if (!claimed.count) return null;
     const held = await prisma.computerRun.findUniqueOrThrow({
@@ -203,21 +218,30 @@ export async function holdComputerRun(
 }
 
 /**
- * The time left on the computer's running stretch, renewing its hold when it nears the end. Null
- * when the stretch is not charged to the credit ledger.
+ * The time left on the computer's running stretch, renewing its hold when it nears the end. A
+ * hosted stretch nothing charges yet, one an older release started or whose first hold failed,
+ * is charged at `hourMicros` from now on. Null when the stretch is not charged to the ledger.
  */
 export async function computerTimeLeft(
   prisma: PrismaClient,
   computerId: string,
   now = new Date(),
+  hourMicros = 0,
 ): Promise<ComputerTime | null> {
   return runAsSystem("renew a computer run's hold on the credit ledger", async () => {
     const run = await prisma.computerRun.findFirst({
-      where: { computerId, endedAt: null, hourlyPriceMicros: { not: null } },
+      where: { computerId, endedAt: null },
       orderBy: { startedAt: "desc" },
-      select: RUN_SELECT,
+      select: { ...RUN_SELECT, ownConnection: true },
     });
-    if (!run?.heldUntil) return null;
+    if (!run || run.ownConnection) return null;
+    if (run.hourlyPriceMicros === null || !run.heldUntil) {
+      if (hourMicros <= 0) return null;
+      // The size the run recorded, when it confirmed one, prices it closer than the caller can.
+      const size = DevSandboxSizeSchema.safeParse(run.size).data;
+      const price = (size && computerHourPriceMicros(size)) || hourMicros;
+      return holdComputerRun(prisma, run, price, now, now);
+    }
     if (run.heldUntil.getTime() - now.getTime() > RENEW_BEFORE_MS)
       return timeLeft(run.heldUntil, now);
     const organizationId = await chargedOrganization(prisma, run.spaceId);
@@ -275,16 +299,18 @@ async function settleRunTx(tx: Prisma.TransactionClient, key: RunKey) {
   const [run] = await tx.$queryRaw<
     Array<{
       startedAt: Date;
+      billedFrom: Date | null;
       endedAt: Date | null;
       hourlyPriceMicros: bigint | null;
       settledAt: Date | null;
     }>
-  >`SELECT "startedAt", "endedAt", "hourlyPriceMicros", "settledAt" FROM computer_runs
+  >`SELECT "startedAt", "billedFrom", "endedAt", "hourlyPriceMicros", "settledAt" FROM computer_runs
     WHERE "computerId" = ${key.computerId} AND "startedAt" = ${key.startedAt}::timestamp(3) FOR UPDATE`;
   // A run settled already, or never recorded, has only stray holds left: return them.
   if (!run || run.settledAt || run.hourlyPriceMicros === null) return settleHoldsTx(tx, key, 0);
   if (!run.endedAt) return;
-  const seconds = Math.max(0, run.endedAt.getTime() - run.startedAt.getTime()) / 1000;
+  const from = run.billedFrom ?? run.startedAt;
+  const seconds = Math.max(0, run.endedAt.getTime() - from.getTime()) / 1000;
   await settleHoldsTx(tx, key, Math.ceil((seconds * Number(run.hourlyPriceMicros)) / 3600));
   await tx.computerRun.updateMany({
     where: { computerId: key.computerId, startedAt: key.startedAt },

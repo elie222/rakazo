@@ -34,8 +34,9 @@ export async function billedComputerTimeLeft(
   deps: BillingDeps,
   computer: Pick<ComputerRef, "id" | "kind" | "ownConnection">,
 ): Promise<ComputerTime | null> {
-  if (!sandboxHourlyPriceMicros(deps.sandbox, computer)) return null;
-  return computerTimeLeft(deps.prisma, computer.id);
+  const hourMicros = sandboxHourlyPriceMicros(deps.sandbox, computer);
+  if (!hourMicros) return null;
+  return computerTimeLeft(deps.prisma, computer.id, new Date(), hourMicros);
 }
 
 /**
@@ -105,7 +106,9 @@ export async function assertComputerTimeLeft(
   const size = sandboxKindCapabilities(computer.kind).sizedUsage ? computer.size : null;
   const hourMicros = sandboxHourlyPriceMicros(deps.sandbox, { ...computer, size });
   if (hourMicros <= 0) return;
-  const time = computer.id ? await computerTimeLeft(deps.prisma, computer.id) : null;
+  const time = computer.id
+    ? await computerTimeLeft(deps.prisma, computer.id, new Date(), hourMicros)
+    : null;
   const funded = time ? !time.usedUp : await computerStartFunded(deps.prisma, computer, hourMicros);
   if (!funded) throw new SandboxAllowanceUsedError();
 }

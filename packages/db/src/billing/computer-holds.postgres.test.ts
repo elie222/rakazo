@@ -230,18 +230,51 @@ suite("computer holds (PostgreSQL)", () => {
     expect(await balance()).toBe(1_500_000n);
   });
 
-  it("leaves a run the previous release started on its allowance", async () => {
+  it("charges a stretch nothing held yet from when it is first checked, never before", async () => {
+    // Started by the previous release, or its first hold failed: open and unpriced.
     const startedAt = new Date(Date.now() - minutes(5));
     await system.computerRun.create({
       data: { computerId, spaceId, userId: `${organizationId}-user`, kind: "boat", startedAt },
     });
-    // A reconnect within that stretch does not take it over.
-    expect(await start(startedAt)).toBeNull();
-    expect(await computerTimeLeft(system, computerId)).toBeNull();
-    await recordComputerRunEnd(system, { id: computerId, runningSince: startedAt }, "idle");
-    expect(await run(startedAt)).toMatchObject({ endReason: "idle", settledAt: null });
-    expect(await holds(startedAt)).toEqual([]);
-    expect(await balance()).toBe(1_500_000n);
+    const checked = new Date(startedAt.getTime() + minutes(5));
+    expect(await computerTimeLeft(system, computerId, checked, HOUR)).toEqual({
+      usedUp: false,
+      checkAt: new Date(checked.getTime() + minutes(5)),
+    });
+    expect(await run(startedAt)).toMatchObject({
+      hourlyPriceMicros: BigInt(HOUR),
+      billedFrom: checked,
+      heldUntil: new Date(checked.getTime() + minutes(10)),
+    });
+    // A reconnect within the stretch finds it held and reserves nothing more.
+    expect((await start(startedAt))?.usedUp).toBe(false);
+    expect(await holds(startedAt)).toMatchObject([{ amountMicros: -60_000n, pending: true }]);
+
+    // 100 seconds after it was first checked, at 100 micros a second.
+    await recordComputerRunEnd(
+      system,
+      { id: computerId, runningSince: startedAt },
+      "idle",
+      new Date(checked.getTime() + 100_000),
+    );
+    expect(await balance()).toBe(1_490_000n);
+  });
+
+  it("moves the hold only as far as the reservation a concurrent renewal made", async () => {
+    const startedAt = new Date(Date.now() + minutes(1));
+    await start(startedAt);
+    const heldUntil = new Date(startedAt.getTime() + minutes(10));
+    // A renewal from the same point that could fund only 30 seconds reserved first.
+    await reserveCredits(system, "computer", organizationId, 0.003, {
+      callId: `computer:${computerId}:${startedAt.getTime()}:${heldUntil.getTime()}`,
+      userId: `${organizationId}-user`,
+      spaceId,
+      provider: "boat",
+    });
+    const late = new Date(startedAt.getTime() + minutes(8));
+    expect((await computerTimeLeft(system, computerId, late))?.usedUp).toBe(false);
+    expect((await run(startedAt)).heldUntil).toEqual(new Date(heldUntil.getTime() + 30_000));
+    expect(await holds(startedAt)).toHaveLength(2);
   });
 
   it("reconciles holds a crash left: open runs wait, ended runs settle once, strays return", async () => {
