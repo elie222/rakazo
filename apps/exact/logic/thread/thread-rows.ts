@@ -20,6 +20,7 @@ import {
   foldPeerReplies,
   formatFileSize,
   isPageOriginReply,
+  isRunningHelperCard,
   isRunWorking,
   jumpTargetId,
   messageAuthorName,
@@ -49,7 +50,6 @@ import {
   draftRow,
   eventLine,
   helperRow,
-  helperStoppable,
   peerRow,
   serverRow,
   setupRow,
@@ -303,7 +303,7 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
           rows.push({ ...blankRow(id, "steps", at), ...stepsRow(block, live) });
         break;
       case "subagent":
-        card(index, helperRow(block, helperStoppable(message, reading.chatKind)));
+        card(index, helperRow(block, isRunningHelperCard(message)));
         break;
       case "cloud_agent":
         card(index, cloudRow(block));

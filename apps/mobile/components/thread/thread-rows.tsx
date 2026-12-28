@@ -115,6 +115,7 @@ export function useThreadRows({
   pinnedIds,
   botId,
   groupId,
+  sideThreadId,
   inGroup,
   readOnly,
   onCall,
@@ -137,6 +138,7 @@ export function useThreadRows({
   pinnedIds?: ReadonlySet<string>;
   botId?: string;
   groupId?: string;
+  sideThreadId?: string;
   inGroup: boolean;
   readOnly: boolean;
   onCall: boolean;
@@ -249,6 +251,7 @@ export function useThreadRows({
           botId={botId}
           bubbleBotId={botId ?? snap?.members?.[0]?.botId ?? ""}
           groupId={groupId}
+          sideThreadId={sideThreadId}
           botName={displayName}
           hideSenderLabel={!options?.enableJump && continuedSenderIds.has(message.id)}
           showBotSenderName={showBotSenderName}
@@ -326,6 +329,7 @@ export function useThreadRows({
       inGroup,
       botId,
       groupId,
+      sideThreadId,
       currentBot,
       currentBotStatus,
       userBubble,
@@ -431,6 +435,7 @@ export function useThreadRows({
       inGroup,
       botId,
       groupId,
+      sideThreadId,
       currentBot,
       currentBotStatus,
       userBubble,
@@ -465,6 +470,7 @@ export function useThreadRows({
       inGroup,
       botId,
       groupId,
+      sideThreadId,
       currentBot,
       currentBotStatus,
       userBubble,
