@@ -210,14 +210,14 @@ export function McpOAuthClientSetup({
         <NativeActionButton
           busy={saveAndSignIn.pending}
           disabled={!canSubmit}
-          fill={false}
+          fill
           label={saveAndSignIn.pending ? t`Connecting…` : t`Save and sign in`}
           onPress={() => saveAndSignIn.run({ clientId: trimmedId, clientSecret })}
           prominence="primary"
         />
         {onCancel || saveAndSignIn.pending ? (
           <NativeActionButton
-            fill={false}
+            fill
             label={!saveAndSignIn.pending && card && server.accountOfId ? t`Close` : t`Cancel`}
             onPress={() => {
               if (saveAndSignIn.pending) cancelSignIn();
@@ -276,7 +276,7 @@ function createStyles() {
       borderRadius: 10,
       backgroundColor: native.groupedCell,
     },
-    actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+    actions: { gap: 8 },
     error: { color: tokens.destructive, fontSize: 13 },
   });
 }

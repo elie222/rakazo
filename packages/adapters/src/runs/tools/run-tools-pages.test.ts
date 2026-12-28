@@ -879,6 +879,28 @@ describe("saving a page with live sources", () => {
     expect(tx.page.create).not.toHaveBeenCalled();
   });
 
+  it("saves declared sources when a run secret only matches the viewer's own code", async () => {
+    const { tx, ctx } = withTools([READ], ["rakazo"]);
+    const result = await save(ctx, { sales: { snapshot: [1] } });
+    expect(result.error).toBeUndefined();
+    expect(tx.page.create).toHaveBeenCalledTimes(1);
+
+    const shared = context({}, { currentVersion: 1, visibility: "link" }, ["rakazo"]);
+    const held = request({ pageId: "page-1", source: live({ sales: { snapshot: [1] } }) });
+    await holdSharedPageSave(shared, held as never);
+    expect(held.heldForApproval).toBe(true);
+  });
+
+  it("refuses a secret that only the compiled page spells out", async () => {
+    const secret = "FAKE_ENCODED_SECRET_5521";
+    const encoded = secret.replace("_", "\\u005f");
+    const { tx, ctx } = withTools([READ], [secret]);
+    const declared = live({ sales: { snapshot: "VALUE" } }).replace("VALUE", encoded);
+    const result = await pageTools.save_page!(ctx, call({ title: "Sales", source: declared }));
+    expect(result).toMatchObject({ unchanged: true, error: expect.stringMatching(/secret/) });
+    expect(tx.page.create).not.toHaveBeenCalled();
+  });
+
   it("refuses a tool the author's apps declare as able to change data", async () => {
     for (const tool of [
       { ...READ, name: "stripe_create_refund", readOnly: false },

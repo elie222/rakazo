@@ -20,6 +20,7 @@ shape ChatGroup
 
 // Every bot in the Space by name, helpers included, for pickers that reach past the chat list.
 shape SpaceBot
+  privateChat: bool
   id: string
   name: string
   color: string
@@ -100,7 +101,8 @@ shape Signals
   pages: number
   messagePins: number
   artifacts: number
-  board: number
+  collections: number
+  mail: number
 
 // The Space's archived bots, then its archived groups.
 shape ArchivedChats

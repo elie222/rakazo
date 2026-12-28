@@ -14,18 +14,14 @@ import {
   ModelCreditAmountSchema,
   offeredCreditAmounts,
 } from "@rakazo/contracts";
-import {
-  formatComputerHoursLeft,
-  ownKeySubscriptionCents,
-  subscribedTier,
-  tierPriceCents,
-} from "@rakazo/core";
+import { ownKeySubscriptionCents, subscribedTier, tierPriceCents } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
   formatBillingAmount,
   formatBillingDate,
   formatMonthlyPrice,
   planUsageLabel,
+  usedUpKindNotices,
 } from "@rakazo/i18n/billing";
 import { computerUsageDetails, tierComputerDescription } from "@rakazo/i18n/computer-usage";
 import { useIsFocused, useRouter } from "expo-router";
@@ -94,7 +90,7 @@ export default function BillingScreen() {
   }, [canEndStoreTrial, storeTrialInterval]);
   const usageRead = rpcQuery("billing/computerUsage", undefined, space);
   const computerUsage = useScreenQuery(usageRead, {
-    enabled: showComputerUsage && status?.canManage === true && status.computerHoursLeft != null,
+    enabled: showComputerUsage && status?.canManage === true,
   });
   useEffect(() => {
     if (!status) return;
@@ -315,8 +311,9 @@ export default function BillingScreen() {
           />
         ) : null}
       </SettingsGroup>
-      {status.computerHoursLeft != null ? (
+      {status.computerHoursLeft != null && (status.canManage || cancelledTrial) ? (
         <SettingsGroup
+          label={t`Computers`}
           footer={
             endTrial
               ? t`Trials get fewer hours to prevent abuse.`
@@ -325,13 +322,6 @@ export default function BillingScreen() {
                 : undefined
           }
         >
-          <SettingsRow
-            title={t`Computer hours left`}
-            value={formatComputerHoursLeft(status.computerHoursLeft, locale)}
-          />
-          {status.computerHoursResetAt ? (
-            <SettingsRow title={t`Resets`} value={formatDate(status.computerHoursResetAt)} />
-          ) : null}
           {status.canManage ? (
             <SettingsRow
               title={
@@ -458,6 +448,13 @@ export default function BillingScreen() {
               }).format(status.balanceUsd ?? 0)}
             />
           )}
+          {usedUpKindNotices(
+            status.usedUpKinds ?? [],
+            locale,
+            status.creditPurchasesEnabled === true,
+          ).map((notice) => (
+            <SettingsRow key={notice.kind} title={notice.label} detail={notice.text} />
+          ))}
           {canBuy && recurring ? (
             <>
               <MenuView

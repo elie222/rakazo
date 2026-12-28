@@ -23,7 +23,7 @@ import {
 import { ClientError, parseRecordValues } from "@rakazo/core";
 import * as z from "zod";
 import { readJsonColumn } from "../database/json-column.js";
-import { isUniqueViolation } from "../database/prisma-errors.js";
+import { isRecordNotFound, isUniqueViolation } from "../database/prisma-errors.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 import { removeArchivedCollectionPins } from "../pages/sidebar-pins.js";
@@ -367,22 +367,32 @@ export async function updateCollection(
   input: UpdateCollectionInput,
   events?: ThreadEvents,
 ): Promise<Collection> {
-  await requireVisibleCollection(prisma, actor, input.collectionId, { forWrite: true });
-  const row = await prisma.collection.update({
-    where: { id: input.collectionId },
-    data: {
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.icon !== undefined ? { icon: input.icon } : {}),
-      ...(input.iconColor !== undefined ? { iconColor: input.iconColor } : {}),
-      ...(input.fields !== undefined ? { fields: toJsonInput(input.fields) } : {}),
-      ...(input.views !== undefined ? { views: toJsonInput(input.views) } : {}),
-    },
-    include: {
-      _count: {
-        select: { records: { where: { archivedAt: null } } },
-      },
-    },
+  const current = await requireVisibleCollection(prisma, actor, input.collectionId, {
+    forWrite: true,
   });
+  const row = await prisma.collection
+    .update({
+      where: { id: input.collectionId, archivedAt: null, updatedAt: input.expectedUpdatedAt },
+      data: {
+        // A second write in this same millisecond must still see a different version.
+        updatedAt: new Date(Math.max(Date.now(), current.updatedAt.getTime() + 1)),
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.icon !== undefined ? { icon: input.icon } : {}),
+        ...(input.iconColor !== undefined ? { iconColor: input.iconColor } : {}),
+        ...(input.fields !== undefined ? { fields: toJsonInput(input.fields) } : {}),
+        ...(input.views !== undefined ? { views: toJsonInput(input.views) } : {}),
+      },
+      include: {
+        _count: {
+          select: { records: { where: { archivedAt: null } } },
+        },
+      },
+    })
+    .catch((error: unknown) => {
+      if (isRecordNotFound(error))
+        throw new ClientError("CONFLICT", "This list changed. Reload it before saving.");
+      throw error;
+    });
   await events?.publishSpaceChange?.(actor.spaceId, "collections");
   return toCollectionDto(row);
 }
@@ -505,6 +515,7 @@ export async function listCollectionRecords(
   const baseWhere: Prisma.CollectionRecordWhereInput = {
     spaceId: actor.spaceId,
     collectionId: input.collectionId,
+    ...(input.recordId === undefined ? {} : { id: input.recordId }),
     ...(input.includeArchived ? {} : { archivedAt: null }),
   };
 

@@ -5,6 +5,7 @@ Bounded TLA+ specifications checked offline with `tla-ts` via `pnpm verify:model
 ## Models
 
 - `ai-consent.tla` — Migration from separate AI grants and declines to one decision per member, Space and recipient. See the assumptions below.
+- [hosted-credits.tla](hosted-credits.tla) — Two calls spending one wallet while settlements and corrections race. [Bounds, implementation evidence and follow-up priorities](hosted-credits.md).
 - `routine-tick.tla` — Two workers claiming one occurrence during a pause or watch replacement (`routine-watch.ts`, `run-routines.ts`, and the routine update route).
 - `routine-lifecycle.tla` — Spent one-shot cleanup racing with subscription edits, rescheduling, and run transitions (`packages/adapters/src/routines/routine-end.ts`).
 - `outbox.tla` — Mobile offline outbox coordinator (`packages/core/src/composer/outbox-coordinator.ts`), send reducer (`send-state.ts`), disk restore, and `(threadId, clientNonce)` idempotency.

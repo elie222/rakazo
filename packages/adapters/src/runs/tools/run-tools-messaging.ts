@@ -81,7 +81,7 @@ async function postUserMessage(ctx: RunContext, text: string) {
   );
 }
 
-const ZIP_HELPS = new Set([FILE_NOT_READABLE, FILE_TOO_LARGE, "unsupported attachment type"]);
+const ZIP_HELPS = [FILE_NOT_READABLE, FILE_TOO_LARGE, "unsupported attachment type"];
 
 /** `recipientId` is the bot the files were prepared for; delivery must go to that same bot. */
 type SentFiles = { files: AttachmentBlock[]; sharedPaths: string[]; recipientId?: string };
@@ -163,7 +163,9 @@ async function savedCopies(
     const file = await readWorkspaceFile(ctx, call, path);
     if ("error" in file) {
       // A saved copy travels alone, so a folder or raw source file has to be zipped.
-      const hint = ZIP_HELPS.has(file.error) ? "; zip it and send the zip" : "";
+      const hint = ZIP_HELPS.some((error) => file.error.startsWith(error))
+        ? "; zip it and send the zip"
+        : "";
       return { error: `${path}: ${file.error}${hint}. Nothing was sent.` };
     }
     read.push({ path, bytes: file.bytes });

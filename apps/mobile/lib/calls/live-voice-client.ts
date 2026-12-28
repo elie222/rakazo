@@ -72,6 +72,8 @@ export interface MobileLiveVoiceHost {
     muted?: boolean;
     /** The connection is lost and the call is being taken back. */
     reconnecting?: boolean;
+    /** Where the call ends because its credits allow no more; undefined clears it. */
+    endsAt?: string;
     exchange?: { role: "user" | "bot"; text: string };
   }) => void;
   /** Waits until the system lets the call's sound start, for a call its own screen took. */
@@ -451,6 +453,9 @@ export function startMobileLiveVoiceSession(
         }
         case "phase":
           if (host.isActive()) host.onUpdate({ phase: msg.phase });
+          return;
+        case "time_limit":
+          if (host.isActive()) host.onUpdate({ endsAt: msg.endsAt });
           return;
         case "closed":
           if (!msg.error && playing) {

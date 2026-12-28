@@ -1,6 +1,7 @@
 namespace bloodbot
 
 priv struct Workspace {
+    connection: ConnectionPanel = ConnectionPanel {}
     remote: Remote = Remote {}, can_control: bool = true
     panel: str = "", loading: bool = false
     servers: std.json.Value = .Null, grants: std.json.Value = .Null
@@ -37,6 +38,7 @@ priv fn assignments(grants: std.json.Value, id: str) -> str {
 }
 
 priv fn response_panel(key: str) -> str {
+    if key.starts_with("integration:") || key=="app-begun" || key=="accounts" {return "apps"}
     if key == "servers" || key == "grants" || key == "catalog" || key == "app-added" { return "apps" }
     if key == "machine" || key == "preview" { return "computer" }
     if key == "entries" { return "files" }

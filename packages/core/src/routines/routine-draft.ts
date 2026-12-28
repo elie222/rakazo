@@ -58,6 +58,10 @@ export function routineSubscriptionUpdate(routine: Routine, subscriptions: Routi
   };
 }
 
+export function defaultArmRunAtLocal(timezone: string): string {
+  return wallClock(new Date(Date.now() + 60 * 60 * 1000), timezone).slice(0, 16);
+}
+
 export function routineNeedsOneShotArm(
   routine: Pick<Routine, "nextRunAt" | "lastRunAt">,
   crons: string[],

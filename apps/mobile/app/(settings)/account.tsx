@@ -135,7 +135,6 @@ export default function Account() {
   const [creditsUsd, setCreditsUsd] = useState<number | null>(null);
   const [planUsage, setPlanUsage] = useState<BillingStatus["planUsage"]>();
   const [planEnding, setPlanEnding] = useState(false);
-  const [media, setMedia] = useState<BillingStatus["media"]>();
   // Messaging appears only on servers that have a chat app connected, as on web.
   const [messagingEnabled, setMessagingEnabled] = useState(false);
   const stacked = useStackedSettings();
@@ -198,7 +197,6 @@ export default function Account() {
         setPlanUsage(status.planUsage);
         setPlanEnding(status.cancelAtPeriodEnd);
         setCreditsUsd(status.planUsage ? null : modelCreditsUsd(status));
-        setMedia(status.media);
       })
       .catch(() => undefined);
   }, []);
@@ -268,14 +266,6 @@ export default function Account() {
       accessible
       title={t`Credits`}
       value={t`${ph({ amount: usd.format(creditsUsd) })} left`}
-    />
-  ) : null;
-  const mediaRow = media ? (
-    <SettingsRow
-      key="media"
-      accessible
-      title={t`Images and video`}
-      value={t`${ph({ left: usd.format(media.leftCents / 100) })} of ${ph({ limit: usd.format(media.limitCents / 100) })} left`}
     />
   ) : null;
   const refreshPlan = useSave({
@@ -438,7 +428,6 @@ export default function Account() {
             <SettingsGroup footer={usageFooter}>
               {usageBlock}
               {creditsRow}
-              {mediaRow}
             </SettingsGroup>
             {planGroups}
             {usageModels}

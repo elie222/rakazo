@@ -1,0 +1,40 @@
+use Reply from "../shapes.contract"
+
+shape MailDraft
+  key: string
+  mailbox: string
+  sender: string
+  replyId: string
+  to: string
+  cc: string
+  subject: string
+  body: string
+
+// Window memory only. Reopening a thread keeps the original reply target, even if new mail arrived.
+members App
+  state mailDrafts: MailDraft[] = []
+  state mailDelivery = ""
+  state mailRevisionSent = 0
+  mutation sentMail as shape Reply then afterMail
+  derive mailPending = pending(sentMail)
+  derive mailError = match sentMail { case some(r) => r.error, case none => "" }
+  task clearSessionMail when page.presented key=sessionEpoch
+    change(clearMail)
+  action clearMail
+    mailDrafts = []
+    mailDelivery = ""
+  action keepMail(draft: MailDraft)
+    if not mailPending
+      mailDrafts = mailDrafts.filter(d => d.key != draft.key).concat([draft])
+  action discardMail(key: string)
+    mailDrafts = mailDrafts.filter(d => d.key != key)
+    if mailDelivery == key
+      mailDelivery = ""
+  action deliverMail(draft: MailDraft, scope: string)
+    if not mailPending and scope == accountSpaceScope and session.signedIn
+      mailDelivery = draft.key
+      send sentMail = sendWorkspaceMail(inbox.spaceId, draft)
+  action afterMail
+    if mailError == ""
+      discardMail(mailDelivery)
+      mailRevisionSent = mailRevisionSent + 1

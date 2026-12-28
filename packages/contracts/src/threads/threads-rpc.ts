@@ -294,7 +294,7 @@ export const threadsRpc = {
     /** Answers a tool's question card while its call waits; only the run's own user may. */
     answerToolQuestion: oc
       .input(
-        threadTarget.safeExtend({
+        chatTarget.safeExtend({
           messageId: Id,
           action: z.enum(["accept", "decline"]),
           values: z
@@ -308,6 +308,7 @@ export const threadsRpc = {
     markRead: oc
       .input(
         chatTarget.safeExtend({
+          expectedThreadId: Id.optional(),
           // Highest sequence the client has actually rendered. Caps the advance so a cached
           // transcript cannot acknowledge unseen messages (rakazo#8449); omitted reads to latest.
           displayedSeq: z.number().int().nonnegative().optional(),

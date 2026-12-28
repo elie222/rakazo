@@ -26,7 +26,7 @@ shape PagePreviewInterest
 
 members ThreadPane
   state pagePreviewInterest = PagePreviewInterest(chat="", space="", rows=[])
-  derive pagePreviewChat = `${shownChat.kind}:${shownChat.id}`
+  derive pagePreviewChat = inSide ? chatKey : `${shownChat.kind}:${shownChat.id}`
   derive pagePreviewRows = pagePreviewSpace != "" and (showingThread and activeThreadKey == chatKey or holdingPrevious) and page.visibilityState != "hidden" and pagePreviewInterest.chat == pagePreviewChat and pagePreviewInterest.space == pagePreviewSpace ? thread.rows.filter(r => r.kind == "page" and pagePreviewInterest.rows.includes(r.id)).map(r => PagePreviewRequest(rowId=r.id, pageId=r.artifactId, postedVersion=r.artifactVersion, superseded=(r.state == "superseded"))) : []
   derive shownPagePreviews = pagePreviews.chat == pagePreviewChat and pagePreviews.space == pagePreviewSpace ? pagePreviews.items : []
   action pagePreviewVisible(rowId: string, visible: bool)

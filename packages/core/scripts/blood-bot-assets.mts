@@ -1,7 +1,24 @@
 // Rasterize the same organic shapes and eyes as the web and mobile clients at build time.
 import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { BOT_COLOR_LIST } from "@rakazo/contracts";
+import {
+  ApprovalModeSchema,
+  BOT_COLOR_LIST,
+  BOT_EMAIL_SEND_RECIPIENTS_MAX,
+  BUILTIN_TOOL_NAMES,
+  CollectionFieldSchema,
+  CreateCollectionInput,
+  defaultCollectionFields,
+  INCLUDED_VOICE,
+  isUserComputerToolName,
+  MAIL_FOLDERS,
+  MESSAGE_REACTIONS,
+  voiceConnectionForm,
+  voiceConnectionInput,
+  voiceProviderSelection,
+} from "@rakazo/contracts";
+import type { WorkspaceAppId } from "@rakazo/contracts/labs";
+import { WORKSPACE_APPS } from "@rakazo/contracts/labs";
 import {
   avatarEyeRects,
   avatarIdentitySeed,
@@ -18,6 +35,206 @@ import {
   shippedBotAvatarShapePath,
 } from "../src/avatars/bot-avatar-shapes.ts";
 import { illustratedAvatar } from "../src/avatars/illustrated-avatar.ts";
+import { CALL_CLIENT_NONCE_PREFIX } from "../src/calls/call-nonce.ts";
+import { ENDPOINT_SILENCE_MS } from "../src/calls/voice-timing.ts";
+import { humanizeToolName } from "../src/integrations/app-catalog.ts";
+import {
+  CRON_FREQ_LABELS,
+  CRON_FREQS,
+  cronFromPreset,
+  cronIntervalAmounts,
+  defaultCronPreset,
+  routineScheduleUsesTime,
+} from "../src/routines/schedule.ts";
+import {
+  awayModeChoices,
+  effectiveAwayMode,
+  nextAwayModeForModeChange,
+  toolAllowsStandingApproval,
+} from "../src/runs/action-approval.ts";
+
+const initial = defaultCronPreset();
+const schedules = CRON_FREQS.map((freq) => {
+  const label = CRON_FREQ_LABELS[freq];
+  if (freq === "Advanced") return { label, custom: true };
+  if (freq === "Interval") {
+    const intervals = (["minutes", "hours", "days"] as const).flatMap((unit) =>
+      cronIntervalAmounts(unit).map((n) => ({
+        label: `${n} ${n === 1 ? unit.slice(0, -1) : unit}`,
+        cron: cronFromPreset({ freq, unit, n }),
+        selected: unit === initial.unit && n === initial.n,
+      })),
+    );
+    return { label, intervals };
+  }
+  const cron = cronFromPreset({ freq, time: initial.time });
+  // Blood accepts arbitrary HH:MM, so keep the day, month and weekday fields.
+  return routineScheduleUsesTime(freq)
+    ? { label, days: cron.split(" ").slice(2).join(" "), selected: freq === initial.freq }
+    : { label, cron };
+});
+await writeFile(`${process.argv[2]}/schedules.json`, JSON.stringify(schedules));
+
+await writeFile(`${process.argv[2]}/reactions.json`, JSON.stringify(MESSAGE_REACTIONS));
+
+// Blood can reuse an existing connection without asking for a secret. Evaluate
+// the shared form for each combination of capabilities sent by the catalog.
+const connect = new Map<string, { withoutKey: boolean; withSpeechConnection: boolean }>();
+for (const keyless of [false, true]) {
+  for (const serverEndpoint of [false, true]) {
+    for (const modelConnectionOnly of [false, true]) {
+      const form = (speechConnectionId?: string) =>
+        voiceConnectionForm({
+          entry: {
+            id: "provider",
+            keyless,
+            serverEndpoint,
+            modelConnectionOnly,
+            speechConnections: [{ id: "saved", label: "Saved" }],
+          },
+          credential: undefined,
+          apiKey: "",
+          baseUrl: "",
+          speechConnectionId,
+        });
+      connect.set(`${keyless}:${serverEndpoint}:${modelConnectionOnly}`, {
+        withoutKey: form().canConnect,
+        withSpeechConnection: serverEndpoint && form("saved").canConnect,
+      });
+    }
+  }
+}
+const { apiKey, transcriptionEnabled } = voiceConnectionInput(
+  { id: "provider", name: "", description: "", transcribe: false, serverEndpoint: true },
+  {
+    apiKey: "",
+    speechConnectionId: "saved",
+    baseUrl: "",
+    ttsModel: "",
+    sttModel: "",
+    speechModel: "",
+    sttApiKey: "",
+    sttBaseUrl: "",
+    transcriptionEnabled: true,
+    transcriptionVocabulary: undefined,
+  },
+  new Set(),
+  "",
+);
+const includedSelection = voiceProviderSelection(
+  INCLUDED_VOICE,
+  {
+    included: "available",
+    configured: false,
+    ready: false,
+    transcribe: false,
+    provider: null,
+    voiceId: "",
+  },
+  undefined,
+  "account",
+);
+await writeFile(
+  `${process.argv[2]}/voice.json`,
+  JSON.stringify({
+    callNoncePrefix: CALL_CLIENT_NONCE_PREFIX,
+    endpointSilenceMs: ENDPOINT_SILENCE_MS,
+    includedProvider: INCLUDED_VOICE,
+    includedSelection,
+    connect: Object.fromEntries(connect),
+    speechConnection: { apiKey, transcriptionEnabled },
+  }),
+);
+
+const listLabels = {
+  title: "Title",
+  status: "Status",
+  open: "Open",
+  inProgress: "In progress",
+  done: "Done",
+  notes: "Notes",
+};
+const field = CollectionFieldSchema.shape;
+const fieldNames = {
+  text: "Text",
+  number: "Number",
+  select: "Single choice",
+  multi_select: "Multiple choices",
+  boolean: "Checkbox",
+  date: "Date",
+  url: "URL",
+  email: "Email",
+  phone: "Phone",
+} satisfies Record<Exclude<(typeof field.type.options)[number], "relation">, string>;
+const lists = {
+  basic: defaultCollectionFields(listLabels, false),
+  withStatus: defaultCollectionFields(listLabels, true),
+  types: field.type.options
+    .filter((type) => type !== "relation")
+    .map((type) => ({ id: type, name: fieldNames[type] })),
+  maxFields: CreateCollectionInput.shape.fields.toJSONSchema().maxItems,
+  maxOptions: field.options.unwrap().toJSONSchema().maxItems,
+  maxName: CreateCollectionInput.shape.name.maxLength,
+  maxField: field.name.maxLength,
+  maxChoice: field.options.unwrap().element.shape.label.maxLength,
+};
+
+const appNames = {
+  collections: "Lists",
+  mail: "Mail",
+  calendar: "Calendar",
+  dashboard: "Dashboard",
+} satisfies Record<WorkspaceAppId, string>;
+await writeFile(
+  `${process.argv[2]}/workspace.json`,
+  JSON.stringify([
+    ...WORKSPACE_APPS.map(({ id, webPath }) => ({
+      id,
+      webPath,
+      name: appNames[id],
+      lists: id === "collections" ? lists : undefined,
+      folders:
+        id === "mail"
+          ? MAIL_FOLDERS.map((folder) => ({
+              id: folder,
+              name: folder.charAt(0).toUpperCase() + folder.slice(1),
+            }))
+          : undefined,
+      maxRecipients: id === "mail" ? BOT_EMAIL_SEND_RECIPIENTS_MAX : undefined,
+    })),
+    { id: "artifacts", name: "Artifacts", webPath: "/app/artifacts" },
+  ]),
+);
+
+const tools = BUILTIN_TOOL_NAMES.map((name) => ({
+  name,
+  label: humanizeToolName(name),
+  userComputer: isUserComputerToolName(name),
+  canAllow: toolAllowsStandingApproval(name),
+})).sort((a, b) => a.label.localeCompare(b.label));
+await writeFile(`${process.argv[2]}/tools.json`, JSON.stringify(tools));
+
+// Keep the native picker and its background-run defaults on the same policy as the web.
+const modes = ApprovalModeSchema.options;
+const approvals = new Map<string, object>();
+for (const mode of modes) {
+  for (const stored of [...modes, undefined]) {
+    for (const available of [false, true]) {
+      const away = effectiveAwayMode(mode, stored);
+      const choices = modes.filter((next) => next !== "auto" || available || mode === "auto");
+      approvals.set(`${mode}:${stored ?? ""}:${available}`, {
+        mode,
+        awayMode: away,
+        choices: choices.map((next) => ({
+          mode: next,
+          awayMode: nextAwayModeForModeChange(mode, stored, next, available),
+        })),
+        awayChoices: awayModeChoices(mode, available, away).map((awayMode) => ({ awayMode })),
+      });
+    }
+  }
+}
+await writeFile(`${process.argv[2]}/approvals.json`, JSON.stringify(Object.fromEntries(approvals)));
 
 const sharp = createRequire(new URL("../../ui-tokens/package.json", import.meta.url))("sharp");
 const palette = BOT_COLOR_LIST.map(({ hex, name, previousHex }) => ({

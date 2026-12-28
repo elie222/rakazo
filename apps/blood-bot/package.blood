@@ -1,6 +1,6 @@
 Package {
     name: "bloodbot"
-    toolchain: "0.0.23"
+    toolchain: "0.0.25"
     entry: "bloodbot.main"
     deps: [
         Dep { name: "image", source: .Blood }
@@ -13,4 +13,5 @@ Package {
         Grant { via: ["http","tls"], caps: [.Fs] }
         Grant { via: ["http","tls.io"], caps: [.Fs,.Net] }
     ]
+    test_deps: [Dep { name: "verify", source: .Blood }]
 }

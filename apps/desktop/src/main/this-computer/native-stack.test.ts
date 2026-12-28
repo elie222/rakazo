@@ -1,7 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import type { AddressInfo, Socket } from "node:net";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -13,14 +13,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunDocker } from "./docker-cli.js";
 import { STACK_ENV_TEMPLATE, STACK_WEB_URL_FILE } from "./local-stack.js";
 import { DownloadError } from "./mac-runtime.js";
+import { choosePort, postgresAnswers } from "./native-ports.js";
 import type { NativeStackDeps } from "./native-stack.js";
 import {
-  choosePort,
   DATABASE_CONTAINER,
   NATIVE_PORTS_FILE,
   NativeStackController,
   POSTGRES_IMAGE,
-  postgresAnswers,
 } from "./native-stack.js";
 import type { SpawnProcess } from "./native-stack-processes.js";
 import { restartDelay, Service } from "./native-stack-processes.js";
@@ -246,6 +245,59 @@ describe("choosePort", () => {
 });
 
 describe("NativeStackController", () => {
+  it.runIf(process.platform === "darwin")(
+    "rejects a redirected stack directory before reclaiming processes",
+    async () => {
+      await symlink(resourceDir, stackDir, "dir");
+      const { deps, runs } = harness({ verifyAlias: async () => true });
+      const controller = new NativeStackController(deps);
+      expect(await controller.servesAddress("http://localhost:5173")).toBe(false);
+      expect((await controller.start()).phase).toBe("failed");
+      expect(runs).toEqual([]);
+      expect(existsSync(path.join(resourceDir, ".env"))).toBe(false);
+    },
+  );
+
+  it.runIf(process.platform === "darwin")(
+    "protects the live owner from another start or saved alias until shutdown",
+    async () => {
+      const first = harness();
+      const second = harness({ verifyAlias: async () => true });
+      const owner = new NativeStackController(first.deps);
+      const contender = new NativeStackController(second.deps);
+      const starting = owner.start();
+      const refused = contender.start();
+      expect((await refused).phase).toBe("failed");
+      expect((await starting).phase).toBe("ready");
+      expect(await contender.servesAddress("http://localhost:5173")).toBe(false);
+      expect(contender.managedStackRunning()).toBe(false);
+      await contender.stop();
+      expect(second.runs).toEqual([]);
+      expect(second.children).toEqual([]);
+      expect(owner.hasProcesses()).toBe(true);
+      await owner.stop();
+      expect((await contender.start()).phase).toBe("ready");
+      await contender.stop();
+    },
+  );
+
+  it.runIf(process.platform === "darwin")(
+    "reserves an authenticated orphan until cleanup and releases a failed start",
+    async () => {
+      const recovered = new NativeStackController(harness({ verifyAlias: async () => true }).deps);
+      const failed = new NativeStackController(
+        harness({ resourceDir: path.join(stackDir, "missing") }).deps,
+      );
+      const retry = new NativeStackController(harness({ verifyAlias: async () => true }).deps);
+      expect(await recovered.servesAddress("http://localhost:5173")).toBe(true);
+      expect(await retry.servesAddress("http://localhost:5173")).toBe(false);
+      await recovered.stop();
+      expect((await failed.start()).phase).toBe("failed");
+      expect(await retry.servesAddress("http://localhost:5173")).toBe(true);
+      await retry.stop();
+    },
+  );
+
   it("waits for the database when quitting during a stop", async () => {
     const { deps, children } = harness();
     const stack = new NativeStackController(deps);

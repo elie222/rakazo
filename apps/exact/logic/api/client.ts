@@ -5,6 +5,7 @@ import type { Store } from "../../app.contract.d.ts";
 /** Names kept in the platform's secret store; each needs a `secret.keep` grant. */
 export const KEPT = {
   token: "session.token",
+  hosted: "session.hosted",
   callLifecycle: "voice-call.lifecycle",
   callSounds: "voice-call.sounds",
   callWaitingSound: "voice-call.waiting-sound",
@@ -204,6 +205,7 @@ export async function serverRequest(
     exactBodyFrom?: string;
     exactBodyTo?: string;
     redirect?: RequestRedirect;
+    credentials?: RequestCredentials;
   },
   options: RequestOptions = {},
 ): Promise<Response> {
@@ -214,6 +216,7 @@ export async function serverRequest(
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
       ...(init.exactBodyFrom ? { exactBodyFrom: init.exactBodyFrom } : {}),
       ...(init.exactBodyTo ? { exactBodyTo: init.exactBodyTo } : {}),
+      ...(init.credentials ? { credentials: init.credentials } : {}),
       ...(init.redirect ? { redirect: init.redirect } : {}),
       ...(options.maxResponseBytes === undefined
         ? {}

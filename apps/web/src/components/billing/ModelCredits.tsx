@@ -13,18 +13,14 @@ import {
   offeredCreditAmounts,
   usdToCredits,
 } from "@rakazo/contracts";
-import {
-  formatComputerHoursLeft,
-  ownKeySubscriptionCents,
-  subscribedTier,
-  tierPriceCents,
-} from "@rakazo/core";
+import { ownKeySubscriptionCents, subscribedTier, tierPriceCents } from "@rakazo/core";
 import {
   billingDateLabel,
   formatBillingAmount,
   formatBillingDate,
   formatBillingPrice,
   formatCredits,
+  usedUpKindNotices,
 } from "@rakazo/i18n/billing";
 import { tierComputerDescription } from "@rakazo/i18n/computer-usage";
 import {
@@ -279,6 +275,16 @@ export function ModelCreditsSettings({
         ) : (
           <p className="mt-2 text-display font-medium tabular-nums">{balance}</p>
         )}
+        {usedUpKindNotices(
+          status.usedUpKinds ?? [],
+          i18n.locale || "en",
+          status.creditPurchasesEnabled === true,
+        ).map((notice) => (
+          <div key={notice.kind} data-testid="used-up-kind" className="mt-3 text-body">
+            <p className="font-medium text-foreground">{notice.label}</p>
+            <p className="text-muted-foreground">{notice.text}</p>
+          </div>
+        ))}
         {status.planUsage ? null : (
           <p className="mt-2 text-body text-muted-foreground">
             {status.funding === "byok" && freeUntil ? (
@@ -338,21 +344,11 @@ export function ModelCreditsSettings({
           </div>
         ) : null}
       </SettingsCard>
-      {status.computerHoursLeft != null ? (
+      {status.computerHoursLeft != null && (status.canManage || isCancelledTrial(status)) ? (
         <SettingsCard>
           <SectionHeading variant="label">
-            <Trans>Computer hours left</Trans>
+            <Trans>Computers</Trans>
           </SectionHeading>
-          <p className="mt-2 text-display font-medium tabular-nums">
-            {formatComputerHoursLeft(status.computerHoursLeft, i18n.locale || "en")}
-          </p>
-          {status.computerHoursResetAt ? (
-            <p className="mt-2 text-body text-muted-foreground">
-              <Trans>
-                Resets {formatBillingDate(status.computerHoursResetAt, i18n.locale || "en")}
-              </Trans>
-            </p>
-          ) : null}
           {status.canManage ? (
             <ComputerUsage standardHours={status.standardComputerHours === true} />
           ) : null}

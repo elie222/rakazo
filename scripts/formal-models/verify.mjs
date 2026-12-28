@@ -66,6 +66,38 @@ const MODELS = [
     ],
   },
   {
+    name: "hosted-credits",
+    tla: "hosted-credits.tla",
+    cfg: "hosted-credits.cfg",
+    minDistinctStates: 60,
+    mutations: [
+      {
+        name: "ignore-available-balance",
+        replace: ["SkipFunds = FALSE", "SkipFunds = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "AffordableReservation",
+      },
+      {
+        name: "debit-replayed-reservation",
+        replace: ["DebitReplay = FALSE", "DebitReplay = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "Conservation",
+      },
+      {
+        name: "correct-from-pre-lock-amount",
+        replace: ["UseStaleAmount = FALSE", "UseStaleAmount = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "Conservation",
+      },
+      {
+        name: "settle-over-correction",
+        replace: ["OverwriteCorrection = FALSE", "OverwriteCorrection = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "CorrectionStands",
+      },
+    ],
+  },
+  {
     name: "routine-tick",
     tla: "routine-tick.tla",
     cfg: "routine-tick.cfg",

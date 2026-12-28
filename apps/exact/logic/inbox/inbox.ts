@@ -63,7 +63,8 @@ const QUIET = {
   pages: 0,
   messagePins: 0,
   artifacts: 0,
-  board: 0,
+  collections: 0,
+  mail: 0,
 };
 let signals = QUIET;
 
@@ -83,7 +84,8 @@ function isSpaceChange(kind: unknown): kind is SpaceChange {
     kind === "pages" ||
     kind === "messagePins" ||
     kind === "artifacts" ||
-    kind === "board"
+    kind === "collections" ||
+    kind === "mail"
   );
 }
 
@@ -259,7 +261,8 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
     const navigation = await readNavigation(store, requestedSpace);
     const current = navigation.spaces.find((space) => space.id === navigation.current.id);
     const listed = current ? chats(current, Date.now()) : [];
-    const bots = (current?.bots ?? []).map(({ id, name, color, avatarSet }) => ({
+    const bots = (current?.bots ?? []).map(({ id, name, color, avatarSet, conversationMode }) => ({
+      privateChat: conversationMode === "private",
       id,
       name,
       color,

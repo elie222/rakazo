@@ -26,6 +26,8 @@ component AppsScreen
     changed: action
     openMessaging: action
     back: action
+  inject
+    dialogScope: string
   resource page = exactPage() as shape Page
   resource viewport = exactViewport() as shape Viewport
   // A wide dialog, as the other clients show: the window less a margin, up to 960 by 560, under the sheet's own title and button rows.
@@ -256,7 +258,7 @@ component AppsScreen
     aimedSpace = spaceId
     aimedName = name
     aimedConnections = connectionIds
-    showModal("disconnect-app")
+    showModal(`disconnect-app-${dialogScope}`)
   action disconnect
     if aimedSpace == spaceId
       send removed = disconnectApp(aimedSpace, aimedConnections)
@@ -392,12 +394,12 @@ component AppsScreen
         button press=startAdd("domain", "", false, "Search by domain") popovertarget="apps-add-menu" popovertargetaction="hide"
           testId="apps-add-domain"
           text "Search by domain"
-      dialog id="disconnect-app" role="alertdialog" aria-label=`Disconnect ${aimedName}?`
+      dialog id=`disconnect-app-${dialogScope}` role="alertdialog" aria-label=`Disconnect ${aimedName}?`
         text "Your bots will no longer have access to it."
-        button press=disconnect destructive=true commandfor="disconnect-app" command="close"
+        button press=disconnect destructive=true commandfor=`disconnect-app-${dialogScope}` command="close"
           testId="app-disconnect-confirm"
           text "Disconnect"
-        button commandfor="disconnect-app" command="close"
+        button commandfor=`disconnect-app-${dialogScope}` command="close"
           text "Cancel"
 
 // The heading over a group of apps.

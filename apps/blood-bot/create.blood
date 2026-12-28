@@ -1,6 +1,7 @@
 namespace bloodbot
 
 priv struct NewBot {
+    templates:bool=false, options:std.json.Value=.Null, preview:std.json.Value=.Null
     space: str = "", choosing: bool = false, saving: bool = false
     editing: bool = false, original:str="", own:u64=0
     color: u64 = 1, shape: u64 = 0
@@ -116,6 +117,7 @@ priv fn create_dialog(mut v:ui.View<Msg>,s:State,t:Theme) {
     let shade=v.open_col("shade",ui.Box {h:.Fill,align:.Center,justify:.Center,style:v.style(ui.Style {overlay:true,frost:1.0,bg:.Some(ui.Color.srgb(0,0,0,0.75))})})
     v.key(.Escape,ui.Mods {},click("dismiss","Cancel"))
     v.on_click(click("dismiss","Cancel"))
+    if n.templates {template_view(mut v,s,t);v.end(move shade);return}
     if n.editing {studio_view(mut v,s,t);v.end(move shade);return}
     let box=v.open_col("dialog",ui.Box {w:.Fixed(448.0),max_h:v.height()-24.0,style:v.style(ui.Style {bg:.Some(t.bg),radius:16.0,shadow_blur:16.0,shadow_alpha:0.16,shadow_dy:3.0,clip_children:true})})
     v.describe_dialog()

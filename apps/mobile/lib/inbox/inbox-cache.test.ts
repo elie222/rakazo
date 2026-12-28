@@ -1,4 +1,5 @@
 import type { SpaceBot } from "@rakazo/contracts";
+import { field, modelGraph } from "@rakazo/core/node/test-model";
 import { describe, expect, it } from "vitest";
 import type { MobileBot, MobileSpace } from "../api/mobile-types";
 import { accountKey } from "../preferences/all-accounts";
@@ -253,4 +254,33 @@ describe("inbox-cache", () => {
     ).toBe(false);
     expect(store.get(key).source).toBe("empty");
   });
+});
+
+it("matches late disk and live completions across sign-out (NoSignedOutDataInMemory, NoStaleOverwrite)", async () => {
+  const { initial, follow } = await modelGraph("inbox-cache", { Accounts: "{1}" });
+  for (const race of [
+    ["CommitLive(1)", "CommitHydrate(1)"],
+    ["SignOutAccount(1)", "CommitLive(1)", "CommitHydrate(1)"],
+    ["CommitHydrate(1)", "SignOutAccount(1)", "CommitLive(1)"],
+    ["CommitLive(1)", "SignOutAccount(1)", "CommitHydrate(1)"],
+  ]) {
+    const store = createInboxCacheStore();
+    const key = accountKey({ apiBase: SERVER_A, userId: "user-a" });
+    const diskEpoch = store.epoch(key);
+    const liveEpoch = store.syncStart(key);
+    let step = follow(initial(), "StartHydrate(1)", "StartSync(1)");
+    for (const action of race) {
+      step = follow(step, action);
+      if (action === "SignOutAccount(1)") store.forgetAccount(SERVER_A, "user-a");
+      if (action === "CommitHydrate(1)")
+        store.hydrate(key, diskEpoch, { parked: makeParked("space", [makeBot("a", "Disk")]) });
+      if (action === "CommitLive(1)")
+        store.commitLive(key, liveEpoch, { parked: makeParked("space", [makeBot("a", "Live")]) });
+      const source = field(step.state.memSource, 1);
+      expect(store.get(key).source, action).toBe(source);
+      expect(store.get(key).parked?.bots[0]?.name, action).toBe(
+        source === "empty" ? undefined : source === "live" ? "Live" : "Disk",
+      );
+    }
+  }
 });

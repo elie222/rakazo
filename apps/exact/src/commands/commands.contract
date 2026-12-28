@@ -54,6 +54,8 @@ component Commands
     openSettings: action
     chooseSpace: action
     chooseScheme: action
+  inject
+    dialogScope: string
   state open = false
   state listing = false
   state query = ""
@@ -90,11 +92,11 @@ component Commands
     cursorKey = ""
     openedAt = time.epochAtZero + performanceNow()
     open = true
-    showModal("command-menu")
+    showModal(`command-menu-${dialogScope}`)
   action closed
     open = false
   action dismiss
-    close("command-menu")
+    close(`command-menu-${dialogScope}`)
   action search(v: string)
     query = v
     cursorKey = ""
@@ -119,7 +121,7 @@ component Commands
   action choose(i: number)
     match rows.at(i)
       case some(r)
-        close("command-menu")
+        close(`command-menu-${dialogScope}`)
         run(r.kind, r.id)
       case none
         cursorKey = ""
@@ -150,7 +152,7 @@ component Commands
       chooseScheme(id.slice(11))
   action showShortcuts
     listing = true
-    showModal("keyboard-shortcuts")
+    showModal(`keyboard-shortcuts-${dialogScope}`)
   action unlisted
     listing = false
   action focusComposer
@@ -199,7 +201,7 @@ component Commands
         for n in range(9) key=n
           button width=1 height=1 tabindex=-1 press=goTo(n) aria-label=`Chat ${n + 1}` aria-keyshortcuts=`Mod+${n + 1}` -exact-menu="none"
             testId=`shortcut-chat-${n + 1}`
-    dialog id="command-menu" aria-label="Command menu" close=closed padding=0 border="1px solid border"
+    dialog id=`command-menu-${dialogScope}` aria-label="Command menu" close=closed padding=0 border="1px solid border"
       border-radius="radius.sheet" background-color="popover" color="popover-foreground" width="min(36rem, 90vw)"
       box-sizing="border-box" testId="command-menu"
       if open
@@ -221,7 +223,7 @@ component Commands
                     text "Spaces" font="-exact-footnote" color="muted-foreground" margin="8px 10px 4px"
                   CommandRow(row=r, index=i, active=(i == cursor), chord=(desktop and r.kind == "chat" and i - chatsFrom < 9 ? `Mod+${i - chatsFrom + 1}` : ""),
                     mac=mac, choose=choose(i), dismiss=dismiss)
-    dialog id="keyboard-shortcuts" aria-label="Keyboard shortcuts" close=unlisted padding=0 border="1px solid border"
+    dialog id=`keyboard-shortcuts-${dialogScope}` aria-label="Keyboard shortcuts" close=unlisted padding=0 border="1px solid border"
       border-radius="radius.sheet" background-color="popover" color="popover-foreground" width="min(26rem, 90vw)"
       box-sizing="border-box" testId="keyboard-shortcuts"
       if listing
@@ -254,7 +256,7 @@ component Commands
           ShortcutRow(label="Settings", keys=formatShortcut("Mod+,"))
           ShortcutRow(label="Keyboard shortcuts", keys=formatShortcut("Mod+/"))
           row justify-content="flex-end" margin="8px 0 0"
-            button commandfor="keyboard-shortcuts" command="close" testId="keyboard-shortcuts-done"
+            button commandfor=`keyboard-shortcuts-${dialogScope}` command="close" testId="keyboard-shortcuts-done"
               text "Done"
 
 // Where a settings row leads, "" for any other row.

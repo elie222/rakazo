@@ -31,6 +31,7 @@ import { Refusal, reply, rpc } from "../api/client.ts";
 import { openedRoutines, routineEdit, routineRow } from "./routine-edit.ts";
 import { routineEventFiltersFromDraft } from "./routine-event-filters.ts";
 import { mcpWatchInput } from "./routine-mcp-events.ts";
+import { subscriptionsForSave } from "./routine-subscriptions.ts";
 
 type Draft = Result<"routineEdit">["draft"];
 type ScheduleDraft = Draft["schedules"][number];
@@ -103,17 +104,21 @@ function draftCrons(schedules: ScheduleDraft[]): string[] {
 }
 
 function eventTriggered(draft: Draft): boolean {
-  return routineEventTriggered({
-    webhookEnabled: draft.webhook,
-    githubEnabled: draft.github,
-    messageProvider: draft.message || null,
-    emailSenders: draft.email === "owner" || draft.email === "domain" ? draft.email : null,
-  });
+  return (
+    draft.external.length > 0 ||
+    routineEventTriggered({
+      webhookEnabled: draft.webhook,
+      githubEnabled: draft.github,
+      messageProvider: draft.message || null,
+      emailSenders: draft.email === "owner" || draft.email === "domain" ? draft.email : null,
+    })
+  );
 }
 
 const WATCH_KINDS = [
   { value: "files", label: "Files or folders on the computer" },
   { value: "http", label: "An HTTPS endpoint" },
+  { value: "restock", label: "Product availability" },
   { value: "command", label: "A command's output" },
   { value: "tool", label: "An integration tool" },
   { value: "mcp", label: "An MCP event" },
@@ -167,8 +172,12 @@ function watchInput(watch: Draft["watch"], saved: RoutineWatch | null): RoutineW
     if (!watch.command.trim()) throw new Refusal("Add a command to run");
     return { ...base, kind: "command", command: watch.command.trim(), ...track };
   }
-  if (watch.kind === "http") {
+  if (watch.kind === "http" || watch.kind === "restock") {
     if (!httpsUrl(watch.url.trim())) throw new Refusal("Enter an HTTPS URL");
+    if (watch.kind === "restock") {
+      const variant = watch.variant.trim();
+      return { ...base, kind: "restock", url: watch.url.trim(), ...(variant ? { variant } : {}) };
+    }
     return { ...base, kind: "http", url: watch.url.trim(), ...track };
   }
   if (!watch.tool.trim()) throw new Refusal("Pick a tool to check");
@@ -189,19 +198,16 @@ function updateInput(
   draft: Draft,
   crons: string[],
   watch: RoutineWatch | null,
-  scheduling: boolean,
 ): RpcInput<"routines/update"> {
   const name = draft.name.trim() || ROUTINE_DEFAULT_NAME;
   const prompt = draft.prompt.trim() || ROUTINE_DEFAULT_PROMPT;
   const repeats = routineCanEnd(crons, watch !== null, eventTriggered(draft));
   const needsRunTime = routineNeedsOneShotArm(routine, crons);
-  if (scheduling && needsRunTime && !draft.runAtLocal) throw new Refusal("Choose a run time.");
-  const armOneShot = draft.runAtLocal !== "" && needsRunTime;
-  const runAt = armOneShot ? zonedDateTime(draft.runAtLocal, routine.timezone) : null;
-  if (armOneShot && (!runAt || runAt.getTime() <= Date.now()))
+  if (needsRunTime && !draft.runAtLocal) throw new Refusal("Choose a run time.");
+  const runAt = needsRunTime ? zonedDateTime(draft.runAtLocal, routine.timezone) : null;
+  if (needsRunTime && (!runAt || runAt.getTime() <= Date.now()))
     throw new Refusal("Run time must be in the future.");
   const model = routineModel(draft);
-  const email = draft.email === "owner" || draft.email === "domain" ? draft.email : null;
   return {
     routineId: routine.id,
     name,
@@ -213,10 +219,6 @@ function updateInput(
       : draft.active !== routine.active
         ? { active: draft.active }
         : {}),
-    webhookEnabled: draft.webhook,
-    githubEnabled: draft.github,
-    messageProvider: draft.message || null,
-    emailSenders: email,
     watch,
     ...(draft.inChat !== routine.inChat ? { inChat: draft.inChat } : {}),
     ...routineComputerUpdate(routine, {
@@ -260,10 +262,11 @@ export const routineSources: Pick<
 
   routineEdit,
 
-  // The account's zone, or this device's when the account names none.
-  routineTimezone: async ([deviceZone], store) => {
-    let timezone = "";
+  // Only a new routine follows the account or device. Copies keep the original schedule.
+  routineTimezone: async ([deviceZone, savedZone], store) => {
+    let timezone = savedZone;
     const { error } = await reply(async () => {
+      if (timezone) return;
       const me = await rpc(store, "me", {}, { space: null });
       timezone = me.timezone ?? deviceZone;
     });
@@ -293,7 +296,7 @@ export const routineSources: Pick<
   },
 
   // Whether the draft repeats, so an end date applies: not a sole @once, nor an outside event.
-  routineTiming: ([draft, needsRunTime]) => {
+  routineTiming: ([draft, canArm]) => {
     const crons = draftCrons(draft.schedules);
     return {
       canNarrowWatch:
@@ -303,11 +306,11 @@ export const routineSources: Pick<
           track: lines(draft.watch.track, ","),
         }),
       canEnd: routineCanEnd(crons, draft.watch.on, eventTriggered(draft)),
-      needsRunTime: needsRunTime && isOneShotRoutineCrons(crons),
+      needsRunTime: canArm && isOneShotRoutineCrons(crons),
     };
   },
 
-  saveRoutine: ([botId, routineId, draft, timezone, scheduling], store) =>
+  saveRoutine: ([botId, routineId, draft, timezone], store) =>
     reply(async () => {
       if (
         draft.schedules.some((schedule) => schedule.freq === "Advanced" && !schedule.cron.trim())
@@ -317,19 +320,32 @@ export const routineSources: Pick<
       const opened = routineId ? openedRoutines.get(routineId) : undefined;
       if (routineId && !opened) throw new Refusal("This routine no longer exists.");
       const crons = draftCrons(draft.schedules);
-      const watch = draft.watch.on ? watchInput(draft.watch, opened?.watch ?? null) : null;
-      if (!crons.length && !watch && !eventTriggered(draft)) {
+      const input = draft.watch.on ? watchInput(draft.watch, opened?.watch ?? null) : null;
+      if (!crons.length && !input && !eventTriggered(draft)) {
         throw new Refusal("Add a trigger to run this routine.");
       }
-      const conditions = routineEventFiltersFromDraft(draft, watch);
-      const update = opened ? updateInput(opened, draft, crons, watch, scheduling) : null;
-      if ((draft.webhook || draft.github) && !(opened?.webhookEnabled || opened?.githubEnabled)) {
+      const conditions = routineEventFiltersFromDraft(draft, input);
+      const watch =
+        input && (conditions.edited || conditions.filters.watch)
+          ? { ...input, filter: conditions.filters.watch ?? null }
+          : input;
+      const { subscriptions, original, unchanged } = subscriptionsForSave(
+        draft,
+        conditions.filters,
+      );
+      const eventFilters = conditions.filters.watch ? { watch: conditions.filters.watch } : {};
+      const update = opened ? updateInput(opened, draft, crons, watch) : null;
+      const hadInbound = opened && original.some((s) => s.kind === "webhook" || s.kind === "git");
+      if ((draft.webhook || draft.github) && !hadInbound) {
         await rpc(store, "bots/ensureWebhookSecret", { botId });
       }
       if (update) {
         await rpc(store, "routines/update", {
           ...update,
-          ...(conditions.edited ? { eventFilters: conditions.filters } : {}),
+          ...(!unchanged || conditions.edited
+            ? { subscriptions, expectedSubscriptions: original }
+            : {}),
+          ...(conditions.edited ? { eventFilters } : {}),
         });
         return;
       }
@@ -342,12 +358,9 @@ export const routineSources: Pick<
         timezone: zone,
         active: draft.active,
         notify: true,
-        webhookEnabled: draft.webhook,
-        githubEnabled: draft.github,
-        messageProvider: draft.message || null,
-        emailSenders: draft.email === "owner" || draft.email === "domain" ? draft.email : null,
+        subscriptions,
         watch,
-        ...(Object.keys(conditions.filters).length ? { eventFilters: conditions.filters } : {}),
+        ...(conditions.filters.watch ? { eventFilters } : {}),
         inChat: draft.inChat,
         endsAt: routineDraftEndsAt(
           draft.endsOn,

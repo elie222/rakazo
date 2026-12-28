@@ -1,4 +1,4 @@
-import { isUnifiedPlanPrice } from "@rakazo/contracts";
+import { isUnifiedPlanPrice } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
 import { AppStoreBillingProvider, appStoreBillingConfigFromEnv } from "./app-store-billing.js";
 import { AppStoreEmulator } from "./app-store-emulator.js";

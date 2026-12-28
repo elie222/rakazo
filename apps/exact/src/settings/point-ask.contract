@@ -1,0 +1,58 @@
+use Reply, Page from "../shapes.contract"
+use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError, SwitchRow, ActionRow from "../ui/settings.contract"
+
+shape PointSettings
+  shortcut: string
+  menu: bool
+  screen: bool
+  unavailable: bool
+  ticket: string
+
+component PointAskPane
+  props
+    inset: number
+    go: action
+  inject
+    deviceDictationEnabled: bool
+    deviceDictationAvailable: bool
+    setDeviceDictation: action
+  resource page = exactPage() as shape Page
+  resource prefs = pointSettings() with page.hasFocus as shape PointSettings else empty()
+  mutation saved as shape Reply refreshes prefs
+  derive busy = not current(prefs) or pending(saved)
+  derive error = match saved { case some(r) => r.error, case none => "" }
+  action shortcut(key: string)
+    if not busy
+      send saved = configurePoint(key, prefs.menu, false)
+  action menu(on: bool)
+    if not busy
+      send saved = configurePoint(prefs.shortcut, on, false)
+  action permission
+    send saved = configurePoint(prefs.shortcut, prefs.menu, true)
+  view
+    if page.platform == "macos"
+      SettingsPage(inset=inset, testId="point-settings")
+        SettingsSection(title="")
+          SettingsRow(label="Keyboard shortcut", first=true)
+            select value=prefs.shortcut change=shortcut disabled=busy aria-label="Keyboard shortcut" testId="point-shortcut"
+              option "Off" value=""
+              option "⌥ Space" value="Alt+Space"
+              option "⌃ ⌥ Space" value="Control+Alt+Space"
+              option "⇧ ⌥ Space" value="Shift+Alt+Space"
+          SwitchRow(label="Show in the menu bar", first=false, checked=prefs.menu, enabled=(not busy),
+            native=false, toggle=menu, testId="point-menu")
+        text "Select part of the screen for your open private bot chat. Only the area you review and send is shared."
+          color="muted-foreground" font="-exact-subheadline" margin="-14px 16px 0"
+        if error != "" or prefs.unavailable
+          SettingsError(message=(error == "" ? "The saved shortcut is unavailable. Choose another." : error), testId="point-error")
+        if not prefs.screen
+          SettingsSection(title="")
+            SettingsRow(label="Screen Recording", first=true)
+              SettingsButton(label="Open System Settings", kind="secondary", enabled=(not busy), press=permission, testId="point-access")
+        SettingsSection(title="Voice and computers")
+          if deviceDictationEnabled or deviceDictationAvailable
+            SwitchRow(label="On-device dictation", first=true, checked=deviceDictationEnabled, enabled=true,
+              native=false, toggle=setDeviceDictation, testId="point-dictation")
+          ActionRow(label="Voice settings", first=(not deviceDictationEnabled and not deviceDictationAvailable), destructive=false,
+            busy=false, press=go(path("settingsPane", "voice")), testId="point-voice")
+          ActionRow(label="Manage computers", first=false, destructive=false, busy=false, press=go(path("settingsPane", "computers")), testId="point-computers")

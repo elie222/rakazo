@@ -35,6 +35,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import {
+  authoredViewerCode,
   pageCollectionBindings,
   pageLiveBindings,
   replaceSourceData,
@@ -265,7 +266,10 @@ export async function holdSharedPageSave(
   if (typeof sources === "string") return undefined;
   if (
     !check.ok ||
-    containsSecret([proposed.source, check.code, args.data, ...Object.values(sources)], ctx.secrets)
+    containsSecret(
+      [proposed.source, authoredViewerCode(check.code), args.data, ...Object.values(sources)],
+      ctx.secrets,
+    )
   )
     return undefined;
   const lines = [
@@ -439,7 +443,12 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     return { error: "The page has problems; nothing was saved.", problems: check.errors };
   }
   // A page can be shared by link, so it never stores a value this run keeps secret.
-  if (containsSecret([source, check.code, args.data, ...Object.values(sources)], ctx.secrets)) {
+  if (
+    containsSecret(
+      [source, authoredViewerCode(check.code), args.data, ...Object.values(sources)],
+      ctx.secrets,
+    )
+  ) {
     return {
       error: "The page contains a secret value; nothing was saved. Remove it and save again.",
       unchanged: true,

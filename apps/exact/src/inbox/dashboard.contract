@@ -1,0 +1,39 @@
+use SettingsPage, SettingsSection, SettingsRow, SettingsButton, SettingsError, NavRow from "../ui/settings.contract"
+
+shape DashboardCard
+  id: string
+  messageId: string
+  title: string
+  kind: string
+  chatId: string
+  chat: string
+
+component Dashboard
+  props
+    spaceId: string
+    revision: number
+    open: action
+  state status = "pending"
+  resource cards = dashboardCards(spaceId, status) with revision as shape DashboardCard[] else empty()
+  action choose(value: string)
+    status = value
+  action retry
+    refresh cards
+  view
+    SettingsPage(inset=16, testId="dashboard")
+      SettingsSection(title="")
+        SettingsRow(label="Status", first=true)
+          select value=status change=choose aria-label="Status" testId="dashboard-status" min-width=0
+            option "Pending" value="pending"
+            option "Resolved" value="resolved"
+      if pending(cards) and not current(cards)
+        progress aria-label="Loading dashboard"
+      else if failed(cards)
+        SettingsError(message="Could not load dashboard.", testId="dashboard-error")
+        SettingsButton(label="Retry", kind="secondary", enabled=true, press=retry, testId="dashboard-retry")
+      else if cards.length == 0
+        text (status == "pending" ? "Nothing needs your attention." : "No resolved items yet.") color="muted-foreground" role="status" testId="dashboard-empty"
+      else
+        SettingsSection(title="")
+          for card, i in cards key=card.id
+            NavRow(title=card.title, detail=card.chat, first=(i == 0), press=open(card.kind, card.chatId, card.messageId), testId=`dashboard-row-${card.id}`)

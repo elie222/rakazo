@@ -12,7 +12,7 @@ const scheduleModelProperties = {
 };
 
 const scheduleModelUse =
-  "Set model by connected name or provider/id. Only a custom model takes thinkingLevel. Changing models resets it. Use default to clear either.";
+  "Override model by connected name or provider/id with optional thinkingLevel. Use default to clear either.";
 
 const scheduleCreateProperties = {
   name: { type: "string", description: "Short label shown in Routines." },
@@ -317,7 +317,7 @@ export const workTools: ConnectorTool[] = [
   },
   {
     name: "schedule_update",
-    description: `Edit one of this bot's schedules, or another bot's by bot_id or exact bot_name, by routineId instead of cancelling and recreating it. Send only what changes: promptEdits for part of a prompt, not prompt. Timing fields replace the current timing; startAt alone moves the next run of the current repeat. active false pauses it. The result's changes lists each field that changed with its before and after; the prompt is returned only there, or its new length after promptEdits. A watch has no timing fields; everyMinutes changes how often it checks. For an MCP event watch, pass watch with kind mcp and the full mcpEvent to change its source, event or arguments. Omitted interval and quiet-check setting are kept. Providing contains or where replaces the payload filters; give an empty array or object to clear them. on replaces the routine's events; {} removes them. ${scheduleModelUse}`,
+    description: `Edit a schedule by routineId without recreating it. For another bot pass bot_id or exact bot_name. Send only changes. Use promptEdits for partial prompt edits. Timing fields replace current timing. startAt alone moves the next repeat. active false pauses it. The result shows each change before and after, but only the new prompt length for promptEdits. Changing model resets thinkingLevel. A watch has no timing fields; everyMinutes changes how often it checks. For an MCP event watch, pass watch with kind mcp and the full mcpEvent to change its source, event or arguments. Omitted interval and quiet-check setting are kept. Providing contains or where replaces the payload filters; give an empty array or object to clear them. on replaces the routine's events; {} removes them. ${scheduleModelUse}`,
     inputSchema: {
       type: "object",
       properties: {

@@ -35,8 +35,10 @@ const NO_PREFERENCES: Preferences = {
 };
 
 /** The labs this app has something to show for; it lists no other. */
-const LAB_COPY: Partial<Record<LabFeature, { title: string; detail: string }>> = {
-  board: { title: "Board", detail: "A kanban board of tickets your bots can work on" },
+export const LAB_COPY: Record<LabFeature, { title: string; detail: string }> = {
+  dashboard: { title: "Dashboard", detail: "Review requests across your bots" },
+  mail: { title: "Mail", detail: "Read your bots’ email conversations" },
+  calendar: { title: "Calendar", detail: "See dated records, routines and meetings together" },
 };
 
 const CHAT_KEYS = [

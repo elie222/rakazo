@@ -1,6 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useCountdown } from "@rakazo/chat-ui/hooks";
 import type { MeetingBot } from "@rakazo/chat-ui/in-person-meeting";
 import { canLeaveMeeting } from "@rakazo/contracts";
+import { countdownLabel, timeAvailableLabel } from "@rakazo/i18n/billing";
 import {
   meetingLinkNotice,
   meetingPlatformLabel,
@@ -126,6 +128,11 @@ export default function MeetingsDialog({
                   <Trans>Join meeting</Trans>
                 </Button>
               </div>
+              {list.data.availableSeconds !== undefined ? (
+                <p className="text-body-sm text-muted-foreground">
+                  {timeAvailableLabel(list.data.availableSeconds)}
+                </p>
+              ) : null}
               {url.trim() ? (
                 <p
                   id="meeting-capture-notice"
@@ -177,6 +184,7 @@ export default function MeetingsDialog({
                       {meeting.error ? (
                         <p className="text-body-sm text-destructive">{meeting.error}</p>
                       ) : null}
+                      <MeetingCountdown endsAt={meeting.endsAt} />
                     </div>
                     {canRead ? (
                       <Button
@@ -207,5 +215,16 @@ export default function MeetingsDialog({
         </div>
       )}
     </OverlayDialog>
+  );
+}
+
+/** A short countdown before a bot leaves at the time its credits allow. */
+function MeetingCountdown({ endsAt }: { endsAt?: string }) {
+  const left = useCountdown(endsAt);
+  if (left === null) return null;
+  return (
+    <p role="timer" className="text-body-sm tabular-nums text-warning">
+      {countdownLabel(left)}
+    </p>
   );
 }

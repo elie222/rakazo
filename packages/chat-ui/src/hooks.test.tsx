@@ -4,6 +4,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
+  useCountdown,
   useDraft,
   useExpiredModelSignIn,
   useLatestGate,
@@ -229,4 +230,34 @@ it("useDraft tracks edits during a save and resets when switching items", () => 
   act(() => root.render(<Form itemId="b" initial="next" />));
   expect(draft.value).toBe("next");
   expect(beforeSwitch()).toBe(false);
+});
+
+function Countdown({
+  endsAt,
+  seen,
+  onStart,
+}: {
+  endsAt?: string;
+  seen: (number | null)[];
+  onStart: () => void;
+}) {
+  seen.push(useCountdown(endsAt, onStart));
+  return null;
+}
+
+it("counts down only in the last minute before the end, telling the caller as it starts", () => {
+  vi.setSystemTime(0);
+  const seen: (number | null)[] = [];
+  const onStart = vi.fn();
+  const endsAt = new Date(3 * 60_000).toISOString();
+  act(() => root.render(<Countdown endsAt={endsAt} seen={seen} onStart={onStart} />));
+  expect(seen.at(-1)).toBeNull();
+  act(() => vi.advanceTimersByTime(2 * 60_000));
+  expect(onStart).toHaveBeenCalledOnce();
+  expect(seen.at(-1)).toBe(60);
+  act(() => vi.advanceTimersByTime(18_000));
+  expect(seen.at(-1)).toBe(42);
+  act(() => vi.advanceTimersByTime(42_000));
+  expect(seen.at(-1)).toBeNull();
+  expect(vi.getTimerCount()).toBe(0);
 });

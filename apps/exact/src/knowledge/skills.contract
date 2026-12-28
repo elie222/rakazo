@@ -132,6 +132,8 @@ component SkillEditor
     spaceId: string
     back: action
     saved: action
+  inject
+    dialogScope: string
   state draft = ""
   state edited = false
   state shared = false
@@ -156,7 +158,7 @@ component SkillEditor
     if canSave
       send wrote = saveSkill(spaceId, skillId, content, shared)
   action askDelete
-    showModal("delete-skill")
+    showModal(`delete-skill-${dialogScope}`)
   action remove
     if not busy
       send removed = removeSkill(spaceId, skillId)
@@ -168,7 +170,7 @@ component SkillEditor
       saved()
   action leave
     if dirty
-      showModal("discard-skill")
+      showModal(`discard-skill-${dialogScope}`)
     else
       back()
   action reload
@@ -209,15 +211,15 @@ component SkillEditor
             box flex=1
             SettingsButton(label=(pending(wrote) ? "Saving…" : "Save"), kind="primary", enabled=canSave, press=save,
               testId="skill-save")
-    dialog id="discard-skill" role="alertdialog" aria-label="Discard changes?"
+    dialog id=`discard-skill-${dialogScope}` role="alertdialog" aria-label="Discard changes?"
       text "Your edit to this skill is not saved."
-      button press=back destructive=true commandfor="discard-skill" command="close" testId="skill-discard"
+      button press=back destructive=true commandfor=`discard-skill-${dialogScope}` command="close" testId="skill-discard"
         text "Discard"
-      button commandfor="discard-skill" command="close"
+      button commandfor=`discard-skill-${dialogScope}` command="close"
         text "Cancel"
-    dialog id="delete-skill" role="alertdialog" aria-label=`Delete ${skill.name}?`
+    dialog id=`delete-skill-${dialogScope}` role="alertdialog" aria-label=`Delete ${skill.name}?`
       text "Bots will no longer use it."
-      button press=remove destructive=true commandfor="delete-skill" command="close" testId="skill-delete-confirm"
+      button press=remove destructive=true commandfor=`delete-skill-${dialogScope}` command="close" testId="skill-delete-confirm"
         text "Delete"
-      button commandfor="delete-skill" command="close"
+      button commandfor=`delete-skill-${dialogScope}` command="close"
         text "Cancel"

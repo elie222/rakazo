@@ -10,6 +10,7 @@ import {
   signInProviders,
 } from "@rakazo/contracts/auth";
 import { parseLabs } from "@rakazo/contracts/labs";
+import { parsePhonePairingUrl } from "@rakazo/contracts/phone-pairing";
 import { signupRequiresEmailVerification } from "@rakazo/core/signup-policy";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import * as z from "zod";
@@ -25,6 +26,7 @@ import {
   rethrowBake,
   rpc,
   serverBase,
+  serverRequest,
 } from "../api/client.ts";
 import { forgetAvatarPhotos, renewAvatarPhotoSession } from "../bots/avatar-photo.ts";
 import { forgetArtifacts } from "../files/artifacts.ts";
@@ -35,6 +37,7 @@ import { forgetPictures } from "../thread/attachments.ts";
 import { forgetDrafts } from "../thread/drafts.ts";
 import { forgetThreads } from "../thread/thread-store.ts";
 import { detachVoiceCall, forgetVoiceCall } from "../thread/voice-call.ts";
+import { localStatus } from "./local-host.ts";
 
 type Session = Result<"session">;
 type Profile = Pick<
@@ -137,6 +140,8 @@ export async function forgetSession(
   keepIncoming = false,
 ): Promise<void> {
   detachVoiceCall();
+  if (store.has(KEPT.hosted)) store.forget(KEPT.server);
+  store.forget(KEPT.hosted);
   store.forget(KEPT.token);
   store.forget(KEPT.profile);
   store.forget(KEPT.space);
@@ -172,6 +177,7 @@ async function startSession(
   route: "sign-in/email" | "sign-up/email" | "sign-in/email-otp",
   body: Record<string, string>,
   headers?: Record<string, string>,
+  hosted = false,
 ): Promise<boolean> {
   const answer = await auth<SessionBody>(
     store,
@@ -180,7 +186,7 @@ async function startSession(
     { base, token: null, headers },
   );
   if (route === "sign-up/email" && signupRequiresEmailVerification(answer.body)) return false;
-  await keepSession(store, storage, base, issuedToken(answer));
+  await keepSession(store, storage, base, issuedToken(answer), hosted);
   return true;
 }
 
@@ -198,6 +204,7 @@ async function keepSession(
   storage: Storage,
   base: string,
   token: string | null | undefined,
+  hosted = false,
 ): Promise<void> {
   if (!token) throw new Refusal("The server did not start a session.");
   const previous = { base: serverBase(store), token: store.get(KEPT.token) };
@@ -209,6 +216,7 @@ async function keepSession(
   await forgetSession(store, storage, !previous.token);
   if (store.get(KEPT.token)) throw new Refusal("The session changed. Sign in again.");
   store.set(KEPT.server, base);
+  if (hosted) store.set(KEPT.hosted, base);
   store.set(KEPT.token, token);
 }
 
@@ -468,6 +476,14 @@ async function entered(work: () => Promise<boolean>): Promise<Result<"signIn">> 
   return { error, checkEmail: error === "" && !started };
 }
 
+function pairingTarget(link: string) {
+  const target = parsePhonePairingUrl(link);
+  if (!target.ok) throw new Refusal("Paste a valid pairing link from your computer.");
+  if (normalizeServer(target.server) !== target.server)
+    throw new Refusal("Check the server address on your computer.");
+  return target;
+}
+
 export const sessionSources: Pick<
   Sources,
   | "session"
@@ -486,13 +502,16 @@ export const sessionSources: Pick<
   | "signInWithCode"
   | "signIn"
   | "signInDemo"
+  | "reviewPairing"
+  | "pairPhone"
   | "signUp"
   | "requestPasswordReset"
   | "signOut"
 > = {
   // A kept token is trusted until the server refuses it, so the app opens signed in, with the
   // saved chat list, without waiting for the network. `checkSession` asks the server afterwards.
-  session: (_args, store) => {
+  session: (_args, store, _storage, native) => {
+    if (native?.available) native.watch("local-host");
     if (!store.get(KEPT.token)) return signedOut(store);
     const { botAvatarSet: _avatarSet, ...profile } = keptProfile(store);
     return { signedIn: true, server: serverBase(store), ...profile };
@@ -772,14 +791,70 @@ export const sessionSources: Pick<
       );
     }),
 
-  signIn: ([server, email, password], store, storage) =>
+  signIn: ([server, email, password, hosted], store, storage, native) =>
     entered(async () => {
       const base = normalizeServer(server);
       if (!base) throw new Refusal("Enter your server’s address.");
-      return startSession(store, storage, base, "sign-in/email", {
-        email: email.trim(),
-        password,
-      });
+      if (hosted && localStatus(native).server !== base)
+        throw new Refusal("Start the local server first.");
+      const started = await startSession(
+        store,
+        storage,
+        base,
+        "sign-in/email",
+        {
+          email: email.trim(),
+          password,
+        },
+        undefined,
+        hosted,
+      );
+      if (hosted && localStatus(native).server !== base) {
+        await forgetSession(store, storage);
+        throw new Refusal("The local server stopped.");
+      }
+      return started;
+    }),
+
+  reviewPairing: async ([link]) => {
+    let server = "";
+    const { error } = await reply(async () => {
+      server = pairingTarget(link).server;
+    });
+    return { server, error };
+  },
+
+  pairPhone: ([link, confirmed], store, storage) =>
+    entered(async () => {
+      const { server, code } = pairingTarget(link);
+      if (server !== confirmed || store.get(KEPT.token))
+        throw new Refusal("Review the server again.");
+      const response = await serverRequest(
+        store,
+        "/api/auth/phone-pairing/exchange",
+        {
+          method: "POST",
+          body: { code, deviceName: "Rakazo for iOS" },
+          redirect: "error",
+          credentials: "omit",
+        },
+        { base: server, token: null, space: null },
+      );
+      // A server can echo the pairing secret in an error. Never surface its response body.
+      if (
+        !response.ok ||
+        response.redirected ||
+        (response.url && new URL(response.url).origin !== server)
+      )
+        throw new Refusal("Couldn't pair. Create a new link on your computer.");
+      if (store.get(KEPT.token)) throw new Refusal("The session changed. Sign in again.");
+      await keepSession(
+        store,
+        storage,
+        server,
+        issuedToken({ headers: response.headers, body: {} }),
+      );
+      return true;
     }),
 
   signInDemo: ([server], store, storage) =>

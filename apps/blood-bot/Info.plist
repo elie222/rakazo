@@ -7,6 +7,8 @@
   <key>CFBundleName</key><string>Blood Bot</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>1</string>
+  <key>NSMicrophoneUsageDescription</key><string>Blood Bot uses your microphone for dictation and voice calls.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Blood Bot turns your speech into a draft. Apple may process audio when on-device recognition is unavailable.</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict>

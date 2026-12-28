@@ -5,6 +5,7 @@ import {
   CRON_FREQ_LABELS,
   CRON_FREQS,
   cronIntervalAmounts,
+  defaultArmRunAtLocal,
   draftFromRoutine,
   formatCron,
   formatRoutineEnd,
@@ -18,6 +19,7 @@ import {
 import type { Result, Sources } from "../../app.contract.d.ts";
 import { rpc } from "../api/client.ts";
 import { eventFilterLabel, routineConditionDraft } from "./routine-event-filters.ts";
+import { subscriptionDraft } from "./routine-subscriptions.ts";
 
 type Edit = Result<"routineEdit">;
 type Draft = Edit["draft"];
@@ -42,6 +44,10 @@ function summary(routine: Routine): string {
   if (routine.emailSenders) parts.push(event("Email", "email"));
   if (routine.webhookEnabled) parts.push(event("When a webhook fires", "webhook"));
   if (routine.githubEnabled) parts.push(event("Git event", "git"));
+  for (const sub of routine.subscriptions ?? []) {
+    if (sub.kind === "event") parts.push(`Space event · ${sub.topic}`);
+    if (sub.kind === "app") parts.push("App event");
+  }
   return parts.length ? parts.join(", ") : "No trigger";
 }
 
@@ -82,19 +88,23 @@ const FREQUENCIES = CRON_FREQS.map((value) => ({
 
 function watchDraft(routine: Pick<Routine, "watch"> | null): Draft["watch"] {
   const watch = routine?.watch ?? null;
+  const event = watch?.kind === "mcp" ? watch.mcpEvent : undefined;
   return {
     on: watch !== null,
     kind: watch?.kind ?? "files",
-    paths: (watch?.paths ?? []).join("\n"),
-    command: watch?.command ?? "",
-    url: watch?.url ?? "",
-    tool: watch?.tool ?? "",
-    args: JSON.stringify(watch?.mcpEvent?.arguments ?? watch?.args ?? {}),
+    paths: watch?.kind === "files" ? watch.paths.join("\n") : "",
+    command: watch?.kind === "command" ? watch.command : "",
+    url: watch && "url" in watch ? watch.url : "",
+    variant: watch?.variant ?? "",
+    tool: watch?.kind === "tool" ? watch.tool : "",
+    args: JSON.stringify(
+      event?.arguments ?? (watch?.kind === "tool" ? watch.args : undefined) ?? {},
+    ),
     track: (watch?.track ?? []).join(", "),
     every: String(watch?.everyMinutes ?? ROUTINE_WATCH_DEFAULT_MINUTES),
     loud: watch?.loud ?? false,
-    serverId: watch?.mcpEvent?.serverId ?? "",
-    eventName: watch?.mcpEvent?.name ?? "",
+    serverId: event?.serverId ?? "",
+    eventName: event?.name ?? "",
     filterEdits: [],
   };
 }
@@ -117,11 +127,14 @@ export function blankDraft(): Draft {
     useComputer: false,
     watch: watchDraft(null),
     conditions: [],
+    original: "[]",
+    external: [],
     timezone: "",
   };
 }
 
 function draftOf(routine: Routine): Draft {
+  const { legacy, external, original } = subscriptionDraft(routine);
   const base = draftFromRoutine(routine);
   return {
     name: base.name,
@@ -143,11 +156,13 @@ function draftOf(routine: Routine): Draft {
       };
     }),
     endsOn: base.endsOn,
-    runAtLocal: "",
-    webhook: routine.webhookEnabled,
-    github: routine.githubEnabled,
-    message: routine.messageProvider ?? "",
-    email: routine.emailSenders ?? "",
+    runAtLocal: routineNeedsOneShotArm(routine, routine.crons)
+      ? defaultArmRunAtLocal(routine.timezone)
+      : "",
+    webhook: legacy.webhookEnabled,
+    github: legacy.githubEnabled,
+    message: legacy.messageProvider ?? "",
+    email: legacy.emailSenders ?? "",
     modelKey:
       routine.modelProvider && routine.modelId
         ? modelOptionKey(routine.modelProvider, routine.modelId)
@@ -156,7 +171,9 @@ function draftOf(routine: Routine): Draft {
     inChat: routine.inChat,
     useComputer: routine.useComputer ?? false,
     watch: watchDraft(routine),
-    conditions: routineConditionDraft(routine.eventFilters ?? {}),
+    original,
+    external,
+    conditions: routineConditionDraft(legacy.eventFilters),
     timezone: routine.timezone,
   };
 }
@@ -180,7 +197,7 @@ const blank = (missing: boolean): Edit => ({
   owner: "",
   copyable: false,
   computer: false,
-  needsRunTime: false,
+  canArm: false,
   delayed: false,
   status: "",
   statusFailed: false,
@@ -208,7 +225,7 @@ export const routineEdit: Sources["routineEdit"] = async ([botId, routineId, cop
     // A one-time routine is set up from chat, so it has no copy.
     copyable: routine.editable === false && !isOneShotRoutineCrons(routine.crons),
     computer: routine.useComputer !== undefined,
-    needsRunTime: routineNeedsOneShotArm(routine, routine.crons),
+    canArm: !routine.nextRunAt && !routine.lastRunAt,
     delayed: routine.active && routine.scheduleDelayed === true,
     ...watchStatus(routine),
     missing: false,

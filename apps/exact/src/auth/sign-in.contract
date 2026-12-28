@@ -3,7 +3,7 @@
 // lists sign-in providers offers them first (`chooser`), with email one choice among them; one
 // that offers emailed codes takes a blank password as asking for one (`codeStep` once it is sent).
 use openBrowser, BrowserResult from "@exact/in-app-browser"
-use SignInOptions, ProviderStart from "./shapes.contract"
+use LocalHost, SignInOptions, ProviderStart from "./shapes.contract"
 use PrimaryButton, SecondaryButton, TextButton from "../ui/buttons.contract"
 use TextField, FieldFrame, FieldLabel from "../ui/fields.contract"
 
@@ -21,6 +21,9 @@ component SignIn
     code: string
     options: SignInOptions
     platform: string
+    local: LocalHost
+    registeredHere: bool
+    changeHost: action
     busy: bool
     error: string
     editServer: action
@@ -30,6 +33,7 @@ component SignIn
     editCode: action
     submit: action
     signInDemo: action
+    pairPhone: action
     switchMode: action
     chooseEmail: action
     backToChooser: action
@@ -46,12 +50,24 @@ component SignIn
     let url = match started { case some(r) => r.url, case none => "" }
     if url != ""
       send browser = openBrowser(url=url)
+  state confirming = false
+  action confirmHost
+    confirming = true
+  action cancelHost
+    confirming = false
+  action startHost
+    confirming = false
+    changeHost(true)
+  derive hostFailed = local.phase == "failed"
+  derive launching = local.phase == "starting"
+  derive stopping = local.phase == "stopping" or local.phase == "closing"
   derive usingCode = options.emailCode and mode != "forgot" and password == ""
   derive ready = codeStep ? code.trim() != "" : email.trim() != "" and (mode == "forgot" or password != "" or usingCode)
   derive submitLabel = (busy ? (mode == "in" ? "Signing in…" : "Working…")
     : codeStep or usingCode ? "Continue"
     : mode == "up" ? "Create account" : mode == "forgot" ? "Send reset link" : "Sign in")
-  derive title = (sent or codeStep ? "Check your email"
+  derive title = (hostFailed ? "Couldn’t host on this Mac" : confirming ? "Host on this Mac" : launching ? "Starting server…" : stopping ? "Stopping server…"
+    : mode == "pair" ? "Pair with computer" : sent or codeStep ? "Check your email"
     : chooser or not options.password ? "Welcome to Rakazo"
     : mode == "up" ? "Create your account" : mode == "forgot" ? "Reset your password" : "Welcome back")
   view
@@ -66,7 +82,25 @@ component SignIn
             image "assets/logo.png" alt="" width=72 height=72 border-radius=18 align-self="center"
             text title role="heading" aria-level=1 font="-exact-title1" text-align="center"
               margin="18px 0 22px" testId="sign-in-title"
-            if sent
+            if hostFailed
+              column gap=12
+                text "Check whether another Rakazo app is already hosting on this Mac."
+                  text-align="center" color="muted-foreground"
+                SecondaryButton(label="Back to sign in", enabled=(not working), press=changeHost(false), testId="host-reset")
+            else if confirming
+              column gap=12
+                text "Rakazo downloads the server and uses this Mac’s saved network settings. Quitting Exact stops the server."
+                  text-align="center" color="muted-foreground"
+                PrimaryButton(label="Start server", enabled=(not working), press=startHost, testId="host-start")
+                SecondaryButton(label="Back", enabled=true, press=cancelHost, testId="host-back")
+            else if launching or stopping
+              if launching
+                column gap=12
+                  text "The first download can take a few minutes." text-align="center" color="muted-foreground"
+                  SecondaryButton(label="Cancel", enabled=(not working), press=changeHost(false), testId="host-cancel")
+            else if mode == "pair"
+              PhonePairing(busy=busy, error=error, pair=pairPhone, cancel=switchMode("in"))
+            else if sent
               row justify-content="center"
                 TextButton(label="Back to sign in", enabled=true, press=switchMode("in"), testId="back-to-sign-in")
             else if codeStep
@@ -100,7 +134,6 @@ component SignIn
               if shownError != ""
                 text shownError role="alert" color="destructive" font="-exact-subheadline" margin="12px 2px 0"
                   testId="sign-in-error"
-              ServerField(server=server, edit=editServer)
             else
               if options.providers.length + options.secondary.length > 0 and mode != "forgot"
                 row margin="-8px 0 12px"
@@ -110,6 +143,8 @@ component SignIn
                 TextField(value=name, label="Name", placeholder="Your name", kind="text", align="start",
                   limit=80, focus=false, disabled=false, edit=editName, submit=submit, testId="name")
                 box height=14 flex-shrink=0
+              if registeredHere and local.phase == "running" and mode == "in"
+                text "Account created. Sign in to continue." font="-exact-subheadline" margin="0 0 16px" testId="host-registered"
               FieldLabel(label="Email")
               TextField(value=email, label="Email", placeholder="Your email address", kind="email", align="start",
                 limit=254, focus=false, disabled=false, edit=editEmail, submit=submit, testId="email")
@@ -141,7 +176,19 @@ component SignIn
                   else
                     TextButton(label="Back to sign in", enabled=(not busy), press=switchMode("in"),
                       testId="back-to-sign-in")
-              ServerField(server=server, edit=editServer)
+            if not sent and not codeStep and mode != "pair" and not confirming and not launching and not stopping and not hostFailed
+              if platform == "ios" and mode == "in"
+                row justify-content="center" margin="16px 0 0"
+                  TextButton(label="Pair with computer", enabled=(not working), press=switchMode("pair"), testId="open-pairing")
+              if platform == "macos" and local.phase == "running"
+                row justify-content="center" gap=10 align-items="center" margin="20px 0 0"
+                  text "This Mac" font="-exact-subheadline" color="muted-foreground"
+                  TextButton(label="Stop server", enabled=(not working), press=changeHost(false), testId="host-stop")
+              else
+                ServerField(server=server, edit=editServer)
+                if platform == "macos" and mode == "in" and local.phase == "idle"
+                  row justify-content="center" margin="12px 0 0"
+                    TextButton(label="Host on this Mac", enabled=(not working), press=confirmHost, testId="host-confirm")
 
 // The server the form signs in to. Read when the field is left, not on each key: the address is
 // asked what it offers.
@@ -156,3 +203,48 @@ component ServerField
       input type="url" value=server change=edit placeholder="https://" aria-label="Server"
         autocapitalize="none" autocorrect="off" spellcheck=false flex=1 min-width=0 border="none"
         outline="none" background-color="transparent" color="foreground" testId="server"
+
+shape PairingPreview
+  server: string
+  error: string
+
+component PhonePairing
+  props
+    busy: bool
+    error: string
+    pair: action
+    cancel: action
+  state link = ""
+  state server = ""
+  state issue = ""
+  mutation reviewed as shape PairingPreview then afterReview
+  derive working = busy or pending(reviewed)
+  action edit(v: string)
+    link = v
+    issue = ""
+  action review
+    if not working and link.trim() != ""
+      send reviewed = reviewPairing(link)
+  action afterReview
+    server = match reviewed { case some(r) => r.server, case none => "" }
+    issue = match reviewed { case some(r) => r.error, case none => "" }
+  action connect
+    if not working and server != ""
+      pair(link, server)
+      link = ""
+      server = ""
+  view
+    column gap=12
+      if server == ""
+        FieldLabel(label="Pairing link")
+        TextField(value=link, label="Pairing link", placeholder="Paste the link from your computer", kind="password",
+          align="start", limit=4096, focus=false, disabled=working, edit=edit, submit=review, testId="pair-link")
+        if issue != "" or (error != "" and link == "")
+          text (issue != "" ? issue : error) role="alert" color="destructive" testId="pair-error"
+        PrimaryButton(label="Review server", enabled=(not working and link.trim() != ""), press=review, testId="pair-review")
+      else
+        text "Sign in to this server?" text-align="center"
+        text server text-align="center" font-weight=600 testId="pair-server"
+        PrimaryButton(label="Pair and sign in", enabled=(not working), press=connect, testId="pair-confirm")
+      row justify-content="center"
+        TextButton(label="Cancel", enabled=(not working), press=cancel, testId="pair-cancel")
