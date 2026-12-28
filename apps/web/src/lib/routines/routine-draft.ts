@@ -23,11 +23,11 @@ import {
 } from "@rakazo/contracts";
 import type { RoutineDraft } from "@rakazo/core";
 import {
+  defaultArmRunAtLocal,
   draftFromRoutine,
   emptyRoutineDraft,
   routineEventTriggered,
   routineNeedsOneShotArm,
-  wallClock,
 } from "@rakazo/core";
 import { buildRoutineEventFilters } from "@rakazo/core/routine-presets";
 import { modelOptionKey } from "../models/model-catalog";
@@ -35,10 +35,6 @@ import { modelOptionKey } from "../models/model-catalog";
 /** Core's `ROUTINE_DEFAULT_NAME` and `ROUTINE_DEFAULT_PROMPT`, translated. */
 export function routineDefaults(): { name: string; prompt: string } {
   return { name: t`Routine`, prompt: t`Check in.` };
-}
-
-function defaultArmRunAtLocal(timezone: string): string {
-  return wallClock(new Date(Date.now() + 60 * 60 * 1000), timezone).slice(0, 16);
 }
 
 export { routineNeedsOneShotArm };

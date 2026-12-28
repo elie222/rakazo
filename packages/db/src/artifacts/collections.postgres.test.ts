@@ -17,6 +17,7 @@ import {
   listCollectionRecords,
   listCollections,
   saveCollectionRecord,
+  updateCollection,
 } from "./collections.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -64,6 +65,34 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
       await system.organization.deleteMany({ where: { id: id.spaceId } });
       await system.user.deleteMany({ where: { id: id.userId } });
     }
+  });
+
+  it("accepts only one field edit based on the same list version", async () => {
+    const actor = { spaceId: owner.spaceId, userId: owner.userId };
+    const list = await runAsTenant(actor, () =>
+      createCollection(prisma, actor, {
+        name: "Projects",
+        fields: [{ id: "title", name: "Title", type: "text", primary: true }],
+      }),
+    );
+    const edit = (name: string) =>
+      runAsTenant(actor, () =>
+        updateCollection(prisma, actor, {
+          collectionId: list.id,
+          expectedUpdatedAt: list.updatedAt,
+          fields: [{ id: "title", name, type: "text", primary: true }],
+        }),
+      );
+    const results = await Promise.allSettled([edit("Project"), edit("Task")]);
+    const wins = results.filter((result) => result.status === "fulfilled");
+    expect(wins).toHaveLength(1);
+    expect(results.find((result) => result.status === "rejected")?.reason).toMatchObject({
+      code: "CONFLICT",
+    });
+    const renamed = await runAsTenant(actor, () =>
+      updateCollection(prisma, actor, { collectionId: list.id, name: "Work" }),
+    );
+    expect(renamed.fields).toEqual(wins[0]?.value.fields);
   });
 
   it("enforces RLS across all 5 tables and isolates tenants", async () => {

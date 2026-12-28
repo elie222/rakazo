@@ -148,12 +148,11 @@ it("re-enables the plan choice after the payment page opens outside", async () =
   container.remove();
 });
 
-it("renders side-by-side tier cards when paywallLayout is cards", async () => {
+it("renders side-by-side tier cards when multiple tiers are offered", async () => {
   billing.selectFunding.mockResolvedValue({ url: "https://checkout.example/pro" });
   const { container, root } = await renderChoice({
     ...status,
     byokFreeUntil: null,
-    paywallLayout: "cards",
     byokTiers: [
       {
         tier: "standard",

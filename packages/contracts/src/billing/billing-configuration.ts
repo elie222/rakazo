@@ -2,7 +2,7 @@ import * as z from "zod";
 import { ComputerSizeSchema } from "../computers/computer.js";
 
 /** What a ledger entry paid for. Every kind is charged the same way; the label sets its price and limit. */
-const BillingKindSchema = z.enum([
+export const BillingKindSchema = z.enum([
   "model",
   "paid_service",
   "speech",
@@ -43,8 +43,11 @@ const limits = z.partialRecord(BillingKindSchema, cents);
 const trialPlan = z.strictObject({
   /** The one-time credit an own-key plan starts with. */
   includedCreditCents: cents,
-  /** What a trial may spend on computers until computers are charged to the wallet. */
-  computerAllowanceCents: cents,
+  /**
+   * @deprecated Ignored, and accepted so existing configurations stay valid. Computers spend
+   * included credits up to the plan's `computer` limit.
+   */
+  computerAllowanceCents: cents.optional(),
   limits: limits.default({}),
 });
 const paidPlan = z.strictObject({
@@ -62,8 +65,11 @@ const paidPlan = z.strictObject({
   legacyPriceCents: z.strictObject({ month: cents, year: cents }).nullable(),
   /** The largest computer size the plan runs. */
   computerSize: ComputerSizeSchema,
-  /** What the plan may spend on computers each month until computers are charged to the wallet. */
-  computerAllowanceCents: cents,
+  /**
+   * @deprecated Ignored, and accepted so existing configurations stay valid. Computers spend
+   * included credits up to the plan's `computer` limit.
+   */
+  computerAllowanceCents: cents.optional(),
   limits: limits.default({}),
 });
 
@@ -81,23 +87,34 @@ export const BillingConfigurationSchema = z
       max: paidPlan,
       ultra: paidPlan,
     }),
-    /** Separate allowances that stay until their kinds are charged to the wallet. */
-    allowances: z.strictObject({
-      /**
-       * compat-shim(after v0.46.0): the previous release's separate media allowance. Ignored;
-       * images and video spend included credits up to the plans' `image` and `video` limits.
-       */
-      mediaCents: cents.optional(),
-      /**
-       * compat-shim(after v0.46.0): the previous release's separate speech allowance. Ignored;
-       * speech spends included credits up to the plans' `speech` limit.
-       */
-      speechPercent: z.number().int().min(0).max(100).optional(),
-      /** The share of a monthly credit plan an organization may also spend on computers. */
-      creditPlanComputerPercent: z.number().int().min(0).max(100),
-    }),
+    /**
+     * @deprecated The former separate allowances, all ignored, and accepted so existing
+     * configurations stay valid.
+     */
+    allowances: z
+      .strictObject({
+        /**
+         * @deprecated Ignored. Images and video spend included credits up to the plans' `image`
+         * and `video` limits.
+         */
+        mediaCents: cents.optional(),
+        /** @deprecated Ignored. Speech spends included credits up to the plans' `speech` limit. */
+        speechPercent: z.number().int().min(0).max(100).optional(),
+        /** @deprecated Ignored. Computers on a monthly credit plan spend its credits. */
+        creditPlanComputerPercent: z.number().int().min(0).max(100).optional(),
+      })
+      .optional(),
   })
   .superRefine((value, ctx) => {
+    // No provider reports what computer time costs, so every size needs its price per hour.
+    const computer = value.kinds.computer;
+    const sizes = UNIT_PRICED_KINDS.computer!;
+    if (!("unitPricesUsd" in computer) || sizes.some((unit) => !(unit in computer.unitPricesUsd)))
+      ctx.addIssue({
+        code: "custom",
+        path: ["kinds", "computer"],
+        message: `Computers are priced per hour by size: ${sizes.join(", ")}`,
+      });
     for (const [kind, price] of Object.entries(value.kinds)) {
       if (!("unitPricesUsd" in price)) continue;
       const units = UNIT_PRICED_KINDS[kind as BillingKind];

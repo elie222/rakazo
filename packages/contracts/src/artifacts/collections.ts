@@ -136,6 +136,7 @@ export const CreateCollectionInput = z.object({
 export type CreateCollectionInput = z.infer<typeof CreateCollectionInput>;
 
 export const UpdateCollectionInput = z.object({
+  expectedUpdatedAt: z.iso.datetime().optional(),
   collectionId: Id,
   name: z.string().trim().min(1).max(COLLECTION_NAME_MAX_LENGTH).optional(),
   icon: z.string().trim().max(40).nullable().optional(),

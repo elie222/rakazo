@@ -14,17 +14,13 @@ import {
   ModelCreditAmountSchema,
   offeredCreditAmounts,
 } from "@rakazo/contracts";
-import {
-  formatComputerHoursLeft,
-  ownKeySubscriptionCents,
-  subscribedTier,
-  tierPriceCents,
-} from "@rakazo/core";
+import { ownKeySubscriptionCents, subscribedTier, tierPriceCents } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
   formatBillingAmount,
   formatBillingDate,
   formatMonthlyPrice,
+  kindUsageRows,
   planUsageLabel,
 } from "@rakazo/i18n/billing";
 import { computerUsageDetails, tierComputerDescription } from "@rakazo/i18n/computer-usage";
@@ -94,7 +90,7 @@ export default function BillingScreen() {
   }, [canEndStoreTrial, storeTrialInterval]);
   const usageRead = rpcQuery("billing/computerUsage", undefined, space);
   const computerUsage = useScreenQuery(usageRead, {
-    enabled: showComputerUsage && status?.canManage === true && status.computerHoursLeft != null,
+    enabled: showComputerUsage && status?.canManage === true,
   });
   useEffect(() => {
     if (!status) return;
@@ -129,6 +125,7 @@ export default function BillingScreen() {
   const pending = change.pending;
   const action = (work: BillingChange, failure?: string) => change.run({ work, failure });
   if (!status) return null;
+  const kindUsage = status.kindUsage ?? [];
   const usageDetails =
     status.canManage && showComputerUsage ? computerUsageDetails(computerUsage, locale) : null;
   const usd = (cents: number) => formatBillingAmount(cents, "usd", locale);
@@ -315,8 +312,9 @@ export default function BillingScreen() {
           />
         ) : null}
       </SettingsGroup>
-      {status.computerHoursLeft != null ? (
+      {kindUsage.length || status.computerHoursLeft != null ? (
         <SettingsGroup
+          label={t`Usage this period`}
           footer={
             endTrial
               ? t`Trials get fewer hours to prevent abuse.`
@@ -325,14 +323,15 @@ export default function BillingScreen() {
                 : undefined
           }
         >
-          <SettingsRow
-            title={t`Computer hours left`}
-            value={formatComputerHoursLeft(status.computerHoursLeft, locale)}
-          />
-          {status.computerHoursResetAt ? (
-            <SettingsRow title={t`Resets`} value={formatDate(status.computerHoursResetAt)} />
-          ) : null}
-          {status.canManage ? (
+          {kindUsageRows(kindUsage, locale).map((row) => (
+            <SettingsRow
+              key={row.kind}
+              title={row.label}
+              value={row.used}
+              detail={row.limit?.text}
+            />
+          ))}
+          {status.canManage && kindUsage.some((entry) => entry.kind === "computer") ? (
             <SettingsRow
               title={
                 status.standardComputerHours ? t`Standard hours by computer` : t`Hours by computer`

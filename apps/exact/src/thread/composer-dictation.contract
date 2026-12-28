@@ -29,7 +29,7 @@ members ThreadPane
     dictationStartReply = replyingId
   action addDictation
     if ownDictation and activeThreadKey == chatKey and dictation.text != "" and draftRestored
-      if dictation.sendOnFinish and dictationStartVisit == visit and dictationStartRevision == draftRevision and dictationStartReply == replyingId and draft.trim() == "" and attachedPaths.length == 0 and draftQuotes.length == 0 and not attaching
+      if dictation.sendOnFinish and pointPath == "" and dictationStartVisit == visit and dictationStartRevision == draftRevision and dictationStartReply == replyingId and draft.trim() == "" and attachedPaths.length == 0 and draftQuotes.length == 0 and not attaching
         dictatedSendRevision = draftRevision + 1
       edit(draft.trim() == "" ? dictation.text : `${draft} ${dictation.text}`)
       consumeDictation(dictation.revision)

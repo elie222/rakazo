@@ -4,6 +4,15 @@ priv fn inspector_load_routines(mut s: State) {
     rpc(mut s,"inspect-routines","routines/list","${target(s)},\"includeActiveRuns\":true")
 }
 
+priv fn inspector_once(row:std.json.Value)->bool {
+    inspector_schedule(row).trim()=="@once"
+}
+
+priv fn routine_switchable(row:std.json.Value)->bool {
+    !inspector_once(row) || (get(row,"active").as_bool() ?? false)
+        || ((get(row,"editable").as_bool() ?? true) && get(row,"lastRunAt").is_null() && get(row,"nextRunAt").is_null())
+}
+
 priv fn inspector_routine_action(mut s: State, key: str) -> bool {
     let d=s.inspector.detail
     let row=d.item
@@ -22,10 +31,17 @@ priv fn inspector_routine_action(mut s: State, key: str) -> bool {
         else {s.inspector.detail.history=.Null}
     } else if key=="inspect-older-runs" && !get(d.history,"nextCursor").is_null() {
         rpc(mut s,"inspect-history:$id","routines/history","$args,\"before\":${get(d.history,"nextCursor").encode()}")
+    } else if key=="inspect-no-end" && d.timing.kind=="end" {
+        inspector_input(mut s,"inspect-edit-date","")
     } else if key=="inspect-active" {
         let active=get(row,"active").as_bool() ?? false
+        if !active && inspector_once(row) {return false}
         inspector_write(mut s,"inspect-routine-saved","routines/update","$args,\"active\":${!active}")
-    } else if key=="inspect-save-routine" && (get(row,"editable").as_bool() ?? true) {
+    } else if (key=="inspect-save-routine" || key=="inspect-arm") && (get(row,"editable").as_bool() ?? true) {
+        let timing=d.timing
+        let change=timing.value.trim()!=timing.original
+        let arm=timing.kind=="once" && change
+        if (key=="inspect-arm")!=arm {return false}
         let name=d.name.trim()
         let prompt=std.text.join(d.lines,"\n").trim()
         if name.is_empty() || prompt.is_empty() {s.error="Enter a name and instructions.";return true}
@@ -33,14 +49,18 @@ priv fn inspector_routine_action(mut s: State, key: str) -> bool {
         if name!=field(row,"name") {patch.push(",\"name\":${quote(name)}")}
         if prompt!=field(row,"prompt").trim() {patch.push(",\"prompt\":${quote(prompt)}")}
         if d.schedule!=inspector_schedule(row) {
+            if inspector_once(row) {return false}
             let crons:Vec<str>=[]
             for cron in d.schedule.split(";") {
                 if cron.trim().is_empty() {s.error="Enter a cron schedule.";return true}
+                if cron.trim()=="@once" {s.error="Create one-time schedules from chat.";return true}
                 crons.push(cron.trim())
             }
             patch.push(",\"crons\":${std.json.encode(crons)}")
         }
-        if patch==args {s.inspector.detail=PanelDetail {}} else {
+        if change && (arm || timing.kind=="end") {
+            routine_time_request(mut s,patch)
+        } else if patch==args {s.inspector.detail=PanelDetail {}} else {
             inspector_write(mut s,"inspect-routine-saved","routines/update",patch)
         }
     } else {return false}
@@ -62,11 +82,29 @@ priv fn inspector_routine_detail(mut v: ui.View<Msg>, s: State, t: Theme) {
         v.field("name","Routine name",d.name,spec(mut v,t),|move x:str| {Msg {key:"inspect-edit-title",label:move x}})
         inspector_heading(mut v,t,"Instructions")
         inspector_body(mut v,t,d)
-        if !get(row,"crons").is_null() && get(row,"crons").len()>0 && inspector_schedule(row)!="@once" {
+        if !get(row,"crons").is_null() && get(row,"crons").len()>0 && !inspector_once(row) {
             inspector_heading(mut v,t,"Cron schedule (${field(row,"timezone")})")
             v.field("schedule","Cron schedule",d.schedule,spec(mut v,t),|move x:str| {Msg {key:"inspect-edit-schedule",label:move x}})
         }
-        if d.name!=field(row,"name") || std.text.join(d.lines,"\n")!=field(row,"prompt") || d.schedule!=inspector_schedule(row) {
+        let timing=d.timing
+        let changed=timing.value.trim()!=timing.original
+        if timing.kind=="once" || timing.kind=="end" {
+            let once=timing.kind=="once"
+            let zone=field(row,"timezone")
+            let show_zone=once || get(row,"crons").len()==0
+            let title=if once {"Run once"} else {"Ends on"}
+            inspector_heading(mut v,t,if show_zone {"$title ($zone)"} else {title})
+            let field_row=v.open_row("when",ui.Box {align:.Center,gap:4.0})
+            v.field("date",if once {"YYYY-MM-DD HH:MM"} else {"YYYY-MM-DD · No end date"},timing.value,spec(mut v,t),|move x:str| {Msg {key:"inspect-edit-date",label:move x}})
+            if !once && !timing.value.is_empty() {icon(mut v,t,"inspect-no-end","Remove end date","xmark",false)}
+            v.end(move field_row)
+        }
+        if !timing.error.is_empty() {inspector_text(mut v,t,"date-error",timing.error)}
+        if changed && timing.kind=="once" {
+            button(mut v,t,"inspect-arm",if s.inspector.saving {"Saving…"} else {"Schedule run"},true)
+            return
+        }
+        if changed || d.name!=field(row,"name") || std.text.join(d.lines,"\n")!=field(row,"prompt") || d.schedule!=inspector_schedule(row) {
             button(mut v,t,"inspect-save-routine",if s.inspector.saving {"Saving…"} else {"Save"},true)
             return
         }
@@ -74,7 +112,11 @@ priv fn inspector_routine_detail(mut v: ui.View<Msg>, s: State, t: Theme) {
         inspector_text(mut v,t,"name",d.name)
         inspector_text(mut v,t,"prompt",field(row,"prompt"))
     }
-    inspector_switch(mut v,t,"inspect-active","Active",get(row,"active").as_bool() ?? false,!s.inspector.saving)
+    let active=get(row,"active").as_bool() ?? false
+    if active || !inspector_once(row) {
+        inspector_switch(mut v,t,"inspect-active","Active",active,!s.inspector.saving)
+    } else if !get(row,"lastRunAt").is_null() {inspector_text(mut v,t,"ran","Already ran")}
+    else if !(get(row,"editable").as_bool() ?? true) {inspector_text(mut v,t,"owner","Only the owner can set the run time.")}
     if field(row,"activeRunId").is_empty() {button(mut v,t,"inspect-run","Run now",false)}
     else {button(mut v,t,"inspect-stop","Stop run",false)}
     inspector_row(mut v,t,"inspect-runs",if d.history.is_null() {"Run history"} else {"Hide run history"})

@@ -7,6 +7,7 @@ export type OpenThread = {
   kind: string;
   id: string;
   snapshot: (ThreadSnapshot & LiveThreadSnapshot) | null;
+  pointSelection?: { path: string; threadId: string; space: string | null };
   snapshotRequest: number;
   snapshotResponse: number;
   groupChange?: { request: number; fields: Pick<ThreadSnapshot, "groupName" | "members"> };

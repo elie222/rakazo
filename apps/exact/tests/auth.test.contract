@@ -94,7 +94,7 @@ test "a forgotten password sends the reset email"
   clock data
   expect text "sign-in-title" == "Check your email"
 
-test "signing out returns to the sign-in form"
+test "signing out returns to the sign-in form" on web, ios
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -107,6 +107,26 @@ test "signing out returns to the sign-in form"
   tap "sign-out"
   clock settle
   tap "sign-out-confirm"
+  clock data
+  expect tree has "sign-in"
+
+test "signing out in the Settings window returns the main window to sign-in" on macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-settings"
+  clock settle
+  session settings
+  clock data
+  clock settle
+  expect text "account-email" == "ada@rakazo.test"
+  scroll "sign-out"
+  tap "sign-out"
+  clock settle
+  tap "sign-out-confirm"
+  session main
   clock data
   expect tree has "sign-in"
 

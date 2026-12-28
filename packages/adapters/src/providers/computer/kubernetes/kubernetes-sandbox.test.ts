@@ -199,7 +199,9 @@ describe("KubernetesSandboxProvider", () => {
         SandboxUnresponsiveError,
       );
       expect(del).toHaveBeenCalledWith(
-        expect.objectContaining({ body: { preconditions: { uid: "old-pod" } } }),
+        expect.objectContaining({
+          body: { gracePeriodSeconds: 10, preconditions: { uid: "old-pod" } },
+        }),
         expect.anything(),
       );
       expect(exec).toHaveBeenCalledOnce();
@@ -484,6 +486,7 @@ describe("KubernetesSandboxProvider", () => {
           },
         ],
       });
+      expect(create.mock.calls[0]?.[0]?.body.spec).not.toHaveProperty("tolerations");
       expect(provider.describe().capabilities.persistentHome).toBe(true);
     });
 
@@ -699,6 +702,41 @@ describe("KubernetesSandboxProvider", () => {
       });
     });
 
+    it("never forces out a terminating pod that may still be writing the home", async () => {
+      const lost = {
+        ...readyPod,
+        metadata: { ...readyPod.metadata, deletionTimestamp: new Date() },
+        spec: {
+          volumes: [{ name: "home", persistentVolumeClaim: { claimName: "data-claim" } }],
+          containers: [
+            {
+              name: "computer",
+              volumeMounts: [{ name: "home", mountPath: "/home/rakazo", subPath: "homes/bot-a" }],
+            },
+          ],
+        },
+      } as V1Pod;
+      const del = vi.fn();
+      const create = vi.fn();
+      // The claim is no longer configured, but the old pod still mounts it.
+      await expect(
+        providerFor(
+          {
+            readNamespacedPod: vi.fn().mockResolvedValue(lost),
+            deleteNamespacedPod: del,
+            createNamespacedPod: create,
+          },
+          vi.fn(),
+          { readyTimeoutMs: 1 },
+        ).provision(
+          { botId: "bot-a", homePath: "/unused", providerKind: "kubernetes", providerRef: "pod" },
+          context,
+        ),
+      ).rejects.toThrow("was not deleted");
+      expect(del).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
+    });
+
     it("requires the pod-affinity target", () => {
       expect(() => new KubernetesSandboxProvider({ homeClaim: "data-claim" })).toThrow(
         "pod-affinity",
@@ -750,7 +788,7 @@ describe("KubernetesSandboxProvider", () => {
     expect(del).toHaveBeenCalledWith(
       expect.objectContaining(
         terminal === exitedContainer
-          ? { body: { preconditions: { uid: "old-pod" } } }
+          ? { body: { gracePeriodSeconds: 10, preconditions: { uid: "old-pod" } } }
           : { gracePeriodSeconds: 0 },
       ),
       expect.anything(),
@@ -1350,6 +1388,50 @@ describe("KubernetesSandboxProvider", () => {
       ),
     ).resolves.toMatchObject({ fresh: true });
     expect(create).toHaveBeenCalledOnce();
+  });
+
+  it("replaces a pod stuck terminating on a lost node", async () => {
+    const lost = {
+      ...readyPod,
+      metadata: { ...readyPod.metadata, uid: "lost-pod", deletionTimestamp: new Date() },
+    };
+    const missing = Object.assign(new Error("missing"), { code: 404 });
+    let current: V1Pod | undefined = lost;
+    const create = vi.fn(async (_request: { body: V1Pod }) => (current = readyPod));
+    const provider = providerFor({
+      readNamespacedPod: vi.fn(async () => {
+        if (!current) throw missing;
+        return current;
+      }) as never,
+      // Without a kubelet to confirm it, only a delete with no grace removes the pod. The API
+      // server reads the grace period from the body when there is one.
+      deleteNamespacedPod: vi.fn(
+        async ({
+          body,
+        }: {
+          body: { gracePeriodSeconds?: number; preconditions: { uid: string } };
+        }) => {
+          if (body.gracePeriodSeconds === 0 && body.preconditions.uid === "lost-pod")
+            current = undefined;
+          return lost;
+        },
+      ) as never,
+      createNamespacedPod: create as never,
+    });
+    await expect(
+      provider.provision(
+        { botId: "bot-a", homePath: "/unused", providerKind: "kubernetes", providerRef: "pod" },
+        context,
+      ),
+    ).resolves.toMatchObject({ fresh: true });
+    expect(create.mock.calls[0]?.[0].body.spec?.tolerations).toEqual(
+      ["not-ready", "unreachable"].map((condition) => ({
+        key: `node.kubernetes.io/${condition}`,
+        operator: "Exists",
+        effect: "NoExecute",
+        tolerationSeconds: 60,
+      })),
+    );
   });
 
   it("does not return a pod that starts terminating during readiness", async () => {

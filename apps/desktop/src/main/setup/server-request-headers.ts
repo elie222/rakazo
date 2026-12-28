@@ -13,24 +13,26 @@ type Owner = {
   signup: LocalSignup;
   names: Set<string>;
 };
-type HeaderState = { windows: Map<number, Owner>; names: Set<string>; installed: boolean };
+// Only numeric window IDs can inject headers. A native owner can keep an
+// explicitly supplied, matching value alive without impersonating a window.
+type HeaderState = { owners: Map<number | symbol, Owner>; names: Set<string>; installed: boolean };
 const sessions = new WeakMap<Session, HeaderState>();
 export function installServerHeaders(
   value: Session,
   setup: DesktopSetup | null,
-  appContentsId: number,
+  ownerId: number | symbol,
   signup?: LocalSignup,
   macOrigin: string | null = null,
 ) {
   if (!setup && !macOrigin) return;
   const names = new Set(Object.keys(setup?.headers ?? {}).map((name) => name.toLowerCase()));
   const state = sessions.get(value) ?? {
-    windows: new Map<number, Owner>(),
+    owners: new Map<number | symbol, Owner>(),
     names: new Set<string>(),
     installed: false,
   };
   sessions.set(value, state);
-  state.windows.set(appContentsId, { setup, signup, names, macOrigin });
+  state.owners.set(ownerId, { setup, signup, names, macOrigin });
   // A native redirect may finish after the source closes. Retain only header
   // names for stripping, never the closed window's credential values.
   for (const name of names) state.names.add(name);
@@ -39,19 +41,19 @@ export function installServerHeaders(
     state.installed = true;
   }
   return () => {
-    state.windows.delete(appContentsId);
+    state.owners.delete(ownerId);
   };
 }
 
-function installFilter(value: Session, { windows, names: allNames }: HeaderState) {
+function installFilter(value: Session, { owners, names: allNames }: HeaderState) {
   value.webRequest.onBeforeSendHeaders((details, callback) => {
     const requestHeaders = { ...details.requestHeaders };
-    const owner = windows.get(details.webContentsId ?? -1);
+    const owner = owners.get(details.webContentsId ?? -1);
     const nativeRequest =
       (details.webContentsId === -1 || details.webContentsId === undefined) && !details.frame;
     // Two servers can use the same proxy header name. A redirected native
     // request may retain only a value configured for this exact destination.
-    const active = nativeRequest ? [...windows.values()] : [];
+    const active = nativeRequest ? [...owners.values()] : [];
     const allowed = active.flatMap(({ setup }) =>
       Object.entries(serverHeadersFor(details.url, setup)),
     );

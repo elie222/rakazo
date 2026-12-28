@@ -13,12 +13,7 @@ import {
   offeredCreditAmounts,
   usdToCredits,
 } from "@rakazo/contracts";
-import {
-  formatComputerHoursLeft,
-  ownKeySubscriptionCents,
-  subscribedTier,
-  tierPriceCents,
-} from "@rakazo/core";
+import { ownKeySubscriptionCents, subscribedTier, tierPriceCents } from "@rakazo/core";
 import {
   billingDateLabel,
   formatBillingAmount,
@@ -45,6 +40,7 @@ import type { RpcClient } from "../../lib/query/rpc";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { SettingsCard } from "../settings/SettingsRows";
 import { ComputerUsage } from "./ComputerUsage";
+import { KindUsageRows } from "./KindUsage";
 import type { CreditAmount } from "./PlanControls";
 import { ByokIntervalToggle, ByokTierSelect, CreditAmountSelect } from "./PlanControls";
 import { IncludedUsageMeter } from "./PlanUsage";
@@ -338,22 +334,17 @@ export function ModelCreditsSettings({
           </div>
         ) : null}
       </SettingsCard>
-      {status.computerHoursLeft != null ? (
+      {status.kindUsage?.length || status.computerHoursLeft != null ? (
         <SettingsCard>
           <SectionHeading variant="label">
-            <Trans>Computer hours left</Trans>
+            <Trans>Usage this period</Trans>
           </SectionHeading>
-          <p className="mt-2 text-display font-medium tabular-nums">
-            {formatComputerHoursLeft(status.computerHoursLeft, i18n.locale || "en")}
-          </p>
-          {status.computerHoursResetAt ? (
-            <p className="mt-2 text-body text-muted-foreground">
-              <Trans>
-                Resets {formatBillingDate(status.computerHoursResetAt, i18n.locale || "en")}
-              </Trans>
-            </p>
+          {status.kindUsage?.length ? (
+            <div className="-mx-4 mt-1 divide-y divide-border">
+              <KindUsageRows usage={status.kindUsage} />
+            </div>
           ) : null}
-          {status.canManage ? (
+          {status.canManage && status.kindUsage?.some((entry) => entry.kind === "computer") ? (
             <ComputerUsage standardHours={status.standardComputerHours === true} />
           ) : null}
           {status.canManage &&

@@ -11,7 +11,7 @@ export function messagingMessageClientNonce(
 }
 
 /**
- * Nonces the same message may already be stored under. compat-shim(after v0.45.0): the previous
+ * Nonces the same message may already be stored under. compat-shim(after v0.46.0): the previous
  * release stored SMS and RCS messages under the plain key, so a provider retry across the
  * deploy must find them there.
  */

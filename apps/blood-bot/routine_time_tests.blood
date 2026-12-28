@@ -1,0 +1,53 @@
+namespace bloodbot
+
+priv fn routine_editor(row:std.json.Value)->State {
+    let s=State {signed:true,bot:"one"}
+    s.inspector.open=true
+    s.inspector.profile=std.json.Value.parse(r#"{"id":"one","canEdit":true}"#) ?? .Null
+    s.inspector.routines=std.json.Value.parse("[${row.encode()}]") ?? .Null
+    s
+}
+
+test "a paused one-time switch opens the editor and only Schedule run sends active" {
+    let s=routine_editor(std.json.Value.parse(r#"{"id":"once","name":"Launch","prompt":"Check","crons":["@once"],"active":false,"timezone":"Asia/Tokyo","editable":true}"#)?)
+    assert inspector_action(mut s,"inspect-toggle:0",.Null)
+    assert s.out.is_empty() && s.inspector.detail.title=="Routine"
+    assert !inspector_action(mut s,"inspect-active",.Null)
+    routine_time_result(mut s,std.json.Value.parse(r#"{"kind":"once"}"#)?)
+    inspector_input(mut s,"inspect-edit-date","2081-01-11 09:00")
+    assert !inspector_action(mut s,"inspect-save-routine",.Null)
+    assert inspector_action(mut s,"inspect-arm",.Null)
+    assert s.inspector.saving && s.out.is_empty()
+    routine_time_result(mut s,std.json.Value.parse(r#"{"error":"time"}"#)?)
+    assert !s.inspector.saving && s.out.is_empty()
+    assert inspector_action(mut s,"inspect-arm",.Null)
+    routine_time_result(mut s,std.json.Value.parse(r#"{"runAt":"2081-01-11T00:00:00.000Z"}"#)?)
+    let body=get(std.json.Value.parse(s.out[0].body)?,"json")
+    assert s.out[0].path=="/rpc/routines/update" && field(body,"routineId")=="once"
+    assert (get(body,"active").as_bool() ?? false) && field(body,"runAt")=="2081-01-11T00:00:00.000Z"
+    assert get(body,"crons").is_null()
+}
+
+test "saving a recurring end leaves the paused switch unchanged and refuses one-time cron edits" {
+    let s=routine_editor(std.json.Value.parse(r#"{"id":"weekly","name":"Weekly","prompt":"Check","crons":["0 8 * * 1"],"active":false,"timezone":"UTC"}"#)?)
+    assert inspector_action(mut s,"inspect-routine:0",.Null)
+    routine_time_result(mut s,std.json.Value.parse(r#"{"kind":"end","day":"2081-07-05"}"#)?)
+    inspector_input(mut s,"inspect-edit-schedule","@once")
+    assert inspector_action(mut s,"inspect-save-routine",.Null)
+    assert !s.error.is_empty() && s.out.is_empty()
+    inspector_input(mut s,"inspect-edit-schedule","0 8 * * 1")
+    inspector_input(mut s,"inspect-edit-date","")
+    assert inspector_action(mut s,"inspect-save-routine",.Null)
+    routine_time_result(mut s,std.json.Value.parse(r#"{"endsAt":null}"#)?)
+    assert s.out[0].body==r#"{"json":{"routineId":"weekly","endsAt":null}}"#
+}
+
+test "only the owner can schedule a paused one-time routine that never ran" {
+    let row=std.json.Value.parse(r#"{"id":"one","name":"Private","prompt":"Check","active":false,"crons":["@once"],"editable":false}"#)?
+    assert !routine_switchable(row)
+    let s=routine_editor(row)
+    assert inspector_action(mut s,"inspect-routine:0",.Null)
+    assert s.inspector.detail.timing.pending==0 && !inspector_action(mut s,"inspect-arm",.Null)
+    assert !inspector_action(mut s,"inspect-active",.Null) && s.out.is_empty()
+    assert !routine_switchable(std.json.Value.parse(r#"{"crons":["@once"],"lastRunAt":"2022-07-04"}"#)?)
+}
