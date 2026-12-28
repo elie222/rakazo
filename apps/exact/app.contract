@@ -112,6 +112,7 @@ component App
   members "./src/auth/session-actions.contract"
   members "./src/organizations/activity-export.contract"
   members "./src/inbox/chat-history.contract"
+  members "./src/inbox/mail-drafts.contract"
   members "./src/files/artifacts.contract"
   members "./src/onboarding/window-onboarding.contract"
   members "./src/meetings/meetings.contract"
@@ -153,6 +154,14 @@ component App
     composerOffer
     takeComposerOffer
     accountSpaceScope
+    mailDrafts
+    keepMail
+    discardMail
+    deliverMail
+    mailPending
+    mailError
+    mailDelivery
+    mailRevisionSent
     routineWebhookSpace = inbox.spaceId
     webhookIdentity = identityForVaultVisit.webhook
     webhookIdentityCanOpen = vaultIdentityCanOpen

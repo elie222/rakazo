@@ -83,8 +83,9 @@ test "Workspace lists and mail open records from the selected Space"
   answer fetch "https://rakazo.test/rpc/collections/list" with 200 {"json":[{"id":"projects","name":"Projects","fields":[{"id":"title","name":"Project","type":"text"}]}]}
   answer fetch "https://rakazo.test/rpc/collections/get" with 200 {"json":{"fields":[{"id":"title","name":"Project","type":"text"},{"id":"status","name":"Stage","type":"select","options":[{"id":"active","label":"In progress"}]}]}}
   answer fetch "https://rakazo.test/rpc/collections/records/list" with 200 {"json":[{"id":"launch","values":{"title":"Spring launch","status":"active"}}]}
-  answer fetch "https://rakazo.test/rpc/mail/threads" with 200 {"json":{"threads":[{"id":"review","subject":"Launch review","mailboxId":"inbox","fromName":"Research"}]}}
-  answer fetch "https://rakazo.test/rpc/mail/thread" with 200 {"json":{"messages":[{"id":"note","fromName":"Research","text":"The launch is ready for review."}]}}
+  answer fetch "https://rakazo.test/rpc/mail/mailboxes" with 200 {"json":[{"id":"inbox","address":"research@example.com"},{"id":"lab","address":"studio@example.com"}]}
+  answer fetch "https://rakazo.test/rpc/mail/threads" with 200 {"json":{"threads":[{"id":"review","subject":"Launch review","mailboxId":"inbox","fromName":"Research","lastMessageId":"note","unread":false}]}}
+  answer fetch "https://rakazo.test/rpc/mail/thread" with 200 {"json":{"id":"review","mailboxId":"inbox","subject":"Launch review","messages":[{"id":"note","fromAddress":"team@example.com","to":["research@example.com"],"text":"The launch is ready for review.","sent":false,"readAt":"2026-05-02","archivedAt":null,"attachments":[]}]}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -292,3 +293,147 @@ test "Creating a list record sends typed values and selected option keys"
   clock data
   expect fetch "https://rakazo.test/rpc/collections/records/save" body.json == {"collectionId":"projects","values":{"name":"Spring launch","stage":"open","review":true,"people":3,"due":"2026-04-22","tags":["art"]}}
   expect tree has "record-edit-launch"
+
+test "Mail folders and read changes are scoped through the last message displayed"
+  answer fetch "https://rakazo.test/rpc/mail/mailboxes" with 200 {"json":[{"id":"inbox","address":"research@example.com"},{"id":"lab","address":"studio@example.com"}]}
+  answer fetch "https://rakazo.test/rpc/mail/threads" with 200 {"json":{"threads":[{"id":"review","subject":"Launch review","mailboxId":"inbox","fromName":"Research","lastMessageId":"note","unread":true}]}}
+  answer fetch "https://rakazo.test/rpc/mail/thread" with 200 {"json":{"id":"review","mailboxId":"inbox","subject":"Launch review","messages":[{"id":"note","fromAddress":"team@example.com","to":["research@example.com"],"text":"The launch is ready for review.","sent":false,"readAt":"2026-05-02","archivedAt":null,"attachments":[]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "mail"
+  clock data
+  answer fetch "https://rakazo.test/rpc/mail/setThreadState" with 200 {"json":{"threadId":"review","updated":1}}
+  type "mail-folder" "unread"
+  clock data
+  expect fetch "https://rakazo.test/rpc/mail/threads" body.json == {"mailboxId":"inbox","folder":"unread"}
+  tap "workspace-row-review"
+  clock data
+  expect fetch "https://rakazo.test/rpc/mail/setThreadState" body.json == {"mailboxId":"inbox","threadId":"review","throughMessageId":"note","read":true}
+  tap "mail-read"
+  clock data
+  expect fetch "https://rakazo.test/rpc/mail/setThreadState" body.json.read == false
+  answer fetch "https://rakazo.test/rpc/mail/thread" with 200 {"json":{"id":"review","mailboxId":"inbox","subject":"Launch review","messages":[{"id":"note","fromAddress":"team@example.com","to":["research@example.com"],"text":"The launch is ready for review.","sent":false,"readAt":"2026-05-02","archivedAt":"2026-05-02","attachments":[]}]}}
+  tap "mail-archive"
+  clock data
+  expect fetch "https://rakazo.test/rpc/mail/setThreadState" body.json == {"mailboxId":"inbox","threadId":"review","throughMessageId":"note","archived":true}
+  tap "mail-archive"
+  clock data
+  expect fetch "https://rakazo.test/rpc/mail/setThreadState" body.json.archived == false
+  tap "workspace-close"
+  type "mail-folder" "archived"
+  clock data
+  type "mail-search" "design"
+  tap "mail-find"
+  clock data
+  expect fetch "https://rakazo.test/rpc/mail/threads" body.json == {"mailboxId":"inbox","folder":"archived","search":"design"}
+
+test "A kept reply stays addressed to its original sender after the conversation changes"
+  answer fetch "https://rakazo.test/rpc/mail/mailboxes" with 200 {"json":[{"id":"inbox","address":"research@example.com"},{"id":"lab","address":"studio@example.com"}]}
+  answer fetch "https://rakazo.test/rpc/mail/threads" with 200 {"json":{"threads":[{"id":"review","subject":"Launch review","mailboxId":"inbox","fromName":"Research","lastMessageId":"note","unread":false}]}}
+  answer fetch "https://rakazo.test/rpc/mail/thread" with 200 {"json":{"id":"review","mailboxId":"inbox","subject":"Launch review","messages":[{"id":"note","fromAddress":"team@example.com","to":["research@example.com"],"text":"The launch is ready for review.","sent":false,"readAt":"2026-05-02","archivedAt":null,"attachments":[]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "mail"
+  clock data
+  tap "workspace-row-review"
+  clock data
+  tap "mail-reply"
+  type "mail-body" "Please check the charts."
+  tap "mail-later"
+  tap "workspace-close"
+  clock data
+  answer fetch "https://rakazo.test/rpc/mail/thread" with 200 {"json":{"id":"review","mailboxId":"inbox","subject":"Launch review","messages":[{"id":"note","fromAddress":"team@example.com","to":["research@example.com"],"text":"The launch is ready for review.","sent":false,"readAt":"2026-05-02","archivedAt":null,"attachments":[]},{"id":"next","fromAddress":"new@example.com","to":["research@example.com"],"text":"The launch is ready for review.","sent":false,"readAt":"2026-05-02","archivedAt":null,"attachments":[]}]}}
+  tap "workspace-row-review"
+  clock data
+  tap "mail-reply"
+  expect text "mail-body" == "Please check the charts."
+  tap "mail-review"
+  clock data
+  expect text "mail-target" == "team@example.com"
+  expect fetch "https://rakazo.test/rpc/mail/send" times == 0
+  answer fetch "https://rakazo.test/rpc/mail/send" with 200 {"json":{"id":"fixture"}}
+  tap "mail-send"
+  clock data
+  expect fetch "https://rakazo.test/rpc/mail/send" body.json == {"mailboxId":"inbox","to":["team@example.com"],"text":"Please check the charts.","inReplyToMessageId":"note"}
+  expect tree missing "mail-body"
+  tap "mail-reply"
+  expect text "mail-target" == "new@example.com"
+
+test "Compose isolates mailboxes, requires review and preserves a refused message"
+  answer fetch "https://rakazo.test/rpc/mail/mailboxes" with 200 {"json":[{"id":"inbox","address":"research@example.com"},{"id":"lab","address":"studio@example.com"}]}
+  answer fetch "https://rakazo.test/rpc/mail/threads" with 200 {"json":{"threads":[{"id":"review","subject":"Launch review","mailboxId":"inbox","fromName":"Research","lastMessageId":"note","unread":false}]}}
+  answer fetch "https://rakazo.test/rpc/mail/thread" with 200 {"json":{"id":"review","mailboxId":"inbox","subject":"Launch review","messages":[{"id":"note","fromAddress":"team@example.com","to":["research@example.com"],"text":"The launch is ready for review.","sent":false,"readAt":"2026-05-02","archivedAt":null,"attachments":[]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "mail"
+  clock data
+  tap "mail-compose"
+  type "mail-to" "team@example.com"
+  type "mail-cc" "not-an-address"
+  type "mail-subject" "Launch review"
+  type "mail-body" "The report is ready for review."
+  tap "mail-review"
+  clock data
+  expect disabled "mail-send"
+  expect tree has "mail-address-error"
+  tap "mail-revise"
+  type "mail-cc" "a@example.com, b@example.com, c@example.com, d@example.com, e@example.com, f@example.com, g@example.com, h@example.com, i@example.com, j@example.com"
+  tap "mail-review"
+  clock data
+  expect disabled "mail-send"
+  expect tree has "mail-address-error"
+  expect fetch "https://rakazo.test/rpc/mail/send" times == 0
+  tap "mail-revise"
+  type "mail-cc" "a@example.com, b@example.com, c@example.com, d@example.com, e@example.com, f@example.com, g@example.com, h@example.com, i@example.com"
+  tap "mail-review"
+  clock data
+  expect enabled "mail-send"
+  expect tree missing "mail-address-error"
+  tap "mail-revise"
+  type "mail-cc" "design@example.com"
+  tap "mail-later"
+  type "mail-account" "lab"
+  clock data
+  tap "mail-compose"
+  expect text "mail-body" == ""
+  tap "mail-discard"
+  tap "mail-discard-confirm"
+  type "mail-account" "inbox"
+  clock data
+  tap "mail-compose"
+  tap "mail-review"
+  clock data
+  expect text "mail-target" == "team@example.com"
+  expect text "mail-copy" == "design@example.com"
+  expect fetch "https://rakazo.test/rpc/mail/send" times == 0
+  answer fetch "https://rakazo.test/rpc/mail/send" with 409 {"json":{"message":"Delivery refused"}}
+  tap "mail-send"
+  clock data
+  expect text "mail-send-error" == "Delivery refused"
+  expect text "mail-body" == "The report is ready for review."
+  answer fetch "https://rakazo.test/rpc/mail/send" with 200 {"json":{"id":"fixture"}}
+  tap "mail-review"
+  clock data
+  tap "mail-send"
+  clock data
+  expect fetch "https://rakazo.test/rpc/mail/send" body.json == {"mailboxId":"inbox","to":["team@example.com"],"cc":["design@example.com"],"subject":"Launch review","text":"The report is ready for review."}
+  tap "mail-compose"
+  expect text "mail-body" == ""

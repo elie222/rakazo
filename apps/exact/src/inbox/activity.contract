@@ -1,3 +1,4 @@
+use MailView from "./mail.contract"
 use CalendarView from "./calendar.contract"
 use WorkspaceView, WorkspaceApp from "./workspace.contract"
 use Dashboard from "./dashboard.contract"
@@ -94,11 +95,13 @@ component ActivityScreen
               option app.label value=app.id
         if active.length > 0 and selected == "dashboard"
           Dashboard(spaceId=spaceId, revision=revision, open=openCard)
+        else if active.length > 0 and selected == "mail"
+          MailView(spaceId=spaceId, apps=active, revision=mailRevision)
         else if active.length > 0 and selected == "calendar"
           CalendarView(spaceId=spaceId, apps=active, timeZone=time.timeZone, revision=calendarRevision + collectionsRevision)
         else if active.length > 0
           WorkspaceView(spaceId=spaceId, selected=selected, apps=active,
-            revision=(selected == "mail" ? mailRevision : collectionsRevision))
+            revision=collectionsRevision)
         else
           SettingsPage(inset=16, testId="activity-runs")
             row gap=8 align-items="center"
