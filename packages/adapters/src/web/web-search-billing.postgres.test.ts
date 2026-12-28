@@ -84,12 +84,12 @@ dbTests("web search billing", () => {
 
   it("charges a hosted search its provider price times the multiple, once across a replay", async () => {
     const f = await fixture(100);
-    const { provider } = searchApi(0.005);
+    const { provider } = searchApi(0.000123);
     for (let attempt = 0; attempt < 2; attempt++)
       expect(
         await webSearchWithCredits(deps(), f.scope, provider, context, args, "effect-1"),
       ).toMatchObject({ results: [{ url: "https://example.com/" }] });
-    const charged = BigInt(Math.round(customerPriceUsd("web_search", 0.005) * 1_000_000));
+    const charged = BigInt(Math.round(customerPriceUsd("web_search", 0.000123) * 1_000_000));
     expect(await f.balance()).toBe(1_000_000n - charged);
     expect(await f.entries()).toMatchObject([
       {
@@ -148,11 +148,11 @@ dbTests("web search billing", () => {
 
   it("charges a hold its process never settled at the hold, once", async () => {
     const f = await fixture(100);
-    const id = await reserveWebSearch(prisma, f.organizationId, "orphan", 0.005, {
+    const id = await reserveWebSearch(prisma, f.organizationId, "orphan", 0.000123, {
       ...f.scope,
       provider: "paid",
     });
-    const charged = BigInt(Math.round(customerPriceUsd("web_search", 0.005) * 1_000_000));
+    const charged = BigInt(Math.round(customerPriceUsd("web_search", 0.000123) * 1_000_000));
     await reconcileWebSearchHold(prisma, id);
     await reconcileWebSearchHold(prisma, id);
     expect(await f.balance()).toBe(1_000_000n - charged);
