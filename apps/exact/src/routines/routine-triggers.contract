@@ -267,6 +267,7 @@ component TriggerMenu
     addMessage: action
     addEmail: action
     addWatch: action
+    addExternal: action
   view
     button popovertarget=`routine-trigger-menu-${place}` disabled=(busy or options.frequencies.length == 0) appearance="none"
       align-self="flex-start" min-height="control.default" padding="0 10px" border-radius="radius.control" display="flex" align-items="center" gap=6
@@ -292,6 +293,10 @@ component TriggerMenu
         if inbound.email.domain != "" or inbound.email.address != ""
           button press=addEmail disabled=(draft.email != "") testId="routine-add-email"
             text "Email"
+        button press=addExternal("event") testId="routine-add-space-event"
+          text "Space event"
+        button press=addExternal("app") testId="routine-add-app-event"
+          text "App event"
         button press=addInbound("github") disabled=draft.github testId="routine-add-git"
           text "Git event"
         button press=addInbound("webhook") disabled=draft.webhook testId="routine-add-webhook"

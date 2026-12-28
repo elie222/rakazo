@@ -507,7 +507,7 @@ export const areas = [
         mobile: ["routine"],
         exact: ["route:newRoutine", "route:routine", "src/routines/routine.contract"],
         status: "partial",
-        gap: "MCP event triggers and per-trigger conditions can be edited. The Email trigger can claim the bot's address in the editor. The editor accepts a password or emailed code to confirm identity. Mac and iPhone can confirm with a fresh sign-in and then retry the original action. The Exact browser build still uses Rakazo web for that confirmation.",
+        gap: "App, Space and MCP events can trigger routines. Nested app settings and saved app conditions are preserved but cannot be edited directly. The Email trigger can claim the bot's address in the editor. The editor accepts a password or emailed code to confirm identity. Mac and iPhone can confirm with a fresh sign-in and then retry the original action. The Exact browser build still uses Rakazo web for that confirmation.",
       },
       {
         id: "routine-runs",
@@ -570,7 +570,7 @@ export const areas = [
           "src/inbox/list-fields.contract",
         ],
         status: "partial",
-        gap: "Create lists, configure fields, and manage records in Workspace. Relations and history still require the web app.",
+        gap: "Workspace supports list fields, records, linked records and recent activity. Board view and record search still require the web app.",
       },
       {
         id: "dashboard",

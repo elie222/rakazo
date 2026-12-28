@@ -98,7 +98,7 @@ component McpEventTrigger
         if event.name != ""
           if not advanced and values.valid
             for field in event.fields key=field.name
-              McpArgumentField(field=field, values=values, edits=watch.filterEdits, busy=blocked, edit=editFilter)
+              EventArgumentField(prefix="routine-mcp-filter", field=field, values=values, edits=watch.filterEdits, busy=blocked, edit=editFilter)
           if advanced or event.acceptsArguments or watch.args != "{}" or watch.filterEdits.length > 0
             if advanced
               column gap=4
@@ -119,8 +119,9 @@ component McpEventTrigger
               text jsonError role="alert" color="destructive" font="-exact-footnote" testId="routine-mcp-json-error"
           WatchInterval(value=watch.every, busy=blocked, edit=editEvery)
 
-component McpArgumentField
+component EventArgumentField
   props
+    prefix: string
     field: RoutineMcpField
     values: RoutineMcpFilters
     edits: McpFilterEdit[]
@@ -135,7 +136,7 @@ component McpArgumentField
     column gap=4
       FieldLabel(label=label)
       if field.kind == "choice" or field.kind == "boolean"
-        select value=current change=change disabled=busy aria-label=label testId=`routine-mcp-filter-${field.name}`
+        select value=current change=change disabled=busy aria-label=label testId=`${prefix}-${field.name}`
           option (field.required ? "Choose a value" : "Any") value="" disabled=field.required
           if field.kind == "boolean"
             option "Yes" value="true"
@@ -147,7 +148,7 @@ component McpArgumentField
         FieldFrame()
           input type=(field.kind == "number" or field.kind == "integer" ? "number" : "text") value=current input=change
             disabled=busy aria-label=label flex=1 min-width=0 border="none" outline="none"
-            background-color="transparent" color="foreground" testId=`routine-mcp-filter-${field.name}`
+            background-color="transparent" color="foreground" testId=`${prefix}-${field.name}`
       if field.description != ""
         text field.description font="-exact-footnote" color="muted-foreground" overflow-wrap="anywhere"
 

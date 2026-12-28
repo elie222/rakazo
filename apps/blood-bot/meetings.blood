@@ -2,6 +2,7 @@ namespace bloodbot
 
 priv struct Meetings {
     pending:str="", failed:bool=false, share:bool=false
+    upcoming:std.json.Value=.Null, selected:str="", dates:Map<str,str>=Map.new()
     list:std.json.Value=.Null, transcript:std.json.Value=.Null
 }
 
@@ -13,7 +14,8 @@ priv fn meeting_request(mut s:State,op:str,args:str,write:bool) {
     s.inspector.detail.confirm=""
     s.inspector.saving=write
     s.error=""
-    rpc(mut s,key,"meetings/$op",args)
+    let route=if s.inspector.detail.title=="Upcoming meetings" {"meetingCalendar"} else {"meetings"}
+    rpc(mut s,key,"$route/$op",args)
 }
 
 priv fn meeting_action(mut s:State,key:str,data:std.json.Value)->bool {
@@ -23,13 +25,17 @@ priv fn meeting_action(mut s:State,key:str,data:std.json.Value)->bool {
         meeting_request(mut s,"list",target(s),false)
         return true
     }
-    if d.title!="Meetings" && d.title!="Transcript" {return false}
+    if d.title!="Meetings" && d.title!="Transcript" && d.title!="Upcoming meetings" {return false}
     let m=d.meetings
     if key.starts_with("inspect-meeting-result:") {
         if key!=m.pending {return false}
         s.inspector.detail.meetings.pending=""
         s.inspector.saving=false
-        if key.starts_with("inspect-meeting-result:list:") {s.inspector.detail.meetings.list=data.clone()}
+        if s.inspector.detail.title=="Upcoming meetings" {
+            if key.starts_with("inspect-meeting-result:upcoming:") {s.inspector.detail.meetings.upcoming=data.clone()}
+            else {meeting_upcoming(mut s)}
+        }
+        else if key.starts_with("inspect-meeting-result:list:") {s.inspector.detail.meetings.list=data.clone()}
         else if key.starts_with("inspect-meeting-result:transcript:") {s.inspector.detail.meetings.transcript=data.clone()}
         else {
             if key.starts_with("inspect-meeting-result:join:") {s.inspector.detail.name="";s.inspector.detail.meetings.share=false}
@@ -41,6 +47,12 @@ priv fn meeting_action(mut s:State,key:str,data:std.json.Value)->bool {
         return true
     }
     if s.inspector.saving {return false}
+    if d.title=="Upcoming meetings" {return meeting_calendar_action(mut s,key,data)}
+    if key=="inspect-meeting-calendar" && d.title=="Meetings" && m.pending.is_empty() && !m.failed {
+        s.inspector.detail.title="Upcoming meetings"
+        meeting_upcoming(mut s)
+        return true
+    }
     if d.title=="Transcript" {
         let args="\"id\":${quote(field(d.item,"id"))}"
         if key=="inspect-back" {
@@ -104,6 +116,7 @@ priv fn meetings_view(mut v:ui.View<Msg>,s:State,t:Theme) {
     let m=d.meetings
     if !m.pending.is_empty() {inspector_text(mut v,t,"loading",if s.inspector.saving {"Saving…"} else {"Loading…"});return}
     if m.failed {button(mut v,t,"inspect-meeting-retry","Reload",false);return}
+    if d.title=="Upcoming meetings" {meeting_calendar_view(mut v,s,t);return}
     if d.title=="Transcript" {
         let people=get(m.transcript,"attendees")
         if people.len()>0 {
@@ -130,6 +143,7 @@ priv fn meetings_view(mut v:ui.View<Msg>,s:State,t:Theme) {
         inspector_switch(mut v,t,"inspect-meeting-auto","Share transcript with Space",m.share,true)
         if !d.name.trim().is_empty() {button(mut v,t,"inspect-meeting-join","Send bot to meeting",true)}
     } else {inspector_text(mut v,t,"disabled","Meeting recording is unavailable.")}
+    inspector_row(mut v,t,"inspect-meeting-calendar","Upcoming meetings")
     let rows=get(m.list,"meetings")
     if rows.len()==0 {inspector_text(mut v,t,"empty","No recent meetings.")}
     for i in 0..rows.len() {

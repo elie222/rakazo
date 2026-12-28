@@ -31,6 +31,7 @@ import { Refusal, reply, rpc } from "../api/client.ts";
 import { openedRoutines, routineEdit, routineRow } from "./routine-edit.ts";
 import { routineEventFiltersFromDraft } from "./routine-event-filters.ts";
 import { mcpWatchInput } from "./routine-mcp-events.ts";
+import { subscriptionsForSave } from "./routine-subscriptions.ts";
 
 type Draft = Result<"routineEdit">["draft"];
 type ScheduleDraft = Draft["schedules"][number];
@@ -103,12 +104,15 @@ function draftCrons(schedules: ScheduleDraft[]): string[] {
 }
 
 function eventTriggered(draft: Draft): boolean {
-  return routineEventTriggered({
-    webhookEnabled: draft.webhook,
-    githubEnabled: draft.github,
-    messageProvider: draft.message || null,
-    emailSenders: draft.email === "owner" || draft.email === "domain" ? draft.email : null,
-  });
+  return (
+    draft.external.length > 0 ||
+    routineEventTriggered({
+      webhookEnabled: draft.webhook,
+      githubEnabled: draft.github,
+      messageProvider: draft.message || null,
+      emailSenders: draft.email === "owner" || draft.email === "domain" ? draft.email : null,
+    })
+  );
 }
 
 const WATCH_KINDS = [
@@ -204,7 +208,6 @@ function updateInput(
   if (needsRunTime && (!runAt || runAt.getTime() <= Date.now()))
     throw new Refusal("Run time must be in the future.");
   const model = routineModel(draft);
-  const email = draft.email === "owner" || draft.email === "domain" ? draft.email : null;
   return {
     routineId: routine.id,
     name,
@@ -216,10 +219,6 @@ function updateInput(
       : draft.active !== routine.active
         ? { active: draft.active }
         : {}),
-    webhookEnabled: draft.webhook,
-    githubEnabled: draft.github,
-    messageProvider: draft.message || null,
-    emailSenders: email,
     watch,
     ...(draft.inChat !== routine.inChat ? { inChat: draft.inChat } : {}),
     ...routineComputerUpdate(routine, {
@@ -321,19 +320,32 @@ export const routineSources: Pick<
       const opened = routineId ? openedRoutines.get(routineId) : undefined;
       if (routineId && !opened) throw new Refusal("This routine no longer exists.");
       const crons = draftCrons(draft.schedules);
-      const watch = draft.watch.on ? watchInput(draft.watch, opened?.watch ?? null) : null;
-      if (!crons.length && !watch && !eventTriggered(draft)) {
+      const input = draft.watch.on ? watchInput(draft.watch, opened?.watch ?? null) : null;
+      if (!crons.length && !input && !eventTriggered(draft)) {
         throw new Refusal("Add a trigger to run this routine.");
       }
-      const conditions = routineEventFiltersFromDraft(draft, watch);
+      const conditions = routineEventFiltersFromDraft(draft, input);
+      const watch =
+        input && (conditions.edited || conditions.filters.watch)
+          ? { ...input, filter: conditions.filters.watch ?? null }
+          : input;
+      const { subscriptions, original, unchanged } = subscriptionsForSave(
+        draft,
+        conditions.filters,
+      );
+      const eventFilters = conditions.filters.watch ? { watch: conditions.filters.watch } : {};
       const update = opened ? updateInput(opened, draft, crons, watch) : null;
-      if ((draft.webhook || draft.github) && !(opened?.webhookEnabled || opened?.githubEnabled)) {
+      const hadInbound = opened && original.some((s) => s.kind === "webhook" || s.kind === "git");
+      if ((draft.webhook || draft.github) && !hadInbound) {
         await rpc(store, "bots/ensureWebhookSecret", { botId });
       }
       if (update) {
         await rpc(store, "routines/update", {
           ...update,
-          ...(conditions.edited ? { eventFilters: conditions.filters } : {}),
+          ...(!unchanged || conditions.edited
+            ? { subscriptions, expectedSubscriptions: original }
+            : {}),
+          ...(conditions.edited ? { eventFilters } : {}),
         });
         return;
       }
@@ -346,12 +358,9 @@ export const routineSources: Pick<
         timezone: zone,
         active: draft.active,
         notify: true,
-        webhookEnabled: draft.webhook,
-        githubEnabled: draft.github,
-        messageProvider: draft.message || null,
-        emailSenders: draft.email === "owner" || draft.email === "domain" ? draft.email : null,
+        subscriptions,
         watch,
-        ...(Object.keys(conditions.filters).length ? { eventFilters: conditions.filters } : {}),
+        ...(conditions.filters.watch ? { eventFilters } : {}),
         inChat: draft.inChat,
         endsAt: routineDraftEndsAt(
           draft.endsOn,

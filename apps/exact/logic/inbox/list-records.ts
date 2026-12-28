@@ -18,7 +18,32 @@ function valuesFor(fields: CollectionField[], record?: CollectionRecord) {
   });
 }
 
-export const listSources: Pick<Sources, "listRecords" | "saveListRecord" | "archiveListRecord"> = {
+export const listSources: Pick<
+  Sources,
+  "recordContext" | "listRecords" | "saveListRecord" | "archiveListRecord"
+> = {
+  recordContext: async ([space, collectionId, recordId], store) => {
+    if (!recordId) return { links: [], activities: [] };
+    const input = { collectionId, recordId };
+    const [links, activities] = await Promise.all([
+      rpc(store, "collections/records/relations", input, { space }),
+      rpc(store, "collections/records/activities", input, { space }),
+    ]);
+    return {
+      links: links.map((link) => ({
+        key: `${link.direction}:${link.fieldId}:${link.recordId}`,
+        collection: link.collectionId,
+        record: link.recordId,
+        title: link.title,
+        list: link.collectionName,
+      })),
+      activities: activities.slice(0, 10).map(({ id, kind, occurredAt }) => ({
+        id,
+        kind,
+        date: new Date(occurredAt).toLocaleDateString(),
+      })),
+    };
+  },
   listRecords: async ([space, collectionId], store) => {
     const [list, records] = await Promise.all([
       rpc(store, "collections/get", { collectionId }, { space }),

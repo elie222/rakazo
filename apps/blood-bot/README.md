@@ -12,6 +12,8 @@ Press **⌘K** to search chats, actions, Spaces and settings. The account menu o
 
 In a direct bot chat, choose **Start call**. Review any voice sharing requests before allowing microphone access. You can mute, type during the call or end it without changing your chat draft. If realtime voice is unavailable and speech synthesis is configured, choose **Start turn-based call**. Mac dictation may send audio to Apple. Pausing sends your words to the chat. Wait for playback to finish before speaking again. Approval and secret requests return you to chat. Screen sharing is unavailable.
 
+When a bot calls in the current Space, **Answer** opens the call setup. **Decline** dismisses it. Incoming turn-based calls start muted. Choose **Show transcript** on a call in chat to read the conversation.
+
 ![Blood Bot live call with scripted audio](../../docs/screenshots/native/blood-call.png)
 
 In **Settings → Voice**, choose **Account** or **This Space** before saving a provider, voice, or model. Use a saved connection or configure protected credentials in the web app. Mac dictation uses system speech recognition independently of that selection.
@@ -83,6 +85,10 @@ In a one-on-one chat, choose **Start side chat** in the header to ask a separate
 
 Open **Chat details → Meetings** for a bot with meeting access or saved transcripts. Paste a meeting link to send the bot. **Share transcript with Space** starts off. A saved transcript can be shared or deleted after confirmation.
 
+Connect a calendar in Rakazo on the web, then open **Upcoming meetings** in Blood. Choose one meeting or a recurring series, skip individual dates, or stop joining a series. Calendar joins share transcripts with the Space. Automatic joining and disconnecting the calendar require confirmation.
+
+![Choosing a date or series](../../docs/screenshots/native/blood-meeting-options.png)
+![A skipped date](../../docs/screenshots/native/blood-meeting-skipped-dark.png)
 ![A meeting transcript with speaker times](../../docs/screenshots/native/blood-meeting-transcript.png)
 
 ## Account access
@@ -95,6 +101,15 @@ Blood reads the selected server’s sign-in options. Where available, choose **C
 
 ![Creating an account on the local server](../../docs/screenshots/native/blood-register.png)
 
+## Pages
+
+Open a page from **Chat details** and choose **Read page**. The Mac reader shows the saved page, including its images. Changes inside this preview stay in the window. Open the browser for live lists and page actions.
+
+Use **Ask for revision** on a comment to request a draft. The owner can choose **Preview draft** and close the preview to reveal **Publish draft**. Publishing requires confirmation.
+
+![Native draft preview](../../docs/screenshots/native/blood-page-draft.png)
+![Confirmation before publishing](../../docs/screenshots/native/blood-page-confirm.png)
+
 ## Shared behavior
 
 The [asset generator](../../packages/core/scripts/blood-bot-assets.mts) runs on each build. It reads the shared workspace routes, reaction choices, tool names, permission rules and approval mode transitions alongside the avatars and icons. Templates come from the server so creation uses the version you reviewed.
@@ -103,7 +118,7 @@ In **Settings → Computers**, review paired phones or sign one out. **Revoke al
 
 ![Managing a paired phone in Blood Bot](../../docs/screenshots/native/blood-phones.png)
 
-Blood still has gaps. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Desktop control shortcuts still require Electron.
+Blood still has gaps. Cloud mode opens the web app for live page interactions, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Desktop control shortcuts still require Electron.
 
 Run `blood test` from this directory for offline tests, including generated retry histories using Blood’s `verify` package.
 
@@ -127,6 +142,7 @@ Choose **Sign in with demo account**. The launcher starts a temporary database a
 
 - `pnpm blood-bot:verify` runs the Blood tests and captures screenshots of the native client. The verification build simulates speech and never opens the microphone.
 - `pnpm blood-bot:verify --live-call` exercises consent, captions, mute and text in light and dark modes with simulated audio and call events.
+- `pnpm blood-bot:verify --incoming-call` exercises decline, answer, a muted reply and both appearances of the call transcript.
 - `pnpm blood-bot:verify --turn-call` checks two consecutive calls, dictated turns, playback and draft recovery with scripted audio.
 - `pnpm blood-bot:verify --voice` checks account and Space defaults, silent read-aloud controls and disconnect confirmation against a disposable API.
 - `pnpm blood-bot:verify --routine-edit` checks one-time scheduling and changing or clearing a recurring end date with disposable routines.

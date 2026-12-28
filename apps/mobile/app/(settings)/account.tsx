@@ -26,7 +26,7 @@ import {
   usageModelKey,
   usageModelLabels,
 } from "@rakazo/core/usage-model-labels";
-import { customUsageNote, formatResetWait, kindUsageRows } from "@rakazo/i18n/billing";
+import { customUsageNote, formatResetWait } from "@rakazo/i18n/billing";
 import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
@@ -135,7 +135,6 @@ export default function Account() {
   const [creditsUsd, setCreditsUsd] = useState<number | null>(null);
   const [planUsage, setPlanUsage] = useState<BillingStatus["planUsage"]>();
   const [planEnding, setPlanEnding] = useState(false);
-  const [kindUsage, setKindUsage] = useState<BillingStatus["kindUsage"]>();
   // Messaging appears only on servers that have a chat app connected, as on web.
   const [messagingEnabled, setMessagingEnabled] = useState(false);
   const stacked = useStackedSettings();
@@ -198,7 +197,6 @@ export default function Account() {
         setPlanUsage(status.planUsage);
         setPlanEnding(status.cancelAtPeriodEnd);
         setCreditsUsd(status.planUsage ? null : modelCreditsUsd(status));
-        setKindUsage(status.kindUsage);
       })
       .catch(() => undefined);
   }, []);
@@ -270,15 +268,6 @@ export default function Account() {
       value={t`${ph({ amount: usd.format(creditsUsd) })} left`}
     />
   ) : null;
-  const kindRows = kindUsageRows(kindUsage ?? [], dateLocaleForUi(locale)).map((row) => (
-    <SettingsRow
-      key={`kind-${row.kind}`}
-      accessible
-      title={row.label}
-      value={row.used}
-      detail={row.limit?.text}
-    />
-  ));
   const refreshPlan = useSave({
     target: ACCOUNT_SETTINGS,
     save: async (credentialId: string, send) => {
@@ -439,7 +428,6 @@ export default function Account() {
             <SettingsGroup footer={usageFooter}>
               {usageBlock}
               {creditsRow}
-              {kindRows}
             </SettingsGroup>
             {planGroups}
             {usageModels}

@@ -22,7 +22,7 @@ import { verifyRoutineEdit } from "./routine-edit.js";
 import { emptyFrame, saveFrame, writeGallery } from "./screenshots.js";
 import { verifySideChat } from "./side-chat.js";
 import { solo } from "./solo.js";
-import { verifyLiveCall, verifyVoice } from "./voice.js";
+import { verifyIncomingCall, verifyLiveCall, verifyVoice } from "./voice.js";
 import { verifyWorkspace } from "./workspace.js";
 
 const first =
@@ -157,17 +157,23 @@ export async function verify(
     const access = { click, has, shown, shot, send, wait };
     const voice = process.argv.includes("--voice");
     const call = process.argv.includes("--live-call") || process.argv.includes("--turn-call");
+    const incoming = process.argv.includes("--incoming-call");
     const editing = process.argv.includes("--routine-edit");
-    if (chooseServer || voice || call || editing || process.argv.includes("--side-chat")) {
+    if (
+      chooseServer ||
+      voice ||
+      call ||
+      incoming ||
+      editing ||
+      process.argv.includes("--side-chat")
+    ) {
       if (editing) {
         pointer = true;
         await verifyRoutineEdit(access, apiUrl, headers, botId);
-      } else if (call) {
-        const enterDraft = async () => {
-          pointer = true;
-          await type("Unsent draft");
-        };
-        await verifyLiveCall(access, () => frame, enterDraft);
+      } else if (incoming || call) {
+        pointer = true;
+        if (incoming) await verifyIncomingCall(access);
+        else await verifyLiveCall(access, () => frame, type);
       } else if (chooseServer) {
         const writerReady = () => frame.connected && inChat("three headlines");
         await verifyServer(access, proxy.url, headers, writerReady);

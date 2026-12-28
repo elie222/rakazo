@@ -115,6 +115,8 @@ send it from a client, and keep it out of the repository: the example below uses
   own-key-only subscriptions: one at or below that price gets no included credits. It is
   required on every paid tier; `null` says the tier has no older subscriptions. Changing
   a plan's sale price never changes which subscribers get included credits.
+  `GET /api/v1/billing/plans` publishes, without a session, each tier's name, prices, included
+  credits, computer size and the computer hours its `computer` limit buys, for a pricing page.
 - **`limits`** caps, in cents per monthly window, how much of a plan's included credits one kind
   may spend. Beyond the limit that kind is paid from bought credits, or refused when there are none.
   Bought credits are never limited by kind. Only a limited kind adds a check to its reservations.
