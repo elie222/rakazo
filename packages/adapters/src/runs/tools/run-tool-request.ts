@@ -62,7 +62,6 @@ import { fleetPrepareDeps } from "../turn/run-model.js";
 import { refusal } from "../turn/tool-refusal.js";
 import { prepareOwnBotUpdate } from "./own-bot-update-request.js";
 import {
-  BUILTIN_AGENT_TOOL_NAMES,
   dispatchToolName,
   FLEET_WRITE_TOOL_NAMES_SET,
   NON_OWNER_CHAT_ALLOWED_TOOLS,
@@ -454,7 +453,8 @@ export async function prepareToolRequest(
     const allowed =
       NON_OWNER_CHAT_ALLOWED_TOOLS.has(name) ||
       (access !== "channel" && NON_OWNER_CHAT_KNOWLEDGE_TOOLS.has(name)) ||
-      (access === "knowledge_and_apps" && !BUILTIN_AGENT_TOOL_NAMES.has(name));
+      (access === "knowledge_and_apps" &&
+        (Boolean(request.resolvedTool) || Boolean(ctx.tools?.connector?.has(name))));
     if (!allowed) {
       return refusal(
         "shared_channel_tool_unavailable",
