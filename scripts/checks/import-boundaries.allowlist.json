@@ -130,6 +130,7 @@
     "apps/web/vite.config.ts -> ../../packages/adapters/src/providers/computer/wuying/wuying-screen-assets.ts",
     "apps/web/vite.config.ts -> ../../packages/adapters/src/providers/computer/wuying/wuying-screen-policy.ts"
   ],
+  "unused": ["apps/www/package.json -> @rakazo/ui-web"],
   "vendor": [
     "packages/adapters/src/providers/memory/hindsight/hindsight-memory-provider.test.ts -> ../serenity/serenity-memory-provider.js",
     "packages/adapters/src/providers/memory/honcho/honcho-memory-provider.test.ts -> ../serenity/serenity-memory-provider.js",

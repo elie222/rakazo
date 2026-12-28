@@ -207,6 +207,7 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
       hasCustomer: true,
       price: { ...price, amount: 20000, interval: "year" },
       computerHoursLeft: 13,
+      usedUpKinds: [{ kind: "image", resetsAt: "2030-02-15T12:00:00.000Z" }],
     });
     await route.fulfill({ json: { json: { url: new URL("/app", page.url()).href } } });
   });
@@ -221,8 +222,12 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     settings.getByText("38% of this month's usage used", { exact: true }).first(),
   ).toBeVisible();
   await expect(settings.getByText("$12.40", { exact: true })).toHaveCount(0);
-  await expect(settings.getByText("Computer hours left", { exact: true })).toBeVisible();
-  await expect(settings.getByText("13", { exact: true })).toBeVisible();
+  // Only a kind whose included limit is used up is named, never what is left of the others.
+  await expect(settings.getByTestId("used-up-kind")).toHaveCount(1);
+  await expect(settings.getByTestId("used-up-kind")).toContainText(
+    "ImagesThis plan's included usage is used up until Feb 15, 2030. Added credits still pay for it.",
+  );
+  await expect(settings.getByText("credits used")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "billing-credit-balance");
   await page.route("**/rpc/billing/computerUsage", (route) =>
     route.fulfill({

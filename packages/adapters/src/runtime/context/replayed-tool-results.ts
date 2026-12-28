@@ -31,6 +31,25 @@ export function verbatimToolResults(
   });
 }
 
+/** Reuse a notice that the context policy already attached, or store deterministically by content hash. */
+function replayNotice(
+  recovery: ToolResultRecovery,
+  text: string,
+  preferredKey?: string,
+): string | undefined {
+  const existing = preferredKey ? recovery.notice(preferredKey) : undefined;
+  let notice = existing && text.startsWith(existing) ? existing : undefined;
+  if (!notice) {
+    const key = `replayed:${createHash("sha256").update(text).digest("hex")}`;
+    notice = recovery.notice(key);
+    if (!notice) {
+      recovery.offer(key, text);
+      notice = recovery.notice(key, text);
+    }
+  }
+  return notice;
+}
+
 /** Budget replayed tool text separately from the model's context window. */
 export function projectReplayedToolResults(
   context: Context,
@@ -45,9 +64,56 @@ export function projectReplayedToolResults(
   const messages = [...context.messages];
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index]! as Message & { rakazoHistory?: boolean };
+    if (!message.rakazoHistory) continue;
+
+    if (message.role === "assistant") {
+      if (!message.content.some((part) => part.type === "toolCall")) continue;
+      let changed = false;
+      const content = [...message.content];
+      for (let partIndex = content.length - 1; partIndex >= 0; partIndex--) {
+        const part = content[partIndex]!;
+        if (part.type === "text") {
+          const bytes = Buffer.byteLength(part.text, "utf8");
+          if (bytes <= remaining) {
+            remaining -= bytes;
+            continue;
+          }
+          const notice = replayNotice(recovery, part.text);
+          if (!notice || Buffer.byteLength(notice, "utf8") >= bytes) continue;
+          content[partIndex] = { ...part, text: notice };
+          changed = true;
+          continue;
+        }
+        if (part.type === "toolCall") {
+          if (
+            UNSHORTENED_TOOL_RESULTS.has(part.name) ||
+            (verbatimMcpServers &&
+              isVerbatimMcpResult(part.name, part.arguments, verbatimMcpServers))
+          )
+            continue;
+          const serialized = JSON.stringify(part.arguments ?? {}) ?? "{}";
+          const bytes = Buffer.byteLength(serialized, "utf8");
+          if (bytes <= remaining) {
+            remaining -= bytes;
+            continue;
+          }
+          const notice = replayNotice(recovery, serialized);
+          if (!notice) continue;
+          const replacement = { _rakazoTruncated: notice };
+          if (Buffer.byteLength(JSON.stringify(replacement), "utf8") >= bytes) continue;
+          content[partIndex] = { ...part, arguments: replacement };
+          changed = true;
+        }
+      }
+      if (changed) {
+        messages[index] = { ...message, content };
+        first = index;
+      }
+      continue;
+    }
+
     if (
       message.role !== "toolResult" ||
-      !message.rakazoHistory ||
       message.isError ||
       message.content.length !== 1 ||
       UNSHORTENED_TOOL_RESULTS.has(message.toolName) ||
@@ -62,17 +128,7 @@ export function projectReplayedToolResults(
       continue;
     }
 
-    // Reuse a notice that the context policy already attached to this result.
-    const existing = recovery.notice(message.toolCallId);
-    let notice = existing && part.text.startsWith(existing) ? existing : undefined;
-    if (!notice) {
-      const key = `replayed:${createHash("sha256").update(part.text).digest("hex")}`;
-      notice = recovery.notice(key);
-      if (!notice) {
-        recovery.offer(key, part.text);
-        notice = recovery.notice(key, part.text);
-      }
-    }
+    const notice = replayNotice(recovery, part.text, message.toolCallId);
     if (!notice || Buffer.byteLength(notice, "utf8") >= bytes) continue;
     messages[index] = { ...message, content: [{ type: "text", text: notice }] };
     first = index;

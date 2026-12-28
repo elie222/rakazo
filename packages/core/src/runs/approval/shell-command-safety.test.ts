@@ -168,10 +168,32 @@ describe("classifyShellCommand", () => {
     ":(){ :|:& };:",
     "f(){ f|f& };f",
     "shutdown -h now",
+    "if true; then rm -rf /; fi",
+    "(rm -rf /)",
+    'echo "${x:-$(rm -rf /)}"',
+    'echo "$(( $(rm -rf /) + 1 ))"',
+    'echo "$(( $(true) + $(rm -rf /) ))"',
+    'echo "$(( $(true) ? 1 : $(rm -rf /) ))"',
+    "cat <(rm -rf /)",
+    "cat <<EOF\n$(rm -rf /)\nEOF",
   ])("hard-blocks catastrophic command: %s", (command) => {
     const verdict = classifyShellCommand(command);
     expect(verdict.tier).toBe("blocked");
     expect(verdict.blockReason).toBeTruthy();
+    expect(verdict.allowsStandingCommandRule).toBe(false);
+  });
+
+  it.each([
+    "cat < /etc/passwd",
+    "cat <<< 'hi'",
+    "if true; then ls; fi",
+    "(ls)",
+    "{ ls; }",
+    "cat <(ls)",
+    "if true; then ls",
+  ])("fails closed on redirections, compound structures, and syntax errors: %s", (command) => {
+    const verdict = classifyShellCommand(command);
+    expect(verdict.tier).toBe("consequential");
     expect(verdict.allowsStandingCommandRule).toBe(false);
   });
 });

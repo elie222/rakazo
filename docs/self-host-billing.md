@@ -115,12 +115,16 @@ send it from a client, and keep it out of the repository: the example below uses
   own-key-only subscriptions: one at or below that price gets no included credits. It is
   required on every paid tier; `null` says the tier has no older subscriptions. Changing
   a plan's sale price never changes which subscribers get included credits.
+  `GET /api/v1/billing/plans` publishes, without a session, each tier's name, prices, included
+  credits, computer size and the computer hours its `computer` limit buys, for a pricing page.
 - **`limits`** caps, in cents per monthly window, how much of a plan's included credits one kind
   may spend. Beyond the limit that kind is paid from bought credits, or refused when there are none.
   Bought credits are never limited by kind. Only a limited kind adds a check to its reservations.
   A limit of 0 keeps a kind off a plan's included credits, as the example does for media on the trial.
-- **`allowances`** and each plan's `computerAllowanceCents` are the previous release's separate
-  balances. They are optional and ignored; keep them only while that release still runs.
+- **Deprecated keys:** `allowances` (`mediaCents`, `speechPercent`, `creditPlanComputerPercent`)
+  and each plan's `computerAllowanceCents` set the former separate balances. They are still
+  accepted and ignored, so an existing configuration stays valid; remove them when convenient.
+  Use `limits` instead.
 
 Hosted computer time holds what the organization can fund, up to `longestHoldMinutes`, when the
 computer starts, and that is its time limit. A computer starts only when a few minutes can be

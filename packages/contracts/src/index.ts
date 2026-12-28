@@ -29,6 +29,7 @@ export * from "./billing/billing-configuration.js";
 export * from "./billing/google-play.js";
 export * from "./billing/partner-click.js";
 export * from "./billing/payments.js";
+export * from "./billing/public-plans.js";
 export * from "./billing/store-plans.js";
 export * from "./billing/usage.js";
 export * from "./bot-access/bot-access.js";

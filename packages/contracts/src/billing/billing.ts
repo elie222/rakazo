@@ -1,6 +1,7 @@
 import * as z from "zod";
 import type { ComputerSize, DevSandboxSize } from "../computers/computer.js";
 import { COMPUTER_SIZE_SPECS, ComputerSizeSchema } from "../computers/computer.js";
+import { BillingKindSchema } from "./billing-configuration.js";
 
 export const MODEL_CREDIT_AMOUNTS = [2000, 5000, 10000, 20000] as const;
 /** Amounts no longer offered that existing purchases and subscriptions may still carry. */
@@ -207,6 +208,11 @@ export const BillingStatusSchema = z.object({
   media: z
     .object({ leftCents: z.number().int().nonnegative(), limitCents: z.number().int().positive() })
     .optional(),
+  /**
+   * Kinds whose limit on the plan's included credits is used up this period, with when that limit
+   * resets. Bought credits are not limited by kind and still pay for them.
+   */
+  usedUpKinds: z.array(z.object({ kind: BillingKindSchema, resetsAt: z.string() })).optional(),
   /** Present once the organization has subscribed: its invite link and free months earned. */
   referral: z
     .object({ url: z.string().url(), rewards: z.number().int().nonnegative() })

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentUsage, BillingCreditPurchase } from "@rakazo/adapter-kit";
 import type { BillingKind } from "@rakazo/contracts";
+import { BillingKindSchema } from "@rakazo/contracts";
 import {
   BillingKindLimitError,
   MODEL_CREDITS_EXHAUSTED_ERROR,
@@ -377,7 +378,7 @@ function kindLimitCents(state: BillingSnapshot, kind: BillingKind) {
 }
 
 /** The plan's current monthly window, else the calendar month in UTC. */
-function periodStart(state: BillingSnapshot | null, now: Date): Date {
+function periodWindow(state: BillingSnapshot | null, now: Date): { start: Date; end: Date } {
   return (
     (state?.billingPeriodStartsAt &&
       state.billingPeriodEndsAt &&
@@ -386,9 +387,31 @@ function periodStart(state: BillingSnapshot | null, now: Date): Date {
         state.billingPeriodEndsAt,
         state.billingByokInterval === "year" ? "year" : "month",
         now,
-      )?.start) ||
-    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
+      )) || {
+      start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
+      end: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
+    }
   );
+}
+
+function periodStart(state: BillingSnapshot | null, now: Date): Date {
+  return periodWindow(state, now).start;
+}
+
+/** The kinds whose limit on included credits is used up this period, and when it resets. */
+export async function usedUpKindLimits(
+  prisma: PrismaClient,
+  organizationId: string,
+  now = new Date(),
+): Promise<Array<{ kind: BillingKind; resetsAt: Date }>> {
+  const limits = await includedKindLimits(prisma, organizationId, BillingKindSchema.options, now);
+  const usedUp = limits.filter((limit) => limit.limitMicros > 0n && limit.leftMicros === 0n);
+  if (!usedUp.length) return [];
+  const { end } = periodWindow(
+    billingSnapshot(await prisma.billingAccount.findUnique({ where: { organizationId } })),
+    now,
+  );
+  return usedUp.map((limit) => ({ kind: limit.kind, resetsAt: end }));
 }
 
 /**

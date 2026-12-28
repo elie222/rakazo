@@ -62,6 +62,7 @@ import {
   syncCreditPurchases,
   unexpiredCreditAccount,
   unexpiredCreditBalance,
+  usedUpKindLimits,
 } from "@rakazo/db";
 import { bestEffort, getLogger, runWithLogContext } from "@rakazo/logging";
 import { applyAccessGrants, grantCreditCode } from "../auth/access-grants.js";
@@ -686,21 +687,31 @@ export function createBillingService(deps: {
         const hourMicros = deps.sandbox
           ? sandboxDisplayedHourMicros(deps.sandbox)
           : (computerHourPriceMicros(undefined) ?? 0);
-        const [credits, account, computerFunds, mediaLimits, days, hadTrial, usage, amounts] =
-          await Promise.all([
-            unexpiredCreditAccount(prisma, organizationId),
-            billingAccountForOrganization(prisma, organizationId),
-            deps.sandbox && hourMicros > 0
-              ? fundableCreditMicros(prisma, "computer", organizationId, actor.userId)
-              : null,
-            media && (media.prices.imageMicros > 0 || media.prices.videoMicros > 0)
-              ? includedKindLimits(prisma, organizationId, ["image", "video"])
-              : [],
-            trialDays(organizationId),
-            organizationOwnerHadTrial(prisma, organizationId, "byok"),
-            monthlyCreditUsage(prisma, organizationId),
-            creditAmountsFor(prisma, organizationId),
-          ]);
+        const [
+          credits,
+          account,
+          computerFunds,
+          mediaLimits,
+          days,
+          hadTrial,
+          usage,
+          amounts,
+          usedUpKinds,
+        ] = await Promise.all([
+          unexpiredCreditAccount(prisma, organizationId),
+          billingAccountForOrganization(prisma, organizationId),
+          deps.sandbox && hourMicros > 0
+            ? fundableCreditMicros(prisma, "computer", organizationId, actor.userId)
+            : null,
+          media && (media.prices.imageMicros > 0 || media.prices.videoMicros > 0)
+            ? includedKindLimits(prisma, organizationId, ["image", "video"])
+            : [],
+          trialDays(organizationId),
+          organizationOwnerHadTrial(prisma, organizationId, "byok"),
+          monthlyCreditUsage(prisma, organizationId),
+          creditAmountsFor(prisma, organizationId),
+          usedUpKindLimits(prisma, organizationId),
+        ]);
         const now = new Date();
         const mediaLimit = mediaLimits.reduce((sum, limit) => sum + limit.limitMicros, 0n);
         const mediaLeft = mediaLimits.reduce((sum, limit) => sum + limit.leftMicros, 0n);
@@ -814,6 +825,12 @@ export function createBillingService(deps: {
               leftCents: Number(mediaLeft / 10_000n),
               limitCents: Number(mediaLimit / 10_000n),
             },
+          }),
+          ...(usedUpKinds.length > 0 && {
+            usedUpKinds: usedUpKinds.map((entry) => ({
+              kind: entry.kind,
+              resetsAt: entry.resetsAt.toISOString(),
+            })),
           }),
           referral: await referrals.status(organizationId, isOwner),
         };
