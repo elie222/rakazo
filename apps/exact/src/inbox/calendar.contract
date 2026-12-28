@@ -1,0 +1,189 @@
+use WorkspaceApp from "./workspace.contract"
+use Reply, Page from "../shapes.contract"
+use SettingsPage, SettingsSection, SettingsButton, SettingsError, SettingsRow, SwitchRow from "../ui/settings.contract"
+
+shape CalendarItem
+  id: string
+  record: string
+  title: string
+  start: string
+  end: string
+  startsAt: string
+  endsAt: string
+  allDay: bool
+  status: string
+  notes: string
+  detail: string
+
+shape CalendarRange
+  zone: string
+  firstDay: string
+  now: string
+  items: CalendarItem[]
+
+component CalendarView
+  inject
+    dialogScope: string
+  props
+    spaceId: string
+    apps: WorkspaceApp[]
+    timeZone: string
+    revision: number
+  resource page = exactPage() as shape Page
+  state from = ""
+  resource events = calendarRows(spaceId, timeZone, from) with revision as shape CalendarRange else empty()
+  state owner = ""
+  state original: option<CalendarItem> = none
+  derive itemId = match original { case some(item) => item.id, case none => "" }
+  derive record = match original { case some(item) => item.record, case none => "" }
+  derive originalStart = match original { case some(item) => allDay == item.allDay and start == item.start ? item.startsAt : "", case none => "" }
+  derive originalEnd = match original { case some(item) => allDay == item.allDay and end == item.end ? item.endsAt : "", case none => "" }
+  state title = ""
+  state allDay = false
+  state start = ""
+  state end = ""
+  state status = "planned"
+  state notes = ""
+  state showError = false
+  mutation saved as shape Reply refreshes events then afterSave
+  derive editing = owner != "" and owner == spaceId
+  derive busy = pending(saved)
+  derive ready = current(events) and events.zone != "" and spaceId != ""
+  derive writable = editing and ready and not busy and (itemId == "" or (record != "" and events.items.filter(e => e.id == itemId and e.record == record).length == 1))
+  derive error = match saved { case some(r) => r.error, case none => "" }
+  action begin
+    owner = spaceId
+    original = none
+    title = ""
+    notes = ""
+    allDay = false
+    start = events.now
+    end = ""
+    status = "planned"
+    showError = false
+  action edit(item: CalendarItem)
+    if item.record != "" and ready
+      owner = spaceId
+      original = some(item)
+      title = item.title
+      notes = item.notes
+      allDay = item.allDay
+      start = item.start
+      end = item.end
+      status = item.status
+      showError = false
+  action changeStart(value: string)
+    start = value
+  action changeEnd(value: string)
+    end = value
+  action changeTitle(value: string)
+    title = value
+  action changeNotes(value: string)
+    notes = value
+  action changeStatus(value: string)
+    status = value
+  action changeDay(value: bool)
+    if start != ""
+      start = value ? start.slice(0, 10) : `${start}T00:00`
+    end = ""
+    allDay = value
+  action save
+    if writable and title.trim() != "" and start != ""
+      showError = true
+      send saved = saveCalendarEntry(spaceId, events.zone, record, title, start, end, allDay, notes, status, originalStart, originalEnd)
+  action askDelete
+    showModal(`delete-event-${dialogScope}`)
+  action cancelDelete
+    close(`delete-event-${dialogScope}`)
+  action remove
+    if writable and record != ""
+      showError = true
+      send saved = deleteCalendarEntry(spaceId, record)
+    cancelDelete()
+  action afterSave
+    if error == ""
+      cancel()
+  action cancel
+    owner = ""
+    showError = false
+  action retry
+    refresh events
+  action openWeb(url: string)
+    openURL(url)
+  action move(value: string)
+    from = value
+  view
+    SettingsPage(inset=16, testId="workspace-view")
+      if editing
+        row align-items="center" gap=8
+          text (record == "" ? "New event" : "Edit event") font="-exact-headline" flex=1
+          SettingsButton(label="Cancel", kind="secondary", enabled=(not busy), press=cancel, testId="event-cancel")
+          SettingsButton(label="Save", kind="primary", enabled=(writable and title.trim() != "" and start != ""), press=save, testId="event-save")
+        SettingsSection(title="")
+          SettingsRow(label="Title", first=true)
+            input value=title input=changeTitle aria-label="Title" maxlength=200 disabled=busy testId="event-title"
+              flex=1 min-width=0 border="none" background-color="transparent" color="foreground"
+          SwitchRow(label="All day", checked=allDay, native=(page.platform == "ios"), first=false, enabled=(not busy), toggle=changeDay, testId="event-day")
+          SettingsRow(label="Start", first=false)
+            if allDay
+              input type="date" value=start change=changeStart disabled=busy aria-label="Start" testId="event-start" min-width=0
+            else
+              input type="datetime-local" value=start change=changeStart disabled=busy aria-label="Start" testId="event-start" min-width=0
+          SettingsRow(label="End", first=false)
+            if allDay
+              input type="date" value=end change=changeEnd disabled=busy aria-label="End" testId="event-end" min-width=0
+            else
+              input type="datetime-local" value=end change=changeEnd disabled=busy aria-label="End" testId="event-end" min-width=0
+          if record != ""
+            SettingsRow(label="Status", first=false)
+              select value=status change=changeStatus aria-label="Status" disabled=busy testId="event-status"
+                option "Planned" value="planned"
+                option "Done" value="done"
+                option "Cancelled" value="cancelled"
+        SettingsSection(title="Notes")
+          textarea value=notes input=changeNotes disabled=busy rows=4 maxlength=4000 aria-label="Notes" testId="event-notes"
+            padding="12px 16px" border="none" background-color="transparent" color="foreground"
+        if showError and not busy and error != ""
+          SettingsError(message=error, testId="event-error")
+        if ready and not busy and not writable
+          SettingsError(message="This event can no longer be edited.", testId="event-readonly")
+        if record != ""
+          SettingsButton(label="Delete event", kind="destructive", enabled=writable, press=askDelete, testId="event-delete")
+      else
+        row align-items="center" gap=8
+          text "30 days from" flex=1
+          input type="date" value=events.firstDay change=move aria-label="First day" min-width=0 testId="calendar-from"
+          SettingsButton(label="New event", kind="primary", enabled=ready, press=begin, testId="event-new")
+        if ready and events.items.length == 0
+          text "No events in this period." color="muted-foreground" role="status"
+        else if ready
+          SettingsSection(title="")
+            for item, i in events.items key=item.id
+              if i > 0
+                box height=1 background-color="border"
+              row padding="10px 16px" gap=8 align-items="center"
+                column gap=4 flex=1 min-width=0
+                  text item.title testId=`workspace-event-${item.id}`
+                  text item.detail color="muted-foreground" font="-exact-subheadline"
+                  if item.notes != ""
+                    text item.notes color="muted-foreground" line-clamp=2
+                if item.record != ""
+                  SettingsButton(label="Edit", kind="secondary", enabled=(not busy), press=edit(item), testId=`event-edit-${item.id}`)
+        row align-items="center" gap=8
+          if from != ""
+            SettingsButton(label="Today", kind="secondary", enabled=true, press=move(""), testId="calendar-today")
+          box flex=1
+          for app in apps key=app.id
+            SettingsButton(label="Open in browser", kind="secondary", enabled=true, press=openWeb(app.url), testId="workspace-browser")
+      if failed(events)
+        SettingsError(message="Could not load events.", testId="workspace-error")
+        SettingsButton(label="Retry", kind="secondary", enabled=true, press=retry, testId="workspace-retry")
+      else if pending(events) and not ready
+        progress aria-label="Loading events"
+    dialog id=`delete-event-${dialogScope}` aria-label="Delete event" padding=0 border="1px solid border"
+      border-radius="radius.sheet" background-color="popover" color="popover-foreground" width="min(360px, 90vw)"
+      column gap=16 padding=16
+        text "Delete this event?" role="heading" font-weight=600
+        row gap=8 justify-content="end"
+          SettingsButton(label="Cancel", kind="secondary", enabled=true, press=cancelDelete, testId="event-delete-cancel")
+          SettingsButton(label="Delete", kind="destructive", enabled=writable, press=remove, testId="event-delete-confirm")

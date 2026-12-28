@@ -91,6 +91,8 @@ export interface BackgroundJobPayloads {
      * ahead makes it due now.
      */
     follower?: boolean;
+    /** Its transport cannot prove the sender (`MessagingInboundMessage.senderUnverified`). */
+    senderUnverified?: true;
   };
   /** Backup for recording and sending what an ended run said where its turn came from. */
   "messaging.reply": { runId: string };
@@ -380,6 +382,7 @@ const payloadSchemas = {
       )
       .max(MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS),
     follower: z.boolean().optional(),
+    senderUnverified: z.literal(true).optional(),
   }),
   "messaging.reply": z.object({ runId: z.string().min(1) }),
   "messaging.deliver": z.object({ runId: z.string().min(1).optional() }),

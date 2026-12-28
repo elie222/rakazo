@@ -121,8 +121,11 @@ describe("built-in tool bridge", () => {
     expect(created.deferred).toEqual([]);
   });
 
-  it("keeps messaging discoverable when the only teammate gets the answer automatically", async () => {
-    const tools = (onlyRequester: boolean, peerIntent: "request" | "status") =>
+  it("keeps messaging discoverable and tool surfaces identical across bot_message peer intents", async () => {
+    const tools = (
+      onlyRequester: boolean,
+      peerIntent: "request" | "question" | "status" | "result",
+    ) =>
       partitionTools(
         selectBuiltinToolsForRun({
           graphicalToolsAllowed: false,
@@ -140,9 +143,17 @@ describe("built-in tool bridge", () => {
       (await find(deferred, { names: ["message_bot"] })).tools.map((tool) => tool.name),
     ).toEqual(["message_bot"]);
     expect(listed.some((tool) => tool.name === "message_user")).toBe(true);
-    for (const other of [tools(false, "request"), tools(true, "status")]) {
-      expect(other.listed.some((tool) => tool.name === "message_bot")).toBe(true);
-      expect(other.listed.some((tool) => tool.name === "message_user")).toBe(true);
+    for (const onlyRequester of [true, false]) {
+      const baseline = tools(onlyRequester, "request");
+      expect(baseline.listed.some((tool) => tool.name === "message_bot")).toBe(!onlyRequester);
+      expect(baseline.listed.some((tool) => tool.name === "message_user")).toBe(true);
+      for (const intent of ["question", "status", "result"] as const) {
+        const next = tools(onlyRequester, intent);
+        expect(next.listed).toEqual(baseline.listed);
+        expect(deferredToolsNameIndex(next.deferred)).toBe(
+          deferredToolsNameIndex(baseline.deferred),
+        );
+      }
     }
   });
 

@@ -1,0 +1,204 @@
+namespace bloodbot
+
+priv struct CalendarForm {
+    active:bool=false, confirming:bool=false, original:std.json.Value=.Null
+    title:str="", notes:str="", status:str="planned", all_day:bool=false
+    start:str="", end:str="", initial_start:str="", initial_end:str=""
+}
+
+priv fn calendar_label(time:std.time.Timestamp, all_day:bool, end:bool)->Option<str> needs {std.sys.Clock} {
+    let local=std.time.local(time) ?? {return .None}
+    if !all_day {return .Some(std.time.format_civil(local,"%Y-%m-%d %H:%M"))}
+    let exclusive=end && std.time.format_civil(local,"%H:%M:%S")=="00:00:00"
+    .Some(std.time.format_date(if exclusive {std.time.add_days(local.date,-1)} else {local.date}))
+}
+
+// Interpret the entered civil time using the Mac's offset on that day. During
+// a repeated hour prefer the first occurrence. Reject skipped local times.
+priv fn calendar_instant(value:str, all_day:bool, end:bool)->Option<std.time.Timestamp> needs {std.sys.Clock} {
+    let civil=""
+    if all_day {
+        if value.len()!=10 {return .None}
+        let date=std.time.parse_date(value) ?? {return .None}
+        let day=if end {std.time.add_days(date,1)} else {date}
+        civil="${std.time.format_date(day)}T00:00:00Z"
+    } else {
+        let parts=value.split(" ")
+        if parts.len()!=2 || parts[0].len()!=10 || parts[1].len()!=5 {return .None}
+        civil="${parts[0]}T${parts[1]}:00Z"
+    }
+    let wall=std.time.parse_rfc3339(civil) ?? {return .None}
+    if wall.ns < -9219000000000000000 || wall.ns>9219000000000000000 {return .None}
+    for days in [-1i64,1i64] {
+        let sample=std.time.Timestamp {ns:wall.ns+days*86400000000000}
+        let offset=std.sys.Clock.zone_offset(sample) ?? {return .None}
+        let time=std.time.Timestamp {ns:wall.ns-offset*1000000000}
+        if (std.sys.Clock.zone_offset(time) ?? {return .None})==offset {return .Some(time)}
+    }
+    .None
+}
+
+priv fn calendar_time(form:CalendarForm, end:bool)->Option<std.time.Timestamp> needs {std.sys.Clock} {
+    let value=if end {form.end.trim()} else {form.start.trim()}
+    // Preserve seconds and ambiguous local times on unrelated edits.
+    if !form.original.is_null() && form.all_day==(get(form.original,"allDay").as_bool() ?? false) &&
+        value==(if end {form.initial_end.clone()} else {form.initial_start.clone()}) {
+        let time=std.time.parse_rfc3339(field(form.original,if end {"endsAt"} else {"startsAt"})) ?? {return .None}
+        return .Some(time)
+    }
+    calendar_instant(value,form.all_day,end)
+}
+
+priv fn calendar_entry(rows:std.json.Value, record:str)->std.json.Value {
+    for i in 0..rows.len() {
+        let row=rows.at(i) ?? .Null
+        if field(row,"recordId")==record {return row.clone()}
+    }
+    .Null
+}
+
+priv fn calendar_save(mut s:State)->bool needs {std.sys.Clock} {
+    let f=s.browser.calendar
+    let record=field(f.original,"recordId")
+    let title=f.title.trim()
+    let notes=f.notes.trim()
+    if title.is_empty() || std.text.char_count(title)>200 {s.error="Enter a title up to 200 characters.";return true}
+    if std.text.char_count(notes)>4000 {s.error="Use up to 4,000 characters for notes.";return true}
+    if !record.is_empty() && (s.browser.failed || calendar_entry(s.browser.rows,record).encode()!=f.original.encode()) {
+        s.error="This entry changed. Reopen it before saving."
+        return true
+    }
+    let .Some(start)=calendar_time(f,false) else {s.error="Enter a valid local start.";return true}
+    let end_value="null"
+    if !f.end.trim().is_empty() {
+        let .Some(end)=calendar_time(f,true) else {s.error="Enter a valid local end.";return true}
+        if end.ns<=start.ns {s.error=if f.all_day {"The last day can’t precede the first."} else {"End must be after start."};return true}
+        end_value=quote(std.time.format_rfc3339(end))
+    }
+    let args="\"title\":${quote(title)},\"startsAt\":${quote(std.time.format_rfc3339(start))},\"endsAt\":$end_value,\"allDay\":${f.all_day},\"status\":${quote(f.status)},\"notes\":"
+    args.push(if notes.is_empty() {"null"} else {quote(notes)})
+    if !record.is_empty() {args.push(",\"recordId\":${quote(record)}")}
+    s.serial+=1
+    s.browser.saving="calendar-saved:${s.serial}"
+    s.error=""
+    rpc(mut s,s.browser.saving,if record.is_empty() {"calendar/createEntry"} else {"calendar/updateEntry"},args)
+    true
+}
+
+priv fn calendar_action(mut s:State,key:str)->bool needs {std.sys.Clock} {
+    if field(s.browser.app,"id")!="calendar" || !s.browser.saving.is_empty() {return false}
+    if !s.browser.calendar.active {
+        let form=CalendarForm {active:true}
+        let time=std.time.Timestamp {ns:s.browser.start+1800000000000}
+        if key!="calendar-new" {
+            let i=std.num.parse_u64(std.text.strip_prefix(key,"calendar-edit:") ?? "") ?? {return false}
+            let entry=s.browser.rows.at(i) ?? {return false}
+            if !(get(entry,"editable").as_bool() ?? false) || field(entry,"recordId").is_empty() {return false}
+            form.original=entry.clone()
+            form.all_day=get(entry,"allDay").as_bool() ?? false
+            form.title=field(entry,"title")
+            form.notes=field(entry,"notes")
+            if !field(entry,"status").is_empty() {form.status=field(entry,"status")}
+            time=std.time.parse_rfc3339(field(entry,"startsAt")) ?? {s.error="Invalid start date.";return true}
+            if !field(entry,"endsAt").is_empty() {
+                let end=std.time.parse_rfc3339(field(entry,"endsAt")) ?? {s.error="Invalid end date.";return true}
+                let .Some(value)=calendar_label(end,form.all_day,true) else {s.error="Couldn’t read the local time.";return true}
+                form.end=value.clone()
+            }
+        }
+        let .Some(start)=calendar_label(time,form.all_day,false) else {s.error="Couldn’t read the local time.";return true}
+        form.start=start.clone()
+        form.initial_start=form.start.clone()
+        form.initial_end=form.end.clone()
+        s.browser.calendar=move form
+    } else if s.browser.calendar.confirming {
+        if key=="calendar-keep" {s.browser.calendar.confirming=false;s.error="";return true}
+        if key!="calendar-confirm-delete" {return false}
+        let original=s.browser.calendar.original
+        let record=field(original,"recordId")
+        if record.is_empty() || !(get(original,"editable").as_bool() ?? false) {return false}
+        if s.browser.failed || calendar_entry(s.browser.rows,record).encode()!=original.encode() {
+            s.error="This entry changed. Reopen it before deleting."
+            return true
+        }
+        s.serial+=1
+        s.browser.saving="calendar-saved:${s.serial}"
+        s.error=""
+        rpc(mut s,s.browser.saving,"calendar/deleteEntry","\"recordId\":${quote(record)}")
+        return true
+    } else if key=="calendar-delete" && !s.browser.calendar.original.is_null() {s.browser.calendar.confirming=true}
+    else if key=="calendar-save" {return calendar_save(mut s)}
+    else if key=="calendar-cancel" {s.browser.calendar=CalendarForm {}}
+    else if key=="calendar-day" {
+        let day= !s.browser.calendar.all_day
+        s.browser.calendar.all_day=day
+        s.browser.calendar.start=calendar_toggle(s.browser.calendar.start,day)
+        s.browser.calendar.end=calendar_toggle(s.browser.calendar.end,day)
+    } else if key=="calendar-planned" || key=="calendar-done" || key=="calendar-cancelled" {
+        s.browser.calendar.status=std.text.strip_prefix(key,"calendar-") ?? "planned"
+    } else {return false}
+    s.error=""
+    true
+}
+
+priv fn calendar_toggle(value:str,day:bool)->str {
+    if value.is_empty() {return ""}
+    if day {return value.split(" ")[0].clone()}
+    "$value 00:00"
+}
+
+priv fn calendar_input(mut s:State,key:str,value:str) {
+    if !s.browser.calendar.active || !s.browser.saving.is_empty() {return}
+    match key {
+        "calendar-field-title"=>s.browser.calendar.title=value.clone()
+        "calendar-field-start"=>s.browser.calendar.start=value.clone()
+        "calendar-field-end"=>s.browser.calendar.end=value.clone()
+        "calendar-field-notes"=>s.browser.calendar.notes=value.clone()
+        _=>()
+    }
+}
+
+priv fn calendar_form(mut v:ui.View<Msg>,s:State,t:Theme) {
+    let f=s.browser.calendar
+    if f.confirming {
+        let title=field(f.original,"title")
+        inspector_text(mut v,t,"confirm","Delete “$title” from Calendar?")
+        if !s.browser.saving.is_empty() {text(mut v,"deleting","Deleting…",14.0,0,t.muted);return}
+        let actions=v.open_row("confirmation",ui.Box {gap:8.0})
+        button(mut v,t,"calendar-keep","Keep event",false)
+        button(mut v,t,"calendar-confirm-delete","Delete event",true)
+        v.end(move actions)
+        return
+    }
+    let format=if f.all_day {"YYYY-MM-DD"} else {"YYYY-MM-DD HH:MM"}
+    text(mut v,"title-label","Title",14.0,1,t.ink)
+    v.field("title","Event title",f.title,spec(mut v,t),|move x:str| {Msg {key:"calendar-field-title",label:move x}})
+    setting_switch(mut v,t,"calendar-day","All day",f.all_day)
+    let dates=v.open_row("dates",ui.Box {gap:12.0})
+    let start=v.open_col("start",ui.Box {gap:6.0})
+    text(mut v,"label",if f.all_day {"First day"} else {"Start · local time"},14.0,1,t.ink)
+    v.field("value",format,f.start,spec(mut v,t),|move x:str| {Msg {key:"calendar-field-start",label:move x}})
+    v.end(move start)
+    let end=v.open_col("end",ui.Box {gap:6.0})
+    text(mut v,"label",if f.all_day {"Last day (optional)"} else {"End (optional)"},14.0,1,t.ink)
+    v.field("value",format,f.end,spec(mut v,t),|move x:str| {Msg {key:"calendar-field-end",label:move x}})
+    v.end(move end)
+    v.end(move dates)
+    text(mut v,"notes-label","Notes",14.0,1,t.ink)
+    v.field("notes","Optional notes",f.notes,spec(mut v,t),|move x:str| {Msg {key:"calendar-field-notes",label:move x}})
+    if !f.original.is_null() {
+        let row=settings_row(mut v,t,"Status")
+        let bar=v.open_row("choices",ui.Box {w:.Hug,h:.Fixed(40.0),pad:ui.Insets.all(4.0),gap:4.0,style:fill(mut v,t.raised,12.0)})
+        choice(mut v,t,"calendar-planned","Planned",f.status=="planned",s.dark)
+        choice(mut v,t,"calendar-done","Done",f.status=="done",s.dark)
+        choice(mut v,t,"calendar-cancelled","Cancelled",f.status=="cancelled",s.dark)
+        v.end(move bar)
+        v.end(move row)
+    }
+    if !s.browser.saving.is_empty() {text(mut v,"saving","Saving…",14.0,0,t.muted);return}
+    let actions=v.open_row("actions",ui.Box {gap:8.0})
+    if !f.original.is_null() {icon(mut v,t,"calendar-delete","Delete event","trash",false)}
+    button(mut v,t,"calendar-cancel","Cancel",false)
+    button(mut v,t,"calendar-save",if f.original.is_null() {"Create event"} else {"Save changes"},true)
+    v.end(move actions)
+}

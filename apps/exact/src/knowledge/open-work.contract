@@ -10,6 +10,8 @@ shape WorkChange
 component OpenWorkSection
   props
     botId: string
+  inject
+    dialogScope: string
   state all = false
   state adding = false
   state title = ""
@@ -40,7 +42,7 @@ component OpenWorkSection
     if not busy
       removingId = id
       removingTitle = title
-      showModal("remove-open-work")
+      showModal(`remove-open-work-${dialogScope}`)
   action removeItem
     if not busy and work.items.map(item => item.id).includes(removingId)
       send changed = changeWork(botId, "remove", removingId, "")
@@ -83,8 +85,8 @@ component OpenWorkSection
               press=showAll, testId="open-work-more")
         if error != "" and not busy
           SettingsError(message=error, testId="open-work-error")
-        dialog id="remove-open-work" role="alertdialog" aria-label=`Remove “${removingTitle}”?`
-          button press=removeItem destructive=true commandfor="remove-open-work" command="close" testId="open-work-remove-confirm"
+        dialog id=`remove-open-work-${dialogScope}` role="alertdialog" aria-label=`Remove “${removingTitle}”?`
+          button press=removeItem destructive=true commandfor=`remove-open-work-${dialogScope}` command="close" testId="open-work-remove-confirm"
             text "Remove"
-          button commandfor="remove-open-work" command="close" testId="open-work-remove-cancel"
+          button commandfor=`remove-open-work-${dialogScope}` command="close" testId="open-work-remove-cancel"
             text "Cancel"

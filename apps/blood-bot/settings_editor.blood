@@ -1,0 +1,205 @@
+namespace bloodbot
+
+priv struct SettingsEditor {
+    people: People = People {}
+    item: std.json.Value = .Null, latest: std.json.Value = .Null, lines: Vec<str> = []
+    role: str = "", pending: str = "", open: bool = false, confirming: bool = false
+}
+
+priv fn editor_request(mut s: State, operation: str, path: str, args: str) {
+    s.serial+=1
+    let key="pref:$operation:${s.serial}"
+    s.settings.editor.pending=key.clone()
+    s.settings.error=""
+    rpc(mut s,key,path,args)
+}
+
+priv fn editor_locked(item: std.json.Value) -> bool {
+    get(item,"readOnly").as_bool() ?? false
+}
+
+priv fn settings_input(mut s: State, key: str, value: str) {
+    let index=std.num.parse_u64(std.text.strip_prefix(key,"settings-line:") ?? "") ?? {return}
+    let e=s.settings.editor
+    if !e.open || !e.pending.is_empty() || e.confirming || editor_locked(e.item) || index>=e.lines.len() {return}
+    s.settings.editor.lines[index]=value.clone()
+}
+
+priv fn editor_action(mut s: State, key: str, data: std.json.Value) -> bool {
+    let section=s.settings.section.clone()
+    let skill=section=="Skills"
+    let org=section=="Organization"
+    if s.settings.editor.role=="people" || (!skill && !org && section!="Memory") {return false}
+    if !s.settings.editor.pending.is_empty() && key==s.settings.editor.pending {
+        s.settings.editor.pending=""
+        if key.starts_with("pref:latest:") {
+            s.settings.details=data.clone()
+            for i in 0..data.len() {
+                let doc=data.at(i) ?? .Null
+                if field(doc,"id")==field(s.settings.editor.item,"id") {
+                    s.settings.editor.latest=doc.clone()
+                    return true
+                }
+            }
+            s.settings.error="This memory was deleted."
+        } else if key.starts_with("pref:read:") {
+            if field(data,"id")!=field(s.settings.editor.item,"id") {return false}
+            s.settings.editor=SettingsEditor {open:true,item:data.clone(),lines:field(data,"content").split("\n")}
+        } else {
+            if org {rpc(mut s,"list","spaces/list","")}
+            return settings_action(mut s,"tab:$section",.Null)
+        }
+        return true
+    }
+    if (!key.starts_with("editor-") && !key.starts_with("settings-remove:")) || !s.settings.editor.pending.is_empty() {return false}
+    if key=="editor-close" {
+        s.settings.editor=SettingsEditor {}
+        s.settings.error=""
+        return true
+    }
+    if !s.settings.editor.latest.is_null() {
+        if key!="editor-latest" && key!="editor-replace" {return false}
+        let latest=std.mem.replace(mut s.settings.editor.latest,.Null)
+        if key=="editor-latest" {s.settings.editor.lines=field(latest,"content").split("\n")}
+        s.settings.editor.item=move latest
+        if key=="editor-replace" {return editor_action(mut s,"editor-save",.Null)}
+        return true
+    }
+    if !s.settings.editor.open {
+        if org {
+            let item=std.json.Value.Null
+            if key!="editor-new" {
+                let index=std.num.parse_u64(std.text.strip_prefix(key,"editor-open:") ?? "") ?? {return false}
+                item=get(s.settings.details,"organizations").at(index) ?? {return false}
+                if !(get(item,"canManage").as_bool() ?? false) {return false}
+            }
+            s.settings.editor=SettingsEditor {open:true,item:item.clone(),lines:[field(item,"name")]}
+            s.settings.error=""
+            return true
+        }
+        if key=="editor-new" && skill {
+            s.settings.editor=SettingsEditor {open:true,lines:["---","name: ","description: ","---","",""]}
+            s.settings.error=""
+            return true
+        }
+        let index=std.num.parse_u64(std.text.strip_prefix(key,"editor-open:") ?? "") ?? {return false}
+        let item=s.settings.details.at(index) ?? {return false}
+        let id=field(item,"id")
+        if id.is_empty() {return false}
+        s.settings.error=""
+        if skill {
+            s.settings.editor.item=item.clone()
+            editor_request(mut s,"read","agentSkills/get","\"skillId\":${quote(id)}")
+        } else {
+            s.settings.editor=SettingsEditor {open:true,item:item.clone(),lines:field(item,"content").split("\n")}
+        }
+        return true
+    }
+    let item=s.settings.editor.item.clone()
+    if editor_locked(item) {return false}
+    let id=field(item,"id")
+    if org {
+        if key!="editor-save" {return false}
+        let name=s.settings.editor.lines[0].trim()
+        if name.is_empty() || std.text.char_count(name)>60 {
+            s.settings.error="Enter a name up to 60 characters."
+            return true
+        }
+        let patch="\"name\":${quote(name)}"
+        if item.is_null() {editor_request(mut s,"create","organizations/create",patch)}
+        else if get(item,"canManage").as_bool() ?? false {
+            editor_request(mut s,"rename","organizations/rename","\"organizationId\":${quote(id)},$patch")
+        }
+        return true
+    }
+    let target=if skill {"\"skillId\":${quote(id)}"} else {"\"documentId\":${quote(id)}"}
+    if key=="editor-delete" {
+        if id.is_empty() || (!skill && field(item,"path")=="MEMORY.md") {return false}
+        if !s.settings.editor.confirming {s.settings.editor.confirming=true;return true}
+        editor_request(mut s,"delete",if skill {"agentSkills/remove"} else {"memory/remove"},target)
+    } else if key=="editor-keep" {s.settings.editor.confirming=false}
+    else if s.settings.editor.confirming {return false}
+    else if key=="editor-add" {s.settings.editor.lines.push("")}
+    else if key.starts_with("settings-remove:") {
+        let index=std.num.parse_u64(std.text.strip_prefix(key,"settings-remove:") ?? "") ?? {return false}
+        if s.settings.editor.lines.len()<=1 {return false}
+        let _=s.settings.editor.lines.remove(index) ?? {return false}
+    } else if key=="editor-save" {
+        let content=std.text.join(s.settings.editor.lines,"\n")
+        let patch="\"content\":${quote(content)}"
+        if skill {
+            if id.is_empty() {editor_request(mut s,"save","agentSkills/create",patch)}
+            else {editor_request(mut s,"save","agentSkills/update","$target,$patch")}
+        } else {
+            let revision=get(item,"revision").encode()
+            if revision!="0" {patch.push(",\"expectedRevision\":$revision")}
+            editor_request(mut s,"save","memory/update","$target,$patch")
+        }
+    } else {return false}
+    true
+}
+
+priv fn editor_view(mut v: ui.View<Msg>, s: State, t: Theme) {
+    let e=s.settings.editor
+    let skill=s.settings.section=="Skills"
+    if s.settings.section=="Organization" {
+        text(mut v,"heading",if e.item.is_null() {"New organization"} else {"Rename organization"},15.0,1,t.ink)
+        v.field("name","Organization name",e.lines[0],spec(mut v,t),|move x:str| {Msg {key:"settings-line:0",label:move x}})
+        let actions=v.open_row("actions",ui.Box {gap:8.0})
+        button(mut v,t,"editor-close","Cancel",false)
+        button(mut v,t,"editor-save",if e.pending.is_empty() {"Save"} else {"Saving…"},true)
+        v.end(move actions)
+        return
+    }
+    let title=if e.item.is_null() {"New skill"} else {field(e.item,if skill {"name"} else {"path"})}
+    let row=v.open_row("heading",ui.Box {gap:8.0,align:.Center})
+    icon(mut v,t,"editor-close","Back","chevron.left",false)
+    text(mut v,"title",elide(mut v,title,v.width()-490.0,15.0),15.0,1,t.ink)
+    v.space()
+    if e.latest.is_null() && !e.confirming && !editor_locked(e.item) && !e.item.is_null() && (skill || field(e.item,"path")!="MEMORY.md") {
+        icon(mut v,t,"editor-delete","Delete","trash",false)
+    }
+    v.end(move row)
+    if editor_locked(e.item) {
+        v.text_box("content",field(e.item,"content"),.Fill,.Hug,v.style(ui.Style {font:ui.Font.sized(14.0,0),color:.Some(t.ink)}))
+        return
+    }
+    if !e.latest.is_null() {
+        text(mut v,"changed","This memory changed while you were editing.",14.0,1,t.ink)
+        let style=v.style(ui.Style {font:ui.Font.sized(14.0,0),color:.Some(t.muted)})
+        text(mut v,"latest","Latest version",14.0,1,t.ink)
+        v.text_box("new",field(e.latest,"content"),.Fill,.Hug,style)
+        text(mut v,"mine","Your changes",14.0,1,t.ink)
+        v.text_box("draft",std.text.join(e.lines,"\n"),.Fill,.Hug,style)
+        let actions=v.open_row("conflict",ui.Box {gap:8.0})
+        button(mut v,t,"editor-latest","Use latest",false)
+        button(mut v,t,"editor-replace","Save my changes",true)
+        v.end(move actions)
+        return
+    }
+    if e.confirming {
+        text(mut v,"confirm",if skill {"Delete this skill?"} else {"Delete this memory?"},14.0,1,t.ink)
+        let actions=v.open_row("confirm-actions",ui.Box {gap:8.0})
+        button(mut v,t,"editor-keep","Cancel",false)
+        button(mut v,t,"editor-delete","Delete",true)
+        v.end(move actions)
+        return
+    }
+    editor_lines(mut v,t,e.lines,"settings")
+    let actions=v.open_row("actions",ui.Box {gap:8.0})
+    button(mut v,t,"editor-add","Add line",false)
+    button(mut v,t,"editor-save",if e.pending.is_empty() {"Save"} else {"Saving…"},true)
+    v.end(move actions)
+}
+
+priv fn editor_lines(mut v: ui.View<Msg>, t: Theme, lines: Vec<str>, prefix: str) {
+    // Blood's simple fields flatten newlines. Keep blank lines and Markdown intact.
+    let body=v.open_col("lines",ui.Box {gap:4.0})
+    for i in 0..lines.len() {
+        let line=v.open_row_ix(i,ui.Box {align:.Center,gap:4.0})
+        v.field("line","Line ${i+1}",lines[i],spec(mut v,t),|move x:str| {Msg {key:"$prefix-line:$i",label:move x}})
+        if lines.len()>1 {icon(mut v,t,"$prefix-remove:$i","Remove line","minus",false)}
+        v.end(move line)
+    }
+    v.end(move body)
+}

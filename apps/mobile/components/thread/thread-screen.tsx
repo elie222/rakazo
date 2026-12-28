@@ -123,6 +123,7 @@ import { ThreadMessageList } from "./thread-message-list";
 import { useThreadPins } from "./thread-pins";
 import { useLatestRowActions, useThreadRows } from "./thread-rows";
 import { useThreadRunError } from "./thread-run-error";
+import { useMobileReplies } from "./use-mobile-replies";
 
 function isActiveStatus(status: string | undefined): boolean {
   return isRunWorking(status) || isRunWaitingOnUser(status);
@@ -171,6 +172,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     botId,
     groupId,
     name,
+    chainId,
     messageId,
     threadId,
     sideThreadId,
@@ -179,6 +181,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     botId?: string;
     groupId?: string;
     name?: string;
+    chainId?: string;
     messageId?: string;
     threadId?: string;
     sideThreadId?: string;
@@ -249,7 +252,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     focused,
     readOnly,
     displayedSeq,
-    snapshotReady: snap !== null,
+    // A filtered view cannot acknowledge the whole chat.
+    snapshotReady: snap !== null && !chainId,
     hasNewerMessages: pinnedNewerCursor !== null,
   });
   const markCaughtUp = () => setReadBoundary({ visit: readVisit.current.visit, seq: null });
@@ -311,7 +315,16 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const { error, errorFromFetch, setError } = feedback;
   const setFetchError = (value: string | null) => setError(value, { fetch: true });
   const [selectableText, setSelectableText] = useState<string | null>(null);
-  const transcript = useThreadTranscript(snap?.messages, inGroup, pinnedNewerCursor, userId);
+  const chain = useMobileReplies(
+    { ...(groupId ? { groupId } : { botId, sideThreadId }), messageId: chainId ?? "" },
+    snap?.messages,
+  );
+  const transcript = useThreadTranscript(
+    chain?.messages ?? snap?.messages,
+    inGroup,
+    pinnedNewerCursor,
+    userId,
+  );
   const { reactionView, peerTranscript, setExpandedPeerMarkers } = transcript;
   const visibleMessages = transcript.visibleMessages;
   const selection = useThreadSelection({ threadKey, focused, messages: visibleMessages });
@@ -476,6 +489,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     visibleMessages,
   );
   const composer = useThreadSend({
+    chainReplyId: chain?.replyId,
     startSideChat: sideChats.start,
     sideThreadId,
     botId,
@@ -552,6 +566,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   // Event actions read the latest committed screen state without invalidating settled rows.
   const jump = useCallback(
     (id: string) => {
+      if (chainId) router.setParams({ chainId: undefined });
       void bestEffort(
         "jump to thread message",
         applyMessageJump({
@@ -561,7 +576,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         }),
       );
     },
-    [applyMessageJump, botId, groupId, reactionView.foldedInto],
+    [applyMessageJump, botId, chainId, groupId, reactionView.foldedInto, router],
   );
   const pins = useThreadPins({
     target: groupId ? { groupId } : { botId, sideThreadId },
@@ -620,6 +635,21 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     onFailed: (error) => Alert.alert(imageSkipFailedLabel(), errorText(error, t`Try again.`)),
   });
   const rowActions = useLatestRowActions({
+    viewReplies: chain
+      ? undefined
+      : (id) =>
+          router.push({
+            pathname: "/thread",
+            params: {
+              botId,
+              groupId,
+              name,
+              threadId,
+              sideThreadId,
+              readOnly: readOnlyParam,
+              chainId: id,
+            },
+          }),
     sharePage: (id, hasChart) =>
       Alert.alert(t`Create a private page?`, replyPageDescription(hasChart), [
         { text: t`Cancel`, style: "cancel" },
@@ -740,10 +770,10 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   );
 
   const loadEarlierControl =
-    snap?.olderCursor != null ? (
+    (chain ?? snap)?.olderCursor != null ? (
       <LoadEarlierButton
-        loading={paging.loadingOlder}
-        onPress={() => void paging.loadOlderMessages()}
+        loading={chain?.loadingOlder ?? paging.loadingOlder}
+        onPress={() => void (chain ? chain.onLoadOlder() : paging.loadOlderMessages())}
       />
     ) : null;
 
@@ -787,7 +817,11 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         <Stack.Screen
           options={
             sideThreadId
-              ? { title: t`Side chat`, headerRight: () => null, headerBackVisible: true }
+              ? {
+                  title: chain ? t`Thread` : t`Side chat`,
+                  headerRight: () => null,
+                  headerBackVisible: true,
+                }
               : headerOptions
           }
         />

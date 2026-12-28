@@ -25,6 +25,8 @@ component OrganizationPane
     openModels: action
     openSharedLogins: action
     openActivity: action
+  inject
+    dialogScope: string
   resource organization = organization(spaceId) with revision as shape Organization else empty()
   mutation renamed as shape Reply refreshes organization then afterRename
   mutation changed as shape Reply refreshes organization then afterChange
@@ -86,7 +88,7 @@ component OrganizationPane
     begin()
     send changed = setOrganizationRole(organization.id, aimed, member.role == "admin" ? "member" : "admin")
   action askRemove
-    showModal("remove-org-member")
+    showModal(`remove-org-member-${dialogScope}`)
   action remove
     begin()
     send changed = removeOrganizationMember(organization.id, aimed)
@@ -101,7 +103,7 @@ component OrganizationPane
     typed = v
   action askDelete
     typed = ""
-    showModal("delete-organization")
+    showModal(`delete-organization-${dialogScope}`)
   action drop
     if typed == organization.name
       begin()
@@ -184,19 +186,19 @@ component OrganizationPane
       button press=cancelInvitation destructive=true popovertarget="org-invitation-menu" popovertargetaction="hide"
         testId="org-invitation-cancel"
         text "Cancel invitation"
-    dialog id="remove-org-member" role="alertdialog" aria-label=`Remove ${member.name}?`
+    dialog id=`remove-org-member-${dialogScope}` role="alertdialog" aria-label=`Remove ${member.name}?`
       text "They lose access to all spaces in this organization. Any spaces they own pass to another member or to you."
-      button press=remove destructive=true commandfor="remove-org-member" command="close"
+      button press=remove destructive=true commandfor=`remove-org-member-${dialogScope}` command="close"
         testId="org-member-remove-confirm"
         text "Remove"
-      button commandfor="remove-org-member" command="close"
+      button commandfor=`remove-org-member-${dialogScope}` command="close"
         text "Cancel"
-    dialog id="delete-organization" role="alertdialog" aria-label=`Delete ${organization.name}?`
+    dialog id=`delete-organization-${dialogScope}` role="alertdialog" aria-label=`Delete ${organization.name}?`
       text `This cannot be undone. Type ${organization.name} to confirm.`
       input value=typed input=editTyped placeholder=organization.name aria-label=`Type ${organization.name} to confirm`
         autocapitalize="none" autocorrect="off" testId="organization-delete-typed"
-      button press=drop destructive=true disabled=(typed != organization.name) commandfor="delete-organization"
+      button press=drop destructive=true disabled=(typed != organization.name) commandfor=`delete-organization-${dialogScope}`
         command="close" testId="organization-delete-confirm"
         text "Delete"
-      button commandfor="delete-organization" command="close"
+      button commandfor=`delete-organization-${dialogScope}` command="close"
         text "Cancel"

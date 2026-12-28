@@ -19,6 +19,8 @@ export const AccessGrantSchema = z.object({
   creditCents: z.number().int(),
   freeMonths: z.number().int(),
   byokTier: ByokTierSchema.optional(),
+  /** The deployment's name for `byokTier`. */
+  planName: z.string().optional(),
   createdBy: z.string().nullable(),
   status: z.enum(["pending", "applied", "revoked"]),
   createdAt: z.string(),

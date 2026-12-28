@@ -1,0 +1,87 @@
+use Reply from "../shapes.contract"
+use ComputerProviderScope from "./provider.contract"
+use TextButton from "../ui/buttons.contract"
+use ActionRow, SettingsError, SettingsSection from "../ui/settings.contract"
+
+shape PairedPhone
+  id: string
+  name: string
+  date: string
+
+component PhoneSettings
+  props
+    scope: ComputerProviderScope
+    revision: number
+  inject
+    dialogScope: string
+  resource enabled = phonePairingEnabled(scope.server) with revision as shape bool else empty()
+  resource phones = pairedPhones(scope) with revision as shape PairedPhone[] else empty()
+  state target = ""
+  state name = ""
+  state copying = false
+  state allPhones = false
+  mutation changed as shape Reply then afterChange
+  derive error = match changed { case some(r) => r.error, case none => "" }
+  derive busy = pending(changed)
+  action afterChange
+    if not copying and error == ""
+      refresh phones
+  action retry
+    refresh phones
+    refresh enabled
+  action askCopy
+    showModal(`copy-phone-${dialogScope}`)
+  action copy
+    if enabled and not busy
+      copying = true
+      send changed = copyPhoneLink(scope)
+  action askDisconnect(phone: PairedPhone)
+    allPhones = false
+    target = phone.id
+    name = phone.name
+    showModal(`disconnect-phone-${dialogScope}`)
+  action askDisconnectAll
+    allPhones = true
+    showModal(`disconnect-phone-${dialogScope}`)
+  action disconnect
+    if not busy and (allPhones or target != "")
+      copying = false
+      send changed = disconnectPhone(scope, target, allPhones)
+  view
+    if enabled or phones.length > 0 or failed(phones)
+      SettingsSection(title="Phone access")
+        if enabled
+          ActionRow(label="Copy pairing link", first=true, destructive=false, busy=busy, press=askCopy, testId="phone-copy")
+        for phone, i in phones key=phone.id
+          column
+            if enabled or i > 0
+              box height=1 background-color="border"
+            row align-items="center" gap=8 padding="8px 16px"
+              column flex=1 min-width=0
+                text phone.name line-clamp=1
+                text `Paired ${phone.date}` color="muted-foreground" font="-exact-footnote"
+              TextButton(label="Disconnect", enabled=(not busy), press=askDisconnect(phone), testId=`disconnect-phone-${i}`)
+        if enabled or phones.length > 0
+          ActionRow(label="Disconnect all and cancel links", first=false, destructive=true, busy=busy,
+            press=askDisconnectAll, testId="phone-disconnect-all")
+        if failed(phones)
+          SettingsError(message="Could not load paired phones.", testId="phones-error")
+          TextButton(label="Retry", enabled=true, press=retry, testId="phones-retry")
+    if error != "" and not busy
+      SettingsError(message=error, testId="phone-action-error")
+    else if copying and not busy
+      row align-items="center" gap=8
+        text "Pairing link copied" role="status" color="muted-foreground" testId="phone-link-copied"
+        TextButton(label="Refresh phones", enabled=(not pending(phones)), press=retry, testId="phone-refresh")
+    dialog id=`copy-phone-${dialogScope}` role="alertdialog" aria-label="Copy pairing link?"
+      text "Anyone with this link can sign in to your account once. Paste it only on your phone. It expires in 5 minutes."
+      button press=copy commandfor=`copy-phone-${dialogScope}` command="close" testId="phone-copy-confirm"
+        text "Copy link"
+      button commandfor=`copy-phone-${dialogScope}` command="close" testId="phone-copy-cancel"
+        text "Cancel"
+    dialog id=`disconnect-phone-${dialogScope}` role="alertdialog" aria-label=(allPhones ? "Disconnect all phones?" : `Disconnect ${name}?`)
+      text (allPhones ? "All paired phones will be signed out and unused pairing links will stop working." : "This phone will be signed out.")
+      button press=disconnect destructive=true commandfor=`disconnect-phone-${dialogScope}` command="close" testId="phone-disconnect-confirm"
+        text (allPhones ? "Disconnect all" : "Disconnect")
+      button commandfor=`disconnect-phone-${dialogScope}` command="close"
+        text "Cancel"

@@ -79,8 +79,13 @@ async function readBaseUrl(load: () => Promise<string>) {
 
 /** The recipients this member declined in the Space; helpers and backups never use them. */
 export async function declinedAiRecipientKeys(prisma: PrismaClient, scope: Scope) {
-  const rows = await prisma.aiDataDecline.findMany({
-    where: { userId: scope.userId, spaceId: scope.spaceId, version: AI_DISCLOSURE_VERSION },
+  const rows = await prisma.aiDataDecision.findMany({
+    where: {
+      userId: scope.userId,
+      spaceId: scope.spaceId,
+      version: AI_DISCLOSURE_VERSION,
+      decision: "DECLINED",
+    },
     select: { recipientKey: true },
   });
   return new Set(rows.map((row) => row.recipientKey));

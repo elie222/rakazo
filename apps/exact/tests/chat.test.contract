@@ -122,6 +122,7 @@ test "On-device voice reads a bot reply without a hosted connection"
   expect tree missing "read-aloud-error"
 
 test "Two bots reading aloud use different installed voices" on web, macos
+  size 390x844
   answer source speechSynthesisVoices with {"voices":[{"voiceURI":"fixture-a","name":"First voice","lang":"en-US","localService":true,"default":true,"apple":null,"android":null},{"voiceURI":"fixture-b","name":"Second voice","lang":"en-US","localService":true,"default":false,"apple":null,"android":null}]}
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t9","groupId":"g1","groupName":"Launch team","cursor":2,"olderCursor":null,"run":null,"members":[{"botId":"b1","name":"Research","color":"#3EC5A8"},{"botId":"b2","name":"Standup","color":"#F5A03C"}],"messages":[{"id":"m2","threadId":"t9","seq":1,"role":"bot","botId":"b1","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"text","text":"The report is ready."}]},{"id":"m3","threadId":"t9","seq":2,"role":"bot","botId":"b2","createdAt":"2026-01-01T09:00:01.000Z","blocks":[{"kind":"text","text":"I have the agenda."}]}]}}
   type "server" "rakazo.test"
@@ -292,7 +293,8 @@ test "reaching the top of a long chat loads its earlier messages"
   clock settle
   expect tree missing "load-earlier"
   expect text "message-m41" == "Message 41"
-  expect tree missing "message-m1"
+  expect layout "message-m41" top >= layout "transcript" top
+  expect layout "message-m41" bottom <= layout "transcript" bottom
   tap "transcript" wheel 0 -100000
   clock settle
   expect text "message-m1" == "Message 1"
@@ -312,7 +314,8 @@ test "an earlier page from the same bot keeps the reader at the message they wer
   clock data
   clock settle
   expect text "message-m41" == "Message 41"
-  expect tree missing "message-m1"
+  expect layout "message-m41" top >= layout "transcript" top
+  expect layout "message-m41" bottom <= layout "transcript" bottom
 
 test "an earlier page that fails says why, and only the button asks again"
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 100, "olderCursor": 41, "run": null, "messages": [{"id": "m41", "threadId": "t1", "seq": 41, "role": "user", "createdAt": "2026-01-01T08:41:00.000Z", "blocks": [{"kind": "text", "text": "Message 41"}]}, {"id": "m42", "threadId": "t1", "seq": 42, "role": "bot", "createdAt": "2026-01-01T08:42:00.000Z", "blocks": [{"kind": "text", "text": "Message 42"}]}, {"id": "m43", "threadId": "t1", "seq": 43, "role": "user", "createdAt": "2026-01-01T08:43:00.000Z", "blocks": [{"kind": "text", "text": "Message 43"}]}, {"id": "m44", "threadId": "t1", "seq": 44, "role": "bot", "createdAt": "2026-01-01T08:44:00.000Z", "blocks": [{"kind": "text", "text": "Message 44"}]}, {"id": "m45", "threadId": "t1", "seq": 45, "role": "user", "createdAt": "2026-01-01T08:45:00.000Z", "blocks": [{"kind": "text", "text": "Message 45"}]}, {"id": "m46", "threadId": "t1", "seq": 46, "role": "bot", "createdAt": "2026-01-01T08:46:00.000Z", "blocks": [{"kind": "text", "text": "Message 46"}]}, {"id": "m47", "threadId": "t1", "seq": 47, "role": "user", "createdAt": "2026-01-01T08:47:00.000Z", "blocks": [{"kind": "text", "text": "Message 47"}]}, {"id": "m48", "threadId": "t1", "seq": 48, "role": "bot", "createdAt": "2026-01-01T08:48:00.000Z", "blocks": [{"kind": "text", "text": "Message 48"}]}, {"id": "m49", "threadId": "t1", "seq": 49, "role": "user", "createdAt": "2026-01-01T08:49:00.000Z", "blocks": [{"kind": "text", "text": "Message 49"}]}, {"id": "m50", "threadId": "t1", "seq": 50, "role": "bot", "createdAt": "2026-01-01T08:50:00.000Z", "blocks": [{"kind": "text", "text": "Message 50"}]}, {"id": "m51", "threadId": "t1", "seq": 51, "role": "user", "createdAt": "2026-01-01T08:51:00.000Z", "blocks": [{"kind": "text", "text": "Message 51"}]}, {"id": "m52", "threadId": "t1", "seq": 52, "role": "bot", "createdAt": "2026-01-01T08:52:00.000Z", "blocks": [{"kind": "text", "text": "Message 52"}]}, {"id": "m53", "threadId": "t1", "seq": 53, "role": "user", "createdAt": "2026-01-01T08:53:00.000Z", "blocks": [{"kind": "text", "text": "Message 53"}]}, {"id": "m54", "threadId": "t1", "seq": 54, "role": "bot", "createdAt": "2026-01-01T08:54:00.000Z", "blocks": [{"kind": "text", "text": "Message 54"}]}, {"id": "m55", "threadId": "t1", "seq": 55, "role": "user", "createdAt": "2026-01-01T08:55:00.000Z", "blocks": [{"kind": "text", "text": "Message 55"}]}, {"id": "m56", "threadId": "t1", "seq": 56, "role": "bot", "createdAt": "2026-01-01T08:56:00.000Z", "blocks": [{"kind": "text", "text": "Message 56"}]}, {"id": "m57", "threadId": "t1", "seq": 57, "role": "user", "createdAt": "2026-01-01T08:57:00.000Z", "blocks": [{"kind": "text", "text": "Message 57"}]}, {"id": "m58", "threadId": "t1", "seq": 58, "role": "bot", "createdAt": "2026-01-01T08:58:00.000Z", "blocks": [{"kind": "text", "text": "Message 58"}]}, {"id": "m59", "threadId": "t1", "seq": 59, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Message 59"}]}, {"id": "m60", "threadId": "t1", "seq": 60, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "Message 60"}]}, {"id": "m61", "threadId": "t1", "seq": 61, "role": "user", "createdAt": "2026-01-01T09:01:00.000Z", "blocks": [{"kind": "text", "text": "Message 61"}]}, {"id": "m62", "threadId": "t1", "seq": 62, "role": "bot", "createdAt": "2026-01-01T09:02:00.000Z", "blocks": [{"kind": "text", "text": "Message 62"}]}, {"id": "m63", "threadId": "t1", "seq": 63, "role": "user", "createdAt": "2026-01-01T09:03:00.000Z", "blocks": [{"kind": "text", "text": "Message 63"}]}, {"id": "m64", "threadId": "t1", "seq": 64, "role": "bot", "createdAt": "2026-01-01T09:04:00.000Z", "blocks": [{"kind": "text", "text": "Message 64"}]}, {"id": "m65", "threadId": "t1", "seq": 65, "role": "user", "createdAt": "2026-01-01T09:05:00.000Z", "blocks": [{"kind": "text", "text": "Message 65"}]}, {"id": "m66", "threadId": "t1", "seq": 66, "role": "bot", "createdAt": "2026-01-01T09:06:00.000Z", "blocks": [{"kind": "text", "text": "Message 66"}]}, {"id": "m67", "threadId": "t1", "seq": 67, "role": "user", "createdAt": "2026-01-01T09:07:00.000Z", "blocks": [{"kind": "text", "text": "Message 67"}]}, {"id": "m68", "threadId": "t1", "seq": 68, "role": "bot", "createdAt": "2026-01-01T09:08:00.000Z", "blocks": [{"kind": "text", "text": "Message 68"}]}, {"id": "m69", "threadId": "t1", "seq": 69, "role": "user", "createdAt": "2026-01-01T09:09:00.000Z", "blocks": [{"kind": "text", "text": "Message 69"}]}, {"id": "m70", "threadId": "t1", "seq": 70, "role": "bot", "createdAt": "2026-01-01T09:10:00.000Z", "blocks": [{"kind": "text", "text": "Message 70"}]}, {"id": "m71", "threadId": "t1", "seq": 71, "role": "user", "createdAt": "2026-01-01T09:11:00.000Z", "blocks": [{"kind": "text", "text": "Message 71"}]}, {"id": "m72", "threadId": "t1", "seq": 72, "role": "bot", "createdAt": "2026-01-01T09:12:00.000Z", "blocks": [{"kind": "text", "text": "Message 72"}]}, {"id": "m73", "threadId": "t1", "seq": 73, "role": "user", "createdAt": "2026-01-01T09:13:00.000Z", "blocks": [{"kind": "text", "text": "Message 73"}]}, {"id": "m74", "threadId": "t1", "seq": 74, "role": "bot", "createdAt": "2026-01-01T09:14:00.000Z", "blocks": [{"kind": "text", "text": "Message 74"}]}, {"id": "m75", "threadId": "t1", "seq": 75, "role": "user", "createdAt": "2026-01-01T09:15:00.000Z", "blocks": [{"kind": "text", "text": "Message 75"}]}, {"id": "m76", "threadId": "t1", "seq": 76, "role": "bot", "createdAt": "2026-01-01T09:16:00.000Z", "blocks": [{"kind": "text", "text": "Message 76"}]}, {"id": "m77", "threadId": "t1", "seq": 77, "role": "user", "createdAt": "2026-01-01T09:17:00.000Z", "blocks": [{"kind": "text", "text": "Message 77"}]}, {"id": "m78", "threadId": "t1", "seq": 78, "role": "bot", "createdAt": "2026-01-01T09:18:00.000Z", "blocks": [{"kind": "text", "text": "Message 78"}]}, {"id": "m79", "threadId": "t1", "seq": 79, "role": "user", "createdAt": "2026-01-01T09:19:00.000Z", "blocks": [{"kind": "text", "text": "Message 79"}]}, {"id": "m80", "threadId": "t1", "seq": 80, "role": "bot", "createdAt": "2026-01-01T09:20:00.000Z", "blocks": [{"kind": "text", "text": "Message 80"}]}, {"id": "m81", "threadId": "t1", "seq": 81, "role": "user", "createdAt": "2026-01-01T09:21:00.000Z", "blocks": [{"kind": "text", "text": "Message 81"}]}, {"id": "m82", "threadId": "t1", "seq": 82, "role": "bot", "createdAt": "2026-01-01T09:22:00.000Z", "blocks": [{"kind": "text", "text": "Message 82"}]}, {"id": "m83", "threadId": "t1", "seq": 83, "role": "user", "createdAt": "2026-01-01T09:23:00.000Z", "blocks": [{"kind": "text", "text": "Message 83"}]}, {"id": "m84", "threadId": "t1", "seq": 84, "role": "bot", "createdAt": "2026-01-01T09:24:00.000Z", "blocks": [{"kind": "text", "text": "Message 84"}]}, {"id": "m85", "threadId": "t1", "seq": 85, "role": "user", "createdAt": "2026-01-01T09:25:00.000Z", "blocks": [{"kind": "text", "text": "Message 85"}]}, {"id": "m86", "threadId": "t1", "seq": 86, "role": "bot", "createdAt": "2026-01-01T09:26:00.000Z", "blocks": [{"kind": "text", "text": "Message 86"}]}, {"id": "m87", "threadId": "t1", "seq": 87, "role": "user", "createdAt": "2026-01-01T09:27:00.000Z", "blocks": [{"kind": "text", "text": "Message 87"}]}, {"id": "m88", "threadId": "t1", "seq": 88, "role": "bot", "createdAt": "2026-01-01T09:28:00.000Z", "blocks": [{"kind": "text", "text": "Message 88"}]}, {"id": "m89", "threadId": "t1", "seq": 89, "role": "user", "createdAt": "2026-01-01T09:29:00.000Z", "blocks": [{"kind": "text", "text": "Message 89"}]}, {"id": "m90", "threadId": "t1", "seq": 90, "role": "bot", "createdAt": "2026-01-01T09:30:00.000Z", "blocks": [{"kind": "text", "text": "Message 90"}]}, {"id": "m91", "threadId": "t1", "seq": 91, "role": "user", "createdAt": "2026-01-01T09:31:00.000Z", "blocks": [{"kind": "text", "text": "Message 91"}]}, {"id": "m92", "threadId": "t1", "seq": 92, "role": "bot", "createdAt": "2026-01-01T09:32:00.000Z", "blocks": [{"kind": "text", "text": "Message 92"}]}, {"id": "m93", "threadId": "t1", "seq": 93, "role": "user", "createdAt": "2026-01-01T09:33:00.000Z", "blocks": [{"kind": "text", "text": "Message 93"}]}, {"id": "m94", "threadId": "t1", "seq": 94, "role": "bot", "createdAt": "2026-01-01T09:34:00.000Z", "blocks": [{"kind": "text", "text": "Message 94"}]}, {"id": "m95", "threadId": "t1", "seq": 95, "role": "user", "createdAt": "2026-01-01T09:35:00.000Z", "blocks": [{"kind": "text", "text": "Message 95"}]}, {"id": "m96", "threadId": "t1", "seq": 96, "role": "bot", "createdAt": "2026-01-01T09:36:00.000Z", "blocks": [{"kind": "text", "text": "Message 96"}]}, {"id": "m97", "threadId": "t1", "seq": 97, "role": "user", "createdAt": "2026-01-01T09:37:00.000Z", "blocks": [{"kind": "text", "text": "Message 97"}]}, {"id": "m98", "threadId": "t1", "seq": 98, "role": "bot", "createdAt": "2026-01-01T09:38:00.000Z", "blocks": [{"kind": "text", "text": "Message 98"}]}, {"id": "m99", "threadId": "t1", "seq": 99, "role": "user", "createdAt": "2026-01-01T09:39:00.000Z", "blocks": [{"kind": "text", "text": "Message 99"}]}, {"id": "m100", "threadId": "t1", "seq": 100, "role": "bot", "createdAt": "2026-01-01T09:40:00.000Z", "blocks": [{"kind": "text", "text": "Message 100"}]}]}}
@@ -595,7 +598,7 @@ test "switching away from a renamed chat keeps its new name until the next one a
   answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json": {"id": "b1", "name": "Deep research", "instructions": "Cite sources."}}
   answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Deep research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}]}}
   type "bot-name" "Deep research"
-  tap "bot-save"
+  type "bot-name" key "Enter"
   clock data
   clock settle
   expect text "thread-title" == "Deep research"
@@ -681,3 +684,95 @@ test "Turning off Send with Enter keeps the draft until Control-Enter" on web
   type "composer" key "Control+Enter"
   clock data
   expect text "composer" == ""
+
+test "A side conversation reopens from its anchor without moving drafts between bots" on web, macos
+  answer fetch "https://rakazo.test/rpc/threads/sideChats" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/threads/startSideChat" with 200 {"json":{"id":"side1"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  type "composer" "Parent draft"
+  clock data
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"side1","botId":"b1","cursor":0,"olderCursor":null,"run":null,"messages":[]}}
+  tap "start-side-chat"
+  clock data
+  expect fetch "https://rakazo.test/rpc/threads/startSideChat" body.json.messageId == "m2"
+  expect fetch "https://rakazo.test/rpc/threads/get" body.json.sideThreadId == "side1"
+  expect tree has "side-chat"
+  expect tree missing "message-m1"
+  expect text "composer" == ""
+  type "composer" "First draft"
+  clock data
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The report is ready."}]}]}}
+  tap "side-back"
+  clock data
+  expect text "composer" == "Parent draft"
+  expect tree has "side-receipt-side1"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"side1","botId":"b1","cursor":0,"olderCursor":null,"run":null,"messages":[]}}
+  tap "side-receipt-side1"
+  clock data
+  expect text "composer" == "First draft"
+  answer fetch "https://rakazo.test/rpc/threads/send" with 200 {"json":{"taskId":"k1","runId":"r1","seq":1}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"side1","botId":"b1","cursor":2,"olderCursor":null,"run":null,"messages":[{"id":"s1","threadId":"side1","seq":1,"role":"user","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"text","text":"Who should review it?"}]},{"id":"s2","threadId":"side1","seq":2,"role":"bot","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"text","text":"Ask the design team to check the charts."}]}]}}
+  type "composer" "Who should review it?"
+  tap "send"
+  clock data
+  expect fetch "https://rakazo.test/rpc/threads/send" body.json.botId == "b1"
+  expect fetch "https://rakazo.test/rpc/threads/send" body.json.sideThreadId == "side1"
+  expect fetch "https://rakazo.test/rpc/threads/send" body.json.expectedThreadId == "side1"
+  expect text "message-s2" == "Ask the design team to check the charts."
+  answer fetch "https://rakazo.test/rpc/threads/sideChats" with 200 {"json":[{"id":"side1","messageId":"m2","question":"Who should review it?"}]}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Is the report done?"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The report is ready."}]}]}}
+  tap "side-back"
+  clock data
+  expect tree missing "message-s2"
+  expect text "composer" == "Parent draft"
+  expect tree has "side-receipt-side1"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"side1","botId":"b1","cursor":2,"olderCursor":null,"run":null,"messages":[{"id":"s1","threadId":"side1","seq":1,"role":"user","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"text","text":"Who should review it?"}]},{"id":"s2","threadId":"side1","seq":2,"role":"bot","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"text","text":"Ask the design team to check the charts."}]}]}}
+  tap "side-receipt-side1"
+  clock data
+  expect text "message-s2" == "Ask the design team to check the charts."
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t2","botId":"b2","cursor":1,"olderCursor":null,"run":null,"messages":[{"id":"second","threadId":"t2","seq":1,"role":"bot","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"text","text":"Standup is ready."}]}]}}
+  tap "chat-b2"
+  clock data
+  expect tree missing "side-chat"
+  expect tree missing "side-receipt-side1"
+  expect tree missing "message-s2"
+  expect text "message-second" == "Standup is ready."
+
+test "The side command preserves refused questions and sends only the question on retry" on web, macos
+  answer fetch "https://rakazo.test/rpc/threads/sideChats" with 200 {"json":[]}
+  answer fetch "https://rakazo.test/rpc/threads/startSideChat" with 200 {"json":{"id":"side1"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "message-m2" contextmenu
+  tap "menu-reply"
+  type "composer" "/btw Who should review it?"
+  tap "send"
+  clock data
+  expect fetch "https://rakazo.test/rpc/threads/startSideChat" times == 0
+  expect text "composer" == "/btw Who should review it?"
+  tap "cancel-reply"
+  answer fetch "https://rakazo.test/rpc/threads/send" with 403 {"json":{"message":"Try later"}}
+  tap "send"
+  clock data
+  expect tree missing "side-chat"
+  expect text "composer" == "/btw Who should review it?"
+  answer fetch "https://rakazo.test/rpc/threads/send" with 200 {"json":{"taskId":"k1","runId":"r1","seq":1}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"side1","botId":"b1","cursor":2,"olderCursor":null,"run":null,"messages":[{"id":"s1","threadId":"side1","seq":1,"role":"user","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"text","text":"Who should review it?"}]},{"id":"s2","threadId":"side1","seq":2,"role":"bot","createdAt":"2026-01-01T09:00:00.000Z","blocks":[{"kind":"text","text":"Ask the design team to check the charts."}]}]}}
+  tap "send"
+  clock data
+  expect fetch "https://rakazo.test/rpc/threads/send" body.json.text == "Who should review it?"
+  expect fetch "https://rakazo.test/rpc/threads/send" body.json.sideThreadId == "side1"
+  expect fetch "https://rakazo.test/rpc/threads/send" body.json.expectedThreadId == "side1"
+  expect tree has "side-chat"
+  expect text "message-s2" == "Ask the design team to check the charts."

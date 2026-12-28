@@ -71,15 +71,12 @@ describePostgres("tool questions (PostgreSQL)", () => {
 
   beforeEach(async () => {
     key = createSealedBoxKey();
-    const task = await system.task.create({
-      data: { spaceId, botId, threadId, userId, prompt: "send the email", status: "running" },
-    });
     ({ id: runId } = await system.run.create({
       data: {
         spaceId,
         botId,
         threadId,
-        taskId: task.id,
+        prompt: "send the email",
         userId,
         status: "running",
         trigger: "user",

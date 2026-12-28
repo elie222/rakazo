@@ -550,12 +550,14 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
         runErrorId: "run-failed",
         updatedAt: "2026-08-19T12:00:00.000Z",
         conversationMode: "shared",
+        isPrimary: false,
         access: "space",
         canEdit: true,
         canManageAccess: false,
       },
     ]);
     const query = findMany.mock.calls.at(-1)![0];
+    expect(query.select.primaryForUserId).toBe(true);
     expect(query.select.thread).toEqual(
       expect.objectContaining({
         select: expect.not.objectContaining({

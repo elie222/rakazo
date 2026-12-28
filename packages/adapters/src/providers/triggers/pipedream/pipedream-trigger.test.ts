@@ -183,7 +183,6 @@ describe("PipedreamTriggerProvider", () => {
       fields: { repo: "acme/web", sha: "abc123" },
     });
 
-    // Unknown deployed_trigger_id must be ignored instead of falling back to all subscriptions.
     const unknown = await provider.verifyAndParseWebhook({
       rawBody: body,
       headers: new Headers({ "x-pipedream-signature": `sha256=${sig}` }),
@@ -212,5 +211,30 @@ describe("PipedreamTriggerProvider", () => {
     });
     expect(client.listConnectedAccounts).toHaveBeenCalledWith(expect.stringMatching(/^rkz_/));
     expect(accounts[0]?.credentials?.externalUserId).toMatch(/^rkz_/);
+  });
+
+  it("keeps the server-bound authProvisionId when trigger config includes the app key", async () => {
+    const client = fakeClient();
+    const provider = new PipedreamTriggerProvider(CONFIG, client);
+    await provider.subscribe({
+      accountId: "acc-1",
+      externalAccountId: "apn_bound",
+      credentials: { externalUserId: "rkz_user_1" },
+      app: "github",
+      event: "github-new-commit",
+      config: {
+        github: { authProvisionId: "apn_other" },
+        repoFullname: "acme/web",
+      },
+      webhookUrl: "https://example.test/webhook",
+    });
+    expect(client.deployTrigger).toHaveBeenCalledWith(
+      expect.objectContaining({
+        configuredProps: {
+          repoFullname: "acme/web",
+          github: { authProvisionId: "apn_bound" },
+        },
+      }),
+    );
   });
 });

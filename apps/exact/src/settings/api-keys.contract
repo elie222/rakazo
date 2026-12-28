@@ -11,6 +11,7 @@ component ApiKeyList
     revision: number
     signInPlatform: string
   inject
+    dialogScope: string
     accountSessionRevision: number
   resource keys = accountKeys(accountSessionRevision) with revision as shape AccountKeys else empty()
   state paneSession = accountSessionRevision
@@ -109,9 +110,9 @@ component ApiKeyList
       removing = id
       removingName = label
       problem = ""
-      showModal("api-key-delete")
+      showModal(`api-key-delete-${dialogScope}`)
   action closeDelete
-    close("api-key-delete")
+    close(`api-key-delete-${dialogScope}`)
   action deleteClosed
     removing = ""
   action remove
@@ -168,10 +169,10 @@ component ApiKeyList
                   enabled=(not busy), press=askDelete(key.id, key.name), testId=`api-key-delete-${key.id}`)
     if current and problem != "" and not busy and not confirming
       SettingsError(message=problem, testId="api-key-error")
-    dialog id="api-key-delete" role="alertdialog" aria-label=`Delete ${removingName}?` close=deleteClosed
+    dialog id=`api-key-delete-${dialogScope}` role="alertdialog" aria-label=`Delete ${removingName}?` close=deleteClosed
       text "Anything using this key stops working."
-      button press=remove disabled=(not listed) destructive=true commandfor="api-key-delete" command="close"
+      button press=remove disabled=(not listed) destructive=true commandfor=`api-key-delete-${dialogScope}` command="close"
         testId="api-key-delete-confirm"
         text "Delete"
-      button commandfor="api-key-delete" command="close"
+      button commandfor=`api-key-delete-${dialogScope}` command="close"
         text "Cancel"

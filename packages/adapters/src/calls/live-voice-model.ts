@@ -15,7 +15,6 @@ const MAX_SAID_CHARS = 4_000;
 export interface OpenedLiveVoice {
   provider: string;
   session: RealtimeVoiceSession;
-  maxDurationSeconds?: number;
   /** The connection and model that pay for the session. */
   account?: string;
 }
@@ -65,9 +64,9 @@ export class LiveVoiceModel {
     return this.unsaid.length > 0;
   }
 
-  async open(): Promise<Pick<OpenedLiveVoice, "provider" | "maxDurationSeconds">> {
-    const { provider, maxDurationSeconds } = await this.openSession(this.host.request);
-    return { provider, maxDurationSeconds };
+  async open(): Promise<Pick<OpenedLiveVoice, "provider">> {
+    const { provider } = await this.openSession(this.host.request);
+    return { provider };
   }
 
   appendAudio(payload: string): void {

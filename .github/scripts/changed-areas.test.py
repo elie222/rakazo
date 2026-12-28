@@ -1,6 +1,7 @@
 """Classify pull-request merge commits in disposable repositories, without network access."""
 
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -15,7 +16,7 @@ def git(root, *args):
     return subprocess.check_output(["git", *args], cwd=root, stderr=subprocess.DEVNULL, text=True)
 
 
-def areas(change):
+def areas(change, head_ref=""):
     """Commit `change(root)` on a branch, merge it into the base, and classify the merge commit."""
     with tempfile.TemporaryDirectory() as directory:
         root = pathlib.Path(directory)
@@ -38,7 +39,8 @@ def areas(change):
         git(root, "add", "-A")
         git(root, "commit", "-qm", "unrelated main commit")
         git(root, "merge", "-q", "--no-ff", "-m", "merge", "pr")
-        output = subprocess.check_output(["bash", str(SCRIPT)], cwd=root, text=True)
+        env = {**os.environ, "HEAD_REF": head_ref}
+        output = subprocess.check_output(["bash", str(SCRIPT)], cwd=root, env=env, text=True)
         return dict(line.split("=", 1) for line in output.split())
 
 
@@ -63,7 +65,7 @@ def vitest_config_files(config):
     return sorted(paths)
 
 
-AREAS = ("web", "e2e", "www", "native", "compose", "all_packages", "computer_lifecycle")
+AREAS = ("web", "e2e", "www", "native", "compose", "all_packages", "computer_lifecycle", "database_models")
 EVERY_SHARD = "[1,2,3,4]"
 
 
@@ -87,6 +89,10 @@ class ChangedAreasTests(unittest.TestCase):
             ("apps/www/package.json", expect(*EVERY_BROWSER_AREA, "all_packages")),
             ("apps/exact/app.forma", expect("web")),
             ("apps/worker/src/index.ts", expect("web", "computer_lifecycle")),
+            ("apps/api/src/account/ai-decisions.ts", expect(*PRODUCT, "database_models")),
+            ("packages/adapters/src/runs/wakeups/run-wakeup.postgres.test.ts", expect("database_models")),
+            ("packages/db/src/threads/events.ts", expect(*PRODUCT, "database_models")),
+            ("scripts/formal-models/run-lease.tla", expect(*PRODUCT, "all_packages", "database_models")),
             ("apps/api/src/app.ts", expect(*PRODUCT, "computer_lifecycle")),
             ("apps/api/src/http/run-drain.postgres.test.ts", expect("computer_lifecycle")),
             ("packages/adapters/src/runs/lifecycle/run-drain.postgres.test.ts", expect("computer_lifecycle")),
@@ -128,7 +134,10 @@ class ChangedAreasTests(unittest.TestCase):
             ("infra/updater/src/compose-env.ts", expect(*PRODUCT)),
             ("apps/mobile/package.json", expect(*PRODUCT, "all_packages")),
             ("tsconfig.base.json", expect(*EVERY_BROWSER_AREA, "all_packages")),
-            ("scripts/build-server.mjs", expect(*PRODUCT, "all_packages")),
+            ("scripts/build-server.mjs", expect(*PRODUCT, "native", "all_packages")),
+            ("scripts/build-server-bundle.mjs", expect(*PRODUCT, "native", "all_packages")),
+            ("packages/db/src/database/deferred-migrations.ts", expect(*PRODUCT, "native")),
+            ("apps/api/src/cli/migrate-database.ts", expect(*PRODUCT, "native")),
             ("scripts/feature-map/feature-map.mjs", expect("web", "all_packages")),
             (
                 "scripts/setup-worktree.mjs",
@@ -196,6 +205,10 @@ class ChangedAreasTests(unittest.TestCase):
             git(root, "mv", "apps/web/src/logo.svg", "apps/mobile/assets/logo.svg")
 
         self.assertEqual(areas(move), expect("web", "e2e"))
+
+    def test_a_release_pull_request_runs_every_suite(self):
+        self.assertEqual(areas(write("CHANGELOG.md"), head_ref="release/v1.2.3"), expect(*AREAS))
+        self.assertEqual(areas(write("CHANGELOG.md"), head_ref="feature/release/v1"), expect(unit="[]"))
 
     def test_browser_clients_skip_the_postgres_journeys(self):
         cases = [

@@ -78,6 +78,8 @@ component SpacePane
     moved: action
     // Counts the server's signals that the Space's members may have changed.
     revision: number
+  inject
+    dialogScope: string
   resource page = exactPage() as shape Page
   resource space = spaceDetail(spaceId) with revision as shape SpaceDetail else empty()
   mutation renamed as shape Reply refreshes space then afterRename
@@ -165,17 +167,17 @@ component SpacePane
     aimed = id
     aimedName = label
   action askRemove
-    showModal("remove-space-member")
+    showModal(`remove-space-member-${dialogScope}`)
   action remove
     begin()
     send changed = removeSpaceMember(spaceId, aimed)
   action askLeave
-    showModal("leave-space")
+    showModal(`leave-space-${dialogScope}`)
   action leave
     begin()
     send left = leaveSpace(spaceId, shownSpaceId)
   action askDelete
-    showModal("delete-space")
+    showModal(`delete-space-${dialogScope}`)
   action drop
     begin()
     send left = deleteSpace(spaceId, shownSpaceId)
@@ -186,7 +188,7 @@ component SpacePane
       moved(match left { case some(r) => r.spaceId, case none => "" })
   action toggleSetting(setting: string, on: bool)
     if setting == "credentials" and not on
-      showModal("reset-vault")
+      showModal(`reset-vault-${dialogScope}`)
     else
       begin()
       send changed = setSpaceOverride(spaceId, setting, on)
@@ -306,29 +308,29 @@ component SpacePane
       button press=askRemove destructive=true popovertarget="space-member-menu" popovertargetaction="hide"
         testId="member-remove"
         text "Remove"
-    dialog id="remove-space-member" role="alertdialog" aria-label=`Remove ${aimedName}?`
+    dialog id=`remove-space-member-${dialogScope}` role="alertdialog" aria-label=`Remove ${aimedName}?`
       text "Their bots, chats and routines stay in this Space."
-      button press=remove destructive=true commandfor="remove-space-member" command="close"
+      button press=remove destructive=true commandfor=`remove-space-member-${dialogScope}` command="close"
         testId="member-remove-confirm"
         text "Remove"
-      button commandfor="remove-space-member" command="close"
+      button commandfor=`remove-space-member-${dialogScope}` command="close"
         text "Cancel"
-    dialog id="leave-space" role="alertdialog" aria-label=`Leave ${space.name}?`
+    dialog id=`leave-space-${dialogScope}` role="alertdialog" aria-label=`Leave ${space.name}?`
       text "You can come back only if invited again."
-      button press=leave destructive=true commandfor="leave-space" command="close" testId="space-leave-confirm"
+      button press=leave destructive=true commandfor=`leave-space-${dialogScope}` command="close" testId="space-leave-confirm"
         text "Leave"
-      button commandfor="leave-space" command="close"
+      button commandfor=`leave-space-${dialogScope}` command="close"
         text "Cancel"
-    dialog id="delete-space" role="alertdialog" aria-label=deleteTitle
+    dialog id=`delete-space-${dialogScope}` role="alertdialog" aria-label=deleteTitle
       text "This cannot be undone."
-      button press=drop destructive=true commandfor="delete-space" command="close" testId="space-delete-confirm"
+      button press=drop destructive=true commandfor=`delete-space-${dialogScope}` command="close" testId="space-delete-confirm"
         text "Delete"
-      button commandfor="delete-space" command="close"
+      button commandfor=`delete-space-${dialogScope}` command="close"
         text "Cancel"
-    dialog id="reset-vault" role="alertdialog" aria-label="Delete this Space’s credentials?"
+    dialog id=`reset-vault-${dialogScope}` role="alertdialog" aria-label="Delete this Space’s credentials?"
       text "This can’t be undone."
-      button press=resetVault destructive=true commandfor="reset-vault" command="close"
+      button press=resetVault destructive=true commandfor=`reset-vault-${dialogScope}` command="close"
         testId="space-reset-vault-confirm"
         text "Delete"
-      button commandfor="reset-vault" command="close"
+      button commandfor=`reset-vault-${dialogScope}` command="close"
         text "Cancel"
