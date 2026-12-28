@@ -56,13 +56,14 @@ Shared Tabs does the same with `dark:data-active:bg-input/30` and a border.
 
 ### Interaction fills
 
-| State                               | Token                                                                  |
-| ----------------------------------- | ---------------------------------------------------------------------- |
-| Hover, menu highlight, open trigger | `accent`                                                               |
-| Selected in a track                 | `background` (light), `input/50` (dark)                                |
-| Focus                               | `ring` at 50%, 3px (`focus-visible:ring-3 focus-visible:ring-ring/50`) |
-| Disabled                            | `opacity-50`, or `primary-disabled` for the primary button             |
-| Invalid                             | `destructive` border and ring                                          |
+| State                               | Token                                                                |
+| ----------------------------------- | -------------------------------------------------------------------- |
+| Hover, menu highlight, open trigger | `accent`                                                             |
+| Selected in a track                 | `background` (light), `input/50` (dark)                              |
+| Focus, control with a border        | `border-ring` with `ring` at 50%, 3px (`focus-visible:ring-ring/50`) |
+| Focus, no border (a row, a link)    | full `ring`, 2px (`focus-visible:ring-2 focus-visible:ring-ring`)    |
+| Disabled                            | `opacity-50`, or `primary-disabled` for the primary button           |
+| Invalid                             | `destructive` border and ring                                        |
 
 ### Ink
 
