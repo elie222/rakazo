@@ -79,6 +79,39 @@ describe("run media sources", () => {
     expect((await resolveRunMediaSources(saved, scope)).image).toBeUndefined();
   });
 
+  it("reopens a video job on its chosen server and never substitutes hosted video when blocked", async () => {
+    const server = { id: "server", provider: "openai-compatible" };
+    const saved = deps(server, [{ role: "video", credentialId: server.id, modelId: "lab/clip" }]);
+    saved.secretStore.load = async () =>
+      serializeModelSecret({
+        kind: "openai_compatible",
+        baseUrl: "https://gateway.example/openai/v1",
+      });
+    const automatic = await resolveRunMediaSources(deps(server), scope);
+    expect((await settle(automatic.video))?.record).toEqual({ kind: "hosted" });
+    const selected = await resolveRunMediaSources(saved, scope);
+    const source = await selected.video?.();
+    expect(source?.record).toMatchObject({
+      kind: "connection",
+      connectionId: server.id,
+      model: "lab/clip",
+    });
+    expect(source?.provider.capabilities).toMatchObject({ images: false, video: true });
+    const resumed = await mediaVideoProviderForSource(saved, scope, source!.record);
+    expect(resumed?.capabilities.video).toBe(true);
+    saved.secretStore.load = async () =>
+      serializeModelSecret({
+        kind: "openai_compatible",
+        baseUrl: "https://other.example/openai/v1",
+      });
+    expect(await mediaVideoProviderForSource(saved, scope, source!.record)).toBeUndefined();
+    saved.secretStore.load = async () => "unusable";
+    const unavailable = await resolveRunMediaSources(saved, scope);
+    expect(await unavailable.video?.()).toBeUndefined();
+    vi.mocked(saved.prisma.userModelCredential.findMany).mockResolvedValue([]);
+    expect((await resolveRunMediaSources(saved, scope)).video).toBeUndefined();
+  });
+
   it("makes images with the owner's connection and leaves video it cannot make to the deployment", async () => {
     const sources = await resolveRunMediaSources(
       deps({ id: "connection", provider: "openai" }),

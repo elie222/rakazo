@@ -131,11 +131,12 @@ export interface ModelProviderDefinition {
   media?:
     | {
         images: "manual";
-        video?: never;
+        video: "manual";
         supportsMainModel?: never;
         create(connection: {
           apiKey: string;
-          imageModel: string;
+          imageModel?: string;
+          videoModel?: string;
           baseUrl: string;
           gatewayFetch: typeof fetch;
         }): MediaGenerationProvider;
@@ -188,6 +189,7 @@ export const modelProviders = {
     preserveModelOrder: true,
     media: {
       images: "manual",
+      video: "manual",
       create: (connection) => new OpenAIMediaGenerationProvider(connection),
     },
   },

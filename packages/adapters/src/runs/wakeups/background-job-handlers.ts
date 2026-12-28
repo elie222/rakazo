@@ -148,6 +148,7 @@ export function createBackgroundJobHandlers(deps: {
   paymentWallet?: PaymentWalletProvider | null;
   notifications?: ExpoPushProvider;
   mediaGeneration?: MediaGenerationProvider;
+  mcpAllowPrivateEndpoint?: boolean;
   /** Absent where telephony is not configured; a call's recovery job is then dropped. */
   phoneCalls?: PhoneCallService;
   maxUploadSizeBytes?: number;

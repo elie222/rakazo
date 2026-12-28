@@ -471,6 +471,7 @@ export function createRunRuntime(
     userCloudAgents: connectors.userCloudAgents,
     paymentWallet: deps.paymentWallet,
     mediaGeneration: deps.mediaGeneration,
+    mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
     phoneCalls: deps.phoneCalls,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
     lifecycleEmail,

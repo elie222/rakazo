@@ -6,7 +6,6 @@ import type {
   MediaVideoJob,
 } from "@rakazo/adapter-kit";
 import { MediaGenerationError } from "@rakazo/adapter-kit";
-import { deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import {
@@ -15,22 +14,12 @@ import {
   mediaBaseUrl,
   requestImagesApiImage,
 } from "../../../media/images-api.js";
-import {
-  GENERATED_VIDEO_MAX_BYTES,
-  mediaHttpError,
-  mediaPromptSchema,
-  UNKNOWN_MODEL_PRICES,
-  validateGeneratedMedia,
-  videoDurationSchema,
-} from "../../../media/media-generation-provider.js";
+import { UNKNOWN_MODEL_PRICES } from "../../../media/media-generation-provider.js";
+import { VideosApi } from "../../../media/videos-api.js";
 import type { ResolveHostname } from "../../../web/web-ssrf.js";
-import { readBodyCapped } from "../../../web/web-ssrf.js";
 import { openRouterMediaCatalog, VIDEO_SECONDS } from "./openrouter-media-models.js";
 
 const API = "https://openrouter.ai/api/v1";
-const REQUEST_TIMEOUT_MS = 30_000;
-const DOWNLOAD_TIMEOUT_MS = 120_000;
-const MAX_JSON_BYTES = 100_000;
 /**
  * Per model, the most one image (auto size and quality) or one four-second video with its default
  * audio costs, from OpenRouter's published prices, in micro-dollars. Each response reports what
@@ -50,14 +39,6 @@ const VIDEO_MICROS = new Map([
 ]);
 const usageCost = z.object({ usage: z.object({ cost: z.number().nonnegative() }) });
 const costMicros = (cost: number) => Math.round(cost * 1_000_000);
-const JOB_ID_PATTERN = /^[\w-]{1,200}$/;
-const videoJob = z.object({
-  id: z.string().regex(JOB_ID_PATTERN),
-  status: z.enum(["pending", "in_progress", "completed", "failed", "cancelled", "expired"]),
-  progress: z.number().min(0).max(100).optional(),
-});
-
-type PendingJob = Exclude<MediaVideoJob, { status: "completed" }>;
 
 /**
  * Images through `POST /images` (the Images API shape, with any pictures to edit as its input
@@ -70,6 +51,7 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
   readonly prices;
   readonly pricesListed;
   private readonly baseUrl: string;
+  private readonly videos: VideosApi;
   constructor(
     private readonly options: {
       apiKey: string;
@@ -83,6 +65,16 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
     },
   ) {
     this.baseUrl = mediaBaseUrl(options.baseUrl ?? API);
+    this.videos = new VideosApi({
+      baseUrl: this.baseUrl,
+      apiKey: options.apiKey,
+      fetch: options.fetch ?? fetch,
+      contentQuery: "?index=0",
+      costMicros: (body) => {
+        const cost = usageCost.safeParse(body);
+        return cost.success ? costMicros(cost.data.usage.cost) : undefined;
+      },
+    });
     for (const model of [options.imageModel, options.videoModel])
       if (model) checkMediaModelId(model);
     this.capabilities = {
@@ -156,108 +148,16 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
   ): Promise<MediaVideoJob> {
     const model = this.options.videoModel;
     if (!model) throw new MediaGenerationError("unsupported");
-    const parsed = mediaPromptSchema
-      .extend({ durationSeconds: videoDurationSchema.optional() })
-      .safeParse(input);
-    if (!parsed.success) throw new MediaGenerationError("invalid_input");
-    const job = this.job(
-      await this.request("/videos", context, {
-        ...this.routing(),
-        model,
-        prompt: parsed.data.prompt,
-        duration: parsed.data.durationSeconds ?? VIDEO_SECONDS,
-      }),
-    );
-    // A job finished at submit is downloaded by the first poll.
-    return job.status === "completed" ? { id: job.id, status: "running" } : job;
+    return this.videos.submit(input, context, {
+      ...this.routing(),
+      model,
+      duration: input.durationSeconds ?? VIDEO_SECONDS,
+    });
   }
-  async pollVideo(id: string, context: AdapterContext): Promise<MediaVideoJob> {
-    if (!JOB_ID_PATTERN.test(id)) throw new MediaGenerationError("invalid_input");
-    const body = await this.request(`/videos/${id}`, context);
-    const job = this.job(body);
-    if (job.id !== id) throw new MediaGenerationError("provider_failure");
-    if (job.status !== "completed") return job;
-    const cost = usageCost.safeParse(body);
-    const output = {
-      bytes: await this.content(id, context),
-      mimeType: "video/mp4",
-      ...(cost.success ? { costMicros: costMicros(cost.data.usage.cost) } : {}),
-    } as const;
-    validateGeneratedMedia(output, "video");
-    return { id, status: "completed", output };
+  pollVideo(id: string, context: AdapterContext): Promise<MediaVideoJob> {
+    return this.videos.poll(id, context);
   }
   private routing() {
     return this.options.zeroDataRetention ? { provider: { zdr: true } } : {};
-  }
-  private job(body: unknown): PendingJob | { id: string; status: "completed" } {
-    const parsed = videoJob.safeParse(body);
-    if (!parsed.success) throw new MediaGenerationError("provider_failure");
-    const { id, status, progress } = parsed.data;
-    if (status === "pending" || status === "in_progress")
-      return {
-        id,
-        status: status === "pending" ? "queued" : "running",
-        ...(progress === undefined ? {} : { progress }),
-      };
-    if (status === "completed") return { id, status };
-    return { id, status: "failed" };
-  }
-  private async request(path: string, context: AdapterContext, body?: unknown): Promise<unknown> {
-    const signal = deadlineSignal(REQUEST_TIMEOUT_MS, context.signal);
-    const response = await this.fetch(path, context, signal, body);
-    return this.read(context, () =>
-      readBodyCapped(response, MAX_JSON_BYTES, signal).then((bytes) =>
-        JSON.parse(new TextDecoder().decode(bytes)),
-      ),
-    );
-  }
-  /** The finished video's bytes from OpenRouter itself, so the key never leaves its host. */
-  private async content(id: string, context: AdapterContext): Promise<Uint8Array> {
-    const signal = deadlineSignal(DOWNLOAD_TIMEOUT_MS, context.signal);
-    const response = await this.fetch(`/videos/${id}/content?index=0`, context, signal);
-    if (response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "video/mp4") {
-      // Not awaited: a cancel that never settles must not hold the error back.
-      void bestEffort("cancel media response", response.body?.cancel());
-      throw new MediaGenerationError("provider_failure");
-    }
-    return this.read(context, () => readBodyCapped(response, GENERATED_VIDEO_MAX_BYTES, signal));
-  }
-  private async fetch(
-    path: string,
-    context: AdapterContext,
-    signal: AbortSignal,
-    body?: unknown,
-  ): Promise<Response> {
-    context.signal.throwIfAborted();
-    return this.read(context, async () => {
-      const response = await (this.options.fetch ?? fetch)(`${this.baseUrl}${path}`, {
-        method: body ? "POST" : "GET",
-        headers: {
-          Authorization: `Bearer ${this.options.apiKey}`,
-          ...(body ? { "Content-Type": "application/json" } : {}),
-        },
-        body: body ? JSON.stringify(body) : undefined,
-        signal,
-        redirect: "error",
-      });
-      if (!response.ok) {
-        // Not awaited: a cancel that never settles must not hold the error back.
-        void bestEffort("cancel media response", response.body?.cancel());
-        throw mediaHttpError(response.status, body !== undefined);
-      }
-      return response;
-    });
-  }
-  /** Keeps cancellation, and turns every other failure into a sanitized media error. */
-  private async read<T>(context: AdapterContext, work: () => Promise<T>): Promise<T> {
-    try {
-      return await work();
-    } catch (error) {
-      context.signal.throwIfAborted();
-      if (error instanceof MediaGenerationError) throw error;
-      throw new MediaGenerationError(
-        error instanceof ResponseTooLargeError ? "output_limit" : "provider_failure",
-      );
-    }
   }
 }

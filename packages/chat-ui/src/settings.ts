@@ -2,7 +2,7 @@ import type {
   CredentialProviderConnection,
   CredentialProvidersStatus,
   MediaModelOption,
-  MediaModelsView,
+  MediaModelRoleView,
   ProviderConnectInput,
   ProviderGrant,
   ProviderSharing,
@@ -14,17 +14,17 @@ import { createMessagingLinkGuard, newBotLook, reseedBotLook } from "@rakazo/cor
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTimeout } from "./hooks.js";
 
-/** A server's image model can be absent from its chat catalog. Only save the ID the owner enters. */
-export function useImageModelPicker(media: MediaModelsView | undefined, enterLabel: string) {
+/** A server's media model can be absent from its chat catalog. Only save the ID the owner enters. */
+export function useMediaModelPicker(media: MediaModelRoleView | undefined, enterLabel: string) {
   const [editing, setEditing] = useState<string>();
   const [modelId, setModelId] = useState("");
-  const custom = media?.image.customConnections ?? [];
+  const custom = media?.customConnections ?? [];
   const connection = custom.find((entry) => entry.credentialId === editing);
   const trimmed = modelId.trim();
   const choice =
     connection && trimmed ? { ...connection, modelId: trimmed, label: trimmed } : undefined;
   const options: MediaModelOption[] = [
-    ...(media?.image.options ?? []),
+    ...(media?.options ?? []),
     ...custom.map((entry) => ({ ...entry, label: enterLabel, modelId: "" })),
   ];
   return {
@@ -34,7 +34,7 @@ export function useImageModelPicker(media: MediaModelsView | undefined, enterLab
     setModelId,
     choice,
     edit(credentialId: string) {
-      const selected = media?.image.selected;
+      const selected = media?.selected;
       setModelId(selected?.credentialId === credentialId ? selected.modelId : "");
       setEditing(credentialId);
     },
