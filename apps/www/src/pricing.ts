@@ -190,7 +190,10 @@ export const PRICING_COMPARISON = {
       hint: "A computer your bot can use to run code, edit files, and browse.",
       cells: [
         "Unlimited",
-        ...PUBLISHED_PLANS.map((plan) => ({ label: computerTime(plan), detail: COMPUTER_TIME_NOTE })),
+        ...PUBLISHED_PLANS.map((plan) => ({
+          label: computerTime(plan),
+          detail: COMPUTER_TIME_NOTE,
+        })),
       ],
     },
     { feature: "EU hosting", cells: ["Your choice", ...PUBLISHED_PLANS.map(() => true)] },
