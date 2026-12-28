@@ -570,7 +570,7 @@ export const areas = [
           "src/inbox/list-fields.contract",
         ],
         status: "partial",
-        gap: "Create lists, configure fields, and manage records in Workspace. Relations and history still require the web app.",
+        gap: "Workspace supports list fields, records, linked records and recent activity. Board view and record search still require the web app.",
       },
       {
         id: "dashboard",
