@@ -40,7 +40,7 @@ function mobileRoutes(folder = "") {
 /** Every place a client offers that the map must name, as `surface` and the place's id. */
 export function readInventory() {
   const overlay = "apps/web/src/pages/shell/shell-overlay-url.ts";
-  return {
+  const inventory = {
     web: [
       ...webRoutes(),
       ...listIn(overlay, /const SETTINGS_SECTIONS = \[([\s\S]*?)\]/, /"([\w-]+)"/g).map(
@@ -56,7 +56,9 @@ export function readInventory() {
       ).map((id) => `panel:${id}`),
     ],
     mobile: mobileRoutes(),
-    exact: [
+  };
+  if (existsSync(new URL("apps/exact/app.contract", repo))) {
+    inventory.exact = [
       ...listIn("apps/exact/app.contract", /^routes nav\n([\s\S]*?)\n\n/m, /^\s+(\w+)\s+"/gm).map(
         (id) => `route:${id}`,
       ),
@@ -65,8 +67,9 @@ export function readInventory() {
         /fn panes\(\): Pane\[\] = \[(.*)\]/,
         /Pane\(id="([\w-]+)"/g,
       ).map((id) => `pane:${id}`),
-    ],
-  };
+    ];
+  }
+  return inventory;
 }
 
 const fileRoots = { web: "apps/web/src/", mobile: "apps/mobile/app/", exact: "apps/exact/" };
@@ -91,7 +94,7 @@ export function findDrift(inventory, map = areas) {
       problems.push(`${feature.id}: a ${feature.status} feature says why in gap`);
     if ((feature.status === "done" || feature.status === "partial") && !feature.exact.length)
       problems.push(`${feature.id}: a ${feature.status} feature names where Exact has it`);
-    for (const surface of Object.keys(named)) {
+    for (const surface of Object.keys(inventory)) {
       for (const place of feature[surface]) {
         named[surface].add(place);
         if (!placeExists(surface, place, inventory[surface]))

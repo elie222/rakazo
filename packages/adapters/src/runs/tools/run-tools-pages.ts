@@ -89,6 +89,34 @@ function reachablePage(ctx: RunContext, pageId: string) {
   return { id: pageId, ...reachablePages(ctx) };
 }
 
+/** As many as the review screen loads at once. */
+const OPEN_COMMENTS_MAX = 40;
+
+/** What the page's owner sees open in its review on the current version, oldest first. */
+async function readOpenComments(
+  prisma: RunContext["deps"]["prisma"],
+  page: { id: string; currentVersion: number },
+  ownerId: string,
+) {
+  const rows = await prisma.pageComment.findMany({
+    where: { pageId: page.id, version: page.currentVersion, resolvedAt: null },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: OPEN_COMMENTS_MAX + 1,
+    select: { authorId: true, section: true, sectionOccurrence: true, body: true },
+  });
+  return {
+    openComments: rows
+      .slice(0, OPEN_COMMENTS_MAX)
+      .map(({ authorId, section, sectionOccurrence, body }) => ({
+        section,
+        ...(sectionOccurrence === null ? {} : { sectionOccurrence: sectionOccurrence + 1 }),
+        text: body,
+        byOwner: authorId === ownerId,
+      })),
+    ...(rows.length > OPEN_COMMENTS_MAX ? { moreOpenComments: true } : {}),
+  };
+}
+
 const PageListCursor = z.object({ pageId: Id, updatedAt: IsoDate });
 
 async function listPages(ctx: RunContext, args: Record<string, unknown>) {
@@ -403,13 +431,17 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     return { pageId: page.id, ...appIcon, ...(pin === undefined ? {} : { pinned: pin }) };
   }
   if (page && isReadOnlyPageLookup) {
-    const readerState = ctx.source?.nonOwnerMessagingRun
-      ? {}
-      : await runAsSystem("read the user's saved page values", () =>
-          readPageState(deps.prisma, page.id, ctx.run.userId),
+    const [readerState, review] = ctx.source?.nonOwnerMessagingRun
+      ? [{}, { openComments: [] }]
+      : await runAsSystem("read the user's saved page values and open comments", () =>
+          Promise.all([
+            readPageState(deps.prisma, page.id, run.userId),
+            readOpenComments(deps.prisma, page, run.userId),
+          ]),
         );
     recordOutsideText(ctx, current);
     if (Object.keys(readerState).length) recordOutsideText(ctx, readerState);
+    recordOutsideText(ctx, review.openComments);
     return {
       pageId: page.id,
       version: page.currentVersion,
@@ -417,6 +449,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       ...pageSharingHint(page.visibility),
       source: current,
       ...(Object.keys(readerState).length ? { readerState } : {}),
+      ...(review.openComments.length ? review : {}),
       ...(Object.keys(previousImages).length ? { images: Object.keys(previousImages) } : {}),
     };
   }

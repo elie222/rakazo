@@ -4,6 +4,7 @@ import { capturePnpm } from "./process.js";
 
 const BROWSER_INTERACTION = /\b(?:goto|click|fill|press|type|waitFor|expect)\s*\(/g;
 const TEST_CASE = /\btest\s*\(/g;
+const INTEGRATION_TEST_CASE = /\b(?:it|test)(?:\.(?:each|for|concurrent))?\s*\(/g;
 const MULTI_STEP_HELPER =
   /\b(?:signup|completeOnboarding|openUserSettings|openEmailSignIn|openBotPanel|createBot|sendMessage|sendComposerMessage|reload|captureScreenshot)\s*\(/g;
 const SUBMIT_ACTION = /press\(\s*["']Enter["']\s*\)/g;
@@ -129,4 +130,36 @@ export async function selectBalancedE2eShard(
   });
 
   return packShardSpecs(weighted, parsed.index, parsed.total).map(toPlaywrightSpecFilter);
+}
+
+/**
+ * Estimates relative runtime of a Vitest integration suite from test count and file length
+ * so multi-thousand-line suites (like journeys.test.ts) are spread across shards.
+ */
+export function estimateIntegrationSuiteWeight(source: string): number {
+  const tests = source.match(INTEGRATION_TEST_CASE)?.length ?? 0;
+  const lines = source.split("\n").length;
+  return Math.max(1, tests * 20 + Math.ceil(lines / 20));
+}
+
+/**
+ * Balances a list of integration suite paths across `shard` using LPT bin packing.
+ * Returns null when `shard` is invalid or there are fewer suites than shards, so the
+ * caller can fall back to Vitest's native sharding.
+ */
+export function selectBalancedIntegrationShard(
+  suites: readonly string[],
+  shard: string,
+  rootDir = process.cwd(),
+): string[] | null {
+  const parsed = parseShard(shard);
+  if (!parsed || suites.length < parsed.total) return null;
+
+  const weighted: WeightedSpec[] = [...suites].sort().map((file) => {
+    const abs = path.isAbsolute(file) ? file : path.join(rootDir, file);
+    const source = readFileSync(abs, "utf8");
+    return { file, weight: estimateIntegrationSuiteWeight(source) };
+  });
+
+  return packShardSpecs(weighted, parsed.index, parsed.total);
 }

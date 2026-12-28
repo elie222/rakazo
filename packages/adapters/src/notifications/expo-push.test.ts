@@ -1258,7 +1258,7 @@ describe("oversized Expo push answers", () => {
     const tokens = new MemoryPushTokenStore();
     await tokens.save("user-1", "ExponentPushToken[test]");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
-    return new ExpoPushProvider(tokens).send(
+    return new ExpoPushProvider(tokens, { retryDelaysMs: [0, 0] }).send(
       { kind: "completion", title: "done", body: "ok", botId: "b", threadId: "t" },
       notifyContext,
     );

@@ -852,6 +852,16 @@ export function isApprovalAskBlock(block: {
   );
 }
 
+export function continuesReceiptName(suffix: string): boolean {
+  return /^[\p{L}\p{N}]/u.test(suffix);
+}
+
+export const NATIVE_RECEIPT_LABELS = {
+  total: "Total",
+  buttonAmount: "On the button",
+  source: "Unverified page text",
+} as const;
+
 /**
  * A payment receipt's page lines, leaving out any the page named like one of the card's own rows
  * (`labels`, as the app words them), so merchant text never reads as the card's.
@@ -865,7 +875,7 @@ export function receiptItems<Item extends { name: string }>(
     const name = item.name.trim().toLocaleLowerCase();
     // "Total" and "Total due" pose as the card's row; "Totally Oats" doesn't.
     return !own.some(
-      (label) => name.startsWith(label) && !/^[\p{L}\p{N}]/u.test(name.slice(label.length)),
+      (label) => name.startsWith(label) && !continuesReceiptName(name.slice(label.length)),
     );
   });
 }

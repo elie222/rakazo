@@ -3,6 +3,7 @@ import {
   resolveSignupWalkthroughStep,
   SIGNUP_SURVEY_TEAM_SIZE_CHOICES,
   signupSurveyAnswers,
+  signupSurveySourceValue,
   signupWalkthrough,
 } from "./signup-survey.js";
 
@@ -57,5 +58,12 @@ describe("signup survey answers", () => {
     expect(signupWalkthrough("team-size", "personal").nextStep).toBe("source");
     expect(signupWalkthrough("source", "personal").prevStep).toBe("use");
     expect(signupWalkthrough("source", "work").prevStep).toBe("team-size");
+  });
+
+  it("resolves preset and custom other source answers", () => {
+    expect(signupSurveySourceValue(undefined, "Podcast")).toBe("");
+    expect(signupSurveySourceValue("youtube", "Podcast")).toBe("youtube");
+    expect(signupSurveySourceValue("other", "  A podcast  ")).toBe("A podcast");
+    expect(signupSurveySourceValue("other", "   ")).toBe("other");
   });
 });
