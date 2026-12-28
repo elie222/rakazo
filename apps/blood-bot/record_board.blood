@@ -1,0 +1,108 @@
+namespace bloodbot
+
+// Match collectionBoard in core, including the fallback for a retired grouping field.
+priv fn board_field(list:std.json.Value)->Option<u64> {
+    let views=get(list,"views")
+    let preferred=""
+    for i in 0..views.len() {
+        let view=views.at(i) ?? .Null
+        if field(view,"type")=="board" {preferred=field(view,"groupByFieldId");break}
+    }
+    let fields=get(list,"fields")
+    let first:Option<u64>=.None
+    for i in 0..fields.len() {
+        let col=fields.at(i) ?? .Null
+        if field(col,"type")!="select" {continue}
+        if field(col,"id")==preferred {return .Some(i)}
+        if first is .None {first=.Some(i)}
+    }
+    first
+}
+
+priv struct BoardLane {label:str, cards:Vec<u64>=[]}
+
+priv fn board_lanes(b:AppBrowser,col:std.json.Value)->Vec<BoardLane> {
+    let lanes:Vec<BoardLane>=[]
+    let options=get(col,"options")
+    let indices:Map<str,u64>=Map.new()
+    for j in 0..options.len() {
+        let option=options.at(j) ?? .Null
+        indices.insert(field(option,"id"),j)
+        lanes.push(BoardLane {label:field(option,"label")})
+    }
+    let id=field(col,"id")
+    for i in 0..b.rows.len() {
+        let choice=field(get(b.rows.at(i) ?? .Null,"values"),id)
+        let lane=indices.lookup(choice) ?? options.len()
+        if lane==lanes.len() {lanes.push(BoardLane {label:"Unassigned"})}
+        lanes[lane].cards.push(i)
+    }
+    let searching= !b.record_query.trim().is_empty()
+    if searching {lanes.retain {lane=> !lane.cards.is_empty()}}
+    move lanes
+}
+
+priv fn board_move(mut s:State,key:str)->bool {
+    let b=s.browser
+    if !b.board || b.form.active || field(b.selected,"spaceId")!=s.space {return false}
+    let i=std.num.parse_u64(std.text.strip_prefix(key,"record-move:${b.snapshot}:") ?? "") ?? {return false}
+    let item=b.rows.at(i) ?? {return false}
+    if field(item,"collectionId")!=field(b.selected,"id") || field(item,"spaceId")!=s.space {return false}
+    let group=board_field(b.selected) ?? {return false}
+    if !record_choices(get(b.selected,"fields").at(group) ?? .Null) {return false}
+    if !record_action(mut s,"record-edit:$i") {return false}
+    s.browser.form.picker=.Some(group)
+    s.browser.form.moving=true
+    true
+}
+
+priv fn record_board(mut v:ui.View<Msg>,t:Theme,b:AppBrowser,group:u64) {
+    let col=get(b.selected,"fields").at(group) ?? .Null
+    let fields=get(b.selected,"fields")
+    let summary=std.json.Value.Null
+    for i in 0..fields.len() {
+        let candidate=fields.at(i) ?? .Null
+        if i!=group && !(get(candidate,"primary").as_bool() ?? false) && field(candidate,"type")!="relation" {
+            summary=candidate.clone()
+            break
+        }
+    }
+    let lanes=board_lanes(b,col)
+    let count=if lanes.len()==3 {3u64} else {2u64}
+    let width=if count==3 {187.0} else {285.0}
+    let start=0u64
+    while start<lanes.len() {
+        let line=v.open_row_ix(start,ui.Box {gap:8.0})
+        for j in start..start+count {
+            if j>=lanes.len() {break}
+            let lane=lanes[j]
+            let column=v.open_col_ix(j,ui.Box {w:.Fixed(width),gap:8.0,pad:ui.Insets.all(8.0),style:fill(mut v,t.raised,12.0)})
+            let heading=v.open_row("heading",ui.Box {align:.Center})
+            text(mut v,"label",elide(mut v,lane.label,width-52.0,14.0),14.0,1,t.ink)
+            v.space()
+            text(mut v,"count","${lane.cards.len()}",13.0,0,t.muted)
+            v.end(move heading)
+            for i in lane.cards {
+                let item=b.rows.at(i) ?? .Null
+                let info=record_summary(b.selected,item)
+                let card=v.open_col_ix(i,ui.Box {gap:6.0,pad:ui.Insets.all(10.0),style:fill(mut v,t.bg,10.0)})
+                v.on_click(click("record-open:${b.snapshot}:$i","View ${info.title}"))
+                v.text_box("title",info.title,.Fill,.Hug,v.style(ui.Style {font:ui.Font.sized(15.0,1),color:.Some(t.ink)}))
+                let subtitle=record_value(summary,get(get(item,"values"),field(summary,"id")))
+                if !subtitle.is_empty() && subtitle!=info.title {text(mut v,"summary",elide(mut v,subtitle,width-40.0,13.0),13.0,0,t.muted)}
+                if !get(item,"archivedAt").is_null() {text(mut v,"deleted","Deleted",13.0,0,t.muted)}
+                else if editable_list(b.selected) {
+                    let actions=v.open_row("actions",ui.Box {align:.Center})
+                    icon(mut v,t,"record-edit:$i","Edit ${info.title}","pencil",false)
+                    v.space()
+                    if record_choices(col) {icon(mut v,t,"record-move:${b.snapshot}:$i","Move ${info.title}","arrow.left.arrow.right",false)}
+                    v.end(move actions)
+                }
+                v.end(move card)
+            }
+            v.end(move column)
+        }
+        v.end(move line)
+        start+=count
+    }
+}

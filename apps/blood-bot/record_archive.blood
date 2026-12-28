@@ -19,6 +19,7 @@ priv fn record_filters(mut v:ui.View<Msg>,b:AppBrowser,t:Theme) {
     let bar=v.open_row("filters",ui.Box {align:.Center,gap:8.0})
     v.field("query","Search records",b.record_query,spec(mut v,t),|move x:str| {Msg {key:"record-query",label:move x}})
     if !b.record_query.is_empty() {icon(mut v,t,"record-clear","Clear search","xmark.circle.fill",false)}
+    if board_field(b.selected) is .Some(_) {dialog_button(mut v,t,"record-board",if b.board {"List"} else {"Board"},true)}
     dialog_button(mut v,t,"record-deleted",if b.include_deleted {"Hide deleted"} else {"Show deleted"},true)
     v.end(move bar)
 }

@@ -45,6 +45,10 @@ Open a record to follow **Linked records** and see the ten most recent entries u
 ![Creating a list in Blood](../../docs/screenshots/native/blood-new-list.png)
 ![Editing a field in Blood](../../docs/screenshots/native/blood-schema.png)
 
+Choose **Board** on a list with a single-choice field. The board uses the saved grouping field or the first single-choice field. Choose the arrows on a card to move it. Search hides empty columns.
+
+![Packing checklist grouped by status](../../docs/screenshots/native/blood-board.png)
+
 Search within a list or add a record. To undo a deletion, choose **Show deleted**, open the deleted record and choose **Restore record**.
 
 ![Searching list records](../../docs/screenshots/native/blood-record-search.png)

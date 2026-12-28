@@ -9,7 +9,7 @@ priv struct AppBrowser {
     editor:ListEditor=ListEditor {}
     detail:RecordDetail=RecordDetail {}
     trail:Vec<RecordTarget>=[]
-    snapshot:u64=0, record_query:str="", include_deleted:bool=false
+    board:bool=false, snapshot:u64=0, record_query:str="", include_deleted:bool=false
     form:RecordForm=RecordForm {}
     calendar:CalendarForm=CalendarForm {}
     folder:str="inbox", saving:str=""
@@ -80,7 +80,12 @@ priv fn app_browser_action(mut s:State,key:str,data:std.json.Value)->bool {
     if s.browser.app.is_null() {return false}
     let id=field(s.browser.app,"id")
     if id=="collections" && key!="notices" && (s.browser.detail.serial!=0 || key.starts_with("record-open:")) {return detail_action(mut s,key)}
-    if id=="collections" && key=="record-clear" {return filter_records(mut s,"",s.browser.include_deleted)}
+    if id=="collections" && key=="record-board" {
+        if s.browser.form.active || board_field(s.browser.selected) is .None {return false}
+        s.browser.board= !s.browser.board
+        return true
+    }
+    if id=="collections" && key=="record-clear" && !s.browser.form.active {return filter_records(mut s,"",s.browser.include_deleted)}
     if id=="collections" && key=="record-deleted" {return filter_records(mut s,s.browser.record_query.clone(),!s.browser.include_deleted)}
     if id=="collections" && key.starts_with("list-") {return list_action(mut s,key,data)}
     if !s.browser.editor.page.is_empty() && key!="notices" && key!=s.browser.pending {return false}
@@ -176,7 +181,7 @@ priv fn app_browser_action(mut s:State,key:str,data:std.json.Value)->bool {
         s.open_path=move path
         return true
     }
-    if key=="workspace-back" {s.browser.selected=.Null;s.browser.record_query="";s.browser.include_deleted=false}
+    if key=="workspace-back" {s.browser.selected=.Null;s.browser.board=false;s.browser.record_query="";s.browser.include_deleted=false}
     else if key=="artifact-filter" {s.browser.bots_only= !s.browser.bots_only;s.browser.cursor=""}
     else if key=="artifact-next" {s.browser.cursor=s.browser.next.clone()}
     else if key=="artifact-first" {s.browser.cursor=""}
@@ -343,6 +348,7 @@ priv fn app_browser_view(mut v:ui.View<Msg>,s:State,t:Theme) {
     else if b.rows.is_null() {detail_text(mut v,t,"loading","Loading…")}
     else if b.rows.len()==0 && !b.record_query.trim().is_empty() {detail_text(mut v,t,"empty","No matching records")}
     else if b.rows.len()==0 {detail_text(mut v,t,"empty",match id {"artifacts"=>"No files","mail"=>"No messages","dashboard"=>"No requests","calendar"=>"No events in this period",_=>if b.selected.is_null() {"No lists"} else {"No records"}})}
+    else if b.board && board_field(b.selected) is .Some(group) {record_board(mut v,t,b,group)}
     else {for i in 0..b.rows.len() {workspace_row(mut v,t,b,i)}}
     if id=="artifacts" && b.selected.is_null() && s.browser.pending.is_empty() {
         if !b.cursor.is_empty() {button(mut v,t,"artifact-first","Newest files",false)}

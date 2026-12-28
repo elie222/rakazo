@@ -15,12 +15,28 @@ priv struct RecordSummary {title:str, details:str}
 priv fn record_summary(schema:std.json.Value,row:std.json.Value)->RecordSummary {
     let fields=get(schema,"fields")
     let title="Untitled"
+    let rank=4u64
+    let source=fields.len()
+    for i in 0..fields.len() {
+        let col=fields.at(i) ?? .Null
+        let id=field(col,"id")
+        let priority=if get(col,"primary").as_bool() ?? false {0u64} else if id=="title" {1u64} else if id=="name" {2u64} else if field(col,"type")=="text" {3u64} else {continue}
+        if priority>=rank {continue}
+        let raw=get(get(row,"values"),id)
+        if !raw.is_str() {continue}
+        let candidate=record_value(col,raw).trim()
+        if candidate.is_empty() {continue}
+        title=candidate.clone()
+        rank=priority
+        source=i
+        if rank==0 {break}
+    }
     let details=""
     for i in 0..fields.len() {
         let col=fields.at(i) ?? .Null
         let value=record_value(col,get(get(row,"values"),field(col,"id")))
         if value.is_empty() {continue}
-        if get(col,"primary").as_bool() ?? false {title=value.clone();continue}
+        if i==source {continue}
         if !details.is_empty() {details.push("\n")}
         details.push("${field(col,"name")}: $value")
     }
