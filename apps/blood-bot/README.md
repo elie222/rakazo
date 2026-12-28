@@ -38,6 +38,10 @@ Open **Mail** from the account menu. Choose **Compose** or open a thread to repl
 
 Choose **Lists** from the account menu, then **New list** to start with or without a Status field. Open **Fields** to rename a field, change choices or add a field. Existing relationships are preserved.
 
+Open a record to follow **Linked records** and see the ten most recent entries under **Activity**. Use **Back** to retrace links. Choose **Edit** on a list card to change a record.
+
+![Linked records and recent activity](../../docs/screenshots/native/blood-linked-records.png)
+
 ![Creating a list in Blood](../../docs/screenshots/native/blood-new-list.png)
 ![Editing a field in Blood](../../docs/screenshots/native/blood-schema.png)
 

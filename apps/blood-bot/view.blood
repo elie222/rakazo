@@ -370,6 +370,12 @@ priv fn update_dates(mut s: State) needs { std.sys.Clock } {
             s.browser.form.cells[i].text=std.time.format_date((std.time.local(ts) ?? std.time.utc(ts)).date)
         }
     }
+    let entries=s.browser.detail.entries
+    for i in 0..std.num.min(entries.len(),10u64) {
+        let item=entries.at(i) ?? .Null
+        let ts=std.time.parse_rfc3339(field(item,"occurredAt")) ?? {continue}
+        s.browser.dates.insert(field(item,"id"),std.time.format_civil(std.time.local(ts) ?? std.time.utc(ts),"%b %e, %Y"))
+    }
     if field(s.browser.app,"id")=="calendar" {
         let start=std.time.Timestamp {ns:s.browser.start}
         let end=std.time.Timestamp {ns:s.browser.start+CALENDAR_SPAN}

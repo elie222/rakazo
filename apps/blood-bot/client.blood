@@ -286,6 +286,7 @@ priv fn update(mut s: State, e: Event) -> bool {
     if action.starts_with("side-") {return side_action(mut s,action,data,e.status)}
     if action.starts_with("phones-") {return phone_response(mut s,action,e)}
     if action.starts_with("takeover-") {return takeover_action(mut s,action,data,e.status)}
+    if action.starts_with("record-read:") {return record_response(mut s,action,data,e.status)}
     if action.starts_with("mail-boxes:") || action.starts_with("mail-sent:") {return mail_result(mut s,action,data,e.status)}
     if action == "bye" { return false }
     if action == "reconnect" {
