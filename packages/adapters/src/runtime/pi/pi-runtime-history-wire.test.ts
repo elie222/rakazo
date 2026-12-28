@@ -391,7 +391,9 @@ describe("history on the wire", () => {
       ],
       // update_bot is a deferred built-in, reached through find_tool and use_tool;
       // save_page is not offered to this run at all.
-      tools: [{ name: "update_bot", description: "Update a bot.", inputSchema: { type: "object" } }],
+      tools: [
+        { name: "update_bot", description: "Update a bot.", inputSchema: { type: "object" } },
+      ],
     });
     const listed = body.tools?.map((tool) => tool.function.name);
     expect(listed).toContain("use_tool");
