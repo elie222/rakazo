@@ -8,3 +8,15 @@ export function chooseSpaceId(
   if (preferred && spaces.some((space) => space.id === preferred)) return preferred;
   return spaces[0]?.id ?? "";
 }
+
+/** Bind a request to the selected Space and, for long-lived clients, the signed-in account. */
+export function spaceRequestHeaders(
+  headers: Headers,
+  spaceId?: string | null,
+  expectedUserId?: string,
+) {
+  if (expectedUserId !== undefined) headers.set("x-rakazo-expected-user-id", expectedUserId);
+  if (spaceId) headers.set("x-rakazo-space-id", spaceId);
+  else headers.delete("x-rakazo-space-id");
+  return headers;
+}
