@@ -12,7 +12,7 @@ priv struct Draft {
 priv struct State {
     mail_drafts:Map<str,MailDraft>=Map.new()
     reading:Reading=Reading {}, last_spoken:str="", focused:bool=false
-    call:LiveCall=LiveCall {}
+    call:LiveCall=LiveCall {}, chat_id:str=""
     dictation:Dictation=Dictation {}, voice_policy:std.json.Value=.Null
     side:SideChat=SideChat {}, side_drafts:Map<str,str>=Map.new()
     approval_modes:std.json.Value = .Null

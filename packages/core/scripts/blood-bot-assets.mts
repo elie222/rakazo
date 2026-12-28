@@ -31,6 +31,8 @@ import {
   shippedBotAvatarShapePath,
 } from "../src/avatars/bot-avatar-shapes.ts";
 import { illustratedAvatar } from "../src/avatars/illustrated-avatar.ts";
+import { CALL_CLIENT_NONCE_PREFIX } from "../src/calls/call-nonce.ts";
+import { ENDPOINT_SILENCE_MS } from "../src/calls/voice-timing.ts";
 import { humanizeToolName } from "../src/integrations/app-catalog.ts";
 import {
   awayModeChoices,
@@ -101,6 +103,8 @@ const includedSelection = voiceProviderSelection(
 await writeFile(
   `${process.argv[2]}/voice.json`,
   JSON.stringify({
+    callNoncePrefix: CALL_CLIENT_NONCE_PREFIX,
+    endpointSilenceMs: ENDPOINT_SILENCE_MS,
     includedProvider: INCLUDED_VOICE,
     includedSelection,
     connect: Object.fromEntries(connect),

@@ -33,6 +33,7 @@ priv fn call_write(mut c:CallPipe,line:str)->bool {
 
 priv fn call_feed(mut s:State,device:bool,mut pending:Vec<u8>,bytes:[u8])->bool {
     let changed=false
+    let session=s.call.session
     for byte in bytes {
         if byte!=10 {
             if pending.len()>=65536 {return call_error(mut s)}
@@ -43,7 +44,7 @@ priv fn call_feed(mut s:State,device:bool,mut pending:Vec<u8>,bytes:[u8])->bool 
         pending.clear()
         if device {if call_device(mut s,line) {changed=true}}
         else if call_event(mut s,line) {changed=true}
-        if s.call.session==0 || (!device && s.call.stage=="ending") {break}
+        if s.call.session!=session || (!device && s.call.stage=="ending") {break}
     }
     changed
 }
@@ -62,18 +63,19 @@ priv fn call_exchange(mut s:State,mut c:CallPipe)->bool {
         }
         if buf.len()==0 {return call_error(mut s)}
         if call_feed(mut s,c.device,mut c.line,buf.view_of()) {changed=true}
-        if s.call.session==0 || (!c.device && s.call.stage=="ending") {break}
+        if s.call.session!=c.session || (!c.device && s.call.stage=="ending") {break}
     }
     changed
 }
 
 priv fn call_tick(mut s:State)->bool {
     if s.call.session==0 {return false}
-    if !call_current(s) {s.call=LiveCall {};return true}
+    if !call_current(s) {return call_finish(mut s,"")}
     if s.call.deadline!=0 && s.now>=s.call.deadline {
         if s.call.stage=="ending" {return call_finish(mut s,"")}
         return call_error(mut s)
     }
+    if s.call.stage=="turn" {return turn_tick(mut s)}
     false
 }
 
@@ -102,7 +104,7 @@ priv fn call_pump(mut s:State,mut pipes:Vec<CallPipe>,base:str,token:str)->bool 
         let audio=s.call.stage=="device"
         let origin=if s.cloud {s.origin.clone()} else {base.clone()}
         if token.is_empty() || origin.is_empty() || server_origin(origin)!=origin {return call_error(mut s)}
-        let .Some(c)=call_launch(s.call.session,audio) else {return call_finish(mut s,"Live calls are unavailable in this build.")}
+        let .Some(c)=call_launch(s.call.session,audio) else {if s.call.turn.available {return turn_offer(mut s)};return call_finish(mut s,"Live calls are unavailable in this build.")}
         // The bearer is written once to a private pipe, never stored in the view or command line.
         let locale=field(s.settings.me,"locale")
         let start=if audio {"start"} else {"{\"type\":\"start\",\"origin\":${quote(origin)},\"botId\":${quote(s.bot)},\"spaceId\":${quote(s.space)},\"token\":${quote(token)},\"language\":${quote(if locale.is_empty() {"en"} else {locale})}}"}

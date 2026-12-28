@@ -113,6 +113,11 @@ priv fn reading_response(mut s:State,e:Event)->bool {
         s.reading.recipient=recipient.clone()
         return true
     }
+    reading_prepare(mut s)
+    true
+}
+
+priv fn reading_prepare(mut s:State) {
     // The server may summarize through a model when preparation has a bot ID.
     // Only the speech provider was approved. Apply the bot ID at synthesis.
     let args="\"text\":${quote(s.reading.text)}"
@@ -121,7 +126,6 @@ priv fn reading_response(mut s:State,e:Event)->bool {
         args.push(",\"voiceId\":${get(bot,"voiceId").encode()}")
     }
     reading_request(mut s,"prepare","/rpc/voice/prepare",args)
-    true
 }
 
 priv fn read_message(mut s:State,id:str)->bool {

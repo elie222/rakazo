@@ -102,6 +102,7 @@ priv fn open_thread(mut s:State,id:str,side:str) {
     let draft = s.drafts.remove(draft_key(id,side)) ?? Draft {}
     if s.side.id.is_empty() && side.is_empty() {switch_history(mut s,id)}
     else {clear_history(mut s)}
+    s.chat_id=""
     s.side=SideChat {id:side.clone()}
     s.dictation=Dictation {}
     s.reading=Reading {}
@@ -487,6 +488,8 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.failed = if status == "failed" { field(run, "id") } else { "" }
         s.retryable = get(run, "retryable").as_bool() ?? false
         if !s.busy { s.replies.clear() }
+        s.chat_id=field(data,"threadId")
+        turn_reply(mut s,data)
         read_reply(mut s)
         if !s.connected {
             s.connected = true
@@ -579,6 +582,10 @@ priv fn update(mut s: State, e: Event) -> bool {
         let seq = get(data, "seq").as_i64() ?? -1
         if kind == "heartbeat" || seq <= s.cursor { return false }
         s.cursor = seq
+        if s.call.stage=="turn" && kind=="thread.call.ended" && field(get(data,"payload"),"callId")==s.call.turn.id {
+            s.call.turn.sent=false
+            return call_finish(mut s,"")
+        }
         if kind == "thread.progress" { progress(mut s, data) }
         else if kind == "run.started" { s.busy = true }
         else if kind == "thread.message.created" {
@@ -592,6 +599,7 @@ priv fn update(mut s: State, e: Event) -> bool {
             refresh(mut s)
         }
         else if kind == "thread.cleared" {
+            if s.call.stage=="turn" {let _=call_finish(mut s,"")}
             clear_history(mut s)
             refresh(mut s)
             rpc(mut s, "list", "spaces/list", "")

@@ -223,7 +223,7 @@ priv fn chat(mut v: ui.View<Msg>, s: State, t: Theme) {
     let actions=v.open_row("actions",ui.Box {align:.Center,pad:ui.Insets.xy(20.0,8.0)})
     if !side {glass_icon(mut v,s,t,"sidebar","Show sidebar","sidebar.left")}
     v.space()
-    if !s.reading.id.is_empty() {
+    if s.call.session==0 && !s.reading.id.is_empty() {
         if width>630.0 && s.reading.recipient.is_null() {text(mut v,"speaking",if s.reading.clip.is_empty() {"Preparing…"} else {"Reading aloud"},13.0,0,t.muted)}
         icon(mut v,t,"stop-reading","Stop reading","stop.circle",false)
     }
@@ -275,7 +275,7 @@ priv fn chat(mut v: ui.View<Msg>, s: State, t: Theme) {
         }
         v.end(move people)
     }
-    if s.dictation.active {
+    if s.call.session==0 && s.dictation.active {
         let listening=v.open_row("dictation",ui.Box {align:.Center,gap:8.0,pad:ui.Insets.xy(12.0,6.0),style:fill(mut v,t.raised,15.0)})
         v.system_symbol("wave","waveform",18.0,16.0,1,.Color {color:t.ink})
         let status=if s.dictation.stopping {"Finishing dictation…"} else if s.dictation.text.is_empty() {"Listening…"} else {s.dictation.text.clone()}
@@ -294,7 +294,7 @@ priv fn chat(mut v: ui.View<Msg>, s: State, t: Theme) {
     v.on_key(.Enter,ui.Mods {cmd:!s.settings.send_enter},click("send","Send"))
     if s.members.len()>0 && s.mention.is_empty() {icon(mut v,t,"mentions","Mention a bot","at",false)}
     if !s.dictation.active {icon(mut v,t,"dictate","Dictate","mic",false)}
-    if s.dictation.active {
+    if s.call.session==0 && s.dictation.active {
         if !s.dictation.stopping {icon(mut v,t,"dictation-stop","Finish dictation","stop.fill",true)}
     } else if s.busy { icon(mut v, t, "stop", "Stop", "stop.fill", true) }
     else { icon(mut v, t, "send", "Send", "arrow.up", !s.draft.is_empty() || !s.attachment.is_empty()) }

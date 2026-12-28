@@ -23,7 +23,13 @@ priv fn drive(mut d: Driver, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut s: Sta
     d.sequence += 1
     d.changed = true
     if get(data, "quit").as_bool() ?? false { return false }
-    if get(data,"commands").as_bool() ?? false {
+    if get(data,"fallback").as_bool() ?? false {
+        if s.call.stage=="prompt" {
+            s.call.stage="connecting"
+            let _=call_error(mut s)
+            w.invalidate()
+        }
+    } else if get(data,"commands").as_bool() ?? false {
         w.input_with(mut s,.Key { key:.Char {ch:'k'},mods:ui.Mods {cmd:true} },draw,on)
     } else if !field(data, "shot").is_empty() {
         d.shot = field(data, "shot")
@@ -142,17 +148,30 @@ priv fn driver_close(mut d: Driver) needs { ui.WindowHost } { if d.watch is .Som
 
 // Exercise the transcript protocol without touching the tester's microphone.
 priv fn driver_speech(mut s:State,mut speech:Vec<SpeechChild>)->bool needs {std.sys.Fs,std.sys.Process} {
+    if s.call.stage=="turn" && (s.call.turn.sent || !s.dictation.active) {return false}
     if !s.dictation.active || (!s.dictation.stopping && !s.dictation.text.is_empty()) {return false}
+    if s.call.stage=="turn" && !s.dictation.stopping {
+        return dictation_feed(mut s,std.bytes.of_str("{\"type\":\"result\",\"text\":\"Which trail follows the river?\"}\n").view_of())
+    }
     let bytes=std.bytes.of_str(if s.dictation.stopping {"{\"type\":\"end\"}\n"} else {"{\"type\":\"result\",\"text\":\"A dictated draft\"}\n"})
     dictation_feed(mut s,bytes.view_of())
 }
 
 priv fn driver_reading(mut s:State,mut speakers:Vec<Speaker>)->bool needs {std.sys.Fs,std.sys.Process} {
+    if s.call.stage=="turn" && !s.reading.clip.is_empty() {
+        let session=s.reading.session
+        return reading_finished(mut s,session,true)
+    }
     false
 }
 
 // Keep the disposable UI runner silent, even if a developer has a configured microphone.
 priv fn driver_call_rpc(mut s:State,path:str,args:str) {
+    if s.call.turn.selected {
+        let key=s.call.request.clone()
+        rpc(mut s,key,path,args)
+        return
+    }
     let value=if path=="voice/status" {r#"{"json":{"ready":true,"realtime":true}}"#}
     else if path=="aiConsent/status" && s.call.phase!="granted" {
         r#"{"json":{"scope":"test","version":"1","recipients":[{"use":"voice","key":"test","name":"Demo Voice","allowed":false,"detail":"Receives your microphone audio and messages to respond during the call."}]}}"#
