@@ -17,6 +17,7 @@ import {
   selectVoiceProvider,
   voiceConnectionForm,
   voiceConnectionInput,
+  voiceListInput,
   voiceProviderSelection,
   voiceUsesServerEndpoint,
 } from "@rakazo/contracts";
@@ -98,8 +99,9 @@ export function VoiceSettingsOverlay({
     const provider = selectVoiceProvider(catalog, status, credentials);
     const credential = credentials.find((entry) => entry.provider === provider);
     const voices = credential
-      ? (queryClient.getQueryData(queries.voice.voices.queryKey({ input: { provider, scope } })) ??
-        [])
+      ? (queryClient.getQueryData(
+          queries.voice.voices.queryKey({ input: voiceListInput(catalog, provider, scope, true) }),
+        ) ?? [])
       : [];
     return { catalog, credentials, status, provider, credential, voices };
   });
@@ -117,6 +119,9 @@ export function VoiceSettingsOverlay({
   const [provider, setProvider] = useState(cached?.provider ?? "");
   // The provider being edited, read by loads that finish after the user picked another one.
   const providerRef = useRef(provider);
+  const [standardOnly, setStandardOnly] = useState(true);
+  // Read by loads that started before the switch was flipped.
+  const standardOnlyRef = useRef(standardOnly);
   // Each list remembers its provider, so one provider's voices never show under another.
   const [voiceList, setVoiceList] = useState<{ provider: string; voices: VoiceInfo[] }>({
     provider: cached?.provider ?? "",
@@ -209,6 +214,7 @@ export function VoiceSettingsOverlay({
     nextProvider: string,
     nextCredentials: VoiceCredential[],
     keepForm = false,
+    nextCatalog = catalog,
   ) {
     const request = ++voicesRequest.current;
     const cred = nextCredentials.find((entry) => entry.provider === nextProvider);
@@ -233,7 +239,7 @@ export function VoiceSettingsOverlay({
     return queryClient
       .fetchQuery(
         queries.voice.voices.queryOptions({
-          input: { provider: nextProvider, scope },
+          input: voiceListInput(nextCatalog, nextProvider, scope, standardOnlyRef.current),
           staleTime: 0,
         }),
       )
@@ -275,7 +281,7 @@ export function VoiceSettingsOverlay({
     setCatalog(nextCatalog);
     setCredentials(nextCredentials);
     setStatus(nextStatus);
-    await showProvider(selected, nextCredentials, keepForm && selected === current);
+    await showProvider(selected, nextCredentials, keepForm && selected === current, nextCatalog);
   }
 
   async function chooseProvider(nextProvider: string) {
@@ -326,7 +332,18 @@ export function VoiceSettingsOverlay({
   const hiddenSelfHosted =
     !catalog.some((entry) => entry.id === OPENAI_COMPATIBLE_PROVIDER_ID) &&
     credentials.some((entry) => entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID);
-  const { choices: voiceOptions, rememberVoice } = useVoiceChoices(voices, provider, voiceId);
+  const { choices: voiceOptions, rememberVoice } = useVoiceChoices(
+    voices,
+    provider,
+    voiceId,
+    // The filter can hide the saved voice, whose id would otherwise show as its name.
+    standardOnly &&
+      selected?.standardVoices &&
+      selected.voiceLookup &&
+      credential?.voiceId === voiceId
+      ? () => rpc.voice.lookupVoice({ scope, provider, voiceId })
+      : undefined,
+  );
 
   const selfHosted = voiceUsesServerEndpoint(selected);
   // A provider that lists its models lists each model's voices, so typing is the way out only
@@ -475,13 +492,13 @@ export function VoiceSettingsOverlay({
     return chooseVoice(voice.id);
   }
 
-  /** The server moved the voice to one the new model has; show it with the new model's voices. */
-  async function showSavedModelVoices(providerId: string) {
+  /** Lists the voices again after a model or filter change; a newer read drops this answer. */
+  async function reloadVoices(providerId: string) {
     const request = ++voicesRequest.current;
     try {
       const listed = await queryClient.fetchQuery(
         queries.voice.voices.queryOptions({
-          input: { provider: providerId, scope },
+          input: voiceListInput(catalog, providerId, scope, standardOnlyRef.current),
           staleTime: 0,
         }),
       );
@@ -493,6 +510,15 @@ export function VoiceSettingsOverlay({
         setError(errorText(err, t`Could not load voice settings`));
       }
     }
+  }
+
+  function filterVoices(next: boolean) {
+    const current = voices.find((voice) => voice.id === voiceId);
+    if (current) rememberVoice(current);
+    standardOnlyRef.current = next;
+    setStandardOnly(next);
+    setError(null);
+    void reloadVoices(provider);
   }
 
   async function saveSpeechModel(value = speechModel) {
@@ -508,7 +534,7 @@ export function VoiceSettingsOverlay({
     speechModelSave.current = null;
     if (!saved) return;
     setSpeechModel(saved.speechModel);
-    if (selected.speechModels) await showSavedModelVoices(selected.id);
+    if (selected.speechModels) await reloadVoices(selected.id);
   }
 
   async function saveCallModel(realtimeModel: string) {
@@ -517,7 +543,7 @@ export function VoiceSettingsOverlay({
       rpc.voice.setRealtimeModel({ scope, provider: selected.id, realtimeModel }),
       t`Could not save that call model`,
     );
-    if (saved) await showSavedModelVoices(selected.id);
+    if (saved) await reloadVoices(selected.id);
   }
 
   async function saveModel(
@@ -840,6 +866,14 @@ export function VoiceSettingsOverlay({
               value={credential.realtimeModel}
               disabled={busy}
               onChange={(next) => void saveCallModel(next)}
+            />
+          ) : null}
+          {credential && selected?.standardVoices ? (
+            <SettingsSwitchRow
+              label={t`Standard voices only`}
+              checked={standardOnly}
+              disabled={busy}
+              onCheckedChange={filterVoices}
             />
           ) : null}
           {selected && credential ? (
