@@ -380,4 +380,60 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
       expect(other.openRequests).toEqual([]);
     });
   });
+
+  it("sends a running helper's tool question after it leaves the loaded page", async () => {
+    await runAsTenant(actor, async () => {
+      const { threadId } = await resolveThreadTarget(prisma, actor, { groupId });
+      const helperThread = await resolveThreadTarget(prisma, actor, { botId });
+      const last = await prisma.message.aggregate({ where: { threadId }, _max: { seq: true } });
+      const seq = (last._max.seq ?? 0) + 1;
+      const source = await prisma.message.create({
+        data: { threadId, role: "user", seq, blocks: [{ kind: "text", text: "Check the plan" }] },
+      });
+      const scope = { spaceId, userId, botId, threadId: helperThread.threadId };
+      const task = await prisma.task.create({
+        data: { ...scope, prompt: "Check the plan", status: "running" },
+      });
+      const helper = await prisma.run.create({
+        data: {
+          ...scope,
+          taskId: task.id,
+          status: "running",
+          trigger: "helper",
+          sourceMessageId: source.id,
+        },
+      });
+      const question = await prisma.message.create({
+        data: {
+          threadId,
+          botId,
+          role: "bot",
+          runId: helper.id,
+          seq: seq + 1,
+          blocks: [
+            {
+              kind: "tool_question",
+              question: { source: "Gateway", message: "Approve?", fields: [] },
+              status: "pending",
+              expiresAt: new Date(Date.now() + 60_000).toISOString(),
+              publicKey: "key",
+            },
+          ],
+        },
+      });
+      await prisma.message.createMany({
+        data: Array.from({ length: 60 }, (_, index) => ({
+          threadId,
+          role: "user",
+          seq: seq + 2 + index,
+          blocks: [{ kind: "text", text: `Note ${index}` }],
+        })),
+      });
+
+      const target = await resolveThreadTarget(prisma, actor, { groupId });
+      const snapshot = await threadSnapshot({ prisma }, target, userId);
+      expect(snapshot.messages.map((message) => message.id)).not.toContain(question.id);
+      expect(snapshot.openRequests?.map((message) => message.id)).toContain(question.id);
+    });
+  });
 });
