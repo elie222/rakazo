@@ -1,4 +1,6 @@
 import { randomBytes } from "node:crypto";
+import type { MailListThreadsInput } from "@rakazo/adapter-kit";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -309,7 +311,76 @@ describePostgres("BotMailProvider & mail schema (PostgreSQL)", () => {
     const inbox = await runAsTenant(owner, () =>
       provider.listThreads(owner, { mailboxId: bot.id, folder: "inbox" }),
     );
-    expect(inbox).toHaveLength(1);
-    expect(inbox[0]?.unread).toBe(true);
+    expect(inbox.threads).toHaveLength(1);
+    expect(inbox.threads[0]?.unread).toBe(true);
+  });
+
+  it("pages every folder, label and search to the end when conversations share a timestamp", async () => {
+    const owner = await signup("paging");
+    const { bot } = await createBotWithEmail(owner, "PagingBot");
+    const provider = new BotMailProvider({ prisma, inboundEmailDomain: DOMAIN });
+    const label = await system.emailLabel.create({
+      data: { spaceId: owner.spaceId, botId: bot.id, name: "Paged" },
+    });
+    const at = new Date("2026-01-01T10:00:00Z");
+    const seed = (kind: string, state: { sent?: boolean; readAt?: Date; archivedAt?: Date }) =>
+      Promise.all(
+        Array.from({ length: 5 }, (_, index) =>
+          system.botEmailMessage.create({
+            data: {
+              spaceId: owner.spaceId,
+              botId: bot.id,
+              key: `${kind}-${index}-${suffix}`,
+              fromAddress: "dana@ext.test",
+              fromName: "Dana",
+              verified: true,
+              to: [],
+              cc: [],
+              subject: `${kind} ${index}`,
+              text: "Body",
+              receivedAt: at,
+              ...state,
+              ...(kind === "archived" ? { labels: { create: { labelId: label.id } } } : {}),
+            },
+          }),
+        ),
+      ).then((rows) => rows.map((row) => row.id).sort());
+    const unread = await seed("unread", {});
+    const read = await seed("read", { readAt: at });
+    const sent = await seed("sent", { sent: true, readAt: at });
+    const archived = await seed("archived", { readAt: at, archivedAt: at });
+
+    const list = (input: Omit<MailListThreadsInput, "mailboxId">) =>
+      runAsTenant(owner, () => provider.listThreads(owner, { mailboxId: bot.id, ...input }));
+    const walk = async (input: Omit<MailListThreadsInput, "mailboxId">) => {
+      const ids: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await list({ ...input, limit: 2, cursor });
+        ids.push(...page.threads.map((thread) => thread.id));
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor && ids.length <= 20);
+      return ids.sort();
+    };
+    expect(await walk({ folder: "inbox" })).toEqual([...unread, ...read].sort());
+    expect(await walk({ folder: "unread" })).toEqual(unread);
+    expect(await walk({ folder: "sent" })).toEqual(sent);
+    expect(await walk({ folder: "archived" })).toEqual(archived);
+    expect(await walk({ folder: "inbox", labelId: label.id })).toEqual(archived);
+    expect(await walk({ folder: "inbox", search: "unread" })).toEqual(unread);
+
+    // Archiving everything on the first page, the row the cursor stopped at included, moves nothing.
+    const first = await list({ folder: "unread", limit: 2 });
+    const seen = first.threads.map((thread) => thread.id);
+    await system.botEmailMessage.updateMany({
+      where: { id: { in: seen } },
+      data: { archivedAt: at },
+    });
+    const rest = await list({ folder: "unread", cursor: first.nextCursor! });
+    expect(rest.threads.map((thread) => thread.id).sort()).toEqual(
+      unread.filter((id) => !seen.includes(id)),
+    );
+    expect(rest.nextCursor).toBeNull();
+    await expect(list({ folder: "inbox", cursor: "not-a-cursor" })).rejects.toThrow(ClientError);
   });
 });

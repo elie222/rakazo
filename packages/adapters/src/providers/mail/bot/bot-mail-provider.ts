@@ -9,11 +9,12 @@ import type {
   MailProvider,
   MailSendResult,
   MailThreadDetail,
+  MailThreadPage,
   MailThreadStateInput,
   MailThreadSummary,
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
-import { BotEmailRecipientSchema } from "@rakazo/contracts";
+import { BotEmailRecipientSchema, Id } from "@rakazo/contracts";
 import { ClientError, matchesSearchQuery, redactSecrets } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -25,6 +26,7 @@ import {
   storedEmailAttachments,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import * as z from "zod";
 import {
   BOT_EMAIL_SEND_RECIPIENTS_MAX,
   BOT_EMAIL_SEND_TEXT_MAX_CHARS,
@@ -47,6 +49,25 @@ type BotMailProviderDeps = {
   email?: TransactionalEmailProvider;
   inboundEmailDomain?: string;
 };
+
+/** Where a page of conversations stopped, in the order `listThreads` reads them. */
+const ThreadCursorSchema = z.object({
+  lastMessageAt: z.iso.datetime(),
+  botId: Id,
+  threadId: Id,
+});
+
+function encodeThreadCursor(cursor: z.infer<typeof ThreadCursorSchema>): string {
+  return Buffer.from(JSON.stringify(cursor)).toString("base64url");
+}
+
+function decodeThreadCursor(value: string) {
+  try {
+    return ThreadCursorSchema.parse(JSON.parse(Buffer.from(value, "base64url").toString("utf8")));
+  } catch {
+    throw new ClientError("BAD_REQUEST", "Invalid mail cursor");
+  }
+}
 
 type BotEmailRow = {
   id: string;
@@ -127,7 +148,7 @@ function snippetOf(text: string): string {
 /** Group flat BotEmailMessage rows into sorted MailThreadSummary items and filter by folder/label. */
 export function groupRowsIntoThreadSummaries(
   rows: readonly BotEmailRow[],
-  options: { folder: MailFolder; labelId?: string; limit?: number },
+  options: { folder: MailFolder; labelId?: string },
 ): MailThreadSummary[] {
   const byThread = new Map<string, BotEmailRow[]>();
   for (const row of rows) {
@@ -186,8 +207,7 @@ export function groupRowsIntoThreadSummaries(
     });
   }
 
-  summaries.sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt));
-  return summaries.slice(0, options.limit ?? DEFAULT_THREAD_LIMIT);
+  return summaries.sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt));
 }
 
 type SendBotEmailErrorCode =
@@ -513,7 +533,7 @@ export class BotMailProvider implements MailProvider {
       }));
   }
 
-  async listThreads(actor: MailActor, input: MailListThreadsInput): Promise<MailThreadSummary[]> {
+  async listThreads(actor: MailActor, input: MailListThreadsInput): Promise<MailThreadPage> {
     let botIds: string[];
     if (input.mailboxId) {
       const bot = await this.requireOwnedBot(actor, input.mailboxId);
@@ -522,12 +542,13 @@ export class BotMailProvider implements MailProvider {
       const mailboxes = await this.listMailboxes(actor);
       botIds = mailboxes.map((m) => m.id);
     }
-    if (botIds.length === 0) return [];
+    const cursor = input.cursor ? decodeThreadCursor(input.cursor) : undefined;
+    if (botIds.length === 0) return { threads: [], nextCursor: null };
 
     const limit = input.limit ?? DEFAULT_THREAD_LIMIT;
     const searchText = input.search?.trim();
 
-    let matchedPairs: Array<{ botId: string; threadId: string }>;
+    let searchFilter = Prisma.empty;
     if (searchText) {
       const search = await buildBotEmailSearchQuery(this.deps.prisma, actor.spaceId, searchText);
       const candidates = await this.deps.prisma.botEmailMessage.findMany({
@@ -536,7 +557,7 @@ export class BotMailProvider implements MailProvider {
           botId: { in: botIds },
           ...search.where,
         },
-        orderBy: { receivedAt: "desc" },
+        orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
         take: MAX_THREAD_SCAN_MESSAGES,
         select: {
           id: true,
@@ -551,46 +572,51 @@ export class BotMailProvider implements MailProvider {
       const matchingCandidates = search.check
         ? candidates.filter((row) => botEmailMatchesQuery(row, searchText))
         : candidates;
-      const seen = new Set<string>();
-      matchedPairs = [];
-      for (const row of matchingCandidates) {
-        const threadId = effectiveThreadId(row);
-        const key = `${row.botId}:${threadId}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        matchedPairs.push({ botId: row.botId, threadId });
-      }
-    } else {
-      const havingClause = input.labelId
-        ? Prisma.sql`BOOL_OR(EXISTS (
+      if (matchingCandidates.length === 0) return { threads: [], nextCursor: null };
+      const matches = matchingCandidates.map(
+        (row) => Prisma.sql`(${row.botId}, ${effectiveThreadId(row)})`,
+      );
+      searchFilter = Prisma.sql`AND (m."botId", COALESCE(m."threadId", m.id)) IN (${Prisma.join(matches)})`;
+    }
+
+    const havingClause = input.labelId
+      ? Prisma.sql`BOOL_OR(EXISTS (
             SELECT 1 FROM "bot_email_message_labels" ml
             WHERE ml."messageId" = m.id AND ml."labelId" = ${input.labelId}
           ))`
-        : input.folder === "sent"
-          ? Prisma.sql`BOOL_OR(m.sent)`
-          : input.folder === "archived"
-            ? Prisma.sql`BOOL_AND(m."archivedAt" IS NOT NULL)`
-            : input.folder === "unread"
-              ? Prisma.sql`BOOL_OR(NOT m.sent AND m."readAt" IS NULL AND m."archivedAt" IS NULL)`
-              : Prisma.sql`BOOL_OR(NOT m.sent AND m."archivedAt" IS NULL)`;
+      : input.folder === "sent"
+        ? Prisma.sql`BOOL_OR(m.sent)`
+        : input.folder === "archived"
+          ? Prisma.sql`BOOL_AND(m."archivedAt" IS NOT NULL)`
+          : input.folder === "unread"
+            ? Prisma.sql`BOOL_OR(NOT m.sent AND m."readAt" IS NULL AND m."archivedAt" IS NULL)`
+            : Prisma.sql`BOOL_OR(NOT m.sent AND m."archivedAt" IS NULL)`;
+    const cursorFilter = cursor
+      ? Prisma.sql`AND (MAX(m."receivedAt"), m."botId", COALESCE(m."threadId", m.id))
+          < (${new Date(cursor.lastMessageAt)}, ${cursor.botId}, ${cursor.threadId})`
+      : Prisma.empty;
 
-      matchedPairs = await this.deps.prisma.$queryRaw<Array<{ botId: string; threadId: string }>>(
-        Prisma.sql`
+    const found = await this.deps.prisma.$queryRaw<
+      Array<{ botId: string; threadId: string; lastMessageAt: Date }>
+    >(
+      Prisma.sql`
           SELECT
             m."botId" AS "botId",
-            COALESCE(m."threadId", m.id) AS "threadId"
+            COALESCE(m."threadId", m.id) AS "threadId",
+            MAX(m."receivedAt") AS "lastMessageAt"
           FROM "bot_email_messages" m
           WHERE m."spaceId" = ${actor.spaceId}
             AND m."botId" IN (${Prisma.join(botIds)})
+            ${searchFilter}
           GROUP BY m."botId", COALESCE(m."threadId", m.id)
-          HAVING ${havingClause}
-          ORDER BY MAX(m."receivedAt") DESC
-          LIMIT ${limit}
+          HAVING ${havingClause} ${cursorFilter}
+          ORDER BY MAX(m."receivedAt") DESC, m."botId" DESC, COALESCE(m."threadId", m.id) DESC
+          LIMIT ${limit + 1}
         `,
-      );
-    }
-
-    if (matchedPairs.length === 0) return [];
+    );
+    const matchedPairs = found.slice(0, limit);
+    const last = matchedPairs.at(-1);
+    if (!last) return { threads: [], nextCursor: null };
 
     const rows = await this.deps.prisma.botEmailMessage.findMany({
       where: {
@@ -623,11 +649,16 @@ export class BotMailProvider implements MailProvider {
       },
     });
 
-    return groupRowsIntoThreadSummaries(rows, {
-      folder: input.folder,
-      labelId: input.labelId,
-      limit,
-    });
+    return {
+      threads: groupRowsIntoThreadSummaries(rows, {
+        folder: input.folder,
+        labelId: input.labelId,
+      }),
+      nextCursor:
+        found.length > limit
+          ? encodeThreadCursor({ ...last, lastMessageAt: last.lastMessageAt.toISOString() })
+          : null,
+    };
   }
 
   async getThread(
