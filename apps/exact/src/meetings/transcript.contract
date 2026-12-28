@@ -19,6 +19,8 @@ component MeetingTranscriptScreen
     revision: number
     back: action
     removed: action
+  inject
+    dialogScope: string
   resource transcript = meetingTranscript(meetingId) with revision as shape MeetingTranscript else empty()
   mutation shared as shape Reply refreshes transcript
   mutation deleted as shape Reply then afterDelete
@@ -29,7 +31,7 @@ component MeetingTranscriptScreen
     if not busy and transcript.canShare
       send shared = shareMeetingTranscript(meetingId)
   action askDelete
-    showModal("delete-transcript-dialog")
+    showModal(`delete-transcript-dialog-${dialogScope}`)
   action confirmDelete
     if not busy
       send deleted = deleteMeetingTranscript(meetingId)
@@ -71,9 +73,9 @@ component MeetingTranscriptScreen
               SettingsError(message=deleteError, testId="transcript-delete-error")
             SettingsButton(label="Delete transcript", kind="secondary", enabled=(not busy),
               press=askDelete, testId="transcript-delete")
-      dialog id="delete-transcript-dialog" role="alertdialog" aria-label="Delete this transcript?"
+      dialog id=`delete-transcript-dialog-${dialogScope}` role="alertdialog" aria-label="Delete this transcript?"
         text "The transcript will be removed from Rakazo."
-        button commandfor="delete-transcript-dialog" command="close"
+        button commandfor=`delete-transcript-dialog-${dialogScope}` command="close"
           text "Cancel"
-        button press=confirmDelete commandfor="delete-transcript-dialog" command="close" destructive=true testId="transcript-delete-confirm"
+        button press=confirmDelete commandfor=`delete-transcript-dialog-${dialogScope}` command="close" destructive=true testId="transcript-delete-confirm"
           text "Delete transcript"

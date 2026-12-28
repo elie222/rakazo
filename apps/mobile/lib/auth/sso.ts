@@ -38,7 +38,7 @@ export async function continueWithSso(
       { method: "POST", headers: { origin: "rakazo://" } },
       {},
     );
-    // compat-shim(after v0.45.0): a server without the code exchange returns the session cookie.
+    // compat-shim(after v0.46.0): a server without the code exchange returns the session cookie.
     const legacyServer = attempt.response.status === 404;
     const { verifier, challenge } = legacyServer ? {} : attempt.body;
     if (!legacyServer && (!attempt.response.ok || attempt.invalidJson || !verifier || !challenge))

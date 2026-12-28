@@ -1,6 +1,7 @@
 namespace bloodbot
 
 priv fn integration_action(mut s: State, key: str, data: std.json.Value) -> bool {
+    if connection_action(mut s,key,data) {return true}
     if key == "apps" {
         s.work = Workspace { panel:"apps", loading:true }
         s.error = ""
@@ -12,7 +13,11 @@ priv fn integration_action(mut s: State, key: str, data: std.json.Value) -> bool
         s.work = Workspace {}
         s.error = ""
     } else if key == "servers" { s.work.servers = data.clone() }
-    else if key == "catalog" { s.work.catalog = data.clone() }
+    else if key == "catalog" {
+        s.work.catalog = data.clone()
+        rpc(mut s,"accounts","connections/list","")
+    }
+    else if key == "accounts" {s.work.connection.accounts=data.clone()}
     else if key == "grants" { s.work.grants = data.clone(); s.work.loading = false }
     else if key.starts_with("access:") {
         if s.work.loading || s.work.grants.is_null() { return false }
@@ -32,7 +37,13 @@ priv fn integration_action(mut s: State, key: str, data: std.json.Value) -> bool
         let name = quote(field(app,"name"))
         s.work.catalog = .Null
         s.error = ""
-        rpc(mut s,"app-added","connections/begin","\"connectorId\":$connector,\"provider\":$slug,\"displayName\":$name")
+        rpc(mut s,"app-begun","connections/begin","\"connectorId\":$connector,\"provider\":$slug,\"displayName\":$name")
+    } else if key == "app-begun" {
+        let id=field(data,"connectionId")
+        if id.is_empty() || !field(data,"authorizationUrl").is_empty() {
+            s.error="This connection needs browser sign-in."
+            rpc(mut s,"catalog","connections/catalog","")
+        } else {rpc(mut s,"app-added","connections/complete","\"connectionId\":${quote(id)}")}
     } else if key == "app-added" {
         rpc(mut s,"catalog","connections/catalog","")
     } else { return false }
@@ -67,10 +78,17 @@ priv fn integration_tile(mut v: ui.View<Msg>, t: Theme, s: State, app: std.json.
             label = if active { "Disconnect" } else { "Connect" }
             key = "access:$id"
         }
-    } else if get(app,"connected").as_bool() ?? false { status = "Connected" }
+    } else if (get(app,"connected").as_bool() ?? false) || has_account(s.work.connection.accounts,app) {
+        status="Connected"
+        key="manage-app:$i"
+        label="Manage"
+    }
     else if get(app,"noAuth").as_bool() ?? false {
         label = "Add"
         key = "add-app:$i"
+    } else if s.cloud {
+        key="connect-browser"
+        label="Connect"
     } else {
         key = "details:$i"
         label = if s.work.detail == key { "Done" } else { "Details" }
@@ -79,7 +97,8 @@ priv fn integration_tile(mut v: ui.View<Msg>, t: Theme, s: State, app: std.json.
     let tile = v.open_row_ix(i,ui.Box { w:.Fixed(width),h:.Fixed(60.0),pad:ui.Insets.xy(10.0,0.0),align:.Center,gap:14.0,style:v.style(ui.Style {radius:15.0,hover_bg:.Some(t.active)}) })
     app_mark(mut v,s,t,name)
     let copy = v.open_col("summary",ui.Box {gap:4.0})
-    let room = width-70.0-(if label.is_empty() {0.0} else {v.measure_text(label,ui.Font.sized(13.0,1))+36.0})
+    let server_tools=installed && (get(app,"enabled").as_bool() ?? false)
+    let room = width-70.0-(if server_tools {46.0} else {0.0})-(if label.is_empty() {0.0} else {v.measure_text(label,ui.Font.sized(13.0,1))+36.0})
     text(mut v,"name",elide(mut v,name,room,15.0),15.0,1,t.ink)
     if !status.is_empty() {text(mut v,"status",elide(mut v,status,room,13.0),13.0,0,t.muted)}
     v.end(move copy)
@@ -89,6 +108,7 @@ priv fn integration_tile(mut v: ui.View<Msg>, t: Theme, s: State, app: std.json.
         text(mut v,"label",label,13.0,1,t.ink)
         v.end(move button)
     }
+    if server_tools {icon(mut v,t,"manage-server:$i","$name tool permissions","chevron.right",false)}
     v.end(move tile)
 }
 
@@ -122,13 +142,23 @@ priv fn integrations_view(mut v:ui.View<Msg>,s:State,t:Theme) {
     v.describe_dialog()
     v.key(.Escape,ui.Mods {},click("back","Close integrations"))
     let top = v.open_row("header",ui.Box {h:.Fixed(32.0),align:.Center})
-    text(mut v,"title","Integrations",21.0,2,t.ink)
+    let detail=!s.work.connection.app.is_null()
+    if detail {icon(mut v,t,"apps-list","All integrations","chevron.left",false)}
+    text(mut v,"title",if detail {field(s.work.connection.app,"name")} else {"Integrations"},21.0,2,t.ink)
     v.space()
+    if s.cloud && !detail {icon(mut v,t,"apps","Refresh integrations","arrow.clockwise",false)}
     icon(mut v,t,"back","Back to chat","xmark",false)
     v.end(move top)
+    if detail {
+        connection_view(mut v,s,t,width-64.0)
+        v.end(move panel)
+        v.end(move center)
+        v.end(move modal)
+        return
+    }
     let input = v.style(ui.Style {font:ui.Font.sized(15.0,0),bg:.Some(ui.Color.clear()),color:.Some(if s.work.query.is_empty() {t.muted} else {t.ink}),border:.Some(t.ink.with_alpha(0.22)),border_w:1.0,radius:16.0,pad:ui.Insets.xy(16.0,14.0)})
     v.field("search","Search apps",s.work.query,ui.FieldSpec {h:.Fixed(48.0),style:input},|move x:str| {Msg {key:"apps-query",label:move x}})
-    let query = s.work.query.clone().trim().lower()
+    let query = s.work.query.trim().lower()
     let installed = matching_apps(s.work.servers,query)
     let catalog = matching_apps(s.work.catalog,query)
     let list = v.open_scroll("results",ui.Box {h:.Fill,pad:ui.Insets.xy(0.0,8.0),gap:12.0})
@@ -160,9 +190,10 @@ test "integration search retains server indexes and cannot begin an OAuth connec
     assert hits.len()==1 && hits[0]==1
     assert !integration_action(mut s,"add-app:0",.Null)
     assert integration_action(mut s,"add-app:1",.Null)
-    assert s.out.len()==4
-    assert s.out[3].path=="/rpc/connections/begin"
-    assert field(get(std.json.Value.parse(s.out[3].body)?,"json"),"provider")=="files"
+    assert s.out[s.out.len()-1].path=="/rpc/connections/begin"
+    assert field(get(std.json.Value.parse(s.out[s.out.len()-1].body)?,"json"),"provider")=="files"
+    assert integration_action(mut s,"app-begun",std.json.Value.parse(r#"{"connectionId":"a"}"#)?)
+    assert s.out[s.out.len()-1].path=="/rpc/connections/complete"
     assert !integration_action(mut s,"add-app:1",.Null)
 }
 
@@ -175,4 +206,54 @@ priv fn app_mark(mut v:ui.View<Msg>,s:State,t:Theme,name:str) {
         v.system_symbol("plug","powerplug",20.0,17.0,1,.Color {color:gray(70)})
     }
     v.end(move badge)
+}
+
+test "tool permissions use the displayed approval key and target and only remove its matching rule" {
+    let s=State {signed:true,bot:"piper"}
+    s.work.panel="apps"
+    s.work.connection.app=std.json.Value.parse(r#"{"name":"Notes"}"#)?
+    s.work.connection.tools=std.json.Value.parse(r#"[{"name":"read","approvalKey":"notes/read"},{"name":"without_key"}]"#)?
+    s.work.connection.effective=std.json.Value.parse(r#"{"mode":"never","target":{"scope":"space","spaceId":"a"},"rules":[{"id":"other","matchKind":"connector","matchValue":"notes/read","effect":"deny"},{"id":"right","matchKind":"tool","matchValue":"Notes/Read","effect":"deny"}]}"#)?
+    assert !integration_action(mut s,"app-permission:always_allow:0",.Null)
+    assert !integration_action(mut s,"app-permission:deny:1",.Null)
+    assert integration_action(mut s,"app-permission:default:0",.Null)
+    assert s.out.len()==1
+    assert s.out[0].path=="/rpc/approvalRules/remove"
+    let body=get(std.json.Value.parse(s.out[0].body)?,"json")
+    assert field(body,"id")=="right"
+    assert field(get(body,"expectedTarget"),"spaceId")=="a"
+    assert !integration_action(mut s,"app-permission:default:0",.Null)
+    let response=s.work.connection.pending.clone()
+    assert integration_action(mut s,"apps-list",.Null)
+    assert !integration_action(mut s,response,.Null)
+}
+
+test "disconnect requires a confirmed manageable account on the selected app" {
+    let s=State {signed:true,bot:"piper"}
+    s.work.panel="apps"
+    s.work.connection.app=std.json.Value.parse(r#"{"connectorId":"one","slug":"notes"}"#)?
+    s.work.connection.accounts=std.json.Value.parse(r#"[{"id":"a","connectorId":"one","provider":"Notes","status":"connected"},{"id":"b","connectorId":"one","provider":"notes","status":"connected","manageable":false},{"id":"c","connectorId":"two","provider":"notes","status":"connected"}]"#)?
+    assert !integration_action(mut s,"account-confirm:0",.Null)
+    assert !integration_action(mut s,"account-remove:1",.Null)
+    assert !integration_action(mut s,"account-remove:2",.Null)
+    assert integration_action(mut s,"account-remove:0",.Null)
+    assert integration_action(mut s,"account-cancel",.Null)
+    assert !integration_action(mut s,"account-confirm:0",.Null)
+    assert integration_action(mut s,"account-remove:0",.Null)
+    assert integration_action(mut s,"account-confirm:0",.Null)
+    assert s.out.len()==1
+    assert s.out[0].path=="/rpc/connections/revoke"
+    assert field(get(std.json.Value.parse(s.out[0].body)?,"json"),"connectionId")=="a"
+}
+
+test "personal tool rules never expand the tool set an organization shared" {
+    let c=ConnectionPanel {server:true,app:std.json.Value.parse(r#"{"organization":true,"organizationTools":["read"]}"#)?}
+    let read=std.json.Value.parse(r#"{"name":"read","approvalKey":"mcp__notes__read"}"#)?
+    let write=std.json.Value.parse(r#"{"name":"write","approvalKey":"mcp__notes__write"}"#)?
+    assert app_tool_available(c,read)
+    assert !app_tool_available(c,write)
+    c.app=std.json.Value.parse(r#"{"organization":true}"#)?
+    assert !app_tool_available(c,read)
+    c.app=std.json.Value.parse(r#"{"organization":true,"organizationTools":null}"#)?
+    assert app_tool_available(c,read)
 }

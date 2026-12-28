@@ -12,8 +12,8 @@ import { isUniqueViolation } from "../database/prisma-errors.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { FREE_BYOK_ACCOUNT_SELECT } from "./billing.js";
 import { kindHasLimit, limitingPlan } from "./billing-configuration.js";
-import { enforceMemberBudget } from "./member-budget.js";
-import { enforceModelCreditCap } from "./model-credit-cap.js";
+import { enforceMemberBudget, memberBudgetRoomMicros } from "./member-budget.js";
+import { enforceModelCreditCap, modelCreditCapRoomMicros } from "./model-credit-cap.js";
 import type { CreditAllocation } from "./model-credit-lots.js";
 import {
   allocateCreditLots,
@@ -376,6 +376,43 @@ function kindLimitCents(state: BillingSnapshot, kind: BillingKind) {
   })?.limits[kind];
 }
 
+/** The plan's current monthly window, else the calendar month in UTC. */
+function periodStart(state: BillingSnapshot | null, now: Date): Date {
+  return (
+    (state?.billingPeriodStartsAt &&
+      state.billingPeriodEndsAt &&
+      unifiedPlanAllowanceWindow(
+        state.billingPeriodStartsAt,
+        state.billingPeriodEndsAt,
+        state.billingByokInterval === "year" ? "year" : "month",
+        now,
+      )?.start) ||
+    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
+  );
+}
+
+/**
+ * What each computer was charged this period, in micros, by computer id. Time still held is
+ * counted once its run settles.
+ */
+export async function computerChargesThisPeriod(
+  prisma: PrismaClient,
+  organizationId: string,
+  now = new Date(),
+): Promise<Map<string, number>> {
+  const since = periodStart(
+    billingSnapshot(await prisma.billingAccount.findUnique({ where: { organizationId } })),
+    now,
+  );
+  const rows = await prisma.$queryRaw<Array<{ computerId: string; micros: bigint }>>`
+    SELECT split_part("callId", ':', 2) AS "computerId", SUM(-"amountMicros")::bigint AS micros
+    FROM model_credit_entries
+    WHERE "organizationId"=${organizationId} AND kind='computer' AND NOT pending
+      AND "createdAt" >= ${since}
+    GROUP BY 1`;
+  return new Map(rows.map((row) => [row.computerId, Number(row.micros)]));
+}
+
 /**
  * How much more of the plan's included credits this kind may spend this period, or null when
  * the plan does not limit it. The period is the plan's monthly window, else the calendar month.
@@ -389,16 +426,7 @@ async function includedKindRoom(
 ): Promise<bigint | null> {
   const limitCents = kindLimitCents(state, kind);
   if (limitCents === undefined) return null;
-  const since =
-    (state.billingPeriodStartsAt &&
-      state.billingPeriodEndsAt &&
-      unifiedPlanAllowanceWindow(
-        state.billingPeriodStartsAt,
-        state.billingPeriodEndsAt,
-        state.billingByokInterval === "year" ? "year" : "month",
-        now,
-      )?.start) ||
-    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const since = periodStart(state, now);
   const [row] = await tx.$queryRaw<[{ spent: bigint }]>`
     SELECT COALESCE(SUM((a->>'amountMicros')::bigint), 0)::bigint AS "spent"
     FROM model_credit_entries e
@@ -434,6 +462,43 @@ export async function includedKindLimits(
       limits.push({ kind, limitMicros: BigInt(limitCents) * 10_000n, leftMicros: left });
   }
   return limits;
+}
+
+/**
+ * The most a new hold of `kind` could take now, in micros: the unexpired balance, within what the
+ * kind's limit leaves of included credits plus bought credits, the member's budget and any
+ * operator cap. It reads without the wallet lock, so the reservation still decides. Runs as system.
+ */
+export async function fundableCreditMicros(
+  prisma: PrismaClient,
+  kind: BillingKind,
+  organizationId: string,
+  userId: string,
+  now = new Date(),
+): Promise<bigint> {
+  await ensureUnifiedPlanAllowance(prisma, organizationId, now);
+  const rooms = [(await unexpiredCreditBalance(prisma, organizationId, now)).balanceMicros];
+  if (kindHasLimit(kind)) {
+    const state = billingSnapshot(
+      await prisma.billingAccount.findUnique({ where: { organizationId } }),
+    );
+    const included = state && (await includedKindRoom(prisma, organizationId, kind, state, now));
+    if (included != null) {
+      const [row] = await prisma.$queryRaw<[{ bought: bigint }]>`
+        SELECT COALESCE(SUM("availableMicros"), 0)::bigint AS bought FROM model_credit_lots
+        WHERE "organizationId"=${organizationId} AND "availableMicros" > 0
+          AND ("expiresAt" IS NULL OR "expiresAt" > ${now})
+          AND NOT ${INCLUDED_LOT_ID_SQL(Prisma.sql`id`)}`;
+      rooms.push(included + BigInt(row.bought));
+    }
+  }
+  for (const room of [
+    await memberBudgetRoomMicros(prisma, organizationId, userId, now),
+    await modelCreditCapRoomMicros(prisma, userId),
+  ])
+    if (room !== null) rooms.push(room);
+  const fundable = rooms.reduce((least, room) => (room < least ? room : least));
+  return fundable > 0n ? fundable : 0n;
 }
 
 /**

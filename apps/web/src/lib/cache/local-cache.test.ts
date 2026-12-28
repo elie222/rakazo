@@ -1,4 +1,5 @@
 import type { AppBootstrap, ThreadSnapshot } from "@rakazo/contracts";
+import { modelGraph } from "@rakazo/core/node/test-model";
 import { deferred } from "@rakazo/core/test-async";
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
@@ -87,37 +88,51 @@ describe("localCache", () => {
     );
   });
 
-  it("drops stale disk hydration and wipes disk entries on sign-out", async () => {
-    const { backend, store } = memoryBackend();
-    const readGate = deferred<void>();
-    const delayedBackend: LocalCacheBackend = {
-      ...backend,
-      async getByScope(scope) {
-        await readGate.promise;
-        return backend.getByScope(scope);
-      },
-    };
-    const cache = createLocalCache(delayedBackend, { origin: () => "https://app.test" });
-    await cache.setUser("user-a");
-    await cache.persistThread("user-a", "space-1", { botId: "bot-1" }, thread("bot-1"));
-    expect(store.size).toBe(1);
-
-    const restarted = createLocalCache(delayedBackend, { origin: () => "https://app.test" });
-    await restarted.setUser("user-a");
-    const client = new QueryClient();
-    const hydrating = restarted.hydrateSpace(client, "user-a", "space-1");
-    await Promise.resolve();
-
-    // User signs out while IndexedDB read is still in flight.
-    await restarted.setUser(null);
-    expect(store.size).toBe(0);
-
-    readGate.resolve();
-    await hydrating;
-    const queries = spaceQueries("user-a", "space-1");
-    expect(
-      client.getQueryData(queries.threads.get.queryKey({ input: { botId: "bot-1" } })),
-    ).toBeUndefined();
+  it("matches late IndexedDB reads after live data or sign-out (NoStaleDiskOverwrite, NoSignedOutData)", async () => {
+    const { initial, follow } = await modelGraph("web-thread-cache");
+    for (const race of [
+      [],
+      ["SignOut"],
+      ["ServerNewMessage", "StartLiveFetch", "CommitLiveFetch"],
+    ]) {
+      const { backend, store } = memoryBackend();
+      const readGate = deferred<void>();
+      const captured = deferred<void>();
+      const cache = createLocalCache(
+        {
+          ...backend,
+          async getByScope(scope) {
+            const rows = await backend.getByScope(scope);
+            captured.resolve();
+            await readGate.promise;
+            return rows;
+          },
+        },
+        { origin: () => "https://app.test" },
+      );
+      await cache.setUser("user-a");
+      const writer = createLocalCache(backend, { origin: () => "https://app.test" });
+      await writer.setUser("user-a");
+      await writer.persistThread("user-a", "space-1", { botId: "bot-1" }, thread("bot-1", 1));
+      const client = new QueryClient();
+      const key = spaceQueries("user-a", "space-1").threads.get.queryKey({
+        input: { botId: "bot-1" },
+      });
+      const hydrating = cache.hydrateSpace(client, "user-a", "space-1");
+      await captured.promise;
+      const pending = follow(initial(), "StartHydrate", ...race);
+      if (race.includes("SignOut")) await cache.setUser(null);
+      if (race.includes("CommitLiveFetch")) {
+        client.setQueryData(key, thread("bot-1", 2));
+        cache.markLive(key);
+      }
+      readGate.resolve();
+      await hydrating;
+      const expected = follow(pending, "CommitHydrate").state;
+      expect(client.getQueryData<ThreadSnapshot>(key)?.cursor ?? 0).toBe(expected.memSeq);
+      expect(store.size > 0).toBe(expected.diskPresent);
+      expect(cache.getAuthEpoch()).toBe(expected.authEpoch);
+    }
   });
 
   it("trims cached thread snapshots to MAX_CACHED_MESSAGES and preserves olderCursor", () => {

@@ -8,6 +8,8 @@ import {
   Prisma,
   RECONCILED_ESTIMATE_COST_SOURCE,
   readJsonColumn,
+  reconcileComputerHold,
+  reconcileSpeechHold,
   recordCreditReceipt,
   recordUsage,
   runAsSystem,
@@ -229,16 +231,22 @@ export function createModelCreditReconciler(deps: {
             },
           });
           if (!claimed.count) return;
-          if (
-            (call.kind === "image" || call.kind === "video") &&
-            call.callId?.startsWith("media:")
-          ) {
+          const { callId } = call;
+          const reconcileHold =
+            (call.kind === "image" || call.kind === "video") && callId?.startsWith("media:")
+              ? () => reconcileMediaHold(prisma, callId.slice("media:".length), now)
+              : call.kind === "speech" && callId?.startsWith("speech:")
+                ? () => reconcileSpeechHold(prisma, callId.split(":")[1]!, now)
+                : call.kind === "computer" && callId?.startsWith("computer:")
+                  ? () => reconcileComputerHold(prisma, callId, now)
+                  : undefined;
+          if (reconcileHold) {
             let retryAt: Date | null;
             try {
-              retryAt = await reconcileMediaHold(prisma, call.callId.slice("media:".length), now);
+              retryAt = await reconcileHold();
             } catch (error) {
-              getLogger().warn("Media credit hold could not be reconciled", {
-                callId: call.callId,
+              getLogger().warn("Credit hold could not be reconciled", {
+                callId,
                 reason: error instanceof Error ? error.message : String(error),
               });
               retryAt = new Date(

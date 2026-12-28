@@ -5,6 +5,7 @@ import type { ComputerExecutionLease } from "@rakazo/adapters";
 import {
   acquireComputerExecutionLease,
   anotherPersonHoldsControl,
+  billedComputerTimeLeft,
   botForMember,
   ComputerBusyError,
   clearInactiveUserComputerControl,
@@ -25,7 +26,6 @@ import {
   releaseComputerExecutionLease,
   replaceComputer,
   revokeOnResume,
-  sandboxAllowanceUsedUp,
   sandboxKindCapabilities,
   scheduleComputerControlExpiry,
   scheduleComputerSleep,
@@ -34,7 +34,7 @@ import {
   toComputerRef,
 } from "@rakazo/adapters";
 import type { Actor, AwakeHours, ComputerStatus } from "@rakazo/contracts";
-import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
+import { COMPUTER_ALLOWANCE_USED_ERROR, COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   abortableDelay,
@@ -808,8 +808,8 @@ export async function setComputerWake(
   assertNotAnotherPersonsControl(computer, actor);
   if (!computer.providerRef || !deps.sandbox.billsWhileRunning?.(computer))
     throw new ClientError("BAD_REQUEST", "Timed wake is unavailable for this computer");
-  if (input.hours && (await sandboxAllowanceUsedUp(deps, computer)))
-    throw new ClientError("CONFLICT", "Computer allowance used up");
+  if (input.hours && (await billedComputerTimeLeft(deps, computer))?.usedUp)
+    throw new ClientError("CONFLICT", COMPUTER_ALLOWANCE_USED_ERROR);
   const awakeUntil = input.hours ? new Date(Date.now() + input.hours * 3600000) : null;
   const changed = await deps.prisma.computer.updateMany({
     where: {

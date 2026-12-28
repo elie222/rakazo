@@ -319,13 +319,13 @@ test "a bot is renamed from its chat, and the chat list follows"
   expect text "bot-instructions" == "Cite sources."
   answer fetch "https://rakazo.test/rpc/bots/update" with 409 {"json": {"message": "The instructions changed elsewhere"}}
   type "bot-name" "Deep research"
-  tap "bot-save"
+  type "bot-name" key "Enter"
   clock data
   expect text "bot-error" == "The instructions changed elsewhere"
   expect tree has "bot-settings"
   answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json": {"id": "b1", "name": "Deep research", "instructions": "Cite sources."}}
   answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json": {"current": {"id": "s1", "name": "Personal"}, "spaces": [{"id": "s1", "name": "Personal", "groups": [], "bots": [{"id": "b1", "name": "Deep research", "preview": "The report is ready.", "unread": true, "status": "idle", "color": "#3EC5A8", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T09:00:00.000Z"}, {"id": "b2", "name": "Standup", "preview": "", "unread": false, "status": "idle", "color": "#F5A03C", "pinned": false, "parentBotId": null, "runErrorId": null, "updatedAt": "2026-01-01T08:00:00.000Z"}]}]}}
-  tap "bot-save"
+  type "bot-name" key "Enter"
   clock data
   clock settle
   expect tree missing "bot-settings"
@@ -741,3 +741,38 @@ test "Short texts is available in bot settings without Labs"
   tap "bot-brief-updates"
   clock data
   expect tree missing "bot-switch-error"
+
+test "sharing a bot submits the current fingerprint and can withdraw a listing" on web, macos
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  answer fetch "https://rakazo.test/rpc/bots/templateSharing" with 200 {"json":{"fingerprint":"first","latest":null,"listed":false}}
+  tap "bot-share-template"
+  clock data
+  type "sharing-summary" "Organizes my calendar"
+  answer fetch "https://rakazo.test/rpc/bots/shareTemplate" with 409 {"json":{"message":"The bot changed."}}
+  answer fetch "https://rakazo.test/rpc/bots/templateSharing" with 200 {"json":{"fingerprint":"second","latest":null,"listed":false}}
+  tap "sharing-send"
+  clock data
+  expect text "sharing-save-error" == "The bot changed."
+  answer fetch "https://rakazo.test/rpc/bots/shareTemplate" with 200 {"json":{"status":"pending"}}
+  tap "sharing-send"
+  clock data
+  expect sent shareTemplate.1 == "second"
+  expect sent shareTemplate.2 == "Organizes my calendar"
+  expect tree missing "sharing-summary"
+  answer fetch "https://rakazo.test/rpc/bots/templateSharing" with 200 {"json":{"fingerprint":"second","latest":null,"listed":true}}
+  answer fetch "https://rakazo.test/rpc/bots/unshareTemplate" with 200 {"json":{"ok":true}}
+  tap "bot-share-template"
+  clock data
+  tap "sharing-stop"
+  clock data
+  expect sent unshareTemplate.0 == "b1"
+  expect tree missing "sharing-summary"

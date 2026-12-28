@@ -27,6 +27,8 @@ component ArtifactsScreen
     watchingGallery: bool
     refreshGallery: action
     back: action
+  inject
+    dialogScope: string
   // "" until a bot is picked here; "all" when every bot is picked.
   state botPick = ""
   state madeBy = "all"
@@ -64,7 +66,7 @@ component ArtifactsScreen
   action openFile(id: string)
     open(id, entry.id, (current(files) ? media : []))
   action askDelete
-    showModal("delete-artifact")
+    showModal(`delete-artifact-${dialogScope}`)
   action confirmDelete
     send removed = removeArtifact(aimed)
   view
@@ -133,12 +135,12 @@ component ArtifactsScreen
         button press=askDelete destructive=true popovertarget="artifact-menu" popovertargetaction="hide"
           testId="artifact-menu-delete"
           text "Delete"
-      dialog id="delete-artifact" role="alertdialog" aria-label=`Delete "${target.name}"?`
+      dialog id=`delete-artifact-${dialogScope}` role="alertdialog" aria-label=`Delete "${target.name}"?`
         text (target.versions > 1 ? `This deletes all ${target.versions} versions of this artifact. This can't be undone.` : "This can't be undone.")
-        button press=confirmDelete destructive=true commandfor="delete-artifact" command="close"
+        button press=confirmDelete destructive=true commandfor=`delete-artifact-${dialogScope}` command="close"
           testId="artifact-delete-confirm"
           text "Delete"
-        button commandfor="delete-artifact" command="close"
+        button commandfor=`delete-artifact-${dialogScope}` command="close"
           text "Cancel"
 
 // One file: a tap opens it, its button or a right-click opens its menu.

@@ -248,14 +248,18 @@ export async function gateToolCall(
     name === "browser_run" && typeof args.code === "string"
       ? browserRunRequiresApproval(args.code)
       : false;
+  const writeFilePath = name === "write_file" && args.path != null ? String(args.path) : undefined;
+  if (writeFilePath !== undefined && args.path !== writeFilePath) {
+    args = { ...args, path: writeFilePath };
+    effectRequest = args;
+  }
   // Judged on where the write lands, so links, separate git dirs, and shell rc files still ask.
   const writesCommandControl =
-    name === "write_file" &&
-    typeof args.path === "string" &&
+    writeFilePath !== undefined &&
     (await writeReachesCommandControlFile(
       deps.sandbox,
       await ctx.computer.get("tool", name),
-      resolveBotWorkspacePath(ctx.computer.mode, ctx.bot.id, args.path),
+      resolveBotWorkspacePath(ctx.computer.mode, ctx.bot.id, writeFilePath),
       context,
     ));
   const { purchase, cardUse, loginUse } = request;

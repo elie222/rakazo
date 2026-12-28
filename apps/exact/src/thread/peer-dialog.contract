@@ -17,6 +17,7 @@ component PeerDialog
     viewPicture: action
     keep: action
   inject
+    dialogScope: string
     chartTheme: string
   resource peer = peerChat(kind, botId, peerId) with visit as shape PeerChat else empty()
   state chartVisit = -1
@@ -54,7 +55,7 @@ component PeerDialog
       else
         keep(path, attachment.name)
   view
-    dialog id="peer-chat" close=closePeer aria-label=`${botName} and ${peerName}` padding=0 border="1px solid border"
+    dialog id=`peer-chat-${dialogScope}` close=closePeer aria-label=`${botName} and ${peerName}` padding=0 border="1px solid border"
       border-radius="radius.sheet" background-color="background" color="foreground" width="min(36rem, 92vw)"
       max-height="85vh" box-sizing="border-box" testId="peer-chat"
       column gap=8 padding=12 min-width=0 max-height="85vh" box-sizing="border-box"

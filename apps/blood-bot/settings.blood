@@ -2,6 +2,10 @@ namespace bloodbot
 
 priv struct Settings {
     section: str = "", query: str = "", name: str = "", error: str = ""
+    phones:Phones=Phones {}
+    voice:VoiceSettings=VoiceSettings {}
+    review: std.json.Value = .Null
+    editor: SettingsEditor = SettingsEditor {}
     styles:bool=false
     editing: bool = false, saving: bool = false
     me: std.json.Value = .Null, details: std.json.Value = .Null
@@ -16,11 +20,12 @@ priv fn settings_pages() -> Vec<SettingsPage> {
         SettingsPage { title: "Approvals", symbol: "checkmark.shield", path: "approvalRules/list", description: "When bots check with you before acting." },
         SettingsPage { title: "Vault", symbol: "key", path: "vault/list", description: "Logins and keys your bots can use." },
         SettingsPage { title: "Wallet", symbol: "wallet.bifold", path: "paymentWallet/status", description: "Where your bots pay from." },
-        SettingsPage { title: "Computers", symbol: "desktopcomputer", keywords: "sandbox" },
+        SettingsPage { title: "Computers", symbol: "desktopcomputer", keywords: "sandbox paired phones" },
         SettingsPage { title: "Organization", symbol: "building.2", path: "organizations/list" },
         SettingsPage { title: "Spaces", symbol: "square.3.layers.3d", description: "Spaces keep work apart. Bots, chats, memory and computers never cross between them." },
+        SettingsPage { title: "Skills", symbol: "book", path: "agentSkills/list", keywords: "instructions" },
         SettingsPage { title: "Memory", symbol: "brain", path: "memory/list", description: "What your bots remember between chats." },
-        SettingsPage { title: "Voice", symbol: "speaker.wave.2", path: "voice/status", description: "Calls, dictation, and replies read aloud." },
+        SettingsPage { title: "Voice", symbol: "speaker.wave.2", description: "Calls, dictation, and replies read aloud." },
         SettingsPage { title: "Messaging", symbol: "message", path: "messaging/status", description: "Chat with your bots from other apps." },
         SettingsPage { title: "Usage", symbol: "gauge.with.dots.needle.33percent", path: "usage/summary", keywords: "tokens" },
         SettingsPage { title: "Labs", symbol: "flask", keywords: "mail calendar" }
@@ -34,6 +39,16 @@ priv fn lab_enabled(me: std.json.Value, name: str) -> bool {
 }
 
 priv fn settings_failed(mut s: State, key: str) -> bool {
+    if key.starts_with("pref:voice:") {return voice_failed(mut s,key)}
+    if !s.settings.editor.pending.is_empty() && key == s.settings.editor.pending {
+        s.settings.editor.pending = ""
+        s.settings.error = if key.starts_with("pref:read:") { "Couldn’t open this item. Try again." } else { "Couldn’t save this change. Try again." }
+        return true
+    }
+    if key=="pref:review" && s.settings.section=="Approvals" {
+        s.settings.error="Couldn’t load approval modes. Try again."
+        return true
+    }
     if key == "pref:save" || key == "pref:name" {
         s.settings.saving = false
         s.settings.error = "Couldn’t save this change. Try again."
@@ -58,6 +73,7 @@ priv fn settings_action(mut s: State, key: str, data: std.json.Value) -> bool {
         return true
     }
     if key == "settings" {
+        s.settings.editor = SettingsEditor {}
         s.settings.styles=false
         s.settings.section = "General"
         s.settings.query = ""
@@ -68,6 +84,21 @@ priv fn settings_action(mut s: State, key: str, data: std.json.Value) -> bool {
         return true
     }
     if s.settings.section.is_empty() { return false }
+    if s.settings.section=="Computers" && key.starts_with("phone-") {return phone_action(mut s,key)}
+    if s.settings.section=="Approvals" {
+        if key=="notices" && field(data,"type")=="preferences" && s.settings.editor.pending.is_empty() {
+            rpc(mut s,"pref:review","autoReview/get",r#""scope":"account""#)
+            rpc(mut s,"pref:Approvals","approvalRules/list",r#""scope":"account""#)
+        }
+        if approval_action(mut s,key,data) {return true}
+    }
+    if key=="notices" && field(data,"type")=="memory" && s.settings.section=="Memory" {
+        rpc(mut s,"pref:Memory","memory/list",r#""scope":"user""#)
+    }
+    if (s.settings.section=="Spaces" || s.settings.section=="Organization") && people_action(mut s,key,data) {return true}
+    if s.settings.section=="Voice" && voice_action(mut s,key,data) {return true}
+    if s.settings.section=="Models" && models_action(mut s,key,data) {return true}
+    if editor_action(mut s,key,data) { return true }
     if key=="pick-style" {s.settings.styles = !s.settings.styles;return true}
     if key.starts_with("pack:") {
         let pack=std.text.strip_prefix(key,"pack:") ?? ""
@@ -83,16 +114,26 @@ priv fn settings_action(mut s: State, key: str, data: std.json.Value) -> bool {
         let title = std.text.strip_prefix(key,"tab:") ?? ""
         for page in settings_pages() {
             if page.title != title { continue }
+            s.settings.editor = SettingsEditor {}
             s.settings.section = title.clone()
             s.settings.query = ""
             s.settings.editing = false
             s.settings.error = ""
             s.settings.details = .Null
-            if !page.path.is_empty() { rpc(mut s,"pref:$title",page.path,"") }
+            s.settings.phones=Phones {}
+            s.settings.voice=VoiceSettings {}
+            if title=="Voice" {voice_load(mut s,"account","")}
+            else if title=="Computers" {phone_request(mut s,"list","")}
+            else if title=="Approvals" {
+                s.settings.review=.Null
+                rpc(mut s,"pref:review","autoReview/get",r#""scope":"account""#)
+                rpc(mut s,"pref:$title",page.path,r#""scope":"account""#)
+            } else if !page.path.is_empty() { rpc(mut s,"pref:$title",page.path,if title=="Memory" { r#""scope":"user""# } else { "" }) }
             return true
         }
         return false
     } else if key == "settings-close" || key.starts_with("space:") || key == "computer" {
+        s.settings.editor = SettingsEditor {}
         s.settings.section = ""
         s.settings.details = .Null
         return key == "settings-close"
@@ -116,7 +157,7 @@ priv fn settings_action(mut s: State, key: str, data: std.json.Value) -> bool {
     else if key == "compact" || key == "comfortable" { s.settings.compact = key == "compact" }
     else if key == "enter-send" { s.settings.send_enter = !s.settings.send_enter }
     else if key == "show-activity" { s.settings.activity = !s.settings.activity }
-    else if key == "lab:mail" || key == "lab:calendar" {
+    else if key == "lab:dashboard" || key == "lab:mail" || key == "lab:calendar" {
         if s.settings.saving { return false }
         let name = std.text.strip_prefix(key,"lab:") ?? ""
         let next = if lab_enabled(s.settings.me,name) { "false" } else { "true" }
@@ -259,6 +300,12 @@ priv fn settings_general(mut v: ui.View<Msg>, s: State, t: Theme) {
     v.end(move chat)
 }
 
+priv fn settings_available(s:State,title:str)->bool {
+    if title=="Wallet" {return !get(s.settings.me,"paymentWalletProvider").is_null()}
+    if title=="Labs" {return get(s.settings.me,"labsAvailable").len()>0}
+    true
+}
+
 priv fn settings_view(mut v: ui.View<Msg>, s: State, t: Theme) {
     let width = std.num.min(936.0,v.width()-32.0)
     let height = std.num.min(760.0,v.height()-80.0)
@@ -272,19 +319,18 @@ priv fn settings_view(mut v: ui.View<Msg>, s: State, t: Theme) {
     let shell = v.style(ui.Style { overlay:true,blocks_input:true,clip_children:true,bg:.Some(surface),radius:19.0,border_w:1.0,border:.Some(t.ink.with_alpha(0.1)),shadow_blur:24.0,shadow_dy:10.0,shadow_alpha:0.16 })
     let panel = v.open_row("panel",ui.Box { w:.Fixed(width),h:.Fixed(height),style:shell })
     v.describe_dialog()
-    v.key(.Escape,ui.Mods {},click(if s.settings.editing { "cancel-account" } else if !s.settings.query.is_empty() { "settings-clear" } else { "settings-close" },"Close settings"))
+    v.key(.Escape,ui.Mods {},click(if s.settings.editor.open { "editor-close" } else if s.settings.editing { "cancel-account" } else if !s.settings.query.is_empty() { "settings-clear" } else { "settings-close" },"Close settings"))
     let sidebar = v.open_col("sections",ui.Box { w:.Fixed(215.0),h:.Fill,pad:ui.Insets.all(12.0),gap:12.0,style:fill(mut v,if s.dark { t.bg } else { t.raised },18.0) })
     let search = v.open_row("search",ui.Box { h:.Fixed(32.0),align:.Center,gap:6.0,pad:ui.Insets.xy(9.0,0.0), style:fill(mut v,if s.dark { t.active } else { t.line },12.0) })
     v.system_symbol("icon","magnifyingglass",17.0,15.0,1,.Color {color:t.muted})
     v.field("query","Search settings",s.settings.query,ui.FieldSpec { style:v.style(ui.Style { color:.Some(if s.settings.query.is_empty() { t.muted } else { t.ink }),font:ui.Font.sized(14.0,0),pad:ui.Insets.zero(),bg:.Some(ui.Color.clear()) }) },|move x: str| { Msg { key:"settings-query",label:move x } })
     v.end(move search)
     let nav = v.open_scroll("nav",ui.Box { h:.Fill,gap:4.0 })
-    let query = s.settings.query.clone().trim().lower()
+    let query = s.settings.query.trim().lower()
     let found = false
     let active = SettingsPage {title:"",symbol:""}
     for page in settings_pages() {
-        if page.title=="Wallet" && get(s.settings.me,"paymentWalletProvider").is_null() { continue }
-        if page.title=="Labs" && get(s.settings.me,"labsAvailable").len()==0 { continue }
+        if !settings_available(s,page.title) {continue}
         let current = page.title == s.settings.section
         if current { active = page.clone() }
         if !query.is_empty() && !page.title.lower().contains(query) && !page.keywords.contains(query) { continue }
@@ -312,6 +358,7 @@ priv fn settings_view(mut v: ui.View<Msg>, s: State, t: Theme) {
     text(mut v,"name",s.settings.section,21.0,1,t.ink)
     if !active.description.is_empty() { v.text_box("subtitle",active.description,.Fill,.Hug,v.style(ui.Style { color:.Some(t.muted),font:ui.Font.sized(14.0,0) })) }
     v.end(move title)
+    if s.cloud {icon(mut v,t,"web-settings","Open in browser","arrow.up.right.square",false)}
     icon(mut v,t,"settings-close","Close settings","xmark",false)
     v.end(move header)
     settings_line(mut v,t,"line")
@@ -335,24 +382,33 @@ priv fn settings_details(mut v: ui.View<Msg>, s: State, t: Theme) {
         let labs = get(s.settings.me,"labsAvailable")
         for i in 0..labs.len() {
             let name = (labs.at(i) ?? .Null).as_str() ?? ""
-            if name!="mail" && name!="calendar" { continue }
+            if name!="dashboard" && name!="mail" && name!="calendar" { continue }
             if i>0 { settings_line(mut v,t,"line:$i") }
-            setting_switch(mut v,t,"lab:$name",if name=="mail" { "Mail" } else { "Calendar" },lab_enabled(s.settings.me,name))
+            setting_switch(mut v,t,"lab:$name",if name=="mail" { "Mail" } else if name=="dashboard" {"Dashboard"} else { "Calendar" },lab_enabled(s.settings.me,name))
         }
         v.end(move group)
         return
     }
+    if section=="Voice" {voice_view(mut v,s,t);return}
     if section == "Computers" {
+        phones_view(mut v,s,t)
         let group = settings_group(mut v,t,"Cloud computer")
         setting_info(mut v,t,"Provider",field(s.settings.me,"sandboxProvider"))
         v.end(move group)
         if !s.bot.is_empty() && s.members.len()==0 { button(mut v,t,"computer","Open computer",false) }
         return
     }
-    if section != "Spaces" && data.is_null() {
+    if (section != "Spaces" && data.is_null()) || (section=="Approvals" && s.settings.review.is_null()) {
         if s.settings.error.is_empty() { text(mut v,"loading","Loading…",14.0,0,t.muted) }
         return
     }
+    if s.settings.editor.role=="people" {people_view(mut v,s,t);return}
+    if section=="Models" { models_view(mut v,s,t); return }
+    if section=="Approvals" && s.settings.editor.open {approval_rule_picker(mut v,s,t);return}
+    if s.settings.editor.open { editor_view(mut v,s,t); return }
+    if section=="Approvals" {approval_view(mut v,s,t)}
+    if section=="Organization" { button(mut v,t,"editor-new","New organization",false) }
+    if section=="Skills" { button(mut v,t,"editor-new","New skill",false) }
     let group = settings_group(mut v,t,"")
     if section == "Usage" {
         setting_info(mut v,t,"Runs",get(data,"runs").encode())
@@ -366,16 +422,12 @@ priv fn settings_details(mut v: ui.View<Msg>, s: State, t: Theme) {
     } else if section == "Messaging" {
         let n = get(data,"identities").len()
         setting_info(mut v,t,"Linked accounts","$n")
-    } else if section == "Voice" {
-        setting_info(mut v,t,"Voice calls",if get(data,"ready").as_bool() ?? false { "Ready" } else { "Not configured" })
-        settings_line(mut v,t,"line")
-        setting_info(mut v,t,"Dictation",if get(data,"transcribe").as_bool() ?? false { "Ready" } else { "Not configured" })
     } else {
         let list = if section=="Spaces" { s.spaces } else if section=="Organization" { get(data,"organizations") } else { data }
         if list.len()==0 {
             let message = match section {
+                "Skills" => "No skills"
                 "Memory" => "No saved memories"
-                "Models" => "No model connections"
                 "Approvals" => "No approval rules"
                 "Vault" => "No saved logins or keys"
                 _ => "No items"
@@ -389,21 +441,29 @@ priv fn settings_details(mut v: ui.View<Msg>, s: State, t: Theme) {
             if section=="Spaces" {
                 let name = field(item,"name")
                 let id = field(item,"id")
-                let space = settings_row(mut v,t,elide(mut v,name,v.width()-430.0,14.0))
+                let controls=v.open_row("controls",ui.Box {align:.Center,pad:ui.Insets.xy(8.0,0.0)})
+                let space = settings_row(mut v,t,elide(mut v,name,v.width()-490.0,14.0))
                 v.on_click(click("space:$id",name))
                 v.system_symbol("action",if id==s.space { "checkmark" } else { "chevron.right" },16.0,14.0,0,.Color {color:t.muted})
                 v.end(move space)
-            } else if section=="Organization" { setting_info(mut v,t,field(item,"name"),if field(item,"id")==field(data,"activeOrganizationId") { "Current" } else { "" }) }
-            else if section=="Models" { setting_info(mut v,t,field(item,"label"),if get(item,"isDefault").as_bool() ?? false { "Default" } else { "" }) }
-            else if section=="Memory" {
-                let memory = v.open_col("memory",ui.Box { gap:8.0,pad:ui.Insets.all(16.0) })
-                text(mut v,"title",field(item,"path"),14.0,1,t.ink)
-                v.text_box("content",field(item,"content"),.Fill,.Hug,v.style(ui.Style { font:ui.Font.sized(14.0,0),color:.Some(t.muted) }))
-                v.end(move memory)
+                icon(mut v,t,"people-open:$i","Settings for $name","gearshape",false)
+                v.end(move controls)
+            } else if section=="Organization" {
+                let name=field(item,"name")
+                let row=settings_row(mut v,t,elide(mut v,name,v.width()-500.0,14.0))
+                if field(item,"id")==field(data,"activeOrganizationId") {text(mut v,"current","Current",13.0,0,t.muted)}
+                icon(mut v,t,"people-open:$i","Members of $name","person.2",false)
+                if get(item,"canManage").as_bool() ?? false {icon(mut v,t,"editor-open:$i","Rename $name","pencil",false)}
+                v.end(move row)
+            }
+            else if section=="Memory" || section=="Skills" {
+                let title=field(item,if section=="Memory" {"path"} else {"name"})
+                let row=settings_row(mut v,t,elide(mut v,title,v.width()-420.0,14.0))
+                v.on_click(click("editor-open:$i",title))
+                v.system_symbol("action","chevron.right",16.0,14.0,0,.Color {color:t.muted})
+                v.end(move row)
             } else if section=="Approvals" {
-                let effect = field(item,"effect")
-                let kind = field(item,"matchKind")
-                setting_info(mut v,t,if kind=="site" { field(item,"matchValue") } else if kind=="connector" { "Connector" } else { "Tool" },if effect=="deny" { "Deny" } else if effect=="always_allow" { "Always allow" } else { "Ask first" })
+                approval_rule_row(mut v,s,t,item)
             } else if section=="Vault" {
                 let title = field(item,"title")
                 setting_info(mut v,t,if title.is_empty() { field(item,"name") } else { title },"")

@@ -33,6 +33,8 @@ component VaultDetail
     resumeProof: string
     identityError: string
     clearIdentity: action
+  inject
+    dialogScope: string
   resource page = exactPage() as shape Page
   state shown = false
   // Edit waits for the reveal it asked for.
@@ -126,7 +128,7 @@ component VaultDetail
         reveal()
   action askRemove
     shown = false
-    showModal("vault-remove")
+    showModal(`vault-remove-${dialogScope}`)
   action confirmRemove
     send removal = removeVaultItem(spaceId, item.name)
   action afterRemove
@@ -217,11 +219,11 @@ component VaultDetail
             testId="vault-item-remove")
         if removeError != "" and not pending(removal)
           SettingsError(message=removeError, testId="vault-remove-error")
-    dialog id="vault-remove" role="alertdialog" aria-label=`Remove ${item.title}?`
+    dialog id=`vault-remove-${dialogScope}` role="alertdialog" aria-label=`Remove ${item.title}?`
       text "Bots will no longer be able to use it."
-      button press=confirmRemove destructive=true commandfor="vault-remove" command="close" testId="vault-remove-confirm"
+      button press=confirmRemove destructive=true commandfor=`vault-remove-${dialogScope}` command="close" testId="vault-remove-confirm"
         text "Remove"
-      button commandfor="vault-remove" command="close"
+      button commandfor=`vault-remove-${dialogScope}` command="close"
         text "Cancel"
 
 // One line of an item: its label, its value, and Show, Hide or Copy.

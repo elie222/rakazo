@@ -1893,6 +1893,8 @@ model CloudAgent {
   prUrl               String?
   launchRequest       Json
   launchDispatched    Boolean  @default(false)
+  /// Opaque OAuth grant digest used when `launchDispatched` was recorded, to prevent duplicate replays after reconnect.
+  launchGrant         String?
   followup            Json?
   followupDispatchedAt DateTime?
   cancelRequested     Boolean  @default(false)
@@ -2686,6 +2688,15 @@ model ComputerRun {
   endedAt    DateTime?
   endReason  String?
   lastSeenAt DateTime?
+  /// What an hour costs on the credit ledger, fixed at start. Null when the run is not charged
+  /// there: its owner's own connection, a provider that does not bill, or an older release's run.
+  hourlyPriceMicros BigInt?
+  /// Where its charge starts: its start, or later for a run an older release started.
+  billedFrom DateTime?
+  /// How far the run's ledger holds reach; it renews before then or stops.
+  heldUntil  DateTime?
+  /// When its holds were settled at its running time.
+  settledAt  DateTime?
 
   @@unique([computerId, startedAt])
   @@index([spaceId, userId, startedAt])

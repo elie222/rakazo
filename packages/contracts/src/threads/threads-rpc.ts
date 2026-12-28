@@ -294,7 +294,7 @@ export const threadsRpc = {
     /** Answers a tool's question card while its call waits; only the run's own user may. */
     answerToolQuestion: oc
       .input(
-        threadTarget.safeExtend({
+        chatTarget.safeExtend({
           messageId: Id,
           action: z.enum(["accept", "decline"]),
           values: z

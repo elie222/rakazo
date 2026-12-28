@@ -27,6 +27,26 @@ class MemberBudgetExceededError extends ClientError {
   }
 }
 
+/** What the member's monthly budget leaves this month, in micros, or null without a budget. */
+export async function memberBudgetRoomMicros(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  userId: string,
+  now: Date,
+): Promise<bigint | null> {
+  const member = await tx.member.findUnique({
+    where: { organizationId_userId: { organizationId, userId } },
+    select: { monthlyCreditBudgetCents: true },
+  });
+  const cents = member?.monthlyCreditBudgetCents;
+  if (cents == null) return null;
+  const { _sum } = await tx.billingEntry.aggregate({
+    where: { ...charges(organizationId, now), userId },
+    _sum: { amountMicros: true },
+  });
+  return BigInt(cents) * 10_000n + (_sum.amountMicros ?? 0n);
+}
+
 /** The wallet lock serializes reservations, settlements and budget changes. */
 export async function enforceMemberBudget(
   tx: Prisma.TransactionClient,
@@ -35,18 +55,8 @@ export async function enforceMemberBudget(
   amount: bigint,
   now: Date,
 ) {
-  const member = await tx.member.findUnique({
-    where: { organizationId_userId: { organizationId, userId } },
-    select: { monthlyCreditBudgetCents: true },
-  });
-  const cents = member?.monthlyCreditBudgetCents;
-  if (cents == null) return;
-  const { _sum } = await tx.billingEntry.aggregate({
-    where: { ...charges(organizationId, now), userId },
-    _sum: { amountMicros: true },
-  });
-  if (amount - (_sum.amountMicros ?? 0n) > BigInt(cents) * 10_000n)
-    throw new MemberBudgetExceededError();
+  const room = await memberBudgetRoomMicros(tx, organizationId, userId, now);
+  if (room !== null && amount > room) throw new MemberBudgetExceededError();
 }
 
 type Usage = {

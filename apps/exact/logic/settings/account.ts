@@ -79,6 +79,7 @@ function createdLabel(at: unknown): string {
 
 export const accountSources: Pick<
   Sources,
+  | "submitFeedback"
   | "accountSecurity"
   | "accountDataPage"
   | "importAccountBackup"
@@ -93,6 +94,16 @@ export const accountSources: Pick<
   | "requestDeletionCode"
   | "deleteAccount"
 > = {
+  submitFeedback: ([kind, description], store) =>
+    reply(async () => {
+      await rpc(
+        store,
+        "feedback/submit",
+        { kind: kind === "bug" ? "bug" : "feedback", description },
+        { space: null },
+      );
+    }),
+
   accountSecurity: async (_args, store) => {
     try {
       const security = await readAccountSecurity(store);

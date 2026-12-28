@@ -23,12 +23,18 @@ const UNIT_PRICED_KINDS: Partial<Record<BillingKind, readonly string[]>> = {
 };
 
 const cents = z.number().int().nonnegative().max(100_000_000);
+/**
+ * The most one hold may cover for an action of unknown length, such as a live call; the action
+ * reserves again before it runs out. Unset, the action's own cap applies.
+ */
+const longestHoldMinutes = z.number().int().positive().max(1440).optional();
 const kindPrice = z.union([
   /** The customer price is the provider's cost times this. */
-  z.strictObject({ multiple: z.number().finite().positive().max(100) }),
+  z.strictObject({ multiple: z.number().finite().positive().max(100), longestHoldMinutes }),
   /** USD per unit, for a kind no provider reports a cost for. */
   z.strictObject({
     unitPricesUsd: z.record(z.string(), z.number().finite().nonnegative()),
+    longestHoldMinutes,
   }),
 ]);
 /** Monthly caps, in cents, on how much of a plan's included credits each kind may spend. */
@@ -37,8 +43,11 @@ const limits = z.partialRecord(BillingKindSchema, cents);
 const trialPlan = z.strictObject({
   /** The one-time credit an own-key plan starts with. */
   includedCreditCents: cents,
-  /** What a trial may spend on computers until computers are charged to the wallet. */
-  computerAllowanceCents: cents,
+  /**
+   * compat-shim(after v0.46.0): the previous release's separate computer allowance. Ignored;
+   * computers spend included credits up to the plan's `computer` limit.
+   */
+  computerAllowanceCents: cents.optional(),
   limits: limits.default({}),
 });
 const paidPlan = z.strictObject({
@@ -56,8 +65,11 @@ const paidPlan = z.strictObject({
   legacyPriceCents: z.strictObject({ month: cents, year: cents }).nullable(),
   /** The largest computer size the plan runs. */
   computerSize: ComputerSizeSchema,
-  /** What the plan may spend on computers each month until computers are charged to the wallet. */
-  computerAllowanceCents: cents,
+  /**
+   * compat-shim(after v0.46.0): the previous release's separate computer allowance. Ignored;
+   * computers spend included credits up to the plan's `computer` limit.
+   */
+  computerAllowanceCents: cents.optional(),
   limits: limits.default({}),
 });
 
@@ -75,20 +87,34 @@ export const BillingConfigurationSchema = z
       max: paidPlan,
       ultra: paidPlan,
     }),
-    /** Separate allowances that stay until their kinds are charged to the wallet. */
-    allowances: z.strictObject({
-      /**
-       * compat-shim(after v0.46.0): the previous release's separate media allowance. Ignored;
-       * images and video spend included credits up to the plans' `image` and `video` limits.
-       */
-      mediaCents: cents.optional(),
-      /** The share of a plan's monthly price an organization may spend on included speech. */
-      speechPercent: z.number().int().min(0).max(100),
-      /** The share of a monthly credit plan an organization may also spend on computers. */
-      creditPlanComputerPercent: z.number().int().min(0).max(100),
-    }),
+    /** compat-shim(after v0.46.0): the previous release's separate allowances, all ignored. */
+    allowances: z
+      .strictObject({
+        /**
+         * compat-shim(after v0.46.0): the previous release's separate media allowance. Ignored;
+         * images and video spend included credits up to the plans' `image` and `video` limits.
+         */
+        mediaCents: cents.optional(),
+        /**
+         * compat-shim(after v0.46.0): the previous release's separate speech allowance. Ignored;
+         * speech spends included credits up to the plans' `speech` limit.
+         */
+        speechPercent: z.number().int().min(0).max(100).optional(),
+        /** compat-shim(after v0.46.0): computers on a monthly credit plan spend its credits. */
+        creditPlanComputerPercent: z.number().int().min(0).max(100).optional(),
+      })
+      .optional(),
   })
   .superRefine((value, ctx) => {
+    // No provider reports what computer time costs, so every size needs its price per hour.
+    const computer = value.kinds.computer;
+    const sizes = UNIT_PRICED_KINDS.computer!;
+    if (!("unitPricesUsd" in computer) || sizes.some((unit) => !(unit in computer.unitPricesUsd)))
+      ctx.addIssue({
+        code: "custom",
+        path: ["kinds", "computer"],
+        message: `Computers are priced per hour by size: ${sizes.join(", ")}`,
+      });
     for (const [kind, price] of Object.entries(value.kinds)) {
       if (!("unitPricesUsd" in price)) continue;
       const units = UNIT_PRICED_KINDS[kind as BillingKind];

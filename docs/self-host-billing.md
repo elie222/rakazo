@@ -11,8 +11,8 @@ amounts. Monthly credits expire at the end of their service period; one-time top
 The hosted computer is included in both paths, and monthly credits include the own-key plan.
 
 The [billing configuration](#billing-configuration) sets the own-key plan's tiers: Standard, Pro,
-Max and Ultra, each with a monthly and yearly price, monthly included AI credits, a monthly computer
-allowance and a maximum computer size. New organizations start on Standard; existing subscribers
+Max and Ultra, each with a monthly and yearly price, monthly included credits and a maximum computer
+size. New organizations start on Standard; existing subscribers
 keep the price they signed up at. A `null` yearly price offers that tier monthly only. Billing reads a plan's tier from its price's lookup key, which Rakazo creates as
 `rakazo_byok_<tier>_<monthly|yearly>_<cents>` (Standard's keys name no tier), so keep those keys
 on any price you create by hand. Computers default to Standard and apply the organization's
@@ -22,7 +22,6 @@ larger sizes. If a computer cannot resize, it starts at its current size.
 Subscribers can change tier from Billing at the same interval, and monthly subscribers can switch
 to yearly, which charges the yearly price less the unused part of the month. A tier change charges
 the prorated difference now, and a downgrade credits the unused difference to the next invoice.
-A downgrade is refused while this period's computer use is above the smaller tier's allowance.
 Both are offered only to a paid-up plan that is not cancelling and has no monthly credits; the
 yearly switch also only when it saves money. Billing reads a plan's period and tier from its price
 on every sync, so a switch made in the Stripe billing portal also shows correctly. Portal plan
@@ -44,11 +43,12 @@ send it from a client, and keep it out of the repository: the example below uses
   "kinds": {
     "model": { "multiple": 1 },
     "paid_service": { "multiple": 1.5 },
-    "speech": { "multiple": 1 },
+    "speech": { "multiple": 1, "longestHoldMinutes": 10 },
     "image": { "multiple": 1 },
     "video": { "multiple": 1 },
     "computer": {
-      "unitPricesUsd": { "standard-hour": 0.1, "large-hour": 0.2, "xlarge-hour": 0.4 }
+      "unitPricesUsd": { "standard-hour": 0.1, "large-hour": 0.2, "xlarge-hour": 0.4 },
+      "longestHoldMinutes": 60
     },
     "meeting": { "unitPricesUsd": { "minute": 0.01 } },
     "telephony": { "multiple": 1 },
@@ -57,8 +57,7 @@ send it from a client, and keep it out of the repository: the example below uses
   "plans": {
     "trial": {
       "includedCreditCents": 150,
-      "computerAllowanceCents": 60,
-      "limits": { "image": 0, "video": 0 }
+      "limits": { "image": 0, "video": 0, "speech": 30, "computer": 60 }
     },
     "standard": {
       "name": "Standard",
@@ -67,8 +66,7 @@ send it from a client, and keep it out of the repository: the example below uses
       "legacyPriceCents": { "month": 1200, "year": 12000 },
       "includedCreditCents": 300,
       "computerSize": "standard",
-      "computerAllowanceCents": 600,
-      "limits": { "image": 70, "video": 70 }
+      "limits": { "image": 70, "video": 70, "computer": 600 }
     },
     "pro": {
       "name": "Pro",
@@ -77,7 +75,6 @@ send it from a client, and keep it out of the repository: the example below uses
       "legacyPriceCents": null,
       "includedCreditCents": 900,
       "computerSize": "large",
-      "computerAllowanceCents": 1500,
       "limits": {}
     },
     "max": {
@@ -87,7 +84,6 @@ send it from a client, and keep it out of the repository: the example below uses
       "legacyPriceCents": null,
       "includedCreditCents": 2100,
       "computerSize": "xlarge",
-      "computerAllowanceCents": 3000,
       "limits": {}
     },
     "ultra": {
@@ -97,20 +93,22 @@ send it from a client, and keep it out of the repository: the example below uses
       "legacyPriceCents": { "month": 15000, "year": 150000 },
       "includedCreditCents": 6000,
       "computerSize": "xlarge",
-      "computerAllowanceCents": 9000,
       "limits": {}
     }
-  },
-  "allowances": { "speechPercent": 10, "creditPlanComputerPercent": 10 }
+  }
 }
 ```
 
 - **`kinds`** prices every kind of spend: the customer pays the provider's cost times `multiple`.
   A model offering with its own token prices in [`MODEL_CREDIT_OFFERINGS`](./deployment/model-credit-offerings.md)
-  charges those instead. `computer` (per hour by size), `meeting` and `telephony` (per minute) may
-  give `unitPricesUsd` instead, for use without a provider-reported cost. Today models, paid
-  services, images and video are charged to the credit balance; the other kinds keep their
-  separate allowances.
+  charges those instead. `computer` must give `unitPricesUsd` per hour for every size, since no
+  provider reports what computer time costs; a provider that cannot confirm its size is charged
+  the largest size's price, and a small dev sandbox half a Standard hour. `meeting` and
+  `telephony` (per minute) may give `unitPricesUsd` too. `longestHoldMinutes` bounds one hold for
+  an action of unknown length, such as a live call or a running computer, which reserves again
+  before it runs out (computers default to 60). Today models, paid services, speech, images,
+  video and computers are charged to the credit balance; meeting bots, telephony and web search
+  are not billed yet.
 - **`plans`** sets each own-key tier and the trial. `includedCreditCents` is granted each monthly
   window on a paid tier, and once when an own-key plan starts on the trial. The "3× AI usage" label
   each tier shows is its included credits over Standard's. `legacyPriceCents` marks older
@@ -121,9 +119,15 @@ send it from a client, and keep it out of the repository: the example below uses
   may spend. Beyond the limit that kind is paid from bought credits, or refused when there are none.
   Bought credits are never limited by kind. Only a limited kind adds a check to its reservations.
   A limit of 0 keeps a kind off a plan's included credits, as the example does for media on the trial.
-- **`allowances`** are the separate balances kept until their kinds are charged to the credit
-  balance: speech as a percent of the plan's monthly price, and computers on a monthly credit plan
-  as a percent of its amount.
+- **`allowances`** and each plan's `computerAllowanceCents` are the previous release's separate
+  balances. They are optional and ignored; keep them only while that release still runs.
+
+Hosted computer time holds what the organization can fund, up to `longestHoldMinutes`, when the
+computer starts, and that is its time limit. A computer starts only when a few minutes can be
+funded. Shortly before the hold runs out it reserves again; when nothing more can be funded, the
+computer is saved and stopped with the same note an exhausted allowance gave. Each stretch is
+charged its exact running time when it stops. Computers on a person's own provider account, and
+host computers, are recorded for usage only.
 
 ## Existing seat subscriptions
 
@@ -194,19 +198,6 @@ row and sum their indexed journal. Automatic assignment and timed caps are not e
 Deploy the API and worker changes before relying on enforcement; the previous release ignores
 the new nullable setting while a rolling deployment finishes.
 
-## Extra computer allowance
-
-An operator can give an organization extra computer allowance, in US dollars, for its current
-period only. It adds to whatever its plan includes, is recorded in the billing journal, and does
-not carry into the next period. From the API container, run:
-
-```sh
-node dist/cli/computer-allowance.js grant <organization-id> 10
-node dist/cli/computer-allowance.js status <organization-id>
-```
-
-Both print the period's allowance, the extra granted, and when it resets. Billing shows the hours left.
-
 ## Accounting
 
 Postgres owns accounting. `billing_audit_events` is an append-only journal enforced by database
@@ -268,11 +259,12 @@ Clear the field and choose **Remove budget** to restore unlimited access. Owners
 budgets. Admins can edit anyone except themselves and the owner. The limit belongs to the
 membership and is removed if the membership is deleted.
 
-The server checks each attributed hosted model, paid service, image or video reservation against settled
+The server checks each attributed hosted model, paid service, speech, image, video or computer reservation against settled
 charges and holds from the same UTC month, including activity before the limit was set.
 Settlement replaces the hold in the original reservation month. A final cost above the hold
 can put a member over budget. Lowering a limit leaves existing work in place. Personal keys,
-subscriptions, computer time and purchases outside the credit wallet are outside this limit. Reopen Members to refresh usage.
+subscriptions and purchases outside the credit wallet are outside this limit. A computer's time
+counts against its owner's limit. Reopen Members to refresh usage.
 
 ## Android subscriptions
 

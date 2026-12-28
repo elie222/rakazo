@@ -40,7 +40,8 @@ priv fn choices(mut v: ui.View<Msg>, t: Theme, s: State, row: std.json.Value, bl
         }
     }
     if field(block, "input") == "secret" {
-        text(mut v, "private", "Open Rakazo to provide a secret.", 13.0, 0, t.muted)
+        if s.cloud {button(mut v,t,"open-chat-web","Provide securely in browser",false)}
+        else {text(mut v, "private", "Open Rakazo to provide a secret.", 13.0, 0, t.muted)}
         return
     }
     if actions.len()==0 {return}
@@ -71,12 +72,12 @@ priv fn choices(mut v: ui.View<Msg>, t: Theme, s: State, row: std.json.Value, bl
             button(mut v, t, "toggle:$key", if selected { "✓  $label" } else { label.clone() }, false)
             continue
         }
-        let args = "${target(s)},\"runId\":${quote(run)},\"messageId\":${quote(id)},\"answer\":${quote(answer)}$extra"
+        let args = "${thread_target(s)},\"runId\":${quote(run)},\"messageId\":${quote(id)},\"answer\":${quote(answer)}$extra"
         if inline {card_button(mut v,t,"choice:$args",field(choice,"label"),k==0)}
         else {button(mut v, t, "choice:$args", field(choice, "label"), k == 0)}
     }
     if !picked.is_empty() {
-        let args = "${target(s)},\"runId\":${quote(run)},\"messageId\":${quote(id)},\"answer\":{\"selectedIds\":${std.json.encode(picked)}}$extra"
+        let args = "${thread_target(s)},\"runId\":${quote(run)},\"messageId\":${quote(id)},\"answer\":{\"selectedIds\":${std.json.encode(picked)}}$extra"
         button(mut v, t, "choice:$args", "Submit choices", true)
     }
     v.end(move buttons)
@@ -99,6 +100,7 @@ priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
     }
     for i in 0..s.rows.len() {
         let row = s.rows[i]
+        if s.summary.hidden.contains(field(row,"id")) {continue}
         let blocks = get(row, "blocks")
         let user = field(row, "role") == "user"
         let item = v.open_col_ix(i, ui.Box { gap: 7.0 })
@@ -153,10 +155,30 @@ priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
             }
             v.end(move part)
         }
+        if s.summary.labels.lookup(field(row,"id")) is .Some(label) {
+            let counts=v.open_row("reactions",ui.Box {justify:if user {.End} else {.Start}})
+            text(mut v,"summary",label,14.0,1,t.ink)
+            v.end(move counts)
+        }
+        side_receipts(mut v,s,t,field(row,"id"),max)
         if !s.selected.is_empty() && s.selected == field(row, "id") {
             let tools = v.open_row("tools", ui.Box { gap: 6.0, justify: if user { .End } else { .Start } })
+            if s.reacting {reaction_picker(mut v,s,t)}
+            else {
             icon(mut v, t, "reply", "Reply", "arrowshape.turn.up.left", false)
             icon(mut v, t, "copy", "Copy", "doc.on.doc", false)
+            if !s.dictation.active && s.reading.id!=s.selected && !spoken_message(row).is_empty() {
+                icon(mut v,t,"read-aloud","Read aloud","speaker.wave.2",false)
+            }
+            if !s.pins.is_null() {
+                let pinned=message_pinned(s.pins,s.selected)
+                icon(mut v,t,"pin-message",if pinned {"Unpin message"} else {"Pin message"},if pinned {"pin.slash"} else {"pin"},false)
+            }
+            icon(mut v,t,"react","React","face.smiling",false)
+            if !side_anchor(s,s.selected).is_empty() {
+                icon(mut v,t,"side-from-message","Start side chat here","bubble.left.and.bubble.right",false)
+            }
+            }
             v.end(move tools)
         }
         v.end(move item)
@@ -194,15 +216,31 @@ priv fn chat(mut v: ui.View<Msg>, s: State, t: Theme) {
     let badge=v.open_row("badge",ui.Box {w:.Hug,h:.Fixed(36.0),align:.Center,gap:8.0,pad:ui.Insets {left:8.0,right:16.0,top:0.0,bottom:0.0},style:glass(mut v,s.dark,18.0)})
     v.on_click(click("inspector","Chat details"))
     chat_face(mut v,s,s.index,24.0)
-    text(mut v,"name",elide(mut v,s.title,width-160.0,15.0),15.0,1,t.ink)
+    let heading=if s.side.id.is_empty() {s.title.clone()} else {"Side chat · ${s.title}"}
+    text(mut v,"name",elide(mut v,heading,width-220.0,15.0),15.0,1,t.ink)
     v.end(move badge)
     v.end(move head)
-    let actions=v.open_row("actions",ui.Box {pad:ui.Insets.xy(20.0,8.0)})
+    let actions=v.open_row("actions",ui.Box {align:.Center,pad:ui.Insets.xy(20.0,8.0)})
     if !side {glass_icon(mut v,s,t,"sidebar","Show sidebar","sidebar.left")}
     v.space()
+    if s.call.session==0 && !s.reading.id.is_empty() {
+        if width>630.0 && s.reading.recipient.is_null() {text(mut v,"speaking",if s.reading.clip.is_empty() {"Preparing…"} else {"Reading aloud"},13.0,0,t.muted)}
+        icon(mut v,t,"stop-reading","Stop reading","stop.circle",false)
+    }
+    if !s.side.id.is_empty() {icon(mut v,t,"side-back","Back to main chat","arrow.left",false)}
+    else if !side_anchor(s,"").is_empty() {icon(mut v,t,"side-start","Start side chat","bubble.left.and.bubble.right",false)}
+    if call_target(s) && !s.dictation.active && s.reading.id.is_empty() {icon(mut v,t,"call-start","Start call","phone",false)}
+    if !s.inspector.open && width>450.0 {icon(mut v,t,"show-pins","Pinned messages","pin",false)}
     if s.members.len()==0 && !s.inspector.open {glass_icon(mut v,s,t,"computer","Open computer","desktopcomputer")}
     v.end(move actions)
     let bottom=v.open_col("bottom",ui.Box {h:.Fill,justify:.End,pad:ui.Insets.xy(pad,24.0),gap:8.0})
+    if !s.reading.recipient.is_null() {
+        let provider=field(s.reading.recipient,"name")
+        inspector_text(mut v,t,"permission","Share reply text with $provider for speech?")
+        inspector_text(mut v,t,"details",field(s.reading.recipient,"detail"))
+        button(mut v,t,"allow-reading","Allow voice sharing",true)
+        button(mut v,t,"stop-reading","Cancel",false)
+    }
     if !s.error.is_empty() { text(mut v, "error", s.error, 13.0, 0, ui.Color.srgb(212, 70, 68, 1.0)) }
     if !s.attachment.is_empty() {
         let info = v.open_row("attachment", ui.Box { align: .Center, gap: 8.0 })
@@ -237,15 +275,28 @@ priv fn chat(mut v: ui.View<Msg>, s: State, t: Theme) {
         }
         v.end(move people)
     }
+    if s.call.session==0 && s.dictation.active {
+        let listening=v.open_row("dictation",ui.Box {align:.Center,gap:8.0,pad:ui.Insets.xy(12.0,6.0),style:fill(mut v,t.raised,15.0)})
+        v.system_symbol("wave","waveform",18.0,16.0,1,.Color {color:t.ink})
+        let status=if s.dictation.stopping {"Finishing dictation…"} else if s.dictation.text.is_empty() {"Listening…"} else {s.dictation.text.clone()}
+        text(mut v,"status",elide(mut v,status,width-2.0*pad-110.0,14.0),14.0,0,t.ink)
+        v.space()
+        icon(mut v,t,"dictation-cancel","Cancel dictation","xmark",false)
+        v.end(move listening)
+    }
     let composer = v.open_row("composer", ui.Box { h: .Fixed(52.0), align: .Center, pad: ui.Insets.xy(9.0, 6.0), gap: 6.0, style: glass(mut v,s.dark,26.0) })
     let add=v.open_row("pick",ui.Box {w:.Fixed(32.0),h:.Fixed(32.0),align:.Center,justify:.Center,style:v.style(ui.Style {bg:.Some(t.raised),radius:16.0,border_w:1.0,border:.Some(t.ink.with_alpha(0.11)),hover_bg:.Some(t.active)})})
     v.on_click(click("attach","Attach file"))
     glyph(mut v,s,t,"plus")
     v.end(move add)
-    v.field("message","Message ${s.title}",s.draft,ui.FieldSpec {style:v.style(ui.Style {font:ui.Font.sized(15.0,0),bg:.Some(ui.Color.srgb(0,0,0,0.0)),color:.Some(if s.draft.is_empty() {t.muted} else {t.ink}),pad:ui.Insets.xy(8.0,6.0)})},|move x:str| {Msg {key:"draft",label:move x}})
+    let placeholder=if s.side.id.is_empty() {"Message ${s.title}"} else {"Ask in side chat"}
+    v.field("message",placeholder,s.draft,ui.FieldSpec {style:v.style(ui.Style {font:ui.Font.sized(15.0,0),bg:.Some(ui.Color.srgb(0,0,0,0.0)),color:.Some(if s.draft.is_empty() {t.muted} else {t.ink}),pad:ui.Insets.xy(8.0,6.0)})},|move x:str| {Msg {key:"draft",label:move x}})
     v.on_key(.Enter,ui.Mods {cmd:!s.settings.send_enter},click("send","Send"))
     if s.members.len()>0 && s.mention.is_empty() {icon(mut v,t,"mentions","Mention a bot","at",false)}
-    if s.busy { icon(mut v, t, "stop", "Stop", "stop.fill", true) }
+    if !s.dictation.active {icon(mut v,t,"dictate","Dictate","mic",false)}
+    if s.call.session==0 && s.dictation.active {
+        if !s.dictation.stopping {icon(mut v,t,"dictation-stop","Finish dictation","stop.fill",true)}
+    } else if s.busy { icon(mut v, t, "stop", "Stop", "stop.fill", true) }
     else { icon(mut v, t, "send", "Send", "arrow.up", !s.draft.is_empty() || !s.attachment.is_empty()) }
     v.end(move composer)
     v.end(move bottom)

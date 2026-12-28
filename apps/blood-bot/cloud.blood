@@ -7,18 +7,21 @@ priv struct CloudCall {
     child:std.sys.IoChild, flight:Flight
     head:Vec<u8>=[], candidate:str=""
 }
-priv fn cloud_open(r:Request, token:str) -> Option<CloudCall> needs {std.sys.Process} {
+priv fn cloud_open(r:Request, token:str,origin:str) -> Option<CloudCall> needs {std.sys.Process} {
     for value in [token.clone(),r.space.clone()] {
         if value.contains("\r") || value.contains("\n") || value.contains("\0") {return .None}
     }
+    if origin.is_empty() || server_origin(origin)!=origin {return .None}
+    let protocol=if origin.starts_with("https://") {"=https"} else {"=http"}
     let cmd=std.sys.command("/usr/bin/curl")
     cmd.env=.Some([])
-    for arg in ["-q","--silent","--proto","=https","--globoff","--http1.1","--no-buffer","--include","--connect-timeout","10","--max-time",if r.path.ends_with("/subscribe") {"0"} else {"90"},"-H","Origin: rakazo://","-H","Content-Type: application/json","-H","Expect:","--config","-","https://app.rakazo.com${r.path}"] {std.sys.arg(mut cmd,arg)}
+    for arg in ["-q","--silent","--proto",protocol,"--globoff","--http1.1","--no-buffer","--include","--connect-timeout","10","--max-time",if r.path.ends_with("/subscribe") {"0"} else {"90"},"-H","Origin: rakazo://","-H","Content-Type: application/json","-H","Expect:","--config","-","$origin${r.path}"] {std.sys.arg(mut cmd,arg)}
     let config=""
     if !token.is_empty() {config.push("header = ${quote("Authorization: Bearer $token")}\n")}
     if !r.space.is_empty() {config.push("header = ${quote("x-rakazo-space-id: ${r.space}")}\n")}
     if r.path.ends_with("/subscribe") {config.push("header = \"Accept: text/event-stream\"\n")}
-    if r.path!="/api/auth/get-session" {config.push("data-raw = ${quote(r.body)}\n")}
+    if r.path=="/api/auth/sign-up/email" {config.push("header = \"x-rakazo-signup-surface: desktop\"\n")}
+    if !auth_get(r.path) {config.push("data-raw = ${quote(r.body)}\n")}
     let child=std.sys.spawn_io(cmd,std.sys.SpawnOptions.piped()) ?? {return .None}
     let bytes=std.bytes.of_str(config)
     if (try child.write_all(bytes.view_of())) is .Err(_) {child.abort();return .None}
@@ -86,14 +89,14 @@ priv fn cloud_pump(mut calls:Vec<CloudCall>,mut token:str,mut s:State) needs {st
         }
         if key.ends_with("/session") && status==200 {
             token=c.candidate.clone()
-            if token.is_empty() {status=401}
+            if token.is_empty() {status=202}
         }
         if key.ends_with("/live") || key.ends_with("/notices") {if status==200 {status=0}}
-        s.pending.push(Event {action:key.clone(),status,value:std.text.from_utf8(c.flight.bytes) ?? ""})
+        s.pending.push(Event {action:key.clone(),status,value:response_value(c.flight)})
     }
     let batch=take_batch(mut s)
     for r in batch {
-        let call=cloud_open(r,token)
+        let call=cloud_open(r,if s.signed || r.key=="bye" {token.clone()} else {""},s.origin)
         if r.key=="bye" {token=""}
         match move call {
             .Some(c)=>calls.push_linear(move c)

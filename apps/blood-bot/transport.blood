@@ -7,8 +7,14 @@ priv struct Flight {
 }
 priv struct Reader { ticket: http.ReactorTicket, body: http.BodyHandle }
 
+priv fn auth_get(path:str)->bool {
+    path=="/api/auth/capabilities" || path=="/api/auth/phone-pairing/list"
+}
+
 priv fn prepare(r: Request, base: str, token: str, cfg: http.ClientReactorConfig) -> http.PreparedOpen fails { http.InvalidHeader, http.ClientError } {
-    let req = http.ClientRequest.post("$base${r.path}").with_json_body(r.body).with_header("Origin", "rakazo://")?
+    let req = if auth_get(r.path) {http.ClientRequest.get("$base${r.path}")} else {http.ClientRequest.post("$base${r.path}").with_json_body(r.body)}
+    req=req.with_header("Origin","rakazo://")?
+    if r.path=="/api/auth/sign-up/email" {req=req.with_header("x-rakazo-signup-surface","desktop")?}
     if !token.is_empty() { req = req.with_bearer(token)? }
     if !r.space.is_empty() { req = req.with_header("x-rakazo-space-id", r.space)? }
     if r.path.ends_with("/subscribe") { req = req.with_header("Accept", "text/event-stream")?.with_timeout(http.ClientTimeout.streaming()) }
@@ -38,9 +44,14 @@ priv fn receive(mut f: Flight, chunk: http.ClientBodyChunk, mut inbox: Vec<Event
     !chunk.done
 }
 
+priv fn response_value(f:Flight)->str {
+    if f.key.contains("/speak:") && f.key.ends_with(":audio") && f.status==200 {return std.enc.base64_str(f.bytes.view_of(),.Standard)}
+    std.text.from_utf8(f.bytes) ?? ""
+}
+
 priv fn finish(mut active: Vec<Flight>, i: u64, mut inbox: Vec<Event>, error: bool) {
     let f = active.remove(i) ?? { return }
-    inbox.push(Event { action: f.key.clone(), value: std.text.from_utf8(f.bytes) ?? "", status: if error { 0 } else { f.status } })
+    inbox.push(Event { action: f.key.clone(), value: response_value(f), status: if error { 0 } else { f.status } })
 }
 
 priv fn read_next(mut core: http.ClientReactorCore, mut readers: Vec<Reader>, move reader: Reader, now: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
@@ -55,6 +66,7 @@ priv fn read_next(mut core: http.ClientReactorCore, mut readers: Vec<Reader>, mo
 // Active-flight cancellation cannot see two requests queued during the same frame.
 priv fn take_batch(mut s: State) -> Vec<Request> {
     let batch = std.mem.take(mut s.out)
+    batch.retain {r => !r.key.contains("/speak:") || !stale_request(s,r.key)}
     if batch.len() > 1 {
         let seen: Set<str> = Set.new()
         batch.retain { r =>
@@ -68,6 +80,7 @@ priv fn take_batch(mut s: State) -> Vec<Request> {
 
 // Account requests survive chat switches, but never cross a sign-out.
 priv fn stale_request(s: State, key: str) -> bool {
+    if key.contains("/speak:") {return s.reading.id.is_empty() || key!=s.reading.request}
     if account_action(key) {return !s.signed || !key.starts_with("${s.account}/")}
     key!="bye" && !key.starts_with("${s.generation}/")
 }
@@ -117,7 +130,7 @@ priv fn pump(mut core: http.ClientReactorCore, mut readers: Vec<Reader>, mut act
                         if active[n].key.ends_with("/session") && status == 200 {
                             token = ""
                             std.enc.push_percent_decode_lossy(mut token, headers.get("set-auth-token") ?? "")
-                            if token.is_empty() { active[n].status = 401 }
+                            if token.is_empty() { active[n].status = 202 }
                         }
                         if !read_next(mut core, mut readers, Reader { ticket: active[n].ticket, body: move body }, now) { finish(mut active, n, mut s.pending, true) }
                     } else { let _ = core.submit_close(move body, true, now) }
