@@ -48,6 +48,8 @@ priv fn receive(mut f: Flight, chunk: http.ClientBodyChunk, mut inbox: Vec<Event
 }
 
 priv fn response_value(f:Flight)->str {
+    // A server error could echo the submitted value. Only expose the status.
+    if f.key.contains("/protected-saved:") {return ""}
     if f.key.contains("/speak:") && f.key.ends_with(":audio") && f.status==200 {return std.enc.base64_str(f.bytes.view_of(),.Standard)}
     std.text.from_utf8(f.bytes) ?? ""
 }

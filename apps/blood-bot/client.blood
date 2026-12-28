@@ -298,6 +298,8 @@ priv fn update(mut s: State, e: Event) -> bool {
     if action=="read-aloud" || action=="allow-reading" || action=="stop-reading" {return reading_action(mut s,action)}
     if action=="dictate" || action.starts_with("dictation-") {return dictation_action(mut s,action)}
     if action=="send" && s.dictation.active {return false}
+    if action.starts_with("protected:") && e.status==0 && !a.starts_with(prefix) {return protected_start(mut s,std.text.strip_prefix(action,"protected:") ?? "")}
+    if action.starts_with("protected-saved:") && a.starts_with(prefix) {return protected_saved(mut s,action,e.status)}
     if action.starts_with("side-") {return side_action(mut s,action,data,e.status)}
     if action.starts_with("phones-") {return phone_response(mut s,action,e)}
     if action.starts_with("takeover-") {return takeover_action(mut s,action,data,e.status)}
@@ -688,6 +690,6 @@ priv fn track_run(mut s:State,active:std.json.Value) {
     let id=field(active,"id")
     let phase=field(active,"status")
     if phase=="waiting_input" {let _=s.waiting.insert(id.clone())}
-    if phase=="running" {s.questions.owners.insert(id,field(active,"userId"))}
+    if phase=="running" || phase=="waiting_input" {s.questions.owners.insert(id,field(active,"userId"))}
     if phase=="running" || phase=="queued" || phase=="leased" {s.busy=true}
 }
