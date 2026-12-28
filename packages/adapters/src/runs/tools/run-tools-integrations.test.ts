@@ -53,6 +53,7 @@ const app = {
   server: "Weather",
   html: "<html>Forecast</html>",
   csp: { resourceDomains: ["https://cdn.weather.example"] },
+  result: { content: [{ type: "text", text: null }], structuredContent: { high: 23 } },
 };
 
 describe("connector tool with an MCP app", () => {
@@ -62,7 +63,7 @@ describe("connector tool with an MCP app", () => {
   });
 
   it("posts the app as a card with the call's arguments and result", async () => {
-    const result = { content: [{ type: "text", text: "Sunny" }], structuredContent: { high: 23 } };
+    const result = { content: [], structuredContent: { high: 23 } };
     const { ctx, call } = setup([
       { type: "result", data: result },
       { type: "app", app },
@@ -81,7 +82,10 @@ describe("connector tool with an MCP app", () => {
         server: "Weather",
         tool: "get_forecast",
         toolArguments: { city: "Lisbon" },
-        toolResult: result,
+        toolResult: {
+          content: [{ type: "text", text: '{"high":23}' }],
+          structuredContent: { high: 23 },
+        },
         csp: app.csp,
       },
     ]);
@@ -104,11 +108,23 @@ describe("connector tool with an MCP app", () => {
   });
 
   it("keeps secrets revealed in the run out of the card", async () => {
-    const secret = "sk-live-revealed-value";
+    // Written as JSON text, the quote is escaped and the secret no longer matches as is.
+    const secret = 'sk-live-"revealed-value';
+    const structuredContent = { token: secret };
     const { ctx, call } = setup(
       [
-        { type: "result", data: { content: [{ type: "text", text: `token ${secret}` }] } },
-        { type: "app", app: { ...app, html: `<p>${secret}</p>` } },
+        { type: "result", data: { content: [] } },
+        {
+          type: "app",
+          app: {
+            ...app,
+            html: `<p>${secret}</p>`,
+            result: {
+              content: [{ type: "text", text: null }],
+              structuredContent,
+            },
+          },
+        },
       ],
       {},
       [secret],
@@ -118,8 +134,8 @@ describe("connector tool with an MCP app", () => {
     await connectorTool(ctx, call);
 
     const blocks = publishMessage.mock.calls[0]?.[3];
-    expect(JSON.stringify(blocks)).not.toContain(secret);
-    expect(JSON.stringify(storeMcpAppHtml.mock.calls[0]?.[1])).not.toContain(secret);
+    expect(JSON.stringify(blocks)).not.toContain("revealed-value");
+    expect(JSON.stringify(storeMcpAppHtml.mock.calls[0]?.[1])).not.toContain("revealed-value");
     expect(JSON.stringify(blocks)).toContain("Lisbon");
   });
 
