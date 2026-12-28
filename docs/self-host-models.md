@@ -283,19 +283,28 @@ refreshes your OpenCode sign-in.
 
 What it needs:
 
-- The API and worker running from a source checkout on your own computer, as the same OS user as
-  the CLI. OpenCode can reach that computer's files and network, so this is only for your own
-  machine: the official Docker images and hosted servers do not include it.
-- OpenCode on that user's `PATH`. Its free models need no sign-in; for a plan or provider, sign in
-  once in a terminal as that user with `opencode auth login`.
+- The official Docker images, which include OpenCode, or the API and worker running from a source
+  checkout on your own computer, as the same OS user as the CLI. OpenCode can reach the files and
+  network of the computer or container it runs in, so this is only for a server of your own.
+- From a source checkout, OpenCode on that user's `PATH`. Its free models need no sign-in; for a
+  plan or provider, sign in once in a terminal as that user with `opencode auth login`, or
+  [in the container](#opencode-in-docker) on Docker.
 - One account on the server. The CLI's sign-in and plan are one person's, and the CLI runs with
   that person's access to the computer, so Rakazo refuses OpenCode runs while the server has more
   than one account (people who only message bots from chat apps do not count) or bills for model
   usage.
 
-The desktop app's **This computer** server is not covered yet: it has no setting for a
-deployment model, and it looks for commands only in a few standard folders, which do not include
-where OpenCode's own installer puts it. Run from a source checkout instead.
+Open **Settings → Models**, choose **Add provider → OpenCode CLI**, pick a model from the list the
+CLI offers, and choose **Connect**. The **OpenCode** and **OpenCode Go** providers there are
+separate: they use an API key and Rakazo's own runtime. An OpenCode CLI model can only be the main
+model, not a backup, approval or computer model. Auto approvals do not use it either: without an
+[approval model](#approvals) or a default model in `.env`, Auto asks before each change. Connect
+one that uses an API key, such as a decision model on **OpenCode Go**. To let bots use their
+computer's screen, pick a main model that sees images: a separate computer-use model has no effect
+while the main model runs on the OpenCode CLI.
+
+To make OpenCode the server's default model instead, set it in `.env`. The desktop app's
+**This computer** server has no such setting, so connect it in **Settings → Models** there.
 
 ```env
 PI_DEFAULT_PROVIDER=opencode-cli
@@ -312,8 +321,22 @@ neither. Usage counts against your OpenCode plan or provider, and Rakazo shows n
 for these runs. Your use of OpenCode and of the models it reaches is covered by their own terms.
 
 The CLI runs in a private working folder with an allowlisted environment: API keys and other server
-secrets are never passed to it. Only the deployment model runs on OpenCode; it is not offered as a
-connection in **Settings → Models**.
+secrets are never passed to it.
+
+### OpenCode in Docker
+
+The free models are ready to connect. To list models, or to sign in for a plan or provider, run the
+CLI in the API container, then open the connection in **Settings → Models** again:
+
+```bash
+docker compose --env-file .env -f docker-compose.images.yml exec api opencode models --standalone
+docker compose --env-file .env -f docker-compose.images.yml exec api opencode auth login --standalone
+```
+
+The API and worker share the sign-in, which stays on the `/data` volume when containers are
+recreated. Backups of that volume contain it, so keep them private. OpenCode runs as the same user
+as Rakazo in the container, so the allowlisted environment does not isolate it from Rakazo's own
+files and processes there.
 
 ## Antigravity CLI
 

@@ -104,11 +104,13 @@ CLI รันในโฟลเดอร์ชั่วคราวส่วน�
 
 สิ่งที่ต้องมี:
 
-- API และ worker รันจาก source checkout บนคอมพิวเตอร์ของคุณเอง ในนามผู้ใช้ OS คนเดียวกับ CLI OpenCode เข้าถึงไฟล์และเครือข่ายของคอมพิวเตอร์นั้นได้ วิธีนี้จึงใช้ได้กับเครื่องของคุณเองเท่านั้น Docker image ทางการและเซิร์ฟเวอร์แบบ hosted ไม่มีมันรวมอยู่
-- OpenCode ใน `PATH` ของผู้ใช้นั้น โมเดลฟรีไม่ต้อง sign-in ส่วนแผนหรือ provider ให้ sign-in ครั้งหนึ่งใน terminal ในนามผู้ใช้นั้นด้วย `opencode auth login`
+- Docker image ทางการซึ่งมี OpenCode รวมอยู่แล้ว หรือ API และ worker ที่รันจาก source checkout บนคอมพิวเตอร์ของคุณเอง ในนามผู้ใช้ OS คนเดียวกับ CLI OpenCode เข้าถึงไฟล์และเครือข่ายของคอมพิวเตอร์หรือ container ที่มันรันอยู่ได้ วิธีนี้จึงใช้ได้กับเซิร์ฟเวอร์ของคุณเองเท่านั้น
+- ถ้ารันจาก source checkout ต้องมี OpenCode ใน `PATH` ของผู้ใช้นั้น โมเดลฟรีไม่ต้อง sign-in ส่วนแผนหรือ provider ให้ sign-in ครั้งหนึ่งใน terminal ในนามผู้ใช้นั้นด้วย `opencode auth login` หรือ [ใน container](#opencode-ใน-docker) ถ้าใช้ Docker
 - มีบัญชีเดียวบนเซิร์ฟเวอร์ การ sign-in และแผนของ CLI เป็นของคนคนเดียว และ CLI รันด้วยสิทธิ์เข้าถึงคอมพิวเตอร์ของคนนั้น Rakazo จึงปฏิเสธ run ของ OpenCode เมื่อเซิร์ฟเวอร์มีมากกว่าหนึ่งบัญชี (ไม่นับคนที่แค่ส่งข้อความหา bot จากแอปแชท) หรือเรียกเก็บเงินค่าใช้โมเดล
 
-เซิร์ฟเวอร์ **This computer** ของแอป desktop ยังไม่รองรับ: ไม่มีการตั้งค่าโมเดลของ deployment และหาคำสั่งเฉพาะในโฟลเดอร์มาตรฐานไม่กี่แห่ง ซึ่งไม่รวมที่ที่ตัวติดตั้งของ OpenCode วางไว้ ให้รันจาก source checkout แทน
+เปิด **ตั้งค่า (Settings) → Models** เลือก **Add provider → OpenCode CLI** เลือกโมเดลจากรายการที่ CLI มีให้ แล้วเลือก **Connect** ส่วน provider **OpenCode** และ **OpenCode Go** ในหน้านั้นเป็นคนละตัว ใช้ API key และ runtime ของ Rakazo เอง โมเดลของ OpenCode CLI ใช้เป็นโมเดลหลักได้เท่านั้น ใช้เป็นโมเดลสำรอง โมเดลอนุมัติ หรือโมเดลควบคุมคอมพิวเตอร์ไม่ได้ โหมด Auto ก็ไม่ใช้โมเดลนี้ตรวจเช่นกัน ถ้าไม่มี[โมเดลอนุมัติ](#การอนุมัติ)หรือโมเดลเริ่มต้นใน `.env` Auto จะถามก่อนทุกการเปลี่ยนแปลง ให้เชื่อมต่อโมเดลที่ใช้ API key เช่น decision model บน **OpenCode Go** ถ้าต้องการให้ bot ใช้หน้าจอ computer ของตัวเอง ให้เลือกโมเดลหลักที่รับภาพได้ เพราะโมเดลควบคุมคอมพิวเตอร์ที่ตั้งแยกไว้จะไม่มีผลเมื่อโมเดลหลักรันบน OpenCode CLI
+
+ถ้าต้องการให้ OpenCode เป็นโมเดลเริ่มต้นของเซิร์ฟเวอร์แทน ให้ตั้งใน `.env` เซิร์ฟเวอร์ **This computer** ของแอป desktop ไม่มีการตั้งค่านี้ จึงให้เชื่อมต่อใน **ตั้งค่า (Settings) → Models**
 
 ```env
 PI_DEFAULT_PROVIDER=opencode-cli
@@ -118,7 +120,18 @@ PI_DEFAULT_MODEL=opencode/big-pickle
 
 ใช้ model id จาก `opencode models` แต่ละแชทต่อจาก session ของ OpenCode จาก turn ก่อนหน้า OpenCode จึงคง context และ prompt cache ไว้ หลังรีสตาร์ท turn ถัดไปจะเริ่ม session ใหม่พร้อมแชทล่าสุด bot บน OpenCode ใช้หน้าจอ computer ของตัวเองและเห็นภาพที่คนส่งมาได้ ผ่านเครื่องมือและการอนุมัติเดียวกับ bot อื่น เมื่อโมเดลที่ OpenCode รันรับภาพได้ Rakazo ยึดรายการโมเดลของตัวเองเมื่อรู้จักโมเดลนั้น โมเดลที่รับเฉพาะข้อความจึงไม่ได้ทั้งสองอย่าง การใช้งานนับรวมในแผนหรือ provider ของ OpenCode ของคุณ และ Rakazo ไม่แสดงค่าใช้จ่ายของ run เหล่านี้ การใช้ OpenCode และโมเดลที่มันเข้าถึงอยู่ภายใต้ข้อกำหนดของแต่ละฝ่าย
 
-CLI รันในโฟลเดอร์ทำงานส่วนตัวพร้อมสภาพแวดล้อมที่อนุญาตเฉพาะบางค่า API key และ secret อื่นของเซิร์ฟเวอร์จะไม่ถูกส่งให้มัน เฉพาะโมเดลของ deployment ที่รันบน OpenCode ได้ และไม่มีให้เลือกเป็นการเชื่อมต่อใน **ตั้งค่า (Settings) → Models**
+CLI รันในโฟลเดอร์ทำงานส่วนตัวพร้อมสภาพแวดล้อมที่อนุญาตเฉพาะบางค่า API key และ secret อื่นของเซิร์ฟเวอร์จะไม่ถูกส่งให้มัน
+
+### OpenCode ใน Docker
+
+โมเดลฟรีเชื่อมต่อได้ทันที ถ้าต้องการดูรายการโมเดล หรือ sign-in สำหรับแผนหรือ provider ให้รัน CLI ใน container ของ API แล้วเปิดการเชื่อมต่อใน **ตั้งค่า (Settings) → Models** อีกครั้ง:
+
+```bash
+docker compose --env-file .env -f docker-compose.images.yml exec api opencode models --standalone
+docker compose --env-file .env -f docker-compose.images.yml exec api opencode auth login --standalone
+```
+
+API และ worker ใช้การ sign-in เดียวกัน ซึ่งเก็บอยู่บน volume `/data` และยังอยู่เมื่อสร้าง container ใหม่ ข้อมูลสำรองของ volume นี้มีการ sign-in รวมอยู่ด้วย จึงต้องเก็บเป็นส่วนตัว OpenCode รันใน container ด้วยผู้ใช้เดียวกับ Rakazo สภาพแวดล้อมที่อนุญาตเฉพาะบางค่าจึงไม่ได้แยกมันออกจากไฟล์และ process ของ Rakazo ในนั้น
 
 ## Antigravity CLI
 

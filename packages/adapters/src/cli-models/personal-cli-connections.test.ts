@@ -11,6 +11,7 @@ import {
 } from "../models/model-secret.js";
 import { validateModelAuthAvailability } from "../models/model-selection.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../providers/agent-cli/antigravity/provider-id.js";
+import { OPENCODE_CLI_PROVIDER_ID } from "../providers/agent-cli/opencode/provider-id.js";
 import { PERSONAL_CLI_BILLING_REFUSAL, PERSONAL_CLI_SHARED_REFUSAL } from "./personal-access.js";
 import {
   connectablePersonalCli,
@@ -33,7 +34,7 @@ afterEach(() => {
 });
 
 describe("personalCliCatalogEntries", () => {
-  it("offers Gemini (Antigravity CLI) on an eligible personal local install", async () => {
+  it("offers each connectable CLI on an eligible personal local install", async () => {
     const entries = await personalCliCatalogEntries({
       prisma: fakePrisma(1),
       billingEnabled: false,
@@ -41,6 +42,7 @@ describe("personalCliCatalogEntries", () => {
     });
 
     expect(entries).toEqual([
+      expect.objectContaining({ provider: OPENCODE_CLI_PROVIDER_ID, auth: "cli" }),
       expect.objectContaining({
         provider: ANTIGRAVITY_CLI_PROVIDER_ID,
         providerName: "Gemini (Antigravity CLI)",
@@ -52,6 +54,16 @@ describe("personalCliCatalogEntries", () => {
         },
       }),
     ]);
+  });
+
+  it("offers only the CLI the image includes when running in a container", async () => {
+    vi.stubEnv("RAKAZO_LOOPBACK_HOST", "host.docker.internal");
+    const offered = async () =>
+      (await personalCliCatalogEntries({ prisma: fakePrisma(1) })).map((entry) => entry.provider);
+
+    expect(await offered()).toEqual([]);
+    vi.stubEnv("RAKAZO_BUNDLED_AGENT_CLI", OPENCODE_CLI_PROVIDER_ID);
+    expect(await offered()).toEqual([OPENCODE_CLI_PROVIDER_ID]);
   });
 
   it("stays unavailable on hosted Rakazo, multi-user servers, Docker containers, or when excluded by allowlist", async () => {

@@ -1,5 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
+import { withPathFolder } from "../../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "../../../runtime/acp/acp-agent.js";
 import { OPENCODE_CLI_PROVIDER_ID } from "./provider-id.js";
 
@@ -68,7 +70,7 @@ export const openCodeAgent: AcpAgentDescriptor = {
     return {
       args: ["acp"],
       env: {
-        ...env,
+        ...withPathFolder(env, join(homedir(), ".opencode", "bin")),
         OPENCODE_CONFIG: config,
         OPENCODE_CONFIG_DIR: configDir,
         XDG_CONFIG_HOME: configHome,

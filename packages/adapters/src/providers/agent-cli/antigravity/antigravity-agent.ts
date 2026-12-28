@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
-import { privateProfile } from "../../../cli-models/cli-process.js";
+import { join } from "node:path";
+import { privateProfile, withPathFolder } from "../../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "../../../runtime/acp/acp-agent.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "./provider-id.js";
 
@@ -34,18 +34,10 @@ export const antigravityAgent: AcpAgentDescriptor = {
       mode: 0o600,
     });
     await rename(temporary, join(agents, "rakazo.md"));
-    const cliBinDir = join(homedir(), ".antigravity", "antigravity", "bin");
-    const pathKey =
-      process.platform === "win32" && !("PATH" in env) && "Path" in env ? "Path" : "PATH";
-    const currentPath = env[pathKey] ?? "";
-    const parts = currentPath.split(delimiter).filter(Boolean);
-    const nextEnv = parts.includes(cliBinDir)
-      ? env
-      : { ...env, [pathKey]: [...parts, cliBinDir].join(delimiter) };
     // The CLI advertises HTTP MCP support only with a process per session.
     return {
       args: ["acp", "--gemini-dir", profile, "--process-per-session", "--agent", "rakazo"],
-      env: nextEnv,
+      env: withPathFolder(env, join(homedir(), ".antigravity", "antigravity", "bin")),
     };
   },
   sessionMeta: ({ instructions, toolServer }) => ({

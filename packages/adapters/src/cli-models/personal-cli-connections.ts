@@ -20,7 +20,7 @@ type PersonalCliConnectionInfo = {
   connection: NonNullable<ModelProviderDefinition["cliConnection"]>;
 };
 
-export type PersonalCliHostCheck = () => boolean;
+export type PersonalCliHostCheck = (descriptor: Pick<AcpAgentDescriptor, "id">) => boolean;
 export type PersonalCliProber = (
   descriptor: AcpAgentDescriptor,
   options?: { signal?: AbortSignal },
@@ -39,9 +39,11 @@ export function connectablePersonalCli(provider: string): PersonalCliConnectionI
 
 /**
  * Personal local CLI connections run on the user's own host OS (desktop native stack or source
- * checkout), never inside Docker containers that lack the host CLI binary and OS keychain.
+ * checkout), never inside Docker containers that lack the host CLI binary and OS keychain. The
+ * official image names the CLI it includes in `RAKAZO_BUNDLED_AGENT_CLI`, which runs there too.
  */
-export function isPersonalCliHostEligible(): boolean {
+export function isPersonalCliHostEligible({ id }: Pick<AcpAgentDescriptor, "id">): boolean {
+  if (process.env.RAKAZO_BUNDLED_AGENT_CLI === id) return true;
   return (
     !existsSync("/.dockerenv") &&
     !existsSync("/run/.containerenv") &&
@@ -74,7 +76,7 @@ export async function personalCliCatalogEntries(deps: {
     const info = connectablePersonalCli(descriptor.id);
     if (!info) continue;
     if (!modelProviderAllowed(allowlist, descriptor.id)) continue;
-    if (!hostEligible()) continue;
+    if (!hostEligible(descriptor)) continue;
     entries.push({
       provider: descriptor.id,
       providerName: info.connection.displayName,
@@ -122,7 +124,7 @@ export async function assertPersonalCliAvailable(
   const refusal = await personalCliAccessCheck(deps)();
   if (refusal) throw new ConnectionSetupError(refusal);
   const hostEligible = deps.hostEligible ?? isPersonalCliHostEligible;
-  if (!hostEligible()) {
+  if (!hostEligible(info.descriptor)) {
     throw new ConnectionSetupError(personalCliHostRefusal(info.descriptor));
   }
   return info;

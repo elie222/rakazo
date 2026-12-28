@@ -101,11 +101,13 @@ CLI 在一个空的私有临时目录中运行，环境变量采用允许列表�
 
 需要：
 
-- API 和 worker 在你自己的计算机上从源码检出运行，并与 CLI 使用同一个操作系统用户。OpenCode 可以访问这台计算机的文件和网络，因此只适用于你自己的机器：官方 Docker 镜像和托管服务器不包含它。
-- 该用户的 `PATH` 中有 OpenCode。其免费模型无需登录；使用套餐或提供商时，以该用户身份在终端中用 `opencode auth login` 登录一次。
+- 使用已包含 OpenCode 的官方 Docker 镜像，或者 API 和 worker 在你自己的计算机上从源码检出运行，并与 CLI 使用同一个操作系统用户。OpenCode 可以访问其所在计算机或容器的文件和网络，因此只适用于你自己的服务器。
+- 从源码检出运行时，该用户的 `PATH` 中有 OpenCode。其免费模型无需登录；使用套餐或提供商时，以该用户身份在终端中用 `opencode auth login` 登录一次，使用 Docker 时则[在容器中](#在-docker-中使用-opencode)登录。
 - 服务器上只有一个账号。CLI 的登录和套餐属于一个人，而且 CLI 以此人对计算机的访问权限运行，因此当服务器有多个账号（只通过聊天应用给机器人发消息的人不计）或对模型使用计费时，Rakazo 会拒绝 OpenCode 运行。
 
-桌面应用的 **This computer** 服务器暂不支持：它没有部署默认模型的设置，并且只在少数几个标准文件夹中查找命令，其中不包括 OpenCode 安装器放置它的位置。请改为从源码检出运行。
+打开 **Settings → Models**，选择 **Add provider → OpenCode CLI**，从 CLI 提供的列表中选择模型，然后选择 **Connect**。那里的 **OpenCode** 和 **OpenCode Go** 提供商是另外的连接：它们使用 API 密钥和 Rakazo 自己的运行时。OpenCode CLI 的模型只能用作主模型，不能用作备用、审批或计算机模型。“自动”（Auto）审批也不会使用它：如果没有[审批模型](#审批)，`.env` 中也没有默认模型，Auto 会在每次更改前询问。请连接使用 API 密钥的模型，例如 **OpenCode Go** 上的决策模型。如果要让机器人使用其计算机屏幕，请选择能识别图片的主模型：当主模型运行在 OpenCode CLI 上时，单独设置的计算机模型不起作用。
+
+如果要把 OpenCode 设为服务器的默认模型，请在 `.env` 中设置。桌面应用的 **This computer** 服务器没有这项设置，请在其 **Settings → Models** 中连接。
 
 ```env
 PI_DEFAULT_PROVIDER=opencode-cli
@@ -115,7 +117,18 @@ PI_DEFAULT_MODEL=opencode/big-pickle
 
 请使用 `opencode models` 中的模型 ID。每个聊天都会延续 OpenCode 上一回合的会话，因此 OpenCode 会保留上下文和提示词缓存；重启后，下一回合会带着最近的聊天开始新会话。当 OpenCode 运行的模型接受图片时，OpenCode 上的机器人可以通过与其他机器人相同的工具和审批使用其计算机屏幕，并查看用户发送的图片。Rakazo 认识该模型时以自己的模型列表为准，因此纯文本模型两者都不会获得。用量计入你的 OpenCode 套餐或提供商，Rakazo 不显示这些运行的费用。你对 OpenCode 及其所访问模型的使用受它们各自的条款约束。
 
-CLI 在私有工作目录中运行，环境变量采用允许列表：API 密钥和其他服务器密钥永远不会传给它。只有部署默认模型可以运行在 OpenCode 上；它不会作为连接出现在 **Settings → Models** 中。
+CLI 在私有工作目录中运行，环境变量采用允许列表：API 密钥和其他服务器密钥永远不会传给它。
+
+### 在 Docker 中使用 OpenCode
+
+免费模型可以直接连接。要列出模型，或为套餐或提供商登录，请在 API 容器中运行 CLI，然后重新打开 **Settings → Models** 中的该连接：
+
+```bash
+docker compose --env-file .env -f docker-compose.images.yml exec api opencode models --standalone
+docker compose --env-file .env -f docker-compose.images.yml exec api opencode auth login --standalone
+```
+
+API 和 worker 共用这一登录，它保存在 `/data` 卷上，重新创建容器后仍然有效。该卷的备份会包含此登录，请妥善保密。OpenCode 在容器中与 Rakazo 使用同一个用户运行，因此环境变量允许列表并不能将它与容器内 Rakazo 自己的文件和进程隔离。
 
 ## Antigravity CLI
 

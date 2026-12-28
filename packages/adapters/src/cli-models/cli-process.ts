@@ -3,7 +3,7 @@ import type { Stats } from "node:fs";
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { lstat, mkdir } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { getLogger } from "@rakazo/logging";
 
 /**
@@ -79,6 +79,17 @@ export function cliEnv(
     }
   }
   return env;
+}
+
+/** `env` with `folder` last on its PATH, for a CLI whose installer puts it outside the usual ones. */
+export function withPathFolder(
+  env: Record<string, string>,
+  folder: string,
+): Record<string, string> {
+  const pathKey =
+    process.platform === "win32" && !("PATH" in env) && "Path" in env ? "Path" : "PATH";
+  const parts = (env[pathKey] ?? "").split(delimiter).filter(Boolean);
+  return parts.includes(folder) ? env : { ...env, [pathKey]: [...parts, folder].join(delimiter) };
 }
 
 const stoppedProcesses = new WeakSet<ChildProcess>();
