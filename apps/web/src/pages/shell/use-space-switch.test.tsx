@@ -15,6 +15,8 @@ const state = vi.hoisted(() => ({
   create: vi.fn(),
   prime: vi.fn(),
   discard: vi.fn(),
+  seed: vi.fn(),
+  firstFrame: vi.fn(),
   select: vi.fn(),
   cached: vi.fn(),
   call: vi.fn(),
@@ -25,7 +27,9 @@ const state = vi.hoisted(() => ({
 vi.mock("../../lib/bootstrap", () => ({
   primeSpaceBootstrap: state.prime,
   discardPrimedBootstrap: state.discard,
+  seedPrimedBootstrap: state.seed,
 }));
+vi.mock("../../lib/chat/first-frame", () => ({ firstFrameThread: state.firstFrame }));
 vi.mock("../../lib/bootstrap-target", () => ({
   initialBootstrapTarget: () => ({ botId: "target" }),
 }));
@@ -36,6 +40,7 @@ vi.mock("../../lib/calls/call-session", () => ({
 vi.mock("../../lib/spaces/organizations", () => ({ leaveOrganization: async () => {} }));
 vi.mock("../../lib/query/query", () => ({
   queryClient: { getQueryData: state.cached },
+  spaceQueries: () => ({}),
   spaceSeedKey: () => [],
 }));
 vi.mock("../../lib/query/rpc", () => ({
@@ -48,6 +53,9 @@ vi.mock("./space-switch", async (importOriginal) => ({
   ...(await importOriginal<typeof SpaceSwitch>()),
   remountShellForSpace: state.remount,
 }));
+
+/** What the other Space answers with: the bot being opened. */
+const loaded = { bots: [{ id: "target" }] };
 
 let root: Root;
 let open: ReturnType<typeof useOpenSpaceChat>;
@@ -94,7 +102,9 @@ beforeEach(() => {
   navigate = vi.fn();
   live = () => false;
   ended = [];
-  state.prime.mockImplementation(() => new Promise<void>((resolve) => pending.push(resolve)));
+  state.prime.mockImplementation(
+    () => new Promise((resolve) => pending.push(() => resolve(loaded))),
+  );
   state.cached.mockReturnValue(undefined);
   state.call.mockReturnValue(null);
   state.leavingSession.mockReturnValue(false);
@@ -184,6 +194,18 @@ describe("creation during navigation", () => {
 });
 
 describe("pending space switches", () => {
+  it.each([
+    { chat: "that can be drawn at once", thread: {}, path: "/app/target", complete: true },
+    { chat: "that still has to load", thread: undefined, path: "/app/target", complete: false },
+    { chat: "opened at a message", thread: {}, path: "/app/target?m=m1", complete: false },
+  ])("holds the old screen only for a chat $chat", async ({ thread, path, complete }) => {
+    state.firstFrame.mockReturnValue(thread);
+    act(() => open("new-space", path));
+    await ready();
+    expect(state.remount).toHaveBeenCalledWith(expect.any(Function), complete);
+    expect(state.seed).toHaveBeenCalledTimes(complete ? 1 : 0);
+  });
+
   it("abandons a pending reload after a newer navigation", async () => {
     state.call.mockReturnValue({});
     state.select.mockReturnValue(false);

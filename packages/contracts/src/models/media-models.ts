@@ -27,6 +27,12 @@ export type MediaModelOption = z.infer<typeof MediaModelOptionSchema>;
  */
 export const MediaModelRoleViewSchema = z.object({
   options: z.array(MediaModelOptionSchema),
+  /** Connections that require the owner to supply a model ID instead of offering a catalog. */
+  customConnections: z
+    .array(
+      MediaModelOptionSchema.pick({ credentialId: true, connectionLabel: true, provider: true }),
+    )
+    .optional(),
   selected: MediaModelChoiceSchema.nullable(),
   /** True when the member's main model itself handles this media when no override is set. */
   usesMainModel: z.boolean().optional(),

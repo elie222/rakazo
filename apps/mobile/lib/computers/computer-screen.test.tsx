@@ -36,6 +36,7 @@ const picker = vi.hoisted(() => ({
 }));
 
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../billing/store-billing", () => ({ useWebCheckout: () => true }));
 vi.mock("react-native", () => {
   function MockView(props: {
     children?: ReactNode;

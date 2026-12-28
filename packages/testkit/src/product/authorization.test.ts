@@ -176,13 +176,17 @@ describeWithDatabase("API authorization and resource isolation", () => {
       threadId: thread.id,
       userId: actor.userId,
     };
-    const task = await db.task.create({
-      data: { ...target, status: "running", prompt: "Prepare the report." },
-    });
+    const task = {
+      id: crypto.randomUUID(),
+      ...target,
+      status: "running",
+      prompt: "Prepare the report.",
+    };
     const run = await db.run.create({
       data: {
         ...target,
         taskId: task.id,
+        prompt: task.prompt,
         routineId: routine.id,
         trigger: "routine",
         status: "running",
@@ -206,7 +210,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       status: "cancelled",
       completedAt: expect.any(Date),
     });
-    await expect(db.task.findUnique({ where: { id: task.id } })).resolves.toMatchObject({
+    await expect(db.run.findUnique({ where: { taskId: task.id } })).resolves.toMatchObject({
       status: "cancelled",
     });
     await expect(db.attempt.findUnique({ where: { id: attempt.id } })).resolves.toMatchObject({
@@ -274,22 +278,13 @@ describeWithDatabase("API authorization and resource isolation", () => {
     // a key shaped like the owner's. That run must not become the owner's receipt.
     const later = `routine-keys-legacy-${stamp}`;
     const peerThread = await db.thread.findUniqueOrThrow({ where: { botId: peerBot.id } });
-    const task = await db.task.create({
-      data: {
-        spaceId: space.id,
-        botId: peerBot.id,
-        threadId: peerThread.id,
-        userId: peerActor.userId,
-        prompt: "Peer routine",
-        status: "queued",
-      },
-    });
+
     await db.run.create({
       data: {
         spaceId: space.id,
         botId: peerBot.id,
         threadId: peerThread.id,
-        taskId: task.id,
+        prompt: "Peer routine",
         userId: peerActor.userId,
         status: "queued",
         trigger: "routine",
@@ -379,6 +374,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
   it("rejects unauthenticated calls to every protected RPC family", async () => {
     const calls = exhaustiveProtectedCalls([
       ["me"],
+      ["dashboard/list"],
       ["feedback/submit", { kind: "feedback", description: "Test" }],
       ["apiKeys/list"],
       ["apiKeys/settingsPage"],
@@ -425,6 +421,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["models/probeCli"],
       ["models/rename"],
       ["models/saveModelSettings"],
+      ["models/testCompatibleModel"],
       ["models/disconnectPreview"],
       ["models/disconnect"],
       ["models/deployment/get"],
@@ -632,6 +629,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/startSideChat", { botId: "missing-bot", messageId: "missing-message" }],
       ["threads/get", { groupId: "missing-group" }],
       ["threads/messages", { botId: "missing-bot", before: 1 }],
+      ["threads/replies", { botId: "missing-bot", messageId: "missing-message" }],
       ["threads/codeModeActivity", { threadId: "missing-thread", messageId: "missing-message" }],
       ["threads/exportMarkdown", { botId: "missing-bot" }],
       ["threads/diagnose", { botId: "missing-bot" }],
@@ -707,6 +705,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/markRead", { botId: "missing-bot" }],
       ["threads/markUnread", { botId: "missing-bot" }],
       ["threads/snooze", { botId: "missing-bot", until: null }],
+      ["threads/mute", { botId: "missing-bot", muted: true }],
       ["threads/head"],
       ["threads/react"],
       ["threads/endCall"],
@@ -730,6 +729,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computer/recover"],
       ["computer/reset"],
       ["computer/restart", { botId: "missing-bot", expectedComputerId: "missing-computer" }],
+      ["computer/erase", { botId: "missing-bot", expectedComputerId: "missing-computer" }],
       ["computer/update"],
       ["computer/updates"],
       ["computer/releaseInterrupted"],
@@ -945,6 +945,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["voice/setSpeechModel"],
       ["voice/setRealtimeModel"],
       ["analytics/screen"],
+      ["analytics/desktopCheckout", { step: "opened" }],
       ["analytics/voiceTiming"],
       ["analytics/changelog"],
       ["analytics/onboardingChecklist"],
@@ -956,6 +957,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["aiConsent/revoke"],
       ["billing/status"],
       ["billing/computerUsage"],
+      ["billing/accountDeletion"],
       ["cloudComputers/size/get", { scope: "account" }],
       ["cloudComputers/size/set", { scope: "account", size: "standard" }],
       ["billing/refresh"],
@@ -964,6 +966,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["billing/setMonthlyCredits"],
       ["billing/checkout"],
       ["billing/startStorePurchase"],
+      ["billing/abandonStorePurchase"],
       ["billing/verifyStorePurchase", { purchaseToken: "test" }],
       ["billing/portal"],
       ["billing/endTrial"],
@@ -982,16 +985,6 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["bootstrap"],
       ["security/events"],
       ["audit/events"],
-      ["boards/list"],
-      ["boards/get"],
-      ["boards/rename"],
-      ["tickets/list"],
-      ["tickets/get"],
-      ["tickets/create"],
-      ["tickets/update"],
-      ["tickets/move"],
-      ["tickets/comment"],
-      ["tickets/comments"],
       ["availability/set"],
       ["availability/items"],
       ["availability/chooseForSpace"],
@@ -1247,23 +1240,13 @@ describeWithDatabase("API authorization and resource isolation", () => {
     const ownerThread = await db.thread.findUniqueOrThrow({
       where: { botId: ownerBot.id },
     });
-    const ownerTask = await asSystem(handles.prisma).task.create({
-      data: {
-        spaceId: ownerActor.spaceId,
-        userId: ownerActor.userId,
-        botId: ownerBot.id,
-        threadId: ownerThread.id,
-        prompt: "owner prompt",
-        status: "waiting_input",
-      },
-    });
     const ownerRun = await asSystem(handles.prisma).run.create({
       data: {
         spaceId: ownerActor.spaceId,
         userId: ownerActor.userId,
         botId: ownerBot.id,
         threadId: ownerThread.id,
-        taskId: ownerTask.id,
+        prompt: "owner prompt",
         status: "waiting_input",
         trigger: "user",
       },
@@ -1293,6 +1276,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/sideChats", { botId: ownerBot.id }],
       ["threads/startSideChat", { botId: ownerBot.id, messageId: "missing-message" }],
       ["threads/messages", { botId: ownerBot.id, before: 1 }],
+      ["threads/replies", { botId: ownerBot.id, messageId: "missing-message" }],
       ["threads/exportMarkdown", { botId: ownerBot.id }],
       ["threads/diagnose", { botId: ownerBot.id }],
       ["threads/pins", { botId: ownerBot.id }],
@@ -1341,6 +1325,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computer/stop", { botId: ownerBot.id }],
       ["computer/keepAwake", { botId: ownerBot.id, computerId: ownerComputerId, hours: 1 }],
       ["computer/restart", { botId: ownerBot.id, expectedComputerId: ownerComputerId }],
+      ["computer/erase", { botId: ownerBot.id, expectedComputerId: ownerComputerId }],
       ["computer/takeover", { botId: ownerBot.id }],
       ["computer/release", { botId: ownerBot.id }],
       ["computer/input", { botId: ownerBot.id, kind: "key", payload: { key: "A" } }],
@@ -1399,6 +1384,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["groups/remove", { groupId: ownerGroup.id }],
       ["threads/get", { groupId: ownerGroup.id }],
       ["threads/messages", { groupId: ownerGroup.id, before: 1 }],
+      ["threads/replies", { groupId: ownerGroup.id, messageId: "missing-message" }],
       ["threads/exportMarkdown", { groupId: ownerGroup.id }],
       ["threads/subscribe", { groupId: ownerGroup.id, cursor: -1 }],
       ["threads/send", { groupId: ownerGroup.id, text: "intruder group message" }],

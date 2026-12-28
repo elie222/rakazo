@@ -473,6 +473,11 @@ final class LiveWindow: NSObject, SCStreamOutput, SCStreamDelegate {
   }
 }
 
+if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--control" {
+  guard let pid = pid_t(CommandLine.arguments[2]), let number = CGWindowID(CommandLine.arguments[3]) else { exit(1) }
+  runControl(pid, number)
+}
+
 if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--live-window" {
   guard #available(macOS 13, *), let pid = pid_t(CommandLine.arguments[2]),
     let windowID = CGWindowID(CommandLine.arguments[3]) else { exit(1) }
@@ -512,7 +517,7 @@ func openMaps(_ request: [String: Any]) -> NSRunningApplication? {
 func launch(_ application: URL, opening url: URL? = nil) -> NSRunningApplication? {
   guard !screenLocked() else { return nil }
   let config = NSWorkspace.OpenConfiguration()
-  config.activates = true
+  config.activates = false
   var result: NSRunningApplication?
   var done = false
   let completion: (NSRunningApplication?, Error?) -> Void = { app, _ in
@@ -530,14 +535,14 @@ func launch(_ application: URL, opening url: URL? = nil) -> NSRunningApplication
 }
 
 // Resolve an exact app name locally. Never pass dictated text to a shell or use it as a path.
-func switchApp(_ name: String) -> NSRunningApplication? {
+func switchApp(_ name: String, bot: String) -> NSRunningApplication? {
   guard !screenLocked(), !name.isEmpty, name.count <= 120 else { return nil }
   func matches(_ value: String?) -> Bool {
     value?.localizedCaseInsensitiveCompare(name) == .orderedSame
   }
   // Notes is a command in a menu-bar app, not a separate application bundle.
   if matches("Raycast Notes") {
-    // The deep link toggles Notes. Raise an existing window instead of closing it.
+    // The deep link toggles Notes. Keep an existing editor in place.
     if let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.raycast.macos").first {
       let ax = AXUIElementCreateApplication(running.processIdentifier)
       AXUIElementSetMessagingTimeout(ax, 0.2)
@@ -545,14 +550,15 @@ func switchApp(_ name: String) -> NSRunningApplication? {
         let title: String? = attribute($0, kAXTitleAttribute)
         return title == "Notes"
       }) {
-        guard running.activate(options: []),
-          AXUIElementPerformAction(notes, kAXRaiseAction as CFString) == .success else { return nil }
+        guard !isProtected(notes) else { return nil }
         return running
       }
     }
     guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.raycast.macos"),
       let command = URL(string: "raycast://extensions/raycast/raycast-notes/raycast-notes")
     else { return nil }
+    _ = NSApplication.shared
+    guard allowForeground(bot: bot, target: name, valid: { !screenLocked() }) else { return nil }
     return launch(app, opening: command)
   }
   let running = NSWorkspace.shared.runningApplications.filter {
@@ -561,9 +567,9 @@ func switchApp(_ name: String) -> NSRunningApplication? {
   }
   if !running.isEmpty {
     guard running.count == 1, let app = running.first, app.processIdentifier != ownPid,
-      app.bundleIdentifier != nil, let url = app.bundleURL else { return nil }
-    // Reopening restores a minimized or hidden window. Activation alone can leave it offscreen.
-    return launch(url)
+      app.bundleIdentifier != nil, app.bundleURL != nil else { return nil }
+    // Leave the current Space, key window and hidden state alone.
+    return app
   }
   let roots = ["/Applications", "/System/Applications", "/System/Applications/Utilities",
     "/Applications/Utilities", NSHomeDirectory() + "/Applications"]
@@ -597,7 +603,9 @@ while let line = readLine(strippingNewline: true) {
   CFRunLoopRunInMode(.defaultMode, 0, false)
   switch op {
   case "switchApp", "openMaps":
-    let selected = op == "openMaps" ? openMaps(request) : (request["name"] as? String).flatMap(switchApp)
+    let selected = op == "openMaps" ? openMaps(request) : (request["name"] as? String).flatMap {
+      switchApp($0, bot: controlBotLabel(request["bot"] as? String))
+    }
     guard let app = selected, !screenLocked(),
       app.processIdentifier != ownPid, !app.isTerminated,
       canSelect(app),

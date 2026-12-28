@@ -9,12 +9,14 @@ component ComputerSizeSetting
     billing: bool
     go: action
     saved: action
+  inject
+    dialogScope: string
   mutation resized as shape Reply then afterResize
   derive sizeError = match resized { case some(r) => r.error, case none => "" }
   action chooseSize(id: string)
     let choice = first(cloud.options.filter(o => o.id == id))
     if match choice { case some(o) => o.upgrade, case none => false }
-      showModal("computer-size-upgrade")
+      showModal(`computer-size-upgrade-${dialogScope}`)
     else if not pending(resized)
       send resized = saveComputerSize(cloud.spaceId, id)
   action afterResize
@@ -34,12 +36,12 @@ component ComputerSizeSetting
           SettingsValue(value=cloud.label, testId="computer-size-value")
     if sizeError != ""
       SettingsError(message=sizeError, testId="computer-size-error")
-    dialog id="computer-size-upgrade" role="alertdialog" aria-label="Upgrade for this computer size"
+    dialog id=`computer-size-upgrade-${dialogScope}` role="alertdialog" aria-label="Upgrade for this computer size"
       text "Your plan does not include this size." testId="computer-size-upgrade-message"
       if billing
-        button press=seePlans commandfor="computer-size-upgrade" command="close"
+        button press=seePlans commandfor=`computer-size-upgrade-${dialogScope}` command="close"
           text "See plans"
-      button commandfor="computer-size-upgrade" command="close"
+      button commandfor=`computer-size-upgrade-${dialogScope}` command="close"
         text "Close"
 
 component SpaceComputerSize

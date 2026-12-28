@@ -747,13 +747,14 @@ describe("call session", () => {
         seq: 10,
         type: `run.${status}`,
         runId: "run-1",
-        payload: status === "failed" ? { error: "Something went wrong. Try again." } : {},
+        payload: status === "failed" ? { error: "402 private diagnostic" } : {},
       } as ProductEvent);
-      expect(getSnapshot()).toMatchObject({
-        phase: "listening",
-        caption: "Something went wrong. Try again.",
-      });
-      expect(speak).not.toHaveBeenCalled();
+      if (status === "failed") {
+        expect(speak).toHaveBeenCalledWith(expect.stringContaining("credits"), expect.anything());
+        expect(speak.mock.calls[0]?.[0]).not.toContain("private");
+        await finishSpeaking();
+      } else expect(speak).not.toHaveBeenCalled();
+      expect(getSnapshot()?.phase).toBe("listening");
 
       send.mockResolvedValue({ runId: "run-2", taskId: "task-2" } as never);
       getThread.mockResolvedValue({
@@ -795,13 +796,13 @@ describe("call session", () => {
       phase: "listening",
       caption: "Something went wrong. Try again.",
     });
-    expect(speak).toHaveBeenCalledTimes(1);
+    expect(speak).toHaveBeenCalledTimes(status === "failed" ? 2 : 1);
     // A late unrelated message cannot become the failed approval's answer.
     getThread.mockResolvedValue(
       snapshot([turn, answered(approval), botMessage("late", "Late reply")]) as never,
     );
     await feed?.refresh();
-    expect(speak).toHaveBeenCalledTimes(1);
+    expect(speak).toHaveBeenCalledTimes(status === "failed" ? 2 : 1);
   });
 
   it("ignores an unrelated run's reply while awaiting the caller's run", async () => {
@@ -1394,6 +1395,23 @@ describe("call session", () => {
     await heard("hey I am here and here");
 
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed follow-up even though its receipt has no run id", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+    const feed = vi.mocked(runThreadSubscription).mock.calls.at(-1)![0];
+    getThread.mockResolvedValue(snapshot([], runningRun) as never);
+    await feed.refresh();
+    followUp.mockResolvedValueOnce({ ok: true });
+    await heard("also check tomorrow");
+    feed.applyEvent({
+      ...userMessageEvent("call-1"),
+      seq: 10,
+      type: "run.failed",
+      runId: "run-1",
+      payload: { error: "402" },
+    } as ProductEvent);
+    expect(speak).toHaveBeenCalledWith(expect.stringContaining("credits"), expect.anything());
   });
 
   it("keeps a turn taken mid-run in the call's card", async () => {

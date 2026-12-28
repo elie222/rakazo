@@ -29,6 +29,25 @@ describe("live call pricing", () => {
     meter.record({ ...usage, promptTokenCount: 100 });
     expect(meter.read()).toBeUndefined();
   });
+  it.each(["gemini-4-live", "gemini-3.8-live", "models/gemini-4-live"] as const)(
+    "prices %s with Gemini 4 and 3.8 Live token rates",
+    (model) => {
+      const meter = googleLiveMeter(model);
+      meter.record({
+        promptTokenCount: 14,
+        responseTokenCount: 4,
+        thoughtsTokenCount: 2,
+        promptTokensDetails: [
+          { modality: "TEXT", tokenCount: 9 },
+          { modality: "AUDIO", tokenCount: 3 },
+          { modality: "IMAGE", tokenCount: 2 },
+        ],
+        responseTokensDetails: [{ modality: "AUDIO", tokenCount: 4 }],
+      });
+      // 9*0.75 + 3*3 + 2*1 + 2*4.50 + 4*12 = 74.75, rounded up once per session.
+      expect(meter.read()).toMatchObject({ estimatedMicros: 75, model });
+    },
+  );
   it.each([
     [false, 168],
     [true, 50],

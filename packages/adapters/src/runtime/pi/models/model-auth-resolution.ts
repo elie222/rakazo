@@ -2,7 +2,7 @@ import type { OAuthAuth, OAuthCredential } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { ModelCredentialFailedState, ModelCredentialRetireReason } from "@rakazo/adapter-kit";
 import { canonicalPiProviderId } from "@rakazo/contracts";
-import { MODEL_SIGN_IN_EXPIRED_ERROR } from "@rakazo/core";
+import { isAbortError, isTimeoutError, MODEL_SIGN_IN_EXPIRED_ERROR } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { StoredModelSecret } from "../../../models/model-secret.js";
 import {
@@ -75,6 +75,69 @@ function statusHeader(message: string): string {
 
 const MAX_REFRESH_ERROR_CHAIN_DEPTH = 10;
 
+const OAUTH_JSON_ERROR_CODE = /"error"\s*:\s*"([A-Za-z0-9_.-]{1,64})"/;
+
+type OAuthRefreshErrorDetails = {
+  marker?: string;
+  httpStatus?: number;
+  oauthError?: string;
+  reason: string;
+  terminal: boolean;
+};
+
+function isRefreshTimeoutError(error: unknown): boolean {
+  if (isAbortError(error) || isTimeoutError(error)) return true;
+  return error instanceof Error && /\b(?:timed out|timeout|aborted)\b/i.test(error.message);
+}
+
+/**
+ * Safe, token-free summary of a failed OAuth refresh across its `cause` chain.
+ * Never returns raw response text, URLs, or credentials.
+ */
+function oauthRefreshErrorDetails(error: unknown): OAuthRefreshErrorDetails {
+  let marker: string | undefined;
+  let oauthError: string | undefined;
+  let httpStatus: number | undefined;
+  let terminalStatus = false;
+  let serverErrorStatus = false;
+  let timeout = false;
+  let current: unknown = error;
+  for (
+    let depth = 0;
+    current !== undefined && current !== null && depth < MAX_REFRESH_ERROR_CHAIN_DEPTH;
+    depth += 1
+  ) {
+    if (isRefreshTimeoutError(current)) timeout = true;
+    const message =
+      current instanceof Error ? current.message : typeof current === "string" ? current : "";
+    marker ??= TERMINAL_REFRESH_ERROR_PATTERNS.find(([, pattern]) => pattern.test(message))?.[0];
+    oauthError ??= OAUTH_JSON_ERROR_CODE.exec(message)?.[1];
+    const header = statusHeader(message);
+    for (const pattern of REFRESH_ERROR_STATUS_PATTERNS) {
+      for (const match of header.matchAll(pattern)) {
+        const status = Number(match[1]);
+        httpStatus ??= status;
+        if (TERMINAL_REFRESH_HTTP_STATUSES.has(status)) terminalStatus = true;
+        else if (status >= 500 && status <= 599) serverErrorStatus = true;
+      }
+    }
+    current = current instanceof Error ? current.cause : undefined;
+  }
+  const terminal = marker !== undefined && terminalStatus && !serverErrorStatus;
+  const reason =
+    (terminal ? marker : undefined) ??
+    oauthError ??
+    (httpStatus !== undefined ? `http_${httpStatus}` : undefined) ??
+    (timeout ? "timeout" : "unknown");
+  return {
+    ...(terminal ? { marker } : {}),
+    ...(httpStatus !== undefined ? { httpStatus } : {}),
+    ...(oauthError ? { oauthError } : {}),
+    reason,
+    terminal,
+  };
+}
+
 /**
  * The matched terminal marker when a refresh failure permanently kills the
  * stored credential, `undefined` for transient failures that must not retire it.
@@ -83,29 +146,7 @@ const MAX_REFRESH_ERROR_CHAIN_DEPTH = 10;
  * quoted marker without the token endpoint having judged the credential.
  */
 export function terminalOAuthRefreshErrorMarker(error: unknown): string | undefined {
-  let marker: string | undefined;
-  let terminalStatus = false;
-  let serverErrorStatus = false;
-  let current: unknown = error;
-  for (
-    let depth = 0;
-    current !== undefined && current !== null && depth < MAX_REFRESH_ERROR_CHAIN_DEPTH;
-    depth += 1
-  ) {
-    const message =
-      current instanceof Error ? current.message : typeof current === "string" ? current : "";
-    marker ??= TERMINAL_REFRESH_ERROR_PATTERNS.find(([, pattern]) => pattern.test(message))?.[0];
-    const header = statusHeader(message);
-    for (const pattern of REFRESH_ERROR_STATUS_PATTERNS) {
-      for (const match of header.matchAll(pattern)) {
-        const status = Number(match[1]);
-        if (TERMINAL_REFRESH_HTTP_STATUSES.has(status)) terminalStatus = true;
-        else if (status >= 500 && status <= 599) serverErrorStatus = true;
-      }
-    }
-    current = current instanceof Error ? current.cause : undefined;
-  }
-  return marker !== undefined && terminalStatus && !serverErrorStatus ? marker : undefined;
+  return oauthRefreshErrorDetails(error).marker;
 }
 
 const OPENAI_AUTH_CLAIMS_NAMESPACE = "https://api.openai.com/auth";
@@ -285,6 +326,8 @@ export type ResolveModelOpts = {
   persist?: (next: string) => Promise<void>;
   retire?: RetireModelCredential;
   now?: number;
+  /** When the current sign-in was created, for logging refresh-refusal age. */
+  signedInAt?: Date;
   oauth?: Pick<OAuthAuth, "refresh" | "toAuth">;
   signal?: AbortSignal;
 };
@@ -313,18 +356,27 @@ export async function resolveModelAuth(
   let credential = parsed.credential;
   const kept = keptModelSettings(parsed);
   if (credential.expires - now < MIN_OAUTH_VALIDITY_MS) {
+    const ageMs =
+      opts?.signedInAt !== undefined ? Math.max(0, now - opts.signedInAt.getTime()) : undefined;
     try {
       credential = await oauth.refresh(credential, opts?.signal ?? new AbortController().signal);
     } catch (error) {
-      const marker = terminalOAuthRefreshErrorMarker(error);
+      const details = oauthRefreshErrorDetails(error);
+      getLogger().warn("model sign-in refresh refused", {
+        "model.sign_in.provider": provider,
+        "model.sign_in.reason": details.reason,
+        "model.sign_in.http_status": details.httpStatus,
+        "model.sign_in.terminal": details.terminal,
+        "model.sign_in.age_ms": ageMs,
+      });
       // The provider error can quote response text, so a confirmed failure is reported
       // with a fixed message that contains no token material.
       if (
-        marker &&
+        details.marker &&
         (await tryRetireModelCredential(
           opts?.retire,
           "terminal-refresh-failure",
-          marker,
+          details.marker,
           credential,
         ))
       )
@@ -334,6 +386,12 @@ export async function resolveModelAuth(
     // Compare before persist so a token for a different account is never stored.
     const accountChange = oauthAccountChange(parsed.credential, credential);
     if (accountChange) {
+      getLogger().warn("model sign-in refresh refused", {
+        "model.sign_in.provider": provider,
+        "model.sign_in.reason": "account_changed",
+        "model.sign_in.terminal": true,
+        "model.sign_in.age_ms": ageMs,
+      });
       if (
         await tryRetireModelCredential(
           opts?.retire,
@@ -345,10 +403,12 @@ export async function resolveModelAuth(
         throw new RetiredModelCredentialError(OAUTH_ACCOUNT_CHANGED_ERROR);
       throw new Error(OAUTH_ACCOUNT_CHANGED_ERROR);
     }
+    const signInExpiresAt = parsed.signInExpiresAt;
     await opts?.persist?.(
       serializeModelSecret({
         kind: "oauth",
         credential,
+        ...(signInExpiresAt !== undefined ? { signInExpiresAt } : {}),
         ...kept,
       }),
     );
@@ -361,6 +421,7 @@ export async function resolveModelAuth(
     secret: {
       kind: "oauth",
       credential,
+      ...(parsed.signInExpiresAt !== undefined ? { signInExpiresAt: parsed.signInExpiresAt } : {}),
       ...kept,
     },
     apiKey: auth.apiKey,

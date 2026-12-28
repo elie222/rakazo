@@ -15,12 +15,12 @@ import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { McpOAuthClientSetup } from "../integrations/mcp-oauth-client-setup";
 import { PluginIcon } from "../integrations/plugin-icon";
 import { NativeActionButton } from "../native/native-action-button";
-import { ThreadCard } from "./ThreadCard";
+import { ThreadCard, ThreadCardActions } from "./ThreadCard";
 
 const styles = StyleSheet.create({
-  actions: { alignItems: "center", gap: 4 },
+  actions: { justifyContent: "flex-end" },
   header: { alignItems: "center", flexDirection: "row", gap: 12 },
-  headline: { flex: 1, gap: 2 },
+  headline: { flex: 1, minWidth: 0, gap: 2 },
   summary: typeScale.secondary,
   title: typeScale.cardTitle,
 });
@@ -124,25 +124,26 @@ export function McpApprovalCard({
         </View>
         {status === "connected" ? (
           <Text style={{ color: tokens.success, ...typeScale.secondary }}>{t`Connected`}</Text>
-        ) : status === "pending" && !readOnly && !setup ? (
-          <View style={styles.actions}>
-            <NativeActionButton
-              label={t`Connect`}
-              fill={false}
-              busy={answer.pending}
-              disabled={answer.pending || (block.needsOAuth && !card)}
-              onPress={() => submit("approve")}
-            />
-            <NativeActionButton
-              label={t`Not now`}
-              fill={false}
-              prominence="secondary"
-              disabled={answer.pending}
-              onPress={() => submit("dismiss")}
-            />
-          </View>
         ) : null}
       </View>
+      {status === "pending" && !readOnly && !setup ? (
+        <ThreadCardActions style={styles.actions}>
+          <NativeActionButton
+            label={t`Not now`}
+            fill={false}
+            prominence="secondary"
+            disabled={answer.pending}
+            onPress={() => submit("dismiss")}
+          />
+          <NativeActionButton
+            label={t`Connect`}
+            fill={false}
+            busy={answer.pending && answer.input !== "dismiss"}
+            disabled={answer.pending || (block.needsOAuth && !card)}
+            onPress={() => submit("approve")}
+          />
+        </ThreadCardActions>
+      ) : null}
       {status === "pending" && setup && card && !readOnly ? (
         <McpOAuthClientSetup
           server={setup}

@@ -104,6 +104,7 @@ function renderTranscript(messages: ThreadMessage[], roster: Roster) {
     onQuote: vi.fn(),
     onReact: vi.fn(),
     onJumpToMessage: vi.fn(),
+    onViewReplies: vi.fn(),
     onOpenPeerMessages: vi.fn(),
     memberName,
     peerBot,
@@ -149,7 +150,8 @@ it("group-removed-member-keeps-author-label", () => {
       message("after", G1, [{ kind: "text", text: "Sent" }]),
       message("g2", G2, [{ kind: "text", text: "Au" }]),
       message("gone", DELETED, [{ kind: "text", text: "Gone" }]),
-      message("reply", G1, [{ kind: "text", text: "Seen" }], {
+      message("reply", undefined, [{ kind: "text", text: "Seen" }], {
+        role: "user",
         replyToMessageId: "gone",
         replyPreview: { role: "bot", botId: DELETED, text: "Gone" },
       }),
@@ -199,7 +201,8 @@ it("group-removed-member-keeps-author-label for an archived bot", () => {
   renderTranscript(
     [
       message("old", ARCHIVED, [{ kind: "text", text: "Note" }]),
-      message("reply", G1, [{ kind: "text", text: "Got it" }], {
+      message("reply", undefined, [{ kind: "text", text: "Got it" }], {
+        role: "user",
         replyToMessageId: "old",
         replyPreview: { role: "bot", botId: ARCHIVED, text: "Note" },
       }),
@@ -269,5 +272,27 @@ it("labels each consecutive sender once and starts over after a time separator",
 
   expect(
     ["first", "follow-up", "other-bot", "back", "later", "member", "member-follow-up"].map(header),
-  ).toEqual(["G1", null, "G2", "G1", "G1", "A member", null]);
+  ).toEqual(["G1", null, "G2", "G1", "G1", "AA member", null]);
+});
+
+it("puts only your own messages on the sending side and names the bot in a shared direct chat", () => {
+  const text = [{ kind: "text", text: "A message" }] as const;
+  renderTranscript(
+    [
+      message("mine", undefined, [...text], {
+        role: "user",
+        author: { id: "viewer", name: "Viewer" },
+      }),
+      message("theirs", undefined, [...text], {
+        role: "user",
+        author: { id: "member", name: "Member" },
+      }),
+      message("bot", G1, [...text]),
+    ],
+    { members: undefined, bots: [{ id: G1, name: "Atlas" }], archivedBots: [] },
+  );
+  const side = (id: string) =>
+    container.querySelector(`[data-message-id="${id}"] > .justify-end`) ? "end" : "start";
+  expect(["mine", "theirs", "bot"].map(side)).toEqual(["end", "start", "start"]);
+  expect(header("bot")).toBe("Atlas");
 });

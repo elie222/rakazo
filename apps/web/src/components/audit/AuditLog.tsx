@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { AuditEvent, AuditEventFilter } from "@rakazo/contracts";
-import { auditExportPath } from "@rakazo/core";
+import { auditExportPath, auditRoleChange } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -27,9 +27,11 @@ const IDENTIFYING_KEYS = [
 
 function detailLabels(event: AuditEvent): string[] {
   const target = [event.targetLabel, event.targetId, event.targetType].find(Boolean);
-  const labels = [target, ...IDENTIFYING_KEYS.map((key) => event.metadata[key])].filter(
-    (value): value is string => typeof value === "string" && value.length > 0,
-  );
+  const labels = [
+    target,
+    auditRoleChange(event),
+    ...IDENTIFYING_KEYS.map((key) => event.metadata[key]),
+  ].filter((value): value is string => typeof value === "string" && value.length > 0);
   return [...new Set(labels)];
 }
 

@@ -273,17 +273,23 @@ export function Steps({ steps = [] }: { steps?: Step[] }) {
 type ChecklistItem = { text: ReactNode; done?: boolean; meta?: ReactNode; id?: string };
 
 function checklistKeys(items: ChecklistItem[]): string[] {
+  const bases = items.map((item, index) =>
+    typeof item.id === "string" && item.id
+      ? item.id
+      : typeof item.text === "string" || typeof item.text === "number"
+        ? String(item.text)
+        : String(index),
+  );
+  const reserved = new Set(bases);
   const seen = new Map<string, number>();
-  return items.map((item, index) => {
-    const base =
-      typeof item.id === "string" && item.id
-        ? item.id
-        : typeof item.text === "string" || typeof item.text === "number"
-          ? String(item.text)
-          : String(index);
-    const count = seen.get(base) ?? 0;
-    seen.set(base, count + 1);
-    return count === 0 ? base : `${base}#${count + 1}`;
+  return bases.map((base) => {
+    const count = (seen.get(base) ?? 0) + 1;
+    seen.set(base, count);
+    if (count === 1) return base;
+    // Keep later saved numbers intact. A trailing # cannot be a generated number.
+    let key = `${base}#${count}`;
+    while (reserved.has(key)) key += "#";
+    return key;
   });
 }
 
@@ -402,6 +408,9 @@ function sortKey(cell: TableCell, usesDecimalComma: boolean): number | string {
     return typeof cell.sort === "number" ? cell.sort : String(cell.sort ?? "").toLowerCase();
   }
   if (typeof cell === "number") return cell;
+  if (cell && typeof cell === "object" && !isValidElement(cell) && "text" in cell) {
+    return sortKey(cell.text as TableCell, usesDecimalComma);
+  }
   const raw = cellText(cell).trim();
   if (FIGURE.test(raw)) {
     const scale = /k$/i.test(raw) ? 1e3 : /M$/.test(raw) ? 1e6 : /B$/.test(raw) ? 1e9 : 1;
@@ -409,9 +418,13 @@ function sortKey(cell: TableCell, usesDecimalComma: boolean): number | string {
     // Keep a lone three-digit group such as "1,234" as thousands; only flip clear decimals.
     const decimalComma =
       usesDecimalComma && /^-?(?:\d+,\d{1,2}|\d{1,3}(?:\.\d{3})+,\d+)$/.test(literal);
-    const normalized = decimalComma
-      ? literal.replaceAll(".", "").replace(",", ".")
-      : literal.replaceAll(",", "");
+    // Dot-grouped whole numbers such as "1.234" are thousands there too; "0.125" and "1.125k" are not.
+    const dotGrouped =
+      usesDecimalComma && /\d$/.test(raw) && /^-?[1-9]\d{0,2}(?:\.\d{3})+$/.test(literal);
+    const normalized =
+      decimalComma || dotGrouped
+        ? literal.replaceAll(".", "").replace(",", ".")
+        : literal.replaceAll(",", "");
     const number = Number.parseFloat(normalized);
     if (Number.isFinite(number)) return number * scale;
   }

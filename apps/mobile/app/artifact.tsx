@@ -20,6 +20,7 @@ import {
 import { ArtifactMediaPager } from "../components/media/artifact-media-pager";
 import { PdfPreview } from "../components/media/pdf-preview";
 import { SandboxedHtmlPreview } from "../components/media/sandboxed-html-preview";
+import { TablePreview } from "../components/media/table-preview";
 import { VideoPreview } from "../components/media/video-preview";
 import { GlassIconButton } from "../components/native/glass-icon-button";
 import { NativeActionButton } from "../components/native/native-action-button";
@@ -419,6 +420,13 @@ function ArtifactPreview({
     return (
       <View style={styles.previewCard}>
         <PdfPreview uri={preview.uri} name={name} />
+      </View>
+    );
+  }
+  if (preview.kind === "table") {
+    return (
+      <View style={styles.previewCard}>
+        <TablePreview table={preview} />
       </View>
     );
   }

@@ -35,7 +35,7 @@ export function watchRouteKey(route: ConnectorTool["route"]) {
 
 export class StaleWatch extends Error {}
 
-function scheduledWatch(routine: RoutineWatchTarget, scheduledAt: Date) {
+export function scheduledWatch(routine: RoutineWatchTarget, scheduledAt: Date) {
   return {
     id: routine.id,
     spaceId: routine.spaceId,
@@ -72,11 +72,14 @@ export async function pinWatchRoute(
   binding: WatchBinding,
 ) {
   const watch = routine.watch as Prisma.InputJsonObject;
+  const pinned = { ...watch, ...binding };
   const updated = await prisma.routine.updateMany({
     where: scheduledWatch(routine, scheduledAt),
-    data: { watch: { ...watch, ...binding } },
+    data: { watch: pinned },
   });
   if (!updated.count) throw new StaleWatch();
+  // Fence completion against the binding this check just committed.
+  routine.watch = pinned;
 }
 
 // A personal server wins slug collisions. If policy hides it, a saved name must

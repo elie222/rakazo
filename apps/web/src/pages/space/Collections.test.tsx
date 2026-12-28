@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   notifications: { subscribe: vi.fn() },
@@ -125,15 +125,18 @@ function mount(initialEntry = "/app/collections/col-1") {
       </QueryClientProvider>,
     );
   });
+  const unmount = () => {
+    act(() => root.unmount());
+    container.remove();
+  };
+  // A test that fails early must not leave its page behind for the next test to find.
+  onTestFinished(unmount);
   return {
     container,
     back: () => act(back),
     pathname: () => currentPath,
     navigate: (to: string) => act(() => goTo(to)),
-    unmount: () => {
-      act(() => root.unmount());
-      container.remove();
-    },
+    unmount,
   };
 }
 
@@ -264,7 +267,7 @@ it("deletes a list after confirmation and redirects to the lists index", async (
     archived: true,
   });
   expect(view.pathname()).toBe("/app/collections");
-  expect(view.container.textContent).toContain("No lists yet");
+  await act(() => vi.waitFor(() => expect(view.container.textContent).toContain("No lists yet")));
   view.unmount();
 });
 
@@ -333,16 +336,14 @@ it("closes the linked record when Back returns to the plain list URL", async () 
 
 it("deletes a record from the record detail sheet after confirmation", async () => {
   const view = mount();
-  await act(flush);
-  await act(flush);
-
-  const card = Array.from(view.container.querySelectorAll("button")).find((el) =>
-    el.textContent?.includes("Follow up with Acme"),
+  const card = await waitForElement(() =>
+    Array.from(view.container.querySelectorAll("button")).find((el) =>
+      el.textContent?.includes("Follow up with Acme"),
+    ),
   );
-  expect(card).toBeTruthy();
 
   await act(async () => {
-    card!.click();
+    card.click();
     await flush();
   });
 

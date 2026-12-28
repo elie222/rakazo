@@ -19,6 +19,7 @@ app's **Server → Headers** with a dedicated access-proxy credential. See
 for the configuration and checks; an entry key does not replace the Rakazo account login.
 
 Native apps need a setting on the server before they can use its [passkeys](./self-host-accounts.md#passkeys).
+An Android app you build under your own package also needs `PASSKEY_ANDROID_PACKAGE`.
 
 ## Connecting a phone on the same network
 

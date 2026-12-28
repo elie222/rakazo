@@ -90,14 +90,6 @@ function setup(
         MEMBER_OF.includes(where.spaceId) ? { spaceId: where.spaceId } : null,
       ),
     },
-    task: {
-      findFirst: vi.fn(async ({ where }: { where: Record<string, string> }) => {
-        const task = tasks.find((row) =>
-          Object.entries(where).every(([key, value]) => row[key as keyof typeof row] === value),
-        );
-        return task && { ...task, createdAt: at, updatedAt: at, runs: [] };
-      }),
-    },
     message: {
       findMany: vi.fn(async () => []),
       findFirst: vi.fn(async () => (messageRun ? { runId: messageRun.id } : { runId: null })),
@@ -125,11 +117,28 @@ function setup(
       ),
     },
     run: {
-      findFirst: vi.fn(async ({ where }: { where: { id: string; userId: string } }) =>
-        messageRun && messageRun.id === where.id && messageRun.userId === where.userId
-          ? { taskId: messageRun.taskId }
-          : null,
-      ),
+      findFirst: vi.fn(async ({ where }: { where: Record<string, string> }) => {
+        if (where.id)
+          return messageRun && messageRun.id === where.id && messageRun.userId === where.userId
+            ? { taskId: messageRun.taskId }
+            : null;
+        const task = tasks.find(
+          (row) =>
+            row.id === where.taskId &&
+            row.userId === where.userId &&
+            (!where.spaceId || row.spaceId === where.spaceId),
+        );
+        return (
+          task && {
+            ...task,
+            taskId: task.id,
+            id: `run-${task.id}`,
+            createdAt: at,
+            updatedAt: at,
+            status: "queued",
+          }
+        );
+      }),
     },
   } as unknown as PrismaClient;
   const access = createBotAccess({

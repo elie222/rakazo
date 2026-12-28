@@ -113,6 +113,66 @@ describe("current model compatibility", () => {
     expect(getSupportedThinkingLevels(model!)).toEqual(["low", "high", "max"]);
   });
 
+  it.each([
+    [
+      "google",
+      "gemini-helium",
+      "Gemini Helium",
+      "google-generative-ai",
+      ["minimal", "low", "medium", "high"],
+      65_536,
+      { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
+    ],
+    [
+      "google-vertex",
+      "gemini-helium",
+      "Gemini Helium",
+      "google-vertex",
+      ["minimal", "low", "medium", "high"],
+      65_536,
+      { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
+    ],
+    [
+      "openrouter",
+      "google/gemini-helium",
+      "Google: Gemini Helium",
+      "openai-completions",
+      ["minimal", "low", "medium", "high", "xhigh"],
+      65_536,
+      { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
+    ],
+  ] as const)(
+    "offers %s/%s ahead of Pi's catalog",
+    (provider, id, name, api, thinkingLevels, maxTokens, cost) => {
+      const entries = listPiCatalog().filter(
+        (entry) => entry.provider === provider && entry.id === id,
+      );
+      expect(entries).toHaveLength(1);
+      expect(entries[0]).toMatchObject({
+        label: name,
+        images: true,
+        reasoning: true,
+        thinkingLevels,
+        contextWindow: 1_048_576,
+        maxTokens,
+        recommended: false,
+      });
+      const model = modelsForRequest({ model: { provider, id } }, provider).getModel(provider, id);
+      expect(model).toMatchObject({
+        id,
+        name,
+        api,
+        provider,
+        reasoning: true,
+        contextWindow: 1_048_576,
+        maxTokens,
+        cost,
+      });
+      expect(model?.input).toContain("image");
+      expect(getSupportedThinkingLevels(model!)).toEqual(thinkingLevels);
+    },
+  );
+
   it("disables strict tools for Bedrock Haiku in India", () => {
     const provider = "amazon-bedrock";
     const id = "in.anthropic.claude-haiku-4-5-20251001-v1:0";

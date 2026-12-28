@@ -33,7 +33,7 @@ vi.mock("../voice/voice", () => ({
 
 import { resetApiBase, saveApiBase } from "../api/api-server";
 import { currentSessionGeneration, saveSessionToken } from "../api/session";
-import type { CallDeps } from "./call-session";
+import type { CallDeps } from "./call-deps";
 import { startCall } from "./call-session";
 
 /** Every part of a call except the ones that reach the server: those stay production code. */

@@ -12,11 +12,6 @@
     },
     "autolinking": {
       "nativeModulesDir": "./modules",
-      "ios": {
-        "exclude": [
-          "expo-iap"
-        ]
-      },
       "android": {
         "buildFromSource": [
           "expo-notifications",

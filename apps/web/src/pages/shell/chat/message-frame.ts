@@ -1,6 +1,7 @@
 import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
+import { isOwnMessage } from "@rakazo/core";
 
-type Framed = Pick<ThreadMessage, "blocks" | "role">;
+type Framed = Pick<ThreadMessage, "blocks" | "role" | "author">;
 
 const has = ({ blocks }: Pick<Framed, "blocks">, ...kinds: MessageBlock["kind"][]) =>
   blocks.some((block) => kinds.includes(block.kind));
@@ -9,7 +10,7 @@ const has = ({ blocks }: Pick<Framed, "blocks">, ...kinds: MessageBlock["kind"][
 export const isHandoff = (message: Pick<Framed, "blocks">) => has(message, "handoff");
 
 /** The width and place of a message's row, leaving room for the actions beside it. */
-export function messageFrame(message: Framed, hasPages: boolean): string {
+export function messageFrame(message: Framed, hasPages: boolean, meId?: string): string {
   // Equal space on both sides; in a narrow chat the leading side gives way first.
   if (has(message, "routine_event"))
     return "relative flex w-full min-w-0 before:flex-[1_999_8rem] after:flex-[1_0_8rem] [@media(hover:none)]:after:shrink-[999]";
@@ -22,9 +23,8 @@ export function messageFrame(message: Framed, hasPages: boolean): string {
   if (has(message, "products"))
     return "relative w-full min-w-0 max-w-[calc(100%_-_8rem)] [@media(hover:none)]:max-w-none";
   const width = hasPages || has(message, "page", "computer", "phone_call") ? "w-full" : "w-fit";
-  const limit =
-    message.role === "user"
-      ? "max-w-[min(84%,calc(100%_-_8rem),39rem)] [@media(hover:none)]:max-w-[min(84%,39rem)]"
-      : "max-w-[min(88%,calc(100%_-_8rem),39rem)] [@media(hover:none)]:max-w-[min(88%,39rem)]";
+  const limit = isOwnMessage(message, meId)
+    ? "max-w-[min(84%,calc(100%_-_8rem),39rem)] [@media(hover:none)]:max-w-[min(84%,39rem)]"
+    : "max-w-[min(88%,calc(100%_-_8rem),39rem)] [@media(hover:none)]:max-w-[min(88%,39rem)]";
   return `relative ${width} min-w-0 ${limit}`;
 }

@@ -17,7 +17,16 @@ import { botColors, botEyeColor, typeScale } from "@rakazo/ui-tokens";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
-import { Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Alert,
+  BackHandler,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { useOrganizationMenuAction } from "../components/inbox/organization-menu";
@@ -34,6 +43,7 @@ import { signOut } from "../lib/auth/api-auth";
 import { replaceWithSignIn } from "../lib/auth/auth-routing";
 import type { Plan } from "../lib/billing/billing";
 import {
+  checkoutRoute,
   currentPlan,
   openBillingPage,
   ownKeyOffer,
@@ -42,8 +52,8 @@ import {
   setPaywallShown,
   subscribedPlan,
 } from "../lib/billing/billing";
-import { buyPlayPlan, playOffers } from "../lib/billing/play-purchase";
-import { allowsWebCheckout, offersPlayPlan } from "../lib/billing/store-billing";
+import { offersStorePlan } from "../lib/billing/store-billing";
+import { buyStorePlan, restoreStorePlan, storeOffers } from "../lib/billing/store-purchase";
 import { endCallBeforeSessionEnd } from "../lib/calls/call-session";
 import { useDateLocale } from "../lib/i18n/i18n";
 import { FORM_COLUMN_WIDTH } from "../lib/layout/adaptive-layout";
@@ -62,6 +72,8 @@ import { confirmUnsentSendLoss } from "../lib/thread/send/unsent-send-warning";
 
 type SymbolName = ComponentProps<typeof NativeSymbol>["android"];
 
+/** The free offer set up on the store products. */
+const STORE_TRIAL_DAYS = 7;
 const TERMS_URL = "https://rakazo.com/terms/";
 
 // Bots carry the app's only colour, so the paywall's colour is a small crew of them.
@@ -89,7 +101,6 @@ export default function Paywall() {
   const [plan, setPlan] = useState<Plan>("byok");
   const [amount, setAmount] = useState<ModelCreditAmount>(DEFAULT_MONTHLY_CREDIT_AMOUNT);
   const [interval, setByokInterval] = useState<ByokInterval>("month");
-  const webCheckout = allowsWebCheckout();
   const leaving = useRef(false);
   const deletion = useAccountDeletion();
   const organizations = useOrganizations(!dismissible).data;
@@ -129,7 +140,6 @@ export default function Paywall() {
     if (!planPicked.current) {
       planPicked.current = true;
       if (
-        webCheckout &&
         dismissible &&
         currentPlan(status) === "byok" &&
         !status.byokFreeUntil &&
@@ -141,19 +151,19 @@ export default function Paywall() {
     // from Billing, an organization that already has access is here to change plans.
     if (status.access && !dismissible)
       setStarted((current) => current ?? (status.funding === "credits" ? "credits" : "byok"));
-  }, [status, dismissible, webCheckout]);
+  }, [status, dismissible]);
 
-  const showPlay = offersPlayPlan(status);
+  const sellsInStore = offersStorePlan(status);
   const trialAvailable = Boolean(status?.trialAvailable);
   const offers = useScreenQuery(
     {
-      queryKey: ["play-offers", trialAvailable],
-      queryFn: () => playOffers(trialAvailable),
+      queryKey: ["store-offers", trialAvailable],
+      queryFn: () => storeOffers(trialAvailable),
       gcTime: 0,
     },
-    { enabled: showPlay },
+    { enabled: sellsInStore },
   );
-  const store = showPlay ? offers.data : null;
+  const storeOffer = sellsInStore ? offers.data : null;
   const checkout = useSave({
     save: async (
       input: {
@@ -161,13 +171,17 @@ export default function Paywall() {
         plan: Plan;
         amount: ModelCreditAmount;
         interval: ByokInterval;
+        via: "web" | "store" | "restore";
       },
       send,
     ) => {
-      const { before, plan, amount, interval } = input;
-      if (!webCheckout) {
-        if (!store) return before;
-        const next = await buyPlayPlan(store[interval].token, send);
+      const { before, plan, amount, interval, via } = input;
+      if (via !== "web") {
+        if (!storeOffer) return before;
+        const next =
+          via === "restore"
+            ? await restoreStorePlan(send)
+            : await buyStorePlan(storeOffer[interval], send);
         if (!next) return before;
         await writeSaved(queryClient, statusRead.queryKey, () => next);
         return next;
@@ -190,6 +204,7 @@ export default function Paywall() {
     },
     onSaved: (next, input) => {
       if (purchaseCompleted(input.before, next)) setStarted(input.plan);
+      else if (input.via === "restore") Alert.alert(t`No subscription found`);
     },
     onFailed: (err) => Alert.alert(errorText(err, t`Could not open billing`)),
   });
@@ -197,15 +212,15 @@ export default function Paywall() {
   const portal = useSave({
     save: async (_, send) => {
       const { url } = await send("billing/portal", { client: "mobile" });
-      const next = await openBillingPage(url, send);
+      const next = await openBillingPage(url, send, status?.storeManaged);
       await writeSaved(queryClient, statusRead.queryKey, () => next);
       return next;
     },
     onFailed: (err) => Alert.alert(errorText(err, t`Could not open billing`)),
   });
 
-  function choose() {
-    if (status) checkout.run({ before: status, plan, amount, interval });
+  function choose(via: "web" | "store" | "restore") {
+    if (status) checkout.run({ before: status, plan, amount, interval, via });
   }
 
   async function leave() {
@@ -225,13 +240,11 @@ export default function Paywall() {
     }
   }
 
+  const topBarHeight = insets.top + 52;
   const topBar = (
-    // A solid row, so scrolled content never slides under the status bar or this action.
     <View
-      style={[
-        styles.topBar,
-        { paddingTop: insets.top, height: insets.top + 52, backgroundColor: tokens.background },
-      ]}
+      pointerEvents="box-none"
+      style={[styles.topBar, { paddingTop: insets.top, height: topBarHeight }]}
     >
       {dismissible ? (
         <GlassIconButton
@@ -302,7 +315,7 @@ export default function Paywall() {
     </View>
   );
 
-  if (!status || (showPlay && offers.isPending)) {
+  if (!status || (sellsInStore && offers.isPending)) {
     return (
       <View style={[styles.screen, { backgroundColor: tokens.background }, sideInsets]}>
         {topBar}
@@ -359,7 +372,7 @@ export default function Paywall() {
               {t`Free until ${ph({ date: freeUntil })}`}
             </Text>
           ) : null}
-          {canTryCredits && webCheckout ? (
+          {canTryCredits ? (
             <Text style={[styles.lead, { color: tokens.mutedForeground }]}>
               {t`You can try Rakazo with your credits. When they run out, connect your own AI or buy more credits.`}
             </Text>
@@ -406,11 +419,8 @@ export default function Paywall() {
     </View>
   );
 
-  if (!webCheckout && !store && !status.storeManaged)
-    return notice(t`No plan yet`, t`Plans can't be bought in this app.`, null);
-
   // A new plan would bill beside the overdue one, so only the billing portal is offered.
-  if (status.storeManaged || (paymentOverdue(status) && !dismissible)) {
+  if (status.storeManaged || paymentOverdue(status)) {
     return notice(
       status.storeManaged && !paymentOverdue(status)
         ? t`Your subscription or API key`
@@ -428,17 +438,22 @@ export default function Paywall() {
     );
   }
 
-  const offer = store ? (store[interval].trial ? "trial" : "subscribe") : ownKeyOffer(status);
-  const trialDays = store ? 7 : status.trialDays;
+  const route = checkoutRoute(plan, Boolean(storeOffer));
+  const offer = storeOffer
+    ? storeOffer[interval].trial
+      ? "trial"
+      : "subscribe"
+    : ownKeyOffer(status);
+  const trialDays = storeOffer ? STORE_TRIAL_DAYS : status.trialDays;
   // From Billing, the plan already paid for is marked and cannot be bought again.
   const subscribed = dismissible ? subscribedPlan(status) : null;
   const annualCents = status.byokPriceCents ? status.byokAnnualPriceCents : null;
   const yearly = interval === "year" && annualCents;
   const usd = (cents: number) => formatBillingAmount(cents, "usd", dateLocale);
   const monthlyPrice =
-    store?.month.price ?? (status.byokPriceCents ? usd(status.byokPriceCents) : null);
+    storeOffer?.month.price ?? (status.byokPriceCents ? usd(status.byokPriceCents) : null);
   // What the chosen plan bills each period, as the terms and trial timeline state it.
-  const ownKeyPrice = store?.[interval].price ?? (yearly ? usd(yearly) : monthlyPrice);
+  const ownKeyPrice = storeOffer?.[interval].price ?? (yearly ? usd(yearly) : monthlyPrice);
   const creditPrice = usd(amount);
   const features: { label: string; ios: string; android: SymbolName; color: string }[] = [
     {
@@ -460,29 +475,32 @@ export default function Paywall() {
       color: botColors[0],
     },
   ];
+  const storeLabel = offer === "trial" ? t`Start free trial` : t`Subscribe`;
+  const webLabel =
+    plan === "byok" && offer === "trial" ? t`Start free trial on the web` : t`Subscribe on the web`;
   const cta =
-    plan === "credits" || offer === "subscribe"
-      ? t`Subscribe`
-      : offer === "trial"
-        ? t`Start free trial`
-        : t`Continue`;
+    plan === "byok" && offer === "free" ? t`Continue` : route === "store" ? storeLabel : webLabel;
+  const ownKeyTerms = (price: string, freeDays: number | null) =>
+    freeDays
+      ? yearly
+        ? t`${ph({ days: freeDays })} days free, then ${ph({ price })} / year. Cancel anytime.`
+        : t`${ph({ days: freeDays })} days free, then ${ph({ price })} / month. Cancel anytime.`
+      : yearly
+        ? t`${ph({ price })} / year. Cancel anytime.`
+        : t`${ph({ price })} / month. Cancel anytime.`;
   const terms =
     plan === "credits"
       ? t`${ph({ price: creditPrice })} / month. Cancel anytime.`
-      : offer === "trial" && ownKeyPrice
-        ? yearly
-          ? t`${ph({ days: trialDays })} days free, then ${ph({ price: ownKeyPrice })} / year. Cancel anytime.`
-          : t`${ph({ days: trialDays })} days free, then ${ph({ price: ownKeyPrice })} / month. Cancel anytime.`
-        : ownKeyPrice
-          ? yearly
-            ? t`${ph({ price: ownKeyPrice })} / year. Cancel anytime.`
-            : t`${ph({ price: ownKeyPrice })} / month. Cancel anytime.`
-          : null;
+      : ownKeyPrice
+        ? ownKeyTerms(ownKeyPrice, offer === "trial" ? trialDays : null)
+        : null;
 
   return (
     <View style={[styles.screen, { backgroundColor: tokens.background }, sideInsets]}>
-      {topBar}
-      <ScrollView contentContainerStyle={styles.content} contentInsetAdjustmentBehavior="never">
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingTop: topBarHeight + 12 }]}
+        contentInsetAdjustmentBehavior="never"
+      >
         <View style={styles.hero}>
           <View
             accessible={false}
@@ -545,10 +563,10 @@ export default function Paywall() {
           <PlanCard
             selected={plan === "byok"}
             onPress={() => setPlan("byok")}
-            title={t`Your subscription or API key`}
+            title={t`Bring your own AI`}
             price={
               yearly
-                ? t`${ph({ price: store?.year.price ?? usd(yearly) })} / year`
+                ? t`${ph({ price: storeOffer?.year.price ?? usd(yearly) })} / year`
                 : monthlyPrice
                   ? t`${ph({ price: monthlyPrice })} / month`
                   : t`Free`
@@ -566,7 +584,7 @@ export default function Paywall() {
                     { value: "month", label: t`Monthly` },
                     {
                       value: "year",
-                      label: store
+                      label: storeOffer
                         ? t`Yearly`
                         : t`Yearly −${ph({ percent: Math.round((1 - annualCents / (status.byokPriceCents * 12)) * 100) })}%`,
                     },
@@ -574,7 +592,7 @@ export default function Paywall() {
                 />
               ) : undefined
             }
-            detail={t`Works with your ChatGPT or Claude plan.`}
+            detail={t`Use an AI subscription or API key.`}
             badge={
               subscribed === "byok"
                 ? t`Current plan`
@@ -583,7 +601,7 @@ export default function Paywall() {
                   : undefined
             }
           />
-          {store || status.creditPurchasesEnabled === false ? null : (
+          {status.creditPurchasesEnabled === false ? null : (
             <PlanCard
               selected={plan === "credits"}
               onPress={() => setPlan("credits")}
@@ -627,7 +645,7 @@ export default function Paywall() {
                   </MenuView>
                 ),
               }}
-              detail={t`No API key needed. AI usage included.`}
+              detail={t`${ph({ price: creditPrice })} in AI credits each month`}
             />
           )}
         </View>
@@ -653,7 +671,26 @@ export default function Paywall() {
             />
           </View>
         ) : null}
+        <View style={styles.legal}>
+          <LegalLink label={t`Terms`} url={TERMS_URL} />
+          <LegalLink label={t`Privacy`} url={AI_PRIVACY_URL} />
+          {storeOffer && Platform.OS === "ios" ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={pending}
+              hitSlop={8}
+              onPress={() => choose("restore")}
+            >
+              <Text style={[styles.legalLabel, { color: tokens.mutedForeground }]}>
+                {t`Restore purchases`}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
       </ScrollView>
+      <View pointerEvents="box-none" style={[styles.overlay, sideInsets]}>
+        {topBar}
+      </View>
       <View
         style={[
           styles.stickyFooter,
@@ -667,25 +704,21 @@ export default function Paywall() {
         <View style={styles.footer}>
           {status.canManage ? (
             <>
+              {terms && plan !== subscribed ? (
+                <Text style={[styles.terms, { color: tokens.mutedForeground }]}>{terms}</Text>
+              ) : null}
               <NativeActionButton
                 label={cta}
                 busy={pending}
                 disabled={plan === subscribed}
-                onPress={choose}
+                onPress={() => choose(route)}
               />
-              {terms && plan !== subscribed ? (
-                <Text style={[styles.terms, { color: tokens.mutedForeground }]}>{terms}</Text>
-              ) : null}
             </>
           ) : (
             <Text style={[styles.terms, { color: tokens.mutedForeground }]}>
               {t`Only the owner of this account can choose a plan.`}
             </Text>
           )}
-          <View style={styles.legal}>
-            <LegalLink label={t`Terms`} url={TERMS_URL} />
-            <LegalLink label={t`Privacy`} url={AI_PRIVACY_URL} />
-          </View>
         </View>
       </View>
     </View>
@@ -815,6 +848,7 @@ function LegalLink({ label, url }: { label: string; url: string }) {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   center: { alignItems: "center", justifyContent: "center" },
+  overlay: { position: "absolute", top: 0, left: 0, right: 0 },
   topBar: {
     flexDirection: "row",
     justifyContent: "flex-end",
@@ -827,7 +861,6 @@ const styles = StyleSheet.create({
     maxWidth: FORM_COLUMN_WIDTH,
     alignSelf: "center",
     paddingHorizontal: 24,
-    paddingTop: 12,
     paddingBottom: 24,
     gap: 28,
   },
@@ -881,7 +914,7 @@ const styles = StyleSheet.create({
   },
   stickyFooter: { paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
   terms: { ...typeScale.caption, textAlign: "center" },
-  legal: { flexDirection: "row", justifyContent: "center", gap: 24 },
+  legal: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 20 },
   legalLabel: { ...typeScale.footnote, textDecorationLine: "underline" },
   failed: { alignItems: "center", gap: 14, paddingHorizontal: 32 },
   done: { flex: 1, alignItems: "center", justifyContent: "center", gap: 14, paddingHorizontal: 32 },

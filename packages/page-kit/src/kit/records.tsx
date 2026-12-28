@@ -1,5 +1,6 @@
 import type { PageCollectionField, PageRecord } from "@rakazo/contracts";
 import { PAGE_COLLECTION_RECORDS_MAX } from "@rakazo/contracts";
+import { createLatestGate } from "@rakazo/core";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import type { PageCollection } from "./collection.js";
@@ -232,7 +233,7 @@ function RecordEditor({
   const [draft, setDraft] = useState<Values>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const revision = useRef(0);
+  const edits = useRef(createLatestGate());
   const form = useRef<HTMLDivElement>(null);
   if (!list) return null;
   if (list.status !== "ready") return editing ? null : <ListNotice list={list} />;
@@ -244,7 +245,7 @@ function RecordEditor({
 
   async function submit() {
     if (!list || saving) return;
-    const submitted = revision.current;
+    const unchanged = edits.current.begin();
     const from = document.activeElement;
     setSaving(true);
     setError("");
@@ -259,7 +260,7 @@ function RecordEditor({
         Object.fromEntries(Object.entries(now).filter(([id, value]) => value !== draft[id])),
       );
       onSaved?.(saved);
-      if (revision.current === submitted) onFinish?.();
+      if (unchanged()) onFinish?.();
       // Ready for the next one, without raising a phone's keyboard over what was just added.
       const active = document.activeElement;
       const typing = active instanceof HTMLInputElement;
@@ -300,7 +301,7 @@ function RecordEditor({
                 : starting[field.id]
           }
           onChange={(value) => {
-            revision.current++;
+            edits.current.invalidate();
             setDraft((old) => ({ ...old, [field.id]: value }));
           }}
         />

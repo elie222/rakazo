@@ -130,6 +130,17 @@ export async function usableVaultFields(client: VaultClient, scope: BotSecretSco
   return {
     ...vault,
     policy: { not: "off" },
+    // The provider grant also applies in Spaces added after sharing, even without a local limit.
+    // `["*"]` marks an any-bot shared collection so pre-v2 binaries still fence it during deploys.
+    AND: [
+      {
+        OR: [
+          { providerBotIds: { isEmpty: true } },
+          { providerBotIds: { has: "*" } },
+          { providerBotIds: { has: scope.botId } },
+        ],
+      },
+    ],
     // Limited in this Space only to the bots chosen here; another Space's choice never applies.
     OR: [
       { limits: { none: { spaceId: scope.spaceId } } },

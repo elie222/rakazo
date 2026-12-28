@@ -81,3 +81,16 @@ export function serverMenuActions(
     { id: ADD_SERVER, title: titles.addServer, image: "plus" },
   ];
 }
+
+type InboxAccount = Pick<ParkedAccount, "apiBase" | "email">;
+
+export function inboxAccountTitle(account: InboxAccount, accounts: readonly InboxAccount[]) {
+  const server =
+    account.apiBase === defaultServer.apiBase ? "Rakazo" : displaySavedServer(account.apiBase);
+  const email =
+    account.email &&
+    accounts.some((other) => other.apiBase === account.apiBase && other.email !== account.email)
+      ? account.email
+      : undefined;
+  return { server, email };
+}

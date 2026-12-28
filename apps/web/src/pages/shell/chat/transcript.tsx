@@ -2,6 +2,7 @@ import { i18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type {
+  CardAnswer,
   ComputerReleaseReason,
   LoginFieldInput,
   MessageReaction,
@@ -13,8 +14,10 @@ import {
   expandPeerReplies,
   groupVoiceChats,
   isComposingProgress,
+  isOwnMessage,
   isPeerReceiptBlocks,
   liveActivityLine,
+  otherAuthor,
   peerExchangeLines,
   projectBotMentions,
   projectMessageReactions,
@@ -82,6 +85,7 @@ const PAGE_PREVIEW_SCROLL = "[data-page-preview-scroll]";
 export const Transcript = memo(function Transcript({
   scrollRef,
   floatingHeader = false,
+  besideComputer = false,
   scrollRequest,
   onScrollRequestHandled,
   followRequest,
@@ -104,6 +108,7 @@ export const Transcript = memo(function Transcript({
   onShowLatest,
   onOpenBot,
   onAnswer,
+  onViewReplies,
   onReply,
   onMarkUnread,
   markedUnreadMessageId,
@@ -132,6 +137,8 @@ export const Transcript = memo(function Transcript({
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   floatingHeader?: boolean;
+  /** The chat is in its narrower place beside the fullscreen computer. */
+  besideComputer?: boolean;
   scrollRequest: { messageId: string; nonce: number } | null;
   onScrollRequestHandled: () => void;
   /** Changes when you send: the view moves to the end and follows the reply. */
@@ -159,11 +166,12 @@ export const Transcript = memo(function Transcript({
   onOpenBot: (botId: string) => void;
   onAnswer: (
     message: ThreadMessage,
-    text: string,
+    text: CardAnswer["answer"],
     fields?: LoginFieldInput[],
     dismiss?: boolean,
     remember?: false,
   ) => Promise<void>;
+  onViewReplies?: (id: string) => void;
   onReply: (message: ThreadMessage) => void;
   onMarkUnread?: (message: ThreadMessage) => void;
   markedUnreadMessageId?: string;
@@ -206,6 +214,7 @@ export const Transcript = memo(function Transcript({
   const jumpScrolling = useRef(false);
   const autoScrolling = useRef(false);
   const touchScrollTop = useRef<number | null>(null);
+  const lastWidth = useRef(0);
   const lastScrollTop = useRef<number | null>(null);
   // Where the chat stood when an upward wheel started over a Page preview, until we know which
   // of the two it scrolled.
@@ -228,6 +237,8 @@ export const Transcript = memo(function Transcript({
     () => expandPeerReplies(transcript, expandedPeerMarkers),
     [transcript, expandedPeerMarkers],
   );
+  // With other people in the chat, a direct chat's bot is one of several speakers and needs its name.
+  const hasOtherPeople = messages.some((message) => otherAuthor(message.author, meId));
   const announcement = useReplyAnnouncement(
     messages,
     (message) =>
@@ -656,7 +667,7 @@ export const Transcript = memo(function Transcript({
     else if (element) {
       setAtEnd(transcriptIsNearEnd(element) && !isHeld(element, heldAt.current));
     }
-  }, [messages, running, showTail, scrollRef, snapToEnd]);
+  }, [messages, running, showTail, besideComputer, scrollRef, snapToEnd]);
 
   useLayoutEffect(() => {
     const button = jumpButtonRef.current;
@@ -747,6 +758,9 @@ export const Transcript = memo(function Transcript({
           }}
           onScroll={(event) => {
             const top = event.currentTarget.scrollTop;
+            // Text wrapping to a new width moves the scroll too; that is not the reader leaving.
+            const rewrapped = lastWidth.current !== event.currentTarget.clientWidth;
+            lastWidth.current = event.currentTarget.clientWidth;
             const scrolledDown = transcriptMovedDown(lastScrollTop.current, top);
             const wheelTop = previewWheelTop.current;
             if (wheelTop !== null && top < wheelTop) pauseFollowing(top);
@@ -770,7 +784,7 @@ export const Transcript = memo(function Transcript({
                 autoScrolling.current = false;
                 setAutoScrollFallback(null);
               }
-            } else if (!autoScrolling.current) {
+            } else if (!autoScrolling.current && !rewrapped) {
               following.current = false;
             }
           }}
@@ -826,6 +840,7 @@ export const Transcript = memo(function Transcript({
             const message = item.message;
             const peerReceipt = isPeerReceiptBlocks(message.blocks);
             const swipe = peerReceipt ? undefined : replySwipe(message);
+            const own = isOwnMessage(message, meId);
             const messageReactions = reactionView.reactions.get(message.id);
             return (
               <Fragment key={helperRowKey(message)}>
@@ -843,7 +858,7 @@ export const Transcript = memo(function Transcript({
                     className={
                       peerReceipt
                         ? undefined
-                        : `relative flex ${message.role === "user" ? "justify-end" : "justify-start"}`
+                        : `relative flex ${own ? "justify-end" : "justify-start"}`
                     }
                   >
                     <div
@@ -852,7 +867,7 @@ export const Transcript = memo(function Transcript({
                       className={
                         peerReceipt
                           ? undefined
-                          : messageFrame(message, pageView.pages.has(message.id))
+                          : messageFrame(message, pageView.pages.has(message.id), meId)
                       }
                     >
                       {swipe ? (
@@ -882,7 +897,10 @@ export const Transcript = memo(function Transcript({
                           peerReceipt
                             ? undefined
                             : message.role === "bot"
-                              ? memberName?.(message.botId)
+                              ? (memberName?.(message.botId) ??
+                                (hasOtherPeople && message.botId
+                                  ? peerBot(message.botId)?.name
+                                  : undefined))
                               : undefined
                         }
                         memberName={memberName}
@@ -908,6 +926,7 @@ export const Transcript = memo(function Transcript({
                         onOpenApprovalSettings={onOpenApprovalSettings}
                         rpc={rpc}
                         showToolActivity={showToolActivity}
+                        onViewReplies={onViewReplies}
                         onReply={onReply}
                         onMarkUnread={onMarkUnread}
                         onReact={onReact}
@@ -918,7 +937,7 @@ export const Transcript = memo(function Transcript({
                   {!peerReceipt ? (
                     <MessageReactionChips
                       reactions={messageReactions}
-                      align={message.role === "user" ? "end" : "start"}
+                      align={own ? "end" : "start"}
                     />
                   ) : null}
                 </div>

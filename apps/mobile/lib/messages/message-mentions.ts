@@ -1,6 +1,7 @@
 import type { MentionLink } from "@rakazo/chat-ui/native";
 import { plainTextLinkParts } from "@rakazo/chat-ui/native";
 
+import type { UserPart } from "@rakazo/chat-ui/user-markdown";
 import type { MentionTextPart, UserMentionTarget } from "@rakazo/core";
 import { splitMentionText } from "@rakazo/core";
 import { createContext } from "react";
@@ -26,9 +27,12 @@ export const UserMentionsContext = createContext<
 export function textWithMentions(
   text: string,
   targets: readonly UserMentionTarget[],
+  parts: readonly UserPart[] = plainTextLinkParts(text),
 ): MentionTextPart<UserMentionTarget>[] {
-  return plainTextLinkParts(text).flatMap((piece) =>
-    piece.type === "text" ? splitMentionText(piece.value, targets) : [{ text: piece.value }],
+  return parts.flatMap((piece) =>
+    piece.type === "text" && !piece.code && !piece.literal
+      ? splitMentionText(piece.value, targets)
+      : [{ text: piece.value }],
   );
 }
 

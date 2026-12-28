@@ -1,0 +1,231 @@
+namespace bloodbot
+
+priv struct Organize {
+    mode:str = "", space:str = "", name:str = "", filter:str = "", error:str = ""
+    choosing:bool = false, selected_only:bool = false, saving:bool = false
+    members:Vec<str> = [], seen:Set<str> = Set.new()
+}
+
+priv fn organize_input(mut s:State,key:str,value:str) {
+    if s.organize.saving { return }
+    if key=="organize-edit-name" { s.organize.name=value.clone() }
+    if key=="organize-edit-filter" { s.organize.filter=value.clone() }
+    s.organize.error=""
+}
+
+priv fn group_candidate(bot:std.json.Value)->bool {
+    !bot.is_null() && get(bot,"archivedAt").is_null() && field(bot,"access")!="selected"
+}
+
+priv fn group_has_candidate(s:State,id:str)->bool {
+    let bot=s.bots.at(bot_index(s,id)) ?? .Null
+    field(bot,"id")==id && group_candidate(bot)
+}
+
+priv fn organize_ready(o:Organize)->bool {
+    if o.saving || o.name.trim().is_empty() { return false }
+    o.mode!="group" || (o.members.len()>=2 && o.members.len()<=10)
+}
+
+priv fn open_new_group(mut s:State,data:std.json.Value) {
+    let id=field(data,"id")
+    // The initial snapshot must already use groupId, even before the roster refresh.
+    let items=std.buf.new<std.json.Value>()
+    items.push(data.clone())
+    for i in 0..s.groups.len() {
+        let other=s.groups.at(i) ?? .Null
+        if field(other,"id")!=id {items.push(other.clone())}
+    }
+    s.groups=.List {items:move items}
+    open_chat(mut s,id)
+}
+
+priv fn organized(mut s:State,data:std.json.Value) {
+    let done=std.mem.replace(mut s.organize,Organize {})
+    let id=field(data,"id")
+    if done.mode=="group" {
+        open_new_group(mut s,data)
+    } else if done.mode=="space" || done.space!=s.space {
+        s.space=if done.mode=="space" {id.clone()} else {done.space.clone()}
+        s.bots=.Null
+        s.groups=.Null
+        open_chat(mut s,"")
+    }
+    let _=s.collapsed.remove(s.space)
+    rpc(mut s,"list","spaces/list","")
+}
+
+priv fn organize_action(mut s:State,key:str,data:std.json.Value)->bool {
+    if key=="organized" && s.organize.saving {
+        organized(mut s,data)
+        return true
+    }
+    if s.organize.saving {
+        return key.starts_with("organize-") || key.starts_with("space:") || key.starts_with("bot:") || key=="new"
+    }
+    if key=="organize-group" || key=="organize-space" || key=="organize-section" {
+        s.menu=""
+        s.organize=Organize {mode:std.text.strip_prefix(key,"organize-") ?? "",space:s.space.clone()}
+        return true
+    }
+    if s.organize.mode.is_empty() {return false}
+    if key=="organize-cancel" || key.starts_with("bot:") || key.starts_with("space:") || key=="inspector" || key=="new" {
+        s.organize=Organize {}
+        return key=="organize-cancel"
+    }
+    if key=="organize-target" { s.organize.choosing=!s.organize.choosing }
+    else if key.starts_with("organize-target:") {
+        s.organize.space=std.text.strip_prefix(key,"organize-target:") ?? ""
+        s.organize.choosing=false
+    } else if key=="organize-filter" {s.organize.selected_only=!s.organize.selected_only}
+    else if key.starts_with("organize-member:") {
+        let id=std.text.strip_prefix(key,"organize-member:") ?? ""
+        s.organize.error=""
+        for i in 0..s.organize.members.len() {
+            if s.organize.members[i]==id { let _=s.organize.members.remove(i) ?? ""; return true }
+        }
+        if s.organize.members.len()>=10 {s.organize.error="Choose up to 10 bots.";return true}
+        if !group_has_candidate(s,id) {return false}
+        s.organize.members.push(id.clone())
+        let _=s.organize.seen.insert(id.clone())
+    } else if key=="organize-submit" {
+        let o=s.organize.clone()
+        if !organize_ready(o) {return false}
+        let name=o.name.trim()
+        let limit=if o.mode=="group" {80u64} else {60u64}
+        if std.text.char_count(name)>limit {s.organize.error="Use up to $limit characters.";return true}
+        let args="\"name\":${quote(name)}"
+        if o.mode=="group" {
+            let available:Vec<str>=[]
+            for id in o.members {
+                if group_has_candidate(s,id) {available.push(id.clone())}
+            }
+            if available.len()!=o.members.len() {
+                s.organize.members=move available
+                s.organize.error="A selected bot is no longer available."
+                return true
+            }
+            args.push(",\"botIds\":${std.json.encode(o.members)}")
+        }
+        let path=if o.mode=="group" {"groups"} else if o.mode=="section" {"botSections"} else {"spaces"}
+        s.organize.saving=true
+        s.organize.error=""
+        s.out.push(Request {key:"${s.generation}/organized",path:"/rpc/$path/create",space:o.space.clone(),body:"{\"json\":{$args}}"})
+    } else {return false}
+    true
+}
+
+priv fn organize_field(mut v:ui.View<Msg>,t:Theme,placeholder:str,value:str) {
+    let style=v.style(ui.Style {font:ui.Font.sized(14.0,0),color:.Some(if value.is_empty() {t.muted} else {t.ink}),border:.Some(t.line),border_w:1.0,radius:11.0,pad:ui.Insets.xy(12.0,7.0)})
+    v.field("name",placeholder,value,ui.FieldSpec {style},|move x:str| {Msg {key:"organize-edit-name",label:move x}})
+}
+
+priv fn organize_submit(mut v:ui.View<Msg>,o:Organize,t:Theme,label:str,wide:bool) {
+    let ready=organize_ready(o)
+    let row=v.open_row("submit",ui.Box {w:if wide {.Fill} else {.Hug},h:.Fixed(32.0),justify:.Center,align:.Center,pad:ui.Insets.xy(12.0,0.0),style:fill(mut v,if ready {t.ink} else {gray(148)},11.0)})
+    v.on_click(click("organize-submit",label))
+    text(mut v,"title",if o.saving {"Creating…"} else {label},14.0,1,t.bg)
+    v.end(move row)
+}
+
+priv fn new_group(mut v:ui.View<Msg>,s:State,t:Theme) {
+    let o=s.organize
+    let width=panel_width(v.width())
+    v.rect("organize-rule",ui.Box {w:.Fixed(1.0),h:.Fill,style:fill(mut v,t.line,0.0)})
+    let pane=v.open_col("organize",ui.Box {w:.Fixed(width-1.0),h:.Fill,gap:8.0,pad:ui.Insets {top:8.0,left:20.0,right:20.0,bottom:18.0}})
+    let header=v.open_row("header",ui.Box {h:.Fixed(46.0),align:.Center})
+    text(mut v,"title","New group",14.0,0,t.muted)
+    v.space()
+    icon(mut v,t,"organize-cancel","Cancel new group","xmark",false)
+    v.end(move header)
+    text(mut v,"name-label","Name",14.0,0,t.muted)
+    organize_field(mut v,t,"Name this group",o.name)
+    v.on_key(.Enter,ui.Mods {},click("organize-submit","Create group"))
+    v.spacer("gap",.Fill,.Fixed(4.0))
+    let members=v.open_row("members",ui.Box {h:.Fixed(28.0),align:.Center})
+    text(mut v,"count","Members (${o.members.len()})",14.0,0,t.muted)
+    v.space()
+    let filter=v.open_row("expand",ui.Box {w:.Hug})
+    let toggle=if o.selected_only {"Show all"} else {"Show selected"}
+    v.on_click(click("organize-filter",toggle))
+    text(mut v,"title",toggle,14.0,0,t.muted)
+    v.end(move filter)
+    v.end(move members)
+    if !o.selected_only {
+        let style=v.style(ui.Style {font:ui.Font.sized(14.0,0),color:.Some(if o.filter.is_empty() {t.muted} else {t.ink}),border:.Some(t.line),border_w:1.0,radius:11.0,pad:ui.Insets.xy(12.0,7.0)})
+        v.field("filter","Filter bots",o.filter,ui.FieldSpec {style},|move x:str| {Msg {key:"organize-edit-filter",label:move x}})
+        text(mut v,"hint","Pick 2–10",14.0,0,t.muted)
+    }
+    let list=v.open_scroll("list",ui.Box {h:.Fill,gap:4.0})
+    let any=false
+    let query=o.filter.trim().lower()
+    for i in 0..s.bots.len() {
+        let bot=s.bots.at(i) ?? .Null
+        let id=field(bot,"id")
+        let name=field(bot,"name")
+        if !group_candidate(bot) {continue}
+        if o.selected_only {if !o.seen.contains(id) {continue}}
+        else if !query.is_empty() && !name.lower().contains(query) {continue}
+        any=true
+        let selected=o.members.contains(id)
+        let row=v.open_row_ix(i,ui.Box {h:.Fixed(52.0),align:.Center,gap:12.0,pad:ui.Insets.xy(10.0,0.0),style:v.style(ui.Style {radius:13.0,bg:if selected {.Some(t.active)} else {.None},hover_bg:.Some(t.raised)})})
+        v.on_click(click("organize-member:$id",if selected {"Remove $name from the group"} else {"Add $name to the group"}))
+        avatar(mut v,s,i,32.0)
+        text(mut v,"title",elide(mut v,name,width-150.0,15.0),15.0,0,t.ink)
+        v.space()
+        v.system_symbol("check",if selected {"checkmark.square.fill"} else {"square"},20.0,17.0,0,.Color {color:t.ink})
+        v.end(move row)
+    }
+    if !any {text(mut v,"empty",if o.selected_only {"No members yet"} else {"No bots match"},14.0,0,t.muted)}
+    v.end(move list)
+    if !o.error.is_empty() {text(mut v,"error",o.error,13.0,0,t.muted)}
+    organize_submit(mut v,o,t,"Create group",true)
+    v.end(move pane)
+}
+
+priv fn organize_view(mut v:ui.View<Msg>,s:State,t:Theme) {
+    let o=s.organize
+    if o.mode=="group" {new_group(mut v,s,t);return}
+    let section=o.mode=="section"
+    let shade=v.open_col("organize-shade",ui.Box {h:.Fill,align:.Center,justify:.Center,style:v.style(ui.Style {overlay:true,frost:0.58,bg:.Some(ui.Color.srgb(0,0,0,0.75))})})
+    v.key(.Escape,ui.Mods {},click("organize-cancel","Cancel"))
+    v.on_click(click("organize-cancel","Cancel"))
+    let panel=v.open_col("dialog",ui.Box {w:.Fixed(448.0),style:v.style(ui.Style {bg:.Some(if s.dark {gray(24)} else {t.bg}),radius:16.0,clip_children:true})})
+    v.describe_dialog()
+    v.on_click(click("inside",""))
+    let content=v.open_col("content",ui.Box {pad:ui.Insets.all(24.0),gap:10.0})
+    let heading=v.open_row("header",ui.Box {align:.Center,gap:10.0})
+    if !section {v.system_symbol("private","lock",20.0,17.0,1,.Color {color:t.muted})}
+    text(mut v,"title",if section {"New section"} else {"New space"},17.0,2,t.ink)
+    v.end(move heading)
+    v.spacer("gap",.Fill,.Fixed(2.0))
+    if section && s.spaces.len()>1 {
+        text(mut v,"space","Space",14.0,0,t.muted)
+        let choices=v.open_scroll("targets",ui.Box {h:.Fixed(if o.choosing {std.num.min(160.0,32.0*s.spaces.len().to_f32())} else {32.0})})
+        for i in 0..s.spaces.len() {
+            let item=s.spaces.at(i) ?? .Null
+            let id=field(item,"id")
+            if !o.choosing && o.space!=id {continue}
+            let name=field(item,"name")
+            let row=v.open_row_ix(i,ui.Box {h:.Fixed(32.0),align:.Center,pad:ui.Insets.xy(12.0,0.0),style:v.style(ui.Style {border_w:1.0,border:.Some(t.line),radius:11.0,hover_bg:.Some(t.active)})})
+            v.on_click(if o.choosing {click("organize-target:$id","Choose $name")} else {click("organize-target","Choose space")})
+            text(mut v,"name",elide(mut v,name,330.0,14.0),14.0,0,t.ink)
+            v.space()
+            if !o.choosing || o.space==id {v.system_symbol("mark",if o.choosing {"checkmark"} else {"chevron.down"},16.0,13.0,1,.Color {color:t.muted})}
+            v.end(move row)
+        }
+        v.end(move choices)
+    }
+    text(mut v,"label","Name",14.0,0,t.muted)
+    organize_field(mut v,t,if section {""} else {"Customer support"},o.name)
+    let label=if section {"Create section"} else {"Create space"}
+    v.on_key(.Enter,ui.Mods {},click("organize-submit",label))
+    if !o.error.is_empty() {text(mut v,"error",o.error,13.0,0,t.muted)}
+    v.end(move content)
+    let footer=v.open_row("footer",ui.Box {h:.Fixed(64.0),align:.Center,justify:.End,gap:8.0,pad:ui.Insets.xy(24.0,0.0),style:fill(mut v,t.raised,0.0)})
+    dialog_button(mut v,t,"organize-cancel","Cancel",true)
+    organize_submit(mut v,o,t,label,false)
+    v.end(move footer)
+    v.end(move panel)
+    v.end(move shade)
+}

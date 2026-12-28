@@ -1,0 +1,30 @@
+namespace bloodbot
+
+test "server choices share a canonical origin between login, requests and browser links" {
+    assert server_origin(" HTTPS://Team.Example:443/ ")=="https://team.example:443"
+    assert server_origin("http://127.0.0.1:3100")=="http://127.0.0.1:3100"
+    assert server_origin("http://[::1]:8080")=="http://[::1]:8080"
+    for raw in ["http://example.test","http://localhost.evil","http://localhost.","http://127.1","https://user@host","https://host?x","https://host/#fragment","https://host/path","https://host:0","https://host:65536","https://host:","https://host\\other","https://a b","https://","https://host..test","https://[::1]:23:45","https://host\n--config"] {
+        assert server_origin(raw).is_empty()
+    }
+}
+
+test "switching servers clears sign-in details and discards outstanding capabilities" {
+    let s=State {cloud:true,server_input:"https://team.example",email:"reader@example.test",password:"fixture"}
+    assert server_action(mut s,"use-server")
+    assert s.checking && s.out.len()==1
+    let request=s.out[0].key.clone()
+    assert server_action(mut s,"change-server")
+    assert s.email.is_empty() && s.password.is_empty() && s.origin.is_empty() && s.out.is_empty()
+    assert server_action(mut s,"use-cloud")
+    assert s.origin==CLOUD_ORIGIN
+    assert !update(mut s,Event {action:request,status:200,value:r#"{"passwordAuth":true}"#})
+    assert s.checking && !s.access.password
+    s.signing=true
+    assert !server_action(mut s,"change-server")
+    s.signing=false
+    s.signed=true
+    assert !server_action(mut s,"change-server")
+    let demo=State {}
+    assert !server_action(mut demo,"use-cloud")
+}

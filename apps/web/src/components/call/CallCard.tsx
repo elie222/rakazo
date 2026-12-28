@@ -14,7 +14,7 @@ import {
 import type { CallState } from "../../lib/calls/call-state";
 import { useEventListener } from "../../lib/use-event-listener";
 import { AskCard } from "../messages/AskCard";
-import { OutgoingDraftCard } from "../messages/OutgoingDraftCard";
+import { LazyOutgoingDraftCard } from "../messages/LazyOutgoingDraftCard";
 import { CallWindow } from "./CallWindow";
 import { SpeechRateButton } from "./SpeechRateButton";
 
@@ -173,7 +173,7 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
         {approval ? (
           <div key={approval.block.approvalEffectId}>
             {approval.block.outgoingDraft ? (
-              <OutgoingDraftCard
+              <LazyOutgoingDraftCard
                 block={approval.block}
                 canAnswer
                 onAnswer={(answer) => answerCallApproval(approval, answer)}

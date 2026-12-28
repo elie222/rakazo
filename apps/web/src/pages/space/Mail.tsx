@@ -46,7 +46,7 @@ import {
   Tag,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { BotEmailAddressField } from "../../components/BotEmailAddressField";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -97,6 +97,7 @@ export function MailPage() {
   const [selectedMailboxId, setSelectedMailboxId] = useState<string | null>(null);
   const [folder, setFolder] = useState<MailFolderView>("inbox");
   const [selectedLabelId, setSelectedLabelId] = useState<string | null>(null);
+  const mailboxSelectId = useId();
   const [search, setSearch] = useState("");
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [selectedThreadMailboxId, setSelectedThreadMailboxId] = useState<string | null>(null);
@@ -480,10 +481,11 @@ export function MailPage() {
           {mailboxes.length > 1 ? (
             <div className="px-3 pb-3">
               <Field>
-                <FieldLabel>
+                <FieldLabel htmlFor={mailboxSelectId}>
                   <Trans>Mailbox</Trans>
                 </FieldLabel>
                 <OptionSelect
+                  id={mailboxSelectId}
                   size="sm"
                   value={activeMailboxId ?? ""}
                   onValueChange={selectMailbox}

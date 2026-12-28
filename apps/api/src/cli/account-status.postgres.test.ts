@@ -43,11 +43,8 @@ describePostgres("the operator's account status command (PostgreSQL)", { timeout
     );
     const thread = await system.thread.findFirstOrThrow({ where: { botId: bot.id } });
     const ids = { userId: user.id, spaceId, botId: bot.id, threadId: thread.id };
-    const task = await system.task.create({
-      data: { ...ids, prompt: "fixture", status: "queued" },
-    });
     const queued = await system.run.create({
-      data: { ...ids, taskId: task.id, trigger: "chat", status: "queued" },
+      data: { ...ids, prompt: "fixture", trigger: "chat", status: "queued" },
     });
     await system.session.create({
       data: {

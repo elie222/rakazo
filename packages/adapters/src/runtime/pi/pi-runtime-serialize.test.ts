@@ -93,4 +93,43 @@ describe("serializeToolResult", () => {
     const text = serializeToolResult({ output: "x".repeat(20_000) }, "current", "shell", {});
     expect(text.length).toBeLessThan(20_000);
   });
+
+  it.each([undefined, "Shortened; read the rest with read_tool_result."])(
+    "keeps a long list valid, counted and pageable (recovery notice: %s)",
+    (notice) => {
+      const page = {
+        items: Array.from({ length: 400 }, (_, index) => ({
+          id: `rec_${index}`,
+          name: `Customer ${index}`,
+          status: "active",
+          tags: ["a", "b"],
+        })),
+        nextCursor: "next-page",
+      };
+      const read = (result: unknown) => {
+        const text = serializeToolResult(
+          result,
+          undefined,
+          "list_customers",
+          {},
+          undefined,
+          () => notice,
+        );
+        expect(text.length).toBeLessThanOrEqual(12_000);
+        expect(text.startsWith(notice ?? "{")).toBe(true);
+        return JSON.parse(notice ? text.slice(notice.length + 1) : text);
+      };
+      const mcp = read({
+        content: [{ type: "text", text: JSON.stringify(page) }],
+        structuredContent: page,
+      });
+      for (const copy of [read(page), JSON.parse(mcp.content[0].text), mcp.structuredContent]) {
+        expect(copy.nextCursor).toBe("next-page");
+        expect(copy.items[0]).toEqual(page.items[0]);
+        expect(copy.items.at(-1)).toEqual(page.items.at(-1));
+        const marker = copy.items.find((item: object) => "contextOmittedItems" in item);
+        expect(copy.items.length - 1 + marker.contextOmittedItems).toBe(400);
+      }
+    },
+  );
 });

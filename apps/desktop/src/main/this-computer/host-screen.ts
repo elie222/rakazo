@@ -180,6 +180,7 @@ export type LiveWindowTarget = {
   session?: (
     signal: AbortSignal,
     switchTo?: ScreenDestination,
+    botName?: string,
   ) => Promise<{ app: string; name: string; handsFree?: boolean } | undefined>;
   application?: HostScreenScope["application"];
   fill?: HostScreenScope["fill"];
@@ -196,6 +197,7 @@ export function createDesktopHostScreen(options: {
   /** A locked screen hides every window, so apps opened behind it show none. */
   locked: () => boolean;
   liveTarget?: (grant: string) => LiveWindowTarget | undefined;
+  control?: CuaHostScreenOptions["control"];
   watch?: CuaHostScreenOptions["watch"];
   fitImage?: AgentDesktopHostScreenOptions["fitImage"];
 }): HostScreen | undefined {
@@ -203,6 +205,11 @@ export function createDesktopHostScreen(options: {
   if (options.platform === "darwin")
     screen = createCuaHostScreen({
       watch: options.watch,
+      control:
+        options.control ??
+        (() => {
+          throw new HostScreenError("Mac control unavailable.");
+        }),
       connect: async () =>
         cuaDriverConnector({ command: await options.driver(), home: options.home })(),
       permissions: () => ensureScreenPermissions(options.permissions),
@@ -245,11 +252,11 @@ export function createDesktopHostScreen(options: {
     };
   }
   return {
-    async liveSession(grant, signal, switchTo) {
+    async liveSession(grant, signal, switchTo, botName) {
       unlocked();
       const target = options.liveTarget?.(grant);
       if (!target?.session || target.signal.aborted) return;
-      return target.session(signal, switchTo);
+      return target.session(signal, switchTo, botName);
     },
     hasLiveGrant(grant, app) {
       return !options.locked() && !!liveTarget(grant, app);

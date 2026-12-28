@@ -52,13 +52,21 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
-    name: "skill_create",
+    name: "skill_manage",
     description:
-      "Create a skill: a reusable, generic how-to recipe. Use when a multi-step task is worth repeating or the user asks to save a skill. Do not include account names, channels, or inboxes — those belong in a routine.",
+      "Create, update, patch, or manage supporting files on user-created skills. Use when a verified multi-step task is worth repeating, steps are outdated, or when asked. Keep standing account details in memory, not hardcoded in a generic skill. Builtin and plugin skills are read-only.",
     inputSchema: {
       type: "object",
       properties: {
-        name: { type: "string", description: "Short skill name." },
+        action: {
+          type: "string",
+          enum: ["create", "update", "patch", "write_file", "remove_file"],
+          description:
+            "create: name + description + body (or content). update: name/skillId + fields to change. patch: old_string + new_string on SKILL.md or file. write_file: file + file_content. remove_file: file.",
+        },
+        name: { type: "string", description: "Skill name." },
+        skillId: { type: "string", description: "Optional skill id for an existing skill." },
+        newName: { type: "string", description: "New name when renaming with update." },
         description: {
           type: "string",
           description: "When to use this skill (shown in the / picker and used for auto-use).",
@@ -69,26 +77,19 @@ export const fleetTools: ConnectorTool[] = [
         },
         content: {
           type: "string",
-          description:
-            "Optional full SKILL.md (frontmatter + body) instead of name/description/body.",
+          description: "Optional full SKILL.md (frontmatter + body) for create or update.",
         },
+        old_string: { type: "string", description: "Exact text to replace (patch)." },
+        new_string: { type: "string", description: "Replacement text (patch)." },
+        replace_all: { type: "boolean", description: "Replace every match (patch)." },
+        file: {
+          type: "string",
+          description:
+            "Supporting file path under references/, templates/, scripts/, or assets/ (for write_file, remove_file, or patching a supporting file).",
+        },
+        file_content: { type: "string", description: "Full text of the file (write_file)." },
       },
-    },
-  },
-  {
-    name: "skill_update",
-    description:
-      "Update a user-created skill by name or id. Builtin and plugin skills are read-only.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        name: { type: "string", description: "Current exact skill name." },
-        skillId: { type: "string" },
-        newName: { type: "string" },
-        description: { type: "string" },
-        body: { type: "string" },
-        content: { type: "string", description: "Optional full replacement SKILL.md." },
-      },
+      required: ["action"],
     },
   },
   {
@@ -126,6 +127,10 @@ export const fleetTools: ConnectorTool[] = [
         model_id: {
           type: "string",
           description: "Model id or provider/id. Set together with model_provider.",
+        },
+        thinking_level: {
+          type: "string",
+          description: "This subagent only; yours is unchanged.",
         },
       },
       required: ["name", "task"],
@@ -199,7 +204,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "update_bot",
     description:
-      "Read or change your own settings. Call with no fields to read them and the models and thinking levels you can pick; read another bot's with list_fleet. Long instructions come in pages; follow instructionsNextOffset before replacing them. If a read comes back with contextTruncated, it was shortened: say so, do not rewrite. Pass fields to change them, only when the user asks; setting your name, description and first instructions when you have none is fine. Never claim a change without calling this.",
+      "Read or change your own settings, or another bot's non-instruction settings with bot_id (use set_child_instructions and set_child_bot_model for another bot's instructions and model). Call with no fields to read yours and the models and thinking levels you can pick; read another bot's with list_fleet. Long instructions come in pages; follow instructionsNextOffset before replacing them. If a read comes back with contextTruncated, it was shortened: say so, do not rewrite. Pass fields to change them, only when the user asks; setting your name, description and first instructions when you have none is fine. Never claim a change without calling this.",
     inputSchema: {
       type: "object",
       properties: {
@@ -226,8 +231,10 @@ export const fleetTools: ConnectorTool[] = [
           type: "boolean",
           description: "Use the latest image attached to this message as the profile picture.",
         },
-        // Explained in the update_bot instructions; kept short for the listed-tool budget.
-        dailyCheckIns: { type: "boolean" },
+        dailyCheckIns: {
+          type: "boolean",
+          description: "Switch off when the user asks you to stop checking in.",
+        },
         notifyOnFinish: {
           type: "boolean",
           description: "Notify the user when this bot finishes a run.",
@@ -414,7 +421,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "message_bot",
     description:
-      "Message a teammate directly. Your final reply already answers a delegated request; never send it twice. You relay a teammate's result, so don't ask it to update the user. Skip acknowledgements and routine progress.",
+      "Message a teammate directly. Your final reply already answers a delegated request; never send it twice. You relay a teammate's result, so don't ask it to update the user. Skip acknowledgements and routine progress. Never repeat an update already published as an event.",
     inputSchema: {
       type: "object",
       properties: {
@@ -438,56 +445,60 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
-    name: "handoff_to_bot",
+    name: "message_group",
     description:
-      "Transfer a genuinely distinct next stage to another current group member, or return a completed stage to the member that handed it to you when that member is coordinating the work. In a group, stay in that group. Outside a group, supply group_id from your groups list to coordinate there. Appends a visible handoff and starts that bot asynchronously. Never hand back unfinished work; otherwise post results in the shared thread.",
+      "Post a message in a group. Omit bot_id to post without waking anyone; pass bot_id (or confirm_name) to hand off a distinct next stage and wake that member asynchronously. In a group, omit group_id to stay in it; outside a group, pass group_id or group_name. Never hand back unfinished work.",
     inputSchema: {
       type: "object",
       properties: {
         group_id: {
           type: "string",
           description:
-            "Explicit destination from your groups list; required outside a group, omitted in a group.",
+            "Group id from your groups list; omit inside the current group, required outside unless group_name is given.",
         },
-        bot_id: { type: "string", description: "Target member bot id." },
+        group_name: { type: "string", description: "Exact group name, if no group_id." },
+        bot_id: {
+          type: "string",
+          description: "Optional member bot id to hand off to and wake asynchronously.",
+        },
         confirm_name: {
           type: "string",
-          description: "Exact name of the target member when bot_id is omitted.",
+          description: "Optional exact name of the member to hand off to when bot_id is omitted.",
         },
         message: {
           type: "string",
           description:
-            "What the receiving bot should do next. Send code, logs or other long content as files instead.",
+            "Message or next stage instructions. Send code, logs or other long content as files instead.",
         },
         files: {
           type: "array",
           items: { type: "string" },
           maxItems: ATTACHMENT_MAX_COUNT,
           description:
-            "Paths of files or folders on your computer to send with it. A bot on your computer reads them in place; one with its own computer gets copies, so zip a folder for it. Never paste file contents into message.",
+            "Paths on your computer to attach, never their contents. A bot on your computer reads them in place; one with its own computer gets copies, so zip folders.",
         },
       },
       required: ["message"],
     },
   },
   {
-    name: "post_to_group",
+    name: "emit_event",
     description:
-      "Post a message as yourself in one of your groups. Wakes no member; use handoff_to_bot for that.",
+      "Publish a structured fact to a Space event topic for subscribed routines. Publishing succeeds even with no subscribers. Use message_bot for a named recipient. Send each update through one channel only.",
     inputSchema: {
       type: "object",
       properties: {
-        group_id: { type: "string", description: "Group id from your groups list." },
-        group_name: { type: "string", description: "Exact group name, if no group_id." },
-        message: { type: "string", description: "Send code, logs and long content as files." },
-        files: {
-          type: "array",
-          items: { type: "string" },
-          maxItems: ATTACHMENT_MAX_COUNT,
-          description: "Paths on your computer to attach, never their contents. Zip folders.",
+        topic: {
+          type: "string",
+          description:
+            'Lowercase dot-separated event topic, e.g. "server.cpu.high" or "feature.ready".',
+        },
+        data: {
+          type: "object",
+          description: "Structured JSON object describing what happened.",
         },
       },
-      required: ["message"],
+      required: ["topic"],
     },
   },
   {

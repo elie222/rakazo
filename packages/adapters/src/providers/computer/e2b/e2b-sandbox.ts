@@ -85,6 +85,7 @@ export class E2BSandboxProvider extends RemoteDesktopSandboxProvider {
       template: E2B_COMPUTER_TEMPLATE,
       fallbackTemplate: E2B_DESKTOP_TEMPLATE,
       isTimeoutError: (error) => error instanceof Error && error.name === "TimeoutError",
+      pageBrowser: true,
     });
   }
 }

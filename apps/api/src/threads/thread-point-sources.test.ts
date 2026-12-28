@@ -52,7 +52,6 @@ function deps(thread: { memberUserId: string | null }) {
       findUnique: vi.fn().mockResolvedValue({ status: "running", startedAt: new Date() }),
       updateMany: vi.fn(),
     },
-    task: { create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     steeringMessage: { create: vi.fn() },
     event: { create: vi.fn().mockResolvedValue({ seq: 2, threadId: "thread-1" }) },
   };

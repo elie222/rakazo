@@ -1,3 +1,4 @@
+import { useLatestGate } from "@rakazo/chat-ui/hooks";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { currentSessionAccountGeneration } from "../../api/session";
@@ -22,14 +23,14 @@ export function useArchivedCount(
   // All spaces’ archived chats; a list that fails to load keeps its last count.
   const archivedCounts = useRef(new Map<string, ReturnType<typeof archivedChatCounts>>());
   const countsAccount = useRef(account);
-  const archivedRequestId = useRef(0);
+  const archivedRequest = useLatestGate(scope);
   // Another space's count never shows while this space's is loading.
   const archivedCount = archived.scope === scope ? archived.count : 0;
   const loadArchivedCount = useCallback(async () => {
     if (!scope) return;
-    const requestId = ++archivedRequestId.current;
+    const isCurrent = archivedRequest.begin();
     const { spaces } = await loadArchivedChatsBySpace(undefined, organizationId);
-    if (!spaces || requestId !== archivedRequestId.current) return;
+    if (!spaces || !isCurrent()) return;
     if (account !== currentSessionAccountGeneration()) return;
     if (countsAccount.current !== account) {
       archivedCounts.current.clear();

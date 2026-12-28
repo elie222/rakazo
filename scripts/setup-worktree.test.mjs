@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -84,6 +85,71 @@ test("worktree settings stay private and local", () => {
       setup(worktree);
       assert.equal(readFileSync(path.join(worktree, ".env"), "utf8"), "RAKAZO_DEV_TAILNET=0\n");
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("worktree setup reuses generated Prisma client only when schema and version match", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "rakazo-worktree-prisma-"));
+  const main = path.join(dir, "main");
+  const worktree = path.join(dir, "worktree");
+  const git = (...args) => execFileSync("git", args, { cwd: main, stdio: "pipe" });
+  const setup = (cwd) => execFileSync(process.execPath, [script], { cwd, stdio: "pipe" });
+  try {
+    execFileSync("git", ["init", main], { stdio: "pipe" });
+    mkdirSync(path.join(main, "packages/db/prisma"), { recursive: true });
+    writeFileSync(path.join(main, ".gitignore"), "packages/db/src/generated/\n");
+    writeFileSync(
+      path.join(main, "packages/db/prisma/schema.prisma"),
+      "model User { id String @id }\n",
+    );
+    writeFileSync(
+      path.join(main, "packages/db/package.json"),
+      JSON.stringify({ dependencies: { prisma: "7.10.1", "@prisma/client": "7.10.1" } }),
+    );
+    git("add", ".");
+    git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "Fixture");
+    git("worktree", "add", "--detach", worktree);
+
+    mkdirSync(path.join(main, "packages/db/src/generated/prisma"), { recursive: true });
+    writeFileSync(
+      path.join(main, "packages/db/src/generated/prisma/client.ts"),
+      "export const generated = true;\n",
+    );
+
+    setup(worktree);
+    assert.equal(
+      readFileSync(path.join(worktree, "packages/db/src/generated/prisma/client.ts"), "utf8"),
+      "export const generated = true;\n",
+    );
+
+    // Schema mismatch must not copy main's client.
+    rmSync(path.join(worktree, "packages/db/src/generated"), { recursive: true, force: true });
+    writeFileSync(
+      path.join(worktree, "packages/db/prisma/schema.prisma"),
+      "model User { id String @id\n name String }\n",
+    );
+    setup(worktree);
+    assert.equal(
+      existsSync(path.join(worktree, "packages/db/src/generated/prisma/client.ts")),
+      false,
+    );
+
+    // Prisma version mismatch must not copy main's client.
+    writeFileSync(
+      path.join(worktree, "packages/db/prisma/schema.prisma"),
+      "model User { id String @id }\n",
+    );
+    writeFileSync(
+      path.join(worktree, "packages/db/package.json"),
+      JSON.stringify({ dependencies: { prisma: "7.11.0", "@prisma/client": "7.11.0" } }),
+    );
+    setup(worktree);
+    assert.equal(
+      existsSync(path.join(worktree, "packages/db/src/generated/prisma/client.ts")),
+      false,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

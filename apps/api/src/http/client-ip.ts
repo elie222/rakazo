@@ -7,7 +7,7 @@ import { withSecurityRequest } from "@rakazo/db";
 import type { Context, MiddlewareHandler } from "hono";
 import { socketPeer } from "./socket-peer.js";
 
-export interface ClientIpConfig {
+interface ClientIpConfig {
   /** Reverse proxies allowed to report the client address: IPs, CIDR ranges, or hostnames. */
   trustedProxies: string[];
   /** The forwarded header those proxies set, e.g. `x-forwarded-for`. */
@@ -123,7 +123,7 @@ export function createClientIpResolver(
   };
 }
 
-export type ClientIpResolver = ReturnType<typeof createClientIpResolver>;
+type ClientIpResolver = ReturnType<typeof createClientIpResolver>;
 
 function localNetworks(list: ListInterfaces): string[] {
   return Object.values(list()).flatMap((addresses) =>

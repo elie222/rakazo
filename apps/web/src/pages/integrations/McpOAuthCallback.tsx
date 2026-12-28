@@ -19,8 +19,8 @@ export function McpOAuthCallbackPage() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const handledState = useRef<string | null>(null);
+  const appReturn = mcpOAuthAppReturnUrl(params);
   useEffect(() => {
-    const appReturn = mcpOAuthAppReturnUrl(params);
     if (appReturn) {
       window.location.replace(appReturn);
       return;
@@ -81,8 +81,9 @@ export function McpOAuthCallbackPage() {
         forget();
         fail(errorText(err, t`Could not complete OAuth`));
       });
-  }, [navigate, params, t]);
-  const showReturn = Boolean(error) && !window.name.startsWith(`${POPUP_NAME}:`);
+  }, [appReturn, navigate, params, t]);
+  const showReturn =
+    Boolean(appReturn) || (Boolean(error) && !window.name.startsWith(`${POPUP_NAME}:`));
   return (
     <div className="grid min-h-screen place-items-center bg-background p-6 text-center">
       <div>
@@ -97,7 +98,11 @@ export function McpOAuthCallbackPage() {
         </div>
         {error ? <p className="mt-2 max-w-md text-body text-muted-foreground">{error}</p> : null}
         {showReturn ? (
-          <Button type="button" className="mt-5" onClick={() => navigate("/app")}>
+          <Button
+            type="button"
+            className="mt-5"
+            onClick={() => (appReturn ? window.location.assign(appReturn) : navigate("/app"))}
+          >
             <Trans>Return to Rakazo</Trans>
           </Button>
         ) : (

@@ -15,6 +15,7 @@ import {
   imageNotKeptNote,
   REPLAYED_SCREENSHOT_LEAD,
   resultNotKeptNote,
+  systemNote,
   toolNotAvailableNote,
 } from "../context/history-replay.prompt.js";
 import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
@@ -38,7 +39,7 @@ export function toPiImages(images: AgentRunRequest["currentTurnImages"]) {
  * Bump when the shape of replayed history changes (roles, labels, tool steps, images), so runs
  * record which replay format they used. Part of the prompt version.
  */
-export const HISTORY_FORMAT_VERSION = 11;
+export const HISTORY_FORMAT_VERSION = 12;
 
 /**
  * Provider, api and model stamped on replayed own replies. None matches a real model, so Pi
@@ -347,17 +348,29 @@ function withUpdates(messages: Message[], interim: HistoryEntry[]) {
       }
       return true;
     });
-  const notes = interim
-    .filter((m) => m.turn?.kind !== "progress" || !narrated(m.content.trim()))
-    .map((m) => m.content);
-  if (!notes.length) return messages;
+  const systemUpdates: string[] = [];
+  const replyUpdates: string[] = [];
+  for (const update of interim) {
+    if (update.role === "system") systemUpdates.push(update.content);
+    else if (update.turn?.kind !== "progress" || !narrated(update.content.trim()))
+      replyUpdates.push(update.content);
+  }
+  const before = messages.slice(0, -1);
+  if (systemUpdates.length) {
+    before.push({
+      role: "user",
+      content: systemNote(systemUpdates.join("\n")),
+      timestamp: reply.timestamp,
+    });
+  }
+  if (!replyUpdates.length) return [...before, reply];
   const content = [...reply.content];
   const text = content.findIndex((part) => part.type === "text");
   content.splice(text < 0 ? content.length : text, 0, {
     type: "text",
-    text: `${notes.join("\n\n")}\n\n`,
+    text: `${replyUpdates.join("\n\n")}\n\n`,
   });
-  return [...messages.slice(0, -1), { ...reply, content }];
+  return [...before, { ...reply, content }];
 }
 
 /**
@@ -369,17 +382,25 @@ function replayOrder(history: HistoryEntry[]) {
   const prior = [...history];
   const records = new Map<HistoryEntry, StoredTurn | undefined>();
   const prefixes = new Map<string, TurnCache>();
+  const links = new Map<HistoryEntry, { id: string; afterReply: string }>();
   for (const entry of prior) {
     if (entry.role !== "assistant" || entry.speaker || !entry.transcript) continue;
     const record = readTurnTranscript(entry.transcript);
-    if (record && "promptId" in record) prefixes.set(record.promptId, record.cache);
-    else records.set(entry, record);
+    if (record && "promptId" in record) {
+      prefixes.set(record.promptId, record.cache);
+      if (record.afterReply)
+        links.set(entry, { id: record.promptId, afterReply: record.afterReply });
+    } else {
+      records.set(entry, record);
+      const prompt = record?.prompt;
+      if (prompt?.afterReply && record?.represents[0] === prompt.id)
+        links.set(entry, { id: prompt.id, afterReply: prompt.afterReply });
+    }
   }
   const positions = new Map(prior.map((m, i) => [m.id, i]));
   for (let index = prior.length - 1; index >= 0; index--) {
-    const turn = records.get(prior[index]!);
-    const prompt = turn?.prompt;
-    if (!prompt?.afterReply || turn?.represents[0] !== prompt.id) continue;
+    const prompt = links.get(prior[index]!);
+    if (!prompt) continue;
     const source = positions.get(prompt.id);
     const after = positions.get(prompt.afterReply);
     if (source === undefined || after === undefined || source >= after || after >= index) continue;
@@ -390,8 +411,8 @@ function replayOrder(history: HistoryEntry[]) {
     // Only cross saved replies and their own updates or explicitly linked prompts.
     let boundary = after;
     while (boundary > source) {
-      const crossed = records.get(prior[boundary]!);
-      if (!crossed) break;
+      const crossed = links.get(prior[boundary]!);
+      if (!crossed && !records.get(prior[boundary]!)) break;
       const owner = prior[boundary]!.turn;
       boundary--;
       if (owner?.kind === "reply") {
@@ -401,11 +422,10 @@ function replayOrder(history: HistoryEntry[]) {
       // place that exact prompt immediately after the preceding saved reply.
       if (
         boundary > source + 1 &&
-        crossed.prompt?.afterReply &&
-        crossed.represents[0] === crossed.prompt.id &&
+        crossed &&
         prior[boundary]!.role === "user" &&
-        prior[boundary]!.id === crossed.prompt.id &&
-        prior[boundary - 1]!.id === crossed.prompt.afterReply
+        prior[boundary]!.id === crossed.id &&
+        prior[boundary - 1]!.id === crossed.afterReply
       )
         boundary--;
     }
@@ -428,7 +448,7 @@ function storedTurns(
   deferred: ReadonlySet<string>,
 ) {
   const { prior, records, positions, prefixes } = replayOrder(history);
-  const turns = new Map<number, StoredTurn>();
+  const turns = new Map<number, StoredTurn & { interim?: HistoryEntry[] }>();
   const covered = new Set<number>();
   const misses = new Map<number, TurnCacheMiss>();
   for (const [index, entry] of prior.entries()) {
@@ -501,7 +521,7 @@ function storedTurns(
     }
     if (!turn.cache) misses.set(index, "not-stored");
     for (let at = match.first; at <= index; at += 1) covered.add(at);
-    turns.set(index, { ...turn, messages: withUpdates(turn.messages, match.interim) });
+    turns.set(index, { ...turn, interim: match.interim });
   }
   return { prior, turns, covered, misses, prefixes };
 }
@@ -530,6 +550,14 @@ export function toHistory(
   offered: ReadonlySet<string> = new Set(),
   /** The tools this run reaches through use_tool instead of listing them. */
   deferred: ReadonlySet<string> = new Set(),
+  /** Optional visible-history prefix hint (version 2) carried on the thread for non-tool-replaying runs. */
+  visibleTurnCache?: string,
+  /**
+   * When true (non-tool-replaying runs), keep a queued prompt in its original chronological
+   * position if later messages already follow it in history, so draining a queued burst stays
+   * append-only for prompt caching instead of mutating the middle of the prefix on every turn.
+   */
+  keepNonTrailingPrompt = false,
 ): HistoryMessage[] {
   let duplicatePromptIndex = -1;
   for (let index = history.length - 1; index >= 0; index -= 1) {
@@ -542,10 +570,26 @@ export function toHistory(
       break;
     }
   }
+  const parsedVisibleHint = visibleTurnCache ? readTurnTranscript(visibleTurnCache) : undefined;
+  const visiblePrefix =
+    parsedVisibleHint && "version" in parsedVisibleHint && parsedVisibleHint.version === 2
+      ? parsedVisibleHint
+      : undefined;
+  const hasLaterHistory =
+    duplicatePromptIndex >= 0 &&
+    history.slice(duplicatePromptIndex + 1).some((message) => !isEmptySystemNotice(message));
+  const carriesVisibleHint =
+    duplicatePromptIndex >= 0 &&
+    Boolean(visiblePrefix && history[duplicatePromptIndex]?.id === visiblePrefix.promptId);
+  const skipDuplicateIndex =
+    keepNonTrailingPrompt && (hasLaterHistory || carriesVisibleHint) ? -1 : duplicatePromptIndex;
   const prior = history.filter(
-    (message, index) => index !== duplicatePromptIndex && !isEmptySystemNotice(message),
+    (message, index) => index !== skipDuplicateIndex && !isEmptySystemNotice(message),
   );
   const stored = storedTurns(prior, offered, deferred);
+  if (visiblePrefix && !stored.prefixes.has(visiblePrefix.promptId)) {
+    stored.prefixes.set(visiblePrefix.promptId, visiblePrefix.cache);
+  }
   return stored.prior.flatMap((m, index): HistoryMessage[] => {
     const created = m.createdAt ? Date.parse(m.createdAt) : Number.NaN;
     const miss = stored.misses.get(index);
@@ -562,7 +606,8 @@ export function toHistory(
       // the rest of the turn belongs to the reply. Recorded usage measured that turn's whole
       // request, not this one, and Pi sizes the output budget from the last usage it finds.
       const { prompt } = turn;
-      return turn.messages.map(
+      // The cache ends before any added notice, at the original reply's index.
+      return withUpdates(turn.messages, turn.interim ?? []).map(
         (message, at) =>
           ({
             ...message,
@@ -579,6 +624,7 @@ export function toHistory(
         return replayedToolReply(m, m.segments, common, offered, deferred);
       // A reply whose blocks render to nothing has no text to replay.
       if (!m.content.trim()) return [];
+      const prefix = m.id ? stored.prefixes.get(m.id) : undefined;
       return [
         {
           role: "assistant" as const,
@@ -586,18 +632,19 @@ export function toHistory(
           ...HISTORY_ASSISTANT,
           usage: NO_USAGE,
           stopReason: "stop" as const,
+          ...(prefix && { [turnCache]: prefix }),
           ...common,
         },
       ];
     }
     const text =
       m.role === "system"
-        ? `System note: ${neutralizeSpeakerLabels(m.content)}`
+        ? systemNote(m.content)
         : m.speaker
           ? speakerText(m.speaker, m.content)
           : m.content;
     // Pictures ride on the human's turn only, never on a bot's.
-    const prefix = m.role === "user" && m.id && stored.prefixes.get(m.id);
+    const prefix = m.id ? stored.prefixes.get(m.id) : undefined;
     const images = m.role === "assistant" ? [] : toPiImages(m.images);
     return [
       {
