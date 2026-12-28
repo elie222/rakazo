@@ -15,6 +15,7 @@ export function isRunningHelperCard(
   return (
     !!message &&
     !message.id.startsWith(LIVE_HELPER_PREFIX) &&
+    !message.id.startsWith("progress:") &&
     message.blocks.some((block) => block.kind === "subagent" && block.status === "running")
   );
 }

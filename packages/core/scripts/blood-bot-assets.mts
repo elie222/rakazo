@@ -5,6 +5,7 @@ import {
   ApprovalModeSchema,
   BOT_COLOR_LIST,
   BOT_EMAIL_SEND_RECIPIENTS_MAX,
+  BotSettingsValuesSchema,
   BUILTIN_TOOL_NAMES,
   CollectionFieldSchema,
   CreateCollectionInput,
@@ -251,7 +252,13 @@ for (const mode of modes) {
     }
   }
 }
-await writeFile(`${process.argv[2]}/approvals.json`, JSON.stringify(Object.fromEntries(approvals)));
+await writeFile(
+  `${process.argv[2]}/approvals.json`,
+  JSON.stringify({
+    ...Object.fromEntries(approvals),
+    undoFields: BotSettingsValuesSchema.keyof().options,
+  }),
+);
 
 const sharp = createRequire(new URL("../../ui-tokens/package.json", import.meta.url))("sharp");
 const palette = BOT_COLOR_LIST.map(({ hex, name, previousHex }) => ({
