@@ -260,6 +260,9 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
                 if w.rect_of(id) is .Some(rect) {s.chat_menu.top=rect.y}
             }
         }
+        if s.inspector.routine && s.inspector.zone.is_empty() {
+            s.inspector.zone=mac_zone(std.sys.Fs.read_link("/etc/localtime") ?? "")
+        }
         if s.dictation.active && (s.creating || !s.menu.is_empty() || !s.settings.section.is_empty() || !s.browser.app.is_null() || !s.organize.mode.is_empty() || !s.work.panel.is_empty()) {
             s.dictation=Dictation {}
             changed=true

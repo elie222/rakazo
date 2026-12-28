@@ -8,7 +8,7 @@ priv struct Inspector {
     pages: std.json.Value = .Null, profile: std.json.Value = .Null, routines: std.json.Value = .Null, models: std.json.Value = .Null
     advanced: bool = false, menu: bool = false, confirming: bool = false, saving: bool = false
     editing: bool = false, name: str = "", choosing: bool = false
-    routine: bool = false, task: str = "", prompt: str = "", clock: str = "09:00", weekdays: bool = false
+    routine: bool = false, task: str = "", prompt: str = "", clock: str = "09:00", zone: str = "", weekdays: bool = false
     original_name: str = "", members: Vec<str> = [], previous: Vec<str> = [], expanded: bool = false
 }
 
@@ -49,6 +49,15 @@ priv fn inspector_input(mut s: State, key: str, value: str) {
         "inspect-edit-clock" => s.inspector.clock = value.clone()
         _ => ()
     }
+}
+
+// Keep an IANA name so future runs follow daylight saving changes.
+priv fn mac_zone(link:str)->str {
+    for prefix in ["/var/db/timezone/zoneinfo/","/usr/share/zoneinfo/"] {
+        let zone=std.text.strip_prefix(link,prefix) ?? ""
+        if !zone.is_empty() {return zone}
+    }
+    "UTC"
 }
 
 priv fn schedule_cron(clock: str, weekdays: bool) -> str {
@@ -154,7 +163,10 @@ priv fn inspector_action(mut s: State, key: str, data: std.json.Value) -> bool {
         s.inspector.editing = true
         s.inspector.name = s.title.clone()
     } else if key == "inspect-cancel" { s.inspector.editing = false }
-    else if key == "inspect-new" && !s.inspector.saving { s.inspector.routine = true }
+    else if key == "inspect-new" && !s.inspector.saving && !s.inspector.routine {
+        s.inspector.routine = true
+        s.inspector.zone = field(s.settings.me,"timezone")
+    }
     else if key == "inspect-days" { s.inspector.weekdays = !s.inspector.weekdays }
     else if key == "inspect-all" { s.inspector.expanded = !s.inspector.expanded }
     else if key == "inspect-model" { s.inspector.choosing = !s.inspector.choosing }
@@ -180,7 +192,7 @@ priv fn inspector_action(mut s: State, key: str, data: std.json.Value) -> bool {
             }
             s.inspector.members.push(id.clone())
         } else { return false }
-    } else if key == "inspect-create" {
+    } else if key == "inspect-create" && s.inspector.routine && !s.inspector.zone.is_empty() {
         let cron = schedule_cron(s.inspector.clock,s.inspector.weekdays)
         let name = s.inspector.task.trim()
         let prompt = s.inspector.prompt.trim()
@@ -190,7 +202,7 @@ priv fn inspector_action(mut s: State, key: str, data: std.json.Value) -> bool {
         }
         s.inspector.saving = true
         s.error = ""
-        rpc(mut s,"inspect-routine-saved","routines/create","${target(s)},\"name\":${quote(name)},\"prompt\":${quote(prompt)},\"crons\":[${quote(cron)}],\"timezone\":\"UTC\",\"active\":true")
+        rpc(mut s,"inspect-routine-saved","routines/create","${target(s)},\"name\":${quote(name)},\"prompt\":${quote(prompt)},\"crons\":[${quote(cron)}],\"timezone\":${quote(s.inspector.zone)},\"active\":true")
     } else if key.starts_with("inspect-toggle:") {
         let i = std.num.parse_u64(std.text.strip_prefix(key,"inspect-toggle:") ?? "") ?? { return false }
         let row = s.inspector.routines.at(i) ?? { return false }
@@ -392,7 +404,7 @@ priv fn inspector_routine_form(mut v: ui.View<Msg>, s: State, t: Theme) {
     v.field("task","Routine name",s.inspector.task,spec(mut v,t),|move x: str| { Msg { key:"inspect-edit-task",label:move x } })
     text(mut v,"instructions","Instructions",14.0,0,t.muted)
     v.field("prompt","What should happen?",s.inspector.prompt,spec(mut v,t),|move x: str| { Msg { key:"inspect-edit-prompt",label:move x } })
-    text(mut v,"time","Time (UTC)",14.0,0,t.muted)
+    text(mut v,"time","Time (${s.inspector.zone})",14.0,0,t.muted)
     v.field("clock","HH:MM",s.inspector.clock,spec(mut v,t),|move x: str| { Msg { key:"inspect-edit-clock",label:move x } })
     inspector_switch(mut v,t,"inspect-days","Weekdays only",s.inspector.weekdays,true)
     button(mut v,t,"inspect-create",if s.inspector.saving { "Saving…" } else { "Create routine" },true)
