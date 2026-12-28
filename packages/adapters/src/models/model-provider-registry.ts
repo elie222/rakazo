@@ -34,6 +34,7 @@ import {
 import {
   CLAUDE_CODE_CREDENTIAL_SOURCE,
   CLAUDE_CODE_PROVIDER_ID,
+  CLAUDE_CODE_SIGN_IN_COMMAND,
 } from "../providers/cli-model/claude-code/provider-id.js";
 import {
   OPENAI_IMAGE_MODELS,
@@ -382,6 +383,12 @@ export const modelProviders = {
   },
   [CLAUDE_CODE_PROVIDER_ID]: {
     hostCredentials: { source: CLAUDE_CODE_CREDENTIAL_SOURCE, resolvedAtRequest: true },
+    cliConnection: {
+      displayName: "Claude Code (CLI)",
+      hint: "Claude Code (local CLI)",
+      billing: "Uses your local Claude Code CLI sign-in and Claude plan. Rakazo does not pay.",
+      signInCommand: CLAUDE_CODE_SIGN_IN_COMMAND,
+    },
   },
   [OPENCODE_CLI_PROVIDER_ID]: {
     hostCredentials: { source: OPENCODE_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },
