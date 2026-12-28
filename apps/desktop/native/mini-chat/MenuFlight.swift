@@ -16,6 +16,8 @@ import SwiftUI
   static let composerHeight: CGFloat = 42
   static let composerInset = composerHeight + padding
   static let chatHeader: CGFloat = 76
+  // The blur behind the portraits has faded out by here.
+  static let chatFade = chatHeader + 36
   static let chatFooter = composerInset + padding
   static let transcriptInset: CGFloat = 14
   static let transcriptWidth = chatWidth - 2 * transcriptInset

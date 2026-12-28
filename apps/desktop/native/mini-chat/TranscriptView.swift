@@ -111,7 +111,7 @@ struct TranscriptView: View {
           }
           .id(chat.stage == .chat && chat.thread?.key == thread.key ? thread.displayedSeq : nil)
       }
-      .padding(.top, MenuFlight.chatHeader + 12)
+      .padding(.top, MenuFlight.chatFade)
     }
     .contentMargins(.top, MenuFlight.chatHeader, for: .scrollIndicators)
     .contentMargins(.bottom, MenuFlight.chatFooter, for: .scrollIndicators)
