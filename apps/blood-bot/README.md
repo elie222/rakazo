@@ -8,6 +8,12 @@ Press **⌘K** to search chats, actions, Spaces and settings. The account menu o
 
 ![Blood Bot showing account approval settings and a tool rule](../../docs/screenshots/native/blood-approvals.png)
 
+## Menu bar chat
+
+On Apple silicon with macOS 26 or later, turn on **Menu bar chat for this Space** in **Settings → General**. Click the menu bar icon to read and reply to a bot. Message previews are optional and start off. Signing out or switching Spaces turns both settings off.
+
+![Menu bar chat with a sample conversation](../../docs/screenshots/native/menu-chat.png)
+
 ## Voice and dictation
 
 In a direct bot chat, choose **Start call**. Review any voice sharing requests before allowing microphone access. You can mute, type during the call or end it without changing your chat draft. If realtime voice is unavailable and speech synthesis is configured, choose **Start turn-based call**. Mac dictation may send audio to Apple. Pausing sends your words to the chat. Wait for playback to finish before speaking again. Approval and secret requests return you to chat. Screen sharing is unavailable.

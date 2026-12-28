@@ -1,0 +1,123 @@
+namespace bloodbot
+
+priv struct MenuChat {
+    session:u64=0, account:u64=0, space:str="", user:str="", origin:str="", previews:bool=false
+}
+
+priv fn menu_chat_current(s:State)->bool {
+    s.quick.session!=0 && s.signed && s.account==s.quick.account && s.space==s.quick.space &&
+        s.origin==s.quick.origin && field(s.settings.me,"userId")==s.quick.user
+}
+
+priv fn menu_chat_toggle(mut s:State,key:str)->bool {
+    if key=="menu-chat" && s.quick.session!=0 {s.quick=MenuChat {};return true}
+    let user=field(s.settings.me,"userId")
+    if !s.signed || s.space.is_empty() || user.is_empty() {return false}
+    if key=="menu-previews" && !menu_chat_current(s) {return false}
+    s.serial+=1
+    s.quick=MenuChat {session:s.serial,account:s.account,space:s.space.clone(),user,origin:s.origin.clone(),previews:key=="menu-previews" && !s.quick.previews}
+    true
+}
+
+priv fn menu_chat_failed(mut s:State)->bool {
+    s.quick=MenuChat {}
+    if !s.settings.section.is_empty() {s.settings.error="Couldn’t start menu bar chat."}
+    else {s.error="Menu bar chat disconnected."}
+    true
+}
+
+priv fn menu_chat_open(mut s:State,id:str)->bool {
+    if !menu_chat_current(s) || id.is_empty() || s.call.session!=0 || s.settings.editing || s.settings.editor.open || s.creating || !s.organize.mode.is_empty() {return false}
+    if field(s.bots.at(bot_index(s,id)) ?? .Null,"id")!=id {return false}
+    s.menu=""
+    s.settings.section=""
+    open_chat(mut s,id)
+    true
+}
+
+priv fn menu_chat_read(mut s:State,mut c:CallPipe)->bool needs {std.sys.Process} {
+    let buf=std.bytes.Bytes.with_capacity(4096)
+    let changed=false
+    for i in 0..4u64 {
+        buf.clear()
+        let n=try c.child.read_stdout_within(mut buf,0)
+        if n is .Err(err) {
+            if err.kind is .TimedOut {break}
+            return menu_chat_failed(mut s)
+        }
+        if buf.len()==0 {return menu_chat_failed(mut s)}
+        for byte in buf.view_of() {
+            if byte!=10 {
+                if c.line.len()>=4096 {return menu_chat_failed(mut s)}
+                c.line.push(byte)
+                continue
+            }
+            let line=std.text.from_utf8(c.line) ?? {return menu_chat_failed(mut s)}
+            c.line.clear()
+            let event=std.json.Value.parse(line) ?? {return menu_chat_failed(mut s)}
+            let kind=field(event,"type")
+            if kind=="ready" {continue}
+            if kind!="open" {return menu_chat_failed(mut s)}
+            if menu_chat_open(mut s,field(event,"botId")) {
+                changed=true
+                let bundle=app_bundle()
+                if !s.focused && !bundle.is_empty() {
+                    let cmd=std.sys.command("/usr/bin/open")
+                    cmd.env=.Some([])
+                    cmd.timeout_ns=1000000000
+                    std.sys.arg(mut cmd,bundle)
+                    let _=std.sys.Process.run(cmd) ?? {continue}
+                }
+            }
+        }
+    }
+    changed
+}
+
+priv fn menu_chat_pump(mut s:State,mut pipes:Vec<CallPipe>,base:str,token:str,focus:bool)->bool needs {std.sys.Process,std.sys.Fs} {
+    if s.quick.session==0 && pipes.is_empty() {return false}
+    let changed=false
+    if !menu_chat_current(s) || token.is_empty() {s.quick=MenuChat {};changed=true}
+    let old=std.mem.replace(mut pipes,Vec.new_linear<CallPipe>())
+    for c in move old {
+        if c.session==s.quick.session {
+            if focus && !call_write(mut c,r#"{"type":"refresh"}"#) {changed=menu_chat_failed(mut s)}
+            else if menu_chat_read(mut s,mut c) {changed=true}
+        }
+        if c.session!=s.quick.session {c.child.close_stdin();c.child.abort()}
+        else {pipes.push_linear(move c)}
+    }
+    if s.quick.session!=0 && pipes.is_empty() {
+        let origin=if s.cloud {s.origin.clone()} else {base.clone()}
+        if origin.is_empty() || server_origin(origin)!=origin {return menu_chat_failed(mut s)}
+        if verified_native_bundle(app_bundle()).is_empty() {return menu_chat_failed(mut s)}
+        let .Some(c)=call_launch(s.quick.session,false,"menu-chat.cjs") else {return menu_chat_failed(mut s)}
+        let locale=field(s.settings.me,"locale")
+        let start="{\"type\":\"start\",\"origin\":${quote(origin)},\"spaceId\":${quote(s.space)},\"userId\":${quote(s.quick.user)},\"token\":${quote(token)},\"locale\":${quote(locale)},\"previews\":${s.quick.previews}}"
+        if !call_write(mut c,start) {c.child.abort();return menu_chat_failed(mut s)}
+        pipes.push_linear(move c)
+    }
+    changed
+}
+
+test "menu chat only opens bots in the opted-in account and Space" {
+    let s=State {signed:true,space:"home",account:4,settings:Settings {section:"General"}}
+    s.settings.me=std.json.Value.parse(r#"{"userId":"me"}"#)?
+    s.bots=std.json.Value.parse(r#"[{"id":"writer","name":"Writer"}]"#)?
+    assert !settings_action(mut s,"menu-previews",.Null)
+    assert settings_action(mut s,"menu-chat",.Null)
+    assert menu_chat_current(s) && !s.quick.previews
+    let session=s.quick.session
+    assert settings_action(mut s,"menu-previews",.Null)
+    assert s.quick.previews && s.quick.session!=session
+    assert !menu_chat_open(mut s,"removed")
+    assert menu_chat_open(mut s,"writer")
+    assert s.bot=="writer" && s.settings.section.is_empty()
+    s.space="work"
+    assert !menu_chat_open(mut s,"writer")
+    s.space="home"
+    s.account+=1
+    assert !menu_chat_current(s)
+    reset_session(mut s)
+    assert s.quick.session==0 && !s.quick.previews
+}
