@@ -251,33 +251,6 @@ export function peerRow(line: PeerLabel, avatar: Row["avatar"]): CardRow {
   };
 }
 
-const ROUTINE_CHANGE: Record<string, (name: string) => string> = {
-  created: (name) => `Created routine "${name}"`,
-  updated: (name) => `Updated routine "${name}"`,
-  enabled: (name) => `Enabled routine "${name}"`,
-  disabled: (name) => `Disabled routine "${name}"`,
-  deleted: (name) => `Deleted routine "${name}"`,
-  ended: (name) => `Routine "${name}" ended`,
-};
-
-/** The one line a block that only reports something reads as, "" for one that reads as nothing. */
-export function eventLine(block: MessageBlock, memberName: (botId: string) => string): string {
-  switch (block.kind) {
-    case "routine_event":
-      return ROUTINE_CHANGE[block.change]?.(block.name) ?? "";
-    case "child_bot":
-      return block.status === "archived"
-        ? `${block.name} archived`
-        : block.status === "deleted"
-          ? `${block.name} deleted`
-          : block.name;
-    case "handoff":
-      return `${memberName(block.toBotId)} ← ${memberName(block.fromBotId)}: ${block.text}`;
-    default:
-      return "";
-  }
-}
-
 /** Whether a helper card can be stopped from here: a background helper's saved card. */
 export function helperStoppable(message: LiveThreadMessage, kind: string): boolean {
   return (
