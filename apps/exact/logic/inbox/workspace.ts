@@ -1,6 +1,5 @@
 import { enabledWorkspaceApps } from "@rakazo/contracts/labs";
 import { collectionRecordTitleSource, formatFieldValue } from "@rakazo/core/record-format";
-import { wallClock, zonedDateTime } from "@rakazo/core/routine-presets";
 import type { Sources } from "../../app.contract.d.ts";
 import { rpc, serverBase } from "../api/client.ts";
 import { LAB_COPY } from "../settings/general.ts";
@@ -18,7 +17,7 @@ export const workspaceSources: Pick<
     }));
   },
 
-  workspaceRows: async ([space, selected, timeZone], store) => {
+  workspaceRows: async ([space, selected], store) => {
     if (!space) return [];
     if (selected === "collections") {
       const lists = await rpc(store, "collections/list", {}, { space });
@@ -40,32 +39,7 @@ export const workspaceSources: Pick<
         detail: thread.fromName || thread.fromAddress,
       }));
     }
-    if (selected !== "calendar") return [];
-    const zone = timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const today = wallClock(new Date(), zone).slice(0, 10);
-    const end = new Date(today);
-    end.setUTCDate(end.getUTCDate() + 30);
-    const from = zonedDateTime(today, zone);
-    const to = zonedDateTime(end.toISOString().slice(0, 10), zone);
-    if (!from || !to) throw new Error("Invalid calendar range");
-    const entries = await rpc(
-      store,
-      "calendar/range",
-      { from: from.toISOString(), to: to.toISOString() },
-      { space },
-    );
-    const day = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: zone });
-    const time = new Intl.DateTimeFormat("en-US", {
-      dateStyle: "medium",
-      timeStyle: "short",
-      timeZone: zone,
-    });
-    return entries.map((entry) => ({
-      id: entry.id,
-      mailbox: "",
-      title: entry.title,
-      detail: (entry.allDay ? day : time).format(new Date(entry.startsAt)),
-    }));
+    return [];
   },
 
   workspaceDetails: async ([space, selected, id, mailboxId], store) => {

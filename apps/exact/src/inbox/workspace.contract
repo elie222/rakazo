@@ -21,14 +21,13 @@ component WorkspaceView
     spaceId: string
     selected: string
     apps: WorkspaceApp[]
-    timeZone: string
     revision: number
   state picked = ""
   state mailbox = ""
   state scope = ""
   derive key = `${spaceId}:${selected}`
   derive id = scope == key ? picked : ""
-  resource rows = workspaceRows(spaceId, selected, timeZone) with revision as shape WorkspaceRow[] else empty()
+  resource rows = workspaceRows(spaceId, selected) with revision as shape WorkspaceRow[] else empty()
   action show(rowId: string, mailboxId: string)
     scope = key
     picked = rowId
@@ -44,8 +43,6 @@ component WorkspaceView
       row align-items="center" gap=8
         if id != ""
           SettingsButton(label=(selected == "mail" ? "Inbox" : "All lists"), kind="secondary", enabled=true, press=closeDetail, testId="workspace-close")
-        else if selected == "calendar"
-          text "Next 30 days" font-weight=500
         else if selected == "mail"
           text "Inbox" font-weight=500
         box flex=1
@@ -59,16 +56,11 @@ component WorkspaceView
         SettingsError(message="Could not load items.", testId="workspace-error")
         SettingsButton(label="Retry", kind="secondary", enabled=true, press=retry, testId="workspace-retry")
       else if rows.length == 0
-        text (selected == "calendar" ? "No upcoming events." : selected == "mail" ? "Your inbox is empty." : "No lists yet.") color="muted-foreground" role="status"
+        text (selected == "mail" ? "Your inbox is empty." : "No lists yet.") color="muted-foreground" role="status"
       else
         SettingsSection(title="")
           for item, i in rows key=item.id
-            if selected == "calendar"
-              column padding="10px 16px" gap=4
-                text item.title testId=`workspace-event-${item.id}`
-                text item.detail color="muted-foreground" font="-exact-subheadline"
-            else
-              NavRow(title=item.title, detail=item.detail, first=(i == 0), press=show(item.id, item.mailbox), testId=`workspace-row-${item.id}`)
+            NavRow(title=item.title, detail=item.detail, first=(i == 0), press=show(item.id, item.mailbox), testId=`workspace-row-${item.id}`)
 
 component WorkspaceDetails
   props
