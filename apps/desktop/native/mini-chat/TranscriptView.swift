@@ -211,7 +211,7 @@ private struct MessageRow: View {
       if message.overflow == true {
         Button(chat.labels.open) { chat.open() }.buttonStyle(.glass)
       } else if !message.text.isEmpty {
-        let text = Text(verbatim: message.text)
+        let text = MessageText(text: message.text, markdown: message.markdown == true)
           .textSelection(.enabled)
           .modifier(MessageBubble(outgoing: message.outgoing))
         if moving || departure != nil {

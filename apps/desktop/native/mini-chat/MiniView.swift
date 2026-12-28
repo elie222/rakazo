@@ -14,6 +14,14 @@ struct MiniView: View {
       flight: chat.flight
     )
     .environment(menuBar)
+    // Set above the animated panel: an action never equals the last one, so in there every frame
+    // would lay out all the text again.
+    .environment(
+      \.openURL,
+      OpenURLAction { url in
+        chat.follow(url)
+        return .handled
+      })
   }
 }
 

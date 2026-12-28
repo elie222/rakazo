@@ -323,6 +323,18 @@ final class Conversation {
     dismiss()
   }
 
+  func follow(_ url: URL) {
+    emit(
+      Action(
+        type: .link, session: session, botId: active.id, threadId: active.threadId, url: url))
+  }
+
+  func trust(_ url: URL) {
+    emit(
+      Action(
+        type: .trust, session: session, botId: active.id, threadId: active.threadId, url: url))
+  }
+
   func requestThread() {
     guard stage.subscribed else { return }
     // Retry cancels outstanding images. Wait for a fresh snapshot before

@@ -95,7 +95,7 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: apps/desktop/native
         run: |
-          swiftc -swift-version 6 mini-chat/{Composer,Conversation,MenuFlight,PanelSwipe,Protocol}.swift tests/mini-chat/main.swift -o "$RUNNER_TEMP/menu-chat-tests"
+          swiftc -swift-version 6 mini-chat/{Composer,Conversation,MarkdownText,MenuFlight,PanelSwipe,Protocol}.swift tests/mini-chat/main.swift -o "$RUNNER_TEMP/menu-chat-tests"
           "$RUNNER_TEMP/menu-chat-tests"
       - name: Windows pnpm launcher test
         if: runner.os == 'Windows'

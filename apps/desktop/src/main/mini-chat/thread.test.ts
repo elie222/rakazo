@@ -126,10 +126,32 @@ it("keeps shared-chat authors distinct and hides trigger prompts, private tool a
   const hidden = miniTranscript(first, { ...target, streamReplies: false });
   expect(shown.messages).toEqual([
     { id: "m5", text: "Other: hello", outgoing: false },
-    { id: "progress:run", text: "writing", outgoing: false },
+    { id: "progress:run", text: "writing", outgoing: false, markdown: true },
   ]);
   expect(shown.displayedSeq).toBe(5);
   expect(hidden.messages.map((m) => m.id)).toEqual(["m5"]);
+});
+
+it("marks only bot replies as Markdown and keeps their blocks apart", () => {
+  const blocks = [
+    { kind: "text" as const, text: "- one\n- two" },
+    { kind: "text" as const, text: "Done **now" },
+  ];
+  const page = miniTranscript(
+    snapshot({
+      messages: [
+        { ...message(5), blocks },
+        { ...message(6), blocks, role: "user", author: { name: "Other", id: "member" } },
+        { ...message(7), id: "progress:run", blocks: [{ kind: "progress", text: "Now **wri" }] },
+      ],
+    }),
+    target,
+  );
+  expect(page.messages).toEqual([
+    { id: "m5", text: "- one\n- two\n\nDone **now", outgoing: false, markdown: true },
+    { id: "m6", text: "Other: - one\n- two\nDone **now", outgoing: false },
+    { id: "progress:run", text: "Now **wri**", outgoing: false, markdown: true },
+  ]);
 });
 
 it("identifies only the viewer's saved echoes when multiple messages have identical text", () => {
