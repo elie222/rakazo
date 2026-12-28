@@ -12,13 +12,13 @@ import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld, LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import type { MeetingService } from "../meeting-service.js";
 import {
   countSpaceMeetingsForDay,
   MEETING_DAILY_LIMIT,
-  MEETING_SESSION_DURATION,
   meetingUtcDayStart,
-} from "../meeting-service.js";
+} from "../meeting-quota.js";
+import type { MeetingService } from "../meeting-service.js";
+import { MEETING_SESSION_DURATION } from "../meeting-service.js";
 import type { MeetingCalendarAccountVault } from "./calendar-accounts.js";
 import { CalendarAuthorization, signCalendarConnectionRef } from "./calendar-authorization.js";
 import type { AdmissionCandidates, Booking } from "./calendar-bookings.js";

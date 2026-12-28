@@ -4065,6 +4065,15 @@ model MeetingSession {
   closedAt     DateTime?
   expiresAt    DateTime
   scheduledFor DateTime?
+  /// What an hour costs on the credit ledger, fixed when its first hold is taken. Null when it is
+  /// not charged there: a provider the deployment does not pay, or an older release's session.
+  hourlyPriceMicros BigInt?
+  /// Where its first hold starts.
+  billedFrom      DateTime?
+  /// How far its ledger holds reach; it renews before then or ends.
+  heldUntil       DateTime?
+  /// When its holds were settled at its exact duration.
+  settledAt       DateTime?
   createdAt    DateTime  @default(now())
 
   @@index([spaceId, userId, botId, createdAt])
@@ -4138,6 +4147,15 @@ model PhoneCall {
   maxSeconds      Int
   connectedAt     DateTime?
   endedAt         DateTime?
+  /// What an hour costs on the credit ledger, fixed when its first hold is taken. Null when it is
+  /// not charged there: a provider the deployment does not pay, or an older release's call.
+  hourlyPriceMicros BigInt?
+  /// Where its first hold starts.
+  billedFrom      DateTime?
+  /// How far its ledger holds reach; it renews before then or ends.
+  heldUntil       DateTime?
+  /// When its holds were settled at its exact duration.
+  settledAt       DateTime?
   createdAt       DateTime  @default(now())
 
   @@unique([provider, externalId])

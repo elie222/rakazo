@@ -149,7 +149,8 @@ describe("dispatchTool audit outcomes", () => {
 
   it("still sends a place-name search to the provider after location sharing", async () => {
     const search = vi.fn(async () => []);
-    const ctx = { ...dispatchContext(false), providers: { web: { search } } };
+    const web = { search, describe: () => ({ id: "free", capabilities: {} }) };
+    const ctx = { ...dispatchContext(false), providers: { web } };
     Object.assign(ctx.state, { locationSecrets: locationSecrets("45.500") });
     const query = "weather in Montreal";
     await applyTool(ctx as never, "web_search", { query }, "call-1");
