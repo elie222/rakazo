@@ -1,7 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Collection, CollectionRecord } from "@rakazo/contracts";
+import type {
+  Collection,
+  CollectionRecord,
+  CollectionRecordCursor,
+  CollectionRecordPage,
+} from "@rakazo/contracts";
 import { CALENDAR_COLLECTION_KIND } from "@rakazo/contracts";
 import { collectionRecordTitle, formatFieldValue } from "@rakazo/core";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -19,6 +25,7 @@ import {
   HeaderAddButtonFallback,
   HeaderMoreMenuFallback,
 } from "../../components/native/header-filter-menu";
+import { NativeActionButton } from "../../components/native/native-action-button";
 import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
@@ -29,8 +36,14 @@ import { CreateListSheet, RecordSheet } from "../../lib/collections/crm-sheets";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
-import { useScreenQuery } from "../../lib/query/screen-query";
+import {
+  assertSpaceScope,
+  queryClient,
+  refreshRpcQueries,
+  rpcQuery,
+  useSave,
+} from "../../lib/query/query";
+import { useScreenQuery, useScreenRefetch } from "../../lib/query/screen-query";
 import { useBackToSettings } from "../../lib/settings/back-to-settings";
 
 const lastCollectionIdBySpace = new Map<string, string>();
@@ -76,10 +89,25 @@ export default function CollectionsScreen() {
     setEditingRecord(null);
   }, [activeCollection?.id]);
 
-  const recordsRead = rpcQuery("collections/records/list", {
-    collectionId: activeCollection?.id ?? "",
-  });
-  const recordsQuery = useScreenQuery(recordsRead, { enabled: Boolean(activeCollection) });
+  const recordsInput = { collectionId: activeCollection?.id ?? "" };
+  const recordsQuery = useInfiniteQuery(
+    {
+      queryKey: rpcQuery("collections/records/page", recordsInput).queryKey,
+      queryFn: (context) => {
+        // `rpcQuery` below takes the scope selected now, which must still be the one in this key.
+        assertSpaceScope(context.queryKey);
+        return rpcQuery("collections/records/page", {
+          ...recordsInput,
+          ...(context.pageParam ? { cursor: context.pageParam } : {}),
+        }).queryFn(context as never) as Promise<CollectionRecordPage>;
+      },
+      initialPageParam: null as CollectionRecordCursor | null,
+      getNextPageParam: (page: CollectionRecordPage) => page.nextCursor,
+      enabled: Boolean(activeCollection),
+    },
+    queryClient,
+  );
+  useScreenRefetch(recordsQuery.refetch, { enabled: Boolean(activeCollection) });
 
   const focused = useIsFocused();
   const focusedRef = useRef(focused);
@@ -92,7 +120,7 @@ export default function CollectionsScreen() {
     "collections",
     () => {
       void refreshRpcQueries("collections/list");
-      void refreshRpcQueries("collections/records/list");
+      void refreshRpcQueries("collections/records/page");
     },
     focused,
   );
@@ -278,7 +306,7 @@ export default function CollectionsScreen() {
     );
   }
 
-  const records = recordsQuery.data ?? [];
+  const records = recordsQuery.data?.pages.flatMap((page) => page.items) ?? [];
   const summaryField = activeCollection.fields.find((f) => !f.primary && f.type !== "relation");
   const untitled = t`Untitled`;
   const yes = t`Yes`;
@@ -323,6 +351,27 @@ export default function CollectionsScreen() {
               />
             </EmptyState>
           )
+        }
+        ListFooterComponent={
+          recordsQuery.isError ? (
+            <LoadFailure
+              message={t`Could not load records.`}
+              onRetry={() =>
+                void (recordsQuery.isFetchNextPageError
+                  ? recordsQuery.fetchNextPage()
+                  : recordsQuery.refetch())
+              }
+            />
+          ) : recordsQuery.hasNextPage ? (
+            <NativeActionButton
+              label={t`Load more`}
+              variant="text"
+              prominence="secondary"
+              busy={recordsQuery.isFetchingNextPage}
+              disabled={recordsQuery.isFetching}
+              onPress={() => void recordsQuery.fetchNextPage({ cancelRefetch: false })}
+            />
+          ) : undefined
         }
         renderItem={({ item }) => {
           const title = collectionRecordTitle(activeCollection.fields, item, untitled);

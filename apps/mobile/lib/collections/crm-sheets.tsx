@@ -149,7 +149,7 @@ export function RecordSheet({
   }, [sessionKey]);
 
   const staleKeys = [
-    rpcQuery("collections/records/list", { collectionId: collection.id }).queryKey.slice(0, -1),
+    rpcQuery("collections/records/page", { collectionId: collection.id }).queryKey.slice(0, -1),
     rpcQuery("collections/list", {}).queryKey.slice(0, -1),
   ];
 

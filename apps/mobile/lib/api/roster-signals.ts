@@ -129,7 +129,7 @@ async function follow(signal: AbortSignal) {
           if (kind === "collections") {
             void refreshRpcQueries("collections/list");
             void refreshRpcQueries("collections/get");
-            void refreshRpcQueries("collections/records/list");
+            void refreshRpcQueries("collections/records/page");
             void refreshRpcQueries("calendar/range");
             void refreshRpcQueries("pins/list");
           }

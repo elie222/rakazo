@@ -21,7 +21,15 @@ export function useScreenQuery<T>(
   { enabled = true, onFocus = true, onForeground = true } = {},
 ) {
   const query = useQuery({ ...read, enabled }, queryClient);
-  const { refetch } = query;
+  useScreenRefetch(query.refetch, { enabled, onFocus, onForeground });
+  return query;
+}
+
+/** The re-reading half of `useScreenQuery`, for a screen whose read is not a plain query. */
+export function useScreenRefetch(
+  refetch: (options: { cancelRefetch: boolean }) => unknown,
+  { enabled = true, onFocus = true, onForeground = true } = {},
+) {
   const foreground = useAppForeground();
   const awake = onForeground ? foreground : true;
   useFocusEffect(
@@ -30,5 +38,4 @@ export function useScreenQuery<T>(
       if (enabled && onFocus && awake) void refetch({ cancelRefetch: false });
     }, [enabled, onFocus, awake, refetch]),
   );
-  return query;
 }
