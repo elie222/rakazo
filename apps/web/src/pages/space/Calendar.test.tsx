@@ -221,6 +221,11 @@ it("opens every entry of a busy day from its overflow count", async () => {
         (row) => row.textContent?.match(/Earlier|Task \d/)?.[0],
       );
     await vi.waitFor(() => expect(rows()).toEqual([1, 2, 3, 4, 5, 6, 7].map((n) => `Task ${n}`)));
+    expect(document.activeElement?.textContent).toBe("Wednesday, Jun 17");
+    await click("Month");
+    await click("Agenda");
+    await vi.waitFor(() => expect(rows()).toHaveLength(7));
+    expect(document.activeElement).toBe(document.body);
     await act(async () =>
       [...document.querySelectorAll<HTMLButtonElement>("main button")].at(-1)!.click(),
     );

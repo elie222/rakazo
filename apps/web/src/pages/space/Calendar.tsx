@@ -48,7 +48,7 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
@@ -133,6 +133,7 @@ export function CalendarPage() {
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<CalendarMode>("month");
   const [anchor, setAnchor] = useState(() => startOfDayLocal(new Date()));
+  const focusDay = useRef<string | null>(null);
   const [selectedEntry, setSelectedEntry] = useState<CalendarEntry | null>(null);
   const [creating, setCreating] = useState(false);
 
@@ -261,6 +262,7 @@ export function CalendarPage() {
             value={[mode]}
             onValueChange={(values) => {
               const next = values[0];
+              focusDay.current = null;
               if (next === "month" || next === "agenda") setMode(next);
             }}
           >
@@ -353,6 +355,7 @@ export function CalendarPage() {
                           type="button"
                           aria-label={t`+${hidden}: show all entries on ${date}`}
                           onClick={() => {
+                            focusDay.current = key;
                             setAnchor(day);
                             setMode("agenda");
                           }}
@@ -393,7 +396,15 @@ export function CalendarPage() {
               if (dayEntries.length === 0) return null;
               return (
                 <section key={key} className="flex flex-col gap-2">
-                  <div className="text-label font-medium text-muted-foreground">
+                  <div
+                    ref={(heading) => {
+                      if (!heading || focusDay.current !== key) return;
+                      focusDay.current = null;
+                      if (document.activeElement === document.body) heading.focus();
+                    }}
+                    tabIndex={-1}
+                    className="text-label font-medium text-muted-foreground outline-none"
+                  >
                     {i18n.date(day, {
                       weekday: "long",
                       month: "short",
