@@ -1,456 +1,16 @@
 // Lightweight LaTeX-to-Unicode renderer for native mobile Markdown views (no WebView or font bundle).
 
-import { isEscaped, splitCodeAndProse } from "./native-math-segments";
 import {
-  BLACKBOARD_MAP,
-  CALLIGRAPHIC_MAP,
-  COMBINING_ACCENTS,
-  LITERAL_TEXT_WRAPPERS,
-  NEGATED_MAP,
-  SKIP_ARG_COMMANDS,
-  SUB_MAP,
-  SUP_MAP,
-  SYMBOL_MAP,
-  TEXT_WRAPPERS,
-} from "./native-math-symbols";
+  isEscaped,
+  matchLineQuotePrefix,
+  splitCodeAndProseDetailed,
+  stripQuotePrefixes,
+} from "./native-math-segments";
+import { cleanMathSpacing, texToUnicode, trimEndInlineSpaces } from "./native-math-unicode";
 
 const MAX_EQUATION_LENGTH = 4096;
-const MAX_RECURSION_DEPTH = 32;
-
-function readGroupOrToken(src: string, pos: number): { content: string; next: number } {
-  let i = pos;
-  while (i < src.length && (src[i] === " " || src[i] === "\t" || src[i] === "\n")) i++;
-  if (i >= src.length) return { content: "", next: i };
-  if (src[i] === "{") {
-    let depth = 1;
-    let j = i + 1;
-    while (j < src.length && depth > 0) {
-      if (src[j] === "\\" && j + 1 < src.length) {
-        j += 2;
-        continue;
-      }
-      if (src[j] === "{") depth++;
-      else if (src[j] === "}") depth--;
-      j++;
-    }
-    return { content: src.slice(i + 1, Math.max(i + 1, j - 1)), next: j };
-  }
-  if (src[i] === "\\") {
-    let j = i + 1;
-    if (j < src.length && /[A-Za-z]/.test(src[j]!)) {
-      while (j < src.length && /[A-Za-z]/.test(src[j]!)) j++;
-      if (src[j] === "*") j++;
-    } else if (j < src.length) {
-      j++;
-    }
-    return { content: src.slice(i, j), next: j };
-  }
-  return { content: src[i]!, next: i + 1 };
-}
-
-function tryConvertScript(str: string, map: Record<string, string>): string | null {
-  const trimmed = str.trim();
-  if (!trimmed) return null;
-  let out = "";
-  for (const ch of trimmed) {
-    if (ch === " ") continue;
-    const mapped = map[ch];
-    if (!mapped) return null;
-    out += mapped;
-  }
-  return out;
-}
-
-function formatScript(kind: "^" | "_", rawVal: string): string {
-  const val = rawVal.trim();
-  if (!val) return "";
-  if (kind === "^") {
-    if (val === "*" || val === "∗") return "∗";
-    if (val === "⋆") return "⋆";
-    if (val === "⊤" || val === "ᵀ") return "ᵀ";
-    if (val === "′" || val === "'") return "′";
-    const uni = tryConvertScript(val, SUP_MAP);
-    if (uni) return uni;
-    return val.length === 1 ? `^${val}` : `^(${val})`;
-  }
-  if (val === "⋆") return "⋆";
-  if (val === "*" || val === "∗") return "∗";
-  const uni = tryConvertScript(val, SUB_MAP);
-  if (uni) return uni;
-  // Avoid ASCII `_` around multi-char subscripts so native Markdown does not treat them as italics.
-  return val.length === 1 && /^[A-Za-z0-9α-ωΑ-Ω]$/.test(val) ? `_${val}` : `₍${val}₎`;
-}
-
-function isSimpleFractionPart(s: string): boolean {
-  const t = s.trim();
-  return !t || (!/[+\-−=<>≤≥/\s]/.test(t) && t.length <= 12);
-}
-
-function applyCombiningAccent(rendered: string, combining: string): string {
-  const chars = Array.from(rendered.trim());
-  if (chars.length === 0) return "";
-  return chars[0]! + combining + chars.slice(1).join("");
-}
-
-function findMatchingEnd(src: string, envName: string, startPos: number): number {
-  const openToken = `\\begin{${envName}}`;
-  const closeToken = `\\end{${envName}}`;
-  let depth = 1;
-  let i = startPos;
-  while (i < src.length) {
-    const nextOpen = src.indexOf(openToken, i);
-    const nextClose = src.indexOf(closeToken, i);
-    if (nextClose === -1) return -1;
-    if (nextOpen !== -1 && nextOpen < nextClose) {
-      depth++;
-      i = nextOpen + openToken.length;
-    } else {
-      depth--;
-      if (depth === 0) return nextClose;
-      i = nextClose + closeToken.length;
-    }
-  }
-  return -1;
-}
-
-function cleanMathSpacing(str: string): string {
-  return str
-    .split("\n")
-    .map((line) => {
-      let l = line.trim();
-      if (!l) return "";
-      l = l.replace(/[ \t]{3,}/g, "  ");
-      l = l.replace(/\s*([=<>≠≤≥≈≡⪰⪯≻≺∈∉⊂⊃⊆⊇→⟶⇒⟹↔⇔↦])\s*/g, " $1 ");
-      l = l.replace(/([^\s([{⟨,+−\-=<>≠≤≥≈≡⪰⪯≻≺∈∉→⟶⇒⟹])\s*\+\s*/g, "$1 + ");
-      l = l.replace(/([^\s([{⟨,+−\-=<>≠≤≥≈≡⪰⪯≻≺∈∉→⟶⇒⟹])\s*-\s*/g, "$1 − ");
-      l = l.replace(/([([{⟨])\s+/g, "$1");
-      l = l.replace(/\s+([)\]}⟩.,;:!?])/g, "$1");
-      l = l.replace(/,([^\s)\]}⟩])/g, ", $1");
-      l = l.replace(/ {2,}([=<>≠≤≥≈≡⪰⪯≻≺∈∉→⟶⇒⟹+−])/g, " $1");
-      l = l.replace(/([=<>≠≤≥≈≡⪰⪯≻≺∈∉→⟶⇒⟹+−]) {2,}/g, "$1 ");
-      l = l.replace(/\b(min|max|inf|sup|lim)([₀-₉ₐ-ₓ₍₎]+)(?=[A-Za-zα-ωΑ-Ωℰ𝒞ℝℕℤ])/gu, "$1$2 ");
-      l = l.replace(
-        /\b(min|max|inf|sup|lim|log|ln|exp|sin|cos|tan|det|dim|ker|diag|rank|tr|Tr)(?=[A-Za-zα-ωΑ-Ωℰ𝒞ℝℕℤ])/gu,
-        "$1 ",
-      );
-      return l.trim();
-    })
-    .filter(Boolean)
-    .join("\n");
-}
-
-function convertCasesEnv(body: string, depth: number): string {
-  const rows = body
-    .split(/\\\\(?:\[[^\]]*\])?/)
-    .map((r) => r.trim())
-    .filter(Boolean)
-    .map((r) =>
-      r
-        .split("&")
-        .map((c) => texToUnicode(c, depth + 1).trim())
-        .filter(Boolean)
-        .join("  "),
-    );
-  if (rows.length === 0) return "";
-  if (rows.length === 1) return `{ ${rows[0]}`;
-  return rows
-    .map((row, idx) => `${idx === 0 ? "⎧" : idx === rows.length - 1 ? "⎩" : "⎨"} ${row}`)
-    .join("\n");
-}
-
-function convertAlignedEnv(body: string, depth: number): string {
-  return body
-    .split(/\\\\(?:\[[^\]]*\])?/)
-    .map((r) => r.trim())
-    .filter(Boolean)
-    .map((r) =>
-      cleanMathSpacing(
-        r
-          .split("&")
-          .map((c) => texToUnicode(c, depth + 1).trim())
-          .filter(Boolean)
-          .join(" "),
-      ),
-    )
-    .join("\n");
-}
-
-function convertMatrixEnv(body: string, envName: string, depth: number): string {
-  const [lDelim, rDelim] =
-    envName === "pmatrix"
-      ? ["(", ")"]
-      : envName === "Bmatrix"
-        ? ["{", "}"]
-        : envName === "vmatrix"
-          ? ["∣", "∣"]
-          : envName === "Vmatrix"
-            ? ["‖", "‖"]
-            : ["[", "]"];
-  const rows = body
-    .split(/\\\\(?:\[[^\]]*\])?/)
-    .map((r) => r.trim())
-    .filter(Boolean)
-    .map((r) =>
-      r
-        .split("&")
-        .map((c) => texToUnicode(c, depth + 1).trim())
-        .join(", "),
-    );
-  return rows.length <= 1
-    ? `${lDelim}${rows[0] ?? ""}${rDelim}`
-    : `${lDelim}${rows.join(" ; ")}${rDelim}`;
-}
-
-function texToUnicode(tex: string, depth = 0): string {
-  if (depth >= MAX_RECURSION_DEPTH) {
-    return tex.replace(/\*/g, "∗").replace(/\|/g, "∣");
-  }
-  const src = tex.replace(/\r\n?/g, "\n");
-  let out = "";
-  let i = 0;
-
-  while (i < src.length) {
-    const ch = src[i]!;
-
-    if (ch === " " || ch === "\t" || ch === "\n") {
-      if (out.length > 0 && !out.endsWith(" ") && !out.endsWith("\n")) out += " ";
-      while (i < src.length && (src[i] === " " || src[i] === "\t" || src[i] === "\n")) i++;
-      continue;
-    }
-
-    if (ch === "{") {
-      const grp = readGroupOrToken(src, i);
-      out += texToUnicode(grp.content, depth + 1);
-      i = grp.next;
-      continue;
-    }
-    if (ch === "}") {
-      i++;
-      continue;
-    }
-
-    if (ch === "^" || ch === "_") {
-      const arg = readGroupOrToken(src, i + 1);
-      const renderedArg = texToUnicode(arg.content, depth + 1);
-      out = out.replace(/[ \t]+$/, "") + formatScript(ch, renderedArg);
-      i = arg.next;
-      continue;
-    }
-
-    if (ch === "\\") {
-      const next = src[i + 1];
-      if (next === undefined) {
-        i++;
-        continue;
-      }
-      if (next === "\\") {
-        i += 2;
-        const opt = src.slice(i).match(/^\[[^\]]*\]/);
-        if (opt) i += opt[0].length;
-        out = `${out.replace(/[ \t]+$/, "")}\n`;
-        continue;
-      }
-      if (next === "|") {
-        out += "‖";
-        i += 2;
-        continue;
-      }
-      if (next === "," || next === ";" || next === ":" || next === " ") {
-        if (out.length > 0 && !out.endsWith(" ")) out += " ";
-        i += 2;
-        continue;
-      }
-      if (next === "!") {
-        i += 2;
-        continue;
-      }
-      if ("{}%&$#_".includes(next) || !/[A-Za-z]/.test(next)) {
-        out += next;
-        i += 2;
-        continue;
-      }
-
-      let j = i + 1;
-      while (j < src.length && /[A-Za-z]/.test(src[j]!)) j++;
-      if (src[j] === "*") j++;
-      const cmd = src.slice(i + 1, j);
-      i = j;
-
-      if (cmd === "begin") {
-        const envArg = readGroupOrToken(src, i);
-        const envName = envArg.content.trim();
-        const closePos = findMatchingEnd(src, envName, envArg.next);
-        if (closePos !== -1) {
-          const body = src.slice(envArg.next, closePos);
-          i = closePos + `\\end{${envName}}`.length;
-          if (envName === "cases" || envName === "dcases") {
-            const rendered = convertCasesEnv(body, depth);
-            out = out.replace(/[ \t]+$/, "");
-            out += (out && !out.endsWith("\n") ? "\n" : "") + rendered;
-          } else if (
-            /^(aligned|align\*?|gather\*?|gathered|split|eqnarray\*?|multline\*?|array)$/.test(
-              envName,
-            )
-          ) {
-            const cleanBody = envName === "array" ? body.replace(/^\s*\{[^}]*\}/, "") : body;
-            out += convertAlignedEnv(cleanBody, depth);
-          } else if (/^[pbBvV]?matrix$/.test(envName)) {
-            out += convertMatrixEnv(body, envName, depth);
-          } else {
-            out += texToUnicode(body, depth + 1);
-          }
-          continue;
-        }
-      }
-
-      if (cmd === "not") {
-        const target = readGroupOrToken(src, i);
-        i = target.next;
-        const tc = target.content.trim();
-        out += NEGATED_MAP[tc] ?? `¬${texToUnicode(tc, depth + 1)}`;
-        continue;
-      }
-
-      if (cmd === "frac" || cmd === "dfrac" || cmd === "tfrac" || cmd === "cfrac") {
-        const numArg = readGroupOrToken(src, i);
-        const denArg = readGroupOrToken(src, numArg.next);
-        i = denArg.next;
-        const num = cleanMathSpacing(texToUnicode(numArg.content, depth + 1));
-        const den = cleanMathSpacing(texToUnicode(denArg.content, depth + 1));
-        const numStr = isSimpleFractionPart(num) ? num : `(${num})`;
-        const denStr = isSimpleFractionPart(den) ? den : `(${den})`;
-        const afterFrac = src.slice(i);
-        const followedByOperand = /^\s*[A-Za-z\\(‖⟨]/.test(afterFrac);
-        const followedByControl =
-          /^\s*\\(?:right|bigr|Bigr|biggr|Biggr|quad|qquad|leq|le|geq|ge|in|notin|to|rightarrow|longrightarrow|Rightarrow|Longrightarrow|iff|implies|end)\b/.test(
-            afterFrac,
-          );
-        const fracStr = `${numStr}/${denStr}`;
-        out += followedByOperand && !followedByControl ? `(${fracStr})` : fracStr;
-        continue;
-      }
-
-      if (cmd === "sqrt") {
-        let rootIdx = "";
-        let k = i;
-        while (k < src.length && src[k] === " ") k++;
-        if (src[k] === "[") {
-          const closeB = src.indexOf("]", k + 1);
-          if (closeB !== -1) {
-            rootIdx = texToUnicode(src.slice(k + 1, closeB), depth + 1);
-            i = closeB + 1;
-          }
-        }
-        const arg = readGroupOrToken(src, i);
-        i = arg.next;
-        const inner = cleanMathSpacing(texToUnicode(arg.content, depth + 1));
-        const prefix =
-          rootIdx === "3"
-            ? "∛"
-            : rootIdx === "4"
-              ? "∜"
-              : rootIdx
-                ? `${formatScript("^", rootIdx)}√`
-                : "√";
-        out +=
-          inner.length <= 2 && !/[+\-−\s]/.test(inner)
-            ? `${prefix}${inner}`
-            : `${prefix}(${inner})`;
-        continue;
-      }
-
-      if (cmd === "underbrace" || cmd === "overbrace") {
-        const mainArg = readGroupOrToken(src, i);
-        i = mainArg.next;
-        const mainText = cleanMathSpacing(texToUnicode(mainArg.content, depth + 1));
-        let noteText = "";
-        let k = i;
-        while (k < src.length && (src[k] === " " || src[k] === "\t" || src[k] === "\n")) k++;
-        if ((cmd === "underbrace" && src[k] === "_") || (cmd === "overbrace" && src[k] === "^")) {
-          const noteArg = readGroupOrToken(src, k + 1);
-          noteText = cleanMathSpacing(texToUnicode(noteArg.content, depth + 1));
-          i = noteArg.next;
-        }
-        out += noteText ? `[${mainText}] (${noteText})` : mainText;
-        continue;
-      }
-
-      if (cmd === "mathbb" || cmd === "mathcal") {
-        const arg = readGroupOrToken(src, i);
-        i = arg.next;
-        const map = cmd === "mathbb" ? BLACKBOARD_MAP : CALLIGRAPHIC_MAP;
-        out += Array.from(arg.content.trim())
-          .map((c) => map[c] ?? c)
-          .join("");
-        continue;
-      }
-
-      const combining = COMBINING_ACCENTS[cmd];
-      if (combining) {
-        const arg = readGroupOrToken(src, i);
-        i = arg.next;
-        out += applyCombiningAccent(texToUnicode(arg.content, depth + 1), combining);
-        continue;
-      }
-
-      if (TEXT_WRAPPERS.has(cmd)) {
-        const arg = readGroupOrToken(src, i);
-        i = arg.next;
-        if (cmd === "phantom") continue;
-        out += LITERAL_TEXT_WRAPPERS.has(cmd)
-          ? arg.content.replace(/\s+/g, " ")
-          : texToUnicode(arg.content, depth + 1);
-        continue;
-      }
-
-      if (SKIP_ARG_COMMANDS.has(cmd)) {
-        i = readGroupOrToken(src, i).next;
-        continue;
-      }
-
-      if (cmd === "textcolor") {
-        const cArg = readGroupOrToken(src, i);
-        const tArg = readGroupOrToken(src, cArg.next);
-        i = tArg.next;
-        out += texToUnicode(tArg.content, depth + 1);
-        continue;
-      }
-
-      const baseCmd = cmd.endsWith("*") ? cmd.slice(0, -1) : cmd;
-      const sym = SYMBOL_MAP[cmd] ?? SYMBOL_MAP[baseCmd];
-      if (sym !== undefined) {
-        if (sym) {
-          const needsSpace = /^[A-Za-z]/.test(sym) && /[A-Za-z0-9]$/.test(out);
-          out += (needsSpace ? " " : "") + sym;
-        }
-        continue;
-      }
-
-      out += cmd;
-      continue;
-    }
-
-    if (ch === "*") {
-      // Avoid ASCII '*' in native Markdown so multiplication never opens emphasis.
-      out += "∗";
-      i++;
-      continue;
-    }
-    if (ch === "|") {
-      out += "∣";
-      i++;
-      continue;
-    }
-    if (ch === "~" || ch === "&") {
-      out += " ";
-      i++;
-      continue;
-    }
-    out += ch;
-    i++;
-  }
-  return out;
-}
+const MAX_DOCUMENT_LENGTH = 120_000;
+const MIN_INCREMENTAL_PREFIX_LENGTH = 256;
 
 function hasBracketMathSignal(body: string): boolean {
   return /\\[A-Za-z]{2,}|[\^_]\S|[=<>+*≤≥≠≈±×÷∑∫∞α-ωΑ-Ω]/.test(body);
@@ -462,7 +22,7 @@ function renderDisplayBlock(tex: string, quotePrefix: string): string {
   const stripped = quotePrefix
     ? raw
         .split("\n")
-        .map((line) => line.replace(/^[ \t]*(?:>[ \t]?)+/, ""))
+        .map((line) => line.slice(stripQuotePrefixes(line).index))
         .join("\n")
     : raw;
   const converted = cleanMathSpacing(texToUnicode(stripped));
@@ -481,8 +41,14 @@ function renderInlineTex(tex: string): string {
   return cleanMathSpacing(texToUnicode(raw)).replace(/\n+/g, " ");
 }
 
+function isDigit(ch: string | undefined): boolean {
+  return ch !== undefined && ch >= "0" && ch <= "9";
+}
+
 function isWordChar(ch: string | undefined): boolean {
-  return ch !== undefined && /[A-Za-z0-9_]/.test(ch);
+  if (ch === undefined) return false;
+  const c = ch.charCodeAt(0);
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
 }
 
 function isCleanLineRest(s: string, pos: number, allowPunct: boolean): boolean {
@@ -495,68 +61,157 @@ function isCleanLineRest(s: string, pos: number, allowPunct: boolean): boolean {
   return k === s.length || s[k] === "\n";
 }
 
-function transformProse(prose: string): string {
-  let s = prose.replace(/\r\n?/g, "\n");
+function hasMathDelimiter(text: string): boolean {
+  return text.includes("$") || text.includes("\\(") || text.includes("\\[");
+}
 
-  // 1. Display \[ ... \] (preserves Markdown escaped brackets such as `\[1\]` and `- \[ \]`)
+// Tracks the current output line linearly without backward scans so long single-line inputs stay O(n).
+function createLineTracker(source: string) {
   let out = "";
-  let i = 0;
-  while (i < s.length) {
-    if (s[i] === "\\" && s[i + 1] === "[" && !isEscaped(s, i)) {
-      let j = i + 2;
-      const limit = Math.min(s.length - 1, i + 2 + MAX_EQUATION_LENGTH);
-      let closeIdx = -1;
-      while (j < limit) {
-        if (s[j] === "\\" && s[j + 1] === "]" && !isEscaped(s, j)) {
-          closeIdx = j;
+  let copied = 0;
+  let changed = false;
+  let lineStart = 0;
+  let linePrefixInvalid = false;
+  let nextNl = source.indexOf("\n");
+
+  const appendTo = (end: number) => {
+    if (end <= copied) return;
+    if (nextNl !== -1 && nextNl < end) {
+      let lastNl = nextNl;
+      while (true) {
+        const candidate = source.indexOf("\n", lastNl + 1);
+        if (candidate === -1 || candidate >= end) {
+          nextNl = candidate;
           break;
         }
-        if (s[j] === "\\" && s[j + 1] === "[" && !isEscaped(s, j)) break;
-        j++;
+        lastNl = candidate;
       }
+      if (lastNl >= copied) {
+        lineStart = out.length + (lastNl - copied) + 1;
+        linePrefixInvalid = false;
+      }
+    }
+    out += source.slice(copied, end);
+    copied = end;
+  };
+
+  return {
+    inspectLinePrefix(openIdx: number): { atLineStart: boolean; quotePrefix: string } {
+      appendTo(openIdx);
+      if (linePrefixInvalid) return { atLineStart: false, quotePrefix: "" };
+      const matched = matchLineQuotePrefix(out, lineStart, out.length);
+      if (!matched.atLineStart) linePrefixInvalid = true;
+      return matched;
+    },
+    emitDisplay(rendered: string, atLineStart: boolean, nextIndex: number) {
+      if (atLineStart) out = out.slice(0, lineStart);
+      else out = trimEndInlineSpaces(out);
+      const rNl = rendered.lastIndexOf("\n");
+      if (rNl !== -1) {
+        lineStart = out.length + rNl + 1;
+        linePrefixInvalid = false;
+      }
+      out += rendered;
+      changed = true;
+      copied = nextIndex;
+      if (nextNl !== -1 && nextNl < copied) nextNl = source.indexOf("\n", copied);
+    },
+    finish(): string {
+      return changed ? out + source.slice(copied) : source;
+    },
+  };
+}
+
+function transformProse(prose: string): string {
+  let s = prose.includes("\r") ? prose.replace(/\r\n?/g, "\n") : prose;
+
+  // 1. Display \[ ... \] (preserves Markdown escaped brackets such as `\[1\]` and `- \[ \]`)
+  if (s.includes("\\[") && s.includes("\\]")) {
+    const tracker = createLineTracker(s);
+    let i = 0;
+    let cachedClose = -2;
+    let cachedNextOpen = -2;
+
+    while (i < s.length) {
+      const openIdx = s.indexOf("\\[", i);
+      if (openIdx === -1) break;
+      if (isEscaped(s, openIdx)) {
+        i = openIdx + 2;
+        continue;
+      }
+      const limit = Math.min(s.length - 1, openIdx + 2 + MAX_EQUATION_LENGTH);
+      let closeIdx = -1;
+      let search = openIdx + 2;
+      let noMoreClose = false;
+      while (search < limit) {
+        if (cachedClose !== -1 && cachedClose < search) cachedClose = s.indexOf("\\]", search);
+        if (cachedClose === -1) {
+          noMoreClose = true;
+          break;
+        }
+        if (cachedClose >= limit) break;
+        if (cachedNextOpen !== -1 && cachedNextOpen < search) {
+          cachedNextOpen = s.indexOf("\\[", search);
+        }
+        if (cachedNextOpen !== -1 && cachedNextOpen < cachedClose) {
+          if (!isEscaped(s, cachedNextOpen)) break;
+          search = cachedNextOpen + 2;
+          continue;
+        }
+        if (!isEscaped(s, cachedClose)) {
+          closeIdx = cachedClose;
+          break;
+        }
+        search = cachedClose + 2;
+      }
+      if (noMoreClose) break;
       if (closeIdx !== -1) {
-        const body = s.slice(i + 2, closeIdx);
-        const lineStart = out.lastIndexOf("\n") + 1;
-        const beforeOnLine = out.slice(lineStart);
-        const qMatch = beforeOnLine.match(/^([ \t]*(?:>[ \t]?)+)[ \t]*$/);
-        const atLineStart = Boolean(qMatch) || /^[ \t]*$/.test(beforeOnLine);
+        const body = s.slice(openIdx + 2, closeIdx);
         const afterChar = s[closeIdx + 2];
-        const hasSignal = hasBracketMathSignal(body);
-        const endsLineCleanly = isCleanLineRest(s, closeIdx + 2, true);
-        const isLinkBracket = afterChar === "]";
-        const valid =
+        if (
           body.trim().length > 0 &&
           body.length <= MAX_EQUATION_LENGTH &&
-          !isLinkBracket &&
-          !isWordChar(afterChar) &&
-          (atLineStart ? endsLineCleanly || hasSignal : hasSignal);
-
-        if (valid) {
-          const rendered = renderDisplayBlock(body, qMatch?.[1] ?? "");
-          if (rendered) {
-            if (atLineStart) out = out.slice(0, lineStart);
-            else out = out.replace(/[ \t]+$/, "");
-            out += rendered;
-            i = closeIdx + 2;
-            while (i < s.length && (s[i] === " " || s[i] === "\t")) i++;
-            continue;
+          afterChar !== "]" &&
+          !isWordChar(afterChar)
+        ) {
+          const { atLineStart, quotePrefix } = tracker.inspectLinePrefix(openIdx);
+          const hasSignal = hasBracketMathSignal(body);
+          const endsLineCleanly = isCleanLineRest(s, closeIdx + 2, true);
+          if (atLineStart ? endsLineCleanly || hasSignal : hasSignal) {
+            const rendered = renderDisplayBlock(body, quotePrefix);
+            if (rendered) {
+              i = closeIdx + 2;
+              while (i < s.length && (s[i] === " " || s[i] === "\t")) i++;
+              tracker.emitDisplay(rendered, atLineStart, i);
+              continue;
+            }
           }
         }
       }
+      i = openIdx + 2;
     }
-    out += s[i]!;
-    i++;
+    s = tracker.finish();
   }
-  s = out;
 
   // 2. Display $$ ... $$ (skips price tiers like `($$) or ($$)` and `$$ or $$`)
-  out = "";
-  i = 0;
-  let noMoreDoubleDollar = false;
-  while (i < s.length) {
-    if (!noMoreDoubleDollar && s[i] === "$" && s[i + 1] === "$" && !isEscaped(s, i)) {
-      const prev = i > 0 ? s[i - 1] : undefined;
-      const first = s[i + 2];
+  if (s.includes("$$")) {
+    const tracker = createLineTracker(s);
+    let i = 0;
+    let cachedClose = -2;
+
+    while (i < s.length) {
+      const openIdx = s.indexOf("$$", i);
+      if (openIdx === -1) break;
+      if (isEscaped(s, openIdx)) {
+        i = openIdx + 1;
+        continue;
+      }
+      const prev = openIdx > 0 ? s[openIdx - 1] : undefined;
+      const first = s[openIdx + 2];
+      if (prev === "$" || isDigit(prev)) {
+        i = openIdx + 1;
+        continue;
+      }
       const tightSingleLine =
         first !== undefined &&
         first !== "\n" &&
@@ -566,156 +221,216 @@ function transformProse(prose: string): string {
         first !== ")" &&
         first !== "]" &&
         first !== "}";
-      const lineStart = out.lastIndexOf("\n") + 1;
-      const beforeOnLine = out.slice(lineStart);
-      const qMatch = beforeOnLine.match(/^([ \t]*(?:>[ \t]?)+)[ \t]*$/);
-      const atLineStart = Boolean(qMatch) || /^[ \t]*$/.test(beforeOnLine);
-      const isFenceStart = atLineStart && (first === "\n" || first === "\r" || first === " ");
-
-      if (prev !== "$" && !/\d/.test(prev ?? "") && (tightSingleLine || isFenceStart)) {
-        let j = i + 2;
-        const limit = Math.min(s.length - 1, i + 2 + MAX_EQUATION_LENGTH);
-        let closeIdx = -1;
-        while (j < limit) {
-          if (s[j] === "$" && s[j + 1] === "$" && !isEscaped(s, j)) {
-            closeIdx = j;
-            break;
-          }
-          j++;
-        }
-        if (closeIdx === -1 && j >= s.length - 1) noMoreDoubleDollar = true;
-        if (closeIdx !== -1) {
-          const body = s.slice(i + 2, closeIdx);
-          const last = body[body.length - 1];
-          const after = s[closeIdx + 2];
-          const validSingleLine =
-            tightSingleLine &&
-            !body.includes("\n") &&
-            last !== " " &&
-            last !== "\t" &&
-            after !== "$" &&
-            !isWordChar(after);
-          const validFence =
-            isFenceStart && body.includes("\n") && isCleanLineRest(s, closeIdx + 2, false);
-
-          if ((validSingleLine || validFence) && body.trim().length > 0) {
-            const rendered = renderDisplayBlock(body, qMatch?.[1] ?? "");
-            if (rendered) {
-              if (atLineStart) out = out.slice(0, lineStart);
-              else out = out.replace(/[ \t]+$/, "");
-              out += rendered;
-              i = closeIdx + 2;
-              while (i < s.length && (s[i] === " " || s[i] === "\t")) i++;
-              continue;
-            }
-          }
-        }
+      const maybeFenceStart = first === "\n" || first === "\r" || first === " ";
+      if (!tightSingleLine && !maybeFenceStart) {
+        i = openIdx + 1;
+        continue;
       }
-    }
-    out += s[i]!;
-    i++;
-  }
-  s = out;
 
-  // 3. Inline \( ... \)
-  out = "";
-  i = 0;
-  while (i < s.length) {
-    if (s[i] === "\\" && s[i + 1] === "(" && !isEscaped(s, i)) {
-      let j = i + 2;
-      const limit = Math.min(s.length - 1, i + 2 + MAX_EQUATION_LENGTH);
+      const { atLineStart, quotePrefix } = tracker.inspectLinePrefix(openIdx);
+      const isFenceStart = atLineStart && maybeFenceStart;
+      if (!tightSingleLine && !isFenceStart) {
+        i = openIdx + 1;
+        continue;
+      }
+
+      const limit = Math.min(s.length - 1, openIdx + 2 + MAX_EQUATION_LENGTH);
       let closeIdx = -1;
-      while (j < limit) {
-        if (s[j] === "\\" && s[j + 1] === ")" && !isEscaped(s, j)) {
-          closeIdx = j;
+      let search = openIdx + 2;
+      let noMoreClose = false;
+      while (search < limit) {
+        if (cachedClose !== -1 && cachedClose < search) cachedClose = s.indexOf("$$", search);
+        if (cachedClose === -1) {
+          noMoreClose = true;
           break;
         }
-        if (s[j] === "\\" && s[j + 1] === "(" && !isEscaped(s, j)) break;
-        if (s[j] === "\n" && s[j + 1] === "\n") break;
-        j++;
+        if (cachedClose >= limit) break;
+        if (!isEscaped(s, cachedClose)) {
+          closeIdx = cachedClose;
+          break;
+        }
+        search = cachedClose + 1;
       }
+      if (noMoreClose) break;
       if (closeIdx !== -1) {
-        const rendered = renderInlineTex(s.slice(i + 2, closeIdx));
+        const body = s.slice(openIdx + 2, closeIdx);
+        const last = body[body.length - 1];
+        const after = s[closeIdx + 2];
+        const validSingleLine =
+          tightSingleLine &&
+          !body.includes("\n") &&
+          last !== " " &&
+          last !== "\t" &&
+          after !== "$" &&
+          !isWordChar(after);
+        const validFence =
+          isFenceStart && body.includes("\n") && isCleanLineRest(s, closeIdx + 2, false);
+
+        if ((validSingleLine || validFence) && body.trim().length > 0) {
+          const rendered = renderDisplayBlock(body, quotePrefix);
+          if (rendered) {
+            i = closeIdx + 2;
+            while (i < s.length && (s[i] === " " || s[i] === "\t")) i++;
+            tracker.emitDisplay(rendered, atLineStart, i);
+            continue;
+          }
+        }
+      }
+      i = openIdx + 1;
+    }
+    s = tracker.finish();
+  }
+
+  // 3. Inline \( ... \)
+  if (s.includes("\\(") && s.includes("\\)")) {
+    let out = "";
+    let copied = 0;
+    let changed = false;
+    let i = 0;
+    let cachedClose = -2;
+    let cachedNextOpen = -2;
+    let cachedBlank = -2;
+
+    while (i < s.length) {
+      const openIdx = s.indexOf("\\(", i);
+      if (openIdx === -1) break;
+      if (isEscaped(s, openIdx)) {
+        i = openIdx + 2;
+        continue;
+      }
+      const limit = Math.min(s.length - 1, openIdx + 2 + MAX_EQUATION_LENGTH);
+      if (cachedBlank !== -1 && cachedBlank < openIdx + 2) {
+        cachedBlank = s.indexOf("\n\n", openIdx + 2);
+      }
+      const effectiveLimit = cachedBlank !== -1 && cachedBlank < limit ? cachedBlank : limit;
+      let closeIdx = -1;
+      let search = openIdx + 2;
+      let noMoreClose = false;
+      while (search < effectiveLimit) {
+        if (cachedClose !== -1 && cachedClose < search) cachedClose = s.indexOf("\\)", search);
+        if (cachedClose === -1) {
+          noMoreClose = true;
+          break;
+        }
+        if (cachedClose >= effectiveLimit) break;
+        if (cachedNextOpen !== -1 && cachedNextOpen < search) {
+          cachedNextOpen = s.indexOf("\\(", search);
+        }
+        if (cachedNextOpen !== -1 && cachedNextOpen < cachedClose) {
+          if (!isEscaped(s, cachedNextOpen)) break;
+          search = cachedNextOpen + 2;
+          continue;
+        }
+        if (!isEscaped(s, cachedClose)) {
+          closeIdx = cachedClose;
+          break;
+        }
+        search = cachedClose + 2;
+      }
+      if (noMoreClose) break;
+      if (closeIdx !== -1) {
+        const rendered = renderInlineTex(s.slice(openIdx + 2, closeIdx));
         if (rendered) {
-          out += rendered;
+          out += s.slice(copied, openIdx) + rendered;
+          changed = true;
           i = closeIdx + 2;
+          copied = i;
           continue;
         }
       }
+      i = openIdx + 2;
     }
-    out += s[i]!;
-    i++;
+    if (changed) s = out + s.slice(copied);
   }
-  s = out;
 
   // 4. Inline $...$ (tight delimiters matching web `markdown-math.ts` to keep prices & $HOME literal)
-  out = "";
-  i = 0;
-  while (i < s.length) {
-    if (s[i] === "$" && !isEscaped(s, i) && s[i + 1] !== "$") {
-      const prev = i > 0 ? s[i - 1] : undefined;
-      const first = s[i + 1];
+  if (s.includes("$")) {
+    let out = "";
+    let copied = 0;
+    let changed = false;
+    let i = 0;
+    let cachedClose = -2;
+    let cachedNl = -2;
+
+    while (i < s.length) {
+      const openIdx = s.indexOf("$", i);
+      if (openIdx === -1) break;
+      if (isEscaped(s, openIdx)) {
+        i = openIdx + 1;
+        continue;
+      }
+      if (s[openIdx + 1] === "$") {
+        let end = openIdx + 2;
+        while (end < s.length && s[end] === "$") end++;
+        i = end;
+        continue;
+      }
+      const prev = openIdx > 0 ? s[openIdx - 1] : undefined;
+      const first = s[openIdx + 1];
       if (
-        prev !== "$" &&
-        !/\d/.test(prev ?? "") &&
-        first !== undefined &&
-        first !== " " &&
-        first !== "\t" &&
-        first !== "\n" &&
-        first !== "$"
+        prev === "$" ||
+        isDigit(prev) ||
+        first === undefined ||
+        first === " " ||
+        first === "\t" ||
+        first === "\n" ||
+        first === "$"
       ) {
-        let j = i + 1;
-        const limit = Math.min(s.length, i + 1 + MAX_EQUATION_LENGTH);
-        let closeIdx = -1;
-        while (j < limit) {
-          if (s[j] === "\n") break;
-          if (s[j] === "\\" && j + 1 < limit) {
-            j += 2;
-            continue;
-          }
-          if (s[j] === "$") {
-            closeIdx = j;
-            break;
-          }
-          j++;
+        i = openIdx + 1;
+        continue;
+      }
+
+      const maxEnd = Math.min(s.length, openIdx + 1 + MAX_EQUATION_LENGTH);
+      if (cachedNl !== -1 && cachedNl < openIdx + 1) cachedNl = s.indexOf("\n", openIdx + 1);
+      const lineLimit = cachedNl !== -1 && cachedNl < maxEnd ? cachedNl : maxEnd;
+      let closeIdx = -1;
+      let search = openIdx + 1;
+      let noMoreDollar = false;
+      while (search < lineLimit) {
+        if (cachedClose !== -1 && cachedClose < search) cachedClose = s.indexOf("$", search);
+        if (cachedClose === -1) {
+          noMoreDollar = true;
+          break;
         }
-        if (closeIdx !== -1) {
-          const body = s.slice(i + 1, closeIdx);
-          const last = body[body.length - 1];
-          const after = s[closeIdx + 1];
-          if (
-            body.length > 0 &&
-            last !== " " &&
-            last !== "\t" &&
-            after !== "$" &&
-            !isWordChar(after)
-          ) {
-            const rendered = renderInlineTex(body);
-            if (rendered) {
-              out += rendered;
-              i = closeIdx + 1;
-              continue;
-            }
+        if (cachedClose >= lineLimit) break;
+        if (!isEscaped(s, cachedClose)) {
+          closeIdx = cachedClose;
+          break;
+        }
+        search = cachedClose + 1;
+      }
+      if (noMoreDollar) break;
+      if (closeIdx !== -1) {
+        const body = s.slice(openIdx + 1, closeIdx);
+        const last = body[body.length - 1];
+        const after = s[closeIdx + 1];
+        if (
+          body.length > 0 &&
+          last !== " " &&
+          last !== "\t" &&
+          after !== "$" &&
+          !isWordChar(after)
+        ) {
+          const rendered = renderInlineTex(body);
+          if (rendered) {
+            out += s.slice(copied, openIdx) + rendered;
+            changed = true;
+            i = closeIdx + 1;
+            copied = i;
+            continue;
           }
         }
       }
+      i = openIdx + 1;
     }
-    out += s[i]!;
-    i++;
+    if (changed) s = out + s.slice(copied);
   }
 
-  return out.replace(/\n{3,}/g, "\n\n");
+  return s.includes("\n\n\n") ? s.replace(/\n{3,}/g, "\n\n") : s;
 }
 
-/** Formats LaTeX math expressions in Markdown as readable Unicode while keeping code and prose intact. */
-export function formatNativeMathMarkdown(markdown: string): string {
-  if (
-    !markdown ||
-    (!markdown.includes("$") && !markdown.includes("\\(") && !markdown.includes("\\["))
-  ) {
-    return markdown;
-  }
-  const segments = splitCodeAndProse(markdown);
+function formatSegments(markdown: string): string {
+  const { segments } = splitCodeAndProseDetailed(markdown);
   let changed = false;
   const result = segments.map((seg) => {
     if (seg.type !== "prose") return seg.value;
@@ -724,4 +439,154 @@ export function formatNativeMathMarkdown(markdown: string): string {
     return next;
   });
   return changed ? result.join("") : markdown;
+}
+
+/** Formats LaTeX math expressions in Markdown as readable Unicode while keeping code and prose intact. */
+export function formatNativeMathMarkdown(markdown: string): string {
+  if (!markdown || markdown.length > MAX_DOCUMENT_LENGTH || !hasMathDelimiter(markdown)) {
+    return markdown;
+  }
+  return formatSegments(markdown);
+}
+
+export type NativeMathStreamState = {
+  rawPrefix: string;
+  formattedPrefix: string;
+  prefixTrailingProseNewlines: number;
+  lastRaw: string;
+  lastFormatted: string;
+};
+
+function countTrailingNewlines(str: string): number {
+  let count = 0;
+  for (let i = str.length - 1; i >= 0 && str[i] === "\n" && count < 2; i--) count++;
+  return count;
+}
+
+function countLeadingNewlines(str: string): number {
+  let count = 0;
+  while (count < str.length && str[count] === "\n") count++;
+  return count;
+}
+
+function joinFormattedParts(
+  prefix: string,
+  prefixTrailingProseNewlines: number,
+  tail: string,
+): string {
+  if (!prefix) return tail;
+  if (!tail) return prefix;
+  const tailLeading = countLeadingNewlines(tail);
+  const overlap = prefixTrailingProseNewlines + tailLeading - 2;
+  if (overlap > 0 && tailLeading > 0) {
+    return prefix + tail.slice(Math.min(overlap, tailLeading));
+  }
+  return prefix + tail;
+}
+
+function tryFreezePrefix(
+  tail: string,
+): { raw: string; formatted: string; trailingProseNewlines: number } | null {
+  if (tail.length < MIN_INCREMENTAL_PREFIX_LENGTH || tail.includes("\r")) return null;
+  const sep = tail.lastIndexOf("\n\n");
+  if (sep <= 0) return null;
+  let cut = sep + 2;
+  while (cut < tail.length && tail[cut] === "\n") cut++;
+  if (cut >= tail.length) return null;
+  const nextCh = tail[cut]!;
+  // Only freeze before a top-level non-indented, non-quote, non-fence line.
+  if (nextCh === " " || nextCh === "\t" || nextCh === ">" || nextCh === "`" || nextCh === "~") {
+    return null;
+  }
+
+  const candidate = tail.slice(0, cut);
+  const candidateHasMath = hasMathDelimiter(candidate);
+  if (!candidateHasMath && candidate.includes("\n\n\n")) return null;
+
+  const { segments, hasOpenFence, hasUnmatchedBacktick } = splitCodeAndProseDetailed(candidate);
+  if (hasOpenFence || hasUnmatchedBacktick) return null;
+  const lastSeg = segments.at(-1);
+  if (lastSeg?.type !== "prose") return null;
+
+  if (!candidateHasMath) {
+    return {
+      raw: candidate,
+      formatted: candidate,
+      trailingProseNewlines: countTrailingNewlines(lastSeg.value),
+    };
+  }
+
+  const formattedParts = segments.map((seg) =>
+    seg.type === "prose" ? transformProse(seg.value) : seg.value,
+  );
+  const lastFormatted = formattedParts.at(-1)!;
+  const checkFrom = Math.max(0, lastFormatted.length - MAX_EQUATION_LENGTH * 2);
+  if (lastFormatted.includes("\\[", checkFrom) || lastFormatted.includes("$$", checkFrom)) {
+    return null;
+  }
+  return {
+    raw: candidate,
+    formatted: formattedParts.join(""),
+    trailingProseNewlines: countTrailingNewlines(lastFormatted),
+  };
+}
+
+/**
+ * Incrementally formats streamed Markdown by reusing already-completed top-level paragraphs,
+ * avoiding full-document re-parsing on every streamed chunk.
+ */
+export function formatNativeMathStreaming(
+  markdown: string,
+  previous: NativeMathStreamState | undefined,
+): NativeMathStreamState {
+  if (previous && markdown === previous.lastRaw) return previous;
+  if (!markdown || markdown.length > MAX_DOCUMENT_LENGTH || !hasMathDelimiter(markdown)) {
+    return {
+      rawPrefix: "",
+      formattedPrefix: "",
+      prefixTrailingProseNewlines: 0,
+      lastRaw: markdown,
+      lastFormatted: markdown,
+    };
+  }
+
+  let rawPrefix = "";
+  let formattedPrefix = "";
+  let prefixTrailingProseNewlines = 0;
+  if (previous && previous.rawPrefix.length > 0 && markdown.startsWith(previous.rawPrefix)) {
+    rawPrefix = previous.rawPrefix;
+    formattedPrefix = previous.formattedPrefix;
+    prefixTrailingProseNewlines = previous.prefixTrailingProseNewlines;
+  }
+
+  let tail = rawPrefix ? markdown.slice(rawPrefix.length) : markdown;
+  const frozen = tryFreezePrefix(tail);
+  if (frozen) {
+    formattedPrefix = joinFormattedParts(
+      formattedPrefix,
+      prefixTrailingProseNewlines,
+      frozen.formatted,
+    );
+    rawPrefix += frozen.raw;
+    prefixTrailingProseNewlines = frozen.trailingProseNewlines;
+    tail = tail.slice(frozen.raw.length);
+  }
+
+  const tailFormatted =
+    rawPrefix && !hasMathDelimiter(tail) && !tail.includes("\n\n\n") && !tail.includes("\r")
+      ? tail
+      : formatSegments(tail);
+  const lastFormatted = joinFormattedParts(
+    formattedPrefix,
+    prefixTrailingProseNewlines,
+    tailFormatted,
+  );
+
+  return {
+    rawPrefix,
+    formattedPrefix,
+    prefixTrailingProseNewlines,
+    lastRaw: markdown,
+    lastFormatted,
+  };
 }

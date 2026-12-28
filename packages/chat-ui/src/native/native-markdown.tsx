@@ -2,7 +2,7 @@ import { linkLabel } from "@rakazo/contracts";
 import type { ColorTokens, ResolvedAppearance } from "@rakazo/ui-tokens";
 import { fontWeight, MAX_FONT_SCALE, typeScale } from "@rakazo/ui-tokens";
 import type { ReactElement } from "react";
-import { useCallback, useContext, useMemo, useState } from "react";
+import { useCallback, useContext, useMemo, useRef, useState } from "react";
 import { I18nManager, Platform } from "react-native";
 import type {
   LinkPillContent,
@@ -29,7 +29,8 @@ import { isMermaidFence } from "../mermaid";
 import { CodeFence, MermaidDiagramContext, MermaidFence, ProseFence } from "./code";
 import { RemoteMarkdownImage } from "./images";
 import { markBlockDirections } from "./markdown-blocks";
-import { formatNativeMathMarkdown } from "./native-math";
+import type { NativeMathStreamState } from "./native-math";
+import { formatNativeMathMarkdown, formatNativeMathStreaming } from "./native-math";
 import { reorderRtlTables, separateTablesFromParagraphs } from "./rtl-tables";
 import type { FenceStyles } from "./styles";
 
@@ -295,13 +296,25 @@ export function NativeMarkdown({
 
   // iOS lays table columns out left-to-right regardless of app direction; Android follows isRTL.
   const nativeLayoutRtl = Platform.OS !== "ios" && I18nManager.isRTL;
+  const mathStreamCache = useRef<NativeMathStreamState | undefined>(undefined);
+  const formattedMath = useMemo(() => {
+    if (streaming) {
+      mathStreamCache.current = formatNativeMathStreaming(markdown, mathStreamCache.current);
+      return mathStreamCache.current.lastFormatted;
+    }
+    if (mathStreamCache.current?.lastRaw === markdown) {
+      return mathStreamCache.current.lastFormatted;
+    }
+    mathStreamCache.current = undefined;
+    return formatNativeMathMarkdown(markdown);
+  }, [markdown, streaming]);
   const renderedMarkdown = useMemo(
     () =>
       reorderRtlTables(
-        markBlockDirections(separateTablesFromParagraphs(formatNativeMathMarkdown(markdown)), labels),
+        markBlockDirections(separateTablesFromParagraphs(formattedMath), labels),
         nativeLayoutRtl,
       ),
-    [markdown, labels, nativeLayoutRtl],
+    [formattedMath, labels, nativeLayoutRtl],
   );
 
   return (

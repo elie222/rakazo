@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { formatNativeMathMarkdown } from "./native-math";
+import type { NativeMathStreamState } from "./native-math";
+import { formatNativeMathMarkdown, formatNativeMathStreaming } from "./native-math";
 
 it("renders inline and display TeX expressions into readable Unicode", () => {
   expect(formatNativeMathMarkdown("Use $x_i^2 + \\alpha \\leq \\beta$ here.")).toBe(
@@ -87,4 +88,56 @@ it("handles long sequences of unmatched inline delimiters in linear time", () =>
 
   const nestedOpener = String.raw`\(foo \(x^2\)`;
   expect(formatNativeMathMarkdown(nestedOpener)).toBe(String.raw`\(foo x²`);
+
+  // Long single-line repeated unclosed $$ / \[ / $ openers must stay linear without O(n^2) line scans.
+  const unmatchedDoubleDollars = "$$a ".repeat(10_000);
+  expect(formatNativeMathMarkdown(unmatchedDoubleDollars)).toBe(unmatchedDoubleDollars);
+
+  const unmatchedBracketsWithTailClose = `${"\\[a".repeat(10_000)}${"x".repeat(30_000)}\\]`;
+  expect(formatNativeMathMarkdown(unmatchedBracketsWithTailClose)).toBe(
+    unmatchedBracketsWithTailClose,
+  );
+
+  const unmatchedDollars = `$a${"x".repeat(80_000)}`;
+  expect(formatNativeMathMarkdown(unmatchedDollars)).toBe(unmatchedDollars);
+});
+
+it("bypasses math formatting above the 120KB circuit breaker", () => {
+  const oversized = `${"a".repeat(120_000)} $x^2$`;
+  expect(formatNativeMathMarkdown(oversized)).toBe(oversized);
+
+  const streamState = formatNativeMathStreaming(oversized, undefined);
+  expect(streamState.lastFormatted).toBe(oversized);
+});
+
+it("matches full-document formatting when streaming incrementally across paragraphs, fences, and multiline math", () => {
+  const docs = [
+    [
+      "Intro paragraph with inline $\\alpha + \\beta = \\gamma$ and enough prose to cross the incremental prefix threshold cleanly.",
+      "Second paragraph explaining the derivation in detail so the prefix advances past completed blocks while keeping later paragraphs live.",
+      "\\[\n\\sum_{k=1}^{n} \\frac{x_k^2}{\\sigma_k^2}\n\n\\leq C\n\\]",
+      "```ts\nconst price = '$x^2$';\n\nconst other = '$$y^2$$';\n```",
+      "\\[x^2 + y^2 = z^2\\]",
+      "Final plain paragraph without further equations, plus a literal price $100.\n\n\nExtra spacing after blank lines.",
+    ].join("\n\n"),
+    [
+      "Plain opening paragraph without math delimiters that is long enough to exceed the incremental prefix threshold on its own before equations appear.",
+      "Second plain paragraph still without math so prefix freezing runs prior to seeing any delimiters.",
+      "Then math arrives: $f(x) = \\sqrt{x^2 + 1}$ and $$E = mc^2$$.",
+      "- List item with `inline $code$`\n\n    $a_1 + a_2$",
+      "Closing top-level paragraph.",
+    ].join("\n\n"),
+  ];
+
+  for (const doc of docs) {
+    let state: NativeMathStreamState | undefined;
+    for (let end = 1; end <= doc.length; end += 17) {
+      const chunk = doc.slice(0, end);
+      state = formatNativeMathStreaming(chunk, state);
+      expect(state.lastFormatted).toBe(formatNativeMathMarkdown(chunk));
+    }
+    state = formatNativeMathStreaming(doc, state);
+    expect(state.lastFormatted).toBe(formatNativeMathMarkdown(doc));
+    expect(state.rawPrefix.length).toBeGreaterThan(0);
+  }
 });

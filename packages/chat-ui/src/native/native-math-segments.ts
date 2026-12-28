@@ -76,7 +76,7 @@ function parseListMarker(
   return { contentCol, afterCol, afterIndex: j };
 }
 
-function stripQuotePrefixes(rawLine: string): { index: number; depth: number } {
+export function stripQuotePrefixes(rawLine: string): { index: number; depth: number } {
   let i = 0;
   let depth = 0;
   // Strip nested blockquote prefixes linearly without nested regex quantifiers.
@@ -90,6 +90,29 @@ function stripQuotePrefixes(rawLine: string): { index: number; depth: number } {
     i = j;
   }
   return { index: i, depth };
+}
+
+/** Matches optional leading blockquote markers and inline whitespace in a slice linearly. */
+export function matchLineQuotePrefix(
+  str: string,
+  lineStart: number,
+  end: number,
+): { atLineStart: boolean; quotePrefix: string } {
+  let i = lineStart;
+  while (i < end && (str[i] === " " || str[i] === "\t")) i++;
+  if (i === end) return { atLineStart: true, quotePrefix: "" };
+  let quoteEnd = -1;
+  while (i < end && str[i] === ">") {
+    i++;
+    if (i < end && (str[i] === " " || str[i] === "\t")) i++;
+    quoteEnd = i;
+  }
+  while (i < end && (str[i] === " " || str[i] === "\t")) i++;
+  if (i !== end) return { atLineStart: false, quotePrefix: "" };
+  return {
+    atLineStart: true,
+    quotePrefix: quoteEnd === -1 ? "" : str.slice(lineStart, quoteEnd),
+  };
 }
 
 function matchFenceLine(
@@ -116,8 +139,28 @@ function matchFenceLine(
   return { marker, len, info: rawLine.slice(end), quoteDepth };
 }
 
-export function splitCodeAndProse(text: string): Segment[] {
-  const lines = text.split(/(?<=\n)/);
+type SplitCodeResult = {
+  segments: Segment[];
+  hasOpenFence: boolean;
+  hasUnmatchedBacktick: boolean;
+};
+
+export function splitCodeAndProseDetailed(text: string): SplitCodeResult {
+  if (!text) return { segments: [], hasOpenFence: false, hasUnmatchedBacktick: false };
+  // CommonMark fenced, indented, and inline code all require at least one of these markers.
+  if (
+    !text.includes("`") &&
+    !text.includes("~") &&
+    !text.includes("    ") &&
+    !text.includes("\t")
+  ) {
+    return {
+      segments: [{ type: "prose", value: text }],
+      hasOpenFence: false,
+      hasUnmatchedBacktick: false,
+    };
+  }
+
   const blocks: Segment[] = [];
   let proseBuf = "";
   let codeBuf = "";
@@ -140,8 +183,17 @@ export function splitCodeAndProse(text: string): Segment[] {
     }
   };
 
-  for (const line of lines) {
-    const rawLine = line.replace(/\r?\n$/, "");
+  let linePos = 0;
+  while (linePos < text.length) {
+    const nl = text.indexOf("\n", linePos);
+    const nextPos = nl === -1 ? text.length : nl + 1;
+    const line = text.slice(linePos, nextPos);
+    linePos = nextPos;
+
+    let rawEnd = line.length;
+    if (rawEnd > 0 && line[rawEnd - 1] === "\n") rawEnd--;
+    if (rawEnd > 0 && line[rawEnd - 1] === "\r") rawEnd--;
+    const rawLine = rawEnd === line.length ? line : line.slice(0, rawEnd);
     const { col, index } = leadingIndent(rawLine);
     const isBlank = index === rawLine.length;
 
@@ -244,12 +296,14 @@ export function splitCodeAndProse(text: string): Segment[] {
     proseBuf += line;
     prevBlankOrCode = false;
   }
+  const hasOpenFence = openFence !== null;
   if (openFence || inIndentedCode) flushCode();
   flushProse();
 
   const out: Segment[] = [];
+  let hasUnmatchedBacktick = false;
   for (const blk of blocks) {
-    if (blk.type === "code") {
+    if (blk.type === "code" || !blk.value.includes("`")) {
       out.push(blk);
       continue;
     }
@@ -258,41 +312,45 @@ export function splitCodeAndProse(text: string): Segment[] {
     let segStart = 0;
     const unmatchedTickLens = new Set<number>();
     while (i < s.length) {
-      if (s[i] === "`" && !isEscaped(s, i)) {
-        let tickEnd = i;
-        while (tickEnd < s.length && s[tickEnd] === "`") tickEnd++;
-        const tickLen = tickEnd - i;
-        let closeIdx = -1;
-        if (!unmatchedTickLens.has(tickLen)) {
-          const delim = "`".repeat(tickLen);
-          let search = tickEnd;
-          while (search < s.length) {
-            const found = s.indexOf(delim, search);
-            if (found === -1) break;
-            const beforeOk = found === 0 || s[found - 1] !== "`";
-            const afterOk = found + tickLen >= s.length || s[found + tickLen] !== "`";
-            if (beforeOk && afterOk) {
-              closeIdx = found;
-              break;
-            }
-            search = found + tickLen;
-            while (search < s.length && s[search] === "`") search++;
-          }
-          if (closeIdx === -1) unmatchedTickLens.add(tickLen);
-        }
-        if (closeIdx !== -1) {
-          if (i > segStart) out.push({ type: "prose", value: s.slice(segStart, i) });
-          out.push({ type: "code", value: s.slice(i, closeIdx + tickLen) });
-          i = closeIdx + tickLen;
-          segStart = i;
-          continue;
-        }
-        i = tickEnd;
+      const nextTick = s.indexOf("`", i);
+      if (nextTick === -1) break;
+      i = nextTick;
+      if (isEscaped(s, i)) {
+        i++;
         continue;
       }
-      i++;
+      let tickEnd = i;
+      while (tickEnd < s.length && s[tickEnd] === "`") tickEnd++;
+      const tickLen = tickEnd - i;
+      let closeIdx = -1;
+      if (!unmatchedTickLens.has(tickLen)) {
+        const delim = "`".repeat(tickLen);
+        let search = tickEnd;
+        while (search < s.length) {
+          const found = s.indexOf(delim, search);
+          if (found === -1) break;
+          const beforeOk = found === 0 || s[found - 1] !== "`";
+          const afterOk = found + tickLen >= s.length || s[found + tickLen] !== "`";
+          if (beforeOk && afterOk) {
+            closeIdx = found;
+            break;
+          }
+          search = found + tickLen;
+          while (search < s.length && s[search] === "`") search++;
+        }
+        if (closeIdx === -1) unmatchedTickLens.add(tickLen);
+      }
+      if (closeIdx !== -1) {
+        if (i > segStart) out.push({ type: "prose", value: s.slice(segStart, i) });
+        out.push({ type: "code", value: s.slice(i, closeIdx + tickLen) });
+        i = closeIdx + tickLen;
+        segStart = i;
+        continue;
+      }
+      hasUnmatchedBacktick = true;
+      i = tickEnd;
     }
     if (segStart < s.length) out.push({ type: "prose", value: s.slice(segStart) });
   }
-  return out;
+  return { segments: out, hasOpenFence, hasUnmatchedBacktick };
 }
