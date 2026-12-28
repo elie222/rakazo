@@ -9,7 +9,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   notifications: { subscribe: vi.fn() },
@@ -111,6 +111,7 @@ let client: QueryClient;
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   api.notifications.subscribe.mockReset().mockResolvedValue({
@@ -224,8 +225,6 @@ function conversationsStopAnswering() {
 const labelsSent = () => api.mail.labels.setOnThread.mock.calls.map(([input]) => input.labelIds);
 
 it("shows mail dates and times in the app's language", async () => {
-  const locale = i18n.locale;
-  onTestFinished(() => i18n.activate(locale));
   i18n.loadAndActivate({ locale: "es", messages: {} });
   const today = new Date();
   today.setHours(15, 5);

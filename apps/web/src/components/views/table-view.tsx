@@ -30,7 +30,7 @@ export function CollectionTableView({
   filtered?: boolean;
   emptyAction?: ReactNode;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const visibleFields = fields.filter((field) => field.type !== "relation");
   const primaryField = visibleFields.find((f) => f.primary) ?? visibleFields[0];
   const secondaryFields = visibleFields.filter((f) => f.id !== primaryField?.id).slice(0, 6);
@@ -79,8 +79,13 @@ export function CollectionTableView({
         <TableBody>
           {records.map((record) => {
             const title = primaryField
-              ? formatFieldValue(primaryField, record.values[primaryField.id], t`Yes`, t`No`) ||
-                t`Untitled`
+              ? formatFieldValue(
+                  primaryField,
+                  record.values[primaryField.id],
+                  t`Yes`,
+                  t`No`,
+                  i18n.locale,
+                ) || t`Untitled`
               : collectionRecordTitle(visibleFields, record, t`Untitled`);
             return (
               <TableRow
@@ -101,13 +106,13 @@ export function CollectionTableView({
                     key={field.id}
                     className="max-w-xs truncate px-4 py-2.5 text-muted-foreground"
                   >
-                    {formatFieldValue(field, record.values[field.id], t`Yes`, t`No`)}
+                    {formatFieldValue(field, record.values[field.id], t`Yes`, t`No`, i18n.locale)}
                   </TableCell>
                 ))}
                 {hasDatedRecords ? (
                   <TableCell className="px-4 py-2.5 text-body-sm tabular-nums text-muted-foreground">
                     {record.startsAt
-                      ? new Date(record.startsAt).toLocaleDateString(undefined, {
+                      ? i18n.date(record.startsAt, {
                           month: "short",
                           day: "numeric",
                         })

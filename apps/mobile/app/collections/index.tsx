@@ -26,6 +26,7 @@ import { Chevron } from "../../components/ui/row-accessories";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { CreateListSheet, RecordSheet } from "../../lib/collections/crm-sheets";
+import { useDateLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
@@ -38,6 +39,7 @@ const lastCollectionIdBySpace = new Map<string, string>();
 export default function CollectionsScreen() {
   useBackToSettings();
   const { t } = useLingui();
+  const dateLocale = useDateLocale();
   const { collectionId } = useLocalSearchParams<{ collectionId?: string }>();
   const styles = useThemedStyles(createStyles);
   const sideInsets = useSideInsets();
@@ -327,7 +329,7 @@ export default function CollectionsScreen() {
         renderItem={({ item }) => {
           const title = collectionRecordTitle(activeCollection.fields, item, untitled);
           const secondary = summaryField
-            ? formatFieldValue(summaryField, item.values[summaryField.id], yes, no)
+            ? formatFieldValue(summaryField, item.values[summaryField.id], yes, no, dateLocale)
             : "";
           return (
             <Pressable

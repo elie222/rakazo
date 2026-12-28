@@ -165,6 +165,7 @@ async function waitForElement<T extends Element>(find: () => T | null | undefine
 }
 
 beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   vi.clearAllMocks();
   window.localStorage.clear();
   api.notifications.subscribe.mockReturnValue(
@@ -514,8 +515,6 @@ it("shows a date saved with a time in the record edit form as the viewer's day",
 });
 
 it("shows an open record's dates in the app's language", async () => {
-  const locale = i18n.locale;
-  onTestFinished(() => i18n.activate(locale));
   i18n.loadAndActivate({ locale: "de", messages: {} });
   api.collections.list.mockResolvedValue([
     {

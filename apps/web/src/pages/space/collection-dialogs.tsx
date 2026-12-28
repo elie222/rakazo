@@ -335,7 +335,7 @@ export function RecordDetailSheet({
   onChanged: () => void;
   onNavigateRecord: (collectionId: string, recordId: string) => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const queries = useSpaceQueries();
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -428,7 +428,13 @@ export function RecordDetailSheet({
             <div className="flex flex-col gap-5">
               <dl className="divide-y divide-border rounded-xl border border-border bg-card">
                 {displayFields.map((field) => {
-                  const formatted = formatFieldValue(field, record.values[field.id], t`Yes`, t`No`);
+                  const formatted = formatFieldValue(
+                    field,
+                    record.values[field.id],
+                    t`Yes`,
+                    t`No`,
+                    i18n.locale,
+                  );
                   return (
                     <div
                       key={field.id}
@@ -447,7 +453,7 @@ export function RecordDetailSheet({
                       <Trans>Date</Trans>
                     </dt>
                     <dd className="text-body tabular-nums text-foreground">
-                      {new Date(record.startsAt).toLocaleString()}
+                      {new Date(record.startsAt).toLocaleString(i18n.locale)}
                     </dd>
                   </div>
                 ) : null}
@@ -487,7 +493,7 @@ export function RecordDetailSheet({
                       >
                         <span className="truncate text-foreground">{item.kind}</span>
                         <span className="shrink-0 tabular-nums text-muted-foreground">
-                          {new Date(item.occurredAt).toLocaleDateString()}
+                          {new Date(item.occurredAt).toLocaleDateString(i18n.locale)}
                         </span>
                       </div>
                     ))}

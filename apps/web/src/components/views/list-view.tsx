@@ -18,7 +18,7 @@ export function CollectionListView({
   filtered?: boolean;
   emptyAction?: ReactNode;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const secondaryField = fields.find((f) => !f.primary && f.type !== "relation");
 
   if (records.length === 0) {
@@ -48,7 +48,13 @@ export function CollectionListView({
         const title = source?.title ?? t`Untitled`;
         const secondary =
           secondaryField && secondaryField.id !== source?.fieldId
-            ? formatFieldValue(secondaryField, record.values[secondaryField.id], t`Yes`, t`No`)
+            ? formatFieldValue(
+                secondaryField,
+                record.values[secondaryField.id],
+                t`Yes`,
+                t`No`,
+                i18n.locale,
+              )
             : "";
         return (
           <button
@@ -62,7 +68,7 @@ export function CollectionListView({
               {secondary ? <span className="max-w-48 truncate">{secondary}</span> : null}
               {record.startsAt ? (
                 <span className="tabular-nums">
-                  {new Date(record.startsAt).toLocaleDateString(undefined, {
+                  {i18n.date(record.startsAt, {
                     month: "short",
                     day: "numeric",
                   })}

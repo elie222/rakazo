@@ -47,7 +47,7 @@ export function MailThreadList({
   archivePending: boolean;
   readPending: boolean;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
 
   if (isPending) {
     return (
@@ -166,7 +166,7 @@ export function MailThreadList({
                     </span>
                   ) : null}
                   <span className="w-16 shrink-0 text-end text-caption tabular-nums text-muted-foreground group-hover:invisible group-has-focus-visible:invisible">
-                    {formatMailTimestamp(item.lastMessageAt)}
+                    {formatMailTimestamp(item.lastMessageAt, i18n.locale)}
                   </span>
                 </>
               ) : (
@@ -204,7 +204,7 @@ export function MailThreadList({
                       </span>
                     ) : null}
                     <span className="shrink-0 text-caption tabular-nums text-muted-foreground">
-                      {formatMailTimestamp(item.lastMessageAt)}
+                      {formatMailTimestamp(item.lastMessageAt, i18n.locale)}
                     </span>
                   </div>
                   <p

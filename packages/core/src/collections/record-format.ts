@@ -44,6 +44,7 @@ export function formatFieldValue(
   value: unknown,
   yes: string,
   no: string,
+  locale?: string,
 ): string {
   if (value === undefined || value === null || value === "") return "";
   if (field.type === "boolean") return value ? yes : no;
@@ -56,7 +57,7 @@ export function formatFieldValue(
     const day = localDayOfIso(value);
     const date = day?.length === 10 ? new Date(day) : parseLocalDate(value);
     if (date) {
-      return date.toLocaleDateString(undefined, {
+      return date.toLocaleDateString(locale, {
         timeZone: day?.length === 10 ? "UTC" : undefined,
         month: "short",
         day: "numeric",
