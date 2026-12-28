@@ -5,6 +5,7 @@ import {
   textBoundary,
   truncatePlainText,
 } from "../messages/markdown-plain.js";
+import { LINK_END_PUNCTUATION } from "./link-end.js";
 import { sliceWellFormed } from "./slice-well-formed.js";
 
 /** The exact query the server receives after trimming and safely cutting the raw input. */
@@ -12,14 +13,11 @@ export function normalizeSpaceSearchQuery(query: string): string {
   return sliceWellFormed(query.trim(), SEARCH_QUERY_MAX_LENGTH);
 }
 
-// A bare link never contains CJK or typographic punctuation, or the quotes and guillemets that wrap
-// one. Ideographs, kana and hangul stay in the link: Wikipedia paths use them. A right single quote
-// stays too, since it is an apostrophe in paths such as O’Connor; linkUrl drops it when it closes a
-// left single quote before the link.
-const URL_PATTERN =
-  /https?:\/\/[^\s<>"'`\]、。〈-】（）！，：；？‘“”«»][^\s<>"'`、。〈-】（）！，：；？‘“”«»]*/gi;
-
-const URL_START = /https?:\/\/[^\s<>"'`\]、。〈-】（）！，：；？‘“”«»]/gi;
+// A right single quote stays in the link, since it is an apostrophe in paths such as O’Connor;
+// linkUrl drops it when it closes a left single quote before the link.
+const LINK_END = `\\s<>"'\`${LINK_END_PUNCTUATION}`;
+const URL_START = new RegExp(`https?://[^\\]${LINK_END}]`, "gi");
+const URL_PATTERN = new RegExp(`${URL_START.source}[^${LINK_END}]*`, "gi");
 
 const TRAILING_LINK_PUNCTUATION = /[.,;:!?]+$/;
 

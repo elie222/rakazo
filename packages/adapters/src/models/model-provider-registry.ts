@@ -22,6 +22,11 @@ import {
   KIMI_CODE_CLI_CREDENTIAL_SOURCE,
   KIMI_CODE_CLI_PROVIDER_ID,
 } from "../providers/agent-cli/kimi-code/provider-id.js";
+import { MISTRAL_VIBE_SIGN_IN_COMMAND } from "../providers/agent-cli/mistral-vibe/mistral-vibe-agent.js";
+import {
+  MISTRAL_VIBE_CLI_CREDENTIAL_SOURCE,
+  MISTRAL_VIBE_CLI_PROVIDER_ID,
+} from "../providers/agent-cli/mistral-vibe/provider-id.js";
 import {
   OPENCODE_CLI_CREDENTIAL_SOURCE,
   OPENCODE_CLI_PROVIDER_ID,
@@ -392,6 +397,15 @@ export const modelProviders = {
   },
   [KIMI_CODE_CLI_PROVIDER_ID]: {
     hostCredentials: { source: KIMI_CODE_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },
+  },
+  [MISTRAL_VIBE_CLI_PROVIDER_ID]: {
+    hostCredentials: { source: MISTRAL_VIBE_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },
+    cliConnection: {
+      displayName: "Mistral Vibe (CLI)",
+      hint: "Mistral Vibe (local CLI)",
+      billing: "Uses your local Mistral Vibe CLI sign-in and Mistral account. Rakazo does not pay.",
+      signInCommand: MISTRAL_VIBE_SIGN_IN_COMMAND,
+    },
   },
 } satisfies Record<string, ModelProviderDefinition>;
 

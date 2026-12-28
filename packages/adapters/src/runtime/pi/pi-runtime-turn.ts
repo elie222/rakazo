@@ -251,7 +251,7 @@ export async function preparePiTurn(
         await agent.prompt(prompt, images?.length ? images : undefined);
         return;
       }
-      const args = { code: script.code, save: true };
+      const args = { code: script.code };
       const savedConnectors = script.connectorTools;
       // Consume before dispatch. A model retry must never repeat a partially executed script.
       script.code = undefined;

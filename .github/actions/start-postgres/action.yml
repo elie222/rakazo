@@ -36,6 +36,7 @@ runs:
         POSTGRES_IMAGE: ${{ inputs.image }}
       run: |
         docker run -d --name ci-postgres \
+          --tmpfs /var/lib/postgresql:rw,noexec,nosuid,size=2g \
           -e POSTGRES_USER=postgres \
           -e POSTGRES_PASSWORD=postgres \
           -e POSTGRES_DB=rakazo \

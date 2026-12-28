@@ -14,7 +14,6 @@ import {
 import type { Components } from "react-markdown";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
-import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import type { PluggableList } from "unified";
 import { unified } from "unified";
@@ -39,6 +38,7 @@ import {
 import { CheckIcon, CopyIcon, GlobeIcon, ImageIcon } from "./icons";
 import type { ChatMarkdownProps, TrustedLinkSites } from "./markdown";
 import {
+  chatGfm,
   closeUnterminatedFence,
   inlineMarkdownImageSrc,
   isProseFence,
@@ -816,7 +816,7 @@ export function LinkifiedText({ parts, renderText, children, onOpenPage }: Linki
   );
 }
 
-const remarkPlugins: PluggableList = [remarkGfm, ...chatMathSyntax, remarkBreaks];
+const remarkPlugins: PluggableList = [chatGfm, ...chatMathSyntax, remarkBreaks];
 const blockParser = unified().use(remarkParse).use(remarkPlugins);
 
 export function withBlockMentions(

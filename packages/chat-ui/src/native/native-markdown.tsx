@@ -28,7 +28,7 @@ import {
 import { isMermaidFence } from "../mermaid";
 import { CodeFence, MermaidDiagramContext, MermaidFence, ProseFence } from "./code";
 import { RemoteMarkdownImage } from "./images";
-import { markBlockDirections } from "./markdown-blocks";
+import { markBlockDirections, wrapBareLinks } from "./markdown-blocks";
 import { reorderRtlTables, separateTablesFromParagraphs } from "./rtl-tables";
 import type { FenceStyles } from "./styles";
 
@@ -297,7 +297,7 @@ export function NativeMarkdown({
   const renderedMarkdown = useMemo(
     () =>
       reorderRtlTables(
-        markBlockDirections(separateTablesFromParagraphs(markdown), labels),
+        markBlockDirections(separateTablesFromParagraphs(wrapBareLinks(markdown)), labels),
         nativeLayoutRtl,
       ),
     [markdown, labels, nativeLayoutRtl],
