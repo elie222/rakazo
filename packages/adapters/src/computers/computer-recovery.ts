@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ComputerRef } from "@rakazo/adapter-kit";
+import { SandboxMemoryFullError } from "@rakazo/adapter-kit";
 import type { ComputerState } from "@rakazo/contracts";
 import { COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
 import { RELEASED_CONTROL, stoppedComputer } from "@rakazo/core";
@@ -161,6 +162,7 @@ export function failedProvision(
     unsafeStop: boolean;
     rollbackFailed: boolean;
     retainForRetry?: boolean;
+    error?: unknown;
   },
 ) {
   const { provisioned: ref, reconnecting, incomplete, damaged, unsafeStop, rollbackFailed } = input;
@@ -190,6 +192,11 @@ export function failedProvision(
     (existing.state === "stopped" || existing.state === "suspended")
   ) {
     // Rollback returned the same guest to sleep with its spent lease.
+    state = existing.state;
+  } else if (
+    input.error instanceof SandboxMemoryFullError &&
+    (existing.state === "stopped" || existing.state === "suspended")
+  ) {
     state = existing.state;
   } else if (reconnecting && !existing.restorePending && !incomplete) {
     state = "running";

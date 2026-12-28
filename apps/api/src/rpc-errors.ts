@@ -5,6 +5,7 @@ import {
   SandboxAllowanceUsedError,
   SandboxDamagedError,
   SandboxDiskTooLargeError,
+  SandboxMemoryFullError,
   SandboxProviderAccountError,
   SandboxRateLimitError,
   SandboxUnavailableError,
@@ -119,6 +120,11 @@ export function handleRpcError(
   // The computer provider account the person connected refused to start it: theirs to fix.
   if (error instanceof SandboxProviderAccountError && error.ownAccount) {
     getLogger().warn(`rpc ${path.join("/")} own computer account refused the request`);
+    throw new ORPCError("CONFLICT", { message: error.message, cause: error });
+  }
+  // Stopping another computer makes room. An outage status would show as an unreachable server.
+  if (error instanceof SandboxMemoryFullError) {
+    getLogger().warn(`rpc ${path.join("/")} no memory left to start the computer`);
     throw new ORPCError("CONFLICT", { message: error.message, cause: error });
   }
   // The computer provider did not start the computer in time, or could not be reached: an outage
