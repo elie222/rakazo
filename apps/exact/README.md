@@ -258,6 +258,10 @@ Sign out and choose **Stop server**, or quit Exact. An ordinary build without th
 still connects to existing servers. For a fixture-only check, run
 `bash tools/test-local-host.sh` and `bun exact.mjs test macos tests/local-host.test.contract`.
 
+The same bundle includes desktop menu bar chat for the active Space. In **Settings
+→ General → Menu bar chat**, hide the button or enable message previews. Previews
+start off. Switching accounts or Spaces closes the previous panel and its connection.
+
 ### Point and Ask on Mac
 
 In a private bot chat, select **Point and Ask** beside the composer and drag

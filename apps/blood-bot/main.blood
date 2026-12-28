@@ -14,6 +14,7 @@ priv struct State {
     host:Hosting=Hosting {}
     mail_drafts:Map<str,MailDraft>=Map.new()
     reading:Reading=Reading {}, last_spoken:str="", focused:bool=false
+    quick:MenuChat=MenuChat {}
     calls:Calls=Calls {}
     call:LiveCall=LiveCall {}, chat_id:str=""
     dictation:Dictation=Dictation {}, voice_policy:std.json.Value=.Null
@@ -21,6 +22,7 @@ priv struct State {
     approval_modes:std.json.Value = .Null
     meeting_labels:std.json.Value=.Null
     builtin_tools:std.json.Value = .Null, open_path:str=""
+    recovery:Recovery=Recovery {}
     access:Access=Access {}, origin:str="", server_input:str=""
     cloud:bool=false, code:bool=false, signing:bool=false, checking:bool=false
     rail_offset:f32=0.0, rail_max:f32=0.0, rail_until:u64=0, rail_from:f32=0.0, rail_delta:f32=0.0
@@ -129,6 +131,12 @@ priv fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         "server-input" => s.server_input=m.label.clone()
         "signup-name" => s.access.name=m.label.clone()
         "email" => s.email = m.label.clone()
+        "email-link" => {
+            if !s.signing && (s.recovery.step=="verify" || s.recovery.step=="reset") {
+                s.recovery.link=if m.label.len()>12288 {""} else {edit_password(s.recovery.link,m.label)}
+            }
+        }
+        "confirm" => {if !s.signing && s.recovery.step=="password" {s.recovery.confirm=edit_password(s.recovery.confirm,m.label)}}
         "password" => s.password = edit_password(s.password, m.label)
         "name" => s.name = m.label.clone()
         "query" => s.query = m.label.clone()
@@ -177,7 +185,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     defer sh.close()
     let _ = sh.set_min_size(760.0, 540.0)
     let cfg = http.ClientReactorConfig.default().with_allow_http(!cloud).with_allow_private_ips(!cloud)
-    let s = State {cloud}
+    let s = State {cloud,origin:if cloud {""} else {base.clone()}}
     if cloud {s.host.bundle=host_bundle(bundle)}
     if !cloud {read_access(mut s)}
     let resources = std.sys.Env.var("BLOOD_BOT_ASSETS") ?? "$bundle/Contents/Resources"
@@ -226,6 +234,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     let pickers=Vec.new_linear<RegionPicker>()
     let region_texture=ui.ImageId.none()
     let times=Vec.new_linear<TimeJob>()
+    let menus=Vec.new_linear<CallPipe>()
     let pipes=Vec.new_linear<CallPipe>()
     let speech=Vec.new_linear<SpeechChild>()
     let web=Vec.new_linear<CloudCall>()
@@ -245,7 +254,8 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         if !sh.poll_inputs_with(wait, mut into, mut w, mut s, ui.OutlineText {}, draw, on) { break }
         s.now = std.sys.Clock.now()
         let focus = sh.panel_has_key_focus()
-        if focus && !s.focused { s.pending.push(Event { action: "focus", value: "", status: 0 }) }
+        let gained_focus=focus && !s.focused
+        if gained_focus { s.pending.push(Event { action: "focus", value: "", status: 0 }) }
         if focus { renew_control(mut s) }
         s.focused=focus
         let i = s.timers.len()
@@ -297,6 +307,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         if region_pump(mut s,mut pickers,mut sh,mut region_texture) {changed=true}
         if routine_time_pump(mut s,mut times) {changed=true}
         if driver_reading(mut s,mut speakers) {changed=true}
+        if menu_chat_pump(mut s,mut menus,base,token,gained_focus) {changed=true}
         if driver_call(mut s,mut pipes,base,token) {changed=true}
         if driver_speech(mut s,mut speech) {changed=true}
         if page_windows(mut s,mut windows) {changed=true}
@@ -375,6 +386,7 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     for c in move hosts {host_shutdown(move c)}
     for c in move speakers {c.child.abort()}
     for job in move times {job.child.abort()}
+    for c in move menus {c.child.close_stdin();c.child.abort()}
     for c in move pipes {c.child.abort()}
     for c in move speech {c.child.abort()}
     for c in move windows {c.child.abort()}

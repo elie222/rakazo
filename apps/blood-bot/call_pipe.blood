@@ -2,7 +2,7 @@ namespace bloodbot
 
 priv struct CallPipe { child:std.sys.IoChild, session:u64, device:bool, line:Vec<u8>=[], ending:u64=0 }
 
-priv fn call_launch(session:u64,device:bool)->Option<CallPipe> needs {std.sys.Process,std.sys.Fs} {
+priv fn call_launch(session:u64,device:bool,script_name:str)->Option<CallPipe> needs {std.sys.Process,std.sys.Fs} {
     let executable=std.sys.Process.self_path() ?? {return .None}
     if !executable.starts_with("/") || !executable.ends_with(".app/Contents/MacOS/BloodBot") {return .None}
     let folder=std.path.parent(executable) ?? {return .None}
@@ -13,7 +13,7 @@ priv fn call_launch(session:u64,device:bool)->Option<CallPipe> needs {std.sys.Pr
     let cmd=std.sys.command(helper)
     cmd.env=.Some([])
     if !device {
-        let script="$contents/Resources/live-call.cjs"
+        let script="$contents/Resources/$script_name"
         let js=std.sys.Fs.lstat(script) ?? {return .None}
         if !(js.kind is .File) {return .None}
         std.sys.arg(mut cmd,script)
@@ -110,7 +110,7 @@ priv fn call_pump(mut s:State,mut pipes:Vec<CallPipe>,base:str,token:str)->bool 
         let audio=s.call.stage=="device"
         let origin=if s.cloud {s.origin.clone()} else {base.clone()}
         if token.is_empty() || origin.is_empty() || server_origin(origin)!=origin {return call_error(mut s)}
-        let .Some(c)=call_launch(s.call.session,audio) else {if s.call.turn.available {return turn_offer(mut s)};return call_finish(mut s,"Live calls are unavailable in this build.")}
+        let .Some(c)=call_launch(s.call.session,audio,"live-call.cjs") else {if s.call.turn.available {return turn_offer(mut s)};return call_finish(mut s,"Live calls are unavailable in this build.")}
         // The bearer is written once to a private pipe, never stored in the view or command line.
         let locale=field(s.settings.me,"locale")
         let start=if audio {"start"} else {bridge_start(s.call,origin,token,locale)}

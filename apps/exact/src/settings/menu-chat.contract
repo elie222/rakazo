@@ -1,0 +1,35 @@
+use Reply from "../shapes.contract"
+use SettingsSection, SettingsError, SwitchRow, ActionRow from "../ui/settings.contract"
+
+shape MenuOpen
+  ticket: string
+  bot: string
+
+shape MenuPreferences
+  available: bool
+  enabled: bool
+  previews: bool
+  failed: bool
+
+component MenuChatSettings
+  resource menu = menuPreferences() as shape MenuPreferences else empty()
+  mutation saved as shape Reply refreshes menu
+  derive busy = not current(menu) or pending(saved)
+  action toggle(on: bool)
+    send saved = configureMenu(on, menu.previews)
+  action previews(on: bool)
+    send saved = configureMenu(menu.enabled, on)
+  action retry
+    send saved = configureMenu(true, menu.previews)
+  view
+    if menu.available
+      SettingsSection(title="Menu bar chat")
+        SwitchRow(label="Show in the menu bar", first=true, checked=menu.enabled, enabled=(not busy),
+          native=false, toggle=toggle, testId="menu-chat-enabled")
+        if menu.enabled
+          SwitchRow(label="Show message previews", first=false, checked=menu.previews, enabled=(not busy),
+            native=false, toggle=previews, testId="menu-chat-previews")
+        if menu.failed
+          ActionRow(label="Retry menu bar chat", first=false, destructive=false, busy=busy, press=retry, testId="menu-chat-retry")
+      if menu.failed
+        SettingsError(message="Couldn’t start menu bar chat.", testId="menu-chat-error")

@@ -24,6 +24,11 @@ priv fn host_bundle(bundle:str)->str needs {std.sys.Fs,std.sys.Process} {
         let info=std.sys.Fs.lstat(file) ?? {return ""}
         if !(info.kind is .File) {return ""}
     }
+    verified_native_bundle(bundle)
+}
+
+priv fn verified_native_bundle(bundle:str)->str needs {std.sys.Process} {
+    if bundle.is_empty() {return ""}
     let uname=std.sys.command("/usr/bin/uname")
     uname.env=.Some([])
     std.sys.arg(mut uname,"-rm")
@@ -104,7 +109,7 @@ priv fn host_reply(mut s:State,answer:std.json.Value)->bool {
         if status!="registered" && status!="verify-email" {return false}
         s.access.creating=false
         s.access.name=""
-        s.host.notice=if status=="registered" {"Account created. Sign in to continue."} else {"Verify your email before signing in."}
+        if status=="verify-email" {verification_prompt(mut s)} else {s.host.notice="Account created. Sign in to continue."}
         return true
     }
     false

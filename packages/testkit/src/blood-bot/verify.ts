@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -18,6 +17,7 @@ import { measureReopens, sampleClient } from "./benchmark.js";
 import { verifyChatDetails } from "./chat-details.js";
 import { demoSteps, post, requests, seedWorkspace } from "./demo.js";
 import { verifyDictation } from "./dictation.js";
+import { verifyRecovery } from "./recovery.js";
 import { verifyRegion } from "./region.js";
 import { verifyRoutineEdit } from "./routine-edit.js";
 import { emptyFrame, saveFrame, writeGallery } from "./screenshots.js";
@@ -39,15 +39,18 @@ export async function verify(
   assertComplete: () => void,
   prisma: import("@rakazo/db").PrismaClient,
   mailbox?: MailEmulator,
+  recovery?: import("@rakazo/adapters").EmailEmulator,
 ) {
   const showcase = process.argv.includes("--showcase") ? prisma : undefined;
   const dir = resolve("test-report/blood-bot", new Date().toISOString().replaceAll(":", "-"));
   await mkdir(dir, { recursive: true });
   const fixture = resolve(dir, "packing-list.txt");
   await writeFile(fixture, "Water, map, light jacket.\n");
-  const bots = await rpc<{ id: string; name: string }[]>(apiUrl, headers, "bots/list");
+  const bots = recovery
+    ? []
+    : await rpc<{ id: string; name: string }[]>(apiUrl, headers, "bots/list");
   const scout = bots.find((bot) => bot.name === "Scout");
-  assert(scout || mailbox || showcase);
+  assert(recovery || scout || mailbox || showcase);
   const botId = scout?.id ?? "";
   const snapshot = () =>
     rpc<{
@@ -80,7 +83,7 @@ export async function verify(
       }
     },
   });
-  const chooseServer = process.argv.includes("--choose-server");
+  const chooseServer = !!recovery || process.argv.includes("--choose-server");
   const start = performance.now();
   const child = spawn("apps/blood-bot/build/Verify.app/Contents/MacOS/BloodBot", [], {
     env: {
@@ -170,7 +173,10 @@ export async function verify(
       mode("--region") ||
       mode("--side-chat")
     ) {
-      if (mode("--routine-edit")) {
+      if (recovery) {
+        pointer = true;
+        await verifyRecovery(access, apiUrl, recovery);
+      } else if (mode("--routine-edit")) {
         pointer = true;
         await verifyRoutineEdit(access, apiUrl, headers, botId);
       } else if (mode("--region")) {

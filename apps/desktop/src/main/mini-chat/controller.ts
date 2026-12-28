@@ -12,8 +12,8 @@ import {
   sliceWellFormed,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
-import type { MiniChatPipe } from "./helper.js";
 import { miniChatError, miniChatLabels } from "./labels.js";
+import type { MiniChatPipe } from "./panel.js";
 import { loadMessageImage, loadPhoto } from "./photos.js";
 import type { MenuAnchor, MiniChatAction, MiniChatUpdate } from "./protocol.js";
 import { miniChatAction, miniChatUpdate } from "./protocol.js";
@@ -25,6 +25,7 @@ import { followMiniChat, miniChatPages } from "./thread.js";
 type Options = {
   origin: string;
   spaceId: string | null;
+  expectedUserId?: string;
   fetch: Parameters<typeof createMiniRpc>[1];
   anchor: () => MenuAnchor | undefined;
   reveal: (botId: string) => void;
@@ -40,7 +41,12 @@ export function createMiniChat(options: Options) {
   const session = randomUUID();
   const lifetime = new AbortController();
   const { signal } = lifetime;
-  const initial = createMiniRpc(options.origin, options.fetch, options.spaceId);
+  const initial = createMiniRpc(
+    options.origin,
+    options.fetch,
+    options.spaceId,
+    options.expectedUserId,
+  );
   let account: ReturnType<typeof bindAccount> | undefined;
   let paused = false;
   const dirty = new Set<"roster" | "preferences">();
@@ -70,6 +76,7 @@ export function createMiniChat(options: Options) {
     if (
       !me.userId ||
       !me.spaceId ||
+      (options.expectedUserId && me.userId !== options.expectedUserId) ||
       (expectedSpace && me.spaceId !== expectedSpace) ||
       (account && account.scope.userId !== me.userId)
     ) {

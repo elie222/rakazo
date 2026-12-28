@@ -63,7 +63,7 @@ component ListRecords
     selected = ""
   action retryDetails
     refresh details
-  resource records = listRecords(spaceId, listId) with revision as shape RecordList else empty()
+  resource records = listRecords(spaceId, listId, focusId) with revision as shape RecordList else empty()
   state configuring = ""
   action configure
     configuring = `${spaceId}:${listId}`
@@ -79,6 +79,7 @@ component ListRecords
   derive editing = owner == `${spaceId}:${listId}`
   mutation saved as shape Reply refreshes records then afterSave
   derive busy = pending(saved)
+  derive found = records.items.map(r => r.id).includes(focusId)
   derive available = current(records) and records.writable and (record == "" or records.items.map(r => r.id).includes(record))
   derive canSave = available and not busy and editing and (record == "" or draft.filter(d => d.changed).length > 0)
   derive error = match saved { case some(r) => r.error, case none => "" }
@@ -174,11 +175,11 @@ component ListRecords
             SettingsButton(label="Fields", kind="secondary", enabled=(not busy), press=configure, testId="list-fields")
           if not focused and records.writable and records.fields.length > 0
             SettingsButton(label="New record", kind="primary", enabled=(not busy), press=begin("", records.blank), testId="record-new")
-        if focused and not records.items.map(r => r.id).includes(focusId)
+        if focused and not found
           text "This record is unavailable." role="status" color="muted-foreground"
         else if records.items.length == 0
           text "No records yet." role="status" color="muted-foreground"
-        for item in records.items.filter(r => not focused or r.id == focusId) key=item.id
+        for item in records.items key=item.id
           SettingsSection(title="")
             column gap=6 padding="10px 16px"
               row align-items="center" gap=8
@@ -189,7 +190,7 @@ component ListRecords
                   SettingsButton(label="Edit", kind="secondary", enabled=(not busy), press=begin(item.id, item.values), testId=`record-edit-${item.id}`)
               if item.body != ""
                 text item.body white-space="pre-wrap" overflow-wrap="break-word" testId=`workspace-detail-${item.id}`
-        if focused and records.items.map(r => r.id).includes(focusId)
+        if focused and found
           if failed(details)
             SettingsError(message="Could not load record details.", testId="record-context-error")
             SettingsButton(label="Retry", kind="secondary", enabled=true, press=retryDetails, testId="record-context-retry")
