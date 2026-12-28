@@ -17,6 +17,7 @@ import {
   catalogEntries,
   catalogGroupLabel,
   DIRECT_TOOL_LIMIT,
+  deferredCatalogTools,
   executeLazyCatalogControl,
   isLazyCatalogControlRoute,
   lazyCatalogTools,
@@ -240,14 +241,26 @@ export function composioAccountTools(
   }
 
   async function discoverTools(context: AdapterContext) {
+    if (context.mcpDiscovery && !context.pinnedWatch) {
+      if (!scopedAccounts(context).length) return [];
+      return accountSearchNames(
+        deferredCatalogTools(
+          catalogToolPrefix("composio"),
+          "composio",
+          "app",
+          context.mcpDiscovery === "resume" ? await tools(context) : undefined,
+        ),
+      );
+    }
     const available = await tools(context);
     if (available.length <= DIRECT_TOOL_LIMIT) return available;
-    return lazyCatalogTools(
-      catalogToolPrefix("composio"),
-      "composio",
-      "app",
-      catalogEntries(available),
-    ).map((tool) =>
+    return accountSearchNames(
+      lazyCatalogTools(catalogToolPrefix("composio"), "composio", "app", catalogEntries(available)),
+    );
+  }
+
+  function accountSearchNames(catalog: ConnectorTool[]) {
+    return catalog.map((tool) =>
       tool.route?.toolName === CATALOG_SEARCH
         ? {
             ...tool,

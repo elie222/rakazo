@@ -30,6 +30,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       compose: ${{ steps.areas.outputs.compose }}
+      database_models: ${{ steps.areas.outputs.database_models }}
       computer_lifecycle: ${{ steps.areas.outputs.computer_lifecycle }}
       web: ${{ steps.areas.outputs.web }}
       www: ${{ steps.areas.outputs.www }}
@@ -42,6 +43,8 @@ jobs:
           filter: blob:none
           sparse-checkout: .github
       - id: areas
+        env:
+          HEAD_REF: ${{ github.head_ref }}
         run: bash .github/scripts/changed-areas.sh >> "$GITHUB_OUTPUT"
 
   # A marketing-site or docs change builds only the site.
@@ -143,6 +146,8 @@ jobs:
           node "$policy/scripts/checks/pr-metadata.mjs" --size-only
       - id: areas
         if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
         run: bash .github/scripts/changed-areas.sh >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-workspace
         with:
@@ -222,6 +227,8 @@ jobs:
           fetch-depth: 2
       - id: areas
         if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
         run: bash .github/scripts/changed-areas.sh >> "$GITHUB_OUTPUT"
       - id: unit
         env:
@@ -285,6 +292,8 @@ jobs:
           fetch-depth: 2
       - id: areas
         if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
         run: bash .github/scripts/changed-areas.sh >> "$GITHUB_OUTPUT"
       - id: unit
         env:
@@ -339,10 +348,10 @@ jobs:
           test "${{ needs.unit-tests-shard.result }}" = success &&
           test "${{ needs.unit-tests-processes.result }}" = success
 
-  # Main runs Postgres journeys before deployment.
+  # Main runs Postgres journeys before deployment, and so does a release pull request.
   test-integration-shard:
     name: Postgres journeys (${{ matrix.shard }}/4)
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/v')
     runs-on: ${{ inputs.runner }}
     strategy:
       fail-fast: false
@@ -368,27 +377,35 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     env:
-      # Main already ran the full suite. On a PR, fail open to running the focused
-      # suite if classifying the diff failed.
-      CHECK_COMPUTER: ${{ github.event_name == 'pull_request' && needs.changes.outputs.computer_lifecycle != 'false' }}
+      # Reuse one database when a PR needs both focused suites.
+      CHECK_DATABASE: ${{ needs.test-integration-shard.result == 'skipped' && (needs.changes.outputs.computer_lifecycle != 'false' || needs.changes.outputs.database_models != 'false') }}
+      CHECK_COMPUTER: ${{ needs.changes.outputs.computer_lifecycle != 'false' }}
+      CHECK_MODELS: ${{ needs.changes.outputs.database_models != 'false' }}
     steps:
       - run: >-
           test "${{ needs.test-integration-shard.result }}" = success ||
           test "${{ github.event_name }}/${{ needs.test-integration-shard.result }}" = pull_request/skipped
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        if: env.CHECK_COMPUTER == 'true'
+        if: env.CHECK_DATABASE == 'true'
         with:
           persist-credentials: false
       - uses: ./.github/actions/start-postgres
-        if: env.CHECK_COMPUTER == 'true'
+        if: env.CHECK_DATABASE == 'true'
       - uses: ./.github/actions/setup-workspace
-        if: env.CHECK_COMPUTER == 'true'
-      - name: Test computer lifecycle against PostgreSQL
-        if: env.CHECK_COMPUTER == 'true'
+        if: env.CHECK_DATABASE == 'true'
+      - name: Run focused PostgreSQL tests
+        if: env.CHECK_DATABASE == 'true'
         run: |
           bash .github/actions/start-postgres/wait.sh
-          pnpm test:integration --spec=/computers/computer- --spec=/run-drain.postgres.test.ts
+          specs=()
+          if [[ "$CHECK_COMPUTER" == true ]]; then
+            specs+=(--spec=/computers/computer- --spec=/run-drain.postgres.test.ts)
+          fi
+          if [[ "$CHECK_MODELS" == true ]]; then
+            specs+=(--spec=apps/api/src/account/ai-decisions.postgres.test.ts --spec=/run-wakeup.postgres.test.ts)
+          fi
+          pnpm test:integration "${specs[@]}"
 
   test-postgres-upgrade:
     name: Postgres upgrade

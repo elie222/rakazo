@@ -90,11 +90,13 @@ export const toolPermissionSources: Pick<
     try {
       const effective = await rpc(store, "approvalRules/effective", {}, { space: spaceId });
       const rules = appToolRules(effective.rules);
-      const choices = appToolPermissionChoices(effective.mode).map(({ permission, disabled }) => ({
-        key: permission,
-        title: PERMISSION_TITLES[permission],
-        off: disabled,
-      }));
+      const choices = appToolPermissionChoices(effective.mode, effective.awayMode).map(
+        ({ permission, disabled }) => ({
+          key: permission,
+          title: PERMISSION_TITLES[permission],
+          off: disabled,
+        }),
+      );
       const shown = (list: typeof catalog.reads) =>
         list.map((tool) => ({
           ...tool,

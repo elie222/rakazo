@@ -68,14 +68,17 @@ describe("createJobReconciler", () => {
       throw new Error("queue unavailable");
     });
     const reconcileRoutineRetryNotices = vi.fn(async () => undefined);
+    const reconcileAbandonedWorkers = vi.fn(async () => undefined);
     await createJobReconciler({
       prisma,
       jobs,
       reconcileRoutineRetryNotices,
+      reconcileAbandonedWorkers,
       reconcileCloudAgents,
       reconcileComputerUpdates,
     }).reconcileOnce();
     expect(reconcileRoutineRetryNotices).toHaveBeenCalledOnce();
+    expect(reconcileAbandonedWorkers).toHaveBeenCalledOnce();
     expect(reconcileCloudAgents).toHaveBeenCalledOnce();
     expect(reconcileComputerUpdates).toHaveBeenCalledOnce();
     expect(prisma.run.findMany).toHaveBeenCalled();

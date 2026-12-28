@@ -51,6 +51,8 @@ component ComputerPreview
     handBack: action
     spaceId: string
     active: bool
+  inject
+    dialogScope: string
   resource computer = computer(botId, spaceId) with revision as shape Computer else empty()
   state targetRunning = false
   state live = false
@@ -90,7 +92,7 @@ component ComputerPreview
     if mayRepair
       repaired = none
       repairTarget = ComputerRepairTarget(computerId=computer.computerId, botId=botId, spaceId=spaceId, action=computer.repair, state=computer.state)
-      showModal("computer-repair-dialog")
+      showModal(`computer-repair-dialog-${dialogScope}`)
   action confirmRepair
     if mayRepair and repairTarget.botId == botId and repairTarget.spaceId == spaceId and repairTarget.action == computer.repair and repairTarget.state == computer.state and repairTarget.computerId == computer.computerId
       send repaired = repairComputer(repairTarget.botId, repairTarget.spaceId, repairTarget.action, repairTarget.state, repairTarget.computerId)
@@ -173,11 +175,11 @@ component ComputerPreview
           SmallButton(label="Retry", height=26, inset=12, font="-exact-subheadline", fill="background",
             busy=pending(repairProgress), press=reload, testId="computer-repair-retry")
     if expanded and active
-      dialog id="computer-repair-dialog" role="alertdialog" aria-label=(repairTarget.action == "recover" ? "Recover computer?" : "Reset computer?")
+      dialog id=`computer-repair-dialog-${dialogScope}` role="alertdialog" aria-label=(repairTarget.action == "recover" ? "Recover computer?" : "Reset computer?")
         text (repairTarget.action == "recover" ? "This restores the last saved workspace. Unsaved work may be lost." : "This restores the last saved workspace. Unsaved work is lost.")
-        button press=confirmRepair disabled=(not mayRepair) destructive=true commandfor="computer-repair-dialog" command="close" testId="computer-repair-confirm"
+        button press=confirmRepair disabled=(not mayRepair) destructive=true commandfor=`computer-repair-dialog-${dialogScope}` command="close" testId="computer-repair-confirm"
           text (repairTarget.action == "recover" ? "Recover" : "Reset")
-        button commandfor="computer-repair-dialog" command="close" testId="computer-repair-cancel"
+        button commandfor=`computer-repair-dialog-${dialogScope}` command="close" testId="computer-repair-cancel"
           text "Cancel"
 
 

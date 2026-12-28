@@ -116,12 +116,13 @@ export async function hasLiveForeignRunLease(
   prisma: PrismaClient,
   computer: Parameters<typeof runsOnComputer>[0],
   exceptRunId?: string,
+  now = new Date(),
 ): Promise<boolean> {
   const live = await prisma.run.findFirst({
     where: {
       ...computerReplacementRuns(),
       AND: [runsOnComputer(computer)],
-      leaseExpiresAt: { gt: new Date() },
+      leaseExpiresAt: { gt: now },
       ...(exceptRunId ? { id: { not: exceptRunId } } : {}),
     },
     select: { id: true },
@@ -312,12 +313,17 @@ export async function acquireComputerExecutionLease(
     computerId: string;
     runId: string;
     botId: string;
-  } & ({ workerId: string; runFence: number } | { workerId?: never; runFence?: never }),
+  } & (
+    | { workerId: string; runFence: number; allScopes?: never }
+    | { workerId?: never; runFence?: never; allScopes?: boolean }
+  ),
 ): Promise<ComputerExecutionLease | null> {
   const computer = await prisma.computer.findUniqueOrThrow({ where: { id: input.computerId } });
   if (computer.maintenanceId && computer.maintenanceId !== input.runId)
     throw new ComputerBusyError();
-  if (computer.scope !== "team") return null;
+  // Runs still serialize dedicated/member screens through acquireDedicatedScreenLeaseFence.
+  // Short non-run callers keep that default; watches opt in so idle sleep sees a live lease.
+  if (computer.scope !== "team" && !input.allScopes) return null;
   // A run's lease taken while the computer goes to sleep turns the sleep back after its
   // checkpoint. API operations have no executing run that could, so they are refused until it ends.
   const ownsRun = input.workerId !== undefined;
@@ -569,6 +575,55 @@ export async function releaseComputerExecutionLease(
   });
 }
 
+const SUSPEND_WAIT_MS = 500;
+
+/**
+ * The row once a live suspend has finished or turned back, or null when its claim is abandoned
+ * first. Writes that leave the claim in place, such as recording a save's revision or renewing
+ * control, also move updatedAt, so only a state change ends the wait.
+ */
+export async function waitForSuspendToSettle(
+  prisma: PrismaClient,
+  suspending: { id: string; updatedAt: Date },
+  context: AdapterContext,
+) {
+  return pollUntil(
+    async () => {
+      const current = await prisma.computer.findUniqueOrThrow({ where: { id: suspending.id } });
+      return current.state === "suspending" ? undefined : current;
+    },
+    {
+      intervalMs: SUSPEND_WAIT_MS,
+      timeoutMs: suspending.updatedAt.getTime() + BOOT_CLAIM_STALE_MS - Date.now(),
+      signal: context.signal,
+      onTimeout: () => null,
+    },
+  );
+}
+
+export async function withBootClaimRenewal<T>(
+  renew: () => Promise<boolean>,
+  claimUpdatedAt: () => Date,
+  signal: AbortSignal,
+  onLost: () => Error,
+  work: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  if (Date.now() - claimUpdatedAt().getTime() > BOOT_CLAIM_STALE_MS / 2 && !(await renew()))
+    throw onLost();
+  const finished = new AbortController();
+  const lost = new AbortController();
+  const renewing = keepBootClaim(renew, finished.signal, lost);
+  let result: T;
+  try {
+    result = await work(anySignal([signal, lost.signal]));
+  } finally {
+    finished.abort();
+    await renewing;
+  }
+  lost.signal.throwIfAborted();
+  return result;
+}
+
 export async function keepBootClaim(
   renew: () => Promise<boolean>,
   finished: AbortSignal,
@@ -686,5 +741,54 @@ export function keepExportClaim(
       await Promise.all([renewing, watching]);
       lost.signal.throwIfAborted();
     },
+  };
+}
+
+export function liveComputerExecutionLeases(prisma: PrismaClient, computerId: string, now: Date) {
+  return prisma.computerExecutionLease.findMany({
+    where: { computerId, expiresAt: { gt: now } },
+    select: { runId: true, fence: true },
+  });
+}
+
+/**
+ * A live execution lease means a run is using the computer, except the one a run waiting for
+ * takeover keeps for up to a day so no other bot takes its screen. Once the idle check has
+ * found that the waiting run no longer holds the computer, that lease must not hold it either.
+ * The fence lets a run that resumes in the meantime block the claim again.
+ */
+export async function noBlockingExecutionLease(
+  prisma: PrismaClient,
+  computerId: string,
+  now: Date,
+) {
+  const leases = await liveComputerExecutionLeases(prisma, computerId, now);
+  const waiting =
+    leases.length === 0
+      ? []
+      : await prisma.run.findMany({
+          where: { id: { in: leases.map((lease) => lease.runId) }, status: "waiting_takeover" },
+          select: { id: true },
+        });
+  const heldForTakeover = leases.filter((lease) => waiting.some((run) => run.id === lease.runId));
+  return {
+    none: {
+      expiresAt: { gt: now },
+      ...(heldForTakeover.length > 0 ? { NOT: heldForTakeover } : {}),
+    },
+  };
+}
+
+/** Provider callbacks and renewals fence on the same boot stamp. A failed write
+ * must still let the next writer check its claim. */
+export function bootClaimWrites() {
+  let bootClaimWrite = Promise.resolve();
+  return <T>(write: () => Promise<T>): Promise<T> => {
+    const next = bootClaimWrite.then(write, write);
+    bootClaimWrite = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
   };
 }

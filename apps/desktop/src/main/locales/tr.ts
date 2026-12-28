@@ -281,37 +281,6 @@ export const TR_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name} bildirim gösterebilsin mi?",
   "{name} was removed.": "{name} kaldırıldı.",
   "Move to Trash": "Çöp Sepetine Taşı",
-  "Share calendar names?": "Takvim adları paylaşılsın mı?",
-  "Share reminder list names?": "Anımsatıcı listelerinin adları paylaşılsın mı?",
-  "Read calendar events?": "Takvim etkinlikleri okunsun mu?",
-  "Add calendar event?": "Takvim etkinliği eklensin mi?",
-  Add: "Ekle",
-  "All day": "Tüm gün",
-  "Repeats every {interval} day(s)": "Her {interval} günde bir tekrarlanır",
-  "Repeats every {interval} week(s)": "Her {interval} haftada bir tekrarlanır",
-  "{count} occurrences": "{count} tekrar",
-  "Read reminders?": "Anımsatıcılar okunsun mu?",
-  "Add reminder?": "Anımsatıcı eklensin mi?",
-  "Complete reminder?": "Anımsatıcı tamamlansın mı?",
-  Complete: "Tamamla",
-  "Search notes?": "Notlarda aransın mı?",
-  "Read note?": "Not okunsun mu?",
-  "Add note?": "Not eklensin mi?",
-  "Read your messages?": "Mesajların okunsun mu?",
-  "All conversations": "Tüm sohbetler",
-  "Send this message?": "Bu mesaj gönderilsin mi?",
-  Send: "Gönder",
-  "Search contacts?": "Kişilerde aranılsın mı?",
-  "Search Mail?": "Mail’de aransın mı?",
-  Inbox: "Gelen Kutusu",
-  Sent: "Gönderilenler",
-  "Read email?": "E-posta okunsun mu?",
-  "To: {addresses}": "Kime: {addresses}",
-  "Cc: {addresses}": "Cc: {addresses}",
-  "Create email draft?": "E-posta taslağı oluşturulsun mu?",
-  Create: "Oluştur",
-  "Share your location?": "Konumunuz paylaşılsın mı?",
-  Share: "Paylaş",
   "Can't read this part of the screen.": "Ekranın bu kısmı okunamıyor.",
   "Click something to ask about it, or drag to select an area.":
     "Hakkında soru sormak istediğiniz öğeye tıklayın veya bir alan seçmek için sürükleyin.",
@@ -340,4 +309,35 @@ export const TR_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "{host} adresine ulaşılamıyor",
   "Reconnecting…": "Yeniden bağlanılıyor…",
   "Switch server": "Sunucuyu değiştir",
+  "Let bots on {host} use Calendar?":
+    "{host} üzerindeki botların Takvim’i kullanmasına izin verilsin mi?",
+  "They can read your events and add new ones.":
+    "Etkinliklerinizi okuyabilir ve yenilerini ekleyebilirler.",
+  "Let bots on {host} use Reminders?":
+    "{host} üzerindeki botların Anımsatıcılar’ı kullanmasına izin verilsin mi?",
+  "They can read your reminders, add new ones and mark them done.":
+    "Anımsatıcılarınızı okuyabilir, yenilerini ekleyebilir ve tamamlandı olarak işaretleyebilirler.",
+  "Let bots on {host} use Notes?":
+    "{host} üzerindeki botların Notlar’ı kullanmasına izin verilsin mi?",
+  "They can read your notes and create new ones.":
+    "Notlarınızı okuyabilir ve yenilerini oluşturabilirler.",
+  "Let bots on {host} use Messages?":
+    "{host} üzerindeki botların Mesajlar’ı kullanmasına izin verilsin mi?",
+  "They can read your texts. You approve each text before it is sent.":
+    "Mesajlarınızı okuyabilirler. Her mesajı gönderilmeden önce siz onaylarsınız.",
+  "Let bots on {host} use Contacts?":
+    "{host} üzerindeki botların Kişiler’i kullanmasına izin verilsin mi?",
+  "They can search your contacts.": "Kişilerinizde arama yapabilirler.",
+  "Let bots on {host} use Mail?":
+    "{host} üzerindeki botların Mail’i kullanmasına izin verilsin mi?",
+  "They can search and read your email and save drafts.":
+    "E-postalarınızda arama yapıp okuyabilir ve taslak kaydedebilirler.",
+  "Let bots on {host} see this Mac’s location?":
+    "{host} üzerindeki botların bu Mac’in konumunu görmesine izin verilsin mi?",
+  "They can see where this Mac is.": "Bu Mac’in nerede olduğunu görebilirler.",
+  "You can revoke access from the app menu.": "Erişimi uygulama menüsünden iptal edebilirsiniz.",
+  "Send this text to {recipient}?": "Bu mesaj {recipient} kişisine gönderilsin mi?",
+  "From a bot on {host}": "{host} üzerindeki bir bottan",
+  Send: "Gönder",
+  "Revoke Mac App Access": "Mac Uygulamalarına Erişimi İptal Et",
 };

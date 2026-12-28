@@ -13,8 +13,11 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
 } from "@rakazo/db";
-import { enqueueRunsNeedingContinue, sendRunClientNonce } from "./send-receipt.js";
-import { cancelSupersededQueuedRuns } from "./thread-dispatch.js";
+import {
+  cancelSupersededQueuedRuns,
+  enqueueRunsNeedingContinue,
+  sendRunClientNonce,
+} from "./send-receipt.js";
 import type { ThreadTarget } from "./thread-target.js";
 import { lockAndLoadGroupMembers } from "./thread-target.js";
 
@@ -226,22 +229,12 @@ async function startReactionTurn(
     select: { id: true },
   });
   if (recentReaction) return [];
-  const task = await tx.task.create({
-    data: {
-      spaceId: actor.spaceId,
-      botId,
-      threadId,
-      userId: actor.userId,
-      prompt: input.reaction,
-      status: "queued",
-    },
-  });
   const run = await tx.run.create({
     data: {
       spaceId: actor.spaceId,
       botId,
       threadId,
-      taskId: task.id,
+      prompt: input.reaction,
       userId: actor.userId,
       status: "queued",
       trigger: "reaction",

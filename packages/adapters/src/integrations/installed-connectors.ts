@@ -8,7 +8,7 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { ConnectionSetupError } from "@rakazo/contracts";
-import { cancelResponseBody, MCP_SOURCE_PRESETS } from "@rakazo/core";
+import { cancelResponseBody } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { allowedCapabilityInstallWhere, availableInSpace, itemSecretIn } from "@rakazo/db";
 import { parse as parseYaml } from "yaml";
@@ -30,16 +30,18 @@ import {
   CATALOG_EXECUTE,
   catalogEntries,
   catalogGroupLabel,
-  DIRECT_TOOL_LIMIT,
   disambiguateInstalledToolNames,
   executeLazyCatalogControl,
   isLazyCatalogControlRoute,
-  lazyCatalogTools,
   MAX_DESCRIPTION_LENGTH,
   resolveCatalogCall,
   resolveInstalledAlias,
   SELECTED_SCHEMA_MAX_BYTES,
 } from "../tools/lazy-tool-catalog.js";
+import { applyMcpSourcePreset, prepareApiSourcePreset } from "./api-source-presets.js";
+
+export { applyMcpSourcePreset };
+
 import {
   AuthSchema,
   applyCredential,
@@ -60,6 +62,7 @@ import {
 } from "./connector-safety.js";
 import { checkConnectorSource } from "./connector-source.js";
 import { executeGraphqlOperation, GraphqlConfigSchema } from "./graphql-connectors.js";
+import { authorizedInstalls, discoverInstalledTools } from "./installed-catalog.js";
 import {
   installDiscoveryFailed,
   isUnavailableInstallCall,
@@ -76,25 +79,6 @@ const McpAuthSchema = z
     name: HeaderName.optional(),
   })
   .default({ type: "none" });
-
-/** Applies a preset named in an MCP install: its fixed URL and bearer (or no) auth, so clients send
- * only the id. A sign-in preset is saved as an MCP server instead; older clients that still
- * send its id with a token install it here. Stored configs keep only fixed-URL preset ids; the rest store as custom. */
-export function applyMcpSourcePreset(
-  source: string,
-  config: Record<string, unknown>,
-): { source: string; config: Record<string, unknown> } {
-  const preset = MCP_SOURCE_PRESETS.find((entry) => entry.id === config.preset);
-  if (!preset) return { source, config: { ...config, preset: "custom" } };
-  return {
-    source: preset.url ?? source,
-    config: {
-      ...config,
-      preset: preset.url ? preset.id : "custom",
-      auth: { type: preset.noAuth ? "none" : "bearer" },
-    },
-  };
-}
 
 const McpConfigSchema = z.object({
   // Installs keep the preset id they were made with, even after it leaves MCP_SOURCE_PRESETS;
@@ -128,6 +112,7 @@ const ApiOperationSchema = z.object({
 });
 
 export const ApiConfigSchema = z.object({
+  preset: z.string().min(1).max(64).optional(),
   auth: AuthSchema,
   headers: PublicHeadersSchema,
   operations: z.array(ApiOperationSchema).min(1).max(100),
@@ -210,9 +195,9 @@ export class InstalledConnectorProvider implements ConnectorProvider {
   }
 
   async discoverTools(context: AdapterContext): Promise<ConnectorTool[]> {
-    const tools = await this.authorizedTools(context);
-    if (tools.length <= DIRECT_TOOL_LIMIT) return tools;
-    return lazyCatalogTools("installed", "installed", "API", catalogEntries(tools));
+    return discoverInstalledTools(this.prisma, context, (installs) =>
+      this.listTools(context, installs),
+    );
   }
 
   async resolveCall(
@@ -230,14 +215,11 @@ export class InstalledConnectorProvider implements ConnectorProvider {
   }
 
   private async authorizedTools(context: AdapterContext): Promise<ConnectorTool[]> {
-    const installs = await this.prisma.capabilityInstall.findMany({
-      where: {
-        ...availableInSpace(context),
-        kind: { in: ["mcp", "api", "graphql"] },
-        AND: [await allowedCapabilityInstallWhere(this.prisma, context.spaceId)],
-      },
-      orderBy: { createdAt: "asc" },
-    });
+    // Names can collide across installs. Keep the same disambiguation on search and execution.
+    return this.listTools(context, await authorizedInstalls(this.prisma, context));
+  }
+
+  private async listTools(context: AdapterContext, installs: InstalledRow[]) {
     // Only MCP installs reach the network during discovery.
     const remote = installs.some((install) => install.kind === "mcp")
       ? await this.remoteFor(context)
@@ -498,11 +480,21 @@ export async function prepareApiInstall(input: {
   /** Loopback / LAN endpoint escape: operator-configured instance flag. */
   allowPrivateEndpoint?: boolean;
 }): Promise<{ source: string; config: Record<string, unknown>; operationCount: number }> {
+  const remote = { ...input.remote, allowPrivateEndpoint: input.allowPrivateEndpoint };
+  if (input.config.preset !== undefined) {
+    const prepared = await prepareApiSourcePreset({
+      presetId: input.config.preset,
+      credential: input.credential,
+      signal: input.signal,
+      remote,
+    });
+    const config = parseConnectorSetting(ApiConfigSchema, prepared.config);
+    return { source: prepared.source, config, operationCount: config.operations.length };
+  }
   const auth = parseConnectorSetting(AuthSchema, input.config.auth);
   requireCredential(auth, input.credential);
   const headers = parseConnectorSetting(PublicHeadersSchema, input.config.headers);
   assertNoSensitiveQuery(input.source);
-  const remote = { ...input.remote, allowPrivateEndpoint: input.allowPrivateEndpoint };
   let source = input.source;
   let operationsValue = input.config.operations;
   if (input.config.openApi === true || input.config.openapi === true) {

@@ -46,7 +46,7 @@ import {
   navigationSnapshotsPrompt,
   RECALLED_MEMORY_LEAD,
 } from "./runtime-context.prompt.js";
-import type { Size, TurnCache, TurnDiagnostic } from "./turn-cache.js";
+import type { LastCacheRequest, Size, TurnCache, TurnDiagnostic } from "./turn-cache.js";
 import {
   COMPACTED_LEAD,
   makeTurnCache,
@@ -88,7 +88,7 @@ const RECENT_TOOL_RESULTS_TO_KEEP = 3;
  * window so a large window does not mean re-sending every result on every call; a shortened one
  * keeps its recovery notice.
  */
-const WHOLE_TOOL_RESULTS_MAX_TOKENS = 16_384;
+const WHOLE_TOOL_RESULTS_MAX_TOKENS = 8_192;
 
 const accountSalt = randomBytes(32);
 const sharedCacheTracker = new ContextCacheTracker(() => Date.now());
@@ -262,7 +262,7 @@ export function createRuntimeContextPolicy(
   }
   let sent: SentTranscript | undefined;
   let sizes = new WeakMap<Message[], Size>();
-  let lastRequest: { model: Model<Api>; startedAt: number; inputTokens?: number } | undefined;
+  let lastRequest: LastCacheRequest | undefined;
 
   // Only remember shortening actually sent, never speculative rebuild candidates.
   const shortenedResults = new Map<string, Message>();
@@ -929,7 +929,7 @@ export function createRuntimeContextPolicy(
         model,
       );
     },
-    onUsage(usage: AgentUsage | null | undefined) {
+    onUsage(usage: AgentUsage | null | undefined, upstream?: LastCacheRequest["upstream"]) {
       if (!pending) return;
       const reported =
         usage &&
@@ -957,6 +957,7 @@ export function createRuntimeContextPolicy(
         if (retention === undefined ? observedCache : retention > 0)
           lastRequest = {
             model: pendingModel,
+            upstream,
             startedAt: pending.startedAt,
             inputTokens:
               usage?.inputTokens != null && usage.cacheReadTokens != null

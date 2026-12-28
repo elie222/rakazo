@@ -69,6 +69,19 @@ export function lazyCatalogTools(
   return lazyCatalogToolDefinitions(prefix, connectorId, label, groupedNames(entries));
 }
 
+/** Saved turns may have paused on either a direct tool or a catalog wrapper. */
+export function deferredCatalogTools(
+  prefix: string,
+  connectorId: string,
+  label: string,
+  resumedTools?: ConnectorTool[],
+) {
+  const catalog = lazyCatalogToolDefinitions(prefix, connectorId, label, [], true);
+  return resumedTools && resumedTools.length <= DIRECT_TOOL_LIMIT
+    ? [...catalog, ...resumedTools]
+    : catalog;
+}
+
 export function isLazyCatalogControlRoute(route: ConnectorRoute | undefined): boolean {
   return Boolean(
     route &&
@@ -116,8 +129,9 @@ export function catalogGroupLabel(
 export function searchCatalog(
   catalog: CatalogEntry[],
   args: Record<string, unknown>,
-  withSchemas = false,
+  schemas: boolean | "compact" = false,
 ): CatalogSearchResult {
+  const withSchemas = schemas === true;
   const entries = withSchemas ? catalog.filter(catalogSchemaFits) : catalog;
   // Source labels can differ only by case, so pick a source from the query as typed.
   const typedQuery = String(args.query ?? "")
@@ -179,7 +193,7 @@ export function searchCatalog(
   }
 
   const ranked = rankCatalogEntries(scoped, query, limit);
-  const hits = catalogSearchHits(ranked.hits, withSchemas);
+  const hits = catalogSearchHits(ranked.hits, schemas);
   if (withSchemas) return { tools: hits };
   if (hits.length > 0 && ranked.complete) return { tools: hits };
   return {
@@ -189,14 +203,29 @@ export function searchCatalog(
   };
 }
 
-function catalogSearchHits(entries: CatalogEntry[], withSchemas: boolean): CatalogSearchHit[] {
-  return entries.map(({ id, tool }) => ({
-    id,
-    name: tool.name,
-    description: tool.description.slice(0, MAX_DESCRIPTION_LENGTH),
-    readOnly: tool.readOnly === true,
-    ...(withSchemas ? { inputSchema: tool.inputSchema } : {}),
-  }));
+function catalogSearchHits(
+  entries: CatalogEntry[],
+  schemas: boolean | "compact",
+): CatalogSearchHit[] {
+  // Save a model round trip for common calls without filling context on large catalogs.
+  let remaining = 4096;
+  return entries.map(({ id, tool }) => {
+    const hit: CatalogSearchHit = {
+      id,
+      name: tool.name,
+      description: tool.description.slice(0, MAX_DESCRIPTION_LENGTH),
+      readOnly: tool.readOnly === true,
+    };
+    if (schemas === true) hit.inputSchema = tool.inputSchema;
+    if (schemas === "compact") {
+      const bytes = Buffer.byteLength(JSON.stringify(tool.inputSchema));
+      if (bytes <= remaining) {
+        hit.inputSchema = tool.inputSchema;
+        remaining -= bytes;
+      }
+    }
+    return hit;
+  });
 }
 
 /** The best `limit` entries for a query; `complete` when they match every query word. */
@@ -574,7 +603,14 @@ export async function* executeLazyCatalogControl(
   executeResolved: (resolved: ConnectorCall) => AsyncIterable<ConnectorEvent>,
 ): AsyncIterable<ConnectorEvent> {
   if (call.route?.toolName === CATALOG_SEARCH) {
-    yield { type: "result", data: searchCatalog(entries, call.args, call.withCatalogSchemas) };
+    yield {
+      type: "result",
+      data: searchCatalog(
+        entries,
+        call.args,
+        call.withCatalogSchemas || (call.route.inlineCatalogSchemas ? "compact" : false),
+      ),
+    };
     return;
   }
   if (call.route?.toolName === CATALOG_LOAD) {

@@ -1,5 +1,11 @@
-import type { Prisma, PrismaClient } from "../database/client.js";
-import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.js";
+import { botSettingsLock } from "../bots/bot-locks.js";
+import type { PrismaClient } from "../database/client.js";
+import { Prisma } from "../database/client.js";
+import {
+  currentDbContext,
+  runAsSystem,
+  runAsSystemInTransaction,
+} from "../database/row-security.js";
 import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
@@ -9,14 +15,25 @@ import { hasVisibleMessageAfter } from "./visible-messages.js";
 
 /**
  * Each member of a Space has their own state for each chat there (`thread_reads`): how far they
- * have read, and any snooze. A chat with no row for someone is caught up and not snoozed.
+ * have read, and any snooze or mute. A chat with no row for someone is caught up, not snoozed,
+ * and muted only when it is a bot's chat with its notifications off.
  */
 
-type Reader = { threadId: string; spaceId: string; userId: string };
+export type Reader = { threadId: string; spaceId: string; userId: string };
 
-/** Selects one person's read state on a thread, for `unreadFor` and `snoozedUntilFor`. */
+/** One person's own state on a thread, as `readStateFor` selects it. */
+export type ThreadReadState = {
+  unread: boolean;
+  snoozedUntil: Date | null;
+  muted: boolean | null;
+};
+
+/** Selects one person's own state on a thread, for `unreadFor`, `snoozedUntilFor` and `mutedFor`. */
 export function readStateFor(userId: string) {
-  return { where: { userId }, select: { unread: true, snoozedUntil: true } } as const;
+  return {
+    where: { userId },
+    select: { unread: true, snoozedUntil: true, muted: true },
+  } as const;
 }
 
 export function unreadFor(thread: { reads: Array<{ unread: boolean }> }): boolean {
@@ -30,56 +47,145 @@ export function snoozedUntilFor(thread: {
 }
 
 /**
- * Marks a chat unread for every member of its Space except whoever wrote the message at `seq`;
- * a member's private chat only for that member.
- * Someone with no read state yet had read everything before it.
+ * Muted for anyone who never muted or unmuted the chat: a bot's own chat follows the bot's own
+ * notification setting, so a chat that was silent stays silent. A group, whatever bot answers in
+ * it, is never muted until someone chooses.
  */
-export async function markThreadUnreadForMembers(
-  tx: Prisma.TransactionClient,
-  input: { threadId: string; spaceId: string; seq: number; exceptUserId?: string },
-): Promise<void> {
-  await runAsSystemInTransaction(
-    tx,
-    "mark a chat unread for the members of its Space",
-    () =>
-      tx.$executeRaw`
-      INSERT INTO thread_reads ("threadId", "userId", "spaceId", unread, "lastReadSeq")
-      SELECT ${input.threadId}, m."userId", m."spaceId", true, ${input.seq - 1}::int
-      FROM space_members m
-      LEFT JOIN threads t ON t.id = ${input.threadId}
-      WHERE m."spaceId" = ${input.spaceId} AND m."userId" <> ${input.exceptUserId ?? ""}
-        AND (t."memberUserId" IS NULL OR t."memberUserId" = m."userId")
-      ON CONFLICT ("threadId", "userId") DO UPDATE SET unread = true`,
-  );
+export function chatMutedByDefault(
+  bot?: { notifyOnFinish: boolean } | null,
+  groupId?: string | null,
+): boolean {
+  return !groupId && bot ? !bot.notifyOnFinish : false;
 }
 
 /**
- * Sending a message counts as reading the chat up to it: moves the writer's read position to
- * `seq` and clears their unread flag. Someone with no read state is already caught up.
+ * Whether the person whose run it is hears its question, takeover or failure: even in a chat they
+ * muted, since only they can answer. Until they mute or unmute the chat themselves, a chat muted
+ * by default stays as silent as it always was.
  */
-export async function markThreadReadForAuthor(
-  tx: Prisma.TransactionClient,
-  input: { threadId: string; userId: string; seq: number },
-): Promise<void> {
-  await runAsSystemInTransaction(
-    tx,
-    "mark a chat read for the person who just wrote in it",
-    () =>
-      tx.$executeRaw`
-      UPDATE thread_reads
-      SET unread = false, "lastReadSeq" = GREATEST("lastReadSeq", ${input.seq}::int)
-      WHERE "threadId" = ${input.threadId} AND "userId" = ${input.userId}`,
+export function ownerHearsChat(
+  muted: boolean | null | undefined,
+  mutedByDefault: boolean,
+): boolean {
+  return (muted ?? null) !== null || !mutedByDefault;
+}
+
+/**
+ * Whether the person whose run it is hears its question, takeover or failure: an explicit choice
+ * wins, a routine that opted in speaks on a silent bot, and one that opted out stays quiet.
+ */
+export function runAttentionHears(input: {
+  muted: boolean | null | undefined;
+  mutedByDefault: boolean;
+  routineNotify?: boolean | null;
+}): boolean {
+  if (input.routineNotify === false) return false;
+  return ownerHearsChat(
+    input.muted,
+    input.routineNotify === null || input.routineNotify === undefined
+      ? input.mutedByDefault
+      : false,
   );
 }
 
-/** A cleared chat has nothing left to read, for anyone. Snoozes stay. */
-export async function clearThreadReads(tx: Prisma.TransactionClient, threadId: string) {
+/** Whether this person muted the chat, its default deciding until they choose. */
+export function mutedFor(
+  thread: { groupId?: string | null; reads: Array<{ muted: boolean | null }> },
+  bot?: { notifyOnFinish: boolean } | null,
+): boolean {
+  return thread.reads[0]?.muted ?? chatMutedByDefault(bot, thread.groupId);
+}
+
+/**
+ * A sender can advance their own read position under normal tenant permissions.
+ * Only enter a system scope when the message actually has other recipients.
+ * The caller already holds the thread lock, so the sequence and recipient check
+ * use a snapshot taken after any preceding writer committed.
+ */
+export async function advanceSenderRead(
+  tx: Prisma.TransactionClient,
+  threadId: string,
+  authorUserId: string,
+) {
+  const actor = currentDbContext();
+  if (actor?.kind !== "tenant" || actor.userId !== authorUserId) return;
+  const [thread] = await tx.$queryRaw<
+    Array<{ nextMessageSeq: number; spaceId: string; others: boolean }>
+  >`
+    WITH advanced AS (
+      UPDATE threads SET "nextMessageSeq" = "nextMessageSeq" + 1
+      WHERE id = ${threadId} AND "spaceId" = ${actor.spaceId}
+      RETURNING "nextMessageSeq", "spaceId", "memberUserId"
+    ), writer AS (
+      UPDATE thread_reads SET unread = false,
+        "lastReadSeq" = GREATEST("lastReadSeq", advanced."nextMessageSeq" - 1)
+      FROM advanced WHERE "threadId" = ${threadId} AND "userId" = ${authorUserId}
+    )
+    SELECT "nextMessageSeq", "spaceId", EXISTS (
+      SELECT 1 FROM space_members m WHERE m."spaceId" = advanced."spaceId"
+        AND m."userId" <> ${authorUserId}
+        AND (advanced."memberUserId" IS NULL OR advanced."memberUserId" = m."userId")
+    ) AS others FROM advanced`;
+  if (!thread) throw new Error("Thread not found");
+  return thread;
+}
+
+/** Both updates belong to the same message and share one transaction-local permission scope. */
+export async function updateMessageReads(
+  tx: Prisma.TransactionClient,
+  input: {
+    threadId: string;
+    spaceId: string;
+    seq: number;
+    authorUserId?: string;
+    markUnread: boolean;
+    markAuthorRead: boolean;
+  },
+) {
+  if (!input.markUnread && !input.markAuthorRead) return;
+  await runAsSystemInTransaction(tx, "update read positions for a new message", async () => {
+    // The two writes touch disjoint users. Existing author rows advance but are never created.
+    const author =
+      input.markAuthorRead && input.authorUserId !== undefined
+        ? Prisma.sql`UPDATE thread_reads
+      SET unread = false, "lastReadSeq" = GREATEST("lastReadSeq", ${input.seq}::int)
+      WHERE "threadId" = ${input.threadId} AND "userId" = ${input.authorUserId}`
+        : undefined;
+    if (!input.markUnread) {
+      if (author) await tx.$executeRaw(author);
+      return;
+    }
+    const recipients = Prisma.sql`INSERT INTO thread_reads ("threadId", "userId", "spaceId", unread, "lastReadSeq")
+      SELECT ${input.threadId}, m."userId", m."spaceId", true, ${input.seq - 1}::int
+      FROM space_members m
+      LEFT JOIN threads t ON t.id = ${input.threadId}
+      WHERE m."spaceId" = ${input.spaceId} AND m."userId" <> ${input.authorUserId ?? ""}
+        AND (t."memberUserId" IS NULL OR t."memberUserId" = m."userId")
+      ON CONFLICT ("threadId", "userId") DO UPDATE SET unread = true`;
+    await tx.$executeRaw(
+      author ? Prisma.sql`WITH writer AS (${author}) ${recipients}` : recipients,
+    );
+  });
+}
+
+/**
+ * A cleared chat has nothing left to read, for anyone. Snoozes and mutes stay, with their read
+ * position moved to the clear point so it never points into deleted history.
+ */
+export async function clearThreadReads(
+  tx: Prisma.TransactionClient,
+  threadId: string,
+  nextMessageSeq: number,
+) {
   await runAsSystemInTransaction(
     tx,
     "clear every member's read state for a cleared chat",
     async () => {
-      await tx.threadRead.deleteMany({ where: { threadId, snoozedUntil: null } });
-      await tx.threadRead.updateMany({ where: { threadId }, data: { unread: false } });
+      await tx.threadRead.deleteMany({ where: { threadId, snoozedUntil: null, muted: null } });
+      await tx.threadRead.updateMany({
+        where: { threadId },
+        data: { unread: false, lastReadSeq: nextMessageSeq - 1 },
+      });
     },
   );
 }
@@ -230,18 +336,265 @@ export async function setThreadSnoozeFor(prisma: PrismaClient, reader: Reader, u
   );
 }
 
-/** Who among `userIds` has the chat snoozed right now, so its news can wait for them. */
-export async function membersSnoozing(
+/**
+ * Mutes the chat for one person, or unmutes it. Choosing what is already in effect records no
+ * choice: a chat silent by default stays that silent, where a recorded mute would let its owner's
+ * urgent alerts through.
+ */
+export async function setThreadMuteFor(
+  prisma: PrismaClient,
+  reader: Reader,
+  muted: boolean,
+  /** A restored preference is recorded even when it matches the chat's default. */
+  options: { record?: boolean } = {},
+) {
+  if (options.record) {
+    await upsertOwnState(prisma, reader, { muted });
+    return;
+  }
+  await upsertOwnState(prisma, reader, { muted }, async (tx) => {
+    const current = await tx.thread.findUnique({
+      where: { id: reader.threadId },
+      select: {
+        groupId: true,
+        bot: { select: { notifyOnFinish: true } },
+        memberBot: { select: { notifyOnFinish: true } },
+        reads: { where: { userId: reader.userId }, select: { muted: true } },
+      },
+    });
+    // A member's private chat follows its own bot, not the shared one.
+    return !current || mutedFor(current, current.memberBot ?? current.bot) === muted;
+  });
+}
+
+async function upsertOwnState(
+  prisma: PrismaClient,
+  reader: Reader,
+  state: { muted?: boolean },
+  /** Read under this person's lock on the chat, so an overlapping choice can't go stale. */
+  unchanged?: (tx: Prisma.TransactionClient) => Promise<boolean>,
+) {
+  await withTransactionRetry(() =>
+    prisma.$transaction(async (tx) => {
+      const thread = await lockThread(tx, reader);
+      if (!thread) return;
+      // One choice at a time per person and chat: their row may not exist yet to lock.
+      await tx.$queryRaw`
+        SELECT pg_advisory_xact_lock(hashtextextended(${`thread-read:${reader.threadId}:${reader.userId}`}, 0))::text AS "lock"`;
+      if (unchanged && (await unchanged(tx))) return;
+      await upsertReadStateIn(tx, reader, state, thread);
+    }, THREAD_LOCK_TRANSACTION_OPTIONS),
+  );
+}
+
+/** Writes a member's own state for a chat inside a transaction that already holds its lock. */
+export async function upsertReadStateIn(
+  tx: Prisma.TransactionClient,
+  reader: Reader,
+  state: { muted?: boolean },
+  thread: { nextMessageSeq: number },
+) {
+  await tx.threadRead.upsert({
+    where: { threadId_userId: { threadId: reader.threadId, userId: reader.userId } },
+    // Someone with no read state had read it all.
+    create: { ...reader, lastReadSeq: thread.nextMessageSeq - 1, ...state },
+    update: state,
+  });
+}
+
+/** What each of `userIds` set for a chat that holds its news back from them. */
+type ChatHold = { snoozed: boolean; muted: boolean | null };
+
+/**
+ * Each of `userIds` who snoozed, muted or unmuted the chat; anyone missing never chose any of it.
+ * Snoozes count only while they last.
+ */
+export async function chatHoldsFor(
   prisma: PrismaClient,
   threadId: string,
   userIds: readonly string[],
-): Promise<Set<string>> {
-  if (userIds.length === 0) return new Set();
-  const rows = await runAsSystem("find which members have a chat snoozed", () =>
+  /**
+   * A bot's own chat, whose mute also covers its connected conversations. A private bot has one
+   * per member, so a map keyed by user stands in for a single thread.
+   */
+  fallbackThreadId?: string | ReadonlyMap<string, string>,
+): Promise<Map<string, ChatHold>> {
+  if (userIds.length === 0) return new Map();
+  const now = new Date();
+  const fallbackFor = (userId: string) =>
+    typeof fallbackThreadId === "string" ? fallbackThreadId : fallbackThreadId?.get(userId);
+  const threadIds = [
+    ...new Set([
+      threadId,
+      ...(typeof fallbackThreadId === "string"
+        ? [fallbackThreadId]
+        : (fallbackThreadId?.values() ?? [])),
+    ]),
+  ];
+  const rows = await runAsSystem("find who snoozed or muted a chat", () =>
     prisma.threadRead.findMany({
-      where: { threadId, userId: { in: [...userIds] }, snoozedUntil: { gt: new Date() } },
-      select: { userId: true },
+      where: {
+        threadId: { in: threadIds },
+        userId: { in: [...userIds] },
+        OR: [{ snoozedUntil: { gt: now } }, { muted: { not: null } }],
+      },
+      select: { threadId: true, userId: true, snoozedUntil: true, muted: true },
     }),
   );
-  return new Set(rows.map((row) => row.userId));
+  // This chat's own choice wins; the bot's chat stands in for a conversation without one.
+  const holds = new Map<string, ChatHold>();
+  for (const row of rows.filter((candidate) => candidate.threadId === threadId))
+    holds.set(row.userId, {
+      snoozed: row.snoozedUntil !== null && row.snoozedUntil > now,
+      muted: row.muted,
+    });
+  // Only the mute carries over, and only where this chat has no choice of its own: a snooze
+  // belongs to the chat it was set on, and must not hide the bot chat's mute.
+  for (const row of rows.filter((candidate) => candidate.threadId !== threadId)) {
+    if (row.threadId !== fallbackFor(row.userId)) continue;
+    const hold = holds.get(row.userId);
+    if (!hold) holds.set(row.userId, { snoozed: false, muted: row.muted });
+    else if (hold.muted === null) hold.muted = row.muted;
+  }
+  return holds;
+}
+
+/**
+ * The chat a person hears a bot in: their own private chat when the bot has one, else the bot's
+ * shared chat.
+ */
+export async function botChatThreadId(
+  prisma: Pick<PrismaClient, "bot" | "thread">,
+  botId: string,
+  userId: string,
+): Promise<string | undefined> {
+  // A private bot's chat for this member; a shared bot's chat is the bot's own.
+  const bot = await prisma.bot.findUnique({
+    where: { id: botId },
+    select: { conversationMode: true },
+  });
+  if (bot?.conversationMode === "private") {
+    const member = await prisma.thread.findUnique({
+      where: { memberBotId_memberUserId: { memberBotId: botId, memberUserId: userId } },
+      select: { id: true },
+    });
+    if (member) return member.id;
+  }
+  const shared = await prisma.thread.findUnique({ where: { botId }, select: { id: true } });
+  return shared?.id;
+}
+
+/** The mute write a save should record, or undefined when it repeats the caller's choice. */
+export async function ownNotifyChangeFor(
+  prisma: Pick<PrismaClient, "bot" | "thread" | "threadRead">,
+  input: { botId: string; userId: string },
+  bot: { notifyOnFinish: boolean },
+  notify: boolean,
+): Promise<{ userId: string; notify: boolean } | undefined> {
+  return notify === !(await botChatMutedFor(prisma, input, bot))
+    ? undefined
+    : { userId: input.userId, notify };
+}
+
+/** Whether this person muted a bot's own chat, its own setting deciding until they choose. */
+export async function botChatMutedFor(
+  prisma: Pick<PrismaClient, "bot" | "thread" | "threadRead">,
+  input: { botId: string; userId: string },
+  bot: { notifyOnFinish: boolean },
+): Promise<boolean> {
+  const threadId = await botChatThreadId(prisma, input.botId, input.userId);
+  if (!threadId) return mutedFor({ reads: [] }, bot);
+  const read = await prisma.threadRead.findFirst({
+    where: { threadId, userId: input.userId },
+    select: { muted: true },
+  });
+  return mutedFor({ reads: read ? [read] : [] }, bot);
+}
+
+/** The bot with `notifyOnFinish` as this person has it: on unless they muted its chat. */
+export async function botAsSeenBy<Bot extends { notifyOnFinish: boolean }>(
+  prisma: PrismaClient,
+  input: { botId: string; userId: string },
+  bot: Bot,
+): Promise<Bot> {
+  return { ...bot, notifyOnFinish: !(await botChatMutedFor(prisma, input, bot)) };
+}
+
+async function ensureOwnMemberChat(
+  prisma: Pick<PrismaClient, "thread">,
+  input: { botId: string; spaceId: string; userId: string },
+): Promise<string | undefined> {
+  const where = {
+    memberBotId_memberUserId: { memberBotId: input.botId, memberUserId: input.userId },
+  };
+  const existing = await prisma.thread.findUnique({ where, select: { id: true } });
+  if (existing) return existing.id;
+  await prisma.thread.createMany({
+    data: [
+      {
+        spaceId: input.spaceId,
+        memberBotId: input.botId,
+        memberUserId: input.userId,
+        userId: input.userId,
+      },
+    ],
+    skipDuplicates: true,
+  });
+  return (await prisma.thread.findUnique({ where, select: { id: true } }))?.id;
+}
+
+/**
+ * A bot's `notifyOnFinish` as API callers and agents still set it: the caller's own mute of the
+ * bot's chat. False when the bot has no chat to mute, such as after a concurrent delete.
+ */
+export async function setBotNotifyFor(
+  prisma: PrismaClient,
+  input: { botId: string; spaceId: string; userId: string },
+  notify: boolean,
+  /** A restored preference is recorded even when it matches the chat's default. */
+  options: { record?: boolean } = {},
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    // A mode switch takes the same lock, so the chat chosen here cannot be hidden before the
+    // write that follows.
+    await tx.$queryRaw`
+      SELECT pg_advisory_xact_lock(hashtextextended(${botSettingsLock(input.botId)}, 0))::text AS "lock"`;
+    const bot = await tx.bot.findUnique({
+      where: { id: input.botId },
+      select: { conversationMode: true },
+    });
+    if (!bot) return false;
+    // A private bot's mute belongs on the caller's own chat, which the write creates if the
+    // caller has not opened the bot yet; the shared chat would leave it unset for that chat.
+    const threadId =
+      bot.conversationMode === "private"
+        ? await ensureOwnMemberChat(tx, input)
+        : await botChatThreadId(tx, input.botId, input.userId);
+    if (!threadId) return false;
+    const [thread] = await tx.$queryRaw<Array<{ nextMessageSeq: number }>>`
+      SELECT "nextMessageSeq" FROM threads
+      WHERE id = ${threadId} AND "spaceId" = ${input.spaceId}
+      FOR SHARE`;
+    if (!thread) return false;
+    const current = await tx.thread.findUnique({
+      where: { id: threadId },
+      select: {
+        groupId: true,
+        bot: { select: { notifyOnFinish: true } },
+        memberBot: { select: { notifyOnFinish: true } },
+        reads: { where: { userId: input.userId }, select: { muted: true } },
+      },
+    });
+    const muted = !notify;
+    // An unchanged choice stays implicit, so the member still follows the bot's own switch.
+    if (!options.record && current && mutedFor(current, current.memberBot ?? current.bot) === muted)
+      return true;
+    await upsertReadStateIn(
+      tx,
+      { threadId, spaceId: input.spaceId, userId: input.userId },
+      { muted },
+      { nextMessageSeq: thread.nextMessageSeq },
+    );
+    return true;
+  }, THREAD_LOCK_TRANSACTION_OPTIONS);
 }

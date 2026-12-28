@@ -1,7 +1,7 @@
 import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
 import { DESKTOP_SSO_RETURN_URL, EXACT_SIGN_IN_CALLBACK_URL } from "@rakazo/contracts";
 import type * as Db from "@rakazo/db";
-import { recordSecurityEvent } from "@rakazo/db";
+import { recordSecurityEvent, securityEventMetadata } from "@rakazo/db";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Auth, AuthEnv } from "./index.js";
@@ -109,6 +109,12 @@ function setup(options: Partial<AuthEnv> = {}, hasMembership = true) {
       findUnique: vi.fn(
         async ({ where }: { where: { id: string } }) =>
           rows("user").find((row) => row.id === where.id) ?? null,
+      ),
+    },
+    verification: {
+      findFirst: vi.fn(
+        async ({ where }: { where: { identifier: string } }) =>
+          rows("verification").find((row) => row.identifier === where.identifier) ?? null,
       ),
     },
     scimUser: {
@@ -240,6 +246,14 @@ async function start(
 }
 async function signIn(claims?: Record<string, unknown>) {
   return request(await start(claims));
+}
+/** What the last sign-in event stores, after the filter that drops content-like keys. */
+function storedSignInMetadata() {
+  const event = vi
+    .mocked(recordSecurityEvent)
+    .mock.calls.map(([input]) => input)
+    .findLast(({ type }) => type === "auth.sign_in");
+  return securityEventMetadata(event?.metadata);
 }
 const rows = (model: string) => state.db[model] ?? [];
 const hashedIdentifier = (identifier: string) =>
@@ -888,6 +902,7 @@ describe("OIDC callbacks", () => {
     });
     expect(owner.status).toBe(200);
   });
+  // compat-shim(after v0.45.0): mobile builds that send no challenge.
   it("hands the native browser callback to Expo with a valid bearer session", async () => {
     setup();
     const context = await auth.$context;
@@ -1038,6 +1053,44 @@ describe("OIDC callbacks", () => {
       expect(exchanged.status).toBe(400);
     });
   });
+  describe("Mobile single sign-on return", () => {
+    it("returns a code in place of the session cookie, which only the started verifier redeems once", async () => {
+      setup();
+      const started = await request("/exact-sign-in/start", {});
+      expect(started.status).toBe(200);
+      const { verifier, challenge } = (await started.json()) as Record<string, string>;
+      const callback = await start(
+        undefined,
+        false,
+        `rakazo://sign-in?${new URLSearchParams({ challenge: challenge! })}`,
+      );
+      const returned = new URL((await request(callback)).headers.get("location")!);
+      cookies = "";
+      expect(`${returned.protocol}//${returned.host}`).toBe("rakazo://sign-in");
+      expect([...returned.searchParams.keys()]).toEqual(["code"]);
+      const code = returned.searchParams.get("code");
+      const exchange = (proof: string) =>
+        request("/exact-sign-in/exchange", { code, verifier: proof });
+      expect((await exchange("someone-elses-verifier")).status).toBe(400);
+      // The wrong verifier spent the code, so a fresh sign-in shows the right one redeems once.
+      const again = await start(
+        undefined,
+        false,
+        `rakazo://sign-in?${new URLSearchParams({ challenge: challenge! })}`,
+      );
+      const second = new URL((await request(again)).headers.get("location")!).searchParams.get(
+        "code",
+      );
+      cookies = "";
+      const redeem = () => request("/exact-sign-in/exchange", { code: second, verifier });
+      const first = await redeem();
+      expect(first.status).toBe(200);
+      const { token } = (await first.json()) as { token: string };
+      const session = await request("/get-session", undefined, token);
+      expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
+      expect((await redeem()).status).toBe(400);
+    });
+  });
   it.each([
     "https://attacker.example.test/authorize",
     `${issuer}/elsewhere`,
@@ -1077,6 +1130,11 @@ describe("OIDC callbacks", () => {
     });
     expect(response.headers.get("location")).toContain("error=EMAIL_NOT_ALLOWED");
     expect(rows("user")).toHaveLength(0);
+  });
+  it("names the provider in the sign-in event", async () => {
+    setup();
+    await signIn();
+    expect(storedSignInMetadata()).toEqual({ via: "/callback/:id", providerId: "oidc" });
   });
   it("admits allowlisted verified identities", async () => {
     setup({ signupAllowlist: "sso@example.test" });
@@ -2400,6 +2458,12 @@ describe.each(["google", "apple"] as const)("%s ordinary OAuth boundary", (provi
       `/callback/${callbackProvider}?code=offline-code&state=${url.searchParams.get("state")}`,
     );
   }
+  it("names the provider in the sign-in event", async () => {
+    await linked();
+    expect(storedSignInMetadata()).toEqual({ via: "/sign-up/email" });
+    await callback(await begin());
+    expect(storedSignInMetadata()).toEqual({ via: "/callback/:id", providerId });
+  });
   it("signs a returning desktop user in through a separate browser", async () => {
     await linked();
     cookies = "";

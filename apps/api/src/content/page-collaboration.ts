@@ -18,6 +18,7 @@ import {
   findPageVersionImage,
   IsolationError,
   lockPage,
+  pageOwnerIsActive,
   pageOwnerWhere,
   pageRevisionBotSelect,
   pageRevisionPendingCutoff,
@@ -33,6 +34,7 @@ import { requireOutsideSharing, signalPageAccess } from "./page-collection-shari
 import { readPageImage } from "./pages.js";
 
 const LIST_SIZE = 40;
+const MAX_LIST_READS = 5;
 const MAX_GRANTS = 50;
 const MAX_REVIEWER_COMMENTS_PER_HOUR = 30;
 
@@ -85,7 +87,8 @@ async function reviewAccess(db: Db, actor: Viewer, pageId: string, ownerOnly = f
   if (!page) throw new IsolationError();
   const isOwner = page.userId === userId && page.spaceId === spaceId;
   const grant = readerGrant(page);
-  if (!isOwner && (page.visibility !== "people" || !grant)) throw new IsolationError();
+  if (!isOwner && (page.visibility !== "people" || !grant || !(await pageOwnerIsActive(db, page))))
+    throw new IsolationError();
   return { page, owner: isOwner, grant: isOwner ? undefined : grant };
 }
 
@@ -141,21 +144,40 @@ export function writePageReview<T>(
 
 export function listPageReviews(prisma: PrismaClient, actor: Actor, cursor?: string) {
   return runAsSystem("list pages granted to this account", async () => {
-    const rows = await prisma.page.findMany({
-      where: {
-        ...reviewWhere(actor.userId),
-        // Their own pages shared with their Space are not shared with them.
-        userId: { not: actor.userId },
-        ...(cursor ? { id: { lt: cursor } } : {}),
-      },
-      select: { id: true, title: true },
-      orderBy: { id: "desc" },
-      take: LIST_SIZE + 1,
-    });
-    return {
-      items: rows.slice(0, LIST_SIZE),
-      nextCursor: rows.length > LIST_SIZE ? rows[LIST_SIZE - 1]!.id : null,
-    };
+    const items: { id: string; title: string }[] = [];
+    let after = cursor;
+    // Pages whose owner has left the Space or was deactivated are skipped, so read on until a
+    // full list or the end, a bounded number of reads per request.
+    for (let reads = 0; ; reads++) {
+      const rows = await prisma.page.findMany({
+        where: {
+          ...reviewWhere(actor.userId),
+          // Their own pages shared with their Space are not shared with them.
+          userId: { not: actor.userId },
+          ...(after ? { id: { lt: after } } : {}),
+        },
+        select: { id: true, title: true, userId: true, spaceId: true },
+        orderBy: { id: "desc" },
+        take: LIST_SIZE + 1,
+      });
+      if (rows.length === 0) return { items, nextCursor: null };
+      const activeOwners = await prisma.spaceMember.findMany({
+        where: {
+          OR: rows.map(({ userId, spaceId }) => ({ userId, spaceId })),
+          member: { user: activePageAccount },
+        },
+        select: { userId: true, spaceId: true },
+      });
+      const active = new Set(activeOwners.map(({ userId, spaceId }) => `${spaceId}:${userId}`));
+      for (const row of rows) {
+        if (!active.has(`${row.spaceId}:${row.userId}`)) continue;
+        if (items.length === LIST_SIZE) return { items, nextCursor: items.at(-1)!.id };
+        items.push({ id: row.id, title: row.title });
+      }
+      if (rows.length <= LIST_SIZE) return { items, nextCursor: null };
+      after = rows.at(-1)!.id;
+      if (reads === MAX_LIST_READS - 1) return { items, nextCursor: after };
+    }
   });
 }
 

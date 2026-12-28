@@ -4,6 +4,9 @@ import { Id } from "../ids.js";
 import { ThreadMessageSchema } from "./thread-message.js";
 
 export const TEAM_CHAT_RULES_MAX_LENGTH = 4000;
+const TEAM_CHAT_ACCESS_LEVELS = ["channel", "knowledge", "knowledge_and_apps"] as const;
+export const TeamChatAccessSchema = z.enum(TEAM_CHAT_ACCESS_LEVELS);
+export type TeamChatAccess = z.infer<typeof TeamChatAccessSchema>;
 export const AutomatedSenderPolicyModeSchema = z.enum(["ignore", "rollup", "action", "user"]);
 export type AutomatedSenderPolicyMode = z.infer<typeof AutomatedSenderPolicyModeSchema>;
 
@@ -40,6 +43,7 @@ export type AutomatedSender = z.infer<typeof AutomatedSenderSchema>;
 export const ExternalConversationPolicySchema = z.object({
   teamChatAmbientEnabled: z.boolean().nullable(),
   teamChatRules: z.string().max(TEAM_CHAT_RULES_MAX_LENGTH).nullable(),
+  teamChatAccess: TeamChatAccessSchema.default("channel"),
   automatedSenderPolicies: AutomatedSenderPoliciesSchema,
 });
 export type ExternalConversationPolicy = z.infer<typeof ExternalConversationPolicySchema>;
@@ -63,6 +67,7 @@ export const ExternalConversationSchema = z.object({
   participantNames: z.array(z.string()),
   teamChatAmbientEnabled: z.boolean().nullable(),
   teamChatRules: z.string().nullable(),
+  teamChatAccess: TeamChatAccessSchema.default("channel"),
   automatedSenderPolicies: AutomatedSenderPoliciesSchema,
   automatedSenders: z.array(AutomatedSenderSchema),
   threadId: Id,

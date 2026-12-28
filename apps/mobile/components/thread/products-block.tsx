@@ -35,6 +35,7 @@ import {
 } from "react-native";
 import { ComposerOfferContext } from "../../lib/composer/composer-offer";
 import { useMobileTokens } from "../../lib/native/native";
+import { ThreadColumnLayoutContext } from "../../lib/thread/scroll/thread-column";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import type { MessageActionProps } from "./message-bubble";
@@ -71,6 +72,7 @@ export function ProductsBlockView({
       };
   const tokens = useMobileTokens();
   const { width: screenWidth } = useWindowDimensions();
+  const column = useContext(ThreadColumnLayoutContext);
   // The bot writes the photo URL, which can carry chat text to its host, so photos follow the
   // reader's choice about web images.
   const loadRemote = useContext(RemoteImagesContext);
@@ -83,13 +85,16 @@ export function ProductsBlockView({
   );
   const frame = useRef<ViewInstance>(null);
   const [bleed, setBleed] = useState(0);
-  const cardWidth = Math.min(Math.round(screenWidth * 0.6), CARD_MAX_WIDTH);
+  const basisWidth = column?.columnWidth ?? screenWidth;
+  const cardWidth = Math.min(Math.round(basisWidth * 0.6), CARD_MAX_WIDTH);
+  const leftSafeEdge = column?.insets.left ?? 0;
+  const rightSafeEdge = screenWidth - (column?.insets.right ?? 0);
   return (
     <View
       ref={frame}
       onLayout={() =>
         frame.current?.measureInWindow((x, _y, width) =>
-          setBleed(Math.max(0, I18nManager.isRTL ? x : screenWidth - x - width)),
+          setBleed(Math.max(0, I18nManager.isRTL ? x - leftSafeEdge : rightSafeEdge - x - width)),
         )
       }
     >

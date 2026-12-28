@@ -34,13 +34,10 @@ describe.skipIf(!enabled)("run activity (PostgreSQL)", () => {
           });
           const { threadId } = await resolveThreadTarget(prisma, actor, { botId: bot.id });
           const scope = { spaceId: actor.spaceId, userId: actor.userId, botId: bot.id, threadId };
-          const task = await prisma.task.create({
-            data: { ...scope, prompt: "Inspect the sample", status: "completed" },
-          });
           const run = await prisma.run.create({
             data: {
               ...scope,
-              taskId: task.id,
+              prompt: "Inspect the sample",
               status: "completed",
               trigger: "user",
               completedAt: new Date(Date.UTC(2026, 0, 1, 0, sequence)),

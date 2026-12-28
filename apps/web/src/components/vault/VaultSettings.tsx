@@ -396,7 +396,9 @@ export function VaultSettings({
                   <VaultTile kind={kind} title="" className="size-5 rounded-none bg-transparent" />
                   {one[kind]}
                 </DropdownMenuItem>
-                {kind === "login" ? <ProviderLoginMenuItems onPick={setProviderNew} /> : null}
+                {kind === "login" ? (
+                  <ProviderLoginMenuItems scope={scope} onPick={setProviderNew} />
+                ) : null}
               </Fragment>
             ))}
             <DropdownMenuSeparator />

@@ -2,7 +2,7 @@ import { THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
 import * as z from "zod";
 
 /** The longest one tool call waits for a task; past it, get_task picks up where it left off. */
-export const MAX_TOOL_WAIT_SECONDS = 600;
+const MAX_TOOL_WAIT_SECONDS = 600;
 
 const message = z.string().trim().min(1).max(THREAD_MESSAGE_TEXT_MAX_LENGTH);
 const waitSeconds = z

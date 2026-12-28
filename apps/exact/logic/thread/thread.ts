@@ -5,6 +5,7 @@ import {
   REPLY_QUOTE_COMMENT_MAX_LENGTH,
   truncateReplyQuote,
 } from "@rakazo/contracts";
+import { sideChatQuestion } from "@rakazo/core/composer-slash";
 import {
   importSetupStateInput,
   isImportSetupComplete,
@@ -46,7 +47,7 @@ import {
 } from "./attachments.ts";
 import { answerCard, beginCardSignIn, checkCardSignIn } from "./card-actions.ts";
 import { computerCardBot } from "./card-rows.ts";
-import { sentDraft } from "./drafts.ts";
+import { draftSideChats, sentDraft } from "./drafts.ts";
 import { withoutFlattenedListMarkers } from "./markdown-lists.ts";
 import { messageMentions } from "./mentions.ts";
 import { peerChat } from "./peer-chat.ts";
@@ -63,6 +64,7 @@ import {
   invalidateThreadHistory,
   openThread,
   rememberViewer,
+  sideThreadId,
   threadTarget,
   viewer,
 } from "./thread-store.ts";
@@ -126,6 +128,9 @@ async function readSnapshot(
     readViewer(store),
   ]);
   if (thread.cleared !== cleared) return;
+  const side = sideThreadId(kind);
+  if (side && (next.threadId !== side || next.botId !== id || next.groupId))
+    throw new Refusal("This side chat is no longer available.");
   // Pages the reader already loaded stay; a snapshot older than what the events built is dropped.
   const previous = thread.snapshot;
   const groupChange = thread.groupChange;
@@ -221,10 +226,31 @@ async function readSetupMarks(store: Store, kind: string, id: string, rowId: str
   };
 }
 
+async function startSideChat(
+  store: Store,
+  botId: string,
+  parent: string,
+  messageId: string,
+  clientNonce: string,
+) {
+  const snapshot = openThread("bot", botId).snapshot;
+  if (!messageId) throw new Refusal("Send a message before starting a side chat.");
+  if (
+    !snapshot ||
+    snapshot.threadId !== parent ||
+    !snapshot.messages.some((m) => m.id === messageId)
+  )
+    throw new Refusal("Open the original chat and try again.");
+  const { id } = await rpc(store, "threads/startSideChat", { botId, messageId, clientNonce });
+  return id;
+}
+
 export const threadSources: Pick<
   Sources,
   | "thread"
   | "threadLive"
+  | "sideChats"
+  | "startSideChat"
   | "composerIdentity"
   | "quoteSelection"
   | "sendMessage"
@@ -269,6 +295,24 @@ export const threadSources: Pick<
       revealedToolMessage,
       memberLooks,
     );
+  },
+
+  sideChats: async ([botId, parent], store, storage) => {
+    if (!botId || !parent || openThread("bot", botId).snapshot?.threadId !== parent) return [];
+    const [links, drafts] = await Promise.all([
+      rpc(store, "threads/sideChats", { botId }),
+      draftSideChats(storage, botId, parent),
+    ]);
+    const saved = new Set(links.map((link) => link.id));
+    return [...links, ...drafts.filter((draft) => !saved.has(draft.id))];
+  },
+
+  startSideChat: async ([botId, parent, messageId, clientNonce], store) => {
+    let id = "";
+    const { error } = await reply(async () => {
+      id = await startSideChat(store, botId, parent, messageId, clientNonce);
+    });
+    return { id, error };
   },
 
   replyTarget: ([kind, id, messageId, botName]) => ({
@@ -374,13 +418,52 @@ export const threadSources: Pick<
   },
 
   // The files are saved first, each as an artifact of the chat, and the message names them.
-  sendMessage: (
-    [kind, id, text, paths, names, types, clientNonce, replyTo, picked, pageId, pageTitle, quotes],
+  sendMessage: async (
+    [
+      kind,
+      id,
+      text,
+      paths,
+      names,
+      types,
+      clientNonce,
+      replyTo,
+      picked,
+      pageId,
+      pageTitle,
+      quotes,
+      parent,
+      anchor,
+    ],
     store,
     storage,
-  ) =>
-    reply(async () => {
+  ) => {
+    let started = "";
+    const { error } = await reply(async () => {
       const scope = chatSendScope(store);
+      const question = kind === "bot" ? sideChatQuestion(text) : null;
+      if (question !== null) {
+        if (paths.length || replyTo || pageId || quotes.length)
+          throw new Refusal("Open a side chat first to attach files or reply.");
+        started = await startSideChat(store, id, parent, anchor, clientNonce);
+        scope.requireSignedIn();
+        if (question)
+          await rpc(
+            store,
+            "threads/send",
+            {
+              botId: id,
+              sideThreadId: started,
+              expectedThreadId: started,
+              text: question,
+              clientNonce,
+            },
+            scope,
+          );
+        if (scope.signedIn())
+          await sentDraft(storage, kind, id, { text, pageId, pageTitle, paths, quotes });
+        return;
+      }
       const thread = openThread(kind, id);
       // Named first: a send that fails here leaves no uploaded file behind.
       const mentions = await messageMentions(store, kind, id, text, picked);
@@ -400,6 +483,7 @@ export const threadSources: Pick<
         "threads/send",
         {
           ...threadTarget(kind, id),
+          ...(sideThreadId(kind) ? { expectedThreadId: sideThreadId(kind) } : {}),
           ...composed,
           ...(composed.replyToMessageId ? { fromPage: true } : {}),
           ...(mentions.length > 0 ? { mentions } : {}),
@@ -432,7 +516,9 @@ export const threadSources: Pick<
       thread.seq += 1;
       await sentDraft(storage, kind, id, { text, pageId, pageTitle, paths, quotes });
       await releaseComposerFiles(storage, paths);
-    }),
+    });
+    return { id: error ? "" : started, error };
+  },
 
   loadOlder: ([kind, id], store) =>
     reply(async () => {
@@ -691,6 +777,7 @@ export const threadOverlay: Overlay = (source, args, answer, writes) => {
         string[],
         string[],
       ];
+      if (kind === "bot" && sideChatQuestion(text) !== null) return [];
       const at = shown.rows.at(-1)?.at ?? 0;
       return [
         ...(text ? [{ ...blankRow(`sending:${write.id}`, "mine", at), text }] : []),

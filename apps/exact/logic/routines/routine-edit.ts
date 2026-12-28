@@ -1,6 +1,6 @@
 import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
 import { modelOptionKey } from "@rakazo/core/model-providers";
-import type { CronUnit } from "@rakazo/core/routine-presets";
+import type { CronPreset, CronUnit } from "@rakazo/core/routine-presets";
 import {
   CRON_FREQ_LABELS,
   CRON_FREQS,
@@ -82,19 +82,23 @@ const FREQUENCIES = CRON_FREQS.map((value) => ({
 
 function watchDraft(routine: Pick<Routine, "watch"> | null): Draft["watch"] {
   const watch = routine?.watch ?? null;
+  const event = watch?.kind === "mcp" ? watch.mcpEvent : undefined;
   return {
     on: watch !== null,
     kind: watch?.kind ?? "files",
-    paths: (watch?.paths ?? []).join("\n"),
-    command: watch?.command ?? "",
-    url: watch?.url ?? "",
-    tool: watch?.tool ?? "",
-    args: JSON.stringify(watch?.mcpEvent?.arguments ?? watch?.args ?? {}),
+    paths: watch?.kind === "files" ? watch.paths.join("\n") : "",
+    command: watch?.kind === "command" ? watch.command : "",
+    url: watch && "url" in watch ? watch.url : "",
+    variant: watch?.variant ?? "",
+    tool: watch?.kind === "tool" ? watch.tool : "",
+    args: JSON.stringify(
+      event?.arguments ?? (watch?.kind === "tool" ? watch.args : undefined) ?? {},
+    ),
     track: (watch?.track ?? []).join(", "),
     every: String(watch?.everyMinutes ?? ROUTINE_WATCH_DEFAULT_MINUTES),
     loud: watch?.loud ?? false,
-    serverId: watch?.mcpEvent?.serverId ?? "",
-    eventName: watch?.mcpEvent?.name ?? "",
+    serverId: event?.serverId ?? "",
+    eventName: event?.name ?? "",
     filterEdits: [],
   };
 }
@@ -127,7 +131,7 @@ function draftOf(routine: Routine): Draft {
     name: base.name,
     prompt: base.prompt,
     active: base.active,
-    schedules: base.schedules.map((schedule, id) => {
+    schedules: base.schedules.map((schedule: CronPreset, id: number) => {
       const unit: CronUnit = schedule.unit;
       return {
         id,

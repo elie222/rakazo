@@ -113,11 +113,11 @@ const options = bot([
     kind: "ask",
     text: "Hi there! I'm Chief. What do you want me to help with?",
     status: "pending",
+    multiple: true,
     actions: [
       { id: "lead", label: "Lead and coordinate my team's work" },
       { id: "research", label: "Research and summarize information" },
       { id: "plan", label: "Plan and track projects" },
-      { id: "other", label: "Something else (I'll type it)" },
     ],
   },
 ]);
@@ -732,8 +732,8 @@ const rich: Scenario = {
         name: "Weather",
         serverId: "server-1",
         transport: "streamable_http",
-        endpoint: "https://weather.example.test/mcp",
-        needsOAuth: false,
+        endpoint: "https://mcp.workspace.example.test/oauth/v2/servers/weather/mcp",
+        needsOAuth: true,
         status: "pending",
       },
     ]),

@@ -5,7 +5,8 @@ import {
   inboundRoutineBlock,
   inboundRoutinePrompts,
   jsonEventField,
-  routinesStartedBy,
+  routinesMatchingAppTrigger,
+  routinesMatchingSubscription,
 } from "./inbound-routine.js";
 
 const digest = { name: "Digest", prompt: "Summarize https://status.example.com\n" };
@@ -50,37 +51,48 @@ describe("inboundRoutinePrompts", () => {
   });
 });
 
-describe("routinesStartedBy", () => {
-  const every = { name: "Every", eventFilters: {} };
+describe("subscription filters before the delivery limit", () => {
+  const email = { kind: "email", senders: "owner" } as const;
+  const every = { name: "Every", subscriptions: [email] };
   const invoices = {
     name: "Invoices",
-    eventFilters: { email: { contains: ["invoice", "past due"] } },
+    subscriptions: [{ ...email, contains: ["invoice", "past due"] }, { kind: "webhook" as const }],
   };
   const mail = (text: string) => ({ text });
 
   it("starts a routine with no words on any event, and one with words only when one is there", () => {
-    expect(routinesStartedBy([every, invoices], "email", mail("Lunch on Friday?"))).toEqual([
-      every,
-    ]);
-    expect(routinesStartedBy([every, invoices], "email", mail("Your INVOICE is ready"))).toEqual([
-      every,
+    expect(
+      routinesMatchingSubscription([every, invoices], "email", mail("Lunch on Friday?")),
+    ).toEqual([every]);
+    expect(
+      routinesMatchingSubscription([every, invoices], "email", mail("Your INVOICE is ready")),
+    ).toEqual([every, invoices]);
+    expect(routinesMatchingSubscription([invoices], "email", mail("Payment is Past  Due"))).toEqual(
+      [],
+    );
+    expect(routinesMatchingSubscription([invoices], "email", mail("Payment is Past Due"))).toEqual([
       invoices,
     ]);
-    expect(routinesStartedBy([invoices], "email", mail("Payment is Past  Due"))).toEqual([]);
-    expect(routinesStartedBy([invoices], "email", mail("Payment is Past Due"))).toEqual([invoices]);
   });
 
   it("narrows only the trigger the words were given for", () => {
-    expect(routinesStartedBy([invoices], "webhook", mail("Lunch on Friday?"))).toEqual([invoices]);
+    expect(routinesMatchingSubscription([invoices], "webhook", mail("Lunch on Friday?"))).toEqual([
+      invoices,
+    ]);
   });
 
   it("applies the cap to the routines the event starts, not to the ones it skips", () => {
     const skipped = Array.from({ length: 5 }, () => ({
       name: "Alerts",
-      eventFilters: { email: { contains: ["alert"] } },
+      subscriptions: [{ ...email, contains: ["alert"] }],
     }));
     expect(
-      routinesStartedBy([...skipped, invoices, every], "email", mail("invoice attached"), 1),
+      routinesMatchingSubscription(
+        [...skipped, invoices, every],
+        "email",
+        mail("invoice attached"),
+        1,
+      ),
     ).toEqual([invoices]);
   });
 });
@@ -140,5 +152,103 @@ describe("jsonEventField", () => {
     expect(jsonEventField(body, "none")).toBeUndefined();
     expect(jsonEventField(body, "data.object.currency")).toBeUndefined();
     expect(jsonEventField(body, "data.object.status.length")).toBeUndefined();
+  });
+});
+
+describe("routinesMatchingSubscription", () => {
+  it("matches by kind while preserving whole-value matching for source fields", () => {
+    const routines = [
+      {
+        id: "whole",
+        subscriptions: [{ kind: "chat" as const, provider: "slack", where: { from: ["bob"] } }],
+      },
+      {
+        id: "match",
+        subscriptions: [{ kind: "chat" as const, provider: "slack", where: { from: ["bobby"] } }],
+      },
+      { id: "other", subscriptions: [{ kind: "webhook" as const }] },
+    ];
+    const matched = routinesMatchingSubscription(
+      routines,
+      "chat",
+      { text: "hello", field: (name) => (name === "from" ? "bobby" : undefined) },
+      5,
+    );
+    expect(matched.map((r) => r.id)).toEqual(["match"]);
+  });
+});
+
+describe("routinesMatchingAppTrigger", () => {
+  it("matches by provider, app, event, accountId, and filters", () => {
+    const routines = [
+      {
+        id: "r1",
+        subscriptions: [
+          {
+            kind: "app" as const,
+            provider: "gmail",
+            app: "gmail",
+            event: "message.received",
+            accountId: "acc-1",
+            where: { from: ["billing@acme.test"] },
+          },
+        ],
+      },
+      {
+        id: "r2",
+        subscriptions: [
+          {
+            kind: "app" as const,
+            provider: "gmail",
+            app: "gmail",
+            event: "message.received",
+            accountId: "acc-2",
+          },
+        ],
+      },
+    ];
+    const matched = routinesMatchingAppTrigger(
+      routines,
+      { provider: "gmail", app: "gmail", event: "message.received", accountId: "acc-1" },
+      {
+        text: "From: billing@acme.test\nSubject: Invoice",
+        field: (name) =>
+          name === "from" ? "billing@acme.test" : name === "subject" ? "Invoice" : undefined,
+      },
+    );
+    expect(matched.map((r) => r.id)).toEqual(["r1"]);
+  });
+
+  it("uses whole-value matching for GitHub app trigger fields such as workflow and branch", () => {
+    const routines = [
+      {
+        id: "ci-main",
+        subscriptions: [
+          {
+            kind: "app" as const,
+            provider: "github",
+            app: "github",
+            event: "workflow_run",
+            accountId: "acc-1",
+            where: { workflow: ["ci"], branch: ["main"] },
+          },
+        ],
+      },
+    ];
+    const target = {
+      provider: "github",
+      app: "github",
+      event: "workflow_run",
+      accountId: "acc-1",
+    };
+    const match = (workflow: string, branch: string) =>
+      routinesMatchingAppTrigger(routines, target, {
+        text: "",
+        field: (name) => (name === "workflow" ? workflow : name === "branch" ? branch : undefined),
+      });
+
+    expect(match("ci-nightly", "main")).toEqual([]);
+    expect(match("ci", "main-staging")).toEqual([]);
+    expect(match("ci", "main").map((r) => r.id)).toEqual(["ci-main"]);
   });
 });

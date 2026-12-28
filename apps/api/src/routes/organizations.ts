@@ -199,18 +199,20 @@ export function organizationsRoutes(ctx: RouterContext) {
         ),
         setRole: authed.organizations.members.setRole.handler(({ context, input }) =>
           runAsSystem("change an organization member's role", async () => {
-            await setOrganizationMemberRole(deps.prisma, {
+            const { email, previousRole } = await setOrganizationMemberRole(deps.prisma, {
               organizationId: input.organizationId,
               userId: context.actor.userId,
               memberUserId: input.userId,
               role: input.role,
             });
-            await recordAuditEvent({
-              action: "organization.member.role_changed",
-              actor: { type: "user", id: context.actor.userId },
-              organizationId: input.organizationId,
-              target: { type: "user", id: input.userId, label: input.role },
-            });
+            if (previousRole !== input.role)
+              await recordAuditEvent({
+                action: "organization.member.role_changed",
+                actor: { type: "user", id: context.actor.userId },
+                organizationId: input.organizationId,
+                target: { type: "user", id: input.userId, label: email },
+                metadata: { previousRole, newRole: input.role },
+              });
             void deps.events?.publishOrganizationChange?.(input.organizationId);
             return { ok: true as const };
           }),

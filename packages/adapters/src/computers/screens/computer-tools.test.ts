@@ -355,4 +355,71 @@ describe("computer tool bridge", () => {
       engaged,
     );
   });
+
+  it("stops repeating an identical focus action after unchanged frames", () => {
+    const observation = computerObservation(Uint8Array.from([1, 2, 3]), {
+      mimeType: "image/png",
+      width: 1280,
+      height: 800,
+    });
+    const focusActions = parseComputerActions([
+      { kind: "focus", application: "firefox", uri: "https://example.com/a" },
+    ]);
+    const sameFocus = parseComputerActions([
+      { kind: "focus", application: "firefox", uri: "https://example.com/a" },
+    ]);
+    const otherApplication = parseComputerActions([
+      { kind: "focus", application: "xterm", uri: "https://example.com/a" },
+    ]);
+    const otherUri = parseComputerActions([
+      { kind: "focus", application: "firefox", uri: "https://example.com/b" },
+    ]);
+    const withoutUri = parseComputerActions([{ kind: "focus", application: "firefox" }]);
+    const focus = computerVisualActionKey(focusActions);
+    expect(focus).toBeTypeOf("string");
+    expect(computerVisualActionKey(sameFocus)).toBe(focus);
+    expect(computerVisualActionKey(otherApplication)).not.toBe(focus);
+    expect(computerVisualActionKey(otherUri)).not.toBe(focus);
+    expect(computerVisualActionKey(withoutUri)).not.toBe(focus);
+
+    let streak: UnchangedVisualStreak = { count: 0 };
+    streak = advanceUnchangedVisualGuard(streak, observation.frameId).streak;
+    for (let index = 0; index < MAX_CONSECUTIVE_UNCHANGED_VISUAL_ACTIONS; index += 1) {
+      const guard = advanceUnchangedVisualGuard(
+        streak,
+        observation.frameId,
+        computerVisualActionKey(sameFocus),
+      );
+      streak = guard.streak;
+      // The first three identical focus calls run; the guard engages on the third.
+      expect(unchangedVisualActionBlocked(streak, focusActions)).toBe(
+        index === MAX_CONSECUTIVE_UNCHANGED_VISUAL_ACTIONS - 1,
+      );
+    }
+    expect(streak.count).toBe(MAX_CONSECUTIVE_UNCHANGED_VISUAL_ACTIONS);
+    // The fourth identical focus call on the unchanged frame is refused.
+    expect(unchangedVisualActionBlocked(streak, focusActions)).toBe(true);
+    expect(
+      unchangedVisualActionBlocked(
+        streak,
+        parseComputerActions([
+          { kind: "focus", application: "firefox", uri: "https://example.com/a" },
+          { kind: "wait", ms: 100 },
+        ]),
+      ),
+    ).toBe(true);
+    // Focusing a different application or URI is a different action and still runs.
+    expect(unchangedVisualActionBlocked(streak, otherApplication)).toBe(false);
+    expect(unchangedVisualActionBlocked(streak, otherUri)).toBe(false);
+    expect(unchangedVisualActionBlocked(streak, withoutUri)).toBe(false);
+
+    const switched = advanceUnchangedVisualGuard(
+      streak,
+      observation.frameId,
+      computerVisualActionKey(otherApplication),
+    );
+    expect(switched.engaged).toBe(false);
+    expect(switched.streak.count).toBe(1);
+    expect(unchangedVisualActionBlocked(switched.streak, focusActions)).toBe(false);
+  });
 });

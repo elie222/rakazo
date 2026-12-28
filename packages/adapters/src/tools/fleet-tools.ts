@@ -1,4 +1,4 @@
-import type { AdapterContext, JobPublisher } from "@rakazo/adapter-kit";
+import type { JobPublisher } from "@rakazo/adapter-kit";
 import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   CreateRoutineInput,
@@ -15,23 +15,16 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
-  assertCanChangeLockedBot,
   commitBotUpdate,
   InstructionConflictError,
   isRecordNotFound,
   ModelLockedError,
+  Prisma,
   readSpacePolicy,
-  storedMessageBlocks,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/approval-ask.js";
-import {
-  attachedImageArtifactIds,
-  resolveUpdateBotAvatar,
-  spaceImageLoader,
-} from "../bots/bot-avatar.js";
-import { argumentGiven, parseUpdateBotPatch } from "../bots/update-bot-patch.js";
+import { argumentGiven } from "../bots/update-bot-patch.js";
 import { asRecord } from "../integrations/connector-http.js";
 import { resolveModelChoice } from "../models/model-choice.js";
 import type { BotModelChangeDeps } from "../models/model-selection.js";
@@ -43,9 +36,10 @@ import {
   resolveRoutineEvents,
   routineEventsInWords,
   routineEventsView,
+  storedRoutineEvents,
   toolEventsFromArg,
+  toolSubscriptions,
 } from "../routines/routine-triggers.js";
-import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { actorOf, NOT_FOUND, resolveBot, unmanagedBotRefusal } from "./fleet/fleet-access.js";
 import {
   cardName,
@@ -56,7 +50,7 @@ import {
   singleLine,
   text,
 } from "./fleet/fleet-fields.js";
-import { prepareCreateGroup, prepareUpdateGroup, repoRefusal } from "./fleet/fleet-groups.js";
+import { prepareCreateGroup, prepareUpdateGroup } from "./fleet/fleet-groups.js";
 import { instructionsVersionOf, modelLabel } from "./fleet/fleet-list.js";
 import type { ScheduleToolDeps } from "./schedule-tools.js";
 import {
@@ -71,7 +65,13 @@ import {
 } from "./schedule-tools.js";
 import { describeRoutineTiming } from "./schedule-update-view.js";
 
-export { actorOf, NOT_FOUND, resolveBot, unmanagedBotRefusal } from "./fleet/fleet-access.js";
+export {
+  actorOf,
+  isMuteOnlyToolChange,
+  NOT_FOUND,
+  resolveBot,
+  unmanagedBotRefusal,
+} from "./fleet/fleet-access.js";
 export { cardName, credentialField, invisibleField } from "./fleet/fleet-fields.js";
 export { createFleetGroup, organizeBot, updateFleetGroup } from "./fleet/fleet-groups.js";
 export {
@@ -558,7 +558,8 @@ export async function createChildRoutine(
 
   const on = asRecord(canonical.on);
   const read = on ? toolEventsFromArg(on) : undefined;
-  const approved = read && "on" in read ? read.on : undefined;
+  if (read && "error" in read) return read;
+  const approved = read?.on;
   // The approved app, as the bot is linked now: a routine for an app it was linked to before
   // is not the approved one.
   const linked = approved?.chat
@@ -567,10 +568,12 @@ export async function createChildRoutine(
         select: { provider: true },
       })
     : null;
-  // A chat app the bot no longer links matches nothing (""), and creation then refuses it.
+
   const chatProvider = approved?.chat
     ? ((linked && messagingProviderNamed(approved.chat, [linked.provider])) ?? "")
     : null;
+  if (approved?.chat && !chatProvider)
+    return { error: "The approved chat app is no longer connected." };
   const runAt = text(schedule.runAt);
   const cron = runAt ? ONCE_ROUTINE_CRON : text(schedule.cron);
   if (!cron && !on) return { error: "The approved routine is incomplete." };
@@ -596,24 +599,19 @@ export async function createChildRoutine(
       active: true,
       ...(runAt ? { nextRunAt: new Date(runAt) } : {}),
       endsAt: endAt ? routineEndInZone(new Date(endAt), timezone, replayTimezone) : null,
-      // The identical routine has the approved events too, so a retry returns it instead of a
-      // twin. A bot links one chat app, so any chat event on it is the approved one.
-      webhookEnabled: approved?.webhook === true,
-      githubEnabled: approved?.git === true,
-      messageProvider: chatProvider,
-      emailSenders: approved?.email ?? null,
-      eventFilters: { equals: approved?.filters ?? {} },
+      subscriptions: {
+        equals: (approved
+          ? toolSubscriptions(approved, chatProvider)
+          : []) as Prisma.InputJsonValue,
+      },
+      watch: { equals: Prisma.DbNull },
     },
     select: {
       id: true,
       name: true,
       crons: true,
       nextRunAt: true,
-      webhookEnabled: true,
-      githubEnabled: true,
-      messageProvider: true,
-      emailSenders: true,
-      eventFilters: true,
+      subscriptions: true,
       timezone: true,
       endsAt: true,
     },
@@ -628,7 +626,7 @@ export async function createChildRoutine(
       nextRunAt: existing.nextRunAt ? offsetDateTime(existing.nextRunAt, existing.timezone) : null,
       oneShot: Boolean(runAt),
       ...(existing.endsAt ? { endAt: describeRoutineTiming(existing).endAt } : {}),
-      ...eventsResult(existing),
+      ...eventsResult(storedRoutineEvents(existing)),
       ...target,
     };
   }
@@ -655,89 +653,4 @@ function formatTime(date: Date, timezone: string): string {
     timeStyle: "short",
   }).format(date);
   return `${local} ${timezone}`;
-}
-
-/** update_bot on the calling bot's own profile. */
-export async function updateOwnBotFromTool(
-  deps: ExecutorDeps,
-  run: { id: string; spaceId: string; userId: string; sourceMessageId: string | null },
-  threadId: string,
-  bot: { id: string; name: string },
-  args: Record<string, unknown>,
-  context: AdapterContext,
-) {
-  const parsed = parseUpdateBotPatch(args);
-  if ("error" in parsed) return parsed;
-  const patch = parsed.patch;
-  const wantsImage = args.artifact_id !== undefined || args.use_attached_image === true;
-  let sourceImageArtifactIds: string[] = [];
-  if (wantsImage && run.sourceMessageId) {
-    const source = await deps.prisma.message.findUnique({
-      where: { id: run.sourceMessageId },
-      select: { id: true, blocks: true, threadId: true },
-    });
-    if (source?.threadId === threadId) {
-      sourceImageArtifactIds = attachedImageArtifactIds(storedMessageBlocks(source));
-    }
-  }
-  const avatar = await resolveUpdateBotAvatar({
-    color: args.color,
-    artifactId: args.artifact_id,
-    useAttachedImage: args.use_attached_image,
-    sourceImageArtifactIds,
-    loadArtifact: spaceImageLoader(deps, run.spaceId, context, run.userId),
-  });
-  if ("error" in avatar && avatar.error !== "missing") {
-    return { error: avatar.error };
-  }
-  if ("color" in avatar) patch.color = avatar.color;
-  if (Object.keys(patch).length === 0) {
-    return {
-      error:
-        "Provide at least one of name, description, notifyOnFinish, color, artifact_id, or use_attached_image.",
-    };
-  }
-  const updated = await deps.prisma
-    .$transaction(async (tx) => {
-      await assertCanChangeLockedBot(tx, run, bot.id);
-      return tx.bot.update({
-        where: { id: bot.id },
-        data: patch,
-        select: {
-          id: true,
-          name: true,
-          description: true,
-          color: true,
-          notifyOnFinish: true,
-          dailyCheckIns: true,
-        },
-      });
-    })
-    .catch(repoRefusal);
-  if ("error" in updated) return updated;
-  try {
-    await deps.events.append({
-      spaceId: run.spaceId,
-      threadId: threadId,
-      botId: bot.id,
-      runId: run.id,
-      type: "bot.updated",
-      payload: {
-        botId: updated.id,
-        name: updated.name,
-        description: updated.description,
-      },
-    });
-  } catch (error) {
-    getLogger().error("bot.updated notification", error);
-  }
-  return {
-    ok: true,
-    botId: updated.id,
-    name: updated.name,
-    description: updated.description,
-    avatar: updated.color.startsWith("data:image/") ? "image" : updated.color,
-    notifyOnFinish: updated.notifyOnFinish,
-    dailyCheckIns: updated.dailyCheckIns,
-  };
 }

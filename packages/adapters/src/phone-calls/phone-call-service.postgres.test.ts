@@ -23,7 +23,7 @@ postgres("phone calls (PostgreSQL)", () => {
     fixture(() =>
       db.prisma.run.findMany({
         where: { threadId: run.threadId, trigger: "phone_call" },
-        include: { task: { select: { prompt: true } } },
+        omit: { prompt: false },
       }),
     );
 
@@ -95,7 +95,7 @@ postgres("phone calls (PostgreSQL)", () => {
     });
     const wake = await wakes(run);
     expect(wake).toHaveLength(1);
-    expect(wake[0]?.task?.prompt).toContain("to Corner Bistro ended (completed)");
+    expect(wake[0]?.prompt).toContain("to Corner Bistro ended (completed)");
     expect(jobs.cancelIn).toHaveBeenCalledWith(expect.anything(), phoneCallRecoverJobKey(callId));
     expect(jobs.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ payload: expect.objectContaining({ runId: wake[0]!.id }) }),

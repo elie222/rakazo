@@ -1,7 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { mcpApprovalSetup, useAppConnectAccount } from "@rakazo/chat-ui/hooks";
 import { useLinkPrompt } from "@rakazo/chat-ui/web";
-import type { McpServer, MessageBlock } from "@rakazo/contracts";
+import type { BotAvatarSet, McpServer, MessageBlock } from "@rakazo/contracts";
+import type { ChildBotBlock } from "@rakazo/core";
 import {
   appConnectedInput,
   appConnectRequest,
@@ -15,10 +16,20 @@ import {
   waitForDeviceFlow,
   waitForSignIn,
 } from "@rakazo/core";
-import { Button, Dialog, DialogClose, DialogContent, DialogTitle, Input } from "@rakazo/ui-web";
+import {
+  BotAvatar,
+  Button,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  FormActions,
+  Input,
+  resolvePersonaColorDef,
+} from "@rakazo/ui-web";
 import { Disclosure } from "@rakazo/ui-web/components/ui/disclosure";
 import { useQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { UserRound, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { BuiCard, SuccessPop } from "../../../components/ai/primitives";
 import { ErrorNotice } from "../../../components/ErrorNotice";
@@ -186,15 +197,17 @@ function ConnectionCard({
       aria-label={t`${name} connection`}
       className="w-[440px] min-w-0 max-w-full px-4 py-3.5"
     >
-      <div className="flex items-center gap-3.5">
-        <AppLogo name={name} logo={logo} site={site} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-body-lg font-medium text-foreground">{title}</span>
-          <span className="block text-body-sm text-muted-foreground [overflow-wrap:anywhere]">
-            {subtitle}
+      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
+        <div className="flex min-w-[min(100%,12rem)] flex-1 items-center gap-3.5">
+          <AppLogo name={name} logo={logo} site={site} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-body-lg font-medium text-foreground">{title}</span>
+            <span className="block text-body-sm text-muted-foreground [overflow-wrap:anywhere]">
+              {subtitle}
+            </span>
           </span>
-        </span>
-        {action}
+        </div>
+        {action ? <div className="ms-auto shrink-0">{action}</div> : null}
       </div>
       {children}
     </BuiCard>
@@ -550,8 +563,20 @@ export function AppConnectCard({
             <Input
               type="password"
               autoComplete="new-password"
-              aria-label={preset?.credentialHelpUrl ? t`Personal access token` : t`Bearer token`}
-              placeholder={preset?.credentialHelpUrl ? t`Personal access token` : t`Bearer token`}
+              aria-label={
+                preset?.kind === "api"
+                  ? t`API key`
+                  : preset?.credentialHelpUrl
+                    ? t`Personal access token`
+                    : t`Bearer token`
+              }
+              placeholder={
+                preset?.kind === "api"
+                  ? t`API key`
+                  : preset?.credentialHelpUrl
+                    ? t`Personal access token`
+                    : t`Bearer token`
+              }
               value={token}
               onChange={(event) => setToken(event.target.value)}
               disabled={busy}
@@ -568,7 +593,11 @@ export function AppConnectCard({
                 rel="noreferrer"
                 className="text-body-sm text-muted-foreground underline underline-offset-2 hover:text-foreground"
               >
-                <Trans>Create a personal access token</Trans>
+                {preset.kind === "api" ? (
+                  <Trans>Get your API key</Trans>
+                ) : (
+                  <Trans>Create a personal access token</Trans>
+                )}
               </a>
             ) : (
               <span />
@@ -758,20 +787,7 @@ export function McpApprovalCard({
       site={site}
       subtitle={summary}
       testId="mcp-approval-card"
-      action={
-        state === "connected" ? (
-          <SuccessPop label={t`Connected`} />
-        ) : state === "dismissed" || setup ? null : (
-          <div className="flex shrink-0 flex-col items-center gap-1">
-            <Button disabled={busy} onClick={() => void authorize()}>
-              {busy ? t`Waiting…` : t`Connect`}
-            </Button>
-            <Button variant="ghost" size="xs" disabled={busy} onClick={() => void dismiss()}>
-              <Trans>Not now</Trans>
-            </Button>
-          </div>
-        )
-      }
+      action={state === "connected" ? <SuccessPop label={t`Connected`} /> : null}
     >
       {state === "pending" && setup ? (
         <Suspense fallback={null}>
@@ -787,6 +803,16 @@ export function McpApprovalCard({
         <div className="mt-2">
           <ErrorNotice error={error} />
         </div>
+      ) : null}
+      {state !== "connected" && state !== "dismissed" && !setup ? (
+        <FormActions className="mt-3">
+          <Button type="button" variant="ghost" disabled={busy} onClick={() => void dismiss()}>
+            <Trans>Not now</Trans>
+          </Button>
+          <Button type="button" disabled={busy} onClick={() => void authorize()}>
+            {busy ? t`Waiting…` : t`Connect`}
+          </Button>
+        </FormActions>
       ) : null}
       {state === "dismissed" ? (
         <p className="mt-2 text-body-sm text-muted-foreground">
@@ -906,5 +932,50 @@ export function ArtifactImage({
         />
       ) : null}
     </div>
+  );
+}
+
+/** A bot named inline in its color. A deleted, archived, or missing bot keeps only its name. */
+export function BotMention({
+  block,
+  color,
+  avatarSet,
+  onOpenBot,
+}: {
+  block: ChildBotBlock;
+  color: string | undefined;
+  avatarSet?: BotAvatarSet;
+  onOpenBot: (botId: string) => void;
+}) {
+  const live = block.status === "created" && color;
+  const name = (
+    <span
+      dir="auto"
+      className="font-medium"
+      style={live ? { color: resolvePersonaColorDef(block.botId, color).hex } : undefined}
+    >
+      {block.name}
+    </span>
+  );
+  if (!live) {
+    return (
+      <span data-testid="bot-mention" className="inline-flex items-baseline gap-1.5">
+        <UserRound className="size-4 self-center text-muted-foreground" aria-hidden="true" />
+        {name}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      data-testid="bot-mention"
+      onClick={() => onOpenBot(block.botId)}
+      className="-mx-1 inline-flex items-baseline gap-1.5 rounded-md px-1 transition-colors hover:bg-accent"
+    >
+      <span className="self-center">
+        <BotAvatar avatarSet={avatarSet} color={color} identity={block.botId} size={18} />
+      </span>
+      {name}
+    </button>
   );
 }

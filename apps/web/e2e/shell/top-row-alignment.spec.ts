@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { activeBotId, completeOnboarding, rpc, signup } from "../helpers/helpers";
+import { activeBotId, completeOnboarding, createSpaceBot, rpc, signup } from "../helpers/helpers";
 
 async function box(locator: Locator) {
   const rect = await locator.boundingBox();
@@ -87,13 +87,11 @@ for (const shell of [false, true]) {
     // Short enough that the open panel scrolls.
     await page.setViewportSize({ width: 1280, height: 420 });
     const botId = await setUp(page, shell);
-    const second = await rpc<{ id: string }>(page, "bots/create", {
-      name: "Second",
-      computerMode: "team",
-    });
+    const planner = await createSpaceBot(page, "Planner");
+    const writer = await createSpaceBot(page, "Writer");
     const group = await rpc<{ id: string }>(page, "groups/create", {
       name: "Review room",
-      botIds: [botId, second.id],
+      botIds: [planner, writer],
     });
     // More routines than the panel previews, so the panel offers the full list.
     for (const name of ["Daily report", "Weekly digest", "Inbox sweep", "Monthly recap"]) {
@@ -162,14 +160,10 @@ for (const shell of [false, true]) {
 test("a long group panel keeps its header while it scrolls", async ({ page }) => {
   // Short enough that the group's fields outgrow the panel by more than the header's height.
   await page.setViewportSize({ width: 1280, height: 200 });
-  const botId = await setUp(page, false);
-  const botIds = [botId];
-  for (let index = 0; index < 8; index++) {
-    const member = await rpc<{ id: string }>(page, "bots/create", {
-      name: `Member ${index}`,
-      computerMode: "team",
-    });
-    botIds.push(member.id);
+  await setUp(page, false);
+  const botIds: string[] = [];
+  for (let index = 0; index < 9; index++) {
+    botIds.push(await createSpaceBot(page, `Member ${index}`));
   }
   const group = await rpc<{ id: string }>(page, "groups/create", {
     name: "Review room",

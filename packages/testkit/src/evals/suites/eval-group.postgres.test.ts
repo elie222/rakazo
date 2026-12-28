@@ -87,7 +87,7 @@ async function runGroupBudgetTrial(fixture: {
             type: "tool" as const,
             id: "load-handoff",
             name: "find_tool",
-            arguments: { names: ["handoff_to_bot"] },
+            arguments: { names: ["message_group"] },
           };
         if (subjectCalls <= subjectTools)
           return {
@@ -102,7 +102,7 @@ async function runGroupBudgetTrial(fixture: {
             id: "handoff-stage",
             name: "use_tool",
             arguments: {
-              name: "handoff_to_bot",
+              name: "message_group",
               arguments: { bot_id: handoffTarget, message: "Check the archive for blockers." },
             },
           };
@@ -130,7 +130,7 @@ async function runGroupBudgetTrial(fixture: {
     steps: fixture.handoff
       ? [{ fromMember: "Email", text: "Check whether anything blocks tonight's release." }]
       : [{ ask: "Quick check: does anything block tonight's release?", unaddressed: true }],
-    alwaysAllowTools: fixture.handoff ? ["handoff_to_bot"] : [],
+    alwaysAllowTools: fixture.handoff ? ["message_group"] : [],
     group: {
       members: fixture.handoff ? ["Email", "Mika"] : ["Mika"],
       roles: {

@@ -15,7 +15,6 @@ import { FIRST_BOT_SPAWN_KEY, MAC_DEVICE_PREFIX, sendHasContent } from "@rakazo/
 import {
   CALL_CLIENT_NONCE_PREFIX,
   ClientError,
-  callClientNonce,
   QUEUE_HOLDING_RUN_STATUSES,
   resolveAskChoice,
 } from "@rakazo/core";
@@ -24,6 +23,7 @@ import {
   AnswerTooLongError,
   answerToolQuestion,
   appendEventInTransaction,
+  assertCanDeleteGroup,
   assertEditableBotInSpace,
   canViewBot,
   createExternalConversationRepos,
@@ -41,7 +41,6 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { HANG_UP_PROMPT } from "../bots/hidden-turns.prompt.js";
 import { assertTeachingSendAllowed, teachingHoldsChat } from "../bots/taught-skills.js";
 import { createReplyPage } from "../content/reply-page.js";
 import {
@@ -52,6 +51,7 @@ import {
 } from "../routines/routines.js";
 import { exportChat } from "../threads/chat-export.js";
 import { assertShownThread } from "../threads/chat-moved.js";
+import { listDashboardCards } from "../threads/dashboard.js";
 import {
   addThreadCartItem,
   assertCartCheckoutTarget,
@@ -64,6 +64,7 @@ import {
   canReadThreadBlocks,
   createThreadRunClassifier,
   loadMessagePage,
+  loadReplyChain,
   loadWaitingAskMessages,
   shouldForwardBackgroundThreadEvent,
   shouldForwardPeerThreadEvent,
@@ -73,6 +74,7 @@ import { reactToThreadMessage } from "../threads/thread-reactions.js";
 import {
   markThreadRead,
   markThreadUnreadFrom,
+  setThreadMute,
   setThreadSnooze,
   setThreadUnreadState,
 } from "../threads/thread-read-state.js";
@@ -95,7 +97,7 @@ import {
 /** Deterministic nonce for a call's marker message. The unique (threadId, clientNonce)
  * index makes it the hang-up idempotency key, and the "call:" prefix lets clients derive
  * the marker's callId. User turns carry a uuid suffix, so they never collide. */
-export function callMarkerClientNonce(callId: string): string {
+function callMarkerClientNonce(callId: string): string {
   return `${CALL_CLIENT_NONCE_PREFIX}${callId}:marker`;
 }
 
@@ -139,43 +141,7 @@ export function threadsRoutes(ctx: RouterContext) {
     startRoutines?: Parameters<typeof sendAsUser>[3],
     nativeSessionId?: string,
   ) => {
-    const trimmedText = "text" in input ? input.text?.trim().toLowerCase() : undefined;
-    const waitingIntroRun =
-      deps.analytics &&
-      !input.meetingTranscript &&
-      "botId" in input &&
-      input.botId &&
-      trimmedText !== "stop"
-        ? await bestEffort(
-            "check first-bot intro run before send",
-            deps.prisma.run.findFirst({
-              where: {
-                spaceId: actor.spaceId,
-                botId: input.botId,
-                userId: actor.userId,
-                trigger: "created",
-                status: "waiting_input",
-                bot: { spawnKey: FIRST_BOT_SPAWN_KEY },
-              },
-              select: { id: true },
-            }),
-          )
-        : null;
-    const result = await sendAsUser(
-      { ...deps, codexCatalog },
-      actor,
-      input,
-      startRoutines,
-      nativeSessionId,
-    );
-    if (waitingIntroRun) {
-      deps.analytics?.capture(actor.userId, {
-        name: "onboarding_opener_answered",
-        opener: "intro_ask",
-        method: "freeform",
-      });
-    }
-    return result;
+    return sendAsUser({ ...deps, codexCatalog }, actor, input, startRoutines, nativeSessionId);
   };
   const answerCard = async (actor: Actor, threadId: string, input: CardAnswer) => {
     const firstBotIntroMethod = deps.analytics
@@ -200,6 +166,8 @@ export function threadsRoutes(ctx: RouterContext) {
             const ask = message
               ? storedMessageBlocks(message).find((block) => block.kind === "ask")
               : undefined;
+            if (typeof input.answer !== "string")
+              return input.answer.selectedIds.length ? ("option" as const) : ("freeform" as const);
             return ask?.kind === "ask" && resolveAskChoice(input.answer, ask.actions)
               ? ("option" as const)
               : ("freeform" as const);
@@ -214,7 +182,9 @@ export function threadsRoutes(ctx: RouterContext) {
         messageId: input.messageId,
         answeredByUserId: actor.userId,
         approvalEffectId: input.approvalEffectId,
-        answer: input.answer,
+        ...(typeof input.answer !== "string"
+          ? { answer: input.answer.otherAnswer ?? "", choiceIds: input.answer.selectedIds }
+          : { answer: input.answer }),
         clientNonce: input.clientNonce,
         fields: input.fields,
         username: input.username,
@@ -327,6 +297,12 @@ export function threadsRoutes(ctx: RouterContext) {
         return report && revision && /^[0-9a-f]{7,40}$/.test(revision)
           ? `${report}\nRevision: ${revision.slice(0, 12)}`
           : report;
+      }),
+      replies: authed.threads.replies.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input, {
+          includeArchived: true,
+        });
+        return loadReplyChain(deps.prisma, threadId, input.messageId, input.before);
       }),
       pins: authed.threads.pins.handler(async ({ context, input }) => {
         const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input, {
@@ -587,9 +563,12 @@ export function threadsRoutes(ctx: RouterContext) {
           target.kind === "bot" && target.bot.thread?.memberUserId
             ? target.bot.thread.memberUserId
             : undefined;
-        // Clearing a shared bot thread erases history for everyone; require edit permission.
+        // Clearing a shared thread erases history for everyone.
         if (target.kind === "bot" && !memberUserId) {
           await assertEditableBotInSpace(deps.prisma, context.actor, target.botId);
+        }
+        if (target.kind === "group") {
+          await assertCanDeleteGroup(deps.prisma, context.actor, target.groupId);
         }
         const { cancelledRunIds, historyCompactionGeneration, removedStorageKeys } =
           await deps.events.clearThread({
@@ -680,22 +659,12 @@ export function threadsRoutes(ctx: RouterContext) {
           // accounts, rather than joining the one under way.
           const ownRunId = active?.userId === context.actor.userId ? active.id : null;
           if (!active) {
-            const task = await tx.task.create({
-              data: {
-                spaceId: context.actor.spaceId,
-                botId,
-                threadId: target.threadId,
-                userId: context.actor.userId,
-                prompt: input.text,
-                status: "queued",
-              },
-            });
             run = await tx.run.create({
               data: {
                 spaceId: context.actor.spaceId,
                 botId,
                 threadId: target.threadId,
-                taskId: task.id,
+                prompt: input.text,
                 userId: context.actor.userId,
                 status: "queued",
                 trigger: "follow_up",
@@ -827,7 +796,7 @@ export function threadsRoutes(ctx: RouterContext) {
         const committed = await deps.prisma
           .$transaction(async (tx) => {
             // A late provider hang-up is harmless when the call never produced a
-            // user utterance; do not create a phantom marker or follow-up run.
+            // user utterance; do not create a phantom marker.
             const userUtterance = await tx.message.findFirst({
               where: {
                 threadId,
@@ -853,35 +822,11 @@ export function threadsRoutes(ctx: RouterContext) {
               type: "thread.message.created",
               payload: { messageId: message.id, role: "bot", blocks, callId: input.callId },
             });
-            const task = await tx.task.create({
-              data: {
-                spaceId: context.actor.spaceId,
-                botId,
-                threadId,
-                userId: context.actor.userId,
-                prompt: HANG_UP_PROMPT,
-                status: "queued",
-              },
-            });
-            const run = await tx.run.create({
-              data: {
-                spaceId: context.actor.spaceId,
-                botId,
-                threadId,
-                taskId: task.id,
-                userId: context.actor.userId,
-                status: "queued",
-                trigger: "call_end",
-                clientNonce: callClientNonce(input.callId),
-              },
-              select: { id: true },
-            });
-            const ended = await appendEventInTransaction(tx, {
+            return appendEventInTransaction(tx, {
               spaceId: context.actor.spaceId,
               threadId,
               botId,
               type: "thread.call.ended",
-              runId: run.id,
               payload: {
                 botId,
                 threadId,
@@ -891,15 +836,13 @@ export function threadsRoutes(ctx: RouterContext) {
                 messageId: message.id,
               },
             });
-            return { runId: run.id, eventSeq: ended.seq };
           })
           .catch((error) => {
             if (!isUniqueViolation(error)) throw error;
             return null;
           });
         if (!committed) return { ok: true as const };
-        await deps.events.notify(threadId, committed.eventSeq);
-        await wakeRun(deps.jobs, committed.runId);
+        await deps.events.notify(threadId, committed.seq);
         return { ok: true as const };
       }),
       answer: authed.threads.answer.handler(async ({ context, input }) => {
@@ -948,6 +891,11 @@ export function threadsRoutes(ctx: RouterContext) {
         await setThreadSnooze(deps.prisma, context.actor, target, input.until);
         return { ok: true as const };
       }),
+      mute: authed.threads.mute.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        await setThreadMute(deps.prisma, context.actor, target, input.muted);
+        return { ok: true as const };
+      }),
     },
     externalConversations: {
       updatePolicy: authed.externalConversations.updatePolicy.handler(
@@ -982,6 +930,11 @@ export function threadsRoutes(ctx: RouterContext) {
         );
         return answerCard(context.actor, threadId, input);
       }),
+    },
+    dashboard: {
+      list: authed.dashboard.list.handler(({ context, input }) =>
+        listDashboardCards(deps.prisma, context.actor, input),
+      ),
     },
   };
 }

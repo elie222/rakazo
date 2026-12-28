@@ -7,11 +7,13 @@ import {
   MODEL_IMAGE_MAX_RAW_BYTES,
   TOOL_IMAGE_MAX_EDGE,
 } from "../../media/tool-result-image.js";
+import { assemblyTiming } from "../assembly/assembly-timing.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import {
   claimRunSteering,
   loadCurrentTurnImages,
   withLatestStepScreenshot,
+  withPromptImages,
   withRecentTurnImages,
 } from "./run-turn-images.js";
 
@@ -318,4 +320,59 @@ it("skips workspace file queueing and instructions in claimRunSteering when no c
   expect(claimed[0]?.text).toBe("See attached");
   expect(claimed[0]?.images).toEqual([{ name: "shot.png", mimeType: "image/png", data: png }]);
   expect(claimed[0]?.imageFileFallback).toBe(false);
+});
+
+it("starts history image and step screenshot reads together and keeps both on their own turns", async () => {
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  const findMany = vi.fn(async () => [
+    { id: "upload", storageKey: "user.png", size: png.byteLength },
+  ]);
+  const findFirst = vi.fn(async () => ({
+    storageKey: "step.png",
+    mimeType: "image/png",
+    size: png.byteLength,
+  }));
+  const deps = {
+    prisma: { artifact: { findMany, findFirst } },
+    artifacts: { get: async () => png },
+  } as unknown as ExecutorDeps;
+  const timing = assemblyTiming();
+  const pending = withPromptImages(
+    deps,
+    [
+      { id: "user", role: "user", content: "[image: upload.png]" },
+      {
+        id: "reply",
+        role: "assistant",
+        content: "Checked.",
+        segments: [
+          { steps: [{ label: "View", count: 1, calls: [{ image: { artifactId: "shot" } }] }] },
+        ],
+      },
+    ],
+    [
+      {
+        id: "user",
+        blocks: [
+          { kind: "image", name: "upload.png", artifactId: "upload", mimeType: "image/png" },
+        ],
+      },
+    ],
+    imageContext,
+    {},
+    timing,
+  );
+  expect(findMany).toHaveBeenCalledOnce();
+  expect(findFirst).toHaveBeenCalledOnce();
+  expect((await pending).map((entry) => entry.images?.[0]?.name)).toEqual([
+    "upload.png",
+    "screenshot",
+  ]);
+  expect(timing.finish()).toMatchObject({
+    "run.assembly_prompt_recent_images_ms": expect.any(Number),
+    "run.assembly_prompt_screenshot_ms": expect.any(Number),
+  });
 });

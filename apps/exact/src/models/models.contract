@@ -13,6 +13,8 @@ component ModelsPane
     revision: number
     // Opens a settings address: a connection, a provider to connect, or a model's settings.
     go: action
+  inject
+    dialogScope: string
   state renaming = ""
   state renameDraft = ""
   derive modelSpaceId = spaceId != "" ? spaceId : selectedSpaceId
@@ -55,7 +57,7 @@ component ModelsPane
       send asked = askDisconnectModel(id)
   action afterAsk
     if question.error == "" and question.id != ""
-      showModal("disconnect-model")
+      showModal(`disconnect-model-${dialogScope}`)
   action disconnect
     send disconnected = disconnectModel(question.id)
   action reload
@@ -123,12 +125,12 @@ component ModelsPane
                   text p.title
           if connectionError != "" and not busy and not pending(asked)
             SettingsError(message=connectionError, testId="connection-error")
-    dialog id="disconnect-model" role="alertdialog" aria-label=question.title
+    dialog id=`disconnect-model-${dialogScope}` role="alertdialog" aria-label=question.title
       text question.message testId="disconnect-model-message"
-      button press=disconnect destructive=true commandfor="disconnect-model" command="close"
+      button press=disconnect destructive=true commandfor=`disconnect-model-${dialogScope}` command="close"
         testId="disconnect-model-confirm"
         text "Disconnect"
-      button commandfor="disconnect-model" command="close"
+      button commandfor=`disconnect-model-${dialogScope}` command="close"
         text "Cancel"
 
 // A row that opens what it names.

@@ -150,6 +150,11 @@ test "A failed spoken follow-up leaves the current turn waiting"
   clock data
   clock settle
   clock +1500
+  // The live message without a sequence requires a snapshot refresh.
+  // Send must become available again after the refresh without another live event.
+  clock data
+  clock settle
+  expect enabled "send-voice-turn"
   tap "send-voice-turn"
   clock data
   clock settle
