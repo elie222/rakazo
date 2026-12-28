@@ -738,7 +738,6 @@ export function createBillingService(deps: {
           Boolean(usage) &&
           hasBillingAccess(subscriptionStatus) &&
           ((credits.mode === "credits" && Boolean(account?.creditAmountCents)) || unified);
-        const paywallLayout = deps.experiments?.variant("paywall-layout", actor.userId);
         return {
           access,
           ...(account?.storePurchaseToken && {
@@ -749,7 +748,6 @@ export function createBillingService(deps: {
           ...(buyableStores.includes("app-store") && { appStoreBilling: true as const }),
           ...(freePeriodEnded && { freePeriodEnded: true as const }),
           ...(unified && { unifiedPlan: true as const }),
-          ...(paywallLayout && { paywallLayout }),
           funding:
             credits.mode === "byok"
               ? "byok"
