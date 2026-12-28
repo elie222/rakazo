@@ -229,6 +229,8 @@ priv fn update(mut s: State, e: Event) -> bool {
     let prefix = if account_action(a) {"${s.account}/"} else {"${s.generation}/"}
     if a.contains("/") && !a.starts_with("choice:") && !a.starts_with(prefix) { return false }
     let action = std.text.strip_prefix(a, prefix) ?? a.clone()
+    if action.starts_with("call:") && e.status!=401 {return call_response(mut s,action,get(std.json.Value.parse(e.value) ?? .Null,"json"),e.status)}
+    if e.status==0 && (action.starts_with("call-") || (action=="dismiss" && s.call.session!=0)) {return call_action(mut s,action)}
     if action.starts_with("speak:") && e.status!=401 {return reading_response(mut s,e)}
     let data = get(std.json.Value.parse(e.value) ?? .Null, "json")
     if s.signed && e.status!=401 && remote_action(mut s,action,data,e.status) {return true}

@@ -125,7 +125,7 @@ priv fn reading_response(mut s:State,e:Event)->bool {
 }
 
 priv fn read_message(mut s:State,id:str)->bool {
-    if id.is_empty() || !s.signed || s.bot.is_empty() || s.dictation.active {return false}
+    if id.is_empty() || !s.signed || s.bot.is_empty() || s.dictation.active || s.call.session!=0 {return false}
     for row in s.rows {
         if field(row,"id")!=id {continue}
         let text=spoken_message(row)

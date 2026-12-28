@@ -12,3 +12,12 @@ priv fn driver_speech(mut s:State,mut speech:Vec<SpeechChild>)->bool needs {std.
 priv fn driver_reading(mut s:State,mut speakers:Vec<Speaker>)->bool needs {std.sys.Fs,std.sys.Process} {
     speaker_pump(mut s,mut speakers)
 }
+
+priv fn driver_call_rpc(mut s:State,path:str,args:str) {
+    let key=s.call.request.clone()
+    rpc(mut s,key,path,args)
+}
+
+priv fn driver_call(mut s:State,mut pipes:Vec<CallPipe>,base:str,token:str)->bool needs {std.sys.Process,std.sys.Fs} {
+    call_pump(mut s,mut pipes,base,token)
+}

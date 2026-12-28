@@ -10,6 +10,10 @@ Press **⌘K** to search chats, actions, Spaces and settings. The account menu o
 
 ## Voice and dictation
 
+In a direct bot chat, choose **Start call**. Review any voice sharing requests before allowing microphone access. You can mute, type during the call or end it without changing your chat draft. This requires a realtime voice connection. Screen sharing and turn-based calls are unavailable here.
+
+![Blood Bot live call with scripted audio](../../docs/screenshots/native/blood-call.png)
+
 In **Settings → Voice**, choose **Account** or **This Space** before saving a provider, voice, or model. Use a saved connection or configure protected credentials in the web app. Mac dictation uses system speech recognition independently of that selection.
 
 ![Blood voice settings](../../docs/screenshots/native/blood-voice.png)
@@ -66,13 +70,13 @@ In **Settings → Computers**, review paired phones or sign one out. **Revoke al
 
 ![Managing a paired phone in Blood Bot](../../docs/screenshots/native/blood-phones.png)
 
-Blood still has gaps. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Blood cannot yet start or stop Electron’s local server, make live calls or use desktop control shortcuts.
+Blood still has gaps. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Blood cannot yet start or stop Electron’s local server or use desktop control shortcuts.
 
 Run `blood test` from this directory for offline tests, including generated retry histories using Blood’s `verify` package.
 
 ## Run locally
 
-On a Mac, install Xcode Command Line Tools, [Blood 0.0.25](https://github.com/anomalyco/blood), PostgreSQL 18, Node and pnpm. Put `initdb` and `pg_ctl` on your PATH. From the repository root, run
+On a Mac, install Xcode Command Line Tools, [Blood 0.0.25](https://github.com/anomalyco/blood), PostgreSQL 18, the signed arm64 Node 24 release and pnpm. Put `initdb` and `pg_ctl` on your PATH. From the repository root, run
 
 ```sh
 pnpm install
@@ -83,6 +87,7 @@ pnpm blood-bot:dev
 Choose **Sign in with demo account**. The launcher starts a temporary database and a local API with scripted replies. Quitting discards the session.
 
 - `pnpm blood-bot:verify` runs the Blood tests and captures screenshots of the native client. The verification build simulates speech and never opens the microphone.
+- `pnpm blood-bot:verify --live-call` exercises consent, captions, mute and text in light and dark modes with simulated audio and call events.
 - `pnpm blood-bot:verify --voice` checks account and Space defaults, silent read-aloud controls and disconnect confirmation against a disposable API.
 - `pnpm blood-bot:verify --side-chat` checks draft recovery and reopens a saved question against a disposable API.
 - After building the verification app, `bash apps/blood-bot/local.sh --verify --choose-server` tests server selection against a disposable local API.
