@@ -63,7 +63,6 @@ describe("runRuntimeEnvFromProcess", () => {
       PIPEDREAM_CLIENT_SECRET: "secret",
       PIPEDREAM_PROJECT_ID: "project",
       PIPEDREAM_ENVIRONMENT: "production",
-      TICKET_BOARD_ENABLED: "true",
       PHONE_CALLS_ENABLED: "true",
       PHONE_CALL_RING_SECONDS: "30",
       MAX_UPLOAD_SIZE_MB: "20",

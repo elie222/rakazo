@@ -27,7 +27,7 @@ export function useToolQuestion(
   const { fields } = block.question;
   const [values, setValues] = useState(() => toolQuestionInitialDraft(fields));
   const sent = answer.input && !answer.pending && !answer.error ? answer.input.action : undefined;
-  const status = toolQuestionShownStatus(block.status, sent);
+  const status = toolQuestionShownStatus(block.status, sent, block.expiresAt);
   const approval = toolApprovalChoices(fields);
   const choice = answer.input?.values?.approval_choice;
   const receipt = toolQuestionReceipt(

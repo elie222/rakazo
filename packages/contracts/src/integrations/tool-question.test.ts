@@ -92,6 +92,13 @@ describe("tool question forms", () => {
     expect(toolQuestionShownStatus("pending", "accept")).toBe("accepted");
     expect(toolQuestionShownStatus("pending", undefined)).toBe("pending");
     expect(toolQuestionShownStatus("expired", "accept")).toBe("expired");
+    const now = Date.parse("2026-12-28T10:05:00.000Z");
+    expect(toolQuestionShownStatus("pending", undefined, "2026-12-28T10:00:00.000Z", now)).toBe(
+      "expired",
+    );
+    expect(toolQuestionShownStatus("pending", undefined, "2026-12-28T10:10:00.000Z", now)).toBe(
+      "pending",
+    );
   });
 });
 

@@ -192,7 +192,7 @@ export default function NewBot() {
           autoCapitalize="words"
           autoCorrect={false}
           editable={!pending}
-          placeholder={t`Name your Bot`}
+          placeholder={t`Name your bot`}
           placeholderTextColor={tokens.mutedForeground}
           returnKeyType="done"
           onSubmitEditing={create}

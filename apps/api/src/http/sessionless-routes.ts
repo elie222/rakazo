@@ -34,6 +34,7 @@ export const INBOUND_DELIVERY_ROUTES = {
  */
 export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   ...INBOUND_DELIVERY_ROUTES,
+  "GET /api/v1/billing/plans": "public: plan prices and allowances for the pricing page",
   "GET /api/auth/capabilities": "public: sign-in options and whether first-account setup is open",
   "POST /api/auth/first-account":
     "the private operator-issued link, consumed when the first account is created",
@@ -49,6 +50,7 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/meetings/media": "public: static meeting camera page, no session data",
   "GET /api/meetings/media/tile.css": "public: static camera tile styles",
   "GET /api/meetings/media/mark.webp": "public: static camera tile mark",
+  "GET /api/meetings/media/font.woff": "public: static camera tile font",
   "GET /api/meetings/media/bridge.js": "public: static camera media bridge",
   "GET /api/meetings/media/audio-worklet.js": "public: static audio worklet",
   "GET /api/meetings/media/session": "a signed expiring bearer grant scoped to one meeting",

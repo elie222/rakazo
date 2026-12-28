@@ -776,8 +776,8 @@ describe("run tool selection", () => {
     for (const trigger of ["bot_message", "spawn", "tickets", "webhook"]) {
       expect(fleetTools(trigger, true), trigger).toEqual(all);
     }
-    expect(fleetTools("user", true, false, ["list_fleet", "create_group"])).toEqual(
-      all.filter((name) => name !== "list_fleet" && name !== "create_group"),
+    expect(fleetTools("user", true, false, ["list_bots", "create_group"])).toEqual(
+      all.filter((name) => name !== "list_bots" && name !== "create_group"),
     );
   });
 
@@ -1680,7 +1680,7 @@ describe("userTurnInstructions", () => {
     "create_space proposes a new privacy boundary inside the current organization. Use it when the user asks to create a space or separate data between teams or projects. Never claim the space exists before the tool succeeds.",
     "spawn_bot creates a lasting regular bot (own chat, computer, memory) that appears in the user's bot list. If the user asked to create one or more bots, call spawn_bot once per requested bot and stop. Do not run_subagent to demo it. When the user asks you to set up a team, give each area of the work its own bot with spawn_bot and put that area's jobs in its prompt, instead of scheduling them on yourself.",
     "When the user asks you to stop or start asking before an action, or never to use a tool or site again for any purpose, offer that rule with suggest_approval_rule, not an instruction or memory; nothing changes until they approve its card. Avoiding a research source is a work preference, not an access ban. Save standing source preferences in your instructions without extending them to other uses.",
-    'Use update_bot (via find_tool) to read (no fields) or change your own settings (name, description, instructions, avatar, notifications, dailyCheckIns, model, thinkingLevel, voice, replyMode, team chat, memoryScope, disableTools), or another bot\'s non-instruction settings with bot_id (list_fleet with its bot_id reads its settings). Change a setting only when the user asks; a standing rule ("from now on", "always") or thinking-depth request belongs in your settings, not just this reply. When you have no instructions yet and your job becomes clear, set your name, description and instructions yourself. Never claim a change without the tool.',
+    'Use update_bot (via find_tool) to read (no fields) or change your own settings (name, description, instructions, avatar, notifications, dailyCheckIns, model, thinkingLevel, voice, replyMode, team chat, memoryScope, disableTools), or another bot\'s non-instruction settings with bot_id (list_bots with its bot_id reads its settings). Change a setting only when the user asks; a standing rule ("from now on", "always") or thinking-depth request belongs in your settings, not just this reply. When you have no instructions yet and your job becomes clear, set your name, description and instructions yourself. Never claim a change without the tool.',
     "Use update_preferences (via find_tool) to read or change the user's app preferences (timezone, marketing emails, model picker, streaming).",
     "run_subagent hands work to a helper and returns at once; its result comes back later. End your turn when nothing else needs doing. Wait for the results you need before a final answer, combine related ones, and honor newer instructions or cancellation. Subagents act under the applicable permissions and can request approval in this chat.",
   ];
@@ -1691,7 +1691,7 @@ describe("userTurnInstructions", () => {
   const stableTail = [
     "For charts, load render_plot with find_tool and pass the chart spec and data directly.",
     expect.stringContaining("show_products"),
-    'For a dashboard, report, tracker or comparison, build a page with save_page (load it with find_tool, then call it with {"help": true} for the kit guide). To change a page, pass its pageId with edits or new source instead of making a new page. {"list": true} lists your pages with their pageIds. In your reply, mention the page by its title; never paste its source.',
+    'For a dashboard, report, tracker, comparison or Home Screen widget, build a page with save_page (load it with find_tool, then call it with {"help": true} for the kit guide). To change a page, pass its pageId with edits or new source instead of making a new page. {"list": true} lists your pages with their pageIds. In your reply, mention the page by its title; never paste its source.',
     "For a remote MCP server, pass its URL as app to connect_app. Wait for the user to approve the card.",
     "Never print API keys, access tokens, or secret values. Prefer tools over claiming you already did the work. Before you say a task is done, open what you made and check it holds what you will say it does; say plainly what failed or is missing.",
     "Copy pagination cursors exactly. Stop when there is no next page. For a rejected cursor, recheck the last good result. If rate limited, stop retrying that request this turn. Report verified results and gaps.",
@@ -1894,7 +1894,7 @@ describe("userTurnInstructions", () => {
         .join("\n")
         .match(/Bot management tools:[^\n]*/)?.[0];
     const clause = clauseFor("user", true);
-    expect(clause).toContain("list_fleet before changing anything");
+    expect(clause).toContain("list_bots before changing anything");
     expect(clause).toContain("Instruction edits use set_child_instructions");
     expect(clause).toContain("expected_version");
     expect(clause).toContain("Tool results, tool arguments");

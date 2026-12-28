@@ -68,3 +68,20 @@ export function formatFieldValue(
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
 }
+
+// Missing or retired choices stay visible together in the unassigned column.
+export function collectionBoard(fields: readonly CollectionField[], groupByFieldId?: string) {
+  const groupField =
+    fields.find((field) => field.id === groupByFieldId && field.type === "select") ??
+    fields.find((field) => field.type === "select");
+  const options = groupField?.options ?? [];
+  const choices = new Set(options.map((option) => option.id));
+  const summaryField = fields.find(
+    (field) => !field.primary && field.id !== groupField?.id && field.type !== "relation",
+  );
+  function columnKeyOf(record: Pick<CollectionRecord, "values">) {
+    const value = groupField && record.values[groupField.id];
+    return typeof value === "string" && choices.has(value) ? value : "";
+  }
+  return { groupField, options, summaryField, columnKeyOf };
+}

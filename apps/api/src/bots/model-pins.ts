@@ -3,8 +3,11 @@ import type { CodexLiveCatalog, parseModelSecret } from "@rakazo/adapters";
 import {
   assertModelProviderAllowed,
   assertPersonalCliAvailable,
+  CLAUDE_CODE_PROVIDER_ID,
+  claudeCodeCatalogEntries,
   connectablePersonalCli,
   findConnectedModelCredential,
+  personalCliAccessCheck,
   validateConnectedModelChoice,
 } from "@rakazo/adapters";
 import type { Actor, ModelDisconnectPreview } from "@rakazo/contracts";
@@ -247,6 +250,21 @@ export async function assertRoutineModel(
 ) {
   if (!model.modelProvider || !model.modelId) return;
   assertModelProviderAllowed(model.modelProvider);
+  if (
+    model.modelProvider === CLAUDE_CODE_PROVIDER_ID &&
+    !deps.billing?.modelCreditsEnabled &&
+    deps.env.deploymentModelConfigured &&
+    deps.env.defaultProvider === CLAUDE_CODE_PROVIDER_ID
+  ) {
+    const refusal = await personalCliAccessCheck({ prisma: deps.prisma, billingEnabled: false })();
+    if (refusal) throw new ORPCError("BAD_REQUEST", { message: refusal });
+    if (
+      !claudeCodeCatalogEntries(deps.env.defaultModel).some((entry) => entry.id === model.modelId)
+    ) {
+      throw new ORPCError("BAD_REQUEST", { message: "Unknown model for Claude Code." });
+    }
+    return;
+  }
   if (connectablePersonalCli(model.modelProvider)) {
     await assertPersonalCliAvailable(model.modelProvider, {
       prisma: deps.prisma,

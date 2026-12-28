@@ -14,6 +14,7 @@ function makePrisma(options: {
   createdAt: Date;
   billingStatus?: string;
   firstMessage?: boolean;
+  firstUserRun?: boolean;
   connectedApp?: boolean;
   connectedCapability?: boolean;
   connectedMcpServer?: boolean;
@@ -75,6 +76,7 @@ function makePrisma(options: {
       })),
     },
     message: { findFirst: vi.fn(async () => (options.firstMessage ? { id: "m1" } : null)) },
+    run: { findFirst: vi.fn(async () => (options.firstUserRun ? { id: "run-1" } : null)) },
     connection: { findFirst: vi.fn(async () => (options.connectedApp ? { id: "c1" } : null)) },
     capabilityInstall: {
       findFirst: vi.fn(async () => (options.connectedCapability ? { id: "cap1" } : null)),
@@ -208,5 +210,15 @@ describe("getOnboardingChecklist", () => {
       const result = await getOnboardingChecklist({ prisma, billingEnabled: false }, actor, now);
       expect(result.steps.find((step) => step.id === "connect_app")?.completed).toBe(true);
     }
+  });
+
+  it("counts answering an opener ask card as writing a first message", async () => {
+    const now = new Date("2026-12-11T12:00:00Z");
+    const { prisma } = makePrisma({
+      createdAt: new Date("2026-12-10T00:00:00Z"),
+      firstUserRun: true,
+    });
+    const result = await getOnboardingChecklist({ prisma, billingEnabled: false }, actor, now);
+    expect(result.steps.find((step) => step.id === "first_message")?.completed).toBe(true);
   });
 });

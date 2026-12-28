@@ -124,11 +124,11 @@ function pumpExecStdin(
   fail: (error: unknown) => void,
 ): () => void {
   let stopped = false;
-  let poll: ReturnType<typeof setTimeout> | undefined;
+  let poll: ReturnType<typeof setInterval> | undefined;
 
   const clearPoll = () => {
     if (poll === undefined) return;
-    clearTimeout(poll);
+    clearInterval(poll);
     poll = undefined;
   };
 
@@ -144,20 +144,15 @@ function pumpExecStdin(
 
   const watchSocket = () => {
     if (poll !== undefined || stopped) return;
-    const check = () => {
-      poll = undefined;
+    poll = setInterval(() => {
       if (stopped || done() || source.destroyed) {
         stop();
         return;
       }
-      if (socketBufferedAmount(socket) > STDIN_LOW_WATER_BYTES) {
-        poll = setTimeout(check, STDIN_PRESSURE_POLL_MS);
-        poll.unref();
-        return;
-      }
+      if (socketBufferedAmount(socket) > STDIN_LOW_WATER_BYTES) return;
+      clearPoll();
       if (source.isPaused()) source.resume();
-    };
-    poll = setTimeout(check, STDIN_PRESSURE_POLL_MS);
+    }, STDIN_PRESSURE_POLL_MS);
     poll.unref();
   };
 
