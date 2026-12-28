@@ -54,7 +54,11 @@ Open a record to follow **Linked records** and see the ten most recent entries u
 ![Creating a list in Blood](../../docs/screenshots/native/blood-new-list.png)
 ![Editing a field in Blood](../../docs/screenshots/native/blood-schema.png)
 
-Open a list to add a record or click an existing record to edit it. Blood supports text, numbers, dates, checkboxes, single and multiple selections, email addresses, phone numbers and URLs. Editing a record preserves relationships and calendar fields.
+Search within a list or add a record. To undo a deletion, choose **Show deleted**, open the deleted record and choose **Restore record**.
+
+![Searching list records](../../docs/screenshots/native/blood-record-search.png)
+
+Blood supports text, numbers, dates, checkboxes, single and multiple selections, email addresses, phone numbers and URLs. Editing a record preserves relationships and calendar fields.
 
 ![Editing a list record in Blood](../../docs/screenshots/native/blood-list-fields.png)
 

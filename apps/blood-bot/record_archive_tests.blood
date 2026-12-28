@@ -1,0 +1,81 @@
+namespace bloodbot
+
+priv fn ready_record()->State {
+    let s=record_fixture()
+    s.browser.detail=RecordDetail {
+        target:RecordTarget {list:"tasks",id:"walk",title:"Walk"},serial:7,space:"team",
+        schema:s.browser.selected.clone(),row:(s.browser.rows.at(0) ?? .Null).clone(),
+        links:std.json.Value.parse("[]") ?? .Null,entries:std.json.Value.parse("[]") ?? .Null
+    }
+    s.serial=7
+    move s
+}
+
+test "delete requires fresh confirmation, blocks duplicate writes, and refreshes the same detail" {
+    let s=ready_record()
+    s.browser.record_query="Walk"
+    assert !app_browser_action(mut s,"record-confirm:7",.Null)
+    assert !app_browser_action(mut s,"record-delete:6",.Null)
+    assert app_browser_action(mut s,"record-delete:7",.Null)
+    assert update(mut s,Event {action:"dismiss",status:0,value:""})
+    assert !s.browser.detail.confirming && detail_ready(s.browser.detail)
+    assert !app_browser_action(mut s,"record-confirm:7",.Null)
+    assert app_browser_action(mut s,"record-delete:7",.Null)
+    assert app_browser_action(mut s,"record-confirm:7",.Null)
+    assert !app_browser_action(mut s,"record-confirm:7",.Null)
+    assert !update(mut s,Event {action:"dismiss",status:0,value:""})
+    read_workspace(mut s)
+    assert s.out.len()==1 && s.out[0].space=="team"
+    assert s.out[0].path=="/rpc/collections/records/archive"
+    assert s.out[0].body==r#"{"json":{"collectionId":"tasks","recordId":"walk","archived":true}}"#
+    let result=r#"{"json":{"id":"walk","collectionId":"tasks","spaceId":"team","archivedAt":"2026-05-22T00:00:00Z"}}"#
+    assert update(mut s,Event {action:s.out[0].key.clone(),status:200,value:result})
+    assert s.browser.detail.target.deleted && !s.browser.detail.confirming
+    assert s.out[2].body==r#"{"json":{"collectionId":"tasks","recordId":"walk","limit":500,"includeArchived":true}}"#
+    assert !update(mut s,Event {action:s.out[0].key.clone(),status:403,value:""})
+    assert app_browser_action(mut s,"workspace-back",.Null)
+    assert s.out[5].body==r#"{"json":{"collectionId":"tasks","query":"Walk"}}"#
+}
+
+test "deleted records are read only until restored and refused writes never flip their state" {
+    let s=ready_record()
+    s.browser.detail.target.deleted=true
+    assert !app_browser_action(mut s,"record-delete:7",.Null)
+    assert app_browser_action(mut s,"record-restore:7",.Null)
+    assert s.out[0].body==r#"{"json":{"collectionId":"tasks","recordId":"walk","archived":false}}"#
+    assert update(mut s,Event {action:s.out[0].key.clone(),status:200,value:r#"{"json":{"id":"walk","collectionId":"tasks","spaceId":"other","archivedAt":null}}"#})
+    assert s.browser.detail.target.deleted && !s.browser.detail.error.is_empty()
+    assert app_browser_action(mut s,"record-restore:7",.Null)
+    assert update(mut s,Event {action:s.out[1].key.clone(),status:403,value:""})
+    assert s.browser.detail.failed && s.browser.detail.row.is_null()
+    assert app_browser_action(mut s,"workspace-back",.Null)
+    s.browser.rows=std.json.Value.parse(r#"[{"id":"walk","collectionId":"tasks","spaceId":"team","archivedAt":"2026-06-01T00:00:00Z"}]"#)?
+    s.browser.pending=""
+    assert !app_browser_action(mut s,"record-edit:0",.Null)
+    assert !app_browser_action(mut s,"record-open:0:0",.Null)
+    s.browser.include_deleted=true
+    assert app_browser_action(mut s,"record-open:0:0",.Null)
+    assert s.browser.detail.target.deleted
+}
+
+test "server search keeps its scope on refresh and ignores obsolete results" {
+    let s=record_fixture()
+    assert filter_records(mut s,"  ri  ",false)
+    assert filter_records(mut s,"river",false)
+    assert s.out[0].body==r#"{"json":{"collectionId":"tasks","query":"ri"}}"#
+    let _=update(mut s,Event {action:s.out[0].key.clone(),status:200,value:r#"{"json":[]}"#})
+    assert s.browser.rows.is_null() && !s.browser.pending.is_empty()
+    assert app_browser_action(mut s,"record-deleted",.Null)
+    assert !update(mut s,Event {action:s.out[1].key.clone(),status:500,value:""})
+    assert !s.browser.failed
+    read_workspace(mut s)
+    assert s.out[3].body==r#"{"json":{"collectionId":"tasks","query":"river","includeArchived":true}}"#
+    let long=""
+    for i in 0..201 {long.push("x")}
+    assert filter_records(mut s,long,true)
+    assert s.browser.pending.is_empty() && s.out.len()==4
+    assert app_browser_action(mut s,"record-clear",.Null)
+    assert s.out[4].body==r#"{"json":{"collectionId":"tasks","includeArchived":true}}"#
+    assert app_browser_action(mut s,"workspace-back",.Null)
+    assert s.browser.record_query.is_empty() && !s.browser.include_deleted
+}

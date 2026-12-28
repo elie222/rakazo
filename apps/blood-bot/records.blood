@@ -113,7 +113,7 @@ priv fn record_action(mut s:State,key:str)->bool {
         if key!="record-new" {
             let i=std.num.parse_u64(std.text.strip_prefix(key,"record-edit:") ?? "") ?? {return false}
             row=(s.browser.rows.at(i) ?? {return false}).clone()
-            if field(row,"id").is_empty() {return false}
+            if field(row,"id").is_empty() || !get(row,"archivedAt").is_null() {return false}
         }
         let cells:Vec<RecordCell>=[]
         for i in 0..columns.len() {
