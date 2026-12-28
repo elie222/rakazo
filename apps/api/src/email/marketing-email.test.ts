@@ -3,7 +3,7 @@ import { writeEmailCopyDir } from "@rakazo/auth/test-email-copy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   marketingEmailRoutes,
-  SERVICES_EMAIL_DELAY_MS,
+  SIGN_UP_EMAILS,
   sendWelcomeEmail,
   unsubscribeUrl,
 } from "./marketing-email.js";
@@ -109,20 +109,19 @@ describe("sendWelcomeEmail", () => {
     expect(email.sent).toHaveLength(0);
   });
 
-  it("queues the services mail for a new owner, once, and not for an invited member", async () => {
-    const schedule = vi.fn(async () => {});
+  it("queues the sign-up mails for a new owner, once, and not for an invited member", async () => {
+    const schedule = vi.fn(async (..._args: unknown[]) => {});
     const before = Date.now();
     await sendWelcomeEmail({ ...deps(true).deps, schedule }, "user-1");
     await sendWelcomeEmail({ ...deps(false).deps, schedule }, "user-1");
     await sendWelcomeEmail({ ...deps(true, "member").deps, schedule }, "user-1");
-    expect(schedule).toHaveBeenCalledExactlyOnceWith(
-      "services",
-      { organizationId: "org-1", userId: "user-1" },
-      expect.any(Date),
-      undefined,
+    expect(schedule.mock.calls.map(([kind, target]) => [kind, target])).toEqual(
+      SIGN_UP_EMAILS.map(([kind]) => [kind, { organizationId: "org-1", userId: "user-1" }]),
     );
-    const [, , dueAt] = schedule.mock.calls[0] as unknown as [string, object, Date];
-    expect(dueAt.getTime()).toBeGreaterThanOrEqual(before + SERVICES_EMAIL_DELAY_MS);
+    for (const [index, [, delayMs]] of SIGN_UP_EMAILS.entries())
+      expect((schedule.mock.calls[index]![2] as Date).getTime()).toBeGreaterThanOrEqual(
+        before + delayMs,
+      );
   });
 
   it("reports delivery failures without throwing", async () => {

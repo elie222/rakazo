@@ -16,6 +16,7 @@ import {
 import { writeEmailCopyDir } from "./email-copy/email-copy.test-support.js";
 import { homeDeletionEmail } from "./home-deletion-email.js";
 import { modelCreditEmail } from "./model-connection-email.js";
+import { noteEmail } from "./note-email.js";
 import {
   organizationInvitationEmail,
   spaceInvitationEmail,
@@ -27,7 +28,6 @@ import {
   pluginSubmissionReviewedEmail,
 } from "./plugin-submission-email.js";
 import { referralEmail } from "./referral-email.js";
-import { servicesEmail } from "./services-email.js";
 import { welcomeEmail } from "./welcome-email.js";
 
 const copyDir = writeEmailCopyDir({
@@ -35,7 +35,7 @@ const copyDir = writeEmailCopyDir({
   referral: true,
   "model-credit": true,
   "agent-import": true,
-  services: true,
+  "first-job": true,
 });
 beforeEach(() => {
   vi.stubEnv("EMAIL_COPY_DIR", copyDir);
@@ -118,9 +118,9 @@ it("shares the layout across account, product and marketplace emails", async () 
   }
 });
 
-it("writes the services check-in as plain text that can be unsubscribed from", async () => {
+it("writes a note as plain text that can be unsubscribed from", async () => {
   const unsubscribeUrl = "https://app.example.com/unsubscribe";
-  const message = await servicesEmail(
+  const message = await noteEmail("first-job")(
     { name: "Alex", email: "alex@example.com" },
     { unsubscribeUrl },
   );

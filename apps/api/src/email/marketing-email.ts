@@ -28,8 +28,13 @@ function validToken(secret: string, userId: string, token: string): boolean {
 // Accounts older than this never get a welcome, including those created before the email existed.
 const WELCOME_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-/** How long after sign-up the services mail is due: time to have tried the product. */
-export const SERVICES_EMAIL_DELAY_MS = 4 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The mails for an owner who has not started, and how long after sign-up each is due. */
+export const SIGN_UP_EMAILS = [
+  ["first-job", 2 * DAY_MS],
+  ["getting-started", 4 * DAY_MS],
+] as const;
 
 export async function sendWelcomeEmail(
   deps: {
@@ -68,15 +73,12 @@ export async function sendWelcomeEmail(
     );
     // The provider tracks the send, so shutdown drains it; sign-in does not wait on delivery.
     void deps.email.send(message).catch(deps.onError);
-    // People invited into someone else's organization are not the ones to offer services to.
+    // People invited into someone else's organization have their team to start with.
     const owned = user.members.find(({ role }) => isOwnerRole(role));
-    if (owned)
-      await deps.schedule?.(
-        "services",
-        { organizationId: owned.organizationId, userId },
-        new Date(Date.now() + SERVICES_EMAIL_DELAY_MS),
-        headers,
-      );
+    if (!owned) return;
+    const target = { organizationId: owned.organizationId, userId };
+    for (const [kind, delayMs] of SIGN_UP_EMAILS)
+      await deps.schedule?.(kind, target, new Date(Date.now() + delayMs), headers);
   } catch (error) {
     deps.onError(error);
   }

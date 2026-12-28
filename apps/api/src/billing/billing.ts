@@ -87,7 +87,7 @@ import { assertCreditAmountOffered, creditAmountsFor } from "./credit-amounts.js
 import { reportCreditsConnected } from "./credits-connected.js";
 import { changeMonthlyCreditAmount } from "./monthly-credits.js";
 import { createPartnerSales } from "./partner-sales.js";
-import { schedulePlanStartEmails } from "./plan-start-emails.js";
+import { schedulePlanEndedEmail, schedulePlanStartEmails } from "./plan-start-emails.js";
 import { createReferrals } from "./referrals.js";
 import { createSeatReconciliation } from "./seat-count.js";
 import { createStoreBilling, departingAccounts, storeCheckoutOpen } from "./store-billing.js";
@@ -268,6 +268,11 @@ export function createBillingService(deps: {
     await bestEffort(
       "billing analytics",
       reportCancellation(previous, live).then(() => reportPlanChange(previous, live, paymentDate)),
+    );
+    await schedulePlanEndedEmail(
+      { schedule: deps.scheduleLifecycleEmail, ownerUserId },
+      previous,
+      live,
     );
   }
 

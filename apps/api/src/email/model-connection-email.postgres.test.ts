@@ -9,7 +9,6 @@ import {
 } from "@rakazo/adapters";
 import { writeEmailCopyDir } from "@rakazo/auth/test-email-copy";
 import type { Actor } from "@rakazo/contracts";
-import { LIFECYCLE_EMAIL_KINDS } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -28,6 +27,8 @@ import {
 
 const dbTests = process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
 const WEB_ORIGIN = "https://app.example.test";
+/** The mails this file covers; note-emails.postgres.test.ts has the others. */
+const KINDS = ["model-credit", "agent-import"] as const;
 type LifecycleJob = BackgroundJobPayloads["email.lifecycle"];
 const { plans: PLANS } = billingConfiguration()!;
 const STARTER_MICROS = BigInt(PLANS.trial.includedCreditCents) * 10_000n;
@@ -51,11 +52,7 @@ dbTests("model connection email", () => {
   let billing: ReturnType<typeof createBillingService>;
   let send: (job: LifecycleJob) => Promise<void>;
 
-  const copyDir = writeEmailCopyDir({
-    "model-credit": true,
-    "agent-import": true,
-    services: true,
-  });
+  const copyDir = writeEmailCopyDir({ "model-credit": true, "agent-import": true });
   beforeEach(() => {
     vi.stubEnv("EMAIL_COPY_DIR", copyDir);
   });
@@ -69,7 +66,7 @@ dbTests("model connection email", () => {
       stores: [new GooglePlayBillingProvider(play.config())],
       webOrigin: WEB_ORIGIN,
       scheduleLifecycleEmail: lifecycleEmailScheduler({
-        kinds: LIFECYCLE_EMAIL_KINDS,
+        kinds: KINDS,
         prisma,
         jobs,
         webOrigin: WEB_ORIGIN,
@@ -78,7 +75,7 @@ dbTests("model connection email", () => {
       }),
     });
     send = createLifecycleEmailSender({
-      kinds: LIFECYCLE_EMAIL_KINDS,
+      kinds: KINDS,
       prisma,
       email,
       jobs,
@@ -447,28 +444,6 @@ dbTests("model connection email", () => {
     await send(imported.importJob);
     await send(ended.importJob);
     expect([...sentTo(imported.id), ...sentTo(ended.id)]).toHaveLength(0);
-  });
-
-  it("offers services once to an owner without a plan, never after they opt out", async () => {
-    const job = (id: string): LifecycleJob => ({
-      kind: "services",
-      organizationId: id,
-      userId: id,
-      // Text only: the template has no HTML part.
-      message: { subject: "Test subject", text: "Test" },
-    });
-    const { id } = await createOwner("services");
-    await send(job(id));
-    await send(job(id));
-    expect(sentTo(id)).toHaveLength(1);
-
-    const optedOut = await createOwner("services-opted-out");
-    await prisma.user.update({
-      where: { id: optedOut.id },
-      data: { marketingEmailOptOutAt: new Date() },
-    });
-    await send(job(optedOut.id));
-    expect(sentTo(optedOut.id)).toHaveLength(0);
   });
 
   it("queues nothing where account mail is not configured", async () => {
