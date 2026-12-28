@@ -109,3 +109,111 @@ test "Workspace lists and mail open records from the selected Space"
   type "workspace-app" "calendar"
   clock data
   expect text "workspace-event-planning" == "Spring planning"
+
+test "A calendar day across a clock change saves the following local midnight"
+  answer source exactTime with {"epochAtZero":1772928000000,"utcOffset":-300,"timeZone":"America/New_York"}
+  answer fetch "https://rakazo.test/rpc/calendar/range" with 200 {"json":[]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "calendar"
+  clock data
+  type "calendar-from" "2026-03-08"
+  clock data
+  tap "event-new"
+  type "event-title" "Launch day"
+  tap "event-day"
+  type "event-start" "2026-03-08"
+  type "event-end" "2026-03-08"
+  answer fetch "https://rakazo.test/rpc/calendar/createEntry" with 200 {"json":{"id":"design","recordId":"record-123","editable":true,"source":"collection","title":"Launch day","startsAt":"2026-03-08T05:00:00.000Z","endsAt":"2026-03-09T04:00:00.000Z","allDay":true,"status":"planned","notes":"Check the charts."}}
+  answer fetch "https://rakazo.test/rpc/calendar/range" with 200 {"json":[{"id":"design","recordId":"record-123","editable":true,"source":"collection","title":"Launch day","startsAt":"2026-03-08T05:00:00.000Z","endsAt":"2026-03-09T04:00:00.000Z","allDay":true,"status":"planned","notes":"Check the charts."}]}
+  tap "event-save"
+  clock data
+  expect fetch "https://rakazo.test/rpc/calendar/createEntry" body.json.startsAt == "2026-03-08T05:00:00.000Z"
+  expect fetch "https://rakazo.test/rpc/calendar/createEntry" body.json.endsAt == "2026-03-09T04:00:00.000Z"
+  expect text "workspace-event-design" == "Launch day"
+  tap "event-edit-design"
+  expect text "event-end" == "2026-03-08"
+  tap "event-delete"
+  tap "event-delete-cancel"
+  expect fetch "https://rakazo.test/rpc/calendar/deleteEntry" times == 0
+  answer fetch "https://rakazo.test/rpc/calendar/deleteEntry" with 200 {"json":{"ok":true}}
+  answer fetch "https://rakazo.test/rpc/calendar/range" with 200 {"json":[]}
+  tap "event-delete"
+  tap "event-delete-confirm"
+  clock data
+  expect fetch "https://rakazo.test/rpc/calendar/deleteEntry" body.json.recordId == "record-123"
+  expect tree missing "workspace-event-design"
+
+test "Calendar edits target writable records and keep changes after a refusal"
+  answer source exactTime with {"epochAtZero":1772928000000,"utcOffset":-300,"timeZone":"America/New_York"}
+  answer fetch "https://rakazo.test/rpc/calendar/range" with 200 {"json":[{"id":"design","recordId":"record-123","editable":true,"source":"collection","title":"Design review","startsAt":"2026-03-08T15:30:00.000Z","endsAt":"2026-03-08T16:30:00.000Z","allDay":false,"status":"planned","notes":"Check the charts."},{"id":"routine","recordId":null,"editable":false,"source":"routine","title":"Daily summary","startsAt":"2026-03-08T15:30:00.000Z","endsAt":"2026-03-08T16:30:00.000Z","allDay":false,"status":"planned","notes":"Check the charts."},{"id":"shared","recordId":"locked","editable":false,"source":"collection","title":"Shared event","startsAt":"2026-03-08T15:30:00.000Z","endsAt":"2026-03-08T16:30:00.000Z","allDay":false,"status":"planned","notes":"Check the charts."},{"id":"missing","recordId":null,"editable":true,"source":"collection","title":"No record","startsAt":"2026-03-08T15:30:00.000Z","endsAt":"2026-03-08T16:30:00.000Z","allDay":false,"status":"planned","notes":"Check the charts."}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "calendar"
+  clock data
+  expect tree missing "event-edit-routine"
+  expect tree missing "event-edit-shared"
+  expect tree missing "event-edit-missing"
+  tap "event-edit-design"
+  expect text "event-start" == "2026-03-08T11:30"
+  type "event-title" "Launch review"
+  type "event-end" "2026-03-08T10:30"
+  tap "event-save"
+  clock data
+  expect tree has "event-error"
+  expect fetch "https://rakazo.test/rpc/calendar/updateEntry" times == 0
+  type "event-end" "2026-03-08T12:15"
+  answer fetch "https://rakazo.test/rpc/calendar/updateEntry" with 409 {"json":{"message":"This event changed"}}
+  tap "event-save"
+  clock data
+  expect text "event-error" == "This event changed"
+  expect text "event-title" == "Launch review"
+  answer fetch "https://rakazo.test/rpc/calendar/updateEntry" with 200 {"json":{"id":"design","recordId":"record-123","editable":true,"source":"collection","title":"Launch review","startsAt":"2026-03-08T15:30:00.000Z","endsAt":"2026-03-08T16:30:00.000Z","allDay":false,"status":"planned","notes":"Check the charts."}}
+  answer fetch "https://rakazo.test/rpc/calendar/range" with 200 {"json":[{"id":"design","recordId":"record-123","editable":true,"source":"collection","title":"Launch review","startsAt":"2026-03-08T15:30:00.000Z","endsAt":"2026-03-08T16:30:00.000Z","allDay":false,"status":"planned","notes":"Check the charts."}]}
+  type "event-status" "done"
+  tap "event-save"
+  clock data
+  expect fetch "https://rakazo.test/rpc/calendar/updateEntry" body.json.recordId == "record-123"
+  expect fetch "https://rakazo.test/rpc/calendar/updateEntry" body.json.endsAt == "2026-03-08T16:15:00.000Z"
+  expect fetch "https://rakazo.test/rpc/calendar/updateEntry" body.json.status == "done"
+  expect text "workspace-event-design" == "Launch review"
+
+test "Renaming preserves both occurrences of a repeated hour and a partial last day stays visible"
+  answer source exactTime with {"epochAtZero":1772928000000,"utcOffset":-300,"timeZone":"America/New_York"}
+  answer fetch "https://rakazo.test/rpc/calendar/range" with 200 {"json":[{"id":"design","recordId":"record-123","editable":true,"source":"collection","title":"Design review","startsAt":"2026-11-01T05:55:47.200Z","endsAt":"2026-11-01T06:14:56.100Z","allDay":false,"status":"planned","notes":"Check the charts."},{"id":"team","recordId":"team-day","editable":true,"source":"collection","title":"Team day","startsAt":"2026-11-01T04:00:00.000Z","endsAt":"2026-11-02T17:00:00.000Z","allDay":true,"status":"planned","notes":"Check the charts."}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "open-activity"
+  clock data
+  clock settle
+  type "workspace-app" "calendar"
+  clock data
+  answer fetch "https://rakazo.test/rpc/calendar/updateEntry" with 200 {"json":{"id":"design","recordId":"record-123","editable":true,"source":"collection","title":"Design review","startsAt":"2026-11-01T05:55:47.200Z","endsAt":"2026-11-01T06:14:56.100Z","allDay":false,"status":"planned","notes":"Check the charts."}}
+  tap "event-edit-design"
+  expect text "event-start" == "2026-11-01T01:55"
+  expect text "event-end" == "2026-11-01T01:14"
+  type "event-title" "Updated title"
+  tap "event-save"
+  clock data
+  expect fetch "https://rakazo.test/rpc/calendar/updateEntry" body.json.title == "Updated title"
+  expect fetch "https://rakazo.test/rpc/calendar/updateEntry" body.json.startsAt == "2026-11-01T05:55:47.200Z"
+  expect fetch "https://rakazo.test/rpc/calendar/updateEntry" body.json.endsAt == "2026-11-01T06:14:56.100Z"
+  tap "event-edit-team"
+  expect text "event-end" == "2026-11-02"
+  tap "event-day"
+  expect text "event-end" == ""
