@@ -3,7 +3,6 @@ import type { SecretStore } from "@rakazo/adapter-kit";
 import type { AgentImportSettings, ImportedMcpServer } from "@rakazo/adapters";
 import {
   BUILTIN_AGENT_SKILLS,
-  isCatalogModelChoice,
   readAgentImportSettings,
   readBotExportImportSettings,
 } from "@rakazo/adapters";
@@ -17,7 +16,6 @@ import type {
   AgentImportNeed,
   AgentImportPlan,
   AgentImportSetupItem,
-  AgentImportWarning,
   Bot,
   BotAvatarSet,
   ConnectionCatalogItem,
@@ -75,6 +73,12 @@ import {
   partitionManagedImportApps,
 } from "./agent-import-apps.js";
 import { requestDigest } from "./agent-import-digest.js";
+import {
+  planModelUsable,
+  previewRoutineModel,
+  routineInputWithModel,
+} from "./agent-import-model.js";
+import { refused, selected } from "./agent-import-selection.js";
 import type { ImportRecord } from "./agent-import-setup.js";
 import { importedSkillNames, RENAMED_INSTRUCTIONS_TOO_LONG } from "./agent-import-skill-names.js";
 
@@ -164,8 +168,6 @@ export type AgentImportServices<PreparedKey = unknown> = {
   /** Managed connector catalog, so known MCP endpoints route through it instead. */
   managedAppCatalog?: (actor: Actor) => Promise<ConnectionCatalogItem[]>;
 };
-
-const BLOCKING: ReadonlySet<AgentImportWarning> = new Set(["unsupported_command"]);
 
 function parsePlan(
   files: AgentImportFile[],
@@ -304,21 +306,40 @@ async function buildPlan(
     }),
   ]);
   const fallbackZone = await savedTimeZone(services.prisma, actor);
-  const routines = settings.routines.flatMap((routine) => {
+  const routines: AgentImportPlan["routines"] = [];
+  for (const routine of settings.routines) {
     const timezone = routine.timezone ?? fallbackZone;
+    let modelFields: Partial<Pick<CreateRoutineInputType, "modelProvider" | "modelId">> = {};
+    let routineModel: AgentImportPlan["routines"][number]["model"];
+    let warnings = routine.warnings;
+
+    if (routine.model) {
+      const preview = await previewRoutineModel(
+        (provider, modelId) => services.validateBotModel(actor, provider, modelId),
+        routine,
+        settings.apiKeys.some((key) => key.provider === routine.model?.provider),
+      );
+      modelFields = preview.modelFields;
+      routineModel = preview.model;
+      if (preview.addDroppedWarning && !warnings.includes("dropped_settings")) {
+        warnings = [...warnings, "dropped_settings"];
+      }
+    }
+
     const parsed = CreateRoutineInput.safeParse({
       // Replaced by the new bot's id when the routine is written.
       botId: "pending",
       name: routine.name,
       prompt: routine.prompt,
       ...routine.trigger,
+      ...modelFields,
       timezone,
       active: false,
     });
     if (!parsed.success) {
       const file = ["grok_bot", "rakazo"].includes(base.source) ? "routines" : "cron/jobs.json";
       skipped.push({ path: `${file}: ${routine.title}`, reason: "unsupported" });
-      return [];
+      continue;
     }
     routineInputs.set(routine.id, parsed.data);
     const { crons, webhookEnabled, githubEnabled, emailSenders, messageProvider } = parsed.data;
@@ -331,16 +352,15 @@ async function buildPlan(
         ? [{ kind: "chat_app" as const, provider: messagingProviderName(messageProvider) }]
         : []),
     ];
-    return [
-      {
-        id: routine.id,
-        title: routine.title,
-        content: `${schedule}${renameRoutineSkills(routine.prompt, previewSkillNames)}`,
-        warnings: routine.warnings,
-        status: { kind: "needs_setup" as const, needs },
-      },
-    ];
-  });
+    routines.push({
+      id: routine.id,
+      title: routine.title,
+      content: `${schedule}${renameRoutineSkills(routine.prompt, previewSkillNames)}`,
+      warnings,
+      status: { kind: "needs_setup" as const, needs },
+      ...(routineModel ? { model: routineModel } : {}),
+    });
+  }
 
   // Shown with the names its skills are saved under, as the chat will show it; the write
   // renames the text as read, under the creation lock.
@@ -388,25 +408,6 @@ export async function previewAgentImport(
   input: { files: AgentImportFile[]; includeSecrets: boolean; skillFiles: SkillFiles },
 ): Promise<AgentImportPlan> {
   return (await buildPlan(services, actor, input)).plan;
-}
-
-/** In plan order; unknown or repeated ids are refused. */
-function selected<
-  T extends { id: string; warnings?: AgentImportWarning[]; status?: { kind: string } },
->(items: T[], ids: string[]): T[] {
-  const known = new Set(items.map((item) => item.id));
-  const chosen = new Set(ids);
-  if (chosen.size !== ids.length || ids.some((id) => !known.has(id))) {
-    throw refused("BAD_REQUEST", "selection_mismatch", "The selection does not match the files.");
-  }
-  const picked = items.filter((item) => chosen.has(item.id));
-  if (picked.some((item) => item.warnings?.some((warning) => BLOCKING.has(warning)))) {
-    throw refused("BAD_REQUEST", "cannot_run_here", "That MCP server cannot run here.");
-  }
-  if (picked.some((item) => item.status?.kind === "unsupported")) {
-    throw refused("BAD_REQUEST", "cannot_run_here", "That item cannot work here.");
-  }
-  return picked;
 }
 
 /**
@@ -577,9 +578,6 @@ export async function writeImportedBot<PreparedKey>(
         }))
       : [];
   const servers = built.allowPersonalMcp === false ? [] : remainingServers;
-  const routines = selected(plan.routines, input.selection.routines).map(
-    (item) => routineInputs.get(item.id)!,
-  );
   const leftovers = selected(plan.leftovers, input.selection.leftovers ?? []).map(
     (item) => leftoverInputs?.get(item.id) ?? item,
   );
@@ -614,18 +612,16 @@ export async function writeImportedBot<PreparedKey>(
     plan.apiKeys,
     input.selection.apiKeys.filter((id) => !connectedKeyIds.has(id)),
   );
+  const keyedProviders = new Set(keys.map((key) => key.provider));
   const model = input.selection.model ? plan.model : null;
-  if (input.selection.model) {
-    const keyed = keys.some((key) => key.provider === model?.provider);
-    const usable =
-      model?.status === "ready" ||
-      (model?.status === "needs_key" &&
-        keyed &&
-        isCatalogModelChoice(model.provider, model.modelId));
-    if (!model || !usable) {
-      throw refused("BAD_REQUEST", "model_needs_key", "Connect this model's provider first.");
-    }
+  if (input.selection.model && !planModelUsable(model, keyedProviders)) {
+    throw refused("BAD_REQUEST", "model_needs_key", "Connect this model's provider first.");
   }
+  // Routine model pins depend on the selected keys, so build their inputs now, before the
+  // schedule checks below.
+  const routines = selected(plan.routines, input.selection.routines).map((item) =>
+    routineInputWithModel(routineInputs.get(item.id)!, item.model, keyedProviders),
+  );
   for (const routine of routines) {
     services.assertRoutineSchedule(routine);
     services.routineNextRunAt(routine);
@@ -959,15 +955,6 @@ function keyCheckFailure(error: unknown, providerName: string) {
 
 function signalAborted(error: unknown): boolean {
   return isAbortError(error) || isTimeoutError(error);
-}
-
-function refused(
-  code: "BAD_REQUEST" | "CONFLICT" | "NOT_FOUND" | "PRECONDITION_FAILED",
-  reason: AgentImportErrorReason,
-  message: string,
-  botId?: string,
-) {
-  return new ORPCError(code, { message, data: botId ? { reason, botId } : { reason } });
 }
 
 function conflict(message: string) {

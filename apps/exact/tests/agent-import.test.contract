@@ -71,6 +71,31 @@ test "a reply that is not the import's Markdown is refused before anything is se
   clock data
   expect text "agent-import-error" == "Use the Markdown reply created with the import prompt."
 
+test "the routine model note follows the API key checkbox" on web, macos
+  answer fetch "https://rakazo.test/rpc/bots/importPreview" with 200 {"json": {"source": "document", "suggestedName": "Atlas", "suggestedDescription": "", "instructions": [{"id": "i1", "title": "agent.md", "content": "Be brief.", "role": "persona", "stock": false, "mentions": []}], "memory": [], "skills": [], "model": null, "mcpServers": [], "routines": [{"id": "routine:0", "title": "Morning summary", "content": "Summarise my day", "warnings": [], "model": {"id": "rm1", "title": "acme/swift", "provider": "acme", "providerName": "Acme", "modelId": "swift", "status": "needs_key"}}], "apiKeys": [{"id": "key:acme", "title": "Acme API key", "provider": "acme"}], "leftovers": [], "skipped": []}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/new"
+  clock settle
+  tap "new-bot-import"
+  clock data
+  clock settle
+  tap "agent-import-origin-another"
+  clock settle
+  type "agent-import-reply" "# Name\nAtlas\n\n# Instructions\nBe brief."
+  tap "agent-import-review"
+  clock data
+  clock settle
+  expect tree missing "agent-import-model-note-routine:0"
+  tap "agent-import-section-toggle-keys"
+  tap "agent-import-item-key:acme"
+  expect text "agent-import-model-note-routine:0" == "Model acme/swift is unavailable; this routine will use the bot model."
+  tap "agent-import-item-key:acme"
+  expect tree missing "agent-import-model-note-routine:0"
+
 test "an assistant's backup is read on this device and reviewed" on web, macos
   answer fetch "https://rakazo.test/rpc/bots/importPreview" with 200 {"json": {"source": "openclaw", "suggestedName": "Pebble", "suggestedDescription": "", "instructions": [{"id": "i1", "title": "SOUL.md", "content": "Calm and direct.", "role": "persona", "stock": false, "mentions": []}], "memory": [], "skills": [], "model": null, "mcpServers": [{"id": "mcp:docs", "title": "docs", "name": "docs", "content": "https://mcp.example.com/mcp", "warnings": [], "status": {"kind": "ready"}}], "routines": [{"id": "routine:0", "title": "Morning summary", "content": "Summarise my day", "warnings": ["changed_schedule"], "status": {"kind": "needs_setup", "needs": [{"kind": "turn_on"}]}}], "apiKeys": [], "leftovers": [], "skipped": []}}
   type "server" "rakazo.test"

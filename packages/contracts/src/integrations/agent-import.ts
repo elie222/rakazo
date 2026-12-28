@@ -197,6 +197,8 @@ export const AgentImportRoutineSchema = z.object({
   content: z.string(),
   warnings,
   status,
+  /** The source job's model when it could not be used; absent when the routine uses the bot model. */
+  model: AgentImportModelSchema.optional(),
 });
 
 export const AgentImportApiKeySchema = z.object({

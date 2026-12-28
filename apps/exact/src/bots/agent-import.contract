@@ -55,6 +55,8 @@ shape ImportBatch
 // One thing the import would bring. `checked` is whether it starts ticked and `off` whether it can be.
 // A memory item (`memory`) chooses whose memory it joins, and reads as `spaceTitle` in every bot's.
 // A model that works only with a key names that key's provider in `needs`; an API key names its own in `provider`.
+// `modelKey` is a routine model's provider when it needs a key that is ticked separately; `modelNote`
+// carries its unavailable sentence, shown while the current key choices leave that provider unselected.
 // `offNote` is what an item that cannot be ticked says instead of `note`.
 shape ImportItem
   id: string
@@ -68,6 +70,8 @@ shape ImportItem
   memory: bool
   needs: string
   provider: string
+  modelKey: string
+  modelNote: string
 
 // A kind of thing to import. `open` starts it open: something in it is not imported, or comes over changed.
 shape ImportSection
@@ -97,6 +101,10 @@ fn chosen(i: ImportItem, flipped: string[]): bool = flipped.includes(i.id) ? not
 fn offItem(i: ImportItem, keyed: string[]): bool = i.off or (i.needs != "" and not keyed.includes(i.needs))
 fn ticked(i: ImportItem, flipped: string[], keyed: string[]): bool = not offItem(i, keyed) and chosen(i, flipped)
 fn tickedCount(s: ImportSection, flipped: string[], keyed: string[]): number = s.items.filter(i => ticked(i, flipped, keyed)).length
+// A routine model that needs a key stays usable only while that provider's key is ticked.
+fn modelNoteShown(i: ImportItem, keyed: string[]): bool = i.modelNote != "" and (i.modelKey == "" or not keyed.includes(i.modelKey))
+// The Routines section opens while any routine's model is unavailable with the current keys.
+fn sectionOpen(s: ImportSection, sectionFlips: string[], keyed: string[]): bool = (s.open or (s.key == "routines" and s.items.filter(i => modelNoteShown(i, keyed)).length > 0)) != sectionFlips.includes(s.key)
 fn noPaths(): string[] = []
 fn outcomeOf(outcomes: ImportOutcome[], id: string): ImportOutcome = match first(outcomes.filter(o => o.candidateId == id)) { case some(o) => o, case none => ImportOutcome(candidateId=id, id="", error="") }
 fn firstImported(bots: ImportBot[], outcomes: ImportOutcome[]): string = match first(bots.map(b => outcomeOf(outcomes, b.id).id).filter(id => id != "")) { case some(id) => id, case none => "" }
@@ -460,14 +468,14 @@ component ImportReviewForm
       for s in review.sections key=s.key
         column gap=8 testId=`agent-import-section-${s.key}`
           button press=toggleSection(s.key) appearance="none" display="flex" align-items="center" gap=8 padding="0 16px"
-            background-color="transparent" color="foreground" aria-expanded=(s.open != sectionFlips.includes(s.key))
+            background-color="transparent" color="foreground" aria-expanded=(sectionOpen(s, sectionFlips, keyed))
             testId=`agent-import-section-toggle-${s.key}`
             text s.title font-size="1rem" font-weight=500 flex=1 text-align="start"
             text (tickedCount(s, flipped, keyed) == s.items.length ? `${s.items.length}` : `${tickedCount(s, flipped, keyed)} of ${s.items.length}`)
               font="-exact-subheadline" color="muted-foreground" testId=`agent-import-count-${s.key}`
-            image ((s.open != sectionFlips.includes(s.key)) ? "symbol:chooser" : "symbol:forward-chevron") color="faint-foreground"
+            image (sectionOpen(s, sectionFlips, keyed) ? "symbol:chooser" : "symbol:forward-chevron") color="faint-foreground"
               font="-exact-footnote" aria-hidden="true"
-          if s.open != sectionFlips.includes(s.key)
+          if sectionOpen(s, sectionFlips, keyed)
             column border="1px solid border" border-radius="radius.card" background-color="dialog" overflow="hidden"
               for it, n in s.items key=it.id
                 column
@@ -481,6 +489,9 @@ component ImportReviewForm
                       testId=`agent-import-open-${it.id}`
                       column flex=1 min-width=0 gap=2 align-items="flex-start"
                         text (it.memory and spaceMemory.includes(it.id) ? it.spaceTitle : it.title) line-clamp=1 text-align="start"
+                        if modelNoteShown(it, keyed)
+                          text it.modelNote font="-exact-footnote" color="muted-foreground" text-align="start"
+                            testId=`agent-import-model-note-${it.id}`
                         if offItem(it, keyed) and it.offNote != ""
                           text it.offNote font="-exact-footnote" color="muted-foreground" text-align="start"
                             testId=`agent-import-note-${it.id}`

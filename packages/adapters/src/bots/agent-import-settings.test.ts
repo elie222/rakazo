@@ -437,6 +437,105 @@ describe("Hermes settings", () => {
     ]);
   });
 
+  it("falls back to the profile provider when a job names only a model", () => {
+    const upload = agentImportUpload(
+      [
+        { path: ".hermes/SOUL.md", home: "SOUL.md", content: "Direct.\n" },
+        {
+          path: ".hermes/config.yaml",
+          home: "config.yaml",
+          content: "model:\n  provider: openrouter\n",
+        },
+        {
+          path: ".hermes/cron/jobs.json",
+          home: "cron/jobs.json",
+          content: JSON.stringify({
+            jobs: [
+              {
+                id: "a1",
+                name: "named-model",
+                prompt: "Summarise my day",
+                model: "cheap-model",
+                schedule: { kind: "cron", expr: "0 9 * * *" },
+              },
+              {
+                id: "b2",
+                name: "default-model",
+                prompt: "Plan tomorrow",
+                schedule: { kind: "cron", expr: "0 18 * * *" },
+              },
+            ],
+          }),
+        },
+      ],
+      { includeSecrets: false },
+    );
+    const folder = readAgentImportFolder(upload, { includeSecrets: false })!;
+    const settings = readAgentImportSettings(folder, { includeSecrets: false });
+    expect(settings.routines[0]).toMatchObject({
+      name: "named-model",
+      model: { provider: "openrouter", modelId: "cheap-model" },
+      warnings: [],
+    });
+    expect(settings.routines[1]).toMatchObject({
+      name: "default-model",
+      model: null,
+      warnings: [],
+    });
+  });
+
+  it("keeps a catalog base_url but drops a custom endpoint's model", () => {
+    const upload = agentImportUpload(
+      [
+        { path: ".hermes/SOUL.md", home: "SOUL.md", content: "Direct.\n" },
+        {
+          path: ".hermes/config.yaml",
+          home: "config.yaml",
+          content: "model:\n  provider: openrouter\n",
+        },
+        {
+          path: ".hermes/cron/jobs.json",
+          home: "cron/jobs.json",
+          content: JSON.stringify({
+            jobs: [
+              {
+                id: "a1",
+                name: "catalog-endpoint",
+                prompt: "One",
+                model: "cheap-model",
+                provider: "openrouter",
+                base_url: "https://openrouter.ai/api/v1",
+                schedule: { kind: "cron", expr: "0 9 * * *" },
+              },
+              {
+                id: "b2",
+                name: "custom-endpoint",
+                prompt: "Two",
+                model: "cheap-model",
+                provider: "openrouter",
+                base_url: "https://llm.example.com/v1",
+                schedule: { kind: "cron", expr: "0 18 * * *" },
+              },
+            ],
+          }),
+        },
+      ],
+      { includeSecrets: false },
+    );
+    const folder = readAgentImportFolder(upload, { includeSecrets: false })!;
+    const settings = readAgentImportSettings(folder, { includeSecrets: false });
+    expect(settings.routines[0]).toMatchObject({
+      name: "catalog-endpoint",
+      model: { provider: "openrouter", modelId: "cheap-model" },
+      warnings: [],
+    });
+    expect(settings.routines[1]).toMatchObject({
+      name: "custom-endpoint",
+      model: null,
+      warnings: ["dropped_settings"],
+    });
+  });
+
   it("rewrites Hermes' [SILENT] token to Rakazo's silent reply in job prompts", () => {
     const upload = agentImportUpload(
       [
@@ -683,6 +782,14 @@ describe("compatibility", () => {
                   model: "example-model",
                   schedule: { kind: "cron", expr: "0 9 * * *" },
                 },
+                {
+                  id: "d",
+                  name: "supported-model",
+                  prompt: "Hi",
+                  model: "cheap-model",
+                  provider: "openrouter",
+                  schedule: { kind: "cron", expr: "0 9 * * *" },
+                },
               ],
             }),
           ],
@@ -694,7 +801,48 @@ describe("compatibility", () => {
       ["plain", []],
       ["skilled", ["dropped_settings"]],
       ["pinned", ["dropped_settings"]],
+      ["supported-model", []],
     ]);
+    expect(settings.routines[2]?.model).toBeNull();
+    expect(settings.routines[3]?.model).toMatchObject({
+      provider: "openrouter",
+      modelId: "cheap-model",
+      title: "openrouter/cheap-model",
+    });
+  });
+
+  it("carries an OpenClaw job model when it is provider-qualified", () => {
+    const settings = readAgentImportSettings(
+      {
+        source: "openclaw",
+        root: "workspace",
+        files: new Map([
+          [
+            "cron/jobs.json",
+            JSON.stringify({
+              jobs: [
+                {
+                  name: "model-job",
+                  schedule: { kind: "cron", expr: "0 9 * * *" },
+                  payload: {
+                    kind: "agentTurn",
+                    message: "Hi",
+                    model: "openrouter/cheap-model",
+                  },
+                },
+              ],
+            }),
+          ],
+        ]),
+      },
+      { includeSecrets: false },
+    );
+    expect(settings.routines).toHaveLength(1);
+    expect(settings.routines[0]?.warnings).toEqual([]);
+    expect(settings.routines[0]?.model).toMatchObject({
+      provider: "openrouter",
+      modelId: "cheap-model",
+    });
   });
 });
 

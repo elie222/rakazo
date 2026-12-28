@@ -590,9 +590,13 @@ export function useAgentImportSource() {
     (items ?? []).filter((item) => !unchecked.has(item.id));
   const keyedProviders = new Set(chosen(plan?.apiKeys).map((key) => key.provider));
   // A model needs a connection now, or its provider's key in this import.
-  const modelUsable =
-    plan?.model?.status === "ready" ||
-    (plan?.model?.status === "needs_key" && keyedProviders.has(plan.model.provider));
+  const modelUsableFor = (
+    model: AgentImportPlan["routines"][number]["model"] | null | undefined,
+  ): boolean =>
+    Boolean(model) &&
+    (model!.status === "ready" ||
+      (model!.status === "needs_key" && keyedProviders.has(model!.provider)));
+  const modelUsable = modelUsableFor(plan?.model);
   const tooLong =
     importedInstructions(plan?.source ?? "document", selectedInstructions).length >
     BOT_INSTRUCTIONS_MAX_LENGTH;
@@ -638,6 +642,7 @@ export function useAgentImportSource() {
     cancelRead,
     stopReading,
     modelUsable,
+    modelUsableFor,
     tooLong,
     ready,
   };
