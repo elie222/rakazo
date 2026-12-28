@@ -60,6 +60,7 @@ test "the routine editor saves the account zone shown when the form opened" {
     let s = State { signed:true,bot:"one" }
     assert inspector_action(mut s,"inspector",.Null)
     s.out.clear()
+    s.schedules=std.json.Value.parse(r#"[{"label":"Every day","days":"* * *","selected":true},{"label":"Weekdays","days":"* * 1-5"}]"#)?
     s.settings.me=std.json.Value.parse(r#"{"timezone":"America/New_York"}"#)?
     assert inspector_action(mut s,"inspect-new",.Null)
     s.settings.me=std.json.Value.parse(r#"{"timezone":"Asia/Tokyo"}"#)?
@@ -71,13 +72,18 @@ test "the routine editor saves the account zone shown when the form opened" {
         assert s.out.is_empty()
     }
     inspector_input(mut s,"inspect-edit-clock","08:05")
-    assert inspector_action(mut s,"inspect-days",.Null)
+    assert inspector_action(mut s,"inspect-timing:repeat",.Null)
+    assert inspector_action(mut s,"inspect-timing:pick:1",.Null)
+    assert inspector_action(mut s,"inspect-timing:active",.Null)
+    assert inspector_action(mut s,"inspect-timing:chat",.Null)
     assert inspector_action(mut s,"inspect-create",.Null)
     assert !inspector_action(mut s,"inspect-create",.Null)
     assert s.out.len()==1
     let body = get(std.json.Value.parse(s.out[0].body)?,"json")
     assert get(body,"crons").encode()==r#"["5 8 * * 1-5"]"#
     assert field(body,"timezone")=="America/New_York"
+    assert !(get(body,"active").as_bool() ?? true)
+    assert get(body,"inChat").as_bool() ?? false
 }
 
 test "Mac routine schedules preserve regional time zones and fall back when unavailable" {
@@ -207,4 +213,26 @@ test "a bot model pick pins the selected enabled model and its connection" {
     let body=get(std.json.Value.parse(s.out[s.out.len()-1].body)?,"json")
     assert field(body,"modelId")=="beta"
     assert field(body,"modelCredentialId")=="c"
+}
+
+test "routine timing uses the selected generated interval and ignores hidden clocks" {
+    let s=State {signed:true,bot:"one"}
+    s.schedules=std.json.Value.parse(r#"[{"label":"Interval","selected":true,"intervals":[{"label":"3 minutes","selected":true,"cron":"*/3 * * * *"},{"label":"2 hours","cron":"0 */2 * * *"}]}]"#)?
+    assert inspector_action(mut s,"inspector",.Null)
+    assert inspector_action(mut s,"inspect-new",.Null)
+    inspector_input(mut s,"inspect-edit-clock","bad")
+    assert inspector_action(mut s,"inspect-timing:interval",.Null)
+    assert inspector_action(mut s,"inspect-back",.Null)
+    assert s.inspector.routine
+    assert inspector_action(mut s,"inspect-timing:interval",.Null)
+    assert inspector_action(mut s,"inspect-timing:pick:1",.Null)
+    assert routine_crons(s.inspector.timing,s.schedules.at(0)?)==["0 */2 * * *"]
+}
+
+test "advanced routine schedules keep separate expressions and exclude one-shot creation" {
+    let option=std.json.Value.parse(r#"{"custom":true}"#)?
+    assert routine_crons(Timing {custom:" 0 8 * * 1 ; 15 13 * * 4 "},option)==["0 8 * * 1","15 13 * * 4"]
+    for bad in ["@once","0 8 * * 1; @once","0 8 * * 1;"] {
+        assert routine_crons(Timing {custom:bad.clone()},option).is_empty()
+    }
 }

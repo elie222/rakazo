@@ -39,11 +39,41 @@ import { CALL_CLIENT_NONCE_PREFIX } from "../src/calls/call-nonce.ts";
 import { ENDPOINT_SILENCE_MS } from "../src/calls/voice-timing.ts";
 import { humanizeToolName } from "../src/integrations/app-catalog.ts";
 import {
+  CRON_FREQ_LABELS,
+  CRON_FREQS,
+  cronFromPreset,
+  cronIntervalAmounts,
+  defaultCronPreset,
+  routineScheduleUsesTime,
+} from "../src/routines/schedule.ts";
+import {
   awayModeChoices,
   effectiveAwayMode,
   nextAwayModeForModeChange,
   toolAllowsStandingApproval,
 } from "../src/runs/action-approval.ts";
+
+const initial = defaultCronPreset();
+const schedules = CRON_FREQS.map((freq) => {
+  const label = CRON_FREQ_LABELS[freq];
+  if (freq === "Advanced") return { label, custom: true };
+  if (freq === "Interval") {
+    const intervals = (["minutes", "hours", "days"] as const).flatMap((unit) =>
+      cronIntervalAmounts(unit).map((n) => ({
+        label: `${n} ${n === 1 ? unit.slice(0, -1) : unit}`,
+        cron: cronFromPreset({ freq, unit, n }),
+        selected: unit === initial.unit && n === initial.n,
+      })),
+    );
+    return { label, intervals };
+  }
+  const cron = cronFromPreset({ freq, time: initial.time });
+  // Blood accepts arbitrary HH:MM, so keep the day, month and weekday fields.
+  return routineScheduleUsesTime(freq)
+    ? { label, days: cron.split(" ").slice(2).join(" "), selected: freq === initial.freq }
+    : { label, cron };
+});
+await writeFile(`${process.argv[2]}/schedules.json`, JSON.stringify(schedules));
 
 await writeFile(`${process.argv[2]}/reactions.json`, JSON.stringify(MESSAGE_REACTIONS));
 

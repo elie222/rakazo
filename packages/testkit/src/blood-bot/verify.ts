@@ -414,7 +414,7 @@ export async function verify(
       await click("Close templates", () => !has("Close templates"));
       await newBot(suffix);
       await click("Cancel", () => !has("Create bot"));
-      await verifyChatDetails(access, suffix);
+      await verifyChatDetails(access, suffix, apiUrl, headers);
       await click("Account menu", () => has("Sign out"));
       await shot(`08-account${suffix}`);
       await verifyWorkspace(access, suffix);
@@ -885,14 +885,15 @@ export async function verify(
     steps.push({ expect() {}, response: { type: "text", text: "Here is the shorter headline." } });
     await type("Shorten that headline.");
     await click("Send", () => inChat("Here is the shorter headline.") && has("Send"));
-    const replies = await rpc<{ messages: { id: string; replyToMessageId?: string }[] }>(
-      apiUrl,
-      headers,
-      "threads/get",
-      { botId: author },
+    const { messages } = await rpc<{
+      messages: { id: string; replyToMessageId?: string; blocks: { text?: string }[] }[];
+    }>(apiUrl, headers, "threads/get", { botId: author });
+    const headline = messages.find((m) =>
+      m.blocks.some((b) => b.text?.includes("three headlines")),
     );
-    assert(replies.messages[0] && replies.messages[1]);
-    assert.equal(replies.messages[1].replyToMessageId, replies.messages[0].id);
+    const reply = messages.find((m) => m.blocks.some((b) => b.text === "Shorten that headline."));
+    assert(headline && reply);
+    assert.equal(reply.replyToMessageId, headline.id);
     await shot("27-reply");
     steps.push(
       {

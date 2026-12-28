@@ -8,7 +8,7 @@ priv struct Inspector {
     pages: std.json.Value = .Null, profile: std.json.Value = .Null, routines: std.json.Value = .Null, models: std.json.Value = .Null
     advanced: bool = false, menu: bool = false, confirming: bool = false, saving: bool = false
     editing: bool = false, name: str = "", choosing: bool = false
-    routine: bool = false, task: str = "", prompt: str = "", clock: str = "09:00", zone: str = "", weekdays: bool = false
+    routine: bool = false, task: str = "", prompt: str = "", zone: str = "", timing: Timing = Timing {}
     original_name: str = "", members: Vec<str> = [], previous: Vec<str> = [], expanded: bool = false
 }
 
@@ -46,7 +46,8 @@ priv fn inspector_input(mut s: State, key: str, value: str) {
         "inspect-edit-name" => s.inspector.name = value.clone()
         "inspect-edit-task" => s.inspector.task = value.clone()
         "inspect-edit-prompt" => s.inspector.prompt = value.clone()
-        "inspect-edit-clock" => s.inspector.clock = value.clone()
+        "inspect-edit-clock" => s.inspector.timing.clock = value.clone()
+        "inspect-edit-cron" => s.inspector.timing.custom = value.clone()
         _ => ()
     }
 }
@@ -58,16 +59,6 @@ priv fn mac_zone(link:str)->str {
         if !zone.is_empty() {return zone}
     }
     "UTC"
-}
-
-priv fn schedule_cron(clock: str, weekdays: bool) -> str {
-    let parts = clock.trim().split(":")
-    if parts.len()!=2 || parts[1].len()!=2 || parts[0].len()>2 { return "" }
-    let hour = std.num.parse_u64(parts[0]) ?? { return "" }
-    let minute = std.num.parse_u64(parts[1]) ?? { return "" }
-    if hour>23 || minute>59 { return "" }
-    let days = if weekdays { "1-5" } else { "*" }
-    "$minute $hour * * $days"
 }
 
 priv fn inspector_save(mut s: State, patch: str) {
@@ -100,6 +91,7 @@ priv fn inspector_action(mut s: State, key: str, data: std.json.Value) -> bool {
     }
     if meeting_action(mut s,key,data) {return true}
     if !key.starts_with("inspect-") { return false }
+    if key=="inspect-back" && !s.inspector.timing.picker.is_empty() {s.inspector.timing.picker="";return true}
     if inspector_detail_action(mut s,key,data) {return true}
     if key == "inspect-profile" || key == "inspect-saved" {
         if field(data,"id") != s.bot { return false }
@@ -127,6 +119,7 @@ priv fn inspector_action(mut s: State, key: str, data: std.json.Value) -> bool {
         if key == "inspect-routine-saved" {
             s.inspector.detail=PanelDetail {}
             s.inspector.routine = false
+            s.inspector.timing=Timing {}
             s.inspector.task = ""
             s.inspector.prompt = ""
         }
@@ -167,7 +160,7 @@ priv fn inspector_action(mut s: State, key: str, data: std.json.Value) -> bool {
         s.inspector.routine = true
         s.inspector.zone = field(s.settings.me,"timezone")
     }
-    else if key == "inspect-days" { s.inspector.weekdays = !s.inspector.weekdays }
+    else if key.starts_with("inspect-timing:") {return timing_action(mut s,key)}
     else if key == "inspect-all" { s.inspector.expanded = !s.inspector.expanded }
     else if key == "inspect-model" { s.inspector.choosing = !s.inspector.choosing }
     else if s.inspector.saving { return false }
@@ -193,16 +186,7 @@ priv fn inspector_action(mut s: State, key: str, data: std.json.Value) -> bool {
             s.inspector.members.push(id.clone())
         } else { return false }
     } else if key == "inspect-create" && s.inspector.routine && !s.inspector.zone.is_empty() {
-        let cron = schedule_cron(s.inspector.clock,s.inspector.weekdays)
-        let name = s.inspector.task.trim()
-        let prompt = s.inspector.prompt.trim()
-        if cron.is_empty() || name.is_empty() || prompt.is_empty() {
-            s.error = "Enter a name, instructions and a time in HH:MM format."
-            return true
-        }
-        s.inspector.saving = true
-        s.error = ""
-        rpc(mut s,"inspect-routine-saved","routines/create","${target(s)},\"name\":${quote(name)},\"prompt\":${quote(prompt)},\"crons\":[${quote(cron)}],\"timezone\":${quote(s.inspector.zone)},\"active\":true")
+        return create_routine(mut s)
     } else if key.starts_with("inspect-toggle:") {
         let i = std.num.parse_u64(std.text.strip_prefix(key,"inspect-toggle:") ?? "") ?? { return false }
         let row = s.inspector.routines.at(i) ?? { return false }
@@ -400,13 +384,16 @@ priv fn inspector_routines(mut v: ui.View<Msg>, s: State, t: Theme, width: f32) 
 
 priv fn inspector_routine_form(mut v: ui.View<Msg>, s: State, t: Theme) {
     let form = v.open_scroll("routine",ui.Box { h:.Fill,gap:12.0,pad:ui.Insets.xy(20.0,0.0) })
+    if !s.inspector.timing.picker.is_empty() {
+        timing_picker(mut v,s,t)
+        v.end(move form)
+        return
+    }
     text(mut v,"name-label","Name",14.0,0,t.muted)
     v.field("task","Routine name",s.inspector.task,spec(mut v,t),|move x: str| { Msg { key:"inspect-edit-task",label:move x } })
     text(mut v,"instructions","Instructions",14.0,0,t.muted)
     v.field("prompt","What should happen?",s.inspector.prompt,spec(mut v,t),|move x: str| { Msg { key:"inspect-edit-prompt",label:move x } })
-    text(mut v,"time","Time (${s.inspector.zone})",14.0,0,t.muted)
-    v.field("clock","HH:MM",s.inspector.clock,spec(mut v,t),|move x: str| { Msg { key:"inspect-edit-clock",label:move x } })
-    inspector_switch(mut v,t,"inspect-days","Weekdays only",s.inspector.weekdays,true)
+    timing_view(mut v,s,t)
     button(mut v,t,"inspect-create",if s.inspector.saving { "Saving…" } else { "Create routine" },true)
     v.end(move form)
 }

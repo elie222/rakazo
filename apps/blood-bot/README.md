@@ -55,7 +55,10 @@ Open **Calendar** from the account menu. Use **New event** or the pencil beside 
 
 Open **Chat details → New routine** to schedule a task. The time uses your account time zone, then the Mac’s time zone if the account has none. Check the zone beside **Time** before saving. If neither is available, the form shows UTC.
 
-![Scheduling a routine in Blood](../../docs/screenshots/native/blood-routine-zone.png)
+Choose **Repeat** for hourly, daily, weekday, Monday, monthly or interval schedules. **Advanced** accepts recurring cron expressions separated by semicolons. Turn off **Active** to start paused, or turn on **Run in chat** for a chat turn.
+
+![Choosing a schedule](../../docs/screenshots/native/blood-routine-options.png)
+![Creating a paused routine](../../docs/screenshots/native/blood-routine-paused.png)
 
 ## Side chats
 
