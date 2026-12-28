@@ -20,6 +20,7 @@ import {
   formatBillingDate,
   formatBillingPrice,
   formatCredits,
+  usedUpKindNotices,
 } from "@rakazo/i18n/billing";
 import { tierComputerDescription } from "@rakazo/i18n/computer-usage";
 import {
@@ -40,7 +41,6 @@ import type { RpcClient } from "../../lib/query/rpc";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { SettingsCard } from "../settings/SettingsRows";
 import { ComputerUsage } from "./ComputerUsage";
-import { KindUsageRows } from "./KindUsage";
 import type { CreditAmount } from "./PlanControls";
 import { ByokIntervalToggle, ByokTierSelect, CreditAmountSelect } from "./PlanControls";
 import { IncludedUsageMeter } from "./PlanUsage";
@@ -275,6 +275,16 @@ export function ModelCreditsSettings({
         ) : (
           <p className="mt-2 text-display font-medium tabular-nums">{balance}</p>
         )}
+        {usedUpKindNotices(
+          status.usedUpKinds ?? [],
+          i18n.locale || "en",
+          status.creditPurchasesEnabled === true,
+        ).map((notice) => (
+          <div key={notice.kind} data-testid="used-up-kind" className="mt-3 text-body">
+            <p className="font-medium text-foreground">{notice.label}</p>
+            <p className="text-muted-foreground">{notice.text}</p>
+          </div>
+        ))}
         {status.planUsage ? null : (
           <p className="mt-2 text-body text-muted-foreground">
             {status.funding === "byok" && freeUntil ? (
@@ -334,17 +344,12 @@ export function ModelCreditsSettings({
           </div>
         ) : null}
       </SettingsCard>
-      {status.kindUsage?.length || status.computerHoursLeft != null ? (
+      {status.computerHoursLeft != null && (status.canManage || isCancelledTrial(status)) ? (
         <SettingsCard>
           <SectionHeading variant="label">
-            <Trans>Usage this period</Trans>
+            <Trans>Computers</Trans>
           </SectionHeading>
-          {status.kindUsage?.length ? (
-            <div className="-mx-4 mt-1 divide-y divide-border">
-              <KindUsageRows usage={status.kindUsage} />
-            </div>
-          ) : null}
-          {status.canManage && status.kindUsage?.some((entry) => entry.kind === "computer") ? (
+          {status.canManage ? (
             <ComputerUsage standardHours={status.standardComputerHours === true} />
           ) : null}
           {status.canManage &&
