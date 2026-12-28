@@ -2,6 +2,7 @@
 
 import type { IncomingBotCall } from "@rakazo/contracts";
 import type * as CoreModule from "@rakazo/core";
+import { CALL_ENDED_HOLD_MS } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -106,7 +107,7 @@ vi.mock("./pages/space/Artifacts", () => ({ ArtifactsPage: () => <div>Artifacts 
 
 import { App } from "./App";
 import { useIncomingCalls } from "./components/call/use-incoming-calls";
-import { endCall, getSnapshot, startCall } from "./lib/calls/call-session";
+import { endCall, getEndedNotice, getSnapshot, startCall } from "./lib/calls/call-session";
 
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -188,6 +189,11 @@ afterEach(async () => {
   await act(async () => root.unmount());
   endCall();
   await flush();
+  if (getEndedNotice()) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, CALL_ENDED_HOLD_MS + 20));
+    });
+  }
   container.remove();
   vi.unstubAllGlobals();
 });
@@ -208,8 +214,13 @@ it("keeps an ongoing call in reach after leaving the shell", async () => {
 
   await act(async () => button("Hang up")?.click());
   await settle();
-  expect(find('[data-testid="call-view"]')).toBeNull();
+  expect(find('[data-testid="call-view"]')).not.toBeNull();
+  expect(container.textContent).toContain("Call ended");
   expect(mocks.endCall).toHaveBeenCalledOnce();
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, CALL_ENDED_HOLD_MS + 20));
+  });
+  expect(find('[data-testid="call-view"]')).toBeNull();
 });
 
 const ringing = (callId: string, spaceId = "space-1") =>

@@ -40,8 +40,21 @@ import { reportClientError } from "../platform/monitoring";
 import type { RpcClient } from "../query/rpc.js";
 import { createSpaceRpc, recheckSessionOnUnauthorized, selectedSpaceId } from "../query/rpc.js";
 import { errorText } from "../query/user-error";
+import { announceCallEnded, clearEndedNotice } from "./call-ended-notice.js";
+import {
+  bindCallIdentity,
+  endCallBeforeSignOut,
+  endCallSignedOut,
+  forgetSignedInUser,
+  getCallIdentity,
+  isLeavingSession,
+  resetCallIdentityForTests,
+  sessionChangedUnderPage,
+  syncCallIdentity,
+} from "./call-identity.js";
 import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
+import { unlockCallEndSound } from "./call-sounds.js";
 import type { CallApproval, CallState, StartCallOptions } from "./call-state.js";
 import {
   latestCallReply,
@@ -60,15 +73,10 @@ import {
 } from "./dictation.js";
 import type { LiveVoiceClient } from "./live-voice-client.js";
 import { claimVoiceMicrophone } from "./meeting-microphone.js";
-import { publishSignedInUser, watchOtherTabs } from "./signed-in-user.js";
 import { speaker } from "./tts.js";
 import { ensureVoiceConsent } from "./voice-consent";
 
 let state: CallState | null = null;
-/** The signed-in user this page belongs to; undefined until the session first resolves. */
-let identity: string | null | undefined;
-/** The page is being left for a new session: an answer arriving before it unloads starts nothing. */
-let leaving = false;
 /** Shared by every message this call sends, so the thread can group one call's exchange. */
 let callId = "";
 /** The Space the call's chat is in and its pinned RPC client, set by `startCall`. */
@@ -174,6 +182,12 @@ export function useCallSession(): CallState | null {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
+export {
+  type CallEndedNotice,
+  getEndedNotice,
+  useCallEndedNotice,
+} from "./call-ended-notice.js";
+
 function emit() {
   for (const watcher of [...watchers]) watcher();
 }
@@ -185,8 +199,9 @@ function set(patch: Partial<CallState>) {
 }
 
 export function startCall(call: StartCallOptions): void {
-  if (leaving) return;
-  endCall();
+  if (isLeavingSession()) return;
+  finishCall(false);
+  clearEndedNotice();
   if (composerDictation.state.status === "listening") composerDictation.stop("cancel");
   prepareCallAudio();
   callSpaceId = call.spaceId === undefined ? selectedSpaceId() : call.spaceId;
@@ -371,10 +386,13 @@ export function startCall(call: StartCallOptions): void {
           })
           .catch(() => fallback());
       if (call.liveFallbacks) {
-        void ensureVoiceConsent(spaceId, undefined, signal, identity ?? undefined, true).then(
-          connect,
-          neverStarted,
-        );
+        void ensureVoiceConsent(
+          spaceId,
+          undefined,
+          signal,
+          getCallIdentity() ?? undefined,
+          true,
+        ).then(connect, neverStarted);
       } else void connect();
       return;
     }
@@ -393,9 +411,15 @@ export function startCall(call: StartCallOptions): void {
 
 export function prepareCallAudio(): void {
   speaker.unlock();
+  unlockCallEndSound();
 }
 
 export function endCall(): void {
+  finishCall(true);
+}
+
+/** Ends the live call. `announceEnd` keeps the panel up with "Call ended" and plays the cue. */
+function finishCall(announceEnd: boolean): void {
   // Hanging up while the call still connects is the user's own end to it.
   settleAnswered(true);
   // A caller hang-up closes the call server-side, which files the marker.
@@ -417,11 +441,12 @@ export function endCall(): void {
     };
     void callSends.closeAfterSends(closingCallId, closeServerCall);
   }
-  dropCall();
+  dropCall(announceEnd);
 }
 
 /** Stops the call on this device only. */
-function dropCall(): void {
+function dropCall(announceEnd = false): void {
+  const ended = state;
   settleAnswer = null;
   microphone?.abort();
   microphone = undefined;
@@ -457,72 +482,33 @@ function dropCall(): void {
   spokenMemory.clear();
   replySpeech.clear();
   streamRunId = null;
-  if (state) {
-    state = null;
-    emit();
-  }
+  if (!ended) return;
+  state = null;
+  if (announceEnd) announceCallEnded(ended);
+  emit();
 }
 
-/** Set once the session changed under this page; a pending sign-out then reloads instead. */
-let sessionChangedHere = false;
-export function sessionChangedUnderPage(): boolean {
-  return sessionChangedHere;
-}
+export {
+  endCallBeforeSignOut,
+  forgetSignedInUser,
+  isLeavingSession,
+  resetCallIdentityForTests,
+  sessionChangedUnderPage,
+  syncCallIdentity,
+};
 
-/** The session is already gone: end the call without a hang-up the old user can no longer send. */
-function endCallSignedOut(): void {
-  sessionEpoch += 1;
-  composerDictation.stop("cancel");
-  dropCall();
-}
-
-/**
- * The session changed under this page: end the call here, then load a fresh page so nothing
- * from the old session, such as a pending call start or a queued request, survives.
- */
-function reloadForNewSession(): void {
-  endCallSignedOut();
-  // A sign-out still waiting to send must not send it with the new session's cookie.
-  sessionChangedHere = true;
-  // Already leaving, for example signing out: that page load is fresh too.
-  if (leaving) return;
-  leaving = true;
-  window.location.reload();
-}
-
-/**
- * Hangs up while the session still exists, waiting at most `CALL_HANG_UP_WAIT_MS` for pending
- * sends and hang-ups. Hang-ups still queued after that are dropped: by the time they run, the
- * cookie they send may belong to no one or to another user. The page is left right after.
- */
-export async function endCallBeforeSignOut(): Promise<void> {
-  leaving = true;
-  composerDictation.stop("cancel");
-  endCall();
-  await callSends.closesSettled();
-  sessionEpoch += 1;
-}
-
-/** The page is being left for a new session: nothing more may be sent for the old one. */
-export function isLeavingSession(): boolean {
-  return leaving;
-}
-
-/** A call belongs to the signed-in user: when that user changes or signs out, the page reloads. */
-export function syncCallIdentity(userId: string | null): void {
-  const previous = identity;
-  if (previous === userId) return;
-  identity = userId;
-  publishSignedInUser(userId);
-  if (typeof previous === "string") reloadForNewSession();
-  else if (userId !== null) watchOtherTabs(() => identity, reloadForNewSession);
-}
-
-/** This page signed out and leaves on its own: other tabs reload, this one does not. */
-export function forgetSignedInUser(): void {
-  identity = null;
-  publishSignedInUser(null);
-}
+bindCallIdentity({
+  dropCall,
+  clearEndedNotice,
+  endCallQuietly: () => {
+    finishCall(false);
+    clearEndedNotice();
+  },
+  bumpSessionEpoch: () => {
+    sessionEpoch += 1;
+  },
+  closesSettled: () => callSends.closesSettled(),
+});
 
 export function toggleMute(): void {
   if (!state) return;
@@ -659,7 +645,8 @@ function speakFarewell(payload: Record<string, unknown>) {
 }
 
 export async function answerCallApproval(approval: CallApproval, answer: CardAnswer["answer"]) {
-  if (!identity || state?.approval !== approval) throw new Error(t`Could not submit this answer`);
+  if (!getCallIdentity() || state?.approval !== approval)
+    throw new Error(t`Could not submit this answer`);
   const { botId } = state;
   const { runId, messageId } = approval;
   const { approvalEffectId } = approval.block;
@@ -687,7 +674,7 @@ function commit(next: ThreadSnapshot | null) {
   callThread.recordThreadId(next.threadId);
   recordFinishedRuns(thread, next, finishedRunIds);
   thread = next;
-  const approval = pendingApproval(next, identity);
+  const approval = pendingApproval(next, getCallIdentity());
   if (!sameCallApproval(state?.approval, approval)) set({ approval });
   reactToThread();
   return next;

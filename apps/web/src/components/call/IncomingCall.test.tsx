@@ -27,6 +27,7 @@ vi.mock("../../lib/calls/call-session", () => ({
   prepareCallAudio: vi.fn(),
   startCall: vi.fn(),
   useCallSession: () => null,
+  useCallEndedNotice: () => null,
 }));
 const selection = vi.hoisted(() => ({ spaceId: "space-1" as string | null }));
 vi.mock("../../lib/query/rpc", () => ({

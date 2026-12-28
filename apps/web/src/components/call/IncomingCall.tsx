@@ -13,6 +13,7 @@ import {
   isLeavingSession,
   prepareCallAudio,
   startCall,
+  useCallEndedNotice,
   useCallSession,
 } from "../../lib/calls/call-session";
 import { rpc, selectedSpaceId } from "../../lib/query/rpc";
@@ -88,7 +89,9 @@ export function IncomingCall({
   onAnswered: (botId: string, spaceId: string | null) => void;
 }) {
   const { t } = useLingui();
-  const onCall = useCallSession() !== null;
+  const liveCall = useCallSession();
+  const endedCall = useCallEndedNotice();
+  const onCall = liveCall !== null || endedCall !== null;
   // The bound Space; when pinned to the server default (null), prefer the caller's resolved id
   // over falling back to shared selection.
   const boundSpaceId = useBoundSpaceId();

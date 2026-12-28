@@ -3,6 +3,7 @@ import type { ProductEvent, ThreadMessage, ThreadSnapshot } from "@rakazo/contra
 import type * as CoreModule from "@rakazo/core";
 import {
   CALL_ECHO_GUARD_MS,
+  CALL_ENDED_HOLD_MS,
   callIdFromClientNonce,
   groupVoiceChats,
   INTERIM_BARGE_IN_MS,
@@ -18,8 +19,11 @@ import { pickUp } from "./call-pickup.js";
 import {
   answerCallApproval,
   endCall,
+  endCallBeforeSignOut,
   forgetSignedInUser,
+  getEndedNotice,
   getSnapshot,
+  resetCallIdentityForTests,
   startCall,
   syncCallIdentity,
   toggleMute,
@@ -2449,6 +2453,7 @@ describe("call pickup", () => {
 
   afterEach(() => {
     endCall();
+    resetCallIdentityForTests();
     vi.useRealTimers();
   });
 
@@ -2496,6 +2501,61 @@ describe("call pickup", () => {
     endCall();
 
     expect(endCallRpc).toHaveBeenCalledWith(expect.objectContaining({ durationSeconds: 83 }));
+  });
+
+  it("keeps Call ended after hang-up, then clears it", async () => {
+    const play = vi.fn(async () => undefined);
+    vi.stubGlobal(
+      "Audio",
+      class {
+        play = play;
+        pause = vi.fn();
+      },
+    );
+    try {
+      await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+      play.mockClear();
+      endCall();
+      expect(getSnapshot()).toBeNull();
+      expect(getEndedNotice()).toMatchObject({ botId: "call-bot", botName: "Ada" });
+      expect(play).toHaveBeenCalledOnce();
+
+      endCall();
+      expect(getEndedNotice()).toMatchObject({ botId: "call-bot" });
+
+      await vi.advanceTimersByTimeAsync(CALL_ENDED_HOLD_MS);
+      expect(getEndedNotice()).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not announce the previous call when a replacement call starts", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+    startCall({ botId: "bot-b", botName: "Bea", transcribe: false });
+    expect(getSnapshot()?.botId).toBe("bot-b");
+    expect(getEndedNotice()).toBeNull();
+  });
+
+  it("drops the call without Call ended when signing out", async () => {
+    const play = vi.fn(async () => undefined);
+    vi.stubGlobal(
+      "Audio",
+      class {
+        play = play;
+        pause = vi.fn();
+      },
+    );
+    try {
+      await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+      play.mockClear();
+      await endCallBeforeSignOut();
+      expect(getSnapshot()).toBeNull();
+      expect(getEndedNotice()).toBeNull();
+      expect(play).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

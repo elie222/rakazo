@@ -29,7 +29,14 @@ import {
 } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { hangUp, toggleMute, toggleTranscript, useCallSession } from "../../lib/calls/call-session";
+import type { CallEndedNotice } from "../../lib/calls/call-session";
+import {
+  hangUp,
+  toggleMute,
+  toggleTranscript,
+  useCallEndedNotice,
+  useCallSession,
+} from "../../lib/calls/call-session";
 import type { CallState } from "../../lib/calls/call-state";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
@@ -41,7 +48,51 @@ import { SpeechRateButton } from "../voice/speech-rate-button";
 
 export function FloatingCall() {
   const call = useCallSession();
-  return call ? <CallView key={call.botId} call={call} /> : null;
+  const ended = useCallEndedNotice();
+  if (call) return <CallView key={call.botId} call={call} />;
+  return ended ? <EndedCallView ended={ended} /> : null;
+}
+
+function EndedCallView({ ended }: { ended: CallEndedNotice }) {
+  const top = threadHeaderClearance(useHeaderHeight()).padding;
+  const { t } = useLingui();
+  const colors = useMobileTokens();
+  const insets = useSafeAreaInsets();
+  return (
+    <View
+      pointerEvents="none"
+      style={[
+        styles.position,
+        {
+          top,
+          left: insets.left + 16,
+          right: insets.right + 16,
+        },
+      ]}
+    >
+      <GlassSurface
+        style={styles.bar}
+        fallbackStyle={{ borderRadius: 40, backgroundColor: colors.glassFill }}
+      >
+        <View style={styles.identity}>
+          <BotAvatar
+            color={ended.botColor}
+            avatarSet={ended.botAvatarSet}
+            identity={ended.botId}
+            size={36}
+          />
+          <Text
+            accessibilityLiveRegion="polite"
+            adjustsFontSizeToFit
+            numberOfLines={1}
+            style={[styles.status, { color: colors.foreground }]}
+          >
+            {t`Call ended`}
+          </Text>
+        </View>
+      </GlassSurface>
+    </View>
+  );
 }
 
 function Control({

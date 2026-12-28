@@ -2,9 +2,11 @@ import { ph, t } from "@lingui/core/macro";
 import {
   AiConsentBlocked,
   CALL_ECHO_GUARD_MS,
+  CALL_ENDED_HOLD_MS,
   callClientNonce,
   callRunStatus,
   callTurn,
+  createCallEndedNoticeStore,
   createCallEnding,
   createCallReplySpeech,
   createCallSendTracker,
@@ -19,6 +21,7 @@ import {
   withBotSpeech,
 } from "@rakazo/core";
 import { callFailureSpeech } from "@rakazo/i18n/voice";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { useSyncExternalStore } from "react";
 import { configureSessionEndHangUp } from "../api/api-server";
 import type { MobileMessage, MobileSnapshot } from "../api/mobile-types";
@@ -124,7 +127,11 @@ function micShut(): boolean {
 }
 
 subscribeSessionGeneration(() => {
-  if (state && currentSessionGeneration() !== callSessionGeneration) endCall();
+  if (currentSessionGeneration() === callSessionGeneration) return;
+  // A new account must not see the previous call, including its ended notice.
+  if (state) finishCall(false);
+  clearEndedNotice();
+  deps.waitSound("release");
 });
 
 subscribeCallAutoLanguage((enabled) => {
@@ -169,6 +176,20 @@ export function useCallSession(): CallState | null {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
+export type CallEndedNotice = Pick<CallState, "botId" | "botName" | "botColor" | "botAvatarSet">;
+const endedNotice = createCallEndedNoticeStore<CallEndedNotice>(CALL_ENDED_HOLD_MS);
+export const getEndedNotice = (): CallEndedNotice | null => endedNotice.get();
+export const clearEndedNotice = (): void => {
+  endedNotice.clear();
+};
+export function useCallEndedNotice(): CallEndedNotice | null {
+  return useSyncExternalStore(endedNotice.subscribe, getEndedNotice, getEndedNotice);
+}
+function announceCallEnded(call: CallState): void {
+  const { botId, botName, botColor, botAvatarSet } = call;
+  endedNotice.announce({ botId, botName, botColor, botAvatarSet });
+}
+
 function emit() {
   for (const watcher of [...watchers]) watcher();
 }
@@ -185,7 +206,10 @@ function set(patch: Partial<CallState>) {
 
 export function startCall(call: CallStart, overrides: Partial<CallDeps> = {}): string | undefined {
   if (call.session !== undefined && call.session !== currentSessionGeneration()) return undefined;
-  endCall();
+  // Hang-up already cleared the live call, so finishCall would skip the sound release.
+  if (!state) deps.waitSound("release");
+  finishCall(false);
+  clearEndedNotice();
   callSessionGeneration = currentSessionGeneration();
   callId = call.answered?.callId ?? newClientId();
   settleAnswer = call.answered?.settle ?? null;
@@ -320,10 +344,15 @@ export function hangUp(): void {
 }
 
 export function endCall(): void {
+  finishCall(true);
+}
+
+/** Ends the live call. `announceEnd` keeps the card up with "Call ended" and plays the cue. */
+function finishCall(announceEnd: boolean): void {
   // Hanging up while the call still connects is the user's own end to it.
   settleAnswered(true);
   // The bot's own end_call already closed the call server-side; only a caller hang-up
-  // has to say so. Fire and forget: the card is going away either way.
+  // has to say so. Fire and forget: the card stays up for a moment either way.
   if (state && ending.current.kind !== "bot_ended") {
     const { botId } = state;
     const closingCallId = callId;
@@ -333,6 +362,7 @@ export function endCall(): void {
       closeServerCall(botId, closingCallId, durationSeconds),
     );
   }
+  const ended = state;
   const wasLive = liveMode;
   liveMode = false;
   if (liveClient) {
@@ -362,8 +392,13 @@ export function endCall(): void {
   failures = 0;
   switchBot = undefined;
   spokenMemory.clear();
-  if (!state) return;
+  if (!ended) return;
   state = null;
+  if (announceEnd) {
+    announceCallEnded(ended);
+    // After wait-sound release, so hang-up does not cancel this cue.
+    void bestEffort("play the call end cue", deps.cue("end"));
+  }
   emit();
 }
 
@@ -388,7 +423,9 @@ function guardThenListen(): void {
  * another user's token.
  */
 export async function endCallBeforeSessionEnd(): Promise<void> {
-  endCall();
+  finishCall(false);
+  clearEndedNotice();
+  deps.waitSound("release");
   await callSends.closesSettled();
 }
 
@@ -839,7 +876,8 @@ async function switchCall(target: CallSwitch, heard: string): Promise<void> {
     }
   }
   if (!stillOn()) return;
-  endCall();
+  // The next bot is about to ring: do not hold "Call ended" over that hand-over.
+  finishCall(false);
   target.ring();
 }
 

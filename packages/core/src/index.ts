@@ -61,6 +61,7 @@ export * from "./calendar/local-day.js";
 export * from "./calendar/occurrences.js";
 export * from "./calls/auto-speak.js";
 export * from "./calls/barge-in.js";
+export * from "./calls/call-ended-notice.js";
 export * from "./calls/call-nonce.js";
 export * from "./calls/call-reply-speech.js";
 export * from "./calls/call-request.js";

@@ -51,6 +51,7 @@ import {
 import {
   endCall,
   endCallBeforeSessionEnd,
+  getEndedNotice,
   getSnapshot,
   hangUp,
   setCallProviderTranscribe,
@@ -89,7 +90,13 @@ vi.mock("../voice/voice", () => ({
   speakText: vi.fn(),
   stopSpeaking: vi.fn(),
 }));
-vi.mock("./call-sounds", () => ({ playCallCue: vi.fn() }));
+vi.mock("./call-sounds", () => ({
+  playCallCue: vi.fn(),
+  preloadWaitSound: vi.fn(),
+  releaseWaitSound: vi.fn(),
+  startWaitSound: vi.fn(),
+  stopWaitSound: vi.fn(),
+}));
 vi.mock("../notifications/live-notifications", () => ({
   stopLiveNotifications: vi.fn(async () => undefined),
 }));
@@ -595,9 +602,11 @@ describe("mobile call session", () => {
     await flush();
     expect(fake.closeCall).toHaveBeenCalledWith("bot-1", expect.any(String), expect.any(Number));
     expect(finished).toBe(false);
+    expect(getEndedNotice()).toBeNull();
     closed.resolve(undefined);
     await hangingUp;
     expect(finished).toBe(true);
+    expect(getEndedNotice()).toBeNull();
   });
 
   it("starts listening for the bot on the call", async () => {
@@ -1476,6 +1485,30 @@ describe("mobile call session", () => {
     await flush();
     expect(fake.cues).toEqual(["start", "end"]);
     expect(fake.send).toHaveBeenCalledOnce();
+  });
+
+  it("plays the end cue and keeps Call ended after hang-up", async () => {
+    const fake = fakes();
+    startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
+    await flush();
+    hangUp();
+    expect(getSnapshot()).toBeNull();
+    expect(getEndedNotice()).toMatchObject({ botId: "bot-1", botName: "Ada" });
+    expect(fake.cues).toEqual(["start", "end"]);
+    await vi.waitFor(() => expect(getEndedNotice()).toBeNull(), { timeout: 3_000 });
+  });
+
+  it("releases the end cue when the next call starts", async () => {
+    const fake = fakes();
+    startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
+    await flush();
+    hangUp();
+    expect(getEndedNotice()).toMatchObject({ botId: "bot-1" });
+    fake.waits.length = 0;
+
+    startCall({ botId: "bot-2", botName: "Bea" }, fake.deps);
+    expect(getEndedNotice()).toBeNull();
+    expect(fake.waits).toContain("release");
   });
 
   it("mutes after a speech-provider consent refusal without recording another turn", async () => {
@@ -3465,6 +3498,7 @@ describe("mobile call on a session change", () => {
     const changing = change();
     // Before the new session is stored, so nothing of the call can reach it.
     expect(getSnapshot()).toBeNull();
+    expect(getEndedNotice()).toBeNull();
     expect(fake.signals[0]?.aborted).toBe(true);
     expect(fake.unwatch).toHaveBeenCalledOnce();
     expect(fake.stopSpeaking).toHaveBeenCalled();
@@ -3472,6 +3506,18 @@ describe("mobile call on a session change", () => {
     await changing;
     expect(hapticImpact).not.toHaveBeenCalled();
     expect(hapticSuccess).not.toHaveBeenCalled();
+  });
+
+  it("clears Call ended when the account changes during the hold", async () => {
+    const fake = fakes({ onDevice: true });
+    startCall({ botId: "bot-1", botName: "Ada", transcribe: false }, fake.deps);
+    await flush();
+    hangUp();
+    expect(getEndedNotice()).toMatchObject({ botId: "bot-1", botName: "Ada" });
+
+    await clearSessionToken();
+    expect(getEndedNotice()).toBeNull();
+    expect(fake.waits).toContain("release");
   });
 
   it("does not start a call whose setup began before the session changed", async () => {
