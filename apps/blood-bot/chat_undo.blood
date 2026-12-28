@@ -1,0 +1,96 @@
+namespace bloodbot
+
+priv struct ChatUndo {
+    pending:Map<str,str>=Map.new()
+    restored:Set<str>=Set.new()
+    errors:Map<str,str>=Map.new()
+}
+
+priv struct RestoreChange { bot:str="", path:str="", args:str="" }
+
+// Only restore the fields in this change, including explicit null resets.
+// The server compares the corresponding current values in the same write.
+priv fn settings_restore(keys:std.json.Value,change:std.json.Value)->str {
+    let before=get(change,"before")
+    let after=get(change,"after")
+    let patch=""
+    let count=0u64
+    for i in 0..keys.len() {
+        let key=(keys.at(i) ?? .Null).as_str() ?? {return ""}
+        if (try before.get(key)) is .Ok(value) {
+            if (try after.get(key)) is .Err(_) {return ""}
+            patch.push(",${quote(key)}:${value.encode()}")
+            count+=1
+        }
+    }
+    if count==0 || before.len()!=count || after.len()!=count {return ""}
+    "$patch,\"expectedSettings\":${after.encode()}"
+}
+
+priv fn restore_change(s:State,row:std.json.Value,block:std.json.Value)->RestoreChange {
+    if field(row,"role")!="bot" || field(row,"id").is_empty() || field(block,"kind")!="ask" || field(block,"status")!="answered" {return RestoreChange {}}
+    let instructions=get(block,"instructionUpdate")
+    let settings=get(block,"settingsUpdate")
+    let version=field(instructions,"undoVersionId")
+    if version.is_empty() && settings.is_null() {return RestoreChange {}}
+    let bot=field(if version.is_empty() {settings} else {instructions},"botId")
+    if bot.is_empty() || field(row,"botId")!=bot {return RestoreChange {}}
+    let allowed=s.members.len()==0 && s.bot==bot
+    for i in 0..s.members.len() {
+        if field(s.members.at(i) ?? .Null,"botId")==bot {allowed=true;break}
+    }
+    if !allowed {return RestoreChange {}}
+    let target="\"botId\":${quote(bot)}"
+    if !version.is_empty() {
+        let after=get(instructions,"after").as_str() ?? {return RestoreChange {}}
+        return RestoreChange {bot:bot.clone(),path:"bots/restoreInstructions",args:"$target,\"versionId\":${quote(version)},\"expectedInstructions\":${quote(after)},\"undo\":true"}
+    }
+    let patch=settings_restore(get(s.approval_modes,"undoFields"),settings)
+    if patch.is_empty() {return RestoreChange {}}
+    RestoreChange {bot:bot.clone(),path:"bots/update",args:"$target$patch"}
+}
+
+priv fn undo_start(mut s:State,key:str)->bool {
+    if s.previewing || s.undo.pending.contains(key) || s.undo.restored.contains(key) {return false}
+    for row in s.rows {
+        let id=field(row,"id")
+        if !key.starts_with("$id:") {continue}
+        let blocks=get(row,"blocks")
+        for j in 0..blocks.len() {
+            if key!="$id:$j" {continue}
+            let change=restore_change(s,row,blocks.at(j) ?? .Null)
+            if change.bot.is_empty() {return false}
+            let _=s.undo.errors.remove(key)
+            s.undo.pending.insert(key.clone(),change.bot.clone())
+            rpc(mut s,"undone:$key",change.path,change.args)
+            return true
+        }
+    }
+    false
+}
+
+priv fn undo_result(mut s:State,key:str,status:u64,data:std.json.Value)->bool {
+    let bot=s.undo.pending.remove(key) ?? {return false}
+    if status==200 && field(data,"id")==bot {
+        s.undo.restored.insert(key.clone())
+    } else {
+        s.undo.errors.insert(key.clone(),if status==409 {"A newer change prevented undo."} else {"Couldn’t undo this change."})
+    }
+    true
+}
+
+priv fn undo_card(mut v:ui.View<Msg>,s:State,t:Theme,row:std.json.Value,block:std.json.Value,j:u64,max:f32)->bool {
+    let change=restore_change(s,row,block)
+    if change.bot.is_empty() {return false}
+    let key="${field(row,"id")}:$j"
+    let card=v.open_col("undo",ui.Box {w:.Fixed(std.num.min(360.0,max)),gap:6.0,pad:ui.Insets.xy(14.0,10.0),style:fill(mut v,t.raised,16.0)})
+    let line=v.open_row("update",ui.Box {align:.Center,gap:10.0})
+    card_text(mut v,"change",if change.path=="bots/update" {"Settings updated"} else {"Instructions updated"},t.ink,true)
+    if s.undo.restored.contains(key) {text(mut v,"done","Restored",14.0,1,t.muted)}
+    else if s.undo.pending.contains(key) {text(mut v,"busy","Restoring…",14.0,0,t.muted)}
+    else if !s.previewing {card_button(mut v,t,"undo:$key","Undo",false)}
+    v.end(move line)
+    if s.undo.errors.lookup(key) is .Some(error) {card_text(mut v,"error",error,t.muted,false)}
+    v.end(move card)
+    true
+}

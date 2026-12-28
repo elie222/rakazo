@@ -42,6 +42,7 @@ priv fn clear_history(mut s: State) {
     region_discard(mut s)
     s.previewing = false
     s.takeover=Takeover {}
+    s.undo=ChatUndo {}
     s.reading=Reading {}
     s.last_spoken=""
     s.helpers=Helpers {}
@@ -296,6 +297,8 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.out.push(Request { key: "bye", path: "/api/auth/sign-out", body: "{}", space: "" })
         return true
     }
+    if action.starts_with("undo:") && e.status==0 && !a.starts_with(prefix) {return undo_start(mut s,std.text.strip_prefix(action,"undo:") ?? "")}
+    if action.starts_with("undone:") && a.starts_with(prefix) {return undo_result(mut s,std.text.strip_prefix(action,"undone:") ?? "",e.status,data)}
     if action=="region-remove" && s.sending is .None {s.point=Region {};return true}
     if action.starts_with("region:") {return region_result(mut s,action,e)}
     if action.starts_with("helper-") {return helper_action(mut s,action,e.status,data)}
