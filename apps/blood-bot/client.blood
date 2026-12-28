@@ -255,6 +255,8 @@ priv fn update(mut s: State, e: Event) -> bool {
         if !s.signed && !s.recovery.step.is_empty() && !s.signing {recovery_step(mut s,"");return true}
         if s.dictation.active {return dictation_action(mut s,"dictation-cancel")}
         if s.creation.saving && s.creating { return false }
+        if !s.browser.detail.saving.is_empty() {return false}
+        if s.browser.detail.confirming {return detail_action(mut s,"dismiss")}
         if !s.browser.editor.page.is_empty() {return list_action(mut s,"list-cancel",.Null)}
         if s.browser.calendar.active {
             if !s.browser.saving.is_empty() {return false}
@@ -275,7 +277,7 @@ priv fn update(mut s: State, e: Event) -> bool {
     if action == "theme" { s.menu="";s.dark = !s.dark; return true }
     if action == "focus" {
         if s.signed {
-            if !s.browser.app.is_null() {read_workspace(mut s)}
+            if !s.browser.app.is_null() && !s.browser.detail.confirming {read_workspace(mut s)}
             activity_read(mut s)
             read_side_chats(mut s)
             rpc(mut s,"pref:me","me","")
@@ -298,6 +300,7 @@ priv fn update(mut s: State, e: Event) -> bool {
     if action.starts_with("side-") {return side_action(mut s,action,data,e.status)}
     if action.starts_with("phones-") {return phone_response(mut s,action,e)}
     if action.starts_with("takeover-") {return takeover_action(mut s,action,data,e.status)}
+    if action.starts_with("record-archived:") {return record_archive_result(mut s,action,data,e.status)}
     if action.starts_with("record-read:") {return record_response(mut s,action,data,e.status)}
     if action.starts_with("mail-boxes:") || action.starts_with("mail-sent:") {return mail_result(mut s,action,data,e.status)}
     if action == "bye" { return false }
