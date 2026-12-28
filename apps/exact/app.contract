@@ -462,7 +462,7 @@ component App
         nav = push(nav, path("routine", id, routineId))
       else
         pick(id)
-        openSavedRoutinePanel(id, routineId, false)
+        openSavedRoutinePanel(id, routineId)
     else
       if not nativeBar
         pick(id)
@@ -873,10 +873,10 @@ component App
                         if routineBot == pickedChat.id
                           // A new routine and a saved one are separate forms, so neither keeps the other's draft.
                           if routinePicked == ""
-                            RoutineForm(place="panel", botId=pickedChat.id, routineId="", scheduling=false, deviceZone=time.timeZone,
+                            RoutineForm(place="panel", botId=pickedChat.id, routineId="", deviceZone=time.timeZone,
                               revision=routineRevision, changed=routineDidChange, chatIds=routineChatIds, openMessage=openRoutineMessage, back=backFromRoutinePanel)
                           else
-                            RoutineForm(place="panel", botId=pickedChat.id, routineId=routinePicked, scheduling=routineScheduling, deviceZone=time.timeZone,
+                            RoutineForm(place="panel", botId=pickedChat.id, routineId=routinePicked, deviceZone=time.timeZone,
                               revision=routineRevision, changed=routineDidChange, chatIds=routineChatIds, openMessage=openRoutineMessage, back=backFromRoutinePanel)
                         else
                           RightPanel(botId=pickedChat.id, chat=pickedChat, openComputer=openBotComputer(pickedChat.id), revision=signals.seq + signals.computerUpdates, time=time,
@@ -994,10 +994,10 @@ component App
             RoutinesScreen(entry=e, botId=e.params.id, revision=(routineRevision + signals.runs), openNew=openRoutine(e.params.id),
               open=openSavedRoutine(e.params.id), back=goBack)
           if e.name == "newRoutine" and session.signedIn
-            RoutineScreen(entry=e, botId=e.params.id, routineId="", scheduling=false, deviceZone=time.timeZone, revision=routineRevision,
+            RoutineScreen(entry=e, botId=e.params.id, routineId="", deviceZone=time.timeZone, revision=routineRevision,
               changed=routineDidChange, chatIds=routineChatIds, openMessage=openRoutineMessage, back=goBack)
           if e.name == "routine" and session.signedIn
-            RoutineScreen(entry=e, botId=e.params.id, routineId=e.params.routine, scheduling=(searchParam(e, "schedule") == "1"), deviceZone=time.timeZone,
+            RoutineScreen(entry=e, botId=e.params.id, routineId=e.params.routine, deviceZone=time.timeZone,
               revision=routineRevision, changed=routineDidChange, chatIds=routineChatIds, openMessage=openRoutineMessage, back=goBack)
           if e.name == "pages" and session.signedIn
             PagesScreen(entry=e, kind=e.params.kind, ownerId=e.params.id, revision=signals.pages, time=time, open=openPage,
