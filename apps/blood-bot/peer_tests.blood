@@ -1,0 +1,33 @@
+namespace bloodbot
+
+test "a peer conversation is read only and rejects stale pages and repeated cursors" {
+    let s=State {signed:true,bot:"writer",space:"home",draft:"Keep this draft"}
+    s.rows.push(std.json.Value.parse(r#"{"id":"one","role":"bot","blocks":[{"kind":"bot_message_sent","toBotId":"scout","toBotName":"Scout","text":"Trail?"}]}"#)?)
+    assert !peer_action(mut s,"peer-open:other",.Null,0)
+    assert peer_action(mut s,"peer-open:scout",.Null,0)
+    let first=s.peer.request.clone()
+    assert !update(mut s,Event {action:"send",value:"",status:0})
+    assert s.out.len()==1 && s.draft=="Keep this draft"
+    let page=std.json.Value.parse(r#"{"messages":[],"olderCursor":3}"#)?
+    assert peer_action(mut s,first,page,200)
+    assert !peer_action(mut s,first,page,200)
+    assert s.out.len()==2 && s.out[1].body.contains(r#""before":3"#)
+    let next=s.peer.request.clone()
+    assert peer_action(mut s,next,page,200)
+    assert s.peer.failed && s.out.len()==2
+    assert peer_action(mut s,"peer-open:scout",.Null,0)
+    let late=s.peer.request.clone()
+    assert peer_action(mut s,"peer-close",.Null,0)
+    assert !peer_action(mut s,late,page,200)
+    assert s.peer.id.is_empty() && s.peer.pages.is_empty()
+}
+
+test "page links only open from the selected conversation" {
+    let s=State {signed:true,bot:"writer",space:"home"}
+    s.peer.id="scout"
+    s.peer.messages=std.json.Value.parse(r#"[{"blocks":[{"kind":"page","pageId":"trail","title":"Route"}]}]"#)?
+    assert !peer_action(mut s,"peer-page:other",.Null,0)
+    assert peer_action(mut s,"peer-page:trail",.Null,0)
+    assert s.inspector.open && s.inspector.detail.name=="Route"
+    assert s.out[s.out.len()-1].path=="/rpc/pageReviews/get"
+}

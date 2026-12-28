@@ -119,7 +119,7 @@ priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
     let calls=if s.call.session==0 {call_cards(s.rows,s.wall)} else {CallCards {}}
     for i in 0..s.rows.len() {
         let row = s.rows[i]
-        if s.summary.hidden.contains(field(row,"id")) {continue}
+        if s.summary.hidden.contains(field(row,"id")) || s.exchanges.hidden.contains(field(row,"id")) {continue}
         let blocks = get(row, "blocks")
         let user = field(row, "role") == "user"
         let item = v.open_col_ix(i, ui.Box { gap: 7.0 })
@@ -169,6 +169,8 @@ priv fn history(mut v: ui.View<Msg>, s: State, t: Theme, max: f32,pad:f32) {
                 v.end(move file)
             } else if !user && (kind=="routine_event" || kind=="child_bot") {
                 chat_event(mut v,s,t,block)
+            } else if peer_receipt(block) {
+                exchange_chip(mut v,s,t,row,block,max)
             } else if !user && kind=="handoff" {
                 handoff_row(mut v,s,t,block,"handoff:${field(row,"id")}:$j",max)
             } else if kind == "steps" {
@@ -250,6 +252,7 @@ priv fn chat(mut v: ui.View<Msg>, s: State, t: Theme) {
     let side=rail_visible(s,v.width())
     let width=v.width()-(if side {rail_width(v.width())} else {0.0})-(if s.inspector.open || s.organize.mode=="group" {panel_width(v.width())} else {0.0})
     let pad=std.num.max(24.0f32,(width-860.0)/2.0)
+    if !s.peer.id.is_empty() {peer_view(mut v,s,t,width,pad);return}
     let body=v.open_stack("chat",ui.Box {h:.Fill})
     if s.work.panel.is_empty() || s.work.panel=="apps" {history(mut v,s,t,(width-2.0*pad)*(if width<480.0 {0.65} else {0.82}),pad)}
     else {

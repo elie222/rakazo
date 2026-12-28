@@ -6,7 +6,7 @@ priv struct LocalJob {
 
 priv fn local_launch(s:State,pending:u64,name:str,input:str)->Option<LocalJob> needs {std.sys.Fs,std.sys.Process} {
     let bundle=app_bundle()
-    if bundle.is_empty() || input.len()>(if name=="routine-time" {4096u64} else {262144u64}) {return .None}
+    if bundle.is_empty() || input.len()>(if name=="routine-time" {4096u64} else if name=="peer" {4194304u64} else {262144u64}) {return .None}
     let node="$bundle/Contents/MacOS/rakazo-node"
     let script="$bundle/Contents/Resources/$name.cjs"
     for path in [node.clone(),script.clone()] {
