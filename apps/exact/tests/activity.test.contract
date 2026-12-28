@@ -588,6 +588,7 @@ test "Record details follow links in the current Space and return to the origina
   tap "record-link-outgoing:owner:alex"
   clock data
   expect fetch "https://rakazo.test/rpc/collections/records/relations" body.json.collectionId == "people"
+  expect fetch "https://rakazo.test/rpc/collections/records/list" body.json.recordId == "alex"
   expect tree has "record-edit-alex"
   expect tree missing "record-activity-review"
   answer fetch "https://rakazo.test/rpc/collections/get" with 200 {"json":{"name":"Projects","fields":[{"id":"title","name":"Project","type":"text"},{"id":"status","name":"Stage","type":"select","options":[{"id":"active","label":"In progress"}]}]}}

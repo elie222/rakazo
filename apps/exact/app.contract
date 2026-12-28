@@ -20,6 +20,7 @@ use MeetingCalendarScreen from "./src/meetings/calendar.contract"
 use MeetingsScreen from "./src/meetings/meetings.contract"
 use MeetingTranscriptScreen from "./src/meetings/transcript.contract"
 use RoutineScreen, RoutineForm, isSavedRoutinePath from "./src/routines/routine.contract"
+use MenuOpen from "./src/settings/menu-chat.contract"
 use SettingsScreen from "./src/settings/settings.contract"
 use ShareScreen from "./src/share/share.contract"
 use BotSettings from "./src/bots/bot-settings.contract"
@@ -421,6 +422,17 @@ component App
   state attempt = 0
   resource signals = inboxSignals(session.signedIn, attempt) as shape Signals else empty()
   resource inbox = inbox(session.signedIn, sessionEpoch) with signals.seq + signals.organizations as shape Inbox else empty()
+  resource menuOpen = menuChat(page.platform == "macos" and page.name == "main", page.hasFocus,
+    session.signedIn and not pending(spaceChosen) ? inbox.spaceId : "") with sessionEpoch as shape MenuOpen else empty()
+  state openedMenuTicket = ""
+  task openMenuBot when current(menuOpen) and session.signedIn and menuOpen.ticket != "" key=menuOpen.ticket
+    change(revealMenuBot)
+  action revealMenuBot
+    if menuOpen.ticket != openedMenuTicket and current(menuOpen) and inbox.bots.filter(bot => bot.id == menuOpen.bot).length > 0
+      openedMenuTicket = menuOpen.ticket
+      query = ""
+      searching = false
+      openLinked("bot", menuOpen.bot)
   derive avatarUrls = inbox.avatarEpoch == sessionEpoch ? inbox.avatarUrls : []
   resource rosterPhotos = rosterAvatarPhoto(url, sessionEpoch) for url in avatarUrls as shape RosterAvatarPhoto transient
   resource archivedList = archivedChats(session.signedIn, inbox.spaceId) with signals.seq as shape ArchivedChats else empty()

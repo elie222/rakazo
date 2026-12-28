@@ -15,7 +15,7 @@ priv struct Settings {
 priv struct SettingsPage { title: str, symbol: str, description: str = "", path: str = "", keywords: str = "" }
 priv fn settings_pages() -> Vec<SettingsPage> {
     [
-        SettingsPage { title: "General", symbol: "gearshape", keywords: "account preferences appearance light dark sidebar density compact chat send enter stream replies tools timezone" },
+        SettingsPage { title: "General", symbol: "gearshape", keywords: "account preferences appearance light dark sidebar density compact menu bar previews chat send enter stream replies tools timezone" },
         SettingsPage { title: "Models", symbol: "cpu", path: "models/credentials", description: "Which LLMs your bots use.", keywords: "providers connections" },
         SettingsPage { title: "Approvals", symbol: "checkmark.shield", path: "approvalRules/list", description: "When bots check with you before acting." },
         SettingsPage { title: "Vault", symbol: "key", path: "vault/list", description: "Logins and keys your bots can use." },
@@ -84,6 +84,7 @@ priv fn settings_action(mut s: State, key: str, data: std.json.Value) -> bool {
         return true
     }
     if s.settings.section.is_empty() { return false }
+    if s.settings.section=="General" && (key=="menu-chat" || key=="menu-previews") {return menu_chat_toggle(mut s,key)}
     if s.settings.section=="Computers" && key.starts_with("phone-") {return phone_action(mut s,key)}
     if s.settings.section=="Approvals" {
         if key=="notices" && field(data,"type")=="preferences" && s.settings.editor.pending.is_empty() {
@@ -280,6 +281,14 @@ priv fn settings_general(mut v: ui.View<Msg>, s: State, t: Theme) {
     choice(mut v,t,"compact","Compact",s.settings.compact,s.dark)
     v.end(move sizes)
     v.end(move density)
+    if !s.space.is_empty() && !field(me,"userId").is_empty() {
+        settings_line(mut v,t,"menu-line")
+        setting_switch(mut v,t,"menu-chat","Menu bar chat for this Space",s.quick.session!=0)
+        if s.quick.session!=0 {
+            settings_line(mut v,t,"previews-line")
+            setting_switch(mut v,t,"menu-previews","Show message previews in the menu bar",s.quick.previews)
+        }
+    }
     if !field(me,"timezone").is_empty() {
         settings_line(mut v,t,"line2")
         setting_info(mut v,t,"Timezone",field(me,"timezone"))

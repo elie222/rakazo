@@ -84,6 +84,7 @@ import { draftSources } from "./thread/drafts.ts";
 import { incomingShareSources } from "./thread/incoming-share.ts";
 import { mcpAppFrameSources } from "./thread/mcp-app-frames.ts";
 import { mentionSources } from "./thread/mentions.ts";
+import { menuSources } from "./thread/menu-chat.ts";
 import { messagePinSources } from "./thread/message-pins.ts";
 import { pointSources } from "./thread/point-ask.ts";
 import { readAloudSources } from "./thread/read-aloud.ts";
@@ -150,6 +151,7 @@ const sources: Sources = {
   appIconChoices,
   ...sessionSources,
   ...localHostSources,
+  ...menuSources,
   ...pointSources,
   ...billingSources,
   ...walletSources,
