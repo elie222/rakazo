@@ -89,3 +89,71 @@ test "a public link never replaces a requested private review link on the clipbo
     assert s.copy.is_empty()
     assert !s.error.is_empty()
 }
+
+test "native reader loads only the displayed version's images and drops abandoned results" {
+    let s=State {signed:true,bot:"project"}
+    s.inspector.open=true
+    s.inspector.detail=PanelDetail {title:"Page",item:std.json.Value.parse(r#"{"id":"page","title":"Roadmap"}"#)?}
+    assert inspector_action(mut s,"inspect-preview",.Null)
+    assert s.out[0].path=="/rpc/pageReviews/get"
+    let current=std.json.Value.parse(r#"{"id":"page","version":3,"currentVersion":3,"code":"render()","readerState":{"filter":"Design"},"images":{"photo":"asset"},"shareUrl":"must not be forwarded"}"#)?
+    assert inspector_action(mut s,s.inspector.detail.review.pending.clone(),current)
+    assert s.out[1].path=="/rpc/pageReviews/image"
+    assert s.out[1].body==r#"{"json":{"pageId":"page","version":3,"imageId":"asset"}}"#
+    let image=std.json.Value.parse(r#"{"src":"data:image/png;base64,AAAA"}"#)?
+    assert inspector_action(mut s,s.inspector.detail.review.pending.clone(),image)
+    let payload=std.json.Value.parse(s.inspector.detail.review.preview.payload)?
+    assert field(get(payload,"images"),"photo")==field(image,"src")
+    assert field(get(payload,"state"),"filter")=="Design" && get(payload,"shareUrl").is_null()
+    let old=s.inspector.detail.review.preview.session
+    assert inspector_action(mut s,"inspect-back",.Null)
+    assert !page_closed(mut s,old,true)
+    assert !inspector_action(mut s,"inspect-preview",.Null)
+}
+
+test "only the current unresolved comment can request a draft, and retries name the failed request" {
+    let s=State {signed:true,bot:"project"}
+    s.inspector.open=true
+    let item=std.json.Value.parse(r#"{"id":"page"}"#)?
+    let comments=std.json.Value.parse(r#"[{"id":"stale","mine":true,"version":2},{"id":"other","version":3},{"id":"resolved","version":3,"mine":true,"resolvedAt":"done"},{"id":"mine","version":3,"mine":true,"revision":{"status":"failed","id":"prior"}}]"#)?
+    s.inspector.detail=PanelDetail {title:"Comments",item,review:PageReview {version:3,items:comments}}
+    assert !inspector_action(mut s,"inspect-revise:3",.Null)
+    s.inspector.detail.review.can_revise=true
+    assert !inspector_action(mut s,"inspect-revise:0",.Null)
+    assert !inspector_action(mut s,"inspect-revise:1",.Null)
+    assert !inspector_action(mut s,"inspect-revise:2",.Null)
+    assert inspector_action(mut s,"inspect-revise:3",.Null)
+    assert !inspector_action(mut s,"inspect-revise:3",.Null)
+    assert s.out.len()==1 && s.out[0].path=="/rpc/pageReviews/askRevision"
+    assert s.out[0].body==r#"{"json":{"pageId":"page","commentId":"mine","retryOf":"prior"}}"#
+}
+
+test "publishing needs an owner, a completed preview and confirmation for the same draft" {
+    let s=State {signed:true,bot:"project"}
+    s.inspector.open=true
+    let item=std.json.Value.parse(r#"{"id":"page","title":"Roadmap"}"#)?
+    let comments=std.json.Value.parse(r#"[{"id":"a","version":3,"revision":{"status":"ready","id":"one"}},{"id":"b","version":3,"revision":{"status":"ready","id":"two"}}]"#)?
+    s.inspector.detail=PanelDetail {title:"Comments",item,review:PageReview {version:3,can_revise:true,items:comments}}
+    assert !inspector_action(mut s,"inspect-draft:0",.Null)
+    s.inspector.detail.review.owner=true
+    assert !inspector_action(mut s,"inspect-publish:0",.Null)
+    assert inspector_action(mut s,"inspect-draft:0",.Null)
+    assert s.out[0].path=="/rpc/pageReviews/draft"
+    let draft=std.json.Value.parse(r#"{"code":"render()","images":{}}"#)?
+    assert inspector_action(mut s,s.inspector.detail.review.pending.clone(),draft)
+    assert !inspector_action(mut s,"inspect-publish:0",.Null)
+    assert page_closed(mut s,s.inspector.detail.review.preview.session,false)
+    assert !inspector_action(mut s,"inspect-publish:0",.Null)
+    assert inspector_action(mut s,"inspect-draft:0",.Null)
+    assert inspector_action(mut s,s.inspector.detail.review.pending.clone(),draft)
+    assert page_closed(mut s,s.inspector.detail.review.preview.session,true)
+    assert !inspector_action(mut s,"inspect-publish-confirm:0",.Null)
+    assert inspector_action(mut s,"inspect-publish:0",.Null)
+    assert !inspector_action(mut s,"inspect-publish-confirm:1",.Null)
+    assert inspector_action(mut s,"inspect-publish-confirm:0",.Null)
+    assert s.out.len()==3 && s.out[2].path=="/rpc/pageReviews/publish"
+    assert s.out[2].body==r#"{"json":{"pageId":"page","requestId":"one"}}"#
+    assert inspector_action(mut s,s.inspector.detail.review.pending.clone(),std.json.Value.parse(r#"{"version":4}"#)?)
+    assert s.out[3].path=="/rpc/pageReviews/get"
+    assert !inspector_action(mut s,"inspect-publish-confirm:0",.Null)
+}

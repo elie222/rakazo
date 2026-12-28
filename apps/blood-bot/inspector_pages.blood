@@ -45,6 +45,7 @@ priv fn inspector_page_form(mut v: ui.View<Msg>, s: State, t: Theme) {
     inspector_heading(mut v,t,"Title")
     v.field("title","Page title",d.name,spec(mut v,t),|move x:str| {Msg {key:"inspect-edit-title",label:move x}})
     if d.name.trim()!=field(d.item,"title") {button(mut v,t,"inspect-save-page","Rename",true)}
+    if d.review.pending.is_empty() && d.review.preview.session==0 {inspector_row(mut v,t,"inspect-preview","Read page")}
     if s.cloud {inspector_row(mut v,t,"inspect-open-page","Open in browser")}
     inspector_row(mut v,t,"inspect-comments","Comments")
     inspector_row(mut v,t,"inspect-pin-page",if get(d.item,"pinned").as_bool() ?? false {"Unpin from sidebar"} else {"Pin to sidebar"})

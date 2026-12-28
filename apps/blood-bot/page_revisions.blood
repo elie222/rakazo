@@ -1,0 +1,71 @@
+namespace bloodbot
+
+// The same permission and version checks as pageCommentActions in core/pages/review.
+priv fn page_revision_kind(r:PageReview,item:std.json.Value)->str {
+    if !r.can_revise || r.version==0 || r.version!=(get(item,"version").as_u64() ?? 0) || !get(item,"resolvedAt").is_null() {return ""}
+    let revision=get(item,"revision")
+    let status=field(revision,"status")
+    if status=="ready" && r.owner && !field(revision,"id").is_empty() {return "draft"}
+    if (r.owner || (get(item,"mine").as_bool() ?? false)) && (revision.is_null() || status=="failed" || status=="cancelled") {return "ask"}
+    ""
+}
+
+priv fn page_revision_action(mut s:State,key:str)->bool {
+    let d=s.inspector.detail
+    let r=d.review
+    if !r.pending.is_empty() || r.preview.session!=0 || !s.signed {return false}
+    let args="\"pageId\":${quote(field(d.item,"id"))}"
+    if key=="inspect-preview" && (d.title=="Page" || d.title=="Comments") {
+        s.inspector.detail.review.preview=PagePreview {}
+        review_request(mut s,"preview","pageReviews/get",args,false)
+        return true
+    }
+    if d.title!="Comments" {return false}
+    let item=r.items.at(panel_index(key)) ?? {return false}
+    let action=page_revision_kind(r,item)
+    let id=field(item,"id")
+    let request=field(get(item,"revision"),"id")
+    if action=="ask" && key.starts_with("inspect-revise:") {
+        let input="$args,\"commentId\":${quote(id)}"
+        if !request.is_empty() {input.push(",\"retryOf\":${quote(request)}")}
+        review_request(mut s,"changed","pageReviews/askRevision",input,true)
+        return true
+    }
+    if action!="draft" {return false}
+    let input="$args,\"requestId\":${quote(request)}"
+    if key.starts_with("inspect-draft:") {
+        s.inspector.detail.review.preview=PagePreview {request}
+        review_request(mut s,"draft","pageReviews/draft",input,false)
+        return true
+    }
+    if r.preview.reviewed!=request {return false}
+    if key.starts_with("inspect-publish:") {s.inspector.detail.confirm="publish:$request";return true}
+    if !key.starts_with("inspect-publish-confirm:") || d.confirm!="publish:$request" {return false}
+    if !d.name.trim().is_empty() || !std.text.join(d.lines,"").trim().is_empty() {
+        s.error="Post or clear your comment before publishing."
+        return true
+    }
+    review_request(mut s,"published","pageReviews/publish",input,true)
+    true
+}
+
+priv fn page_revision_view(mut v:ui.View<Msg>,d:PanelDetail,t:Theme,item:std.json.Value,i:u64) {
+    let r=d.review
+    let revision=get(item,"revision")
+    let request=field(revision,"id")
+    let status=field(revision,"status")
+    let kind=page_revision_kind(r,item)
+    if kind=="ask" {
+        button(mut v,t,"inspect-revise:$i",if revision.is_null() {"Ask for revision"} else {"Retry revision"},false)
+    } else if kind=="draft" {
+        if d.confirm=="publish:$request" {
+            inspector_text(mut v,t,"warning","Publish this draft for everyone who can read this page?")
+            button(mut v,t,"inspect-publish-confirm:$i","Confirm publication",true)
+            button(mut v,t,"inspect-abort","Cancel",false)
+        } else {
+            button(mut v,t,"inspect-draft:$i","Preview draft",false)
+            if r.preview.reviewed==request {button(mut v,t,"inspect-publish:$i","Publish draft",true)}
+        }
+    } else if status=="pending" {inspector_text(mut v,t,"pending","Revision requested")}
+    else if status=="published" {inspector_text(mut v,t,"published","Revision published")}
+}
