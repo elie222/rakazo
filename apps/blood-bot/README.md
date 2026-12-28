@@ -36,7 +36,12 @@ Open **Mail** from the account menu. Choose **Compose** or open a thread to repl
 
 ## Lists
 
-Choose **Lists** from the account menu. Open a list to add a record or click an existing record to edit it. Blood supports text, numbers, dates, checkboxes, single and multiple selections, email addresses, phone numbers and URLs. Editing a record preserves relationships and calendar fields.
+Choose **Lists** from the account menu, then **New list** to start with or without a Status field. Open **Fields** to rename a field, change choices or add a field. Existing relationships are preserved.
+
+![Creating a list in Blood](../../docs/screenshots/native/blood-new-list.png)
+![Editing a field in Blood](../../docs/screenshots/native/blood-schema.png)
+
+Open a list to add a record or click an existing record to edit it. Blood supports text, numbers, dates, checkboxes, single and multiple selections, email addresses, phone numbers and URLs. Editing a record preserves relationships and calendar fields.
 
 ![Editing a list record in Blood](../../docs/screenshots/native/blood-list-fields.png)
 

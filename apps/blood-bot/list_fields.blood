@@ -1,0 +1,106 @@
+namespace bloodbot
+
+priv fn list_action(mut s:State,key:str,data:std.json.Value)->bool {
+    if !s.signed || s.browser.form.active || field(s.browser.app,"id")!="collections" {return false}
+    if !s.browser.editor.pending.is_empty() {
+        if key!=s.browser.editor.pending {return false}
+        return list_result(mut s,key,data)
+    }
+    let page=s.browser.editor.page.clone()
+    let policy=get(s.browser.app,"lists")
+    if key=="list-new" && page.is_empty() && s.browser.selected.is_null() {
+        s.browser.editor=ListEditor {page:"new"}
+    } else if key=="list-cancel" && !page.is_empty() {
+        if page=="types" {s.browser.editor.page="edit"}
+        else {s.browser.editor=if page=="edit" {ListEditor {page:"fields"}} else {ListEditor {}}}
+    } else if key=="list-status" && page=="new" {s.browser.editor.status= !s.browser.editor.status}
+    else if key=="list-save" {return list_save(mut s)}
+    else if !list_writable(s.browser.selected) {return false}
+    else if key=="list-fields" && page.is_empty() {s.browser.editor=ListEditor {page:"fields"}}
+    else if key=="list-add" && page=="fields" {
+        if get(s.browser.selected,"fields").len()>=(get(policy,"maxFields").as_u64() ?? 0) {return false}
+        s.browser.editor=ListEditor {page:"edit"}
+    } else if key.starts_with("list-edit:") && page=="fields" {
+        let i=std.num.parse_u64(std.text.strip_prefix(key,"list-edit:") ?? "") ?? {return false}
+        let col=get(s.browser.selected,"fields").at(i) ?? {return false}
+        if !record_editable(col) || field(col,"id").is_empty() {return false}
+        let choices:Vec<str>=[]
+        let options=get(col,"options")
+        for j in 0..options.len() {choices.push(field(options.at(j) ?? .Null,"label"))}
+        s.browser.editor=ListEditor {page:"edit",name:field(col,"name"),kind:field(col,"type"),required:get(col,"required").as_bool() ?? false,choices:move choices,original:move col}
+    } else if key=="list-required" && page=="edit" {s.browser.editor.required= !s.browser.editor.required}
+    else if key=="list-types" && page=="edit" && s.browser.editor.original.is_null() {s.browser.editor.page="types"}
+    else if key.starts_with("list-type:") && page=="types" {
+        let i=std.num.parse_u64(std.text.strip_prefix(key,"list-type:") ?? "") ?? {return false}
+        let item=get(policy,"types").at(i) ?? {return false}
+        s.browser.editor.kind=field(item,"id")
+        s.browser.editor.page="edit"
+    } else {return false}
+    s.error=""
+    true
+}
+
+priv fn list_editor(mut v:ui.View<Msg>,s:State,t:Theme) {
+    let f=s.browser.editor
+    let policy=get(s.browser.app,"lists")
+    let header=v.open_row("list-header",ui.Box {align:.Center,gap:8.0})
+    let title=match f.page {"new"=>"New list","fields"=>"Fields","types"=>"Field type",_=>if f.original.is_null() {"New field"} else {"Edit field"}}
+    text(mut v,"title",title,18.0,1,t.ink)
+    v.space()
+    if f.pending.is_empty() {
+        dialog_button(mut v,t,"list-cancel",if f.page=="fields" {"Done"} else {"Cancel"},true)
+        if f.page=="fields" {
+            if get(s.browser.selected,"fields").len()<(get(policy,"maxFields").as_u64() ?? 0) {dialog_button(mut v,t,"list-add","Add field",true)}
+        } else if f.page!="types" {dialog_button(mut v,t,"list-save",if f.page=="new" {"Create list"} else {"Save field"},true)}
+    } else {text(mut v,"saving","Saving…",14.0,0,t.muted)}
+    v.end(move header)
+    let body=v.open_scroll("list-body",ui.Box {h:.Fill,gap:10.0})
+    if !s.error.is_empty() {detail_text(mut v,t,"error",s.error)}
+    if f.page=="fields" || f.page=="types" {
+        let types=f.page=="types"
+        let rows=if types {get(policy,"types")} else {get(s.browser.selected,"fields")}
+        let group=settings_group(mut v,t,"")
+        for i in 0..rows.len() {
+            let item=rows.at(i) ?? .Null
+            if !types && !record_editable(item) {continue}
+            let box=v.open_col_ix(i,ui.Box {})
+            if i>0 {settings_line(mut v,t,"line")}
+            if types {model_row(mut v,t,"list-type:$i",field(item,"name"),field(item,"id")==f.kind)}
+            else {
+                let label=field(item,"name")
+                let row=settings_row(mut v,t,elide(mut v,label,300.0,14.0))
+                v.on_click(click("list-edit:$i","Edit $label"))
+                text(mut v,"kind",list_kind_name(policy,field(item,"type")),14.0,0,t.muted)
+                v.system_symbol("chevron","chevron.right",16.0,14.0,0,.Color {color:t.muted})
+                v.end(move row)
+            }
+            v.end(move box)
+        }
+        v.end(move group)
+    } else {
+        text(mut v,"name-label","Name",14.0,1,t.ink)
+        v.field("name",if f.page=="new" {"List name"} else {"Field name"},f.name,spec(mut v,t),|move x:str| {Msg {key:"list-line:name",label:move x}})
+        let group=settings_group(mut v,t,"")
+        if f.page=="new" {setting_switch(mut v,t,"list-status","Include status field",f.status)}
+        else {
+            let row=settings_row(mut v,t,"Type")
+            let kind=list_kind_name(policy,f.kind)
+            if f.original.is_null() {dialog_button(mut v,t,"list-types",kind,true)}
+            else {text(mut v,"type",kind,14.0,0,t.muted)}
+            v.end(move row)
+            settings_line(mut v,t,"line")
+            setting_switch(mut v,t,"list-required","Required",f.required)
+        }
+        v.end(move group)
+        if list_has_options(f) {
+            text(mut v,"choices","Choices",14.0,1,t.ink)
+            for i in 0..f.choices.len() {
+                v.field("choice:$i","Choice ${i+1}",f.choices[i],spec(mut v,t),|move x:str| {Msg {key:"list-line:$i",label:move x}})
+            }
+            if f.choices.len()<(get(policy,"maxOptions").as_u64() ?? 0) {
+                v.field("more","Add choices separated by commas",f.more,spec(mut v,t),|move x:str| {Msg {key:"list-line:more",label:move x}})
+            }
+        }
+    }
+    v.end(move body)
+}

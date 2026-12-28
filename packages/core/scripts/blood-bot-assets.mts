@@ -5,6 +5,9 @@ import {
   ApprovalModeSchema,
   BOT_COLOR_LIST,
   BUILTIN_TOOL_NAMES,
+  CollectionFieldSchema,
+  CreateCollectionInput,
+  defaultCollectionFields,
   INCLUDED_VOICE,
   isUserComputerToolName,
   MAIL_FOLDERS,
@@ -112,6 +115,39 @@ await writeFile(
   }),
 );
 
+const listLabels = {
+  title: "Title",
+  status: "Status",
+  open: "Open",
+  inProgress: "In progress",
+  done: "Done",
+  notes: "Notes",
+};
+const field = CollectionFieldSchema.shape;
+const fieldNames = {
+  text: "Text",
+  number: "Number",
+  select: "Single choice",
+  multi_select: "Multiple choices",
+  boolean: "Checkbox",
+  date: "Date",
+  url: "URL",
+  email: "Email",
+  phone: "Phone",
+} satisfies Record<Exclude<(typeof field.type.options)[number], "relation">, string>;
+const lists = {
+  basic: defaultCollectionFields(listLabels, false),
+  withStatus: defaultCollectionFields(listLabels, true),
+  types: field.type.options
+    .filter((type) => type !== "relation")
+    .map((type) => ({ id: type, name: fieldNames[type] })),
+  maxFields: CreateCollectionInput.shape.fields.toJSONSchema().maxItems,
+  maxOptions: field.options.unwrap().toJSONSchema().maxItems,
+  maxName: CreateCollectionInput.shape.name.maxLength,
+  maxField: field.name.maxLength,
+  maxChoice: field.options.unwrap().element.shape.label.maxLength,
+};
+
 const appNames = {
   collections: "Lists",
   mail: "Mail",
@@ -125,6 +161,7 @@ await writeFile(
       id,
       webPath,
       name: appNames[id],
+      lists: id === "collections" ? lists : undefined,
       folders:
         id === "mail"
           ? MAIL_FOLDERS.map((folder) => ({
