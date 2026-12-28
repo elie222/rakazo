@@ -642,7 +642,7 @@ export const areas = [
         mobile: ["(settings)/voice"],
         exact: ["src/settings/voice.contract", "pane:voice", "route:spaceVoice"],
         status: "partial",
-        gap: "Account and Space provider connections, speech models, voice selection, playback previews and separate transcription settings work. Device settings include local voice, call greetings, call cues, a waiting sound and automatic call language detection. The device voice picker starts with the system language and can show all local voices. Each bot can use a selected voice or be assigned an installed voice automatically.",
+        gap: "Account and Space settings support suggested and custom call models, speech models, voice selection, samples and separate transcription settings. Provider voice ID lookup, saved speech servers and optional transcription controls are still missing.",
       },
     ],
   },
