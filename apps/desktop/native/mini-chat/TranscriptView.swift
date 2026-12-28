@@ -60,7 +60,7 @@ struct TranscriptView: View {
           let departing = sending == message.id
           let start =
             latest && !arrived && !message.outgoing && movingID == nil
-              && message.images == nil && !thread.running ? excerptHeight : nil
+              && message.images == nil && message.request == nil && !thread.running ? excerptHeight : nil
           MessageRow(
             chat: chat, key: thread.key, message: message,
             moving: movingID == message.id, excerptHeight: start,
@@ -223,8 +223,14 @@ private struct MessageRow: View {
           text
         }
       }
+      if let request = message.request {
+        RequestCard(chat: chat, conversation: key, request: request)
+      }
     }
-    .frame(maxWidth: MessageBubble.width, alignment: alignment)
+    .frame(
+      maxWidth: message.request == nil ? MessageBubble.width : RequestCard.width,
+      alignment: alignment
+    )
     .frame(maxWidth: .infinity, alignment: alignment)
   }
 }
@@ -248,7 +254,6 @@ struct MessageBubble: ViewModifier {
   static let vertical: CGFloat = 9
   static let fill = Color.primary.opacity(0.93)
   let outgoing: Bool
-  @Environment(\.colorScheme) private var scheme
 
   func body(content: Content) -> some View {
     content
@@ -260,8 +265,15 @@ struct MessageBubble: ViewModifier {
         if outgoing {
           shape.fill(Self.fill)
         } else {
-          shape.fill(.background.opacity(scheme == .dark ? 0.4 : 0.55))
+          shape.fill(IncomingFill())
         }
       }
+  }
+}
+
+/// The surface of everything a bot sends.
+struct IncomingFill: ShapeStyle {
+  func resolve(in environment: EnvironmentValues) -> some ShapeStyle {
+    BackgroundStyle.background.opacity(environment.colorScheme == .dark ? 0.4 : 0.55)
   }
 }

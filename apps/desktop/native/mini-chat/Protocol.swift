@@ -11,7 +11,7 @@ struct Anchor: Codable, Equatable {
 }
 
 struct Labels: Decodable {
-  let expand, empty, reply, send, loading, older, open, retry, unread, typing: String
+  let expand, empty, reply, send, loading, older, open, retry, unread, typing, more: String
 }
 
 // A bot can switch between private and shared conversations.
@@ -38,12 +38,32 @@ struct Message: Decodable, Identifiable, Equatable {
   var images: [String]?
   var overflow: Bool?
   var seq: Int?
+  var request: Request?
 
   func attachments(in key: ConversationKey) -> [ImageKey] {
     (images ?? []).map {
       ImageKey(botId: key.bot, threadId: key.thread, messageId: id, artifactId: $0)
     }
   }
+}
+
+struct Request: Decodable, Equatable {
+  struct Option: Decodable, Equatable, Identifiable {
+    let id, label: String
+    var refuses: Bool { id == "deny" }
+  }
+  struct Outcome: Decodable, Equatable {
+    let text: String
+    let accepted: Bool
+  }
+  let id, title: String
+  var detail: String?
+  var code: Bool?
+  var approval: Bool?
+  var multiple: Bool?
+  // Absent once it is settled.
+  var options: [Option]?
+  var outcome: Outcome?
 }
 
 struct ImageKey: Hashable, Decodable {
@@ -79,7 +99,7 @@ struct Update: Decodable {
     case thread(Transcript)
     case image(ImageKey, String?)
     case sent(String, String, Int)
-    case error(String, String?, String, Bool)
+    case error(String, String?, String, Bool, String?)
   }
 
   let session: String
@@ -87,7 +107,7 @@ struct Update: Decodable {
 
   private enum Keys: CodingKey {
     case type, sound, session, bots, labels, anchor, botId, threadId, text, nonce, message, data, older,
-      seq
+      seq, requestId
   }
 
   init(from decoder: Decoder) throws {
@@ -120,7 +140,8 @@ struct Update: Decodable {
     case "error":
       event = .error(
         try string(.botId), try fields.decodeIfPresent(String.self, forKey: .nonce),
-        try string(.message), try fields.decodeIfPresent(Bool.self, forKey: .older) ?? false)
+        try string(.message), try fields.decodeIfPresent(Bool.self, forKey: .older) ?? false,
+        try fields.decodeIfPresent(String.self, forKey: .requestId))
     default:
       throw DecodingError.dataCorruptedError(
         forKey: .type, in: fields, debugDescription: "Unknown event")
@@ -129,7 +150,7 @@ struct Update: Decodable {
 }
 
 struct Action: Encodable {
-  enum Kind: String, Encodable { case ready, select, close, send, older, read, open, tray, image }
+  enum Kind: String, Encodable { case ready, select, close, send, answer, older, read, open, tray, image }
   let type: Kind
   var session: String?
   var botId: String?
@@ -140,4 +161,6 @@ struct Action: Encodable {
   var nonce: String?
   var displayedSeq: Int?
   var covered: Bool?
+  var requestId: String?
+  var optionIds: [String]?
 }

@@ -12,9 +12,17 @@ export function miniChatLabels() {
     retry: t("Retry"),
     unread: t("Unread"),
     typing: t("Working…"),
+    more: t("Show more"),
   };
 }
 
-export function miniChatError(sending: boolean): string {
-  return sending ? t("Could not send the message") : t("Couldn't load conversation");
+export function miniChatError({
+  nonce,
+  requestId,
+}: {
+  nonce?: string;
+  requestId?: string;
+}): string {
+  if (requestId) return t("Could not submit this answer");
+  return nonce ? t("Could not send the message") : t("Couldn't load conversation");
 }

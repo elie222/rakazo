@@ -50,7 +50,11 @@ final class Conversation {
   private var focusAfterLoad = false
   private var lastRead: Int?
   private var alert: (key: ConversationKey, text: String)?
-  private let emit: (Action) -> Void
+  // Kept apart from the page, which a preview and the live chat each replace.
+  var requests: [RequestKey: RequestProgress] = [:]
+  @ObservationIgnored private(set) var revealed = Date.distantPast
+  @ObservationIgnored var clock: () -> Date = { .now }
+  let emit: (Action) -> Void
   var onStageChange: ((Stage) -> Void)?
   var onReturnToTray: (() -> Void)?
 
@@ -166,6 +170,7 @@ final class Conversation {
       }
     }
     remember(update)
+    trackRequests(of: update, live: false)
     if stage.isNotification { pruneImageQueue() }
   }
 
@@ -177,6 +182,7 @@ final class Conversation {
     if !matches(selected) { dismiss() }
     composers = composers.filter { matches($0.key) }
     summaryHeights = summaryHeights.filter { matches($0.key) }
+    requests = requests.filter { matches($0.key.conversation) }
     images.removeAll { !matches($0.key.conversation) }
     recent.removeAll { page in
       guard matches(page.key) else { return true }
@@ -285,6 +291,7 @@ final class Conversation {
       placement.disablesAnimations = true
       withTransaction(placement, center)
     }
+    if !stage.visible || slot != index || (next == .chat && stage != .chat) { revealed = clock() }
     let animation: Animation
     switch next {
     case .hidden: animation = .smooth(duration: flight.remainingCloseTime)
@@ -348,6 +355,7 @@ final class Conversation {
     if !loadingOlder, !focusAfterLoad, error == nil, thread == update { return }
     if thread == nil { recent.removeAll { $0.key == update.key } }
     thread = update
+    trackRequests(of: update, live: true)
     composers[update.key]?.reconcile(through: update.displayedSeq)
     pruneImageQueue()
     if focusAfterLoad {

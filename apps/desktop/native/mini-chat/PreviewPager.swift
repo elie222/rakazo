@@ -127,8 +127,15 @@ private struct PreviewPage: View {
               }
               .opacity(flight.expansion == 0 ? 1 : 0)
           }
+          if let request = message?.request {
+            RequestCard(chat: chat, conversation: bot.key, request: request)
+              .opacity(flight.summary)
+          }
         }
-        .frame(maxWidth: MessageBubble.width, alignment: alignment)
+        .frame(
+          maxWidth: message?.request == nil ? MessageBubble.width : RequestCard.width,
+          alignment: alignment
+        )
         .frame(maxWidth: .infinity, alignment: alignment)
         .onGeometryChange(for: Measurement.self) {
           Measurement(height: ceil($0.size.height), loaded: preview.loaded)

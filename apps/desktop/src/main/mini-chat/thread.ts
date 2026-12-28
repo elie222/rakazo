@@ -233,6 +233,10 @@ export function followMiniChat(
   let last: ThreadUpdate | undefined;
   let paging = false;
   let reportedTimeout = false;
+  let finishLoading!: () => void;
+  const loaded = new Promise<void>((resolve) => {
+    finishLoading = resolve;
+  });
 
   function commit(next: ThreadSnapshot | null, history = false) {
     if (signal.aborted || !next) return;
@@ -263,6 +267,7 @@ export function followMiniChat(
       return;
     last = { type: "thread", session, botId, threadId, ...page };
     publish(last, retained);
+    finishLoading();
   }
 
   function handleTimeout(error: unknown): never {
@@ -293,6 +298,7 @@ export function followMiniChat(
     refreshes.dispose();
     lifetime.abort();
     last = undefined;
+    finishLoading();
   }
   function fail() {
     if (signal.aborted) return;
@@ -344,6 +350,14 @@ export function followMiniChat(
     },
     get current() {
       return last;
+    },
+    /** The open request a card showed. A tap on a notice can come before the first page. */
+    async request(id: string) {
+      await loaded;
+      const row = last?.messages.find((message) => message.request?.id === id);
+      const runId = snapshot?.messages.find((message) => message.id === row?.id)?.runId;
+      if (!row?.request?.options || !runId) return;
+      return { ...row.request, options: row.request.options, messageId: row.id, runId };
     },
     image: imageReader(
       signal,

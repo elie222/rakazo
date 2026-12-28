@@ -135,7 +135,9 @@ export function createMiniChat(options: Options) {
       if (
         latest &&
         ((completion.lastId && completion.lastId !== latest.id) ||
-          plainTextFromMarkdown(latest.text).startsWith(completion.text))
+          plainTextFromMarkdown(latest.text || latest.request?.title || "").startsWith(
+            completion.text,
+          ))
       ) {
         completion = undefined;
       } else {
@@ -251,8 +253,11 @@ export function createMiniChat(options: Options) {
     void bestEffort("refresh menu bar chat", refreshes.invalidate(), signal);
   }
 
-  function error(botId: string, details: { nonce?: string; older?: true } = {}) {
-    write({ type: "error", session, botId, ...details, message: miniChatError(!!details.nonce) });
+  function error(
+    botId: string,
+    details: { nonce?: string; older?: true; requestId?: string } = {},
+  ) {
+    write({ type: "error", session, botId, ...details, message: miniChatError(details) });
   }
   async function send({ botId, threadId, nonce, text }: Extract<MiniChatAction, { type: "send" }>) {
     if (!account || !selection?.current?.canSend) return error(botId, { nonce });
@@ -270,6 +275,38 @@ export function createMiniChat(options: Options) {
       }
     } catch {
       if (current()) error(botId, { nonce });
+    }
+  }
+  async function answer({
+    botId,
+    threadId,
+    requestId,
+    optionIds,
+  }: Extract<MiniChatAction, { type: "answer" }>) {
+    const owner = selection;
+    if (!account || !owner) return;
+    try {
+      const request = await owner.request(requestId);
+      const known = request?.options.map((option) => option.id);
+      if (
+        !request ||
+        !optionIds.every((id) => known?.includes(id)) ||
+        (optionIds.length > 1 && !request.multiple)
+      )
+        throw new Error("This request is no longer open");
+      await account.rpc.threads.answer(
+        {
+          botId,
+          expectedThreadId: threadId,
+          runId: request.runId,
+          messageId: request.messageId,
+          ...(request.approval && { approvalEffectId: requestId }),
+          answer: request.multiple ? { selectedIds: optionIds } : optionIds[0]!,
+        },
+        { signal },
+      );
+    } catch {
+      if (selection === owner) error(botId, { requestId });
     }
   }
   function receive(action: MiniChatAction) {
@@ -306,6 +343,7 @@ export function createMiniChat(options: Options) {
     if (!selection) return;
     if (action.type === "older") return void selection.older();
     if (action.type === "send") return void send(action);
+    if (action.type === "answer") return void answer(action);
     const { displayedSeq } = action;
     if (displayedSeq !== selection.current?.displayedSeq) return;
     const owner = selection;

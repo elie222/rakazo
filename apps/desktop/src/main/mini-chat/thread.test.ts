@@ -248,7 +248,7 @@ it("keeps channel attribution and full visible question and streaming text witho
   const { messages } = page;
   expect(messages[0]?.text).toBe(`Studio: ${text}\ncaption`);
   expect(messages[0]?.outgoing).toBe(false);
-  expect(messages[1]?.text).toBe(text);
+  expect(messages[1]?.text).toBe(`${text}\n\ncontext`);
   expect(messages[2]?.text).not.toMatch(/protected|never/);
   expect(messages[3]?.text).toBe(text);
   expect(messages[4]).toEqual({ id: "m6", text: "hello", outgoing: false });
@@ -397,6 +397,147 @@ it("accepts new empty chats, but sends waiting cards to the full app", async () 
   } finally {
     empty.chat.close();
     waiting.chat.close();
+  }
+});
+
+const waitingRun = { id: "run", status: "waiting_input", userId: "me" } as NonNullable<
+  ThreadSnapshot["run"]
+>;
+const allowOnce = [
+  { id: "allow", label: "Allow once" },
+  { id: "always", label: "Always allow this tool" },
+  { id: "deny", label: "Deny" },
+];
+type AskBlock = Extract<ThreadMessage["blocks"][number], { kind: "ask" }>;
+function asked(block: Partial<AskBlock>, run: typeof waitingRun | null = waitingRun) {
+  const blocks = [{ kind: "ask" as const, text: "Which **city**?", ...block }];
+  const page = miniTranscript(
+    snapshot({ messages: [{ ...message(5), runId: "run", blocks }], run }),
+    target,
+  );
+  return { ...page.messages[0]!, canSend: page.canSend };
+}
+const cities = [
+  { id: "berlin", label: "Berlin" },
+  { id: "paris", label: "Paris" },
+];
+
+it("offers a question's options and accepts a typed answer", () => {
+  expect(asked({ actions: cities, multiple: true })).toEqual({
+    id: "m5",
+    text: "",
+    outgoing: false,
+    canSend: true,
+    request: { id: "m5", title: "Which city?", options: cities, multiple: true },
+  });
+  expect(asked({})).toMatchObject({ text: "Which **city**?", canSend: true });
+  expect(asked({}).request).toBeUndefined();
+  // Half an emoji would stop the native panel from reading the whole page.
+  const broken = asked({
+    text: "a\ud83d",
+    detail: "b\ud83d",
+    actions: [{ id: "x", label: "c\ud83d" }],
+  });
+  expect(broken.request).toMatchObject({
+    title: "a\ufffd",
+    detail: "b\ufffd",
+    options: [{ label: "c\ufffd" }],
+  });
+});
+
+it.each<[string, Partial<AskBlock>, typeof waitingRun | null, object]>([
+  ["the option", { status: "answered", answer: "paris" }, null, { text: "Paris", accepted: true }],
+  [
+    "every pick",
+    { status: "answered", answer: "x", selectedIds: ["berlin"], otherAnswer: "Rome" },
+    null,
+    { text: "Berlin, Rome", accepted: true },
+  ],
+  [
+    "nothing for an answer with its own message",
+    { status: "answered", answer: "Rome", answerMessageId: "m6" },
+    null,
+    { text: "", accepted: true },
+  ],
+  [
+    "no verdict while its run is between events",
+    {},
+    { ...waitingRun, status: "running" },
+    { text: "", accepted: false },
+  ],
+  ["a stopped run", {}, null, { text: "No longer active", accepted: false }],
+  [
+    "someone else's run",
+    {},
+    { ...waitingRun, userId: "member" },
+    { text: "No longer active", accepted: false },
+  ],
+])("settles a question with %s", (_name, block, run, outcome) => {
+  const { request } = asked({ actions: cities, ...block }, run);
+  expect(request?.outcome).toEqual(outcome);
+  expect(request?.options).toBeUndefined();
+});
+
+it("approves only a single action and leaves the rest to the full chat", () => {
+  const approval = {
+    approvalEffectId: "effect",
+    text: "Allow run \\*command\\*?",
+    detail: "rm -r build",
+    actions: allowOnce,
+  };
+  expect(asked(approval)).toMatchObject({
+    canSend: false,
+    request: {
+      id: "effect",
+      approval: true,
+      title: "Allow run *command*?",
+      detail: "rm -r build",
+      code: true,
+      options: [
+        { id: "deny", label: "Deny" },
+        { id: "allow", label: "Allow once" },
+      ],
+    },
+  });
+  for (const special of [
+    { actions: [{ id: "allow", label: "Create space" }, allowOnce[2]!] },
+    { receipt: { items: [] } },
+    { emailEnvelope: { to: [], cc: [] } },
+    { routineUpdate: { changes: [] } },
+  ] as Partial<AskBlock>[]) {
+    const row = asked({ ...approval, ...special });
+    expect(row).toMatchObject({ canSend: false, text: "Allow run *command*?" });
+    expect(row.request).toBeUndefined();
+  }
+  expect(asked({ ...approval, status: "answered", answer: "deny" }).request).toEqual({
+    id: "effect",
+    title: "run *command*",
+    outcome: { text: "Denied", accepted: false },
+  });
+  expect(
+    asked({ ...approval, status: "answered", answer: "deny", expired: true }).request?.outcome,
+  ).toEqual({ text: "No longer active", accepted: false });
+});
+
+it("closes a cached card once its run no longer waits", async () => {
+  const ask = {
+    ...message(5),
+    runId: "run",
+    blocks: [{ kind: "ask" as const, text: "Which city?", actions: cities }],
+  };
+  const run = watch(snapshot({ messages: [ask], run: waitingRun }), {
+    events: [{ type: "run.cancelled", runId: "run", payload: {} }],
+  });
+  try {
+    await flush();
+    expect(await run.chat.request("m5")).toBeUndefined();
+    expect(
+      run.publish.mock.calls.map(
+        ([page]) => "messages" in page && !!page.messages[0]?.request?.options,
+      ),
+    ).toEqual([true, false]);
+  } finally {
+    run.chat.close();
   }
 });
 
