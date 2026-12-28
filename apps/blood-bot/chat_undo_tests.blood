@@ -1,0 +1,35 @@
+namespace bloodbot
+
+test "undo restores explicit nulls and false only with matching settings guards" {
+    let keys=std.json.Value.parse(r#"["voiceId","autoSpeak"]"#)?
+    let change=std.json.Value.parse(r#"{"before":{"voiceId":null,"autoSpeak":false},"after":{"voiceId":"warm","autoSpeak":true}}"#)?
+    let patch=settings_restore(keys,change)
+    assert patch.contains(r#""voiceId":null"#)
+    assert patch.contains(r#""autoSpeak":false"#)
+    let body=std.json.Value.parse("{\"botId\":\"a\"$patch}")?
+    assert field(get(body,"expectedSettings"),"voiceId")=="warm"
+    for invalid in [r#"{"before":{"voiceId":null},"after":{"autoSpeak":true}}"#,r#"{"before":{"name":"x"},"after":{"name":"y"}}"#,r#"{"before":{"autoSpeak":false},"after":{}}"#] {
+        assert settings_restore(keys,std.json.Value.parse(invalid)?).is_empty()
+    }
+}
+
+test "an instruction undo targets the current group author once and preserves newer edits" {
+    let s=State {signed:true,bot:"group",space:"space"}
+    s.rows.push(std.json.Value.parse(r#"{"id":"m","botId":"writer","role":"bot","blocks":[{"kind":"text"},{"kind":"ask","status":"answered","instructionUpdate":{"botId":"writer","undoVersionId":"v1","after":"New"}}]}"#)?)
+    assert !undo_start(mut s,"m:1")
+    s.members=std.json.Value.parse(r#"[{"botId":"writer"}]"#)?
+    assert !undo_start(mut s,"m:0")
+    assert undo_start(mut s,"m:1")
+    assert !undo_start(mut s,"m:1")
+    assert s.out.len()==1 && s.out[0].space=="space" && s.out[0].path=="/rpc/bots/restoreInstructions"
+    let request=get(std.json.Value.parse(s.out[0].body)?,"json")
+    assert field(request,"versionId")=="v1" && field(request,"expectedInstructions")=="New"
+    assert field(request,"botId")=="writer" && (get(request,"undo").as_bool() ?? false)
+    assert undo_result(mut s,"m:1",409,.Null)
+    assert !s.undo.restored.contains("m:1") && s.undo.errors.contains("m:1")
+    assert undo_start(mut s,"m:1")
+    assert undo_result(mut s,"m:1",200,std.json.Value.parse(r#"{"id":"writer"}"#)?)
+    assert !undo_start(mut s,"m:1")
+    clear_history(mut s)
+    assert !undo_result(mut s,"m:1",200,.Null)
+}
