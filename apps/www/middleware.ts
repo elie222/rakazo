@@ -1,10 +1,10 @@
 import { next, rewrite } from "@vercel/functions";
-import { marketingEdge } from "marketing-edge";
 import {
   AGENT_DISCOVERY_LINKS,
   getMarkdownAlternate,
   negotiateRepresentation,
 } from "./src/agent-content.js";
+import { marketingEdge } from "./src/marketing-edge";
 
 const VARY_HEADER = "Accept, Accept-Encoding";
 const APEX_ORIGIN = "https://rakazo.com";
