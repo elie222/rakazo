@@ -5,6 +5,7 @@ import type { Store } from "../../app.contract.d.ts";
 /** Names kept in the platform's secret store; each needs a `secret.keep` grant. */
 export const KEPT = {
   token: "session.token",
+  hosted: "session.hosted",
   callLifecycle: "voice-call.lifecycle",
   callSounds: "voice-call.sounds",
   callWaitingSound: "voice-call.waiting-sound",

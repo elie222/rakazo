@@ -253,10 +253,12 @@ component App
   mutation signedIn as shape SignInReply refreshes session then afterSignIn
   mutation resetRequested as shape Reply then afterReset
   mutation codeRequested as shape Reply then afterCode
-  derive serverText = server == "" ? session.server : server
-  derive authBusy = pending(signedIn) or pending(resetRequested) or pending(codeRequested)
+  derive hosting = local.phase == "running"
+  derive serverText = hosting ? local.server : server == "" ? session.server : server
+  derive authBusy = pending(hostChanged) or pending(hostRegistered) or pending(signedIn) or pending(resetRequested) or pending(codeRequested)
   // A provider's sign-in returns to the app's own scheme, which a web page cannot receive.
-  derive signInOptions = page.platform == "web" ? SignInOptions(demo=options.demo, signUp=options.signUp,
+  derive signInOptions = hosting ? SignInOptions(demo=false, signUp=local.register, reset=false, password=true,
+    emailCode=false, providers=[], secondary=[]) : page.platform == "web" ? SignInOptions(demo=options.demo, signUp=options.signUp,
     reset=options.reset, password=options.password, emailCode=options.emailCode, providers=[], secondary=[]) : options
   derive chooser = (signInOptions.password and signInOptions.providers.length + signInOptions.secondary.length > 0
     and not emailStep and authMode != "forgot")
@@ -302,10 +304,12 @@ component App
         send resetRequested = requestPasswordReset(serverText, email)
       else if password == "" and signInOptions.emailCode
         send codeRequested = sendSignInCode(serverText, email)
+      else if password != "" and authMode == "up" and hosting
+        send hostRegistered = registerHere(serverText, name, email, password)
       else if password != "" and authMode == "up"
         send signedIn = signUp(serverText, name, email, password, page.platform)
       else if password != ""
-        send signedIn = signIn(serverText, email, password)
+        send signedIn = signIn(serverText, email, password, hosting)
   action pairPhone(link: string, confirmed: string)
     if page.platform == "ios" and not authBusy and not session.signedIn
       authError = ""
@@ -319,6 +323,7 @@ component App
     let failure = match signedIn { case some(r) => r.error, case none => "" }
     let checkEmail = match signedIn { case some(r) => r.checkEmail, case none => false }
     if failure == "" and not checkEmail
+      registeredHere = false
       password = ""
       code = ""
       codeSent = false
@@ -808,6 +813,7 @@ component App
             else if not session.signedIn
               SignIn(entry=e, mode=authMode, sent=emailSent, chooser=chooser, codeStep=codeSent, server=serverText,
                 name=name, email=email, password=password, code=code, options=signInOptions, platform=page.platform,
+                local=local, changeHost=changeHost, registeredHere=registeredHere,
                 busy=authBusy, error=authError, editServer=editServer, editName=editName, editEmail=editEmail,
                 editPassword=editPassword, editCode=editCode, submit=submitAuth, signInDemo=signInDemo, pairPhone=pairPhone,
                 switchMode=switchAuthMode, chooseEmail=chooseEmail, backToChooser=backToChooser)

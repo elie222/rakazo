@@ -32,9 +32,9 @@ export const areas = [
         name: "Run Rakazo on this computer",
         web: [],
         mobile: [],
-        exact: [],
-        status: "missing",
-        gap: "Electron can start and manage a Rakazo server on the Mac. Exact for Mac can connect to an existing server.",
+        exact: ["src/auth/sign-in.contract", "logic/auth/local-host.ts"],
+        status: "partial",
+        gap: "Exact for Mac can host, register and stop a local server with the packaged companion. Docker migration and computer control still require Electron.",
       },
       {
         id: "phone-server-pairing",

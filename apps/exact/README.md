@@ -237,3 +237,19 @@ The Exact alpha builds with its own toolchain and is outside Rakazo's production
   reader’s limit.
 
 The feature map above tracks the remaining gaps by workflow.
+
+### Optional local server on Mac
+
+On Apple silicon with macOS 26 or later, a Mac build can include the same local
+server as the desktop app. Build Exact first, then package a new copy using the
+same signing identity. This requires the matching desktop release descriptor
+in `apps/desktop/build/server-bundle.json` and the signed arm64 Node 24 release.
+
+```sh
+EXACT_IDENTITY=- bash tools/bundle-local-host.sh "/absolute/path/Rakazo Exact.app" "/absolute/output/Rakazo Exact.app"
+```
+
+Choose **Host on this Mac** on the sign-in screen and confirm **Start server**.
+Sign out and choose **Stop server**, or quit Exact. An ordinary build without the companion
+still connects to existing servers. For a fixture-only check, run
+`bash tools/test-local-host.sh` and `bun exact.mjs test macos tests/local-host.test.contract`.
