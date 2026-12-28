@@ -33,10 +33,13 @@ function shown(
   field: ProviderSettingsField,
   fields: readonly ProviderSettingsField[],
   values: Values,
-) {
+  depth = 0,
+): boolean {
   const when = field.visibleWhen;
   if (!when) return true;
   const controller = fields.find((candidate) => candidate.key === when.key);
+  if (depth >= fields.length || (controller && !shown(controller, fields, values, depth + 1)))
+    return false;
   const value = controller
     ? settingsFieldValue(controller, values)
     : (values[when.key] ?? "").trim();
