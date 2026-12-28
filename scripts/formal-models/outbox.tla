@@ -305,7 +305,7 @@ NoStaleReceiptSettlesNewSession == ~staleSettled
 \* 3. Echo visibility (mirrors unmatchedSends in send-state.ts):
 \* Reserve exact accepted receipts first, then match pending sends by text only when afterSeq >= 0
 \* and an unclaimed echo has seq > afterSeq.
-\* An echo for another message must never hide a pending send whose own message has not been echoed yet.
+\* The combined transcript and outbox must show at least one row per tracked message in total.
 ExactClaimedEchoes ==
   { queue[m].acceptedSeq : m \in { k \in Messages : queue[k].present /\ queue[k].state = "accepted" /\ queue[k].acceptedSeq \in echoes } }
 
@@ -330,6 +330,10 @@ UnmatchedQueueCount ==
 VisibleCount == Cardinality(echoes) + UnmatchedQueueCount
 
 TrackedMessages == { m \in Messages : queue[m].present \/ HasOwnEcho(m) }
+
+\* Expose the model's own count to conformance tests without adding state.
+Observation == [restore |-> restore, queue |-> queue, disk |-> disk, session |-> session,
+                inFlight |-> inFlight, echoes |-> echoes, visible |-> VisibleCount]
 
 NoEchoHidesBoth ==
   restore = "ready" => VisibleCount >= Cardinality(TrackedMessages)
