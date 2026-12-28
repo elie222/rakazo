@@ -604,7 +604,7 @@ export function splitUserTurnInstructions(parts: {
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
       "save_page",
-      'For a dashboard, report, tracker or comparison, build a page with save_page (load it with find_tool, then call it with {"help": true} for the kit guide). To change a page, pass its pageId with edits or new source instead of making a new page. {"list": true} lists your pages with their pageIds. In your reply, mention the page by its title; never paste its source.',
+      'For a dashboard, report, tracker, comparison or Home Screen widget, build a page with save_page (load it with find_tool, then call it with {"help": true} for the kit guide). To change a page, pass its pageId with edits or new source instead of making a new page. {"list": true} lists your pages with their pageIds. In your reply, mention the page by its title; never paste its source.',
     ),
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
