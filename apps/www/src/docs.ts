@@ -22,6 +22,7 @@ export const DOCS_NAV = [
       { slug: "integrations", label: "Connect apps" },
       { slug: "routines", label: "Routines" },
       { slug: "pages", label: "Pages" },
+      { slug: "board", label: "Lists" },
       { slug: "computer", label: "The bot's computer" },
       { slug: "memory", label: "Memory" },
       { slug: "skills", label: "Skills" },
@@ -54,7 +55,6 @@ export const DOCS_NAV = [
     pages: [
       { slug: "fleet-management", label: "Bots that manage bots" },
       { slug: "build-a-plugin", label: "Build a plugin" },
-      { slug: "board", label: "Tasks" },
       { slug: "bot-api", label: "Bot API" },
       { slug: "mcp-server", label: "MCP server" },
       { slug: "cli", label: "CLI" },
