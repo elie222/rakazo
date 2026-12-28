@@ -207,6 +207,10 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
       hasCustomer: true,
       price: { ...price, amount: 20000, interval: "year" },
       computerHoursLeft: 13,
+      kindUsage: [
+        { kind: "model", usedUsd: 3 },
+        { kind: "computer", usedUsd: 1.5, limit: { limitUsd: 5, leftUsd: 3.5 } },
+      ],
     });
     await route.fulfill({ json: { json: { url: new URL("/app", page.url()).href } } });
   });
@@ -221,8 +225,9 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     settings.getByText("38% of this month's usage used", { exact: true }).first(),
   ).toBeVisible();
   await expect(settings.getByText("$12.40", { exact: true })).toHaveCount(0);
-  await expect(settings.getByText("Computer hours left", { exact: true })).toBeVisible();
-  await expect(settings.getByText("13", { exact: true })).toBeVisible();
+  await expect(settings.getByText("Usage this period", { exact: true })).toBeVisible();
+  await expect(settings.getByTestId("kind-usage").first()).toContainText("Chat");
+  await expect(settings.getByText("350 of 500 credits left", { exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "billing-credit-balance");
   await page.route("**/rpc/billing/computerUsage", (route) =>
     route.fulfill({

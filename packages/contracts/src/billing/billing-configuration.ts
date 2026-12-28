@@ -2,7 +2,7 @@ import * as z from "zod";
 import { ComputerSizeSchema } from "../computers/computer.js";
 
 /** What a ledger entry paid for. Every kind is charged the same way; the label sets its price and limit. */
-const BillingKindSchema = z.enum([
+export const BillingKindSchema = z.enum([
   "model",
   "paid_service",
   "speech",

@@ -28,6 +28,7 @@ export * from "./billing/provider-transactions.js";
 export * from "./billing/session-holds.js";
 export * from "./billing/spending.js";
 export * from "./billing/starter-credit-recovery.js";
+export { timedHoldEndsAt } from "./billing/timed-holds.js";
 export * from "./billing/usage.js";
 export * from "./billing/usage-breakdown.js";
 export * from "./billing/web-search-holds.js";

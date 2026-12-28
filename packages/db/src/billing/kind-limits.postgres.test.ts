@@ -6,6 +6,7 @@ import { billingConfiguration } from "./billing-configuration.js";
 import { storedCreditAllocations } from "./model-credit-lots.js";
 import {
   creditAccount,
+  kindUsageThisPeriod,
   reconcileCreditPurchase,
   reserveCredits,
   settleCredits,
@@ -125,6 +126,25 @@ dbTests("kind limits", () => {
     expect(await funding(late)).toEqual({ kind: "video", included: 0n, total: 250_000n });
     const entry = await prisma.billingEntry.findUniqueOrThrow({ where: { id: late } });
     expect(entry.fundedMicros).toBe(250_000n);
+  });
+
+  it("reports settled spend by kind, chat first, and what each limited kind has left", async () => {
+    const spend = async (kind: "model" | "image" | "video", usd: number) =>
+      settleCredits(prisma, await reserveCredits(prisma, kind, organizationId, usd), usd);
+    await spend("image", 0.3);
+    await spend("model", 0.1);
+    await spend("video", 0.2);
+    // A hold still running counts against the limit but is not spend yet.
+    await reserveCredits(prisma, "video", organizationId, 0.1);
+    expect(await kindUsageThisPeriod(prisma, organizationId)).toEqual([
+      { kind: "model", usedMicros: 100_000n },
+      { kind: "image", usedMicros: 300_000n },
+      {
+        kind: "video",
+        usedMicros: 200_000n,
+        limit: { limitMicros: 500_000n, leftMicros: 200_000n },
+      },
+    ]);
   });
 
   // compat-shim(after v0.46.0): the previous release writes paid service calls without a kind.

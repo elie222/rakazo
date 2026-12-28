@@ -23,9 +23,11 @@ import {
   minuteKindHourMicros,
   runAsSystem,
   runAsSystemInTransaction,
+  sessionFundedSeconds,
   sessionStartFunded,
   sessionTimeLeft,
   settleSession,
+  timedHoldEndsAt,
   withLease,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -154,8 +156,13 @@ export class MeetingService {
       take: 50,
     });
     const enabled = this.enabled(actor.spaceId);
+    const funded = enabled
+      ? await sessionFundedSeconds(this.deps.prisma, "meeting", actor, this.hourMicros())
+      : null;
     return {
       enabled,
+      ...(funded !== null &&
+        funded < MEETING_SESSION_DURATION / 1000 && { availableSeconds: funded }),
       setupRequired: enabled
         ? undefined
         : this.deps.provider
@@ -168,6 +175,11 @@ export class MeetingService {
         createdAt: row.createdAt.getTime(),
         transcriptAvailable: row.status === "ready",
         error: row.error ?? undefined,
+        ...(row.heldUntil &&
+          !row.closedAt &&
+          HELD_STATUSES.has(row.status) && {
+            endsAt: timedHoldEndsAt(row.heldUntil).toISOString(),
+          }),
       })),
     };
   }
@@ -585,7 +597,10 @@ export class MeetingService {
       await this.finish(row, "failed", CREDITS_REFUSAL);
       return;
     }
-    if (time) await jobs.enqueue(holdJob(row.id, time.checkAt));
+    if (time) {
+      await jobs.enqueue(holdJob(row.id, time.checkAt));
+      await this.notify(row.spaceId);
+    }
     const { count } = await prisma.meetingSession.updateMany({
       // The per-session lease owns dispatch. Save when the create was sent so recovery knows
       // a missing response could already have created a participant.
@@ -830,6 +845,8 @@ export class MeetingService {
       if (!time) return;
       if (!time.usedUp) {
         await this.deps.jobs.enqueue(holdJob(id, time.checkAt));
+        // Clients re-read the bot's time limit, which a renewal moves.
+        await this.notify(row.spaceId);
         return;
       }
       // A bot already leaving is charged until it is out; leaving again would not end it sooner.

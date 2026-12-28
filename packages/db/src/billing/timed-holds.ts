@@ -150,6 +150,11 @@ export function heldTimeLeft(heldUntil: Date, now: Date): HeldTime {
   };
 }
 
+/** Where an action held until `heldUntil` stops unless its hold renews, for its countdown. */
+export function timedHoldEndsAt(heldUntil: Date): Date {
+  return new Date(heldUntil.getTime() - STOP_BEFORE_MS);
+}
+
 /** Whether the hold is far enough from its end that it needs no renewal yet. */
 export function holdNeedsNoRenewal(heldUntil: Date, now: Date) {
   return heldUntil.getTime() - now.getTime() > RENEW_BEFORE_MS;

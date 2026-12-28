@@ -86,6 +86,10 @@ export type ComputerBackup = z.infer<typeof ComputerBackupSchema>;
 export const ComputerStatusSchema = z.object({
   /** Omitted when a timed hold isn't available. Null means automatic sleep. */
   awakeUntil: IsoDate.nullable().optional(),
+  /** Where a credit-charged computer stops unless more credit is held; set while it runs. */
+  endsAt: IsoDate.optional(),
+  /** How long the credits allow a stopped computer; only when that is under an hour. */
+  availableSeconds: z.number().int().nonnegative().optional(),
   botId: Id,
   computerId: Id.optional(),
   mode: ComputerModeSchema,

@@ -738,6 +738,9 @@ export class LiveVoiceBridge {
           case "closed":
             void cleanup(event.error);
             return;
+          case "time_limit":
+            device.send(event);
+            return;
         }
       };
 
