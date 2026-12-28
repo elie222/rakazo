@@ -66,7 +66,8 @@ struct TranscriptView: View {
               if thread.running {
                 Image(systemName: "ellipsis")
                   .symbolEffect(
-                    .variableColor.iterative, options: .repeating, isActive: !chat.reduceMotion
+                    .variableColor.iterative, options: .repeating,
+                    isActive: chat.isReading(thread.key) && !chat.reduceMotion
                   )
                   .padding(.horizontal, 15)
                   .frame(height: 33)

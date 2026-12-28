@@ -370,6 +370,8 @@ export function registerDesktopTrayQuickAsk(
           const showMenu = () => {
             if (manualMenu) tray?.popUpContextMenu(manualMenu);
           };
+          // Electron otherwise drops the second of two quick clicks, so the chat would not close.
+          tray.setIgnoreDoubleClickEvents(true);
           tray.on("right-click", showMenu);
           tray.on("click", (event) => {
             if (!manualMenu) return;

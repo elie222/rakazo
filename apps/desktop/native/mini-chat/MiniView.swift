@@ -6,19 +6,14 @@ struct MiniView: View {
   let menuHeight: CGFloat
   let iconOffset: CGFloat
   let iconCenterY: CGFloat
-  @State private var mounted = false
 
   var body: some View {
     MiniPanel(
       chat: chat, top: menuHeight + MenuFlight.menuGap,
       origin: CGPoint(x: iconOffset, y: iconCenterY),
-      flight: mounted ? chat.flight : MenuFlight(position: chat.swipe.position)
+      flight: chat.flight
     )
     .environment(menuBar)
-    .onAppear {
-      // The first toggle can arrive before the hosting view has drawn.
-      withAnimation(chat.reduceMotion ? nil : MenuFlight.openMotion) { mounted = true }
-    }
   }
 }
 

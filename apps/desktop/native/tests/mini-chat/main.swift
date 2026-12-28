@@ -706,3 +706,18 @@ for messages in [[], firstTurn.messages] {
   }
 }
 notice.dismiss()
+
+// A closed panel keeps its last page mounted, and neighbors sit beside the open
+// one. Neither may keep animating a reply that is still in progress.
+do {
+  let panel = Conversation(session: "idle", bots: bots, labels: labels) { _ in }
+  let working = snapshot(1)
+  panel.present(.chat, bot: bots[1])
+  panel.receive(working)
+  precondition(panel.isReading(working.key))
+  panel.present(.chat, bot: bots[0])
+  precondition(!panel.isReading(working.key))
+  panel.present(.chat, bot: bots[1])
+  panel.dismiss()
+  precondition(panel.page(for: bots[1])?.running == true && !panel.isReading(working.key))
+}
