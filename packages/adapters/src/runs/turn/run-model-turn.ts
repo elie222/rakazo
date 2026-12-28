@@ -267,7 +267,13 @@ function modelTurnRequest(
   const redactedMemoryContext = memoryText ? redactSecrets(memoryText, runSecrets) : undefined;
   const liveMemory =
     turn.turnContext.useNativeLiveMemory && redactedMemoryContext
-      ? nativeLiveMemory(memoryDocuments, redactedMemoryContext, runSecrets, context.signal)
+      ? nativeLiveMemory(
+          memoryDocuments,
+          redactedMemoryContext,
+          runSecrets,
+          context.signal,
+          taskPrompt,
+        )
       : turn.turnContext.liveMemory;
   const redactedScratchpadContext = scratchpadContext
     ? redactSecrets(scratchpadContext, runSecrets)
