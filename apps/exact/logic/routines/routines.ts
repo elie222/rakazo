@@ -194,16 +194,14 @@ function updateInput(
   draft: Draft,
   crons: string[],
   watch: RoutineWatch | null,
-  scheduling: boolean,
 ): RpcInput<"routines/update"> {
   const name = draft.name.trim() || ROUTINE_DEFAULT_NAME;
   const prompt = draft.prompt.trim() || ROUTINE_DEFAULT_PROMPT;
   const repeats = routineCanEnd(crons, watch !== null, eventTriggered(draft));
   const needsRunTime = routineNeedsOneShotArm(routine, crons);
-  if (scheduling && needsRunTime && !draft.runAtLocal) throw new Refusal("Choose a run time.");
-  const armOneShot = draft.runAtLocal !== "" && needsRunTime;
-  const runAt = armOneShot ? zonedDateTime(draft.runAtLocal, routine.timezone) : null;
-  if (armOneShot && (!runAt || runAt.getTime() <= Date.now()))
+  if (needsRunTime && !draft.runAtLocal) throw new Refusal("Choose a run time.");
+  const runAt = needsRunTime ? zonedDateTime(draft.runAtLocal, routine.timezone) : null;
+  if (needsRunTime && (!runAt || runAt.getTime() <= Date.now()))
     throw new Refusal("Run time must be in the future.");
   const model = routineModel(draft);
   const email = draft.email === "owner" || draft.email === "domain" ? draft.email : null;
@@ -265,10 +263,11 @@ export const routineSources: Pick<
 
   routineEdit,
 
-  // The account's zone, or this device's when the account names none.
-  routineTimezone: async ([deviceZone], store) => {
-    let timezone = "";
+  // Only a new routine follows the account or device. Copies keep the original schedule.
+  routineTimezone: async ([deviceZone, savedZone], store) => {
+    let timezone = savedZone;
     const { error } = await reply(async () => {
+      if (timezone) return;
       const me = await rpc(store, "me", {}, { space: null });
       timezone = me.timezone ?? deviceZone;
     });
@@ -298,7 +297,7 @@ export const routineSources: Pick<
   },
 
   // Whether the draft repeats, so an end date applies: not a sole @once, nor an outside event.
-  routineTiming: ([draft, needsRunTime]) => {
+  routineTiming: ([draft, canArm]) => {
     const crons = draftCrons(draft.schedules);
     return {
       canNarrowWatch:
@@ -308,11 +307,11 @@ export const routineSources: Pick<
           track: lines(draft.watch.track, ","),
         }),
       canEnd: routineCanEnd(crons, draft.watch.on, eventTriggered(draft)),
-      needsRunTime: needsRunTime && isOneShotRoutineCrons(crons),
+      needsRunTime: canArm && isOneShotRoutineCrons(crons),
     };
   },
 
-  saveRoutine: ([botId, routineId, draft, timezone, scheduling], store) =>
+  saveRoutine: ([botId, routineId, draft, timezone], store) =>
     reply(async () => {
       if (
         draft.schedules.some((schedule) => schedule.freq === "Advanced" && !schedule.cron.trim())
@@ -327,7 +326,7 @@ export const routineSources: Pick<
         throw new Refusal("Add a trigger to run this routine.");
       }
       const conditions = routineEventFiltersFromDraft(draft, watch);
-      const update = opened ? updateInput(opened, draft, crons, watch, scheduling) : null;
+      const update = opened ? updateInput(opened, draft, crons, watch) : null;
       if ((draft.webhook || draft.github) && !(opened?.webhookEnabled || opened?.githubEnabled)) {
         await rpc(store, "bots/ensureWebhookSecret", { botId });
       }
