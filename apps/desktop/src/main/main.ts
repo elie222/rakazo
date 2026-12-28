@@ -382,6 +382,7 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
     // Kept until the caller commits (after setup.json is written) or the switch is abandoned.
     desktop.replacedAppWindow =
       previous !== null && !previous.isDestroyed() && previous !== win ? previous : null;
+    if (desktop.replacedAppWindow) refreshTray?.();
     // On launch the window stays up: the web app shows its own loading, reconnecting or error
     // screen and recovers from it. Switching to a server that is not ready keeps the previous one.
     const state = await created.loaded;
@@ -404,14 +405,14 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
     }
     desktop.replacedAppWindow = null;
     // Keep the previous app window so Cancel / close can restore it.
-    if (previous !== null && !previous.isDestroyed()) {
-      desktop.mainWindow = previous;
+    const survivingWindow = previous?.isDestroyed() ? null : previous;
+    if (survivingWindow) {
+      desktop.mainWindow = survivingWindow;
+      refreshTray?.();
     }
     // Closing the window while it loads is the user leaving, not a failure to explain.
     if (closed) {
-      abandonAppAppearance(
-        previous !== null && !previous.isDestroyed() ? previous.webContents : null,
-      );
+      abandonAppAppearance(survivingWindow?.webContents ?? null);
       return false;
     }
     // On launch, stay in the app window with automatic reconnect instead of returning to setup.
@@ -454,9 +455,7 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
       );
       return true;
     }
-    abandonAppAppearance(
-      previous !== null && !previous.isDestroyed() ? previous.webContents : null,
-    );
+    abandonAppAppearance(survivingWindow?.webContents ?? null);
     // Show the setup window BEFORE destroying the failed one: on Windows/Linux,
     // destroying the last window fires "window-all-closed" -> app.quit() before
     // showSetupWindow() runs, so the app silently exits instead of showing this error.
