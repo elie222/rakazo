@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { lingui } from "@lingui/vite-plugin";
 import { defineConfig } from "vitest/config";
-import { isolatedTestFiles } from "./scripts/vitest-project-paths.ts";
+import { partitionTestFiles } from "./scripts/vitest-project-paths.ts";
 
 const include = [
   ".agents/skills/*/*.test.ts",
@@ -36,9 +36,17 @@ const processes: string[] = JSON.parse(
 // Files that replace prototype methods or reference `@hono/node-server` directly keep a fresh
 // graph too. By default, starting a Hono listener replaces the global Request and Response.
 // The model catalog is built once per process from the model env vars, so files that stub them
-// stay isolated too. Database runs give every file its own database, so they never share.
+// stay isolated too. Clean `@vitest-environment jsdom` files share one jsdom environment per
+// worker (`shared-jsdom`); other `@vitest-environment` directives stay isolated.
+// Under `COPY_TEST_DATABASE`, clean Postgres suites share a worker database truncated between
+// files (`shared`), while suites that alter tables, schemas, policies, or grants stay isolated
+// on their own fresh copy.
 const mutatesSharedState =
-  /vi\.(mock|doMock|resetModules)\(|globalThis\.\w+ *=[^=]|(globalThis|global|window)\[[^\]]+\] *=[^=]|process\.env(\.\w+|\[[^\]]+\]) *=[^=]|delete process\.env|defineProperty\((globalThis|global|window|document|navigator|process)|process\.chdir|@vitest-environment|\.prototype\.\w+ *=[^=]|stubEnv\(\s*["'`](RAKAZO_LOCAL_|RAKAZO_OPENAI_COMPATIBLE|PI_)|@hono\/node-server/;
+  /vi\.(mock|doMock|resetModules)\(|globalThis\.\w+ *=[^=]|(globalThis|global|window)\[[^\]]+\] *=[^=]|process\.env(\.\w+|\[[^\]]+\]) *=[^=]|delete process\.env|defineProperty\((globalThis|global|window|document|navigator|process)|process\.chdir|\.prototype\.\w+ *=[^=]|stubEnv\(\s*["'`](RAKAZO_LOCAL_|RAKAZO_OPENAI_COMPATIBLE|PI_)|@hono\/node-server/;
+const jsdomEnvironment = /@vitest-environment\s+jsdom\b/;
+const anyVitestEnvironment = /@vitest-environment\b/;
+const mutatesDatabaseSchema =
+  /\b(ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|CREATE\s+SCHEMA|DROP\s+SCHEMA|DROP\s+POLICY|CREATE\s+POLICY|CREATE\s+ROLE|ALTER\s+ROLE)\b|\b(GRANT|REVOKE)\s+(SELECT|INSERT|UPDATE|DELETE|USAGE|EXECUTE|ALL)\b/i;
 // Opt-in database, canary, live-E2E, and backup suites skip every test unless their env flag is
 // set. Excluding them up front avoids transforming and importing 250+ heavy suites during offline
 // unit runs.
@@ -54,12 +62,18 @@ const skippedSuites = [
   ...(process.env.VERIFY_COMPOSE_BACKUP === "1" ? [] : ["**/*.backup.test.*"]),
 ];
 
-const isolated = isolatedTestFiles(
+const copyTestDatabase = Boolean(process.env.COPY_TEST_DATABASE);
+const { isolated, sharedJsdom } = partitionTestFiles(
   include.flatMap((pattern) => globSync(pattern, { cwd: root, exclude: skippedSuites })),
   processes,
-  (file) =>
-    Boolean(process.env.COPY_TEST_DATABASE) ||
-    mutatesSharedState.test(readFileSync(path.join(root, file), "utf8")),
+  (file) => {
+    const source = readFileSync(path.join(root, file), "utf8");
+    if (mutatesSharedState.test(source)) return "isolated";
+    if (copyTestDatabase && mutatesDatabaseSchema.test(source)) return "isolated";
+    if (jsdomEnvironment.test(source)) return "shared-jsdom";
+    if (anyVitestEnvironment.test(source)) return "isolated";
+    return "shared";
+  },
 );
 
 export default defineConfig({
@@ -147,10 +161,20 @@ export default defineConfig({
       {
         extends: true,
         test: {
+          name: "shared-jsdom",
+          environment: "jsdom",
+          include: sharedJsdom,
+          isolate: false,
+        },
+      },
+      {
+        extends: true,
+        test: {
           name: "shared",
           include,
-          exclude: [...processes, ...isolated, ...skippedSuites],
+          exclude: [...processes, ...isolated, ...sharedJsdom, ...skippedSuites],
           isolate: false,
+          ...(copyTestDatabase ? { env: { RAKAZO_REUSE_WORKER_DB: "1" } } : {}),
         },
       },
     ],
