@@ -28,7 +28,7 @@ const sandbox = boat ? "boat" : "fake";
 const verifyMode =
   showcase || live || process.argv.includes("--verify") || process.argv.includes("--perf");
 const demo = process.argv.includes("--demo");
-const voice = process.argv.includes("--voice");
+const voice = process.argv.includes("--voice") || process.argv.includes("--turn-call");
 const runtime = !voice && (verifyMode || demo) ? "pi" : "scripted";
 const listener = createServer().listen(exact ? 3100 : 0, "127.0.0.1");
 await once(listener, "listening");
@@ -66,6 +66,11 @@ const handles = await createApp({
   sandboxProvider: sandbox,
   wakeupDriver: "memory",
   signupsEnabled: "true",
+  inboundEmail: { domain: "bots.example.test", secret: "local-fixture-only" },
+  // Never inherit a delivery transport when exercising Mail against the local API.
+  emailProvider: "none",
+  botEmailSmtpUrl: "",
+  emailEmulator: true,
   desktopPhonePairing: process.argv.includes("--choose-server"),
   composio: new ComposioConnector({
     client: new FakeComposioClient(
@@ -162,6 +167,15 @@ try {
           lastMessageId = (await seedBenchmarkThread(handles.prisma, bot.id, name, 100))
             .lastMessageId;
       }
+    }
+    if (process.argv.includes("--verify") && personal.Writer) {
+      await asSystem(handles.prisma, "Blood Bot mail fixture").user.update({
+        where: { email: "demo@example.test" },
+        data: { emailVerified: true },
+      });
+      await asSystem(handles.prisma, "Blood Bot mail fixture").botEmailAddress.create({
+        data: { botId: personal.Writer, name: "writer" },
+      });
     }
     if (voice) {
       await rpc(apiUrl, headers, "voice/connect", {

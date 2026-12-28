@@ -20,7 +20,7 @@ import { verifyDictation } from "./dictation.js";
 import { emptyFrame, saveFrame, writeGallery } from "./screenshots.js";
 import { verifySideChat } from "./side-chat.js";
 import { solo } from "./solo.js";
-import { verifyVoice } from "./voice.js";
+import { verifyLiveCall, verifyVoice } from "./voice.js";
 import { verifyWorkspace } from "./workspace.js";
 
 const first =
@@ -154,8 +154,15 @@ export async function verify(
     console.log("Evidence", dir);
     const access = { click, has, shown, shot, send, wait };
     const voice = process.argv.includes("--voice");
-    if (chooseServer || voice || process.argv.includes("--side-chat")) {
-      if (chooseServer) {
+    const call = process.argv.includes("--live-call") || process.argv.includes("--turn-call");
+    if (chooseServer || voice || call || process.argv.includes("--side-chat")) {
+      if (call) {
+        const enterDraft = async () => {
+          pointer = true;
+          await type("Unsent draft");
+        };
+        await verifyLiveCall(access, () => frame, enterDraft);
+      } else if (chooseServer) {
         const writerReady = () => frame.connected && inChat("three headlines");
         await verifyServer(access, proxy.url, headers, writerReady);
       } else if (voice) {
@@ -412,7 +419,7 @@ export async function verify(
       await click("Close panel", () => !has("Close panel"));
       await click("Account menu", () => has("Sign out"));
       await shot(`08-account${suffix}`);
-      await verifyWorkspace({ click, has, shown, shot }, suffix);
+      await verifyWorkspace(access, suffix);
       await click("Account menu", () => has("Sign out"));
       await click("Settings", () => has("Close settings") && shown("demo@example.test"));
       await shot(`09-settings${suffix}`);

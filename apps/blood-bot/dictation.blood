@@ -25,6 +25,12 @@ priv fn dictation_action(mut s:State, key:str) -> bool {
 
 priv fn speech_failed(mut s:State, code:str) -> bool {
     s.dictation=Dictation {}
+    if s.call.stage=="turn" {
+        s.call.muted=true
+        s.call.speaker="user"
+        s.call.caption=if code=="not-allowed" {"Allow microphone and speech recognition access in System Settings."} else {"Dictation stopped. Unmute to try again."}
+        return true
+    }
     s.error=match code {
         "not-allowed" => "Allow microphone and speech recognition access in System Settings."
         "language-not-supported" => "Dictation is unavailable for this language."
@@ -57,6 +63,11 @@ priv fn dictation_feed(mut s:State, bytes:[u8]) -> bool {
         if kind=="error" {return speech_failed(mut s,field(data,"error"))}
         if kind=="end" {
             let text=s.dictation.text.trim()
+            if s.call.stage=="turn" {
+                s.dictation=Dictation {}
+                if !text.is_empty() && !s.call.muted {let _=turn_send(mut s,text)}
+                return true
+            }
             if !text.is_empty() {
                 if !s.draft.is_empty() && !s.draft.ends_with(" ") && !s.draft.ends_with("\n") {s.draft.push(" ")}
                 s.draft.push(text)
@@ -66,6 +77,11 @@ priv fn dictation_feed(mut s:State, bytes:[u8]) -> bool {
         }
         if kind!="result" || !get(data,"text").is_str() {return speech_failed(mut s,"")}
         s.dictation.text=field(data,"text")
+        if s.call.stage=="turn" && !s.dictation.text.trim().is_empty() {
+            s.call.turn.heard=s.now
+            s.call.caption=s.dictation.text.clone()
+            s.call.speaker="user"
+        }
         changed=true
     }
     changed

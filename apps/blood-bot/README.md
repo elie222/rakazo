@@ -10,6 +10,10 @@ Press **⌘K** to search chats, actions, Spaces and settings. The account menu o
 
 ## Voice and dictation
 
+In a direct bot chat, choose **Start call**. Review any voice sharing requests before allowing microphone access. You can mute, type during the call or end it without changing your chat draft. If realtime voice is unavailable and speech synthesis is configured, choose **Start turn-based call**. Mac dictation may send audio to Apple. Pausing sends your words to the chat. Wait for playback to finish before speaking again. Approval and secret requests return you to chat. Screen sharing is unavailable.
+
+![Blood Bot live call with scripted audio](../../docs/screenshots/native/blood-call.png)
+
 In **Settings → Voice**, choose **Account** or **This Space** before saving a provider, voice, or model. Use a saved connection or configure protected credentials in the web app. Mac dictation uses system speech recognition independently of that selection.
 
 ![Blood voice settings](../../docs/screenshots/native/blood-voice.png)
@@ -24,6 +28,24 @@ Blood builds the same macOS speech helper as Electron. Allow microphone and spee
 
 ![Blood dictation with simulated speech](../../docs/screenshots/native/blood-dictation.png)
 
+## Mail
+
+Open **Mail** from the account menu. Choose **Compose** or open a thread to reply. Check the sender, recipients and message in **Review email** before sending. **Keep draft** saves an unfinished message in memory for this Space and thread until sign-out or app exit. If a send cannot be confirmed, check Sent before retrying.
+
+![Reviewing a draft in Blood Mail](../../docs/screenshots/native/blood-mail-review.png)
+
+## Lists
+
+Choose **Lists** from the account menu. Open a list to add a record or click an existing record to edit it. Blood supports text, numbers, dates, checkboxes, single and multiple selections, email addresses, phone numbers and URLs. Editing a record preserves relationships and calendar fields.
+
+![Editing a list record in Blood](../../docs/screenshots/native/blood-list-fields.png)
+
+## Calendar
+
+Open **Calendar** from the account menu. Use **New event** or the pencil beside an editable entry. Use the trash button and confirm **Delete event** to remove an entry. Times use the Mac’s local time zone. For all-day events, the last day is included. Navigate in 30-day periods or choose **Today** to return.
+
+![Editing a Calendar event in Blood](../../docs/screenshots/native/blood-calendar-edit.png)
+
 ## Side chats
 
 In a one-on-one chat, choose **Start side chat** in the header to ask a separate question about the latest message, or send `/btw` followed by your question. To ask about an earlier message, click it and choose **Start side chat here**. **Back to main chat** returns to the original conversation. Reopen the side chat under its starting message. If you leave before sending, **Continue side chat draft** brings back your question during the same session.
@@ -32,7 +54,7 @@ In a one-on-one chat, choose **Start side chat** in the header to ask a separate
 
 ## Account access
 
-Run `pnpm blood-bot:cloud` to choose Rakazo Cloud or enter your own server’s HTTPS origin. For an existing server on this Mac, you can use a loopback address such as `http://127.0.0.1:3100`. Check the displayed address before signing in. Sign out and choose **Change server** to switch.
+Open **Blood Bot.app** or run `pnpm blood-bot:cloud` to choose Rakazo Cloud or enter your own server’s HTTPS origin. For an existing server on this Mac, you can use a loopback address such as `http://127.0.0.1:3100`. Check the displayed address before signing in. Sign out and choose **Change server** to switch.
 
 ![Choosing a server in Blood Bot](../../docs/screenshots/native/blood-servers.png)
 
@@ -48,13 +70,19 @@ In **Settings → Computers**, review paired phones or sign one out. **Revoke al
 
 ![Managing a paired phone in Blood Bot](../../docs/screenshots/native/blood-phones.png)
 
-Blood still has gaps. Lists with text and checkbox fields support adding and editing records. Other lists are read-only. Calendar can browse 30-day periods and mark editable events done or planned. Mail supports folders, read status and archiving. Composing still requires the web app. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Blood cannot yet start or stop Electron’s local server, make live calls or use desktop control shortcuts.
+Blood still has gaps. Cloud mode opens the web app for page rendering, provider sign-in and protected inputs. The browser uses its own session. The disposable local demo does not send you to a cloud account. Desktop control shortcuts still require Electron.
 
 Run `blood test` from this directory for offline tests, including generated retry histories using Blood’s `verify` package.
 
+## Host on this Mac
+
+On Apple silicon with macOS 26 or later, **Host on this Mac** uses the same managed server directory and saved network settings as Electron. Quit any other app hosting that server first. Confirm **Start server** to download the runtime. **Stop local server…** signs you out after confirmation. Quitting also stops the server.
+
+Build with the matching [release descriptor](../desktop/src/main/this-computer/companion/README.md) and `bash apps/blood-bot/build.sh --with-host`. Without the signed helper and resources the server picker still supports existing servers. To exercise registration and shutdown without starting real services, run `bash apps/blood-bot/build.sh --verify-host` then `pnpm exec tsx packages/testkit/src/blood-bot/verify-host.ts`.
+
 ## Run locally
 
-On a Mac, install Xcode Command Line Tools, [Blood 0.0.25](https://github.com/anomalyco/blood), PostgreSQL 18, Node and pnpm. Put `initdb` and `pg_ctl` on your PATH. From the repository root, run
+On a Mac, install Xcode Command Line Tools, [Blood 0.0.25](https://github.com/anomalyco/blood), PostgreSQL 18, the signed arm64 Node 24 release and pnpm. Put `initdb` and `pg_ctl` on your PATH. From the repository root, run
 
 ```sh
 pnpm install
@@ -65,6 +93,8 @@ pnpm blood-bot:dev
 Choose **Sign in with demo account**. The launcher starts a temporary database and a local API with scripted replies. Quitting discards the session.
 
 - `pnpm blood-bot:verify` runs the Blood tests and captures screenshots of the native client. The verification build simulates speech and never opens the microphone.
+- `pnpm blood-bot:verify --live-call` exercises consent, captions, mute and text in light and dark modes with simulated audio and call events.
+- `pnpm blood-bot:verify --turn-call` checks two consecutive calls, dictated turns, playback and draft recovery with scripted audio.
 - `pnpm blood-bot:verify --voice` checks account and Space defaults, silent read-aloud controls and disconnect confirmation against a disposable API.
 - `pnpm blood-bot:verify --side-chat` checks draft recovery and reopens a saved question against a disposable API.
 - After building the verification app, `bash apps/blood-bot/local.sh --verify --choose-server` tests server selection against a disposable local API.

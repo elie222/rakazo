@@ -484,7 +484,7 @@ export abstract class StackLifecycle implements StackController {
   protected abstract attemptFailed(error: unknown, signal: AbortSignal): Promise<void>;
   protected abstract shutdown(): Promise<void>;
 
-  protected abstract recordAliasOwnership(): void;
+  protected abstract recordAliasOwnership(): boolean;
 
   async servesAddress(url: string): Promise<boolean> {
     if (this.stopInFlight()) return false;
@@ -493,7 +493,7 @@ export abstract class StackLifecycle implements StackController {
     const verified = await this.alias?.verifyAlias?.(url, origin);
     if (!verified || revision !== this.stopRevision || origin !== this.currentWebUrl) return false;
     const alreadyOwned = this.managedStackRunning();
-    this.recordAliasOwnership();
+    if (!this.recordAliasOwnership()) return false;
     if (!alreadyOwned) this.alias?.onReuseConfirmed?.();
     return true;
   }
@@ -612,6 +612,7 @@ export class LocalStackController extends StackLifecycle {
 
   protected recordAliasOwnership() {
     this.managedStackMayRun = true;
+    return true;
   }
 
   /** Fast path for launch: only a stack with our private token and desired image may be reused. */

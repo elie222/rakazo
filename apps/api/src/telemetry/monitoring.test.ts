@@ -21,6 +21,14 @@ function recordingFetch(status = 200, headers: Record<string, string> = {}) {
   return { calls, impl };
 }
 
+function forwarded(call: { init: RequestInit } | undefined): unknown[] {
+  const body = new TextDecoder().decode(call?.init.body as Uint8Array);
+  return body
+    .trimEnd()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+}
+
 describe("monitoring routes", () => {
   afterEach(() => {
     installLogger(createLogger({ service: "rakazo-api", level: "off", sinks: [] }));
@@ -118,7 +126,102 @@ describe("monitoring routes", () => {
     expect(response.headers.get("x-other")).toBeNull();
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe("https://errors.example.com/api/8/envelope/?sentry_key=publickey");
-    expect(new TextDecoder().decode(calls[0]?.init.body as Uint8Array)).toBe(envelope(DSN));
+    expect(forwarded(calls[0])).toEqual([
+      { event_id: "1", dsn: DSN },
+      { type: "event", length: expect.any(Number) },
+      {
+        level: "error",
+        message: "boom",
+        tags: { surface: "web" },
+        user: { ip_address: null },
+        environment: "lg-acme",
+      },
+    ]);
+  });
+
+  it("filters web reports itself and forwards only errors and reply times", async () => {
+    const { calls, impl } = recordingFetch();
+    const app = monitoringRoutes(CONFIG, impl);
+    const post = (...lines: unknown[]) =>
+      app.request("/api/monitoring/tunnel", {
+        method: "POST",
+        body: [{ dsn: DSN, trace: { note: "private" } }, ...lines]
+          .map((line) => JSON.stringify(line))
+          .join("\n"),
+      });
+    const metric = {
+      timestamp: 1,
+      trace_id: "b".repeat(32),
+      name: "chat.send_ack",
+      type: "distribution",
+      unit: "millisecond",
+      value: 120.5,
+    };
+    const release = { value: "abc", type: "string" };
+    const response = await post(
+      { type: "event" },
+      {
+        message: "Failed for someone@example.com",
+        request: { url: "https://app.example.com/a?token=private", headers: { cookie: "private" } },
+        user: { id: "a".repeat(64), email: "private@example.com" },
+        platform: "javascript",
+        extra: { note: "private" },
+        contexts: { note: { text: "private" } },
+        unknown: "private",
+        tags: { operation: "react.render", note: "private" },
+      },
+      { type: "attachment", length: 9 },
+      "private",
+      { type: "session" },
+      { did: "private" },
+      { type: "trace_metric", item_count: 3 },
+      {
+        version: 2,
+        ingest_settings: { infer_ip: "auto", infer_user_agent: "auto" },
+        items: [
+          {
+            ...metric,
+            attributes: {
+              "sentry.release": release,
+              "user.email": { value: "private@example.com", type: "string" },
+            },
+          },
+          { ...metric, name: "private text" },
+          { ...metric, value: "private" },
+        ],
+      },
+    );
+    expect(response.status).toBe(200);
+    expect(calls).toHaveLength(1);
+    expect(forwarded(calls[0])).toEqual([
+      { dsn: DSN },
+      { type: "event", length: expect.any(Number) },
+      {
+        level: "error",
+        platform: "javascript",
+        message: "Failed for [Redacted]",
+        request: { url: "https://app.example.com/a" },
+        user: { id: "a".repeat(64), ip_address: null },
+        tags: { surface: "web", operation: "react.render" },
+        environment: "lg-acme",
+      },
+      {
+        type: "trace_metric",
+        item_count: 1,
+        content_type: "application/vnd.sentry.items.trace-metric+json",
+        length: expect.any(Number),
+      },
+      {
+        version: 2,
+        ingest_settings: { infer_ip: "never", infer_user_agent: "never" },
+        items: [{ ...metric, attributes: { "sentry.release": release } }],
+      },
+    ]);
+
+    // The SDK posts its own drop counts; accept them so the browser logs no failed request.
+    expect((await post({ type: "client_report" }, { discarded_events: [] })).status).toBe(200);
+    expect((await post({ type: "event" }, ["private"])).status).toBe(400);
+    expect(calls).toHaveLength(1);
   });
 
   it("refuses envelopes for other collectors, bad bodies, and oversized bodies", async () => {

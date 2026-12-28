@@ -102,6 +102,7 @@ priv fn open_thread(mut s:State,id:str,side:str) {
     let draft = s.drafts.remove(draft_key(id,side)) ?? Draft {}
     if s.side.id.is_empty() && side.is_empty() {switch_history(mut s,id)}
     else {clear_history(mut s)}
+    s.chat_id=""
     s.side=SideChat {id:side.clone()}
     s.dictation=Dictation {}
     s.reading=Reading {}
@@ -124,6 +125,7 @@ priv fn open_thread(mut s:State,id:str,side:str) {
     s.quote_text = draft.quote_text.clone()
     s.error = ""
     s.creating = false
+    park_mail(mut s)
     s.browser=AppBrowser {}
     s.pins=.Null
     s.reacting=false
@@ -223,11 +225,18 @@ priv fn progress(mut s: State, event: std.json.Value) {
     s.busy = true
 }
 
+priv fn reset_session(mut s:State) {
+    s = State { host:s.host.clone(), voice_policy:s.voice_policy.clone(), cloud:s.cloud, origin:s.origin.clone(), access:s.access.clone(), reactions:s.reactions.clone(), workspace_apps:s.workspace_apps.clone(), approval_modes:s.approval_modes.clone(), builtin_tools:s.builtin_tools.clone(), dark: s.dark, generation: s.generation+1, serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone() }
+}
+
 priv fn update(mut s: State, e: Event) -> bool {
     let a = e.action.clone()
     let prefix = if account_action(a) {"${s.account}/"} else {"${s.generation}/"}
     if a.contains("/") && !a.starts_with("choice:") && !a.starts_with(prefix) { return false }
     let action = std.text.strip_prefix(a, prefix) ?? a.clone()
+    if action.starts_with("host-") {return hosting_action(mut s,action)}
+    if action.starts_with("call:") && e.status!=401 {return call_response(mut s,action,get(std.json.Value.parse(e.value) ?? .Null,"json"),e.status)}
+    if e.status==0 && (action.starts_with("call-") || (action=="dismiss" && s.call.session!=0)) {return call_action(mut s,action)}
     if action.starts_with("speak:") && e.status!=401 {return reading_response(mut s,e)}
     let data = get(std.json.Value.parse(e.value) ?? .Null, "json")
     if s.signed && e.status!=401 && remote_action(mut s,action,data,e.status) {return true}
@@ -236,6 +245,14 @@ priv fn update(mut s: State, e: Event) -> bool {
     if action == "dismiss" {
         if s.dictation.active {return dictation_action(mut s,"dictation-cancel")}
         if s.creation.saving && s.creating { return false }
+        if s.browser.calendar.active {
+            if !s.browser.saving.is_empty() {return false}
+            if s.browser.calendar.confirming {s.browser.calendar.confirming=false;s.error="";return true}
+            s.browser.calendar=CalendarForm {}
+            s.error=""
+            return true
+        }
+        if !s.browser.mail.key.is_empty() {return keep_mail(mut s)}
         if !s.browser.app.is_null() {s.browser=AppBrowser {};return true}
         if !s.settings.section.is_empty() {s.settings.section="";return true}
         if !s.menu.is_empty() {s.menu="";return true}
@@ -258,12 +275,7 @@ priv fn update(mut s: State, e: Event) -> bool {
     }
     if !s.signed {return access_action(mut s,action,prefix,e)}
     if action == "logout" || e.status == 401 {
-        s.out.clear()
-
-        s.draft = ""
-        s.email = ""
-        s.name = ""
-        s = State { voice_policy:s.voice_policy.clone(), cloud:s.cloud, origin:s.origin.clone(), access:s.access.clone(), reactions:s.reactions.clone(), workspace_apps:s.workspace_apps.clone(), approval_modes:s.approval_modes.clone(), builtin_tools:s.builtin_tools.clone(), dark: s.dark, generation: s.generation+1, serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone() }
+        reset_session(mut s)
         s.out.push(Request { key: "bye", path: "/api/auth/sign-out", body: "{}", space: "" })
         return true
     }
@@ -273,6 +285,7 @@ priv fn update(mut s: State, e: Event) -> bool {
     if action.starts_with("side-") {return side_action(mut s,action,data,e.status)}
     if action.starts_with("phones-") {return phone_response(mut s,action,e)}
     if action.starts_with("takeover-") {return takeover_action(mut s,action,data,e.status)}
+    if action.starts_with("mail-boxes:") || action.starts_with("mail-sent:") {return mail_result(mut s,action,data,e.status)}
     if action == "bye" { return false }
     if action == "reconnect" {
         if !s.connected { refresh(mut s) }
@@ -475,6 +488,8 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.failed = if status == "failed" { field(run, "id") } else { "" }
         s.retryable = get(run, "retryable").as_bool() ?? false
         if !s.busy { s.replies.clear() }
+        s.chat_id=field(data,"threadId")
+        turn_reply(mut s,data)
         read_reply(mut s)
         if !s.connected {
             s.connected = true
@@ -567,6 +582,10 @@ priv fn update(mut s: State, e: Event) -> bool {
         let seq = get(data, "seq").as_i64() ?? -1
         if kind == "heartbeat" || seq <= s.cursor { return false }
         s.cursor = seq
+        if s.call.stage=="turn" && kind=="thread.call.ended" && field(get(data,"payload"),"callId")==s.call.turn.id {
+            s.call.turn.sent=false
+            return call_finish(mut s,"")
+        }
         if kind == "thread.progress" { progress(mut s, data) }
         else if kind == "run.started" { s.busy = true }
         else if kind == "thread.message.created" {
@@ -580,6 +599,7 @@ priv fn update(mut s: State, e: Event) -> bool {
             refresh(mut s)
         }
         else if kind == "thread.cleared" {
+            if s.call.stage=="turn" {let _=call_finish(mut s,"")}
             clear_history(mut s)
             refresh(mut s)
             rpc(mut s, "list", "spaces/list", "")

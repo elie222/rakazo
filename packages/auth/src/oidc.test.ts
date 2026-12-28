@@ -844,7 +844,7 @@ describe("OIDC callbacks", () => {
     });
     expect(owner.status).toBe(200);
   });
-  // compat-shim(after v0.45.0): mobile builds that send no challenge.
+  // compat-shim(after v0.46.0): mobile builds that send no challenge.
   it("hands the native browser callback to Expo with a valid bearer session", async () => {
     setup();
     const context = await auth.$context;
