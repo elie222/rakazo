@@ -172,9 +172,9 @@ function button(label: string) {
 const sent = (method: string) => mocks.rpc.mock.calls.filter(([name]) => name === method);
 
 it.each([
-  ["de-DE", 1234.5, "1.234,50\u00a0$"],
-  ["en-US", 1234.5, "$1,234.50"],
-  ["de-DE", undefined, "0,00\u00a0$"],
+  ["de-DE", 1234.5, "123.450 credits"],
+  ["en-US", 1234.5, "123,450 credits"],
+  ["de-DE", undefined, "0 credits"],
 ])("formats available credits in %s for %s", async (locale, balanceUsd, amount) => {
   mocks.locale = locale;
   mocks.rpc.mockImplementation(async (method: string) => {

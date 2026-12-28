@@ -178,7 +178,7 @@ async function walkthrough(page: Page, dir: string) {
     await shot("03-new-bot");
     await page.getByRole("textbox", { name: "Name" }).fill("Piper");
     await click("Shape 2");
-    await click("Color #1CC3B0");
+    await click("Cyber Cyan");
     await shot("04-piper");
     if (theme === "Light") await click("Cancel");
   }
