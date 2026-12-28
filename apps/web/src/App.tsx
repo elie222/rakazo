@@ -13,6 +13,7 @@ import {
 } from "@rakazo/contracts";
 import { analyticsScreen } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
+import { useQuery } from "@tanstack/react-query";
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 import { LoadingState } from "./components/ai/primitives";
@@ -50,8 +51,9 @@ import { analyticsSurface } from "./lib/platform/desktop";
 import { identifyMonitoringUser } from "./lib/platform/monitoring";
 import { markAfterPaint, markOnce } from "./lib/platform/performance";
 import { lazyComponent } from "./lib/platform/preload-recovery";
+import { collectionsRailPreference } from "./lib/preferences/collections-rail-pref";
 import { remoteImagesPreference } from "./lib/preferences/remote-images-preference";
-import { QueryUserProvider, setQueryUser } from "./lib/query/query";
+import { QueryUserProvider, setQueryUser, useSpaceQueries } from "./lib/query/query";
 import { rpc } from "./lib/query/rpc";
 import { useWorkspaceApps } from "./lib/use-lab";
 import { IntegrationCallbackPage } from "./pages/integrations/IntegrationCallback";
@@ -110,8 +112,8 @@ const NotFoundPage = lazyComponent(() =>
 const ArtifactsPage = lazyComponent(() =>
   import("./pages/space/Artifacts").then((module) => module.ArtifactsPage),
 );
-const BoardPage = lazyComponent(() =>
-  import("./pages/space/Board").then((module) => module.BoardPage),
+const DashboardPage = lazyComponent(() =>
+  import("./pages/space/Dashboard").then((module) => module.DashboardPage),
 );
 const CalendarPage = lazyComponent(() =>
   import("./pages/space/Calendar").then((module) => module.CalendarPage),
@@ -203,16 +205,31 @@ export function App() {
   );
 }
 
+function WorkspaceAppRailLayout() {
+  const { pathname } = useLocation();
+  const collectionsRail = collectionsRailPreference.use();
+  const spaceQueries = useSpaceQueries();
+  const collectionsQuery = useQuery({
+    ...spaceQueries.collections.list.queryOptions({ input: {} }),
+    enabled: collectionsRail === "auto",
+  });
+  const showCollectionsInRail =
+    collectionsRail === "show" ||
+    (collectionsRail === "auto" &&
+      ((collectionsQuery.data?.length ?? 0) > 0 || pathname.startsWith("/app/collections")));
+  const workspaceApps = useWorkspaceApps(showCollectionsInRail);
+  return <AppRailLayout apps={workspaceApps} />;
+}
+
 function SessionApp() {
   const [searchParams] = useSearchParams();
   const next = signInNext(searchParams.get("next"));
-  const workspaceApps = useWorkspaceApps();
-  const mailEnabled = workspaceApps.some((app) => app.id === "mail");
-  const calendarEnabled = workspaceApps.some((app) => app.id === "calendar");
-  const boardEnabled = workspaceApps.some((app) => app.id === "board");
-  const collectionsEnabled = workspaceApps.some((app) => app.id === "collections");
   const session = authClient.useSession();
   const { pathname, search } = useLocation();
+  const workspaceApps = useWorkspaceApps();
+  const dashboardEnabled = workspaceApps.some((app) => app.id === "dashboard");
+  const mailEnabled = workspaceApps.some((app) => app.id === "mail");
+  const calendarEnabled = workspaceApps.some((app) => app.id === "calendar");
   const screen =
     shellOverlayAnalyticsScreen(readShellOverlay(searchParams)) ?? analyticsScreen(pathname);
   const analyticsUserId = session.data?.user.id;
@@ -239,6 +256,7 @@ function SessionApp() {
   const gate = sessionGate(session);
   useLayoutEffect(() => {
     if (gate !== "authenticated" && gate !== "anonymous") return;
+    setQueryUser(analyticsUserId ?? null);
     syncWebLogoAvatarIdentity(analyticsUserId ?? null);
     syncCallIdentity(analyticsUserId ?? null);
     syncLogOutFailure(gate === "authenticated");
@@ -247,9 +265,6 @@ function SessionApp() {
       if (sessionCreatedAt) releaseSsoAutoStart(new Date(sessionCreatedAt));
     }
   }, [gate, analyticsUserId, sessionCreatedAt]);
-  useEffect(() => {
-    if (gate === "authenticated" || gate === "anonymous") setQueryUser(analyticsUserId ?? null);
-  }, [gate, analyticsUserId]);
   const [holdingUnreachable, setHoldingUnreachable] = useState(false);
   const nextHolding = holdUnreachableGate(gate, holdingUnreachable);
   if (nextHolding !== holdingUnreachable) setHoldingUnreachable(nextHolding);
@@ -548,10 +563,13 @@ function SessionApp() {
                   )
                 }
               >
-                <Route element={<AppRailLayout apps={workspaceApps} />}>
+                <Route element={<WorkspaceAppRailLayout />}>
                   <Route path="/app" element={<ShellPage />} />
                   <Route path="/app/g/:groupId" element={<ShellPage />} />
                   <Route path="/app/:botId" element={<ShellPage />} />
+                  {dashboardEnabled ? (
+                    <Route path="/app/dashboard" element={<DashboardPage />} />
+                  ) : null}
                   {mailEnabled ? (
                     <Route element={<CallLayout />}>
                       <Route path="/app/mail" element={<MailPage />} />
@@ -562,17 +580,11 @@ function SessionApp() {
                       <Route path="/app/calendar" element={<CalendarPage />} />
                     </Route>
                   ) : null}
-                  {boardEnabled ? (
-                    <Route element={<CallLayout />}>
-                      <Route path="/app/board" element={<BoardPage />} />
-                    </Route>
-                  ) : null}
-                  {collectionsEnabled ? (
-                    <Route element={<CallLayout />}>
-                      <Route path="/app/collections" element={<CollectionsPage />} />
-                      <Route path="/app/collections/:collectionId" element={<CollectionsPage />} />
-                    </Route>
-                  ) : null}
+                  <Route path="/app/board" element={<Navigate to="/app/collections" replace />} />
+                  <Route element={<CallLayout />}>
+                    <Route path="/app/collections" element={<CollectionsPage />} />
+                    <Route path="/app/collections/:collectionId" element={<CollectionsPage />} />
+                  </Route>
                 </Route>
                 <Route element={<CallLayout />}>
                   <Route path="/onboarding/:step?" element={<OnboardingPage />} />
@@ -631,6 +643,8 @@ function DefaultAuthRedirect({
  */
 function SessionUnavailable({ refetch }: { refetch: () => Promise<void> }) {
   const { t } = useLingui();
+  const [prolonged, setProlonged] = useState(false);
+  useTimeout(() => setProlonged(true), 45_000);
   // Each retry is a new object, so a lookup that answers after Retry now cannot advance it.
   const [retry, setRetry] = useState({ attempt: 0, delay: sessionRetryDelayMs(0) });
   useTimeout(
@@ -652,9 +666,11 @@ function SessionUnavailable({ refetch }: { refetch: () => Promise<void> }) {
     <div className="grid h-full place-items-center bg-background px-6 text-center">
       <div className="flex flex-col items-center">
         <LoadingState label={t`Reconnecting`} />
-        <p className="mt-3 text-body text-muted-foreground/80">
-          <Trans>Can&apos;t reach the server.</Trans>
-        </p>
+        {prolonged && (
+          <p className="mt-3 text-body text-muted-foreground/80">
+            <Trans>Can&apos;t reach the server.</Trans>
+          </p>
+        )}
         <div className="mt-4">
           <Button variant="secondary" onClick={() => setRetry({ attempt: 0, delay: 0 })}>
             <Trans>Retry now</Trans>

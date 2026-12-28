@@ -18,7 +18,7 @@ import {
 } from "./shared-attachments.ts";
 
 type Draft = Result<"composerDraft">;
-type Saved = Omit<Draft, "visit">;
+type Saved = Omit<Draft, "visit"> & { side?: { parent: string; anchor: string; id: string } };
 
 /**
  * Where unsent words and the bots they picked wait, one per chat. Incoming share copies
@@ -113,6 +113,11 @@ async function readDrafts(storage: Storage, recoverAttachments = true): Promise<
                 {
                   ...EMPTY,
                   text: saved.text,
+                  ...(typeof saved.side?.parent === "string" &&
+                  typeof saved.side.anchor === "string" &&
+                  typeof saved.side.id === "string"
+                    ? { side: saved.side }
+                    : {}),
                   sharedRevision:
                     typeof saved.sharedRevision === "number" &&
                     Number.isSafeInteger(saved.sharedRevision) &&
@@ -291,6 +296,7 @@ async function writeDraftBatch(
               mentioned,
               mentionedNames,
               sharedRevision,
+              ...(draft.side ? { side: draft.side } : {}),
               ...(pageId ? { pageId, pageTitle } : {}),
               ...(quotes.length ? { quotes } : {}),
               ...(sharedFiles.length ? { sharedFiles } : {}),
@@ -558,6 +564,17 @@ export async function addShareToDraft(
   }
 }
 
+// The server lists a side chat only after its first send. Until then the saved draft
+// carries its own return path, scoped to the parent thread and bot.
+export async function draftSideChats(storage: Storage, botId: string, parent: string) {
+  const local = await loaded(storage);
+  return [...local.drafts].flatMap(([key, { side }]) =>
+    side && side.parent === parent && key === chatKey(`side:${side.id}`, botId)
+      ? [{ id: side.id, messageId: side.anchor, question: "Draft" }]
+      : [],
+  );
+}
+
 export const draftSources: Pick<Sources, "composerDraft" | "keepDraft"> = {
   // `visit` counts the chats the composer has shown, so each opening reads the draft afresh.
   composerDraft: async ([kind, id, visit, multipleWindows], store, storage) => {
@@ -593,7 +610,8 @@ export const draftSources: Pick<Sources, "composerDraft" | "keepDraft"> = {
         }
       }
     }
-    return { visit, ...(local.drafts.get(key) ?? EMPTY) };
+    const { side: _side, ...draft } = local.drafts.get(key) ?? EMPTY;
+    return { visit, ...draft };
   },
 
   keepDraft: (
@@ -610,6 +628,8 @@ export const draftSources: Pick<Sources, "composerDraft" | "keepDraft"> = {
       pageTitle,
       quotes,
       sharedRevision,
+      parent,
+      anchor,
     ],
     _store,
     storage,
@@ -625,6 +645,9 @@ export const draftSources: Pick<Sources, "composerDraft" | "keepDraft"> = {
         all.delete(key);
       else
         all.set(key, {
+          ...(parent && anchor && kind.startsWith("side:")
+            ? { side: { parent, anchor, id: kind.slice(5) } }
+            : {}),
           text,
           mentioned,
           mentionedNames,

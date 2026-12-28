@@ -159,7 +159,7 @@ async function render(props: Partial<React.ComponentProps<typeof SettingsOverlay
             timezone={null}
             onTimezoneChange={async () => undefined}
             labs={[]}
-            labsAvailable={["board"]}
+            labsAvailable={["calendar"]}
             onLabToggle={async () => undefined}
             onClose={() => undefined}
             section="general"
@@ -355,7 +355,7 @@ it("hides Labs when the deployment turns every feature on", async () => {
   try {
     expect(container.querySelector('[data-testid="settings-nav-labs"]')).toBeNull();
     expect(shown()).toBe("general");
-    await rerender({ section: "labs", labsAvailable: ["board"] });
+    await rerender({ section: "labs", labsAvailable: ["calendar"] });
     expect(container.querySelector('[data-testid="settings-nav-labs"]')).not.toBeNull();
     expect(shown()).toBe("labs");
   } finally {
@@ -487,14 +487,14 @@ it("moves focus to the matching setting after its page mounts", async () => {
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
         input,
-        "kanban",
+        "calendar",
       );
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => container.querySelector<HTMLButtonElement>("nav button")!.click());
     expect(onSectionChange).toHaveBeenCalledWith("labs");
     await rerender({ section: "labs" });
-    const toggle = container.querySelector('[data-testid="lab-board-toggle"]');
+    const toggle = container.querySelector('[data-testid="lab-calendar-toggle"]');
     expect(toggle).not.toBeNull();
     expect(document.activeElement).toBe(toggle);
   } finally {

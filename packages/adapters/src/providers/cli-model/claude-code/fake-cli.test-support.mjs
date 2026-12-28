@@ -1,6 +1,5 @@
 // A stand-in for the `claude` CLI that speaks its stream-json protocol, for offline tests.
 // Usage: node fake-cli.test-support.mjs <scenario> <record file> ...cli args
-import { spawn } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,16 +37,17 @@ async function inventory() {
   const at = args.indexOf("--mcp-config");
   if (at < 0) return { tools: [] };
   const server = JSON.parse(readFileSync(args[at + 1], "utf8")).mcpServers.rakazo;
-  const child = spawn(server.command, server.args, { stdio: ["pipe", "pipe", "inherit"] });
-  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   const request = async (id, method, params) => {
-    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
-    return JSON.parse((await lines.next()).value);
+    const response = await fetch(server.url, {
+      method: "POST",
+      headers: { ...server.headers, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+    });
+    return response.json();
   };
   const init = await request(1, "initialize", { protocolVersion: "2025-06-18" });
   const { result } = await request(2, "tools/list", {});
   const call = await request(3, "tools/call", { name: result.tools[0]?.name, arguments: {} });
-  child.kill();
   return { init: init.result, tools: result.tools, call: call.result };
 }
 

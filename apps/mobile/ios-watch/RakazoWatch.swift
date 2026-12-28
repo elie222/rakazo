@@ -158,7 +158,9 @@ private struct WatchChats: View {
   private func startCall(_ bot: WatchShelfChat) {
     call?.hangUp()
     closeCall()
-    let call = WatchCall(bot: bot, access: connection.callAccess, file: connection.file)
+    let call = WatchCall(
+      bot: bot, identity: connection.callIdentity, access: connection.callAccess,
+      file: connection.file)
     self.call = call
     Task { await call.start() }
   }

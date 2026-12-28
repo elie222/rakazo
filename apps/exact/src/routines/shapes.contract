@@ -80,6 +80,7 @@ shape RoutineWatchDraft
   paths: string
   command: string
   url: string
+  variant: string
   tool: string
   args: string
   track: string

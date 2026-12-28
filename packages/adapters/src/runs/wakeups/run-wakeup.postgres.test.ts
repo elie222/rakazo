@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import type { BackgroundJobHandlers, JobPublisher, JobQueueOrder } from "@rakazo/adapter-kit";
 import { runContinueJob } from "@rakazo/adapter-kit";
 import { stuckWorkStatusMessage } from "@rakazo/core";
+import { modelGraph } from "@rakazo/core/node/test-model";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -24,6 +25,7 @@ import {
   claimRun,
   requeueComputerRun,
   requeueInterruptedRun,
+  retryRunSetup,
   startNextWaitingRun,
 } from "../lifecycle/run-lifecycle.js";
 import { RunJobPublisher, RunStarter, RunWorkerHost } from "./run-wakeup.js";
@@ -66,16 +68,13 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
     } = {},
   ) {
     const { userId, spaceId, botId, threadId } = identity;
-    const task = await system.task.create({
-      data: { userId, spaceId, botId, threadId, prompt: "fixture", status: "queued" },
-    });
     return system.run.create({
       data: {
         userId,
         spaceId,
         botId,
         threadId,
-        taskId: task.id,
+        prompt: "fixture",
         trigger: "user",
         status: "queued",
         ...data,
@@ -638,6 +637,90 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
       await wait(() => expect(entered).toContain(waiting.id));
     } finally {
       await host.stop();
+    }
+  });
+
+  it("releases the lease only when the setup failure is recorded", async () => {
+    const run = await createRun();
+    const enqueue = vi.fn(async () => undefined);
+    const deps = { prisma: system, jobs: { enqueue } } as unknown as ExecutorDeps;
+    const workerId = "worker";
+    const { fence } = (await claimRun(deps, run, workerId))!;
+    const attempt = await system.attempt.create({
+      data: { runId: run.id, fence, status: "running" },
+    });
+    const retry = (id: string) =>
+      retryRunSetup(
+        deps,
+        run,
+        { id, workerId, fence },
+        {
+          dispatchHandedOff: true,
+          heldForTakeover: false,
+          leaseValid: true,
+          resumeCheckpoint: null,
+          secrets: [],
+        },
+        new Error("fixture failure"),
+      );
+    const read = () => system.run.findUniqueOrThrow({ where: { id: run.id } });
+    await expect(retry("missing")).rejects.toMatchObject({ code: "P2025" });
+    await expect(read()).resolves.toMatchObject({
+      status: "running",
+      leaseOwner: workerId,
+      leaseFence: fence,
+    });
+    expect(enqueue).not.toHaveBeenCalled();
+    await retry(attempt.id);
+    await expect(read()).resolves.toMatchObject({ status: "queued", leaseOwner: null });
+    await expect(
+      system.attempt.findUniqueOrThrow({ where: { id: attempt.id } }),
+    ).resolves.toMatchObject({
+      status: "setup_failed",
+      finishedAt: expect.any(Date),
+      error: expect.any(String),
+    });
+    expect(enqueue).toHaveBeenCalledOnce();
+  });
+
+  it("fences both stale writes after takeover (NoStaleFinalize, NoStaleRequeue)", async () => {
+    const { initial, follow } = await modelGraph("run-lease");
+    const first = follow(initial(), "ClaimRun(1)", "PromoteToRunning(1)");
+    const takeover = follow(first, "ExpireLease", "ClaimRun(2)", "PromoteToRunning(2)");
+    const deps = { prisma: system, jobs: { enqueue: vi.fn() } } as unknown as ExecutorDeps;
+    for (const action of ["FinalizeRun(1)", "ShutdownRequeue(1)"]) {
+      const run = await createRun();
+      const lease = await claimRun(deps, run, "1");
+      expect(lease?.fence).toBe(first.state.leaseFence);
+      const attempt = await system.attempt.create({
+        data: { runId: run.id, fence: lease!.fence, status: "running" },
+      });
+      const expired = await system.run.update({
+        where: { id: run.id },
+        data: { leaseExpiresAt: new Date(0) },
+      });
+      const next = await claimRun(deps, expired, "2");
+      expect(next?.fence).toBe(takeover.state.leaseFence);
+      const expected = follow(takeover, action).state;
+      const result =
+        action === "FinalizeRun(1)"
+          ? await finalizeRun(system, {
+              ...identity,
+              runId: run.id,
+              taskId: run.taskId,
+              attemptId: attempt.id,
+              leaseOwner: "1",
+              leaseFence: lease!.fence,
+              outcome: "completed",
+              blocks: [],
+            })
+          : await requeueInterruptedRun(deps, run.id, "1", lease!.fence);
+      expect(result, action).toBe(false);
+      expect(await system.run.findUniqueOrThrow({ where: { id: run.id } }), action).toMatchObject({
+        status: expected.status,
+        leaseOwner: String(expected.leaseOwner),
+        leaseFence: expected.leaseFence,
+      });
     }
   });
 

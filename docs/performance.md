@@ -77,6 +77,13 @@ Switching back to a cached chat has a 100 ms budget. Typing and resizing each ha
 GitHub-hosted Ubuntu runner, writes the table to the job summary, and keeps the JSON report as an
 artifact. Desktop and mobile are not on the scorecard yet.
 
+To test web or desktop locally against a simulated slow backend (e.g. 1 s RTT on every `/rpc` and
+`/api` call while keeping live streams open):
+
+```sh
+RAKAZO_DEV_API_DELAY_MS=1000 pnpm dev
+```
+
 ## Mobile
 
 `pnpm perf:mobile-stack` starts a disposable Postgres and the offline local API, then seeds a paid

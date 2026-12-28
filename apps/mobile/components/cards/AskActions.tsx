@@ -1,13 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
+import type { CardAnswer } from "@rakazo/contracts";
 import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
 import {
   approvalMenuAnswers,
   askOptionLetter,
+  askSelection,
   inlineCustomAskAnswer,
   resolveAskChoice,
+  toggleAskChoice,
 } from "@rakazo/core";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
-import { typeScale } from "@rakazo/ui-tokens";
+import { mobileRadius, typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
 import type { ViewProps } from "react-native";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, TextInput, View } from "react-native";
@@ -32,6 +35,9 @@ export function AskActions({
   emailEnvelope,
   disabled,
   selectedAnswer,
+  multiple,
+  selectedIds,
+  otherAnswer,
   answerIsSeparate,
   onAnswer,
   accessibilityActions,
@@ -45,8 +51,11 @@ export function AskActions({
   emailEnvelope?: boolean;
   disabled?: boolean;
   selectedAnswer?: string;
+  multiple?: boolean;
+  selectedIds?: string[];
+  otherAnswer?: string;
   answerIsSeparate?: boolean;
-  onAnswer: (answer: string) => Promise<void>;
+  onAnswer: (answer: CardAnswer["answer"]) => Promise<void>;
   accessibilityActions?: ViewProps["accessibilityActions"];
   onAccessibilityAction?: ViewProps["onAccessibilityAction"];
 }) {
@@ -57,15 +66,19 @@ export function AskActions({
   const [draft, setDraft] = useState(instructions ?? "");
   const [customOpen, setCustomOpen] = useState(false);
   const [customDraft, setCustomDraft] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
+  const selection = askSelection(picked, customOpen ? customDraft : undefined);
   const submitting = pendingAction !== null;
   const optionQuestion = !approval && instructions === undefined && actions.length > 0;
+  const choosing = optionQuestion && multiple && !disabled && selectedAnswer === undefined;
   const chosenOption =
     optionQuestion && selectedAnswer !== undefined
       ? resolveAskChoice(selectedAnswer, actions)
       : undefined;
-  const customAnswer = optionQuestion
-    ? inlineCustomAskAnswer(selectedAnswer, actions, answerIsSeparate)
-    : undefined;
+  const customAnswer =
+    optionQuestion && !selectedIds
+      ? inlineCustomAskAnswer(selectedAnswer, actions, answerIsSeparate)
+      : undefined;
   const customLetter = askOptionLetter(actions.length);
   // An approval's answers stack at one width; a phone has no room for three in a row.
   const stacked = approval && !routineUpdate && !emailEnvelope && instructions === undefined;
@@ -83,9 +96,9 @@ export function AskActions({
 
   const inlineActions = displayActions.filter((action) => !menuAnswers.includes(action.id));
 
-  async function submit(answer: string) {
+  async function submit(answer: CardAnswer["answer"]) {
     if (disabled || submitting) return;
-    setPendingAction(answer);
+    setPendingAction(typeof answer === "string" ? answer : "");
     try {
       await onAnswer(answer);
     } catch (error) {
@@ -164,14 +177,16 @@ export function AskActions({
               />
             );
           // A question's options read as a list of answers, not a stack of call-to-action pills.
-          const chosen = chosenOption?.id === action.id;
+          const chosen = choosing
+            ? picked.includes(action.id)
+            : (selectedIds?.includes(action.id) ?? chosenOption?.id === action.id);
           // An answered question keeps only the chosen option (or inline custom answer); one closed without a choice keeps all, dimmed.
-          if (customAnswer || (chosenOption && !chosen)) return null;
+          if (customAnswer || ((selectedIds || chosenOption) && !chosen)) return null;
           const inactive = disabled || submitting;
           return (
             <AskOptionRow
               key={action.id}
-              letter={askOptionLetter(actions.indexOf(action))}
+              letter={multiple ? undefined : askOptionLetter(actions.indexOf(action))}
               label={label}
               selected={chosen}
               muted={Boolean(disabled && !chosen)}
@@ -179,12 +194,19 @@ export function AskActions({
               disabled={inactive}
               accessibilityState={{
                 disabled: inactive,
-                // Options carry a selection state only once the question has an answer.
-                ...(selectedAnswer === undefined ? {} : { selected: chosen }),
+                ...(multiple
+                  ? { checked: chosen }
+                  : selectedAnswer !== undefined
+                    ? { selected: chosen }
+                    : {}),
               }}
               accessibilityActions={accessibilityActions}
               onAccessibilityAction={onAccessibilityAction}
-              onPress={() => void submit(action.id)}
+              onPress={() =>
+                choosing
+                  ? setPicked((ids) => toggleAskChoice(ids, action.id))
+                  : void submit(action.id)
+              }
               trailing={
                 pendingAction === action.id ? (
                   <ActivityIndicator size="small" color={tokens.mutedForeground} />
@@ -193,8 +215,56 @@ export function AskActions({
             />
           );
         })}
-        {customAnswer ? (
-          <AskOptionRow letter={customLetter} label={customAnswer} selected />
+        {otherAnswer ? (
+          <AskOptionRow label={otherAnswer} selected />
+        ) : choosing ? (
+          <>
+            <AskOptionRow
+              label={t`Something else`}
+              selected={customOpen}
+              disabled={submitting}
+              accessibilityState={{ checked: customOpen, disabled: submitting }}
+              onPress={() => setCustomOpen((open) => !open)}
+            />
+            {customOpen ? (
+              <TextInput
+                autoFocus
+                accessibilityLabel={t`Your answer`}
+                placeholder={t`Your answer`}
+                placeholderTextColor={tokens.mutedForeground}
+                value={customDraft}
+                onChangeText={setCustomDraft}
+                editable={!submitting}
+                returnKeyType="send"
+                onSubmitEditing={() => {
+                  if (selection) void submit(selection);
+                }}
+                style={[
+                  typeScale.body,
+                  {
+                    borderRadius: mobileRadius.input,
+                    color: tokens.foreground,
+                    backgroundColor: native.fill,
+                    padding: 12,
+                  },
+                ]}
+              />
+            ) : null}
+            <NativeActionButton
+              label={t`Send`}
+              prominence="primary"
+              fill
+              disabled={submitting || !selection}
+              busy={submitting}
+              onPress={() => selection && void submit(selection)}
+            />
+          </>
+        ) : customAnswer ? (
+          <AskOptionRow
+            letter={multiple ? undefined : customLetter}
+            label={customAnswer}
+            selected
+          />
         ) : optionQuestion && !disabled && selectedAnswer === undefined ? (
           customOpen ? (
             <AskOptionRow

@@ -1,0 +1,163 @@
+namespace bloodbot
+
+priv fn approval_options(s: State) -> std.json.Value {
+    let review=s.settings.review
+    let mode=field(review,"mode")
+    let away=field(review,"awayMode")
+    let available=get(review,"checkerAvailable").encode()
+    get(s.approval_modes,"$mode:$away:$available")
+}
+
+priv fn approval_action(mut s: State, key: str, data: std.json.Value) -> bool {
+    if key=="pref:review" || (!s.settings.editor.pending.is_empty() && key==s.settings.editor.pending) {
+        if key=="pref:review" && !s.settings.editor.pending.is_empty() {return false}
+        s.settings.editor.pending=""
+        if key.starts_with("pref:rule:") {
+            s.settings.editor=SettingsEditor {}
+            rpc(mut s,"pref:Approvals","approvalRules/list",r#""scope":"account""#)
+        } else {s.settings.review=data.clone()}
+        return true
+    }
+    if !s.settings.editor.pending.is_empty() {return false}
+    if !key.starts_with("approval-mode:") {return approval_rule_action(mut s,key)}
+    let options=approval_options(s)
+    for prop in ["mode","awayMode"] {
+        let choices=get(options,if prop=="mode" {"choices"} else {"awayChoices"})
+        for i in 0..choices.len() {
+            let entry=choices.at(i) ?? .Null
+            let next=field(entry,prop)
+            if key!="approval-mode:$prop:$next" || next==field(options,prop) {continue}
+            let args="\"scope\":\"account\",\"awayMode\":${get(entry,"awayMode").encode()}"
+            if prop=="mode" {args.push(",\"mode\":${quote(next)}")}
+            editor_request(mut s,"mode","autoReview/set",args)
+            return true
+        }
+    }
+    false
+}
+
+priv fn approval_view(mut v: ui.View<Msg>, s: State, t: Theme) {
+    let options=approval_options(s)
+    if options.is_null() {return}
+    let group=settings_group(mut v,t,"Account")
+    for prop in ["mode","awayMode"] {
+        let main=prop=="mode"
+        let choices=get(options,if main {"choices"} else {"awayChoices"})
+        if choices.len()==0 {continue}
+        if !main {settings_line(mut v,t,"line")}
+        let row=settings_row(mut v,t,if main {"Mode"} else {"When you’re away"})
+        let segment=v.open_row("choices",ui.Box { w:.Hug, h:.Fixed(40.0), pad:ui.Insets.all(4.0), gap:4.0, style:fill(mut v,t.raised,12.0) })
+        for i in 0..choices.len() {
+            let mode=field(choices.at(i) ?? .Null,prop)
+            let label=if mode=="never" {"Never ask"} else if mode=="auto" {"Auto"} else {"Ask"}
+            choice(mut v,t,"approval-mode:$prop:$mode",label,mode==field(options,prop),s.dark)
+        }
+        v.end(move segment)
+        v.end(move row)
+    }
+    v.end(move group)
+    let row=v.open_row("rules",ui.Box {align:.Center})
+    text(mut v,"heading","Rules",16.0,1,t.ink)
+    v.space()
+    icon(mut v,t,"approval-add","Add rule","plus",false)
+    v.end(move row)
+}
+
+priv fn rule_tool(s: State, item: std.json.Value) -> std.json.Value {
+    if field(item,"matchKind")=="tool" {
+        let name=field(item,"matchValue").lower()
+        for i in 0..s.builtin_tools.len() {
+            let tool=s.builtin_tools.at(i) ?? .Null
+            if field(tool,"name")==name {return tool.clone()}
+        }
+    }
+    .Null
+}
+
+priv fn rule_label(s: State, item: std.json.Value) -> str {
+    let kind=field(item,"matchKind")
+    let value=field(item,"matchValue")
+    if kind=="site" {return value}
+    if kind=="command" {return "Shell · $value"}
+    if kind=="connector" {return "Connector"}
+    let tool=rule_tool(s,item)
+    if !tool.is_null() {return field(tool,"label")}
+    "Tool"
+}
+
+priv fn current_tool_rule(s: State, name: str) -> std.json.Value {
+    let list=s.settings.details
+    for i in 0..list.len() {
+        let item=list.at(i) ?? .Null
+        if field(item,"matchKind")=="tool" && field(item,"matchValue").lower()==name {return item.clone()}
+    }
+    .Null
+}
+
+priv fn approval_rule_action(mut s: State, key: str) -> bool {
+    if key=="editor-close" || key=="approval-add" {
+        s.settings.editor=SettingsEditor {open:key=="approval-add"}
+        s.settings.error=""
+        return true
+    }
+    if !key.starts_with("approval-rule:") || s.settings.review.is_null() {return false}
+    let parts=key.split(":")
+    if parts.len()!=3 {return false}
+    let effect=parts[1]
+    let name=parts[2]
+    let rule=current_tool_rule(s,name)
+    if rule.is_null()!=s.settings.editor.open {return false}
+    let tool=for i in 0..s.builtin_tools.len() {
+        let candidate=s.builtin_tools.at(i) ?? .Null
+        if field(candidate,"name")==name {break candidate.clone()}
+    } else {return false}
+    if effect=="default" && !rule.is_null() {
+        editor_request(mut s,"rule","approvalRules/remove","\"scope\":\"account\",\"id\":${get(rule,"id").encode()}")
+    } else {
+        if effect!="always_allow" && effect!="require_approval" && effect!="deny" {return false}
+        if effect=="always_allow" && !(get(tool,"canAllow").as_bool() ?? false) {return false}
+        if effect==field(rule,"effect") || !app_permission_enabled(s.settings.review,effect) {return false}
+        editor_request(mut s,"rule","approvalRules/set","\"scope\":\"account\",\"matchKind\":\"tool\",\"matchValue\":${quote(name)},\"effect\":${quote(effect)}")
+    }
+    true
+}
+
+priv fn approval_rule_picker(mut v: ui.View<Msg>, s: State, t: Theme) {
+    let row=v.open_row("heading",ui.Box {gap:8.0,align:.Center})
+    icon(mut v,t,"editor-close","Back","chevron.left",false)
+    let ask=app_permission_enabled(s.settings.review,"require_approval")
+    text(mut v,"title",if ask {"Always ask before using"} else {"Block a tool"},15.0,1,t.ink)
+    v.end(move row)
+    let effect=if ask {"require_approval"} else {"deny"}
+    for i in 0..s.builtin_tools.len() {
+        let tool=s.builtin_tools.at(i) ?? .Null
+        let name=field(tool,"name")
+        if !current_tool_rule(s,name).is_null() {continue}
+        inspector_row(mut v,t,"approval-rule:$effect:$name",field(tool,"label"))
+    }
+}
+
+priv fn approval_rule_row(mut v: ui.View<Msg>, s: State, t: Theme, item: std.json.Value) {
+    let selected=field(item,"effect")
+    let tool=rule_tool(s,item)
+    if tool.is_null() {
+        setting_info(mut v,t,elide(mut v,rule_label(s,item),v.width()-530.0,14.0),if selected=="deny" {"Block"} else if selected=="always_allow" {"Allow"} else {"Ask"})
+        return
+    }
+    let name=field(tool,"name")
+    let row=settings_row(mut v,t,elide(mut v,field(tool,"label"),std.num.min(280.0,v.width()-680.0),14.0))
+    let options=v.open_row("choices",ui.Box {w:.Hug,h:.Fixed(38.0),pad:ui.Insets.all(3.0),style:fill(mut v,t.raised,12.0)})
+    for effect in ["default","always_allow","require_approval","deny"] {
+        if effect!=selected && !app_permission_enabled(s.settings.review,effect) {continue}
+        if effect=="always_allow" && !(get(tool,"canAllow").as_bool() ?? false) {continue}
+        let label=match effect {
+            "default" => "Default"
+            "always_allow" => "Allow"
+            "require_approval" => "Ask"
+            _ => "Block"
+        }
+        choice(mut v,t,"approval-rule:$effect:$name",label,effect==selected,s.dark)
+    }
+    v.end(move options)
+    v.end(move row)
+}

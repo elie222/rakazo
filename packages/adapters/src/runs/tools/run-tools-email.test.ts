@@ -1,8 +1,4 @@
-import {
-  toolRequiresApproval,
-  toolRequiresExplicitApproval,
-  toolResultTaintsRun,
-} from "@rakazo/core";
+import { toolRequiresApproval, toolRequiresExplicitApproval } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import { botEmailInstruction } from "../assembly/run-instructions.prompt.js";
 import { selectBuiltinToolsForRun } from "./run-tool-selection.js";
@@ -364,7 +360,6 @@ describe("read_email", () => {
     expect(names(true)).toContain("read_email");
     expect(names(false)).not.toContain("read_email");
     // What it returns is someone else's mail, so the run counts as having read outside content.
-    expect(toolResultTaintsRun("read_email")).toBe(true);
   });
 });
 
@@ -411,7 +406,6 @@ describe("delete_email", () => {
     expect(names(true)).toContain("delete_email");
     expect(names(false)).not.toContain("delete_email");
     expect(toolRequiresApproval("delete_email", false)).toBe(true);
-    expect(toolResultTaintsRun("delete_email")).toBe(false);
   });
 });
 
@@ -559,9 +553,9 @@ describe("claim_email_address", () => {
     expect(names({ trigger: "user", emailClaimable: true })).toContain("read_email");
     expect(names({ trigger: "user", emailClaimable: true })).toContain("send_email");
     expect(names({ trigger: "webhook", emailClaimable: true })).not.toContain("read_email");
-    expect(toolRequiresExplicitApproval("claim_email_address")).toBe(true);
+    expect(toolRequiresApproval("claim_email_address", false)).toBe(true);
+    expect(toolRequiresExplicitApproval("claim_email_address")).toBe(false);
     // Its result is the bot's own address, so a later preference change in the run still works.
-    expect(toolResultTaintsRun("claim_email_address")).toBe(false);
   });
 });
 
@@ -579,6 +573,7 @@ describe("send_email", () => {
       ownerEmail?: string;
       dailyLimit?: number;
       repliesEnabled?: boolean;
+      ownerApprovals?: boolean;
       allowedRecipients?: string[];
       verified?: boolean;
       deactivated?: boolean;
@@ -627,6 +622,7 @@ describe("send_email", () => {
         deactivatedAt: options.deactivated ? new Date() : null,
         botEmailDailyLimit: options.dailyLimit ?? 10,
         botEmailRepliesEnabled: options.repliesEnabled ?? false,
+        botEmailOwnerApprovals: options.ownerApprovals ?? false,
         botEmailAllowedRecipients: options.allowedRecipients ?? [],
       }),
     };
@@ -636,7 +632,12 @@ describe("send_email", () => {
         email: { send },
         prisma: {
           $transaction: async (fn: (tx: unknown) => unknown) =>
-            fn({ $queryRaw: async () => [], botEmailSend, user }),
+            fn({
+              $queryRaw: async () => [],
+              botEmailSend,
+              user,
+              botEmailAddress: { findUnique: async () => null },
+            }),
           botEmailSend,
           botEmailAddress: { findUnique: async () => ({ name: "scout" }) },
           botEmailMessage: {
@@ -998,8 +999,14 @@ describe("send_email", () => {
     expect(
       (await call({ to: "other@example.test", subject: "Hi", text: "Hello" }, "other-effect"))
         .error,
-    ).toContain("isn't approved");
+    ).toContain("External recipient approvals are disabled for this account");
     expect(send).toHaveBeenCalledOnce();
+    const withApprovals = sendRun({ ownerApprovals: true });
+    const blockedError = (
+      await withApprovals.call({ to: "other@example.test", subject: "Hi", text: "Hello" })
+    ).error;
+    expect(blockedError).toContain("isn't approved");
+    expect(blockedError).not.toContain("External recipient approvals are disabled");
   });
 
   it("counts CC recipients and lets the operator raise, lower, or pause the account allowance", async () => {
@@ -1070,6 +1077,5 @@ describe("send_email", () => {
     expect(names(false)).not.toContain("send_email");
     expect(toolRequiresApproval("send_email", false)).toBe(true);
     expect(toolRequiresExplicitApproval("send_email")).toBe(false);
-    expect(toolResultTaintsRun("send_email")).toBe(false);
   });
 });

@@ -38,6 +38,7 @@ function handlers(): BackgroundJobHandlers {
     "phone_call.hangup": vi.fn(async () => undefined),
     "phone_call.wake": vi.fn(async () => undefined),
     "history.compact": vi.fn(async () => undefined),
+    "memory.submit-turn": vi.fn(async () => undefined),
     "memory.retain-turn": vi.fn(async () => undefined),
     "memory.purge-history": vi.fn(async () => undefined),
     "messaging.send": vi.fn(async () => undefined),

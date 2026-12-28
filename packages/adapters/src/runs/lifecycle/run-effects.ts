@@ -207,6 +207,7 @@ export async function recordEffect(
   legacyIdempotencyKey?: string,
   consumedIds?: Set<string>,
   batchActions?: (string | ScopedBatchAction)[],
+  freshChat = false,
 ) {
   if (kind === RUN_TURN_CHECKPOINT_KIND) throw new Error("Unsupported tool effect kind");
   const existing = await deps.prisma.externalEffect.findUnique({
@@ -230,6 +231,46 @@ export async function recordEffect(
     return { duplicate: true, effect: existing };
   }
 
+  // First-lease chats can only have keys written by this executor. Always check
+  // the current key above, including retries within the same tool loop.
+  if (!freshChat) {
+    const replay = await reconcileLegacyEffect(
+      deps,
+      run,
+      kind,
+      idempotencyKey,
+      request,
+      legacyIdempotencyKey,
+      consumedIds,
+    );
+    if (replay) return replay;
+  }
+  const effect = await underRunLease(deps, run.id, (tx) =>
+    tx.externalEffect.create({
+      data: {
+        spaceId: run.spaceId,
+        runId: run.id,
+        kind,
+        idempotencyKey,
+        status: "intended",
+        request: request as never,
+        ...(batchActions ? { batchActions } : {}),
+      },
+    }),
+  );
+  consumedIds?.add(effect.id);
+  return { duplicate: false, effect };
+}
+
+async function reconcileLegacyEffect(
+  deps: ExecutorDeps,
+  run: { id: string; spaceId: string; threadId: string; botId: string },
+  kind: string,
+  idempotencyKey: string,
+  request: unknown,
+  legacyIdempotencyKey?: string,
+  consumedIds?: Set<string>,
+) {
   // Pre-fix rows used bare provider ids or scoped keys that included the
   // ephemeral model tool-call id. Same-id unique lookup still works; a restart
   // with a new id finds the row by run, tool, and request instead.
@@ -331,22 +372,6 @@ export async function recordEffect(
     });
     return { duplicate: true, effect: legacy };
   }
-
-  const effect = await underRunLease(deps, run.id, (tx) =>
-    tx.externalEffect.create({
-      data: {
-        spaceId: run.spaceId,
-        runId: run.id,
-        kind,
-        idempotencyKey,
-        status: "intended",
-        request: request as never,
-        ...(batchActions ? { batchActions } : {}),
-      },
-    }),
-  );
-  consumedIds?.add(effect.id);
-  return { duplicate: false, effect };
 }
 
 /** Move an effect to executing. A superseded attempt is refused before its tool runs. */

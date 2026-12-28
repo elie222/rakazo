@@ -682,6 +682,7 @@ describe("role-based model settings API", () => {
           "model.record_id": "secret-one",
           "model.read_purpose": "selection",
           "model.read_success": false,
+          "model.read_ms": expect.any(Number),
         });
         expect(warn).toHaveBeenCalledWith("best effort failed: read approval model default", {
           error: expect.any(SecretStoreUnavailableError),

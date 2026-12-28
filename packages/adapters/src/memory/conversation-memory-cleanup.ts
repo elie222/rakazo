@@ -1,20 +1,24 @@
-import type { AdapterContext, BackgroundJobPayloads, JobPublisher } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  BackgroundJobPayloads,
+  JobPublisher,
+  SemanticMemoryProvider,
+  SemanticMemoryPurgeHistoryRequest,
+} from "@rakazo/adapter-kit";
 import { memoryPurgeHistoryJob } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type { MemoryProviderResolver } from "./memory-provider-factory.js";
 
-/** Clear removes conversation-derived memory (summaries and learned turns) of the cleared chat's
- * generation, and again of the one before it. clearThread returns the generation from before its
- * increment, so the new chat's turns use the next one and are never purged here. Durable memories
- * remain in their Space-private containers. Failed purges retry through the existing queue when
- * a stable connection identity is available. This remains best effort: the rows are already
- * deleted, and a crash or queue outage before retry publication can leave stale memory. */
+/** clearThread returns the generation before its increment. Summary providers only need that
+ * generation and its predecessor. Conversation stores can still contain turns from every earlier
+ * generation because automatic pruning advances the cursor without erasing learned memories.
+ * Purge in pairs to bound concurrent provider requests. Never touch the new chat's generation. */
 export async function purgeClearedConversationMemory(
   deps: {
     prisma: PrismaClient;
     memoryProviders: MemoryProviderResolver;
-    jobs: Pick<JobPublisher, "enqueue">;
+    jobs: Pick<JobPublisher, "enqueue" | "enqueueManyIn" | "cancel">;
   },
   context: AdapterContext,
   target:
@@ -55,6 +59,8 @@ export async function purgeClearedConversationMemory(
     // A departing member's cleanup must not widen to the other learners in a surviving group.
     botIds = [target.botId];
   }
+  const { provider } = configuredMemory;
+  const { connectionIdentity } = provider;
   await Promise.all(
     botIds.map(async (botId) => {
       const request = {
@@ -62,44 +68,108 @@ export async function purgeClearedConversationMemory(
         threadId: target.threadId,
         generations: [Math.max(0, historyCompactionGeneration - 1), historyCompactionGeneration],
       };
+      const earlier: BackgroundJobPayloads["memory.purge-history"][] = [];
+      if (provider.conversationStorage && connectionIdentity) {
+        for (let generation = historyCompactionGeneration - 2; generation >= 0; generation -= 2) {
+          earlier.push({
+            ...request,
+            spaceId: context.spaceId,
+            userId: context.userId,
+            connectionIdentity,
+            generations: generation ? [generation - 1, generation] : [0],
+          });
+        }
+      }
+      // Persist all older pairs in one statement before the first network call. Allow one
+      // purge deadline plus margin per pair, including the newest pair that clear waits for.
+      if (earlier.length) {
+        await bestEffort(
+          "memory.purge-history backups",
+          deps.jobs.enqueueManyIn(
+            deps.prisma,
+            earlier.map((payload, index) => ({
+              ...memoryPurgeHistoryJob(payload),
+              availableAt: new Date(Date.now() + (index + 2) * 15_000),
+            })),
+          ),
+        );
+      }
       try {
-        const purged = await configuredMemory.provider.purgeHistory(request, {
+        await purgeConversation(deps.jobs, provider, request, {
           ...context,
           botId,
           operationId: `thread-clear:${target.threadId}`,
         });
-        if (!purged.ok) throw new Error(purged.error);
       } catch (error) {
         getLogger().error("semantic memory purge after thread clear failed", error);
         // Providers without a stable connection identity cannot safely retry after replacement.
-        const connectionIdentity = configuredMemory.provider.connectionIdentity;
         if (!connectionIdentity) return;
-        await deps.jobs
-          .enqueue(
+        await bestEffort(
+          "memory.purge-history retry",
+          deps.jobs.enqueue(
             memoryPurgeHistoryJob({
               ...request,
               spaceId: context.spaceId,
               userId: context.userId,
               connectionIdentity,
             }),
-          )
-          .catch((enqueueError) =>
-            getLogger().error("semantic memory purge retry could not be queued", enqueueError),
-          );
+          ),
+        );
       }
+      // Never hold the clear request open for earlier generations. Recheck the connection
+      // between pairs, just as a worker taking over after a restart would.
+      async function purgeEarlier() {
+        for (const payload of earlier) {
+          const job = memoryPurgeHistoryJob(payload);
+          try {
+            await retryConversationMemoryPurge(deps, payload);
+          } catch {
+            await bestEffort("memory.purge-history retry", deps.jobs.enqueue(job));
+            continue;
+          }
+          if (job.replaceKey)
+            await bestEffort("memory.purge-history retire", deps.jobs.cancel(job.replaceKey));
+        }
+      }
+      void bestEffort("memory.purge-history earlier generations", purgeEarlier());
     }),
   );
 }
 
+/** Extraction already in flight can recreate a document, even after a partial purge. */
+export async function purgeConversation(
+  jobs: Pick<JobPublisher, "enqueue">,
+  provider: SemanticMemoryProvider,
+  request: SemanticMemoryPurgeHistoryRequest,
+  context: AdapterContext,
+  recheck = false,
+) {
+  const result = await provider.purgeHistory(request, context);
+  if (!recheck && result.recheck && provider.connectionIdentity) {
+    await jobs.enqueue(
+      memoryPurgeHistoryJob({
+        ...request,
+        spaceId: context.spaceId,
+        userId: context.userId,
+        connectionIdentity: provider.connectionIdentity,
+        recheck: true,
+      }),
+    );
+  }
+  if (!result.ok) throw new Error(result.error);
+}
+
 /** The queue retries failures; a revoked or replaced connection must never receive the old purge. */
 export async function retryConversationMemoryPurge(
-  deps: { memoryProviders: MemoryProviderResolver },
+  deps: { memoryProviders: MemoryProviderResolver; jobs: Pick<JobPublisher, "enqueue"> },
   payload: BackgroundJobPayloads["memory.purge-history"],
 ): Promise<void> {
-  const configured = await deps.memoryProviders.resolve(payload.spaceId);
+  const configured = await deps.memoryProviders.resolve(payload.spaceId, { retryOnFailure: true });
   if (!configured || configured.provider.connectionIdentity !== payload.connectionIdentity) return;
   const operationId = `memory.purge-history:${payload.threadId}:${payload.botId}`;
-  const purged = await configured.provider.purgeHistory(
+  await purgeConversation(
+    deps.jobs,
+    configured.provider,
     { botId: payload.botId, threadId: payload.threadId, generations: payload.generations },
     {
       spaceId: payload.spaceId,
@@ -109,6 +179,6 @@ export async function retryConversationMemoryPurge(
       traceId: operationId,
       signal: new AbortController().signal,
     },
+    payload.recheck,
   );
-  if (!purged.ok) throw new Error(purged.error);
 }

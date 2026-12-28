@@ -119,6 +119,27 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
     return ((await response.json()) as { json: { runIds: string[] } }).json.runIds;
   };
 
+  it("queues one task and receipt for a retried chat with a deployment model", async () => {
+    deps.env.deploymentModelConfigured = true;
+    const input = { botId, text: "check delivery dates", clientNonce: randomUUID() };
+    const first = await send(input);
+    expect(first.status).toBe(200);
+    const replay = await send(input);
+    expect(await replay.json()).toEqual(await first.json());
+    const message = await system.message.findFirstOrThrow({
+      where: { clientNonce: input.clientNonce },
+    });
+    const runs = await system.run.findMany({
+      where: { sourceMessageId: message.id },
+      omit: { prompt: false },
+    });
+    expect(runs).toMatchObject([{ id: message.runId, status: "queued", prompt: input.text }]);
+    const events = await system.event.findMany({
+      where: { runId: message.runId, type: "thread.message.created" },
+    });
+    expect(events).toMatchObject([{ payload: { messageId: message.id, runIds: [message.runId] } }]);
+  });
+
   it("starts a bot's turn on its own connected model, and refuses one without it", async () => {
     const thread = await system.thread.findFirstOrThrow({ where: { botId } });
     // A bot that follows the main model is still refused.
@@ -151,9 +172,8 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
     const thread = await system.thread.findFirstOrThrow({ where: { botId } });
     await expectRefused(await send({ botId, text: "stop" }));
     const work = { spaceId: actor.spaceId, botId, threadId: thread.id, userId: actor.userId };
-    const task = await system.task.create({ data: { ...work, prompt: "work", status: "queued" } });
     const run = await system.run.create({
-      data: { ...work, taskId: task.id, status: "running", trigger: "user" },
+      data: { ...work, prompt: "work", status: "running", trigger: "user" },
     });
     await expectRefused(await send({ botId, text: "stop please" }));
     expect((await send({ botId, text: "Stop now" })).status).toBe(200);

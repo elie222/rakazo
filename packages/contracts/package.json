@@ -52,6 +52,11 @@
       "development": "./src/clients/network-host.ts",
       "default": "./src/clients/network-host.ts"
     },
+    "./phone-pairing": {
+      "types": "./src/clients/phone-pairing.ts",
+      "development": "./src/clients/phone-pairing.ts",
+      "default": "./src/clients/phone-pairing.ts"
+    },
     "./groups": {
       "types": "./src/spaces/groups.ts",
       "development": "./src/spaces/groups.ts",

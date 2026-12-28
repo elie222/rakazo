@@ -1,4 +1,3 @@
-import { t } from "@lingui/core/macro";
 import type {
   CalendarEvent,
   CalendarInfo,
@@ -9,8 +8,7 @@ import type {
 import { CalendarResults } from "@rakazo/contracts";
 import type { ExpoCalendar as AndroidCalendar, ExpoCalendarEvent } from "expo-calendar";
 import { requireOptionalNativeModule } from "expo-modules-core";
-import { Alert, Platform } from "react-native";
-import { dateLocaleForUi } from "../i18n/i18n";
+import { Platform } from "react-native";
 
 type Action<Action extends CalendarOperation["action"]> = Extract<
   CalendarOperation,
@@ -61,73 +59,6 @@ function androidInfo(calendar: AndroidCalendar): CalendarInfo {
 
 function matches({ accountId, calendarId }: Target, target: Target) {
   return accountId === target.accountId && calendarId === target.calendarId;
-}
-
-function label(info: CalendarInfo) {
-  return info.accountName ? `${info.name}\n${info.accountName}` : info.name;
-}
-
-function confirm(title: string, message: string, action: string): Promise<boolean> {
-  return new Promise((resolve) =>
-    Alert.alert(
-      title,
-      message,
-      [
-        { text: t`Cancel`, style: "cancel", onPress: () => resolve(false) },
-        { text: action, onPress: () => resolve(true) },
-      ],
-      { cancelable: true, onDismiss: () => resolve(false) },
-    ),
-  );
-}
-
-function eventPreview(event: Draft, calendar: CalendarInfo) {
-  const { timing, recurrence } = event;
-  const locale = dateLocaleForUi();
-  const formatter = new Intl.DateTimeFormat(locale, {
-    dateStyle: "medium",
-    ...(timing.allDay ? {} : { timeStyle: "short" }),
-    timeZone: timing.allDay ? "UTC" : timing.timeZone,
-  });
-  const start = new Date(timing.start);
-  // All-day end is exclusive in storage and inclusive in the confirmation.
-  const end = timing.allDay ? new Date(Date.parse(timing.end) - 86_400_000) : new Date(timing.end);
-  let startLabel = formatter.format(start);
-  let endLabel = formatter.format(end);
-  if (!timing.allDay && startLabel === endLabel) {
-    // A clock rollback can put different instants in the same displayed minute.
-    const withOffset = new Intl.DateTimeFormat(locale, {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-      timeZone: timing.timeZone,
-      timeZoneName: "shortOffset",
-    });
-    const startWithOffset = withOffset.format(start);
-    const endWithOffset = withOffset.format(end);
-    if (startWithOffset !== endWithOffset) {
-      startLabel = startWithOffset;
-      endLabel = endWithOffset;
-    }
-  }
-  const range = startLabel === endLabel ? startLabel : `${startLabel} – ${endLabel}`;
-  const repeat =
-    recurrence &&
-    (recurrence.frequency === "daily"
-      ? t`Repeats every ${recurrence.interval} day(s)`
-      : t`Repeats every ${recurrence.interval} week(s)`);
-  return [
-    event.title,
-    label(calendar),
-    range,
-    timing.allDay ? t`All day` : timing.timeZone,
-    repeat,
-    recurrence?.count && t`${recurrence.count} occurrences`,
-  ]
-    .filter(Boolean)
-    .join("\n");
 }
 
 function androidOccurrence(event: ExpoCalendarEvent, calendar: CalendarRef): CalendarEvent {
@@ -212,8 +143,6 @@ export async function prepareDeviceCalendar(
     );
   if (operation.action === "list_calendar_events") {
     const { window } = operation.input;
-    if (!(await confirm(t`Read calendar events?`, label(info), t`Allow`)))
-      return { status: "cancelled" };
     return {
       perform: async () => {
         const android = ios ? undefined : await resolveAndroid();
@@ -233,8 +162,6 @@ export async function prepareDeviceCalendar(
   }
   if (operation.action !== "create_calendar_event" || !info.writable) return { status: "denied" };
   const { event } = operation.input;
-  if (!(await confirm(t`Add calendar event?`, eventPreview(event, info), t`Add`)))
-    return { status: "cancelled" };
   return {
     perform: async () => {
       if (ios) return ok({ id: await ios.createEvent(calendar, event), calendar });
@@ -282,7 +209,6 @@ async function prepareReminders(
   const target = { accountId: info.accountId, calendarId: info.calendarId };
   const list = { accountId: info.accountId, listId: info.calendarId };
   if (operation.action === "list_reminders") {
-    if (!(await confirm(t`Read reminders?`, label(info), t`Allow`))) return { status: "cancelled" };
     return {
       perform: async () => {
         const reminders = await ios.reminders(target);
@@ -297,15 +223,6 @@ async function prepareReminders(
   if (!info.writable) return { status: "denied" };
   if (operation.action === "create_reminder") {
     const { title, notes, due } = operation.input;
-    const when =
-      due &&
-      new Intl.DateTimeFormat(dateLocaleForUi(), {
-        dateStyle: "medium",
-        timeStyle: "short",
-        timeZone: due.timeZone,
-      }).format(new Date(due.at));
-    const preview = [title, label(info), when, due?.timeZone].filter(Boolean).join("\n");
-    if (!(await confirm(t`Add reminder?`, preview, t`Add`))) return { status: "cancelled" };
     return {
       perform: async () =>
         ok({ id: await ios.createReminder(target, title, notes ?? null, due ?? null), list }),
@@ -315,8 +232,6 @@ async function prepareReminders(
   const { reminderId } = operation.input;
   const reminder = (await ios.reminders(target)).find(({ id }) => id === reminderId);
   if (!reminder || !current()) return unavailable;
-  if (!(await confirm(t`Complete reminder?`, `${reminder.title}\n${label(info)}`, t`Complete`)))
-    return { status: "cancelled" };
   return { perform: async () => ok({ id: await ios.completeReminder(target, reminderId), list }) };
 }
 

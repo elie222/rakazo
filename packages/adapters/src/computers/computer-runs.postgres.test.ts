@@ -84,7 +84,8 @@ describePostgres("computer runs (PostgreSQL)", () => {
     };
     // Starts run in the signed-in user's request, so they also prove the tenant policy.
     const start = () => runAsTenant(tenant, () => provisionComputer(deps, computer.id, context));
-    const sleep = () => runAsSystem("idle job", () => sleepComputerIfIdle(deps, computer.id));
+    const sleep = (mode?: "shutdown") =>
+      runAsSystem("idle job", () => sleepComputerIfIdle(deps, computer.id, mode));
     const runs = () =>
       system.computerRun.findMany({
         where: { computerId: computer.id },
@@ -92,6 +93,25 @@ describePostgres("computer runs (PostgreSQL)", () => {
       });
     return { id, computer, sandbox, tenant, start, sleep, runs };
   }
+
+  it("stops a computer on shutdown despite the lease a killed turn left behind", async () => {
+    const o = await owner();
+    await o.start();
+    await system.computerExecutionLease.create({
+      data: {
+        computerId: o.computer.id,
+        botId: o.id,
+        runId: o.id,
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+
+    await o.sleep();
+    expect(await o.runs()).toMatchObject([{ endedAt: null }]);
+
+    await o.sleep("shutdown");
+    expect(await o.runs()).toMatchObject([{ endReason: "stopped" }]);
+  });
 
   it("opens a run when the computer starts and ends it when idle shutdown stops it", async () => {
     const o = await owner();
@@ -150,23 +170,14 @@ describePostgres("computer runs (PostgreSQL)", () => {
       include: { thread: true },
     });
     const threadId = bot.thread!.id;
-    const task = await system.task.create({
-      data: {
-        spaceId: o.id,
-        userId: o.id,
-        botId: bot.id,
-        threadId,
-        prompt: "Log in",
-        status: "running",
-      },
-    });
+
     const run = await system.run.create({
       data: {
         spaceId: o.id,
         userId: o.id,
         botId: bot.id,
         threadId,
-        taskId: task.id,
+        prompt: "Log in",
         status: "running",
         trigger: "user_message",
         computerUseStartedAt: new Date(),
@@ -212,23 +223,13 @@ describePostgres("computer runs (PostgreSQL)", () => {
         include: { thread: true },
       });
       const threadId = bot.thread!.id;
-      const task = await system.task.create({
-        data: {
-          spaceId: o.id,
-          userId: o.id,
-          botId: bot.id,
-          threadId,
-          prompt: "Compare venues",
-          status: "running",
-        },
-      });
       const run = await system.run.create({
         data: {
           spaceId: o.id,
           userId: o.id,
           botId: bot.id,
           threadId,
-          taskId: task.id,
+          prompt: "Compare venues",
           status: "running",
           trigger,
           leaseExpiresAt: new Date(Date.now() + 60_000),

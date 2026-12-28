@@ -33,21 +33,29 @@ describe("createObjectStorage", () => {
     );
   });
 
-  it("refuses an Entra kind under the S3 protocol", () => {
+  it("refuses Entra settings under the S3 protocol", () => {
     // Without this guard the S3 client would sign its requests with the Entra secret, or fail
     // on an unrelated missing-field message, when all that is wrong is the protocol line.
     expect(() =>
       createObjectStorage({
         ...base,
+        OBJECT_STORAGE_AUTH: "federated-identity",
+        OBJECT_STORAGE_CLIENT_ID: "00000000-0000-0000-0000-000000000000",
+        OBJECT_STORAGE_FEDERATED_TOKEN_FILE: import.meta.filename,
+      }),
+    ).toThrow(/OBJECT_STORAGE_CLIENT_ID \(the IAM role's ARN\)/);
+    expect(() =>
+      createObjectStorage({
+        ...base,
         OBJECT_STORAGE_AUTH: "managed-identity",
       }),
-    ).toThrow(/OBJECT_STORAGE_AUTH applies only with OBJECT_STORAGE_PROTOCOL=azure-blob/);
+    ).toThrow(/other kinds need OBJECT_STORAGE_PROTOCOL=azure-blob/);
     expect(() =>
       createObjectStorage({
         ...base,
         OBJECT_STORAGE_AUTH: "CLIENT-SECRET",
       }),
-    ).toThrow(/OBJECT_STORAGE_AUTH applies only with OBJECT_STORAGE_PROTOCOL=azure-blob/);
+    ).toThrow(/other kinds need OBJECT_STORAGE_PROTOCOL=azure-blob/);
     expect(createObjectStorage({ ...base, OBJECT_STORAGE_AUTH: "account-key" })).toBeInstanceOf(
       S3ObjectStorage,
     );

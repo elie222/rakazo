@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { LoginFieldInput, MessageBlock, ThreadMessage } from "@rakazo/contracts";
+import type { CardAnswer, LoginFieldInput, MessageBlock, ThreadMessage } from "@rakazo/contracts";
 import { PAGE_WEB_APP_SPACE_PARAM } from "@rakazo/contracts";
 import { followStream } from "@rakazo/core";
 import { buttonVariants } from "@rakazo/ui-web";
@@ -53,7 +53,12 @@ function ConversationAsks({ conversationId }: { conversationId: string }) {
   }, [queries, refetch, isPending]);
   const answer = async (
     message: ThreadMessage,
-    input: { answer: string; fields?: LoginFieldInput[]; remember?: false; dismiss?: true },
+    input: {
+      answer: CardAnswer["answer"];
+      fields?: LoginFieldInput[];
+      remember?: false;
+      dismiss?: true;
+    },
   ) => {
     await rpc.externalConversations.answer({
       externalConversationId: conversationId,

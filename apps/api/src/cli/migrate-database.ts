@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { migrateJobQueue, unwrapEnvFromKeyManager } from "@rakazo/adapters";
+import { migrateJobQueue } from "@rakazo/adapters/job-queue-migrate";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import {
   databaseUrls,
@@ -16,8 +16,8 @@ import {
 } from "@rakazo/db";
 
 loadRootEnv();
-await unwrapEnvFromKeyManager();
 const urls = databaseUrls(process.env);
+
 // In a checkout, this file (source or built) sits four folders below the root, next to packages/db.
 // Finding the folder directly also works on Windows, where pnpm has no `pwd` to run.
 const sourceDbPackageDir = fileURLToPath(new URL("../../../../packages/db/", import.meta.url));
@@ -42,3 +42,11 @@ if (!urls.separate) {
   if (warning) process.stderr.write(`WARNING: ${warning}\n`);
   else process.stdout.write(`Runtime login is ready (member of ${RUNTIME_ROLE}).\n`);
 }
+
+// The desktop app runs this in an Electron utility process, which never exits on its own.
+await Promise.all(
+  [process.stdout, process.stderr].map(
+    (stream) => new Promise((resolve) => stream.write("", resolve)),
+  ),
+);
+process.exit();

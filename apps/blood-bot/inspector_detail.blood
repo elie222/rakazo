@@ -1,0 +1,219 @@
+namespace bloodbot
+
+// Edits hold the snapshot the person opened, independent of subsequent list refreshes.
+priv struct PanelDetail {
+    review:PageReview=PageReview {}
+    title: str = "", item: std.json.Value = .Null, name: str = "", lines: Vec<str> = [], schedule: str = ""
+    confirm: str = "", history: std.json.Value = .Null, version: std.json.Value = .Null
+}
+
+priv fn inspector_text(mut v: ui.View<Msg>, t: Theme, key: str, body: str) {
+    v.text_box(key,body,.Fill,.Hug,v.style(ui.Style {font:ui.Font.sized(14.0,0),color:.Some(t.ink)}))
+}
+
+priv fn inspector_row(mut v: ui.View<Msg>, t: Theme, key: str, label: str) {
+    let row = v.open_row(key,ui.Box {min_h:36.0,gap:10.0,align:.Center})
+    v.on_click(click(key,label))
+    inspector_text(mut v,t,"label",label)
+    v.system_symbol("arrow","chevron.right",14.0,11.0,1,.Color {color:t.muted})
+    v.end(move row)
+}
+
+priv fn inspector_remove(mut v: ui.View<Msg>, t: Theme, p: Inspector, label: str) {
+    if p.detail.confirm==label {
+        button(mut v,t,"inspect-abort","Cancel",false)
+        button(mut v,t,"inspect-delete","Confirm: $label",true)
+    } else {
+        let row = v.open_row("remove",ui.Box {h:.Fixed(36.0),align:.Center,justify:.Center})
+        v.on_click(click("inspect-remove",label))
+        text(mut v,"title",label,14.0,1,ui.Color.srgb(230,54,54,1.0))
+        v.end(move row)
+    }
+}
+
+priv fn panel_index(key: str) -> u64 {
+    let parts=key.split(":")
+    std.num.parse_u64(parts[parts.len()-1]) ?? 999999999
+}
+
+priv fn inspector_write(mut s: State, response: str, path: str, args: str) {
+    s.inspector.saving=true
+    s.error=""
+    rpc(mut s,response,path,args)
+}
+
+priv fn inspector_detail_action(mut s: State, key: str, data: std.json.Value) -> bool {
+    if key.starts_with("inspect-review:") {return review_response(mut s,key,data)}
+    if key=="inspect-page-saved" {
+        s.inspector.saving=false
+        s.inspector.detail=PanelDetail {}
+        inspector_load_pages(mut s)
+        return true
+    }
+    if key=="inspect-page-link" {
+        s.inspector.saving=false
+        if field(data,"id")==field(s.inspector.detail.item,"id") && field(data,"visibility")==field(s.inspector.detail.item,"visibility") && !field(data,"shareUrl").is_empty() {s.copy=field(data,"shareUrl")}
+        else {s.error="This link is no longer available."}
+        return true
+    }
+    if key=="inspect-page-list" {
+        s.inspector.detail=PanelDetail {title:"Pages"}
+        return true
+    }
+    if key.starts_with("inspect-history:") {
+        if key!="inspect-history:${field(s.inspector.detail.item,"id")}" {return false}
+        s.inspector.detail.history=data.clone()
+        return true
+    }
+    if key=="inspect-work-saved" {return inspector_work_action(mut s,key,data)}
+    if s.inspector.saving {return false}
+    if review_action(mut s,key) {return true}
+    if key=="inspect-back" {
+        s.inspector.detail=PanelDetail {}
+        s.inspector.routine=false
+        return true
+    }
+    if key=="inspect-add-line" {s.inspector.detail.lines.push("");return true}
+    if key=="inspect-abort" {s.inspector.detail.confirm="";return true}
+    if key.starts_with("inspect-page:") {
+        let item=s.inspector.pages.at(panel_index(key)) ?? {return false}
+        s.inspector.detail=PanelDetail {title:"Page",name:field(item,"title"),item:move item}
+        return true
+    }
+    if s.inspector.detail.title=="Page" {return inspector_page_action(mut s,key)}
+    if s.members.len()>0 {
+        if key=="inspect-remove" {s.inspector.detail.confirm="Delete group";return true}
+        if key=="inspect-delete" && s.inspector.detail.confirm=="Delete group" {
+            inspector_write(mut s,"inspect-group-saved","groups/remove",target(s))
+            return true
+        }
+        return false
+    }
+    let profile=s.inspector.profile
+    if profile.is_null() || !(get(profile,"canEdit").as_bool() ?? true) {return false}
+    if inspector_work_action(mut s,key,data) {return true}
+    if key.starts_with("inspect-routine:") {
+        let row=s.inspector.routines.at(panel_index(key)) ?? {return false}
+        s.inspector.detail=PanelDetail {title:"Routine",name:field(row,"name"),lines:field(row,"prompt").split("\n"),schedule:inspector_schedule(row),item:move row}
+        return true
+    }
+    if s.inspector.detail.title=="Routine" {return inspector_routine_action(mut s,key)}
+    if key=="inspect-instructions" {
+        s.inspector.detail=PanelDetail {title:"Instructions",name:field(profile,"description"),lines:field(profile,"instructions").split("\n"),item:profile.clone()}
+        return true
+    }
+    if key=="inspect-tools" {s.inspector.detail=PanelDetail {title:"Built-in tools"};return true}
+    if key=="inspect-user-computer" || (s.inspector.detail.title=="Built-in tools" && key.starts_with("inspect-tool:")) {
+        return inspector_tool_action(mut s,key)
+    }
+    if s.inspector.detail.title!="Instructions" {return false}
+    let draft=s.inspector.detail
+    if key.starts_with("inspect-version:") {
+        s.inspector.detail.version=get(draft.item,"instructionHistory").at(panel_index(key)) ?? .Null
+        return true
+    }
+    if key=="inspect-dismiss" {s.inspector.detail.version=.Null;return true}
+    let was=field(draft.item,"instructions")
+    if key=="inspect-restore" && !draft.version.is_null() {
+        inspector_write(mut s,"inspect-saved","bots/restoreInstructions","${target(s)},\"versionId\":${quote(field(draft.version,"id"))},\"expectedInstructions\":${quote(was)}")
+        return true
+    }
+    if key!="inspect-save-instructions" {return false}
+    let fields:Vec<str>=[]
+    let body=std.text.join(draft.lines,"\n")
+    if body.trim()!=was.trim() {fields.push("\"instructions\":${quote(body.trim())},\"expectedInstructions\":${quote(was)}")}
+    if draft.name.trim()!=field(draft.item,"description").trim() {fields.push("\"description\":${quote(draft.name.trim())}")}
+    if fields.is_empty() {s.inspector.detail=PanelDetail {}} else {inspector_save(mut s,std.text.join(fields,","))}
+    true
+}
+
+priv fn inspector_detail_view(mut v: ui.View<Msg>, s: State, t: Theme, width: f32) {
+    let p=s.inspector
+    let d=p.detail
+    let form=v.open_scroll(d.title,ui.Box {h:.Fill,gap:12.0,pad:ui.Insets {left:20.0,right:20.0,bottom:24.0}})
+    if d.title=="Page access" || d.title=="Comments" || d.title=="Shared pages" {review_view(mut v,s,t)}
+    else if d.title=="Open work" {inspector_work_view(mut v,s,t)}
+    else if d.title=="Page" {inspector_page_form(mut v,s,t)}
+    else if d.title=="Pages" {inspector_page_rows(mut v,s,t,width,s.inspector.pages.len())}
+    else if d.title=="Routine" {inspector_routine_detail(mut v,s,t)}
+    else if d.title=="Built-in tools" {
+        v.field("query","Search tools",d.name,spec(mut v,t),|move x:str| {Msg {key:"inspect-edit-title",label:move x}})
+        let disabled=get(p.profile,"disabledBuiltinTools")
+        for i in 0..s.builtin_tools.len() {
+            let tool=s.builtin_tools.at(i) ?? .Null
+            if get(tool,"userComputer").as_bool() ?? false {continue}
+            let label=field(tool,"label")
+            if !label.lower().contains(d.name.trim().lower()) {continue}
+            let enabled=!inspector_disabled(disabled,field(tool,"name"))
+            inspector_switch(mut v,t,"inspect-tool:$i",elide(mut v,label,width-46.0,14.0),enabled,!p.saving)
+        }
+    } else if d.title=="Instructions" {
+        if !d.version.is_null() {
+            inspector_text(mut v,t,"version",field(d.version,"instructions"))
+            button(mut v,t,"inspect-restore","Restore this version",true)
+            button(mut v,t,"inspect-dismiss","Cancel",false)
+        } else {
+            inspector_heading(mut v,t,"How other bots see this bot")
+            v.field("description","Description",d.name,spec(mut v,t),|move x:str| {Msg {key:"inspect-edit-title",label:move x}})
+            inspector_heading(mut v,t,"What this bot should do")
+            inspector_body(mut v,t,d)
+            button(mut v,t,"inspect-save-instructions",if p.saving {"Saving…"} else {"Save"},true)
+            let versions=get(d.item,"instructionHistory")
+            if versions.len()>0 {inspector_heading(mut v,t,"Previous versions")}
+            for i in 0..versions.len() {
+                let version=versions.at(i) ?? .Null
+                inspector_row(mut v,t,"inspect-version:$i",inspector_date(field(version,"createdAt")))
+            }
+        }
+    }
+    v.end(move form)
+}
+
+priv fn inspector_date(value:str)->str {
+    let iso=value.replace("T"," ")
+    if iso.len()>=16 && iso.is_char_boundary(16) {"${iso[0..16]} UTC"} else {iso}
+}
+
+priv fn inspector_body(mut v:ui.View<Msg>,t:Theme,d:PanelDetail) {
+    editor_lines(mut v,t,d.lines,"inspect-edit")
+    button(mut v,t,"inspect-add-line","Add line",false)
+}
+
+priv fn inspector_disabled(disabled:std.json.Value,name:str)->bool {
+    for i in 0..disabled.len() {
+        if ((disabled.at(i) ?? .Null).as_str() ?? "")==name {return true}
+    }
+    false
+}
+
+priv fn inspector_computer_allowed(profile:std.json.Value)->bool {
+    !inspector_disabled(get(profile,"disabledBuiltinTools"),"user_computer_shell")
+}
+
+priv fn inspector_tool_action(mut s:State,key:str)->bool {
+    let disabled=get(s.inspector.profile,"disabledBuiltinTools")
+    let names:Vec<str>=[]
+    let block=false
+    if key=="inspect-user-computer" {
+        for i in 0..s.builtin_tools.len() {
+            let tool=s.builtin_tools.at(i) ?? .Null
+            if get(tool,"userComputer").as_bool() ?? false {names.push(field(tool,"name"))}
+        }
+        if names.is_empty() {return false}
+        block=inspector_computer_allowed(s.inspector.profile)
+    } else {
+        let tool=s.builtin_tools.at(panel_index(key)) ?? {return false}
+        if get(tool,"userComputer").as_bool() ?? false {return false}
+        let name=field(tool,"name")
+        block=!inspector_disabled(disabled,name)
+        names.push(name.clone())
+    }
+    let next:Vec<str>=[]
+    for i in 0..disabled.len() {
+        let value=(disabled.at(i) ?? .Null).as_str() ?? ""
+        if !names.contains(value) {next.push(value.clone())}
+    }
+    if block {for name in names {next.push(name.clone())}}
+    inspector_save(mut s,"\"disabledBuiltinTools\":${std.json.encode(next)},\"expectedDisabledBuiltinTools\":${disabled.encode()}")
+    true
+}

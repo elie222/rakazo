@@ -21,15 +21,30 @@ final class LiveSpeechPlayer {
   /// Speech that resumes this soon after running dry was one sentence with a hole in it.
   private static let gapLimit: TimeInterval = 0.35
 
+  /// The server gives a longer pause as this long, so it does not tell when the speech was due.
+  private static let longestPause: TimeInterval = 1
+  /// About one chunk: speech this little behind its pause is not late.
+  private static let pauseSlack: TimeInterval = 0.1
+
   let node: AVAudioPlayerNode
   let format: AVAudioFormat
   var onStarted: (() -> Void)?
   var onDrained: (() -> Void)?
+  /// Nothing was heard for this long in the middle of speech; called when the speech goes on.
+  /// `late` is how long the speech was missing; the player waits for the rest to win its lead back.
+  var onGap: ((_ length: TimeInterval, _ late: TimeInterval) -> Void)?
 
   private let device: Device
   private var unheard: [AVAudioPCMBuffer] = []
   private var lead: TimeInterval = 0.15
   private var ranDryAt: TimeInterval?
+  /// When the last speech ended, until it is clear whether what follows left a gap.
+  private var silentSince: TimeInterval?
+  private var inGap = false
+  /// When there was speech to play again.
+  private var speechBackAt: TimeInterval = 0
+  /// The server marks pauses, so any other wait is a gap however long it is.
+  private var pausesMarked = false
   private var hadGap = false
   /// When the speech handed to the node ends. `heard` comes about 90 ms later, too late to notice
   /// the short gaps that follow one another once the lead is used up.
@@ -58,9 +73,31 @@ final class LiveSpeechPlayer {
       })
   }
 
-  func enqueue(_ pcm16: Data) {
+  /// `pause` is the silence the server left out before this chunk, when it says so. Waiting for
+  /// the chunk was then no gap: the speaker paused, and the pause is played as long as it was,
+  /// except by speech that is behind, which catches up in it.
+  func enqueue(_ pcm16: Data, afterPause pause: TimeInterval? = nil) {
     guard let buffer = decode(pcm16) else { return }
     let now = device.now()
+    let first = unheard.isEmpty
+    if pause != nil { pausesMarked = true }
+    // The first chunk after the silence tells; the ones that fill up the lead behind it do not.
+    if let silent = silentSince, !inGap {
+      let due = silent + (pause ?? 0)
+      if let pause {
+        inGap = pause < Self.longestPause && now - due > Self.pauseSlack
+      } else {
+        inGap = ranDryAt != nil || pausesMarked
+      }
+      silentSince = inGap ? due : nil
+    }
+    if inGap, first { speechBackAt = now }
+    if let pause, playing || ranDryAt != nil {
+      ranDryAt = nil
+      let resumesAt = min(playsUntil + pause, now + lead)
+      playsUntil = max(playsUntil, now)
+      if let silence = silence(lasting: resumesAt - playsUntil) { append(silence) }
+    }
     if let dry = ranDryAt {
       ranDryAt = nil
       if now - dry < Self.gapLimit { widenLead() }
@@ -68,10 +105,11 @@ final class LiveSpeechPlayer {
     if playing, now > playsUntil {
       // One pause wins the lead back; without it every later chunk would leave a gap of its own.
       widenLead()
+      let ended = playsUntil
       playsUntil = now
       if let pause = silence(lasting: lead - duration(of: buffer)) { append(pause) }
+      onGap?(playsUntil - ended, now - ended)
     }
-    let first = unheard.isEmpty
     append(buffer)
     if engineRunning, !playing { startOnceBuffered(first: first) }
   }
@@ -129,16 +167,23 @@ final class LiveSpeechPlayer {
     reset()
     unheard = []
     ranDryAt = nil
+    silentSince = nil
+    inGap = false
   }
 
   /// The engine stopped: what was not heard waits for `engineStarted`.
   func engineStopped() {
+    if playing {
+      silentSince = device.now()
+      inGap = true
+    }
     engineRunning = false
     reset()
   }
 
   func engineStarted() {
     engineRunning = true
+    if !unheard.isEmpty { speechBackAt = device.now() }
     reset()
     unheard.forEach(schedule)
     if !unheard.isEmpty { startOnceBuffered(first: true) }
@@ -164,6 +209,9 @@ final class LiveSpeechPlayer {
 
   private func play() {
     playing = true
+    if inGap, let silentSince { onGap?(device.now() - silentSince, speechBackAt - silentSince) }
+    silentSince = nil
+    inGap = false
     playsUntil = device.now() + unheard.reduce(0) { $0 + duration(of: $1) }
     node.play()
     onStarted?()
@@ -200,6 +248,7 @@ final class LiveSpeechPlayer {
     // Restarting the engine does not end this gap. Only new speech or a flush cancels it.
     let dryAt = device.now()
     ranDryAt = dryAt
+    silentSince = playsUntil
     device.after(Self.gapLimit) { [weak self] in
       guard let self, self.ranDryAt == dryAt else { return }
       self.ranDryAt = nil

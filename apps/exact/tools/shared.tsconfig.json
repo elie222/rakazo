@@ -13,6 +13,7 @@
   },
   "files": [
     "../../../packages/core/src/threads/live-thread.ts",
+    "../../../packages/core/src/composer/composer-slash.ts",
     "../../../packages/core/src/messages/attachments.ts",
     "../../../packages/core/src/avatars/avatar-art.ts",
     "../../../packages/core/src/integrations/app-catalog.ts",
@@ -27,6 +28,7 @@
     "../../../packages/i18n/src/avatar-set-request.prompt.ts",
     "../../../packages/i18n/src/import-need.ts",
     "../../../packages/core/src/runs/activity-sections.ts",
+    "../../../packages/core/src/collections/record-format.ts",
     "../../../packages/core/src/runs/activity-filters.ts",
     "../../../packages/core/src/messaging/messaging-requests.ts",
     "../../../packages/core/src/bots/room-settings.ts",
@@ -79,6 +81,7 @@
     "../../../packages/core/src/account/password-policy.ts",
     "../../../packages/core/src/account/first-bot.ts",
     "../../../packages/contracts/src/labs.ts",
+    "../../../packages/contracts/src/clients/phone-pairing.ts",
     "../../../packages/contracts/src/integrations/organization-vault-problems.ts",
     "../../../packages/core/src/integrations/vault.ts",
     "../../../packages/contracts/src/index.ts"

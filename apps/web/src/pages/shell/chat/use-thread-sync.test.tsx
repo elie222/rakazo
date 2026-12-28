@@ -26,8 +26,12 @@ function syncInput({
   refreshBots = vi.fn(async () => {}),
   commitSnapshot,
   bot = { status: "idle", threadStatus: "idle" },
+  groupMuted = false,
+  notifyBrowserForEvent = vi.fn(),
 }: {
   inGroup: boolean;
+  groupMuted?: boolean;
+  notifyBrowserForEvent?: () => void;
   get: (input: unknown, options?: { signal?: AbortSignal }) => Promise<ThreadSnapshot>;
   refreshBots?: () => Promise<void>;
   commitSnapshot: (next: ThreadSnapshot | null) => void;
@@ -68,7 +72,7 @@ function syncInput({
       isOwnAnswer: vi.fn(() => false),
     },
     active: inGroup ? undefined : { id: "bot-1", name: "Bot", ...bot },
-    activeGroup: inGroup ? { id: "group-1", name: "Group" } : undefined,
+    activeGroup: inGroup ? { id: "group-1", name: "Group", muted: groupMuted } : undefined,
     inGroup,
     groupId: inGroup ? "group-1" : undefined,
     activeBotId: ref(inGroup ? undefined : "bot-1"),
@@ -76,7 +80,7 @@ function syncInput({
     botsRef: ref([]),
     searchParamsRef: ref(new URLSearchParams()),
     refreshBots,
-    notifyBrowserForEvent: vi.fn(),
+    notifyBrowserForEvent,
   } as unknown as Parameters<typeof useThreadSync>[0];
 }
 
@@ -214,6 +218,63 @@ it.each([false, true])(
     expect(subscription.signal.aborted).toBe(true);
   },
 );
+
+it("keeps a muted group's news out of browser alerts, and follows an unmute", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const snapshot = {
+    threadId: "thread-1",
+    cursor: 1,
+    messages: [],
+    run: null,
+  } as unknown as ThreadSnapshot;
+  const get = vi.fn(() => new Promise<ThreadSnapshot>(() => undefined));
+  const notify = vi.fn();
+  const muted = syncInput({
+    inGroup: true,
+    groupMuted: true,
+    get,
+    commitSnapshot: vi.fn(),
+    notifyBrowserForEvent: notify,
+  });
+  function Probe({ input }: { input: ReturnType<typeof syncInput> }) {
+    useThreadSync(input);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Probe, { input: muted })));
+  const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
+  subscription.onEvent({ type: "run.completed", payload: {} } as ProductEvent, snapshot);
+  expect(muted.notifyBrowserForEvent).toHaveBeenCalledWith(
+    expect.anything(),
+    "thread-1",
+    1,
+    true,
+    "Group",
+    false,
+    "group-1",
+  );
+
+  // The same subscription follows a later unmute, since its effect does not rebuild.
+  const unmuted = syncInput({
+    inGroup: true,
+    groupMuted: false,
+    get,
+    commitSnapshot: vi.fn(),
+    notifyBrowserForEvent: notify,
+  });
+  await act(async () => root.render(createElement(Probe, { input: unmuted })));
+  subscription.onEvent({ type: "run.completed", payload: {} } as ProductEvent, snapshot);
+  expect(unmuted.notifyBrowserForEvent).toHaveBeenLastCalledWith(
+    expect.anything(),
+    "thread-1",
+    1,
+    true,
+    "Group",
+    true,
+    "group-1",
+  );
+  act(() => root.unmount());
+});
 
 it.each([
   { type: "thread.meta", payload: { retryQueued: true } },
@@ -457,55 +518,61 @@ it("leaves the screen to a caller that reads it itself", async () => {
 });
 
 it.each([
-  ["running", { status: "running" }, true],
-  ["idle", null, true],
-  ["running", null, false],
-  ["idle", { status: "running" }, false],
+  ["running", { status: "running" }, false],
+  ["idle", null, false],
+  ["running", null, true],
+  ["idle", { status: "running" }, true],
 ])(
-  "paints a %s bot's cached chat only when its run state still matches",
-  async (botStatus, run, painted) => {
-    await expectCachedPaint({ status: botStatus, threadStatus: botStatus }, { run }, painted);
+  "always paints a %s bot's cached chat immediately, and skips threads.head when run state changed",
+  async (botStatus, run, skipsHead) => {
+    await expectCachedPaint({ status: botStatus, threadStatus: botStatus }, { run }, skipsHead);
   },
 );
 
-it("checks every active run in a cached chat, not just the primary one", async () => {
+it("checks every active run in a cached chat when deciding whether to skip threads.head", async () => {
   await expectCachedPaint(
     { status: "idle", threadStatus: "idle" },
     { run: { status: "failed" }, activeRuns: [{ status: "running" }] },
-    false,
+    true,
   );
 });
 
 it("ignores the bot's work in other chats when judging its own cached chat", async () => {
-  await expectCachedPaint({ status: "running", threadStatus: "idle" }, { run: null }, true);
+  await expectCachedPaint({ status: "running", threadStatus: "idle" }, { run: null }, false);
 });
 
 it("paints the cached chat when the server reports no status for it", async () => {
-  await expectCachedPaint({ status: "running" }, { run: null }, true);
+  await expectCachedPaint({ status: "running" }, { run: null }, false);
 });
 
 async function expectCachedPaint(
   bot: { status: string; threadStatus?: string },
   runs: Record<string, unknown>,
-  painted: boolean,
+  skipsHead: boolean,
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const cached = { botId: "bot-1", messages: [], ...runs } as unknown as ThreadSnapshot;
   queryClient.setQueryData(["thread"], cached);
   const commitSnapshot = vi.fn();
+  const head = vi.fn(() => new Promise<{ threadId: string; cursor: number }>(() => {}));
   const input = syncInput({
     inGroup: false,
     get: () => new Promise<ThreadSnapshot>(() => {}),
     commitSnapshot,
     bot,
   });
+  input.rpc.threads.head = head as never;
   function Probe() {
     useThreadSync(input);
     return null;
   }
   const root = createRoot(document.createElement("div"));
   await act(async () => root.render(createElement(Probe)));
-  expect(commitSnapshot.mock.calls.some(([next]) => next === cached)).toBe(painted);
+  expect(commitSnapshot.mock.calls.some(([next]) => next === cached)).toBe(true);
+  const sub = vi.mocked(runThreadSubscription).mock.calls.at(-1)?.[0];
+  void sub?.loadInitial();
+  await flush();
+  expect(head).toHaveBeenCalledTimes(skipsHead ? 0 : 1);
   act(() => root.unmount());
 }
 

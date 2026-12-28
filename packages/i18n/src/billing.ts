@@ -4,6 +4,7 @@ import type {
   BillingStatus,
   SpendingLimit,
   SpendingPeriod,
+  UsageBillingSource,
   UsageBreakdown,
 } from "@rakazo/contracts";
 import { planUsageMultiple } from "@rakazo/contracts";
@@ -59,6 +60,20 @@ export function planUsageLabel(cents: number, locale: string): string | null {
     id: "B9XMpo",
     message: "{multiple}× usage",
     values: { multiple: new Intl.NumberFormat(locale).format(multiple) },
+  });
+}
+
+/** "3× AI usage" for a tier multiple > 1; null for 1×. */
+export function tierAiUsageLabel(multiple: number | undefined, locale: string): string | null {
+  if (!multiple || multiple <= 1) return null;
+  return t`${ph({ multiple: new Intl.NumberFormat(locale).format(multiple) })}× AI usage`;
+}
+
+/** "2,000 credits" formatted with the locale's grouping separator. */
+export function formatCredits(credits: number, locale: string): string {
+  return plural(Math.round(credits), {
+    one: `${new Intl.NumberFormat(locale).format(Math.round(credits))} credit`,
+    other: `${new Intl.NumberFormat(locale).format(Math.round(credits))} credits`,
   });
 }
 
@@ -145,4 +160,24 @@ export function spendingSpentSummary(
   if (period === "week") return t`${ph({ amount: shown })} spent this week`;
   if (period === "month") return t`${ph({ amount: shown })} spent this month`;
   return t`${ph({ amount: shown })} spent`;
+}
+
+/** Short label for who paid for a usage row, or null when unrecorded. */
+export function usageBillingLabel(billing: UsageBillingSource | null | undefined): string | null {
+  switch (billing) {
+    case "subscription":
+      return t`Subscription`;
+    case "credits":
+      return t`Credits`;
+    case "organization":
+      return t`Organization`;
+    case "api_key":
+      return t`API key`;
+    case "custom_endpoint":
+      return t`Custom endpoint`;
+    case "deployment":
+      return t`Included`;
+    default:
+      return null;
+  }
 }

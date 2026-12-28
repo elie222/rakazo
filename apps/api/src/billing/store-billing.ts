@@ -7,7 +7,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { BillingAccount, PrismaClient, syncBillingSnapshot } from "@rakazo/db";
+import type { BillingAccount, PrismaClient } from "@rakazo/db";
 import {
   creditAccount,
   hasBillingAccess,
@@ -16,6 +16,7 @@ import {
   personalOrganizationIds,
   publishOrganizationChange,
   releaseByokTrialCheckouts,
+  syncBillingSnapshot,
 } from "@rakazo/db";
 import { withCheckoutLease } from "./checkout-lease.js";
 
@@ -42,11 +43,6 @@ export function createStoreBilling(deps: {
   organizationBeingDeleted: (id: string) => Promise<boolean>;
   billingAccountFor: (actor: Actor, id: string) => Promise<BillingAccount>;
   sync: (customerId: string) => Promise<void>;
-  syncSnapshot: (
-    customerId: string,
-    load: () => Promise<BillingSubscriptionSnapshot | null>,
-    store: Parameters<typeof syncBillingSnapshot>[3],
-  ) => ReturnType<typeof syncBillingSnapshot>;
 }) {
   const {
     prisma,
@@ -101,11 +97,16 @@ export function createStoreBilling(deps: {
         await provider.expireOpenCheckouts(account.customerId);
         await sync(account.customerId);
       }
-      const result = await deps.syncSnapshot(account.customerId, async () => current.snapshot, {
-        accountId,
-        token,
-        replaces: current.linkedPurchaseToken,
-      });
+      const result = await syncBillingSnapshot(
+        prisma,
+        account.customerId,
+        async () => current.snapshot,
+        {
+          accountId,
+          token,
+          replaces: current.linkedPurchaseToken,
+        },
+      );
       if (!result?.applied) {
         if (actor)
           throw new ClientError(
@@ -138,7 +139,7 @@ export function createStoreBilling(deps: {
         data: { storeCheckoutUntil: null },
       });
     },
-    async startStorePurchase(actor: Actor) {
+    async startStorePurchase(actor: Actor, replacePurchaseToken?: string) {
       if (!stores.length) throw new ClientError("NOT_FOUND", "Store billing is unavailable.");
       const { organizationId } = await managedOrganization(actor);
       return withCheckoutLease(prisma, organizationId, async (underLease) => {
@@ -151,6 +152,20 @@ export function createStoreBilling(deps: {
         await sync(account.customerId);
         return underLease(async (tx) => {
           const latest = await tx.billingAccount.findUniqueOrThrow({ where: { organizationId } });
+          // Replacing an active store trial verifies the device's token belongs to this workspace
+          // before the store payment sheet opens.
+          if (replacePurchaseToken) {
+            if (
+              !latest.storePurchaseToken ||
+              latest.status !== "trialing" ||
+              latest.cancelAtPeriodEnd ||
+              !latest.storeAccountId
+            )
+              throw new ClientError("CONFLICT", "Manage your existing subscription in Billing.");
+            if (latest.storePurchaseToken !== replacePurchaseToken)
+              throw new ClientError("FORBIDDEN", "This purchase belongs to a different workspace.");
+            return { accountId: latest.storeAccountId };
+          }
           if (
             latest.storePurchaseToken ||
             hasBillingAccess(latest.status) ||

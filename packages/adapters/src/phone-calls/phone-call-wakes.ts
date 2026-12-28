@@ -27,23 +27,13 @@ export async function createCallWake(
   });
   if (!card) return;
   const clientNonce = `phone-call-wake:${call.id}`;
-  const task = await tx.task.create({
-    data: {
-      spaceId: call.spaceId,
-      botId: call.botId,
-      threadId: call.threadId,
-      userId: call.userId,
-      prompt: phoneCallWakePrompt(call.id, call.toLabel, reason),
-      status: "queued",
-    },
-  });
   const wake = await tx.run.create({
     data: {
       spaceId: call.spaceId,
       botId: call.botId,
       threadId: call.threadId,
       userId: call.userId,
-      taskId: task.id,
+      prompt: phoneCallWakePrompt(call.id, call.toLabel, reason),
       status: "queued",
       trigger: "phone_call",
       clientNonce,
