@@ -1,0 +1,136 @@
+namespace bloodbot
+
+priv struct Exchanges {
+    pending:u64=0, lines:std.json.Value=.Null, hidden:Set<str>=Set.new()
+}
+
+priv struct Peer {
+    id:str="", name:str="", request:str="", pending:u64=0
+    pages:Vec<str>=[], bytes:u64=0, before:i64=-1
+    messages:std.json.Value=.Null, failed:bool=false
+}
+
+priv fn peer_receipt(b:std.json.Value)->bool {
+    let k=field(b,"kind")
+    k=="bot_message_sent" || k=="bot_message_received"
+}
+
+priv fn peer_id(b:std.json.Value)->str {
+    field(b,if field(b,"kind")=="bot_message_sent" {"toBotId"} else {"fromBotId"})
+}
+
+priv fn peer_name(b:std.json.Value)->str {
+    field(b,if field(b,"kind")=="bot_message_sent" {"toBotName"} else {"fromBotName"})
+}
+
+priv fn exchange_update(mut s:State) {
+    s.exchanges=Exchanges {}
+    if s.members.len()>0 || !s.side.id.is_empty() {return}
+    for row in s.rows {
+        let blocks=get(row,"blocks")
+        for i in 0..blocks.len() {
+            if peer_receipt(blocks.at(i) ?? .Null) {
+                s.serial+=1
+                s.exchanges.pending=s.serial
+                return
+            }
+        }
+    }
+}
+
+priv fn exchange_pump(mut s:State,mut jobs:Vec<LocalJob>)->bool needs {std.sys.Fs,std.sys.Process} {
+    let pending=s.exchanges.pending
+    if pending==0 && jobs.is_empty() {return false}
+    let input=""
+    if pending!=0 && jobs.is_empty() {
+        let rows:Vec<str>=[]
+        let bytes=0u64
+        for row in s.rows {
+            if s.summary.hidden.contains(field(row,"id")) {continue}
+            let encoded=row.encode()
+            bytes+=encoded.len()
+            if bytes>4194304 {s.exchanges.pending=0;return false}
+            rows.push(move encoded)
+        }
+        input="{\"pages\":[[${std.text.join(rows,",")}]]}"
+    }
+    let .Some(result)=local_result(s,mut jobs,pending,"peer",input,4194304) else {return false}
+    s.exchanges.pending=0
+    s.exchanges.lines=get(result,"lines")
+    let hidden=get(result,"hidden")
+    for i in 0..hidden.len() {s.exchanges.hidden.insert((hidden.at(i) ?? .Null).as_str() ?? "")}
+    true
+}
+
+priv fn peer_read(mut s:State,before:i64) {
+    s.serial+=1
+    s.peer.request="peer-read:${s.serial}"
+    s.peer.before=before
+    let cursor=if before<0 {""} else {",\"before\":$before"}
+    rpc(mut s,s.peer.request,"threads/messages","${target(s)},\"includePeerRuns\":true$cursor")
+}
+
+priv fn peer_action(mut s:State,key:str,data:std.json.Value,status:u64)->bool {
+    if key.starts_with("peer-page:") && !s.peer.id.is_empty() && !s.inspector.saving && s.inspector.detail.title.is_empty() {
+        let id=std.text.strip_prefix(key,"peer-page:") ?? ""
+        for i in 0..s.peer.messages.len() {
+            let blocks=get(s.peer.messages.at(i) ?? .Null,"blocks")
+            for j in 0..blocks.len() {
+                let b=blocks.at(j) ?? .Null
+                if field(b,"kind")!="page" || field(b,"pageId")!=id || id.is_empty() {continue}
+                if !s.inspector.open && !inspector_action(mut s,"inspector",.Null) {return false}
+                let item=std.json.Value.parse("{\"id\":${quote(id)},\"title\":${quote(field(b,"title"))}}") ?? {return false}
+                s.inspector.detail=PanelDetail {title:"Page",name:field(b,"title"),item:move item}
+                return page_revision_action(mut s,"inspect-preview")
+            }
+        }
+        return false
+    }
+    if key=="peer-close" {s.peer=Peer {};return true}
+    if key.starts_with("peer-open:") && !s.previewing && s.members.len()==0 && s.side.id.is_empty() && !s.bot.is_empty() && s.call.session==0 && !s.dictation.active {
+        let id=std.text.strip_prefix(key,"peer-open:") ?? ""
+        if id.is_empty() {return false}
+        for row in s.rows {
+            let blocks=get(row,"blocks")
+            for i in 0..blocks.len() {
+                let b=blocks.at(i) ?? .Null
+                if peer_receipt(b) && peer_id(b)==id {
+                    s.peer=Peer {id:id.clone(),name:peer_name(b)}
+                    peer_read(mut s,-1)
+                    return true
+                }
+            }
+        }
+    }
+    if key!=s.peer.request || s.peer.id.is_empty() {return false}
+    s.peer.request=""
+    let messages=get(data,"messages")
+    let cursor=get(data,"olderCursor")
+    let next=cursor.as_i64() ?? -1
+    let page=messages.encode()
+    if status!=200 || !(messages is .List {..}) || (!cursor.is_null() && (next<0 || (s.peer.before>=0 && next>=s.peer.before))) || s.peer.bytes+page.len()>4190000 || s.peer.pages.len()>=256 {
+        s.peer.pages.clear()
+        s.peer.failed=true
+        return true
+    }
+    s.peer.bytes+=page.len()
+    s.peer.pages.push(move page)
+    if next>=0 {peer_read(mut s,next)}
+    else {s.serial+=1;s.peer.pending=s.serial}
+    true
+}
+
+priv fn peer_pump(mut s:State,mut jobs:Vec<LocalJob>)->bool needs {std.sys.Fs,std.sys.Process} {
+    let pending=s.peer.pending
+    if pending==0 && jobs.is_empty() {return false}
+    let input=""
+    if pending!=0 && jobs.is_empty() {
+        input="{\"peer\":${quote(s.peer.id)},\"pages\":[${std.text.join(s.peer.pages,",")}]}"
+        s.peer.pages.clear()
+    }
+    let .Some(result)=local_result(s,mut jobs,pending,"peer",input,4194304) else {return false}
+    s.peer.pending=0
+    s.peer.messages=get(result,"messages")
+    s.peer.failed=s.peer.messages.is_null()
+    true
+}

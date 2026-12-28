@@ -22,6 +22,7 @@ priv struct State {
     call:LiveCall=LiveCall {}, chat_id:str=""
     dictation:Dictation=Dictation {}, voice_policy:std.json.Value=.Null
     side:SideChat=SideChat {}, side_drafts:Map<str,str>=Map.new()
+    peer:Peer=Peer {}, exchanges:Exchanges=Exchanges {}
     undo:ChatUndo=ChatUndo {}
     approval_modes:std.json.Value = .Null
     event_labels:std.json.Value=.Null, handoff:str=""
@@ -245,6 +246,8 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
     let pickers=Vec.new_linear<RegionPicker>()
     let region_texture=ui.ImageId.none()
     let times=Vec.new_linear<LocalJob>()
+    let exchanges=Vec.new_linear<LocalJob>()
+    let peers=Vec.new_linear<LocalJob>()
     let drafts=Vec.new_linear<LocalJob>()
     let forms=Vec.new_linear<CallPipe>()
     let menus=Vec.new_linear<CallPipe>()
@@ -318,6 +321,8 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         }
         if s.dictation.active && !s.reading.id.is_empty() {s.reading=Reading {};changed=true}
         if region_pump(mut s,mut pickers,mut sh,mut region_texture) {changed=true}
+        if exchange_pump(mut s,mut exchanges) {changed=true}
+        if peer_pump(mut s,mut peers) {changed=true}
         if outgoing_pump(mut s,mut drafts) {changed=true}
         if routine_time_pump(mut s,mut times) {changed=true}
         if driver_reading(mut s,mut speakers) {changed=true}
@@ -401,12 +406,14 @@ priv fn run() -> u8 needs { ui.WindowHost, ui.desktop.Host, std.sys.Net, std.sys
         }
         s.scroll = 0
         report(mut driver, mut sh, mut w, s, active, changed || !(kind is .Idle))
-        wait = if !s.out.is_empty() || !s.pending.is_empty() || core.has_events() { 0 } else if !active.is_empty() && (!s.connected || active.len()>2) { 1 } else if !pipes.is_empty() || w.wants_frame() || s.busy { 6 } else { 32 }
+        wait = if !s.out.is_empty() || !s.pending.is_empty() || core.has_events() { 0 } else if !active.is_empty() && (!s.connected || active.len()>2) { 1 } else if !peers.is_empty() || !exchanges.is_empty() || !pipes.is_empty() || w.wants_frame() || s.busy { 6 } else { 32 }
     }
     for reader in move readers { let _ = core.submit_close(move reader.body, true, std.sys.Clock.now()) }
     for c in move pickers {region_close(move c)}
     for c in move hosts {host_shutdown(move c)}
     for c in move speakers {c.child.abort()}
+    for job in move exchanges {job.child.abort()}
+    for job in move peers {job.child.abort()}
     for job in move drafts {job.child.abort()}
     for job in move times {job.child.abort()}
     for c in move forms {c.child.close_stdin();c.child.abort()}
