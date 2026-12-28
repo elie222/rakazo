@@ -32,6 +32,7 @@ component ThreadPane
   members "./quote-selection.contract"
   members "./composer-dictation.contract"
   members "./composer-draft.contract"
+  members "./point-ask.contract"
   props
     parentKind: string
     id: string
@@ -184,8 +185,8 @@ component ThreadPane
   state attachmentError = ""
   mutation stagedFiles as shape StagedAttachments then receiveAttachments
   mutation releasedFiles as shape Reply queue
-  derive attaching = pending(stagedFiles)
-  derive canAttach = not attaching and not pending(sent) and not holdingPrevious and attachedPaths.length < 4
+  derive attaching = pending(stagedFiles) or pending(pickedPoint)
+  derive canAttach = not attaching and not pending(sent) and not holdingPrevious and attachedPaths.length < attachmentLimit
   mutation sent as shape StartedSideChat refreshes thread, missing then afterSend
   mutation older as shape Reply refreshes thread
   mutation read as shape Reply
@@ -326,7 +327,7 @@ component ThreadPane
   state sentChat = ""
   state sentRevision = -1
   state sentPaths: string[] = []
-  derive canPost = not attaching and not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0 or draftQuotes.length > 0) and draftRestored and not pending(sent) and not dictationBusy
+  derive canPost = not attaching and (pointPath == "" or hasPoint) and not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0 or draftQuotes.length > 0 or hasPoint) and draftRestored and not pending(sent) and not dictationBusy
   action post
     if canPost
       playHaptic("impact-light")
@@ -338,7 +339,7 @@ component ThreadPane
       sentRevision = draftRevision
       sentQuotes = draftQuotes
       sentPaths = attachedPaths
-      send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`, target, mentioned, replyPageId, replyPageTitle, draftQuotes, parentThread, thread.latestMessageId)
+      send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`, target, mentioned, replyPageId, replyPageTitle, draftQuotes, parentThread, thread.latestMessageId, pointPath)
   // A chat opened meanwhile keeps its own draft; the data module empties the one that was sent.
   action afterSend
     if sendError == "" and sentChat == chatKey
@@ -347,6 +348,7 @@ component ThreadPane
       let side = match sent { case some(r) => r.id, case none => "" }
       if side != "" and sentParent == parentThread
         openSide(side, sentAnchor)
+      pointPath = ""
       removeSentQuotes()
       let remove = attachedPaths.map(path => sentPaths.includes(path))
       attachedNames = attachedNames.filter((_, i) => remove.at(i) != some(true))
@@ -379,7 +381,7 @@ component ThreadPane
   action stageFiles(files: string[])
     if files.length > 0 and canAttach
       attachmentError = ""
-      send stagedFiles = stageComposerFiles(files, (4 - attachedPaths.length), visit)
+      send stagedFiles = stageComposerFiles(files, (attachmentLimit - attachedPaths.length), visit)
   action receiveAttachments
     match stagedFiles
       case some(result)
@@ -392,9 +394,9 @@ component ThreadPane
         attachmentError = "Could not open the attachment."
   action attached(files: Picked[])
     if not pending(sent) and files.length > 0
-      attachedPaths = attachedPaths.concat(files.map(f => f.path)).slice(0, 4)
-      attachedNames = attachedNames.concat(files.map(f => f.name)).slice(0, 4)
-      attachedTypes = attachedTypes.concat(files.map(f => f.type)).slice(0, 4)
+      attachedPaths = attachedPaths.concat(files.map(f => f.path)).slice(0, attachmentLimit)
+      attachedNames = attachedNames.concat(files.map(f => f.name)).slice(0, attachmentLimit)
+      attachedTypes = attachedTypes.concat(files.map(f => f.type)).slice(0, attachmentLimit)
       changeDraft()
   action detach(path: string)
     send releasedFiles = releaseComposerFiles([path])
@@ -770,7 +772,7 @@ component ThreadPane
             // The viewer covers the pane, so its own fetch shows its progress and refusal here.
             if pending(fetchedFile) and fetchingFile == viewingFile
               progress aria-label="Loading" testId="keep-picture-progress"
-            else
+            else if viewingFile != ""
               IconButton(symbol=(shares ? "symbol:share" : "symbol:download"), label=(shares ? "Share" : "Download"),
                 fill="transparent", press=keepPicture, testId="keep-picture")
             IconButton(symbol="symbol:close", label="Close", fill="transparent", press=closePicture, testId="close-picture")
@@ -918,6 +920,14 @@ component ThreadPane
                 display="flex" align-items="center" justify-content="center" background-color="transparent"
                 color="muted-foreground" aria-label="Cancel reply" testId="cancel-reply"
                 image "symbol:close" font="-exact-caption2"
+          if hasPoint
+            row align-items="center" gap=12 padding="10px 12px 0" testId="point-preview"
+              button press=viewPicture(pointPath, "Screen selection", "") appearance="none" padding=0 border="none"
+                background-color="transparent" aria-label="Review screen selection" testId="point-review"
+                image pointPath alt="Selected screen region" width=148 height=78 object-fit="contain" border-radius="radius.inset"
+              text `Selection for ${chat.name}` flex=1 font="-exact-subheadline" line-clamp=2
+              if not pending(sent)
+                IconButton(symbol="symbol:close", label="Remove selection", fill="transparent", press=discardPoint, testId="point-remove")
           if attachmentError != ""
             Refusal(message=attachmentError, testId="attachment-error")
           if attachedPaths.length > 0
@@ -970,14 +980,17 @@ component ThreadPane
                   text "Open settings"
           row align-items="flex-end" padding="0 6px"
             column padding="6px 0"
-              button press=attach disabled=(pending(sent) or attaching or attachedPaths.length >= 4) appearance="none" width=30 height=30
+              button press=attach disabled=(pending(sent) or attaching or attachedPaths.length >= attachmentLimit) appearance="none" width=30 height=30
                 border-radius="radius.full" flex-shrink=0 display="flex" align-items="center" justify-content="center"
                 background-color="transparent" border="1px solid border" color="foreground"
-                opacity=(attachedPaths.length >= 4 ? 0.4 : 1) retainFocus=true aria-label="Attach"
+                opacity=(attachedPaths.length >= attachmentLimit ? 0.4 : 1) retainFocus=true aria-label="Attach"
                 testId="attach-button"
                 :active
                   background-color = "accent"
                 image "symbol:add" font="-exact-subheadline"
+            if pointAllowed and pointPath == "" and attachedPaths.length < 4
+              column padding="6px 0"
+                IconButton(symbol="symbol:photo", label="Point and Ask", fill="transparent", press=pickPoint(""), testId="point-ask")
             if kind == "bot" and showingThread and thread.latestMessageId != ""
               column padding="6px 0"
                 IconButton(symbol="symbol:messages", label="Start side chat", fill="transparent", press=startSide(thread.latestMessageId), testId="start-side-chat")
@@ -993,7 +1006,7 @@ component ThreadPane
               column padding="6px 0"
                 DictationButton(chat=chatKey, current=ownDictation, start=startComposerDictation, enabled=(composer.id != "" and draftRestored and not pending(sent) and freeToDictate))
             column padding="6px 0"
-              if showingThread and thread.working and draft.trim() == "" and attachedPaths.length == 0
+              if showingThread and thread.working and draft.trim() == "" and attachedPaths.length == 0 and not hasPoint
                 RoundAction(symbol="symbol:stop", label="Stop", enabled=true, tint="", press=stop, testId="stop")
               else if not ownDictation or not dictation.busy
                 RoundAction(symbol="symbol:send", label="Send", tint=shownChat.bubble,

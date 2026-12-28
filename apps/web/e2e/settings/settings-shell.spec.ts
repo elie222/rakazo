@@ -321,6 +321,18 @@ test("Honcho memory settings empty and filled", async ({ page }, testInfo) => {
     "true",
   );
 
+  const live = memory.getByRole("switch", { name: "Live thoughts" });
+  const excerpts = memory.getByRole("switch", { name: "Include tool excerpts" });
+  await expect(live).toBeHidden();
+  await memory.getByRole("switch", { name: "Use Sessions" }).click();
+  await expect(live).toBeChecked();
+  await live.click();
+  await expect(excerpts).toBeHidden();
+  await live.click();
+  await expect(excerpts).not.toBeChecked();
+  await live.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await captureScreenshot(page, testInfo, "memory-hindsight-live-thoughts");
+
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await chooseOption(memory.getByLabel("Provider"), "Honcho");

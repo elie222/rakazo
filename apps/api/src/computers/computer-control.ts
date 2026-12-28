@@ -5,6 +5,7 @@ import type { ComputerExecutionLease } from "@rakazo/adapters";
 import {
   acquireComputerExecutionLease,
   anotherPersonHoldsControl,
+  billedComputerTimeLeft,
   botForMember,
   ComputerBusyError,
   clearInactiveUserComputerControl,
@@ -25,7 +26,6 @@ import {
   releaseComputerExecutionLease,
   replaceComputer,
   revokeOnResume,
-  sandboxAllowanceUsedUp,
   sandboxKindCapabilities,
   scheduleComputerControlExpiry,
   scheduleComputerSleep,
@@ -34,7 +34,7 @@ import {
   toComputerRef,
 } from "@rakazo/adapters";
 import type { Actor, AwakeHours, ComputerStatus } from "@rakazo/contracts";
-import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
+import { COMPUTER_ALLOWANCE_USED_ERROR, COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   abortableDelay,
@@ -62,6 +62,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
 import { resolveComputerWork, toComputerStatus } from "./computer-status.js";
+import { computerTimeLimit } from "./computer-time-limit.js";
 
 /** What changing who controls a screen needs. */
 type ControlDeps = Pick<RouterDeps, "prisma" | "events" | "jobs" | "sandbox">;
@@ -243,6 +244,8 @@ export async function computerStatus(
     const until = bot.computer.awakeUntil;
     status.awakeUntil = until && until.getTime() > Date.now() ? until.toISOString() : null;
   }
+  if (bot.computer && !status.controlledByOther)
+    Object.assign(status, await computerTimeLimit(deps, actor, bot.computer));
   const otherBotControls = status.controlHolder === "user" && status.controlBotId !== botId;
   const revokePending =
     bot.computer?.controlLeaseId &&
@@ -808,8 +811,8 @@ export async function setComputerWake(
   assertNotAnotherPersonsControl(computer, actor);
   if (!computer.providerRef || !deps.sandbox.billsWhileRunning?.(computer))
     throw new ClientError("BAD_REQUEST", "Timed wake is unavailable for this computer");
-  if (input.hours && (await sandboxAllowanceUsedUp(deps, computer)))
-    throw new ClientError("CONFLICT", "Computer allowance used up");
+  if (input.hours && (await billedComputerTimeLeft(deps, computer))?.usedUp)
+    throw new ClientError("CONFLICT", COMPUTER_ALLOWANCE_USED_ERROR);
   const awakeUntil = input.hours ? new Date(Date.now() + input.hours * 3600000) : null;
   const changed = await deps.prisma.computer.updateMany({
     where: {

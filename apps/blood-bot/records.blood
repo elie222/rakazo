@@ -17,6 +17,7 @@ priv fn record_editable(col:std.json.Value)->bool {
 }
 
 priv fn editable_list(list:std.json.Value)->bool {
+    if !list_writable(list) {return false}
     let columns=get(list,"fields")
     for i in 0..columns.len() {
         if record_editable(columns.at(i) ?? .Null) {return true}

@@ -13,6 +13,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { SettingsGroup } from "../settings/SettingsRows";
+import { KindUsageRows } from "./KindUsage";
 import { useBilling } from "./SubscriptionGate";
 
 const PLAN_LIMITS_INPUT = { includeUnavailable: true } as const;
@@ -33,7 +34,7 @@ export function usePlanUsage() {
     planUsage,
     planEnding: status?.cancelAtPeriodEnd === true,
     creditsUsd: planUsage ? null : modelCreditsUsd(status),
-    media: status?.media,
+    kindUsage: status?.kindUsage?.length ? status.kindUsage : undefined,
   };
 }
 
@@ -182,10 +183,7 @@ export function IncludedUsageMeter({
 /** Each subscription's allowances and the credit balance; the caller frames them. */
 export function PlanUsageRows() {
   const { t, i18n } = useLingui();
-  const { plans, planUsage, planEnding, creditsUsd, media } = usePlanUsage();
-  const mediaLeftPercent = media
-    ? Math.max(0, Math.min(100, Math.round((media.leftCents / media.limitCents) * 100)))
-    : null;
+  const { plans, planUsage, planEnding, creditsUsd, kindUsage } = usePlanUsage();
   return (
     <div className="divide-y divide-border">
       {planUsage ? (
@@ -207,25 +205,15 @@ export function PlanUsageRows() {
           </span>
         </div>
       ) : null}
-      {mediaLeftPercent !== null ? (
-        <div
-          data-testid="media-balance"
-          className="flex items-baseline justify-between gap-3 px-4 py-3"
-        >
-          <span className="text-body font-medium text-foreground">{t`Images and video`}</span>
-          <span className="text-body tabular-nums text-foreground">
-            {t`${mediaLeftPercent}% left`}
-          </span>
-        </div>
-      ) : null}
+      {kindUsage ? <KindUsageRows usage={kindUsage} /> : null}
     </div>
   );
 }
 
 /** Settings > Usage; renders nothing for a member with no subscription or credits. */
 export function PlanUsage() {
-  const { plans, planUsage, creditsUsd, media } = usePlanUsage();
-  if (!plans.length && !planUsage && creditsUsd === null && !media) return null;
+  const { plans, planUsage, creditsUsd, kindUsage } = usePlanUsage();
+  if (!plans.length && !planUsage && creditsUsd === null && !kindUsage) return null;
   return (
     <SettingsGroup className="mb-3">
       <PlanUsageRows />

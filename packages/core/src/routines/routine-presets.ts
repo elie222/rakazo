@@ -17,6 +17,7 @@ export {
   readMcpEventArguments,
 } from "./mcp-event-draft.js";
 export {
+  defaultArmRunAtLocal,
   draftFromRoutine,
   formatRoutineEnd,
   quotedEventPhrases,

@@ -51,6 +51,7 @@ import { draftSideChats, sentDraft } from "./drafts.ts";
 import { withoutFlattenedListMarkers } from "./markdown-lists.ts";
 import { messageMentions } from "./mentions.ts";
 import { peerChat } from "./peer-chat.ts";
+import { uploadSelection } from "./point-ask.ts";
 import {
   blankRow,
   locateMessageRow,
@@ -434,6 +435,7 @@ export const threadSources: Pick<
       quotes,
       parent,
       anchor,
+      pointPath,
     ],
     store,
     storage,
@@ -443,7 +445,7 @@ export const threadSources: Pick<
       const scope = chatSendScope(store);
       const question = kind === "bot" ? sideChatQuestion(text) : null;
       if (question !== null) {
-        if (paths.length || replyTo || pageId || quotes.length)
+        if (pointPath || paths.length || replyTo || pageId || quotes.length)
           throw new Refusal("Open a side chat first to attach files or reply.");
         started = await startSideChat(store, id, parent, anchor, clientNonce);
         scope.requireSignedIn();
@@ -476,6 +478,10 @@ export const threadSources: Pick<
         );
       }
       scope.requireSignedIn();
+      const selection = pointPath
+        ? await uploadSelection(store, kind, id, parent, pointPath, scope)
+        : undefined;
+      if (selection) artifactIds.push(selection.imageArtifactId);
       const page = pageId ? { id: pageId, title: pageTitle } : null;
       const composed = pageReply(text, thread.snapshot?.messages ?? [], page, replyTo);
       const receipt = await rpc(
@@ -485,6 +491,7 @@ export const threadSources: Pick<
           ...threadTarget(kind, id),
           ...(sideThreadId(kind) ? { expectedThreadId: sideThreadId(kind) } : {}),
           ...composed,
+          ...(selection ? { expectedThreadId: parent, pointSources: [selection] } : {}),
           ...(composed.replyToMessageId ? { fromPage: true } : {}),
           ...(mentions.length > 0 ? { mentions } : {}),
           ...(artifactIds.length > 0 ? { artifactIds } : {}),
@@ -515,7 +522,7 @@ export const threadSources: Pick<
       if (!thread.connected) thread.stale = true;
       thread.seq += 1;
       await sentDraft(storage, kind, id, { text, pageId, pageTitle, paths, quotes });
-      await releaseComposerFiles(storage, paths);
+      await releaseComposerFiles(storage, pointPath ? [...paths, pointPath] : paths);
     });
     return { id: error ? "" : started, error };
   },

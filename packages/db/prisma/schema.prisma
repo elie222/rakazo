@@ -770,7 +770,6 @@ model Organization {
   billing      BillingAccount?
   modelCredits ModelCreditAccount?
   modelConnections OrganizationModelConnection[]
-  computerAllowanceGrants ComputerAllowanceGrant[]
   mediaCharges MediaCharge[]
   referralCode ReferralCode?
   referredBy   Referral?           @relation("ReferredOrganization")
@@ -894,17 +893,6 @@ model AccessGrant {
   @@index([email])
   @@index([createdAt])
   @@map("access_grants")
-}
-
-model ComputerAllowanceGrant {
-  id             String       @id @default(cuid())
-  organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  amountCents    Int
-  createdAt      DateTime     @default(now())
-
-  @@index([organizationId, createdAt])
-  @@map("computer_allowance_grants")
 }
 
 /// Hosted image and video generation an organization spent its monthly media balance on. Kept
@@ -1893,6 +1881,8 @@ model CloudAgent {
   prUrl               String?
   launchRequest       Json
   launchDispatched    Boolean  @default(false)
+  /// Opaque OAuth grant digest used when `launchDispatched` was recorded, to prevent duplicate replays after reconnect.
+  launchGrant         String?
   followup            Json?
   followupDispatchedAt DateTime?
   cancelRequested     Boolean  @default(false)
@@ -2686,6 +2676,15 @@ model ComputerRun {
   endedAt    DateTime?
   endReason  String?
   lastSeenAt DateTime?
+  /// What an hour costs on the credit ledger, fixed at start. Null when the run is not charged
+  /// there: its owner's own connection, a provider that does not bill, or an older release's run.
+  hourlyPriceMicros BigInt?
+  /// Where its charge starts: its start, or later for a run an older release started.
+  billedFrom DateTime?
+  /// How far the run's ledger holds reach; it renews before then or stops.
+  heldUntil  DateTime?
+  /// When its holds were settled at its running time.
+  settledAt  DateTime?
 
   @@unique([computerId, startedAt])
   @@index([spaceId, userId, startedAt])
@@ -4054,6 +4053,15 @@ model MeetingSession {
   closedAt     DateTime?
   expiresAt    DateTime
   scheduledFor DateTime?
+  /// What an hour costs on the credit ledger, fixed when its first hold is taken. Null when it is
+  /// not charged there: a provider the deployment does not pay, or an older release's session.
+  hourlyPriceMicros BigInt?
+  /// Where its first hold starts.
+  billedFrom      DateTime?
+  /// How far its ledger holds reach; it renews before then or ends.
+  heldUntil       DateTime?
+  /// When its holds were settled at its exact duration.
+  settledAt       DateTime?
   createdAt    DateTime  @default(now())
 
   @@index([spaceId, userId, botId, createdAt])
@@ -4127,6 +4135,15 @@ model PhoneCall {
   maxSeconds      Int
   connectedAt     DateTime?
   endedAt         DateTime?
+  /// What an hour costs on the credit ledger, fixed when its first hold is taken. Null when it is
+  /// not charged there: a provider the deployment does not pay, or an older release's call.
+  hourlyPriceMicros BigInt?
+  /// Where its first hold starts.
+  billedFrom      DateTime?
+  /// How far its ledger holds reach; it renews before then or ends.
+  heldUntil       DateTime?
+  /// When its holds were settled at its exact duration.
+  settledAt       DateTime?
   createdAt       DateTime  @default(now())
 
   @@unique([provider, externalId])

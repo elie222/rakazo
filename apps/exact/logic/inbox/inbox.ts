@@ -261,7 +261,8 @@ export const inboxSources: Pick<Sources, "inbox" | "inboxSignals" | "chooseSpace
     const navigation = await readNavigation(store, requestedSpace);
     const current = navigation.spaces.find((space) => space.id === navigation.current.id);
     const listed = current ? chats(current, Date.now()) : [];
-    const bots = (current?.bots ?? []).map(({ id, name, color, avatarSet }) => ({
+    const bots = (current?.bots ?? []).map(({ id, name, color, avatarSet, conversationMode }) => ({
+      privateChat: conversationMode === "private",
       id,
       name,
       color,
