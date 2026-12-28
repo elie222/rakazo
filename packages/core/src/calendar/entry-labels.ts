@@ -20,8 +20,8 @@ function formatSpan(
   const formatter = new Intl.DateTimeFormat(locale, options);
   const format = (value: string | Date) => formatter.format(new Date(value));
   if (!end) return format(start);
-  if (!options.day) return `${format(start)} - ${format(end)}`;
-  // Dated ends are long. No-break spaces let a narrow row wrap only between them.
+  if (!options.day || options.weekday) return `${format(start)} - ${format(end)}`;
+  // A list row is narrow. No-break spaces let its short dates wrap only between the two ends.
   return [start, end].map((value) => format(value).replaceAll(" ", "\u00a0")).join(" - ");
 }
 
