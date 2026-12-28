@@ -191,6 +191,8 @@ function provider(
     recallBudget?: string;
     recallFacts?: boolean;
     skipUnrelated?: boolean;
+    sharedSpaceBankOnly?: boolean;
+    asyncSave?: boolean;
     apiKey?: string;
     connectionIdentity?: string;
   } = {},
@@ -205,6 +207,8 @@ function provider(
       recallBudget: options.recallBudget ?? "mid",
       recallFacts: options.recallFacts ?? false,
       skipUnrelated: options.skipUnrelated ?? false,
+      sharedSpaceBankOnly: options.sharedSpaceBankOnly ?? false,
+      asyncSave: options.asyncSave ?? false,
     },
     false,
     options.connectionIdentity ?? "test-connection",
@@ -1709,5 +1713,76 @@ describe("Hindsight connection", () => {
     const off = createHindsightProvider({ autoRecall: "false" }, key).describe().capabilities;
     expect(off).toMatchObject({ recallOnRequestOnly: true });
     expect(off).not.toHaveProperty("recallEachRun");
+  });
+
+  it("writes shared saves, turns, and reflections only to the Space bank and supports async save when enabled", async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      calls.push({ url, body });
+      if (url.includes("/recall")) return Response.json({ results: [] });
+      if (url.includes("/reflect")) return Response.json({ text: "Reflected" });
+      if (url.includes("/operations/")) return Response.json({ status: "completed" });
+      return Response.json({ success: true });
+    });
+    const prepared = await prepareHindsightConnection(
+      { sharedSpaceBankOnly: "true", asyncSave: "true" },
+      { apiKey: "hsk-test-key" },
+      { fetch: hindsightFake().fetch },
+    );
+    expect(prepared.settings).toMatchObject({ sharedSpaceBankOnly: "true", asyncSave: "true" });
+
+    const hindsight = provider(fetch, { sharedSpaceBankOnly: true, asyncSave: true });
+    const saved = await hindsight.save(
+      { botId: "bot-1", scope: "shared", content: "Team fact", source: { kind: "explicit" } },
+      context,
+    );
+    expect(saved).toEqual({ ok: true, value: undefined });
+    const saveCalls = calls.filter((call) => call.url.includes("/memories"));
+    expect(saveCalls).toHaveLength(1);
+    expect(saveCalls[0]?.url).toContain(`/banks/${TEAM_BANK}/memories`);
+    expect(saveCalls[0]?.body.async).toBe(true);
+
+    calls.length = 0;
+    const retained = await hindsight.retainConversation!(
+      {
+        botId: "bot-1",
+        threadId: "thread-1",
+        generation: 0,
+        runId: "run-1",
+        scope: "shared",
+        conversation: "direct",
+        userName: "Alice",
+        botName: "Helper",
+        turns: [{ role: "user", content: "Remember this", timestamp: "2026-01-01T00:00:00.000Z" }],
+      },
+      context,
+    );
+    expect(retained.ok).toBe(true);
+    if (!retained.ok || !retained.value.pending) throw new Error("Expected pending operation");
+    const pending = JSON.parse(retained.value.pending) as Array<{ bank: string; team?: boolean }>;
+    expect(pending).toHaveLength(1);
+    expect(pending[0]?.bank).toBe(TEAM_BANK);
+    expect(pending[0]?.team).toBe(true);
+    expect(await hindsight.retainedConversationSettled(retained.value.pending, context)).toEqual({
+      ok: true,
+      value: { settled: true },
+    });
+
+    calls.length = 0;
+    await hindsight.reflect({ botId: "bot-1", scope: "shared", query: "summary" }, context);
+    expect(calls.filter((call) => call.url.includes("/reflect"))).toHaveLength(1);
+    expect(calls[0]?.url).toContain(`/banks/${TEAM_BANK}/reflect`);
+
+    calls.length = 0;
+    await hindsight.recall(
+      { botId: "bot-1", scope: "shared", query: "team fact", limit: 5 },
+      context,
+    );
+    const recallUrls = calls.filter((call) => call.url.includes("/recall")).map((call) => call.url);
+    expect(recallUrls).toHaveLength(2);
+    expect(recallUrls.some((url) => url.includes(`/banks/${OWN_BANK}/`))).toBe(true);
+    expect(recallUrls.some((url) => url.includes(`/banks/${TEAM_BANK}/`))).toBe(true);
   });
 });
