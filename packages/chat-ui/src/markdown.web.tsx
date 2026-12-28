@@ -63,7 +63,7 @@ import { useMarkdownCopy } from "./markdown-copy";
 import { InReplyAnchor } from "./markdown-in-reply-link.web";
 import { useMarkdownLinkCopy, useMarkdownLinkTrust } from "./markdown-link-prompt";
 import { chatMathSyntax, rehypeDisplayMath } from "./markdown-math";
-import { MarkdownMath } from "./markdown-math.web";
+import { handleChatMarkdownCopy, MarkdownSpan } from "./markdown-math.web";
 import { MarkdownTable, MarkdownTableSourceContext } from "./markdown-table";
 import { isMermaidFence, mermaidSvgImage } from "./mermaid";
 import { useMermaidSvg } from "./mermaid.web";
@@ -733,14 +733,7 @@ const components: Components = {
     );
   },
   pre: MarkdownPre,
-  span({ node, children, ...props }) {
-    const display = node?.properties["data-math"];
-    const source = node?.properties["data-math-source"];
-    if ((display === "inline" || display === "block") && typeof source === "string") {
-      return <MarkdownMath tex={codeText(node)} source={source} display={display === "block"} />;
-    }
-    return <span {...props}>{children}</span>;
-  },
+  span: MarkdownSpan,
   table({ node, children, ...props }) {
     return (
       <MarkdownTable node={node} tableProps={props}>
@@ -960,6 +953,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
       <InlineChipsContext.Provider value={inlineChips}>
         <div
           className={streaming ? "rk-chat-markdown rk-chat-markdown-streaming" : "rk-chat-markdown"}
+          onCopy={handleChatMarkdownCopy}
         >
           <LinkFaviconsPausedContext.Provider value={streaming}>
             <PlainTextOnFailure text={children}>

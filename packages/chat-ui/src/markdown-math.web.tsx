@@ -1,69 +1,79 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
-import type katex from "katex";
+import type { ClipboardEvent, ComponentPropsWithoutRef } from "react";
 import { useEffect, useMemo, useState } from "react";
+import type { HastNode } from "./table-utils";
 
-type Katex = typeof katex;
+type MathRuntime = {
+  renderChatMath: (tex: string, displayMode: boolean) => string | undefined;
+  handleChatMarkdownCopy: (event: ClipboardEvent<HTMLElement>) => void;
+};
 
-const MAX_EQUATION_LENGTH = 4096;
-
-let loaded: Katex | undefined;
-let loading: Promise<Katex | undefined> | undefined;
+let loaded: MathRuntime | undefined;
+let loading: Promise<MathRuntime | undefined> | undefined;
 
 function loadMath() {
-  loading ??= bestEffort("load chat math renderer", import("katex")).then((module) => {
-    if (module) loaded = module.default;
-    else loading = undefined;
-    return loaded;
-  });
+  loading ??= bestEffort("load chat math renderer", import("./markdown-math-copy.web")).then(
+    (module) => {
+      if (module) loaded = module;
+      else loading = undefined;
+      return loaded;
+    },
+  );
   return loading;
 }
 
-function renderMath(renderer: Katex | undefined, tex: string, displayMode: boolean) {
-  if (!renderer || !tex || tex.length > MAX_EQUATION_LENGTH) return undefined;
-  try {
-    return renderer.renderToString(tex, {
-      displayMode,
-      output: "mathml",
-      trust: false,
-      maxSize: 20,
-      maxExpand: 250,
-    });
-  } catch (error) {
-    if (error instanceof renderer.ParseError || error instanceof RangeError) return undefined;
-    throw error;
-  }
+export function handleChatMarkdownCopy(event: ClipboardEvent<HTMLElement>): void {
+  loaded?.handleChatMarkdownCopy(event);
 }
 
-export function MarkdownMath({
-  tex,
-  source,
-  display,
-}: {
-  tex: string;
-  source: string;
-  display: boolean;
-}) {
-  const [renderer, setRenderer] = useState(loaded);
+function MarkdownMath({ tex, source, display }: { tex: string; source: string; display: boolean }) {
+  const [runtime, setRuntime] = useState(loaded);
   useEffect(() => {
-    if (renderer) return;
+    if (runtime) return;
     let current = true;
     void loadMath().then((next) => {
-      if (current && next) setRenderer(next);
+      if (current && next) setRuntime(next);
     });
     return () => {
       current = false;
     };
-  }, [renderer]);
+  }, [runtime]);
 
-  const html = useMemo(() => renderMath(renderer, tex, display), [renderer, tex, display]);
+  const html = useMemo(() => runtime?.renderChatMath(tex, display), [runtime, tex, display]);
   const className = display ? "rk-chat-math-display" : undefined;
+  const kind = display ? "block" : "inline";
   // KaTeX escapes TeX input and blocks link, image and HTML commands with trust disabled.
   return html ? (
-    // biome-ignore lint/security/noDangerouslySetInnerHtml: Only the trusted renderer emits markup here.
-    <span dir="ltr" className={className} dangerouslySetInnerHTML={{ __html: html }} />
+    <span
+      dir="ltr"
+      className={className}
+      data-math={kind}
+      data-math-source={source}
+      // biome-ignore lint/security/noDangerouslySetInnerHtml: Only the trusted renderer emits markup here.
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
   ) : (
-    <span dir="ltr" className={className}>
+    <span dir="ltr" className={className} data-math={kind} data-math-source={source}>
       {source}
     </span>
   );
+}
+
+function hastText(node: HastNode | undefined): string {
+  if (!node) return "";
+  if (node.type === "text") return node.value ?? "";
+  return (node.children ?? []).map(hastText).join("");
+}
+
+export function MarkdownSpan({
+  node,
+  children,
+  ...props
+}: ComponentPropsWithoutRef<"span"> & { node?: HastNode }) {
+  const display = node?.properties?.["data-math"];
+  const source = node?.properties?.["data-math-source"];
+  if ((display === "inline" || display === "block") && typeof source === "string") {
+    return <MarkdownMath tex={hastText(node)} source={source} display={display === "block"} />;
+  }
+  return <span {...props}>{children}</span>;
 }
