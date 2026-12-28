@@ -1,4 +1,4 @@
-<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; frame-src about:; child-src 'none'; form-action 'none'; base-uri 'none'"><meta name="referrer" content="no-referrer"><style>html,body{height:100%;margin:0;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0;background:transparent}</style><iframe id="preview" title="Preview" sandbox="allow-scripts allow-modals" referrerpolicy="no-referrer" csp="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'"></iframe><script>
+<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; frame-src about:; child-src 'none'; worker-src blob:; form-action 'none'; base-uri 'none'"><meta name="referrer" content="no-referrer"><style>html,body{height:100%;margin:0;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0;background:transparent}</style><iframe id="preview" title="Preview" sandbox="allow-scripts allow-modals" referrerpolicy="no-referrer" csp="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; font-src data:; worker-src blob:; form-action 'none'; base-uri 'none'"></iframe><script>
 // Loaded from the network (not srcdoc) so the app's CSP is not inherited. The srcdoc inherits this
 // policy too, so it allows the same embedded pictures and media as the preview's. frame-src about: allows
 // the nested srcdoc and rejects navigations the sandbox and inner CSP do not block.
@@ -19,7 +19,7 @@ function guard() {
 }
 addEventListener("message", (event) => {
   const preview = document.getElementById("preview");
-  // A page asks the app to open a link, offer a reply, ask its bot, copy text, save what the reader set, read a live source, read or change one of its lists or make room for its height; only those pass up.
+  // A page asks the app to open a link, offer a reply, ask its bot, copy text, save what the reader set, read a live source, read a map file, read or change one of its lists or make room for its height; only those pass up.
   if (event.source === preview.contentWindow && parent !== window) {
     const data = event.data;
     // A click or key in the page also activates this shell, which the page cannot fake; the guard
@@ -56,6 +56,8 @@ addEventListener("message", (event) => {
     } else if (data && data.type === "rakazo-page:source-fetch" && typeof data.id === "string" && data.id.length > 0 && data.id.length <= 64) {
       // Only the source's id goes up. The tool and arguments are in the stored page, never in this message.
       parent.postMessage({ type: data.type, id: data.id }, "*");
+    } else if (data && data.type === "rakazo-page:map" && typeof data.id === "string" && typeof data.file === "string") {
+      parent.postMessage({ type: data.type, id: data.id, file: data.file }, "*");
     } else if (data && data.type === "rakazo-page:list" && typeof data.id === "string" && typeof data.source === "string") {
       // The page names its own source for the list; which list that is stays in the stored page.
       parent.postMessage({ type: data.type, id: data.id, source: data.source, read: data.read, change: data.change, gesture: fresh }, "*");
@@ -111,6 +113,12 @@ addEventListener("message", (event) => {
       answer.error = event.data.ok === true && size > 262144 ? "too_large" : known.includes(event.data.error) ? event.data.error : "failed";
     }
     preview.contentWindow.postMessage(answer, "*");
+    return;
+  }
+  // One file of a street map, or whether this server has no maps.
+  if (event.data?.type === "rakazo-page:map-answer") {
+    const { type, id, body, off } = event.data;
+    preview.contentWindow.postMessage({ type, id: String(id), body, off: off === true }, "*");
     return;
   }
   // Records of a list the page declares, or why a change was refused.

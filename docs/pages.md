@@ -22,6 +22,16 @@ Ticks and notes you add on a page stay there for you, on every device. Each pers
 shared with keeps their own, and the bot can read yours when you ask about them. On a page opened
 from a link, they last until it reloads.
 
+## Maps
+
+A page can show places as numbered pins on a street map, coloured by category, with routes between
+them. Select a pin for its name, drag to move the map, and zoom with **+** and **−** or two fingers.
+Every place is also listed below the map with its details, and the list says which places have no
+usable position. Streets and towns are named in the page's language where the map data has the name.
+
+Maps need a map service [set up by the operator](./self-host-integrations.md#maps-in-pages); without
+one the places are only listed. Previews, installed page apps and Rakazo Exact also show the list.
+
 ## Live data
 
 A table, chart or card can show data from your connected apps and refresh it. The bot saves the

@@ -39,6 +39,34 @@ add it in [Integrations](./integrations.md#add-your-own-tools) and choose which 
 use it. Parallel offers separate authenticated [Shopping](https://docs.parallel.ai/shopping-search/shopping-search-quickstart)
 and [Flights](https://docs.parallel.ai/flight-search/flight-search-quickstart) APIs.
 
+## Maps in pages
+
+A [page](./pages.md) can show places on a street map. Set `MAP_STYLE_URL` on the API to a
+[MapLibre style](https://maplibre.org/maplibre-style-spec/) address, and `MAP_STYLE_DARK_URL` to a
+second style for dark pages if you have one, then restart it. Without them, pages list the places
+instead.
+
+[OpenFreeMap](https://openfreemap.org/) is one free public source without an account:
+
+```
+MAP_STYLE_URL=https://tiles.openfreemap.org/styles/liberty
+MAP_STYLE_DARK_URL=https://tiles.openfreemap.org/styles/fiord
+```
+
+It has no uptime guarantee; read its [terms](https://openfreemap.org/tos/), or serve a style
+yourself. The style's tiles, fonts and signs must come from the same origin as the style. Readers
+load them through Rakazo, never from the map server, which sees only the server's address and which
+parts of the world are shown. The addresses, and any key in them, stay on the server. The credit
+under each map is the one its sources name. Only sources made of tiles are drawn.
+
+Two things to know before you turn maps on:
+
+- A harmful page can pass a little text to the map server through the places it asks for. A page can
+  hold what its reader typed or data read as that reader, so choose a map server you trust. One
+  reader's address can ask for 400 files a minute and 10,000 a day from each API process.
+- Anyone who can reach your server can read map files without signing in, within the same limits.
+  They count against your account at the map server.
+
 ## Self-hosted memory
 
 Supermemory, Honcho and Hindsight can run on your own network. In **Settings → Memory**, open **Advanced**, choose **Self-hosted**

@@ -16,7 +16,7 @@ import {
 // Same policy as the web preview: nothing loads from the network, so a script
 // cannot send what it reads to a remote image or font URL.
 export const SANDBOXED_ARTIFACT_CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'";
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; font-src data:; worker-src blob:; form-action 'none'; base-uri 'none'";
 
 const PLAIN_HTML_DOCTYPE = /^\s*<!doctype\s+html\s*>/i;
 
@@ -39,6 +39,7 @@ const HEX_COLOR = /^#[0-9a-f]{3,8}$/i;
 /** Served by the API; the viewer inlines it, since the sandbox policy loads nothing. */
 export const PAGE_RUNTIME_PATH = "/api/v1/assets/page-runtime.js";
 export const CHART_RUNTIME_PATH = "/api/v1/assets/chart-runtime.js";
+export const PAGE_MAP_FILES_PATH = "/api/v1/assets/map";
 
 export function chartViewerDocument(
   runtime: string,
@@ -233,6 +234,26 @@ export function pageSourceAnswer(
   return asOf === undefined
     ? { ...message, ok: true as const, value: result.value }
     : { ...message, ok: true as const, value: result.value, asOf };
+}
+
+/**
+ * A file of a street map a page asked for. The server answers only for tiles by number and for
+ * names the configured map style lists.
+ */
+export function pageMapRequest(data: unknown): { id: string; path: string } | null {
+  if (!data || typeof data !== "object") return null;
+  const { type, id, file } = data as { type?: unknown; id?: unknown; file?: unknown };
+  if (type !== "rakazo-page:map" || typeof id !== "string" || typeof file !== "string") return null;
+  if (id.length === 0 || id.length > 64 || file.length > 300) return null;
+  return { id, path: `${PAGE_MAP_FILES_PATH}?file=${encodeURIComponent(file)}` };
+}
+
+/** The file's bytes, as base64 where the host's bridge carries text only; `off` without maps. */
+export function pageMapAnswer(
+  id: string,
+  result: { body: ArrayBuffer | string } | { off: boolean },
+) {
+  return { type: "rakazo-page:map-answer", id, ...result };
 }
 
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;

@@ -2,8 +2,12 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { CHART_RUNTIME_PATH, PAGE_RUNTIME_PATH } from "@rakazo/core/page-viewer";
-import { buildChartRuntime, buildPageRuntime } from "@rakazo/page-kit/runtime-build";
-import type { Hono } from "hono";
+import {
+  buildChartRuntime,
+  buildMapRuntime,
+  buildPageRuntime,
+} from "@rakazo/page-kit/runtime-build";
+import type { Context, Hono } from "hono";
 import { matchesIfNoneMatch } from "./conditional-request.js";
 
 /**
@@ -44,6 +48,8 @@ declare const __RAKAZO_PAGE_RUNTIME__: string;
 
 declare const __RAKAZO_CHART_RUNTIME__: string;
 
+declare const __RAKAZO_MAP_RUNTIME__: string;
+
 function viewerScript(name: string, build: () => Promise<string>) {
   return cachedScript(async () => {
     const body = new TextEncoder().encode(await build());
@@ -59,6 +65,18 @@ const loadChartRuntime = viewerScript("chart-runtime", async () =>
   typeof __RAKAZO_CHART_RUNTIME__ === "string" ? __RAKAZO_CHART_RUNTIME__ : buildChartRuntime(),
 );
 
+export const loadMapRuntime = viewerScript("map-runtime", async () =>
+  typeof __RAKAZO_MAP_RUNTIME__ === "string" ? __RAKAZO_MAP_RUNTIME__ : buildMapRuntime(),
+);
+
+export function sendScript(c: Context, { body, etag, cacheControl }: Script) {
+  const headers = { "cache-control": cacheControl, etag, "x-content-type-options": "nosniff" };
+  if (matchesIfNoneMatch(c.req.header("if-none-match"), etag)) {
+    return c.body(null, 304, headers);
+  }
+  return c.body(body, 200, { ...headers, "content-type": "text/javascript; charset=utf-8" });
+}
+
 /** Public scripts with the same bytes for every caller. */
 export function mountScriptAssets(app: Hono) {
   for (const [path, load] of [
@@ -66,13 +84,6 @@ export function mountScriptAssets(app: Hono) {
     [PAGE_RUNTIME_PATH, loadPageRuntime],
     [CHART_RUNTIME_PATH, loadChartRuntime],
   ] as const) {
-    app.get(path, async (c) => {
-      const { body, etag, cacheControl } = await load();
-      const headers = { "cache-control": cacheControl, etag, "x-content-type-options": "nosniff" };
-      if (matchesIfNoneMatch(c.req.header("if-none-match"), etag)) {
-        return c.body(null, 304, headers);
-      }
-      return c.body(body, 200, { ...headers, "content-type": "text/javascript; charset=utf-8" });
-    });
+    app.get(path, async (c) => sendScript(c, await load()));
   }
 }

@@ -19,13 +19,14 @@ A page is JSX source whose default export is a React component. It renders in an
 
 ## Design rules
 - Show, don't narrate: pick the richest component that fits the data. Numbers become Metrics, trends a LineChart, comparisons Bars, shares a Pie, flows a Diagram, sequences Steps, options ProsCons, statuses toned Status pills. A paragraph is for the one thing a visual cannot say.
-- Lead with the answer: a Callout (lead + tone) or Metrics first, evidence below. The reader should get the point in two seconds.
-- Long pages (five or more sections) start with a TableOfContents whose ids match the Section ids. Number sections in reading order when the order matters.
-- Avoid walls of text and walls of identical cards: mix open sections, a Grid of two or three cells and one or two tables. Break prose into BulletList / NumberedList items.
-- Colour comes from the kit and useTheme: no hex colours, no gradients or glows, no emoji as icons or bullets (use Icon). Tones (success, warning, danger, info) are for meaning, not decoration.
-- Every chart sits in a Section with a heading and, when useful, a caption naming the unit, the period and the source. Omit a section rather than show empty data or placeholder text.
-- A LineChart axis starts at 0 unless floor is set: for a narrow range (3.05% to 3.41%) set floor and ceiling just around the data. Chart series take palette colours in order, never tones; to make a part mean "failed", put that colour first with Page palette (from useTheme).
-- Custom SVG with text gets a fixed width and height plus style={{maxWidth: "100%"}}; a small viewBox at width "100%" scales its text with the page.
+- Lead with the answer: a Callout (lead + tone) or Metrics first, evidence below: clear in two seconds.
+- Places go on a PlaceMap {markers: [{label, lat?, lng?, category?, detail?}], routes?: [{points: [[lat, lng]]}]}, never a map you draw. Give real coordinates; leave out lat and lng you do not know.
+- Pages of five or more sections start with a TableOfContents whose ids match the Section ids. Number sections when their order matters.
+- Avoid walls of text or identical cards: mix open sections, a Grid of two or three cells and one or two tables. Break prose into BulletList / NumberedList.
+- Colour comes from the kit and useTheme: no hex, gradients or glows, no emoji as icons or bullets (use Icon). Tones are for meaning, not decoration.
+- Every chart sits in a Section with a heading and, when useful, a caption naming unit, period and source. Omit a section rather than show empty data or placeholders.
+- A LineChart axis starts at 0 unless floor is set: for a narrow range (3.05% to 3.41%) set floor and ceiling around the data. Chart series take palette colours in order, never tones; to make a part mean "failed", put that colour first with Page palette (from useTheme).
+- Custom SVG with text gets a fixed width and height plus style={{maxWidth: "100%"}}, or its text scales with the page.
 - End research with LinkCards of the sources (site and date), after a Divider.
 
 ## Recipes
@@ -33,7 +34,7 @@ A page is JSX source whose default export is a React component. It renders in an
 - Report or research dossier: TableOfContents -> Callout summary (lead + tone) -> numbered Sections, each a short Text plus a Table, Bars or BulletList -> Quote for primary evidence -> ProsCons for trade-offs -> Divider -> LinkCards (numbered) of sources -> Footnote for method notes.
 - Tracker: Metrics of progress -> Checklist (with saveAs when the reader ticks it off) or Rows with Status -> Steps for what is next -> Properties for owners and dates.
 - Plan: Callout with the goal -> Steps or a Diagram of the phases -> Table of milestones with Status -> NumberedList of open questions.
-- Long reference: TableOfContents -> collapsible Sections (collapsible, defaultOpen for the first) so the reader opens what they need.
+- Long reference: TableOfContents -> collapsible Sections, defaultOpen for the first.
 
 ## Components
 Text props and list items accept **bold**, *italic* or _italic_, \`code\` and bare https:// or www. links. Tones: "success" | "warning" | "danger" | "accent" | "info".
@@ -84,6 +85,7 @@ Names: ${ICON_LIST}.
 - Venn {sets: [{label, count?, items?}], overlap?}: two or three overlapping groups.
 - Matrix2x2 {axes: {x: [low, high], y: [low, high]}, quadrants: [topLeft, topRight, bottomLeft, bottomRight], points: [{label, x, y}]}: items placed from 0 to 1 on two axes.
 - SourceStamp {source}: pass the useSource record. When data was read: "As of Oct 30, 2026" for a snapshot, "Updated 3 min ago" when live, with loading and failure states and a refresh button.
+- PlaceMap {markers: [{lat?, lng?, label?, number?, category?, detail?}], center?: [lat, lng], zoom?: 0..20, height?, legend?, routes?: [{points: [[lat, lng]]}]}: places as pins on a street map, coloured by category; without center and zoom it fits them. It lists every marker below the map, so add no list of your own.
 - Diagram {nodes: [{id, label, detail?, kind?: "box" | "terminal", series?: 0..4}], edges: [{from, to, label?, dashed?}], direction?: "vertical" | "horizontal"}: a flow laid out automatically.
 LineChart, Columns, ColumnSeries, Scatter, Heatmap and CalendarHeatmap show exact values on hover and with the arrow keys once focused; Bars, Pie, StackedBars, Venn, Matrix2x2 and Diagram print theirs, so put every figure a reader needs in their labels or display text. Give each a Section heading and say the unit in the heading, caption or unit prop.
 

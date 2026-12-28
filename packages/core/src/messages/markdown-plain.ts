@@ -291,7 +291,7 @@ function isHtmlTagStart(text: string, at: number): boolean {
   return HTML_TAG_START.test(text);
 }
 
-function stripHtmlTags(text: string): string {
+export function stripHtmlTags(text: string): string {
   let out = "";
   let i = 0;
   while (i < text.length) {

@@ -644,6 +644,8 @@ services:
       # proxy and a reverse proxy on the host. See docs/self-host-production.md#client-addresses.
       TRUSTED_PROXIES:
       CLIENT_IP_HEADER:
+      MAP_STYLE_URL:
+      MAP_STYLE_DARK_URL:
       OIDC_ISSUER: ${OIDC_ISSUER:-}
       OIDC_DISCOVERY_URL: ${OIDC_DISCOVERY_URL:-}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}

@@ -132,6 +132,7 @@ import {
 } from "./http/client-ip.js";
 import { databaseProbe, healthRoutes } from "./http/health.js";
 import { trackInFlightRequests } from "./http/in-flight-requests.js";
+import { mountMapFiles } from "./http/map-files.js";
 import { startPeriodicSweep } from "./http/periodic-sweep.js";
 import { mountApiRequestBodyLimits } from "./http/request-body-limit.js";
 import { mountRpcRoute } from "./http/rpc-route.js";
@@ -760,6 +761,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   mountBrowserSync(app, browserSyncDeps);
   mountScreenTarget(app, prisma, env.screenProxySecret);
   mountScriptAssets(app);
+  mountMapFiles(app, requestClientIp);
   mountBotAvatarFiles(app, prisma, async (request) => (await readSession(request, true))?.user.id);
   mountSharedPages(app, { prisma, artifacts }, requestClientIp);
   mountPageAppRoutes(app, { ...routerDeps, sessionActor }, requestClientIp);
