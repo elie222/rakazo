@@ -7,6 +7,10 @@
       "marketing-content": [
         "./src/marketing/content.ts",
         "./src/marketing-content.stub.ts"
+      ],
+      "marketing-edge": [
+        "./src/marketing/edge.ts",
+        "./src/marketing-edge.stub.ts"
       ]
     }
   },

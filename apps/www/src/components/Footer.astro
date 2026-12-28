@@ -34,6 +34,8 @@ type Props = {
   homeHref?: string;
   homeLabel?: string;
   linkLabels?: SiteCopy["footer"]["links"];
+  /** The path visitors see, when it differs from this page's route. */
+  path?: string;
 };
 
 const currentLocale: Locale = isLocale(Astro.currentLocale)
@@ -49,8 +51,9 @@ const {
   linkLabels = localeCopy.footer.links,
 } = Astro.props;
 
-const currentPath = Astro.url.pathname.replace(/\/+$/, "") || "/";
-const versions = pageVersions(Astro.url.pathname);
+const pathname = Astro.props.path ?? Astro.url.pathname;
+const currentPath = pathname.replace(/\/+$/, "") || "/";
+const versions = pageVersions(pathname);
 
 /** The current page in `locale` when it is translated, otherwise that locale's home page. */
 function languageHref(locale: Locale): string {
