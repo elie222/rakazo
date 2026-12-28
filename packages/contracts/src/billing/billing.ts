@@ -209,20 +209,10 @@ export const BillingStatusSchema = z.object({
     .object({ leftCents: z.number().int().nonnegative(), limitCents: z.number().int().positive() })
     .optional(),
   /**
-   * Spend this period by kind, chat first and then by spend. A kind the plan limits also carries
-   * its limit on included credits and what is left of it; kinds with neither are left out.
+   * Kinds whose limit on the plan's included credits is used up this period, with when that limit
+   * resets. Bought credits are not limited by kind and still pay for them.
    */
-  kindUsage: z
-    .array(
-      z.object({
-        kind: BillingKindSchema,
-        usedUsd: z.number().nonnegative(),
-        limit: z
-          .object({ limitUsd: z.number().nonnegative(), leftUsd: z.number().nonnegative() })
-          .optional(),
-      }),
-    )
-    .optional(),
+  usedUpKinds: z.array(z.object({ kind: BillingKindSchema, resetsAt: z.string() })).optional(),
   /** Present once the organization has subscribed: its invite link and free months earned. */
   referral: z
     .object({ url: z.string().url(), rewards: z.number().int().nonnegative() })
