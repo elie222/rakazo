@@ -21,27 +21,51 @@ function leadingIndent(rawLine: string): { col: number; index: number } {
   return { col, index };
 }
 
+type ThematicBreakCache = { dashNonMarker: number; starNonMarker: number };
+
+function findLastNonMarker(rawLine: string, marker: "-" | "*"): number {
+  for (let k = rawLine.length - 1; k >= 0; k--) {
+    const c = rawLine[k];
+    if (c !== marker && c !== " " && c !== "\t") return k;
+  }
+  return -1;
+}
+
+function isThematicBreakAt(
+  rawLine: string,
+  index: number,
+  marker: "-" | "*",
+  cache: ThematicBreakCache,
+): boolean {
+  let nonMarker = marker === "-" ? cache.dashNonMarker : cache.starNonMarker;
+  if (nonMarker === -2) {
+    nonMarker = findLastNonMarker(rawLine, marker);
+    if (marker === "-") cache.dashNonMarker = nonMarker;
+    else cache.starNonMarker = nonMarker;
+  }
+  if (nonMarker >= index) return false;
+  let count = 0;
+  for (let k = index; k < rawLine.length; k++) {
+    if (rawLine[k] === marker) {
+      count++;
+      if (count >= 3) return true;
+    }
+  }
+  return false;
+}
+
 function parseListMarker(
   rawLine: string,
   col: number,
   index: number,
+  breakCache: ThematicBreakCache,
 ): { contentCol: number; afterCol: number; afterIndex: number } | null {
   const ch = rawLine[index];
   if (!ch) return null;
   let markerEnd = index;
   if (ch === "-" || ch === "+" || ch === "*") {
-    if (ch === "-" || ch === "*") {
-      let count = 0;
-      let onlyMarker = true;
-      for (let k = index; k < rawLine.length; k++) {
-        const c = rawLine[k];
-        if (c === ch) count++;
-        else if (c !== " " && c !== "\t") {
-          onlyMarker = false;
-          break;
-        }
-      }
-      if (onlyMarker && count >= 3) return null;
+    if ((ch === "-" || ch === "*") && isThematicBreakAt(rawLine, index, ch, breakCache)) {
+      return null;
     }
     markerEnd = index + 1;
   } else if (ch >= "0" && ch <= "9") {
@@ -262,8 +286,9 @@ export function splitCodeAndProseDetailed(text: string): SplitCodeResult {
     let curIdx = index;
     let curBase = baseCol;
     let startedList = false;
+    const breakCache: ThematicBreakCache = { dashNonMarker: -2, starNonMarker: -2 };
     while (curCol - curBase <= 3) {
-      const item = parseListMarker(rawLine, curCol, curIdx);
+      const item = parseListMarker(rawLine, curCol, curIdx, breakCache);
       if (!item) break;
       listStack.push(item.contentCol);
       curBase = item.contentCol;

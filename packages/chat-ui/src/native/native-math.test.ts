@@ -100,6 +100,9 @@ it("handles long sequences of unmatched inline delimiters in linear time", () =>
 
   const unmatchedDollars = `$a${"x".repeat(80_000)}`;
   expect(formatNativeMathMarkdown(unmatchedDollars)).toBe(unmatchedDollars);
+
+  const repeatedListMarkers = `${"- ".repeat(40_000)}x ~ $x^2$`;
+  expect(formatNativeMathMarkdown(repeatedListMarkers)).toBe(`${"- ".repeat(40_000)}x ~ x²`);
 });
 
 it("bypasses math formatting above the 120KB circuit breaker", () => {
