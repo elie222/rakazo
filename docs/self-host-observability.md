@@ -143,8 +143,8 @@ environment if set. Each source adds:
 | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Server  | The log message; ids such as the request, job, run, space, thread and bot; the model provider and model; the host's operating system, CPU, memory, time zone and any cloud region. A model request the provider rejected adds its sizes, settings and tool names |
 | Web     | The page address without its query, which can include ids; request ids; the browser's language and time zone. Reply times are sent separately, as metrics                                                                                                        |
-| Desktop | The stopped process and its exit code; for a window, its route with ids replaced, uptime and memory use. Only release builds report                                                                                                                              |
-| Mobile  | Request ids; iOS or Android; a general screen name; the app's loaded libraries; recent navigation, app and device state changes, and API calls (method, status, and path with ids replaced)                                                                      |
+| Desktop | The stopped process and its exit code; for a window, its route with ids replaced, uptime and memory use; the kind of update failure; the app channel that failed. Only release builds report                                                                     |
+| Mobile  | Request ids; iOS or Android; a general screen name; which microphone path failed; the app's loaded libraries; recent navigation, app and device state changes, and API calls (method, status, and path with ids replaced)                                        |
 
 No field carries prompts, chat messages, file contents, cookies, request headers or bodies, console
 output, email addresses or client IP addresses. Performance tracing and session replay are off.

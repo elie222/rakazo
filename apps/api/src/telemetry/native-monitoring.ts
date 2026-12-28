@@ -12,6 +12,8 @@ import {
 const decompress = promisify(gunzip);
 const MAX_BYTES = 1024 * 1024;
 const MAX_ITEMS = 20;
+const UPDATE_FAILURES = new Set<unknown>(["signature", "other", "install-on-quit"]);
+const MICROPHONE_SOURCES = new Set<unknown>(["call-audio", "live-capture", "dictation"]);
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
@@ -96,6 +98,8 @@ export function sanitizeNativeEvent(
     (tags.screen === "other" || AnalyticsScreen.safeParse(tags.screen).success)
   )
     safeTags.screen = tags.screen as string;
+  if (surface === "mobile" && MICROPHONE_SOURCES.has(tags.source))
+    safeTags.source = tags.source as string;
   if (surface === "desktop") {
     const name = tags["process.name"];
     const exitCode = tags["process.exit_code"];
@@ -116,6 +120,11 @@ export function sanitizeNativeEvent(
       safeTags["renderer.uptime_min"] = uptime;
     if (typeof memory === "string" && /^\d{1,6}(,\d{1,6}){0,9}$/.test(memory))
       safeTags["renderer.memory_mb"] = memory;
+    if (UPDATE_FAILURES.has(tags["update.failure"]))
+      safeTags["update.failure"] = tags["update.failure"] as string;
+    const channel = tags["ipc.channel"];
+    if (typeof channel === "string" && /^(macApps|desktop(\.[a-zA-Z]{1,24}){2,3})$/.test(channel))
+      safeTags["ipc.channel"] = channel;
   }
   for (const key of [...CORRELATION_TAG_KEYS, "operation"]) {
     const value = tags[key];
