@@ -1893,6 +1893,8 @@ model CloudAgent {
   prUrl               String?
   launchRequest       Json
   launchDispatched    Boolean  @default(false)
+  /// Opaque OAuth grant digest used when `launchDispatched` was recorded, to prevent duplicate replays after reconnect.
+  launchGrant         String?
   followup            Json?
   followupDispatchedAt DateTime?
   cancelRequested     Boolean  @default(false)
