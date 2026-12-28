@@ -1,8 +1,13 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  estimateIntegrationSuiteWeight,
   estimateSpecWeight,
   packShardSpecs,
   parseShard,
+  selectBalancedIntegrationShard,
   toPlaywrightSpecFilter,
 } from "./e2e-shards.js";
 
@@ -44,5 +49,39 @@ describe("e2e balanced sharding", () => {
     const heavy = Array.from({ length: 20 }, () => 'await page.click("button");').join("\n");
     const light = "expect(200).toBe(200);";
     expect(estimateSpecWeight(heavy)).toBeGreaterThan(estimateSpecWeight(light) * 5);
+  });
+
+  it("balances integration suites by test count and length and falls back when fewer suites than shards", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "integration-shards-"));
+    try {
+      const files = [
+        "a-light.test.ts",
+        "b-light.test.ts",
+        "z-heavy-1.test.ts",
+        "z-heavy-2.test.ts",
+      ];
+      writeFileSync(path.join(dir, "a-light.test.ts"), 'it("one", () => {});\n');
+      writeFileSync(path.join(dir, "b-light.test.ts"), 'it("one", () => {});\n');
+      const heavySource = Array.from({ length: 30 }, (_, i) => `it("case ${i}", () => {});`).join(
+        "\n",
+      );
+      writeFileSync(path.join(dir, "z-heavy-1.test.ts"), heavySource);
+      writeFileSync(path.join(dir, "z-heavy-2.test.ts"), heavySource);
+
+      expect(estimateIntegrationSuiteWeight(heavySource)).toBeGreaterThan(
+        estimateIntegrationSuiteWeight('it("one", () => {});\n') * 10,
+      );
+
+      const shard1 = selectBalancedIntegrationShard(files, "1/2", dir);
+      const shard2 = selectBalancedIntegrationShard(files, "2/2", dir);
+      expect(shard1).not.toBeNull();
+      expect(shard2).not.toBeNull();
+      expect([...shard1!, ...shard2!].sort()).toEqual(files);
+      expect(shard1!.filter((f) => f.includes("heavy"))).toHaveLength(1);
+      expect(shard2!.filter((f) => f.includes("heavy"))).toHaveLength(1);
+      expect(selectBalancedIntegrationShard(["a-light.test.ts"], "1/2", dir)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
