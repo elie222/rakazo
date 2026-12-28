@@ -582,9 +582,9 @@ export const areas = [
         name: "Mail",
         web: ["/app/mail"],
         mobile: ["mail/index"],
-        exact: ["src/inbox/workspace.contract"],
+        exact: ["src/inbox/mail.contract"],
         status: "partial",
-        gap: "Read inbox conversations from Activity. Sending and organizing mail opens the web app.",
+        gap: "Search and organize conversations, compose, and reply from Workspace. Labels and opening attachments still require the web app. Unsent drafts last for this window session.",
       },
       {
         id: "calendar",

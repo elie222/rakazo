@@ -3,10 +3,7 @@ import type { Sources } from "../../app.contract.d.ts";
 import { rpc, serverBase } from "../api/client.ts";
 import { LAB_COPY } from "../settings/general.ts";
 
-export const workspaceSources: Pick<
-  Sources,
-  "workspaceApps" | "workspaceRows" | "workspaceDetails"
-> = {
+export const workspaceSources: Pick<Sources, "workspaceApps" | "workspaceRows"> = {
   workspaceApps: async ([_spaceId], store) => {
     const me = await rpc(store, "me", {}, { space: null });
     return enabledWorkspaceApps(me.labs, { showCollections: true }).map(({ id, webPath }) => ({
@@ -24,32 +21,9 @@ export const workspaceSources: Pick<
         .filter((list) => list.kind !== "calendar")
         .map((list) => ({
           id: list.id,
-          mailbox: "",
           title: list.name,
           detail: list.fields.map((field) => field.name).join(" · "),
         }));
-    }
-    if (selected === "mail") {
-      const { threads } = await rpc(store, "mail/threads", { folder: "inbox" }, { space });
-      return threads.map((thread) => ({
-        id: thread.id,
-        mailbox: thread.mailboxId,
-        title: thread.subject || "(No subject)",
-        detail: thread.fromName || thread.fromAddress,
-      }));
-    }
-    return [];
-  },
-
-  workspaceDetails: async ([space, selected, id, mailboxId], store) => {
-    if (!space || !id) return [];
-    if (selected === "mail") {
-      const thread = await rpc(store, "mail/thread", { mailboxId, threadId: id }, { space });
-      return thread.messages.map((message) => ({
-        id: message.id,
-        title: message.fromName || message.fromAddress,
-        body: message.text,
-      }));
     }
     return [];
   },

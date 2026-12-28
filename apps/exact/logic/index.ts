@@ -28,6 +28,7 @@ import { archivedSources } from "./inbox/archived.ts";
 import { workspaceCalendarSources } from "./inbox/calendar.ts";
 import { inboxSources } from "./inbox/inbox.ts";
 import { listSources } from "./inbox/list-records.ts";
+import { mailSources } from "./inbox/mail.ts";
 import { archivedOverlay, inboxOverlay, organizeSources } from "./inbox/organize.ts";
 import { searchSources } from "./inbox/search.ts";
 import { workspaceSources } from "./inbox/workspace.ts";
@@ -224,6 +225,7 @@ const sources: Sources = {
   ...pageActionSources,
   ...artifactSources,
   ...listSources,
+  ...mailSources,
   ...workspaceCalendarSources,
   ...workspaceSources,
   ...vaultSources,
