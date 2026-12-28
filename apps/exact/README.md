@@ -177,7 +177,7 @@ notarization credentials. The iOS and web alpha still use their own build and di
 ## Run the macOS alpha
 
 Use an Apple silicon Mac with Xcode, Rust and Bun 1.4.2. See the
-[Exact prerequisites](https://github.com/expo/exact/blob/544f6e7719f2f892fa7c906f96f77b5b19501863/README.md#quick-start)
+[Exact prerequisites](https://github.com/expo/exact/blob/3e58ff7b77ab9af9619ffc8e4177615fccd1adbb/README.md#quick-start)
 for the SDKs and toolchain. The local demo API also needs Docker and Rakazo's Node and pnpm
 toolchain.
 
@@ -186,7 +186,7 @@ Set up Exact once. Use the tested revision below, since Exact is still changing 
 ```sh
 git clone --branch exact2-release https://github.com/expo/exact.git
 cd exact
-git checkout 544f6e7719f2f892fa7c906f96f77b5b19501863
+git checkout 3e58ff7b77ab9af9619ffc8e4177615fccd1adbb
 bun scripts/exact.mjs setup
 ```
 
