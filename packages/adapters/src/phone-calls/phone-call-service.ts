@@ -32,10 +32,11 @@ import {
   minuteKindHourMicros,
   runAsSystem,
   runAsTenant,
-  sessionStartFunded,
+  sessionFundedSeconds,
   sessionTimeLeft,
   settleSession,
   THREAD_LOCK_TRANSACTION_OPTIONS,
+  timedHoldEndsAt,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
@@ -196,14 +197,13 @@ export class PhoneCallService {
       this.dailyLimitRefusal(this.deps.prisma, run.userId),
     );
     if (refused) return refused;
-    const funded = await sessionStartFunded(
+    const funded = await sessionFundedSeconds(
       this.deps.prisma,
       "telephony",
       run,
       this.hourMicros(),
-      START_MIN_SECONDS,
     );
-    if (!funded) return { error: CREDITS_REFUSAL };
+    if (funded !== null && funded < START_MIN_SECONDS) return { error: CREDITS_REFUSAL };
     const line = await userPhoneLine(this.deps, run, this.inboundUrl());
     if ("error" in line) return line;
     const token = randomBytes(32).toString("base64url");
@@ -216,6 +216,7 @@ export class PhoneCallService {
       goal: input.goal,
       status: "dialing",
       lines: 0,
+      ...(funded !== null && funded < maxSeconds && { availableSeconds: funded }),
     };
     const created = await runAsSystem("record a placed call", () =>
       this.deps.prisma.$transaction(
@@ -300,7 +301,10 @@ export class PhoneCallService {
       await this.finish(callId, { reason: "failed", wake: false });
       return { error: CREDITS_REFUSAL };
     }
-    if (time) await this.deps.jobs.enqueue(phoneCallHoldJob(callId, time.checkAt));
+    if (time) {
+      await this.deps.jobs.enqueue(phoneCallHoldJob(callId, time.checkAt));
+      await bestEffort("show a call's time limit", this.showTimeLimit(callId));
+    }
     let placed: { externalId: string };
     try {
       placed = await this.deps.telephony.placeCall(
@@ -833,6 +837,21 @@ export class PhoneCallService {
     await this.signal(call.id);
   }
 
+  /** Puts where the call stops unless its hold renews on its card, which counts down to it. */
+  private async showTimeLimit(callId: string): Promise<void> {
+    const call = await runAsSystem("read a call's credit hold", () =>
+      this.deps.prisma.phoneCall.findUnique({
+        where: { id: callId },
+        select: { id: true, threadId: true, heldUntil: true },
+      }),
+    );
+    if (!call?.heldUntil) return;
+    const endsAt = timedHoldEndsAt(call.heldUntil).toISOString();
+    await updatePhoneCallCard(this.deps, call, (block) =>
+      block.endsAt === endsAt ? null : { ...block, endsAt },
+    );
+  }
+
   /**
    * Renews a live call's credit hold near its end, or ends the call at its time limit when nothing
    * more can be funded. An ended call is charged its exact answered time.
@@ -853,6 +872,7 @@ export class PhoneCallService {
     if (!time) return;
     if (!time.usedUp) {
       await this.deps.jobs.enqueue(phoneCallHoldJob(callId, time.checkAt));
+      await bestEffort("show a call's time limit", this.showTimeLimit(callId));
       return;
     }
     // Recorded first, so a status callback racing the hangup keeps the reason.

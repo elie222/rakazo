@@ -1,14 +1,15 @@
 import { i18n } from "@lingui/core";
 import { msg, ph, plural, t } from "@lingui/core/macro";
 import type {
+  BillingKind,
   BillingStatus,
   SpendingLimit,
   SpendingPeriod,
   UsageBillingSource,
   UsageBreakdown,
 } from "@rakazo/contracts";
-import { planUsageMultiple } from "@rakazo/contracts";
-import { billingDate, formatMinorAmount, futureTimeUntilParts } from "@rakazo/core";
+import { planUsageMultiple, usdToCredits } from "@rakazo/contracts";
+import { billingDate, formatMinorAmount, futureTimeUntilParts, transcriptTime } from "@rakazo/core";
 import { usageModelKey } from "@rakazo/core/usage-model-labels";
 
 /**
@@ -180,4 +181,62 @@ export function usageBillingLabel(billing: UsageBillingSource | null | undefined
     default:
       return null;
   }
+}
+
+/** What a kind of spend is called on screen. */
+function billingKindLabel(kind: BillingKind): string {
+  switch (kind) {
+    case "model":
+      return t`Chat`;
+    case "paid_service":
+      return t`Paid services`;
+    case "speech":
+      return t`Voice`;
+    case "image":
+      return t`Images`;
+    case "video":
+      return t`Video`;
+    case "computer":
+      return t`Computers`;
+    case "meeting":
+      return t`Meeting bots`;
+    case "telephony":
+      return t`Phone calls`;
+    case "web_search":
+      return t`Web search`;
+  }
+}
+
+/** Each kind's spend this period and, where the plan limits it, what is left of that limit. */
+export function kindUsageRows(usage: NonNullable<BillingStatus["kindUsage"]>, locale: string) {
+  const number = new Intl.NumberFormat(locale);
+  return usage.map(({ kind, usedUsd, limit }) => ({
+    kind,
+    label: billingKindLabel(kind),
+    used: formatCredits(usdToCredits(usedUsd), locale),
+    limit: limit && {
+      leftPercent:
+        limit.limitUsd > 0
+          ? Math.max(0, Math.min(100, Math.round((limit.leftUsd / limit.limitUsd) * 100)))
+          : 0,
+      text: t`${ph({ left: number.format(usdToCredits(limit.leftUsd)) })} of ${ph({ limit: formatCredits(usdToCredits(limit.limitUsd), locale) })} left`,
+    },
+  }));
+}
+
+/** Shown before an action of unknown length starts, such as "About 12 minutes available". */
+export function timeAvailableLabel(seconds: number): string {
+  const minutes = Math.max(1, Math.floor(seconds / 60));
+  return plural(minutes, { one: "About # minute available", other: "About # minutes available" });
+}
+
+/** The countdown near an action's time limit, such as "0:42 left". */
+export function countdownLabel(seconds: number): string {
+  return t`${ph({ clock: transcriptTime(seconds * 1000) })} left`;
+}
+
+/** The countdown once it runs, else the time available before the action starts, else null. */
+export function timeLimitLine(countdown: number | null, availableSeconds?: number): string | null {
+  if (countdown !== null) return countdownLabel(countdown);
+  return availableSeconds === undefined ? null : timeAvailableLabel(availableSeconds);
 }
