@@ -18,6 +18,7 @@ import { measureReopens, sampleClient } from "./benchmark.js";
 import { verifyChatDetails } from "./chat-details.js";
 import { demoSteps, post, requests, seedWorkspace } from "./demo.js";
 import { verifyDictation } from "./dictation.js";
+import { verifyRoutineEdit } from "./routine-edit.js";
 import { emptyFrame, saveFrame, writeGallery } from "./screenshots.js";
 import { verifySideChat } from "./side-chat.js";
 import { solo } from "./solo.js";
@@ -156,8 +157,12 @@ export async function verify(
     const access = { click, has, shown, shot, send, wait };
     const voice = process.argv.includes("--voice");
     const call = process.argv.includes("--live-call") || process.argv.includes("--turn-call");
-    if (chooseServer || voice || call || process.argv.includes("--side-chat")) {
-      if (call) {
+    const editing = process.argv.includes("--routine-edit");
+    if (chooseServer || voice || call || editing || process.argv.includes("--side-chat")) {
+      if (editing) {
+        pointer = true;
+        await verifyRoutineEdit(access, apiUrl, headers, botId);
+      } else if (call) {
         const enterDraft = async () => {
           pointer = true;
           await type("Unsent draft");

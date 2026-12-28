@@ -43,6 +43,7 @@ priv fn inspector_input(mut s: State, key: str, value: str) {
     match key {
         "inspect-edit-title" => s.inspector.detail.name=value.clone()
         "inspect-edit-schedule" => s.inspector.detail.schedule=value.clone()
+        "inspect-edit-date" => {s.inspector.detail.timing.value=value.clone();s.inspector.detail.timing.error=""}
         "inspect-edit-name" => s.inspector.name = value.clone()
         "inspect-edit-task" => s.inspector.task = value.clone()
         "inspect-edit-prompt" => s.inspector.prompt = value.clone()
@@ -191,6 +192,7 @@ priv fn inspector_action(mut s: State, key: str, data: std.json.Value) -> bool {
         let i = std.num.parse_u64(std.text.strip_prefix(key,"inspect-toggle:") ?? "") ?? { return false }
         let row = s.inspector.routines.at(i) ?? { return false }
         let active = get(row,"active").as_bool() ?? false
+        if !active && inspector_once(row) {return inspector_detail_action(mut s,"inspect-routine:$i",.Null)}
         s.inspector.saving = true
         rpc(mut s,"inspect-toggled","routines/update","\"routineId\":${quote(field(row,"id"))},\"active\":${!active}")
     } else {
@@ -353,7 +355,7 @@ priv fn inspector_computer(mut v: ui.View<Msg>, s: State, t: Theme, width: f32) 
 priv fn inspector_routines(mut v: ui.View<Msg>, s: State, t: Theme, width: f32) {
     let section = v.open_col("routines",ui.Box { gap:8.0 })
     let list = s.inspector.routines
-    let edit = get(s.inspector.profile,"canEdit").as_bool() ?? true
+    let edit = !s.inspector.profile.is_null() && (get(s.inspector.profile,"canEdit").as_bool() ?? true)
     let heading = v.open_row("header",ui.Box { h:.Fixed(24.0),align:.Center })
     text(mut v,"title","Routines",12.0,1,t.muted)
     if list.len()>0 && edit {
@@ -375,7 +377,7 @@ priv fn inspector_routines(mut v: ui.View<Msg>, s: State, t: Theme, width: f32) 
     for i in 0..list.len() {
         let row = list.at(i) ?? .Null
         let entry=v.open_row_ix(i,ui.Box {align:.Center,gap:4.0})
-        inspector_switch(mut v,t,"inspect-toggle:$i",elide(mut v,field(row,"name"),width-86.0,14.0),get(row,"active").as_bool() ?? false,edit && !s.inspector.saving)
+        inspector_switch(mut v,t,"inspect-toggle:$i",elide(mut v,field(row,"name"),width-86.0,14.0),get(row,"active").as_bool() ?? false,edit && !s.inspector.saving && routine_switchable(row))
         if edit {icon(mut v,t,"inspect-routine:$i","Open ${field(row,"name")}","chevron.right",false)}
         v.end(move entry)
     }
