@@ -1,0 +1,98 @@
+namespace bloodbot
+
+priv struct Region {
+    id:str="", space:str="", bot:str="", thread:str="", generation:u64=0, account:u64=0
+    path:str="", image:ui.ImageId=ui.ImageId.none(), ratio:f32=1.0
+    pending:str="", artifact:str="", file:str="", reply:str=""
+}
+
+priv fn region_allowed(s:State)->bool {
+    let bot=s.bots.at(s.index) ?? .Null
+    s.signed && !s.space.is_empty() && !s.bot.is_empty() && !s.chat_id.is_empty()
+        && s.side.id.is_empty() && s.members.len()==0 && field(bot,"id")==s.bot
+        && field(bot,"conversationMode")=="private"
+}
+
+priv fn region_current(s:State)->bool {
+    region_allowed(s) && s.point.generation==s.generation && s.point.account==s.account
+        && s.point.space==s.space && s.point.bot==s.bot && s.point.thread==s.chat_id
+}
+
+priv fn region_begin(mut s:State,id:str)->bool {
+    if !region_allowed(s) || !s.connected || !s.point.id.is_empty() || s.sending is .Some(_)
+        || s.call.session!=0 || s.dictation.active || !s.work.panel.is_empty() {return false}
+    s.error=""
+    s.point=Region {id:id.clone(),space:s.space.clone(),bot:s.bot.clone(),thread:s.chat_id.clone(),generation:s.generation,account:s.account}
+    true
+}
+
+priv fn region_query(r:Region)->str {
+    let path="/api/artifacts?pointSource=1&mimeType=image%2Fpng&botId="
+    std.url.encode_component(mut path,r.bot)
+    path.push("&expectedThreadId=")
+    std.url.encode_component(mut path,r.thread)
+    path.push("&clientNonce=point%3A")
+    std.url.encode_component(mut path,r.id)
+    path
+}
+
+priv fn region_upload(mut s:State,text:str)->bool {
+    if !region_current(s) || s.point.path.is_empty() || !s.point.pending.is_empty() {return false}
+    if side_question(text) is .Some(_) {
+        s.error="Remove the screen selection to start a side chat."
+        return true
+    }
+    if !s.point.artifact.is_empty() {send_chat(mut s,text);return true}
+    s.error=""
+    s.sending=.Some(text.clone())
+    s.draft=""
+    s.point.file=s.attachment.clone()
+    s.point.reply=s.reply.clone()
+    s.point.pending="region:${s.point.id}"
+    s.out.push(Request {key:"${s.generation}/${s.point.pending}",space:s.space.clone(),
+        path:region_query(s.point),point:s.point.path.clone(),body:""})
+    true
+}
+
+priv fn region_discard(mut s:State) {
+    if !s.point.pending.is_empty() {
+        if s.draft.is_empty() {s.draft=s.sending.clone() ?? ""}
+        s.sending=.None
+    }
+    s.point=Region {}
+}
+
+priv fn region_result(mut s:State,key:str,e:Event)->bool {
+    if key!=s.point.pending {return false}
+    let data=std.json.Value.parse(e.value) ?? .Null
+    let id=field(data,"id")
+    let text=s.sending.clone() ?? ""
+    s.sending=.None
+    s.point.pending=""
+    if e.status!=200 || id.is_empty() || !region_current(s) {
+        if s.draft.is_empty() {s.draft=text.clone()}
+        s.error="Couldn’t attach the selection. Check that this chat is still private."
+        if !region_current(s) {s.point=Region {}}
+        return true
+    }
+    s.point.artifact=id.clone()
+    if s.attachment!=s.point.file || s.reply!=s.point.reply {
+        if s.draft.is_empty() {s.draft=text.clone()}
+        s.error="The draft changed. Review it before sending."
+        return true
+    }
+    let draft=std.mem.take(mut s.draft)
+    send_chat(mut s,text)
+    s.draft=move draft
+    true
+}
+
+priv fn region_preview(mut v:ui.View<Msg>,s:State,t:Theme,width:f32) {
+    let preview=v.open_row("selection",ui.Box {w:.Hug,align:.Center,gap:8.0,pad:ui.Insets.xy(10.0,8.0),style:fill(mut v,t.raised,16.0)})
+    if !s.point.image.is_none() {
+        let size=std.num.min(112.0f32*s.point.ratio,width-74.0)
+        v.image("region",ui.Size {w:size,h:size/s.point.ratio},s.point.image)
+    } else {text(mut v,"pick","Select an area of the screen…",13.0,0,t.muted)}
+    if s.sending is .None {icon(mut v,t,"region-remove","Remove screen selection","xmark",false)}
+    v.end(move preview)
+}

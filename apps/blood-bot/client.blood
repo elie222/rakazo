@@ -39,6 +39,7 @@ priv fn refresh(mut s: State) {
 }
 
 priv fn clear_history(mut s: State) {
+    region_discard(mut s)
     s.previewing = false
     s.takeover=Takeover {}
     s.reading=Reading {}
@@ -290,6 +291,8 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.out.push(Request { key: "bye", path: "/api/auth/sign-out", body: "{}", space: "" })
         return true
     }
+    if action=="region-remove" && s.sending is .None {s.point=Region {};return true}
+    if action.starts_with("region:") {return region_result(mut s,action,e)}
     if action=="read-aloud" || action=="allow-reading" || action=="stop-reading" {return reading_action(mut s,action)}
     if action=="dictate" || action.starts_with("dictation-") {return dictation_action(mut s,action)}
     if action=="send" && s.dictation.active {return false}
@@ -577,12 +580,15 @@ priv fn update(mut s: State, e: Event) -> bool {
         s.selected = ""
     } else if action == "send" {
         let text = s.draft.clone().trim()
-        if s.busy || (text.is_empty() && s.attachment.is_empty()) || s.sending is .Some(_) || s.bot.is_empty() { return false }
+        if s.busy || s.sending is .Some(_) || s.bot.is_empty() {return false}
+        if !s.point.id.is_empty() {return region_upload(mut s,text)}
+        if text.is_empty() && s.attachment.is_empty() {return false}
         if s.side.id.is_empty() && s.members.len()==0 && side_question(text) is .Some(_) {
             return start_side_command(mut s)
         }
         send_chat(mut s,text)
     } else if action == "sent" {
+        s.point=Region {}
         s.mention = ""
         s.reply = ""
         s.attachment = ""
@@ -640,6 +646,12 @@ priv fn send_chat(mut s:State,text:str) {
     s.sending = .Some(text.clone())
     s.draft = ""
     let extra = if s.attachment.is_empty() { "" } else { ",\"artifactIds\":[${quote(s.attachment)}]" }
+    if !s.point.artifact.is_empty() {
+        let id=quote(s.point.artifact)
+        let files=if s.attachment.is_empty() {id.clone()} else {"${quote(s.attachment)},$id"}
+        extra=",\"artifactIds\":[$files],\"expectedThreadId\":${quote(s.point.thread)}"
+        extra.push(",\"pointSources\":[{\"role\":\"region\",\"app\":\"Mac\",\"label\":\"Screen selection\",\"imageArtifactId\":$id}]")
+    }
     if !s.mention.is_empty() { extra.push(",\"mentions\":[${quote(s.mention)}]") }
     if !s.reply.is_empty() { extra.push(",\"replyToMessageId\":${quote(s.reply)}") }
     let payload = "${thread_target(s)}${expected_side(s)},\"text\":${quote(text)}$extra"

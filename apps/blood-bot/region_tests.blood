@@ -1,0 +1,57 @@
+namespace bloodbot
+
+priv fn region_chat()->State {
+    State {signed:true,connected:true,space:"home",bot:"design",chat_id:"chat",draft:"Question",
+        bots:std.json.Value.parse(r#"[{"id":"design","conversationMode":"private"}]"#) ?? .Null}
+}
+
+test "screen selection only uploads on send and binds both requests to the private thread" {
+    let s=region_chat()
+    let send=Event {action:"send",value:"",status:0}
+    assert region_begin(mut s,"one")
+    assert !update(mut s,send)
+    s.point.path="/private/screen-region.png"
+    let first=region_query(s.point)
+    assert update(mut s,Event {action:"region-remove",value:"",status:0})
+    assert s.out.is_empty() && s.point.id.is_empty() && s.draft=="Question"
+    assert region_begin(mut s,"two")
+    s.point.path="/private/screen-region.png"
+    s.attachment="notes"
+    assert update(mut s,send) && !update(mut s,send)
+    let upload=s.out[0].clone()
+    assert upload.space=="home" && upload.path!=first && upload.path.contains("pointSource=1")
+    assert upload.path.contains("expectedThreadId=chat") && upload.path.contains("botId=design")
+    assert update(mut s,Event {action:upload.key.clone(),status:0,value:""})
+    assert s.draft=="Question" && update(mut s,send)
+    assert s.out[1].path==upload.path
+    s.draft="Next"
+    assert update(mut s,Event {action:upload.key.clone(),status:200,value:r#"{"id":"image"}"#})
+    let body=get(std.json.Value.parse(s.out[2].body)?,"json")
+    assert s.out[2].path=="/rpc/threads/send" && field(body,"expectedThreadId")=="chat"
+    assert field(body,"botId")=="design" && field(body,"text")=="Question" && s.draft=="Next"
+    assert get(body,"artifactIds").encode()==r#"["notes","image"]"#
+    let source=get(body,"pointSources").at(0) ?? .Null
+    assert field(source,"role")=="region" && field(source,"imageArtifactId")=="image"
+}
+
+test "screen selection never follows a changed chat, account or voice session" {
+    for change in ["private","side","group","thread","account","space","generation"] {
+        let s=region_chat()
+        assert region_begin(mut s,"one")
+        s.point.path="/private/screen-region.png"
+        assert region_upload(mut s,"Question")
+        if change=="private" {s.bots=std.json.Value.parse(r#"[{"id":"design","conversationMode":"shared"}]"#)?}
+        if change=="side" {s.side.id="side"}
+        if change=="group" {s.members=std.json.Value.parse("[{}]")?}
+        if change=="thread" {s.chat_id="changed"}
+        if change=="account" {s.account+=1}
+        if change=="space" {s.space="other"}
+        if change=="generation" {s.generation+=1}
+        assert !region_current(s) && stale_request(s,s.out[0].key)
+        let _=update(mut s,Event {action:s.out[0].key.clone(),status:200,value:r#"{"id":"image"}"#})
+        assert take_batch(mut s).is_empty()
+    }
+    let s=region_chat()
+    s.call.session=1
+    assert !region_begin(mut s,"one")
+}
