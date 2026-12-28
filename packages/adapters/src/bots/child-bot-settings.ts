@@ -279,7 +279,7 @@ export async function updateChildBot(
   if (Object.keys(patch).length === 0 && args.settings === undefined) {
     return {
       error:
-        "Provide at least one of name, description, notify_on_finish, color, or artifact_id. To read its settings, call list_fleet with its bot_id.",
+        "Provide at least one of name, description, notify_on_finish, color, or artifact_id. To read its settings, call list_bots with its bot_id.",
     };
   }
   if (computerMode) {

@@ -50,6 +50,7 @@ export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/meetings/media": "public: static meeting camera page, no session data",
   "GET /api/meetings/media/tile.css": "public: static camera tile styles",
   "GET /api/meetings/media/mark.webp": "public: static camera tile mark",
+  "GET /api/meetings/media/font.woff": "public: static camera tile font",
   "GET /api/meetings/media/bridge.js": "public: static camera media bridge",
   "GET /api/meetings/media/audio-worklet.js": "public: static audio worklet",
   "GET /api/meetings/media/session": "a signed expiring bearer grant scoped to one meeting",

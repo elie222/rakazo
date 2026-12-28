@@ -555,7 +555,7 @@ describe("replaying an earlier reply's tool steps", () => {
     expect(second).toMatchObject({ isError: true, content: [{ text: "timed out" }] });
   });
 
-  it("replays each call to a tool reached through use_tool as a use_tool call, and marks only its failed calls", () => {
+  it("replays each call to a tool reached through use_tool as a use_tool call under its current name, and marks only its failed calls", () => {
     const reply = {
       ...toolReply,
       segments: [
@@ -584,13 +584,13 @@ describe("replaying an earlier reply's tool steps", () => {
       "",
       undefined,
       new Set(["find_tool", "use_tool"]),
-      new Set(["list_fleet"]),
+      new Set(["list_bots"]),
     );
     expect(
       call?.role === "assistant" && call.content.filter((part) => part.type === "toolCall"),
     ).toMatchObject([
-      { name: "use_tool", arguments: { name: "list_fleet", arguments: { bot_id: "b1" } } },
-      { name: "use_tool", arguments: { name: "list_fleet", arguments: { bot_id: "b2" } } },
+      { name: "use_tool", arguments: { name: "list_bots", arguments: { bot_id: "b1" } } },
+      { name: "use_tool", arguments: { name: "list_bots", arguments: { bot_id: "b2" } } },
     ]);
     // Exact text: a result the bot can still reach carries no unavailable note.
     expect(first).toMatchObject({

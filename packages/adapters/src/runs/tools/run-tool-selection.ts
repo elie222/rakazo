@@ -59,8 +59,8 @@ import { USER_COMPUTER_SCREEN_TOOLS } from "./run-tools-user-computer.js";
 
 export const READ_ONLY_AGENT_TOOLS = new Set([
   "computer_observe",
+  "list_bots",
   "list_files",
-  "list_fleet",
   "read_file",
   "read_history",
   READ_MEETING_TRANSCRIPT,

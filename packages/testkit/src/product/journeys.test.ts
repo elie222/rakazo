@@ -4760,7 +4760,7 @@ describeJourneys("required product journeys", () => {
       expect(await toolOutcomes(refused.run.id, "organize_bot")).toEqual([
         expect.objectContaining({
           outcome: "error",
-          error: 'No bot named "Stranger". Call list_fleet and pass bot_id.',
+          error: 'No bot named "Stranger". Call list_bots and pass bot_id.',
         }),
       ]);
       expect(
@@ -4824,7 +4824,7 @@ describeJourneys("required product journeys", () => {
       expect(await toolOutcomes(stale.run.id, "set_child_instructions")).toEqual([
         expect.objectContaining({
           outcome: "error",
-          error: "child changed; read it again with list_fleet",
+          error: "child changed; read it again with list_bots",
         }),
       ]);
 
@@ -4844,7 +4844,7 @@ describeJourneys("required product journeys", () => {
           expect.objectContaining({ outcome: "succeeded" }),
           expect.objectContaining({
             outcome: "error",
-            error: "child changed; read it again with list_fleet",
+            error: "child changed; read it again with list_bots",
           }),
         ]),
       );
@@ -5025,7 +5025,7 @@ describeJourneys("required product journeys", () => {
       await prisma.bot.update({ where: { id: scribe.id }, data: { archivedAt: new Date() } });
       await answerAndSettle(cookie, chief.id, archived, "allow");
       expect(await effectResults(archived.runId, "set_child_bot_model")).toEqual([
-        { error: `No bot with id "${scribe.id}". Call list_fleet for ids.` },
+        { error: `No bot with id "${scribe.id}". Call list_bots for ids.` },
       ]);
       expect(await childState(scribe.id)).toMatchObject({ modelProvider: "x", modelId: "y" });
 

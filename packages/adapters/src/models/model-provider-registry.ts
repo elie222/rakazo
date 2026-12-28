@@ -21,6 +21,7 @@ import {
 import {
   KIMI_CODE_CLI_CREDENTIAL_SOURCE,
   KIMI_CODE_CLI_PROVIDER_ID,
+  KIMI_CODE_SIGN_IN_COMMAND,
 } from "../providers/agent-cli/kimi-code/provider-id.js";
 import { MISTRAL_VIBE_SIGN_IN_COMMAND } from "../providers/agent-cli/mistral-vibe/mistral-vibe-agent.js";
 import {
@@ -30,6 +31,7 @@ import {
 import {
   OPENCODE_CLI_CREDENTIAL_SOURCE,
   OPENCODE_CLI_PROVIDER_ID,
+  OPENCODE_SIGN_IN_COMMAND,
 } from "../providers/agent-cli/opencode/provider-id.js";
 import {
   CLAUDE_CODE_CREDENTIAL_SOURCE,
@@ -392,6 +394,12 @@ export const modelProviders = {
   },
   [OPENCODE_CLI_PROVIDER_ID]: {
     hostCredentials: { source: OPENCODE_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },
+    cliConnection: {
+      displayName: "OpenCode (CLI)",
+      hint: "OpenCode (local CLI)",
+      billing: "Uses your local OpenCode CLI sign-in and plans. Rakazo does not pay.",
+      signInCommand: OPENCODE_SIGN_IN_COMMAND,
+    },
   },
   [ANTIGRAVITY_CLI_PROVIDER_ID]: {
     hostCredentials: { source: ANTIGRAVITY_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },
@@ -404,6 +412,12 @@ export const modelProviders = {
   },
   [KIMI_CODE_CLI_PROVIDER_ID]: {
     hostCredentials: { source: KIMI_CODE_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },
+    cliConnection: {
+      displayName: "Kimi Code (CLI)",
+      hint: "Kimi Code (local CLI)",
+      billing: "Uses your local Kimi Code CLI sign-in and Kimi plan. Rakazo does not pay.",
+      signInCommand: KIMI_CODE_SIGN_IN_COMMAND,
+    },
   },
   [MISTRAL_VIBE_CLI_PROVIDER_ID]: {
     hostCredentials: { source: MISTRAL_VIBE_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },
