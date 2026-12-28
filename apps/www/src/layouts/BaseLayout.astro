@@ -129,7 +129,8 @@ const englishVersion = versions.find((version) => version.locale === DEFAULT_LOC
     {structuredDataJson && <script is:inline type="application/ld+json" set:html={structuredDataJson} />}
     <title>{title}</title>
     <script>
-      import "../analytics";
+      // Analytics come from the private marketing pages; a build without them sends nothing.
+      import.meta.glob("../marketing/analytics/analytics.ts", { eager: true });
     </script>
   </head>
   <body>
