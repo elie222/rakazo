@@ -1,0 +1,122 @@
+namespace bloodbot
+
+priv struct Timing {
+    frequency:str="", interval:str="", picker:str="", clock:str="09:00", custom:str=""
+    active:bool=true, in_chat:bool=false
+}
+
+priv fn timing_option(options:std.json.Value,label:str)->std.json.Value {
+    for i in 0..options.len() {
+        let row=options.at(i) ?? .Null
+        if label.is_empty() {
+            if get(row,"selected").as_bool() ?? false {return row}
+        } else if field(row,"label")==label {return row}
+    }
+    .Null
+}
+
+priv fn timing_options(s:State)->std.json.Value {
+    let f=s.inspector.timing
+    if f.picker=="Interval" {return get(timing_option(s.schedules,f.frequency),"intervals")}
+    s.schedules.clone()
+}
+
+priv fn timing_action(mut s:State,key:str)->bool {
+    if !s.inspector.routine || s.inspector.saving {return false}
+    let f=s.inspector.timing
+    if !f.picker.is_empty() {
+        if !key.starts_with("inspect-timing:pick:") {return false}
+        let row=timing_options(s).at(panel_index(key)) ?? {return false}
+        if f.picker=="Interval" {s.inspector.timing.interval=field(row,"label")}
+        else {s.inspector.timing.frequency=field(row,"label")}
+        s.inspector.timing.picker=""
+    } else if key=="inspect-timing:repeat" {s.inspector.timing.picker="Repeat"}
+    else if key=="inspect-timing:interval" {s.inspector.timing.picker="Interval"}
+    else if key=="inspect-timing:active" {s.inspector.timing.active= !f.active}
+    else if key=="inspect-timing:chat" {s.inspector.timing.in_chat= !f.in_chat}
+    else {return false}
+    s.error=""
+    true
+}
+
+priv fn routine_crons(f:Timing, option:std.json.Value)->Vec<str> {
+    if get(option,"custom").as_bool() ?? false {
+        let result:Vec<str>=[]
+        for part in f.custom.split(";") {
+            let cron=part.trim()
+            if cron.is_empty() || cron=="@once" {return []}
+            result.push(move cron)
+        }
+        return result
+    }
+    let days=field(option,"days")
+    if days.is_empty() {
+        let intervals=get(option,"intervals")
+        let cron=if intervals.is_null() {field(option,"cron")} else {field(timing_option(intervals,f.interval),"cron")}
+        if cron.is_empty() {return []}
+        return [move cron]
+    }
+    let parts=f.clock.trim().split(":")
+    if parts.len()!=2 || parts[1].len()!=2 || parts[0].len()>2 {return []}
+    let hour=std.num.parse_u64(parts[0]) ?? {return []}
+    let minute=std.num.parse_u64(parts[1]) ?? {return []}
+    if hour>23 || minute>59 {return []}
+    ["$minute $hour $days"]
+}
+
+priv fn create_routine(mut s:State)->bool {
+    let f=s.inspector.timing
+    if !f.picker.is_empty() {return false}
+    let name=s.inspector.task.trim()
+    let prompt=s.inspector.prompt.trim()
+    if name.is_empty() || prompt.is_empty() {s.error="Enter a name and instructions.";return true}
+    let option=timing_option(s.schedules,f.frequency)
+    let crons=routine_crons(f,option)
+    if crons.is_empty() {
+        s.error=if get(option,"custom").as_bool() ?? false {"Enter a recurring cron schedule."} else {"Enter a time in HH:MM format."}
+        return true
+    }
+    let args="${target(s)},\"name\":${quote(name)},\"prompt\":${quote(prompt)},\"crons\":${std.json.encode(crons)},\"timezone\":${quote(s.inspector.zone)},\"active\":${f.active},\"inChat\":${f.in_chat}"
+    inspector_write(mut s,"inspect-routine-saved","routines/create",args)
+    true
+}
+
+priv fn timing_picker(mut v:ui.View<Msg>,s:State,t:Theme) {
+    let f=s.inspector.timing
+    let rows=timing_options(s)
+    let current=timing_option(rows,if f.picker=="Interval" {f.interval} else {f.frequency})
+    inspector_heading(mut v,t,f.picker)
+    for i in 0..rows.len() {
+        let row=rows.at(i) ?? .Null
+        let label=field(row,"label")
+        let item=v.open_row_ix(i,ui.Box {h:.Fixed(36.0),align:.Center})
+        v.on_click(click("inspect-timing:pick:$i",label))
+        text(mut v,"choice",label,14.0,0,t.ink)
+        if row==current {
+            v.space()
+            v.system_symbol("selected","checkmark",16.0,13.0,1,.Color {color:t.ink})
+        }
+        v.end(move item)
+    }
+}
+
+priv fn timing_view(mut v:ui.View<Msg>,s:State,t:Theme) {
+    let f=s.inspector.timing
+    let option=timing_option(s.schedules,f.frequency)
+    let intervals=get(option,"intervals")
+    inspector_row(mut v,t,"inspect-timing:repeat","Repeat · ${field(option,"label")}")
+    if !field(option,"days").is_empty() {
+        text(mut v,"time","Time (${s.inspector.zone})",14.0,0,t.muted)
+        v.field("clock","HH:MM",f.clock,spec(mut v,t),|move x:str| {Msg {key:"inspect-edit-clock",label:move x}})
+    } else {
+        text(mut v,"zone","Time zone · ${s.inspector.zone}",14.0,0,t.muted)
+        if !intervals.is_null() {
+            inspector_row(mut v,t,"inspect-timing:interval","Every ${field(timing_option(intervals,f.interval),"label")}")
+        } else if get(option,"custom").as_bool() ?? false {
+            inspector_heading(mut v,t,"Cron schedules separated by semicolons")
+            v.field("cron","0 9 * * 1-5",f.custom,spec(mut v,t),|move x:str| {Msg {key:"inspect-edit-cron",label:move x}})
+        }
+    }
+    inspector_switch(mut v,t,"inspect-timing:active","Active",f.active,!s.inspector.saving)
+    inspector_switch(mut v,t,"inspect-timing:chat","Run in chat",f.in_chat,!s.inspector.saving)
+}

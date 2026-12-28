@@ -1,6 +1,7 @@
 namespace bloodbot
 
 priv fn call_label(c:LiveCall)->str {
+    if c.stage=="join-mic" {return "Incoming call"}
     if c.stage=="offer" {return "Turn-based call"}
     if c.stage=="prompt" {return if c.turn.selected {"Data sharing"} else {"Voice sharing"}}
     if c.turn.hanging {return "Ending call…"}
@@ -22,8 +23,10 @@ priv fn call_view(mut v:ui.View<Msg>,s:State,t:Theme) {
     text(mut v,"name",elide(mut v,s.title,350.0,22.0),22.0,2,t.ink)
     text(mut v,"status",call_label(s.call),14.0,0,t.muted)
     let stage=s.call.stage.clone()
+    if stage=="join-mic" {button(mut v,t,"call-join","Join with microphone",true)}
     if stage=="offer" {
-        inspector_text(mut v,t,"about","Mac dictation may send audio to Apple. When you pause, Blood Bot sends your words to this chat and reads the reply aloud.")
+        if !s.call.pickup.id.is_empty() {inspector_text(mut v,t,"about","You’ll join muted. Unmute to send your words to chat when you pause. Apple may process your audio.")}
+        else {inspector_text(mut v,t,"about","Mac dictation may send audio to Apple. When you pause, Blood Bot sends your words to this chat and reads the reply aloud.")}
         button(mut v,t,"call-turn","Start turn-based call",true)
     }
     if stage=="prompt" {

@@ -29,6 +29,7 @@ import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { McpOAuthClientSetup } from "../integrations/mcp-oauth-client-setup";
 import { PluginIcon } from "../integrations/plugin-icon";
 import { NativeActionButton } from "../native/native-action-button";
+import { SettingsRow } from "../settings/settings-group";
 import { ThreadCard } from "./ThreadCard";
 
 const styles = StyleSheet.create({
@@ -47,13 +48,6 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: 12,
     paddingVertical: 10,
-  },
-  tokenActions: {
-    alignItems: "center",
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    justifyContent: "space-between",
   },
   tokenForm: { gap: 8 },
   tokenInput: {
@@ -108,21 +102,21 @@ export function AppConnectCard({
     appCard,
     accountName,
     setAccountName,
-    accountId,
+    canAdd,
+    adding,
     loadingParent,
     retryParent,
     existing,
     connected,
     accountTitle,
-    adding,
     canEdit,
     showAccountActions,
     missingName,
-    toggleAccount,
     oauthSetupServer,
     setOauthSetupServer,
     accountRequest,
   } = useAppConnectAccount(block, endpoint, threadId, messageId, accountServers, botId);
+  const [advanced, setAdvanced] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [slowWaiting, setSlowWaiting] = useState(false);
   const connectionAttempt = useRef<AbortController | null>(null);
@@ -139,8 +133,8 @@ export function AppConnectCard({
         endpoint,
         credential,
         editClient,
-        useExisting,
-      }: { endpoint: string; credential: string; editClient?: boolean; useExisting?: boolean },
+        selectedId,
+      }: { endpoint: string; credential: string; editClient?: boolean; selectedId?: string },
       send,
     ) => {
       if (!threadId) return false;
@@ -200,7 +194,7 @@ export function AppConnectCard({
             const { onServer, ...request } = accountRequest(
               !!editClient,
               controller.signal,
-              useExisting,
+              selectedId,
             );
             const started = await send("mcp/servers/connect", {
               name: preset.name,
@@ -283,10 +277,37 @@ export function AppConnectCard({
   const busy = connect.pending && !slowWaiting;
   const view = appConnectPresentation({ ...block, status }, busy);
 
+  const actionable =
+    view.showAuthorize && !readOnly && threadId && canAuthorize && !oauthSetupServer;
+  const choosing = !adding && existing;
+  const multiple = !adding && connected.length > 1;
+  const nameLabel = existing ? t`Account name (optional)` : t`Account name`;
+
+  function primaryAction() {
+    if (busy) return { label: view.actionLabel };
+    if (choosing) {
+      if (choosing.label) {
+        return {
+          label: t`Use this account`,
+          accessibilityLabel: t`Use ${ph({ account: choosing.label })}`,
+        };
+      }
+      return { label: t`Use connected account` };
+    }
+    if (adding) return { label: t`Add account` };
+    if (block.organizationConnectionId) return { label: t`Reconnect` };
+    if (block.accountParentId) return { label: t`Sign in` };
+    return { label: view.actionLabel, accessibilityLabel: t`Connect ${ph({ name: block.name })}` };
+  }
+
   function authorize() {
     if (readOnly || !threadId || !canAuthorize) return;
     if (preset && !canSubmit) return;
-    connect.run({ endpoint, credential: trimmedToken });
+    connect.run({
+      endpoint,
+      credential: trimmedToken,
+      selectedId: choosing ? choosing.id : undefined,
+    });
   }
 
   return (
@@ -305,51 +326,17 @@ export function AppConnectCard({
           >
             {accountTitle ?? view.title}
           </Text>
-          <Text style={{ color: tokens.mutedForeground, ...typeScale.secondary }} numberOfLines={1}>
-            {block.organizationConnectionId ? t`Organization` : view.description}
+          <Text style={{ color: tokens.mutedForeground, ...typeScale.secondary }}>
+            {block.organizationConnectionId
+              ? t`Organization`
+              : actionable && !adding && connected.length
+                ? (!multiple && choosing && choosing.label) || t`Choose an account`
+                : actionable && adding
+                  ? t`Add another account`
+                  : view.description}
           </Text>
         </View>
-        {view.showAuthorize &&
-        !existing &&
-        !needsForm &&
-        !oauthSetupServer &&
-        !readOnly &&
-        threadId &&
-        canAuthorize ? (
-          retryParent ? (
-            <NativeActionButton
-              fill={false}
-              label={t`Retry loading accounts`}
-              onPress={retryParent}
-            />
-          ) : (
-            <NativeActionButton
-              label={
-                adding && !busy
-                  ? t`Add account`
-                  : block.organizationConnectionId && !busy
-                    ? t`Reconnect`
-                    : block.accountParentId && !busy
-                      ? t`Sign in`
-                      : view.actionLabel
-              }
-              accessibilityLabel={
-                adding
-                  ? t`Add account`
-                  : block.organizationConnectionId
-                    ? t`Reconnect`
-                    : block.accountParentId
-                      ? t`Sign in`
-                      : t`Connect ${ph({ name: block.name })}`
-              }
-              fill={false}
-              busy={busy}
-              disabled={busy || loadingParent || missingName}
-              style={{ alignSelf: "center" }}
-              onPress={authorize}
-            />
-          )
-        ) : !view.showAuthorize ? (
+        {!view.showAuthorize ? (
           <Text
             style={{ color: tokens.success, ...typeScale.secondary, fontWeight: fontWeight.medium }}
           >
@@ -361,70 +348,84 @@ export function AppConnectCard({
           >{t`Needs sign-in`}</Text>
         ) : null}
       </View>
-      {view.showAuthorize && !loadingParent && showAccountActions && !readOnly && threadId ? (
-        <View style={styles.tokenForm}>
-          {connected.map((row) => (
-            <View key={row.id} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Text
-                numberOfLines={1}
-                style={{ flex: 1, color: tokens.foreground, ...typeScale.secondary }}
-              >
-                {row.name}
-              </Text>
-              {row === existing ? (
-                <NativeActionButton
-                  fill={false}
-                  prominence="secondary"
-                  disabled={busy}
-                  label={t`Use existing`}
-                  onPress={() => connect.run({ endpoint, credential: "", useExisting: true })}
+      {actionable && !needsForm ? (
+        retryParent ? (
+          <NativeActionButton label={t`Retry loading accounts`} onPress={retryParent} />
+        ) : (
+          <>
+            {adding ? (
+              <>
+                <Text style={{ color: tokens.mutedForeground, ...typeScale.secondary }}>
+                  {nameLabel}
+                </Text>
+                <TextInput
+                  accessibilityLabel={nameLabel}
+                  maxLength={60}
+                  value={accountName ?? ""}
+                  editable={!busy}
+                  onChangeText={setAccountName}
+                  style={[
+                    styles.tokenInput,
+                    { borderColor: tokens.border, color: tokens.foreground },
+                  ]}
                 />
-              ) : (
-                <Text
-                  style={{ color: tokens.success, ...typeScale.secondary }}
-                >{t`Connected`}</Text>
-              )}
-            </View>
-          ))}
-          {adding ? (
-            <TextInput
-              accessibilityLabel={t`Account name`}
-              placeholder={existing ? t`Account name (optional)` : t`Account name`}
-              maxLength={60}
-              value={accountName ?? ""}
-              editable={!busy}
-              onChangeText={setAccountName}
-              placeholderTextColor={native.tertiaryLabel}
-              style={[styles.tokenInput, { borderColor: tokens.border, color: tokens.foreground }]}
-            />
-          ) : null}
-          {existing ? (
-            <NativeActionButton
-              disabled={busy}
-              busy={busy}
-              label={t`Add another account`}
-              onPress={authorize}
-            />
-          ) : null}
-          {canEdit ? (
-            <NativeActionButton
-              fill={false}
-              prominence="secondary"
-              disabled={busy}
-              label={t`Edit OAuth client`}
-              onPress={() => connect.run({ endpoint, credential: "", editClient: true })}
-            />
-          ) : null}
-          {!accountId && !existing ? (
-            <NativeActionButton
-              fill={false}
-              prominence="secondary"
-              disabled={busy}
-              label={accountName === null ? t`Add another` : t`Cancel`}
-              onPress={toggleAccount}
-            />
-          ) : null}
-        </View>
+              </>
+            ) : null}
+            {!adding && (multiple || !existing)
+              ? connected.map((row) => (
+                  <NativeActionButton
+                    key={row.id}
+                    fill
+                    prominence="secondary"
+                    label={
+                      row.label ? t`Use ${ph({ account: row.label })}` : t`Use original account`
+                    }
+                    disabled={busy}
+                    onPress={() => connect.run({ endpoint, credential: "", selectedId: row.id })}
+                  />
+                ))
+              : null}
+            {!multiple || !existing ? (
+              <NativeActionButton
+                {...primaryAction()}
+                busy={busy}
+                disabled={busy || loadingParent || missingName}
+                onPress={authorize}
+              />
+            ) : null}
+            {showAccountActions && canAdd ? (
+              <NativeActionButton
+                fill
+                prominence={multiple ? "quiet" : "secondary"}
+                disabled={busy}
+                label={
+                  adding ? t`Cancel` : connected.length ? t`Add another account` : t`Add account`
+                }
+                onPress={() => setAccountName(adding ? null : "")}
+              />
+            ) : null}
+            {showAccountActions && canEdit && !adding ? (
+              <>
+                <SettingsRow
+                  title={t`Advanced`}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: advanced }}
+                  chevron={advanced ? "down" : "right"}
+                  onPress={() => setAdvanced(!advanced)}
+                />
+                {advanced ? (
+                  <NativeActionButton
+                    fill
+                    prominence="secondary"
+                    disabled={busy}
+                    label={t`Edit OAuth client`}
+                    onPress={() => connect.run({ endpoint, credential: "", editClient: true })}
+                  />
+                ) : null}
+              </>
+            ) : null}
+          </>
+        )
       ) : null}
       {view.showAuthorize && devicePrompt ? (
         <View style={[styles.deviceRow, { backgroundColor: native.fillPressed }]}>
@@ -463,12 +464,7 @@ export function AppConnectCard({
           onCancel={() => setOauthSetupServer(null)}
         />
       ) : null}
-      {view.showAuthorize &&
-      needsForm &&
-      !oauthSetupServer &&
-      !readOnly &&
-      threadId &&
-      canAuthorize ? (
+      {actionable && needsForm ? (
         <View style={styles.tokenForm}>
           {needsUrl ? (
             <TextInput
@@ -508,31 +504,26 @@ export function AppConnectCard({
               {preset.connectHint}
             </Text>
           ) : null}
-          <View style={styles.tokenActions}>
-            {needsToken && preset?.credentialHelpUrl ? (
-              <NativeActionButton
-                fill={false}
-                prominence="secondary"
-                label={
-                  preset.kind === "api" ? t`Get your API key` : t`Create a personal access token`
-                }
-                onPress={() => {
-                  const helpUrl = preset.credentialHelpUrl;
-                  if (helpUrl) void openExternalUrl(helpUrl);
-                }}
-              />
-            ) : (
-              <View />
-            )}
+          {needsToken && preset?.credentialHelpUrl ? (
             <NativeActionButton
-              label={busy ? t`Connecting…` : t`Connect`}
-              accessibilityLabel={t`Connect ${ph({ name: block.name })}`}
-              fill={false}
-              busy={busy}
-              disabled={busy || !canSubmit}
-              onPress={authorize}
+              fill
+              prominence="secondary"
+              label={
+                preset.kind === "api" ? t`Get your API key` : t`Create a personal access token`
+              }
+              onPress={() => {
+                const helpUrl = preset.credentialHelpUrl;
+                if (helpUrl) void openExternalUrl(helpUrl);
+              }}
             />
-          </View>
+          ) : null}
+          <NativeActionButton
+            label={busy ? t`Connecting…` : t`Connect`}
+            accessibilityLabel={t`Connect ${ph({ name: block.name })}`}
+            busy={busy}
+            disabled={busy || !canSubmit}
+            onPress={authorize}
+          />
         </View>
       ) : null}
       {connect.error ? (

@@ -1,0 +1,95 @@
+namespace bloodbot
+
+priv struct CallCard {
+    first:u64, title:str="", outcome:str="", seconds:u64=0, transcript:bool=false
+}
+
+priv struct CallCards { cards:Vec<CallCard>=[], at:Map<u64,u64>=Map.new() }
+
+priv fn standalone_input(blocks:std.json.Value)->bool {
+    for j in 0..blocks.len() {
+        let block=blocks.at(j) ?? .Null
+        let kind=field(block,"kind")
+        if kind=="ask" && field(block,"status")!="answered" {return true}
+        if (kind=="tool_question" || kind=="mcp_approval") && (field(block,"status").is_empty() || field(block,"status")=="pending") {return true}
+    }
+    false
+}
+
+// As in core groupVoiceChats, only bot replies inherit a call through a run.
+// A typed message breaks the segment. Work after a voice_call marker stays in chat.
+priv fn call_cards(rows:Vec<std.json.Value>,wall:i64)->CallCards {
+    let result=CallCards {}
+    let active=""
+    let runs:Set<str>=Set.new()
+    let segment=false
+    for i in 0..rows.len() {
+        let row=rows[i]
+        let blocks=get(row,"blocks")
+        let first=blocks.at(0) ?? .Null
+        let kind=field(first,"kind")
+        let bot=field(row,"role")=="bot"
+        let marker=bot && kind=="voice_call"
+        let request=bot && kind=="call_request"
+        let run=field(row,"runId")
+        let id=field(row,"callId")
+        if id.is_empty() && (request || marker) {id=field(first,"callId")}
+        if id.is_empty() && bot && runs.contains(run) {id=active.clone()}
+        if id.is_empty() && marker {id="marker:${field(row,"id")}"}
+        if id!=active {active=id.clone();runs=Set.new();segment=false}
+        if id.is_empty() {continue}
+        if !run.is_empty() && !request {runs.insert(run)}
+        if standalone_input(blocks) {segment=false;continue}
+        if !segment {
+            result.cards.push(CallCard {first:i})
+            segment=true
+        }
+        let k=result.cards.len()-1
+        result.at.insert(i,k)
+        if request {
+            result.cards[k].title=field(first,"reason")
+            result.cards[k].outcome=match field(first,"status") {
+                "answered"=>"Answered call"
+                "declined"=>"Declined call"
+                "ringing"=>if ring_expiry(first)>wall {"Incoming call"} else {"Missed call"}
+                _=>"Missed call"
+            }
+            result.cards[k].transcript=field(first,"status")=="answered" && !field(first,"opening").is_empty()
+        } else if marker {
+            if !field(first,"title").is_empty() {result.cards[k].title=field(first,"title")}
+            if !field(first,"farewell").is_empty() {result.cards[k].transcript=true}
+        } else {
+            result.cards[k].transcript=true
+            if bot && result.cards[k].title.is_empty() {result.cards[k].title=spoken_message(row).replace("\n"," ")}
+        }
+        if get(first,"durationSeconds").as_u64() is .Some(seconds) {result.cards[k].seconds=seconds}
+        if marker {segment=false;active="";runs=Set.new()}
+    }
+    result
+}
+
+priv fn call_card(mut v:ui.View<Msg>,s:State,t:Theme,card:CallCard,max:f32) {
+    let key="transcript:${field(s.rows[card.first],"id")}"
+    let open=s.calls.expanded==key
+    let shell=v.open_col("card",ui.Box {w:.Fixed(std.num.min(378.0,max)),gap:8.0,pad:ui.Insets.xy(16.0,13.0),style:fill(mut v,t.raised,16.0)})
+    let head=v.open_row("summary",ui.Box {align:.Center,gap:9.0})
+    v.system_symbol("phone","phone",17.0,14.0,1,.Color {color:t.muted})
+    text(mut v,"label",if card.outcome.is_empty() {"Voice call"} else {card.outcome.clone()},14.0,1,t.ink)
+    v.space()
+    if card.seconds>0 {
+        let seconds=card.seconds%60
+        let pad=if seconds<10 {"0"} else {""}
+        text(mut v,"time","${card.seconds/60}:$pad$seconds",13.0,0,t.muted)
+    }
+    v.end(move head)
+    if !card.title.is_empty() {inspector_text(mut v,t,"title",elide(mut v,card.title,std.num.min(336.0,max-40.0),14.0))}
+    if card.transcript {
+        let label=if open {"Hide transcript"} else {"Show transcript"}
+        let line=v.open_row("toggle",ui.Box {align:.Center,gap:5.0})
+        v.on_click(click(key,label))
+        text(mut v,"label",label,13.0,1,t.ink)
+        v.system_symbol("caret",if open {"chevron.up"} else {"chevron.down"},12.0,10.0,1,.Color {color:t.muted})
+        v.end(move line)
+    }
+    v.end(move shell)
+}

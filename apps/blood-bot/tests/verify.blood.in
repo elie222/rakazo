@@ -72,6 +72,11 @@ priv fn drive(mut d: Driver, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut s: Sta
         else if field(data,"field")=="group" {ui.key("window").child("root").child("organize").child("name")}
         else if field(data,"field")=="organization" {ui.key("window").child("organize-shade").child("dialog").child("content").child("name")}
         else if field(data,"field")=="apps" {ui.key("window").child("integrations").child("center").child("panel").child("search")}
+        else if field(data,"field")=="routine-date" {ui.key("window").child("root").child("inspector").child("editor").child("Routine").child("when").child("date")}
+        else if field(data,"field").starts_with("routine-") {
+            let key=std.text.strip_prefix(field(data,"field"),"routine-") ?? ""
+            ui.key("window").child("root").child("inspector").child("editor").child("routine").child(key)
+        }
         else if field(data,"field")=="event-title" {ui.key("window").child("workspace").child("dialog").child("items").child("title")}
         else if field(data,"field")=="name" {ui.key("window").child("shade").child("dialog").child("content").child("name")}
         else { ui.key("window").child("root").child("chat").child("bottom").child("composer").child("message") }
@@ -167,7 +172,7 @@ priv fn driver_reading(mut s:State,mut speakers:Vec<Speaker>)->bool needs {std.s
 
 // Keep the disposable UI runner silent, even if a developer has a configured microphone.
 priv fn driver_call_rpc(mut s:State,path:str,args:str) {
-    if s.call.turn.selected {
+    if s.call.turn.selected || !s.call.pickup.id.is_empty() {
         let key=s.call.request.clone()
         rpc(mut s,key,path,args)
         return

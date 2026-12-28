@@ -1,0 +1,141 @@
+namespace bloodbot
+
+priv struct Calls {
+    handled:Set<str>=Set.new(), declining:str="", error:str="", expanded:str=""
+}
+
+priv struct Pickup {
+    id:str="", key:str="", thread:str="", expires:i64=0
+    requested:bool=false, answered:bool=false, confirmed:bool=false, opening:str=""
+}
+
+priv fn ring_expiry(call:std.json.Value)->i64 {
+    let t=std.time.parse_rfc3339(field(call,"expiresAt")) ?? {return 0}
+    t.ns
+}
+
+// The shell receives the current Space's calls in the same roster that drives chat navigation.
+priv fn ringing(s:State)->Option<u64> {
+    if s.dictation.active || !s.reading.id.is_empty() {return .None}
+    if !s.signed || s.space.is_empty() || s.call.session!=0 || !s.menu.is_empty() || !s.settings.section.is_empty() || !s.work.panel.is_empty() || s.creating || !s.organize.mode.is_empty() || !s.browser.app.is_null() {return .None}
+    if !(get(s.settings.me,"phoneCallsEnabled").as_bool() ?? false) {return .None}
+    for i in 0..s.bots.len() {
+        let bot=s.bots.at(i) ?? .Null
+        let call=get(bot,"incomingCall")
+        let id=field(call,"callId")
+        if id.is_empty() || field(bot,"spaceId")!=s.space || s.calls.handled.contains(id) || ring_expiry(call)<=s.wall {continue}
+        if (try std.Uuid.parse(id)) is .Ok(_) {return .Some(i)}
+    }
+    .None
+}
+
+priv fn incoming_action(mut s:State,key:str,answer_key:str)->bool {
+    let .Some(i)=ringing(s) else {return false}
+    let bot=s.bots.at(i) ?? .Null
+    let call=get(bot,"incomingCall")
+    let id=field(call,"callId")
+    if !s.calls.declining.is_empty() {return false}
+    if key=="incoming-decline:$id" {
+        s.calls.error=""
+        s.calls.declining=id.clone()
+        rpc(mut s,"declined:$id","notifications/declineIncomingCall","\"callId\":${quote(id)}")
+        return true
+    }
+    if key!="incoming-answer:$id" || answer_key.is_empty() {return false}
+    let target=field(bot,"id")
+    if target.is_empty() {return false}
+    if s.bot!=target || !s.side.id.is_empty() {open_chat(mut s,target)}
+    else {refresh(mut s)}
+    s.calls.error=""
+    s.dictation=Dictation {}
+    s.reading=Reading {}
+    s.serial+=1
+    s.call=LiveCall {session:s.serial,generation:s.generation,account:s.account,bot:move target,space:s.space.clone(),stage:"joining",deadline:s.now+30000000000,pickup:Pickup {id,key:answer_key.clone(),expires:ring_expiry(call)}}
+    true
+}
+
+priv fn declined(mut s:State,key:str,status:u64)->bool {
+    let id=s.calls.declining.clone()
+    if id.is_empty() || key!="declined:$id" {return false}
+    s.calls.declining=""
+    if status==200 || status==409 || status==404 {
+        s.calls.handled.insert(id)
+        refresh(mut s)
+        rpc(mut s,"list","spaces/list","")
+    } else {s.calls.error="Couldn’t decline. Try again."}
+    true
+}
+
+priv fn pickup_args(s:State)->str {
+    "\"botId\":${quote(s.bot)},\"callId\":${quote(s.call.pickup.id)},\"answerKey\":${quote(s.call.pickup.key)}"
+}
+
+priv fn pickup_request(mut s:State)->bool {
+    if !s.connected || s.chat_id!=s.call.pickup.thread || s.call.pickup.expires<=s.wall {return call_finish(mut s,"This call is no longer ringing.")}
+    let args=pickup_args(s)
+    s.call.pickup.requested=true
+    call_request(mut s,"answering","threads/answerCall",args)
+    true
+}
+
+priv fn pickup_result(mut s:State,data:std.json.Value,status:u64)->bool {
+    let id=s.call.pickup.id.clone()
+    if status==409 || status==404 {s.calls.handled.insert(id);s.call.pickup.requested=false;return call_finish(mut s,"This call is no longer ringing.")}
+    if status!=200 || field(data,"answerKey")!=s.call.pickup.key {return call_error(mut s)}
+    s.calls.handled.insert(id)
+    s.call.pickup.answered=true
+    s.call.pickup.opening=field(data,"opening")
+    if s.chat_id!=s.call.pickup.thread || !s.connected {return call_error(mut s)}
+    call_begin(mut s)
+}
+
+priv fn pickup_confirm(mut s:State) {
+    if !s.call.pickup.answered || s.call.pickup.confirmed {return}
+    let args=pickup_args(s)
+    let key="call:confirm:${s.call.session}"
+    s.call.pickup.confirmed=true
+    rpc(mut s,key,"threads/confirmCallAnswer",args)
+}
+
+priv fn pickup_snapshot(mut s:State) {
+    if s.call.pickup.id.is_empty() || !call_current(s) {return}
+    if s.call.stage=="joining" && !s.chat_id.is_empty() {
+        s.call.pickup.thread=s.chat_id.clone()
+        call_request(mut s,"status","voice/status","")
+    } else if !s.call.pickup.thread.is_empty() && s.call.pickup.thread!=s.chat_id {let _=call_finish(mut s,"The chat changed.")}
+}
+
+priv fn pickup_opening(mut s:State) {
+    if !s.call.pickup.answered {return}
+    pickup_confirm(mut s)
+    s.call.turn.sent=true
+    s.call.muted=true
+    let text=s.call.pickup.opening.clone()
+    if text.is_empty() {return}
+    s.call.phase="speaking"
+    s.call.speaker="bot"
+    s.call.caption=text.clone()
+    s.reading=Reading {id:s.call.pickup.id.clone(),text:move text,bot:s.bot.clone()}
+    reading_prepare(mut s)
+}
+
+priv fn incoming_view(mut v:ui.View<Msg>,s:State,t:Theme,i:u64) {
+    let bot=s.bots.at(i) ?? .Null
+    let call=get(bot,"incomingCall")
+    let id=field(call,"callId")
+    let shade=v.open_col("incoming",ui.Box {h:.Fill,align:.Center,justify:.Center,style:v.style(ui.Style {overlay:true,blocks_input:true,frost:0.4,bg:.Some(ui.Color.srgb(0,0,0,0.5))})})
+    let panel=v.open_col("panel",ui.Box {w:.Fixed(380.0),align:.Center,gap:14.0,pad:ui.Insets.all(24.0),style:v.style(ui.Style {radius:22.0,bg:.Some(t.bg),border:.Some(t.line),border_w:1.0})})
+    avatar(mut v,s,i,60.0)
+    text(mut v,"title",elide(mut v,field(bot,"name"),326.0,22.0),22.0,2,t.ink)
+    text(mut v,"status","Incoming call",14.0,0,t.muted)
+    inspector_text(mut v,t,"reason",field(call,"reason"))
+    if !s.calls.error.is_empty() {inspector_text(mut v,t,"error",s.calls.error)}
+    if s.calls.declining.is_empty() {
+        let actions=v.open_row("actions",ui.Box {gap:10.0})
+        button(mut v,t,"incoming-decline:$id","Decline",false)
+        button(mut v,t,"incoming-answer:$id","Answer",true)
+        v.end(move actions)
+    } else {text(mut v,"wait","Declining…",14.0,0,t.muted)}
+    v.end(move panel)
+    v.end(move shade)
+}

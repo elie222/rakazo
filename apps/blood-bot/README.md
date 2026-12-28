@@ -12,6 +12,8 @@ Press **⌘K** to search chats, actions, Spaces and settings. The account menu o
 
 In a direct bot chat, choose **Start call**. Review any voice sharing requests before allowing microphone access. You can mute, type during the call or end it without changing your chat draft. If realtime voice is unavailable and speech synthesis is configured, choose **Start turn-based call**. Mac dictation may send audio to Apple. Pausing sends your words to the chat. Wait for playback to finish before speaking again. Approval and secret requests return you to chat. Screen sharing is unavailable.
 
+When a bot calls in the current Space, **Answer** opens the call setup. **Decline** dismisses it. Incoming turn-based calls start muted. Choose **Show transcript** on a call in chat to read the conversation.
+
 ![Blood Bot live call with scripted audio](../../docs/screenshots/native/blood-call.png)
 
 In **Settings → Voice**, choose **Account** or **This Space** before saving a provider, voice, or model. Use a saved connection or configure protected credentials in the web app. Mac dictation uses system speech recognition independently of that selection.
@@ -50,6 +52,20 @@ Open a list to add a record or click an existing record to edit it. Blood suppor
 Open **Calendar** from the account menu. Use **New event** or the pencil beside an editable entry. Use the trash button and confirm **Delete event** to remove an entry. Times use the Mac’s local time zone. For all-day events, the last day is included. Navigate in 30-day periods or choose **Today** to return.
 
 ![Editing a Calendar event in Blood](../../docs/screenshots/native/blood-calendar-edit.png)
+
+## Routines
+
+Open **Chat details → New routine** to schedule a task. The time uses your account time zone, then the Mac’s time zone if the account has none. Check the zone beside **Time** before saving. If neither is available, the form shows UTC.
+
+Choose **Repeat** for hourly, daily, weekday, Monday, monthly or interval schedules. **Advanced** accepts recurring cron expressions separated by semicolons. Turn off **Active** to start paused, or turn on **Run in chat** for a chat turn.
+
+![Choosing a schedule](../../docs/screenshots/native/blood-routine-options.png)
+![Creating a paused routine](../../docs/screenshots/native/blood-routine-paused.png)
+
+To reschedule a paused one-time routine that has never run, open it, enter a future date and time in its original time zone and choose **Schedule run**. For a recurring schedule or watch, edit **Ends on** or choose **Remove end date**, then save. Changing the end date leaves paused routines paused.
+
+![One-time scheduling](../../docs/screenshots/native/blood-routine-rearm.png)
+![Recurring end date](../../docs/screenshots/native/blood-routine-end.png)
 
 ## Side chats
 
@@ -105,8 +121,10 @@ Choose **Sign in with demo account**. The launcher starts a temporary database a
 
 - `pnpm blood-bot:verify` runs the Blood tests and captures screenshots of the native client. The verification build simulates speech and never opens the microphone.
 - `pnpm blood-bot:verify --live-call` exercises consent, captions, mute and text in light and dark modes with simulated audio and call events.
+- `pnpm blood-bot:verify --incoming-call` exercises decline, answer, a muted reply and both appearances of the call transcript.
 - `pnpm blood-bot:verify --turn-call` checks two consecutive calls, dictated turns, playback and draft recovery with scripted audio.
 - `pnpm blood-bot:verify --voice` checks account and Space defaults, silent read-aloud controls and disconnect confirmation against a disposable API.
+- `pnpm blood-bot:verify --routine-edit` checks one-time scheduling and changing or clearing a recurring end date with disposable routines.
 - `pnpm blood-bot:verify --side-chat` checks draft recovery and reopens a saved question against a disposable API.
 - After building the verification app, `bash apps/blood-bot/local.sh --verify --choose-server` tests server selection against a disposable local API.
 - `pnpm blood-bot:showcase --never-ask` runs a scripted demo with simulated Gmail and a test computer.

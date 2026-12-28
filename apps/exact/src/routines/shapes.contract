@@ -142,10 +142,45 @@ shape RoutineCondition
   fields: RoutineConditionField[]
   removed: string[]
 
+shape RoutineExternal
+  id: number
+  index: number
+  kind: string
+  topic: string
+  provider: string
+  app: string
+  event: string
+  accountId: string
+  config: string
+  edits: McpFilterEdit[]
+  values: RoutineMcpFilter[]
+  filtered: bool
+
+shape RoutineAccount
+  id: string
+  app: string
+  provider: string
+  label: string
+
+shape RoutineAppEvent
+  provider: string
+  app: string
+  event: string
+  label: string
+  fields: RoutineMcpField[]
+
+shape RoutineAppCatalog
+  accounts: RoutineAccount[]
+  connect: RoutineMcpServer[]
+  more: bool
+  fallback: RoutineAppEvent[]
+
 // Everything the editor changes. `message` is the chat app whose messages start it, "" for none;
 // `email` whose mail starts it ("owner" or "domain"), "" for none; `modelKey` "" runs it on the
 // bot's model. `timezone` is the one a copy keeps, "" for a new routine, which takes its creator's.
 shape RoutineDraft
+  original: string
+  external: RoutineExternal[]
   name: string
   prompt: string
   active: bool

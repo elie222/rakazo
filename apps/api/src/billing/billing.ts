@@ -46,7 +46,6 @@ import {
   holdsUnspentCreditGrant,
   includedKindLimits,
   isUnifiedPlanPrice,
-  kindUsageThisPeriod,
   MICROS_PER_DOLLAR,
   monthlyCreditUsage,
   needsBillingPortal,
@@ -63,6 +62,7 @@ import {
   syncCreditPurchases,
   unexpiredCreditAccount,
   unexpiredCreditBalance,
+  usedUpKindLimits,
 } from "@rakazo/db";
 import { bestEffort, getLogger, runWithLogContext } from "@rakazo/logging";
 import { applyAccessGrants, grantCreditCode } from "../auth/access-grants.js";
@@ -696,7 +696,7 @@ export function createBillingService(deps: {
           hadTrial,
           usage,
           amounts,
-          kindUsage,
+          usedUpKinds,
         ] = await Promise.all([
           unexpiredCreditAccount(prisma, organizationId),
           billingAccountForOrganization(prisma, organizationId),
@@ -710,7 +710,7 @@ export function createBillingService(deps: {
           organizationOwnerHadTrial(prisma, organizationId, "byok"),
           monthlyCreditUsage(prisma, organizationId),
           creditAmountsFor(prisma, organizationId),
-          kindUsageThisPeriod(prisma, organizationId),
+          usedUpKindLimits(prisma, organizationId),
         ]);
         const now = new Date();
         const mediaLimit = mediaLimits.reduce((sum, limit) => sum + limit.limitMicros, 0n);
@@ -826,16 +826,12 @@ export function createBillingService(deps: {
               limitCents: Number(mediaLimit / 10_000n),
             },
           }),
-          kindUsage: kindUsage.map((entry) => ({
-            kind: entry.kind,
-            usedUsd: Number(entry.usedMicros) / MICROS_PER_DOLLAR,
-            ...(entry.limit && {
-              limit: {
-                limitUsd: Number(entry.limit.limitMicros) / MICROS_PER_DOLLAR,
-                leftUsd: Number(entry.limit.leftMicros) / MICROS_PER_DOLLAR,
-              },
-            }),
-          })),
+          ...(usedUpKinds.length > 0 && {
+            usedUpKinds: usedUpKinds.map((entry) => ({
+              kind: entry.kind,
+              resetsAt: entry.resetsAt.toISOString(),
+            })),
+          }),
           referral: await referrals.status(organizationId, isOwner),
         };
       }
