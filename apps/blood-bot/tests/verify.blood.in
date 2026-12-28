@@ -178,3 +178,9 @@ priv fn driver_call(mut s:State,mut pipes:Vec<CallPipe>,base:str,token:str)->boo
     }
     false
 }
+
+// A verification bundle can run only the standalone fixture, never the real host.
+priv fn driver_host_script()->str {"host-fixture.cjs"}
+priv fn driver_host_access(mut s:State) {
+    s.pending.push(Event {action:"${s.generation}/probe",status:200,value:r#"{"passwordAuth":true,"registrationOpen":false}"#})
+}

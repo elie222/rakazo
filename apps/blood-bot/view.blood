@@ -230,7 +230,10 @@ priv fn popup(mut v:ui.View<Msg>,s:State,t:Theme) {
     v.key(.Escape,ui.Mods {},click("dismiss","Dismiss menu"))
     let menu=v.open_col("menu",ui.Box {w:.Fixed(if plus {320.0} else {296.0}),pad:ui.Insets.all(6.0),gap:4.0,style:v.style(ui.Style {shadow_blur:10.0,shadow_alpha:0.16,shadow_dy:3.0,radius:13.0,bg:.Some(t.bg),border_w:1.0,border:.Some(t.line)})})
     v.on_click(click("inside",""))
-    if pins {pinned_messages(mut v,s,t)}
+    if s.menu=="host-quit" {
+        menu_entry(mut v,t,"host-stop","Stop server and sign out","stop.circle")
+        menu_entry(mut v,t,"dismiss","Cancel","xmark")
+    } else if pins {pinned_messages(mut v,s,t)}
     else if chat || s.menu=="archived" {chat_menu_view(mut v,s,t)}
     else if plus {
         v.field("query","Search",s.menu_query,spec(mut v,t),|move x:str| {Msg {key:"menu-query",label:move x}})
@@ -273,6 +276,7 @@ priv fn popup(mut v:ui.View<Msg>,s:State,t:Theme) {
         menu_entry(mut v,t,"settings","Settings","gearshape")
         menu_entry(mut v,t,"theme","Switch appearance",if s.dark {"sun.max"} else {"moon"})
         v.rect("line",ui.Box {h:.Fixed(1.0),style:fill(mut v,t.line,0.0)})
+        if s.host.phase=="running" {menu_entry(mut v,t,"host-quit","Stop local server…","stop.circle")}
         menu_entry(mut v,t,"logout","Sign out","rectangle.portrait.and.arrow.right")
         v.end(move account)
     }

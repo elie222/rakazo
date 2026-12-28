@@ -224,11 +224,16 @@ priv fn progress(mut s: State, event: std.json.Value) {
     s.busy = true
 }
 
+priv fn reset_session(mut s:State) {
+    s = State { host:s.host.clone(), voice_policy:s.voice_policy.clone(), cloud:s.cloud, origin:s.origin.clone(), access:s.access.clone(), reactions:s.reactions.clone(), workspace_apps:s.workspace_apps.clone(), approval_modes:s.approval_modes.clone(), builtin_tools:s.builtin_tools.clone(), dark: s.dark, generation: s.generation+1, serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone() }
+}
+
 priv fn update(mut s: State, e: Event) -> bool {
     let a = e.action.clone()
     let prefix = if account_action(a) {"${s.account}/"} else {"${s.generation}/"}
     if a.contains("/") && !a.starts_with("choice:") && !a.starts_with(prefix) { return false }
     let action = std.text.strip_prefix(a, prefix) ?? a.clone()
+    if action.starts_with("host-") {return hosting_action(mut s,action)}
     if action.starts_with("call:") && e.status!=401 {return call_response(mut s,action,get(std.json.Value.parse(e.value) ?? .Null,"json"),e.status)}
     if e.status==0 && (action.starts_with("call-") || (action=="dismiss" && s.call.session!=0)) {return call_action(mut s,action)}
     if action.starts_with("speak:") && e.status!=401 {return reading_response(mut s,e)}
@@ -269,12 +274,7 @@ priv fn update(mut s: State, e: Event) -> bool {
     }
     if !s.signed {return access_action(mut s,action,prefix,e)}
     if action == "logout" || e.status == 401 {
-        s.out.clear()
-
-        s.draft = ""
-        s.email = ""
-        s.name = ""
-        s = State { voice_policy:s.voice_policy.clone(), cloud:s.cloud, origin:s.origin.clone(), access:s.access.clone(), reactions:s.reactions.clone(), workspace_apps:s.workspace_apps.clone(), approval_modes:s.approval_modes.clone(), builtin_tools:s.builtin_tools.clone(), dark: s.dark, generation: s.generation+1, serial: s.serial, symbols:s.symbols.clone(),avatars: s.avatars.clone(),palette:s.palette.clone() }
+        reset_session(mut s)
         s.out.push(Request { key: "bye", path: "/api/auth/sign-out", body: "{}", space: "" })
         return true
     }
